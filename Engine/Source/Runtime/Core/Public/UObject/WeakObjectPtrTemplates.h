@@ -6,6 +6,7 @@
 #include "Templates/LosesQualifiersFromTo.h"
 #include "Templates/Requires.h"
 #include "Containers/Map.h"
+#include "Misc/UEOps.h"
 #include "UObject/WeakObjectPtrTemplatesFwd.h"
 #include "UObject/StrongObjectPtrTemplatesFwd.h"
 
@@ -319,19 +320,19 @@ public:
 	 * @param Other weak pointer to compare to
 	 */
 	template <typename RhsT, typename = decltype((T*)nullptr == (RhsT*)nullptr)>
-	[[nodiscard]] FORCENOINLINE bool operator==(const TWeakObjectPtr<RhsT, TWeakObjectPtrBase>& Rhs) const
+	[[nodiscard]] FORCENOINLINE bool UEOpEquals(const TWeakObjectPtr<RhsT, TWeakObjectPtrBase>& Rhs) const
 	{
 		return WeakPtr == Rhs.WeakPtr;
 	}
 
 	template <typename RhsT, typename = decltype((T*)nullptr == (RhsT*)nullptr)>
-	[[nodiscard]] FORCENOINLINE bool operator==(const RhsT* Rhs) const
+	[[nodiscard]] FORCENOINLINE bool UEOpEquals(const RhsT* Rhs) const
 	{
 		// NOTE: this constructs a TWeakObjectPtrBase, which has some amount of overhead, so this may not be an efficient operation
 		return WeakPtr == TWeakObjectPtrBase(Rhs);
 	}
 
-	[[nodiscard]] FORCENOINLINE bool operator==(TYPE_OF_NULLPTR) const
+	[[nodiscard]] FORCENOINLINE bool UEOpEquals(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
 	}
@@ -373,39 +374,6 @@ TWeakObjectPtr(T*) -> TWeakObjectPtr<T>;
 
 template <typename T>
 TWeakObjectPtr(const TWeakObjectPtr<T>&) -> TWeakObjectPtr<T>;
-
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-/**
- * Compare weak pointers for equality.
- * If both pointers would return nullptr from Get() they count as equal even if they were not initialized to the same object.
- * @param Other weak pointer to compare to
- */
-template <typename LhsT, typename RhsT, typename OtherTWeakObjectPtrBase, typename = decltype((LhsT*)nullptr == (RhsT*)nullptr)>
-[[nodiscard]] FORCEINLINE bool operator==(const LhsT* Lhs, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
-{
-	return Rhs == Lhs;
-}
-template <typename RhsT, typename OtherTWeakObjectPtrBase>
-[[nodiscard]] FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
-{
-	return Rhs == nullptr;
-}
-
-/**
- * Compare weak pointers for inequality
- * @param Other weak pointer to compare to
- */
-template <typename LhsT, typename RhsT, typename OtherTWeakObjectPtrBase, typename = decltype((LhsT*)nullptr != (RhsT*)nullptr)>
-[[nodiscard]] FORCEINLINE bool operator!=(const LhsT* Lhs, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
-{
-	return !(Rhs == Lhs);
-}
-template <typename RhsT, typename OtherTWeakObjectPtrBase>
-[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
-{
-	return !(Rhs == nullptr);
-}
-#endif
 
 // Helper function which deduces the type of the initializer
 template <typename T>

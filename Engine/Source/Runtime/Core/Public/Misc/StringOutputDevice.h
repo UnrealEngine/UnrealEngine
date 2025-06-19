@@ -44,6 +44,16 @@ public:
 	{
 		return FString::operator+=(Other);
 	}
+
+	bool UEOpEquals(const FString& Rhs) const
+	{
+		return FString::UEOpEquals(Rhs);
+	}
+
+	bool UEOpLessThan(const FString& Rhs) const
+	{
+		return FString::UEOpLessThan(Rhs);
+	}
 };
 
 template <>

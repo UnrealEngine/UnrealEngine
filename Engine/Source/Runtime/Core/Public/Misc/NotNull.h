@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
+#include "Misc/UEOps.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
 #include "Traits/IsImplicitlyConstructible.h"
@@ -243,6 +244,22 @@
 		{
 			return GetTypeHashHelper(NotNull.Val);
 		}
+
+		// Allow comparison, if it's supported
+		template <typename U>
+		[[nodiscard]] auto UEOpEquals(const TNotNull<U>& Rhs) const -> decltype(Val == Rhs.Val)
+		{
+			return Val == Rhs.Val;
+		}
+		template <typename U>
+		[[nodiscard]] auto UEOpEquals(const U& Rhs) const -> decltype(Val == Rhs)
+		{
+			static_assert(!std::is_same_v<U, TYPE_OF_NULLPTR>, "Comparing a TNotNull to nullptr is illegal");
+			return Val == Rhs;
+		}
+
+		// Disallow comparison against nullptr
+		bool UEOpEquals(TYPE_OF_NULLPTR Rhs) const = delete;
 	};
 
 	// Allow serialization, if it's supported
@@ -285,46 +302,6 @@
 	{
 		return (TNotNull<T>&&)NotNull;
 	}
-
-	// Allow comparison, if it's supported
-	template <typename T, typename U>
-	[[nodiscard]] auto operator==(const TNotNull<T>& Lhs, const TNotNull<U>& Rhs) -> decltype((T)Lhs == (U)Rhs)
-	{
-		return (T)Lhs == (U)Rhs;
-	}
-	template <typename T, typename U>
-	[[nodiscard]] auto operator==(const TNotNull<T>& Lhs, const U& Rhs) -> decltype((T)Lhs == Rhs)
-	{
-		static_assert(!std::is_same_v<U, TYPE_OF_NULLPTR>, "Comparing a TNotNull to nullptr is illegal");
-		return (T)Lhs == Rhs;
-	}
-
-	// Disallow comparison against nullptr
-	template <typename T>
-	bool operator==(const TNotNull<T>& Lhs, TYPE_OF_NULLPTR Rhs) = delete;
-
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	template <typename T, typename U>
-	[[nodiscard]] auto operator!=(const TNotNull<T>& Lhs, const TNotNull<U>& Rhs) -> decltype(!(Lhs == Rhs))
-	{
-		return !(Lhs == Rhs);
-	}
-	template <typename T, typename U>
-	[[nodiscard]] auto operator!=(const TNotNull<T>& Lhs, const U& Rhs) -> decltype(!(Lhs == Rhs))
-	{
-		return !(Lhs == Rhs);
-	}
-	template <typename T, typename U>
-	[[nodiscard]] auto operator==(const U& Lhs, const TNotNull<T>& Rhs) -> decltype(Rhs == Lhs)
-	{
-		return Rhs == Lhs;
-	}
-	template <typename T, typename U>
-	[[nodiscard]] auto operator!=(const U& Lhs, const TNotNull<T>& Rhs) -> decltype(!(Rhs == Lhs))
-	{
-		return !(Rhs == Lhs);
-	}
-#endif // !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
 
 #undef UE_NOTNULL_FUNCTION_NON_NULL_RETURN_END
 #undef UE_NOTNULL_FUNCTION_NON_NULL_RETURN_START

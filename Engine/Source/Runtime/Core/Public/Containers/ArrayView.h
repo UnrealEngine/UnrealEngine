@@ -7,6 +7,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
+#include "Misc/UEOps.h"
 #include "Templates/Invoke.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/ElementType.h"
@@ -28,7 +29,7 @@ namespace UE::Core::ArrayView::Private
 	// Simply forwards to an unqualified GetData(), but can be called from within TArrayView
 	// where GetData() is already a member and so hides any others.
 	template <typename T>
-	FORCEINLINE decltype(auto) GetDataHelper(T&& Arg)
+	FORCEINLINE auto GetDataHelper(T&& Arg) -> decltype(GetData(Forward<T>(Arg)))
 	{
 		return GetData(Forward<T>(Arg));
 	}
@@ -276,7 +277,7 @@ public:
 		, ArrayNum(-1)
 	{
 	}
-	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState) const
+	[[nodiscard]] bool UEOpEquals(FIntrusiveUnsetOptionalState) const
 	{
 		return ArrayNum == -1;
 	}
@@ -822,6 +823,26 @@ public:
 		Algo::StableSort(*this, PredicateWrapper);
 	}
 
+	// Comparison of array views to each other is not implemented because it
+	// is not obvious whether the caller wants an exact match of the data
+	// pointer and size, or to compare the objects being pointed to.
+	template <typename OtherElementType, typename OtherSizeType>
+	bool UEOpEquals(TArrayView<OtherElementType, OtherSizeType>) const = delete;
+
+	/**
+	 * Equality operator.
+	 *
+	 * @param Lhs Another ranged type to compare.
+	 * @returns True if this array view's contents and the other ranged type match. False otherwise.
+	 */
+	template <typename RangeType>
+		requires (std::is_convertible_v<decltype(UE::Core::ArrayView::Private::GetDataHelper(std::declval<RangeType&>())), const ElementType*>)
+	[[nodiscard]] bool UEOpEquals(RangeType&& Rhs) const
+	{
+		auto Count = GetNum(Rhs);
+		return Count == ArrayNum && CompareItems(DataPtr, UE::Core::ArrayView::Private::GetDataHelper(Rhs), Count);
+	}
+
 private:
 	ElementType* DataPtr;
 	SizeType ArrayNum;
@@ -904,69 +925,6 @@ template <typename ElementType>
 }
 
 //////////////////////////////////////////////////////////////////////////
-
-// Comparison of array views to each other is not implemented because it
-// is not obvious whether the caller wants an exact match of the data
-// pointer and size, or to compare the objects being pointed to.
-template <typename ElementType, typename SizeType, typename OtherElementType, typename OtherSizeType>
-bool operator==(TArrayView<ElementType, SizeType>, TArrayView<OtherElementType, OtherSizeType>) = delete;
-template <typename ElementType, typename SizeType, typename OtherElementType, typename OtherSizeType>
-bool operator!=(TArrayView<ElementType, SizeType>, TArrayView<OtherElementType, OtherSizeType>) = delete;
-
-/**
- * Equality operator.
- *
- * @param Lhs Another ranged type to compare.
- * @returns True if this array view's contents and the other ranged type match. False otherwise.
- */
-template <
-	typename RangeType,
-	typename ElementType
-	UE_REQUIRES(std::is_convertible_v<decltype(GetData(std::declval<RangeType&>())), const ElementType*>)
->
-[[nodiscard]] bool operator==(RangeType&& Lhs, TArrayView<ElementType> Rhs)
-{
-	auto Count = GetNum(Lhs);
-	return Count == Rhs.Num() && CompareItems(GetData(Lhs), Rhs.GetData(), Count);
-}
-
-template <
-	typename RangeType,
-	typename ElementType
-	UE_REQUIRES(std::is_convertible_v<decltype(GetData(std::declval<RangeType&>())), const ElementType*>)
->
-[[nodiscard]] bool operator==(TArrayView<ElementType> Lhs, RangeType&& Rhs)
-{
-	return (Rhs == Lhs);
-}
-
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-/**
- * Inequality operator.
- *
- * @param Lhs Another ranged type to compare.
- * @returns False if this array view's contents and the other ranged type match. True otherwise.
- */
-template <
-	typename RangeType,
-	typename ElementType
-	UE_REQUIRES(std::is_convertible_v<decltype(GetData(std::declval<RangeType&>())), const ElementType*>)
->
-[[nodiscard]] bool operator!=(RangeType&& Lhs, TArrayView<ElementType> Rhs)
-{
-	return !(Lhs == Rhs);
-}
-
-template <
-	typename RangeType,
-	typename ElementType
-	UE_REQUIRES(std::is_convertible_v<decltype(GetData(std::declval<RangeType&>())), const ElementType*>)
->
-[[nodiscard]] bool operator!=(TArrayView<ElementType> Lhs, RangeType&& Rhs)
-{
-	return !(Rhs == Lhs);
-}
-#endif
 
 template<typename InElementType, typename InAllocatorType>
 template<typename OtherElementType, typename OtherSizeType>

@@ -212,7 +212,7 @@ public:
 		: Data(Tag)
 	{
 	}
-	[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+	[[nodiscard]] bool UEOpEquals(FIntrusiveUnsetOptionalState Tag) const
 	{
 		return Data == Tag;
 	}
@@ -879,47 +879,6 @@ public:
 	}
 
 	/**
-	 * Lexicographically test whether the left string is <= the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically <= the right string, otherwise false
-	 * @note case insensitive
-	 */
-	[[nodiscard]] FORCEINLINE friend bool operator<=(const UE_STRING_CLASS& Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(*Lhs, *Rhs) <= 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is <= the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically <= the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator<=(const UE_STRING_CLASS& Lhs, const CharType* Rhs)
-	{
-		return FPlatformString::Stricmp(*Lhs, Rhs) <= 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is <= the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically <= the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator<=(const CharType* Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(Lhs, *Rhs) <= 0;
-	}
-
-	/**
 	 * Lexicographically test whether the left string is < the right string
 	 *
 	 * @param Lhs String to compare against.
@@ -927,9 +886,9 @@ public:
 	 * @return true if the left string is lexicographically < the right string, otherwise false
 	 * @note case insensitive
 	 */
-	[[nodiscard]] FORCEINLINE friend bool operator<(const UE_STRING_CLASS& Lhs, const UE_STRING_CLASS& Rhs)
+	[[nodiscard]] FORCEINLINE bool UEOpLessThan(const UE_STRING_CLASS& Rhs) const
 	{
-		return FPlatformString::Stricmp(*Lhs, *Rhs) < 0;
+		return FPlatformString::Stricmp(**this, *Rhs) < 0;
 	}
 
 	/**
@@ -941,105 +900,9 @@ public:
 	 * @note case insensitive
 	 */
 	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator<(const UE_STRING_CLASS& Lhs, const CharType* Rhs)
+	[[nodiscard]] FORCEINLINE bool UEOpLessThan(const CharType* Rhs) const
 	{
-		return FPlatformString::Stricmp(*Lhs, Rhs) < 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is < the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically < the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator<(const CharType* Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(Lhs, *Rhs) < 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is >= the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically >= the right string, otherwise false
-	 * @note case insensitive
-	 */
-	[[nodiscard]] FORCEINLINE friend bool operator>=(const UE_STRING_CLASS& Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(*Lhs, *Rhs) >= 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is >= the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically >= the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator>=(const UE_STRING_CLASS& Lhs, const CharType* Rhs)
-	{
-		return FPlatformString::Stricmp(*Lhs, Rhs) >= 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is >= the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically >= the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator>=(const CharType* Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(Lhs, *Rhs) >= 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is > the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically > the right string, otherwise false
-	 * @note case insensitive
-	 */
-	[[nodiscard]] FORCEINLINE friend bool operator>(const UE_STRING_CLASS& Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(*Lhs, *Rhs) > 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is > the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically > the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator>(const UE_STRING_CLASS& Lhs, const CharType* Rhs)
-	{
-		return FPlatformString::Stricmp(*Lhs, Rhs) > 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is > the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically > the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator>(const CharType* Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(Lhs, *Rhs) > 0;
+		return FPlatformString::Stricmp(**this, Rhs) < 0;
 	}
 
 	/**
@@ -1050,7 +913,7 @@ public:
 	 * @return true if the left string is lexicographically == the right string, otherwise false
 	 * @note case insensitive
 	 */
-	[[nodiscard]] FORCEINLINE bool operator==(const UE_STRING_CLASS& Rhs) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(const UE_STRING_CLASS& Rhs) const
 	{
 		return Equals(Rhs, ESearchCase::IgnoreCase);
 	}
@@ -1064,64 +927,9 @@ public:
 	 * @note case insensitive
 	 */
 	template <typename CharType>
-	[[nodiscard]] FORCEINLINE bool operator==(const CharType* Rhs) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(const CharType* Rhs) const
 	{
 		return FPlatformString::Stricmp(**this, Rhs) == 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is == the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically == the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator==(const CharType* Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(Lhs, *Rhs) == 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is != the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically != the right string, otherwise false
-	 * @note case insensitive
-	 */
-	[[nodiscard]] FORCEINLINE bool operator!=(const UE_STRING_CLASS& Rhs) const
-	{
-		return !Equals(Rhs, ESearchCase::IgnoreCase);
-	}
-
-	/**
-	 * Lexicographically test whether the left string is != the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically != the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE bool operator!=(const CharType* Rhs) const
-	{
-		return FPlatformString::Stricmp(**this, Rhs) != 0;
-	}
-
-	/**
-	 * Lexicographically test whether the left string is != the right string
-	 *
-	 * @param Lhs String to compare against.
-	 * @param Rhs String to compare against.
-	 * @return true if the left string is lexicographically != the right string, otherwise false
-	 * @note case insensitive
-	 */
-	template <typename CharType>
-	[[nodiscard]] FORCEINLINE friend bool operator!=(const CharType* Lhs, const UE_STRING_CLASS& Rhs)
-	{
-		return FPlatformString::Stricmp(Lhs, *Rhs) != 0;
 	}
 
 	/** Get the length of the string, excluding terminating character */

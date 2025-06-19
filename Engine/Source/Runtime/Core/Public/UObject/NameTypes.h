@@ -16,6 +16,7 @@
 #include "Serialization/MemoryLayout.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/UEOps.h"
 #include "Trace/Trace.h"
 
 /*----------------------------------------------------------------------------
@@ -80,15 +81,13 @@ struct FNameEntryId
 	bool FastLess(FNameEntryId Rhs) const { return CompareFast(Rhs) < 0; }
 
 	/** Fast non-alphabetical order that is only stable during this process' lifetime */
-	bool operator<(FNameEntryId Rhs) const { return Value < Rhs.Value; }
+	bool UEOpLessThan(FNameEntryId Rhs) const { return Value < Rhs.Value; }
 
 	/** Fast non-alphabetical order that is only stable during this process' lifetime */
-	bool operator>(FNameEntryId Rhs) const { return Rhs.Value < Value; }
-	bool operator==(FNameEntryId Rhs) const { return Value == Rhs.Value; }
-	bool operator!=(FNameEntryId Rhs) const { return Value != Rhs.Value; }
+	bool UEOpEquals(FNameEntryId Rhs) const { return Value == Rhs.Value; }
 	
 	/** Comparison against special type for checking TOptional<FName>:IsSet */
-	bool operator==(FIntrusiveUnsetOptionalState) const
+	bool UEOpEquals(FIntrusiveUnsetOptionalState) const
 	{
 		return Value == ~0u;
 	}
@@ -112,9 +111,9 @@ struct FNameEntryId
 		return Ename == NAME_None ? FNameEntryId() : FromValidEName(Ename);
 	}
 
-	friend inline bool operator==(FNameEntryId Id, EName Ename)
+	inline bool UEOpEquals(EName Ename) const
 	{
-		return Ename == NAME_None ? !Id : Id == FromValidENamePostInit(Ename);
+		return Ename == NAME_None ? Value == 0 : Value == FromValidENamePostInit(Ename).Value;
 	}
 
 private:
@@ -124,9 +123,6 @@ private:
 	CORE_API static FNameEntryId FromValidENamePostInit(EName Ename);
 
 public:
-	friend inline bool operator==(EName Ename, FNameEntryId Id) { return Id == Ename; }
-	friend inline bool operator!=(EName Ename, FNameEntryId Id) { return !(Id == Ename); }
-	friend inline bool operator!=(FNameEntryId Id, EName Ename) { return !(Id == Ename); }
 	friend CORE_API uint32 GetTypeHash(FNameEntryId Id);
 
 	/** Serialize as process specific unstable int */
@@ -397,7 +393,7 @@ struct FMinimalName
 
 	FORCEINLINE explicit FMinimalName(const FName& Name);
 	FORCEINLINE bool IsNone() const;
-	FORCEINLINE bool operator<(FMinimalName Rhs) const;
+	FORCEINLINE bool UEOpLessThan(FMinimalName Rhs) const;
 	
 private:
 	/** Index into the Names array (used to find String portion of the string/number pair) */
@@ -407,29 +403,26 @@ private:
 	int32			Number = NAME_NO_NUMBER_INTERNAL;
 #endif // UE_FNAME_OUTLINE_NUMBE
 
+public:
 #if UE_FNAME_OUTLINE_NUMBER
-	friend FORCEINLINE bool operator==(FMinimalName Lhs, FMinimalName Rhs)
+	FORCEINLINE bool UEOpEquals(FMinimalName Rhs) const
 	{
-		return Lhs.Index == Rhs.Index;
+		return Index == Rhs.Index;
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMinimalName Name)
 	{
 		return GetTypeHash(Name.Index);
 	}
 #else
-	friend FORCEINLINE bool operator==(FMinimalName Lhs, FMinimalName Rhs)
+	FORCEINLINE bool UEOpEquals(FMinimalName Rhs) const
 	{
-		return Lhs.Index == Rhs.Index && Lhs.Number == Rhs.Number;
+		return Index == Rhs.Index && Number == Rhs.Number;
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMinimalName Name)
 	{
 		return GetTypeHash(Name.Index) + Name.Number;
 	}
 #endif
-	friend FORCEINLINE bool operator!=(FMinimalName Lhs, FMinimalName Rhs)
-	{
-		return !operator==(Lhs, Rhs);
-	}
 };
 
 /**
@@ -453,7 +446,7 @@ struct FScriptName
 
 	FORCEINLINE explicit FScriptName(const FName& Name);
 	FORCEINLINE bool IsNone() const;
-	inline bool operator==(EName Name) { return *this == FScriptName(Name); }
+	inline bool UEOpEquals(EName Name) const { return UEOpEquals(FScriptName(Name)); }
 
 	CORE_API FString ToString() const;
 	CORE_API FUtf8String ToUtf8String() const;
@@ -471,30 +464,26 @@ private:
 	uint32			Number = NAME_NO_NUMBER_INTERNAL;
 #endif // UE_FNAME_OUTLINE_NUMBER
 
-
+public:
 #if UE_FNAME_OUTLINE_NUMBER
-	friend FORCEINLINE bool operator==(FScriptName Lhs, FScriptName Rhs)
+	FORCEINLINE bool UEOpEquals(FScriptName Rhs) const
 	{
-		return Lhs.ComparisonIndex == Rhs.ComparisonIndex;
+		return ComparisonIndex == Rhs.ComparisonIndex;
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FScriptName Name)
 	{
 		return GetTypeHash(Name.ComparisonIndex);
 	}
 #else
-	friend FORCEINLINE bool operator==(FScriptName Lhs, FScriptName Rhs)
+	FORCEINLINE bool UEOpEquals(FScriptName Rhs) const
 	{
-		return Lhs.ComparisonIndex == Rhs.ComparisonIndex && Lhs.Number == Rhs.Number;
+		return ComparisonIndex == Rhs.ComparisonIndex && Number == Rhs.Number;
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FScriptName Name)
 	{
 		return GetTypeHash(Name.ComparisonIndex) + Name.Number;
 	}
 #endif
-	friend FORCEINLINE bool operator!=(FScriptName Lhs, FScriptName Rhs)
-	{
-		return !(Lhs == Rhs);
-	}
 };
 
 struct FMemoryImageName;
@@ -522,7 +511,7 @@ struct FMemoryImageName
 	FMemoryImageName(EName Name);
 	FORCEINLINE FMemoryImageName(const FName& Name);
 
-	inline bool operator==(EName Name) const { return *this == FMemoryImageName(Name); }
+	inline bool UEOpEquals(EName Name) const { return UEOpEquals(FMemoryImageName(Name)); }
 
 	FORCEINLINE bool IsNone() const;
 	CORE_API FString ToString() const;
@@ -542,29 +531,26 @@ private:
 	FNameEntryId	DisplayIndex;
 #endif
 
+public:
 #if UE_FNAME_OUTLINE_NUMBER
-	friend FORCEINLINE bool operator==(FMemoryImageName Lhs, FMemoryImageName Rhs)
+	FORCEINLINE bool UEOpEquals(FMemoryImageName Rhs) const
 	{
-		return Lhs.ComparisonIndex == Rhs.ComparisonIndex;
+		return ComparisonIndex == Rhs.ComparisonIndex;
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMemoryImageName Name)
 	{
 		return GetTypeHash(Name.ComparisonIndex);
 	}
 #else
-	friend FORCEINLINE bool operator==(FMemoryImageName Lhs, FMemoryImageName Rhs)
+	FORCEINLINE bool UEOpEquals(FMemoryImageName Rhs) const
 	{
-		return Lhs.ComparisonIndex == Rhs.ComparisonIndex && Lhs.Number == Rhs.Number;
+		return ComparisonIndex == Rhs.ComparisonIndex && Number == Rhs.Number;
 	}
 	friend FORCEINLINE uint32 GetTypeHash(FMemoryImageName Name)
 	{
 		return GetTypeHash(Name.ComparisonIndex) + Name.Number;
 	}
 #endif
-	friend FORCEINLINE bool operator!=(FMemoryImageName Lhs, FMemoryImageName Rhs)
-	{
-		return !(Lhs == Rhs);
-	}
 };
 
 /**
@@ -759,18 +745,13 @@ public:
 	 */
 	[[nodiscard]] FORCEINLINE bool IsEqual(const FName& Other, const ENameCase CompareMethod = ENameCase::IgnoreCase, const bool bCompareNumber = true) const;
 
-	[[nodiscard]] FORCEINLINE bool operator==(FName Other) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(FName Other) const
 	{
 		return ToUnstableInt() == Other.ToUnstableInt();
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator!=(FName Other) const
-	{
-		return !(*this == Other);
-	}
-
 	/** Special comparison operator for TOptional<FName>::IsSet */
-	[[nodiscard]] inline bool operator==(FIntrusiveUnsetOptionalState I) const
+	[[nodiscard]] inline bool UEOpEquals(FIntrusiveUnsetOptionalState I) const
 	{
 		return ComparisonIndex == I;
 	}
@@ -1330,31 +1311,12 @@ private:
 	}
 #endif
 
-    template <typename T>
-    [[nodiscard]] friend FORCEINLINE auto operator==(FName N, T O) -> decltype(FName::Equals(N, O))
-    {
-    	return FName::Equals(N, O);
-    }
-
-    template <typename T>
-    [[nodiscard]] friend FORCEINLINE auto operator==(T O, FName N) -> decltype(FName::Equals(N, O))
-    {
-    	return FName::Equals(N, O);
-    }
-
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-    template <typename T>
-    [[nodiscard]] friend FORCEINLINE auto operator!=(FName N, T O) -> decltype(FName::Equals(N, O))
-    {
-    	return !FName::Equals(N, O);
-    }
-
-    template <typename T>
-    [[nodiscard]] friend FORCEINLINE auto operator!=(T O, FName N) -> decltype(FName::Equals(N, O))
-    {
-    	return !FName::Equals(N, O);
-    }
-#endif
+public:
+	template <typename T>
+	[[nodiscard]] FORCEINLINE auto UEOpEquals(T Rhs) const -> decltype(FName::Equals(*this, Rhs))
+	{
+		return FName::Equals(*this, Rhs);
+	}
 };
 
 template<> struct TIsZeroConstructType<class FName> { enum { Value = true }; };
@@ -1465,7 +1427,7 @@ FORCEINLINE bool FMinimalName::IsNone() const
 	return Index.IsNone();
 }
 
-FORCEINLINE bool FMinimalName::operator<(FMinimalName Rhs) const
+FORCEINLINE bool FMinimalName::UEOpLessThan(FMinimalName Rhs) const
 {
 	return Index < Rhs.Index;
 }
@@ -1545,7 +1507,7 @@ FORCEINLINE bool FMinimalName::IsNone() const
 	return Index.IsNone() && Number == NAME_NO_NUMBER_INTERNAL;
 }
 
-FORCEINLINE bool FMinimalName::operator<(FMinimalName Rhs) const
+FORCEINLINE bool FMinimalName::UEOpLessThan(FMinimalName Rhs) const
 {
 	return Index == Rhs.Index ? Number < Rhs.Number : Index < Rhs.Index;
 }
@@ -1764,31 +1726,25 @@ private:
 
 public:
 
-	friend bool operator==(FName Name, const FLazyName& Lazy)
+	bool UEOpEquals(FName Rhs) const
 	{
-		// If !Name.IsNone(), we have started creating FNames
-		// and might as well resolve and cache Lazy
-		if (Lazy.Either.IsName() || !Name.IsNone())
+		// If !Rhs.IsNone(), we have started creating FNames
+		// and might as well resolve and cache Lhs
+		if (Either.IsName() || !Rhs.IsNone())
 		{
-			return Name == Lazy.Resolve();
+			return Rhs == Resolve();
 		}
-		else if (!Lazy.bLiteralIsWide)
+		else if (!bLiteralIsWide)
 		{
-			return Name == Lazy.Either.AsAnsiLiteral();
+			return Rhs == Either.AsAnsiLiteral();
 		}
 		else
 		{
-			return Name == Lazy.Either.AsWideLiteral();
+			return Rhs == Either.AsWideLiteral();
 		}
 	}
 
-	friend bool operator==(const FLazyName& Lazy, FName Name)
-	{
-		return Name == Lazy;
-	}
-
-	CORE_API friend bool operator==(const FLazyName& A, const FLazyName& B);
-
+	CORE_API bool UEOpEquals(const FLazyName& Rhs) const;
 };
 
 /**
@@ -1816,17 +1772,18 @@ private:
 	FORCEINLINE bool SameIds() const { return (Value & DifferentIdsFlag) == 0; }
 	FORCEINLINE FNameEntryId GetDisplayId() const { return FNameEntryId::FromUnstableInt(Value & DisplayIdMask); }
 	FORCEINLINE FNameEntryId GetComparisonId() const { return SameIds() ? GetDisplayId() : FName::GetComparisonIdFromDisplayId(GetDisplayId()); }
-	friend bool operator==(FDisplayNameEntryId A, FDisplayNameEntryId B) { return A.Value == B.Value; }
+public:
+	bool UEOpEquals(FDisplayNameEntryId Rhs) const { return Value == Rhs.Value; }
 #else
 	FNameEntryId Id;
 
 	FDisplayNameEntryId(FNameEntryId InId, FNameEntryId) : Id(InId) {}
 	FORCEINLINE FNameEntryId GetDisplayId() const { return Id; }
 	FORCEINLINE FNameEntryId GetComparisonId() const { return Id; }
-	friend bool operator==(FDisplayNameEntryId A, FDisplayNameEntryId B) { return A.Id == B.Id; }
+public:
+	bool UEOpEquals(FDisplayNameEntryId Rhs) const { return Id == Rhs.Id; }
 #endif
-	friend bool operator==(FNameEntryId A, FDisplayNameEntryId B) { return A == B.GetDisplayId(); }
-	friend bool operator==(FDisplayNameEntryId A, FNameEntryId B) { return A.GetDisplayId() == B; }
+	bool UEOpEquals(FNameEntryId Rhs) const { return GetDisplayId() == Rhs; }
 	[[nodiscard]] friend uint32 GetTypeHash(FDisplayNameEntryId InId) { return GetTypeHash(InId.GetDisplayId()); }
 
 public: // Internal functions for batch serialization code - intentionally lacking CORE_API

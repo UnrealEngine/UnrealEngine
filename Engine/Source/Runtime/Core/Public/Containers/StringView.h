@@ -12,6 +12,7 @@
 #include "Misc/Crc.h"
 #include "Misc/CString.h"
 #include "Misc/ReverseIterate.h"
+#include "Misc/UEOps.h"
 #include "String/Find.h"
 #include "Templates/Requires.h"
 #include "Templates/UnrealTemplate.h"
@@ -449,93 +450,37 @@ public:
 		return FCrc::Strihash_DEPRECATED(View.Len(), View.GetData());
 	}
 
-	[[nodiscard]] friend inline bool operator==(TStringView Lhs, TStringView Rhs)
+	[[nodiscard]] inline bool UEOpEquals(TStringView Rhs) const
 	{
-		return Lhs.Equals(Rhs, ESearchCase::IgnoreCase);
+		return this->Equals(Rhs, ESearchCase::IgnoreCase);
 	}
 
-	[[nodiscard]] friend inline bool operator!=(TStringView Lhs, TStringView Rhs)
+	[[nodiscard]] inline bool UEOpLessThan(TStringView Rhs) const
 	{
-		return !(Lhs == Rhs);
-	}
-
-	[[nodiscard]] friend inline bool operator<(TStringView Lhs, TStringView Rhs)
-	{
-		return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) < 0;
+		return this->Compare(Rhs, ESearchCase::IgnoreCase) < 0;
 	}
 
 	template <
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	[[nodiscard]] friend inline auto operator==(TStringView Lhs, CharRangeType&& Rhs)
+	[[nodiscard]] inline auto UEOpEquals(CharRangeType&& Rhs) const
 	{
-		return TStringView::PrivateEquals(Lhs, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
+		return TStringView::PrivateEquals(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
 	template <
 		typename CharRangeType
 		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
 	>
-	[[nodiscard]] friend inline auto operator==(CharRangeType&& Lhs, TStringView Rhs)
+	[[nodiscard]] inline auto UEOpLessThan(CharRangeType&& Rhs)
 	{
-		return TStringView::PrivateEquals(ImplicitConv<TStringView>(Forward<CharRangeType>(Lhs)), Rhs);
+		return TStringView::PrivateLess(*this, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
 	}
 
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
-	[[nodiscard]] friend inline auto operator!=(TStringView Lhs, CharRangeType&& Rhs)
+	[[nodiscard]] inline bool UEOpEquals(const CharType* Rhs) const
 	{
-		return !TStringView::PrivateEquals(Lhs, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
-	}
-
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
-	[[nodiscard]] friend inline auto operator!=(CharRangeType&& Lhs, TStringView Rhs)
-	{
-		return !TStringView::PrivateEquals(ImplicitConv<TStringView>(Forward<CharRangeType>(Lhs)), Rhs);
-	}
-
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
-	[[nodiscard]] friend inline auto operator<(TStringView Lhs, CharRangeType&& Rhs)
-	{
-		return TStringView::PrivateLess(Lhs, ImplicitConv<TStringView>(Forward<CharRangeType>(Rhs)));
-	}
-
-	template <
-		typename CharRangeType
-		UE_REQUIRES(std::is_convertible_v<CharRangeType&&, TStringView>)
-	>
-	[[nodiscard]] friend inline auto operator<(CharRangeType&& Lhs, TStringView Rhs)
-	{
-		return TStringView::PrivateLess(ImplicitConv<TStringView>(Forward<CharRangeType>(Lhs)), Rhs);
-	}
-
-	[[nodiscard]] friend inline bool operator==(TStringView Lhs, const CharType* Rhs)
-	{
-		return TStringView::PrivateEquals(Lhs, Rhs);
-	}
-
-	[[nodiscard]] friend inline bool operator==(const CharType* Lhs, TStringView Rhs)
-	{
-		return Rhs == Lhs;
-	}
-
-	[[nodiscard]] friend inline bool operator!=(TStringView Lhs, const CharType* Rhs)
-	{
-		return !(Lhs == Rhs);
-	}
-
-	[[nodiscard]] friend inline bool operator!=(const CharType* Lhs, TStringView Rhs)
-	{
-		return !(Lhs == Rhs);
+		return TStringView::PrivateEquals(*this, Rhs);
 	}
 
 public:

@@ -4546,29 +4546,29 @@ uint32 FLazyName::ParseNumber(const WIDECHAR* Str, int32 Len)
 	return FNameHelper::ParseNumber(Str, Len);
 }
 
-bool operator==(const FLazyName& A, const FLazyName& B)
+bool FLazyName::UEOpEquals(const FLazyName& Rhs) const
 {
 	// If we have started creating FNames we might as well resolve and cache both lazy names
-	if (A.Either.IsName() || B.Either.IsName())
+	if (Either.IsName() || Rhs.Either.IsName())
 	{
-		return A.Resolve() == B.Resolve();
+		return Resolve() == Rhs.Resolve();
 	}
 
 	// Literal pointer comparison, can ignore width
-	if (A.Either.AsAnsiLiteral() == B.Either.AsAnsiLiteral())
+	if (Either.AsAnsiLiteral() == Rhs.Either.AsAnsiLiteral())
 	{
 		return true;
 	}
 
-	if (A.bLiteralIsWide)
+	if (bLiteralIsWide)
 	{
-		return B.bLiteralIsWide ? FPlatformString::Stricmp(A.Either.AsWideLiteral(), B.Either.AsWideLiteral()) == 0
-								: FPlatformString::Stricmp(A.Either.AsWideLiteral(), B.Either.AsAnsiLiteral()) == 0;
+		return Rhs.bLiteralIsWide ? FPlatformString::Stricmp(Either.AsWideLiteral(), Rhs.Either.AsWideLiteral()) == 0
+								: FPlatformString::Stricmp(Either.AsWideLiteral(), Rhs.Either.AsAnsiLiteral()) == 0;
 	}
 	else
 	{
-		return B.bLiteralIsWide ? FPlatformString::Stricmp(A.Either.AsAnsiLiteral(), B.Either.AsWideLiteral()) == 0
-								: FPlatformString::Stricmp(A.Either.AsAnsiLiteral(), B.Either.AsAnsiLiteral()) == 0;	
+		return Rhs.bLiteralIsWide ? FPlatformString::Stricmp(Either.AsAnsiLiteral(), Rhs.Either.AsWideLiteral()) == 0
+								: FPlatformString::Stricmp(Either.AsAnsiLiteral(), Rhs.Either.AsAnsiLiteral()) == 0;	
 	}
 }
 

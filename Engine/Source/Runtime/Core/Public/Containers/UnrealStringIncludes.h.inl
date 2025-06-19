@@ -20,6 +20,7 @@
 #include "CoreTypes.h"
 #include "Misc/VarArgs.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/IsArithmetic.h"
 #include "Templates/IsArray.h"

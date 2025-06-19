@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
+#include "Misc/UEOps.h"
 
 
 /**
@@ -538,13 +539,39 @@ public:
 		: Object(nullptr)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState) const
+	bool UEOpEquals(FIntrusiveUnsetOptionalState) const
 	{
 		return !IsValid();
 	}
 	/////////////////////////////////////////////////
 	// End - intrusive TOptional<TSharedRef> state //
 	/////////////////////////////////////////////////
+
+	template <typename OtherType>
+	[[nodiscard]] bool UEOpEquals(const TSharedRef<OtherType, Mode>& Rhs) const
+	{
+		return this->Object == &Rhs.Get();
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] bool UEOpEquals(const TSharedPtr<OtherType, Mode>& Rhs) const
+	{
+		// This comparison against null is maintained as existing behavior, but isn't consistent with TWeakPtr comparison.
+		OtherType* RhsPtr = Rhs.Get();
+		return RhsPtr && RhsPtr == this->Object;
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] bool UEOpEquals(const TWeakPtr<OtherType, Mode>& Rhs) const
+	{
+		return this->Object == Rhs.Pin().Get();
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] bool UEOpLessThan(const TSharedRef<OtherType, Mode>& Rhs) const
+	{
+		return this->Object < &Rhs.Get();
+	}
 
 private:
 	template<class OtherType>
@@ -1128,15 +1155,38 @@ public:
 		: Object((ObjectType*)-1)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState) const
+	bool UEOpEquals(FIntrusiveUnsetOptionalState) const
 	{
 		return Object == (ObjectType*)-1;
 	}
 	/////////////////////////////////////////////////
 	// End - intrusive TOptional<TSharedPtr> state //
 	/////////////////////////////////////////////////
-private:
 
+	template <typename OtherType>
+	[[nodiscard]] inline bool UEOpEquals(const TSharedPtr<OtherType, Mode>& Rhs) const
+	{
+		return this->Object == Rhs.Get();
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] UE_REWRITE bool UEOpEquals(const TWeakPtr<OtherType, Mode>& Rhs) const
+	{
+		return this->Object == Rhs.Pin().Get();
+	}
+
+	[[nodiscard]] UE_REWRITE bool UEOpEquals(TYPE_OF_NULLPTR) const
+	{
+		return !this->Object;
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] inline bool UEOpLessThan(const TSharedPtr<OtherType, Mode>& Rhs) const
+	{
+		return this->Object < Rhs.Get();
+	}
+
+private:
 	/**
 	 * Constructs a shared pointer from a weak pointer, allowing you to access the object (if it
 	 * hasn't expired yet.)  Remember, if there are no more shared references to the object, the
@@ -1519,15 +1569,32 @@ public:
 		: Object((ObjectType*)-1)
 	{
 	}
-	bool operator==(FIntrusiveUnsetOptionalState) const
+	bool UEOpEquals(FIntrusiveUnsetOptionalState) const
 	{
 		return Object == (ObjectType*)-1;
 	}
 	///////////////////////////////////////////////
 	// End - intrusive TOptional<TWeakPtr> state //
 	///////////////////////////////////////////////
+
+	template <typename OtherType>
+	[[nodiscard]] inline bool UEOpEquals(const TWeakPtr<OtherType, Mode>& Rhs) const
+	{
+		return this->Pin().Get() == Rhs.Pin().Get();
+	}
+
+	[[nodiscard]] UE_REWRITE bool UEOpEquals(TYPE_OF_NULLPTR) const
+	{
+		return !this->IsValid();
+	}
+
+	template <typename OtherType>
+	[[nodiscard]] inline bool UEOpLessThan(const TWeakPtr<OtherType, Mode>& Rhs) const
+	{
+		return this->Pin().Get() < Rhs.Pin().Get();
+	}
+
 private:
-	
 	// We declare ourselves as a friend (templated using OtherType) so we can access members as needed
     template< class OtherType, ESPMode OtherMode > friend class TWeakPtr;
 
@@ -1535,7 +1602,6 @@ private:
     template< class OtherType, ESPMode OtherMode > friend class TSharedPtr;
 
 private:
-
 	/** The object we have a weak reference to.  Can be nullptr.  Also, it's important to note that because
 	    this is a weak reference, the object this pointer points to may have already been destroyed. */
 	ObjectType* Object;
@@ -1809,462 +1875,6 @@ private:
 	    with ourselves.  Note this is declared mutable only so that UpdateWeakReferenceInternal() can update it. */
 	mutable TWeakPtr< ObjectType, Mode > WeakThis;	
 };
-
-
-/**
- * Global equality operator for TSharedRef
- *
- * @return  True if the two shared references are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return &( InSharedRefA.Get() ) == &( InSharedRefB.Get() );
-}
-
-
-/**
- * Global less than operator for TSharedRef
- *
- * @return  True if InSharedRefA is less than InSharedRefB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator<( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return &( InSharedRefA.Get() ) < &( InSharedRefB.Get() );
-}
-
-
-/**
- * Global greater than operator for TSharedRef
- *
- * @return  True if InSharedRefA is greater than InSharedRefB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator>( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return &( InSharedRefA.Get() ) > &( InSharedRefB.Get() );
-}
-
-
-/**
- * Global less than or equal to operator for TSharedRef
- *
- * @return  True if InSharedRefA is less than or equal to InSharedRefB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator<=( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return &( InSharedRefA.Get() ) <= &( InSharedRefB.Get() );
-}
-
-
-/**
- * Global greater than or equal to operator for TSharedRef
- *
- * @return  True if InSharedRefA is greater than or equal to InSharedRefB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator>=( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return &( InSharedRefA.Get() ) >= &( InSharedRefB.Get() );
-}
-
-
-/**
- * Global inequality operator for TSharedRef
- *
- * @return  True if the two shared references are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return &( InSharedRefA.Get() ) != &( InSharedRefB.Get() );
-}
-
-
-/**
- * Global equality operator for TSharedPtr
- *
- * @return  True if the two shared pointers are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrA.Get() == InSharedPtrB.Get();
-}
-
-
-/**
- * Global less than operator for TSharedPtr
- *
- * @return  True if InSharedPtrA is less than InSharedPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator<( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrA.Get() < InSharedPtrB.Get();
-}
-
-
-/**
- * Global greater than operator for TSharedPtr
- *
- * @return  True if InSharedPtrA is greater than InSharedPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator>( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrA.Get() > InSharedPtrB.Get();
-}
-
-
-/**
- * Global less than or equal to operator for TSharedPtr
- *
- * @return  True if InSharedPtrA is less than or equal to InSharedPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator<=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrA.Get() <= InSharedPtrB.Get();
-}
-
-
-/**
- * Global greater than or equal to operator for TSharedPtr
- *
- * @return  True if InSharedPtrA is greater than or equal to InSharedPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator>=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrA.Get() >= InSharedPtrB.Get();
-}
-
-
-/**
- * Global equality operator for TSharedPtr
- *
- * @return  True if the shared pointer is null
- */
-template< class ObjectTypeA, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TYPE_OF_NULLPTR )
-{
-	return !InSharedPtrA.IsValid();
-}
-
-
-/**
- * Global equality operator for TSharedPtr
- *
- * @return  True if the shared pointer is null
- */
-template< class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TYPE_OF_NULLPTR, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return !InSharedPtrB.IsValid();
-}
-
-
-/**
- * Global inequality operator for TSharedPtr
- *
- * @return  True if the two shared pointers are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrA.Get() != InSharedPtrB.Get();
-}
-
-
-/**
- * Global inequality operator for TSharedPtr
- *
- * @return  True if the shared pointer is not null
- */
-template< class ObjectTypeA, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TYPE_OF_NULLPTR )
-{
-	return InSharedPtrA.IsValid();
-}
-
-
-/**
- * Global inequality operator for TSharedPtr
- *
- * @return  True if the shared pointer is not null
- */
-template< class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TYPE_OF_NULLPTR, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InSharedPtrB.IsValid();
-}
-
-
-/**
- * Tests to see if a TSharedRef is "equal" to a TSharedPtr (both are valid and refer to the same object)
- *
- * @return  True if the shared reference and shared pointer are "equal"
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedRef< ObjectTypeA, Mode > const& InSharedRef, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtr )
-{
-	return InSharedPtr.IsValid() && InSharedPtr.Get() == &( InSharedRef.Get() );
-}
-
-
-/**
- * Tests to see if a TSharedRef is not "equal" to a TSharedPtr (shared pointer is invalid, or both refer to different objects)
- *
- * @return  True if the shared reference and shared pointer are not "equal"
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedRef< ObjectTypeA, Mode > const& InSharedRef, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtr )
-{
-	return !InSharedPtr.IsValid() || ( InSharedPtr.Get() != &( InSharedRef.Get() ) );
-}
-
-
-/**
- * Tests to see if a TSharedRef is "equal" to a TSharedPtr (both are valid and refer to the same object) (reverse)
- *
- * @return  True if the shared reference and shared pointer are "equal"
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedPtr< ObjectTypeB, Mode > const& InSharedPtr, TSharedRef< ObjectTypeA, Mode > const& InSharedRef )
-{
-	return InSharedRef == InSharedPtr;
-}
-
-
-/**
- * Tests to see if a TSharedRef is not "equal" to a TSharedPtr (shared pointer is invalid, or both refer to different objects) (reverse)
- *
- * @return  True if the shared reference and shared pointer are not "equal"
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedPtr< ObjectTypeB, Mode > const& InSharedPtr, TSharedRef< ObjectTypeA, Mode > const& InSharedRef )
-{
-	return InSharedRef != InSharedPtr;
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the two weak pointers are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrA.Pin().Get() == InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global less than operator for TWeakPtr
- *
- * @return  True if InWeakPtrA is less than InWeakPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator<( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrA.Pin().Get() < InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global greater than operator for TWeakPtr
- *
- * @return  True if InWeakPtrA is greater than InWeakPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator>( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrA.Pin().Get() > InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global less than or equal to operator for TWeakPtr
- *
- * @return  True if InWeakPtrA is less than or equal to InWeakPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator<=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrA.Pin().Get() <= InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global greater than or equal to operator for TWeakPtr
- *
- * @return  True if InWeakPtrA is greater than or equal to InWeakPtrB
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator>=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrA.Pin().Get() >= InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ref are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return InWeakPtrA.Pin().Get() == &InSharedRefB.Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ptr are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InWeakPtrA.Pin().Get() == InSharedPtrB.Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ref are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return &InSharedRefA.Get() == InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ptr are equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InSharedPtrA.Get() == InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer is null
- */
-template< class ObjectTypeA, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TYPE_OF_NULLPTR )
-{
-	return !InWeakPtrA.IsValid();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer is null
- */
-template< class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator==( TYPE_OF_NULLPTR, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return !InWeakPtrB.IsValid();
-}
-
-
-/**
- * Global inequality operator for TWeakPtr
- *
- * @return  True if the two weak pointers are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrA.Pin().Get() != InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ref are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TSharedRef< ObjectTypeB, Mode > const& InSharedRefB )
-{
-	return InWeakPtrA.Pin().Get() != &InSharedRefB.Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ptr are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TSharedPtr< ObjectTypeB, Mode > const& InSharedPtrB )
-{
-	return InWeakPtrA.Pin().Get() != InSharedPtrB.Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ref are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedRef< ObjectTypeA, Mode > const& InSharedRefA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return &InSharedRefA.Get() != InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global equality operator for TWeakPtr
- *
- * @return  True if the weak pointer and the shared ptr are not equal
- */
-template< class ObjectTypeA, class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TSharedPtr< ObjectTypeA, Mode > const& InSharedPtrA, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InSharedPtrA.Get() != InWeakPtrB.Pin().Get();
-}
-
-
-/**
- * Global inequality operator for TWeakPtr
- *
- * @return  True if the weak pointer is not null
- */
-template< class ObjectTypeA, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TWeakPtr< ObjectTypeA, Mode > const& InWeakPtrA, TYPE_OF_NULLPTR )
-{
-	return InWeakPtrA.IsValid();
-}
-
-
-/**
- * Global inequality operator for TWeakPtr
- *
- * @return  True if the weak pointer is not null
- */
-template< class ObjectTypeB, ESPMode Mode >
-[[nodiscard]] FORCEINLINE bool operator!=( TYPE_OF_NULLPTR, TWeakPtr< ObjectTypeB, Mode > const& InWeakPtrB )
-{
-	return InWeakPtrB.IsValid();
-}
 
 
 /**

@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/UEOps.h"
 #include "Templates/RefCounting.h"
 #include "Templates/Requires.h"
 #include "Templates/SharedPointer.h"
@@ -144,6 +145,12 @@ public:
 		return DisplayStringPtr;
 	}
 
+	template <typename OtherObjectType>
+	[[nodiscard]] bool UEOpEquals(const TDisplayStringPtrBase<OtherObjectType>& Rhs) const
+	{
+		return DisplayStringPtr == Rhs.DisplayStringPtr;
+	}
+
 protected:
 	[[nodiscard]] FString& GetDisplayString() const
 	{
@@ -280,54 +287,6 @@ public:
 };
 
 } // namespace UE::Text::Private
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator==(const UE::Text::Private::TDisplayStringRef<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringRef<ObjectTypeB>& B)
-{
-	return &A.Get() == &B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator==(const UE::Text::Private::TDisplayStringRef<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringPtr<ObjectTypeB>& B)
-{
-	return &A.Get() == B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator==(const UE::Text::Private::TDisplayStringPtr<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringRef<ObjectTypeB>& B)
-{
-	return A.Get() == &B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator==(const UE::Text::Private::TDisplayStringPtr<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringPtr<ObjectTypeB>& B)
-{
-	return A.Get() == B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator!=(const UE::Text::Private::TDisplayStringRef<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringRef<ObjectTypeB>& B)
-{
-	return &A.Get() != &B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator!=(const UE::Text::Private::TDisplayStringRef<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringPtr<ObjectTypeB>& B)
-{
-	return &A.Get() != B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator!=(const UE::Text::Private::TDisplayStringPtr<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringRef<ObjectTypeB>& B)
-{
-	return A.Get() != &B.Get();
-}
-
-template <typename ObjectTypeA, typename ObjectTypeB>
-[[nodiscard]] bool operator!=(const UE::Text::Private::TDisplayStringPtr<ObjectTypeA>& A, const UE::Text::Private::TDisplayStringPtr<ObjectTypeB>& B)
-{
-	return A.Get() != B.Get();
-}
 
 template <typename ObjectType>
 [[nodiscard]] uint32 GetTypeHash(const UE::Text::Private::TDisplayStringRef<ObjectType>& A)

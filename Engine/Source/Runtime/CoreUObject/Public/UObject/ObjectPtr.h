@@ -3,12 +3,13 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/UEOps.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/IsTObjectPtr.h"
+#include "Templates/NonNullPointer.h"
 #include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/ObjectHandle.h"
 #include "UObject/UObjectGlobals.h"
-#include "Templates/NonNullPointer.h"
 
 #include <type_traits>
 
@@ -166,8 +167,10 @@ public:
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator==(FObjectPtr Other) const { return (Handle == Other.Handle); }
-	[[nodiscard]] FORCEINLINE bool operator!=(FObjectPtr Other) const { return (Handle != Other.Handle); }
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(FObjectPtr Other) const
+	{
+		return (Handle == Other.Handle);
+	}
 
 	UE_OBJPTR_DEPRECATED(5.0, "Use of ToTObjectPtr is unsafe and is deprecated.")
 	[[nodiscard]] FORCEINLINE TObjectPtr<UObject>& ToTObjectPtr();
@@ -608,7 +611,7 @@ public:
 		typename U,
 		typename Base = std::common_type_t<T*, U*>
 	>
-	[[nodiscard]] FORCEINLINE bool operator==(const TObjectPtr<U>& Other) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(const TObjectPtr<U>& Other) const
 	{
 #if UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
 		// Do a NULL test first before comparing the underlying handles, in case either side is
@@ -626,7 +629,7 @@ public:
 	}
 
 	// Equality/Inequality comparisons against nullptr
-	[[nodiscard]] FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(TYPE_OF_NULLPTR) const
 	{
 		return ObjectPtr_Private::IsObjectPtrNull<T>(ObjectPtr);
 	}
@@ -636,18 +639,10 @@ public:
 		typename U,
 		typename = decltype(ObjectPtr_Private::IsObjectPtrEqual(std::declval<const TObjectPtr<T>&>(), std::declval<const U&>()))
 	>
-	[[nodiscard]] FORCEINLINE bool operator==(const U& Other) const
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(const U& Other) const
 	{
 		return ObjectPtr_Private::IsObjectPtrEqual(*this, Other);
 	}
-
-#if __cplusplus < 202002L
-	template <typename U>
-	[[nodiscard]] FORCEINLINE auto operator!=(const U& Other) const -> decltype(!(*this == Other))
-	{
-		return !(*this == Other);
-	}
-#endif
 
 	// @TODO: OBJPTR: There is a risk that the FObjectPtr is storing a reference to the wrong type.  This could
 	//			happen if data was serialized at a time when a pointer field was declared to be of type A, but then the declaration
@@ -949,28 +944,6 @@ FORCEINLINE void operator<<(FStructuredArchiveSlot Slot, TObjectPtr<T>& InObject
 {
 	ObjectPtr_Private::Friend::SerializePtrStructured(Slot, InObjectPtr);
 }
-
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-// Equality/Inequality comparisons against another type that can be implicitly converted to the pointer type kept in a TObjectPtr
-template <
-	typename T,
-	typename U,
-	decltype(ObjectPtr_Private::IsObjectPtrEqual(std::declval<const TObjectPtr<T>&>(), std::declval<const U&>()))* = nullptr
->
-[[nodiscard]] FORCEINLINE bool operator==(const U& Other, const TObjectPtr<T>& Ptr)
-{
-	return ObjectPtr_Private::IsObjectPtrEqual(Ptr, Other);
-}
-template <
-	typename T,
-	typename U,
-	decltype(ObjectPtr_Private::IsObjectPtrEqual(std::declval<const TObjectPtr<T>&>(), std::declval<const U&>()))* = nullptr
->
-[[nodiscard]] FORCEINLINE bool operator!=(const U& Other, const TObjectPtr<T>& Ptr)
-{
-	return !ObjectPtr_Private::IsObjectPtrEqual(Ptr, Other);
-}
-#endif
 
 template <typename T>
 TPrivateObjectPtr<T> MakeObjectPtrUnsafe(const UObject* Obj);

@@ -246,15 +246,10 @@ struct FTextRange
 
 	}
 
-	inline bool operator==(const FTextRange& Other) const
+	inline bool UEOpEquals(const FTextRange& Other) const
 	{
 		return BeginIndex == Other.BeginIndex
 			&& EndIndex == Other.EndIndex;
-	}
-
-	FORCEINLINE bool operator!=(const FTextRange& Other) const
-	{
-		return !(*this == Other);
 	}
 
 	friend inline uint32 GetTypeHash(const FTextRange& Key)
