@@ -418,7 +418,7 @@ void BuildMetalShaderOutput(
 
 	bool bUseMetalShaderConverter = false;
 #if UE_METAL_USE_METAL_SHADER_CONVERTER
-	bUseMetalShaderConverter = ShaderInput.Target.GetPlatform() == EShaderPlatform::SP_METAL_SM6 && bBindlessEnabled;
+	bUseMetalShaderConverter = bBindlessEnabled;
 #endif
 	
 	// Packed Uniform Buffers
@@ -1097,7 +1097,7 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 
 
 #if UE_METAL_USE_METAL_SHADER_CONVERTER
-	if (Input.IsBindlessEnabled() && Input.ShaderFormat == NAME_SF_METAL_SM6)
+	if (Input.IsBindlessEnabled())
 	{
 		FMetalCompileShaderMSC::DoCompileMetalShader(Input, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
 	}

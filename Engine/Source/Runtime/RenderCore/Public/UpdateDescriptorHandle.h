@@ -29,7 +29,7 @@ public:
     
     static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
     {
-		return IsMetalSM6Platform(Parameters.Platform);;
+		return IsMetalPlatform(Parameters.Platform) && FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform);
     }
     
     static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

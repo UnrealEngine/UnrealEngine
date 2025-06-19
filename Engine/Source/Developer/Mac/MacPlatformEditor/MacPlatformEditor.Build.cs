@@ -16,7 +16,6 @@ public class MacPlatformEditor : ModuleRules
 				"MainFrame",
 				"Slate",
 				"SlateCore",
-				
 				"PropertyEditor",
 				"SharedSettingsWidgets",
 				"SourceControl",
@@ -25,6 +24,7 @@ public class MacPlatformEditor : ModuleRules
 				"TargetPlatform",
 				"MaterialShaderQualitySettings",
 				"RenderCore",
+				"SettingsEditor"
 			}
 		);
 

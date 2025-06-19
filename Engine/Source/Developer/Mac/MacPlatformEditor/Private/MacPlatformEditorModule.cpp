@@ -10,6 +10,7 @@
 #include "UObject/Class.h"
 #include "PropertyEditorModule.h"
 #include "XcodeProjectSettingsDetailsCustomization.h"
+#include "MacTargetSettingsCustomization.h"
 
 #define LOCTEXT_NAMESPACE "MacPlatformEditorModule"
 
@@ -44,6 +45,11 @@ class FMacPlatformEditorModule
                 "XcodeProjectSettings",
                 FOnGetDetailCustomizationInstance::CreateStatic(&FXcodeProjectSettingsDetailsCustomization::MakeInstance)
             );
+			
+			PropertyModule.RegisterCustomClassLayout(
+				"MacTargetSettings",
+				FOnGetDetailCustomizationInstance::CreateStatic(&FMacTargetSettingsCustomization::MakeInstance)
+			);
 		}
 	}
 

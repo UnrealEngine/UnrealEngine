@@ -180,8 +180,11 @@ public:
 
 		check(ShaderFormatName == NAME_SF_METAL_ES3_1_IOS || ShaderFormatName == NAME_SF_METAL_SM5_IOS || ShaderFormatName == NAME_SF_METAL_ES3_1_TVOS || ShaderFormatName == NAME_SF_METAL_SM5_TVOS || ShaderFormatName == NAME_SF_METAL_SM5 || ShaderFormatName == NAME_SF_METAL_SM6 || ShaderFormatName == NAME_SF_METAL_SIM || ShaderFormatName == NAME_SF_METAL_ES3_1);
 
-		// SM6 needs a lower limit of shaders per library as the packing process takes a significant amount of RAM
-		if(ShaderFormatName == NAME_SF_METAL_SM6)
+		// Bindless needs a lower limit of shaders per library as the packing process takes a significant amount of RAM
+		const EShaderPlatform Platform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(ShaderFormatName);
+		if(FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform)
+		   && UE::ShaderCompiler::GetBindlessConfiguration(Platform) != ERHIBindlessConfiguration::Disabled
+		   && ShouldGenerateShaderSymbolsInfo(ShaderFormatName))
 		{
 			NumShadersPerLibrary = 1000;
 		}

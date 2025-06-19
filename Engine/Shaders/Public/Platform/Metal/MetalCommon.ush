@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Metal shaders
-#pragma message("UESHADERMETADATA_VERSION 99D4B0D2-064D-4B5C-9292-57A1ED268BB9")
+#pragma message("UESHADERMETADATA_VERSION 80E79B41-0792-4136-8D8E-BB1BA48C008D")
 
 #if VERTEXSHADER && HULLSHADER
 #ifndef TESSELLATIONSHADER
@@ -81,6 +81,12 @@
 	#define SubpassFetchR_5() (0.0)
 #endif //IOS && PIXELSHADER
 
+#if PLATFORM_SUPPORTS_BINDLESS
+	#define GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+	#define GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+	#define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[Index]
+#endif
+
 #if METAL_SM6_PROFILE == 1
     #define COMPILER_SUPPORTS_ULONG_TYPES 1
     #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS 1
@@ -111,13 +117,8 @@
 		}
 
     #endif
-    
-    #if PLATFORM_SUPPORTS_BINDLESS
-        #define GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
-        #define GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
-        #define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[Index]
-    #endif
 #endif
+
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS_TIER0
     #define MESH_SHADER_TRIANGLE_ATTRIBUTES(InThreadsX) [numthreads(InThreadsX, 1, 1)][outputtopology("triangle")]

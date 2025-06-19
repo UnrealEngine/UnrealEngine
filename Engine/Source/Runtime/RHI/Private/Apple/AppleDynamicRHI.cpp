@@ -166,7 +166,11 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 		// The Feature Level is known after creating the RHI
 		FString FeatureLevelName;
 		GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelName);
-		FApp::SetGraphicsRHI(FString::Printf(TEXT("Metal (%s)"), *FeatureLevelName));
+		FString BindlessStatus = TEXT(" ");
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		BindlessStatus = GRHIGlobals.bSupportsBindless ? TEXT(" Bindless ") : TEXT(" Bindful ");
+#endif
+		FApp::SetGraphicsRHI(FString::Printf(TEXT("Metal%s(%s)"), *BindlessStatus, *FeatureLevelName));
 	}
 
 	return DynamicRHI;
