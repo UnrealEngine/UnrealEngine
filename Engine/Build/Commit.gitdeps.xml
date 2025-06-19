@@ -41948,6 +41948,7 @@
     <File Name="Engine/Content/Editor/Slate/Starship/DeviceManager/Reboot.svg" Hash="f4524e50bd7aa1cbf1ab591935776c756d5b512b" />
     <File Name="Engine/Content/Editor/Slate/Starship/DeviceManager/TVOS_usb_128x.png" Hash="9ee1c35c69360915172760f01cffbb9c96005c3f" />
     <File Name="Engine/Content/Editor/Slate/Starship/DeviceManager/TVOS_wifi_128x.png" Hash="3846791178afe30c2ccb70c7e63e0ff7f3b78c06" />
+    <File Name="Engine/Content/Editor/Slate/Starship/EditorViewport/Layer2DSnap.png" Hash="67fe60273f24992ee928a891e44c4df13b29f6ec" />
     <File Name="Engine/Content/Editor/Slate/Starship/EditorViewport/LocalTransformsLocalSpace_16.svg" Hash="9ff1318f92fbda4dbf2e71b50de8f6375f800d35" />
     <File Name="Engine/Content/Editor/Slate/Starship/EditorViewport/RestoreCoordinateSpace_16.svg" Hash="2bab2e436078b80dc6b97d99ed97320a8e705f4d" />
     <File Name="Engine/Content/Editor/Slate/Starship/EditorViewport/ToolBarLeftGroup.png" Hash="7b046305fe021e28a572f293d47ca186c68e6d86" />
@@ -145561,6 +145562,7 @@
     <Blob Hash="67fd0ac709785ba8c61cb83324da3bf3931a956d" Size="11429266" PackHash="d7837f49498e8ebc545d907adeb62293e18df909" PackOffset="8" />
     <Blob Hash="67fdf42d325e1790d7841221a0912f925c19df55" Size="3152" PackHash="e19b566904fadf9753489c8505027a671af1fc08" PackOffset="946615" />
     <Blob Hash="67fe0ce987aad3e0dd4a6b0e895a1d0ad26f108a" Size="197188" PackHash="9bc3d20f4d7083c9012e22df84f936bf979a551b" PackOffset="1860352" />
+    <Blob Hash="67fe60273f24992ee928a891e44c4df13b29f6ec" Size="478" PackHash="55fd55e82fd5d20a3c11aba419afd578c6296ba5" PackOffset="8" />
     <Blob Hash="67ff3173a71f45eff1a27ba802a7bbd44743b20e" Size="9818" PackHash="cec25230f9369bd59433980d2a4c3a9d991af449" PackOffset="676739" />
     <Blob Hash="67ff8bbf6f395b262c6323d9f1bf9027c4938a60" Size="304558" PackHash="a1c92e53af936850a60cd08566403e2a8736eaa6" PackOffset="609934" />
     <Blob Hash="68006fc4260948f89da8ab8c29ee394381f10e16" Size="859" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="487283" />
@@ -192963,6 +192965,7 @@
     <Pack Hash="55f077d134e80a761c6c9f92073b54e0941e2452" Size="2097122" CompressedSize="377257" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="55f6ac1d59c50b6dc7c9129f3ad2d56b724b242c" Size="799264" CompressedSize="364819" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="55fbcdd7462acba96fd22e2eccd0780725669c38" Size="2097133" CompressedSize="517382" RemotePath="UnrealEngine-30299535" />
+    <Pack Hash="55fd55e82fd5d20a3c11aba419afd578c6296ba5" Size="486" CompressedSize="512" RemotePath="UnrealEngine-43655915" />
     <Pack Hash="560542ebbf0c36b60f52ae1d93c36ff8ef30b58c" Size="3829466" CompressedSize="1028414" RemotePath="UnrealEngine-32232271" />
     <Pack Hash="560f054d778d33f91dd18679ec6230e9ee40187c" Size="119691" CompressedSize="33982" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="560ff1d74c48e8802bc1ea68aff97c385f66b277" Size="1947704" CompressedSize="350197" RemotePath="UnrealEngine-43557548" />
