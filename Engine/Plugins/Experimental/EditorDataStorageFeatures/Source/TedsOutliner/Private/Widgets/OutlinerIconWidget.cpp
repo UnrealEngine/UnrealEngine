@@ -72,7 +72,7 @@ namespace UE::OutlinerIconWidget::Local
 			return LOCTEXT("OverrideAddedTooltip", "This entity has been added.");
 
 		case EOverriddenState::AllOverridden:
-			return LOCTEXT("OverrideAddedTooltip", "This entity has all its properties overridden.");
+			return LOCTEXT("OverrideAllTooltip", "This entity has all its properties overridden.");
 
 		case EOverriddenState::HasOverrides:
 			return LOCTEXT("OverrideInsideTooltip", "At least one property or child has an override.");
