@@ -69,7 +69,10 @@ private:
 		uint16 StateIdx;
 	};
 
-	void CacheStateRecursive(TNotNull<const UStateTree*> InStateTree, TSharedPtr<FStateItem> InParentItem, const uint16 InStateIdx, TArray<FProcessedState>& OutProcessedStates);
+	void CacheStateRecursive(TNotNull<const FStateTreeTraceActiveStates::FAssetActiveStates*> InAssetActiveStates
+		, TSharedPtr<FStateItem> InParentItem
+		, const uint16 InStateIdx
+		, TArray<FProcessedState>& OutProcessedStates);
 
 	TAttribute<FStateTreeTraceActiveStates> AllActiveStates;
 };

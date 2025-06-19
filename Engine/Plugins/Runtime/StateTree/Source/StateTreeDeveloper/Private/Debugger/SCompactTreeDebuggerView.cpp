@@ -34,18 +34,19 @@ void SCompactTreeDebuggerView::CacheStatesInternal()
 		if (PerAssetActiveStates && PerAssetActiveStates->ActiveStates.Num() > 0)
 		{
 			TArray<FProcessedState> ProcessedStates;
-			CacheStateRecursive(StateTree, RootItem, PerAssetActiveStates->ActiveStates[0].Index, ProcessedStates);
+			CacheStateRecursive(PerAssetActiveStates, RootItem, PerAssetActiveStates->ActiveStates[0].Index, ProcessedStates);
 		}
 	}
 }
 
 void SCompactTreeDebuggerView::CacheStateRecursive(
-	const TNotNull<const UStateTree*> InStateTree
+	TNotNull<const FStateTreeTraceActiveStates::FAssetActiveStates*> InAssetActiveStates
 	, TSharedPtr<FStateItem> InParentItem
 	, const uint16 InStateIdx
 	, TArray<FProcessedState>& OutProcessedStates)
 {
-	const FProcessedState ProcessedState(InStateTree, InStateIdx);
+	TNotNull<const UStateTree*> StateTree = InAssetActiveStates->WeakStateTree.Get();
+	const FProcessedState ProcessedState(StateTree, InStateIdx);
 	if (OutProcessedStates.Contains(ProcessedState))
 	{
 		return;
@@ -53,20 +54,14 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 
 	OutProcessedStates.Add(ProcessedState);
 
-	const FCompactStateTreeState& State = InStateTree->GetStates()[InStateIdx];
+	const FCompactStateTreeState& State = StateTree->GetStates()[InStateIdx];
 	FString StringForDebug = State.Name.ToString();
 
-	const FStateTreeTraceActiveStates::FAssetActiveStates* AssetActiveStates = AllActiveStates.Get().PerAssetStates.FindByPredicate(
-		[StateTree = InStateTree](const FStateTreeTraceActiveStates::FAssetActiveStates& AssetActiveStates)
-		{
-			return AssetActiveStates.WeakStateTree == StateTree;
-		});
-	const bool bIsActiveState = AssetActiveStates != nullptr ? AssetActiveStates->ActiveStates.Contains(FStateTreeStateHandle(InStateIdx)) : false;
-
-	auto AddStateItem = [&InParentItem, State, InStateTree, InStateIdx](const TSharedRef<FStateItem>& StateItem, const bool bIsActiveState)
+	const bool bIsActiveState = InAssetActiveStates->ActiveStates.Contains(FStateTreeStateHandle(InStateIdx));
+	auto AddStateItem = [&InParentItem, State, StateTree, InStateIdx](const TSharedRef<FStateItem>& StateItem, const bool bIsActiveState)
 		{
 			StateItem->Desc = FText::FromName(State.Name);
-			StateItem->StateID = InStateTree->GetStateIdFromHandle(FStateTreeStateHandle(InStateIdx));
+			StateItem->StateID = StateTree->GetStateIdFromHandle(FStateTreeStateHandle(InStateIdx));
 			StateItem->TooltipText = FText::FromName(State.Name);
 			StateItem->bIsEnabled = State.bEnabled;
 			StateItem->CustomData.GetMutable<UE::StateTree::CompactTreeView::FStateItemDebuggerData>().bIsActive = bIsActiveState;
@@ -85,7 +80,7 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 		// Recurse to linked tree only for active states
 		if (bIsActiveState)
 		{
-			CacheStateRecursive(InStateTree, InParentItem, State.LinkedState.Index, OutProcessedStates);
+			CacheStateRecursive(InAssetActiveStates, InParentItem, State.LinkedState.Index, OutProcessedStates);
 		}
 	}
 	// Add external subtree
@@ -107,7 +102,7 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 				if (LinkedAssetActiveStates && LinkedAssetActiveStates->ActiveStates.Num() > 0)
 				{
 					TArray<FProcessedState> ProcessedStates;
-					CacheStateRecursive(State.LinkedAsset, InParentItem, LinkedAssetActiveStates->ActiveStates[0].Index, OutProcessedStates);
+					CacheStateRecursive(LinkedAssetActiveStates, InParentItem, LinkedAssetActiveStates->ActiveStates[0].Index, OutProcessedStates);
 				}
 			}
 		}
@@ -121,7 +116,7 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 		{
 			for (uint16 ChildIdx = State.ChildrenBegin; ChildIdx < State.ChildrenEnd; ChildIdx++)
 			{
-				CacheStateRecursive(InStateTree, InParentItem, ChildIdx, OutProcessedStates);
+				CacheStateRecursive(InAssetActiveStates, InParentItem, ChildIdx, OutProcessedStates);
 			}
 		}
 	}

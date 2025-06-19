@@ -670,13 +670,16 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs, const UStateTre
 		]
 	];
 	
-	// Auto-select session if there is only one available and that we are trac
+	// Auto-select session if there is only one available and that we are tracing
 	// Do that after creating all our widgets in case we receive a callback
-	TArray<FStateTreeDebugger::FTraceDescriptor> TraceDescriptors;
-	Debugger->GetLiveTraces(TraceDescriptors);
-	if (TraceDescriptors.Num() == 1 && bRecording)
+	if (bRecording)
 	{
-		Debugger->RequestSessionAnalysis(TraceDescriptors.Last());
+		TArray<FStateTreeDebugger::FTraceDescriptor> TraceDescriptors;
+		Debugger->GetLiveTraces(TraceDescriptors);
+		if (TraceDescriptors.Num() == 1)
+		{
+			Debugger->RequestSessionAnalysis(TraceDescriptors.Last());
+		}
 	}
 }
 

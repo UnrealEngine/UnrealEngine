@@ -174,6 +174,11 @@ bool FStateTreeDebuggerInstanceTrack::UpdateInternal()
 		// otherwise we build up to the last time the track was active.
 		InstanceLastActiveTime = Descriptor->IsInstanceActive() ? StaleTime : Descriptor.Get()->Lifetime.GetUpperBoundValue();
 	}
+	else if (!Descriptor->IsInstanceActive())
+	{
+		// If the instance is no longer active we don't want to build data past that time
+		InstanceLastActiveTime = Descriptor.Get()->Lifetime.GetUpperBoundValue();
+	}
 
 	const bool bChanged = InstanceTrackHelper.Get().RebuildEventData(Debugger.GetAsset()
 		, Debugger.GetEventCollection(InstanceTrackHelper.Get().GetInstanceId())

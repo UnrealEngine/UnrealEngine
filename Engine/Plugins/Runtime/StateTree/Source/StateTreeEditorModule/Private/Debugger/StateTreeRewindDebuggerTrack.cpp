@@ -168,24 +168,30 @@ bool FRewindDebuggerTrack::UpdateInternal()
 			, FTraceFilter(InstanceTrackHelper.Get().GetInstanceId())
 			, LastTraceReadTime);
 
-		FStateTreeTraceActiveStates ActiveStates;
-		const bool bTimelineDataChanged = InstanceTrackHelper.Get().RebuildEventData(StateTree
-			, EventCollection
-			, RewindDebugger->GetRecordingDuration()
-			, RewindDebugger->GetScrubTime()
-			, &ActiveStates);
-
-		const bool bActivateStatesChanged = ActiveStates != InstanceTrackHelper.Get().GetActiveStates();
-		if (bActivateStatesChanged)
+		if (!FMath::IsNearlyEqual(LastUpdateScrubTime, RewindDebugger->GetScrubTime()))
 		{
-			InstanceTrackHelper.Get().SetActiveStates(ActiveStates);
-		}
+			const double InstanceLastActiveTime = Descriptor->IsInstanceActive() ? RewindDebugger->GetRecordingDuration() : Descriptor->Lifetime.GetUpperBoundValue();
+			LastUpdateScrubTime = RewindDebugger->GetScrubTime();
 
-		if (bTimelineDataChanged
-			|| bActivateStatesChanged)
-		{
-			DebugTreeView->Refresh();
-			return true;
+			FStateTreeTraceActiveStates ActiveStates;
+			const bool bTimelineDataChanged = InstanceTrackHelper.Get().RebuildEventData(StateTree
+				, EventCollection
+				, InstanceLastActiveTime
+				, RewindDebugger->GetScrubTime()
+				, &ActiveStates);
+
+			const bool bActivateStatesChanged = ActiveStates != InstanceTrackHelper.Get().GetActiveStates();
+			if (bActivateStatesChanged)
+			{
+				InstanceTrackHelper.Get().SetActiveStates(ActiveStates);
+			}
+
+			if (bTimelineDataChanged
+				|| bActivateStatesChanged)
+			{
+				DebugTreeView->Refresh();
+				return true;
+			}
 		}
 	}
 

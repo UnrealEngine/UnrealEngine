@@ -65,6 +65,9 @@ private:
 
 	/** Last time in the recording that we used to fetch events, and that we will use for the next read. */
 	double LastTraceReadTime = 0;
+
+	/** Last scrub time used to rebuild the event data. */
+	double LastUpdateScrubTime = 0;
 };
 
 } // UE::StateTreeDebugger
