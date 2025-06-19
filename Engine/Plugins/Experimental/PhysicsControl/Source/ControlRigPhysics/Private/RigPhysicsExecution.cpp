@@ -312,6 +312,9 @@ static void SetUpJointData(
 	JointData.LinearConstraint = ConstraintProfileProperties.LinearLimit;
 	JointData.ConeConstraint = ConstraintProfileProperties.ConeLimit;
 	JointData.TwistConstraint = ConstraintProfileProperties.TwistLimit;
+
+	JointData.LinearProjectionAmount = ConstraintProfileProperties.ProjectionLinearAlpha;
+	JointData.AngularProjectionAmount = ConstraintProfileProperties.ProjectionAngularAlpha;
 }
 
 //======================================================================================================================

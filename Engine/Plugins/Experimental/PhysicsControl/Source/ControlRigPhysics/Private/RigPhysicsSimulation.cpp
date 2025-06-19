@@ -1513,7 +1513,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 
 			// Calculate the target TM even if we're going to reset - it's likely useful for
 			// debugging (and this should be rare!)
-			Record.TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(
+			Record.FinalComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(
 				SolverSettings, SimSpaceTM);
 			if (Alpha < 0.999f)
 			{
@@ -1523,11 +1523,11 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 				// and position.
 				FTransform CurrentTM = Record.SourceComponentSpaceTM.ToTransform();
 				FQuat TargetQ = FQuat::Slerp(
-					CurrentTM.GetRotation(), Record.TargetComponentSpaceTM.GetRotation(), Alpha);
+					CurrentTM.GetRotation(), Record.FinalComponentSpaceTM.GetRotation(), Alpha);
 				FVector TargetT = FMath::Lerp(
-					CurrentTM.GetTranslation(), Record.TargetComponentSpaceTM.GetTranslation(), Alpha);
-				Record.TargetComponentSpaceTM.SetRotation(TargetQ);
-				Record.TargetComponentSpaceTM.SetTranslation(TargetT);
+					CurrentTM.GetTranslation(), Record.FinalComponentSpaceTM.GetTranslation(), Alpha);
+				Record.FinalComponentSpaceTM.SetRotation(TargetQ);
+				Record.FinalComponentSpaceTM.SetTranslation(TargetT);
 			}
 		}
 	}
@@ -1609,7 +1609,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 					// children), so that attached animation bones will follow physics, but we
 					// rely on our bodies being sorted so we work out from the leaf nodes so as
 					// not to disturb previously set bodies.
-					Hierarchy->SetGlobalTransform(Record.TargetElementKey, Record.TargetComponentSpaceTM, false, true);
+					Hierarchy->SetGlobalTransform(Record.TargetElementKey, Record.FinalComponentSpaceTM, false, true);
 				}
 			}
 		}

@@ -80,6 +80,28 @@ struct FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsJointData JointData;
 };
 
+// Gets the joint for a physics joint component
+USTRUCT(meta = (DisplayName = "Get Physics Joint Properties"))
+struct FRigUnit_HierarchyGetJointData : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetJointData()
+	{
+		PhysicsJointComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsJointComponentKey.Name = FRigPhysicsJointComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey;
+
+	UPROPERTY(meta = (Output))
+	FRigPhysicsJointData JointData;
+};
+
 // Sets the joint drive for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Drive Properties", Varying))
 struct FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
@@ -102,6 +124,27 @@ struct FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
 	FRigPhysicsDriveData DriveData;
 };
 
+// Gets the joint drive for a physics joint component
+USTRUCT(meta = (DisplayName = "Get Physics Joint Drive Properties"))
+struct FRigUnit_HierarchyGetJointDriveData : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetJointDriveData()
+	{
+		PhysicsJointComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsJointComponentKey.Name = FRigPhysicsJointComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsJointComponentKey;
+
+	UPROPERTY(meta = (Output))
+	FRigPhysicsDriveData DriveData;
+};
 
 // Sets the joint drive for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Drive Use Skeletal Animation", Varying))
@@ -126,8 +169,9 @@ struct FRigUnit_HierarchySetJointDriveUseSkeletalAnimation : public FRigUnit_Phy
 };
 
 
-// Helper to simplify creation of joint data
-USTRUCT(meta = (DisplayName = "Make Joint Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
+// Helper to simplify creation of joint data for a typical articulation (i.e. locked linear motion,
+// but with an angular limit)
+USTRUCT(meta = (DisplayName = "Make Articulation Joint Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
 struct FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
@@ -153,7 +197,8 @@ struct FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsBase
 	FRigPhysicsJointData JointData;
 };
 
-// Helper to simplify creation of articulation drive data
+// Helper to simplify creation of drive data for a typical articulation (i.e. no linear drive, but
+// with an angular drive)
 USTRUCT(meta = (DisplayName = "Make Articulation Drive Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
 struct FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsBase
 {

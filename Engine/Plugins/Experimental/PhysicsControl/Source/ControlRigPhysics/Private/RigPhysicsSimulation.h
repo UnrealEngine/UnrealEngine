@@ -71,7 +71,7 @@ struct FRigBodyRecord
 
 	// The final/simulated TM is stored before writing it into the output, so we can avoid
 	// corrupting the output if anything is bad and we need to reset.
-	FTransform TargetComponentSpaceTM;
+	FTransform FinalComponentSpaceTM;
 
 	// These are updated for all records in UpdatePrePhysics. The times/validity are determined by
 	// the CurrentDeltaTime, PrevDeltaTime and update counters in the simulation itself.

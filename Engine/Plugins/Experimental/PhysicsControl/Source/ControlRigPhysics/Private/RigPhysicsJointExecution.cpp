@@ -68,6 +68,21 @@ FRigUnit_HierarchySetJointData_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchyGetJointData_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		JointData = Component->JointData;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetJointDriveData_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -79,6 +94,21 @@ FRigUnit_HierarchySetJointDriveData_Execute()
 		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
 	{
 		Component->DriveData = DriveData;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetJointDriveData_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		DriveData = Component->DriveData;
 	}
 }
 
