@@ -12,7 +12,7 @@ void FBootTestLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchPr
 {
 	// note: Windowed option is here mostly as an example of adding UI items for a particular profile - your tests may not need it
 
-	auto IsVisible = [this]()
+	auto IsVisible = [this]() // this always outlives the ProfileTreeData
 	{
 		return IsTestActive();
 	};

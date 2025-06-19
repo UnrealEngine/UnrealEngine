@@ -1062,7 +1062,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		}
 
 		// run
-		if (InProfile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && Profile->GetAutomatedTests().Num() == 0)
+		if (InProfile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch && InProfile->GetAutomatedTests().Num() == 0)
 		{
 			UATCommand += TEXT(" -run ");
 
@@ -1130,9 +1130,9 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTests( const ILauncherProfi
 {
 	FString UATCommand;
 
-	if (Profile->GetAutomatedTests().Num() > 0)
+	if (InProfile->GetAutomatedTests().Num() > 0)
 	{
-		TArray<ILauncherProfileAutomatedTestRef> PrioritizedAutomatedTests = Profile->GetAutomatedTests();
+		TArray<ILauncherProfileAutomatedTestRef> PrioritizedAutomatedTests = InProfile->GetAutomatedTests();
 		PrioritizedAutomatedTests.Sort([]( const ILauncherProfileAutomatedTestRef& A, const ILauncherProfileAutomatedTestRef& B)
 		{
 			return A->GetPriority() < B->GetPriority();
@@ -1231,16 +1231,13 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	}
 
 	// final extra command line parameters
-	if (InAutomatedTest->GetAdditionalCommandLine().IsEmpty())
-	{
-		FString AdditionalCommandLine = InAutomatedTest->GetAdditionalCommandLine();
-		LauncherProfileManager->OnPostProcessAutomatedTestCommandLine().Broadcast(InAutomatedTest, InProfile, AdditionalCommandLine);
+	FString AdditionalCommandLine = InAutomatedTest->GetAdditionalCommandLine();
+	LauncherProfileManager->OnPostProcessAutomatedTestCommandLine().Broadcast(InAutomatedTest, InProfile, AdditionalCommandLine);
 
-		if (!AdditionalCommandLine.IsEmpty())
-		{
-			AutomatedTestCommand += TEXT(" ");
-			AutomatedTestCommand += AdditionalCommandLine;
-		}
+	if (!AdditionalCommandLine.IsEmpty())
+	{
+		AutomatedTestCommand += TEXT(" ");
+		AutomatedTestCommand += AdditionalCommandLine;
 	}
 
 	return AutomatedTestCommand;

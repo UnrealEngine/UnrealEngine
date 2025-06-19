@@ -93,7 +93,7 @@ public:
 		Writer.WriteValue(TEXT("Tests"),                 Tests);
 		Writer.WriteValue(TEXT("AdditionalCommandLine"), AdditionalCommandLine);
 		Writer.WriteValue(TEXT("Enabled"),               bEnabled);
-		Writer.WriteValue(TEXT("Priority"),              FString::FromInt(Priority));
+		Writer.WriteValue(TEXT("Priority"),              Priority);
 		Writer.WriteObjectEnd();
 	}
 
