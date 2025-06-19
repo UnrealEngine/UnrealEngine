@@ -8,8 +8,16 @@
 #include "DataLinkNode.h"
 #include "DataLinkPinReference.h"
 #include "DataLinkSink.h"
+#include "HAL/IConsoleManager.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Class.h"
+
+namespace UE::DataLink::Private
+{
+	static TAutoConsoleVariable<bool> CVarDataLinkDebugNodeData(TEXT("DataLink.PrintNodeData")
+		, /*DefaultValue*/false
+		, TEXT("Prints the input and output data structs for each node executed."));
+}
 
 TSharedPtr<FDataLinkExecutor> FDataLinkExecutor::Create(FDataLinkExecutorArguments&& InArgs)
 {
@@ -391,6 +399,22 @@ bool FDataLinkExecutor::ProcessFinishedNode(const UDataLinkNode* InNode)
 	{
 		return false;
 	}
+
+#if !NO_LOGGING
+	if (UE::DataLink::Private::CVarDataLinkDebugNodeData.GetValueOnGameThread())
+	{
+		UE_LOG(LogDataLink, Log, TEXT("[%.*s] Node %s Finished Execution."
+			"\n-------------------------------------------------------------"
+			"\nINPUT PINS:\n%s"
+			"\n-------------------------------------------------------------"
+			"\nOUTPUT PINS:\n%s"
+			"\n-------------------------------------------------------------")
+			, GetContextName().Len(), GetContextName().GetData()
+			, *InNode->GetName()
+			, *NodeInstance->GetInputDataViewer().ToDebugString()
+			, *NodeInstance->GetOutputDataViewer().ToDebugString());
+	}
+#endif
 
 	NodeInstance->Status = EDataLinkNodeStatus::Finished;
 	return true;

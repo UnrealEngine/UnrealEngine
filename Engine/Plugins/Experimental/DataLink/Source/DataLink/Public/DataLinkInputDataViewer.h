@@ -4,12 +4,17 @@
 
 #include "StructUtils/StructView.h"
 
+#define UE_API DATALINK_API
+
 struct FDataLinkInputDataEntry
 {
 	bool operator==(FName InInputName) const
 	{
 		return Name == InInputName;
 	}
+
+	/** Converts the input data to a string for debugging purposes */
+	FString ToDebugString() const;
 
 	/** Name of the Input Data */
 	FName Name;
@@ -27,7 +32,7 @@ class FDataLinkInputDataViewer
 public:
 	explicit FDataLinkInputDataViewer(TConstArrayView<FDataLinkPin> InInputPins);
 
-	DATALINK_API FConstStructView Find(FName InInputName) const;
+	UE_API FConstStructView Find(FName InInputName) const;
 
 	int32 Num() const
 	{
@@ -42,6 +47,9 @@ public:
 
 	TConstArrayView<FDataLinkInputDataEntry> GetDataEntries() const;
 
+	/** Converts the output data to a string for debugging purposes */
+	UE_API FString ToDebugString() const;
+	
 private:
 	bool HasInvalidDataEntry() const;
 
@@ -49,3 +57,5 @@ private:
 
 	TArray<FDataLinkInputDataEntry> DataEntries;
 };
+
+#undef UE_API

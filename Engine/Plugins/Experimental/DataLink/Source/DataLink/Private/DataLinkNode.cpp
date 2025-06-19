@@ -19,6 +19,11 @@ void UDataLinkNode::Execute(FDataLinkExecutor& InExecutor) const
 }
 
 #if WITH_EDITOR
+void UDataLinkNode::FixupNode()
+{
+	OnFixupNode();
+}
+
 void UDataLinkNode::BuildMetadata(FDataLinkNodeMetadata& OutMetadata) const
 {
 	OutMetadata

@@ -7,6 +7,8 @@
 #include "UObject/Object.h"
 #include "DataLinkNode.generated.h"
 
+#define UE_API DATALINK_API
+
 class FDataLinkExecutor;
 struct FDataLinkPinBuilder;
 
@@ -46,19 +48,29 @@ public:
 	}
 
 #if WITH_EDITOR
-	DATALINK_API void BuildMetadata(FDataLinkNodeMetadata& OutMetadata) const;
+	/** Called when the node has been compiled to fix data to be valid to use at runtime */
+	UE_API void FixupNode();
+	UE_API void BuildMetadata(FDataLinkNodeMetadata& OutMetadata) const;
 #endif
 
-	DATALINK_API void BuildPins(TArray<FDataLinkPin>& OutInputPins, TArray<FDataLinkPin>& OutOutputPins) const;
+	UE_API void BuildPins(TArray<FDataLinkPin>& OutInputPins, TArray<FDataLinkPin>& OutOutputPins) const;
 
 protected:
 #if WITH_EDITOR
+	virtual void OnFixupNode()
+	{
+	}
+
 	/** Call to retrieve the metadata for this node */
-	virtual void OnBuildMetadata(FDataLinkNodeMetadata& Metadata) const {}
+	virtual void OnBuildMetadata(FDataLinkNodeMetadata& Metadata) const
+	{
+	}
 #endif
 
 	/** Call to setup the pins required by this node */
-	virtual void OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBuilder& Outputs) const {}
+	virtual void OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBuilder& Outputs) const
+	{
+	}
 
 	/**
 	 * Execution logic of the node
@@ -82,3 +94,5 @@ private:
 	UPROPERTY()
 	TArray<FDataLinkPin> OutputPins;
 };
+
+#undef UE_API

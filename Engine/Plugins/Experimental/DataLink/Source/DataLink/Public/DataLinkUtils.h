@@ -73,6 +73,9 @@ namespace UE::DataLink
 	 * @param OutInputData the input data to update
 	 */
 	UE_API void SetInputData(UDataLinkGraph* InGraph, TArray<FDataLinkInputData>& OutInputData);
+
+	/** Converts the given struct data view to a debug string */
+	UE_API FString StructViewToDebugString(FConstStructView InDataView);
 }
 
 #undef UE_API

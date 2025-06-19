@@ -2,6 +2,12 @@
 
 #include "DataLinkInputDataViewer.h"
 #include "DataLinkPin.h"
+#include "DataLinkUtils.h"
+
+FString FDataLinkInputDataEntry::ToDebugString() const
+{
+	return Name.ToString() + TEXT(" : ") + UE::DataLink::StructViewToDebugString(DataView);
+}
 
 FDataLinkInputDataViewer::FDataLinkInputDataViewer(TConstArrayView<FDataLinkPin> InInputPins)
 {
@@ -27,6 +33,15 @@ FConstStructView FDataLinkInputDataViewer::Find(FName InInputName) const
 TConstArrayView<FDataLinkInputDataEntry> FDataLinkInputDataViewer::GetDataEntries() const
 {
 	return DataEntries;
+}
+
+FString FDataLinkInputDataViewer::ToDebugString() const
+{
+	return FString::JoinBy(DataEntries, TEXT("\n"),
+		[](const FDataLinkInputDataEntry& InDataEntry)
+		{
+			return InDataEntry.ToDebugString();
+		});
 }
 
 bool FDataLinkInputDataViewer::HasInvalidDataEntry() const

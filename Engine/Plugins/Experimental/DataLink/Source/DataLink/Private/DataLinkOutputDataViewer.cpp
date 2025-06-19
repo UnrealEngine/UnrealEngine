@@ -2,6 +2,7 @@
 
 #include "DataLinkOutputDataViewer.h"
 #include "DataLinkPin.h"
+#include "DataLinkUtils.h"
 
 FStructView FDataLinkOutputDataEntry::GetDataView(const UScriptStruct* InDesiredStruct) const
 {
@@ -10,6 +11,11 @@ FStructView FDataLinkOutputDataEntry::GetDataView(const UScriptStruct* InDesired
 		OutputData.InitializeAs(InDesiredStruct);
 	}
 	return FStructView(OutputData);
+}
+
+FString FDataLinkOutputDataEntry::ToDebugString() const
+{
+	return Name.ToString() + TEXT(" : ") + UE::DataLink::StructViewToDebugString(OutputData);
 }
 
 FDataLinkOutputDataViewer::FDataLinkOutputDataViewer(TConstArrayView<FDataLinkPin> InOutputPins)
@@ -31,4 +37,13 @@ FStructView FDataLinkOutputDataViewer::Find(FName InOutputName, const UScriptStr
 		return FoundEntry->GetDataView(InDesiredStruct);	
 	}
 	return FStructView();
+}
+
+FString FDataLinkOutputDataViewer::ToDebugString() const
+{
+	return FString::JoinBy(DataEntries, TEXT("\n"),
+		[](const FDataLinkOutputDataEntry& InDataEntry)
+		{
+			return InDataEntry.ToDebugString();
+		});
 }

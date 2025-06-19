@@ -46,6 +46,11 @@ void UDataLinkEdGraph::BeginDestroy()
 	OnGraphCompiledHandle.Reset();
 }
 
+bool UDataLinkEdGraph::IsEditorOnly() const
+{
+	return true;
+}
+
 void UDataLinkEdGraph::DirtyGraph()
 {
 	// ChangeId could be regenerated every time graph is dirtied,

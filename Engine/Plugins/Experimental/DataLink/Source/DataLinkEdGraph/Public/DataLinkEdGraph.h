@@ -27,6 +27,7 @@ public:
 
 	//~ Begin UObject
 	DATALINKEDGRAPH_API virtual void BeginDestroy() override;
+	DATALINKEDGRAPH_API virtual bool IsEditorOnly() const override;
 	//~ End UObject
 
 	DATALINKEDGRAPH_API void DirtyGraph();

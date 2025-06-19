@@ -200,4 +200,17 @@ void SetInputData(UDataLinkGraph* InGraph, TArray<FDataLinkInputData>& OutInputD
 		});
 }
 
+FString StructViewToDebugString(FConstStructView InDataView)
+{
+	if (!InDataView.IsValid())
+	{
+		return FString();
+	}
+
+	FString DebugString;
+	constexpr int32 PortFlags = PPF_PropertyWindow | PPF_BlueprintDebugView;
+	InDataView.GetScriptStruct()->ExportText(DebugString, InDataView.GetMemory(), /*Defaults*/nullptr, /*OwnerObject*/nullptr, PortFlags, /*ExportRootScope*/nullptr);
+	return DebugString;
+}
+
 } // UE::DataLink

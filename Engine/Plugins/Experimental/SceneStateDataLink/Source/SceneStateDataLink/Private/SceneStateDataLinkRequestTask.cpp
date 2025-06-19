@@ -6,6 +6,7 @@
 #include "DataLinkGraph.h"
 #include "DataLinkUtils.h"
 #include "Misc/ScopeExit.h"
+#include "SceneStateDataLinkLog.h"
 #include "SceneStateExecutionContext.h"
 #include "Tasks/SceneStateTaskExecutionContext.h"
 
@@ -72,6 +73,7 @@ void FSceneStateDataLinkRequestTask::OnExecutionFinished(const FDataLinkExecutor
 	UE::SceneState::FResolvePropertyResult Result;
 	if (!UE::SceneState::ResolveProperty(*ExecutionContext, Instance->OutputTarget, Result))
 	{
+		UE_LOG(LogSceneStateDataLink, Warning, TEXT("[%s] Data Link Request Task failed. Output Target could not be resolved."), *ExecutionContext->GetExecutionContextName());
 		return;
 	}
 
@@ -82,6 +84,10 @@ void FSceneStateDataLinkRequestTask::OnExecutionFinished(const FDataLinkExecutor
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Result.ResolvedReference->SourceLeafProperty);
 	if (!StructProperty || !StructProperty->Struct || StructProperty->Struct != InOutputDataView.GetScriptStruct())
 	{
+		UE_LOG(LogSceneStateDataLink, Warning, TEXT("[%s] Data Link Request Task failed. Output Target struct ('%s') and Data Link Output struct ('%s') do not match!")
+			, *ExecutionContext->GetExecutionContextName()
+			, *GetNameSafe(StructProperty->Struct)
+			, *GetNameSafe(InOutputDataView.GetScriptStruct()));
 		return;
 	}
 

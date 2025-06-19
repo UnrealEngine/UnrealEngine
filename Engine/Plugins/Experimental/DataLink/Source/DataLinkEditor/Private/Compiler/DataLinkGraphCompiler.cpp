@@ -168,6 +168,7 @@ UDataLinkNode* FDataLinkGraphCompiler::CompileNode(UDataLinkNode* InTemplateNode
 		CompiledNode->OutputPins = MoveTemp(OutputPins);
 	}
 
+	CompiledNode->FixupNode();
 	return CompiledNode;
 }
 

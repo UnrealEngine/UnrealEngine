@@ -2,6 +2,7 @@
 
 #include "Nodes/DataLinkConstant.h"
 #include "DataLinkExecutor.h"
+#include "DataLinkLog.h"
 #include "DataLinkNames.h"
 #include "DataLinkNodeInstance.h"
 #include "DataLinkNodeMetadata.h"
@@ -13,6 +14,53 @@ void UDataLinkConstant::SetStruct(const UScriptStruct* InStructType)
 }
 
 #if WITH_EDITOR
+void UDataLinkConstant::OnFixupNode()
+{
+	Super::OnFixupNode();
+
+	if (!Instance.IsValid())
+	{
+		return;
+	}
+
+	// For Instanced Object properties, make sure the object is duplicated and under this node
+	auto InstanceObjectsFunc = [This=this](const FObjectProperty* InObjectProperty, void* InValueAddress)
+		{
+			if (!InObjectProperty || !InObjectProperty->HasAllPropertyFlags(CPF_InstancedReference))
+			{
+				return;
+			}
+
+			// Only consider objects that should be outered to this constant node by verifying that its current outer is also a constant node.
+			UObject* const TemplateObject = InObjectProperty->GetObjectPropertyValue(InValueAddress);
+			if (!TemplateObject || !TemplateObject->GetTypedOuter<UDataLinkConstant>())
+			{
+				return;
+			}
+
+			FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(TemplateObject, This);
+			Parameters.DestName = MakeUniqueObjectName(Parameters.DestOuter, Parameters.SourceObject->GetClass(), Parameters.SourceObject->GetFName());
+			Parameters.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
+			Parameters.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
+
+			UObject* InstanceObject = StaticDuplicateObjectEx(Parameters);
+			InObjectProperty->SetObjectPropertyValue(InValueAddress, InstanceObject);
+		};
+
+	Instance.GetScriptStruct()->Visit(Instance.GetMutableMemory(),
+		[&InstanceObjectsFunc](const FPropertyVisitorContext& InContext)->EPropertyVisitorControlFlow
+		{
+			if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InContext.Path.Top().Property))
+			{
+				InstanceObjectsFunc(ObjectProperty, InContext.Data.PropertyData);
+
+				// Do not iterate into object. Object properties that don't have a UObject parent are the only ones that could need fixing.
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			return EPropertyVisitorControlFlow::StepInto;
+		});
+}
+
 void UDataLinkConstant::OnBuildMetadata(FDataLinkNodeMetadata& Metadata) const
 {
 	Super::OnBuildMetadata(Metadata);
@@ -44,6 +92,28 @@ void UDataLinkConstant::OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBui
 
 EDataLinkExecutionReply UDataLinkConstant::OnExecute(FDataLinkExecutor& InExecutor) const
 {
-	InExecutor.SucceedNode(this, FConstStructView(Instance.GetScriptStruct(), Instance.GetMemory()));
+	if (!Instance.IsValid())
+	{
+		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLinkConstant failed. Instance is not valid")
+			, InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData());
+		return EDataLinkExecutionReply::Unhandled;
+	}
+
+	const FDataLinkNodeInstance& NodeInstance = InExecutor.GetNodeInstance(this);
+
+	const FDataLinkOutputDataViewer& OutputDataViewer = NodeInstance.GetOutputDataViewer();
+
+	const FStructView OutputDataView = OutputDataViewer.Find(UE::DataLink::OutputDefault, Instance.GetScriptStruct());
+	if (Instance.GetScriptStruct() != OutputDataView.GetScriptStruct())
+	{
+		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLinkConstant failed. %s does not match output struct %s")
+			, InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData()
+			, *GetNameSafe(Instance.GetScriptStruct())
+			, *GetNameSafe(OutputDataView.GetScriptStruct()));
+		return EDataLinkExecutionReply::Unhandled;
+	}
+
+	OutputDataView.GetScriptStruct()->CopyScriptStruct(OutputDataView.GetMemory(), Instance.GetMemory());
+	InExecutor.SucceedNode(this, OutputDataView);
 	return EDataLinkExecutionReply::Handled;
 }

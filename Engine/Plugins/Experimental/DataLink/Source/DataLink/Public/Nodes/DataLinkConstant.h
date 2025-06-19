@@ -18,6 +18,7 @@ public:
 protected:
 	//~ Begin UDataLinkNode
 #if WITH_EDITOR
+	DATALINK_API virtual void OnFixupNode() override;
 	DATALINK_API virtual void OnBuildMetadata(FDataLinkNodeMetadata& Metadata) const override;
 #endif
 	DATALINK_API virtual void OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBuilder& Outputs) const override;

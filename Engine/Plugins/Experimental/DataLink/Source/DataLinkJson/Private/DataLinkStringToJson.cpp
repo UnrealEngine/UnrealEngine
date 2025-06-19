@@ -3,6 +3,7 @@
 #include "DataLinkStringToJson.h"
 #include "DataLinkCoreTypes.h"
 #include "DataLinkExecutor.h"
+#include "DataLinkJsonLog.h"
 #include "DataLinkJsonNames.h"
 #include "DataLinkNames.h"
 #include "DataLinkNodeInstance.h"
@@ -45,6 +46,10 @@ EDataLinkExecutionReply UDataLinkStringToJson::OnExecute(FDataLinkExecutor& InEx
 
 	if (!OutputData.JsonObjectFromString(InputData.Value))
 	{
+		UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to create a JSON object from string %s")
+			, InExecutor.GetContextName().Len()
+			, InExecutor.GetContextName().GetData()
+			, *InputData.Value);
 		return EDataLinkExecutionReply::Unhandled;
 	}
 
