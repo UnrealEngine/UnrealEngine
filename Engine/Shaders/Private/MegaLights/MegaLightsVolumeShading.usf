@@ -104,9 +104,6 @@ void VolumeShadeLightSamplesCS(
 			Print(DebugContext, TEXT("TWS      : "));
 			Print(DebugContext, TranslatedWorldPosition, FontValue);
 			AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(0, 0, 1, 1));
-
-			Newline(DebugContext);
-			Print(DebugContext, TEXT("LightId   | Weight    | Lighting"), FontSilver);
 		}
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
@@ -171,10 +168,19 @@ void VolumeShadeLightSamplesCS(
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
+				Print(DebugContext, TEXT("Offset #0: "));
 				Print(DebugContext, StochasticTrilinearOffset0, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Offset #1: "));
 				Print(DebugContext, StochasticTrilinearOffset1, FontValue);
 			}
 #endif
+
+			if (DebugContext.bIsActive)
+			{
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("LightId   | Weight    | Lighting"), FontSilver);
+			}
 
 #if VOLUME_DOWNSAMPLE_FACTOR == 2
 			uint PackedLightSamples0[NUM_SAMPLES_PER_VOXEL_1D];

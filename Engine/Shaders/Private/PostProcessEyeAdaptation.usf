@@ -398,6 +398,7 @@ Texture3D TranslucencyLightingVolumeAmbientInner;
 Texture3D TranslucencyLightingVolumeAmbientOuter;
 Texture3D TranslucencyLightingVolumeDirectionalInner;
 Texture3D TranslucencyLightingVolumeDirectionalOuter;
+SamplerState TranslucencyLightingVolumeSampler;
 
 #include "TranslucencyVolumeCommon.ush"
 
