@@ -2322,7 +2322,7 @@ uint32 FSceneProxy::GetMemoryFootprint() const
 
 static FGuid AnimRuntimeId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
 
-FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, bool bAllowScaling)
+FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, const USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, bool bAllowScaling)
 : FSkinnedSceneProxy(MaterialAudit, FSkinnedMeshSceneProxyDesc(InComponent), InRenderData, bAllowScaling)
 {
 }

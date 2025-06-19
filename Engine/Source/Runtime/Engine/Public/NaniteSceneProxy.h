@@ -719,7 +719,7 @@ public:
 	
 	ENGINE_API FSkinnedSceneProxy(
 		const FMaterialAudit& MaterialAudit,
-		USkinnedMeshComponent* InComponent,
+		const USkinnedMeshComponent* InComponent,
 		FSkeletalMeshRenderData* InRenderData,
 		bool bAllowScaling = true
 	);
@@ -806,7 +806,7 @@ public:
 #if RHI_RAYTRACING
 	int32 GetFirstValidStaticRayTracingGeometryLODIndex() const;
 
-	virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, bool bUseStaticRayTracingGeometry, bool bWillCacheInstance, TArray<FMeshBatch>& OutMaterials) const;
+	ENGINE_API virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, bool bUseStaticRayTracingGeometry, bool bWillCacheInstance, TArray<FMeshBatch>& OutMaterials) const;
 
 	virtual bool HasRayTracingRepresentation() const override { return bHasRayTracingRepresentation; }
 	virtual bool IsRayTracingRelevant() const override { return true; }
