@@ -148,6 +148,8 @@ private:
 	
 	friend NAVMESH_API void duDebugDrawTrajectorySamples(struct duDebugDraw* dd, const dtNavLinkBuilder& linkBuilder, const dtReal* pa, const dtReal* pb,
 														 const dtNavLinkBuilder::Trajectory2D* trajectory, const dtReal* trajectoryDir);
+
+	friend NAVMESH_API void duDrawGroundSegment(struct duDebugDraw* dd, const dtNavLinkBuilder::GroundSegment& segment);
 	
 public:
 	// Loops through contours to store edge points in world coordinates.

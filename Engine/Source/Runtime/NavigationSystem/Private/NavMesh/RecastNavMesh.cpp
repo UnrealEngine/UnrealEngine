@@ -461,6 +461,7 @@ FRecastNavMeshTileGenerationDebug::FRecastNavMeshTileGenerationDebug()
 	bUseMaxTileCoordinate = false;
 	LinkGenerationDebugFlags = 0;
 	LinkGenerationSelectedEdge = -1;
+	LinkGenerationSelectedConfig = -1;
 }
 
 #if WITH_RECAST

@@ -3934,11 +3934,13 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 	
 	duDebugDraw* dd = nullptr;
 	int32 DebugEdge = -1;
+	int32 DebugConfig = -1;
 
 #if RECAST_INTERNAL_DEBUG_DATA
 	if (IsTileDebugActive() && (TileDebugSettings.LinkGenerationDebugFlags != 0))
 	{
 		DebugEdge = TileDebugSettings.LinkGenerationSelectedEdge;
+		DebugConfig = TileDebugSettings.LinkGenerationSelectedConfig;
 		dd = &BuildContext.InternalDebugData;
 	}
 	const uint16 DebugFlags = TileDebugSettings.LinkGenerationDebugFlags;
@@ -3998,34 +4000,44 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 		LogOnExit();
 		return DT_SUCCESS;	
 	}
+
+	const bool bAllEdges = DebugEdge == -1;
+	const bool bAllConfigs = DebugConfig == -1;
 	
-	if (DebugEdge == -1)
+	if (bAllEdges && bAllConfigs)
 	{
-		rcContext& context = BuildContext;
 		for (const dtNavLinkBuilderJumpConfig& jumpConfig : linkBuilderConfig.jumpConfigs)
 		{
 			if (jumpConfig.enabled)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RecastBuildLinks_JumpConfig);
-				linkBuilder.buildForAllEdges(context, linkBuilderConfig, jumpConfig);
+				linkBuilder.buildForAllEdges(BuildContext, linkBuilderConfig, jumpConfig);
 			}
 		}
 
 #if RECAST_INTERNAL_DEBUG_DATA
-		duDebugDrawNavLinkBuilder(dd, linkBuilder, DebugFlags, nullptr);
+		duDebugDrawNavLinkBuilder(dd, linkBuilder, DebugFlags, nullptr /*edgeSampler*/);
 	}
 	else
 	{
 		for (const dtNavLinkBuilderJumpConfig& jumpConfig : linkBuilderConfig.jumpConfigs)
 		{
-			if (jumpConfig.enabled)
+			if (jumpConfig.enabled && (bAllConfigs || jumpConfig.ConfigIndex == DebugConfig))
 			{
-				dtNavLinkBuilder::EdgeSampler sampler1;
-				linkBuilder.debugBuildEdge(linkBuilderConfig, DebugEdge, sampler1, jumpConfig);
-				duDebugDrawNavLinkBuilder(dd, linkBuilder, DebugFlags, &sampler1);
+				if (bAllEdges)
+				{
+					linkBuilder.buildForAllEdges(BuildContext, linkBuilderConfig, jumpConfig);
+					duDebugDrawNavLinkBuilder(dd, linkBuilder, DebugFlags, nullptr /*edgeSampler*/);
+				}
+				else
+				{
+					dtNavLinkBuilder::EdgeSampler sampler;
+					linkBuilder.debugBuildEdge(linkBuilderConfig, DebugEdge, sampler, jumpConfig);
+					duDebugDrawNavLinkBuilder(dd, linkBuilder, DebugFlags, &sampler);
+				}
 			}
 		}
-#endif // RECAST_INTERNAL_DEBUG_DATA		
+#endif // RECAST_INTERNAL_DEBUG_DATA
 	}
 
 	AddGeneratedLinks(OutGeneratedLinks, linkBuilderConfig, linkBuilder);

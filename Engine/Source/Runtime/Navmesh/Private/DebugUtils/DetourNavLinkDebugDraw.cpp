@@ -212,7 +212,7 @@ void duDebugDrawTrajectorySamples(duDebugDraw* dd, const dtNavLinkBuilder& linkB
 		else if (s.floorEnd)
 		{
 			dd->begin(DU_DRAW_POINTS, 5.0f);
-			dd->vertex(p[0], p[1]+s.ymin, p[2], duColor::cyan);
+			dd->vertex(p[0], p[1]+s.ymin, p[2], duColor::yellow);
 			dd->end();
 		}
 
@@ -441,6 +441,9 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 			dd->vertex(es->rigp[0]+es->az[0]*d, es->rigp[1]+es->az[1]*d, es->rigp[2]+es->az[2]*d, duColor::blue);
 			
 			dd->end();
+
+			const dtNavLinkBuilder::GroundSegment& startSeg = es->start;
+			const dtNavLinkBuilder::GroundSegment& endSeg = es->end;
 			
 			if (drawFlags & DRAW_TRAJECTORY)
 			{
@@ -452,169 +455,84 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 				
 				// Start segment.
 				dd->begin(DU_DRAW_LINES, 3.0f);
-				dd->vertex(es->start.p[0],es->start.p[1],es->start.p[2], col);
-				dd->vertex(es->start.q[0],es->start.q[1],es->start.q[2], col);
+				dd->vertex(startSeg.p[0],startSeg.p[1],startSeg.p[2], col);
+				dd->vertex(startSeg.q[0],startSeg.q[1],startSeg.q[2], col);
 				dd->end();
 				
 				dd->begin(DU_DRAW_LINES, 1.0f);
-				dd->vertex(es->start.p[0],es->start.p[1]-r,es->start.p[2], colb);
-				dd->vertex(es->start.p[0],es->start.p[1]+r,es->start.p[2], colb);
-				dd->vertex(es->start.p[0],es->start.p[1]+r,es->start.p[2], colb);
-				dd->vertex(es->start.q[0],es->start.q[1]+r,es->start.q[2], colb);
-				dd->vertex(es->start.q[0],es->start.q[1]+r,es->start.q[2], colb);
-				dd->vertex(es->start.q[0],es->start.q[1]-r,es->start.q[2], colb);
-				dd->vertex(es->start.q[0],es->start.q[1]-r,es->start.q[2], colb);
-				dd->vertex(es->start.p[0],es->start.p[1]-r,es->start.p[2], colb);
+				dd->vertex(startSeg.p[0],startSeg.p[1]-r,startSeg.p[2], colb);
+				dd->vertex(startSeg.p[0],startSeg.p[1]+r,startSeg.p[2], colb);
+				dd->vertex(startSeg.p[0],startSeg.p[1]+r,startSeg.p[2], colb);
+				dd->vertex(startSeg.q[0],startSeg.q[1]+r,startSeg.q[2], colb);
+				dd->vertex(startSeg.q[0],startSeg.q[1]+r,startSeg.q[2], colb);
+				dd->vertex(startSeg.q[0],startSeg.q[1]-r,startSeg.q[2], colb);
+				dd->vertex(startSeg.q[0],startSeg.q[1]-r,startSeg.q[2], colb);
+				dd->vertex(startSeg.p[0],startSeg.p[1]-r,startSeg.p[2], colb);
 				dd->end();
 				
 				// End segment.
 				dd->begin(DU_DRAW_LINES, 3.0f);
-				dd->vertex(es->end.p[0],es->end.p[1],es->end.p[2], col);
-				dd->vertex(es->end.q[0],es->end.q[1],es->end.q[2], col);
+				dd->vertex(endSeg.p[0],endSeg.p[1],endSeg.p[2], col);
+				dd->vertex(endSeg.q[0],endSeg.q[1],endSeg.q[2], col);
 				dd->end();
 				
 				dd->begin(DU_DRAW_LINES, 1.0f);
-				dd->vertex(es->end.p[0],es->end.p[1]-r,es->end.p[2], colb);
-				dd->vertex(es->end.p[0],es->end.p[1]+r,es->end.p[2], colb);
-				dd->vertex(es->end.p[0],es->end.p[1]+r,es->end.p[2], colb);
-				dd->vertex(es->end.q[0],es->end.q[1]+r,es->end.q[2], colb);
-				dd->vertex(es->end.q[0],es->end.q[1]+r,es->end.q[2], colb);
-				dd->vertex(es->end.q[0],es->end.q[1]-r,es->end.q[2], colb);
-				dd->vertex(es->end.q[0],es->end.q[1]-r,es->end.q[2], colb);
-				dd->vertex(es->end.p[0],es->end.p[1]-r,es->end.p[2], colb);
+				dd->vertex(endSeg.p[0],endSeg.p[1]-r,endSeg.p[2], colb);
+				dd->vertex(endSeg.p[0],endSeg.p[1]+r,endSeg.p[2], colb);
+				dd->vertex(endSeg.p[0],endSeg.p[1]+r,endSeg.p[2], colb);
+				dd->vertex(endSeg.q[0],endSeg.q[1]+r,endSeg.q[2], colb);
+				dd->vertex(endSeg.q[0],endSeg.q[1]+r,endSeg.q[2], colb);
+				dd->vertex(endSeg.q[0],endSeg.q[1]-r,endSeg.q[2], colb);
+				dd->vertex(endSeg.q[0],endSeg.q[1]-r,endSeg.q[2], colb);
+				dd->vertex(endSeg.p[0],endSeg.p[1]-r,endSeg.p[2], colb);
 				dd->end();
 		 
 				dd->begin(DU_DRAW_LINES, 4.0f);
-				UE::Detour::Private::drawTrajectory(dd, es->start.p, es->end.p, &es->trajectory, cola);
-				UE::Detour::Private::drawTrajectory(dd, es->start.q, es->end.q, &es->trajectory, cola);
+				UE::Detour::Private::drawTrajectory(dd, startSeg.p, endSeg.p, &es->trajectory, cola);
+				UE::Detour::Private::drawTrajectory(dd, startSeg.q, endSeg.q, &es->trajectory, cola);
 				dd->end();
 
 
 				dd->begin(DU_DRAW_POINTS, 8.0f);
-				dd->vertex(es->start.p[0],es->start.p[1],es->start.p[2], duDarkenCol(col));
-				dd->vertex(es->start.q[0],es->start.q[1],es->start.q[2], duDarkenCol(col));
-				dd->vertex(es->end.p[0],es->end.p[1],es->end.p[2], duDarkenCol(col));
-				dd->vertex(es->end.q[0],es->end.q[1],es->end.q[2], duDarkenCol(col));
+				dd->vertex(startSeg.p[0],startSeg.p[1],startSeg.p[2], duDarkenCol(col));
+				dd->vertex(startSeg.q[0],startSeg.q[1],startSeg.q[2], duDarkenCol(col));
+				dd->vertex(endSeg.p[0],endSeg.p[1],endSeg.p[2], duDarkenCol(col));
+				dd->vertex(endSeg.q[0],endSeg.q[1],endSeg.q[2], duDarkenCol(col));
 				dd->end();
 				
 				unsigned int colm = duColor::white;
 				dd->begin(DU_DRAW_POINTS, 3.0f);
-				dd->vertex(es->start.p[0],es->start.p[1],es->start.p[2], colm);
-				dd->vertex(es->start.q[0],es->start.q[1],es->start.q[2], colm);
-				dd->vertex(es->end.p[0],es->end.p[1],es->end.p[2], colm);
-				dd->vertex(es->end.q[0],es->end.q[1],es->end.q[2], colm);
+				dd->vertex(startSeg.p[0],startSeg.p[1],startSeg.p[2], colm);
+				dd->vertex(startSeg.q[0],startSeg.q[1],startSeg.q[2], colm);
+				dd->vertex(endSeg.p[0],endSeg.p[1],endSeg.p[2], colm);
+				dd->vertex(endSeg.q[0],endSeg.q[1],endSeg.q[2], colm);
 				dd->end();
 			}
 			
 			if (drawFlags & DRAW_LAND_SAMPLES)
 			{
-				if (es->start.ngsamples)
-				{
-					dd->begin(DU_DRAW_POINTS, 8.0f);
-					for (int i = 0; i < es->start.ngsamples; ++i)
-					{
-						const dtNavLinkBuilder::GroundSample* s = &es->start.gsamples[i];
-						const float u = (float)i/(float)(es->start.ngsamples-1);
-						dtReal spt[3], ept[3];
-						dtVlerp(spt, es->start.p, es->start.q, u);
-						dtVlerp(ept, es->start.p, es->start.q, u);
-						
-						unsigned int col = duColor::darkGrey;
-						dtReal off = 1;
-						if ((s->flags & dtNavLinkBuilder::HAS_GROUND) == 0)
-						{
-							off = 0;
-							col = duColor::orangeRed;
-						}
-						
-						spt[1] = s->height + off;
-						dd->vertex(spt, col);
-					}
-					dd->end();
-					
-					dd->begin(DU_DRAW_POINTS, 4.0f);
-					for (int i = 0; i < es->start.ngsamples; ++i)
-					{
-						const dtNavLinkBuilder::GroundSample* s = &es->start.gsamples[i];
-						const float u = (float)i/(float)(es->start.ngsamples-1);
-						dtReal spt[3], ept[3];
-						dtVlerp(spt, es->start.p, es->start.q,u);
-						dtVlerp(ept, es->start.p, es->start.q,u);
-						float off = 0;
-						if (s->flags & dtNavLinkBuilder::HAS_GROUND)
-						{
-							off = 1.f;
-						}
-						spt[1] = s->height + off;
-						dd->vertex(spt, duColor::green);
-					}
-					dd->end();
-					
-				}
-
-				if (es->end.ngsamples)
-				{
-					dd->begin(DU_DRAW_POINTS, 8.0f);
-					for (int i = 0; i < es->end.ngsamples; ++i)
-					{
-						const dtNavLinkBuilder::GroundSample* s = &es->end.gsamples[i];
-						const float u = (float)i/(float)(es->end.ngsamples-1);
-						dtReal spt[3], ept[3];
-						dtVlerp(spt, es->end.p, es->end.q, u);
-						dtVlerp(ept, es->end.p, es->end.q, u);
-						
-						unsigned int col = duColor::darkGrey;
-						float off = 1.f;
-						if ((s->flags & dtNavLinkBuilder::HAS_GROUND) == 0)
-						{
-							off = 0;
-							col = duColor::orangeRed;
-						}
-						
-						spt[1] = s->height + off;
-						dd->vertex(spt, col);
-					}
-					dd->end();
-					
-					dd->begin(DU_DRAW_POINTS, 4.0f);
-					for (int i = 0; i < es->end.ngsamples; ++i)
-					{
-						const dtNavLinkBuilder::GroundSample* s = &es->end.gsamples[i];
-						const float u = (float)i/(float)(es->end.ngsamples-1);
-						dtReal spt[3], ept[3];
-						dtVlerp(spt, es->end.p, es->end.q, u);
-						dtVlerp(ept, es->end.p, es->end.q, u);
-						
-						float off = 0;
-						if (s->flags & dtNavLinkBuilder::HAS_GROUND)
-						{
-							off = 1.f;
-						}
-						spt[1] = s->height + off;
-						dd->vertex(spt, duColor::green);
-					}
-					dd->end();
-				}
+				duDrawGroundSegment(dd, startSeg);
+				duDrawGroundSegment(dd, endSeg);
 			}
 
 			const bool drawCollisionSlices = drawFlags & DRAW_COLLISION_SLICES;
 			const bool drawCollisionSamples = drawFlags & DRAW_COLLISION_SAMPLES;
 			if (drawCollisionSlices || drawCollisionSamples)
 			{
-				if (es->start.ngsamples && es->start.ngsamples == es->end.ngsamples)
+				if (startSeg.ngsamples && startSeg.ngsamples == endSeg.ngsamples)
 				{
-					const int nsamples = es->start.ngsamples;
+					const int nsamples = startSeg.ngsamples;
 					for (int i = 0; i < nsamples; ++i)
 					{
-						const dtNavLinkBuilder::GroundSample* ssmp = &es->start.gsamples[i];
-						const dtNavLinkBuilder::GroundSample* esmp = &es->end.gsamples[i];
+						const dtNavLinkBuilder::GroundSample* ssmp = &startSeg.gsamples[i];
+						const dtNavLinkBuilder::GroundSample* esmp = &endSeg.gsamples[i];
 						if ((ssmp->flags & dtNavLinkBuilder::HAS_GROUND) == 0 || (esmp->flags & dtNavLinkBuilder::HAS_GROUND) == 0)
 							continue;
 						
 						const float u = (float)i/(float)(nsamples-1);
 						dtReal spt[3], ept[3];
-						dtVlerp(spt, es->start.p, es->start.q, u);
-						dtVlerp(ept, es->end.p, es->end.q, u);
+						dtVlerp(spt, startSeg.p, startSeg.q, u);
+						dtVlerp(ept, endSeg.p, endSeg.q, u);
 
 						if (drawCollisionSlices)
 						{
@@ -631,6 +549,40 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 					}
 				}
 			}
+		}
+	}
+}
+
+void duDrawGroundSegment(duDebugDraw* dd, const dtNavLinkBuilder::GroundSegment& segment)
+{
+	for (int i = 0; i < segment.ngsamples; ++i)
+	{
+		constexpr float pointSize = 4.f;
+
+		const dtNavLinkBuilder::GroundSample* s = &segment.gsamples[i];
+		
+		const float u = static_cast<float>(i) / static_cast<float>(segment.ngsamples - 1);
+		dtReal spt[3];
+		dtVlerp(spt, segment.p, segment.q, u);
+
+		if (s->flags & dtNavLinkBuilder::HAS_GROUND)
+		{
+			dd->begin(DU_DRAW_POINTS, pointSize);
+			dd->vertex(spt, duColor::lightGreen);
+			dd->vertex(spt[0], s->height, spt[2], duColor::green);
+			dd->end();
+
+			constexpr float lineWidth = 2.f;
+			dd->begin(DU_DRAW_LINES, lineWidth);
+			dd->vertex(spt, duColor::lightGreen);
+			dd->vertex(spt[0], s->height, spt[2], duColor::lightGreen);
+			dd->end();
+		}
+		else
+		{
+			dd->begin(DU_DRAW_POINTS, pointSize);
+			dd->vertex(spt, duColor::orangeRed);
+			dd->end();
 		}
 	}
 }

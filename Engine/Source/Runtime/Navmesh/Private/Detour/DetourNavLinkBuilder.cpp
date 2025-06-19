@@ -509,7 +509,7 @@ bool dtNavLinkBuilder::checkHeightfieldCollision(const dtReal x, const dtReal ym
 	return false;
 }
 
-// Returns true if none of the samples ymin, ymax collide with the heghtfield.
+// Returns true if none of the samples ymin, ymax collide with the heightfield.
 bool dtNavLinkBuilder::isTrajectoryClear(const dtReal* pa, const dtReal* pb, const Trajectory2D* trajectory, const dtReal* trajectoryDir) const
 {
 	dtReal start[3];

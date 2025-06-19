@@ -430,10 +430,14 @@ struct FRecastNavMeshTileGenerationDebug
 	UPROPERTY(EditAnywhere, Category = Debug, meta = (Bitmask, BitmaskEnum = "/Script/NavigationSystem.ELinkGenerationDebugFlags"))
 	uint16 LinkGenerationDebugFlags;
 
-	/** Using -1 as no selected edge. */
+	/** Using -1 as 'no edge selected'. */
 	UPROPERTY(EditAnywhere, Category = Debug, meta=(UIMin=-1, ClampMin=-1))
 	int32 LinkGenerationSelectedEdge;
 
+	/** Using -1 as 'no config selected'. */
+	UPROPERTY(EditAnywhere, Category = Debug, meta=(UIMin=-1, ClampMin=-1))
+	int32 LinkGenerationSelectedConfig;
+	
 	/** Indicates if the tile coordinate in parameter is within the tile coordinate selected to debug.
 	 *  Either equal to TileCoordinate or inside the rectangle formed by TileCoordinate and MaxTileCoordinate. */
 	NAVIGATIONSYSTEM_API bool IsWithinTileCoordinates(const int32 TileX, const int32 TileY) const;
