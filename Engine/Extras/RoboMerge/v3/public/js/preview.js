@@ -37,8 +37,8 @@ function controlPanelChanged()
     const showFiltered = document.getElementById('showFiltered');
     options.showFiltered = showFiltered.checked;
 
-    const noGroups = document.getElementById('noGroups');
-    options.noGroups = noGroups.checked;
+    const showGroups = document.getElementById('showGroups');
+    options.showGroups = showGroups.checked;
 
     const showOnlyForced = document.getElementById('showOnlyForced');
 	options.showOnlyForced = showOnlyForced.checked;
@@ -73,9 +73,9 @@ function populateControlPanel(bots, allBots)
 	showFiltered.checked = option.showFiltered;
 	showFiltered.addEventListener('change', controlPanelChanged);
 
-    let noGroups = document.getElementById('noGroups');
-	noGroups.checked = option.noGroups;
-	noGroups.addEventListener('change', controlPanelChanged);
+    let showGroups = document.getElementById('showGroups');
+	showGroups.checked = option.showGroups;
+	showGroups.addEventListener('change', controlPanelChanged);
     
     let showOnlyForced = document.getElementById('showOnlyForced');
 	showOnlyForced.checked = option.showOnlyForced;
@@ -107,10 +107,10 @@ function createUrlFromParameters(reload)
         args.push("showFiltered");
     }
 
-    const noGroups = document.getElementById('noGroups');
-    if (noGroups.checked)
+    const showGroups = document.getElementById('showGroups');
+    if (showGroups.checked)
     {
-        args.push("noGroups");
+        args.push("showGroups");
     }
 
     const showOnlyForced = document.getElementById('showOnlyForced');

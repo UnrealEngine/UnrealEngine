@@ -3,7 +3,7 @@
 class FlowOptions{
     showOnlyForced = false;
     showFiltered = false;
-    noGroups = false;
+    showGroups = false;
     hideDisconnected = false;
 }
 
@@ -35,7 +35,7 @@ function parseOptions(search) {
     
     options.showOnlyForced = !!search.match(/showOnlyForced/i);
     options.showFiltered = !!search.match(/showFiltered/i);
-    options.noGroups = !!search.match(/noGroups/i);
+    options.showGroups = !!search.match(/showGroups/i);
     options.hideDisconnected = !!search.match(/hideDisconnected/i);
 
     return options;

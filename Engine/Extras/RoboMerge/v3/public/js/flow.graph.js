@@ -64,7 +64,7 @@ class Graph {
             ? this.allBranches.filter(b => this.options.botsToShow.indexOf(b.bot) >= 0)
             : this.allBranches;
         this.findSharedNodes();
-        this.addNodesAndEdges(!this.options.noGroups);
+        this.addNodesAndEdges(this.options.showGroups);
 
         let title = 'All bots';
         if (this.options.botsToShow)
