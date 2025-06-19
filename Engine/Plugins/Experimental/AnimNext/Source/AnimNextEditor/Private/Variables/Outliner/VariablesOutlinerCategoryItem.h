@@ -1,21 +1,25 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "ISceneOutlinerTreeItem.h"
 
-class UAnimNextSharedVariablesEntry;
+class UAnimNextRigVMAsset;
 
 namespace UE::AnimNext::Editor
 {
 
-class IWorkspaceOutlinerItemDetails;
-
-struct FVariablesOutlinerDataInterfaceItem : ISceneOutlinerTreeItem
+struct FVariablesOutlinerCategoryItem : ISceneOutlinerTreeItem
 {
 	static const FSceneOutlinerTreeItemType Type;
 
-	FVariablesOutlinerDataInterfaceItem(UAnimNextSharedVariablesEntry* InEntry);
+	struct FItemData
+	{
+		UAnimNextRigVMAsset* InOwner;
+		FStringView InCategoryName;
+	};
+
+	FVariablesOutlinerCategoryItem(const FItemData& InItemData);
 
 	// Begin ISceneOutlinerTreeItem overrides
 	virtual bool IsValid() const override;
@@ -26,8 +30,15 @@ struct FVariablesOutlinerDataInterfaceItem : ISceneOutlinerTreeItem
 	virtual FString GetPackageName() const override;
 	// End ISceneOutlinerTreeItem overrides
 
-	// Ptr to the underlying entry
-	TWeakObjectPtr<UAnimNextSharedVariablesEntry> WeakEntry;
+	// Renames the item to the specified name
+	void Rename(const FText& InNewName) const;
+
+	// Validates the new item name
+	bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const;
+	
+	TWeakObjectPtr<UAnimNextRigVMAsset> WeakOwner;
+	FString CategoryName;
+	int32 SortValue = 0;
 };
 
 }

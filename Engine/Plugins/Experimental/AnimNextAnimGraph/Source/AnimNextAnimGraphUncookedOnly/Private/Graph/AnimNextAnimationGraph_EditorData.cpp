@@ -7,20 +7,15 @@
 #include "RigVMPythonUtils.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 #include "Compilation/AnimNextGetVariableCompileContext.h"
-#include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "Compilation/AnimNextProcessGraphCompileContext.h"
 #include "UncookedOnlyUtils.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Curves/CurveFloat.h"
-#include "Module/AnimNextModule.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Entries/AnimNextEventGraphEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Graph/AnimNextAnimationGraphSchema.h"
 #include "Graph/RigDecorator_AnimNextCppTrait.h"
-#include "Graph/RigUnit_AnimNextBeginExecution.h"
 #include "Graph/RigUnit_AnimNextShimRoot.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -35,7 +30,6 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
-#include "Variables/AnimNextProgrammaticVariable.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextAnimationGraph_EditorData"
 
@@ -598,7 +592,6 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 				FScopedCompileJob::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
 			}
 
-			UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(TempGraph));
 			TempGraph->SetFlags(RF_Transient);
 			AnimGraphs.Add(TempGraph);
 		}
@@ -746,7 +739,7 @@ bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRig
 	// Prevent users adding more than one animation graph
 	if(InClass == UAnimNextAnimationGraphEntry::StaticClass())
 	{
-		auto IsAnimNextGraphEntry = [](UAnimNextRigVMAssetEntry* InEntry)
+		auto IsAnimNextGraphEntry = [](const UAnimNextRigVMAssetEntry* InEntry)
 		{
 			if (InEntry)
 			{
@@ -875,6 +868,7 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 void UAnimNextAnimationGraph_EditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
 {
 	UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(this, OutExports);
+	UAnimNextRigVMAssetEditorData::GetAnimNextAssetRegistryTags(Context, OutExports);
 }
 
 #undef LOCTEXT_NAMESPACE

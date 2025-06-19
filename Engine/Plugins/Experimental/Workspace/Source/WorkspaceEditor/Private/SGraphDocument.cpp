@@ -13,7 +13,7 @@ namespace UE::Workspace
 void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InWorkspaceDocument)
 {
 	HostingAppPtr = InHostingApp;
-	EdGraph = InWorkspaceDocument.GetTypedObject<UEdGraph>();
+	EdGraph = InWorkspaceDocument.GetTypedObjectChecked<UEdGraph>();
 	Document = InWorkspaceDocument;
 
 	BindCommands();

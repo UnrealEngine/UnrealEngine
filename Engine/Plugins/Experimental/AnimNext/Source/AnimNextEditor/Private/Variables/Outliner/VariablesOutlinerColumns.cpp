@@ -2,7 +2,6 @@
 
 #include "VariablesOutlinerColumns.h"
 
-#include "AnimNextEditorModule.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "DetailLayoutBuilder.h"
 #include "EditorUtils.h"
@@ -19,9 +18,10 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Widgets/Images/SImage.h"
-#include "UObject/Package.h"
+#include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
+#include "Variables/AnimNextVariableSettings.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerColumns"
 
@@ -43,6 +43,7 @@ SHeaderRow::FColumn::FArguments FVariablesOutlinerTypeColumn::ConstructHeaderRow
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Center)
 		.VAlignCell(VAlign_Center)
+		.SortMode(EColumnSortMode::None)
 		[
 			SNew(SBox)
 			.WidthOverride(16.0f)
@@ -70,7 +71,7 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 		SNew(SBox)
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.IsEnabled(!TreeItem->WeakDataInterfaceEntry.IsValid() || !TreeItem->PropertyPath.IsPathToFieldEmpty())
+		.IsEnabled(!TreeItem->WeakSharedVariablesEntry.IsValid() || !TreeItem->PropertyPath.IsPathToFieldEmpty())
 		[
 			SNew(SPinTypeSelector, FGetPinTypeTree::CreateStatic(&Editor::FUtils::GetFilteredVariableTypeTree))
 			.TargetPinType_Lambda([WeakItem = TWeakPtr<ISceneOutlinerTreeItem>(Item)]()
@@ -104,7 +105,10 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 					if(ParamType.IsValid())
 					{
 						FScopedTransaction Transaction(LOCTEXT("SetTypeTransaction", "Set Variable Type"));
-						Variable->SetType(ParamType);
+
+						UncookedOnly::FUtils::SetVariableType(Cast<UAnimNextVariableEntry>(Variable), ParamType, true, true);
+						UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
+						Settings->SetLastVariableType(ParamType);
 					}
 				}
 			})
@@ -160,9 +164,9 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutlinerValue::HandleModified);
 			}
 		}
-		if(UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(InTreeItem.WeakDataInterfaceEntry.Get()))
+		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InTreeItem.WeakSharedVariablesEntry.Get()))
 		{
-			if(UAnimNextRigVMAssetEditorData* EditorData = DataInterfaceEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if(UAnimNextRigVMAssetEditorData* EditorData = SharedVariablesEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 			{
 				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutlinerValue::HandleModified);
 			}
@@ -175,6 +179,8 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 
 		BuildValueWidget();
 	}
+
+	bool bPropertySetGuard = false;
 
 	void BuildValueWidget()
 	{
@@ -194,6 +200,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 		FInstancedPropertyBag& PropertyBag = VariableEntry->GetMutablePropertyBag();
 		const FName ValueName = IAnimNextRigVMVariableInterface::ValueName;
 
+		TSharedRef<SHorizontalBox> ValueHBox = SNew(SHorizontalBox);
 		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(ValueName);
 		if (PropertyDesc != nullptr)
 		{
@@ -209,20 +216,115 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 				const TSharedPtr<ISinglePropertyView> SingleStructPropertyView = PropertyEditorModule.CreateSingleProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(PropertyBag), ValueName, SinglePropertyArgs);
 				if (SingleStructPropertyView.IsValid())
 				{
-					ValueWidget = SNew(SHorizontalBox)
-						+SHorizontalBox::Slot()
-						.FillWidth(1.0f)
+					ValueHBox->AddSlot()
+					.AutoWidth()
+					[
+						SNew(SBox)
+						.HAlign(HAlign_Left)
+						.Visibility_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> EVisibility
+						{
+							if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+							{
+								return Entry->GetBinding().IsValid() ? EVisibility::Collapsed : EVisibility::Visible;
+							}
+							return EVisibility::Collapsed;
+						})
 						[
-							SNew(SBox)
-							.HAlign(HAlign_Left)
+							SingleStructPropertyView.ToSharedRef()
+						]
+					];
+
+					const TSharedPtr<ISinglePropertyView> LocatorPropertyView = PropertyEditorModule.CreateSingleProperty(VariableEntry, GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Binding), SinglePropertyArgs);
+
+					LocatorPropertyView.Get()->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this, LocatorPropertyView, WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]()
+					{
+						if (bPropertySetGuard)
+						{
+							return;
+						}
+
+						TGuardValue<bool> Guard(bPropertySetGuard, true);						
+						if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+						{
+							Entry->BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
+						}
+
+						LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
+					}));
+					
+					ValueHBox->AddSlot()
+					.AutoWidth()
+					[
+						SNew(SBox)
+						.HAlign(HAlign_Left)
+						.Visibility_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> EVisibility
+						{
+							if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+							{
+								return Entry->GetBinding().IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+							}
+
+							return EVisibility::Collapsed;
+						})
+						[
+							VariableEntry ? LocatorPropertyView.ToSharedRef() : SNullWidget::NullWidget
+						]
+					];
+
+					ValueHBox->AddSlot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						[
+							SNew(SCheckBox)
+							.Style( &FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckBox"))
+							.Padding(FMargin(4.f, 2.f))
+							.IsChecked_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> ECheckBoxState
+							{
+								if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+								{
+									return Entry->GetBinding().IsValid() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+								}
+
+								return ECheckBoxState::Undetermined;
+							})
 							[
-								SingleStructPropertyView.ToSharedRef()
+								SNew(SImage)
+								.Image_Lambda([WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)]() -> const FSlateBrush*
+								{
+									if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+									{
+										return Entry->GetBinding().IsValid() ? FAppStyle::Get().GetBrush("Icons.Link") : FAppStyle::Get().GetBrush("Icons.Unlink");
+									}
+
+									return FAppStyle::GetBrush(TEXT("ClassIcon.Default"));
+								})
+								.ColorAndOpacity(FSlateColor::UseForeground())
 							]
-						];
+							.OnCheckStateChanged_Lambda([LocatorPropertyView, WeakEntry = TWeakObjectPtr<UAnimNextVariableEntry>(VariableEntry)](ECheckBoxState InState)
+							{
+								if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
+								{
+									if (InState == ECheckBoxState::Checked)
+									{
+										Entry->SetBindingType(FAnimNextUniversalObjectLocatorBindingData::StaticStruct(), true);
+										LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
+									}
+									else if (InState == ECheckBoxState::Unchecked)
+									{
+										Entry->SetBindingType(nullptr, true);
+										LocatorPropertyView->GetPropertyHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
+									}
+
+									Entry->BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
+								}
+							})
+					];
 				}
 			}
 		}
 
+		ValueWidget = ValueHBox;
 		WidgetContainer->SetContent(ValueWidget.ToSharedRef());
 	}
 
@@ -254,6 +356,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	void HandleModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
 	{
 		if( InType != EAnimNextEditorDataNotifType::VariableDefaultValueChanged &&
+			InType != EAnimNextEditorDataNotifType::VariableTypeChanged &&
 			InType != EAnimNextEditorDataNotifType::UndoRedo)
 		{
 			return;
@@ -266,8 +369,8 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 		}
 
 		UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(TreeItem->WeakEntry.Get());
-		UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(TreeItem->WeakDataInterfaceEntry.Get());
-		if(VariableEntry != InSubject && DataInterfaceEntry != InSubject)
+		const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(TreeItem->WeakSharedVariablesEntry.Get());
+		if(VariableEntry != InSubject && SharedVariablesEntry != InSubject)
 		{
 			return;
 		}
@@ -338,11 +441,12 @@ class SVariablesOutlinerAccessSpecifier : public SCompoundWidget, public FNotify
 		ChildSlot
 		[
 			SNew(SBox)
-			.IsEnabled(!InTreeItem.WeakDataInterfaceEntry.IsValid())
+			.IsEnabled(!InTreeItem.WeakSharedVariablesEntry.IsValid())
 			.WidthOverride(16.0f)
 			.HeightOverride(16.0f)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
+			.IsEnabled(this, &SVariablesOutlinerAccessSpecifier::IsButtonEnabled)
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
@@ -358,7 +462,7 @@ class SVariablesOutlinerAccessSpecifier : public SCompoundWidget, public FNotify
 		];
 	}
 
-	FReply OnClicked()
+	FReply OnClicked() const
 	{
 		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
 		if(!TreeItem.IsValid())
@@ -396,6 +500,26 @@ class SVariablesOutlinerAccessSpecifier : public SCompoundWidget, public FNotify
 			FAppStyle::GetBrush("Level.VisibleIcon16x") :
 			FAppStyle::GetBrush("Level.NotVisibleHighlightIcon16x");
 	}
+
+	bool IsButtonEnabled() const
+	{
+		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+		if(!TreeItem.IsValid())
+		{
+			return false;
+		}
+
+		if (UAnimNextVariableEntry* Entry = TreeItem->WeakEntry.Get())
+		{
+			if (UAnimNextRigVMAsset* OuterAsset = Entry->GetTypedOuter<UAnimNextRigVMAsset>())
+			{
+				// Disable toggling public/private for pure UAnimNextSharedVariables objects				
+				return ExactCast<UAnimNextSharedVariables>(OuterAsset) == nullptr;	
+			}
+		}
+		
+		return false;		
+	}	
 
 	FText GetTooltipText() const
 	{

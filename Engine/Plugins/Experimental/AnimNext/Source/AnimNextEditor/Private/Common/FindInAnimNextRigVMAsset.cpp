@@ -7,6 +7,7 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "GraphEditor.h"
+#include "IWorkspaceEditorModule.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "UncookedOnlyUtils.h"
 
@@ -63,13 +64,13 @@ void SFindInAnimNextRigVMAsset::MatchTokens(const TArray<FString>& Tokens)
 
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorToolkitPtr.Pin()))
 	{
-		TObjectPtr<UObject> FocusedDocument = WorkspaceEditor->GetFocussedDocument();
-		if (UEdGraph* Graph = Cast<UEdGraph>(FocusedDocument))
+		const Workspace::FWorkspaceDocument& FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument();
+		if (UEdGraph* Graph = FocusedDocument.GetTypedObject<UEdGraph>())
 		{
 			// If we just selected a plain graph, rely on default graph search
 			MatchTokensInGraph(Graph, Tokens);
 		}
-		else if (UAnimNextRigVMAsset* AnimNextRigVMAsset = Cast<UAnimNextRigVMAsset>(FocusedDocument))
+		else if (UAnimNextRigVMAsset* AnimNextRigVMAsset = FocusedDocument.GetTypedObject<UAnimNextRigVMAsset>())
 		{
 			// Note: This is where we search subgraphs in say a module
 			if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))

@@ -31,4 +31,6 @@ private:
 	GENERATED_BODY()
 
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	
+	mutable FWorkspaceOutlinerItemExports CachedExports;
 };

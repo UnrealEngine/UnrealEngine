@@ -6,7 +6,6 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
-#include "Styling/AppStyle.h"
 #include "GraphEditorSchemaActions.generated.h"
 
 #define UE_API ANIMNEXTEDITOR_API
@@ -48,7 +47,7 @@ struct FAnimNextSchemaAction_RigUnit : public FAnimNextSchemaAction
 
 	// FEdGraphSchemaAction Interface
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 private:
 	// The script struct for our rig unit
@@ -73,7 +72,7 @@ struct FAnimNextSchemaAction_DispatchFactory : public FAnimNextSchemaAction
 	
 	// FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 private:
 	// Notation for dispatch factory
@@ -99,7 +98,7 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 
 	// FEdGraphSchemaAction Interface
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 
@@ -123,7 +122,7 @@ struct FAnimNextSchemaAction_AddComment : public FAnimNextSchemaAction
 
 	// FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 	virtual const FSlateBrush* GetIconBrush() const override;
 };
@@ -142,7 +141,7 @@ struct FAnimNextSchemaAction_Function : public FAnimNextSchemaAction
 	
 	// FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) { return nullptr; }
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 private:
 	/** The public function definition we will spawn from [optional] */
@@ -156,6 +155,20 @@ private:
 	/** Holds the node type that this spawner will instantiate. */
 	UPROPERTY(Transient)
 	TSubclassOf<UEdGraphNode> NodeClass;
+};
+
+USTRUCT()
+struct FAnimNextSchemaAction_PromoteToVariable : public FAnimNextSchemaAction
+{
+	GENERATED_BODY()
+
+	FAnimNextSchemaAction_PromoteToVariable();
+
+	// FEdGraphSchemaAction Interface
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
+
+	virtual const FSlateBrush* GetIconBrush() const override;
 };
 
 #undef UE_API

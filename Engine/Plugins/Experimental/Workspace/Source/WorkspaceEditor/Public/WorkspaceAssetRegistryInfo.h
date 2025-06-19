@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StructUtils/InstancedStruct.h"
+#include "Styling/SlateBrush.h"
 #include "WorkspaceAssetRegistryInfo.generated.h"
 
 USTRUCT()
@@ -101,7 +102,7 @@ protected:
 public:
 	FName GetIdentifier() const
 	{
-		// Path needs atleast two segments to contain a valid identifier
+		// Path needs at least two segments to contain a valid identifier
 		if(Path.PathSegments.Num() > 1)
 		{
 			return Path.PathSegments.Last();	
@@ -112,7 +113,7 @@ public:
 	
 	FName GetParentIdentifier() const
 	{
-		// Path needs atleast three segments to contain a valid _parent_ identifier
+		// Path needs at least three segments to contain a valid _parent_ identifier
 		const int32 NumSegments = Path.PathSegments.Num();
 		if (NumSegments > 2)
 		{
@@ -173,7 +174,7 @@ public:
 	// Returns the first FSoftObjectPath found in segments, starting from the end. e.g. "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return SoftObjectPathTwo
 	FSoftObjectPath GetFirstAssetPath() const
 	{
-		// Path needs atleast one segment to contain a (potentially) valid asset path
+		// Path needs at least one segment to contain a (potentially) valid asset path
 		if(Path.PathSegments.Num() > 0)
 		{
 			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
@@ -196,7 +197,7 @@ public:
 	//  - "Foo" - "SoftObjectPath" - "SoftObjectPathTwo" - "Bar" will return FSoftObjectPath()
 	FSoftObjectPath GetTopLevelAssetPath() const
 	{
-		// Path needs atleast one segment to contain a (potentially) valid asset path
+		// Path needs at least one segment to contain a (potentially) valid asset path
 		if(Path.PathSegments.Num() > 0)
 		{
 			return FSoftObjectPath(Path.PathSegments[0].ToString());
@@ -222,6 +223,31 @@ public:
 			}
 		}
 	}
+
+	// Returns all valid UObject-based assets found, and (optionally) loaded, in path segments, starting from the end. e.g:
+	//  - "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return "SoftObjectPath" and "SoftObjectPathTwo" if their class matches AssetClass
+	template<typename AssetClass>
+	void GetAssetsOfType(TArray<AssetClass*>& OutAssets, bool bForceLoad = true) const
+	{
+		if(Path.PathSegments.Num() > 0)
+		{
+			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				{
+					AssetClass* Asset = Cast<AssetClass>(ObjectPath.ResolveObject());
+					Asset = Asset ? Asset : (bForceLoad ? Cast<AssetClass>(ObjectPath.TryLoad()) : nullptr);
+					
+					if (Asset)
+					{
+						OutAssets.Add(Asset);
+					}
+				}
+			}
+		}
+	}
+	
 	// Returns all valid FWorkspaceOutlinerItemExports found in path segments, starting from the end. e.g:
 	//  - "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return "SoftObjectPath" - "Bar" , "SoftObjectPathTwo" - "Foo"
 	void GetExports(TArray<FWorkspaceOutlinerItemExport>& OutExports) const
@@ -258,7 +284,7 @@ public:
 	// Remove identifier segment to retrieve parent path hash
 	uint32 GetParentHash() const { return GetTypeHash(Path.RemoveSegment()); }
 
-	// Returns whether or not Data has any instanced struct setup
+	// Returns whether Data has any instanced struct setup
 	bool HasData() const { return Data.IsValid(); }
 	
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& GetData() const { return Data; }
@@ -287,6 +313,10 @@ struct FWorkspaceOutlinerAssetReferenceItemData : public FWorkspaceOutlinerItemD
 	UPROPERTY()
 	FWorkspaceOutlinerItemExport ReferredExport;
 
+	// Whether this asset reference should be expanded in the Workspace outliner
+	UPROPERTY()
+	bool bShouldExpandReference = true;
+
 	UPROPERTY()
 	bool bRecursiveReference = false;
 
@@ -302,6 +332,20 @@ struct FWorkspaceOutlinerAssetReferenceItemData : public FWorkspaceOutlinerItemD
 		
 		return false;
 	}
+};
+
+USTRUCT()
+struct FWorkspaceOutlinerGroupItemData : public FWorkspaceOutlinerItemData
+{
+	GENERATED_BODY()
+
+	FWorkspaceOutlinerGroupItemData() = default;
+
+	UPROPERTY()
+	FString GroupName;
+
+	UPROPERTY()
+	FSlateBrush GroupIcon;
 };
 
 namespace UE::Workspace

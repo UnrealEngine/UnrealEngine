@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AnimNextExports.h"
 #include "Delegates/Delegate.h"
 #include "Variables/SAddVariablesDialog.h"
 
@@ -46,7 +47,10 @@ struct FVariablePickerArgs
 	// Delegate called when context sensitivity changes
 	FOnContextSensitivityChanged OnContextSensitivityChanged;
 
-	// Whether the search box should be focussed on widget creation
+	// Default filter for AnimNext export flags to be used for variable list population
+	EAnimNextExportedVariableFlags FlagFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+
+	// Whether the search box should be focused on widget creation
 	bool bFocusSearchWidget = true;
 };
 

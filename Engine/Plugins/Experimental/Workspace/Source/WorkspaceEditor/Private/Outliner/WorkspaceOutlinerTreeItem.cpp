@@ -12,7 +12,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 
@@ -21,9 +20,9 @@
 namespace UE::Workspace
 {
 	const FSceneOutlinerTreeItemType FWorkspaceOutlinerTreeItem::Type;
-	class SWorkspaceOutlinerTreelabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
+	class SWorkspaceOutlinerTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 	{
-		SLATE_BEGIN_ARGS(SWorkspaceOutlinerTreelabel) {}
+		SLATE_BEGIN_ARGS(SWorkspaceOutlinerTreeLabel) {}
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs, FWorkspaceOutlinerTreeItem& InTreeItem, ISceneOutliner& SceneOutliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
@@ -76,11 +75,12 @@ namespace UE::Workspace
 				.Padding(0.0f, 2.0f)
 				[
 					SAssignNew(TextBlock, SInlineEditableTextBlock)
-					.Text(this, &SWorkspaceOutlinerTreelabel::GetDisplayText)
+					.Text(this, &SWorkspaceOutlinerTreeLabel::GetDisplayText)
 					.HighlightText(SceneOutliner.GetFilterHighlightText())
-					.ColorAndOpacity(this, &SWorkspaceOutlinerTreelabel::GetForegroundColor)
-					.OnTextCommitted(this, &SWorkspaceOutlinerTreelabel::OnTextCommited)
-					.OnVerifyTextChanged(this, &SWorkspaceOutlinerTreelabel::OnVerifyTextChanged)
+					.ColorAndOpacity(this, &SWorkspaceOutlinerTreeLabel::GetForegroundColor)
+					.OnTextCommitted(this, &SWorkspaceOutlinerTreeLabel::OnTextCommited)
+					.OnVerifyTextChanged(this, &SWorkspaceOutlinerTreeLabel::OnVerifyTextChanged)
+					.ToolTipText(this, &SWorkspaceOutlinerTreeLabel::GetToolTipText)
 				]
 			];
 		}
@@ -94,7 +94,16 @@ namespace UE::Workspace
 			return FText();
 		}
 
-		void OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo)
+		FText GetToolTipText() const
+		{
+			if (const TSharedPtr<FWorkspaceOutlinerTreeItem> Item = TreeItem.Pin())
+			{
+				return Item->GetToolTipText();
+			}
+			return FText();
+		}
+
+		void OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo) const
 		{
 			if(InCommitInfo == ETextCommit::OnEnter)
 			{
@@ -108,7 +117,7 @@ namespace UE::Workspace
 			}
 		}
 
-		bool OnVerifyTextChanged(const FText& InLabel, FText& OutErrorMessage)
+		bool OnVerifyTextChanged(const FText& InLabel, FText& OutErrorMessage) const
 		{
 			if (const TSharedPtr<FWorkspaceOutlinerTreeItem> Item = TreeItem.Pin())
 			{
@@ -159,9 +168,19 @@ namespace UE::Workspace
 		return Export.GetIdentifier().ToString();
 	}
 
+	FText FWorkspaceOutlinerTreeItem::GetToolTipText() const
+	{
+		if (const TSharedPtr<IWorkspaceOutlinerItemDetails> SharedFactory = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export)))
+		{
+			return SharedFactory->GetToolTipText(Export);
+		}
+		
+		return FText::GetEmpty();
+	}
+
 	TSharedRef<SWidget> FWorkspaceOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 	{
-		TSharedRef<SWorkspaceOutlinerTreelabel> LabelWidget = SNew(SWorkspaceOutlinerTreelabel, *this, Outliner, InRow);
+		TSharedRef<SWorkspaceOutlinerTreeLabel> LabelWidget = SNew(SWorkspaceOutlinerTreeLabel, *this, Outliner, InRow);
 		RenameRequestEvent.BindSP(LabelWidget->TextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
 		return LabelWidget;
 	}

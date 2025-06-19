@@ -6,6 +6,7 @@
 #include "ISceneOutlinerHierarchy.h"
 
 class UAnimNextRigVMAssetEditorData;
+class UAnimNextRigVMAsset;
 
 namespace UE::AnimNext::Editor
 {
@@ -22,6 +23,8 @@ public:
 	virtual void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const override {}
 	virtual FSceneOutlinerTreeItemPtr FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate = false) override;
 	// End ISceneOutlinerHierarchy overrides
+protected:
+	void ProcessAsset(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
 };
 
 }

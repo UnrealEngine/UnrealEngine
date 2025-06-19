@@ -14,11 +14,6 @@ namespace UE::AnimNext
 struct FInjectionInfo;
 }
 
-namespace UE::AnimNext::Tests
-{
-class FDataInterfaceCompile;
-}
-
 namespace UE::AnimNext::UncookedOnly
 {
 struct FUtils;
@@ -35,7 +30,6 @@ public:
 
 private:
 	friend class UAnimNextSharedVariablesFactory;
-	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
 	friend UE::AnimNext::FInjectionInfo;
 };

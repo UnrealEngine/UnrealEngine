@@ -13,7 +13,6 @@
 #include "Graph/RigDecorator_AnimNextCppTrait.h"
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v1.h"
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
-#include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -206,9 +205,9 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						FAnimNextAssetRegistryExports Exports;
 						if(UE::AnimNext::UncookedOnly::FUtils::GetExportedVariablesForAsset(InAssetData, Exports))
 						{
-							for(const FAnimNextAssetRegistryExportedVariable& Export : Exports.Variables)
+							for(const FAnimNextExport& Export : Exports.Exports)
 							{
-								if((Export.GetFlags() & EAnimNextExportedVariableFlags::Public) != EAnimNextExportedVariableFlags::NoFlags)
+								if((static_cast<EAnimNextExportedVariableFlags>(Export.Data.Get<FAnimNextVariableDeclarationData>().Flags) & EAnimNextExportedVariableFlags::Public) != EAnimNextExportedVariableFlags::NoFlags)
 								{
 									return false;
 								}
@@ -258,7 +257,7 @@ void FAnimationGraphMenuExtensions::UnregisterMenus()
 	}
 }
 
-void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const UAnimNextEdGraphNode* AnimNextEdGraphNode, URigVMNode* ModelNode)
+void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const UAnimNextEdGraphNode* AnimNextEdGraphNode, const URigVMNode* ModelNode)
 {
 	FToolMenuSection& Section = InMenu->AddSection("AnimNextManifestNodeActions", LOCTEXT("AnimNextManifestNodeActionsMenuHeader", "Manifest"));
 
@@ -300,7 +299,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 		Section.AddMenuEntry(
 			"RemoveTraitFromManifest",
 			LOCTEXT("RemoveTraitFromManifest", "Remove from Manifest"),
-			LOCTEXT("RemoveTraitFromManifest_Tooltip", "Remvoes this Trait Stack from the Manifest."),
+			LOCTEXT("RemoveTraitFromManifest_Tooltip", "Removes this Trait Stack from the Manifest."),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([EdNodeWeak]()
 				{

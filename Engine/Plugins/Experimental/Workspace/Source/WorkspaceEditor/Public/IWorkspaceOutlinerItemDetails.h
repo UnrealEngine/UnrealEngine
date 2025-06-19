@@ -9,10 +9,10 @@ class UPackage;
 struct FToolMenuContext;
 struct FSlateBrush;
 
+#define LOCTEXT_NAMESPACE "IWorkspaceOutlinerItemDetails"
+
 namespace UE::Workspace
 {
-	constexpr bool bShowFullIdentifierInOutliner = false;	
-
 typedef FName FOutlinerItemDetailsId;
 static FOutlinerItemDetailsId MakeOutlinerDetailsId(const FWorkspaceOutlinerItemExport& InExport)
 {
@@ -25,8 +25,12 @@ public:
     virtual ~IWorkspaceOutlinerItemDetails() = default;
 	virtual FString GetDisplayString(const FWorkspaceOutlinerItemExport& Export) const
 	{			
-		return bShowFullIdentifierInOutliner ? FString::Printf(TEXT("%s - %s - %s"),
-		*Export.GetIdentifier().ToString(), *(Export.HasData() ? Export.GetData().GetScriptStruct()->GetFName() : NAME_None).ToString(), *Export.GetFirstAssetPath().ToString()) : Export.GetIdentifier().ToString();
+		return Export.GetIdentifier().ToString();
+	}
+
+	virtual FText GetToolTipText(const FWorkspaceOutlinerItemExport& Export) const
+	{			
+		return FText::Format(LOCTEXT("WorkspaceOutlinerToolTipFormat","Identifier: {0}\nPath: {1}\nType: {2}"), FText::FromString(GetDisplayString(Export)), FText::FromString(Export.GetFirstAssetPath().ToString()), Export.HasData() ? FText::FromString(Export.GetData().GetScriptStruct()->GetName()) : LOCTEXT("NoneTypeLabel", "None"));
 	}
 	
     virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const { return nullptr; }
@@ -37,9 +41,22 @@ public:
     virtual bool CanRename(const FWorkspaceOutlinerItemExport& Export) const { return false; }
     virtual void Rename(const FWorkspaceOutlinerItemExport& Export, const FText& InName) const {}
     virtual bool ValidateName(const FWorkspaceOutlinerItemExport& Export, const FText& InName, FText& OutErrorMessage) const { return false; }
-    virtual UPackage* GetPackage(const FWorkspaceOutlinerItemExport& Export) const { return nullptr; }
+    virtual UPackage* GetPackage(const FWorkspaceOutlinerItemExport& Export) const
+	{
+		const FSoftObjectPath AssetPath = Export.GetFirstAssetPath();
+		if (AssetPath.IsValid())
+		{
+			if (UObject* AssetObject = AssetPath.ResolveObject())
+			{
+				return AssetObject->GetPackage();
+			}
+		}
+		return nullptr;
+	}
 	virtual bool HandleSelected(const FToolMenuContext& ToolMenuContext) const { return false; }
 	virtual bool IsExpandedByDefault() const { return true; }
 };
 
 }
+
+#undef LOCTEXT_NAMESPACE // "IWorkspaceOutlinerItemDetails"

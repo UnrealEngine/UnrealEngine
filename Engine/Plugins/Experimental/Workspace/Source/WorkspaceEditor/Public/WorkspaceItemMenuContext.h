@@ -3,6 +3,8 @@
 #pragma once
 
 #include "WorkspaceAssetRegistryInfo.h"
+#include "SceneOutlinerFwd.h"
+
 #include "WorkspaceItemMenuContext.generated.h"
 
 class FUICommandList;
@@ -13,5 +15,6 @@ class UWorkspaceItemMenuContext : public UObject
 	GENERATED_BODY()
 public:
 	TArray<FWorkspaceOutlinerItemExport> SelectedExports;
+	TArray<FSceneOutlinerTreeItemPtr> SelectedItems;
 	TWeakPtr<FUICommandList> WeakCommandList;
 };

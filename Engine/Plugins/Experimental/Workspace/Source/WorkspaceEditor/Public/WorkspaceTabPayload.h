@@ -20,7 +20,6 @@ struct FTabPayload_WorkspaceDocument : FTabPayload
 
 	static TSharedRef<FTabPayload_WorkspaceDocument> Make(const UObject* DocumentID)
 	{
-		check(DocumentID);
 		return MakeShareable(new FTabPayload_WorkspaceDocument(const_cast<UObject*>(DocumentID), FWorkspaceOutlinerItemExport()));
 	}
 

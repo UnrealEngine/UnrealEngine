@@ -18,7 +18,7 @@ struct FAnimationGraphMenuExtensions
 	static void UnregisterMenus();
 
 private:
-	static void AddManifestSection(UToolMenu* InMenu, const UAnimNextEdGraphNode* AnimNextEdGraphNode, URigVMNode* ModelNode);
+	static void AddManifestSection(UToolMenu* InMenu, const UAnimNextEdGraphNode* AnimNextEdGraphNode, const URigVMNode* ModelNode);
 };
 
 }

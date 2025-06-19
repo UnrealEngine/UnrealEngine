@@ -6,7 +6,6 @@
 #include "EdGraphNode_Comment.h"
 #include "ISettingsModule.h"
 #include "IWorkspaceEditor.h"
-#include "ScopedTransaction.h"
 #include "SSimpleButton.h"
 #include "UncookedOnlyUtils.h"
 #include "Editor/RigVMEditorTools.h"
@@ -28,7 +27,6 @@
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "FileHelpers.h"
 #include "IUniversalObjectLocatorEditorModule.h"
-#include "MessageLogModule.h"
 #include "Param/AnimNextComponentLocatorEditor.h"
 #include "Param/AnimNextLocatorContext.h"
 #include "Param/ObjectCastLocatorEditor.h"
@@ -45,14 +43,12 @@
 #include "Common/AnimNextFunctionItemDetails.h"
 #include "Common/AnimNextRigVMAssetCommands.h"
 #include "Param/AnimNextActorLocatorEditor.h"
-#include "IWorkspaceEditor.h"
 #include "RigVMCommands.h"
 #include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Common/AnimNextAssetItemDetails.h"
 #include "Common/AnimNextRigVMAssetEditorDataCustomization.h"
 #include "Variables/AnimNextSharedVariables.h"
-#include "Editor/RigVMEditorStyle.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Logging/MessageLog.h"
@@ -61,7 +57,6 @@
 #include "Variables/SVariablesView.h"
 #include "Variables/VariableOverrideCommands.h"
 #include "Workspace/AnimNextWorkspaceEditorMode.h"
-#include "Workspace/AnimNextWorkspaceSchema.h"
 #include "ExternalPackageHelper.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "EditorUtils.h"
@@ -76,6 +71,11 @@
 #include "RewindDebugger/AnimNextModuleTrack.h"
 #include "RewindDebugger/AnimNextTraceModule.h"
 #include "Variables/VariableReferencePropertyCustomization.h"
+#include "AnimNextEditorStyle.h"
+#include "AnimNextSharedVariableNode.h"
+#include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "Variables/Outliner/VariablesOutlinerCommands.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -98,6 +98,8 @@ void FAnimNextEditorModule::StartupModule()
 	FVariableOverrideCommands::Register();
 	FRigVMCommands::Register();
 	FAnimNextRigVMAssetCommands::Register();
+	FVariablesOutlinerCommands::Register();
+	FAnimNextEditorStyle::Get();
 
 	// Register settings for user editing
 	ISettingsModule& SettingsModule = FModuleManager::Get().LoadModuleChecked<ISettingsModule>("Settings");
@@ -163,6 +165,10 @@ void FAnimNextEditorModule::StartupModule()
 			TSharedRef<FAnimNextVariablesTabSummoner> VariablesTabSummoner = MakeShared<FAnimNextVariablesTabSummoner>(InEditorPtr);
 			TabFactories.RegisterFactory(VariablesTabSummoner);
 			VariablesTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+			TSharedRef<FAnimNextFindAndReplaceTabSummoner> FindAndReplaceTabSummoner = MakeShared<FAnimNextFindAndReplaceTabSummoner>(InEditorPtr);
+			TabFactories.RegisterFactory(FindAndReplaceTabSummoner);
+			FindAndReplaceTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 		});
 
 	WorkspaceEditorModule.OnExtendTabs().AddLambda([](FLayoutExtender& InLayoutExtender, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
@@ -173,9 +179,107 @@ void FAnimNextEditorModule::StartupModule()
 		FTabManager::FTab FindTab(FTabId(FindTabName), ETabState::ClosedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, FindTab);
 
+		FTabManager::FTab FindAndReplaceTab(FTabId(FindAndReplaceTabName), ETabState::ClosedTab);
+		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, FindAndReplaceTab);
+
 		FTabManager::FTab VariablesTab(FTabId(VariablesTabName), ETabState::OpenedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomLeftDocumentArea), ELayoutExtensionPosition::After, VariablesTab);
 	});
+
+	UToolMenu* AnimNextEdGraphContextMenu = UToolMenus::Get()->ExtendMenu( "GraphEditor.GraphNodeContextMenu.AnimNextEdGraphNode");
+	AnimNextEdGraphContextMenu->AddDynamicSection("FindAndReplace", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+	{
+		if (UGraphNodeContextMenuContext* GraphNodeContextMenuContext = InMenu->Context.FindContext<UGraphNodeContextMenuContext>())
+		{
+			if (const URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(GraphNodeContextMenuContext->Node))
+			{
+				if (UAssetEditorToolkitMenuContext* AssetEditorToolkitMenuContext = InMenu->Context.FindContext<UAssetEditorToolkitMenuContext>())
+				{
+					if (TSharedPtr<FAssetEditorToolkit> SharedToolkit = AssetEditorToolkitMenuContext->Toolkit.Pin())
+					{
+						if (SharedToolkit->GetToolkitFName() == Workspace::IWorkspaceEditor::GetWorkspaceEditorToolkitName())
+						{
+							FAnimNextSoftVariableReference SearchReference;
+							FAnimNextParamType SearchType;
+
+							if (UAnimNextSharedVariableNode* SharedVariableNode = Cast<UAnimNextSharedVariableNode>(RigVMEdGraphNode->GetModelNode()))
+							{
+								const UAnimNextSharedVariables* Asset = SharedVariableNode->Asset.Get();
+								const UScriptStruct* Struct = SharedVariableNode->Struct.Get();
+
+								check(SharedVariableNode->Type == EAnimNextSharedVariablesType::Asset && Asset || SharedVariableNode->Type == EAnimNextSharedVariablesType::Struct && Struct);
+
+								const UObject* Object = Asset ? Cast<UObject>(Asset) : Cast<UObject>(Struct);
+								SearchReference = FAnimNextSoftVariableReference(SharedVariableNode->GetVariableName(), Object);
+								if (SharedVariableNode->Type == EAnimNextSharedVariablesType::Asset)
+								{
+									const UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData, const UAnimNextSharedVariables>(Asset);						
+									const UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(SharedVariableNode->GetVariableName()));
+									SearchType = Entry->GetType();
+								}
+								else if (SharedVariableNode->Type == EAnimNextSharedVariablesType::Struct)
+								{
+									if (const FProperty* Property = SharedVariableNode->Struct->FindPropertyByName(SharedVariableNode->GetVariableName()))
+									{
+										SearchType = FAnimNextParamType::FromProperty(Property);
+									}
+								}
+							}
+							else if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(RigVMEdGraphNode->GetModelNode()))
+							{
+								if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(VariableNode->GetTypedOuter(UAnimNextRigVMAsset::StaticClass())))
+								{
+									const UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData, const UAnimNextRigVMAsset>(Asset); 
+									const UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(VariableNode->GetVariableName()));
+									SearchReference = FAnimNextSoftVariableReference(VariableNode->GetVariableName(), Asset);
+									SearchType = Entry->GetType();
+								}
+							}
+
+							if (!SearchReference.IsNone() && SearchType.IsValid())
+							{
+								FToolMenuSection& FindReplaceSection = InMenu->AddSection("FindAndReplace", LOCTEXT("FindReferencesLabel", "Find References"));			
+								FindReplaceSection.AddSubMenu("FindReferencesMenu", LOCTEXT("FindReferencesMenuLabel", "Find References..."), LOCTEXT("FindReferencesMenuToolTip", "Find references to selected variables by different means."),
+								FNewToolMenuDelegate::CreateLambda(
+									[SearchReference, SearchType](UToolMenu* InSubmenu)
+									{									
+										auto InvokeFindVariables = [SearchReference, SearchType](const FToolMenuContext& Context, ESearchScope Scope)
+										{
+											UAssetEditorToolkitMenuContext* AssetEditorToolkitMenuContext = Context.FindContext<UAssetEditorToolkitMenuContext>();										 
+											if (TSharedPtr<Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<Workspace::IWorkspaceEditor>(AssetEditorToolkitMenuContext->Toolkit.Pin()))
+											{
+												if (TSharedPtr<SDockTab> FindAndReplaceTab = SharedWorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId("FindAndReplaceTab")))
+												{
+													TSharedRef<IAnimAssetFindReplace> FindAndReplace = StaticCastSharedRef<IAnimAssetFindReplace>(FindAndReplaceTab->GetContent());
+													FindAndReplace->SetCurrentProcessor(UAnimNextAssetFindReplaceVariables::StaticClass());
+													UAnimNextAssetFindReplaceVariables* AnimNextFindAndReplaceProcessor = FindAndReplace->GetProcessor<UAnimNextAssetFindReplaceVariables>();
+													
+													AnimNextFindAndReplaceProcessor->SetWorkspaceEditor(SharedWorkspaceEditor.ToSharedRef());
+													
+													AnimNextFindAndReplaceProcessor->SetSearchScope(Scope);
+													AnimNextFindAndReplaceProcessor->SetFindReference(SearchReference, SearchType);					
+												}
+											}
+										};
+										
+										 InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("FindGlobalReferences", LOCTEXT("GlobalScopeLabel", "In Project"), LOCTEXT("", ""),UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Global))));
+
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("FindWorkspaceReferences", LOCTEXT("WorkspaceScopeLabel", "In Workspace"), LOCTEXT("", ""),UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Workspace))));
+
+										InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntry("FindAssetReferences", LOCTEXT("AssetScopeLabel", "In Asset"), LOCTEXT("", ""),UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset), FToolUIAction(FToolMenuExecuteAction::CreateLambda(InvokeFindVariables, ESearchScope::Asset))));		
+									}),
+									FToolUIActionChoice(),
+									EUserInterfaceActionType::Button,
+									false,
+									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Search"))
+								);	
+							}				
+						}
+					}
+				}
+			}			
+		}
+	}));
 
 	WorkspaceEditorModule.OnExtendToolMenuContext().AddLambda([](TSharedPtr<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, FToolMenuContext& InContext)
 	{
@@ -187,7 +291,10 @@ void FAnimNextEditorModule::StartupModule()
 			AnimNextEditorContext->WeakWorkspaceEditor = InWorkspaceEditor;
 			ContextStore->AddContextObject(AnimNextEditorContext);
 		}
-		
+
+		InContext.AddObject(AnimNextEditorContext);
+
+		// [TODO] This should be a dynamic extension
 		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(InWorkspaceEditor->GetToolMenuToolbarName()))
 		{
 			FToolMenuSection& RigVMOperationsSection = Menu->AddSection("RigVMOperations", TAttribute<FText>(), FToolMenuInsert("WorkspaceOperations", EToolMenuInsertType::After));
@@ -358,6 +465,7 @@ void FAnimNextEditorModule::StartupModule()
 
 	const TSharedPtr<FAnimNextAssetItemDetails> AssetItemDetails = MakeShared<FAnimNextAssetItemDetails>();
 	WorkspaceModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextModuleOutlinerData::StaticStruct()->GetFName()), AssetItemDetails);
+	WorkspaceModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextSharedVariablesOutlinerData::StaticStruct()->GetFName()), AssetItemDetails);
 
 	FAnimNextGraphItemDetails::RegisterToolMenuExtensions();
 	FAnimNextAssetItemDetails::RegisterToolMenuExtensions();
@@ -504,14 +612,14 @@ void FAnimNextEditorModule::UnregisterNodeDblClickHandler(const FDelegateHandle&
 	OnNodeDblClickHandlerMulticast.Remove(InDelegateHandle);
 }
 
-void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
+void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
 {
 	if (OnCollectGraphMenuActionsDelegateImpl.IsBound())
 	{
-		OnCollectGraphMenuActionsDelegateImpl.Broadcast(WorkspaceEditor, InContexMenuBuilder, InActionMenuContextData);
+		OnCollectGraphMenuActionsDelegateImpl.Broadcast(WorkspaceEditor, InContextMenuBuilder, InActionMenuContextData);
 	}
 
-	if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContexMenuBuilder.CurrentGraph))
+	if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContextMenuBuilder.CurrentGraph))
 	{
 		const URigVMGraph* Graph = RigVMEdGraph->GetModel();
 		check(Graph);
@@ -559,7 +667,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				continue;
 			}
 
-			UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContexMenuBuilder);
+			UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContextMenuBuilder);
 		}
 
 		for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
@@ -591,7 +699,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			FText MenuDesc = FText::FromString(Factory->GetNodeTitle(FRigVMTemplateTypeMap()));
 			FText ToolTip = Factory->GetNodeTooltip(FRigVMTemplateTypeMap());
 
-			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_DispatchFactory>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
+			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_DispatchFactory>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
 		};
 
 		if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())
@@ -609,7 +717,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				const FText MenuDesc = FText::FromString(FunctionLibraryNode->GetName());
 				const FText ToolTip = FunctionLibraryNode->GetToolTipText();
 
-				InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip));
+				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip));
 			}
 		}
 
@@ -629,39 +737,101 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 					const FText MenuDesc = FText::FromString(FunctionHeader.NodeTitle);
 					const FText ToolTip = FunctionHeader.GetTooltip();
 
-					InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip));
+					InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip));
 				}
 			}
 		}
 
 		TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> VariableInfoArray;
 		EditorData->GetAllVariables(VariableInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::IncludeShared, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::All);
+
+		TArray<const UAnimNextRigVMAssetEditorData::FVariableInfo> ProcessedVariables;
+		
 		for (const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 		{
-			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+
+			ProcessedVariables.AddUnique(VariableInfo);
 		}
 
-		InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());
-	}
+		InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());
+
+		// Collect all variables available within the current working context (asset export chain recursing upwards to module)
+		if(FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(InActionMenuContextData.Export))
+		{			
+			TArray<FSoftObjectPath> AssetPaths;
+			InActionMenuContextData.Export.GetAssetPaths(AssetPaths);
+		
+			for (const FSoftObjectPath& SoftObjectPath : AssetPaths)
+			{
+				if(UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(SoftObjectPath.TryLoad()))
+				{
+					if(UAnimNextRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(RigVMAsset))
+					{
+						// Skip editor-data if its already been handled
+						if (AssetEditorData != EditorData)
+						{
+							VariableInfoArray.Reset();
+							AssetEditorData->GetAllVariables(VariableInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::IncludeShared, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::All);
+							for (const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
+							{
+								if (!ProcessedVariables.Contains(VariableInfo))
+								{
+									InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+									InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Promotion to variable
+		if (InContextMenuBuilder.FromPin != nullptr)
+		{
+			const FAnimNextParamType ParamType = UE::AnimNext::UncookedOnly::FUtils::GetParamTypeFromPinType(InContextMenuBuilder.FromPin->PinType);
+			if (ParamType.IsValid())
+			{
+				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_PromoteToVariable>());
+			}
+		}
+	}	
 }
 
 void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspaceEditorModule& WorkspaceEditorModule)
 {
 	// --- AnimNextModule ---
 	Workspace::FObjectDocumentArgs AnimNextModuleDocumentArgs(
-			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](UObject* InObject) -> UObject*
+			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](const Workspace::FWorkspaceDocument& Document) -> UObject*
 			{
-				UAnimNextModule* Module = CastChecked<UAnimNextModule>(InObject);
-				UAnimNextModule_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextModule_EditorData>(Module);
-
-				// Redirect to the inner graph, if any
-				UAnimNextEventGraphEntry* EventGraphEntry = EditorData->FindFirstEntryOfType<UAnimNextEventGraphEntry>();
-				if(EventGraphEntry)
+				UObject* InObject = Document.GetObject();
+				if(UAnimNextModule* Module = Cast<UAnimNextModule>(InObject))
 				{
-					return EventGraphEntry->GetEdGraph();
+				    UAnimNextModule_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextModule_EditorData>(Module);
+
+					const TInstancedStruct<FWorkspaceOutlinerItemData>& ExportData = Document.Export.GetData();
+					if (ExportData.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
+					{
+						const FAnimNextGraphOutlinerData& TypeData = ExportData.Get<FAnimNextGraphOutlinerData>();
+						if (UAnimNextEventGraphEntry* Entry = Cast<UAnimNextEventGraphEntry>(TypeData.GetEntry()))
+						{
+							return Entry->GetEdGraph();
+						}
+					}
+					
+				    // Redirect to the inner graph, if any
+				    UAnimNextEventGraphEntry* EventGraphEntry = EditorData->FindFirstEntryOfType<UAnimNextEventGraphEntry>();
+				    if(EventGraphEntry)
+				    {
+					    return EventGraphEntry->GetEdGraph();
+				    }
+    
+				    return nullptr;
 				}
-				return nullptr;
+				
+				return InObject;
 			}));
 
 	AnimNextModuleDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
@@ -676,14 +846,14 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 		const FString WorkspaceAssetPath = FExternalPackageHelper::GetExternalObjectsPath(InContext.WorkspaceEditor->GetPackageName());
 		TWeakPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditorWeak = InContext.WorkspaceEditor.ToWeakPtr();
 
-		TSharedRef<SActionMenu> ActionMenu = SNew(SActionMenu, InGraph)
+		TSharedRef<SActionMenu> ActionMenu = SNew(SActionMenu, InGraph, InContext.Document.Export)
 			.AutoExpandActionMenu(bAutoExpand)
 			.NewNodePosition(InNodePosition)
 			.DraggedFromPins(InDraggedPins)
 			.OnClosedCallback(InOnMenuClosed)
-			.OnCollectGraphActionsCallback(SActionMenu::FCollectAllGraphActions::CreateLambda([this, WorkspaceEditorWeak](FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
+			.OnCollectGraphActionsCallback(SActionMenu::FCollectAllGraphActions::CreateLambda([this, WorkspaceEditorWeak](FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
 				{
-					CollectGraphMenuActions(WorkspaceEditorWeak, InContexMenuBuilder, InActionMenuContextData);
+					CollectGraphMenuActions(WorkspaceEditorWeak, InContextMenuBuilder, InActionMenuContextData);
 				}));
 
 		TSharedPtr<SWidget> FilterTextBox = StaticCastSharedRef<SWidget>(ActionMenu->GetFilterTextBox());
@@ -808,7 +978,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			return;
 		}
 
-		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
+		URigVMEdGraph* RigVMEdGraph = InContext.Document.GetTypedObject<URigVMEdGraph>();
 		if (RigVMEdGraph == nullptr)
 		{
 			return;
@@ -837,7 +1007,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			return;
 		}
 
-		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
+		URigVMEdGraph* RigVMEdGraph = InContext.Document.GetTypedObject<URigVMEdGraph>();
 		if (RigVMEdGraph == nullptr)
 		{
 			return;
@@ -883,7 +1053,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				return;
 			}
 
-			URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
+			URigVMEdGraph* RigVMEdGraph = InContext.Document.GetTypedObject<URigVMEdGraph>();
 			if (RigVMEdGraph == nullptr)
 			{
 				return;
@@ -924,7 +1094,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				return;
 			}
 
-			URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
+			URigVMEdGraph* RigVMEdGraph = InContext.Document.GetTypedObject<URigVMEdGraph>();
 			if (RigVMEdGraph == nullptr)
 			{
 				return;
@@ -946,7 +1116,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 		});
 	GraphArgs.OnGraphSelectionChanged = Workspace::FOnGraphSelectionChanged::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& NewSelection)
 	{
-		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
+		URigVMEdGraph* RigVMEdGraph = InContext.Document.GetTypedObject<URigVMEdGraph>();
 		if (RigVMEdGraph == nullptr)
 		{
 			return;
@@ -1021,7 +1191,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	{
 		TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
 
-		if (UAnimNextEdGraph* EdGraph = Cast<UAnimNextEdGraph>(InContext.Document.Object))
+		if (UAnimNextEdGraph* EdGraph = InContext.Document.GetTypedObject<UAnimNextEdGraph>())
 		{
 			UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 			if(EditorData)
@@ -1059,7 +1229,6 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 				{
 					const TSharedRef<FUICommandList>& CommandList = WorkspaceEditor->GetToolkitCommands();
-
 					{
 						const FAnimNextRigVMAssetCommands& Commands = FAnimNextRigVMAssetCommands::Get();
 
@@ -1077,6 +1246,21 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 						CommandList->MapAction(Commands.FindInAnimNextRigVMAsset,
 							FExecuteAction::CreateLambda(TryFindAnimNextRigVMAsset));
+
+						auto TryFindAndReplaceAnimNextRigVMAsset = [WeakWorkspaceEditor]()
+						{
+							if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditorPinned = WeakWorkspaceEditor.Pin())
+							{
+								if (TSharedPtr<SDockTab> Tab = WorkspaceEditorPinned->GetTabManager()->TryInvokeTab(FTabId(FindAndReplaceTabName)))
+								{
+									TSharedRef<IAnimAssetFindReplace> FindInAnimNextRigVMAssetWidget = StaticCastSharedRef<IAnimAssetFindReplace>(Tab->GetContent());
+									Tab->DrawAttention();
+								}
+							}
+						};
+
+						CommandList->MapAction(Commands.FindAndReplaceInAnimNextRigVMAsset,
+							FExecuteAction::CreateLambda(TryFindAndReplaceAnimNextRigVMAsset));
 					}
 				}
 			}
@@ -1092,7 +1276,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 	GraphDocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
 	{
-		if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(InContext.Document.Object))
+		if (URigVMEdGraph* EdGraph = InContext.Document.GetTypedObject<UAnimNextEdGraph>())
 		{
 			if (UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 			{

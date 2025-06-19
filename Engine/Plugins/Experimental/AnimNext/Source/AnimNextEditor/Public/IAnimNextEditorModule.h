@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
-#include "UObject/TopLevelAssetPath.h"
 
 class SWidget;
 class IMessageLogListing;
@@ -26,6 +25,7 @@ namespace UE::AnimNext::Editor
 const FLazyName CompilerResultsTabName("CompilerResultsTab");
 const FLazyName LogListingName("AnimNextCompilerResults");
 const FLazyName FindTabName("FindTab");
+const FLazyName FindAndReplaceTabName("FindAndReplaceTab");
 
 struct FVariablePickerArgs;
 struct FActionMenuContextData;
@@ -37,7 +37,7 @@ using FAssetCompilationHandlerFactoryDelegate = TDelegate<TSharedRef<IAssetCompi
 class IAnimNextEditorModule : public IModuleInterface
 {
 public:
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FCollectGraphMenuActionsMulticast, const TWeakPtr<UE::Workspace::IWorkspaceEditor>& /*IWorkspaceEditor*/, FGraphContextMenuBuilder& /*InContexMenuBuilder*/, const FActionMenuContextData& /*ActionMenuContextData*/);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FCollectGraphMenuActionsMulticast, const TWeakPtr<UE::Workspace::IWorkspaceEditor>& /*IWorkspaceEditor*/, FGraphContextMenuBuilder& /*InContextMenuBuilder*/, const FActionMenuContextData& /*ActionMenuContextData*/);
 	typedef FCollectGraphMenuActionsMulticast::FDelegate FOnCollectGraphMenuActionsDelegate;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FNodeDblClickNotificationMulticast, const UE::Workspace::FWorkspaceEditorContext& /*InWorkspaceEditorContext*/, const UEdGraphNode* /*InNode*/);

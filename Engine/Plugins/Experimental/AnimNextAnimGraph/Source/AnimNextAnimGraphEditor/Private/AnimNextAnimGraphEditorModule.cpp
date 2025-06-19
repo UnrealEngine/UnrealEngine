@@ -91,11 +91,11 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 		// --- AnimNextAnimationGraph ---
 		Workspace::FObjectDocumentArgs AnimNextAnimationGraphDocumentArgs(
-			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](UObject* InObject) -> UObject*
+			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](const Workspace::FWorkspaceDocument& Document) -> UObject*
 			{
 				URigVMEdGraph* EdGraph = nullptr;
-
-				UAnimNextAnimationGraph* AnimationGraph = CastChecked<UAnimNextAnimationGraph>(InObject);
+				
+				UAnimNextAnimationGraph* AnimationGraph = CastChecked<UAnimNextAnimationGraph>(Document.GetObject());
 				UAnimNextAnimationGraph_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(AnimationGraph);
 
 				UAnimNextAnimationGraphEntry* AnimationGraphEntry = Cast<UAnimNextAnimationGraphEntry>(EditorData->FindEntry(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint));
@@ -144,8 +144,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 	virtual void ShutdownModule() override
 	{
-		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-		if (SettingsModule)
+		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 		{
 			SettingsModule->UnregisterSettings("Project", "Plugins", "AnimNextAnimGraph");
 		}
@@ -185,14 +184,14 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		FAnimationGraphMenuExtensions::UnregisterMenus();
 	}
 
-	static void CollectContextMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& ActionMenuContextData)
+	static void CollectContextMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak, FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& ActionMenuContextData)
 	{
-		if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContexMenuBuilder.CurrentGraph))
+		if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContextMenuBuilder.CurrentGraph))
 		{
 			if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 			{
-				TArray<FAnimNextAssetRegistryExports> ManifestExports;
-				UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(ManifestExports);
+				TMap<FAssetData, FAnimNextAssetRegistryExports> PerAssetManifestExports;
+				UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(PerAssetManifestExports);
 
 				TArray<FAssetData> WorkspaceAssets;
 				if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = InWorkspaceEditorWeak.Pin())
@@ -200,37 +199,22 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 					WorkspaceEditor->GetAssets(WorkspaceAssets);
 				}
 
-				for (const FAnimNextAssetRegistryExports& ManifestExport : ManifestExports)
+				for (const TPair<FAssetData, FAnimNextAssetRegistryExports>& ManifestExports : PerAssetManifestExports)
 				{
-					for (const FAnimNextAssetRegistryManifestNode& ManifestNodeData : ManifestExport.ManifestNodes)
+					for (const FAnimNextExport& Export : ManifestExports.Value.Exports)
 					{
-						bool bIncludeManifestNode = ActionMenuContextData.bShowGlobalManifestNodes;
-
-						if (!ActionMenuContextData.bShowGlobalManifestNodes)
-						{
-							if (WorkspaceAssets.Num() > 0)
-							{
-								for (const FAssetData& WorkspaceAsset : WorkspaceAssets)
-								{
-									if (WorkspaceAsset.PackageName != ManifestNodeData.ModelGraph.GetLongPackageName())
-									{
-										continue;
-									}
-									bIncludeManifestNode = true;
-								}
-							}
-						}
-
+						const FAnimNextManifestNodeData& ManifestNodeData = Export.Data.Get<FAnimNextManifestNodeData>();
+						const bool bIncludeManifestNode = ActionMenuContextData.bShowGlobalManifestNodes || WorkspaceAssets.Contains(ManifestExports.Key);
 						if (bIncludeManifestNode)
 						{
-							InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddManifestNode>(ManifestNodeData));
+							InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddManifestNode>(ManifestNodeData));
 						}
 					}
 				}
 			}
 			else if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextEventGraphSchema::StaticClass())
 			{
-				InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_NotifyEvent>());
+				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_NotifyEvent>());
 			}
 		}
 
@@ -242,7 +226,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		{
 			if (ActionMenuContextData.RigVMSchema != nullptr && ActionMenuContextData.RigVMSchema->SupportsUnitFunction(ActionMenuContextData.RigVMController, Function))
 			{
-				UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(UAnimNextTraitStackUnitNode::StaticClass(), Struct, *Function, InContexMenuBuilder);
+				UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(UAnimNextTraitStackUnitNode::StaticClass(), Struct, *Function, InContextMenuBuilder);
 			}
 		}
 	}

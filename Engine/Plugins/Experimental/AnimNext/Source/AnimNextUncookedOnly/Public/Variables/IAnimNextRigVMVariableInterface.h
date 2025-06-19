@@ -51,6 +51,7 @@ public:
 	}
 
 	virtual bool GetDefaultValue(const FProperty*& OutProperty, TConstArrayView<uint8>& OutValue) const = 0;
+	virtual bool GetDefaultValueString(FString& OutValueString) const = 0;
 
 	// Set the binding type for this variable (initializes it to default if the struct type is valid)
 	virtual void SetBindingType(UScriptStruct* InBindingTypeStruct, bool bSetupUndoRedo = true) = 0;
@@ -60,6 +61,12 @@ public:
 
 	// Get the binding for this variable, if any
 	virtual TConstStructView<FAnimNextVariableBindingData> GetBinding() const = 0;
+
+	// Get the category for this variable, empty string if none assigned
+	virtual FStringView GetVariableCategory() const = 0;
+	
+	// Set the category for this variable
+	virtual void SetVariableCategory(FStringView InCategoryName, bool bSetupUndoRedo = true) = 0;
 
 	// Access the memory for the internal value
 	const uint8* GetValuePtr() const

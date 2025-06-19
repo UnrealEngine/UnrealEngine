@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IWorkspaceEditor.h"
+#include "IWorkspaceEditorModule.h"
 #include "WorkspaceAssetRegistryInfo.h"
 #include "WorkspaceEditorModeUILayer.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
@@ -71,7 +72,7 @@ private:
 	virtual void OnClose() override;
 	virtual void RegisterToolbar() override;
 	virtual bool ShouldReopenEditorForSavedAsset(const UObject* Asset) const override;
-	virtual void RemoveEditingObject(UObject* Object);
+	virtual void RemoveEditingObject(UObject* Object) override;
 
 	// FAssetEditorToolkit interface
 	virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
@@ -98,7 +99,7 @@ private:
 	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports) override;
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) override;
 	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const override;
-	virtual void GetAssets(TArray<FAssetData>& OutAssets) const override;
+	virtual void GetAssets(TArray<FAssetData>& OutAssets, bool bIncludeAssetReferences = false) const override;
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) override;
 	virtual void SetDetailsObjects(const TArray<UObject*>& InObjects) override;
 	virtual void RefreshDetails() override;
@@ -106,19 +107,20 @@ private:
 	virtual bool GetOutlinerSelection(TArray<FWorkspaceOutlinerItemExport>& OutExports) const override;
 	virtual FOnOutlinerSelectionChanged& OnOutlinerSelectionChanged() override;
 	virtual void SetGlobalSelection(FGlobalSelectionId SelectionId, FOnClearGlobalSelection OnClearSelectionDelegate) override;
-	virtual const TObjectPtr<UObject> GetFocussedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const override;
-	virtual FOnFocussedDocumentChanged& OnFocussedDocumentChanged() override;
+	virtual const FWorkspaceDocument& GetFocusedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const override;
+	virtual FOnFocusedDocumentChanged& OnFocusedDocumentChanged() override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() override;
 	virtual UObject* GetWorkspaceAsset() const override;
 	virtual FString GetPackageName() const override;
+	virtual const FWorkspaceDocument& GetFocusedWorkspaceDocument() const override;
 
 	void HandleOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports);
 
 	void BindCommands();
 
-	void ExtendMenu();
+	void ExtendMenu() const;
 
-	void ExtendToolbar();
+	void ExtendToolbar() const;
 
 	void CloseDocumentTab(const UObject* DocumentID) const;
 
@@ -133,10 +135,10 @@ private:
 
 	void RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const;
 
-	void SetFocussedDocument(const TObjectPtr<UObject> InAsset);
+	void SetFocusedDocument(const UE::Workspace::FWorkspaceDocument& Document);
 
-	void NavigateBack();
-	void NavigateForward();
+	void NavigateBack() const;
+	void NavigateForward() const;
 
 	void SaveAssetEntries();
 	bool AreAssetEntriesModified() const;
@@ -159,7 +161,7 @@ private:
 	bool bSavingWorkspace = false;
 	bool bSavingAssetEntries = false;
 	bool bClosingDown = false;
-	bool bSettingFocussedDocument = false;
+	bool bSettingFocusedDocument = false;
 
 	TArray<TPair<FGlobalSelectionId, FOnClearGlobalSelection>> GlobalSelections;
 	FOnOutlinerSelectionChanged OnOutlinerSelectionChangedDelegate;
@@ -167,8 +169,10 @@ private:
 	int32 SelectionScopeDepth = 0;
 	
 	TArray<FWorkspaceOutlinerItemExport> LastSelectedExports;
-	FOnFocussedDocumentChanged OnFocussedDocumentChangedDelegate;
+	FOnFocusedDocumentChanged OnFocusedDocumentChangedDelegate;
 	TSharedPtr<FWorkspaceItem> EditorMenuCategory;
+
+	TOptional<FWorkspaceDocument> LastDocument;
 };
 
 }

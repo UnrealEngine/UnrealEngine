@@ -2,6 +2,7 @@
 
 #include "VariableBindingPropertyCustomization.h"
 
+#include "AnimNextRigVMAssetEditorData.h"
 #include "DetailWidgetRow.h"
 #include "EdGraphSchema_K2.h"
 #include "EditorUtils.h"
@@ -27,8 +28,8 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 	BindingDataHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextVariableBinding, BindingData));
 	check(BindingDataHandle.IsValid());
 
-	PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FVariableBindingPropertyCustomization::RequestRefresh));
-	PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FVariableBindingPropertyCustomization::RequestRefresh));
+	PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FVariableBindingPropertyCustomization::OnBindingChanged));
+	PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FVariableBindingPropertyCustomization::OnBindingChanged));
 
 	TOptional<FAnimNextParamType> CommonType;
 
@@ -47,6 +48,12 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 				// No common type, so use an invalid type
 				CommonType = FAnimNextParamType();
 				break;
+			}
+			
+			if (UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			{
+				TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry(VariableEntry);
+				EditorData->OnModified().AddSP(this, &FVariableBindingPropertyCustomization::OnEditorDataModified, WeakEntry);
 			}
 		}
 	}
@@ -118,7 +125,7 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 			SNew(SInstancedStructPicker, BindingDataHandle, InCustomizationUtils.GetPropertyUtilities())
 			.OnStructPicked_Lambda([this](const UScriptStruct* InStruct)
 			{
-				RequestRefresh();
+				OnBindingChanged();
 			})
 		]
 	];
@@ -132,6 +139,21 @@ void FVariableBindingPropertyCustomization::CustomizeChildren(TSharedRef<IProper
 
 void FVariableBindingPropertyCustomization::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged)
 {
+	OnBindingChanged();
+}
+
+void FVariableBindingPropertyCustomization::OnBindingChanged()
+{
+	TArray<UObject*> OuterObjects;
+	PropertyHandle->GetOuterObjects(OuterObjects);
+	for(UObject* Object : OuterObjects)
+	{
+		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Object))
+		{
+			VariableEntry->BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
+		}
+	}
+	
 	RequestRefresh();
 }
 
@@ -292,6 +314,15 @@ TSharedRef<SWidget> FVariableBindingPropertyCustomization::CreateBindingWidget()
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+void FVariableBindingPropertyCustomization::OnEditorDataModified(ERigVMGraphNotifType NotifType, URigVMGraph* Graph, UObject* Subject, TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry)
+{
+	UAnimNextVariableEntry* Entry = WeakEntry.Get();
+	if (Entry && Subject == Entry)
+	{
+		RequestRefresh();
+	}
 }
 
 }

@@ -30,6 +30,9 @@ namespace UE::AnimNext::Editor
 	class SVariablesOutlinerValue;
 	class FVariableProxyCustomization;
 	class FAnimNextEditorModule;
+	class SVariablesOutlinerEntryLabel;
+	class SVariablesOutlinerAssetLabel;
+	class SVariablesOutlinerCategoryLabel;
 }
 
 namespace UE::AnimNext::Tests
@@ -59,7 +62,6 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UE::AnimNext::Tests::FEditor_Variables;
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
-	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
 	friend class FAnimationAnimNextRuntimeTest_Variables;
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend class UE::AnimNext::Editor::FVariableBindingPropertyCustomization;
@@ -72,6 +74,11 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
 	friend struct UE::AnimNext::UncookedOnly::FPublicVariablesImpl;
 	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
+	friend struct FAnimNextSchemaAction_PromoteToVariable;
+	friend class UE::AnimNext::Editor::SVariablesOutlinerEntryLabel;
+	friend class UE::AnimNext::Editor::SVariablesOutlinerAssetLabel;
+	friend class UE::AnimNext::Editor::SVariablesOutlinerCategoryLabel;
+	friend class UAnimNextAssetFindReplaceVariables;
 
 	UAnimNextVariableEntry();
 
@@ -103,9 +110,12 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	virtual bool SetDefaultValueFromString(const FString& InDefaultValue, bool bSetupUndoRedo = true) override;
 	virtual const FInstancedPropertyBag& GetPropertyBag() const override;
 	virtual bool GetDefaultValue(const FProperty*& OutProperty, TConstArrayView<uint8>& OutValue) const override;
+	virtual bool GetDefaultValueString(FString& OutValueString) const override;
 	virtual void SetBindingType(UScriptStruct* InBindingTypeStruct, bool bSetupUndoRedo = true) override;
 	virtual void SetBinding(TInstancedStruct<FAnimNextVariableBindingData>&& InBinding, bool bSetupUndoRedo = true) override;
 	virtual TConstStructView<FAnimNextVariableBindingData> GetBinding() const override;
+	virtual FStringView GetVariableCategory() const override;
+	virtual void SetVariableCategory(FStringView InCategoryName, bool bSetupUndoRedo = true) override;
 
 	// Set the default value
 	template<typename ValueType>
@@ -148,6 +158,10 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	/** Comment to display in editor */
 	UPROPERTY(EditAnywhere, Category = "Variable", meta=(MultiLine))
 	FString Comment;
+
+	/** Category this variable should be assigned to */
+	UPROPERTY(EditAnywhere, Category = "Variable")
+	FString Category;
 
 	/** Property bag holding the default value of the variable */
 	UPROPERTY()

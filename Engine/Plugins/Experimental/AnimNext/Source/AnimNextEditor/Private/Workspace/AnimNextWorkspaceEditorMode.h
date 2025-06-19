@@ -15,7 +15,8 @@ enum class ERigVMGraphNotifType : uint8;
 
 namespace UE::Workspace
 {
-	class IWorkspaceEditor;
+struct FWorkspaceDocument;
+class IWorkspaceEditor;
 }
 
 UCLASS(Transient)
@@ -32,7 +33,7 @@ public:
 	UE::AnimNext::Editor::ECompileStatus GetLatestCompileStatus() const { return CompileStatus; }
 
 	// Get the currently stored workspace state
-	const FAnimNextWorkspaceState& GetState() { return State; } 
+	const FAnimNextWorkspaceState& GetState() const { return State; } 
 
 private:
 	// UEdMode interface
@@ -60,12 +61,12 @@ private:
 	void HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject);
 
 	// Handle the document focus changing
-	void HandleFocussedDocumentChanged(TObjectPtr<UObject> InAsset); 
+	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument); 
 
 	// Forward auto-compilation to all assets in the workspace
 	void PropagateAutoCompile(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, bool bInAutoCompile);
 
-	TSharedPtr<UE::Workspace::IWorkspaceEditor> GetWorkspaceEditor();
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> GetWorkspaceEditor() const;
 
 	// Lazily construct an asset compiler for the supplied asset
 	TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);

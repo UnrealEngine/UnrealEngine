@@ -12,6 +12,12 @@ namespace UnrealBuildTool.Rules
 					"Core", 
 					"UnrealEd", 
 				});
+
+			PublicIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"SceneOutliner", 
+				});
 			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]

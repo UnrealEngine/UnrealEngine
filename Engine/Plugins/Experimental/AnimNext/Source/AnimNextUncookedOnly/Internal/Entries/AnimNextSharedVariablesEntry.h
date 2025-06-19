@@ -1,11 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "AnimNextRigVMAssetEntry.h"
 #include "Param/ParamType.h"
-#include "StructUtils/PropertyBag.h"
 #include "AnimNextSharedVariablesEntry.generated.h"
 
 class UAnimNextSharedVariables;
@@ -15,13 +14,14 @@ class UAssetDefinition_AnimNextSharedVariablesEntry;
 namespace UE::AnimNext::Editor
 {
 	class FVariablesOutlinerHierarchy;
-	struct FVariablesOutlinerDataInterfaceItem;
-	class SVariablesOutlinerDataInterfaceLabel;
+	struct FVariablesOutlinerStructSharedVariablesItem;
+	class SVariablesOutlinerStructSharedVariablesLabel;
 	class SVariablesOutlinerValue;
 	class FVariableProxyCustomization;
 	class SAddVariablesDialog;
 	class SVariableOverride;
 	class FVariablesOutlinerMode;
+	class SVariablesOutliner;
 }
 
 namespace UE::AnimNext::UncookedOnly
@@ -29,10 +29,6 @@ namespace UE::AnimNext::UncookedOnly
 	struct FUtils;
 }
 
-namespace UE::AnimNext::Tests
-{
-	class FDataInterfaceCompile;
-}
 
 UENUM()
 enum class EAnimNextSharedVariablesType : uint8
@@ -49,15 +45,16 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	friend class UAnimNextRigVMAssetEditorData;
 	friend class UAssetDefinition_AnimNextSharedVariablesEntry;
 	friend class UE::AnimNext::Editor::FVariablesOutlinerHierarchy;
-	friend struct UE::AnimNext::Editor::FVariablesOutlinerDataInterfaceItem;
+	friend struct UE::AnimNext::Editor::FVariablesOutlinerStructSharedVariablesItem;
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerDataInterfaceLabel;
+	friend class UE::AnimNext::Editor::SVariablesOutlinerStructSharedVariablesLabel;
 	friend class UE::AnimNext::Editor::SVariablesOutlinerValue;
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
 	friend class UE::AnimNext::Editor::SAddVariablesDialog;
 	friend class UE::AnimNext::Editor::SVariableOverride;
+	friend class UE::AnimNext::Editor::SVariablesOutliner;
 	friend UE::AnimNext::Editor::FVariablesOutlinerMode;
+	friend class UAnimNextAssetFindReplaceVariables;
 
 	// UAnimNextRigVMAssetEntry interface
 	virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData) override;

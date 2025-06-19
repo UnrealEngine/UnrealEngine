@@ -2,8 +2,6 @@
 
 #include "AnimGraphEditorSchemaActions.h"
 #include "EditorUtils.h"
-#include "AnimNextEdGraph.h"
-#include "AnimNextEdGraphNode.h"
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
 #include "Misc/StringOutputDevice.h"
@@ -15,13 +13,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "UncookedOnlyUtils.h"
 #include "AnimNextController.h"
-#include "AnimGraphUncookedOnlyUtils.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Exporters/Exporter.h"
 #include "UnrealExporter.h"
-#include "AnimNextUnitNode.h"
 #include "PersonaModule.h"
-#include "ScopedTransaction.h"
 #include "Modules/ModuleManager.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Widgets/Input/STextEntryPopup.h"
@@ -35,7 +30,7 @@ static const FText ManifestMenuElementPrefix(LOCTEXT("ManifestMenuElementCategor
 
 // --- Manifest Node ---
 
-FAnimNextSchemaAction_AddManifestNode::FAnimNextSchemaAction_AddManifestNode(const FAnimNextAssetRegistryManifestNode& InManifestNodeData, const FText& InKeywords)
+FAnimNextSchemaAction_AddManifestNode::FAnimNextSchemaAction_AddManifestNode(const FAnimNextManifestNodeData& InManifestNodeData, const FText& InKeywords)
 	: FAnimNextSchemaAction(FText::Format(Private::ManifestMenuElementPrefix, FText::FromString(InManifestNodeData.NodeCategory)), FText::FromString(InManifestNodeData.MenuDesc), FText::FromString(InManifestNodeData.ToolTip), InKeywords)
 	, ModelGraph(InManifestNodeData.ModelGraph)
 	, NodeName(InManifestNodeData.NodeName)
@@ -47,12 +42,6 @@ UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* Par
 	IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
 	URigVMEdGraphNode* NewNode = nullptr;
 	URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(ParentGraph);
-
-	UEdGraphPin* FromPin = nullptr;
-	if (FromPins.Num() > 0)
-	{
-		FromPin = FromPins[0];
-	}
 
 	if (Host != nullptr && EdGraph != nullptr)
 	{
@@ -69,7 +58,7 @@ UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* Par
 			FStringOutputDevice Archive;
 			const FExportObjectInnerContext Context;
 
-			UExporter::ExportToOutputDevice(&Context, SourceNode, NULL, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, SourceNode->GetOuter());
+			UExporter::ExportToOutputDevice(&Context, SourceNode, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, SourceNode->GetOuter());
 
 			const FString NodeData = MoveTemp(Archive);
 

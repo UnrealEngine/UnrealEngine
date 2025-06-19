@@ -15,6 +15,8 @@ namespace UE::AnimNext::Editor
 	class SFindInAnimNextRigVMAsset;
 }	// end namespace UE::AnimNext::Editor
 
+class IAnimAssetFindReplace;
+
 namespace UE::AnimNext::Editor
 {
 struct FAnimNextFindTabSummoner : public FWorkflowTabFactory
@@ -29,6 +31,20 @@ private:
 
 	// The widget this tab spawner wraps
 	TSharedPtr<SFindInAnimNextRigVMAsset> AnimNextFindResultsWidget;
+};
+
+struct FAnimNextFindAndReplaceTabSummoner : public FWorkflowTabFactory
+{
+public:
+	FAnimNextFindAndReplaceTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp);
+
+private:
+	// FWorkflowTabFactory interface
+	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override;
+
+	// The widget this tab spawner wraps
+	TSharedPtr<IAnimAssetFindReplace> FindAndReplaceWidget;
 };
 
 } // end namespace UE::AnimNext::Editor

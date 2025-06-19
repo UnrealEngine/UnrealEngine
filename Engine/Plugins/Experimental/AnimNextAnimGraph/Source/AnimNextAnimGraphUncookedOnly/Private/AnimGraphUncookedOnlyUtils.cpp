@@ -5,12 +5,10 @@
 #include "AnimNextEdGraphNode.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
-#include "AnimNextController.h"
 #include "TraitCore/TraitRegistry.h"
 #include "UncookedOnlyUtils.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "AnimNextTraitStackUnitNode.h"
 
 namespace UE::AnimNext::UncookedOnly
@@ -61,8 +59,7 @@ void FAnimGraphUtils::GetAssetManifestNodesRegistryExports(const UAnimNextRigVMA
 		TArray<UAnimNextEdGraphNode*> AllNodes;
 		EditorData->GetAllNodesOfClass(AllNodes);
 
-		OutExports.ManifestNodes.Reset();
-		OutExports.ManifestNodes.Reserve(AllNodes.Num());
+		OutExports.Exports.Reserve(OutExports.Exports.Num() + AllNodes.Num());
 
 		for (const UAnimNextEdGraphNode* EdNode : AllNodes)
 		{
@@ -74,37 +71,27 @@ void FAnimGraphUtils::GetAssetManifestNodesRegistryExports(const UAnimNextRigVMA
 					FString PackageName;
 					Package->GetName().Split(FString(TEXT("/")), nullptr, &PackageName, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 
-					OutExports.ManifestNodes.Add(FAnimNextAssetRegistryManifestNode(
-						ModelNode->GetGraph(),
-						*ModelNode->GetName(),
-						PackageName, // for now we set the package as category
-						EdNode->GetNodeTitle(ENodeTitleType::MenuTitle).ToString(),
-						ModelNode->GetToolTipText().ToString()));
+					OutExports.Exports.Add
+					(
+					FAnimNextExport::MakeExport<FAnimNextManifestNodeData>
+						(
+							ModelNode->GetFName(),
+							ModelNode->GetGraph(),
+							*ModelNode->GetName(),
+							PackageName, // for now we set the package as category
+							EdNode->GetNodeTitle(ENodeTitleType::MenuTitle).ToString(),
+							ModelNode->GetToolTipText().ToString()
+						)
+					);
 				}
 			}
 		}
 	}
 }
 
-bool FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(TArray<FAnimNextAssetRegistryExports>& OutExports)
+bool FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(TMap<FAssetData, FAnimNextAssetRegistryExports>& OutExports)
 {
-	TArray<FAssetData> AssetData;
-	IAssetRegistry::GetChecked().GetAssetsByTags({ UE::AnimNext::ExportsAnimNextAssetRegistryTag }, AssetData);
-
-	for (const FAssetData& Asset : AssetData)
-	{
-		const FString TagValue = Asset.GetTagValueRef<FString>(UE::AnimNext::ExportsAnimNextAssetRegistryTag);
-		FAnimNextAssetRegistryExports AssetExports;
-		if (FAnimNextAssetRegistryExports::StaticStruct()->ImportText(*TagValue, &AssetExports, nullptr, PPF_None, nullptr, FAnimNextAssetRegistryExports::StaticStruct()->GetName()) != nullptr)
-		{
-			if (AssetExports.ManifestNodes.Num() > 0)
-			{
-				OutExports.Add(MoveTemp(AssetExports));
-			}
-		}
-	}
-
-	return OutExports.Num() > 0;
+	return FUtils::GetExportsOfTypeFromAssetRegistry<FAnimNextManifestNodeData>(OutExports);
 }
 
 bool FAnimGraphUtils::IsExposedToManifest(const URigVMNode* InModelNode)

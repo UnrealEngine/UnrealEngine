@@ -7,11 +7,13 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "Layout/Visibility.h"
 #include "SGraphActionMenu.h"
+#include "WorkspaceAssetRegistryInfo.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SWidget.h"
 
+struct FWorkspaceOutlinerItemExport;
 class UAnimNextRigVMAssetEditorData;
 class URigVMSchema;
 class SEditableTextBox;
@@ -29,6 +31,7 @@ struct FActionMenuContextData
 	TArray<UObject*> SelectedObjects;
 
 	UEdGraph* Graph = nullptr;
+	FWorkspaceOutlinerItemExport Export;
 	const URigVMSchema* RigVMSchema = nullptr;
 	URigVMHost* RigVMHost = nullptr;
 	IRigVMClientHost* RigVMClientHost = nullptr;
@@ -60,9 +63,9 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UEdGraph* InGraph);
+	void Construct(const FArguments& InArgs, UEdGraph* InGraph, const FWorkspaceOutlinerItemExport& InExport);
 
-	~SActionMenu();
+	virtual ~SActionMenu() override;
 
 	TSharedRef<SEditableTextBox> GetFilterTextBox();
 

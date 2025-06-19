@@ -12,16 +12,15 @@
 #include "ScopedTransaction.h"
 #include "SPositiveActionButton.h"
 #include "SSceneOutliner.h"
-#include "Framework/Commands/GenericCommands.h"
 #include "Outliner/VariablesOutlinerColumns.h"
 #include "Outliner/VariablesOutlinerMode.h"
 #include "Outliner/VariablesOutlinerEntryItem.h"
 #include "Variables/SAddVariablesDialog.h"
-#include "AnimNextRigVMAsset.h"
 #include "IWorkspaceEditor.h"
+#include "IWorkspaceEditorModule.h"
 #include "WorkspaceAssetRegistryInfo.h"
-#include "Common/AnimNextFunctionItemDetails.h"
 #include "Outliner/VariablesOutlinerAssetItem.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 
 #define LOCTEXT_NAMESPACE "SVariablesView"
 
@@ -157,113 +156,101 @@ FReply SVariablesOutliner::HandleAddVariablesClicked()
 	return FReply::Handled();
 }
 
+void SVariablesOutliner::RegisterAssetDelegates(const UAnimNextRigVMAsset* InAsset)
+{	
+	// Bind for any modification callbacks
+	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
+	if(EditorData != nullptr)
+	{
+		EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutliner::OnEditorDataModified);
+
+		for (const TObjectPtr<UAnimNextRigVMAssetEntry>& Entry : EditorData->Entries)
+		{
+			if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry.Get()))
+			{
+				if (TObjectPtr<const UAnimNextSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
+				{
+					RegisterAssetDelegates(SharedVariablesAsset);
+					Assets.AddUnique(Cast<UAnimNextRigVMAsset>(const_cast<UAnimNextSharedVariables*>(SharedVariablesAsset.Get())));					
+				}
+			}
+		}
+	}
+}
+
+void SVariablesOutliner::UnregisterAssetDelegates(const UAnimNextRigVMAsset* InAsset)
+{
+	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
+	if(EditorData != nullptr)
+	{
+		EditorData->ModifiedDelegate.RemoveAll(this);
+
+		for (const TObjectPtr<UAnimNextRigVMAssetEntry>& Entry : EditorData->Entries)
+		{
+			if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry.Get()))
+			{
+				if (TObjectPtr<const UAnimNextSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
+				{
+					UnregisterAssetDelegates(SharedVariablesAsset);					
+				}
+			}
+		}
+	}
+}
+
 void SVariablesOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> InAssets)
 {
 	for(const TSoftObjectPtr<UAnimNextRigVMAsset>& CurrentSoftAsset : Assets)
 	{
 		if(UAnimNextRigVMAsset* CurrentAsset = CurrentSoftAsset.Get())
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(CurrentAsset);
-			if(EditorData != nullptr)
-			{
-				EditorData->ModifiedDelegate.RemoveAll(this);
-			}
+			UnregisterAssetDelegates(CurrentAsset);
 		}
 	}
 
 	Assets = InAssets;
 
-	for(const TSoftObjectPtr<UAnimNextRigVMAsset>& NewSoftAsset : Assets)
+	for(const TSoftObjectPtr<UAnimNextRigVMAsset>& NewSoftAsset : InAssets)
 	{
 		if(UAnimNextRigVMAsset* NewAsset = NewSoftAsset.Get())
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(NewAsset);
-			if(EditorData != nullptr)
-			{
-				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutliner::OnEditorDataModified);
-			}
+			RegisterAssetDelegates(NewAsset);
 		}
 	}
 
 	FullRefresh();
 }
 
-void SVariablesOutliner::HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UAnimNextRigVMAsset* InAsset)
+void SVariablesOutliner::SetExport(const FWorkspaceOutlinerItemExport& InExport)
 {
-	if(Assets.Contains(TSoftObjectPtr<UAnimNextRigVMAsset>(InAsset)))
-	{
-		// Bind for any modification callbacks
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
-		if(EditorData != nullptr)
-		{
-			EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutliner::OnEditorDataModified);
-		}
+	Export = InExport;
 
-		FullRefresh();
-	}
-}
-
-void SVariablesOutliner::OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
-{
-	ensure(Assets.Contains(TSoftObjectPtr<UAnimNextRigVMAsset>(UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(InEditorData))));
-
-	switch(InType)
-	{
-	case EAnimNextEditorDataNotifType::UndoRedo:
-	case EAnimNextEditorDataNotifType::EntryAdded:
-	case EAnimNextEditorDataNotifType::EntryRemoved:
-		FullRefresh();
-		break;
-	default:
-		break;
-	}
-}
-
-bool SVariablesOutliner::IsEnabled() const
-{
-	return Assets.Num() > 0;
-}
-
-void SVariablesView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor)
-{
-	InWorkspaceEditor->OnOutlinerSelectionChanged().AddSP(this, &SVariablesView::HandleWorkspaceOutlinerSelectionChanged);
-
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.OutlinerIdentifier = TEXT("AnimNextVariablesOutliner");
-	InitOptions.bShowHeaderRow = true;
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0, FCreateSceneOutlinerColumn(), false, 0.5f));
-	InitOptions.ColumnMap.Add(FVariablesOutlinerTypeColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FVariablesOutlinerTypeColumn>(InSceneOutliner); }), false));
-	InitOptions.ColumnMap.Add(FVariablesOutlinerValueColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 20, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FVariablesOutlinerValueColumn>(InSceneOutliner); }), true, 0.5f));
-	InitOptions.ColumnMap.Add(FSceneOutlinerSourceControlColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 30, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FSceneOutlinerSourceControlColumn>(InSceneOutliner); }), true));
-	InitOptions.ColumnMap.Add(FVariablesOutlinerAccessSpecifierColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 40, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FVariablesOutlinerAccessSpecifierColumn>(InSceneOutliner); }), false));
-	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, WeakWorkspaceEditor=InWorkspaceEditor.ToWeakPtr()](SSceneOutliner* InOutliner) { return new FVariablesOutlinerMode(static_cast<SVariablesOutliner*>(InOutliner), WeakWorkspaceEditor.Pin().ToSharedRef()); });
-
-	VariablesOutliner = SNew(SVariablesOutliner, InitOptions);
-	VariablesOutliner->SetEnabled(MakeAttributeSP(VariablesOutliner.Get(), &SVariablesOutliner::IsEnabled));
-
-	TArray<FWorkspaceOutlinerItemExport> SelectedExports;
-	InWorkspaceEditor->GetOutlinerSelection(SelectedExports);
-	HandleWorkspaceOutlinerSelectionChanged(SelectedExports);
-
-	ChildSlot
-	[
-		VariablesOutliner.ToSharedRef()
-	];
-}
-
-void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports)
-{
-	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> Assets;
 	TArray<FSoftObjectPath> AssetsToAsyncLoad;
-	for(const FWorkspaceOutlinerItemExport& Export : InExports)
+	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> ExportAssets;
+	if (FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(Export))
+	{
+		// Reference item
+		TArray<FSoftObjectPath> AssetPaths;
+		Export.GetAssetPaths(AssetPaths);
+
+		for (const FSoftObjectPath& Path : AssetPaths)
+		{
+			ExportAssets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Path));
+			
+			if(Path.ResolveObject() == nullptr)
+			{
+				AssetsToAsyncLoad.Add(Path);
+			}
+		}
+	}
+	else
 	{
 		const FSoftObjectPath FirstAssetPath = Export.GetFirstAssetPath();
 		if(FirstAssetPath.IsAsset())
 		{
-			Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(FirstAssetPath));
+			ExportAssets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(FirstAssetPath));
 
 			UObject* ResolvedObject = FirstAssetPath.ResolveObject();
-			UAnimNextRigVMAsset* ResolvedAsset = Cast<UAnimNextRigVMAsset>(ResolvedObject);
 			if(ResolvedObject == nullptr)
 			{
 				AssetsToAsyncLoad.Add(FirstAssetPath);
@@ -271,15 +258,12 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 		}
 		else if(Export.HasData() && Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextAssetEntryOutlinerData::StaticStruct()))
 		{
-			// TODO: As we are not showing references in the workspace yet, we are just traversing the outer here and showing the containing asset's
-			// variables. Eventually we would want to recurse up to the root of the export hierarchy, which will entail changing the signature of
-			// FOnOutlinerSelectionChanged to include parent items somehow, or adding parent query functionality to the workspace API
 			const FAnimNextAssetEntryOutlinerData& EntryData = Export.GetData().Get<FAnimNextAssetEntryOutlinerData>();
 			if(EntryData.SoftEntryPtr.IsValid())
 			{
 				if(UAnimNextRigVMAsset* Asset = EntryData.GetEntry()->GetTypedOuter<UAnimNextRigVMAsset>())
 				{
-					Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
+					ExportAssets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
 				}
 			}
 		}
@@ -292,19 +276,21 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 				{
 					if(UAnimNextRigVMAsset* Asset = EdGraph->GetTypedOuter<UAnimNextRigVMAsset>())
 					{
-						Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
+						ExportAssets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
 					}
 				}
 			}
 		}
 	}
 
-	VariablesOutliner->SetAssets(Assets);
+	SetAssets(ExportAssets);
 
 	// Try async load any missing assets
 	for(const FSoftObjectPath& AssetPath : AssetsToAsyncLoad)
 	{
-		AssetPath.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakVariablesOutliner = TWeakPtr<SVariablesOutliner>(VariablesOutliner)](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
+		TWeakPtr<SVariablesOutliner> WeakOutliner = StaticCastSharedRef<SVariablesOutliner>(AsShared());
+		
+		AssetPath.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakOutliner](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
 		{
 			UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InObject);
 			if(Asset == nullptr)
@@ -312,7 +298,7 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 				return;
 			}
 
-			TSharedPtr<SVariablesOutliner> PinnedVariablesOutliner = WeakVariablesOutliner.Pin();
+			TSharedPtr<SVariablesOutliner> PinnedVariablesOutliner = WeakOutliner.Pin();
 			if(!PinnedVariablesOutliner.IsValid())
 			{
 				return;
@@ -321,6 +307,89 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 			PinnedVariablesOutliner->HandleAssetLoaded(InSoftObjectPath, Asset);
 		}));
 	}
+}
+
+void SVariablesOutliner::HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UAnimNextRigVMAsset* InAsset)
+{	
+	if(InAsset && Assets.Contains(TSoftObjectPtr<UAnimNextRigVMAsset>(InAsset)))
+	{
+		RegisterAssetDelegates(InAsset);
+
+		FullRefresh();
+	}
+}
+
+void SVariablesOutliner::OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
+{	
+	ensure(Assets.Contains(TSoftObjectPtr<UAnimNextRigVMAsset>(UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(InEditorData))));
+
+	switch(InType)
+	{
+	case EAnimNextEditorDataNotifType::UndoRedo:
+	case EAnimNextEditorDataNotifType::EntryAdded:
+	case EAnimNextEditorDataNotifType::EntryRemoved:		
+	case EAnimNextEditorDataNotifType::VariableCategoryChanged:
+	case EAnimNextEditorDataNotifType::CategoryAdded:
+	case EAnimNextEditorDataNotifType::CategoryChanged:
+		FullRefresh();
+		break;
+	default:
+		break;
+	}
+}
+
+void SVariablesOutliner::SetHighlightedItem(FSceneOutlinerTreeItemPtr Item) const
+{
+	GetTreeView()->Private_SetItemHighlighted(Item, true);
+}
+
+void SVariablesOutliner::ClearHighlightedItem(FSceneOutlinerTreeItemPtr Item) const
+{
+	GetTreeView()->Private_SetItemHighlighted(Item, false);
+}
+
+bool SVariablesOutliner::HasAssets() const
+{
+	return Assets.Num() > 0;
+}
+
+void SVariablesView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor)
+{
+	FSceneOutlinerInitializationOptions InitOptions;
+	InitOptions.OutlinerIdentifier = TEXT("AnimNextVariablesOutliner");
+	InitOptions.bShowHeaderRow = true;
+	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0, FCreateSceneOutlinerColumn(), false, 0.5f));
+	InitOptions.ColumnMap.Add(FVariablesOutlinerTypeColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FVariablesOutlinerTypeColumn>(InSceneOutliner); }), false));
+	InitOptions.ColumnMap.Add(FVariablesOutlinerValueColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 20, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FVariablesOutlinerValueColumn>(InSceneOutliner); }), true, 0.5f));
+	InitOptions.ColumnMap.Add(FSceneOutlinerSourceControlColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 30, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FSceneOutlinerSourceControlColumn>(InSceneOutliner); }), true));
+	InitOptions.ColumnMap.Add(FVariablesOutlinerAccessSpecifierColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 40, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShared<FVariablesOutlinerAccessSpecifierColumn>(InSceneOutliner); }), false));
+	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, WeakWorkspaceEditor=InWorkspaceEditor.ToWeakPtr()](SSceneOutliner* InOutliner) { return new FVariablesOutlinerMode(static_cast<SVariablesOutliner*>(InOutliner), WeakWorkspaceEditor.Pin().ToSharedRef()); });
+
+	VariablesOutliner = SNew(SVariablesOutliner, InitOptions);
+	VariablesOutliner->SetEnabled(MakeAttributeSP(VariablesOutliner.Get(), &SVariablesOutliner::HasAssets));
+
+	InWorkspaceEditor->OnFocusedDocumentChanged().AddSP(this, &SVariablesView::HandleFocusedDocumentChanged);
+	const Workspace::FWorkspaceDocument& Document = InWorkspaceEditor->GetFocusedWorkspaceDocument();
+	HandleFocusedDocumentChanged(Document);
+
+	ChildSlot
+	[
+		VariablesOutliner.ToSharedRef()
+	];
+}
+
+void SVariablesView::SetExportDirectly(const FWorkspaceOutlinerItemExport& InExport) const
+{
+	if (VariablesOutliner.IsValid())
+	{
+		VariablesOutliner->SetExport(InExport);
+	}
+}
+
+void SVariablesView::HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const
+{
+	const FWorkspaceOutlinerItemExport& Export = InDocument.Export;
+	VariablesOutliner->SetExport(Export);
 }
 
 FAnimNextVariablesTabSummoner::FAnimNextVariablesTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp)
@@ -334,11 +403,8 @@ FAnimNextVariablesTabSummoner::FAnimNextVariablesTabSummoner(TSharedPtr<UE::Work
 
 	VariablesView = SNew(SVariablesView, InHostingApp.ToSharedRef());
 
-	TArray<FWorkspaceOutlinerItemExport> Exports;
-	if(InHostingApp->GetOutlinerSelection(Exports))
-	{
-		VariablesView->HandleWorkspaceOutlinerSelectionChanged(Exports);
-	}
+	const Workspace::FWorkspaceDocument& Document = InHostingApp->GetFocusedWorkspaceDocument();
+	VariablesView->VariablesOutliner->SetExport(Document.Export);
 }
 
 TSharedRef<SWidget> FAnimNextVariablesTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const

@@ -58,9 +58,13 @@ struct FWorkspaceDocument
 		return Object == InOther.Object && GetTypeHash(Export) == GetTypeHash(InOther.Export);
 	}
 
-	UObject* GetObject() const { check(Object); return Object; }
+	UObject* GetObject() const { return Object; }
+
 	template<class ObjectClass>
-	ObjectClass* GetTypedObject() const { return CastChecked<ObjectClass>(Object); }
+	ObjectClass* GetTypedObject() const { return Cast<ObjectClass>(Object); }
+
+	template<class ObjectClass>
+	ObjectClass* GetTypedObjectChecked() const { return CastChecked<ObjectClass>(Object); }
 };
 
 // Context passed to workspace editor delegates
@@ -90,7 +94,7 @@ struct FWorkspaceBreadcrumb : TSharedFromThis<FWorkspaceBreadcrumb>
 	FOnSaveBreadcrumb OnSave;
 };
 
-using FOnRedirectWorkspaceContext = TDelegate<UObject*(UObject*)>;
+using FOnRedirectWorkspaceContext = TDelegate<UObject*(const FWorkspaceDocument&)>;
 
 using FOnMakeDocumentWidget = TDelegate<TSharedRef<SWidget>(const FWorkspaceEditorContext&)>;
 
@@ -113,12 +117,12 @@ struct FObjectDocumentArgs
 {
 	FObjectDocumentArgs() = default;
 
-	FObjectDocumentArgs(FOnMakeDocumentWidget InOnMakeDocumentWidget, FName InSpawnLocation = WorkspaceTabs::TopMiddleDocumentArea)
+	FObjectDocumentArgs(const FOnMakeDocumentWidget& InOnMakeDocumentWidget, FName InSpawnLocation = WorkspaceTabs::TopMiddleDocumentArea)
 		: OnMakeDocumentWidget(InOnMakeDocumentWidget)
 		, SpawnLocation(InSpawnLocation)
 	{}
 
-	FObjectDocumentArgs(FOnRedirectWorkspaceContext InOnRedirectWorkspaceContext)
+	FObjectDocumentArgs(const FOnRedirectWorkspaceContext& InOnRedirectWorkspaceContext)
 		: OnRedirectWorkspaceContext(InOnRedirectWorkspaceContext)
 	{}
 	
@@ -146,7 +150,7 @@ struct FObjectDocumentArgs
 	// Delegate called to get the bread crumb trail for this document tab
 	FOnGetDocumentBreadcrumbTrail OnGetDocumentBreadcrumbTrail;
 
-	// EditorMode ID to be associated with this asset, will be used to try and activate matching editor mode when this asset is focussed
+	// EditorMode ID to be associated with this asset, will be used to try and activate matching editor mode when this asset is focused
 	FEditorModeID DocumentEditorMode = NAME_None;
 };
 

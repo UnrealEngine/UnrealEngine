@@ -8,7 +8,10 @@
 #include "Misc/NotifyHook.h"
 #include "Param/ParamType.h"
 
+class URigVMGraph;
+enum class ERigVMGraphNotifType : uint8;
 struct FAnimNextVariableBindingData;
+class UAnimNextVariableEntry;
 
 namespace UE::AnimNext::Editor
 {
@@ -23,7 +26,9 @@ private:
 	// FNotifyHook interface
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged) override;
 
-	void Refresh();
+	void OnBindingChanged();
+	void Refresh(); 
+	void OnEditorDataModified(ERigVMGraphNotifType NotifType, URigVMGraph* Graph, UObject* Subject, TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry);
 
 	void RequestRefresh();
 

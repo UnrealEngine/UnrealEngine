@@ -60,6 +60,8 @@ namespace UE::AnimNext::Editor
 	class FAnimNextAnimGraphEditorModule;
 	class FCallFunctionSharedDataDetails;
 	class FAssetCompilationHandler;
+	class FVariableBindingPropertyCustomization;
+	struct FVariablesOutlinerCategoryItem;
 }
 
 namespace UE::AnimNext::Tests
@@ -84,6 +86,10 @@ enum class EAnimNextEditorDataNotifType : uint8
 	UndoRedo,		// Transaction was performed (Subject == UObject)
 	VariableDefaultValueChanged,	// A variable entry default value changed (Subject == UAnimNextVariableEntry)
 	VariableBindingChanged,	// A variable entry binding changed (Subject == UAnimNextVariableEntry)
+	VariableCategoryChanged, // A variable entry its category changed (Subject == UAnimNextVariableEntry)
+	CategoryAdded, // A category has been added (Subject == UAnimNextRigVMAssetEditorData)
+	CategoryChanged, // A category has been changed (Subject == UAnimNextRigVMAssetEditorData)
+	VariablesReordered,  // Asset entries have been reordered (Subject == UAnimNextRigVMAssetEditorData)
 };
 
 namespace UE::AnimNext::UncookedOnly
@@ -123,7 +129,7 @@ public:
 	static ANIMNEXTUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UAnimNextRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds an event graph to an AnimNext asset */
-	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API UAnimNextEventGraphEntry* AddEventGraph(UAnimNextRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables to an AnimNext asset */
@@ -131,12 +137,20 @@ public:
 	static ANIMNEXTUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables struct to an AnimNext asset */
-	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(UAnimNextRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 	
 	/** Adds a function to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static ANIMNEXTUNCOOKEDONLY_API URigVMLibraryNode* AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Adds a category to an AnimNext asset */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
+	static ANIMNEXTUNCOOKEDONLY_API bool AddCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Renames a category within an AnimNext asset */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
+	static ANIMNEXTUNCOOKEDONLY_API bool RenameCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 };
 
 /* Base class for all AnimNext editor data objects that use RigVM */
@@ -163,6 +177,18 @@ public:
 
 	// Find an entry by name
 	UE_API UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
+
+	/** Adds a category for variables/functions to this asset */
+	UE_API bool AddCategory(const FString& CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Renames a category using provided new name */
+	UE_API bool RenameCategory(const FString& OldName, const FString& NewName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Reorders category entry to appear before provided BeforeCategoryName */
+	UE_API void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	/** Reorders variable entry to appear before provided BeforeVariableEntry */
+	UE_API void ReorderVariable(UAnimNextVariableEntry* VariableEntry, const UAnimNextVariableEntry* BeforeVariableEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Get the external packaging status of this asset
 	bool IsUsingExternalPackages() const { return bUsesExternalPackages; }
@@ -196,12 +222,12 @@ protected:
 	friend class UE::AnimNext::Editor::SFindInAnimNextRigVMAsset;
 	friend class UE::AnimNext::Tests::FVariables;
 	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
-	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend class UE::AnimNext::Editor::FAnimNextAssetItemDetails;
 	friend class UE::AnimNext::Editor::FAnimNextGraphItemDetails;
 	friend class UE::AnimNext::Editor::FAnimNextFunctionItemDetails;
 	friend struct UE::AnimNext::Editor::FVariablesOutlinerEntryItem;
+	friend struct UE::AnimNext::Editor::FVariablesOutlinerCategoryItem;
 	friend class UE::AnimNext::Editor::FVariablesOutlinerMode;
 	friend class UE::AnimNext::Editor::FVariablesOutlinerHierarchy;
 	friend class UE::AnimNext::Editor::SVariablesOutlinerValue;
@@ -217,6 +243,9 @@ protected:
 	friend UE::AnimNext::UncookedOnly::FScopedCompileJob;
 	friend UE::AnimNext::Editor::FAssetCompilationHandler;
 	friend class UAnimNextStateTreeTreeEditorData;
+	friend class UE::AnimNext::Editor::FVariableBindingPropertyCustomization;
+	friend class UAnimNextAssetFindReplaceVariables;
+	friend struct FAnimNextSchemaAction_Variable;
 	friend struct FAnimNextModuleTests;
 	friend struct FAnimNextAnimationGraphTests;
 
@@ -233,7 +262,7 @@ protected:
 	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
 	UE_API void HandlePackageDone();
 
-	virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const {}
+	UE_API virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const;
 
 	// IRigVMClientHost interface
 	virtual FString GetAssetName() const override { return GetName(); }
@@ -500,6 +529,19 @@ protected:
 		EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
 		const FProperty* Property = nullptr;
 		TConstArrayView<uint8> DefaultValue;
+
+		friend uint32 GetTypeHash(const FVariableInfo& Info)
+		{
+			return HashCombine(HashCombine(GetTypeHash(Info.Name), GetTypeHash(Info.Type)), GetTypeHash(Info.SourceObject));
+		}
+
+		bool operator==(const FVariableInfo& Other) const
+		{
+			return Name == Other.Name
+				&& Type == Other.Type
+				&& SourceObject == Other.SourceObject
+				&& Access == Other.Access;
+		}
 	};
 
 	// How to recurse when getting variable info
@@ -535,6 +577,9 @@ protected:
 
 	// Add a new entry to this asset, taking into account external packaging status
 	UE_API void AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+
+	// Inserts a new entry to this asset, at the provided index, while taking into account external packaging status
+	void InsertEntryInternal(UAnimNextRigVMAssetEntry* InEntry, int32 InsertionIndex);
 
 	// Remove an entry to this asset, taking into account external packaging status
 	UE_API void RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
@@ -624,6 +669,10 @@ protected:
 	UPROPERTY(EditAnywhere, DisplayName = "Default Injection Site", Category=Injection, meta=(AllowedType = FAnimNextAnimGraph))
 	FAnimNextVariableReference DefaultInjectionSiteReference;
 
+	// Set of category names, assignable to variables/functions by user
+	UPROPERTY()
+	TArray<FString> VariableAndFunctionCategories;
+	
 	FOnRigVMCompiledEvent RigVMCompiledEvent;
 
 	FRigVMGraphModifiedEvent RigVMGraphModifiedEvent;

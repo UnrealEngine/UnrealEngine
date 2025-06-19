@@ -11,9 +11,8 @@
 #include "SPositiveActionButton.h"
 #include "SSceneOutliner.h"
 #include "WorkspaceAssetRegistryInfo.h"
-#include "WorkspaceSchema.h"
-#include "Framework/Commands/GenericCommands.h"
 #include "Outliner/WorkspaceOutlinerColumns.h"
+#include "Outliner/WorkspaceOutlinerHierarchy.h"
 #include "Outliner/WorkspaceOutlinerMode.h"
 #include "Outliner/WorkspaceOutlinerTreeItem.h"
 
@@ -38,9 +37,9 @@ public:
 	}
 
 	SWorkspaceOutliner() = default;
-	virtual ~SWorkspaceOutliner() = default;
+	virtual ~SWorkspaceOutliner() override = default;
 
-	void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override
+	virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override
 	{
 		Toolbar->AddSlot()
 		.VAlign(VAlign_Center)
@@ -103,7 +102,11 @@ void SWorkspaceView::Construct(const FArguments& InArgs, UWorkspace* InWorkspace
 		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
 		InitOptions.ColumnMap.Add(FWorkspaceOutlinerFileStateColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShareable(new FWorkspaceOutlinerFileStateColumn(InSceneOutliner)); }), false));
 		InitOptions.ColumnMap.Add(FSceneOutlinerSourceControlColumn::GetID(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 100, FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner) { return MakeShareable(new FSceneOutlinerSourceControlColumn(InSceneOutliner)); }), false));	
-		InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, WeakWorkspaceEditor=InWorkspaceEditor.ToWeakPtr()](SSceneOutliner* InOutliner) { return new UE::Workspace::FWorkspaceOutlinerMode(UE::Workspace::FWorkspaceOutlinerMode(InOutliner, Workspace, WeakWorkspaceEditor)); });
+		InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, WeakWorkspaceEditor=InWorkspaceEditor.ToWeakPtr()](SSceneOutliner* InOutliner)
+		{
+			OutlinerMode = new UE::Workspace::FWorkspaceOutlinerMode(UE::Workspace::FWorkspaceOutlinerMode(InOutliner, Workspace, WeakWorkspaceEditor));
+			return OutlinerMode;
+		});
 	}
 	SceneWorkspaceOutliner = SNew(SWorkspaceOutliner, InitOptions, Workspace);
 
@@ -169,7 +172,7 @@ void SWorkspaceView::Construct(const FArguments& InArgs, UWorkspace* InWorkspace
 	];
 }
 
-void SWorkspaceView::SelectObject(UObject* InObject) const
+void SWorkspaceView::SelectObject(const UObject* InObject) const
 {
 	FWorkspaceOutlinerItemExport Export(InObject->GetFName(), InObject);
 
@@ -199,6 +202,17 @@ void SWorkspaceView::GetWorkspaceExportData(FWorkspaceOutlinerItemExport& InOutP
 			InOutPartialExport = TreeItem->Export;
 		}
 	}
+}
+
+void SWorkspaceView::GetHierarchyAssetData(TArray<FAssetData>& OutAssetData) const
+{
+	if (OutlinerMode)
+	{
+		if (FWorkspaceOutlinerHierarchy* Hierarchy = static_cast<FWorkspaceOutlinerHierarchy*>(OutlinerMode->GetHierarchy()))
+		{
+			OutAssetData.Append(Hierarchy->ProcessedAssetData);
+		}
+	}	
 }
 }
 

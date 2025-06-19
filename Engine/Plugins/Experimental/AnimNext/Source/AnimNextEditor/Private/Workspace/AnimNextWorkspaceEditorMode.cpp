@@ -7,11 +7,11 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextScopedCompileJob.h"
-#include "AnimNextWorkspaceSchema.h"
 #include "ContextObjectStore.h"
 #include "IAssetCompilationHandler.h"
 #include "InteractiveToolManager.h"
 #include "IWorkspaceEditor.h"
+#include "IWorkspaceEditorModule.h"
 #include "RigVMCommands.h"
 #include "UncookedOnlyUtils.h"
 #include "Logging/MessageLog.h"
@@ -40,7 +40,7 @@ void UAnimNextWorkspaceEditorMode::Enter()
 		return;
 	}
 	
-	WorkspaceEditor->OnFocussedDocumentChanged().AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleFocussedDocumentChanged);
+	WorkspaceEditor->OnFocusedDocumentChanged().AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged);
 
 	TArray<UObject*> Assets;
 	WorkspaceEditor->GetOpenedAssets<UAnimNextRigVMAsset>(Assets);
@@ -147,10 +147,10 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 			JobName = FText::FromName(Asset->GetFName());
 		}
 	}
-	else if(UObject* FocussedDocument = WorkspaceEditor->GetFocussedDocument())
+	else if(UObject* FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument().GetObject())
 	{
 		// Find the outer asset for this document
-		Asset = FocussedDocument;
+		Asset = FocusedDocument;
 		
 		while(Asset && (!Asset->IsAsset() || Asset->IsPackageExternal()))
 		{
@@ -250,8 +250,10 @@ bool UAnimNextWorkspaceEditorMode::IsCompileDirtyFilesChecked() const
 	return State.bCompileDirtyFiles;
 }
 
-void UAnimNextWorkspaceEditorMode::HandleFocussedDocumentChanged(TObjectPtr<UObject> InObject)
+void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument)
 {
+	UObject* InObject = InDocument.GetObject();
+	
 	if(InObject == nullptr)
 	{
 		return;
@@ -357,7 +359,7 @@ void UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent(ERigVMGraphNotifType
 	}
 }
 
-TSharedPtr<UE::Workspace::IWorkspaceEditor> UAnimNextWorkspaceEditorMode::GetWorkspaceEditor()
+TSharedPtr<UE::Workspace::IWorkspaceEditor> UAnimNextWorkspaceEditorMode::GetWorkspaceEditor() const
 {
 	if (const UContextObjectStore* ContextObjectStore = GetToolManager()->GetContextObjectStore())
 	{

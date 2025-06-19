@@ -4,19 +4,20 @@
 
 #include "AnimNextControllerBase.h"
 #include "EditorUtils.h"
-#include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphNode.h"
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
-#include "Module/AnimNextModule_EditorData.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "EdGraphSchema_K2.h"
 #include "GraphEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Application/SlateApplication.h"
-#include "AnimNextUnitNode.h"
 #include "AnimNextSharedVariableNode.h"
 #include "Editor/RigVMEditorStyle.h"
+#include "Entries/AnimNextVariableEntry.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNextScopedCompileJob.h"
+#include "ScopedTransaction.h"
 #include "Variables/AnimNextSharedVariables.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextSchemaActions"
@@ -220,6 +221,8 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 		FString NodeName;
 
+		FScopedTransaction Transaction(LOCTEXT("AddVariableNode", "Add Variable Node"));
+
 		UAnimNextControllerBase* Controller = CastChecked<UAnimNextControllerBase>(Host->GetRigVMClient()->GetController(ParentGraph));
 		Controller->OpenUndoBracket(TEXT("Add Variable"));
 
@@ -227,6 +230,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 		if (!InTypeObjectPath.IsEmpty())
 		{
 			CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InTypeObjectPath);
+
 			if (CPPTypeObject == nullptr)
 			{
 				return nullptr;
@@ -237,9 +241,32 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 		if (!InSourceObjectPath.IsEmpty())
 		{
 			SourceObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InSourceObjectPath);
-			if (SourceObject == nullptr)
+		}
+
+		if (SourceObject == nullptr)
+		{
+			return nullptr;
+		}
+
+		if (UAnimNextRigVMAsset* VariableOwningRigVMAsset = Cast<UAnimNextRigVMAsset>(SourceObject))
+		{
+			// Satisfy host dependency
+			if (UAnimNextRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 			{
-				return nullptr;
+				if (UAnimNextRigVMAssetEditorData* VariableOwnerEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
+				{
+					if (OwnerEditorData != VariableOwnerEditorData)
+					{
+						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
+						{
+							UE::AnimNext::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), { ParentGraph->GetTypedOuter<UAnimNextRigVMAsset>() });
+							
+							UAnimNextSharedVariables* VariableOwningSharedVariables = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextSharedVariables>(VariableOwnerEditorData);
+							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
+							OwnerEditorData->RecompileVM();
+						}
+					}
+				}
 			}
 		}
 
@@ -252,7 +279,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 		}
 		else
 		{
-			ModelNode = Controller->AddSharedVariableNode(InSourceObjectPath, InName, InTypeName, CPPTypeObject, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true);
+			ModelNode = Controller->AddSharedVariableNode(InSourceObjectPath, InName, InTypeName, InTypeObjectPath, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true);
 		}
 
 		if (ModelNode)
@@ -286,7 +313,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 	if (VariableAccessorChoice == EVariableAccessorChoice::Deferred)
 	{
-		FMenuBuilder MenuBuilder(true, NULL);
+		FMenuBuilder MenuBuilder(true, nullptr);
 		const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *Name.ToString()));
 
 		MenuBuilder.BeginSection("VariableDropped", SectionText);
@@ -395,12 +422,6 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 	URigVMEdGraphNode* NewNode = nullptr;
 	URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(ParentGraph);
 
-	UEdGraphPin* FromPin = nullptr;
-	if (FromPins.Num() > 0)
-	{
-		FromPin = FromPins[0];
-	}
-
 	if (Host != nullptr && EdGraph != nullptr)
 	{
 		FName Name = UE::AnimNext::Editor::FUtils::ValidateName(Cast<UObject>(Host), ReferencedPublicFunctionHeader.Name.ToString());
@@ -427,6 +448,88 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 	}
 
 	return NewNode;
+}
+
+FAnimNextSchemaAction_PromoteToVariable::FAnimNextSchemaAction_PromoteToVariable()
+: FAnimNextSchemaAction(FText(), LOCTEXT("PromoteToVariable", "Promote to Variable..."), LOCTEXT("AddVariableTooltip", "Adds a variable of the pin type to the currently open asset."))
+{
+}
+
+UEdGraphNode* FAnimNextSchemaAction_PromoteToVariable::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
+{
+	
+	UEdGraphNode* Result = nullptr;
+	if (ParentGraph)
+	{
+		IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
+		if(Host == nullptr)
+		{
+			return nullptr;
+		}
+		if (UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(Host))
+		{
+			if (FromPins.Num() == 1)
+			{
+				if (UEdGraphPin* FromPin = FromPins[0])
+				{
+					UAnimNextRigVMAsset* RigVMAsset = UE::AnimNext::UncookedOnly::FUtils::GetAsset(EditorData);
+					const FAnimNextParamType ParamType = UE::AnimNext::UncookedOnly::FUtils::GetParamTypeFromPinType(FromPin->PinType);
+					if (ParamType.IsValid() && EditorData)
+					{
+						FScopedTransaction Transaction(LOCTEXT("PromoteToVariable", "Promote to Variable"));
+						
+						FString BaseName = FromPin->GetDisplayName().ToString();
+						BaseName.ReplaceCharInline(' ', '_');
+
+						const FName BaseFName = FName(*BaseName);
+						const FName NewVariableName = UE::AnimNext::UncookedOnly::FUtils::GetValidVariableName(EditorData, BaseFName);
+						if (UAnimNextVariableEntry* VariableEntry = EditorData->AddVariable(NewVariableName, ParamType, FromPin->GetDefaultAsString()))
+						{
+							UAnimNextControllerBase* Controller = CastChecked<UAnimNextControllerBase>(Host->GetRigVMClient()->GetController(ParentGraph));
+							Controller->OpenUndoBracket(TEXT("Promote to Variable"));
+							
+							const FAnimNextSchemaAction_Variable::EVariableAccessorChoice AccessorType = FromPin->Direction == EEdGraphPinDirection::EGPD_Input ? FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get : FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set;						
+							FAnimNextSchemaAction_Variable Action(VariableEntry->GetVariableName(), RigVMAsset, VariableEntry->GetType(), AccessorType);
+
+							if (URigVMEdGraphNode* RigVMEdNode = Cast<URigVMEdGraphNode>(Action.PerformAction(ParentGraph, FromPins, Location)))
+							{
+								if (URigVMVariableNode* SpawnedVariableNode = Cast<URigVMVariableNode>(RigVMEdNode->GetModelNode()))
+								{
+									const URigVMEdGraphNode* RigVMNode = Cast<URigVMEdGraphNode>(FromPin->GetOwningNode());								
+									const URigVMPin* FromRigPin = RigVMNode->FindModelPinFromGraphPin(FromPin);
+
+									const FString FromPinPath = FromPin->Direction == EEdGraphPinDirection::EGPD_Input ? SpawnedVariableNode->GetValuePin()->GetPinPath() : FromRigPin->GetPinPath();
+									const FString ToPinPath = FromPin->Direction == EEdGraphPinDirection::EGPD_Output ? SpawnedVariableNode->GetValuePin()->GetPinPath() : FromRigPin->GetPinPath();
+									
+									RigVMNode->GetController()->AddLink(FromPinPath, ToPinPath, true, true);
+								}
+
+								Result = RigVMEdNode;
+							}
+
+							if (Result != nullptr)
+							{
+								Controller->CloseUndoBracket();
+							}
+							else
+							{
+								Controller->CancelUndoBracket();
+							}
+						}
+					}
+				}
+			}
+
+			
+		}
+	}
+	
+	return Result;
+}
+
+const FSlateBrush* FAnimNextSchemaAction_PromoteToVariable::GetIconBrush() const
+{
+	return FAnimNextSchemaAction::GetIconBrush();
 }
 
 #undef LOCTEXT_NAMESPACE

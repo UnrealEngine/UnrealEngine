@@ -25,6 +25,9 @@ namespace UE::Workspace
 	protected:
 		void CreateItemsFromAssetData(const FAssetData& AssetData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<FAssetData>& OutAssets, const FWorkspaceOutlinerItemExport* InParentExport = nullptr) const;
 	private:
+		friend class SWorkspaceView;
 		TWeakObjectPtr<UWorkspace> WeakWorkspace;
+		// Set of assets referenced by currently from current workspace,(includes UWorkspace::AssetEntries + any expanded asset references)
+		mutable TArray<FAssetData> ProcessedAssetData;
 	};
 }

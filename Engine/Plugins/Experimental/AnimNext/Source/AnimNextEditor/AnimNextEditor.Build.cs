@@ -55,6 +55,8 @@ namespace UnrealBuildTool.Rules
 					"TraceInsights",
 					"RewindDebuggerInterface",
 					"GameplayInsights",
+					"Projects",
+					"Persona"
 				}
 			);
 		}

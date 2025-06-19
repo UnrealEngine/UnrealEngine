@@ -192,7 +192,7 @@ void SAddVariablesDialog::Construct(const FArguments& InArgs, const TArray<UAnim
 							{
 								FAnimNextAssetRegistryExports Exports;
 								UncookedOnly::FUtils::GetExportedVariablesForAsset(InAssetData, Exports);
-								if(Exports.Variables.Num() == 0)
+								if(Exports.Exports.Num() == 0 && InAssetData.GetClass(EResolveClass::Yes) != UAnimNextSharedVariables::StaticClass())
 								{
 									return true;
 								}
@@ -236,7 +236,7 @@ void SAddVariablesDialog::Construct(const FArguments& InArgs, const TArray<UAnim
 									return true;
 								}
 
-								virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs)
+								virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions& InInitOptions, const FSoftObjectPath& InStructPath, TSharedRef<class FStructViewerFilterFuncs> InFilterFuncs) override
 								{
 									return false;
 								};
@@ -370,70 +370,11 @@ void SAddVariablesDialog::DeleteSelectedItems()
 	RefreshEntries();
 }
 
-static FName GetNewVariableName(FName InBaseName, TArrayView<FName> InExistingNames)
-{
-	auto NameExists = [&InExistingNames](FName InName)
-	{
-		for(FName AdditionalName : InExistingNames)
-		{
-			if(AdditionalName == InName)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	};
-
-	if(!NameExists(InBaseName))
-	{
-		// Early out - name is valid
-		return InBaseName;
-	}
-
-	int32 PostFixIndex = 0;
-	TStringBuilder<128> StringBuilder;
-	while(true)
-	{
-		StringBuilder.Reset();
-		InBaseName.GetDisplayNameEntry()->AppendNameToString(StringBuilder);
-		StringBuilder.Appendf(TEXT("_%d"), PostFixIndex++);
-
-		FName TestName(StringBuilder.ToString()); 
-		if(!NameExists(TestName))
-		{
-			return TestName;
-		}
-	}
-}
-
-void SAddVariablesDialog::GetPendingNamesRecursive(UAnimNextRigVMAssetEditorData* InEditorData, TArray<FName>& OutPendingNames) const
-{
-	for(UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
-	{
-		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
-		{
-			if(VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
-			{
-				OutPendingNames.Add(Entry->GetEntryName());
-			}
-		}
-		else if(UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
-		{
-			if(DataInterfaceEntry->GetAsset())
-			{
-				UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(DataInterfaceEntry->GetAsset());
-				GetPendingNamesRecursive(EditorData, OutPendingNames);
-			}
-		}
-	}
-}
-
 void SAddVariablesDialog::GetPendingNames(TArray<FName>& OutPendingNames) const
 {
 	for(UAnimNextRigVMAssetEditorData* EditorData : AssetEditorDatas)
 	{
-		GetPendingNamesRecursive(EditorData, OutPendingNames);
+		UncookedOnly::FUtils::GetVariableNames(EditorData, OutPendingNames);
 	}
 }
 
@@ -462,7 +403,7 @@ void SAddVariablesDialog::AddEntry(const FAnimNextParamType& InParamType)
 
 	GetPendingNames(PendingNames);
 
-	FName VariableName = GetNewVariableName(Settings->GetLastVariableName(), PendingNames);
+	FName VariableName = UE::AnimNext::UncookedOnly::FUtils::GetValidVariableName(Settings->GetLastVariableName(), PendingNames);
 	RootEntries.Add(MakeShared<FVariableToAddEntry>(InParamType.IsValid() ? InParamType : Settings->GetLastVariableType(), VariableName, SharedThis(this)));
 
 	RefreshEntries();
@@ -472,7 +413,7 @@ void SAddVariablesDialog::AddSharedVariables(UAnimNextSharedVariables* InSharedV
 {
 	TSharedRef<FSharedVariablesToAddEntry> NewEntry = MakeShared<FSharedVariablesToAddEntry>(InSharedVariables, SharedThis(this));
 
-	auto AddVariable = [this, &NewEntry](UAnimNextVariableEntry* InVariableEntry)
+	auto AddVariable = [this, &NewEntry](const UAnimNextVariableEntry* InVariableEntry)
 	{
 		if(InVariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
 		{
@@ -517,7 +458,7 @@ void SAddVariablesDialog::AddSharedVariablesStruct(const UScriptStruct* InStruct
 {
 	TSharedRef<FSharedVariablesToAddEntry> NewEntry = MakeShared<FSharedVariablesToAddEntry>(InStruct, SharedThis(this));
 
-	auto AddVariable = [this, &NewEntry](FProperty* InProperty)
+	auto AddVariable = [this, &NewEntry](const FProperty* InProperty)
 	{
 		TSharedRef<FVariableToAddEntry> NewSubEntry = MakeShared<FVariableToAddEntry>(FAnimNextParamType::FromProperty(InProperty), InProperty->GetFName(), SharedThis(this));
 		NewSubEntry->Parent = NewEntry;
@@ -602,7 +543,7 @@ class SVariableToAdd : public SMultiColumnTableRow<TSharedRef<SAddVariablesDialo
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.IsReadOnly_Lambda([this]()
 				{
-					// Cant rename entries from data interfaces (i.e. with parents)
+					// Cant rename entries from shared variables (i.e. with parents)
 					check(Entry->EntryType == SAddVariablesDialog::EEntryType::Variable);
 					return Entry->Parent.IsValid();
 				})
@@ -768,7 +709,7 @@ class SVariableToAdd : public SMultiColumnTableRow<TSharedRef<SAddVariablesDialo
 						SNew(SPinTypeSelector, FGetPinTypeTree::CreateLambda(GetFilteredVariableTypeTree))
 							.IsEnabled_Lambda([this]()
 							{
-								// Cant rename entries from data interfaces (i.e. with parents)
+								// Cant rename entries from shared variables (i.e. with parents)
 								check(Entry->EntryType == SAddVariablesDialog::EEntryType::Variable);
 								return !Entry->Parent.IsValid();
 							})

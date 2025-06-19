@@ -21,7 +21,6 @@
 #include "IWorkspaceEditorModule.h"
 #include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
-#include "Animation/AnimCompressionTypes.h"
 #include "Animation/Skeleton.h"
 #include "AnimNext/Private/AnimNextRigVMFunctionData.h"
 #include "AnimNext/Private/Variables/StructDataCache.h"
@@ -33,13 +32,11 @@
 #include "Graph/RigUnit_AnimNextBeginExecution.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Module/AnimNextEventGraphSchema.h"
-#include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMNotifications.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "UObject/AssetRegistryTagsContext.h"
-#include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Misc/UObjectToken.h"
 #include "UObject/SavePackage.h"
@@ -308,9 +305,7 @@ void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsConte
 		{
 			CachedExports = FAnimNextAssetRegistryExports();
 			FAnimNextAssetRegistryExports& OutExports = CachedExports.GetValue();
-
 			GetAnimNextAssetRegistryTags(Context, OutExports);
-			UE::AnimNext::UncookedOnly::FUtils::GetAssetVariables(this, OutExports);
 		}
 
 		FString TagValue;
@@ -374,6 +369,11 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone()
 	}
 
 	RecompileVM();
+}
+
+void UAnimNextRigVMAssetEditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
+{	
+	UE::AnimNext::UncookedOnly::FUtils::GetAssetVariableExports(this, OutExports, Context);
 }
 
 void UAnimNextRigVMAssetEditorData::RefreshAllModels(ERigVMLoadType InLoadType)
@@ -509,9 +509,6 @@ void UAnimNextRigVMAssetEditorData::RenameGraph(const FString& InNodePath, const
 	{
 		if (UEdGraph* EdGraph = Cast<UEdGraph>(GetEditorObjectForRigVMGraph(ModelForNodePath)))
 		{
-			FName OldName = NAME_None;
-			OldName = EdGraph->GetFName();
-
 			RigVMClient.RenameModel(InNodePath, InNewName, true);
 		}
 	}
@@ -1092,9 +1089,6 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 			RigVMCompiledEvent.Broadcast(Asset, Asset->VM, Asset->ExtendedExecuteContext);
 		}
 
-		FAnimNextAssetRegistryExports Exports;
-		FUtils::GetAssetVariables(this, Exports);
-
 #if WITH_EDITOR
 		// Display programmatic graphs
 		if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
@@ -1479,6 +1473,171 @@ UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntry(FName InName)
 	});
 
 	return FoundEntry != nullptr ? *FoundEntry : nullptr;
+}
+
+bool UAnimNextRigVMAssetEditorData::AddCategory(const FString& CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (CategoryName.IsEmpty())
+    {
+		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::AddCategory: Invalid empty category name provided.")));
+		return false;
+    }
+
+
+	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
+	if(CategoryIndex != INDEX_NONE)
+	{
+		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::AddCategory: Already contains category with name %s."), *CategoryName));
+		return false;
+	}
+
+	if (bInSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	VariableAndFunctionCategories.Add(CategoryName);
+	BroadcastModified(EAnimNextEditorDataNotifType::CategoryAdded, this);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_category('%s')"),
+				 *CategoryName));
+	}
+
+	return true;
+}
+
+bool UAnimNextRigVMAssetEditorData::RenameCategory(const FString& OldName, const FString& NewName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+{
+	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(OldName);
+	if (CategoryIndex == INDEX_NONE)
+	{
+		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::RenameCategory: Invalid existing category name provided (not found).")));
+		return false;
+	}
+	
+	if (bInSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	VariableAndFunctionCategories[CategoryIndex] = NewName;
+
+	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	{
+		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
+		{
+			if (VariableEntry->GetVariableCategory() == OldName)
+			{
+				VariableEntry->SetVariableCategory(NewName, bInSetupUndoRedo);
+			}
+		}
+	}
+	
+	BroadcastModified(EAnimNextEditorDataNotifType::CategoryChanged, this);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+			FString::Printf(TEXT("asset.rename_category('%s', '%s')"),
+			 *OldName,
+			 *NewName));
+	}
+
+	return true;
+}
+
+void UAnimNextRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo,
+	bool bPrintPythonCommand)
+{
+	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
+	if (CategoryIndex == INDEX_NONE)
+	{
+		return;
+	}
+	
+	const int32 BeforeCategoryIndex = VariableAndFunctionCategories.IndexOfByKey(BeforeCategoryName);
+	if (BeforeCategoryIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (BeforeCategoryIndex == CategoryIndex)
+	{
+		return;
+	}
+
+	if (bInSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	VariableAndFunctionCategories.RemoveAt(CategoryIndex);
+	
+	int32 NewCategoryIndex = 0;
+
+	// Moving up
+	if (CategoryIndex > BeforeCategoryIndex)
+	{
+		// RemoveAt didn't have any impact
+		NewCategoryIndex = FMath::Max(BeforeCategoryIndex, 0);
+	}
+	else
+	{
+		// RemoveAt means insertion index has to be offset by 1
+		NewCategoryIndex = FMath::Max(BeforeCategoryIndex - 1, 0);
+	}
+	
+	VariableAndFunctionCategories.Insert(CategoryName, NewCategoryIndex);
+
+	BroadcastModified(EAnimNextEditorDataNotifType::CategoryChanged, this);
+}
+
+void UAnimNextRigVMAssetEditorData::ReorderVariable(UAnimNextVariableEntry* VariableEntry, const UAnimNextVariableEntry* BeforeVariableEntry, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	const int32 VariableEntryIndex = InternalEntries.IndexOfByKey(VariableEntry);
+	if (VariableEntryIndex == INDEX_NONE)
+	{
+		return;
+	}
+	
+	const int32 BeforeVariableEntryIndex = InternalEntries.IndexOfByKey(BeforeVariableEntry);
+	if (BeforeVariableEntryIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (BeforeVariableEntryIndex == VariableEntryIndex)
+	{
+		return;
+	}
+
+	if (bSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	RemoveEntryInternal(VariableEntry);
+
+	int32 NewVariableEntryIndex = 0;
+
+	// Moving up
+	if (VariableEntryIndex > BeforeVariableEntryIndex)
+	{
+		// RemoveAt didn't have any impact
+		NewVariableEntryIndex = FMath::Max(BeforeVariableEntryIndex, 0);
+	}
+	else
+	{
+		// RemoveAt means insertion index has to be offset by 1
+		NewVariableEntryIndex = FMath::Max(BeforeVariableEntryIndex - 1, 0);
+	}
+	
+	InsertEntryInternal(VariableEntry, NewVariableEntryIndex);
+
+	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, VariableEntry);
 }
 
 bool UAnimNextRigVMAssetLibrary::RemoveEntry(UAnimNextRigVMAsset* InAsset, UAnimNextRigVMAssetEntry* InEntry,  bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -2281,6 +2440,16 @@ URigVMLibraryNode* UAnimNextRigVMAssetLibrary::AddFunction(UAnimNextRigVMAsset* 
 	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddFunction(InFunctionName, bInMutable, bSetupUndoRedo, bPrintPythonCommand);
 }
 
+bool UAnimNextRigVMAssetLibrary::AddCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddCategory(CategoryName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+bool UAnimNextRigVMAssetLibrary::RenameCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->RenameCategory(CategoryName, NewCategoryName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
 URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
@@ -2536,15 +2705,20 @@ void UAnimNextRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FRefer
 
 void UAnimNextRigVMAssetEditorData::AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry)
 {
-	// If we are using external packages, dont persist this entry
+	InsertEntryInternal(InEntry, FMath::Max(Entries.Num() - 1, 0));	
+}
+
+void UAnimNextRigVMAssetEditorData::InsertEntryInternal(UAnimNextRigVMAssetEntry* InEntry, int32 InsertionIndex)
+{
+	// If we are using external packages, do not persist this entry
 	if(bUsesExternalPackages)
 	{
-		Entries.Add(InEntry);
+		Entries.Insert(InEntry, InsertionIndex);
 	}
 	else
 	{
-		InternalEntries.Add(InEntry);
-		Entries.Add(InEntry);
+		InternalEntries.Insert(InEntry, InsertionIndex);
+		Entries.Insert(InEntry, InsertionIndex);
 	}
 }
 
@@ -2902,7 +3076,7 @@ void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
 
 					if (AssetOrStruct)
 					{
-						Controller->ReplaceVariableNodeWithSharedVariableNode(VariableNode, NewVariableName, AssetOrStruct);
+						Controller->ReplaceVariableNodeWithSharedVariableNode(VariableNode, NewVariableName, AssetOrStruct, false, false);
 						break;
 					}
 				}

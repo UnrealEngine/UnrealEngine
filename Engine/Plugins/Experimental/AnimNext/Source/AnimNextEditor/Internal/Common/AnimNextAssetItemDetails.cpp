@@ -7,6 +7,7 @@
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "InstancedStruct.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
+#include "ISceneOutlinerTreeItem.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "WorkspaceItemMenuContext.h"
 #include "IWorkspaceEditor.h"
@@ -26,6 +27,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Variables/SAddVariablesDialog.h"
 #include "Widgets/Input/STextEntryPopup.h"
+#include "Variables/SVariablesView.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextGraphItemDetails"
 
@@ -52,6 +54,43 @@ const FSlateBrush* FAnimNextAssetItemDetails::GetItemIcon(const FWorkspaceOutlin
 	}
 
 	return nullptr;
+}
+
+bool FAnimNextAssetItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
+{
+	UWorkspaceItemMenuContext* WorkspaceItemContext = ToolMenuContext.FindContext<UWorkspaceItemMenuContext>();
+	const UAssetEditorToolkitMenuContext* AssetEditorContext = ToolMenuContext.FindContext<UAssetEditorToolkitMenuContext>();
+	if (WorkspaceItemContext == nullptr || AssetEditorContext == nullptr)
+	{
+		return false;
+	}
+
+	const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorContext->Toolkit.Pin());
+	if(!WorkspaceEditor.IsValid())
+	{
+		return false;
+	}
+
+	// Double-clicking a SharedVariables entry will open it directly in the variables view
+	if (WorkspaceItemContext->SelectedExports.Num() == 1)
+	{
+		const FWorkspaceOutlinerItemExport& SharedVariablesExport = WorkspaceItemContext->SelectedExports[0];
+		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = SharedVariablesExport.GetResolvedExport().GetData();
+		if (Data.IsValid() && Data.GetScriptStruct()->IsChildOf(FAnimNextSharedVariablesOutlinerData::StaticStruct()))
+		{
+			const FTabId VariablesTabId(VariablesTabName);
+			TSharedPtr<SDockTab> VariableDockTab = WorkspaceEditor->GetTabManager()->FindExistingLiveTab(VariablesTabId);
+			if (VariableDockTab.IsValid())
+			{
+				const TSharedRef<SVariablesView> VariablesView = StaticCastSharedRef<SVariablesView>(VariableDockTab->GetContent());
+				VariablesView->SetExportDirectly(SharedVariablesExport);
+
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()

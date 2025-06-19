@@ -14,7 +14,7 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
 {
 	Content = InArgs._Content.Widget;
 	WeakWorkspaceEditor = StaticCastSharedRef<UE::Workspace::FWorkspaceEditor>(InEditorContext.WorkspaceEditor);
-	WeakDocumentObject = InEditorContext.Document.Object;
+	WeakDocumentObject = InEditorContext.Document.GetObject();
 	Export = InEditorContext.Document.Export;
 
 	if (InTabInfo->GetTab().IsValid())
@@ -225,10 +225,10 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 	BreadcrumbTrail->ClearCrumbs(false);
 
 	TArray<TSharedPtr<UE::Workspace::FWorkspaceBreadcrumb>> Breadcrumbs;
-	TArray<FWorkspaceOutlinerItemExport> Exports;
 
 	if (Export.GetFirstAssetPath().IsValid())
 	{
+		TArray<FWorkspaceOutlinerItemExport> Exports;
 		if (FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(Export))
 		{
 			// Prepend outer asset/export chain
@@ -245,14 +245,19 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 		{
 			UObject* DocumentID = DocumentExport.GetFirstObjectOfType<UObject>();
 			check(DocumentID);
-			if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
+
+			// [TODO] DocumentID can fail to resolve for previously moved assets (need to resolve redirector?)
+			if (DocumentID)
 			{
-				const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
-				if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
+				if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 				{
-					if(DocumentArgs->OnGetDocumentBreadcrumbTrail.IsBound())
+					const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
+					if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({DocumentExport, DocumentID}))
 					{
-						DocumentArgs->OnGetDocumentBreadcrumbTrail.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), { DocumentExport, DocumentID}), Breadcrumbs);
+						if(DocumentArgs->OnGetDocumentBreadcrumbTrail.IsBound())
+						{
+							DocumentArgs->OnGetDocumentBreadcrumbTrail.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), { DocumentExport, DocumentID}), Breadcrumbs);
+						}
 					}
 				}
 			}
@@ -265,7 +270,7 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 		    if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 		    {
 			    const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
-			    if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
+			    if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({Export, DocumentID}))
 			    {
 				    if(DocumentArgs->OnGetDocumentBreadcrumbTrail.IsBound())
 				    {
@@ -291,7 +296,7 @@ const FSlateBrush* SWorkspaceTabWrapper::GetTabIcon() const
 		if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 		{
 			const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
-			if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
+			if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({Export, DocumentID}))
 			{
 				if(DocumentArgs->OnGetTabIcon.IsBound())
 				{

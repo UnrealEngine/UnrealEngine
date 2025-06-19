@@ -43,8 +43,7 @@ public:
 			return GetInnerDetails(Export)->GetDisplayString(GetInnerExport(Export));
 		}
 
-		return bShowFullIdentifierInOutliner ? FString::Printf(TEXT("%s - %s - %s"), *Export.GetIdentifier().ToString(), *(Export.GetData().GetScriptStruct() ? Export.GetData().GetScriptStruct()->GetFName() : NAME_None).ToString(), *Export.GetFirstAssetPath().ToString()) :
-			Export.GetFirstAssetPath().GetAssetName();
+		return Export.GetFirstAssetPath().GetAssetName();
 	}
 	
 	virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override
@@ -64,7 +63,7 @@ public:
 	virtual FSlateColor GetItemColor(const FWorkspaceOutlinerItemExport& Export) const override
 	{
 		const FWorkspaceOutlinerAssetReferenceItemData& Data = Export.GetData().Get<FWorkspaceOutlinerAssetReferenceItemData>();	
-		return Data.bRecursiveReference ? FLinearColor::Red : FSlateColor::UseSubduedForeground();
+		return Data.bRecursiveReference && Data.bShouldExpandReference ? FLinearColor::Red : FSlateColor::UseSubduedForeground();
 	}	
 
 	virtual bool IsExpandedByDefault() const override

@@ -12,8 +12,6 @@ const FLazyName IAnimNextRigVMVariableInterface::ValueName("Value");
 
 UAnimNextVariableEntry::UAnimNextVariableEntry()
 {
-	// TEMP: This should be selectable
-	Binding.BindingData.InitializeAs<FAnimNextUniversalObjectLocatorBindingData>();
 }
 
 FAnimNextParamType UAnimNextVariableEntry::GetExportType() const
@@ -140,7 +138,7 @@ bool UAnimNextVariableEntry::GetDefaultValue(const FProperty*& OutProperty, TCon
 	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
 	if(Desc == nullptr)
 	{
-		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetDefaultValue: Could not find default value in property bag");
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::GetDefaultValue: Could not find default value in property bag");
 		return false;
 	}
 
@@ -148,6 +146,21 @@ bool UAnimNextVariableEntry::GetDefaultValue(const FProperty*& OutProperty, TCon
 	OutProperty = Desc->CachedProperty;
 	const uint8* ValuePtr = Desc->CachedProperty->ContainerPtrToValuePtr<uint8>(DefaultValue.GetValue().GetMemory());
 	OutValue = TConstArrayView<uint8>(ValuePtr, Desc->CachedProperty->GetElementSize());
+	return true;
+}
+
+bool UAnimNextVariableEntry::GetDefaultValueString(FString& OutValueString) const
+{
+	const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+	if(Desc == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::GetDefaultValueString: Could not find default value in property bag");
+		return false;
+	}
+
+	check(Desc->CachedProperty);
+	Desc->CachedProperty->ExportTextItem_InContainer(OutValueString, DefaultValue.GetValue().GetMemory(), nullptr, nullptr, 0);
+
 	return true;
 }
 
@@ -187,6 +200,23 @@ void UAnimNextVariableEntry::SetBinding(TInstancedStruct<FAnimNextVariableBindin
 TConstStructView<FAnimNextVariableBindingData> UAnimNextVariableEntry::GetBinding() const
 {
 	return Binding.BindingData;
+}
+
+FStringView UAnimNextVariableEntry::GetVariableCategory() const
+{
+	return Category;
+}
+
+void UAnimNextVariableEntry::SetVariableCategory(FStringView InCategoryName, bool bSetupUndoRedo)
+{
+	if(bSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	Category = InCategoryName;
+	
+	BroadcastModified(EAnimNextEditorDataNotifType::VariableCategoryChanged);
 }
 
 void UAnimNextVariableEntry::SetEntryName(FName InName, bool bSetupUndoRedo)

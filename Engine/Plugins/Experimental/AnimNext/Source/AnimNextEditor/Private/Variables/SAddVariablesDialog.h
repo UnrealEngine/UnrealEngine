@@ -150,8 +150,6 @@ private:
 	
 	TSharedRef<SWidget> HandleGetAddVariableMenuContent(TSharedPtr<FEntry> InEntry);
 
-	void GetPendingNamesRecursive(UAnimNextRigVMAssetEditorData* InEditorData, TArray<FName>& OutPendingNames) const;
-
 	void GetPendingNames(TArray<FName>& OutPendingNames) const;
 
 private:

@@ -6,7 +6,6 @@
 #include "ExternalPackageHelper.h"
 #include "IStructureDetailsView.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 #include "WorkspaceAssetEditor.h"
 #include "WorkspaceState.h"
 #include "WorkspaceDocumentState.h"
@@ -17,17 +16,14 @@
 #include "WorkspaceEditorCommands.h"
 #include "SWorkspaceTabWrapper.h"
 #include "Dialogs/Dialogs.h"
-#include "Framework/Docking/LayoutExtender.h"
 #include "ToolMenus.h"
 #include "AssetEditorModeManager.h"
 #include "Selection.h"
 #include "EditorModeManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "ContextObjectStore.h"
 #include "SGraphDocument.h"
 #include "WorkspaceSchema.h"
 #include "WorkspaceTabPayload.h"
-#include "SWorkspaceView.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditor"
 
@@ -258,7 +254,7 @@ void FWorkspaceEditor::RestoreEditedObjectState()
 			{
 				const TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DockTab->GetContent());	
 				FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-				const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(Object);
+				const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({Export, Object});
 				if(DocumentArgs != nullptr && DocumentArgs->OnSetDocumentState.IsBound())
 				{
 					DocumentArgs->OnSetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), { Export, Object }), TabWrapper->GetContent(), DocumentState);
@@ -302,7 +298,7 @@ TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, 
 	if(InCause != FDocumentTracker::RestorePreviousDocument)
 	{
 		const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-		const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(InForObject);
+		const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({InExport, const_cast<UObject*>(InForObject)});
 		if(DocumentArgs != nullptr && DocumentArgs->OnGetDocumentState.IsBound())
 		{
 			const TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(NewTab->GetContent());
@@ -407,14 +403,21 @@ void FWorkspaceEditor::GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArr
 	}
 }
 
-void FWorkspaceEditor::GetAssets(TArray<FAssetData>& OutAssets) const
+void FWorkspaceEditor::GetAssets(TArray<FAssetData>& OutAssets, bool bIncludeAssetReferences /*= false */) const
 {
-	FWorkspaceAssetRegistryExports Exports;
-	FWorkspaceEditorModule::GetExportedAssetsForWorkspace(FAssetData(Workspace), Exports);
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-	for(const FWorkspaceAssetRegistryExportEntry& Entry : Exports.Assets)
+	if (bIncludeAssetReferences)
 	{
-		OutAssets.Add(AssetRegistry.GetAssetByObjectPath(Entry.Asset));
+		WorkspaceView->GetHierarchyAssetData(OutAssets);
+	}
+	else
+	{
+		FWorkspaceAssetRegistryExports Exports;
+		FWorkspaceEditorModule::GetExportedAssetsForWorkspace(FAssetData(Workspace), Exports);
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		for(const FWorkspaceAssetRegistryExportEntry& Entry : Exports.Assets)
+		{
+			OutAssets.Add(AssetRegistry.GetAssetByObjectPath(Entry.Asset));
+		}
 	}
 }
 
@@ -483,23 +486,25 @@ void FWorkspaceEditor::SetGlobalSelection(FGlobalSelectionId SelectionId, FOnCle
 	GlobalSelections.Add({ SelectionId, OnClearSelectionDelegate});
 }
 
-void FWorkspaceEditor::SetFocussedDocument(const TObjectPtr<UObject> InDocument)
+void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocument& Document)
 {
-	if (bSettingFocussedDocument)
+	if (bSettingFocusedDocument)
 	{
 		return;
 	}	
-	TGuardValue<bool> SetValueGuard(bSettingFocussedDocument, true);
+	TGuardValue<bool> SetValueGuard(bSettingFocusedDocument, true);
 	
 	FAssetEditorModeManager* ModeManager = static_cast<FAssetEditorModeManager*>(&GetEditorModeManager());	
 	ModeManager->GetSelectedObjects()->DeselectAll();
 
-	if (InDocument != nullptr)
+	UObject* DocumentObject = Document.GetObject();
+
+	if (DocumentObject != nullptr)
 	{
-		ModeManager->GetSelectedObjects()->Select(InDocument);
+		ModeManager->GetSelectedObjects()->Select(DocumentObject);
 
 		FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-		if (const FObjectDocumentArgs* Args = WorkspaceEditorModule.FindObjectDocumentType(InDocument))
+		if (const FObjectDocumentArgs* Args = WorkspaceEditorModule.FindObjectDocumentType(Document))
 		{
 			const FEditorModeID NewEditorMode = Args->DocumentEditorMode;
 			if (NewEditorMode != NAME_None)
@@ -514,24 +519,30 @@ void FWorkspaceEditor::SetFocussedDocument(const TObjectPtr<UObject> InDocument)
 				ModeManager->DeactivateAllModes();
 			}
 		}
+
+		LastDocument = Document;
 	}
 	else
 	{
 		ModeManager->DeactivateAllModes();
+		LastDocument.Reset();
 	}
 
-	OnFocussedDocumentChangedDelegate.Broadcast(InDocument);
+	OnFocusedDocumentChangedDelegate.Broadcast(Document);
 }
 
-const TObjectPtr<UObject> FWorkspaceEditor::GetFocussedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const
+const FWorkspaceDocument& FWorkspaceEditor::GetFocusedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const
 {
-	FAssetEditorModeManager* ModeManager = static_cast<FAssetEditorModeManager*>(&GetEditorModeManager());	
-	if (USelection* Selection = ModeManager->GetSelectedObjects())
+	if (LastDocument.IsSet())
 	{
-		return Selection->GetTop(AssetClass);
+		if (LastDocument.GetValue().GetObject() && LastDocument.GetValue().GetObject()->IsA(AssetClass))
+		{
+			return LastDocument.GetValue();
+		}
 	}
 
-	return nullptr;
+	static FWorkspaceDocument EmptyDocument;
+	return EmptyDocument;
 }
 
 void FWorkspaceEditor::HandleOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports)
@@ -539,9 +550,9 @@ void FWorkspaceEditor::HandleOutlinerSelectionChanged(TConstArrayView<FWorkspace
 	LastSelectedExports = InExports;
 }
 
-FOnFocussedDocumentChanged& FWorkspaceEditor::OnFocussedDocumentChanged()
+FOnFocusedDocumentChanged& FWorkspaceEditor::OnFocusedDocumentChanged()
 {
-	return OnFocussedDocumentChangedDelegate;
+	return OnFocusedDocumentChangedDelegate;
 }
 
 TSharedPtr<IDetailsView> FWorkspaceEditor::GetDetailsView()
@@ -557,6 +568,17 @@ UObject* FWorkspaceEditor::GetWorkspaceAsset() const
 FString FWorkspaceEditor::GetPackageName() const
 {
 	return Workspace->GetPackage()->GetName();
+}
+
+const FWorkspaceDocument& FWorkspaceEditor::GetFocusedWorkspaceDocument() const
+{
+	if (LastDocument.IsSet())
+	{
+		return LastDocument.GetValue();
+	}
+
+	static FWorkspaceDocument EmptyDocument;
+	return EmptyDocument;
 }
 
 void FWorkspaceEditor::BindCommands()
@@ -583,12 +605,12 @@ void FWorkspaceEditor::BindCommands()
 	);
 }
 
-void FWorkspaceEditor::ExtendMenu()
+void FWorkspaceEditor::ExtendMenu() const
 {
 	
 }
 
-void FWorkspaceEditor::ExtendToolbar()
+void FWorkspaceEditor::ExtendToolbar() const
 {
 	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(GetToolMenuToolbarName()))
 	{
@@ -633,7 +655,7 @@ void FWorkspaceEditor::UnregisterTabSpawners(const TSharedRef<FTabManager>& InTa
 
 FName FWorkspaceEditor::GetToolkitFName() const
 {
-	return FName("WorkspaceEditor");
+	return IWorkspaceEditor::GetWorkspaceEditorToolkitName();
 }
 
 FText FWorkspaceEditor::GetBaseToolkitName() const
@@ -692,7 +714,7 @@ void FWorkspaceEditor::CloseDocumentTab(const UObject* DocumentID) const
 	DocumentManager->CloseTab(Payload);
 }
 
-bool FWorkspaceEditor::InEditingMode() const
+bool FWorkspaceEditor::InEditingMode() const 
 {
 	return true;
 }
@@ -751,13 +773,15 @@ FText FWorkspaceEditor::GetToolkitToolTipText() const
 	UObject* const* WorkspaceObject = GetEditingObjects().FindByPredicate([](const UObject* Object) { return Object && Object->IsA<UWorkspace>(); });
 	check (WorkspaceObject != nullptr);
 	
-	FText FocussedAssetText = FText::FromName(NAME_None);	
-	if (const UObject* FocussedDocument = GetFocussedDocument())
+	FText FocusedAssetText = FText::FromName(NAME_None);
+
+	const FWorkspaceDocument& Document = GetFocusedWorkspaceDocument();
+	if (const UObject* FocusedObject = Document.GetObject())
 	{
-		 FocussedAssetText = GetLabelForObject(FocussedDocument);
+		 FocusedAssetText = GetLabelForObject(FocusedObject);
 	}
 	
-	return FText::Format(LOCTEXT("TookitTooltipFormat", "{0} ({1})"), GetToolTipTextForObject(*WorkspaceObject), FocussedAssetText);
+	return FText::Format(LOCTEXT("ToolkitTooltipFormat", "{0} ({1})"), GetToolTipTextForObject(*WorkspaceObject), FocusedAssetText);
 }
 
 void FWorkspaceEditor::RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const
@@ -766,13 +790,13 @@ void FWorkspaceEditor::RecordDocumentState(const TInstancedStruct<FWorkspaceDocu
 	State->DocumentStates.AddUnique(InState);
 }
 
-void FWorkspaceEditor::NavigateBack()
+void FWorkspaceEditor::NavigateBack() const
 {
 	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(nullptr);
 	TSharedPtr<SDockTab> OpenedTab = DocumentManager->OpenDocument(Payload, FDocumentTracker::NavigateBackwards);
 }
 
-void FWorkspaceEditor::NavigateForward()
+void FWorkspaceEditor::NavigateForward() const
 {
 	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(nullptr);
 	TSharedPtr<SDockTab> OpenedTab = DocumentManager->OpenDocument(Payload, FDocumentTracker::NavigateForwards);
@@ -844,7 +868,7 @@ bool FWorkspaceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 		if(Result == FSuppressableWarningDialog::EResult::Confirm)
 		{
-			// Ensure we dont also 'save as' other externally linked assets at this point
+			// Ensure we do not also 'save as' other externally linked assets at this point
 			TGuardValue<bool> SaveWorkspaceOnly(bSavingTransientWorkspace, true);
 			SaveAssetAs_Execute();
 		}
@@ -888,9 +912,10 @@ bool FWorkspaceEditor::ShouldReopenEditorForSavedAsset(const UObject* Asset) con
 void FWorkspaceEditor::RemoveEditingObject(UObject* Object)
 {
 	IWorkspaceEditor::RemoveEditingObject(Object);
-	if (GetFocussedDocument() == Object)
+	if (LastDocument.IsSet() && LastDocument->GetObject() == Object)
 	{
-		SetFocussedDocument(nullptr);
+		FWorkspaceDocument EmptyDocument;
+		SetFocusedDocument(EmptyDocument);
 	}
 }
 }

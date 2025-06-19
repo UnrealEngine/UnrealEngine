@@ -16,7 +16,7 @@ struct FAnimNextSchemaAction_AddManifestNode : public FAnimNextSchemaAction
 
 	FAnimNextSchemaAction_AddManifestNode() = default;
 
-	UE_API FAnimNextSchemaAction_AddManifestNode(const FAnimNextAssetRegistryManifestNode& InManifestNodeData, const FText& InKeywords = FText::GetEmpty());
+	UE_API FAnimNextSchemaAction_AddManifestNode(const FAnimNextManifestNodeData& InManifestNodeData, const FText& InKeywords = FText::GetEmpty());
 
 	// FEdGraphSchemaAction Interface
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;

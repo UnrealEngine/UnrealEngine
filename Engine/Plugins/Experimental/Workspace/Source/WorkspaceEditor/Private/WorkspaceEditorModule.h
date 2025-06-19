@@ -41,7 +41,7 @@ private:
 	virtual FOnExtendToolMenuContext& OnExtendToolMenuContext() override { return ExtendToolMenuContext; }
 
 	// Find an existing registered object document type. Note this redirects based on FObjectDocumentArgs::OnRedirectWorkspaceContext
-	const FObjectDocumentArgs* FindObjectDocumentType(const UObject* InObject) const;
+	const FObjectDocumentArgs* FindObjectDocumentType(const FWorkspaceDocument& Document) const;
 
 	// Find an existing registered document sub-object type.
 	const FDocumentSubObjectArgs* FindDocumentSubObjectType(const UObject* InObject) const;
@@ -78,7 +78,7 @@ private:
 
 	friend struct FAssetDocumentSummoner;
 	friend struct FWorkspaceOutlinerTreeItem;
-	friend class SWorkspaceOutlinerTreelabel;
+	friend class SWorkspaceOutlinerTreeLabel;
 	friend class FWorkspaceEditor;
 	friend class FWorkspaceOutlinerMode;
 	friend class FWorkspaceOutlinerSourceControlColumn;

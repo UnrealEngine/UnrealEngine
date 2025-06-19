@@ -16,6 +16,8 @@ public:
 	virtual void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> FindInAnimNextRigVMAsset;
+
+	TSharedPtr<FUICommandInfo> FindAndReplaceInAnimNextRigVMAsset;
 };
 
 }

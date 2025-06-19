@@ -23,6 +23,7 @@ namespace UE::Workspace
 		virtual bool IsValid() const override;
 		virtual FSceneOutlinerTreeItemID GetID() const override;
 		virtual FString GetDisplayString() const override;
+		virtual FText GetToolTipText() const;
 		virtual bool CanInteract() const override { return true; }
 		virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 		virtual FString GetPackageName() const override;

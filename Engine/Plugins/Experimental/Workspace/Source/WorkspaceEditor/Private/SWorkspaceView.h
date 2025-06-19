@@ -13,6 +13,7 @@ namespace UE::Workspace
 {
 class SWorkspaceOutliner;
 class IWorkspaceEditor;
+class FWorkspaceOutlinerMode;
 
 class SWorkspaceView : public SCompoundWidget
 {
@@ -21,13 +22,15 @@ class SWorkspaceView : public SCompoundWidget
 
 	void Construct(const FArguments& InArgs, UWorkspace* InWorkspace, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor);
 
-	void SelectObject(UObject* InObject) const;
+	void SelectObject(const UObject* InObject) const;
 	void SelectExport(const FWorkspaceOutlinerItemExport& InExport) const;
 	// Tries to lookup the FWorkspaceOutlinerItemExport path within the outliner, and copies over its TInstancedStruct<FWorkspaceOutlinerItemData> value
 	void GetWorkspaceExportData(FWorkspaceOutlinerItemExport& InOutPartialExport) const;
+	void GetHierarchyAssetData(TArray<FAssetData>& OutAssetData) const;
 	
 private:
 	UWorkspace* Workspace = nullptr;
+	FWorkspaceOutlinerMode* OutlinerMode = nullptr;
 	TSharedPtr<SWorkspaceOutliner> SceneWorkspaceOutliner;
 };
 

@@ -6,8 +6,10 @@
 #include "FindInAnimNextRigVMAsset.h"
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditor.h"
-#include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
+#include "AnimAssetFindReplace.h"
+#include "AnimNextAssetFindReplaceVariables.h"
+#include "PersonaModule.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceTabSummoner"
 
@@ -36,6 +38,37 @@ FText FAnimNextFindTabSummoner::GetTabToolTipText(const FWorkflowTabSpawnInfo& I
 	return ViewMenuTooltip;
 }
 
+FAnimNextFindAndReplaceTabSummoner::FAnimNextFindAndReplaceTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp) 
+	: FWorkflowTabFactory(UE::AnimNext::Editor::FindAndReplaceTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
+{
+	TabLabel = LOCTEXT("AnimNextFindAndReplaceTabLabel", "Find and Replace");
+	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults");
+	ViewMenuDescription = LOCTEXT("AnimNextFindTabMenuDescription", "Find and Replace");
+	ViewMenuTooltip = LOCTEXT("AnimNextFindAndReplaceTabToolTip", "Search and replace contents of Animation(Next) Assets.");
+	bIsSingleton = true;
+
+
+	FPersonaModule& PersonaModule = FModuleManager::Get().LoadModuleChecked<FPersonaModule>("Persona");
+
+	FAnimAssetFindReplaceConfig Config;
+	Config.InitialProcessorClass = UAnimNextAssetFindReplaceVariables::StaticClass();
+	FindAndReplaceWidget = StaticCastSharedRef<IAnimAssetFindReplace>(PersonaModule.CreateFindReplaceWidget(Config));
+
+	if (UAnimNextAssetFindReplaceVariables* Processor = FindAndReplaceWidget->GetProcessor<UAnimNextAssetFindReplaceVariables>())
+	{
+		Processor->SetWorkspaceEditor(InHostingApp.ToSharedRef());
+	}	
+}
+
+TSharedRef<SWidget> FAnimNextFindAndReplaceTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
+{
+	return FindAndReplaceWidget.ToSharedRef();
+}
+
+FText FAnimNextFindAndReplaceTabSummoner::GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const
+{
+	return ViewMenuTooltip;
+}
 } // end namespace UE::AnimNext::Editor
 
 #undef LOCTEXT_NAMESPACE

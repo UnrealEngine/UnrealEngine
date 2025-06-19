@@ -9,11 +9,9 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Framework/Application/SlateApplication.h"
-#include "AnimNextUncookedOnly/Private/AnimNextUncookedOnlyModule.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "SVariablePicker"
 
@@ -86,30 +84,32 @@ void SVariablePicker::RefreshEntries()
 	CachedContainers.Reset();
 	ContainerMap.Reset();
 
-	UncookedOnly::IAnimNextUncookedOnlyModule& Module = FModuleManager::GetModuleChecked<UncookedOnly::IAnimNextUncookedOnlyModule>("AnimNextUncookedOnly");
-
 	// Add variables exposed on assets
 	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
 	if(UncookedOnly::FUtils::GetExportedVariablesFromAssetRegistry(Exports))
 	{
 		for(const TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : Exports)
 		{
-			if(ExportPair.Value.Variables.Num() > 0)
+			if(ExportPair.Value.Exports.Num() > 0)
 			{
 				// Add a placeholder struct for this asset's properties
 				TArray<FPropertyBagPropertyDesc> PropertyDescs;
-				PropertyDescs.Reserve(ExportPair.Value.Variables.Num());
-				for(const FAnimNextAssetRegistryExportedVariable& VariableEntry : ExportPair.Value.Variables)
+				PropertyDescs.Reserve(ExportPair.Value.Exports.Num());
+				for(const FAnimNextExport& Export : ExportPair.Value.Exports)
 				{
-					if(EnumHasAllFlags(VariableEntry.GetFlags(), EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public) && VariableEntry.Name != NAME_None && VariableEntry.Type.IsValid())
+					if (Export.Data.GetScriptStruct() == FAnimNextVariableDeclarationData::StaticStruct())
 					{
-						FAnimNextSoftVariableReference VariableReference(VariableEntry.Name, ExportPair.Key.ToSoftObjectPath());
-
-						if (!Args.OnFilterVariable.IsBound() || Args.OnFilterVariable.Execute(VariableReference) == EFilterVariableResult::Include)
+						const FAnimNextVariableDeclarationData& VariableEntry = Export.Data.Get<FAnimNextVariableDeclarationData>();
+						if(EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry.Flags), Args.FlagFilter) && Export.Identifier != NAME_None && VariableEntry.Type.IsValid())
 						{
-							if (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(VariableEntry.Type) == EFilterVariableResult::Include)
+							FAnimNextSoftVariableReference VariableReference(Export.Identifier, ExportPair.Key.ToSoftObjectPath());
+
+							if (!Args.OnFilterVariable.IsBound() || Args.OnFilterVariable.Execute(VariableReference) == EFilterVariableResult::Include)
 							{
-								PropertyDescs.Emplace(VariableEntry.Name, VariableEntry.Type.GetContainerType(), VariableEntry.Type.GetValueType(), VariableEntry.Type.GetValueTypeObject());
+								if (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(VariableEntry.Type) == EFilterVariableResult::Include)
+								{
+									PropertyDescs.Emplace(Export.Identifier, VariableEntry.Type.GetContainerType(), VariableEntry.Type.GetValueType(), VariableEntry.Type.GetValueTypeObject());
+								}
 							}
 						}
 					}

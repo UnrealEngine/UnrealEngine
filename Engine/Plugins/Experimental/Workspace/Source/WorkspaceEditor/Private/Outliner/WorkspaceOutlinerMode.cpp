@@ -193,17 +193,16 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 	{
 		UWorkspaceItemMenuContext* MenuContext = NewObject<UWorkspaceItemMenuContext>();
 		MenuContext->WeakCommandList = CommandList;
-		
-		Algo::TransformIf(SceneOutliner->GetSelectedItems(), MenuContext->SelectedExports,
-			[](const FSceneOutlinerTreeItemPtr& InItem)
+
+		for (const FSceneOutlinerTreeItemPtr& Item : SceneOutliner->GetSelectedItems())
+		{
+			if (Item->IsA<FWorkspaceOutlinerTreeItem>())
 			{
-				return InItem->IsA<FWorkspaceOutlinerTreeItem>();
-			},
-			[](const FSceneOutlinerTreeItemPtr& InItem)
-			{
-				return InItem->CastTo<FWorkspaceOutlinerTreeItem>()->Export;
-			});	
-		
+				MenuContext->SelectedExports.Add(Item->CastTo<FWorkspaceOutlinerTreeItem>()->Export);
+				MenuContext->SelectedItems.Add(Item);
+			}
+		}
+
 		FToolMenuContext Context;
 		Context.AddObject(MenuContext);
 
@@ -216,6 +215,9 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 void FWorkspaceOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 {
 	OpenItems({Item} );
+
+	// Double-clicking automatically expands the item
+	SceneOutliner->SetItemExpansion(Item, true);
 }
 
 FReply FWorkspaceOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
@@ -228,7 +230,7 @@ FReply FWorkspaceOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
 	return ISceneOutlinerMode::OnKeyDown(InKeyEvent);
 }
 
-void FWorkspaceOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelection& Selection)
+void FWorkspaceOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const
 {
 	if (Selection.Num() > 0)
 	{
@@ -379,13 +381,13 @@ TUniquePtr<ISceneOutlinerHierarchy> FWorkspaceOutlinerMode::CreateHierarchy()
 	return MakeUnique<FWorkspaceOutlinerHierarchy>(this, WeakWorkspace);
 }
 
-void FWorkspaceOutlinerMode::OnWorkspaceModified(UWorkspace* InWorkspace)
+void FWorkspaceOutlinerMode::OnWorkspaceModified(UWorkspace* InWorkspace) const 
 {
 	ensure(InWorkspace == WeakWorkspace.Get());
 	SceneOutliner->FullRefresh();
 }
 
-void FWorkspaceOutlinerMode::ResetOutlinerSelection()
+void FWorkspaceOutlinerMode::ResetOutlinerSelection() const
 {
 	SceneOutliner->ClearSelection();
 }
@@ -398,17 +400,12 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 		{
 			bool bHandled = false;
 
-			FWorkspaceOutlinerItemExport Export = [&TreeItem]()
-			{
-				const FWorkspaceOutlinerTreeItem* OutlinerTreeItem = TreeItem->CastTo<FWorkspaceOutlinerTreeItem>();
-				return TreeItem->Export;
-			}();
-			
-			if (const TSharedPtr<IWorkspaceOutlinerItemDetails> SharedDetails = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(Export)))
+			if (const TSharedPtr<IWorkspaceOutlinerItemDetails> SharedDetails = FWorkspaceEditorModule::GetOutlinerItemDetails(MakeOutlinerDetailsId(TreeItem->Export)))
 			{
 				UWorkspaceItemMenuContext* MenuContext = NewObject<UWorkspaceItemMenuContext>();
-				MenuContext->SelectedExports.Add(Export);
-				
+				MenuContext->SelectedExports.Add(TreeItem->Export);
+				MenuContext->SelectedItems.Add(Item);
+
 				FToolMenuContext Context(MenuContext);
 				WeakWorkspaceEditor.Pin()->InitToolMenuContext(Context);
 				
@@ -426,12 +423,12 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 	}
 }
 
-void FWorkspaceOutlinerMode::Open()
+void FWorkspaceOutlinerMode::Open() const
 {
 	OpenItems(SceneOutliner->GetSelectedItems());
 }
 
-void FWorkspaceOutlinerMode::Delete()
+void FWorkspaceOutlinerMode::Delete() const
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() == 0)
@@ -524,7 +521,7 @@ bool FWorkspaceOutlinerMode::CanDelete() const
 	return true;
 }
 
-void FWorkspaceOutlinerMode::Rename()
+void FWorkspaceOutlinerMode::Rename() const
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() == 1)
@@ -550,7 +547,7 @@ bool FWorkspaceOutlinerMode::CanRename() const
 	return false;
 }
 
-void FWorkspaceOutlinerMode::OnAssetRegistryAssetUpdate(const FAssetData& AssetData)
+void FWorkspaceOutlinerMode::OnAssetRegistryAssetUpdate(const FAssetData& AssetData) const
 {
 	SceneOutliner->FullRefresh();
 }

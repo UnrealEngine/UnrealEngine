@@ -4,7 +4,11 @@
 
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
-#include "PropertyEditorModule.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Views/SListView.h"
+
+class UAnimNextRigVMAsset;
+class UAnimNextVariableEntry;
 
 namespace UE::AnimNext::Editor
 {
@@ -12,7 +16,6 @@ namespace UE::AnimNext::Editor
 class FVariableCustomization : public IDetailCustomization
 {
 private:
-
 	/** Called when details should be customized */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
@@ -25,6 +28,20 @@ private:
 	FText GetName() const;
 	void SetName(const FText& InNewText, ETextCommit::Type InCommitType);
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
+
+	FText GetCategory() const;
+	void SetCategory(const FText& InNewCategory, ETextCommit::Type InCommitType);	
+	bool OnVerifyCategoryName(const FText& InText, FText& OutErrorMessage);
+	void OnCategorySelectionChanged(TSharedPtr<FText> ProposedSelection, ESelectInfo::Type);
+	void PopulateCategories();
+	void SetCategory(const FString& CategoryName);
+
+	TSharedPtr<SListView<TSharedPtr<FText>>> CategoryListView;
+	TSharedPtr<SComboButton> CategoryComboButton;
+	TArray<TSharedPtr<FText>> Categories;
+
+	TArray<TWeakObjectPtr<UAnimNextVariableEntry>> Variables;
+	TWeakObjectPtr<UAnimNextRigVMAsset> OuterRigVMAsset;
 };
 
 }

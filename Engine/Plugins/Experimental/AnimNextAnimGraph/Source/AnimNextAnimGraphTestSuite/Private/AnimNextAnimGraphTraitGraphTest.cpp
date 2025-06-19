@@ -421,28 +421,41 @@ bool FAnimationAnimNextEditorTest_GraphManifest::RunTest(const FString& InParame
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should be at Manifest after Redo."));
 		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true after Redo."));
 
-		// --- Check Regiostry Exports ---
+		// --- Check Registry Exports ---
 		FAnimNextAssetRegistryExports OutExports;
+
+		auto CountNumberOfManifestNodes = [&OutExports]()-> int32
+		{
+			int32 NumNodes = 0;			
+			OutExports.ForEachExportOfType<FAnimNextManifestNodeData>([&NumNodes](const FAnimNextManifestNodeData& Node) { ++NumNodes; return true; });
+			return NumNodes;
+		};
+		
 		UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
-		UE_RETURN_ON_ERROR(OutExports.ManifestNodes.Num() == 1, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 1."));
+		UE_RETURN_ON_ERROR(CountNumberOfManifestNodes() == 1, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 1."));
+		OutExports.Exports.Reset();
 
 		// --- Undo Add to Manifest ---
 		AnimNextController->Undo();
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should not be at Manifest after Undo."));
 		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return false after Undo."));
+		OutExports.Exports.Reset();
 
-		// --- Check Regiostry Exports ---
+		// --- Check Registry Exports ---
 		UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
-		UE_RETURN_ON_ERROR(OutExports.ManifestNodes.Num() == 0, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 0 after Undo."));
+		UE_RETURN_ON_ERROR(CountNumberOfManifestNodes() == 0, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 0 after Undo."));
+		OutExports.Exports.Reset();
 
 		// --- Redo Add to Manifest ---
 		AnimNextController->Redo();
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should be at Manifest after Redo."));
 		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true after Redo."));
+		OutExports.Exports.Reset();
 
-		// --- Check Regiostry Exports ---
+		// --- Check Registry Exports ---
 		UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
-		UE_RETURN_ON_ERROR(OutExports.ManifestNodes.Num() == 1, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 1 after Redo."));
+		UE_RETURN_ON_ERROR(CountNumberOfManifestNodes() == 1, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 1 after Redo."));
+		OutExports.Exports.Reset();
 	}
 
 	Tests::FUtils::CleanupAfterTests();

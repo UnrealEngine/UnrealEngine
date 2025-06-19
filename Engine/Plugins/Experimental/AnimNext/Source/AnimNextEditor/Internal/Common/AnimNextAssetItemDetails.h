@@ -16,6 +16,7 @@ public:
 	FAnimNextAssetItemDetails() = default;
 
 	ANIMNEXTEDITOR_API virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override;
+	ANIMNEXTEDITOR_API virtual bool HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const override;
 
 	static void RegisterToolMenuExtensions();
 	static void UnregisterToolMenuExtensions();

@@ -38,9 +38,9 @@ bool FAnimNextGraphItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMe
 					{
 						if(const IRigVMClientHost* RigVMClientHost = RigVMGraph->GetImplementingOuter<IRigVMClientHost>())
 						{
-							if(UObject* EditorObject = RigVMClientHost->GetEditorObjectForRigVMGraph(RigVMGraph))
+							if(RigVMClientHost->GetEditorObjectForRigVMGraph(RigVMGraph))
 							{
-								WorkspaceEditor->OpenObjects({EditorObject});
+								WorkspaceEditor->OpenExports({WorkspaceItemContext->SelectedExports[0].GetResolvedExport()});
 								return true;
 							}
 						}

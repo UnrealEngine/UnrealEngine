@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetRegistry/AssetData.h"
 
 #define UE_API ANIMNEXTANIMGRAPHUNCOOKEDONLY_API
 
@@ -27,7 +28,7 @@ struct FAnimGraphUtils
 	static UE_API void GetAssetManifestNodesRegistryExports(const UAnimNextRigVMAssetEditorData* InEditorData, FAnimNextAssetRegistryExports& OutExports);
 
 	// Gets all the manifest node defs that are exported to the asset registry
-	static UE_API bool GetExportedManifestNodesFromAssetRegistry(TArray<FAnimNextAssetRegistryExports>& OutExports);
+	static UE_API bool GetExportedManifestNodesFromAssetRegistry(TMap<FAssetData, FAnimNextAssetRegistryExports>& OutExports);
 
 	// Returns true if the node is exposed to the manifest
 	static UE_API bool IsExposedToManifest(const URigVMNode* InModelNode);

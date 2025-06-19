@@ -6,19 +6,15 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IDocumentation.h"
 #include "SSubobjectEditor.h"
-#include "AnimNextEdGraphSchema.h"
 #include "RigVMHost.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "SGraphPalette.h"
-#include "RigVMCore/RigVMRegistry.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMSchema.h"
 #include "UncookedOnlyUtils.h"
-#include "RigVMBlueprintGeneratedClass.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "Entries/AnimNextVariableEntry.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditor"
 
@@ -44,7 +40,7 @@ SActionMenu::~SActionMenu()
 	OnCloseReasonCallback.ExecuteIfBound(bActionExecuted, false, !DraggedFromPins.IsEmpty());
 }
 
-void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph)
+void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph, const FWorkspaceOutlinerItemExport& InExport)
 {
 	check(InGraph);
 
@@ -66,6 +62,8 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph)
 	check(ContextData.RigVMSchema);
 	ContextData.EditorData = ContextData.Graph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 	check(ContextData.EditorData);
+
+	ContextData.Export = InExport;
 
 	SBorder::Construct(SBorder::FArguments()
 		.BorderImage(FAppStyle::Get().GetBrush("Menu.Background"))

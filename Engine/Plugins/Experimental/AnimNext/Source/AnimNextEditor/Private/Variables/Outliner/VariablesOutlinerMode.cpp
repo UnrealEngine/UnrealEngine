@@ -10,7 +10,6 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "IWorkspaceEditor.h"
 #include "AnimNextEditorModule.h"
-#include "AnimNextRigVMAssetEditorData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
@@ -19,14 +18,20 @@
 #include "Variables/SAddVariablesDialog.h"
 #include "Variables/AnimNextVariableItemMenuContext.h"
 #include "AnimNextRigVMAsset.h"
+#include "FileHelpers.h"
 #include "VariablesOutlinerAssetItem.h"
-#include "VariablesOutlinerDataInterfaceItem.h"
+#include "VariablesOutlinerCommands.h"
+#include "VariablesOutlinerStructSharedVariablesItem.h"
+#include "VariablesOutlinerCategoryItem.h"
 #include "VariablesOutlinerDragDrop.h"
+#include "Common/AnimNextAssetFindReplaceVariables.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Variables/SVariablesView.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextVariableSettings.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerMode"
 
@@ -63,23 +68,52 @@ TSharedPtr<SWidget> FVariablesOutlinerMode::CreateContextMenu()
 					return;
 				}
 
-				FToolMenuSection& VariablesSection = InMenu->AddSection("Variables", LOCTEXT("VariablesSectionLabel", "Variables"));
+				const int32 NumSelectedVariables = MenuContext->WeakEntries.Num();
+				
+				/** Asset specific actions */
+				FToolMenuSection& AssetSection = InMenu->AddSection("Asset", LOCTEXT("AssetSectionLabel", "Asset"));
+				{
+					AssetSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().AddNewVariable, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Plus")));
+					AssetSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().AddNewVariables, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Plus")));
+					AssetSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().SaveAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "AssetEditor.SaveAsset"));
+					AssetSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Paste, MenuContext->WeakCommandList.Pin());
+				}
 
-				VariablesSection.AddMenuEntry(TEXT("AddVariables"),
-					LOCTEXT("AddVariablesMenuItem", "Add Variable(s)"),
-					LOCTEXT("AddVariablesMenuItemTooltip", "Adds variables to assets.\nIf multiple assets are selected, then variables will be added to each.\nIf no assets are selected and there are multiple assets, variables will be added to all assets."),
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus"),
-					FUIAction(FExecuteAction::CreateLambda([WeakOutliner = MenuContext->WeakOutliner]()
+				/** Variable specific actions */
+				FToolMenuSection& VariablesSection = InMenu->AddSection("Variables", LOCTEXT("VariablesSectionLabel", "Variables"));			
+				{
+					VariablesSection.AddSubMenu("FindReferencesMenu", LOCTEXT("FindReferencesMenuLabel", "Find References..."), LOCTEXT("FindReferencesMenuToolTip", "Find references to selected variables by different means."),
+					FNewToolMenuDelegate::CreateLambda(
+						[MenuContext](UToolMenu* InSubmenu)
+							{
+								InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().FindReferences, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global)));
+
+								InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().FindReferencesInWorkspace, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
+									UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace)));
+							
+								InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().FindReferencesInAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
+									UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset)));
+							}),
+						FToolUIActionChoice(),
+							EUserInterfaceActionType::Button,
+							false,
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Search"))
+						);
+
+					VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Rename, MenuContext->WeakCommandList.Pin());
+					VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Delete, MenuContext->WeakCommandList.Pin());
+					VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Duplicate, MenuContext->WeakCommandList.Pin());
+					
+					VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Copy, MenuContext->WeakCommandList.Pin());
+
+					if (NumSelectedVariables == 1)
 					{
-						if (TSharedPtr<SVariablesOutliner> Outliner = WeakOutliner.Pin())
+						if (const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(MenuContext->WeakEntries[0].Get()))
 						{
-							Outliner->HandleAddVariablesClicked();
+							VariablesSection.AddMenuEntryWithCommandList(FVariablesOutlinerCommands::Get().ToggleVariableExport, MenuContext->WeakCommandList.Pin(), VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private ? LOCTEXT("MakePublicMenuLabel", "Expose as Public") : LOCTEXT("MakePrivateMenuLabel", "Make Private"), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private ? "Level.VisibleIcon16x" : "Level.NotVisibleHighlightIcon16x"));
 						}
-					}))
-				);
-
-				VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Delete, MenuContext->WeakCommandList.Pin());
-				VariablesSection.AddMenuEntryWithCommandList(FGenericCommands::Get().Rename, MenuContext->WeakCommandList.Pin());
+					}
+				}
 
 				if (TSharedPtr<SVariablesOutliner> Outliner = MenuContext->WeakOutliner.Pin())
 				{
@@ -148,7 +182,7 @@ void FVariablesOutlinerMode::OnItemClicked(FSceneOutlinerTreeItemPtr Item)
 	HandleItemSelection(Selection);
 }
 
-void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelection& Selection)
+void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{
@@ -165,11 +199,11 @@ void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 					EntriesToShow.Add(VariableEntry);
 				}
 			}
-			else if(const FVariablesOutlinerDataInterfaceItem* DataInterfaceItem = Item->CastTo<FVariablesOutlinerDataInterfaceItem>())
+			else if(const FVariablesOutlinerStructSharedVariablesItem* SharedVariablesItem = Item->CastTo<FVariablesOutlinerStructSharedVariablesItem>())
 			{
-				if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = DataInterfaceItem->WeakEntry.Get())
+				if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = SharedVariablesItem->WeakEntry.Get())
 				{
-					EntriesToShow.Add(SharedVariablesEntry);
+					EntriesToShow.Add(const_cast<UAnimNextSharedVariablesEntry*>(SharedVariablesEntry));
 				}
 			}
 		}
@@ -179,22 +213,26 @@ void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 }
 
 void FVariablesOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection)
-{
-	HandleItemSelection(Selection);
-
+{	
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{
 		SharedWorkspaceEditor->SetGlobalSelection(SceneOutliner->AsShared(), UE::Workspace::FOnClearGlobalSelection::CreateRaw(this, &FVariablesOutlinerMode::ResetOutlinerSelection));
 	}
+	
+	HandleItemSelection(Selection);
 }
 
 bool FVariablesOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) const
 {
 	if (const FVariablesOutlinerEntryItem* EntryItem = Item.CastTo<FVariablesOutlinerEntryItem>())
 	{
+		return !EntryItem->HasStructOwner();
+	}
+	else if (Item.IsA<FVariablesOutlinerAssetItem>())
+	{
 		return true;
 	}
-	else if (const FVariablesOutlinerAssetItem* AssetItem = Item.CastTo<FVariablesOutlinerAssetItem>())
+	else if (Item.IsA<FVariablesOutlinerCategoryItem>())
 	{
 		return true;
 	}
@@ -206,13 +244,99 @@ void FVariablesOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutC
 	CommandList->MapAction( 
 		FGenericCommands::Get().Rename, 
 		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::Rename),
-		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanRename)
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanRename),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanRename)
 	);
 
 	CommandList->MapAction(
 		FGenericCommands::Get().Delete,
 		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::Delete),
-		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanDelete));
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanDelete),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanDelete)	
+		);
+
+	// [TODO] implement copy/paste for variables
+	CommandList->MapAction(
+		FGenericCommands::Get().Copy, 
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::Copy),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanCopy),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanCopy)
+	);
+
+	CommandList->MapAction( 
+		FGenericCommands::Get().Paste, 
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::Paste),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanPaste),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanPaste)
+	);
+
+	CommandList->MapAction(
+		FGenericCommands::Get().Duplicate,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::Duplicate),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanDuplicate),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanDuplicate)
+	);
+
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().AddNewVariables,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::AddNewVariables),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanAddVariable)
+		);
+
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().AddNewVariable,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::AddNewVariable),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanAddVariable)
+		);
+
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().FindReferences,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::FindReferences, ESearchScope::Global),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanFindReferences),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::IsFindReferencesVisible, ESearchScope::Global)
+	);
+	
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().FindReferencesInWorkspace,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::FindReferences, ESearchScope::Workspace),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanFindReferences),
+		FIsActionChecked(),
+	FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::IsFindReferencesVisible, ESearchScope::Workspace)
+	);
+	
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().FindReferencesInAsset,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::FindReferences, ESearchScope::Asset),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanFindReferences),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::IsFindReferencesVisible, ESearchScope::Asset)
+	);
+
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().SaveAsset,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::SaveAsset),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanSaveAsset),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::IsAsset)
+		);
+	
+	CommandList->MapAction(
+		FVariablesOutlinerCommands::Get().ToggleVariableExport,
+		FExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::ToggleVariableExport),
+		FCanExecuteAction::CreateRaw(this, &FVariablesOutlinerMode::CanToggleVariableExport),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FVariablesOutlinerMode::CanToggleVariableExport)
+		);
 }
 
 TUniquePtr<ISceneOutlinerHierarchy> FVariablesOutlinerMode::CreateHierarchy()
@@ -220,7 +344,7 @@ TUniquePtr<ISceneOutlinerHierarchy> FVariablesOutlinerMode::CreateHierarchy()
 	return MakeUnique<FVariablesOutlinerHierarchy>(this);
 }
 
-void FVariablesOutlinerMode::ResetOutlinerSelection()
+void FVariablesOutlinerMode::ResetOutlinerSelection() const
 {
 	SceneOutliner->ClearSelection();
 }
@@ -230,7 +354,7 @@ SVariablesOutliner* FVariablesOutlinerMode::GetOutliner() const
 	return static_cast<SVariablesOutliner*>(SceneOutliner);
 }
 
-void FVariablesOutlinerMode::Rename()
+void FVariablesOutlinerMode::Rename() const
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() == 1)
@@ -256,7 +380,7 @@ bool FVariablesOutlinerMode::CanRename() const
 	return false;
 }
 
-void FVariablesOutlinerMode::Delete()
+void FVariablesOutlinerMode::Delete() const
 {
 	int32 NumEntries = 0;
 	TMap<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntriesToDeletePerAsset;
@@ -265,26 +389,29 @@ void FVariablesOutlinerMode::Delete()
 	{
 		if (const FVariablesOutlinerEntryItem* VariablesItem = Item->CastTo<FVariablesOutlinerEntryItem>())
 		{
-			UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get();
-			UAnimNextSharedVariablesEntry* SharedVariablesEntry = VariablesItem->WeakDataInterfaceEntry.Get();
-			if(VariableEntry == nullptr || SharedVariablesEntry != nullptr)	// Cant delete variables in other data interfaces
+			if (!VariablesItem->HasStructOwner())
 			{
-				continue;
-			}
+				UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get();
+				const UAnimNextSharedVariablesEntry* SharedVariablesEntry = VariablesItem->WeakSharedVariablesEntry.Get();
+				if(VariableEntry == nullptr || SharedVariablesEntry != nullptr)	// Cant delete variables in other data interfaces
+				{
+					continue;
+				}
 
-			UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-			if(EditorData == nullptr)
-			{
-				continue;
-			}
+				UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+				if(EditorData == nullptr)
+				{
+					continue;
+				}
 
-			TArray<UAnimNextRigVMAssetEntry*>& EntriesToDelete = EntriesToDeletePerAsset.FindOrAdd(EditorData);
-			EntriesToDelete.Add(VariableEntry);
-			NumEntries++;
+				TArray<UAnimNextRigVMAssetEntry*>& EntriesToDelete = EntriesToDeletePerAsset.FindOrAdd(EditorData);
+				EntriesToDelete.Add(VariableEntry);
+				NumEntries++;
+			}
 		}
-		else if (const FVariablesOutlinerDataInterfaceItem* DataInterfaceItem = Item->CastTo<FVariablesOutlinerDataInterfaceItem>())
+		else if (const FVariablesOutlinerStructSharedVariablesItem* SharedVariablesItem = Item->CastTo<FVariablesOutlinerStructSharedVariablesItem>())
 		{
-			UAnimNextSharedVariablesEntry* SharedVariablesEntry = DataInterfaceItem->WeakEntry.Get();
+			UAnimNextSharedVariablesEntry* SharedVariablesEntry = SharedVariablesItem->WeakEntry.Get();
 			if(SharedVariablesEntry == nullptr)
 			{
 				continue;
@@ -304,63 +431,500 @@ void FVariablesOutlinerMode::Delete()
 
 	if(NumEntries > 0)
 	{
+		// [TODO] prompt user when deletion impacts assets not part of the current workspace (local context), as these have a hidden (read unknown) impact
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("DeleteVariablesFormat", "Delete {0}|plural(one=variable, other=variables)"), NumEntries));
 		for(const TPair<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>>& EntriesPair : EntriesToDeletePerAsset)
 		{
-			EntriesPair.Key->RemoveEntries(EntriesPair.Value);
+			for (UAnimNextRigVMAssetEntry* Entry : EntriesPair.Value)
+			{
+				UncookedOnly::FUtils::DeleteVariable(CastChecked<UAnimNextVariableEntry>(Entry), true, true);
+			}
 		}
 	}
 }
 
 bool FVariablesOutlinerMode::CanDelete() const
 {
-	return true;
+	TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetSelectedItems();
+
+	bool bCanDelete = false;
+	for(const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+	{
+		if (const FVariablesOutlinerEntryItem* VariablesItem = Item->CastTo<FVariablesOutlinerEntryItem>())
+		{
+			if (!VariablesItem->HasStructOwner())
+			{
+				bCanDelete = true;
+			}
+		}
+	}
+	
+	return bCanDelete;
+}
+
+void FVariablesOutlinerMode::Copy() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	Selection.ForEachItem([](const FSceneOutlinerTreeItemPtr& SelectedItem)
+	{
+		
+	});
+}
+
+bool FVariablesOutlinerMode::CanCopy() const
+{
+	// [TODO] implement copy behaviour
+	return false;
+}
+
+void FVariablesOutlinerMode::Paste() const
+{
+}
+
+bool FVariablesOutlinerMode::CanPaste() const
+{
+	// [TODO] implement paste behaviour
+	return false;
+}
+
+void FVariablesOutlinerMode::ToggleVariableExport() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num())
+	{		
+		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
+		Selection.ForEachItem<FVariablesOutlinerEntryItem>([](const FVariablesOutlinerEntryItem& EntryItem)
+		{			
+			if (IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(EntryItem.WeakEntry.Get()))
+			{
+				if (UAnimNextRigVMAsset* OuterAsset = EntryItem.WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>())
+				{
+					if (OuterAsset->GetClass() && OuterAsset->GetClass() != UAnimNextSharedVariables::StaticClass())
+					{
+						Export->SetExportAccessSpecifier(Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? EAnimNextExportAccessSpecifier::Private : EAnimNextExportAccessSpecifier::Public);
+					}
+				}
+			}
+		});
+	}
+}
+
+bool FVariablesOutlinerMode::CanToggleVariableExport() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num())
+	{
+		bool bCanToggle = false;
+		
+		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
+		Selection.ForEachItem<FVariablesOutlinerEntryItem>([&bCanToggle](const FVariablesOutlinerEntryItem& EntryItem)
+		{
+			if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(EntryItem.WeakEntry.Get()))
+			{
+				if (UAnimNextRigVMAsset* OuterAsset = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>())
+				{
+					// Disable toggling public/private for pure UAnimNextSharedVariables objects				
+					if (OuterAsset->GetClass() && OuterAsset->GetClass() != UAnimNextSharedVariables::StaticClass())
+					{
+						bCanToggle = true;
+					}
+				}
+			}
+		});
+
+		return bCanToggle;
+	}
+
+	return false;
+}
+
+void FVariablesOutlinerMode::Duplicate() const
+{	
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num())
+	{		
+		FScopedTransaction Transaction(FText::Format(LOCTEXT("DuplicateVariableFormat", "Duplicate {0}|plural(one=variable, other=variables)"), Selection.Num()));
+
+		Selection.ForEachItem<FVariablesOutlinerEntryItem>([](const FVariablesOutlinerEntryItem& EntryItem)
+		{
+			if (const UAnimNextVariableEntry* VariableEntry = EntryItem.WeakEntry.Get())
+			{
+				if (UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+				{	
+					const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, VariableEntry->GetVariableName());		
+					EditorData->AddVariable(VariableName, VariableEntry->GetType());
+				}
+			}
+		});
+	}
+}	
+
+bool FVariablesOutlinerMode::CanDuplicate() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+
+	bool bCanDuplicate = true;
+	Selection.ForEachItem([&bCanDuplicate](const FSceneOutlinerTreeItemPtr& Item)
+	{
+		const FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+		if (EntryItem == nullptr || EntryItem->HasStructOwner())
+		{
+			bCanDuplicate = false;
+		}
+	});
+	
+	return bCanDuplicate;
+}
+
+void FVariablesOutlinerMode::FindReferences(ESearchScope InSearchScope) const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+	{
+		FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+		if (const FVariablesOutlinerEntryItem* EntryItem = ItemToFind->CastTo<FVariablesOutlinerEntryItem>())
+		{
+			if (TSharedPtr<SDockTab> FindAndReplaceTab = WeakWorkspaceEditor.Pin()->GetTabManager()->TryInvokeTab(FTabId(UE::AnimNext::Editor::FindAndReplaceTabName)))
+			{
+				TSharedRef<IAnimAssetFindReplace> FindAndReplace = StaticCastSharedRef<IAnimAssetFindReplace>(FindAndReplaceTab->GetContent());
+				FindAndReplace->SetCurrentProcessor(UAnimNextAssetFindReplaceVariables::StaticClass());
+				UAnimNextAssetFindReplaceVariables* AnimNextFindAndReplaceProcessor = FindAndReplace->GetProcessor<UAnimNextAssetFindReplaceVariables>();
+
+				if (TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
+				{
+					AnimNextFindAndReplaceProcessor->SetWorkspaceEditor(SharedWorkspaceEditor.ToSharedRef());
+				}
+				
+				UAnimNextVariableEntry* VariableEntry = EntryItem->WeakEntry.Get();
+				AnimNextFindAndReplaceProcessor->SetSearchScope(InSearchScope);		
+				AnimNextFindAndReplaceProcessor->SetFindReferenceFromEntry(VariableEntry);				
+			}
+		}		
+	}
+}
+
+bool FVariablesOutlinerMode::CanFindReferences() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+	{
+		FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+		if (const FVariablesOutlinerEntryItem* EntryItem = ItemToFind->CastTo<FVariablesOutlinerEntryItem>())
+		{
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+bool FVariablesOutlinerMode::IsFindReferencesVisible(ESearchScope InSearchScope) const
+{
+	return CanFindReferences();
+}
+
+bool FVariablesOutlinerMode::CanAddVariable() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+	{
+		const FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+		return ItemToFind->IsA<FVariablesOutlinerAssetItem>() || ItemToFind->IsA<FVariablesOutlinerCategoryItem>();
+	}
+	
+	return false;
+}
+
+void FVariablesOutlinerMode::AddNewVariable(UAnimNextRigVMAsset* InAsset)
+{
+	if (UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset))
+	{
+		UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
+		FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add variable"));
+		
+		const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, Settings->GetLastVariableName());		
+		EditorData->AddVariable(VariableName, Settings->GetLastVariableType());
+		Settings->SetLastVariableName(VariableName);
+	}
+}
+
+void FVariablesOutlinerMode::SetHighlightedItem(FSceneOutlinerTreeItemID InID) const
+{
+	if (SVariablesOutliner* Outliner = static_cast<SVariablesOutliner*>(SceneOutliner))
+	{
+		if (FSceneOutlinerTreeItemPtr ItemPtr = Outliner->GetTreeItem(InID))
+		{
+			Outliner->FrameItem(InID);
+			Outliner->SetHighlightedItem(ItemPtr);
+		}
+	}
+}
+
+void FVariablesOutlinerMode::ClearHighlightedItem(FSceneOutlinerTreeItemID InID) const
+{
+	if (SVariablesOutliner* Outliner = static_cast<SVariablesOutliner*>(SceneOutliner))
+	{
+		if (FSceneOutlinerTreeItemPtr ItemPtr = Outliner->GetTreeItem(InID))
+		{
+			Outliner->ClearHighlightedItem(ItemPtr);
+		}
+	}
+}
+
+void FVariablesOutlinerMode::AddNewVariable() const
+{
+	TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetSelectedItems();
+	
+	TMap<UAnimNextRigVMAssetEditorData*, FString> AssetsAndCategoriesToAddTo;
+	for(const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+	{
+		const FVariablesOutlinerAssetItem* AssetItem = Item->CastTo<FVariablesOutlinerAssetItem>();
+		const FVariablesOutlinerCategoryItem* CategoryItem = Item->CastTo<FVariablesOutlinerCategoryItem>();
+		if (AssetItem == nullptr && CategoryItem == nullptr)
+		{			
+			continue;
+		}
+
+		UAnimNextRigVMAsset* Asset = nullptr;
+		FString Category;
+		
+		if (CategoryItem)
+		{
+			Asset = CategoryItem->WeakOwner.Get();
+			Category = CategoryItem->GetDisplayString();
+		}
+		else
+		{
+			Asset = AssetItem->SoftAsset.Get();
+		}
+
+		if(Asset == nullptr)
+		{
+			continue;
+		}
+
+		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		if(EditorData == nullptr)
+		{
+			continue;
+		}
+
+		AssetsAndCategoriesToAddTo.Add(EditorData, Category);
+	}
+	
+	UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
+	FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add variable"));
+	for(const TPair<UAnimNextRigVMAssetEditorData*, FString>& Pair : AssetsAndCategoriesToAddTo)
+	{
+		const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(Pair.Key, Settings->GetLastVariableName());
+		Settings->SetLastVariableName(VariableName);
+		
+		if (UAnimNextVariableEntry* VariableEntry = Pair.Key->AddVariable(VariableName, Settings->GetLastVariableType()))
+		{
+			VariableEntry->SetVariableCategory(Pair.Value);
+		}
+	}
+}
+
+void FVariablesOutlinerMode::AddNewVariables() const
+{
+	TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetSelectedItems();
+	
+	TArray<UAnimNextRigVMAssetEditorData*> AssetsToAddTo;
+	for(const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+	{
+		const FVariablesOutlinerAssetItem* AssetItem = Item->CastTo<FVariablesOutlinerAssetItem>();
+		if (AssetItem == nullptr)
+		{
+			continue;
+		}
+
+		UAnimNextRigVMAsset* Asset = AssetItem->SoftAsset.Get();
+		if(Asset == nullptr)
+		{
+			continue;
+		}
+
+		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		if(EditorData == nullptr)
+		{
+			continue;
+		}
+			
+		AssetsToAddTo.Add(EditorData);
+	}
+	
+	TSharedRef<SAddVariablesDialog> AddVariablesDialog = SNew(SAddVariablesDialog, AssetsToAddTo);
+
+	TArray<FVariableToAdd> VariablesToAdd;
+	TArray<FSharedVariablesToAdd> AllSharedVariablesToAdd;
+	if(AddVariablesDialog->ShowModal(VariablesToAdd, AllSharedVariablesToAdd))
+	{
+		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddVariablesFormat", "Add {0}|plural(one=variable, other=variables)"), (AllSharedVariablesToAdd.Num() + VariablesToAdd.Num()) * AssetsToAddTo.Num()));
+		for(UAnimNextRigVMAssetEditorData* EditorData : AssetsToAddTo)
+		{
+			for (const FVariableToAdd& VariableToAdd : VariablesToAdd)
+			{
+				EditorData->AddVariable(VariableToAdd.Name, VariableToAdd.Type);
+			}
+
+			for (const FSharedVariablesToAdd& SharedVariablesToAdd : AllSharedVariablesToAdd)
+			{
+				if (SharedVariablesToAdd.SharedVariables.IsType<UAnimNextSharedVariables*>())
+				{
+					EditorData->AddSharedVariables(SharedVariablesToAdd.SharedVariables.Get<UAnimNextSharedVariables*>());
+				}
+				else
+				{
+					EditorData->AddSharedVariablesStruct(SharedVariablesToAdd.SharedVariables.Get<const UScriptStruct*>());
+				}
+			}
+		}
+	}
+}
+
+void FVariablesOutlinerMode::SaveAsset() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	Selection.ForEachItem<FVariablesOutlinerAssetItem>([](const FVariablesOutlinerAssetItem& AssetItem)
+	{
+		if (const UAnimNextRigVMAsset* Asset = AssetItem.SoftAsset.Get())
+		{
+			FEditorFileUtils::PromptForCheckoutAndSave({Asset->GetPackage()}, false, /*bPromptToSave=*/ false);
+		}
+	});	
+}
+
+bool FVariablesOutlinerMode::CanSaveAsset() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();	
+	return Selection.SelectedItems.ContainsByPredicate([](const TWeakPtr<ISceneOutlinerTreeItem>& WeakItem)
+	{
+		if (WeakItem.IsValid())
+		{
+			if (const FVariablesOutlinerAssetItem* AssetItem = WeakItem.Pin()->CastTo<FVariablesOutlinerAssetItem>())
+			{
+				if (const UAnimNextRigVMAsset* Asset = AssetItem->SoftAsset.Get())
+				{
+					return Asset->GetPackage()->IsDirty();
+				}
+			}
+		}
+
+		return false;
+	});
+}
+
+bool FVariablesOutlinerMode::IsAsset() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();	
+	return Selection.SelectedItems.ContainsByPredicate([](const TWeakPtr<ISceneOutlinerTreeItem>& WeakItem) { return WeakItem.IsValid() && WeakItem.Pin()->IsA<FVariablesOutlinerAssetItem>(); });	
 }
 
 TSharedPtr<FDragDropOperation> FVariablesOutlinerMode::CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const
 {
-	if(InTreeItems.Num() == 0)
+	if(InTreeItems.Num() != 1)
 	{
 		return nullptr;
 	}
 
-	FVariablesOutlinerEntryItem* VariableItem = InTreeItems[0]->CastTo<FVariablesOutlinerEntryItem>();
-	if(VariableItem == nullptr)
+	const FSceneOutlinerTreeItemPtr& SelectedItem = InTreeItems[0];
+	if (FVariablesOutlinerEntryItem* VariableItem = SelectedItem->CastTo<FVariablesOutlinerEntryItem>())
 	{
-		return nullptr;
-	}
+		if(UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(VariableItem->WeakEntry.Get()))
+		{
+			const UAnimNextSharedVariables* Asset = nullptr;
+			if (VariableItem->WeakSharedVariablesEntry.Get())
+			{
+				Asset = VariableItem->WeakSharedVariablesEntry->GetAsset();
+			}
+			else
+			{
+				Asset = Entry->GetTypedOuter<UAnimNextSharedVariables>();
+			}
+		
+			if (Asset)
+			{
+				TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Entry->GetVariableName(), Asset, Entry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
 
-	if(UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(VariableItem->WeakEntry.Get()))
-	{
-		const UAnimNextSharedVariables* Asset = nullptr;
-		if (VariableItem->WeakDataInterfaceEntry.Get())
-		{
-			Asset = VariableItem->WeakDataInterfaceEntry->GetAsset();
+				return FVariableDragDropOp::New(Action, StaticCastSharedRef<FVariablesOutlinerEntryItem>(VariableItem->AsShared()));
+			}
 		}
-		else
+		else if (const FProperty* Property = VariableItem->PropertyPath.Get())
 		{
-			Asset = Entry->GetTypedOuter<UAnimNextSharedVariables>();
-		}
-
-		if (Asset)
-		{
-			TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Entry->GetVariableName(), Asset, Entry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
-			return FVariableDragDropOp::New(Action);
+			if (const UScriptStruct* Struct = Property->GetOwner<UScriptStruct>())
+			{
+				TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Property->GetFName(), Struct, FAnimNextParamType::FromProperty(Property), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
+				
+				TSharedPtr<FVariableDragDropOp> Op = FVariableDragDropOp::New(Action, StaticCastSharedRef<FVariablesOutlinerEntryItem>(VariableItem->AsShared()));
+				return Op;
+			}
 		}
 	}
-	else if (const FProperty* Property = VariableItem->PropertyPath.Get())
+	else if (FVariablesOutlinerCategoryItem* CategoryItem = SelectedItem->CastTo<FVariablesOutlinerCategoryItem>())
 	{
-		const UScriptStruct* Struct = Property->GetOwner<UScriptStruct>();
-		if (Struct)
-		{
-			TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(Property->GetFName(), Struct, FAnimNextParamType::FromProperty(Property), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
-			return FVariableDragDropOp::New(Action);
-		}
+		TSharedPtr<FCategoryDragDropOp> Op = FCategoryDragDropOp::New(StaticCastSharedRef<FVariablesOutlinerCategoryItem>(CategoryItem->AsShared()));
+		return Op;
 	}
 
 	return nullptr;
+
 }
 
+bool FVariablesOutlinerMode::ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const
+{
+	return ISceneOutlinerMode::ParseDragDrop(OutPayload, Operation);
+}
+
+FSceneOutlinerDragValidationInfo FVariablesOutlinerMode::ValidateDrop(const ISceneOutlinerTreeItem& DropTarget,
+	const FSceneOutlinerDragDropPayload& Payload) const
+{
+	return ISceneOutlinerMode::ValidateDrop(DropTarget, Payload);
+}
+
+void FVariablesOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload,
+	const FSceneOutlinerDragValidationInfo& ValidationInfo) const
+{
+	ISceneOutlinerMode::OnDrop(DropTarget, Payload, ValidationInfo);
+}
+
+FReply FVariablesOutlinerMode::OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const
+{
+	return ISceneOutlinerMode::OnDragOverItem(Event, Item);
+}
+
+int32 FVariablesOutlinerMode::GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const
+{
+	if(const FVariablesOutlinerAssetItem* AssetItem = Item.CastTo<FVariablesOutlinerAssetItem>())
+	{
+		return AssetItem->SortValue;
+	}
+
+	if(const FVariablesOutlinerEntryItem* EntryItem = Item.CastTo<FVariablesOutlinerEntryItem>())
+	{
+		return EntryItem->SortValue;
+	}
+
+	if(const FVariablesOutlinerCategoryItem* CategoryItem = Item.CastTo<FVariablesOutlinerCategoryItem>())
+	{
+		return CategoryItem->SortValue;
+	}
+	
+	return ISceneOutlinerMode::GetTypeSortPriority(Item);
+}
+
+void FVariablesOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
+{
+	if (Item.IsValid())
+	{
+		if(FVariablesOutlinerAssetItem* AssetItem = Item->CastTo<FVariablesOutlinerAssetItem>())
+		{
+			// [TODO] Open asset from Variables Outliner
+		}
+	}	
+	
+	ISceneOutlinerMode::OnItemDoubleClick(Item);
+}
 }
 
 #undef LOCTEXT_NAMESPACE // "FVariablesOutlinerMode"

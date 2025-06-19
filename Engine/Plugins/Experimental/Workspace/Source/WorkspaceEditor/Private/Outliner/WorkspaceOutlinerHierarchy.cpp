@@ -17,6 +17,8 @@ namespace UE::Workspace
 
 	void FWorkspaceOutlinerHierarchy::CreateItemsFromAssetData(const FAssetData& AssetData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<FAssetData>& OutAssets, const FWorkspaceOutlinerItemExport* InParentExport) const
 	{
+		ProcessedAssetData.AddUnique(AssetData);
+		
 		FString TagValue;
 		if(AssetData.GetTagValue(UE::Workspace::ExportsWorkspaceItemsRegistryTag, TagValue))
 		{
@@ -143,6 +145,7 @@ namespace UE::Workspace
 		{
 			TArray<FAssetData> AssetDataEntries; 
 			Workspace->GetAssetDataEntries(AssetDataEntries);
+			ProcessedAssetData.Reset();
 
 			for (const FAssetData& AssetData : AssetDataEntries)
 			{

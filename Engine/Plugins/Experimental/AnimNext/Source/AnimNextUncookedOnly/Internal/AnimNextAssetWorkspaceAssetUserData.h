@@ -46,13 +46,13 @@ struct FAnimNextModuleOutlinerData : public FAnimNextRigVMAssetOutlinerData
 };
 
 USTRUCT()
-struct FAnimNextDataInterfaceOutlinerData : public FAnimNextRigVMAssetOutlinerData
+struct FAnimNextSharedVariablesOutlinerData : public FAnimNextRigVMAssetOutlinerData
 {
 	GENERATED_BODY()
 
-	FAnimNextDataInterfaceOutlinerData() = default;
+	FAnimNextSharedVariablesOutlinerData() = default;
 
-	UAnimNextSharedVariables* GetDataInterface() const
+	UAnimNextSharedVariables* GetSharedVariables() const
 	{
 		return Cast<UAnimNextSharedVariables>(GetAsset());
 	}

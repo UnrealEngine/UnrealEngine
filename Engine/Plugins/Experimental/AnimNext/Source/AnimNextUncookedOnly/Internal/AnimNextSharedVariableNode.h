@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,6 +8,16 @@
 
 class UAnimNextSharedVariables;
 class UAnimNextControllerBase;
+
+namespace UE::AnimNext::UncookedOnly
+{
+struct FUtils;
+}
+
+namespace UE::AnimNext::Editor
+{
+class FAnimNextEditorModule;
+}
 
 UCLASS()
 class UAnimNextSharedVariableNode : public URigVMVariableNode
@@ -19,6 +29,8 @@ class UAnimNextSharedVariableNode : public URigVMVariableNode
 
 private:
 	friend UAnimNextControllerBase;
+	friend UE::AnimNext::UncookedOnly::FUtils;
+	friend UE::AnimNext::Editor::FAnimNextEditorModule;
 
 	UPROPERTY()
 	TObjectPtr<const UAnimNextSharedVariables> Asset;

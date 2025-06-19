@@ -7,6 +7,7 @@
 namespace UE::Workspace
 {
 	class IWorkspaceEditor;
+	struct FWorkspaceDocument;
 }
 
 class UAnimNextStateTree;
@@ -28,7 +29,7 @@ public:
 	virtual TSharedPtr<UE::StateTreeEditor::FWorkspaceTabHost> GetTabHost() const override;
 
 protected:
-	void OnWorkspaceFocussedDocumentChanged(TObjectPtr<UObject> InObject) const;
+	void OnWorkspaceFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;
 
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;	
 	FSimpleMulticastDelegate OnStateTreeChangedDelegate;

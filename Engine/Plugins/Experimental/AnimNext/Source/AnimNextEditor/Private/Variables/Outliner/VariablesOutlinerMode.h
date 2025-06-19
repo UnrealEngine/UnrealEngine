@@ -4,6 +4,7 @@
 
 #include "AnimNextRigVMAssetEditorData.h"
 #include "ISceneOutlinerMode.h"
+#include "Common/AnimNextAssetFindReplaceVariables.h"
 
 class UAnimNextRigVMAssetEditorData;
 class FVariablesOutlinerMode;
@@ -29,29 +30,62 @@ public:
 	virtual TSharedPtr<SWidget> CreateContextMenu() override;
 	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
 	virtual void OnItemClicked(FSceneOutlinerTreeItemPtr Item) override;
-	void HandleItemSelection(const FSceneOutlinerItemSelection& Selection);
+	void HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const;
 	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
 	virtual bool CanCustomizeToolbar() const override { return true; }
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
+	virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
+	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
+	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	virtual FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const override;
+	virtual bool CanSupportDragAndDrop() const override { return true; }
+	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
+	
+	static void AddNewVariable(UAnimNextRigVMAsset* InAsset);
 
+	void SetHighlightedItem(FSceneOutlinerTreeItemID InID) const;
+	void ClearHighlightedItem(FSceneOutlinerTreeItemID InID) const;
 protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides
 
-	void ResetOutlinerSelection();
+	void ResetOutlinerSelection() const;
 
 	SVariablesOutliner* GetOutliner() const;
 
-	void Rename();
+	void Rename() const;
+	virtual bool CanRename() const override;
 
-	bool CanRename() const;
+	void Delete() const;
+	virtual bool CanDelete() const override;
 
-	void Delete();
+	void Copy() const;
+	virtual bool CanCopy() const override;
 
-	bool CanDelete() const;
+	void Paste() const;
+	virtual bool CanPaste() const override;
+
+	void ToggleVariableExport() const;
+	bool CanToggleVariableExport() const;
+
+	void Duplicate() const;
+	bool CanDuplicate() const;
+
+	void FindReferences(ESearchScope InSearchScope) const;
+	bool CanFindReferences() const;
+	bool IsFindReferencesVisible(ESearchScope InSearchScope) const;
+
+	bool CanAddVariable() const;
+	void AddNewVariable() const;
+	void AddNewVariables() const;
+
+	void SaveAsset() const;
+	bool CanSaveAsset() const;
+	bool IsAsset() const;
 
 private:
 	friend class FVariablesOutlinerHierarchy;

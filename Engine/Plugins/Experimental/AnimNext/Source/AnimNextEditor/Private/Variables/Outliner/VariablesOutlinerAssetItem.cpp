@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VariablesOutlinerAssetItem.h"
 
@@ -7,18 +7,20 @@
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
 #include "SceneOutlinerStandaloneTypes.h"
-#include "AnimNextEditorModule.h"
+#include "AnimNextEditorStyle.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
-#include "EditorUtils.h"
 #include "IAssetTools.h"
 #include "ScopedTransaction.h"
 #include "UncookedOnlyUtils.h"
+#include "VariablesOutlinerDragDrop.h"
+#include "VariablesOutlinerMode.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "UObject/Package.h"
+#include "Variables/SVariablesView.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
@@ -26,7 +28,6 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
-#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerTreeItem"
 
@@ -35,16 +36,17 @@ namespace UE::AnimNext::Editor
 
 const FSceneOutlinerTreeItemType FVariablesOutlinerAssetItem::Type;
 
-class SVariablesOutlinerAssetlabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
+class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SVariablesOutlinerAssetlabel) {}
+	SLATE_BEGIN_ARGS(SVariablesOutlinerAssetLabel) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, FVariablesOutlinerAssetItem& InTreeItem, ISceneOutliner& SceneOutliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 	{
 		WeakSceneOutliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared());
 		TreeItem = StaticCastSharedRef<FVariablesOutlinerAssetItem>(InTreeItem.AsShared());
-
+		
+		TWeakPtr<SVariablesOutlinerAssetLabel> WeakLabel = StaticCastSharedRef<SVariablesOutlinerAssetLabel>(AsShared());
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
@@ -54,21 +56,21 @@ class SVariablesOutlinerAssetlabel : FSceneOutlinerCommonLabelData, public SComp
 			.Padding(2.0f, 2.0f)
 			[
 				SNew(SImage)
-				.Image(this, &SVariablesOutlinerAssetlabel::GetAssetIcon)
+				.Image(this, &SVariablesOutlinerAssetLabel::GetAssetIcon)
 			]
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(0.0f, 2.0f)
+			.Padding(2.0f, 2.0f)
 			[
 				SAssignNew(TextBlock, SInlineEditableTextBlock)
 				.Font(FStyleFonts::Get().NormalBold)
-				.Text(this, &SVariablesOutlinerAssetlabel::GetDisplayText)
+				.Text(this, &SVariablesOutlinerAssetLabel::GetDisplayText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
-				.ColorAndOpacity(this, &SVariablesOutlinerAssetlabel::GetForegroundColor)
-				.OnTextCommitted(this, &SVariablesOutlinerAssetlabel::OnTextCommited)
-				.OnVerifyTextChanged(this, &SVariablesOutlinerAssetlabel::OnVerifyTextChanged)
-				.IsReadOnly(this, &SVariablesOutlinerAssetlabel::CanRename)
+				.ColorAndOpacity(this, &SVariablesOutlinerAssetLabel::GetForegroundColor)
+				.OnTextCommitted(this, &SVariablesOutlinerAssetLabel::OnTextCommited)
+				.OnVerifyTextChanged(this, &SVariablesOutlinerAssetLabel::OnVerifyTextChanged)
+				.IsReadOnly(this, &SVariablesOutlinerAssetLabel::CanRename)
 			]
 			+SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
@@ -76,20 +78,123 @@ class SVariablesOutlinerAssetlabel : FSceneOutlinerCommonLabelData, public SComp
 			.AutoWidth()
 			[
 				SNew(SImage)
-				.Visibility(this, &SVariablesOutlinerAssetlabel::GetDirtyImageVisibility)
-				.ToolTipText(this, &SVariablesOutlinerAssetlabel::GetDirtyTooltipText)
-				.Image(this, &SVariablesOutlinerAssetlabel::GetDirtyImageBrush)
+				.Visibility(this, &SVariablesOutlinerAssetLabel::GetDirtyImageVisibility)
+				.ToolTipText(this, &SVariablesOutlinerAssetLabel::GetDirtyTooltipText)
+				.Image(this, &SVariablesOutlinerAssetLabel::GetDirtyImageBrush)
 			]
 			+SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			.Padding(2.0f, 0.0f)
 			.AutoWidth()
 			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked_Lambda([WeakLabel]()
+				{
+					if (TSharedPtr<SVariablesOutlinerAssetLabel> SharedThis = WeakLabel.Pin())
+					{
+						if (TSharedPtr<FVariablesOutlinerAssetItem> TreeItem = SharedThis->TreeItem.Pin())
+						{
+							if (TSharedPtr<ISceneOutliner> Outliner = SharedThis->WeakSceneOutliner.Pin())
+							{
+								FVariablesOutlinerMode::AddNewVariable(TreeItem->SoftAsset.Get());							
+							}
+						}
+					}
+
+					return FReply::Handled();
+				})
+				.Visibility(this, &SVariablesOutlinerAssetLabel::GetAddVariableButtonVisibility)
+				.ContentPadding(FMargin(1, 0))
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f)
+			.AutoWidth()
+			[
+				SAssignNew(ImplementedSharedVariablesHBox, SHorizontalBox)
+				.Clipping(EWidgetClipping::OnDemand)
+			]
+			
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(2.0f, 0.0f)
+			.AutoWidth()
+			[
 				SNew(SThrobber)
-				.Visibility(this, &SVariablesOutlinerAssetlabel::GetLoadingIndicatorVisibility)
+				.Visibility(this, &SVariablesOutlinerAssetLabel::GetLoadingIndicatorVisibility)
 				.ToolTipText(LOCTEXT("LoadingTooltip", "Asset is loading..."))
 			]
 		];
+		
+		if (const TSharedPtr<FVariablesOutlinerAssetItem> Item = TreeItem.Pin())
+		{
+			for (const FSoftObjectPath& SharedVariablesPath : Item->SharedVariableSourcePaths)
+			{
+				const FString SharedVariablesAssetName = SharedVariablesPath.GetAssetName();
+				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetName)).Desaturate(0.4f);
+
+				TSharedPtr<SBorder> SharedVariablesBorderWidget;
+				ImplementedSharedVariablesHBox->AddSlot()
+				.VAlign(VAlign_Center)
+				.Padding(2.f, 0.f)
+				.AutoWidth()
+				[
+					SAssignNew(SharedVariablesBorderWidget, SBorder)
+					.BorderImage(FAnimNextEditorStyle::Get().GetBrush("VariablesOutliner.SharedVariablesPill.Border"))
+					.BorderBackgroundColor(BackgroundColor)
+					.ToolTipText( FText::FromString(SharedVariablesAssetName))
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(5.0f, 1.0f, 5.0f, 1.0f))
+					[
+						SNew(STextBlock)
+						.TextStyle(FAnimNextEditorStyle::Get(), "VariablesOutliner.SharedVariablesPill.Text")
+						.Text(FText::FromString(SharedVariablesAssetName))
+						.HighlightText(SceneOutliner.GetFilterHighlightText())						
+						.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+					]
+				];
+
+				SharedVariablesBorderWidget->SetOnMouseMove(FPointerEventHandler::CreateLambda([SharedVariablesPath, WeakOutliner = WeakSceneOutliner](const FGeometry&, const FPointerEvent& Event) -> FReply
+				{
+					const bool bShouldHighlight = Event.GetModifierKeys().IsControlDown();
+					{
+						if (TSharedPtr<ISceneOutliner> SharedOutliner = WeakOutliner.Pin())
+						{
+							if (const FVariablesOutlinerMode* Mode = static_cast<const FVariablesOutlinerMode*>(SharedOutliner->GetMode()))
+							{
+								if (bShouldHighlight)
+								{
+									Mode->SetHighlightedItem(GetTypeHash(SharedVariablesPath));
+								}
+								else
+								{
+									Mode->ClearHighlightedItem(GetTypeHash(SharedVariablesPath));
+								}
+							}
+						}
+					}
+
+					return FReply::Handled();
+				}));
+
+				SharedVariablesBorderWidget->SetOnMouseLeave(FSimpleNoReplyPointerEventHandler::CreateLambda([SharedVariablesPath, WeakOutliner = WeakSceneOutliner](const FPointerEvent&)
+				{
+					if (TSharedPtr<ISceneOutliner> SharedOutliner = WeakOutliner.Pin())
+					{
+						if (const FVariablesOutlinerMode* Mode = static_cast<const FVariablesOutlinerMode*>(SharedOutliner->GetMode()))
+						{
+							Mode->ClearHighlightedItem(GetTypeHash(SharedVariablesPath));					
+						}
+					}
+				}));
+			}
+		}
 	}
 
 	bool CanRename() const
@@ -192,7 +297,7 @@ class SVariablesOutlinerAssetlabel : FSceneOutlinerCommonLabelData, public SComp
 		return FAppStyle::Get().GetBrush("ClassIcon.Object");
 	}
 
-	void OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo)
+	void OnTextCommited(const FText& InLabel, ETextCommit::Type InCommitInfo) const
 	{
 		if(InCommitInfo == ETextCommit::OnEnter)
 		{
@@ -203,7 +308,7 @@ class SVariablesOutlinerAssetlabel : FSceneOutlinerCommonLabelData, public SComp
 		}
 	}
 
-	bool OnVerifyTextChanged(const FText& InLabel, FText& OutErrorMessage)
+	bool OnVerifyTextChanged(const FText& InLabel, FText& OutErrorMessage) const
 	{
 		if (const TSharedPtr<FVariablesOutlinerAssetItem> Item = TreeItem.Pin())
 		{
@@ -217,14 +322,102 @@ class SVariablesOutlinerAssetlabel : FSceneOutlinerCommonLabelData, public SComp
 		const TOptional<FLinearColor> BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItem.Pin());
 		return BaseColor.IsSet() ? BaseColor.GetValue() : FSlateColor::UseForeground();
 	}
+	
+	EVisibility GetAddVariableButtonVisibility() const
+	{
+		if (const TSharedPtr<FVariablesOutlinerAssetItem> Item = TreeItem.Pin())
+		{
+			if(Item->SoftAsset.Get())
+			{
+				return EVisibility::Visible;
+			}
+		}
+		return EVisibility::Collapsed;
+	}
+
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override
+	{
+		TSharedPtr<FVariableDragDropOp> GraphDropOp = DragDropEvent.GetOperationAs<FVariableDragDropOp>();
+		if (GraphDropOp.IsValid())
+		{
+			if (UAnimNextRigVMAsset* Asset = TreeItem.Pin()->SoftAsset.Get())
+			{
+				TSharedPtr<FVariablesOutlinerEntryItem> EntryItem = GraphDropOp->WeakItem.Pin();
+				if (EntryItem.IsValid())
+				{
+					if (UAnimNextVariableEntry* VariableEntry = EntryItem->WeakEntry.Get())
+					{
+						const UAnimNextRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>();
+						if (VariableOuter != Asset)
+						{
+							const FText VariableNameText = FText::FromName(VariableEntry->GetVariableName());
+							const FText AssetNameText = FText::FromName(Asset->GetFName());
+							
+							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Moving {0} to {1}"), VariableNameText, AssetNameText);
+							FScopedTransaction Transaction(FormattedMessage);
+							UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, Asset, true, true);
+						}
+					}
+				}
+			}
+		}
+		
+		return FReply::Unhandled();
+	}
+
+	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override
+	{
+		TSharedPtr<FVariableDragDropOp> GraphDropOp = DragDropEvent.GetOperationAs<FVariableDragDropOp>();
+		if (GraphDropOp.IsValid())
+		{			
+			if (const UAnimNextRigVMAsset* Asset = TreeItem.Pin()->SoftAsset.Get())
+			{
+				TSharedPtr<FVariablesOutlinerEntryItem> EntryItem = GraphDropOp->WeakItem.Pin();
+				if (EntryItem.IsValid())
+				{
+					if (const UAnimNextVariableEntry* VariableEntry = EntryItem->WeakEntry.Get())
+					{
+						const FText VariableNameText = FText::FromName(VariableEntry->GetVariableName());
+						const FText AssetNameText = FText::FromName(Asset->GetFName());
+						
+						const UAnimNextRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>();
+						if (VariableOuter != Asset)
+						{
+							// [TODO] should we only allow move variables "up" the asset chain? If so validate that according to the workspace export chain, that VariableOuter is a child of Asset
+							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Move {0} to {1}"), VariableNameText, AssetNameText);
+							GraphDropOp->SetSimpleFeedbackMessage(nullptr, FSlateColor(GetForegroundColor()), FormattedMessage);				
+						}
+						else
+						{
+							const FSlateBrush* ErrorSymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+							const FText FormattedMessage = FText::Format(LOCTEXT("VariableAlreadyPartOfAssetFormat", "{0} is already part of {1}"), VariableNameText, AssetNameText);
+							GraphDropOp->SetSimpleFeedbackMessage(ErrorSymbol, FSlateColor(GetForegroundColor()), FormattedMessage);		
+						}
+					}
+				}
+			}
+		}
+	}
+
+	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override
+	{
+		TSharedPtr<FVariableDragDropOp> GraphDropOp = DragDropEvent.GetOperationAs<FVariableDragDropOp>();
+		if (GraphDropOp.IsValid())
+		{
+			GraphDropOp->HoverTargetChanged();
+		}
+	}
 
 	TWeakPtr<FVariablesOutlinerAssetItem> TreeItem;
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
+	TSharedPtr<SHorizontalBox> ImplementedSharedVariablesHBox;
 };
 
-FVariablesOutlinerAssetItem::FVariablesOutlinerAssetItem(TSoftObjectPtr<UAnimNextRigVMAsset> InAsset)
+FVariablesOutlinerAssetItem::FVariablesOutlinerAssetItem(const FItemData& InItemData)
 	: ISceneOutlinerTreeItem(FVariablesOutlinerAssetItem::Type)
-	, SoftAsset(InAsset)
+	, SoftAsset(InItemData.Asset)
+	, SortValue(InItemData.SortValue)
+	, SharedVariableSourcePaths(InItemData.ImplementedSharedVariablesPaths)
 {
 }
 
@@ -235,7 +428,7 @@ bool FVariablesOutlinerAssetItem::IsValid() const
 
 FSceneOutlinerTreeItemID FVariablesOutlinerAssetItem::GetID() const
 {
-	return GetTypeHash(SoftAsset);
+	return GetTypeHash(SoftAsset.ToSoftObjectPath());
 }
 
 FString FVariablesOutlinerAssetItem::GetDisplayString() const
@@ -245,7 +438,7 @@ FString FVariablesOutlinerAssetItem::GetDisplayString() const
 
 TSharedRef<SWidget> FVariablesOutlinerAssetItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 {
-	TSharedRef<SVariablesOutlinerAssetlabel> LabelWidget = SNew(SVariablesOutlinerAssetlabel, *this, Outliner, InRow);
+	TSharedRef<SVariablesOutlinerAssetLabel> LabelWidget = SNew(SVariablesOutlinerAssetLabel, *this, Outliner, InRow);
 	RenameRequestEvent.BindSP(LabelWidget->TextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
 	return LabelWidget;
 }
@@ -255,7 +448,7 @@ FString FVariablesOutlinerAssetItem::GetPackageName() const
 	return SoftAsset.GetLongPackageName();
 }
 
-void FVariablesOutlinerAssetItem::Rename(const FText& InNewName)
+void FVariablesOutlinerAssetItem::Rename(const FText& InNewName) const
 {
 	UAnimNextRigVMAsset* Asset = SoftAsset.Get();
 	if(Asset == nullptr)

@@ -4,6 +4,8 @@
 
 #include "ContentBrowserDelegates.h"
 #include "SSceneOutliner.h"
+#include "WorkspaceAssetRegistryInfo.h"
+#include "Editor/Persona/Private/SAnimAssetFindReplace.h"
 #include "Widgets/SCompoundWidget.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
@@ -16,6 +18,7 @@ class UAnimNextRigVMAssetEditorData;
 namespace UE::Workspace
 {
 	class IWorkspaceEditor;
+	struct FWorkspaceDocument;
 }
 
 namespace UE::AnimNext::Editor
@@ -37,19 +40,30 @@ public:
 
 	FReply HandleAddVariablesClicked();
 
-	void SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> InAssets);
+	void SetExport(const FWorkspaceOutlinerItemExport& InExport);
 
 	void OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
 
+	void SetHighlightedItem(FSceneOutlinerTreeItemPtr Item) const;
+	void ClearHighlightedItem(FSceneOutlinerTreeItemPtr Item) const; 
+	
+	bool HasAssets() const;
+protected:
+	
+	void SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> InAssets);
+
 	void HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UAnimNextRigVMAsset* InAsset);
 	
-	bool IsEnabled() const;
+	void RegisterAssetDelegates(const UAnimNextRigVMAsset* InAsset);
+	void UnregisterAssetDelegates(const UAnimNextRigVMAsset* InAsset);
 private:
 	friend class FVariablesOutlinerMode;
 	friend class FVariablesOutlinerHierarchy;
 
 	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> Assets;
 	TSharedPtr<SPositiveActionButton> AddVariablesButton;
+
+	FWorkspaceOutlinerItemExport Export;
 };
 
 class SVariablesView : public SCompoundWidget
@@ -59,12 +73,12 @@ class SVariablesView : public SCompoundWidget
 
 	void Construct(const FArguments& InArgs, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor);
 
+	void SetExportDirectly(const FWorkspaceOutlinerItemExport& InExport) const;
 private:
-	void HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports);
+	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;
 
 private:
 	friend struct FAnimNextVariablesTabSummoner;
-	
 	TSharedPtr<SVariablesOutliner> VariablesOutliner;
 };
 
