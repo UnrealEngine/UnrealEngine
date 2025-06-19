@@ -166,6 +166,47 @@ void FToolDataVisualizer::InternalDrawSquare(const FVector& Center, const FVecto
 	InternalDrawTransformedLine(C00, C10, Color, LineThicknessIn, bDepthTestedIn);
 }
 
+// @note: This is taken from MeshDebugDraw::DrawSimpleGrid
+void FToolDataVisualizer::InternalDrawGrid(const FVector& Center, const FVector& Normal, const FVector& Size, const FLinearColor& Color, float LineThicknessIn, bool bDepthTestedIn)
+{
+	const ESceneDepthPriorityGroup DepthPriority = (bDepthTestedIn) ? SDPG_World : SDPG_Foreground;
+
+	FVector Tan1, Tan2;
+	GizmoMath::MakeNormalPlaneBasis(Normal, Tan1, Tan2);
+
+	const FVector CC = TransformP(Center);
+	const FVector SA = TransformV(Tan1);
+	const FVector SB = TransformV(Tan2);
+
+	// Always odd
+	constexpr int32 NumGridLines = (FMath::DivideAndRoundUp(16, 2) * 2) + 1;
+	const float GridLineSpacing = Size.X / (NumGridLines - 1);
+
+	const double Width = static_cast<double>(NumGridLines - 1) * GridLineSpacing;
+	const double Extent = Width * 0.5;
+
+	constexpr int32 LineSteps = FMath::DivideAndRoundUp(NumGridLines, 2);
+	for (int32 LineIndex = 0; LineIndex < LineSteps; ++LineIndex)
+	{
+		const double DistanceX = static_cast<double>(LineIndex) * GridLineSpacing;
+		FVector3d A = CC - Extent * SB - DistanceX * SA;
+		FVector3d B = CC + Extent * SB - DistanceX * SA;
+		CurrentPDI->DrawLine(A, B, Color, DepthPriority, LineThicknessIn, 0, true);
+
+		A = CC - Extent * SB + DistanceX * SA;
+		B = CC + Extent * SB + DistanceX * SA;
+		CurrentPDI->DrawLine(A, B, Color, DepthPriority, LineThicknessIn, 0, true);
+
+		A = CC - Extent * SA - DistanceX * SB;
+		B = CC + Extent * SA - DistanceX * SB;
+		CurrentPDI->DrawLine(A, B, Color, DepthPriority, LineThicknessIn, 0, true);
+
+		A = CC - Extent * SA + DistanceX * SB;
+		B = CC + Extent * SA + DistanceX * SB;
+		CurrentPDI->DrawLine(A, B, Color, DepthPriority, LineThicknessIn, 0, true);
+	}
+}
+
 void FToolDataVisualizer::InternalDrawWireCylinder(const FVector& Position, const FVector& Normal, float Radius, float Height, int Steps, const FLinearColor& Color, float LineThicknessIn, bool bDepthTestedIn)
 {
 	FVector Tan1, Tan2;
