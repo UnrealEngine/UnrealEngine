@@ -4,8 +4,27 @@
 #include "AnimNodeEditModes.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/Skeleton.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #define LOCTEXT_NAMESPACE "A3Nodes"
+
+void UAnimGraphNode_SplineIK::Serialize(FArchive& Ar)
+{
+	// Handle change of default blend type
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			// Important: this is done before loading so if data has changed from default it still works
+			Node.TwistBlend.SetBlendOption(EAlphaBlendOption::Linear);
+		}
+	}
+	
+	Super::Serialize(Ar);
+}
 
 UAnimGraphNode_SplineIK::UAnimGraphNode_SplineIK(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

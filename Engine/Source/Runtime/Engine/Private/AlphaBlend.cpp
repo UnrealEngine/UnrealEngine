@@ -2,6 +2,7 @@
 
 #include "AlphaBlend.h"
 #include "Curves/CurveFloat.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AlphaBlend)
 
@@ -10,7 +11,7 @@ FAlphaBlend::FAlphaBlend(float NewBlendTime)
 	, BlendTime(NewBlendTime)
 	, BeginValue(0.0f)
 	, DesiredValue(1.0f)
-	, BlendOption(EAlphaBlendOption::Linear)
+	, BlendOption(UE::Anim::DefaultBlendOption)
 {
 	Reset();
 }
@@ -24,6 +25,75 @@ FAlphaBlend::FAlphaBlend(const FAlphaBlend& Other, float NewBlendTime)
 {
 	Reset();
 }
+
+#if WITH_EDITORONLY_DATA
+bool FAlphaBlendArgs::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+
+	return false;
+}
+
+bool FAlphaBlendArgs::Serialize(FStructuredArchive::FSlot Slot)
+{
+	FArchive& Ar = Slot.GetUnderlyingArchive();
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+	return false;
+}
+
+bool FAlphaBlend::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+
+	return false;
+}
+
+bool FAlphaBlend::Serialize(FStructuredArchive::FSlot Slot)
+{
+	FArchive& Ar = Slot.GetUnderlyingArchive();
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+	return false;
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 FAlphaBlend::FAlphaBlend(const FAlphaBlendArgs& InArgs)
 	: CustomCurve(InArgs.CustomCurve)
@@ -232,7 +302,6 @@ bool FAlphaBlend::IsComplete() const
 FAlphaBlendArgs::FAlphaBlendArgs()
 	: CustomCurve(nullptr)
 	, BlendTime(0.2f)
-	, BlendOption(EAlphaBlendOption::Linear)
 {
 
 }
@@ -240,7 +309,6 @@ FAlphaBlendArgs::FAlphaBlendArgs()
 FAlphaBlendArgs::FAlphaBlendArgs(float InBlendTime)
 	: CustomCurve(nullptr)
 	, BlendTime(InBlendTime)
-	, BlendOption(EAlphaBlendOption::Linear)
 {
 
 }

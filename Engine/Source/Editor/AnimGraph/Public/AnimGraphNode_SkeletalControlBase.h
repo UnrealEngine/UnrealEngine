@@ -27,6 +27,10 @@ class UAnimGraphNode_SkeletalControlBase : public UAnimGraphNode_Base
 	GENERATED_UCLASS_BODY()
 
 public:
+	// UObject interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	// UEdGraphNode interface
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FText GetTooltipText() const override;

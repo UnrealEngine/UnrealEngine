@@ -18,6 +18,7 @@
 #include "BlueprintNodeTemplateCache.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "IAnimBlueprintNodeOverrideAssetsContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RotationOffsetBlendSpace
@@ -27,6 +28,24 @@
 UAnimGraphNode_RotationOffsetBlendSpace::UAnimGraphNode_RotationOffsetBlendSpace(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+void UAnimGraphNode_RotationOffsetBlendSpace::Serialize(FArchive& Ar)
+{
+	// Handle change of default blend type
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			// Important: this is done before loading so if data has changed from default it still works
+			Node.AlphaBoolBlend.BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+	
+	Super::Serialize(Ar);
 }
 
 FText UAnimGraphNode_RotationOffsetBlendSpace::GetNodeTitle(ENodeTitleType::Type TitleType) const

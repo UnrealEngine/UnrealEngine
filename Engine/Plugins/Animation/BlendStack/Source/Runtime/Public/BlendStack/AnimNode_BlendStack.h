@@ -283,7 +283,7 @@ struct FAnimNode_BlendStack : public FAnimNode_BlendStack_Standalone
 	TObjectPtr<UBlendProfile> BlendProfile;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PinHiddenByDefault))
-	EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear;
+	EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 
 	// How we should update individual blend space parameters. See dropdown options tooltips.
 	UPROPERTY(EditAnywhere, Category = Blendspace)

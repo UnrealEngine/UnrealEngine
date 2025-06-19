@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/InputScaleBias.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputScaleBias)
 
@@ -269,6 +270,41 @@ float FInputScaleBiasClampState::ApplyTo(const FInputScaleBiasClampConstants& In
 
 	return Result;
 }
+
+#if WITH_EDITORONLY_DATA
+bool FInputAlphaBoolBlend::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+
+	return false;
+}
+
+bool FInputAlphaBoolBlend::Serialize(FStructuredArchive::FSlot Slot)
+{
+	FArchive& Ar = Slot.GetUnderlyingArchive();
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+	return false;
+}
+#endif // #if WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 FText FInputScaleBiasClampConstants::GetFriendlyName(FText InFriendlyName) const

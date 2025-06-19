@@ -21,6 +21,9 @@ struct FMotionMatchingBlueprintBlendSettings
 
 	FMotionMatchingBlueprintBlendSettings();
 
+	bool Serialize(FArchive& Ar);
+	bool Serialize(FStructuredArchive::FSlot Slot);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	float BlendTime;
 
@@ -32,6 +35,15 @@ struct FMotionMatchingBlueprintBlendSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bUseInertialBlend;
+};
+
+template<> struct TStructOpsTypeTraits<FMotionMatchingBlueprintBlendSettings> : public TStructOpsTypeTraitsBase2<FMotionMatchingBlueprintBlendSettings>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithStructuredSerializer = true,
+	};
 };
 
 USTRUCT(BlueprintType)

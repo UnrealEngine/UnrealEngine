@@ -17,6 +17,10 @@ class UAnimGraphNode_ChooserPlayer : public UAnimGraphNode_BlendStack_Base, publ
 
 public:
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FAnimNode_ChooserPlayer Node;
 

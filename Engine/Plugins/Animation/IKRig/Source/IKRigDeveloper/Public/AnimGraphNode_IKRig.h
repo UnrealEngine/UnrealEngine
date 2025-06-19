@@ -97,7 +97,11 @@ public:
 
 	UAnimGraphNode_IKRig() = default;
 	UE_API virtual ~UAnimGraphNode_IKRig();
-	
+
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	// UEdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;

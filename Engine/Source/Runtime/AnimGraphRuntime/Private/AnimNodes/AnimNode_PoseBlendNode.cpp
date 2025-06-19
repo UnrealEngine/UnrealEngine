@@ -13,7 +13,7 @@
 FAnimNode_PoseBlendNode::FAnimNode_PoseBlendNode()
 	: CustomCurve(nullptr)
 {
-	BlendOption = EAlphaBlendOption::Linear;
+	BlendOption = UE::Anim::DefaultBlendOption;
 }
 
 void FAnimNode_PoseBlendNode::Initialize_AnyThread(const FAnimationInitializeContext& Context)

@@ -16,6 +16,8 @@ class UAnimNotifyState_IKWindow : public UAnimNotifyState
 
 public:
 
+	virtual void Serialize(FArchive& Ar) override;
+
 	UPROPERTY(EditAnywhere, Category = Config)
 	FName GoalName;
 

@@ -652,5 +652,8 @@ FORTNITE_MAIN_VERSION(AnimNextVariableReferences, 212)
 // The default distortion rendering mode used by the Lens Component is now the Lens Distortion Scene View Extension
 FORTNITE_MAIN_VERSION(LensComponentDefaultToDistortionSVE, 213)
 
+// Animation default blend option changed from Linear to HermiteCubic (aka SmoothStep, ease in / ease out)
+FORTNITE_MAIN_VERSION(ChangeDefaultAlphaBlendType, 214)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

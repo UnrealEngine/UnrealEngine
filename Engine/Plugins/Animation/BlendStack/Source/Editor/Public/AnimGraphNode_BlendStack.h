@@ -62,6 +62,7 @@ class UAnimGraphNode_BlendStack : public UAnimGraphNode_BlendStack_Base
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FAnimNode_BlendStack Node;
 
+	virtual void Serialize(FArchive& Ar) override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;

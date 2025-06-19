@@ -11,6 +11,7 @@
 #include "BlueprintActionFilter.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #define LOCTEXT_NAMESPACE "PoseBlendNode"
 
@@ -70,6 +71,24 @@ FText UAnimGraphNode_PoseBlendNode::GetNodeTitleForPoseAsset(ENodeTitleType::Typ
 	Args.Add(TEXT("PoseAssetName"), FText::FromString(InPoseAsset->GetName()));
 
 	return FText::Format(LOCTEXT("PoseByName_Title", "{PoseAssetName}"), Args);
+}
+
+void UAnimGraphNode_PoseBlendNode::Serialize(FArchive& Ar)
+{
+	// Handle change of default blend type
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			// Important: this is done before loading so if data has changed from default it still works
+			Node.BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+	
+	Super::Serialize(Ar);
 }
 
 FText UAnimGraphNode_PoseBlendNode::GetNodeTitle(ENodeTitleType::Type TitleType) const

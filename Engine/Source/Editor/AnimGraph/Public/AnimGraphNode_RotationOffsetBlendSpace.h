@@ -20,6 +20,10 @@ class UAnimGraphNode_RotationOffsetBlendSpace: public UAnimGraphNode_BlendSpaceB
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FAnimNode_RotationOffsetBlendSpace Node;
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	// UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;

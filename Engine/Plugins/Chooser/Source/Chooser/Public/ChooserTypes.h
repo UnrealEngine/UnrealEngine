@@ -43,6 +43,9 @@ struct FChooserPlayerSettings
 {
 	GENERATED_BODY()
 
+	bool Serialize(FArchive& Ar);
+	bool Serialize(FStructuredArchive::FSlot Slot);
+
 	// Set this value to mirror animations - the MirrorDataTable must also be set on the AnimNode
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bMirror = false;
@@ -72,8 +75,17 @@ struct FChooserPlayerSettings
 
 	// How the blend is applied over time to the bones. Common selections are linear, ease in, ease out, and ease in and out.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending)
-	EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear;
+	EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Blending)
 	bool bUseInertialBlend = false;
+};
+
+template<> struct TStructOpsTypeTraits<FChooserPlayerSettings> : public TStructOpsTypeTraitsBase2<FChooserPlayerSettings>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithStructuredSerializer = true,
+	};
 };

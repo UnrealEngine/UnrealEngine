@@ -16,7 +16,9 @@ class UAnimGraphNode_SplineIK : public UAnimGraphNode_SkeletalControlBase
 	FAnimNode_SplineIK Node;
 
 public:
+
 	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// UEdGraphNode interface

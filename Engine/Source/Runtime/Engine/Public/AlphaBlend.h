@@ -28,6 +28,11 @@ enum class EAlphaBlendOption : uint8
 	Custom UMETA(Grouping = Custom, DisplayName = "Custom", ToolTip = "Custom interpolation, will use custom curve inside an FAlphaBlend or linear if none has been set"),
 };
 
+namespace UE::Anim
+{
+static constexpr EAlphaBlendOption DefaultBlendOption = EAlphaBlendOption::HermiteCubic;
+}
+
 /**
  * Alpha Blend construction arguments. Used for creation of an AlphaBlend.
  */
@@ -39,6 +44,11 @@ struct FAlphaBlendArgs
 	ENGINE_API FAlphaBlendArgs();
 	ENGINE_API FAlphaBlendArgs(float InBlendTime);
 	ENGINE_API FAlphaBlendArgs(const struct FAlphaBlend& InAlphaBlend);
+
+#if WITH_EDITORONLY_DATA
+	bool Serialize(FArchive& Ar);
+	bool Serialize(FStructuredArchive::FSlot Slot);
+#endif // WITH_EDITORONLY_DATA 
 
 	/** If you're using Custom BlendOption, you can specify curve */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend", meta=(DisplayAfter="BlendOption"))
@@ -76,6 +86,9 @@ public:
 
 	/* Constructor */
 	ENGINE_API FAlphaBlend(const FAlphaBlend& Other, float NewBlendTime);
+
+	bool Serialize(FArchive& Ar);
+	bool Serialize(FStructuredArchive::FSlot Slot);
 
 	/* Constructor */
 	ENGINE_API explicit FAlphaBlend(const FAlphaBlendArgs& InArgs);
@@ -203,7 +216,7 @@ private:
 
 	/** Type of blending used (Linear, Cubic, etc.) */
 	UPROPERTY(EditAnywhere, Category = "Blend")
-	EAlphaBlendOption BlendOption;
+	EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 
 	/** internal flag to reset the alpha value */
 	bool bNeedsToResetAlpha;
@@ -216,3 +229,24 @@ private:
 	/** Cached Desired Value with Alpha 1 so that we can check if reached or not */
 	mutable float CachedDesiredBlendedValue;
 };
+
+#if WITH_EDITORONLY_DATA
+template<> struct TStructOpsTypeTraits<FAlphaBlendArgs> : public TStructOpsTypeTraitsBase2<FAlphaBlendArgs>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithStructuredSerializer = true,
+	};
+};
+
+
+template<> struct TStructOpsTypeTraits<FAlphaBlend> : public TStructOpsTypeTraitsBase2<FAlphaBlend>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithStructuredSerializer = true,
+	};
+};
+#endif //#if WITH_EDITORONLY_DATA

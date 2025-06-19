@@ -286,6 +286,11 @@ struct FInputAlphaBoolBlend
 {
 	GENERATED_USTRUCT_BODY()
 
+#if WITH_EDITORONLY_DATA
+	bool Serialize(FArchive& Ar);
+	bool Serialize(FStructuredArchive::FSlot Slot);
+#endif // WITH_EDITORONLY_DATA
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	float BlendInTime;
 
@@ -307,7 +312,7 @@ struct FInputAlphaBoolBlend
 	FInputAlphaBoolBlend()
 		: BlendInTime(0.0f)
 		, BlendOutTime(0.0f)
-		, BlendOption(EAlphaBlendOption::Linear)
+		, BlendOption(UE::Anim::DefaultBlendOption)
 		, bInitialized(false)
 		, CustomCurve(nullptr)
 	{}
@@ -316,3 +321,14 @@ struct FInputAlphaBoolBlend
 
 	void Reinitialize() { bInitialized = false; }
 };
+
+#if WITH_EDITORONLY_DATA
+template<> struct TStructOpsTypeTraits<FInputAlphaBoolBlend> : public TStructOpsTypeTraitsBase2<FInputAlphaBoolBlend>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithStructuredSerializer = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA

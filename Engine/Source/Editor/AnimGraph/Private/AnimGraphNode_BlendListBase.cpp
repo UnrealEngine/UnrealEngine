@@ -3,6 +3,7 @@
 #include "AnimGraphNode_BlendListBase.h"
 #include "AnimNodes/AnimNode_BlendListBase.h"
 #include "Animation/AnimNode_Inertialization.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendListBase
@@ -15,6 +16,20 @@ UAnimGraphNode_BlendListBase::UAnimGraphNode_BlendListBase(const FObjectInitiali
 
 void UAnimGraphNode_BlendListBase::Serialize(FArchive& Ar)
 {
+	// Handle change of default blend type
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		FAnimNode_BlendListBase* Node = static_cast<FAnimNode_BlendListBase*>(GetFNode());
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			// Important: this is done before loading so if data has changed from default it still works
+			Node->BlendType = EAlphaBlendOption::Linear;
+		}
+	}
+	
 	Super::Serialize(Ar);
 
 	if (Ar.IsLoading())

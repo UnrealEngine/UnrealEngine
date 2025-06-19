@@ -317,6 +317,10 @@ class URootMotionModifier_Warp : public URootMotionModifier
 
 public:
 
+	// UObject interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	/** Name used to find the warp target for this modifier */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (ExposeOnSpawn))
 	FName WarpTargetName = NAME_None;
@@ -346,7 +350,7 @@ public:
 
 	/** Easing function used when adding translation. Only relevant when there is no translation in the animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpTranslation"))
-	EAlphaBlendOption AddTranslationEasingFunc = EAlphaBlendOption::Linear;
+	EAlphaBlendOption AddTranslationEasingFunc = UE::Anim::DefaultBlendOption;
 
 	/** Custom curve used to add translation when there is none to warp. Only relevant when AddTranslationEasingFunc is set to Custom */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend", meta = (EditCondition = "AddTranslationEasingFunc==EAlphaBlendOption::Custom", EditConditionHides))

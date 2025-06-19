@@ -23,6 +23,7 @@
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimationSettings.h"
 #include "Logging/StructuredLog.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimMontage)
 
@@ -113,6 +114,26 @@ UAnimSequenceBase* UAnimMontage::GetFirstAnimReference() const
 
 	return nullptr;
 }
+
+#if WITH_EDITORONLY_DATA
+void UAnimMontage::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			// Note this happens before serialization
+			BlendIn.SetBlendOption(EAlphaBlendOption::Linear);
+			BlendOut.SetBlendOption(EAlphaBlendOption::Linear);
+		}
+	}
+	
+	Super::Serialize(Ar);
+}
+#endif // WITH_EDITORONLY_DATA
 
 const FAnimTrack* UAnimMontage::GetAnimationData(FName InSlotName) const
 {

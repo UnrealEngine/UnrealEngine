@@ -18,6 +18,10 @@ class UAnimGraphNode_PoseBlendNode : public UAnimGraphNode_PoseHandler
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FAnimNode_PoseBlendNode Node;
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	// UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetTooltipText() const override;

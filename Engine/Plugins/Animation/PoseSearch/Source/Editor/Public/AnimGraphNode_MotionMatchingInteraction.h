@@ -4,6 +4,7 @@
 
 #include "AnimGraphNode_BlendStack.h"
 #include "PoseSearch/AnimNode_MotionMatchingInteraction.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "AnimGraphNode_MotionMatchingInteraction.generated.h"
 
 UCLASS(Experimental)
@@ -15,6 +16,7 @@ class UAnimGraphNode_MotionMatchingInteraction : public UAnimGraphNode_BlendStac
 	FAnimNode_MotionMatchingInteraction Node;
 
 public:
+	virtual void Serialize(FArchive& Ar) override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;

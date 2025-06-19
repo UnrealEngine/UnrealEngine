@@ -4,15 +4,47 @@
 #include "AlphaBlend.h"
 #include "PoseSearch/AnimNode_MotionMatching.h"
 #include "PoseSearch/PoseSearchDatabase.h"
-#include "PoseSearch/PoseSearchDerivedData.h"
-#include "PoseSearch/PoseSearchSchema.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 FMotionMatchingBlueprintBlendSettings::FMotionMatchingBlueprintBlendSettings()
 	: BlendTime(0.2f)
 	, BlendProfile(nullptr)
-	, BlendOption(EAlphaBlendOption::Linear)
+	, BlendOption(UE::Anim::DefaultBlendOption)
 	, bUseInertialBlend(false)
 {
+}
+
+bool FMotionMatchingBlueprintBlendSettings::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+
+	return false;
+}
+
+bool FMotionMatchingBlueprintBlendSettings::Serialize(FStructuredArchive::FSlot Slot)
+{
+	FArchive& Ar = Slot.GetUnderlyingArchive();
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading() && Ar.IsSerializingDefaults())
+	{
+		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
+		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
+		{
+			// Switch the default back to Linear so old data remains the same
+			BlendOption = EAlphaBlendOption::Linear;
+		}
+	}
+	return false;
 }
 
 FMotionMatchingAnimNodeReference UMotionMatchingAnimNodeLibrary::ConvertToMotionMatchingNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result)

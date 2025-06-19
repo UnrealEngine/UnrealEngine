@@ -51,7 +51,7 @@ private:
 	EBlendListTransitionType TransitionType = EBlendListTransitionType::StandardBlend;
 
 	UPROPERTY(EditAnywhere, Category=BlendType, meta=(FoldProperty))
-	EAlphaBlendOption BlendType = EAlphaBlendOption::Linear;
+	EAlphaBlendOption BlendType = UE::Anim::DefaultBlendOption;
 	
 protected:
 	UE_DEPRECATED(5.6, "Use ChildUpateMode instead.")

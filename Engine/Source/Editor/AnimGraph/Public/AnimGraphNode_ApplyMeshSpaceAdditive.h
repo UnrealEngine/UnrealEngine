@@ -16,6 +16,10 @@ class UAnimGraphNode_ApplyMeshSpaceAdditive : public UAnimGraphNode_Base
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FAnimNode_ApplyMeshSpaceAdditive Node;
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// End of UObject
+
 	// UEdGraphNode interface
 	FText GetTooltipText() const override;
 	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
