@@ -16,14 +16,14 @@ namespace PCG::Json
 
 	namespace Helpers
 	{
-		TSharedPtr<FJsonObject> CreateJsonHeaderObject(const bool bAddCustomDataVersion, const int32 CustomDataVersion)
+		TSharedPtr<FJsonObject> CreateJsonHeaderObject(const int32 DataVersion, const int32 CustomDataVersion)
 		{
 			TSharedPtr<FJsonObject> JsonHeaderObject = MakeShared<FJsonObject>();
-			JsonHeaderObject->SetNumberField(LOCTEXT("JsonFieldExportVersionNumber", "Export Version").ToString(), Constants::FCustomExportVersion::LatestVersion);
+			JsonHeaderObject->SetNumberField(TEXT("Data Version"), DataVersion);
 
-			if (bAddCustomDataVersion)
+			if (CustomDataVersion >= 0)
 			{
-				JsonHeaderObject->SetNumberField(LOCTEXT("JsonFieldCustomVersionNumber", "Custom Data Version").ToString(), CustomDataVersion);
+				JsonHeaderObject->SetNumberField(TEXT("Custom Data Version"), CustomDataVersion);
 			}
 
 			return JsonHeaderObject;

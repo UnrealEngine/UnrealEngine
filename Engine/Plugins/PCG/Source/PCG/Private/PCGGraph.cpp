@@ -16,6 +16,7 @@
 #include "Elements/PCGUserParameterGet.h"
 #include "Elements/ControlFlow/PCGQualityBranch.h"
 #include "Elements/ControlFlow/PCGQualitySelect.h"
+#include "Elements/IO/PCGJsonHelpers.h"
 #include "Graph/PCGGraphCompilationData.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
@@ -2221,6 +2222,94 @@ void UPCGGraph::AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDesc
 
 	OnGraphParametersChanged(EPCGGraphParameterEvent::MultiplePropertiesAdded, NAME_None);
 }
+
+#if WITH_EDITOR
+FString UPCGGraph::GetGraphDescriptionJson() const
+{
+	TSharedPtr<FJsonObject> RootJsonObject = MakeShared<FJsonObject>();
+
+	// Set up the Json header to include custom versions
+	TSharedPtr<FJsonObject> JsonHeaderObject = PCG::Json::Helpers::CreateJsonHeaderObject(PCG::Json::Constants::FCustomExportVersion::LatestVersion);
+	RootJsonObject->SetObjectField(LOCTEXT("JsonHeaderField", "Header").ToString(), std::move(JsonHeaderObject));
+
+	// 0. Graph information
+	// - Name
+	RootJsonObject->SetStringField("Name", GetFName().ToString());
+	// - Category (might identify family of graph
+	RootJsonObject->SetStringField("Category", Category.ToString());
+	// - Description
+	RootJsonObject->SetStringField("Description", Description.ToString());
+
+	auto CreatePinDescriptionJsonObject = [](const FPCGPinProperties& Pin)
+	{
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetStringField(TEXT("Type"), StaticEnum<EPCGDataType>()->GetValueOrBitfieldAsString(static_cast<int64>(Pin.AllowedTypes)));
+		JsonObject->SetBoolField(TEXT("Multiple"), Pin.bAllowMultipleData);
+		return JsonObject;
+	};
+
+	// 1. Inputs
+	TSharedPtr<FJsonObject> InputsJsonObject = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonObject>> InputsJsonObjects;
+
+	TArray<FPCGPinProperties> InputPins = GetInputNode()->InputPinProperties();
+	for (const FPCGPinProperties& InputPin : InputPins)
+	{
+		InputsJsonObject->SetObjectField(InputPin.Label.ToString(), CreatePinDescriptionJsonObject(InputPin));
+	}
+
+	RootJsonObject->SetObjectField(TEXT("Inputs"), MoveTemp(InputsJsonObject));
+
+	// 2. Output
+	TSharedPtr<FJsonObject> OutputsJsonObject = MakeShared<FJsonObject>();
+
+	TArray<FPCGPinProperties> OutputPins = GetOutputNode()->OutputPinProperties();
+	for (const FPCGPinProperties& OutputPin : OutputPins)
+	{
+		OutputsJsonObject->SetObjectField(OutputPin.Label.ToString(), CreatePinDescriptionJsonObject(OutputPin));
+	}
+
+	RootJsonObject->SetObjectField(TEXT("Outputs"), MoveTemp(OutputsJsonObject));
+
+	// 3. Parameters
+	TSharedPtr<FJsonObject> ParametersJsonObject = MakeShared<FJsonObject>();
+
+	const FInstancedPropertyBag* Parameters = GetUserParametersStruct();
+	if (const UPropertyBag* PropertyBag = Parameters ? Parameters->GetPropertyBagStruct() : nullptr)
+	{
+		TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = PropertyBag->GetPropertyDescs();
+		for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyDescs)
+		{
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			// - Type
+			JsonObject->SetStringField(TEXT("Type"), StaticEnum<EPropertyBagPropertyType>()->GetDisplayValueAsText(PropertyDesc.ValueType).ToString());
+
+			// - Value
+			auto SetJson = [&JsonObject]<typename T>(const T& Value) -> bool
+			{
+				PCG::Json::Helpers::SetJsonValue<T>(JsonObject, TEXT("Value"), Value);
+				return true;
+			};
+
+			PCGPropertyHelpers::GetPropertyValueWithCallback(Parameters->GetValue().GetMemory(), PropertyDesc.CachedProperty, SetJson);
+			ParametersJsonObject->SetObjectField(PropertyDesc.Name.ToString(), MoveTemp(JsonObject));
+		}
+	}
+
+	RootJsonObject->SetObjectField(TEXT("Parameters"), ParametersJsonObject);
+
+	FString JsonString;
+	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
+
+	if (!FJsonSerializer::Serialize(RootJsonObject.ToSharedRef(), JsonWriter))
+	{
+		UE_LOG(LogPCG, Error, TEXT("Serialization of graph '%s' Json failed."), *GetFName().ToString());
+		return {};
+	}
+
+	return JsonString;
+}
+#endif // WITH_EDITOR
 
 /****************************
 * UPCGGraphInstance

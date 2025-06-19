@@ -456,6 +456,12 @@ public:
 	TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() { return CookedCompilationData; }
 	const TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() const { return CookedCompilationData; }
 
+#if WITH_EDITOR
+	/** Outputs a Json representation of the graph inputs, outputs, and parameters. See the PCGExportSelectedAttributes node for more examples. */
+	UFUNCTION(BlueprintCallable, Category = "Graph|Advanced|Json")
+	PCG_API FString GetGraphDescriptionJson() const;
+#endif
+
 protected:
 #if WITH_EDITOR
 	virtual bool IsTemplatePropertyEnabled() const override { return IsAsset(); }

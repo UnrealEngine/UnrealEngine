@@ -29,33 +29,30 @@ namespace PCG::Json
 
 	namespace Helpers
 	{
-		TSharedPtr<FJsonObject> CreateJsonHeaderObject(const bool bAddCustomDataVersion = false, const int32 CustomDataVersion = 0);
-		TSharedPtr<FJsonValueArray> ToJsonArray(const TConstArrayView<double> ArrayView);
+		TSharedPtr<FJsonObject> CreateJsonHeaderObject(int32 DataVersion, int32 CustomDataVersion = -1);
+		TSharedPtr<FJsonValueArray> ToJsonArray(TConstArrayView<double> ArrayView);
 
-		// The order matters here in the JsonObject construction.
 		template <typename T>
 		TSharedPtr<FJsonValue> ConvertFloatingPointTypeToJson(const T& Value)
 		{
-			using U = std::remove_cv_t<T>;
-			static_assert(PCG::Private::MetadataTraits<U>::IsFloatingPoint, "Helper is only designed to break floating point compound components.");
-
-			if constexpr (std::is_same_v<U, float> || std::is_same_v<U, double>)
+			static_assert(PCG::Private::MetadataTraits<std::remove_cv_t<T>>::IsFloatingPoint, "Helper is only designed to break floating point compound components.");
+			if constexpr (std::is_floating_point_v<std::remove_cv_t<T>>)
 			{
-				return MakeShared<FJsonValueNumber>(Value);
+				return MakeShared<FJsonValueNumber>(static_cast<double>(Value));
 			}
-			else if constexpr (std::is_same_v<U, FVector2D>)
+			else if constexpr (std::is_same_v<T, FVector2D>)
 			{
-				return ToJsonArray({ Value.X, Value.Y });
+				return ToJsonArray({Value.X, Value.Y});
 			}
-			else if constexpr (std::is_same_v<U, FVector>)
+			else if constexpr (std::is_same_v<T, FVector>)
 			{
-				return ToJsonArray({ Value.X, Value.Y, Value.Z });
+				return ToJsonArray({Value.X, Value.Y, Value.Z});
 			}
-			else if constexpr (std::is_same_v<U, FVector4> || std::is_same_v<U, FQuat>)
+			else if constexpr (std::is_same_v<T, FVector4> || std::is_same_v<T, FQuat>)
 			{
-				return ToJsonArray({ Value.X, Value.Y, Value.Z, Value.W });
+				return ToJsonArray({Value.X, Value.Y, Value.Z, Value.W});
 			}
-			else if constexpr (std::is_same_v<U, FTransform>)
+			else if constexpr (std::is_same_v<T, FTransform>)
 			{
 				TSharedPtr<FJsonObject> JsonTransformObject = MakeShared<FJsonObject>();
 				JsonTransformObject->SetArrayField(
@@ -70,10 +67,36 @@ namespace PCG::Json
 
 				return MakeShared<FJsonValueObject>(JsonTransformObject);
 			}
-			else //if constexpr (std::is_same_v<U, FRotator>)
+			else //if constexpr (std::is_same_v<T, FRotator>)
 			{
-				static_assert(std::is_same_v<U, FRotator>, "Unsupported type");
-				return ToJsonArray({ Value.Pitch, Value.Yaw, Value.Roll });
+				static_assert(std::is_same_v<T, FRotator>, "Unsupported type");
+				return ToJsonArray({Value.Pitch, Value.Yaw, Value.Roll});
+			}
+		}
+
+		template <typename T>
+		void SetJsonValue(TSharedPtr<FJsonObject>& InOutJsonObject, FString&& ValueName, const T& Value)
+		{
+			check(InOutJsonObject);
+			if constexpr (std::is_same_v<T, bool>)
+			{
+				InOutJsonObject->SetBoolField(std::forward<FString>(ValueName), Value);
+			}
+			else if constexpr (std::is_unsigned_v<std::remove_cv_t<T>> || std::is_signed_v<std::remove_cv_t<T>>)
+			{
+				InOutJsonObject->SetNumberField(std::forward<FString>(ValueName), Value);
+			}
+			else if constexpr (Private::MetadataTraits<T>::IsFloatingPoint)
+			{
+				InOutJsonObject->SetField(std::forward<FString>(ValueName), ConvertFloatingPointTypeToJson(Value));
+			}
+			else if constexpr (std::is_same_v<T, FString>)
+			{
+				InOutJsonObject->SetStringField(std::forward<FString>(ValueName), Value);
+			}
+			else
+			{
+				InOutJsonObject->SetStringField(std::forward<FString>(ValueName), PCG::Private::MetadataTraits<T>::ToString(Value));
 			}
 		}
 	}

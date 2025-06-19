@@ -83,7 +83,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Advanced)
 	bool bAddCustomDataVersion = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Advanced, meta = (EditCondition = "bAddCustomDataVersion", EditConditionHides))
+	/** Extra user version for any special requirements. Must be >= 0.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Advanced, meta = (EditCondition = "bAddCustomDataVersion", EditConditionHides, ClampMin = 0))
 	int32 CustomVersion = 0;
 };
 
