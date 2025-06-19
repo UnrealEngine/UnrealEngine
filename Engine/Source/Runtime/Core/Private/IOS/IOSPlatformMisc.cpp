@@ -410,6 +410,26 @@ bool FIOSPlatformMisc::IsInLowPowerMode()
     return false;
 }
 
+bool FIOSPlatformMisc::IsDesignedForIpadOnVisionOS()
+{
+	static BOOL bIsVision;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		bIsVision = (NSClassFromString(@"UIWindowSceneGeometryPreferencesVision") != nil);
+	});
+	return bIsVision;
+}
+
+bool FIOSPlatformMisc:: IsDesignedForIpadOnMacOS()
+{
+	static BOOL bIsMac;
+	static dispatch_once_t onceToken;
+	dispatch_once(&onceToken, ^{
+		bIsMac = (NSClassFromString(@"UIWindowSceneGeometryPreferencesMac") != nil);
+	});
+	return bIsMac;
+}
+
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 UIInterfaceOrientationMask GetUIInterfaceOrientationMask(EDeviceScreenOrientation ScreenOrientation)

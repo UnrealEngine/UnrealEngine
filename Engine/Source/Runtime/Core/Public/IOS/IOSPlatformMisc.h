@@ -66,6 +66,11 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool SupportsBrightness() { return true; }
     static bool IsInLowPowerMode();
 
+	// These two functions can be used to see if we're in designed for ipad mode explicltly
+	// on vision os or mac. This check may not be valid in the future, but will do the trick for now
+	static bool IsDesignedForIpadOnVisionOS();
+	static bool IsDesignedForIpadOnMacOS();
+
 	//////// Notifications
 	static void RegisterForRemoteNotifications();
 	static bool IsRegisteredForRemoteNotifications();
