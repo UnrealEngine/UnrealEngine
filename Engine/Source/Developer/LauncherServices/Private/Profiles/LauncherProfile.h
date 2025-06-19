@@ -733,6 +733,61 @@ public:
 		return ValidationErrors.Contains(Error);
 	}
 
+	virtual void AddCustomError( const FString& UniqueId, const FText& Text ) override
+	{
+		CustomErrors.Add(UniqueId, Text);
+	}
+
+	virtual bool HasCustomError( const FString& UniqueId ) const override
+	{
+		return CustomErrors.Contains(UniqueId);
+	}
+
+	virtual FText GetCustomErrorText( const FString& UniqueId ) const override
+	{
+		const FText* TextPtr = CustomErrors.Find(UniqueId);
+		return TextPtr ? (*TextPtr) : FText::GetEmpty();
+	}
+
+	virtual TArray<FString> GetAllCustomErrors() const override
+	{
+		TArray<FString> Keys;
+		CustomErrors.GetKeys(Keys);
+		return MoveTemp(Keys);
+	}
+
+	virtual void AddCustomWarning( const FString& UniqueId, const FText& Text ) override
+	{
+		CustomWarnings.Add(UniqueId, Text);
+	}
+
+	virtual bool HasCustomWarning( const FString& UniqueId ) const override
+	{
+		return CustomWarnings.Contains(UniqueId);
+	}
+
+	virtual FText GetCustomWarningText( const FString& UniqueId ) const override
+	{
+		const FText* TextPtr = CustomWarnings.Find(UniqueId);
+		return TextPtr ? (*TextPtr) : FText::GetEmpty();
+	}
+
+	virtual TArray<FString> GetAllCustomWarnings() const override
+	{
+		TArray<FString> Keys;
+		CustomWarnings.GetKeys(Keys);
+		return MoveTemp(Keys);
+	}
+
+	virtual void RefreshCustomWarningsAndErrors() override
+	{
+		CustomWarnings.Reset();
+		CustomErrors.Reset();
+		CustomValidationDelegate.Broadcast();
+	}
+
+
+
 	virtual FString GetInvalidPlatform() const override
 	{
 		return InvalidPlatform;
@@ -915,7 +970,7 @@ public:
 
 	virtual bool IsValidForLaunch( ) override
 	{
-		return (ValidationErrors.Num() == 0);
+		return (ValidationErrors.Num() == 0 && CustomErrors.Num() == 0);
 	}
 
 	virtual void RemoveCookedCulture( const FString& CultureName ) override
@@ -2775,6 +2830,11 @@ public:
 		return BuildTargetOptionsChangedDelegate;
 	}
 
+	virtual FOnProfileCustomValidation& OnCustomValidation() override
+	{
+		return CustomValidationDelegate;
+	}
+
 	virtual void SetEditorExe( const FString& InEditorExe ) override
 	{
 		EditorExe = InEditorExe;
@@ -3176,6 +3236,8 @@ protected:
 		ValidateBuildTarget();
 		ValidatePlatformSDKs();
 		ValidateDeviceStatus();
+
+		RefreshCustomWarningsAndErrors();
 	}
 	
 	void ValidatePlatformSDKs(void)
@@ -3586,6 +3648,10 @@ private:
 	TArray<ELauncherProfileValidationErrors::Type> ValidationErrors;
 	FString InvalidPlatform;
 
+	// Holds the collection of custom errors & warnings.
+	TMap<FString,FText> CustomErrors;
+	TMap<FString,FText> CustomWarnings;
+
     // Holds the time out time for the cook on the fly server
     uint32 Timeout;
 
@@ -3650,6 +3716,9 @@ private:
 
 	// Holds a delegate to be invoked when the project build target options have changed
 	FOnProfileBuildTargetOptionsChanged BuildTargetOptionsChangedDelegate;
+
+	// Holds a delegate to be invoked when the profile is validated to gather custom warnings and errors
+	FOnProfileCustomValidation CustomValidationDelegate;
 
 	// Cached build target options (not serialized)
 	TArray<FString> ExplictBuildTargetNames;

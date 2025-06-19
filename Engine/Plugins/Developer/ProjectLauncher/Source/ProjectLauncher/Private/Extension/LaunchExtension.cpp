@@ -185,10 +185,12 @@ namespace ProjectLauncher
 		, Model(InArgs.Model)
 		, Extension(InArgs.Extension)
 	{
+		Profile->OnCustomValidation().AddRaw( this, &FLaunchExtensionInstance::OnValidateProfile);
 	}
 
 	FLaunchExtensionInstance::~FLaunchExtensionInstance()
 	{
+		Profile->OnCustomValidation().RemoveAll(this);
 	}
 
 	bool FLaunchExtensionInstance::GetExtensionVariables( TArray<FString>& OutVariables ) const

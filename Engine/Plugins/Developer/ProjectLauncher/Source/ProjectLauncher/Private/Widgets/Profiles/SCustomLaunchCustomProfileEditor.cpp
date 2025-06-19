@@ -65,6 +65,40 @@ public:
 			return false;
 		};
 
+		auto GetErrorVisibility = [this, TreeNode]()
+		{
+			if (!IsItemExpanded())
+			{
+				for (ProjectLauncher::FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
+				{
+					if (ChildNode->Callbacks.Validation.HasError( TreeNode->GetTreeData()->Profile.ToSharedRef() ))
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
+			
+			return EVisibility::Collapsed;
+		};
+
+		auto GetErrorToolTipText = [TreeNode]()
+		{
+			TArray<FString> ErrorLines;
+			for (ProjectLauncher::FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
+			{
+				ChildNode->Callbacks.Validation.GetErrorText( TreeNode->GetTreeData()->Profile.ToSharedRef(), ErrorLines );
+			}
+
+			FTextBuilder TextBuilder;
+			for (const FString& ErrorLine : ErrorLines)
+			{
+				TextBuilder.AppendLine(FText::FromString(ErrorLine));
+			}
+
+			return TextBuilder.ToText();
+		};
+
+
 
 		this->ChildSlot
 		[
@@ -95,11 +129,23 @@ public:
 						+SHorizontalBox::Slot()
 						.VAlign(VAlign_Center)
 						.Padding(4, 0, 0, 0)
-						.FillWidth(1)
+						.AutoWidth()
 						[
 							SNew(STextBlock)
 							.Text(TreeNode->Name)
 							.Font(FCoreStyle::Get().GetFontStyle("SmallFontBold"))
+						]
+
+						+SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.Padding(2, 0)
+						.AutoWidth()
+						[
+							SNew(SImage)
+							.Image(FProjectLauncherStyle::Get().GetBrush("Icons.WarningWithColor.Small"))
+							.Visibility_Lambda(GetErrorVisibility)
+							.ToolTipText_Lambda(GetErrorToolTipText)
 						]
 					]
 				]
@@ -172,6 +218,30 @@ public:
 			;
 		}
 
+		auto GetErrorVisibility = [TreeNode]()
+		{
+			if (TreeNode->Callbacks.Validation.HasError( TreeNode->GetTreeData()->Profile.ToSharedRef() ))
+			{
+				return EVisibility::Visible;
+			}
+			
+			return EVisibility::Collapsed;
+		};
+
+		auto GetErrorToolTipText = [TreeNode]()
+		{
+			TArray<FString> ErrorLines;
+			TreeNode->Callbacks.Validation.GetErrorText( TreeNode->GetTreeData()->Profile.ToSharedRef(), ErrorLines );
+
+			FTextBuilder TextBuilder;
+			for (const FString& ErrorLine : ErrorLines)
+			{
+				TextBuilder.AppendLine(FText::FromString(ErrorLine));
+			}
+
+			return TextBuilder.ToText();
+		};
+
 		auto MakeSplitterSlot = [this]( TSharedRef<SWidget> SlotContent )
 		{
 			return SNew(SBorder)
@@ -193,6 +263,8 @@ public:
 			];
 		};
 
+		TSharedPtr<SHorizontalBox> PropertyNameBox;
+
 
 		this->ChildSlot
 		[
@@ -210,12 +282,20 @@ public:
 			[
 				MakeSplitterSlot(
 					SNew(SBox)
-					.Padding( FMargin(24, 4, 4, 4))
+					.Padding( FMargin(24, 1, 4, 0))
 					.VAlign(VAlign_Top)
 					[
-						SNew(STextBlock)
-						.Text(TreeNode->Name)
-						.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+						SAssignNew(PropertyNameBox, SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.Padding(0,4)
+						[
+							SNew(STextBlock)
+							.Text(TreeNode->Name)
+							.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+						]
 					]
 				)
 			]
@@ -254,6 +334,21 @@ public:
 			]
 		];
 
+		if (TreeNode->Callbacks.Validation.IsSet() )
+		{
+			PropertyNameBox->AddSlot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(2, 1, 0, 0)
+			[
+				SNew(SImage)
+				.Image(FProjectLauncherStyle::Get().GetBrush("Icons.WarningWithColor.Small"))
+				.Visibility_Lambda(GetErrorVisibility)
+				.ToolTipText_Lambda(GetErrorToolTipText)
+			];
+		}
+
 
 		SLaunchProfileTreeRow::ConstructInternal(
 			STableRow::FArguments()
@@ -277,15 +372,79 @@ void SCustomLaunchCustomProfileEditor::Construct(const FArguments& InArgs, const
 
 	TreeBuilder = ProjectLauncher::CreateTreeBuilder( nullptr, InModel );
 
+	auto GetErrorVisibility = [this]()
+	{
+		if (CurrentProfile.IsValid() && (!CurrentProfile->IsValidForLaunch() || CurrentProfile->GetAllCustomWarnings().Num() > 0))
+		{
+			return EVisibility::Visible;
+		}
+			
+		return EVisibility::Collapsed;
+	};
+
+	auto GetErrorText = [this]()
+	{
+		return ProjectLauncher::GetProfileLaunchErrorMessage(CurrentProfile);
+	};
+
+
 
 	ChildSlot
 	[
-		SAssignNew(TreeView, SLaunchProfileTreeView)
-		.TreeItemsSource(&TreeBuilder->GetProfileTree()->Nodes)
-		.SelectionMode( ESelectionMode::None )
-		.OnGenerateRow( this, &SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeNode )
-		.OnGetChildren( this, &SCustomLaunchCustomProfileEditor::OnGetChildren)
-		.HandleDirectionalNavigation(false)
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ChildWindow.Background"))
+		.Padding(2)
+		[
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Fill)
+			.Padding(2)
+			[
+				SNew(SBorder)
+				.Visibility_Lambda(GetErrorVisibility)
+				.Padding(8)
+
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(4)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
+						.DesiredSizeOverride(FVector2D(24,24))
+					]
+
+					+SHorizontalBox::Slot()
+					.FillWidth(1)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Center)
+					.Padding(4)
+					[
+						SNew(STextBlock)
+						.Text_Lambda(GetErrorText)
+					]
+				]
+			]
+
+			+SVerticalBox::Slot()
+			.FillHeight(1)
+			.Padding(2)
+			[
+				SAssignNew(TreeView, SLaunchProfileTreeView)
+				.TreeItemsSource(&TreeBuilder->GetProfileTree()->Nodes)
+				.SelectionMode( ESelectionMode::None )
+				.OnGenerateRow( this, &SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeNode )
+				.OnGetChildren( this, &SCustomLaunchCustomProfileEditor::OnGetChildren)
+				.HandleDirectionalNavigation(false)
+			]
+		]
 	];
 
 }

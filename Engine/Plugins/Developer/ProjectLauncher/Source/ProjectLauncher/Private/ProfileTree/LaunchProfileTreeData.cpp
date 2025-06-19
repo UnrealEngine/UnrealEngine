@@ -25,6 +25,92 @@
 
 namespace ProjectLauncher
 {
+	FValidation::FValidation(std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors )
+		: AssociatedErrors(InAssociatedErrors)
+	{
+		bIsSet = true;
+	}
+
+	FValidation::FValidation(std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors, std::initializer_list<FString> InAssociatedCustomErrors )
+		: AssociatedErrors(InAssociatedErrors)
+		, AssociatedCustomErrors(InAssociatedCustomErrors)
+	{
+		bIsSet = true;
+	}
+
+	FValidation::FValidation( std::initializer_list<FString> InAssociatedCustomErrors )
+		: AssociatedCustomErrors(InAssociatedCustomErrors)
+	{
+		bIsSet = true;
+	}
+
+
+	bool FValidation::IsSet() const
+	{
+		return bIsSet;
+	}
+
+	bool FValidation::HasError( ILauncherProfileRef Profile ) const
+	{
+		if (Profile->HasValidationError())
+		{
+			for (ELauncherProfileValidationErrors::Type Error : AssociatedErrors)
+			{
+				if (Profile->HasValidationError(Error))
+				{
+					return true;
+				}
+			}
+		}
+
+		for (const FString& CustomError : AssociatedCustomErrors)
+		{
+			if (Profile->HasCustomError(CustomError))
+			{
+				return true;
+			}
+		}
+
+		for (const FString& CustomError : AssociatedCustomErrors)
+		{
+			if (Profile->HasCustomWarning(CustomError))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void FValidation::GetErrorText( ILauncherProfileRef Profile, TArray<FString>& ErrorLines ) const
+	{
+		for (ELauncherProfileValidationErrors::Type Error : AssociatedErrors)
+		{
+			if (Profile->HasValidationError(Error))
+			{
+				ErrorLines.AddUnique(LexToStringLocalized(Error));
+			}
+		}
+
+		for (const FString& CustomError : AssociatedCustomErrors)
+		{
+			if (Profile->HasCustomError(CustomError))
+			{
+				ErrorLines.AddUnique(Profile->GetCustomErrorText(CustomError).ToString());
+			}
+		}
+
+		for (const FString& CustomWarning : AssociatedCustomErrors)
+		{
+			if (Profile->HasCustomWarning(CustomWarning))
+			{
+				ErrorLines.AddUnique(Profile->GetCustomWarningText(CustomWarning).ToString());
+			}
+		}
+	}
+
+
+
 	FLaunchProfileTreeData::FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<ProjectLauncher::FModel> InModel, ILaunchProfileTreeBuilder* InTreeBuilder) 
 		: Profile(InProfile)
 		, Model(InModel)
@@ -78,6 +164,7 @@ namespace ProjectLauncher
 	void FLaunchProfileTreeData::RequestTreeRefresh()
 	{
 		bRequestTreeRefresh = true;
+		Profile->RefreshCustomWarningsAndErrors();
 	}
 
 	void FLaunchProfileTreeData::OnPropertyChanged()
@@ -124,6 +211,7 @@ namespace ProjectLauncher
 		{
 			.IsVisible = BooleanCallbacks.IsVisible,
 			.IsEnabled = BooleanCallbacks.IsEnabled,
+			.Validation = BooleanCallbacks.Validation,
 		};
 		if (BooleanCallbacks.GetDefaultValue != nullptr)
 		{
@@ -167,6 +255,7 @@ namespace ProjectLauncher
 		{
 			.IsVisible = StringCallbacks.IsVisible,
 			.IsEnabled = StringCallbacks.IsEnabled,
+			.Validation = StringCallbacks.Validation,
 		};
 		if (StringCallbacks.GetDefaultValue != nullptr)
 		{
@@ -214,6 +303,7 @@ namespace ProjectLauncher
 		{
 			.IsVisible = StringCallbacks.IsVisible,
 			.IsEnabled = StringCallbacks.IsEnabled,
+			.Validation = StringCallbacks.Validation,
 		};
 		if (StringCallbacks.GetDefaultValue != nullptr)
 		{
@@ -319,6 +409,7 @@ namespace ProjectLauncher
 		{
 			.IsVisible = StringCallbacks.IsVisible,
 			.IsEnabled = StringCallbacks.IsEnabled,
+			.Validation = StringCallbacks.Validation,
 		};
 		if (StringCallbacks.GetDefaultValue != nullptr)
 		{

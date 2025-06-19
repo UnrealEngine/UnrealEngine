@@ -962,30 +962,63 @@ namespace ProjectLauncher
 
 
 
-	FText GetProfileLaunchErrorMessage(ILauncherProfilePtr Profile)
+	FText GetProfileLaunchErrorMessage(ILauncherProfilePtr Profile, bool bWithAnnotations)
 	{
 		if (!Profile.IsValid())
 		{
 			return LOCTEXT("LaunchErrNoProfileTip", "There is no profile selected");
 		}
 
-		if (Profile->IsValidForLaunch())
-		{
-			return LOCTEXT("LaunchProfileTip", "Launch this profile now");
-		}
-
 		FTextBuilder MsgTextBuilder;
-		MsgTextBuilder.AppendLine(LOCTEXT("LaunchErrValidation", "There are validation errors with this profile. Please fix them before launching:"));
-		MsgTextBuilder.Indent();
-		for (int i = 0; i < (int)ELauncherProfileValidationErrors::Count; i++)
+
+		TArray<FString> CustomErrors = Profile->GetAllCustomErrors();
+		if (CustomErrors.Num() > 0 || Profile->HasValidationError())
 		{
-			ELauncherProfileValidationErrors::Type Error = (ELauncherProfileValidationErrors::Type)i;
-			if (Profile->HasValidationError(Error))
+			if (bWithAnnotations)
 			{
-				MsgTextBuilder.AppendLine(LexToStringLocalized(Error));
+				MsgTextBuilder.AppendLine(LOCTEXT("LaunchErrValidation", "There are validation errors with this profile. Please fix them before launching:"));
+				MsgTextBuilder.Indent();
+			}
+			for (int i = 0; i < (int)ELauncherProfileValidationErrors::Count; i++)
+			{
+				ELauncherProfileValidationErrors::Type Error = (ELauncherProfileValidationErrors::Type)i;
+				if (Profile->HasValidationError(Error))
+				{
+					MsgTextBuilder.AppendLine(LexToStringLocalized(Error));
+				}
+			}
+			for (const FString& CustomError : CustomErrors)
+			{
+				MsgTextBuilder.AppendLine(Profile->GetCustomErrorText(CustomError));
+			}
+			if (bWithAnnotations)
+			{
+				MsgTextBuilder.Unindent();
 			}
 		}
-		MsgTextBuilder.Unindent();
+		else if (bWithAnnotations)
+		{
+			MsgTextBuilder.AppendLine(LOCTEXT("LaunchProfileTip", "Launch this profile now"));
+		}
+
+		TArray<FString> CustomWarnings = Profile->GetAllCustomWarnings();
+		if (CustomWarnings.Num() > 0)
+		{
+			if (bWithAnnotations)
+			{
+				MsgTextBuilder.AppendLine();
+				MsgTextBuilder.AppendLine(LOCTEXT("LaunchWarnValidation", "There are validation warnings with this profile but these will not prevent launching:"));
+				MsgTextBuilder.Indent();
+			}
+			for (const FString& CustomWarning : CustomWarnings)
+			{
+				MsgTextBuilder.AppendLine(Profile->GetCustomWarningText(CustomWarning));
+			}
+			if (bWithAnnotations)
+			{
+				MsgTextBuilder.Unindent();
+			}
+		}
 
 		return MsgTextBuilder.ToText();
 	}

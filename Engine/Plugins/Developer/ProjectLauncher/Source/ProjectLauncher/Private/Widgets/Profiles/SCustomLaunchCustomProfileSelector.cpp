@@ -114,6 +114,22 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 {
 	bool bIsBasicLaunchProfile = Model->IsBasicLaunchProfile(Profile);
 
+	auto GetErrorVisibility = [Profile]()
+	{
+		if (Profile->HasValidationError())
+		{
+			return EVisibility::Visible;
+		}
+
+		return EVisibility::Collapsed;
+	};
+
+	auto GetErrorToolTipText = [Profile]()
+	{
+		return ProjectLauncher::GetProfileLaunchErrorMessage(Profile);
+	};
+
+
 	TSharedPtr<SVerticalBox> DetailsBox;
 	TSharedPtr<SVerticalBox> ButtonsBox;
 	TSharedPtr<SHorizontalBox> MainBox;
@@ -155,6 +171,9 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 	// set the color attribute after the row itself has been created - this allows us to capture the row widget itself
 	CustomSelectionBorder->SetBorderBackgroundColor(TAttribute<FSlateColor>::CreateSP(this, &SCustomLaunchCustomProfileSelector::GetRowColor, RowContent) );
 	
+	TSharedPtr<SHorizontalBox> NameBox;
+
+
 	if (bIsBasicLaunchProfile)
 	{
 		// add the name
@@ -162,9 +181,15 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 		.Padding(4)
 		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.ColorAndOpacity(FColor::White)
-			.Text_Lambda( [Profile]() { return FText::FromString(Profile->GetName()); })
+			SAssignNew(NameBox, SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FColor::White)
+				.Text_Lambda( [Profile]() { return FText::FromString(Profile->GetName()); })
+			]
 		];
 
 		// add the quick device picker
@@ -216,10 +241,16 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 		.Padding(4)
 		.AutoHeight()
 		[
-			SAssignNew(NameEditTextBox, SInlineEditableTextBlock)
-			.Text_Lambda( [Profile]() { return FText::FromString(Profile->GetName()); })
-			.ColorAndOpacity(FColor::White)
-			.OnTextCommitted( this, &SCustomLaunchCustomProfileSelector::SetProfileName, Profile )
+			SAssignNew(NameBox, SHorizontalBox)
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SAssignNew(NameEditTextBox, SInlineEditableTextBlock)
+				.Text_Lambda( [Profile]() { return FText::FromString(Profile->GetName()); })
+				.ColorAndOpacity(FColor::White)
+				.OnTextCommitted( this, &SCustomLaunchCustomProfileSelector::SetProfileName, Profile )
+			]
 		];
 
 		// description
@@ -238,6 +269,21 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 		NameEditTextBoxes.Add(Profile, NameEditTextBox);
 		DescriptionEditTextBoxes.Add(Profile, DescriptionEditTextBox);
 	}
+
+	// validation warning icon
+	NameBox->AddSlot()
+	.HAlign(HAlign_Left)
+	.VAlign(VAlign_Center)
+	.Padding(4, 0)
+	.AutoWidth()
+	[
+		SNew(SImage)
+		.Image(FProjectLauncherStyle::Get().GetBrush("Icons.WarningWithColor.Small"))
+		.Visibility_Lambda(GetErrorVisibility)
+		.ToolTipText_Lambda(GetErrorToolTipText)
+	];
+
+
 
 	// floating edit button
 	MainBox->AddSlot()

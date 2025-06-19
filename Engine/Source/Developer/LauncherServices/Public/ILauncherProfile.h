@@ -399,6 +399,10 @@ DECLARE_MULTICAST_DELEGATE(FOnProfileProjectChanged);
 /** Delegate type for a change in build target options */
 DECLARE_MULTICAST_DELEGATE(FOnProfileBuildTargetOptionsChanged);
 
+/** Delegate type for gathering custom profile validation */
+DECLARE_MULTICAST_DELEGATE(FOnProfileCustomValidation);
+
+
 /** Delegate type for detecting if cook is finished
  *	Used when cooking from the editor.  Specific cook task will wait for the cook to be finished by the editor
  */
@@ -466,6 +470,78 @@ public:
 	 * @return true if the error is present, false otherwise.
 	 */
 	virtual bool HasValidationError( ELauncherProfileValidationErrors::Type Error ) const = 0;
+
+
+	/**
+	 * Add a custom error. This will prevent launching
+	 * 
+	 * @param UniqueId Unique identifier for this error
+	 * @param Text Localized string describing this error
+	 */
+	virtual void AddCustomError( const FString& UniqueId, const FText& Text ) = 0;
+
+
+	/**
+	 * Checks whether this profile has the given custom error
+	 *
+	 * @param UniqueId Unique identifier for this error
+	 */
+	virtual bool HasCustomError( const FString& UniqueId ) const = 0;
+
+	/**
+	 * Gets the localized string representation of the given error
+	 * 
+	 * @param UniqueId
+	 * @returns Localized string describing this error, or empty text if we don't have it
+	 */
+	virtual FText GetCustomErrorText( const FString& UniqueId ) const = 0;
+
+	/**
+	 * Gets all custom errors in this profile
+	 * 
+	 * @returns UniqueIds for all custom errors in this profile
+	 */
+	virtual TArray<FString> GetAllCustomErrors() const = 0;
+	
+
+
+	/**
+	 * Add a custom warning. This does not prevent launching.
+	 * 
+	 * @param UniqueId Unique identifier for this warning
+	 * @param Text Localized string describing this warning
+	 */
+	virtual void AddCustomWarning( const FString& UniqueId, const FText& Text ) = 0;
+
+	/**
+	 * Checks whether this profile has the given custom warning
+	 *
+	 * @param UniqueId Unique identifier for this warning
+	 */
+	virtual bool HasCustomWarning( const FString& UniqueId ) const = 0;
+
+	/**
+	 * Gets the localized string representation of the given warning
+	 * 
+	 * @param UniqueId
+	 * @returns Localized string describing this warning, or empty text if we don't have it
+	 */
+	virtual FText GetCustomWarningText( const FString& UniqueId ) const = 0;
+
+	/**
+	 * Gets all custom warnings in this profile
+	 * 
+	 * @returns UniqueIds for all custom warnings in this profile
+	 */
+	virtual TArray<FString> GetAllCustomWarnings() const = 0;
+
+
+	/**
+	 * Refreshes the custom warnings and errors. Resets the lists and triggers the OnValidation callback.
+	 */
+	virtual void RefreshCustomWarningsAndErrors() = 0;
+
+
 
 	/**
 	 * Gets the invalid platform, this is only valid when there is a platform centric validation error.
@@ -1395,6 +1471,13 @@ public:
 	 * @return The delegate.
 	 */
 	virtual FOnProfileBuildTargetOptionsChanged& OnBuildTargetOptionsChanged() = 0;
+
+	/**
+	 * Access delegate used when validation changes to gather custom warnings and errors
+	 * 
+	 * @return The delegate.
+	 */
+	virtual FOnProfileCustomValidation& OnCustomValidation() = 0;
 
 	/**
 	 * Sets whether to use I/O store for optimized loading.

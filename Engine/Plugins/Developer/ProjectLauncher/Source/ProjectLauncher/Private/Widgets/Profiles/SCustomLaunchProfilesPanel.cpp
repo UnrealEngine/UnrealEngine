@@ -666,7 +666,7 @@ bool SCustomLaunchProfilesPanel::IsLaunchButtonEnabled() const
 FText SCustomLaunchProfilesPanel::GetLaunchButtonToolTipText() const
 {
 	ILauncherProfilePtr Profile = Model->GetSelectedProfile();
-	return ProjectLauncher::GetProfileLaunchErrorMessage(Profile);
+	return ProjectLauncher::GetProfileLaunchErrorMessage(Profile, true);
 }
 
 const FSlateBrush* SCustomLaunchProfilesPanel::GetLaunchButtonImage() const

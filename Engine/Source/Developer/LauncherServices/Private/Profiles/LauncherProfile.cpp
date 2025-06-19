@@ -10,7 +10,7 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 	switch (Value)
 	{
 		case ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook:
-			return LOCTEXT("CopyToDeviceRequiresCookByTheBookError", "Deployment by copying to device requires 'By The Book' cooking.").ToString();
+			return LOCTEXT("CopyToDeviceRequiresCookByTheBookError", "Deployment by copying to device requires cooking or zen snapshot import.").ToString();
 		case ELauncherProfileValidationErrors::CustomRolesNotSupportedYet:
 			return LOCTEXT("CustomRolesNotSupportedYet", "Custom launch roles are not supported yet.").ToString();
 		case ELauncherProfileValidationErrors::DeployedDeviceGroupRequired:
@@ -24,11 +24,11 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 		case ELauncherProfileValidationErrors::NoBuildConfigurationSelected:
 			return LOCTEXT("NoBuildConfigurationSelectedError", "A Build Configuration must be selected.").ToString();
 		case ELauncherProfileValidationErrors::NoCookedCulturesSelected:
-			return LOCTEXT("NoCookedCulturesSelectedError", "At least one Culture must be selected when cooking by the book.").ToString();
+			return LOCTEXT("NoCookedCulturesSelectedError", "At least one Culture must be selected when cooking.").ToString();
 		case ELauncherProfileValidationErrors::NoLaunchRoleDeviceAssigned:
 			return LOCTEXT("NoLaunchRoleDeviceAssigned", "One or more launch roles do not have a device assigned.").ToString();
 		case ELauncherProfileValidationErrors::NoPlatformSelected:
-			return LOCTEXT("NoCookedPlatformSelectedError", "At least one Platform must be selected when cooking by the book.").ToString();
+			return LOCTEXT("NoCookedPlatformSelectedError", "At least one Platform must be selected.").ToString();
 		case ELauncherProfileValidationErrors::NoProjectSelected:
 			return LOCTEXT("NoBuildGameSelectedError", "A Project must be selected.").ToString();
 		case ELauncherProfileValidationErrors::NoPackageDirectorySpecified:
@@ -38,13 +38,13 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 		case ELauncherProfileValidationErrors::UnversionedAndIncremental:
 			return LOCTEXT("UnversionedAndIncremental", "Unversioned build cannot be incremental.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingPatchesCanOnlyRunFromByTheBookCookMode:
-			return LOCTEXT("GeneratingPatchesCanOnlyRunFromByTheBookCookMode", "Generating patch requires cook by the book mode.").ToString();
+			return LOCTEXT("GeneratingPatchesCanOnlyRunFromByTheBookCookMode", "Generating patch requires cooking or zen snapshot import.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingMultiLevelPatchesRequiresGeneratePatch:
 			return LOCTEXT("GeneratingMultiLevelPatchesRequiresGeneratePatch", "Generating multilevel patch requires generating patch.").ToString();
 		case ELauncherProfileValidationErrors::StagingBaseReleasePaksWithoutABaseReleaseVersion:
 			return LOCTEXT("StagingBaseReleasePaksWithoutABaseReleaseVersion", "Staging base release pak files requires a base release version to be specified").ToString();
 		case ELauncherProfileValidationErrors::GeneratingChunksRequiresCookByTheBook:
-			return LOCTEXT("GeneratingChunksRequiresCookByTheBook", "Generating Chunks requires cook by the book mode.").ToString();
+			return LOCTEXT("GeneratingChunksRequiresCookByTheBook", "Generating Chunks requires cooking or zen snapshot import.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingChunksRequiresUnrealPak:
 			return LOCTEXT("GeneratingChunksRequiresUnrealPak", "UnrealPak must be selected to Generate Chunks.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingHttpChunkDataRequiresGeneratingChunks:

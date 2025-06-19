@@ -38,7 +38,7 @@ namespace ProjectLauncher
 	TArray<EContentScheme> GetAllContentSchemes();
 	FText GetContentSchemeDisplayName(EContentScheme ContentScheme);
 	FText GetContentSchemeToolTip(EContentScheme ContentScheme);
-	FText GetProfileLaunchErrorMessage(ILauncherProfilePtr Profile);
+	FText GetProfileLaunchErrorMessage(ILauncherProfilePtr Profile, bool bWithAnnotations = false );
 	const TCHAR* LexToString( const ProjectLauncher::EContentScheme& ContentScheme);
 	bool LexTryParseString( ProjectLauncher::EContentScheme& OutContentScheme, const TCHAR* String );
 

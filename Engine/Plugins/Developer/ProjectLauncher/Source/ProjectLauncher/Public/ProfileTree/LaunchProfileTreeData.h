@@ -6,6 +6,7 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "ILauncherProfile.h"
+#include <initializer_list>
 
 #define UE_API PROJECTLAUNCHER_API
 
@@ -25,6 +26,25 @@ namespace ProjectLauncher
 
 	typedef TSharedPtr<FLaunchProfileTreeNode> FLaunchProfileTreeNodePtr;
 	typedef TSharedRef<FLaunchProfileTreeNode> FLaunchProfileTreeNodeRef;
+
+	class FValidation
+	{
+	public:
+		FValidation() {}
+		FValidation( std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors );
+		FValidation( std::initializer_list<ELauncherProfileValidationErrors::Type> InAssociatedErrors, std::initializer_list<FString> InAssociatedCustomErrors );
+		FValidation( std::initializer_list<FString> InAssociatedCustomErrors );
+
+		bool IsSet() const;
+
+		bool HasError( ILauncherProfileRef Profile ) const;
+		void GetErrorText( ILauncherProfileRef Profile, TArray<FString>& ErrorLines ) const;
+
+	private:
+		bool bIsSet = false;
+		TArray<ELauncherProfileValidationErrors::Type> AssociatedErrors;
+		TArray<FString> AssociatedCustomErrors;
+	};
 
 
 	class FLaunchProfileTreeNode : public TSharedFromThis<FLaunchProfileTreeNode>
@@ -46,6 +66,7 @@ namespace ProjectLauncher
 			FFunction SetToDefault = nullptr;
 			FGetBool IsVisible = nullptr;
 			FGetBool IsEnabled = nullptr;
+			FValidation Validation;
 		};
 		UE_API FLaunchProfileTreeNode& AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget );
 		UE_API FLaunchProfileTreeNode& AddWidget( FText InName, TSharedRef<SWidget> InValueWidget );
@@ -58,6 +79,7 @@ namespace ProjectLauncher
 			FGetBool GetDefaultValue = nullptr;
 			FGetBool IsVisible = nullptr;
 			FGetBool IsEnabled = nullptr;
+			FValidation Validation;
 		};
 		UE_API FLaunchProfileTreeNode& AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks );
 
@@ -68,7 +90,7 @@ namespace ProjectLauncher
 			FGetString GetDefaultValue = nullptr;
 			FGetBool IsVisible = nullptr;
 			FGetBool IsEnabled = nullptr;
-
+			FValidation Validation;
 		};
 		UE_API FLaunchProfileTreeNode& AddString( FText InName, FStringCallbacks&& StringCallbacks );
 		UE_API FLaunchProfileTreeNode& AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks );

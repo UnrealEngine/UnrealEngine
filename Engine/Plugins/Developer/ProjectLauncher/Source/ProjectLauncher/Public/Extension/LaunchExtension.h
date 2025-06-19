@@ -87,6 +87,11 @@ namespace ProjectLauncher
 		virtual void OnPropertyChanged() {};
 
 		/**
+		 * Notification callback when the profile is validated
+		 */
+		virtual void OnValidateProfile() {};
+
+		/**
 		 * Determine if this extension also provides items in the bespoke extensions menu
 		 */
 		virtual bool HasCustomExtensionMenu() const { return false; }

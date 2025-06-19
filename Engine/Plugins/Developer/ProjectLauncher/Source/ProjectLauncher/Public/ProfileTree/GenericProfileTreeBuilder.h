@@ -60,7 +60,7 @@ namespace ProjectLauncher
 		UE_API void AddAdditionalCookerOptionsProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddBuildProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddForceBuildProperty( FLaunchProfileTreeNode& HeadingNode );
-		UE_API void AddBuidUATProperty( FLaunchProfileTreeNode& HeadingNode );
+		UE_API void AddBuildUATProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddArchitectureProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddArchiveBuildProperty( FLaunchProfileTreeNode& HeadingNode );
