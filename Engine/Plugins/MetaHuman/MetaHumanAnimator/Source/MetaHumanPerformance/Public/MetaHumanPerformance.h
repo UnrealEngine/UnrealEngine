@@ -501,6 +501,7 @@ private:
 
 	METAHUMANPERFORMANCE_API void UpdateCaptureDataConfigName();
 	METAHUMANPERFORMANCE_API TArray<UE::MetaHuman::FSequencedImageTrackInfo> CreateSequencedImageTrackInfos();
+	METAHUMANPERFORMANCE_API bool FootageCaptureDataViewLookupsAreValid() const;
 
 	ETimecodeAlignment PreviousTimecodeAlignment = ETimecodeAlignment::None;
 

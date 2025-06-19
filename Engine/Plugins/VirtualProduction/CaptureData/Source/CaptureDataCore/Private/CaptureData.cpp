@@ -890,7 +890,44 @@ int32 UFootageCaptureData::GetViewIndexByCameraName(const FString& InName) const
 		return Index;
 	}
 
-	UE_LOG(LogCaptureDataCore, Warning, TEXT("Specified camera name not valid"));
+	const FString AvailableNames = BuildAvailableCalibrationsString();
+
+	UE_LOG(
+		LogCaptureDataCore,
+		Warning,
+		TEXT("Camera name \"%s\" could not be found among the calibrations of the capture data asset. Available names are %s"),
+		*InName,
+		*AvailableNames
+	);
 
 	return INDEX_NONE;
 }
+
+FString UFootageCaptureData::BuildAvailableCalibrationsString() const
+{
+	// Asking the camera calibration for this information directly would be cleaner but would require API changes we are
+	// unable to make during a hotfix, so for now we must live with the duplication.
+
+	FString CalibrationNames = TEXT("[");
+
+	if (!CameraCalibrations.IsEmpty())
+	{
+		// There remains an assumption that only the first camera calibration is to be used
+		const TArray<FExtendedLensFile>& LensFiles = CameraCalibrations[0]->CameraCalibrations;
+
+		if (!LensFiles.IsEmpty())
+		{
+			CalibrationNames += LensFiles[0].Name;
+		}
+
+		for (int32 Index = 1; Index < LensFiles.Num(); ++Index)
+		{
+			CalibrationNames += FString::Printf(TEXT(", %s"), *LensFiles[Index].Name);
+		}
+	}
+
+	CalibrationNames += TEXT("]");
+
+	return CalibrationNames;
+}
+

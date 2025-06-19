@@ -548,24 +548,13 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		return EStartPipelineErrorType::Disabled;
 	}
 
-	checkCode(
-		if (InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage)
+	if (InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage)
+	{
+		if (!FootageCaptureDataViewLookupsAreValid())
 		{
-			check(FootageCaptureData);
-			int32 ViewIndex = FootageCaptureData->GetViewIndexByCameraName(Camera);
-
-			check(!FootageCaptureData->ImageSequences.IsEmpty());
-			check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num());
-			check(FootageCaptureData->ImageSequences[ViewIndex]);
-
-			if (InputType == EDataInputType::DepthFootage)
-			{
-				check(!FootageCaptureData->DepthSequences.IsEmpty());
-				check(ViewIndex >= 0 && ViewIndex < FootageCaptureData->DepthSequences.Num());
-				check(FootageCaptureData->DepthSequences[ViewIndex]);
-			}
+			return EStartPipelineErrorType::Disabled;
 		}
-	);
+	}
 
 	if (InputType == EDataInputType::DepthFootage)
 	{
@@ -1539,7 +1528,7 @@ bool UMetaHumanPerformance::IsProcessing() const
 
 bool UMetaHumanPerformance::CanProcess() const
 {
-	//NOTE: if you are changing this method, please also change GetCantProcessTooltipText method below it, as it should follow the same structure of conditions
+	//NOTE: if you are changing this method, please also change GetCannotProcessTooltipText method below it, as it should follow the same structure of conditions
 
 	if (IsProcessing())
 	{
@@ -2453,8 +2442,21 @@ bool UMetaHumanPerformance::DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEn
 
 	TArray<TPair<FString, FString>> StereoReconstructionPairs;
 	TArray<FCameraCalibration> Calibrations;
-	verify(FootageCaptureData);
-	FootageCaptureData->CameraCalibrations[0]->ConvertToTrackerNodeCameraModels(Calibrations, StereoReconstructionPairs);
+	verify(IsValid(FootageCaptureData));
+
+	if (FootageCaptureData->CameraCalibrations.IsEmpty())
+	{
+		return false;
+	}
+
+	const UCameraCalibration* CameraCalibration = FootageCaptureData->CameraCalibrations[0];
+
+	if (!IsValid(CameraCalibration))
+	{
+		return false;
+	}
+
+	CameraCalibration->ConvertToTrackerNodeCameraModels(Calibrations, StereoReconstructionPairs);
 
 	FCameraCalibration* DepthCalibration = Calibrations.FindByPredicate([](const FCameraCalibration& InCalibration)
 	{
@@ -2466,12 +2468,18 @@ bool UMetaHumanPerformance::DepthCameraConsistentWithRGBCameraOrDiagnosticsNotEn
 		return false;
 	}
 
-	int32 RGBIndex = FootageCaptureData->CameraCalibrations[0]->GetCalibrationIndexByName(Camera);
+	const int32 RGBIndex = CameraCalibration->GetCalibrationIndexByName(Camera);
 
-	verify(Calibrations.Num() >= 2 && RGBIndex >= 0);
+	if (!Calibrations.IsValidIndex(RGBIndex))
+	{
+		return false;
+	}
+
+	verify(Calibrations.Num() >= 2);
 	FVector RGBTranslation = CalcCameraLocation(Calibrations[RGBIndex].Transform);
 	FVector DepthTranslation = CalcCameraLocation(DepthCalibration->Transform);
 	FVector Diff = RGBTranslation - DepthTranslation;
+
 	if (Diff.Length() > 0.001) // NB this is the same threshold used in titan
 	{
 		return false;
@@ -2641,6 +2649,89 @@ FTransform UMetaHumanPerformance::AudioDrivenHeadPoseTransformInverse(const FTra
 	FTransform RootBonePose = InRootBonePose* AudioDrivenAnimationViewportTransform.Inverse();
 	FTransform HeadBonePose = FMetaHumanHeadTransform::RootToHead(RootBonePose);
 	return HeadBonePose;
+}
+
+bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
+{
+	// This function was added as part of a hotfix and is a stop-gap measure for determining if any future index lookups
+	// will fail during processing and to give the user a hint about how to resolve the problem. There are changes we
+	// can make to the capture data to do this in a far safer and more encapsulated way (not exposing the index) but
+	// that would require API changes we can't make as part of a hotfix.
+
+	if (!IsValid(FootageCaptureData))
+	{
+		const UEnum* InputTypeEnum = StaticEnum<EDataInputType>();
+		check(InputTypeEnum);
+
+		const FString ProcessingMode = InputTypeEnum->GetNameStringByValue(static_cast<int64>(InputType));
+
+		UE_LOG(
+			LogMetaHumanPerformance,
+			Error,
+			TEXT("Footage capture data is invalid (nullptr). We were expecting it to be valid for the %s processing mode"),
+			*ProcessingMode
+		);
+		return false;
+	}
+
+	const int32 ViewIndex = FootageCaptureData->GetViewIndexByCameraName(Camera);
+
+	// Check the view is valid for the image sequence
+	if (!FootageCaptureData->ImageSequences.IsValidIndex(ViewIndex))
+	{
+		UE_LOG(
+			LogMetaHumanPerformance,
+			Error,
+			TEXT(
+				"Failed to find an image sequence for camera \"%s\", please check that the camera names being used "
+				"for the processing match those found in the footage capture data calibration"
+			),
+			*Camera
+		);
+		return false;
+	}
+
+	if (!IsValid(FootageCaptureData->ImageSequences[ViewIndex]))
+	{
+		UE_LOG(
+			LogMetaHumanPerformance,
+			Error,
+			TEXT("Found an image sequence for camera \"%s\", but it was invalid (nullptr)"),
+			*Camera
+		);
+		return false;
+	}
+
+	if (InputType == EDataInputType::DepthFootage)
+	{
+		// Check the view is valid for the depth sequence
+		if (!FootageCaptureData->DepthSequences.IsValidIndex(ViewIndex))
+		{
+			UE_LOG(
+				LogMetaHumanPerformance,
+				Error,
+				TEXT(
+					"Failed to find a depth sequence for camera \"%s\", please check that the camera names being used "
+					"for the processing match those found in the footage capture data calibration"
+				),
+				*Camera
+			);
+			return false;
+		}
+
+		if (!IsValid(FootageCaptureData->DepthSequences[ViewIndex]))
+		{
+			UE_LOG(
+				LogMetaHumanPerformance,
+				Error,
+				TEXT("Found a depth sequence for camera \"%s\", but it was invalid (nullptr)"),
+				*Camera
+			);
+			return false;
+		}
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -228,7 +228,15 @@ int32 UCameraCalibration::GetCalibrationIndexByName(const FString& InName) const
 		}
 	}
 
-	UE_LOG(LogCaptureDataCore, Warning, TEXT("Specified camera name not valid"));
+	const FString AvailableNames = BuildAvailableCalibrationsString();
+
+	UE_LOG(
+		LogCaptureDataCore,
+		Warning,
+		TEXT("Camera name \"%s\" could not be found in the camera calibration asset. Available names are %s"),
+		*InName,
+		*AvailableNames
+	);
 
 	return INDEX_NONE;
 }
@@ -335,4 +343,23 @@ void UCameraCalibration::AddStereoPair()
 	CameraPair.CameraIndex1 = 0;
 	CameraPair.CameraIndex2 = 1;
 	StereoPairs.Add(CameraPair);
+}
+
+FString UCameraCalibration::BuildAvailableCalibrationsString() const
+{
+	FString CalibrationNames = TEXT("[");
+
+	if (!CameraCalibrations.IsEmpty())
+	{
+		CalibrationNames += CameraCalibrations[0].Name;
+	}
+
+	for (int32 Index = 1; Index < CameraCalibrations.Num(); ++Index)
+	{
+		CalibrationNames += FString::Printf(TEXT(", %s"), *CameraCalibrations[Index].Name);
+	}
+
+	CalibrationNames += TEXT("]");
+
+	return CalibrationNames;
 }

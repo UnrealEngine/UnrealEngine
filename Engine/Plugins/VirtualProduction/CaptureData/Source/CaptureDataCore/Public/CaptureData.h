@@ -299,6 +299,7 @@ private:
 	UE_API FVerifyResult CalibrationContainsValidData() const;
 
 	UE_API void GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameRate& OutFrameRate) const;
+	UE_API FString BuildAvailableCalibrationsString() const;
 };
 
 #undef UE_API
