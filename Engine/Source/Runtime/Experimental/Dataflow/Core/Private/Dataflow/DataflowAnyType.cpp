@@ -2,6 +2,7 @@
 
 #include "Dataflow/DataflowAnyType.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
+#include "Dataflow/DataflowConvertNodes.h"
 
 namespace UE::Dataflow
 {
@@ -26,6 +27,18 @@ namespace UE::Dataflow
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowStringArrayTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowBoolArrayTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowTransformArrayTypes);
+
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowNumericTypes, FDataflowNumericTypes, FConvertNumericTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowVectorTypes, FDataflowVectorTypes, FConvertVectorTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowStringTypes, FDataflowStringTypes, FConvertStringTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowBoolTypes, FDataflowBoolTypes, FConvertBoolTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowTransformTypes, FDataflowTransformTypes, FConvertTransformTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowRotationTypes, FDataflowRotationTypes, FConvertRotationDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowVectorArrayTypes, FDataflowVectorArrayTypes, FConvertVectorArrayTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowNumericArrayTypes, FDataflowNumericArrayTypes, FConvertNumericArrayTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowStringArrayTypes, FDataflowStringArrayTypes, FConvertStringArrayTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowBoolArrayTypes, FDataflowBoolArrayTypes, FConvertBoolArrayTypesDataflowNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowTransformArrayTypes, FDataflowTransformArrayTypes, FConvertTransformArrayTypesDataflowNode);
 	}
 
 	bool AreTypesCompatible(FName TypeA, FName TypeB)

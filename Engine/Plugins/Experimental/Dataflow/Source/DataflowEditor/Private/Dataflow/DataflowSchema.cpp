@@ -17,6 +17,7 @@
 #include "ToolMenuSection.h"
 #include "ToolMenu.h"
 #include "GraphEditorActions.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Dataflow/DataflowSettings.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSubGraph.h"
@@ -320,32 +321,72 @@ bool HasLoopIfConnected(const UEdGraphNode* FromNode, const UEdGraphNode* ToNode
 	return false;
 }
 
+TSharedPtr<UE::Dataflow::FGraph> UDataflowSchema::GetDataflowGraphFromPin(const UEdGraphPin& Pin)
+{
+	if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin.GetOwningNode()))
+	{
+		return EdNode->DataflowGraph;
+	}
+	return {};
+}
+
+TSharedPtr<const FDataflowNode> UDataflowSchema::GetDataflowNodeFromPin(const UEdGraphPin& Pin)
+{
+	if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin.GetOwningNode()))
+	{
+		return EdNode->GetDataflowNode();
+	}
+	return {};
+}
+
+const FDataflowInput* UDataflowSchema::GetDataflowInputFromPin(const UEdGraphPin& Pin)
+{
+	if (TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNodeFromPin(Pin))
+	{
+		if (Pin.Direction == EEdGraphPinDirection::EGPD_Input)
+		{
+			return DataflowNode->FindInput(Pin.PinName);
+		}
+	}
+	return nullptr;
+}
+
+const FDataflowOutput* UDataflowSchema::GetDataflowOutputFromPin(const UEdGraphPin& Pin)
+{
+	if (TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNodeFromPin(Pin))
+	{
+		if (Pin.Direction == EEdGraphPinDirection::EGPD_Output)
+		{
+			return DataflowNode->FindOutput(Pin.PinName);
+		}
+	}
+	return nullptr;
+}
+
 bool UDataflowSchema::CanConnectPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin)
 {
-	if (ensure(
-		OutputPin.Direction == EEdGraphPinDirection::EGPD_Output
-		&& InputPin.Direction == EEdGraphPinDirection::EGPD_Input
-		))
+	ensure(OutputPin.Direction == EEdGraphPinDirection::EGPD_Output && InputPin.Direction == EEdGraphPinDirection::EGPD_Input);
+
+	const TSharedPtr<UE::Dataflow::FGraph> Graph = GetDataflowGraphFromPin(OutputPin);
+	const FDataflowOutput* Output = GetDataflowOutputFromPin(OutputPin);
+	const FDataflowInput* Input  = GetDataflowInputFromPin(InputPin);
+	if (Graph && Output && Input)
 	{
-		UDataflowEdNode* EdOutputNode = Cast<UDataflowEdNode>(OutputPin.GetOwningNode());
-		UDataflowEdNode* EdInputNode = Cast<UDataflowEdNode>(InputPin.GetOwningNode());
-		if (EdOutputNode && EdInputNode)
-		{
-			if (EdOutputNode->DataflowGraph && EdInputNode->DataflowGraph)
-			{
-				TSharedPtr<const FDataflowNode> OutputNode = EdOutputNode->GetDataflowNode();
-				TSharedPtr<const FDataflowNode> InputNode = EdInputNode->GetDataflowNode();
-				if (OutputNode && InputNode)
-				{
-					const FDataflowOutput* Output = OutputNode->FindOutput(OutputPin.PinName);
-					const FDataflowInput* Input = InputNode->FindInput(InputPin.PinName);
-					if (Output && Input)
-					{
-						return EdOutputNode->DataflowGraph->CanConnect(*Output, *Input);
-					}
-				}
-			}
-		}
+		return Graph->CanConnect(*Output, *Input);
+	}
+	return false;
+}
+
+bool UDataflowSchema::CanConvertPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin)
+{
+	ensure(OutputPin.Direction == EEdGraphPinDirection::EGPD_Output && InputPin.Direction == EEdGraphPinDirection::EGPD_Input);
+	
+	const FDataflowOutput* Output = GetDataflowOutputFromPin(OutputPin);
+	const FDataflowInput* Input = GetDataflowInputFromPin(InputPin);
+	if (Output && Input)
+	{
+		const FName AutoConvertNodeName = UE::Dataflow::FAnyTypesRegistry::GetAutoConvertNodeTypeStatic(Output->GetType(), Input->GetType());
+		return AutoConvertNodeName != NAME_None;
 	}
 	return false;
 }
@@ -372,26 +413,28 @@ const FPinConnectionResponse UDataflowSchema::CanCreateConnection(const UEdGraph
 
 			if (EdNodeA && EdNodeB && (EdNodeA != EdNodeB))
 			{
-				if (CanConnectPins(*PinA, *PinB))
+				if (HasLoopIfConnected(EdNodeA, EdNodeB))
 				{
-					// cycle checking on connect
-					if (!HasLoopIfConnected(EdNodeA, EdNodeB))
-					{
-						if (PinB->LinkedTo.Num())
-						{
-							return (bSwapped) ?
-								FPinConnectionResponse(CONNECT_RESPONSE_BREAK_OTHERS_A, LOCTEXT("PinSteal", "Disconnect existing input and connect new input."))
-								:
-								FPinConnectionResponse(CONNECT_RESPONSE_BREAK_OTHERS_B, LOCTEXT("PinSteal", "Disconnect existing input and connect new input."));
+					return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("PinError_Loop", "Graph Cycle"));
+				}
 
-						}
+				const bool bCompatibleTypes = CanConnectPins(*PinA, *PinB);
+				const bool bCanConvert = CanConvertPins(*PinA, *PinB);
 
-						return FPinConnectionResponse(CONNECT_RESPONSE_MAKE, LOCTEXT("PinConnect", "Connect input to output."));
-					}
-					else
+				if (bCanConvert && !bCompatibleTypes)
+				{
+					return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, LOCTEXT("PinConnectWithConversion", "Connect input to output using a conversion node."));
+				}
+				if (bCompatibleTypes)
+				{
+					if (PinB->LinkedTo.Num())
 					{
-						return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("PinError_Loop", "Graph Cycle"));
+						return (bSwapped) ?
+							FPinConnectionResponse(CONNECT_RESPONSE_BREAK_OTHERS_A, LOCTEXT("PinSteal", "Disconnect existing input and connect new input."))
+							:
+							FPinConnectionResponse(CONNECT_RESPONSE_BREAK_OTHERS_B, LOCTEXT("PinSteal", "Disconnect existing input and connect new input."));
 					}
+					return FPinConnectionResponse(CONNECT_RESPONSE_MAKE, LOCTEXT("PinConnect", "Connect input to output."));
 				}
 				else
 				{
@@ -408,6 +451,91 @@ const FPinConnectionResponse UDataflowSchema::CanCreateConnection(const UEdGraph
 		LOCTEXT("PinErrorSameNode_TryAgain", "Try again?"),
 	};
 	return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, NoConnectionResponse[FMath::RandRange(0, NoConnectionResponse.Num()-1)]);
+}
+
+bool UDataflowSchema::CreateAutomaticConversionNodeAndConnections(UEdGraphPin* InSourcePin, UEdGraphPin* InTargetPin) const
+{
+	if (!InSourcePin || !InTargetPin)
+	{
+		return false;
+	}
+
+	UEdGraphPin* FromPin = InSourcePin;
+	UEdGraphPin* ToPin = InTargetPin;
+	if (FromPin->Direction == EEdGraphPinDirection::EGPD_Input)
+	{
+		Swap(FromPin, ToPin);
+	}
+	if (FromPin->Direction != EEdGraphPinDirection::EGPD_Output && ToPin->Direction != EEdGraphPinDirection::EGPD_Input)
+	{
+		return false;
+	}
+
+	UDataflowEdNode* const SourceEdNode = Cast<UDataflowEdNode>(FromPin->GetOwningNode());
+	UDataflowEdNode* const TargetEdNode = Cast<UDataflowEdNode>(ToPin->GetOwningNode());
+
+	if (!SourceEdNode || !TargetEdNode)
+	{
+		return false;
+	}
+
+	const FDataflowOutput* Output = GetDataflowOutputFromPin(*FromPin);
+	const FDataflowInput* Input = GetDataflowInputFromPin(*ToPin);
+	if (!Output || !Input)
+	{
+		return false;
+	}
+
+	const FName AutoConvertNodeName = UE::Dataflow::FAnyTypesRegistry::GetAutoConvertNodeTypeStatic(Output->GetType(), Input->GetType());
+	if (AutoConvertNodeName == NAME_None)
+	{
+		return false;
+	}
+
+	UEdGraph* EdGraph = SourceEdNode->GetGraph();
+
+
+	TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> NewAutoConvertNodeAction
+		= FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(EdGraph, AutoConvertNodeName);
+	if (NewAutoConvertNodeAction)
+	{
+		const FVector2f AutoConvertNodeLocation = (SourceEdNode->GetPosition() + TargetEdNode->GetPosition()) * 0.5f;
+		if (UEdGraphNode* AutoConvertEdNode = NewAutoConvertNodeAction->PerformAction(EdGraph, nullptr, AutoConvertNodeLocation, false))
+		{
+			UEdGraphPin* InputPin = nullptr;
+			UEdGraphPin* OutputPin = nullptr;
+			for (UEdGraphPin* Pin : AutoConvertEdNode->GetAllPins())
+			{
+				if (InputPin == nullptr && Pin && Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+				{
+					if (CanConnectPins(*FromPin, *Pin))
+					{
+						InputPin = Pin;
+					}
+				}
+				if (OutputPin == nullptr && Pin && Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+				{
+					if (CanConnectPins(*Pin, *ToPin))
+					{
+						OutputPin = Pin;
+					}
+				}
+				if (InputPin && OutputPin)
+				{
+					break;
+				}
+			}
+			if (InputPin && OutputPin)
+			{
+				ToPin->BreakAllPinLinks(true);
+				EdGraph->GetSchema()->TryCreateConnection(FromPin, InputPin);
+				EdGraph->GetSchema()->TryCreateConnection(OutputPin, ToPin);
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 UE::Dataflow::FPin::EDirection UDataflowSchema::GetDirectionFromPinDirection(EEdGraphPinDirection InPinDirection)

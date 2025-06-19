@@ -4,6 +4,7 @@
 
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 
 namespace UE::Dataflow
 {
@@ -24,9 +25,11 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowVectorCrossProductNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowVectorScaleNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowVectorNormalize);
+
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowVectorTypes, FDataflowNumericTypes, FDataflowVectorBreakNode);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT(FDataflowNumericTypes, FDataflowVectorTypes, FDataflowVectorMakeVec3Node);
 	}
 }
-
 
 //-----------------------------------------------------------
 

@@ -14,6 +14,16 @@ namespace UE::Dataflow
 		return GetInstance().GetStorageType(Type);
 	}
 
+	void FAnyTypesRegistry::RegisterAutoConvertNodeTypeStatic(FName FromType, FName ToType, FName AutoConvertNode, FTypeFilterFunction TypeFilterFunction)
+	{
+		GetInstance().RegisterAutoConvertNodeType(FromType, ToType, AutoConvertNode, TypeFilterFunction);
+	}
+
+	FName FAnyTypesRegistry::GetAutoConvertNodeTypeStatic(FName FromType, FName ToType)
+	{
+		return GetInstance().GetAutoConvertNodeType(FromType, ToType);
+	}
+
 	bool FAnyTypesRegistry::IsAnyTypeStatic(FName Type)
 	{
 		return GetInstance().IsAnyType(Type);
@@ -53,6 +63,34 @@ namespace UE::Dataflow
 		if (const FTypeInfo* TypeInfo = TypeInfosByName.Find(Type))
 		{
 			return TypeInfo->StorageType;
+		}
+		return NAME_None;
+	}
+
+	void FAnyTypesRegistry::RegisterAutoConvertNodeType(FName FromType, FName ToType, FName AutoConvertNode, FTypeFilterFunction TypeFilterFunction)
+	{
+		AutoConvertNodes.Add(
+			FAutoConvertNodeInfo
+			{
+				.FromType = FromType,
+				.ToType = ToType,
+				.AutoConvertNode = AutoConvertNode,
+				.TypeFilterFunction = TypeFilterFunction,
+			});
+	}
+
+	FName FAnyTypesRegistry::GetAutoConvertNodeType(FName FromType, FName ToType) const
+	{
+		// check the node that matches both the from and to types
+		for (const FAutoConvertNodeInfo& Info : AutoConvertNodes)
+		{
+			if (!Info.TypeFilterFunction.IsSet() || Info.TypeFilterFunction(FromType, ToType))
+			{
+				if (AreTypesCompatible(FromType, Info.FromType) && AreTypesCompatible(ToType, Info.ToType))
+				{
+					return Info.AutoConvertNode;
+				}
+			}
 		}
 		return NAME_None;
 	}
