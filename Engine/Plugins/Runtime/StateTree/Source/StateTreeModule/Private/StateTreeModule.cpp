@@ -29,21 +29,11 @@
 #include "StateTreeInstanceData.h"
 #endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITOR
-#include "StructUtilsDelegates.h"
-#endif
-
 #if WITH_STATETREE_DEBUG
 #include "UObject/UObjectGlobals.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "StateTree"
-
-#if WITH_EDITOR
-FStateTreeModule::FOnObjectsReinstanced FStateTreeModule::OnObjectsReinstanced;
-FStateTreeModule::FOnPIEEvent FStateTreeModule::OnPreBeginPIE;
-FStateTreeModule::FOnUserDefinedStructReinstanced FStateTreeModule::OnUserDefinedStructReinstanced;
-#endif
 
 #if WITH_STATETREE_DEBUG
 FTSSimpleMulticastDelegate FStateTreeModule::OnPreRuntimeValidationInstanceData;
@@ -128,11 +118,6 @@ void FStateTreeModule::StartupModule()
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	// Register thread safe delegates, which allows the StateTree objects to safely register to these delegates e.g. in PostInitProperties() which may be called from another thread.
-	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FStateTreeModule::HandleObjectsReinstanced);
-	OnUserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddRaw(this, &FStateTreeModule::HandleUserDefinedStructReinstanced);
-	OnPreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FStateTreeModule::HandlePreBeginPIE);
-
 	 UE::PropertyBinding::PropertyBindingIndex16ConversionFuncList.Add([](const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, TNotNull<FPropertyBindingIndex16*> Index)
 	 {
 		static FName FStateTreeIndex16TypeName = FStateTreeIndex16::StaticStruct()->GetFName();
@@ -160,12 +145,6 @@ void FStateTreeModule::ShutdownModule()
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGCHandle);
 	FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().Remove(PostGCHandle);
 #endif
-
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
-	UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.Remove(OnUserDefinedStructReinstancedHandle);
-	FEditorDelegates::PreBeginPIE.Remove(OnPreBeginPIEHandle);
-#endif //WITH_EDITOR
 
 #if WITH_STATETREE_TRACE
 	StopTraces();
@@ -310,23 +289,6 @@ void FStateTreeModule::StopTraces()
 	}
 #endif // WITH_STATETREE_TRACE
 }
-
-#if WITH_EDITOR
-void FStateTreeModule::HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap)
-{
-	OnObjectsReinstanced.Broadcast(ObjectMap);
-}
-
-void FStateTreeModule::HandlePreBeginPIE(const bool bIsSimulating)
-{
-	OnPreBeginPIE.Broadcast(bIsSimulating);
-}
-
-void FStateTreeModule::HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct)
-{
-	OnUserDefinedStructReinstanced.Broadcast(UserDefinedStruct);
-}
-#endif
 
 #if WITH_STATETREE_DEBUG
 void FStateTreeModule::HandlePreGC()

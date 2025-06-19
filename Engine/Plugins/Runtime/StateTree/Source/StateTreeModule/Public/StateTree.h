@@ -76,6 +76,11 @@ private:
 
 
 #if WITH_EDITOR
+namespace UE::StateTree::Compiler::Private
+{
+	class FCompilerManagerImpl;
+}
+
 /** Struct containing information about the StateTree runtime memory usage. */
 struct FStateTreeMemoryUsage
 {
@@ -259,8 +264,11 @@ public:
 	/** Calculates runtime memory usage for different sections of the tree. */
 	UE_API TArray<FStateTreeMemoryUsage> CalculateEstimatedMemoryUsage() const;
 
+	UE_DEPRECATED(5.7, "Use the compiler manager.")
 	/** Called when the editor is preparing to start a pie session. */
-	UE_API void OnPreBeginPIE(const bool bIsSimulating);
+	UE_API void OnPreBeginPIE(const bool bIsSimulating)
+	{
+	}
 
 	/** Compile the state trees if the editor hash data as changed since the last compilation. */
 	UE_API void CompileIfChanged();
@@ -277,8 +285,11 @@ public:
 	UPROPERTY()
 	TObjectPtr<UObject> EditorData;
 
+	UE_DEPRECATED(5.7, "Use the compiler manager.")
 	FDelegateHandle OnObjectsReinstancedHandle;
+	UE_DEPRECATED(5.7, "Use the compiler manager.")
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
+	UE_DEPRECATED(5.7, "Use the compiler manager.")
 	FDelegateHandle OnPreBeginPIEHandle;
 #endif
 
@@ -300,15 +311,12 @@ protected:
 #endif
 	UE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 
-#if WITH_EDITOR || WITH_STATETREE_DEBUG
+#if WITH_STATETREE_DEBUG
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PostInitProperties() override;
 #endif
 
 #if WITH_EDITOR
-	using FReplacementObjectMap = TMap<UObject*, UObject*>;
-	UE_API void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
-	UE_API void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 protected:
@@ -515,8 +523,9 @@ private:
 	friend struct FStateTreeWeakExecutionContext;
 	friend struct TStateTreeStrongExecutionContext<true>;
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	friend struct FStateTreeCompiler;
+	friend class UE::StateTree::Compiler::Private::FCompilerManagerImpl;
 #endif
 };
 

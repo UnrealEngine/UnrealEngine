@@ -178,19 +178,10 @@ bool UStateTree::HasCompatibleContextData(TNotNull<const UStateTree*> Other) con
 	return true;
 }
 
-#if WITH_EDITOR || WITH_STATETREE_DEBUG
+#if WITH_STATETREE_DEBUG
 void UStateTree::PostInitProperties()
 {
 	Super::PostInitProperties();
-
-#if WITH_EDITOR
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		OnObjectsReinstancedHandle = FStateTreeModule::OnObjectsReinstanced.AddUObject(this, &UStateTree::OnObjectsReinstanced);
-		OnUserDefinedStructReinstancedHandle = FStateTreeModule::OnUserDefinedStructReinstanced.AddUObject(this, &UStateTree::OnUserDefinedStructReinstanced);
-		OnPreBeginPIEHandle = FStateTreeModule::OnPreBeginPIE.AddUObject(this, &UStateTree::OnPreBeginPIE);
-	}
-#endif
 
 #if WITH_STATETREE_DEBUG
 	if (!HasAnyFlags(RF_ClassDefaultObject))
@@ -203,12 +194,6 @@ void UStateTree::PostInitProperties()
 
 void UStateTree::BeginDestroy()
 {
-#if WITH_EDITOR
-	FStateTreeModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
-	FStateTreeModule::OnUserDefinedStructReinstanced.Remove(OnUserDefinedStructReinstancedHandle);
-	FStateTreeModule::OnPreBeginPIE.Remove(OnPreBeginPIEHandle);
-#endif
-
 #if WITH_STATETREE_DEBUG
 	FStateTreeModule::OnPreRuntimeValidationInstanceData.Remove(PreGCHandle);
 	FStateTreeModule::OnPostRuntimeValidationInstanceData.Remove(PostGCHandle);
@@ -216,7 +201,7 @@ void UStateTree::BeginDestroy()
 
 	Super::BeginDestroy();
 }
-#endif //WITH_EDITOR || WITH_STATETREE_DEBUG
+#endif //WITH_STATETREE_DEBUG
 
 #if WITH_EDITOR
 namespace UE::StateTree::Compiler
@@ -280,102 +265,6 @@ void UStateTree::ResetCompiled()
 		for (UObject* Child : Children)
 		{
 			UE::StateTree::Compiler::RenameObjectToTransientPackage(Child);
-		}
-	}
-}
-
-void UStateTree::OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap)
-{
-	if (ObjectMap.IsEmpty())
-	{
-		return;
-	}
-
-	bool bShouldRelink = false;
-
-	// Relink if one of the out of date objects got reinstanced.
-	if (OutOfDateStructs.Num() > 0)
-	{
-		for (FObjectKey OutOfDateObjectKey : OutOfDateStructs)
-		{
-			if (const UObject* OutOfDateObject = OutOfDateObjectKey.ResolveObjectPtr())
-			{
-				if (ObjectMap.Contains(OutOfDateObject))
-				{
-					bShouldRelink = true;
-					break;
-				}
-			}
-		}
-	}
-
-	// If the asset is not linked yet (or has failed), no need to link.
-	if (!bShouldRelink && !bIsLinked)
-	{
-		return;
-	}
-
-	// Relink only if the reinstantiated object belongs to this asset,
-	// or anything from the property binding refers to the classes of the reinstantiated object.
-	if (!bShouldRelink)
-	{
-		for (TMap<UObject*, UObject*>::TConstIterator It(ObjectMap); It; ++It)
-		{
-			if (const UObject* ObjectToBeReplaced = It->Value)
-			{
-				if (ObjectToBeReplaced->IsInOuter(this))
-				{
-					bShouldRelink = true;
-					break;
-				}
-			}
-		}
-	}
-
-	if (!bShouldRelink)
-	{
-		TSet<const UStruct*> Structs;
-		for (TMap<UObject*, UObject*>::TConstIterator It(ObjectMap); It; ++It)
-		{
-			if (const UObject* ObjectToBeReplaced = It->Value)
-			{
-				// It's a UClass or a UScriptStruct
-				if (const UStruct* StructToReplaced = Cast<const UStruct>(ObjectToBeReplaced))
-				{
-					Structs.Add(StructToReplaced);
-				}
-				else
-				{
-					Structs.Add(ObjectToBeReplaced->GetClass());
-				}
-			}
-		}
-
-		bShouldRelink |= PropertyBindings.ContainsAnyStruct(Structs);
-	}
-
-	if (bShouldRelink)
-	{
-		if (!Link())
-		{
-			UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *GetPathName());
-		}
-	}
-}
-
-void UStateTree::OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct)
-{
-	// Struct utils handle reinstancing the struct values (instanced struct, property bag, etc).
-	// We will need to update the property binding.
-	
-	TSet<const UStruct*> Structs;
-	Structs.Add(&UserDefinedStruct);
-	
-	if (PropertyBindings.ContainsAnyStruct(Structs))
-	{
-		if (!Link())
-		{
-			UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Struct reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *GetPathName());
 		}
 	}
 }
@@ -1298,11 +1187,6 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 	return MemoryUsages;
 }
 
-void UStateTree::OnPreBeginPIE(const bool bIsSimulating)
-{
-	CompileIfChanged();
-}
-
 void UStateTree::CompileIfChanged()
 {
 	if (UE::StateTree::Delegates::OnRequestCompile.IsBound() && UE::StateTree::Delegates::OnRequestEditorHash.IsBound())
@@ -1440,8 +1324,7 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	DebugString.Appendf(TEXT("\nFrames(%d)\n"), Frames.Num());
 	if (Frames.Num())
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-4s ]\n"),
-			TEXT("Root"), TEXT("NumTasks"));
+		DebugString.Appendf(TEXT("  [ (Idx) | %-4s ]\n"), TEXT("Root"));
 		for (int32 FrameIndex = 0; FrameIndex < Frames.Num(); ++FrameIndex)
 		{
 			const FCompactStateTreeFrame& Frame = Frames[FrameIndex];

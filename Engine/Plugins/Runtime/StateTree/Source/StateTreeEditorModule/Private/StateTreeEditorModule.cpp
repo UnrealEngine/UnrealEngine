@@ -27,6 +27,7 @@
 #include "PropertyEditorModule.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
+#include "StateTreeCompilerManager.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
@@ -81,8 +82,8 @@ FStateTreeEditorModule* FStateTreeEditorModule::GetModulePtr()
 
 void FStateTreeEditorModule::StartupModule()
 {
-	UE::StateTree::Delegates::OnRequestCompile.BindStatic(&UE::StateTree::Editor::CompileStateTree);
 	UE::StateTree::Delegates::OnRequestEditorHash.BindLambda([](const UStateTree& InStateTree) -> uint32 { return UStateTreeEditingSubsystem::CalculateStateTreeHash(&InStateTree); });
+	UE::StateTree::Compiler::FCompilerManager::Startup();
 
 	OnPostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
 		{
@@ -166,8 +167,8 @@ void FStateTreeEditorModule::ShutdownModule()
 	FCoreDelegates::OnPostEngineInit.Remove(OnPostEngineInitHandle);
 	NodeClassCache.Reset();
 
+	UE::StateTree::Compiler::FCompilerManager::Shutdown();
 	UE::StateTree::Delegates::OnRequestEditorHash.Unbind();
-	UE::StateTree::Delegates::OnRequestCompile.Unbind();
 }
 
 TSharedRef<IStateTreeEditor> FStateTreeEditorModule::CreateStateTreeEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UStateTree* StateTree)
