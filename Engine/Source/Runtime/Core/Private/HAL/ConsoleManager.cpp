@@ -3419,6 +3419,8 @@ void FConsoleManager::BatchUpdateTag(FName Tag, const TMap<FName, FString>& CVar
 
 void FConsoleManager::LoadAllPlatformCVars(FName PlatformName, const FString& DeviceProfileName)
 {
+	UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
+
 	FName PlatformKey = MakePlatformKey(PlatformName, DeviceProfileName);
 	
 	// protect the cached CVar info from two threads trying to get a platform CVar at once, and both attempting to load all of the cvars at the same time
