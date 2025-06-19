@@ -148,7 +148,7 @@ void FAnimNode_Steering::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseCo
 						{
 							// Apply linear correction
 							FQuat LinearCorrection = FQuat::Identity;
-							AnimationMath::SimpleSpringDamperQuat(IN OUT LinearCorrection, IN OUT AngularVelocity, DeltaToTargetOrientation, ProceduralTargetTime, DeltaSeconds);
+							AnimationMath::SimpleSpringDamperQuat(IN OUT LinearCorrection, IN OUT AngularVelocity, DeltaToTargetOrientation, AnimationMath::SpringHalfLifeToSmoothingTime(ProceduralTargetTime), DeltaSeconds);
 
 							UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Steering", Display,
 								RootBoneTransform.GetLocation(),

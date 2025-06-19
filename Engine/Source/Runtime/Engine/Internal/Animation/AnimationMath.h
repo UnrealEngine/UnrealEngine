@@ -12,7 +12,32 @@ namespace AnimationMath
 
 	FORCEINLINE float SpringHalfLifeToDamping(float HalfLife, float eps = 1e-5f)
 	{
-		return (4.0f * 0.69314718056f) / (HalfLife + eps);
+		return (4.0f * UE_LN2) / (HalfLife + eps);
+	}
+
+	FORCEINLINE float SpringDampingToHalfLife(float Damping)
+	{
+		return Damping / (4.0f * UE_LN2);
+	}
+
+	FORCEINLINE float SpringSmoothingTimeToHalfLife(float SmoothingTime)
+	{
+		return SmoothingTime / UE_LN2;
+	}
+
+	FORCEINLINE float SpringHalfLifeToSmoothingTime(float HalfLife)
+	{
+		return HalfLife * UE_LN2;
+	}
+
+	FORCEINLINE float SpringSmoothingTimeToDamping(float SmoothTime, float eps = 1e-5f)
+	{
+		return 4.0f / (SmoothTime + eps);
+	}
+
+	FORCEINLINE float SpringSmoothingTimeToStrength(float SmoothingTime)
+	{
+		return 2.0f / SmoothingTime;
 	}
 
 	FORCEINLINE FVector QuatToScaledAngleAxis(const FQuat& Q)
@@ -30,14 +55,14 @@ namespace AnimationMath
 
 	// Simplified version of FMath::CriticallyDampedSmoothing where v_goal is assumed to be 0
 	template<typename T>
-	FORCEINLINE void SimpleSpringDamper(
+	void SimpleSpringDamper(
 		T& x,
 		T& v,
 		T x_goal,
-		float halflife,
+		float SmoothingTime,
 		float dt)
 	{
-		float y = SpringHalfLifeToDamping(halflife) / 2.0f;
+		float y = SpringSmoothingTimeToDamping(SmoothingTime) / 2.0f;
 		T j0 = x - x_goal;
 		T j1 = v + j0 * y;
 		float eydt = FMath::InvExpApprox(y * dt);
@@ -47,32 +72,64 @@ namespace AnimationMath
 	}
 
 	// Specialized quaternion version, uses FVector for velocity
-	FORCEINLINE void SimpleSpringDamperQuat(
+	inline void SimpleSpringDamperQuat(
 		FQuat& InOutRotation,
-		FVector& InOutAngularVelocity,
+		FVector& InOutAngularVelocityRadians,
 		const FQuat& TargetRotation,
-		float HalfLife,
+		float SmoothingTime,
 		float DeltaTime)
 	{
-		float y = SpringHalfLifeToDamping(HalfLife) / 2.0f;
+		float y = SpringSmoothingTimeToDamping(SmoothingTime) / 2.0f;
 
 		FQuat diff = InOutRotation * TargetRotation.Inverse();
 		diff.EnforceShortestArcWith(FQuat::Identity);
 		FVector j0 = QuatToScaledAngleAxis(diff);
-		FVector j1 = InOutAngularVelocity + j0 * y;
+		FVector j1 = InOutAngularVelocityRadians + j0 * y;
 
 		float eydt = FMath::InvExpApprox(y * DeltaTime);
 
 		InOutRotation = QuatFromScaledAngleAxis(eydt * (j0 + j1 * DeltaTime)) * TargetRotation;
-		InOutAngularVelocity = eydt * (InOutAngularVelocity - j1 * y * DeltaTime);
+		InOutAngularVelocityRadians = eydt * (InOutAngularVelocityRadians - j1 * y * DeltaTime);
+	}
+
+	inline void SpringCharacterUpdate(
+		FVector& InOutPosition,
+		FVector& InOutVelocity,
+		FVector& InOutAcceleration,
+		const FVector& TargetVelocity,
+		float SmoothingTime,
+		float DeltaTime,
+		float VDeadzone = 1e-2,
+		float ADeadzone = 1e-4)
+	{
+		float y = SpringSmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		FVector j0 = InOutVelocity - TargetVelocity;
+		FVector j1 = InOutAcceleration + j0 * y;
+		float eydt = FMath::InvExpApprox(y * DeltaTime);
+
+		InOutPosition = eydt * (((-j1) / (y * y)) + ((-j0 - j1 * DeltaTime) / y)) +
+			(j1 / (y * y)) + j0 / y + TargetVelocity * DeltaTime + InOutPosition;
+		InOutVelocity = eydt * (j0 + j1 * DeltaTime) + TargetVelocity;
+		InOutAcceleration = eydt * (InOutAcceleration - j1 * y * DeltaTime);
+
+		if ((TargetVelocity - InOutVelocity).SquaredLength() < FMath::Square(VDeadzone))
+		{
+			// We reached our target
+			InOutVelocity = TargetVelocity;
+
+			if (InOutAcceleration.SquaredLength() < FMath::Square(ADeadzone))
+			{
+				InOutAcceleration = FVector::ZeroVector;
+			}
+		}
 	}
 
 	// Specialized quaternion damper, similar to FMath::ExponentialSmoothingApprox but for quats
-	FORCEINLINE FQuat Damper(const FQuat& CurrentRotation, const FQuat& TargetRotation, float HalfLife, float DeltaTime, float Eps = 1e-5f)
+	FORCEINLINE FQuat Damper(const FQuat& CurrentRotation, const FQuat& TargetRotation, float SmoothingTime, float DeltaTime, float Eps = 1e-5f)
 	{
-		if (HalfLife < Eps)
+		if (SmoothingTime < Eps)
 			return TargetRotation;
 
-		return FQuat::Slerp(CurrentRotation, TargetRotation, 1.0f - FMath::InvExpApprox((0.69314718056f * DeltaTime) / (HalfLife)));
+		return FQuat::Slerp(CurrentRotation, TargetRotation, 1.0f - FMath::InvExpApprox((DeltaTime) / (SmoothingTime)));
 	}
 }
