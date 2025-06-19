@@ -6,13 +6,6 @@
 
 namespace uLang
 {
-
-template<class KeyType>
-struct TDefaultHashTraits
-{
-    static uint32_t GetKeyHash(const KeyType& Key) { return GetTypeHash(Key); }
-};
-
 // Default hash function for pointers.
 inline uint32_t GetTypeHash(const void* Key)
 {
@@ -26,9 +19,15 @@ inline uint32_t GetTypeHash(const void* Key)
     return Hash;
 }
 
-// A few useful specializations
-template<> struct TDefaultHashTraits<int32_t> { static uint32_t GetKeyHash(const int32_t Key) { return uint32_t(Key); } };
-template<> struct TDefaultHashTraits<int64_t> { static uint32_t GetKeyHash(const int64_t Key) { return uint32_t(Key); } };
+inline uint32_t MurmurFinalize32(uint32_t Hash)
+{
+    Hash ^= Hash >> 16;
+    Hash *= 0x85ebca6b;
+    Hash ^= Hash >> 13;
+    Hash *= 0xc2b2ae35;
+    Hash ^= Hash >> 16;
+    return Hash;
+}
 
 /**
  * Combines two hash values to get a third.
@@ -38,8 +37,34 @@ template<> struct TDefaultHashTraits<int64_t> { static uint32_t GetKeyHash(const
  *           combined hash values which don't leave the running process,
  *           e.g. GetTypeHash() overloads.
  */
-inline uint32_t HashCombineFast(uint32_t A, uint32_t B)
+[[nodiscard]] inline constexpr uint32_t HashCombineFast(uint32_t A, uint32_t B)
 {
     return A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
 }
+
+inline uint32_t GetTypeHash(uint32_t I)
+{
+    return MurmurFinalize32(I);
+}
+
+inline uint32_t GetTypeHash(int32_t I)
+{
+    return MurmurFinalize32(static_cast<uint32_t>(I));
+}
+
+inline uint32_t GetTypeHash(uint64_t I)
+{
+    return HashCombineFast(MurmurFinalize32(static_cast<uint32_t>(I)), MurmurFinalize32(static_cast<uint32_t>(I >> 32)));
+}
+
+inline uint32_t GetTypeHash(int64_t I)
+{
+    return HashCombineFast(MurmurFinalize32(static_cast<uint32_t>(I)), MurmurFinalize32(static_cast<uint32_t>(static_cast<uint64_t>(I) >> 32)));
+}
+
+template<class KeyType>
+struct TDefaultHashTraits
+{
+    static uint32_t GetKeyHash(const KeyType& Key) { return GetTypeHash(Key); }
+};
 }

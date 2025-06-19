@@ -1936,6 +1936,11 @@ TOptional<TArray<const CClass*>> CSemanticProgram::ConvertEffectSetToEffectClass
     return Result;
 }
 
+const SSymbolDefinitionArray* CSemanticProgram::GetDefinitionsBySymbol(CSymbol Symbol) const
+{
+    return _SymbolMap.Find(Symbol);
+}
+
 CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const
 {
     const CLogicalScope* Scope = this;

@@ -42,7 +42,9 @@ CDefinition::CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name
     , _ParentScopeOrdinal(EnclosingScope.GetLogicalScope().AllocateNextDefinitionOrdinal())
     , _Qualifier{SQualifier::Unknown()}
     , _Kind(Kind)
-{}
+{
+    EnclosingScope.GetProgram()._SymbolMap.FindOrInsert(Name)._Value.Add(this);
+}
 
 CDefinition::~CDefinition()
 {

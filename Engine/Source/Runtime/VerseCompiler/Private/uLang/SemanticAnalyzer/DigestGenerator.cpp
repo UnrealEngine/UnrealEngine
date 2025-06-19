@@ -47,7 +47,6 @@ public:
         , _Underscore(Program.GetSymbols()->AddChecked("_"))
         , _Notes(Notes)
     {
-        BuildSymbolMap();
     }
 
     bool Generate(CUTF8String& OutDigestCode, TArray<const CAstPackage*>& OutDigestPackageDependencies) const
@@ -2182,19 +2181,6 @@ private:
         }
     }
 
-    void BuildSymbolMap()
-    {
-        _Program.IterateRecurseLogicalScopes([this](const CLogicalScope& LogicalScope)
-        {
-            for (CDefinition* Definition : LogicalScope.GetDefinitions())
-            {
-                SGlobalSymbolOccurrences& Occurrences = _SymbolMap.FindOrInsert(CSymbol(Definition->GetName()))._Value;
-                Occurrences.Add(Definition);
-            }
-            return EVisitResult::Continue;
-        });
-    }
-
     static const CClass* ScopeAsClass(const CScope& Scope)
     {
         return Scope.GetKind() == CScope::EKind::Class ? static_cast<const CClass*>(&Scope) : nullptr;
@@ -2207,10 +2193,10 @@ private:
 
     bool NeedsQualification(CSymbol Symbol, const CScope* Scope) const
     {
-        if (const SGlobalSymbolOccurrences* Occurrences = _SymbolMap.Find(Symbol))
+        if (const SSymbolDefinitionArray* Definitions = _Program.GetDefinitionsBySymbol(Symbol))
         {
             const CDefinition* UnambiguousResolution = nullptr;
-            for (const CDefinition* Definition : *Occurrences)
+            for (const CDefinition* Definition : *Definitions)
             {
                 if (Definition->_EnclosingScope.IsModuleOrSnippet()
                     || Scope->IsSameOrChildOf(&Definition->_EnclosingScope)
@@ -2307,9 +2293,6 @@ private:
     mutable const CAstNode* _CurrentGlitchAst;
     CSymbol _Underscore;
     const CUTF8String* _Notes;
-
-    using SGlobalSymbolOccurrences = TArrayG<CDefinition*, TInlineElementAllocator<1>>;
-    TMap<CSymbol, SGlobalSymbolOccurrences> _SymbolMap;
 };
 
 //====================================================================================

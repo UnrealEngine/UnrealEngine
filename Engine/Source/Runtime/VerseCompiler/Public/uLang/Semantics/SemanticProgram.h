@@ -263,6 +263,8 @@ public:
     UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType) const override;
 };
 
+using SSymbolDefinitionArray = TArrayG<const CDefinition*, TInlineElementAllocator<1>>;
+
 /**
  * Stores whole parsed semantic hierarchy/infrastructure
  **/
@@ -637,6 +639,8 @@ public:
 
     UE_API TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
 
+    UE_API const SSymbolDefinitionArray* GetDefinitionsBySymbol(CSymbol Symbol) const;
+
 #if WITH_VERSE_BPVM
     UE_API const CTupleType* GetProfileLocusType();
     UE_API const CTupleType* GetProfileDataType();
@@ -645,6 +649,7 @@ public:
 private:
     friend class CScope;
     friend class CLogicalScope;
+    friend class CDefinition;
 
     // Snippets
     TURefSet<CSnippet, CSymbol> _Snippets;
@@ -722,6 +727,8 @@ private:
     UE_API const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
 
     mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
+
+    TMap<CSymbol, SSymbolDefinitionArray> _SymbolMap;
 
 #if WITH_VERSE_BPVM
     // Caches of some profiling data structures

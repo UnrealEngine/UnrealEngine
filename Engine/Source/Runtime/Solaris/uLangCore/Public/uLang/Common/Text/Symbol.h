@@ -3,6 +3,7 @@
 #pragma once
 
 #include "uLang/Common/Containers/Array.h"
+#include "uLang/Common/Containers/HashTraits.h"
 #include "uLang/Common/Containers/SharedPointer.h" // For CSharedMix
 #include "uLang/Common/Memory/ArenaAllocator.h"
 #include "uLang/Common/Misc/Optional.h"
@@ -118,7 +119,7 @@ public:
     /// Hash function for maps, sets
     ULANG_FORCEINLINE friend uint32_t GetTypeHash(CSymbol Symbol)
     {
-        return Symbol._Entry->_Id;
+        return GetTypeHash(Symbol._Entry->_Id);
     }
 
 private:
