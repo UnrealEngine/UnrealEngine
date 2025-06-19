@@ -1360,7 +1360,7 @@ TSharedRef<SWidget> SSequencer::ConstructSearchAndFilterRow()
 		SearchBox = SNew(SSequencerSearchBox, FilterBar)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerFilterSearch")))
 			.HintText(LOCTEXT("FilterSearch", "Search..."))
-			.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search (pressing enter selects the results)"))
+			.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search"))
 			.OnTextChanged(this, &SSequencer::OnOutlinerSearchChanged)
 			.OnTextCommitted(this, &SSequencer::OnOutlinerSearchCommitted)
 			.OnSaveSearchClicked(this, &SSequencer::OnOutlinerSearchSaved);
