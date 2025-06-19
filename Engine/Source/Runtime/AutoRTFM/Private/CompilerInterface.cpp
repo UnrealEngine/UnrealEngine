@@ -151,12 +151,12 @@ extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_llvm_missing_function(
     Context->AbortByLanguageAndThrow();
 }
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept
+extern "C" AUTORTFM_DISABLE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept
 {
 	AUTORTFM_FATAL("inlined UE_AUTORTFM_NOAUTORTFM function called from the closed");
 }
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_disable_called() noexcept
+extern "C" AUTORTFM_DISABLE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_disable_called() noexcept
 {
 	AUTORTFM_FATAL("inlined AUTORTFM_DISABLE function called from the closed");
 }

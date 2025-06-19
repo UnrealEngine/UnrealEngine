@@ -28,7 +28,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::
 	}
 	else
 	{
-		GetCurrentTransactionAssumingNoMaterialization()->RecordWrite<SIZE>(LogicalAddress);
+		GetMaterializedTransaction()->RecordWrite<SIZE>(LogicalAddress);
 	}
 }
 

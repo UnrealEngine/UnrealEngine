@@ -79,11 +79,6 @@ public:
 	{
 		return CurrentTransaction;
 	}
-	inline FTransaction* GetCurrentTransactionAssumingNoMaterialization()
-	{
-		AUTORTFM_ASSERT(!MustMaterializeDeferredTransactions());
-		return CurrentTransaction;
-	}
 
 	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
 	inline EContextStatus GetStatus() const { return CurrentThreadId == FThreadID::GetCurrent() ? Status : EContextStatus::Idle; }
