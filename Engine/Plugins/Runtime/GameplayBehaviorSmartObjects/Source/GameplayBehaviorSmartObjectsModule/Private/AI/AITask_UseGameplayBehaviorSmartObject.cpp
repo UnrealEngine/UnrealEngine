@@ -268,10 +268,15 @@ void UAITask_UseGameplayBehaviorSmartObject::OnDestroy(const bool bInOwnerFinish
 {
 	if (ClaimedHandle.IsValid())
 	{
-		USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(OwnerController->GetWorld());
-		check(SmartObjectSubsystem);
-		SmartObjectSubsystem->MarkSlotAsFree(ClaimedHandle);
-		SmartObjectSubsystem->UnregisterSlotInvalidationCallback(ClaimedHandle);
+		if (ensureMsgf(IsValid(OwnerController), TEXT("OwnerController is expected to always be valid")))
+		{
+			USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(OwnerController->GetWorld());
+			if (IsValid(SmartObjectSubsystem))
+			{
+				SmartObjectSubsystem->MarkSlotAsFree(ClaimedHandle);
+				SmartObjectSubsystem->UnregisterSlotInvalidationCallback(ClaimedHandle);
+			}
+		}
 		ClaimedHandle.Invalidate();
 	}
 
@@ -325,8 +330,7 @@ void UAITask_UseGameplayBehaviorSmartObject::Abort()
 
 void UAITask_UseGameplayBehaviorSmartObject::OnSmartObjectBehaviorFinished(UGameplayBehavior& Behavior, AActor& Avatar, const bool bInterrupted)
 {
-	// Adding an ensure in case the assumptions change in the future.
-	ensure(OwnerController != nullptr);
+	ensureMsgf(IsValid(OwnerController), TEXT("OwnerController is expected to always be valid"));
 
 	// make sure we handle the right pawn - we can get this notify for a different
 	// Avatar if the behavior sending it out is not instanced (CDO is being used to perform actions)

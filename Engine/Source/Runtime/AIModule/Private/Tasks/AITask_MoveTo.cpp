@@ -252,7 +252,7 @@ void UAITask_MoveTo::ResetObservers()
 
 void UAITask_MoveTo::ResetTimers()
 {
-	if (OwnerController)
+	if (IsValid(OwnerController) && IsValid(OwnerController->GetWorld()))
 	{
 		// Remove all timers including the ones that might have been set with SetTimerForNextTick 
 		OwnerController->GetWorldTimerManager().ClearAllTimersForObject(this);
