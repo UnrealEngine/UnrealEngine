@@ -28,7 +28,7 @@ void FGizmoElementColorAttribute::Reset()
 	bOverridesChildState = false;
 }
 
-void  FGizmoElementColorAttribute::UpdateState(const FGizmoElementColorAttribute& InChildColorAttribute)
+void FGizmoElementColorAttribute::UpdateState(const FGizmoElementColorAttribute& InChildColorAttribute)
 {
 	if (InChildColorAttribute.bHasValue && !(bOverridesChildState && bHasValue))
 	{
@@ -39,6 +39,15 @@ void  FGizmoElementColorAttribute::UpdateState(const FGizmoElementColorAttribute
 }
 
 const UMaterialInterface* FGizmoElementMaterialAttribute::GetMaterial() const
+{
+	if (Value.IsValid())
+	{
+		return Value.Get();
+	}
+	return nullptr;
+}
+
+UMaterialInterface* FGizmoElementMaterialAttribute::GetMaterial()
 {
 	if (Value.IsValid())
 	{

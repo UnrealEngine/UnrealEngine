@@ -72,6 +72,9 @@ struct FGizmoElementMaterialAttribute
 	// Return the material value.
 	INTERACTIVETOOLSFRAMEWORK_API const UMaterialInterface* GetMaterial() const;
 
+	// Return the material value.
+	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetMaterial();
+
 	// Set material value and override flag
 	INTERACTIVETOOLSFRAMEWORK_API void SetMaterial(TWeakObjectPtr<UMaterialInterface> InColor, bool InOverridesChildState = false);
 
