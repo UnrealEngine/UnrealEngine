@@ -42,12 +42,12 @@ public:
 	const UExampleNetworkIngestDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
-	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const override;
+	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
 	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 
-	virtual void OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings) override;
+	virtual void OnDeviceAdded() override;
 	virtual void OnDeviceRemoved() override;
 	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End ULiveLinkDevice interface
@@ -57,7 +57,7 @@ private:
 
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
 	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
-	virtual void RunIngestTake(const UIngestCapability_ProcessHandle* InProcessHandle,
+	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle,
 							   const UIngestCapability_Options* InIngestOptions) override;
 	virtual void CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle) override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface
