@@ -36,10 +36,15 @@
 
 bool PCGEditorUtils::IsAssetPCGBlueprint(const FAssetData& InAssetData)
 {
-	FString InNativeParentClassName = InAssetData.GetTagValueRef<FString>(FBlueprintTags::NativeParentClassPath);
-	FString TargetNativeParentClassName = UPCGBlueprintElement::GetParentClassName();
+	if (InAssetData.AssetClassPath != UBlueprint::StaticClass()->GetClassPathName())
+	{
+		return false;
+	}
 
-	return InAssetData.AssetClassPath == UBlueprint::StaticClass()->GetClassPathName() && InNativeParentClassName == TargetNativeParentClassName;
+	const FString InNativeParentClassName = InAssetData.GetTagValueRef<FString>(FBlueprintTags::NativeParentClassPath);
+	const UClass* NativeParentClass = !InNativeParentClassName.IsEmpty() ? FSoftClassPath(InNativeParentClassName).ResolveClass() : nullptr;
+
+	return NativeParentClass && NativeParentClass->IsChildOf<UPCGBlueprintElement>();
 }
 
 void PCGEditorUtils::GetParentPackagePathAndUniqueName(const UObject* OriginalObject, const FString& NewAssetTentativeName, FString& OutPackagePath, FString& OutUniqueName)
