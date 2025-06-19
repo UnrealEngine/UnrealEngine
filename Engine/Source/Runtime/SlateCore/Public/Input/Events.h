@@ -1226,6 +1226,12 @@ public:
 		return ActivationType;
 	}
 
+	/** Sets what actually happened to the window (e.g. Activated, Deactivated, Activated by a mouse click) */
+	void SetActivationType(EActivationType InActivationType)
+	{
+		ActivationType = InActivationType;
+	}
+
 	/** The window that this activation/deactivation happened to */
 	TSharedRef<SWindow> GetAffectedWindow() const
 	{

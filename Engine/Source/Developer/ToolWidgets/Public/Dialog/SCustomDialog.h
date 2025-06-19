@@ -70,7 +70,7 @@ public:
 		FButton& SetOnClicked(FSimpleDelegate InOnClicked) { OnClicked = MoveTemp(InOnClicked); return *this; }
 
 		/** Button role is used to determine whether the button should be triggered via the Cancel and Confirm hotkeys.
-		 * If more than one button is assigned the same role, the last with that role will be used. */
+		 * The Cancel and Confirm roles should each only be used on a single button. */
 		FButton& SetButtonRole(const EButtonRole InButtonRole) { ButtonRole = InButtonRole; return *this; }
 
 		/**
@@ -209,10 +209,10 @@ public:
 	 */
 	UE_API int32 ShowModal();
 
-	/** Enables the Cancel hotkey (Escape) and assigns the function to be executed */
+	/** Assigns a function to the Cancel hotkey */
 	UE_API void SetOnCancelHotkeyPressed(const FSimpleDelegate& InOnCancelHotkeyPressed);
 
-	/** Enables the Confirm hotkey (Enter) and assigns the function to be executed */
+	/** Assigns a function to the Confirm hotkey */
 	UE_API void SetOnConfirmHotkeyPressed(const FSimpleDelegate& InOnConfirmHotkeyPressed);
 
 	/** Sets the function to call when activating to get the widget to focus */
@@ -228,6 +228,7 @@ private:
 	TSharedRef<SWidget> CreateButtonBox(const FArguments& InArgs);
 	
 	FReply OnButtonClicked(FSimpleDelegate OnClicked, int32 ButtonIndex);
+	void OnHotkeyPressed(FSimpleDelegate OnClicked, int32 ButtonIndex);
 
 	bool CanExecuteCancel() const;
 	void ExecuteCancel();
@@ -240,13 +241,14 @@ private:
 
 	FSimpleDelegate OnClosed;
 
+	// Whether to close the window when any button is pressed or triggered via hotkey
 	bool bAutoCloseOnButtonPress = true;
 
-	/** Generated Cancel button's OnClick */
-	FOnClicked CancelButtonOnClicked;
+	// Whether a Cancel button has been generated
+	bool bGeneratedCancelButton = false;
 
-	/** Generated Confirm button's OnClick */
-	FOnClicked ConfirmButtonOnClicked;
+	// Whether a Confirm button has been generated
+	bool bGeneratedConfirmButton = false;
 
 	// Function to call when the Cancel hotkey (Escape) is pressed 
 	FSimpleDelegate OnCancelHotkeyPressed;
