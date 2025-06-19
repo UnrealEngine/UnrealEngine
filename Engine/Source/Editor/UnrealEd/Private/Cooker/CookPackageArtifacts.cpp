@@ -142,11 +142,12 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				}
 				if (PackageDigest.IsSuccessful())
 				{
+					FBlake3Hash ConvertedHash = FCookDependency::ConvertToHash(PackageDigest.Hash);
 					if (bUpdateValues)
 					{
-						PackageDependency.SetValue(PackageDigest.Hash);
+						PackageDependency.SetValue(ConvertedHash);
 					}
-					KeyBuilder.Update(PackageDependency.GetRawValue(), FCookDependency::ValueSizeInBytes);
+					KeyBuilder.Update(&ConvertedHash.GetBytes(), sizeof(ConvertedHash.GetBytes()));
 					
 					continue;
 				}
@@ -174,11 +175,12 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				KeyBuilder.Update(&Marker, sizeof(Marker));
 				if (!Value.IsEmpty())
 				{
+					FBlake3Hash ConvertedHash = FCookDependency::ConvertToHash(FUtf8String(Value));
 					if (bUpdateValues)
 					{
-						ConfigDependency.SetValue(FUtf8String(Value));
+						ConfigDependency.SetValue(ConvertedHash);
 					}
-					KeyBuilder.Update(ConfigDependency.GetRawValue(), FCookDependency::ValueSizeInBytes);
+					KeyBuilder.Update(&ConvertedHash.GetBytes(), sizeof(ConvertedHash.GetBytes()));
 				}
 			}
 			break;
