@@ -102,6 +102,15 @@ void UListViewBase::SetScrollbarVisibility(ESlateVisibility InVisibility)
 	}
 }
 
+void  UListViewBase::SetAllowOverScroll(bool NewAllowOverscroll)
+{
+	if (MyTableViewBase)
+	{
+		AllowOverscroll = NewAllowOverscroll;
+		MyTableViewBase->SetAllowOverscroll(AllowOverscroll ? EAllowOverscroll::Yes : EAllowOverscroll::No);
+	}
+}
+
 UMG_API void UListViewBase::SetIsPointerScrollingEnabled(bool bInIsPointerScrollingEnabled)
 {
 	bIsPointerScrollingEnabled = bInIsPointerScrollingEnabled;

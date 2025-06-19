@@ -600,6 +600,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetScrollbarVisibility(ESlateVisibility InVisibility);
 
+	UFUNCTION(BlueprintCallable, Category = ListViewBase)
+	UMG_API void SetAllowOverScroll(bool NewAllowOverscroll);
+
 	/** Enable/Disable the ability of the list to scroll. This should be use as a temporary disable. */
 	UFUNCTION(BlueprintCallable, Category = ListViewBase)
 	UMG_API void SetIsPointerScrollingEnabled(bool bInIsPointerScrollingEnabled);
