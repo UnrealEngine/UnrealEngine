@@ -185,9 +185,16 @@ FAutoConsoleVariableRef CVarLightCullingMaxDistanceOverride(
 
 DECLARE_GPU_STAT(LightGrid);
 
-bool ShouldVisualizeLightGrid()
+bool ShouldVisualizeLightGrid(EShaderPlatform InShaderPlatform)
 {
-	return GForwardLightGridDebug > 0;
+	const bool bEnabled = GForwardLightGridDebug > 0;
+
+	if (bEnabled && !GIsEditor)
+	{
+		GEngine->AddOnScreenDebugMessage(uint64(0xA2985F1D), 1.f, FColor::Red, TEXT("Light grid visualization is only support in editor builds."));
+	}
+
+	return bEnabled && ShaderPrint::IsSupported(InShaderPlatform) && GIsEditor;
 }
 
 // If this is changed, the LIGHT_GRID_USES_16BIT_BUFFERS define from LightGridCommon.ush should also be updated.
@@ -1679,36 +1686,35 @@ IMPLEMENT_GLOBAL_SHADER(FDebugLightGridPS, "/Engine/Private/LightGridInjection.u
 
 FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture ScreenPassSceneColor, FScreenPassTexture SceneDepthTexture)
 {
-	if (ShaderPrint::IsSupported(View.Family->GetShaderPlatform()))
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "VisualizeLightGrid");
+	checkf(ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()), TEXT("Must check ShouldVisualizeLightGrid(...) before calling AddVisualizeLightGridPass(...)."));
 
-		// Force ShaderPrint on.
-		ShaderPrint::SetEnabled(true);
+	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeLightGrid");
 
-		ShaderPrint::RequestSpaceForLines(128);
-		ShaderPrint::RequestSpaceForCharacters(128);
+	// Force ShaderPrint on.
+	ShaderPrint::SetEnabled(true);
 
-		FDebugLightGridPS::FPermutationDomain PermutationVector;
-		TShaderMapRef<FDebugLightGridPS> PixelShader(View.ShaderMap, PermutationVector);
-		FDebugLightGridPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugLightGridPS::FParameters>();
-		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
-		PassParameters->DepthTexture = SceneDepthTexture.IsValid() ? SceneDepthTexture.Texture : GSystemTextures.GetMaxFP16Depth(GraphBuilder);
-		PassParameters->ScreenToPrimaryScreenPos = (
-			FScreenTransform::ChangeTextureBasisFromTo(ScreenPassSceneColor, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
-			FScreenTransform::ChangeTextureBasisFromTo(SceneDepthTexture, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition));
-		PassParameters->MiniFontTexture = GetMiniFontTexture();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenPassSceneColor.Texture, ERenderTargetLoadAction::ELoad);
-		PassParameters->DebugMode = GForwardLightGridDebug;
-		PassParameters->MaxThreshold = GForwardLightGridDebugMaxThreshold;
+	ShaderPrint::RequestSpaceForLines(128);
+	ShaderPrint::RequestSpaceForCharacters(128);
 
-		FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
+	FDebugLightGridPS::FPermutationDomain PermutationVector;
+	TShaderMapRef<FDebugLightGridPS> PixelShader(View.ShaderMap, PermutationVector);
+	FDebugLightGridPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugLightGridPS::FParameters>();
+	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
+	PassParameters->DepthTexture = SceneDepthTexture.IsValid() ? SceneDepthTexture.Texture : GSystemTextures.GetMaxFP16Depth(GraphBuilder);
+	PassParameters->ScreenToPrimaryScreenPos = (
+		FScreenTransform::ChangeTextureBasisFromTo(ScreenPassSceneColor, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+		FScreenTransform::ChangeTextureBasisFromTo(SceneDepthTexture, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition));
+	PassParameters->MiniFontTexture = GetMiniFontTexture();
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenPassSceneColor.Texture, ERenderTargetLoadAction::ELoad);
+	PassParameters->DebugMode = GForwardLightGridDebug;
+	PassParameters->MaxThreshold = GForwardLightGridDebugMaxThreshold;
 
-		FPixelShaderUtils::AddFullscreenPass<FDebugLightGridPS>(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("DebugLightGridCS"), PixelShader, PassParameters,
-			ScreenPassSceneColor.ViewRect, PreMultipliedColorTransmittanceBlend);
-	}
+	FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
+
+	FPixelShaderUtils::AddFullscreenPass<FDebugLightGridPS>(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("DebugLightGridCS"), PixelShader, PassParameters,
+		ScreenPassSceneColor.ViewRect, PreMultipliedColorTransmittanceBlend);
 
 	return MoveTemp(ScreenPassSceneColor);
 }
