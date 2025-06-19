@@ -4,8 +4,10 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "CallNest.h"
 #include "IntrusivePool.h"
 #include "OpenHashThrottler.h"
+#include "Pool.h"
 #include "StackRange.h"
 #include "TaskArray.h"
 #include "ThreadID.h"
@@ -15,13 +17,11 @@
 namespace AutoRTFM
 {
 
-class FLineLock;
-class FCallNest;
-
 class AUTORTFM_DISABLE FContext final
 {
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
+	using FCallNestPool = TPool<FCallNest, 16>;
 
 public:
 	static FContext* Create();
@@ -170,6 +170,7 @@ private:
 	uint32_t StackLocalInitializerDepth = 0;
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
+	FCallNestPool CallNestPool;
 	FOpenHashThrottler OpenHashThrottler{
 		/* LogInterval            */ 10,   // Log every 10 seconds.
 		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.

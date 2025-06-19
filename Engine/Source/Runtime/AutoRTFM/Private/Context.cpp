@@ -228,7 +228,7 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 	const void* PreviousOpenReturnAddress = Transaction->OpenReturnAddress();
 	Transaction->SetClosedActive();
 
-	PushCallNest(new FCallNest(this));
+	PushCallNest(CallNestPool.Take(this));
 
 	CurrentNest->Try([&]() { ClosedFunction(Arg); });
 
@@ -257,7 +257,7 @@ void FContext::PopCallNest()
 	FCallNest* OldCallNest = CurrentNest;
 	CurrentNest = CurrentNest->Parent;
 
-	delete OldCallNest;
+	CallNestPool.Return(OldCallNest);
 }
 
 FTransaction* FContext::PushTransaction(
@@ -413,7 +413,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	MaterializeDeferredTransactions();
 	AUTORTFM_ASSERT(!GetNumDeferredTransactions());
     
-	FCallNest* NewNest = new FCallNest(this);
+	FCallNest* NewNest = CallNestPool.Take(this);
 
 	void* TransactStackStart = &NewNest;
 

@@ -203,7 +203,12 @@ private:
 
 	FContext* Context;
 
-	// Are we nested? Then this is the parent.
+	// This field is used for two purposes:
+	// - When the transaction is active, the Parent field is used to support transaction nesting.
+	//   This field points to our immediate outer nest; it's null when this is the top level.
+	// - When the transaction is "freed"--sitting in the FTransactionPool free list--this field is
+	//   used to point to the next free item, forming a linked list of reusable FTransactions. 
+	//   (See GetIntrusiveAddress.)
 	FTransaction* Parent;
 
 	// Commit tasks run on commit in forward order.
