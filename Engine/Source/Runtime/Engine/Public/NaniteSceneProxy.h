@@ -811,13 +811,13 @@ public:
 	virtual bool HasRayTracingRepresentation() const override { return bHasRayTracingRepresentation; }
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override { return !bDynamicRayTracingGeometry; }
-	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override;
-	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
-	virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
+	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override;
+	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
+	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
 #endif
 
-	virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
+	ENGINE_API virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
 
 protected:
 
