@@ -623,13 +623,17 @@ public:
 
 	// Packet.
 	FBitWriter		SendBuffer;						// Queued up bits waiting to send
-	double			OutLagTime[256];				// For lag measuring.
-	int32			OutLagPacketId[256];			// For lag measuring.
+	double			OutLagTime[256];				// The sent time of a packetId to calculate RTT from
+	int32			OutLagPacketId[256];			// Keep track of the packedId we stored the sent time for
 	uint8			OutBytesPerSecondHistory[256];	// For saturation measuring.
 	int32			InPacketId;						// Full incoming packet index.
 	int32			OutPacketId;					// Most recently sent packet.
-	int32 			OutAckPacketId;					// Most recently acked outgoing packet.
-	int32			OutFirstAckPacketId = -1;		// The id of the first ACK we processed each frame.
+	int32 			OutAckPacketId;					// The id of the last ACK included in the current packet
+
+private:
+	int32			OutFirstAckPacketId = -1;		// The id of the first ACK included in the current packet
+
+public:
 
 	bool			bLastHasServerFrameTime;
 

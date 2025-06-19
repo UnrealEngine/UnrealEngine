@@ -100,6 +100,7 @@ const FName PingBucketInt6("PingBucketInt6");
 const FName PingBucketInt7("PingBucketInt7");
 const FName OutgoingReliableMessageQueueMaxSize("OutgoingReliableMessageQueueMaxSize");
 const FName IncomingReliableMessageQueueMaxSize("IncomingReliableMessageQueueMaxSize");
+const FName RawPing("RawPing");
 
 }
 

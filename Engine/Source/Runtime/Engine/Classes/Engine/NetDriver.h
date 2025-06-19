@@ -1078,7 +1078,7 @@ private:
 	TMap<FName, TObjectPtr<UNetworkMetricsBaseListener>> NetworkMetricsListeners;
 
 	/** Register metric listeners provided by the *.ini file. */
-	void SetupNetworkMetricsListeners();
+	void SetupNetworkMetricsListeners(bool bIsClient);
 
 	/** Create an instance of UNetworkMetricsStats that is associated with a given Stat and cached with other listeners in NetworkMetricsListeners. */
 	void RegisterStatsListener(const FName MetricName, const FName StatName);
@@ -2149,6 +2149,12 @@ protected:
 
 	/** Update stats related to networking. */
 	void UpdateNetworkStats();
+
+private:
+	/** Reset all the per-frame net connection stats */
+	void ResetNetConnectionStats();
+
+protected:
 
 #if WITH_SERVER_CODE
 	/**

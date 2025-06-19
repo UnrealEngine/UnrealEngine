@@ -9,7 +9,9 @@ enum class ENetworkMetricEnableMode : uint8
 {
 	EnableForAllReplication,
 	EnableForIrisOnly,
-	EnableForNonIrisOnly
+	EnableForNonIrisOnly,
+	ServerOnly,
+	ClientOnly,
 };
 
 USTRUCT()

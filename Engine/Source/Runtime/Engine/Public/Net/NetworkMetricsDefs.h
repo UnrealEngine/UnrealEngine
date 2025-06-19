@@ -102,5 +102,5 @@ extern ENGINE_API const FName PingBucketInt6;
 extern ENGINE_API const FName PingBucketInt7;
 extern ENGINE_API const FName OutgoingReliableMessageQueueMaxSize;
 extern ENGINE_API const FName IncomingReliableMessageQueueMaxSize;
-
+extern ENGINE_API const FName RawPing;
 }

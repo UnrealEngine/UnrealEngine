@@ -2640,10 +2640,16 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 	// Advance OutAckPacketId
 	OutAckPacketId = AckPacketId;
 
-	// Store the first Ack we received each frame
+	// Store the first Ack we received in the packet
 	if (OutFirstAckPacketId == -1)
 	{
 		OutFirstAckPacketId = AckPacketId;
+
+		// On the first ACK of the first packet of a frame, reset the RawPing
+		if (InPacketsThisFrame == 1)
+		{
+			RawPingInSeconds = 0.0;
+		}
 	}
 
 	// Process the bunch.
@@ -2912,6 +2918,13 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		return false;
 	}
 
+	if (OutFirstAckPacketId == -1)
+	{
+		// This means we received a packet without new ACKs in it.
+		// Continue reading it but we don't need to update the Ping.
+		return true;
+	}
+
 	// Find the received time of the packet
 	double PacketReceiveTime = 0.0;
 	FTimespan& RecvTimespan = LastOSReceiveTime.Timestamp;
@@ -2933,45 +2946,33 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 
 	// Update ping
 
-	// Find the ping of the first packet we acked (highest ping)
-	if (OutFirstAckPacketId != -1)
+	const bool bExcludeFrameTime = !!CVarPingExcludeFrameTime.GetValueOnAnyThread();
+
+	// Go trought all the ACKs we received
+	for (int32 AckId = OutFirstAckPacketId; AckId <= OutAckPacketId; ++AckId)
 	{
-		const int32 FirstAckIndex = OutFirstAckPacketId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
-
-		if (OutLagPacketId[FirstAckIndex] == OutFirstAckPacketId)
+		// Map the Id to the Index(0-255) storing the sent time 
+		const int32 AckIndex = AckId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
+		
+		if (OutLagPacketId[AckIndex] != AckId)
 		{
-			if (OutFirstAckPacketId != OutAckPacketId)
-			{
-				OutLagPacketId[FirstAckIndex] = -1;
-			}
-
-			const double PacketSendTime = OutLagTime[FirstAckIndex];
-			const double RTT = CurrentTime - PacketSendTime;
-			const double RTTExclFrame = FMath::Max(RTT - ServerFrameTime, 0.0);
-
-			RawPingInSeconds = RTTExclFrame;
+			// The Ids were already processed, nothing more to do here
+			return true;
 		}
 
-		OutFirstAckPacketId = -1;
-	}
+		// Clear the id to tell it was processed.
+		OutLagPacketId[AckIndex] = -1;
 
-	// Find the ping of the last packet we acked (lowest ping)
-	const int32 LastAckIndex =  OutAckPacketId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
-
-	if (OutLagPacketId[LastAckIndex] == OutAckPacketId)
-	{
-		OutLagPacketId[LastAckIndex] = -1;		// Only use the ack once
-
-		const bool bExcludeFrameTime = !!CVarPingExcludeFrameTime.GetValueOnAnyThread();
-		const double PacketSendTime = OutLagTime[LastAckIndex];
+		const double PacketSendTime = OutLagTime[AckIndex];
 		const double RTT			= (CurrentTime - PacketSendTime);
 		const double RTTExclFrame	= RTT - (bExcludeFrameTime ? ServerFrameTime : 0.0);
-		const double NewLag			= FMath::Max(RTTExclFrame, 0.0);
+		const double PacketPing		= FMath::Max(RTTExclFrame, 0.0);
 
-		//UE_LOG( LogNet, Warning, TEXT( "Out: %i, InRemote: %i, Saturation: %f" ), OutBytesPerSecondHistory[Index], RemoteInKBytesPerSecond, RemoteSaturation );
-
-		LagAcc += NewLag;
+		LagAcc += PacketPing;
 		LagCount++;
+
+		// Keep the highest ping as the RawPing value for this frame
+		RawPingInSeconds = FMath::Max(RawPingInSeconds, PacketPing);
 
 		if (PlayerController)
 		{
@@ -2979,13 +2980,13 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 			UE_CLOG(PlayerController.IsRemote(), LogNet, Warning, TEXT("%hs: PlayerController is unexpectedly a RemoteObject"), __func__);
 			if (!PlayerController.IsRemote())
 			{
-				PlayerController->UpdatePing(NewLag);
+				PlayerController->UpdatePing(PacketPing);
 			}
 		}
 
 		if (NetPing.IsValid())
 		{
-			NetPing->UpdatePing(EPingType::RoundTrip, CurrentTime, NewLag);
+			NetPing->UpdatePing(EPingType::RoundTrip, CurrentTime, PacketPing);
 			NetPing->UpdatePing(EPingType::RoundTripExclFrame, CurrentTime, FMath::Max(RTT, 0.0));
 		}
 
@@ -2994,6 +2995,8 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 			NetworkCongestionControl.GetValue().OnAck({ CurrentTime, OutAckPacketId });
 		}
 	}
+
+	OutFirstAckPacketId = -1;
 
 	return true;
 }
@@ -3195,6 +3198,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 		const int32 PacketSequenceDelta = PacketNotify.GetSequenceDelta(Header);
 
+		// If the packetID is higher then the last one
 		if (PacketSequenceDelta > 0)
 		{
 			const bool bPacketOrderCacheActive = !bFlushingPacketOrderCache && PacketOrderCache.IsSet();
@@ -3204,7 +3208,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 			const int32 MissingPacketCount = PacketSequenceDelta - 1;
 
-			// Cache the packet if we are already caching, and begin caching if we just encountered a missing sequence, within range
+			// If there is a gap in the Id sequence, cache the packet so they can be processed in the right order
 			if (bFillingPacketOrderCache || (bCheckForMissingSequence && MissingPacketCount > 0 && MissingPacketCount <= MaxMissingPackets))
 			{
 				int32 LinearCacheIdx = PacketSequenceDelta - 1;
@@ -3300,6 +3304,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 			PacketAnalytics.TrackInPacket(InPacketId, MissingPacketCount);
 		}
+		// PacketID was earlier then a previously read packet, drop it entirely because it is now obsolete
 		else
 		{
 			TotalOutOfOrderPacketsLost++;

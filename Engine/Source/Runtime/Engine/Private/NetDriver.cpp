@@ -1150,6 +1150,8 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 	UpdateNetworkStats();
 
+	ResetNetConnectionStats();
+
 	// Send the current values of metrics to all of the metrics listeners.
 	GetMetrics()->ProcessListeners();
 
@@ -1722,7 +1724,7 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 
 	if (ShouldRegisterMetricsDatabaseListeners())
 	{
-		SetupNetworkMetricsListeners();
+		SetupNetworkMetricsListeners(bInitAsClient);
 	}
 
 	return bSuccess;
@@ -1955,18 +1957,57 @@ void UNetDriver::SetupNetworkMetrics()
 	GetMetrics()->CreateInt(UE::Net::Metric::ImportedNetGuids, 0);
 	GetMetrics()->CreateInt(UE::Net::Metric::PendingOuterNetGuids, 0);
 	GetMetrics()->CreateInt(UE::Net::Metric::NetInBunchTimeOvershootPercent, 0);
+
+	// (Client only) The highest maximum ping processed every frame. If no pings are processed in the frame it keeps the last value set.
+	GetMetrics()->CreateInt(UE::Net::Metric::RawPing, 0);
 }
 
-void UNetDriver::SetupNetworkMetricsListeners()
+void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
 {
 	// Register metrics in the ini configuration file with a listener.
 	const UNetworkMetricsConfig* Config = GetDefault<UNetworkMetricsConfig>();
 
+	const bool bIrisEnabled = IsUsingIrisReplication();
+
 	for (const FNetworkMetricConfig& MetricConfig : Config->Listeners)
 	{
 		// Allow config file to selectively enable/disable listeners
-		if ((MetricConfig.EnableMode == ENetworkMetricEnableMode::EnableForIrisOnly && !IsUsingIrisReplication())
-			|| (MetricConfig.EnableMode == ENetworkMetricEnableMode::EnableForNonIrisOnly && IsUsingIrisReplication()))
+		bool bEnabled = true;
+
+		switch(MetricConfig.EnableMode)
+		{
+			case ENetworkMetricEnableMode::EnableForAllReplication:
+			{
+				bEnabled = true;
+			} break;
+
+			case ENetworkMetricEnableMode::EnableForIrisOnly:
+			{
+				bEnabled = bIrisEnabled;
+			} break;
+
+			case ENetworkMetricEnableMode::EnableForNonIrisOnly:
+			{
+				bEnabled = !bIsUsingIris;
+			} break;
+
+			case ENetworkMetricEnableMode::ServerOnly:
+			{
+				bEnabled = !bIsClient;
+			} break;
+
+			case ENetworkMetricEnableMode::ClientOnly:
+			{
+				bEnabled = bIsClient;
+			} break;
+
+			default:
+			{
+				ensureMsgf(false, TEXT("Missing implementation"));
+			} break;
+		}
+
+		if (!bEnabled)
 		{
 			continue;
 		}
@@ -8034,7 +8075,7 @@ void UNetDriver::UpdateNetworkStats()
 			int32 InBunchTimeOvershootPercent = 0;
 
 			// these need to be updated even if we are not collecting stats, since they get reported to analytics/QoS
-			for (UNetConnection* Client : ClientConnections)
+			for (const UNetConnection* Client : ClientConnections)
 			{
 				if (Client)
 				{
@@ -8058,9 +8099,6 @@ void UNetDriver::UpdateNetworkStats()
 					ClientsOutPacketsThisFrameAvg += Client->OutPacketsThisFrame;
 					ClientsInPacketsThisFrameMax = FMath::Max(ClientsInPacketsThisFrameMax, Client->InPacketsThisFrame);
 					ClientsOutPacketsThisFrameMax = FMath::Max(ClientsOutPacketsThisFrameMax, Client->OutPacketsThisFrame);
-
-					Client->InPacketsThisFrame = 0;
-					Client->OutPacketsThisFrame = 0;
 
 					++NumClients;
 				}
@@ -8121,12 +8159,12 @@ void UNetDriver::UpdateNetworkStats()
 				GetMetrics()->SetInt(UE::Net::Metric::OutPacketsLost, OutPacketsLost);
 				GetMetrics()->SetInt(UE::Net::Metric::InPacketsLost, InPacketsLost);
 
-				if (ServerConnection != nullptr && ServerConnection->PlayerController != nullptr && ServerConnection->PlayerController->PlayerState != nullptr)
+				if (ServerConnection && ServerConnection->PlayerController && ServerConnection->PlayerController->PlayerState)
 				{
 					Ping = FMath::TruncToInt(ServerConnection->PlayerController->PlayerState->ExactPing);
 				}
 
-				if (ServerConnection != nullptr)
+				if (ServerConnection)
 				{
 					NumOpenChannels = ServerConnection->OpenChannels.Num();
 					GetMetrics()->SetFloat(UE::Net::Metric::AverageJitterInMS, ServerConnection->GetAverageJitterInMS());
@@ -8446,7 +8484,7 @@ void UNetDriver::UpdateNetworkStats()
 
 			int32 NumClients = 0;
 
-			for (UNetConnection* Client : ClientConnections)
+			for (const UNetConnection* Client : ClientConnections)
 			{
 				if (Client)
 				{
@@ -8456,9 +8494,6 @@ void UNetDriver::UpdateNetworkStats()
 					ClientsOutPacketsThisFrameAvg += Client->OutPacketsThisFrame;
 					ClientsInPacketsThisFrameMax = FMath::Max(ClientsInPacketsThisFrameMax, Client->InPacketsThisFrame);
 					ClientsOutPacketsThisFrameMax = FMath::Max(ClientsOutPacketsThisFrameMax, Client->OutPacketsThisFrame);
-
-					Client->InPacketsThisFrame = 0;
-					Client->OutPacketsThisFrame = 0;
 				}
 			}
 
@@ -8471,26 +8506,27 @@ void UNetDriver::UpdateNetworkStats()
 			if (ServerConnection)
 			{
 				const int32 RawPingValueInMS = (int32)(ServerConnection->RawPingInSeconds * 1000.f);
-				FCsvProfiler::RecordCustomStat(StatNameRawPing, CSV_CATEGORY_INDEX(Networking), RawPingValueInMS, ECsvCustomStatOp::Set);
+				GetMetrics()->SetInt(UE::Net::Metric::RawPing, RawPingValueInMS);
 			}
 
 			GetMetrics()->SetInt(UE::Net::Metric::InPacketsClientAvg, ClientsInPacketsThisFrameAvg);
 			GetMetrics()->SetInt(UE::Net::Metric::InPacketsClientMax, ClientsInPacketsThisFrameMax);
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientAvg, ClientsOutPacketsThisFrameAvg);
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientMax, ClientsOutPacketsThisFrameMax);
-#else // #if CSV_PROFILER_STATS
-			// Reset the per-frame stats here
-			for (UNetConnection* Client : ClientConnections)
-			{
-				if (Client)
-				{
-					Client->InPacketsThisFrame = 0;
-					Client->OutPacketsThisFrame = 0;
-				}
-			}
-#endif // #else CSV_PROFILER_STATS
+#endif  //#if CSV_PROFILER_STATS
 		}
 	} // bCollectNetStats ||(USE_SERVER_PERF_COUNTERS) || STATS
+
+}
+
+
+void UNetDriver::ResetNetConnectionStats()
+{
+	if (ServerConnection)
+	{
+		ServerConnection->InPacketsThisFrame = 0;
+		ServerConnection->OutPacketsThisFrame = 0;
+	}
 	else
 	{
 		for (UNetConnection* Client : ClientConnections)
