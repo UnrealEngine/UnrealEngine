@@ -379,7 +379,16 @@ FWorldPartitionActorDesc* UActorDescContainerInstance::GetActorDescChecked(const
 
 void UActorDescContainerInstance::SetContainerPackage(FName InContainerPackageName)
 {
-	InstancingContext.Reset();
+	if (GetInstancingContext())
+	{
+		InstancingContext.Reset();
+
+		// Now that the world is no longer instanced, we need to register the delegates we previously skipped in RegisterDelegates.
+		if (bRegisteredDelegates)
+		{
+			Container->OnActorDescAddedEvent.AddUObject(this, &UActorDescContainerInstance::OnActorDescAdded);
+		}
+	}
 
 	UActorDescContainerSubsystem::GetChecked().SetContainerPackage(Container, InContainerPackageName);
 }
