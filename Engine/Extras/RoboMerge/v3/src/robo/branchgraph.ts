@@ -239,6 +239,7 @@ if (botname === '__TEST__') {
 			defaultFlow: options.defaultFlow || [],
 			macros: options.macros,
 			blockAssetTargets: new Set<string>(),
+			graphFilteredTargets: new Set<string>(),
 			enabled: !options.disabled,
 			allowDeadend: !options.disallowDeadend,
 			changelistParser: BranchGraph._getConfig(options.changelistParser, this.config.changelistParser) || null,
@@ -288,6 +289,17 @@ if (botname === '__TEST__') {
 					throw new Error(`Block asset flow '${flow}' not in flowsTo list`)
 				}
 				branch.blockAssetTargets.add(flowUpper)
+			}
+		}
+
+		if (options.graphFilteredEdges) {
+			for (const filtered of options.graphFilteredEdges) {
+				const flowUpper = filtered.toUpperCase()
+				if (branch.flowsTo.indexOf(flowUpper) === -1) {
+					throw new Error(`Graph filtered edge '${filtered}' not in flowsTo list`)
+				}
+				branch.graphFilteredTargets.add(flowUpper)
+
 			}
 		}
 

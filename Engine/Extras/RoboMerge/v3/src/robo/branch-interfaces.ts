@@ -103,6 +103,7 @@ export type EditableBranch = BranchBase & {
 	enabled: boolean
 	visibility: string[] | string
 	blockAssetTargets: Set<string>
+	graphFilteredTargets: Set<string>
 	allowDeadend: boolean
 
 	edgeProperties: Map<string, EdgeOptions>

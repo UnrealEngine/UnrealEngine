@@ -6,6 +6,7 @@ class Info {
         this.tooltip = tooltip;
         this.name = name;
         this.sources = sources;
+        this.filteredEdges = new Set();
         this.forcedEdges = new Set();
         this.defaultDests = new Set();
         this.blockAssetDests = new Set();
@@ -14,6 +15,7 @@ class Info {
     update(branch, getId) {
         const edgeId = (alias) => branch.def.name + '->' + getId(alias);
         // shuld really do the same for default and block assets
+        this.filteredEdges = new Set([...this.filteredEdges, ...branch.def.graphFilteredTargets.map(edgeId)]);
         this.forcedEdges = new Set([...this.forcedEdges, ...branch.def.forceFlowTo.map(edgeId)]);
         this.defaultDests = new Set([...this.defaultDests, ...branch.def.defaultFlow.map(edgeId)]);
         this.blockAssetDests = new Set([...this.blockAssetDests, ...branch.def.blockAssetTargets.map(edgeId)]);
@@ -196,6 +198,10 @@ class Graph {
         const hasEdge = (edges, target) => edges.has(srcBranchStatus.def.name + '->' + target.id);
         const isForced = hasEdge(srcInfo.forcedEdges, dstInfo);
         if (!isForced && this.options.showOnlyForced) {
+            return;
+        }
+        const isFiltered = hasEdge(srcInfo.filteredEdges, dstInfo);
+        if (isFiltered && !this.options.showFiltered) {
             return;
         }
         const isGated = new Map(srcBranchStatus.def.edgeProperties).get(dst).lastGoodCLPath

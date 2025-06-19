@@ -115,6 +115,7 @@ const nodeOptionFieldsPrototype = {
 	forceAll: false,
 	visibility: '' as string[] | string,
 	blockAssetFlow: [''],
+	graphFilteredEdges: [''],
 	disallowDeadend: false,
 
 	streamServer: undefined as string | undefined,

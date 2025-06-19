@@ -34,6 +34,9 @@ function controlPanelChanged()
     const hideDisconnected = document.getElementById('hideDisconnected');
 	options.hideDisconnected = hideDisconnected.checked;
 
+    const showFiltered = document.getElementById('showFiltered');
+    options.showFiltered = showFiltered.checked;
+
     const noGroups = document.getElementById('noGroups');
     options.noGroups = noGroups.checked;
 
@@ -66,6 +69,10 @@ function populateControlPanel(bots, allBots)
 	hideDisconnected.checked = option.hideDisconnected;
 	hideDisconnected.addEventListener('change', controlPanelChanged);
 
+    let showFiltered = document.getElementById('showFiltered');
+	showFiltered.checked = option.showFiltered;
+	showFiltered.addEventListener('change', controlPanelChanged);
+
     let noGroups = document.getElementById('noGroups');
 	noGroups.checked = option.noGroups;
 	noGroups.addEventListener('change', controlPanelChanged);
@@ -92,6 +99,12 @@ function createUrlFromParameters(reload)
 	if (hideDisconnected.checked)
     {
         args.push("hideDisconnected");
+    }
+
+    const showFiltered = document.getElementById('showFiltered');
+    if (showFiltered.checked)
+    {
+        args.push("showFiltered");
     }
 
     const noGroups = document.getElementById('noGroups');
