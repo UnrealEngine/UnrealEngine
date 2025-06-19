@@ -88,9 +88,7 @@ function makeClLink(cl, swarmURL, alias) {
 	if (swarmURL) {
 		return `<a href="${swarmURL}/changes/${cl}" target="_blank">${alias || cl}</a>`
 	}
-	else {
-		return `${alias || cl}`
-	}
+	return `<span>${alias || cl}</span>`
 }
 
 function makeSwarmFileLink(depotPath, swarmURL, alias) {
