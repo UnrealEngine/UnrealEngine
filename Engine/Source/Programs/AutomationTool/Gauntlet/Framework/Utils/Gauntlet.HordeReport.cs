@@ -555,6 +555,7 @@ namespace Gauntlet
 			public class TestResult
 			{
 				public string Name { get; set; }
+				public List<string> Tags { get; set; }
 				public string TestUID { get; set; }
 				public string Suite { get; set; }
 				public TestStateType State { get; set; }
@@ -567,9 +568,10 @@ namespace Gauntlet
 				// not part of json output
 				public List<TestEvent> Events;
 				public SortedSet<string> ErrorHashes;
-				public TestResult(string InName, string InSuite, TestStateType InState, List<string> InDevices, string InDateTime)
+				public TestResult(string InName, List<string> InTags, string InSuite, TestStateType InState, List<string> InDevices, string InDateTime)
 				{
 					Name = InName;
+					Tags = InTags;
 					TestUID = GenerateHash(Name);
 					Suite = InSuite;
 					State = InState;
@@ -632,9 +634,9 @@ namespace Gauntlet
 					Tests = new Dictionary<string, TestResult>();
 					TestResultsTestDataUID = Guid.NewGuid().ToString();
 				}
-				public TestResult NewTestResult(string InName, string InSuite, TestStateType InState, List<string> InDevices, string InDateTime)
+				public TestResult NewTestResult(string InName, List<string> InTags, string InSuite, TestStateType InState, List<string> InDevices, string InDateTime)
 				{
-					TestResult NewItem = new TestResult(InName, InSuite, InState, InDevices, InDateTime);
+					TestResult NewItem = new TestResult(InName, InTags, InSuite, InState, InDevices, InDateTime);
 					Tests[NewItem.TestUID] = NewItem;
 					return NewItem;
 				}
@@ -811,9 +813,9 @@ namespace Gauntlet
 			/// <param name="InSuite"></param>
 			/// <param name="InDevices"></param>
 			/// <param name="InDateTime"></param>
-			public void SetTest(string InName, string InSuite, List<string> InDevices, string InDateTime = null)
+			public void SetTest(string InName, List<string> InTags, string InSuite, List<string> InDevices, string InDateTime = null)
 			{
-				TestResult Test = TestSessionInfo.NewTestResult(InName, InSuite, TestStateType.Unknown, InDevices, InDateTime);
+				TestResult Test = TestSessionInfo.NewTestResult(InName, InTags, InSuite, TestStateType.Unknown, InDevices, InDateTime);
 				CurrentTestUID = Test.TestUID;
 				// Index the test result data.
 				TestResults[Test.TestUID] = new TestResultData(Test);
@@ -959,7 +961,7 @@ namespace Gauntlet
 							// Special case: when UE Test DateTime is set this way, it means the value was 0 or null before getting converted to json.
 							TestDateTime = null;
 						}
-						OutTestPassResults.SetTest(InTestResult.FullTestPath, InSuite, InTestResult.DeviceInstance, InTestResult.DateTime);
+						OutTestPassResults.SetTest(InTestResult.FullTestPath, InTestResult.Tags, InSuite, InTestResult.DeviceInstance, InTestResult.DateTime);
 						foreach (UnrealAutomationEntry InTestEntry in InTestResult.Entries)
 						{
 							string Tag = "entry";
@@ -2255,6 +2257,10 @@ namespace Gauntlet
 					foreach (UnrealAutomatedTestResult InTestResult in InTestPassResults.Tests)
 					{
 						TestPhase Phase = AddPhase(InTestResult.FullTestPath);
+						if (InTestResult.Tags.Count > 0)
+						{
+							Phase.AddTags(InTestResult.Tags);
+						}
 						Phase.deviceKeys = InTestResult.DeviceInstance.ToHashSet();
 						string TestDateTime = InTestResult.DateTime;
 						DateTime PhaseTime = ConvertUETimeStringToDateTime(TestDateTime);

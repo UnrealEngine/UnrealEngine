@@ -235,6 +235,7 @@ namespace Gauntlet
 					// look for -clientexeccmds=, -editorexeccmds= etc, these are separate from clientargs for sanity
 					string ExecCmds = Globals.Params.ParseValue("ExecCmds", "");
 					string RoleExecCmds= Globals.Params.ParseValue(Type.ToString() + "ExecCmds", "");
+					string TagFilter = Globals.Params.ParseValue("TagFilter", "");
 					if (!string.IsNullOrEmpty(ExecCmds))
 					{
 						Role.ExtraArgs += string.Format(" -ExecCmds=\"{0}\"", ExecCmds);
@@ -243,6 +244,11 @@ namespace Gauntlet
 					if (!string.IsNullOrEmpty(RoleExecCmds))
 					{
 						Role.ExtraArgs += string.Format(" -ExecCmds=\"{0}\"", RoleExecCmds);
+					}
+
+					if (!string.IsNullOrEmpty(TagFilter))
+					{
+						Role.ExtraArgs += string.Format(" -ExecCmds=\"Automation SetTagFilter {0}\"", TagFilter);
 					}
 
 					bool UsesEditor = EditorForAllRoles || Globals.Params.ParseParam("Editor" + Type.ToString());

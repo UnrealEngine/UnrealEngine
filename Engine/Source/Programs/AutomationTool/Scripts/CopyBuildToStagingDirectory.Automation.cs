@@ -1589,6 +1589,12 @@ namespace AutomationScripts
 
 					StageConfigFiles(SC, DirectoryReference.Combine(SC.ProjectRoot, "Config"), null);
 
+					if (!SC.StageTargetConfigurations.Any(Config => Config == UnrealTargetConfiguration.Shipping))
+					{
+						StageTagConfigFiles(SC, "Engine", SC.ProjectRoot.FullName);
+						StageTagConfigFiles(SC, "Engine", SC.EngineRoot.FullName);
+					}
+
 					bool bStageVerseSourceFiles = false;
 					if (SC.DedicatedServer)
 					{
@@ -2151,6 +2157,43 @@ namespace AutomationScripts
 				Params.FinalizeDeploymentContextCallback(Params, SC);
 			}
 
+		}
+
+		static void StageTagConfigFiles(DeploymentContext SC, string StagedBaseFolder, string BasePath)
+		{
+			List<string> AllRestrictedFolderNames = RestrictedFolder.GetNames().ToList();
+			AllRestrictedFolderNames.AddRange(new List<string>() { "Platforms", SC.StageTargetPlatform.ToString() });
+
+			List<string> AllPaths = new List<string>() { BasePath };
+
+			GetPossibleRestrictedPaths(BasePath, AllRestrictedFolderNames, AllPaths);
+
+			string TagsSettingsDirPath;
+			foreach (var Dir in AllPaths)
+			{
+				TagsSettingsDirPath = Path.Combine(Dir, "Config", "Tests");
+				if (DirectoryExists(TagsSettingsDirPath))
+				{
+					string Allowed = Path.Combine(Path.GetRelativePath(new DirectoryReference(BasePath).ParentDirectory.FullName, TagsSettingsDirPath), "Tags.ini");
+					ConsoleUtils.WriteWarning("Allowing test tags config from restricted path " + Allowed);
+					SC.ConfigFilesAllowList.Add(new StagedFileReference(Allowed));
+					StageConfigFiles(SC, new DirectoryReference(TagsSettingsDirPath), null);
+				}
+			}
+		}
+
+		static void GetPossibleRestrictedPaths(string BasePath, List<string> RestrictedFolderNames, List<string> OutRestrictedFolders)
+		{
+			string PotentialPath;
+			foreach (string RestrictedFolderName in RestrictedFolderNames)
+			{
+				PotentialPath = Path.Combine(BasePath, RestrictedFolderName);
+				if (DirectoryExists(PotentialPath))
+				{
+					OutRestrictedFolders.Add(PotentialPath);
+					GetPossibleRestrictedPaths(PotentialPath, RestrictedFolderNames, OutRestrictedFolders);
+				}
+			}
 		}
 
 		/// <summary>
