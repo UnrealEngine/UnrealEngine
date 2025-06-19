@@ -208,6 +208,15 @@ public:
 	 */
 	static GEOMETRYCORE_API void VertexSpanToEdgeSpan(const FDynamicMesh3* Mesh, const TArray<int>& VertexSpan, TArray<int>& OutEdgeSpan);
 
+	/**
+	 * Split a single EdgeSpan into multiple subspans based on an edge angle threshold. Subspans are copied out, the original span is not modified.
+	 * @param AngleThresholdDeg max angle between adjacant edges to mark a vertex as a "corner" (in degrees). Angle is measured between edge vectors extending from their
+	 *							common vertex, so a value of 180 means all vertices would be labelled as corners.
+	 * @param MinSpanSize minimum number of edges necessary for a subspan, regardless of angles between edges. Subspans that would be too small are merged to adjacent subspans.
+	 * @param OutSpan output subspans
+	 */
+	GEOMETRYCORE_API void GetSubspansByAngle(double AngleThresholdDeg, int32 MinSpanSize, TArray<FEdgeSpan>& OutSpans) const;
+
 };
 
 

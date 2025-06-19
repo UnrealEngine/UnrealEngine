@@ -279,3 +279,141 @@ void FEdgeSpan::VertexSpanToEdgeSpan(const FDynamicMesh3* Mesh, const TArray<int
 		OutEdgeSpan[i] = Mesh->FindEdge(v0, v1);
 	}
 }
+
+
+void FEdgeSpan::GetSubspansByAngle(double AngleThresholdDeg, int32 MinSpanSize, TArray<FEdgeSpan>& OutSpans) const
+{
+	auto IsEdgeAngleSharp = [this](int32 SharedVid, const FIndex2i& AttachedEids, double DotThreshold) -> bool
+	{
+		if (!ensure(Mesh && Mesh->IsEdge(AttachedEids.A) && Mesh->IsEdge(AttachedEids.B)))
+		{
+			return false;
+		}
+
+		// Gets vector pointing from the Vid along the edge.
+		auto GetEdgeUnitVector = [this, SharedVid](int32 Eid, FVector3d& VectorOut)->bool
+		{
+			FIndex2i EdgeVids = Mesh->GetEdgeV(Eid);
+			// Make sure that the Vid is at EdgeVids.A
+			if (EdgeVids.B == SharedVid)
+			{
+				Swap(EdgeVids.A, EdgeVids.B);
+			}
+			VectorOut = Mesh->GetVertex(EdgeVids.B) - Mesh->GetVertex(EdgeVids.A);
+			return VectorOut.Normalize(KINDA_SMALL_NUMBER);
+		};
+
+		FVector Edge1, Edge2;
+		if (!GetEdgeUnitVector(AttachedEids.A, Edge1) || !GetEdgeUnitVector(AttachedEids.B, Edge2))
+		{
+			// If either edge was degenerate, we don't want to consider the angle "sharp"
+			return false;
+		}
+
+		return Edge1.Dot(Edge2) >= DotThreshold;
+	};
+
+	const double CosAngleThresholdDeg = FMath::Cos(FMath::DegreesToRadians(AngleThresholdDeg));
+
+	// First just identify corners
+
+	TArray<int32> SpanCorners;		// These are indices of Vertices, not vertex indices
+	for (int32 SpanVertexIndex = 1; SpanVertexIndex < Vertices.Num() - 1; ++SpanVertexIndex)
+	{
+		const int32 PreviousEdgeID = Edges[SpanVertexIndex - 1];
+		const int32 VertexID = Vertices[SpanVertexIndex];
+		check(SpanVertexIndex < Edges.Num());
+		const int32 NextEdgeID = Edges[SpanVertexIndex];
+
+		const bool bIsSharp = IsEdgeAngleSharp(VertexID, FIndex2i{ PreviousEdgeID, NextEdgeID }, CosAngleThresholdDeg);
+
+		if (bIsSharp)
+		{
+			SpanCorners.Add(SpanVertexIndex);
+		}
+	}
+
+	// Filter corners too close together
+
+	if (SpanCorners.Num() > 1)
+	{
+		TArray<int32> FilteredSpanCorners;
+		FilteredSpanCorners.Add(SpanCorners[0]);
+
+		for (int32 CornerIndex = 1; CornerIndex < SpanCorners.Num(); ++CornerIndex)
+		{
+			int32 Distance = SpanCorners[CornerIndex] - FilteredSpanCorners.Last();
+			Distance = FMath::Min(Distance, Vertices.Num() - Distance);	 // check wraparound distance as well	
+
+			if (Distance >= MinSpanSize)
+			{
+				FilteredSpanCorners.Add(SpanCorners[CornerIndex]);
+			}
+		}
+
+		SpanCorners = MoveTemp(FilteredSpanCorners);
+	}
+
+	// Now assemble output spans
+
+	if (SpanCorners.Num() == 0)
+	{
+		OutSpans.Add(*this);
+		return;
+	}
+
+	int32 NewSpanStart = 0;
+	for (int32 NewSpanEnd : SpanCorners)
+	{
+		TArray<int32> NewSpanVertices;
+		TArray<int32> NewSpanEdges;
+
+		for (int32 NewSpanVertexIndex = NewSpanStart; NewSpanVertexIndex < NewSpanEnd; ++NewSpanVertexIndex)
+		{
+			NewSpanVertices.Add(Vertices[NewSpanVertexIndex]);
+			ensure(NewSpanVertexIndex < Edges.Num());
+			NewSpanEdges.Add(Edges[NewSpanVertexIndex]);
+		}
+		NewSpanVertices.Add(Vertices[NewSpanEnd]);		// final vertex in this span
+
+		if (ensure(NewSpanVertices.Num() > 0))
+		{
+			OutSpans.Add(FEdgeSpan(Mesh, NewSpanVertices, NewSpanEdges));
+		}
+		NewSpanStart = NewSpanEnd;
+	}
+
+	// Final span: prepend it to the first one if they are connected and there is no corner between them
+
+	TArray<int32> FinalSpanVertices;
+	TArray<int32> FinalSpanEdges;
+	for (int32 FinalSpanVertexIndex = NewSpanStart; FinalSpanVertexIndex < Vertices.Num(); ++FinalSpanVertexIndex)
+	{
+		FinalSpanVertices.Add(Vertices[FinalSpanVertexIndex]);
+		if (FinalSpanVertexIndex < Edges.Num())
+		{
+			FinalSpanEdges.Add(Edges[FinalSpanVertexIndex]);
+		}
+	}
+
+	const bool bSpanIsLoop = (IndexUtil::FindSharedEdgeVertex(Mesh->GetEdgeV(Edges[0]), Mesh->GetEdgeV(Edges.Last())) != IndexConstants::InvalidID);
+	const bool bSharpCorner = IsEdgeAngleSharp(Vertices[0], FIndex2i{ Edges[0], Edges.Last() }, CosAngleThresholdDeg);
+	const bool bShouldPrepend = bSpanIsLoop && !bSharpCorner && (OutSpans.Num() > 0);
+
+	if (bShouldPrepend)
+	{
+		if (ensure(FinalSpanVertices.Last() == OutSpans[0].Vertices[0]))
+		{
+			FinalSpanVertices.Pop();
+		}
+
+		OutSpans[0].Vertices.Insert(FinalSpanVertices, 0);
+		OutSpans[0].Edges.Insert(FinalSpanEdges, 0);
+	}
+	else
+	{
+		// Don't add to the first span, create a new final output span
+		OutSpans.Add(FEdgeSpan(Mesh, FinalSpanVertices, FinalSpanEdges));
+	}
+}
+
