@@ -564,6 +564,21 @@ protected:
 	// @param OutAlignRot the rotation to align this element in local space, should be prepended to the local-to-world transform.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetViewAlignRot(const FVector& InViewLocation, const FVector& InViewDirection, const FVector& InViewUp, bool bInPerspectiveView, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter, FQuat& OutAlignRot) const;
 
+	// Get mesh render state material attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetMaterial();
+
+	// Get mesh render state hover material attribute's value.
+	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetHoverMaterial();
+
+	// Get mesh render state interact material attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetInteractMaterial();
+
+	// Get mesh render state Select material attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetSelectMaterial();
+
+	// Get mesh render state Subdue material attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetSubdueMaterial();
+
 	// Update render state during render traversal, determines the current render state for this element 
 	// @param RenderAPI - tools render context
 	// @param InLocalCenter - local element center position

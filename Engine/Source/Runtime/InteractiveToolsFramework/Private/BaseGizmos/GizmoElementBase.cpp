@@ -622,6 +622,11 @@ const UMaterialInterface* UGizmoElementBase::GetMaterial() const
 	return MeshRenderAttributes.Material.GetMaterial();
 }
 
+UMaterialInterface* UGizmoElementBase::GetMaterial()
+{
+	return MeshRenderAttributes.Material.GetMaterial();
+}
+
 bool UGizmoElementBase::DoesMaterialOverrideChildState() const
 {
 	return MeshRenderAttributes.Material.bOverridesChildState;
@@ -638,6 +643,11 @@ void UGizmoElementBase::SetHoverMaterial(TWeakObjectPtr<UMaterialInterface> InMa
 }
 
 const UMaterialInterface* UGizmoElementBase::GetHoverMaterial() const
+{
+	return MeshRenderAttributes.HoverMaterial.GetMaterial();
+}
+
+UMaterialInterface* UGizmoElementBase::GetHoverMaterial()
 {
 	return MeshRenderAttributes.HoverMaterial.GetMaterial();
 }
@@ -662,6 +672,11 @@ const UMaterialInterface* UGizmoElementBase::GetInteractMaterial() const
 	return MeshRenderAttributes.InteractMaterial.GetMaterial();
 }
 
+UMaterialInterface* UGizmoElementBase::GetInteractMaterial()
+{
+	return MeshRenderAttributes.InteractMaterial.GetMaterial();
+}
+
 bool UGizmoElementBase::DoesInteractMaterialOverrideChildState() const
 {
 	return MeshRenderAttributes.InteractMaterial.bOverridesChildState;
@@ -682,6 +697,11 @@ const UMaterialInterface* UGizmoElementBase::GetSelectMaterial() const
 	return MeshRenderAttributes.SelectMaterial.GetMaterial();
 }
 
+UMaterialInterface* UGizmoElementBase::GetSelectMaterial()
+{
+	return MeshRenderAttributes.SelectMaterial.GetMaterial();
+}
+
 bool UGizmoElementBase::DoesSelectMaterialOverrideChildState() const
 {
 	return MeshRenderAttributes.SelectMaterial.bOverridesChildState;
@@ -698,6 +718,11 @@ void UGizmoElementBase::SetSubdueMaterial(TWeakObjectPtr<UMaterialInterface> InS
 }
 
 const UMaterialInterface* UGizmoElementBase::GetSubdueMaterial() const
+{
+	return MeshRenderAttributes.SubdueMaterial.GetMaterial();
+}
+
+UMaterialInterface* UGizmoElementBase::GetSubdueMaterial()
 {
 	return MeshRenderAttributes.SubdueMaterial.GetMaterial();
 }
