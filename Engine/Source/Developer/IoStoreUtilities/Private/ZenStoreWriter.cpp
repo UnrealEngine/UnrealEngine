@@ -496,7 +496,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 #if UE_WITH_ZEN
 		const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
 		IsRunningLocally = ZenServiceInstance.IsServiceRunningLocally();
-		ServiceHostName = ZenServiceInstance.GetEndpoint().GetHostName();
+		ServiceHostName = ZenServiceInstance.GetEndpoint().GetName();
 		ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
 #endif
 
