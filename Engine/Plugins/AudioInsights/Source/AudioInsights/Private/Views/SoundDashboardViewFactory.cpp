@@ -2777,7 +2777,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Plots"), "SmallButtonText")
+					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllPlotsButtonText", "Clear All Plots"), "SmallButtonText")
 				]
 			];
 	}
