@@ -332,6 +332,11 @@ static IOSAppDelegate* CachedDelegate = nil;
 
     FTaskTagScope Scope(ETaskTag::EGameThread);
 
+	while(self.bIsSuspended || [UIApplication sharedApplication].applicationState != UIApplicationStateActive)
+	{
+		usleep(100);
+	}
+	
 	FAppEntry::Init();
 
 	// check for update on app store if cvar is enabled
