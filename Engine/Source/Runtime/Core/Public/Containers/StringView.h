@@ -53,6 +53,14 @@ namespace UE::Core::Private
 	}
 } // UE::Core::Private
 
+template <typename CharPtrOrRangeType>
+	requires (!std::is_pointer_v<CharPtrOrRangeType> || TIsCharType_V<std::remove_pointer_t<CharPtrOrRangeType>>)
+[[nodiscard]] constexpr inline auto MakeStringView(const CharPtrOrRangeType& CharPtrOrRange UE_LIFETIMEBOUND) -> decltype(TStringView(CharPtrOrRange));
+
+template <UE::CCharType CharType>
+[[nodiscard]] constexpr inline auto MakeStringView(const CharType* CharPtr UE_LIFETIMEBOUND, int32 Size) -> decltype(TStringView(CharPtr, Size));
+
+
 /**
  * A string view is a non-owning view of a range of characters.
  *
