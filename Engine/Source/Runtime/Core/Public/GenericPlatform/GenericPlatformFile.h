@@ -254,7 +254,7 @@ struct FFileJournalFileHandle
 {
 	bool operator==(const FFileJournalFileHandle& Other) const;
 	bool operator!=(const FFileJournalFileHandle& Other) const;
-	FString ToString();
+	CORE_API FString ToString();
 
 	uint8 Bytes[20];
 };
