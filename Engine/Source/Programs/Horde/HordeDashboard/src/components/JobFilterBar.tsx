@@ -1,40 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable } from "mobx";
-import { DefaultButton, Dropdown, IContextualMenuItem, IContextualMenuProps, Label, Stack } from "@fluentui/react";
-import React, { useEffect, useState } from "react";
+import { Checkbox, ContextualMenuItemType, DefaultButton, Dropdown, IContextualMenuItem, IContextualMenuProps, Label, Stack, Text, TextField } from "@fluentui/react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { useBackend } from "../backend";
 import { GetJobsTabResponse, TabType, GetTemplateRefResponse, StreamData } from "../backend/Api";
-import { FilterStatus } from "../backend/JobHandler";
+import { FilterStatus, JobHandler } from "../backend/JobHandler";
 import templateCache from '../backend/TemplateCache';
 import { getHordeStyling } from "../styles/Styles";
+import { observer } from "mobx-react-lite";
+import dashboard from "horde/backend/Dashboard";
 
 // todo, store filter for streamId so same when return
 // todo, put on a timeout so can capture a number of changes before update
 
-const dropDownStyle: any = () => {
-
+const statusItems = ["Running", "Complete", "Succeeded", "Failed", "Waiting", "Cancelled"].map(status => {
    return {
-      dropdown: {},
-      callout: {
-         selectors: {
-            ".ms-Callout-main": {
-               padding: "4px 4px 12px 12px",
-               overflow: "hidden"
-            }
-         }
-      },
-      dropdownItemHeader: { fontSize: 12 },
-      dropdownOptionText: { fontSize: 12 },
-      dropdownItem: {
-         minHeight: 28, lineHeight: 28
-      },
-      dropdownItemSelected: {
-         minHeight: 28, lineHeight: 28, backgroundColor: "inherit"
-      }
-   }
-}
-
+      key: status,
+      text: status,
+      status: status
+   };
+});
 
 export class JobFilter {
 
@@ -91,20 +77,42 @@ export class JobFilter {
       }
    }
 
+   setMinCL(value: number) {
+      if(value !== this.minCL){
+         this.setUpdated();
+      }
+
+      this.minCL = value;
+   }
+
+   setMaxCL(value: number) {
+      if(value !== this.maxCL){
+         this.setUpdated();
+      }
+
+      this.maxCL = value;
+   }
+
    @observable
    updated: number = 0;
 
    templates?: GetTemplateRefResponse[];
    status?: FilterStatus[];
+   minCL: number;
+   maxCL: number;
 }
 
 export const jobFilter = new JobFilter();
 
-const TemplateSelector: React.FC<{ stream: StreamData, templates: GetTemplateRefResponse[], selected: GetTemplateRefResponse | undefined, setSelectedTemplate: (template: GetTemplateRefResponse | undefined) => void }> = ({ stream, templates, selected, setSelectedTemplate }) => {
+const TemplateSelector: React.FC<{ stream: StreamData, templates: GetTemplateRefResponse[] }> = observer(({ stream, templates }) => {
+   const [selectedTemplates, setSelectedTemplates] = useState<Set<GetTemplateRefResponse>>(new Set());
 
-   let templateOptions: IContextualMenuItem[] = [];
+   useEffect(() => {
+      jobFilter.set(Array.from(selectedTemplates), jobFilter.status);
+   }, [selectedTemplates]);
 
-   const sorted = new Map<string, GetTemplateRefResponse[]>();
+   const templateOptions: IContextualMenuItem[] = [];
+   const grouped = new Map<string, GetTemplateRefResponse[]>();
 
    templates.forEach(t => {
 
@@ -118,31 +126,109 @@ const TemplateSelector: React.FC<{ stream: StreamData, templates: GetTemplateRef
             return;
          }
 
-         if (!sorted.has(jtab.title)) {
-            sorted.set(jtab.title, []);
+         if (!grouped.has(jtab.title)) {
+            grouped.set(jtab.title, []);
          }
 
-         sorted.get(jtab.title)!.push(t);
+         grouped.get(jtab.title)!.push(t);
 
       })
    })
 
-   Array.from(sorted.keys()).sort((a, b) => a < b ? -1 : 1).forEach(cat => {
+   Array.from(grouped.keys()).sort((a, b) => a < b ? -1 : 1).forEach(cat => {
 
-      const templates = sorted.get(cat);
-      if (!templates?.length) {
+      const catTemplates = grouped.get(cat);
+      if (!catTemplates?.length) {
          return;
       }
 
-      const subItems = templates.sort((a, b) => a.name < b.name ? -1 : 1).map(t => {
-         return { key: t.id, text: t.name, onClick: () => { setSelectedTemplate(t) } };
+      const subItems: IContextualMenuItem[] = catTemplates.sort((a, b) => a.name < b.name ? -1 : 1).map(t => {
+
+         return {
+            itemType: ContextualMenuItemType.Normal,
+            key: t.id,
+            text: t.name,
+            data: t,
+            onRender: () => {
+               return <Stack horizontal verticalFill verticalAlign="center" style={{ padding: "4px 12px 4px 12px", cursor: "pointer" }} onClick={(ev) => {
+                  ev?.preventDefault();
+                  ev?.stopPropagation();
+
+                  const newTemplates = new Set(selectedTemplates);
+                  newTemplates.has(t) ? newTemplates.delete(t) : newTemplates.add(t);
+
+                  setSelectedTemplates(newTemplates);
+               }} >
+                  <Checkbox checked={selectedTemplates.has(t)} />
+                  <Text>{t.name}</Text></Stack>
+            }
+         };
       })
 
-      templateOptions.push({ key: `${cat}_category`, text: cat, subMenuProps: { items: subItems } });
+      const isSelected = (ct: GetTemplateRefResponse) => selectedTemplates.has(ct);
+      let allCatTemplatesSelected: boolean = catTemplates.every(isSelected);
+      let someCatTemplatesSelected: boolean = catTemplates.some(isSelected) && !allCatTemplatesSelected;
+
+      if (catTemplates?.length > 1) {
+         subItems.unshift({
+            key: `select_all_${cat}`,
+            onRender: () => {
+               return <Stack horizontal verticalFill verticalAlign="center" style={{ padding: "4px 12px 4px 12px", cursor: "pointer" }} onClick={(ev) => { 
+                  ev?.stopPropagation();
+                  ev?.preventDefault();
+      
+                  allCatTemplatesSelected = !allCatTemplatesSelected;
+                  
+                  const newTemplates = new Set(selectedTemplates);
+
+                  if (allCatTemplatesSelected) {
+                     catTemplates.forEach( ct => 
+                        newTemplates.add(ct)
+                     )
+                  }
+                  else {
+                     catTemplates.forEach( ct => 
+                        newTemplates.delete(ct)
+                     )
+                  }
+
+                  setSelectedTemplates(newTemplates);        
+                  return false;
+               }} >
+               <Checkbox indeterminate={someCatTemplatesSelected} checked={allCatTemplatesSelected} />
+               <Text style={{ color: dashboard.darktheme ? "#ABABAB" : "#575757" }}>Select All</Text></Stack>
+            }
+         });
+      }
+
+      templateOptions.push({ 
+         key: `${cat}_category`,
+         text: cat,
+         iconProps: { iconName: allCatTemplatesSelected ? 'Tick' : someCatTemplatesSelected ? 'Form' : '', style: { fontSize: '14px' } },
+         subMenuProps: { items: subItems }
+      });
 
    })
 
-   templateOptions.push({ key: `show_all_templates`, text: "All Templates", onClick: (ev) => { ev?.stopPropagation(); ev?.preventDefault(); setSelectedTemplate(undefined) } });
+   let allTemplatesSelected: boolean = selectedTemplates.size === templates.length;
+   let someTemplatesSelected: boolean = selectedTemplates.size > 0 && !allTemplatesSelected;
+
+   templateOptions.unshift({
+      key: `select_all_templates`,
+      onRender: () => {
+         return <Stack horizontal verticalFill verticalAlign="center" style={{ padding: "4px 12px 4px 7px", cursor: "pointer" }} onClick={(ev) => { 
+            ev?.stopPropagation();
+            ev?.preventDefault();
+
+            allTemplatesSelected = !allTemplatesSelected;
+            
+            setSelectedTemplates(allTemplatesSelected ? new Set(templates) : new Set());
+            return false;
+         }} >
+         <Checkbox indeterminate={someTemplatesSelected} checked={allTemplatesSelected} />
+         <Text style={{ padding: "6px 2px"}}>Select All</Text></Stack>
+      }
+   });
 
    const templateMenuProps: IContextualMenuProps = {
       shouldFocusOnMount: true,
@@ -150,96 +236,169 @@ const TemplateSelector: React.FC<{ stream: StreamData, templates: GetTemplateRef
       items: templateOptions,
    };
 
-   return <Stack style={{ paddingTop: 4 }}>
-      <Label>Template</Label>
-      <DefaultButton style={{ width: 352, textAlign: "left", height: 30 }} menuProps={templateMenuProps} text={selected?.name ?? "All"} />
+   let templateText = "None Selected";
+   if (selectedTemplates.size) {
+      templateText = Array.from(selectedTemplates).map(t => t.name).join(", ");
+      if (templateText.length > 84) {
+         templateText = templateText.slice(0, 84);
+         templateText += "...";
+      }
+   }
+
+   return <Stack>
+      <Label>{selectedTemplates.size > 1 ? "Templates" : "Template"}</Label>
+      <DefaultButton style={{ width: 352, textAlign: "left" }} menuProps={templateMenuProps} text={templateText} />
    </Stack>
 
+})
+
+const StatusSelector: React.FC = () => {
+   const [selectedStatuses, setSelectedStatuses] = useState<Set<string>>(new Set());
+
+   useEffect(() => {
+      jobFilter.set(jobFilter.templates, Array.from(selectedStatuses) as FilterStatus[]);
+   }, [selectedStatuses])
+
+   let statusOptions: IContextualMenuItem[] = [];
+
+   let allStatusesSelected: boolean = selectedStatuses.size === statusItems.length;
+   let someStatusesSelected: boolean = selectedStatuses.size > 0 && !allStatusesSelected;
+
+   const statuses = statusItems.map(s => s.text);
+
+   statusOptions.push({
+      itemType: ContextualMenuItemType.Normal,
+      key: `select_all_statuses`,
+      onRender: () => {
+         return (
+            <Stack horizontal verticalFill verticalAlign="center" style={{ padding: "8px 12px 8px 12px", cursor: "pointer" }} onClick={(ev) => {
+               ev?.preventDefault();
+               ev?.stopPropagation();
+
+               allStatusesSelected = !allStatusesSelected;
+
+               setSelectedStatuses(allStatusesSelected ? new Set(statuses) : new Set());
+            }} >
+               <Checkbox indeterminate={someStatusesSelected} checked={allStatusesSelected} />
+               <Text>Select All</Text>
+            </Stack>
+         )
+      }
+      
+   });
+
+   statuses.forEach((status) => {
+      statusOptions.push({ 
+         itemType: ContextualMenuItemType.Normal,
+         key: `${status}_key`,
+         onRender: () => {
+            return (
+               <Stack horizontal verticalFill verticalAlign="center" style={{ padding: "8px 12px 8px 12px", cursor: "pointer" }} onClick={(ev) => {
+                  ev?.preventDefault();
+                  ev?.stopPropagation();
+
+                  const newStatuses = new Set(selectedStatuses);
+
+                  if (newStatuses.has(status)) {
+                     newStatuses.delete(status);
+                  } else {
+                     newStatuses.add(status);
+                  }
+
+                  setSelectedStatuses(newStatuses);
+               }} >
+                  <Checkbox checked={selectedStatuses.has(status)} />
+                  <Text>{status}</Text>
+               </Stack>
+            ) 
+         }
+      });
+   })
+
+   const statusMenuProps: IContextualMenuProps = {
+      shouldFocusOnMount: true,
+      items: statusOptions
+   };
+
+   let statusText = "None Selected";
+   if (selectedStatuses.size) {
+      statusText = Array.from(selectedStatuses).join(", ");
+      if (statusText.length > 84) {
+         statusText = statusText.slice(0, 84);
+         statusText += "...";
+      }
+   }
+
+   return (
+      <Stack>
+         <Label>{selectedStatuses.size > 1 ? "Statuses" : "Status"}</Label>
+         <DefaultButton style={{ width: 352, textAlign: "left" }} menuProps={statusMenuProps} text={statusText} />
+      </Stack>
+   )
 }
 
 // Job filter bar for "all" jobs view
-export const JobFilterBar: React.FC<{ streamId: string }> = ({ streamId }) => {
+export const JobFilterBar: React.FC<{ streamId: string }> = observer(({ streamId }) => {
 
    const { projectStore } = useBackend();
 
-   const [state, setState] = useState<{ streamId?: string; templates?: GetTemplateRefResponse[], selectedTemplate?: GetTemplateRefResponse, status?: FilterStatus | "All" | undefined }>({});
+   const [templates, setTemplates] = useState<GetTemplateRefResponse[]>();
 
    const stream = projectStore.streamById(streamId);
+   
+   const { hordeClasses } = getHordeStyling();
+
+   const [changelistBounds, setChangelistBounds] = useState<{min?: string, max?: string}>({min: undefined, max: undefined})
 
    useEffect(() => {
+      // Cancellation flag for managing stale async calls (prevent updating the UI with old data)
+      let cancelled = false;
+      if(stream) {
+         templateCache.getStreamTemplates(stream).then(data => {
+            if(cancelled) return;
 
+            setTemplates(data);
+            jobFilter.set(data, jobFilter.status); // Init to all templates
+         })
+      }
       return () => {
+         cancelled = true;
          jobFilter.set(undefined, undefined);
       };
 
-   }, []);
+   }, [stream]);
 
-   const { hordeClasses } = getHordeStyling();
+   useEffect(() => {
+      jobFilter.setMinCL(Number(changelistBounds.min));
+      jobFilter.setMaxCL(Number(changelistBounds.max));
+   }, [changelistBounds])
 
-   if (!stream) {
-      console.error("unable to get stream");
-      return <div>unable to get stream</div>;
+   if (!stream || !templates) {
+      console.error("unable to get stream or templates");
+      return <div>unable to get stream or templates</div>;
    }
 
-   if (!state.templates || streamId !== state.streamId) {
-      templateCache.getStreamTemplates(stream).then(data => {
-         setState({ streamId: streamId, templates: data, status: "All" });
-         jobFilter.set(data);
-      });
-      return null;
-   }
-
-   let templates: GetTemplateRefResponse[] = state.templates.map(t => t);
-
-   if (!templates.length) {
-      return null;
-   }
-
-   const statusItems = ["Running", "Complete", "Succeeded", "Failed", "Waiting", "All"].map(status => {
-      return {
-         key: status,
-         text: status,
-         status: status
-      };
-   });
-
-   let filterTemplates: GetTemplateRefResponse[] = [];
-   if (state.selectedTemplate) {
-      filterTemplates = [state.selectedTemplate];
-   }
-
-   if (!jobFilter?.status?.find(s => s === state.status)) {
-      if ((!state.status || state.status === "All") && jobFilter.status?.length) {
-         jobFilter.set(jobFilter.templates, undefined);
-         return null;
-      }
-
-      if (state.status && state.status !== "All") {
-         jobFilter.set(jobFilter.templates, [state.status]);
-         return null;
-      }
-   }
-
-   return <Stack horizontal tokens={{ childrenGap: 24 }} className={hordeClasses.modal}>
-      <TemplateSelector stream={stream} templates={templates} selected={state.selectedTemplate} setSelectedTemplate={(t) => {
-         jobFilter.set(t ? [t] : [...templates], (state.status === "All" || !state.status) ? undefined : [state.status]);
-         setState({ ...state, selectedTemplate: t });         
-      }} />
-      <Dropdown
-         style={{ width: 120 }}
-         styles={dropDownStyle}
-         label="Status"
-         selectedKey={state.status}
-         options={statusItems}
-         onDismiss={() => {
-            jobFilter.set(filterTemplates.length ? filterTemplates : undefined, (state.status === "All" || !state.status) ? undefined : [state.status]);
-         }}
-         onChange={(event, option, index) => {
-            if (option) {
-               setState({ streamId: streamId, templates: state.templates, selectedTemplate: state.selectedTemplate, status: option.key as FilterStatus });
+   return (
+      <Stack horizontal tokens={{ childrenGap: 24 }} className={hordeClasses.modal}>
+         <TemplateSelector 
+            stream={stream}
+            templates={templates} 
+         />
+         <StatusSelector />
+         <TextField value={changelistBounds.min ?? ""} style={{ width: 168 }} label="Min Changelist" onChange={(ev, newValue) => {
+            newValue = newValue?.trim();
+            if (!newValue) {
+               newValue = undefined;
             }
-         }}
-      />
-
-   </Stack>;
-};
+            setChangelistBounds({...changelistBounds, min: newValue});
+         }} />
+         <TextField value={changelistBounds.max ?? ""} style={{ width: 168 }} label="Max Changelist" onChange={(ev, newValue) => {
+            newValue = newValue?.trim();
+            if (!newValue) {
+               newValue = undefined;
+            }
+            setChangelistBounds({ ...changelistBounds, max: newValue })
+         }} />
+      </Stack>
+   );
+});

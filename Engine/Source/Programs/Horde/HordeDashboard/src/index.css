@@ -61,8 +61,7 @@ code {
   user-select: none;
 }
 
-.cl-callout-button,
-.cl-callout-button:hover {
+.cl-callout-button {
   text-decoration: none;
   white-space: nowrap;
   user-select: none;
@@ -71,8 +70,11 @@ code {
   border-width: 0;
 }
 
-.cl-callout-button-user,
-.cl-callout-button-user:hover {
+.cl-callout-button:hover, .cl-callout-button-user:hover {
+  filter: brightness(1.2);
+}
+
+.cl-callout-button-user {
   text-decoration: none;
   white-space: nowrap;
   user-select: none;

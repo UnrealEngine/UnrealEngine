@@ -93,8 +93,7 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
       return <div />;
    }
 
-   let jobs = jobHandler.getFilteredJobs(jobFilter.status);
-
+   let jobs = jobHandler.getFilteredJobs(jobFilter.status, jobFilter.minCL, jobFilter.maxCL);
    jobs = jobs.filter(j => filterJob(j, filter.filterKeyword));
 
    let jobItems: JobItem[] = jobs.map(j => {
@@ -112,7 +111,6 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
       } as JobItem;
 
    });
-
 
    let columns: IColumn[] = [
       { key: 'jobview_column1', name: 'Status', minWidth: 16, maxWidth: 16, onRenderHeader: () => null },

@@ -21,6 +21,7 @@ export type JobParameters = {
    preflightChange?: number;
    preflightDescription?: string;
    abortedByUserInfo?: GetThinUserInfoResponse;
+   cancellationReason?: string;
    startedByUserInfo?: GetThinUserInfoResponse;
    batches?: GetBatchResponse[];
 }
@@ -72,11 +73,6 @@ export const ChangeContextMenu: React.FC<{ target: ChangeContextMenuTarget, onDi
          }
       });
 
-      menuItems.push({
-         key: "commit_divider",
-         itemType: ContextualMenuItemType.Divider
-      });
-
    } else if (commit) {
 
       menuItems.push({
@@ -99,11 +95,28 @@ export const ChangeContextMenu: React.FC<{ target: ChangeContextMenuTarget, onDi
          }
       });
 
+   }
+   
+   // Should only show cancel text if not in an incremental view where "commit" exists
+   if(!commit && job.abortedByUserInfo && job.cancellationReason) { 
+      menuItems.push({
+         key: "cancelled",
+         onRender: () => {
+            return (
+               <Stack style={{ padding: 18, paddingTop: job.preflightDescription ? 0 : 18, paddingBottom: 18, maxWidth: 800 }} horizontal tokens={{ childrenGap: 12 }}>
+                  <Text variant="small" style={{ fontFamily: "Horde Open Sans Bold" }}>Cancellation Reason:</Text>
+                  <Text variant="small" >{job.cancellationReason}</Text>
+               </Stack>
+            )
+         }
+      });
+   }
+
+   if(job.cancellationReason || commit || job.preflightDescription){
       menuItems.push({
          key: "commit_divider",
          itemType: ContextualMenuItemType.Divider
       });
-
    }
 
    menuItems.push({
@@ -269,8 +282,24 @@ export const ChangeButton: React.FC<{ job?: JobParameters, stepRef?: GetJobStepR
 
    return (<Stack verticalAlign="center" verticalFill={true} horizontalAlign="start"> <div style={{ paddingBottom: "1px" }}>
       <Stack tokens={{ childrenGap: 4 }}>
-         <span ref={spanRef} style={{ padding: "2px 6px 2px 6px", height: "15px", cursor: "pointer", color: "#FFFFFF", backgroundColor: buttonColor ? `${buttonColor}` : defaultBackgroundColor }} className={job.startedByUserInfo ? "cl-callout-button-user" : "cl-callout-button"} onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setMenuShown(!menuShown) }} >{change}</span>
-         {(!!showStatus) && <span ref={spanRef} style={{ padding: "2px 6px 2px 6px", height: "16px", cursor: "pointer", userSelect: "none", fontFamily: "Horde Open Sans SemiBold", fontSize: "10px", backgroundColor: color, color: "rgb(255, 255, 255)" }} onClick={(ev) => { ev.preventDefault(); setMenuShown(!menuShown) }}>{text}</span>}
+         <span 
+            ref={spanRef} 
+            style={{ padding: "2px 6px 2px 6px", height: "15px", cursor: "pointer", color: "#FFFFFF", backgroundColor: buttonColor ? `${buttonColor}` : defaultBackgroundColor }} 
+            className={job.startedByUserInfo ? "cl-callout-button-user" : "cl-callout-button"} 
+            onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setMenuShown(!menuShown) }}
+         >
+            {change}
+         </span>
+         {(!!showStatus) && 
+            <span 
+               ref={spanRef} 
+               style={{ padding: "2px 6px 2px 6px", height: "16px", cursor: "pointer", userSelect: "none", fontFamily: "Horde Open Sans SemiBold", fontSize: "10px", backgroundColor: color, color: "rgb(255, 255, 255)" }} 
+               className={job.startedByUserInfo ? "cl-callout-button-user" : "cl-callout-button"} 
+               onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setMenuShown(!menuShown) }}
+            >
+               {text}
+            </span>
+         }
       </Stack>
       {menuShown && <ChangeContextMenu target={{ ref: spanRef }} job={job} commit={commit} stepRef={stepRef} rangeCL={rangeCL} onDismiss={() => setMenuShown(false)} />}
    </div></Stack>);

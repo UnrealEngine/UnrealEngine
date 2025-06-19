@@ -5,7 +5,7 @@ import moment from 'moment';
 import backend from '../backend';
 import { JobData, JobState, JobStepOutcome, JobStreamQuery, StreamData } from '../backend/Api';
 
-export type FilterStatus = "Running" | "Complete" | "Succeeded" | "Failed" | "Waiting";
+export type FilterStatus = "Running" | "Complete" | "Succeeded" | "Failed" | "Cancelled" | "Waiting";
 
 const jobPageSize = 50;
 const jobsRefreshTime = 10000;
@@ -77,7 +77,7 @@ export class JobHandler {
         try {
 
             // discover new/updated jobs
-            let filter = "id,streamId,name,change,preflightChange,templateId,templateHash,graphHash,startedByUserInfo,abortedByUserInfo,createTime,state,arguments,updateTime,labels,defaultLabel,preflightDescription";
+            let filter = "id,streamId,name,change,preflightChange,templateId,templateHash,graphHash,startedByUserInfo,abortedByUserInfo,createTime,state,arguments,updateTime,labels,defaultLabel,preflightDescription,cancellationReason";
 
             if (this.includeBatches) {
                 filter += ",batches";
@@ -210,14 +210,21 @@ export class JobHandler {
 
     }
 
-    getFilteredJobs(status?: FilterStatus[]) {
-        if (!status || !status.length) {
+    getFilteredJobs(status?: FilterStatus[], minCL?: number, maxCL?: number) {
+        if ((!status || !status.length) && !minCL && !maxCL) {
             return this.jobs;
         }
 
         return this.jobs.filter(job => {
+            if((minCL || maxCL) && !job.change) return false;
+            
+            let withinBounds = true;
+            if((minCL && job.change! < minCL) || (maxCL && job.change! > maxCL)) withinBounds = false;
+            if((minCL || maxCL) && !withinBounds) return false;
 
-            return status.every(status => {
+            if(!status || !status.length) return true;
+
+            return status.some(status => {
 
                 if ((status === "Complete" || status === "Succeeded") && job.state !== JobState.Complete) {
                     return false;
@@ -241,6 +248,10 @@ export class JobHandler {
                     if (job.batches?.every(b => b.steps.every(s => s.outcome === JobStepOutcome.Success || s.outcome === JobStepOutcome.Warnings))) {
                         return false;
                     }
+                }
+
+                if(status === "Cancelled" && !job.abortedByUserInfo) {
+                    return false;
                 }
 
                 return true;

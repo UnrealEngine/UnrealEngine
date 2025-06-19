@@ -4,7 +4,7 @@ import moment from "moment";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import backend from "../backend";
-import { GetJobResponse, GetJobsTabResponse, GetJobStepRefResponse, JobData, JobQuery, TabType, GetTemplateRefResponse, GetJobsTabLabelColumnResponse, GetLabelStateResponse, LabelOutcome, LabelState, GetJobsTabColumnResponse } from "../backend/Api";
+import { GetJobResponse, GetJobsTabResponse, GetJobStepRefResponse, JobData, JobQuery, TabType, GetTemplateRefResponse, GetJobsTabLabelColumnResponse, GetLabelStateResponse, LabelOutcome, LabelState, GetJobsTabColumnResponse, JobStepOutcome } from "../backend/Api";
 import dashboard from "../backend/Dashboard";
 import { projectStore } from "../backend/ProjectStore";
 import templateCache from '../backend/TemplateCache';
@@ -46,7 +46,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
       job: GetJobResponse
    };
 
-   const statuses = ["Waiting", "Running", "Complete", "Cancelled"]
+   const statuses = [ "Running", "Complete", "Succeeded", "Failed", "Waiting", "Cancelled"]
    const allStatuses = new Set<string>(statuses);
 
    const [searchState, setSearchState] = useState<SearchState>({ preflights: false, minCL: changeListIn, maxCL: changeListIn, templates: new Set(jobTab?.templates ?? []), statuses: allStatuses });
@@ -201,7 +201,7 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
                id: jobIds.length ? jobIds : undefined,
                streamId: searchStreamId?.toLowerCase(),
                name: name,
-               filter: "id,labels,defaultLabel,name,change,createTime,streamId,preflightChange,startedByUserInfo,arguments,abortedByUserInfo,state",
+               filter: "id,labels,defaultLabel,name,change,createTime,streamId,preflightChange,startedByUserInfo,arguments,abortedByUserInfo,state,batches,cancellationReason",
                minChange: minCL,
                maxChange: maxCL,
                t: (!state.global && c_templates.length && !state.containsStep) ? c_templates.map(t => t.id) : undefined,
@@ -217,7 +217,14 @@ export const JobSearchSimpleModal: React.FC<{ streamIdIn: string, changeListIn?:
 
             if (c_statuses.length && c_statuses.length != allStatuses.size) {
                jobs = jobs.filter(j => {
-                  return (c_statuses.includes('Cancelled') && j.abortedByUserInfo?.id || c_statuses.includes(j.state) && !j.abortedByUserInfo?.id)
+                  const jobSucceeded = j.batches?.every(b => b.steps.every(s => s.outcome === JobStepOutcome.Success || s.outcome === JobStepOutcome.Warnings));
+
+                  return (
+                     c_statuses.includes('Cancelled') && j.abortedByUserInfo?.id // Cancelled
+                     || c_statuses.includes(j.state) && !j.abortedByUserInfo?.id // Running, Complete, Waiting
+                     || c_statuses.includes("Failed") && !jobSucceeded // Failed
+                     || c_statuses.includes("Succeeded") && jobSucceeded // Succeeded
+                  )
                })
             }
 
