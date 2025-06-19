@@ -279,6 +279,8 @@ public:
 
 
 	UE_API bool RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType);
+	/** Copy existing internal vector paramter of Position/Rotator/Scale type to a transform parameter type*/
+	UE_API bool  CopyVectorParameterCurvesToTransform(const FName& InControlName, ERigControlType InType);
 
 #if WITH_EDITOR
 	UE_API void OnControlRigEditorSettingChanged(UObject* InSettingsChanged, struct FPropertyChangedEvent& InPropertyChangedEvent);
@@ -573,7 +575,6 @@ public:
 
 	/** Add Space Parameter for a specified Control, no Default since that is Parent space*/
 	UE_API void AddSpaceChannel(FName InControlName, bool bReconstructChannel);
-
 
 	/** Clear Everything Out*/
 	UE_API void ClearAllParameters();

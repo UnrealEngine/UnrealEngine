@@ -1602,7 +1602,6 @@ void UMovieSceneControlRigParameterSection::AddTransformParameter(FName InParame
 			ExistingCurves->Scale[1].SetDefault(0.0f);
 			ExistingCurves->Scale[2].SetDefault(0.0f);
 		}
-
 		MaskOutIfThereAreMaskedControls(InParameterName);
 
 		if(bReconstructChannel)
@@ -1611,6 +1610,62 @@ void UMovieSceneControlRigParameterSection::AddTransformParameter(FName InParame
 		}
 	}
 }
+
+bool UMovieSceneControlRigParameterSection::CopyVectorParameterCurvesToTransform(const FName& InParameterName, ERigControlType InType)
+{
+	if (HasVectorParameter(InParameterName))
+	{
+		for (FVectorParameterNameAndCurves& Vector : GetVectorParameterNamesAndCurves())
+		{
+			if (Vector.ParameterName == InParameterName)
+			{
+				FTransformParameterNameAndCurves* ExistingCurves = nullptr;
+				int32 Index = INDEX_NONE;
+				for (int32 IndexCount = 0; IndexCount < TransformParameterNamesAndCurves.Num(); ++ IndexCount)
+				{
+					FTransformParameterNameAndCurves& TransformParameterNamesAndCurve = TransformParameterNamesAndCurves[IndexCount];
+					if (TransformParameterNamesAndCurve.ParameterName == InParameterName)
+					{
+						Index = IndexCount;
+						break;
+					}
+				}
+				if (Index == INDEX_NONE) // no transform so add
+				{
+					Index = TransformParameterNamesAndCurves.Add(FTransformParameterNameAndCurves(InParameterName));
+
+				}
+				if (Index != INDEX_NONE)
+				{
+					ExistingCurves = &TransformParameterNamesAndCurves[Index];
+					if (InType == ERigControlType::Position)
+					{
+						ExistingCurves->Translation[0] = Vector.XCurve;
+						ExistingCurves->Translation[1] = Vector.YCurve;
+						ExistingCurves->Translation[2] = Vector.ZCurve;
+						return true;
+					}
+					else if (InType == ERigControlType::Rotator)
+					{
+						ExistingCurves->Rotation[0] = Vector.XCurve;
+						ExistingCurves->Rotation[1] = Vector.YCurve;
+						ExistingCurves->Rotation[2] = Vector.ZCurve;
+						return true;
+					}
+					else if (InType == ERigControlType::Scale)
+					{
+						ExistingCurves->Scale[0] = Vector.XCurve;
+						ExistingCurves->Scale[1] = Vector.YCurve;
+						ExistingCurves->Scale[2] = Vector.ZCurve;
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
 
 // only allow creation of space channels onto non-parented Controls
 bool UMovieSceneControlRigParameterSection::CanCreateSpaceChannel(FName InControlName) const

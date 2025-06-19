@@ -2864,6 +2864,36 @@ bool UControlRigSequencerEditorLibrary::ImportFBXToControlRigTrack(UWorld* World
 	return bValid;
 }
 
+bool UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTransform(UMovieSceneControlRigParameterTrack* InTrack,
+	const FName& InControlName, ERigControlType InType)
+{
+	if (InTrack == nullptr)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTransform:  Track is null"));
+		return false;
+	}
+	bool bPassed = false;
+	for (UMovieSceneSection* Section : InTrack->GetAllSections())
+	{
+		if (Section)
+		{
+			UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+			if (CRSection)
+			{
+				if (CRSection->CopyVectorParameterCurvesToTransform(InControlName, InType))
+				{
+					bPassed = true;
+				}
+			}
+		}
+	}
+	if (bPassed == false)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTransform:  No Sections Converted"));
+	}
+	return bPassed;
+}
+
 bool UControlRigSequencerEditorLibrary::ExportFBXFromControlRigSection(ULevelSequence* Sequence, const UMovieSceneControlRigParameterSection* Section, const UMovieSceneUserExportFBXControlRigSettings* ExportFBXControlRigSettings)
 {
 	if (!Sequence || !ExportFBXControlRigSettings ||

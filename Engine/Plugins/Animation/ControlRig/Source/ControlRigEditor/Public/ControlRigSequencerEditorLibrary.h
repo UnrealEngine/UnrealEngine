@@ -161,6 +161,17 @@ public:
 		FFrameNumber InStartFrame, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, bool bKeyReduce = false, float Tolerance = 0.001f,
 		EMovieSceneKeyInterpolation Interpolation = EMovieSceneKeyInterpolation::SmartAuto, bool bResetControls = true);
 
+	/** Copy the internal parameter curves from vector control rig curves to transform curves, this is needed if a vector type is changed to transform type
+	* You would run this script first, resave, and then on next reload the curves should now show up on correct curves in the transform control
+	* @param InTrack Control Rig track to convert
+	* @param InControlName The name of the existing Vector type control
+	* @param InType The type of the control to convert, ERigControlType::Position,Rotator, or Scale
+	* @param returns true if at least one section was converted, false if nothing was converted
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool ControlRigCopyVectorParameterCurvesToTransform(UMovieSceneControlRigParameterTrack* InTrack,
+		const FName& InControlName, ERigControlType InType);
+
 	/**
 	* Bake the current animation in the binding to a Control Rig track
 	* @param World The active world
