@@ -89,9 +89,7 @@ namespace UE::SourceLocation
 	void FFullAdapter::ToString(FUtf8String& Out) const
 	{
 		Out.Reset();
-		// Using ANSICHAR format string - FUtf8String::Appendf's use of TCheckedFormatString
-		// fails if UE_UTF8TEXT_IS_CONSTEXPR == 0 and UTF8TEXT is used.
-		Private::AppendFull<ANSICHAR>(Out, Location);
+		Private::AppendFull<UTF8CHAR>(Out, Location);
 	}
 
 	void FFullAdapter::AppendString(FWideStringBuilderBase& Out) const
@@ -127,9 +125,7 @@ namespace UE::SourceLocation
 	void FFileAndLineAdapter::ToString(FUtf8String& Out) const
 	{
 		Out.Reset();
-		// Using ANSICHAR format string - FUtf8String::Appendf's use of TCheckedFormatString
-		// fails if UE_UTF8TEXT_IS_CONSTEXPR == 0 and UTF8TEXT is used.
-		Private::AppendFileAndLine<ANSICHAR>(Out, Location);
+		Private::AppendFileAndLine<UTF8CHAR>(Out, Location);
 	}
 
 	void FFileAndLineAdapter::AppendString(FWideStringBuilderBase& Out) const

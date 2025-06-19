@@ -1282,7 +1282,7 @@ namespace TypeTests
 	#define TEXT(x) TEXT_PASTE(x)
 #endif
 
-#define UE_UTF8TEXT_IS_CONSTEXPR 1
+#define UE_UTF8TEXT_IS_CONSTEXPR 1 UE_DEPRECATED_MACRO(5.7, "UE_UTF8TEXT_IS_CONSTEXPR has been deprecated.")
 
 namespace UE::Core::Private
 {
