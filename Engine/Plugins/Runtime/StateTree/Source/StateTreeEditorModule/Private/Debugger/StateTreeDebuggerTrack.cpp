@@ -159,14 +159,23 @@ FStateTreeDebuggerInstanceTrack::FStateTreeDebuggerInstanceTrack(
 
 void FStateTreeDebuggerInstanceTrack::OnSelected()
 {
-	StateTreeDebugger.Get().SelectInstance(InstanceTrackHelper.Get().GetInstanceId());
+	if (const TSharedPtr<FStateTreeDebugger> Debugger = StateTreeDebugger.Pin())
+	{
+		Debugger->SelectInstance(InstanceTrackHelper.Get().GetInstanceId());
+	}
 }
 
 bool FStateTreeDebuggerInstanceTrack::UpdateInternal()
 {
-	const FStateTreeDebugger& Debugger = StateTreeDebugger.Get();
+	const TSharedPtr<FStateTreeDebugger> Debugger = StateTreeDebugger.Pin();
+	const TSharedPtr<SStateTreeDebuggerView> DebuggerView = StateTreeDebuggerView.Pin();
+	if (!Debugger.IsValid()
+		|| !DebuggerView.IsValid())
+	{
+		return false;
+	}
 
-	double InstanceLastActiveTime = StateTreeDebuggerView.Get().GetExtrapolatedRecordedWorldTime();
+	double InstanceLastActiveTime = DebuggerView->GetExtrapolatedRecordedWorldTime();
 	const bool bIsStaleTrack = IsStale();
 	if (bIsStaleTrack)
 	{
@@ -180,10 +189,10 @@ bool FStateTreeDebuggerInstanceTrack::UpdateInternal()
 		InstanceLastActiveTime = Descriptor.Get()->Lifetime.GetUpperBoundValue();
 	}
 
-	const bool bChanged = InstanceTrackHelper.Get().RebuildEventData(Debugger.GetAsset()
-		, Debugger.GetEventCollection(InstanceTrackHelper.Get().GetInstanceId())
+	const bool bChanged = InstanceTrackHelper.Get().RebuildEventData(Debugger->GetAsset()
+		, Debugger->GetEventCollection(InstanceTrackHelper.Get().GetInstanceId())
 		, InstanceLastActiveTime
-		, StateTreeDebugger->GetScrubTime()
+		, Debugger->GetScrubTime()
 		, /*OutLastActiveStates*/ nullptr
 		, bIsStaleTrack);
 

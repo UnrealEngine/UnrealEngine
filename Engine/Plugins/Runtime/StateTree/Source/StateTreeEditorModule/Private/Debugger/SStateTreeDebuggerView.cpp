@@ -669,11 +669,25 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs, const UStateTre
 			]
 		]
 	];
-	
-	// Auto-select session if there is only one available and that we are tracing
-	// Do that after creating all our widgets in case we receive a callback
-	if (bRecording)
+
+	if (Debugger->IsAnalysisSessionActive())
 	{
+		// Creating the view for an already active analysis session
+		// so rebuild track views for all instances and scrub to the analysis current time 
+
+		TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> InstanceDescriptors;
+		Debugger->GetSessionInstanceDescriptors(InstanceDescriptors);
+		for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& InstanceDescriptor : InstanceDescriptors)
+		{
+			OnNewInstance(InstanceDescriptor->Id);
+		}
+
+		Debugger->SetScrubTime(Debugger->GetScrubTime());
+	}
+	else if (bRecording)
+	{
+		// Auto-select session if there is only one available and that we are tracing
+		// Do that after creating all our widgets in case we receive a callback
 		TArray<FStateTreeDebugger::FTraceDescriptor> TraceDescriptors;
 		Debugger->GetLiveTraces(TraceDescriptors);
 		if (TraceDescriptors.Num() == 1)

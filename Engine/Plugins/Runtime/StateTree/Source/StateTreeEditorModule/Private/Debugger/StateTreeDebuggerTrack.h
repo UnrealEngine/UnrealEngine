@@ -165,8 +165,8 @@ protected:
 
 private:
 	
-	TSharedRef<SStateTreeDebuggerView> StateTreeDebuggerView;
-	TSharedRef<FStateTreeDebugger> StateTreeDebugger;
+	TWeakPtr<SStateTreeDebuggerView> StateTreeDebuggerView;
+	TWeakPtr<FStateTreeDebugger> StateTreeDebugger;
 	TSharedRef<UE::StateTreeDebugger::FInstanceTrackHelper> InstanceTrackHelper;
 	TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> Descriptor;
 	double StaleTime = UE::StateTreeDebugger::FInstanceDescriptor::ActiveInstanceEndTime;
