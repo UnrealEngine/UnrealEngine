@@ -727,6 +727,15 @@ bool FMeshBoolean::ComputeWithCustomInside(FCustomInsideMeshTest InsideMeshA, FC
 		FMeshIndexMappings IndexMaps;
 		Editor.AppendMesh(CutMesh[1], IndexMaps);
 
+		if (TrackPerTriangleSourceMesh.IsSet())
+		{
+			TrackPerTriangleSourceMesh->SetNumZeroed(Result->MaxTriangleID());
+			for (const TPair<int32, int32> TriSrcDst : IndexMaps.GetTriangleMap().GetForwardMap())
+			{
+				(*TrackPerTriangleSourceMesh)[TriSrcDst.Value] = 1;
+			}
+		}
+
 		if (bPopulateSecondMeshGroupMap)
 		{
 			SecondMeshGroupMap = IndexMaps.GetGroupMap();

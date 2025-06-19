@@ -138,6 +138,11 @@ public:
 	bool bPopulateSecondMeshGroupMap = false;
 	FIndexMapi SecondMeshGroupMap;
 
+	// If set, will be populated with an array of source mesh indices per TriangleID in the result mesh,
+	// indicating if that triangle was from the Meshes[0] or Meshes[1] source.
+	// Note: For non-compact meshes, invalid triangle IDs will have arbitrary indices.
+	TOptional<TArray<int8>> TrackPerTriangleSourceMesh;
+
 public:
 
 	/**
