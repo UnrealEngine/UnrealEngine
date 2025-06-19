@@ -4640,7 +4640,6 @@ void FMaterialEditor::OnCreateRerouteUsageFromDeclaration()
 					}
 				}
 			}
-			FocusedGraphEd->ZoomToFit(true);
 		}
 	}
 }
