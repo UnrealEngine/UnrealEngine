@@ -494,6 +494,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()			{ return GetIsRunning(); },
 				.SetValue = [this](bool bValue)	{ SetIsRunning(bValue); },
 				.GetDefaultValue = [this]()		{ return GetIsRunning(DefaultProfile); },
+				.IsVisible = [this]()           { return Profile->GetAutomatedTests().Num() == 0; } // run is implied when there are automated tests
 			}
 		);
 	}

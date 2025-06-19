@@ -88,6 +88,8 @@ void FProjectLauncherStyle::Initialize()
 	StyleSet->Set("Icons.Task.Deploy", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/DeviceManager", Icon16x16 ) );
 	StyleSet->Set("Icons.Task.Archive", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/SaveCurrent", Icon16x16));
 	StyleSet->Set("Icons.Task.Package", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/ProjectPackage", Icon16x16));
+	StyleSet->Set("Icons.Task.TestAutomation", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Test", Icon16x16));
+
 
 	StyleSet->Set("Profile.NoPlatform", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon24x24));
 	StyleSet->Set("Profile.NoPlatform.Large", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon64x64));
@@ -122,7 +124,6 @@ const FName& FProjectLauncherStyle::GetStyleSetName()
 
 const FSlateBrush* FProjectLauncherStyle::GetBrushForTask(ILauncherTaskPtr Task)
 {
-	// fixme: use bespoke icons
 	if (Task.IsValid())
 	{
 		FString TaskName = Task->GetName();
@@ -161,6 +162,10 @@ const FSlateBrush* FProjectLauncherStyle::GetBrushForTask(ILauncherTaskPtr Task)
 		else if (TaskName.Contains(TEXT("Run")))
 		{
 			return GetBrush("Icons.Task.Run");
+		}
+		else if (TaskName.Contains(TEXT("Automated Testing")))
+		{
+			return GetBrush("Icons.Task.TestAutomation");
 		}
 	}
 

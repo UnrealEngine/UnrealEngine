@@ -77,6 +77,11 @@ namespace ProjectLauncher
 		virtual void CustomizeLaunchCommandLine( FString& InOutCommandLine ) {};
 
 		/**
+		 * Advanced hook to allow any advanced modification of the command line when an automated test is launched
+		 */
+		virtual void CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) {};
+
+		/**
 		 * Notification callback when a property has been changed in our profile
 		 */
 		virtual void OnPropertyChanged() {};
@@ -85,6 +90,11 @@ namespace ProjectLauncher
 		 * Determine if this extension also provides items in the bespoke extensions menu
 		 */
 		virtual bool HasCustomExtensionMenu() const { return false; }
+
+		/**
+		 * Get the custom extension menu section. Default is the extension's friendly name
+		 */
+		UE_API virtual FText GetCustomExtensionMenuSection() const;
 
 		/*
 		 * Populate the custom extension menu for this extension. This menu would typically contain
@@ -251,7 +261,7 @@ namespace ProjectLauncher
 		/**
 		 * Signal to any listeners that a property in the profile has changed
 		 */
-		void BroadcastPropertyChanged() const;
+		UE_API void BroadcastPropertyChanged() const;
 
 	private:
 		UE_API bool IsParameterGroup( const FString& InParameter ) const;
@@ -267,6 +277,71 @@ namespace ProjectLauncher
 		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
 
 	};
+
+
+	/**
+	 * Helper base class for an automated test launch extension
+	 * Creates an item in the extension menu that will toggle the test on and off
+	 * note: It is not necessary for an automated test extensions to use this class
+	 */
+	class FAutomatedTestLaunchExtensionInstance : public FLaunchExtensionInstance
+	{
+	public:
+		UE_API FAutomatedTestLaunchExtensionInstance( FArgs& InArgs );
+
+		/*
+		 * Populate the custom extension menu for this automated test extension. This will add a menu item to toggle the test on and off
+		 */
+		UE_API virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
+
+		/**
+		 * Get the custom extension menu section. Default is a common section for all automated tests
+		 */
+		UE_API FText GetCustomExtensionMenuSection() const override;
+
+		/**
+		 * Returns the common menu section name for all automated tests
+		 * Can be used to insert things into this menu that may not inherit from this class
+		 */
+		UE_API static FText GetDefaultExtensionMenuSection();
+		
+		/**
+		 * Determine if this automated test is currently active
+		 */
+		UE_API bool IsTestActive() const;
+
+	protected:
+		UE_API void CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) override;
+		virtual bool HasCustomExtensionMenu() const { return true; }
+
+		/**
+		 * Advanced hook to allow any advanced modification of the command line when this extension's automated test is launched
+		 */
+		virtual void CustomizeAutomatedTestCommandLine( FString& InOutCommandLine ) {}
+
+		/**
+		 * Hook to allow any modification of the automated test & profile once it has been created. At least the test name should be specified
+		 */
+		virtual void OnTestAdded( ILauncherProfileAutomatedTestRef AutomatedTest ) = 0;
+
+		/**
+		 * Advanced hook to allow any modification of the profile just before the automated test is removed
+		 */
+		virtual void OnTestRemoved( ILauncherProfileAutomatedTestRef AutomatedTest ) {}
+
+		/**
+		 * Access this extension's automated test if it has been created
+		 */
+		UE_API ILauncherProfileAutomatedTestPtr GetTest() const;
+
+		/**
+		 * Internal name for the automated test. Must be globally unique, so recommended to include the extension name
+		 */
+		virtual const FString GetTestInternalName() const = 0;
+	};
+
+
+
 
 
 

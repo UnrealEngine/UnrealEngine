@@ -393,14 +393,14 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 
 #if 1
 		// flat list of extensions - easier to see but risks getting cluttered later on
-		MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
+		MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetCustomExtensionMenuSection());
 		ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
 		MenuBuilder.EndSection();
 #else 
 		// extensions in submenus - more scalable, but harder to see everything at a glance
 		const bool bInOpenSubMenuOnClick = false;
 		MenuBuilder.AddSubMenu(
-			ExtensionInstance->GetExtension()->GetDisplayName()),
+			ExtensionInstance->GetCustomExtensionMenuSection()),
 			FText::GetEmpty(),
 			FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeExtensionSubmenu),
 			bInOpenSubMenuOnClick,

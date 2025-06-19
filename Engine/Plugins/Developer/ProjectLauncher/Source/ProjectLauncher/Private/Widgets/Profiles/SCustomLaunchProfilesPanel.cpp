@@ -677,6 +677,10 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetLaunchButtonImage() const
 	{
 		return FAppStyle::Get().GetBrush("Icons.Error");
 	}
+	else if (Profile->GetAutomatedTests().Num() > 0)
+	{
+		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.TestAutomation");
+	}
 	else if (Profile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");

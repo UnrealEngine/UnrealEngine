@@ -18,6 +18,7 @@
 #include "ITargetDeviceServicesModule.h"
 #include "GameProjectHelper.h"
 #include "Profiles/LauncherProfileLaunchRole.h"
+#include "Profiles/LauncherProfileAutomatedTest.h"
 #include "PlatformInfo.h"
 #include "TargetReceipt.h"
 #include "DesktopPlatformModule.h"
@@ -60,6 +61,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_ADDBUILDARCHITECTURE = 38,
 	LAUNCHERSERVICES_ADDCUSTOMPROPERTIES = 39,
 	LAUNCHERSERVICES_INCREMENTALCOOKMODE = 40,
+	LAUNCHERSERVICES_AUTOMATEDTESTS = 41,
 	//ADD NEW STUFF HERE
 
 
@@ -1155,6 +1157,31 @@ public:
 			IncrementalCookMode = CookIncremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None;
 		}
 
+		if (Version >= LAUNCHERSERVICES_AUTOMATEDTESTS)
+		{
+			// serialize automated tests
+			if (Archive.IsLoading())
+			{
+				AutomatedTests.Reset();
+			}
+			int NumAutomatedTests = AutomatedTests.Num();
+			Archive << NumAutomatedTests;
+			for( int32 TestIndex = 0; TestIndex < NumAutomatedTests; TestIndex++)
+			{
+				if (Archive.IsLoading())
+				{
+					AutomatedTests.Add(MakeShared<FLauncherProfileAutomatedTest>(Archive));
+				}
+				else
+				{
+					AutomatedTests[TestIndex]->Serialize(Archive);
+				}
+			}
+
+			Archive << AutomatedTestBuildPath;
+			Archive << bWantAutomatedTestBuild;
+		}
+
 		DefaultLaunchRole->Serialize(Archive);
 
 		// serialize launch roles
@@ -1323,6 +1350,17 @@ public:
 			}
 			Writer.WriteArrayEnd();
 		}
+
+		// serialize the automated tests
+		Writer.WriteArrayStart("AutomatedTests");
+		for ( ILauncherProfileAutomatedTestRef AutomatedTest : AutomatedTests)
+		{
+			AutomatedTest->Save(Writer);
+		}
+		Writer.WriteArrayEnd();
+		Writer.WriteValue("AutomatedTestBuildPath", AutomatedTestBuildPath);
+		Writer.WriteValue("WantAutomatedTestBuild", bWantAutomatedTestBuild);
+
 
 		// write out the UAT project params
 		SaveUATParams(Writer);
@@ -2077,6 +2115,21 @@ public:
 			IncrementalCookMode = CookIncremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None;
 		}
 
+		if (Version >= LAUNCHERSERVICES_AUTOMATEDTESTS)
+		{
+			AutomatedTests.Reset();
+			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+			if (Object.TryGetArrayField(TEXT("AutomatedTests"), Values))
+			{
+				for (TSharedPtr<FJsonValue> Value : *Values)
+				{
+					AutomatedTests.Add(MakeShared<FLauncherProfileAutomatedTest>(*Value->AsObject().Get()));
+				}
+			}
+			AutomatedTestBuildPath = Object.GetStringField(TEXT("AutomatedTestBuildPath"));
+			bWantAutomatedTestBuild = Object.GetBoolField(TEXT("WantAutomatedTestBuild"));
+		}
+
 
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
@@ -2230,6 +2283,10 @@ public:
 		bShouldUpdateFlash = false;
 		bIsDeviceASimulator = false;
 		bMakeBinaryConfig = false;
+
+		AutomatedTests.Reset();
+		AutomatedTestBuildPath.Reset();
+		bWantAutomatedTestBuild = false;
 
 		RefreshValidBuildTargets();
 		Validate();
@@ -2892,6 +2949,59 @@ public:
 		return CustomBoolProperties;
 	}
 
+	virtual const TArray<ILauncherProfileAutomatedTestRef>& GetAutomatedTests() const override
+	{
+		return AutomatedTests;
+	}
+
+	virtual ILauncherProfileAutomatedTestPtr GetAutomatedTest( const TCHAR* InternalName ) const override
+	{
+		const ILauncherProfileAutomatedTestRef* TestPtr = AutomatedTests.FindByPredicate([InternalName]( const ILauncherProfileAutomatedTestRef& Test )
+		{
+			return FCString::Stricmp( InternalName, Test->GetInternalName()) == 0;
+		});
+
+		return TestPtr ? TestPtr->ToSharedPtr() : nullptr;
+	}
+
+	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName ) override
+	{
+		ILauncherProfileAutomatedTestPtr AutomatedTest = GetAutomatedTest(InternalName);
+		if (AutomatedTest == nullptr)
+		{
+			AutomatedTest = MakeShared<FLauncherProfileAutomatedTest>(InternalName);
+			AutomatedTests.Add(AutomatedTest.ToSharedRef());
+		}
+
+		return AutomatedTest.ToSharedRef();
+	}
+
+	virtual void RemoveAutomatedTest( const TCHAR* InternalName ) override
+	{
+		ILauncherProfileAutomatedTestPtr AutomatedTest = GetAutomatedTest(InternalName);
+		if (AutomatedTest != nullptr)
+		{
+			AutomatedTests.Remove(AutomatedTest.ToSharedRef());
+		}
+	}
+
+	virtual void SetAutomatedTestBuildPath( const FString& InAutomatedTestBuildPath )
+	{
+		AutomatedTestBuildPath = InAutomatedTestBuildPath;
+	}
+	virtual const FString& GetAutomatedTestBuildPath() const
+	{
+		return AutomatedTestBuildPath;
+	}
+
+	virtual void SetIsUsingAutomatedTestBuild( bool bInWantAutomatedTestBuild ) override
+	{
+		bWantAutomatedTestBuild = bInWantAutomatedTestBuild;
+	}
+	virtual bool IsUsingAutomatedTestBuild() const override
+	{
+		return bWantAutomatedTestBuild;
+	}
 
 	//~ End ILauncherProfile Interface
 
@@ -3520,6 +3630,11 @@ private:
 	// Key-Value pairs for extsibility. Not user-facing.
 	TMap<FString,FString> CustomStringProperties;
 	TMap<FString, bool>   CustomBoolProperties;
+
+	// Automated tests
+	TArray<ILauncherProfileAutomatedTestRef> AutomatedTests;
+	FString AutomatedTestBuildPath;
+	bool bWantAutomatedTestBuild;
 
 private:
 

@@ -17,7 +17,7 @@ class FLauncherUATTask
 {
 public:
 
-	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, const FString& InEditorExe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd, const FString& InBuildCookRunPreCommand)
+	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, const FString& InEditorExe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd, const FString& InBuildCookRunPreCommand, const FString& InBuildCookRunPostCommand)
 		: FLauncherTask(InName, InDesc)
 
 		, CommandLine(InCommandLine)
@@ -27,6 +27,7 @@ public:
 		, ProcessHandle(InProcessHandle)
 		, CommandText(InCommandEnd)
 		, PreCommand(InBuildCookRunPreCommand)
+		, PostCommand(InBuildCookRunPostCommand)
 	{
 		InWorker->OnOutputReceived().AddRaw(this, &FLauncherUATTask::HandleOutputReceived);
 	}
@@ -82,6 +83,14 @@ protected:
 		// specialized command arguments for this particular task
 		UATCommandLine += CommandLine;
 
+		// add any post command line
+		if (!PostCommand.IsEmpty())
+		{
+			UATCommandLine += TEXT(" ");
+			UATCommandLine += PostCommand;
+		}
+
+
 		// launch UAT and monitor its progress
 		ProcessHandle = FPlatformProcess::CreateProc(*(ExecutablePath / Executable), *UATCommandLine, false, true, true, NULL, 0, *ExecutablePath, WritePipe, ReadPipe);
 
@@ -132,6 +141,9 @@ private:
 
 	// a UAT command to run before BuildCookRun (in the same instance as the BuildCookRun)
 	FString PreCommand;
+
+	// a UAT command to run after BuildCookRun (in the same insance as the BuildCookRun)
+	FString PostCommand;
 
 	bool EndTextFound = false;
 };

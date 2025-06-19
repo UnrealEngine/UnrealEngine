@@ -39,6 +39,7 @@ namespace ProjectLauncher
 	{
 		// register callbacks
 		ProfileManager->OnPostProcessLaunchCommandLine().AddRaw( this, &FModel::OnModifyLaunchCommandLine );
+		ProfileManager->OnPostProcessAutomatedTestCommandLine().AddRaw( this, &FModel::OnModifyAutomatedTestCommandLine );
 
 		ProfileManager->OnProfileAdded().AddRaw(this, &FModel::HandleProfileManagerProfileAdded);
 		ProfileManager->OnProfileRemoved().AddRaw(this, &FModel::HandleProfileManagerProfileRemoved);
@@ -83,7 +84,8 @@ namespace ProjectLauncher
 			delete Pair.Value.Config;
 		}
 
-		ProfileManager->OnPostProcessLaunchCommandLine().RemoveAll( this );
+		ProfileManager->OnPostProcessLaunchCommandLine().RemoveAll(this);
+		ProfileManager->OnPostProcessAutomatedTestCommandLine().RemoveAll(this);
 
 		ProfileManager->OnProfileAdded().RemoveAll(this);
 		ProfileManager->OnProfileRemoved().RemoveAll(this);
@@ -718,6 +720,15 @@ namespace ProjectLauncher
 	{
 		ApplyExtensionVariables(InProfile, InOutCommandLine, AsShared() );
 	}
+
+
+	extern void ApplyExtensionVariablesForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel );
+
+	void FModel::OnModifyAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine )
+	{
+		ApplyExtensionVariablesForAutomatedTest(InAutomatedTest, InProfile, InOutCommandLine, AsShared() );
+	}
+
 
 	bool FModel::AreExtensionsEnabled() const
 	{

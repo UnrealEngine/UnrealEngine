@@ -75,6 +75,47 @@ namespace ProjectLauncher
 		}
 	}
 
+	void ApplyExtensionVariablesForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel )
+	{
+		// take a snapshot of the extension instances for this profile
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
+		{
+			FScopeLock Lock(&GExtensionsCS);
+			if (GExtensionInstances.Contains(InProfile))
+			{
+				ExtensionInstances = GExtensionInstances[InProfile];
+			}
+		}
+
+
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+		{
+			if (ExtensionInstance.IsValid())
+			{
+				// apply variable substitutions
+				TArray<FString> Variables;
+				if (ExtensionInstance->GetExtensionVariables(Variables))
+				{
+					for (const FString& Variable : Variables)
+					{
+						if (InOutCommandLine.Contains(Variable, ESearchCase::IgnoreCase))
+						{
+							FString VariableValue;
+							if (ExtensionInstance->GetExtensionVariableValue( Variable, VariableValue ))
+							{
+								InOutCommandLine.ReplaceInline( *Variable, *VariableValue, ESearchCase::IgnoreCase );
+							}
+						}
+					}
+				}
+
+				// allow for advanced command line customization
+				ExtensionInstance->CustomizeAutomatedTestCommandLine( InAutomatedTest, InOutCommandLine );
+			}
+		}
+	}
+
+
 
 	void RemoveExtensionInstancesForProfile( const ILauncherProfileRef& Profile )
 	{
@@ -510,6 +551,83 @@ namespace ProjectLauncher
 	void FLaunchExtensionInstance::BroadcastPropertyChanged() const
 	{
 		PropertyChangedDelegate.Broadcast();
+	}
+
+	FText FLaunchExtensionInstance::GetCustomExtensionMenuSection() const
+	{
+		return Extension->GetDisplayName();
+	}
+
+
+
+
+
+
+
+
+	FAutomatedTestLaunchExtensionInstance::FAutomatedTestLaunchExtensionInstance( FArgs& InArgs )
+		: FLaunchExtensionInstance(InArgs)
+	{
+	}
+
+	void FAutomatedTestLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
+	{
+		auto ToggleTestEnabled = [this]()
+		{
+			ILauncherProfileAutomatedTestPtr ExistingAutomatedTest = GetTest();
+			if (ExistingAutomatedTest.IsValid())
+			{
+				OnTestRemoved(ExistingAutomatedTest.ToSharedRef());
+				GetProfile()->RemoveAutomatedTest(*GetTestInternalName());
+			}
+			else
+			{
+				ILauncherProfileAutomatedTestRef AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
+				OnTestAdded(AutomatedTest);
+			}
+
+			BroadcastPropertyChanged();
+		};
+
+		MenuBuilder.AddMenuEntry(
+			GetExtension()->GetDisplayName(),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(ToggleTestEnabled),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FAutomatedTestLaunchExtensionInstance::IsTestActive )
+			),
+			NAME_None,
+			EUserInterfaceActionType::Check);
+	}
+
+	bool FAutomatedTestLaunchExtensionInstance::IsTestActive() const
+	{
+		return GetTest() != nullptr;
+	}
+
+	ILauncherProfileAutomatedTestPtr FAutomatedTestLaunchExtensionInstance::GetTest() const
+	{
+		return GetProfile()->GetAutomatedTest(*GetTestInternalName());
+	}
+
+	FText FAutomatedTestLaunchExtensionInstance::GetDefaultExtensionMenuSection()
+	{
+		return LOCTEXT("AutotestMenuSection", "Automated Tests");
+	}
+
+	FText FAutomatedTestLaunchExtensionInstance::GetCustomExtensionMenuSection() const
+	{
+		return GetDefaultExtensionMenuSection();
+	}
+
+	void FAutomatedTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine )
+	{
+		if (InAutomatedTest == GetTest())
+		{
+			CustomizeAutomatedTestCommandLine(InOutCommandLine);
+		}
 	}
 }
 

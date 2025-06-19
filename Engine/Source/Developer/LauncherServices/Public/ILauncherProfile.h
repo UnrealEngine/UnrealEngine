@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "ILauncherDeviceGroup.h"
 #include "ILauncherProfileLaunchRole.h"
+#include "ILauncherProfileAutomatedTest.h"
 
 class Error;
 class FJsonObject;
@@ -1525,6 +1526,48 @@ public:
 	 * Returns the editor architecture(s) that will be build. empty means the default will be used
 	 */
 	virtual const TArray<FString>& GetEditorArchitectures() const = 0;
+
+
+	/**
+	 * Returns a list of all automated tests in the profile
+	 */
+	virtual const TArray<ILauncherProfileAutomatedTestRef>& GetAutomatedTests() const = 0;
+
+	/**
+	 * Returns an existing automated test by internal name
+	 */
+	virtual ILauncherProfileAutomatedTestPtr GetAutomatedTest( const TCHAR* InternalName ) const = 0;
+
+	/**
+	 * Returns an automated test by internal name, creating it if it doesn't already exist
+	 */
+	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName ) = 0;
+
+	/**
+	 * Removes an automated test by internal name
+	 */
+	virtual void RemoveAutomatedTest( const TCHAR* InternalName ) = 0;
+
+
+	/**
+	 * Sets the build to use for ALL automated tests, equivalent to the -build parameter on RunUnreal etc. See also SetIsUsingAutomatedTestBuild.
+	 */
+	virtual void SetAutomatedTestBuildPath( const FString& AutomatedTestBuildPath ) = 0;
+
+	/**
+	 * Returns the current automated test build path
+	 */
+	virtual const FString& GetAutomatedTestBuildPath() const = 0;
+
+	/**
+	 * Set whether to use the specified automated test build or the current launch build. Default is to use the current build.
+	 */
+	virtual void SetIsUsingAutomatedTestBuild( bool bWantAutomatedTestBuild ) = 0;
+
+	/**
+	 * Returns whether we are using the specified automated test build or not.
+	 */
+	virtual bool IsUsingAutomatedTestBuild() const = 0;
 
 public:
 	/**

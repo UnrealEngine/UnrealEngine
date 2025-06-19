@@ -90,6 +90,11 @@ public:
 		return ProcessProcessLaunchCommandLine;
 	}
 
+	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) override
+	{
+		return PostProcessAutomatedTestCommandLine;
+	}
+
 	virtual void RemoveDeviceGroup( const ILauncherDeviceGroupRef& DeviceGroup ) override;
 
 	virtual void SaveDeviceGroups() override;
@@ -219,5 +224,7 @@ private:
 	// Holds a delegate to be invoked to modify the command line before launching
 	FOnLauncherProfilePostProcessCommandLine ProcessProcessLaunchCommandLine;
 
+	// Holds a delegate to be involked to modify the command line for an automated test before launching
+	FOnLauncherProfilePostProcessAutomatedTestCommandLine PostProcessAutomatedTestCommandLine;
 
 };

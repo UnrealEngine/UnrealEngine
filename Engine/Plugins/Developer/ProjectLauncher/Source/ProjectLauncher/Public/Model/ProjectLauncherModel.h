@@ -199,6 +199,8 @@ namespace ProjectLauncher
 		UE_API void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult );
 
 		UE_API void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
+		UE_API void OnModifyAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
+
 
 		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath);
 

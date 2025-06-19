@@ -57,6 +57,13 @@ DECLARE_MULTICAST_DELEGATE(FOnLauncherProfileManagerProjectChanged);
  */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, FString& );
 
+/**
+ * Declares a delegate to be invoked to post-process a command line before launching and automated test
+ *
+ * The first parameter is the automated test, the second is the profile that is being launched, the third parameter is the command line to modify.
+ */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessAutomatedTestCommandLine, const ILauncherProfileAutomatedTestRef&, const ILauncherProfileRef&, FString& );
+
 
 /** Type definition for shared references to instances of ILauncherProfile. */
 typedef TSharedPtr<class ILauncherProfileWizard> ILauncherProfileWizardPtr;
@@ -415,6 +422,12 @@ public:
 	 */
 	virtual FOnLauncherProfilePostProcessCommandLine& OnPostProcessLaunchCommandLine( ) = 0;
 
+	/**
+	 * Returns a delegate that is invoked to post-process the command line before an automated test is launched
+	 * 
+	 * @return The delegate.
+	 */
+	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) = 0;
 
 public:
 
