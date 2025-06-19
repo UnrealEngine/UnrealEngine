@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/Common/LensCalibrationCameraNode.h"
+#include "GameplayCameras/LensCalibrationCameraNode.h"
 
 #include "Core/CameraEvaluationContext.h"
 #include "LensData.h"
@@ -15,7 +15,7 @@ namespace UE::Cameras
 
 class FLensCalibrationCameraNodeEvaluator : public FCameraNodeEvaluator
 {
-	UE_DECLARE_CAMERA_NODE_EVALUATOR(GAMEPLAYCAMERAS_API, FLensCalibrationCameraNodeEvaluator)
+	UE_DECLARE_CAMERA_NODE_EVALUATOR(CAMERACALIBRATIONCORE_API, FLensCalibrationCameraNodeEvaluator)
 
 protected:
 

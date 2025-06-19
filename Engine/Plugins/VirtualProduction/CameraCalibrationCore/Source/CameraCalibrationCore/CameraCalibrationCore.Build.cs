@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
+					"GameplayCameras",
 					"RenderCore",
 					"RHI",
 					"Slate",
