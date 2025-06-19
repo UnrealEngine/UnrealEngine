@@ -420,8 +420,27 @@ UDataflow* SDataflowGraphEditor::GetDataflowAsset() const
 	return nullptr;
 }
 
-void SDataflowGraphEditor::OnRenderToggleChanged() const
+void SDataflowGraphEditor::OnRenderToggleChanged(UDataflowEdNode* UpdatedEdNode) const
 {
+	// deselect all the existing pinned nodes unless CTRL is pressed
+	if (UpdatedEdNode->ShouldWireframeRenderNode() && !IsControlDown())
+	{
+		if (UEdGraph* EdGraph = GetCurrentGraph())
+		{
+			for (UEdGraphNode* EdNode : EdGraph->Nodes)
+			{
+				if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+				{
+					if (UpdatedEdNode != DataflowEdNode)
+					{
+						DataflowEdNode->SetShouldWireframeRenderNode(false);
+					}
+				}
+			}
+		}
+	}
+	// todo : if nothing is selected should we render the terminal node ?
+
 	// need to refresh the UI by refreshing the selection
 	FGraphPanelSelectionSet SelectionSet = GetSelectedNodes();
 	GetGraphPanel()->SelectionManager.SetSelectionSet(SelectionSet);

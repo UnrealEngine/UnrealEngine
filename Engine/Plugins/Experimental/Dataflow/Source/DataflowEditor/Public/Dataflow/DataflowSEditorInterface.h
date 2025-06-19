@@ -9,6 +9,8 @@ namespace UE::Dataflow
 	class FContext;
 }
 
+class UDataflowEdNode;
+
 /**
 * FDataflowSEditorInterface
 * 
@@ -29,7 +31,7 @@ public:
 		return true;
 	}
 
-	virtual void OnRenderToggleChanged() const
+	virtual void OnRenderToggleChanged(UDataflowEdNode* UpdatedEdNode) const
 	{
 	}
 

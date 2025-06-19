@@ -162,7 +162,7 @@ public:
 
 	/** FDataflowSNodeInterface */
 	UE_API virtual TSharedPtr<UE::Dataflow::FContext> GetDataflowContext() const override;
-	UE_API virtual void OnRenderToggleChanged() const override;
+	UE_API virtual void OnRenderToggleChanged(UDataflowEdNode* UpdatedEdNode) const override;
 
 	const TSharedPtr<FUICommandList> GetCommands() const { return GraphEditorCommands; }
 

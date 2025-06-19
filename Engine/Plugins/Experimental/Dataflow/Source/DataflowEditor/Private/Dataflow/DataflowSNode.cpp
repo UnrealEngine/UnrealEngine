@@ -200,7 +200,7 @@ TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
 				{
 					const bool bShouldWireframeRenderNode = (NewState == ECheckBoxState::Checked);
 					DataflowGraphNode->SetShouldWireframeRenderNode(bShouldWireframeRenderNode);
-					DataflowInterface->OnRenderToggleChanged();
+					DataflowInterface->OnRenderToggleChanged(DataflowGraphNode);
 				}
 			})
 				.IsEnabled_Lambda([this]()->bool
