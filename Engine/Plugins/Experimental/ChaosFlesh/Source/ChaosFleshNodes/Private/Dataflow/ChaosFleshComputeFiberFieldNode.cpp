@@ -17,11 +17,14 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 		//
 		// Gather inputs
 		//
-		if (!IsConnected(&Collection) || !IsConnected(&OriginIndices) || !IsConnected(&InsertionIndices))
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		if (!IsConnected(&OriginIndices) || !IsConnected(&InsertionIndices))
 		{
+			Context.Warning(FString::Printf(
+				TEXT("OriginIndices/InsertionIndices is not connected.")), this);
+			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
 		}
-		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 		TArray<int32> InOriginIndices = GetValue<TArray<int32>>(Context, &OriginIndices);
 		TArray<int32> InInsertionIndices = GetValue<TArray<int32>>(Context, &InsertionIndices);
 
