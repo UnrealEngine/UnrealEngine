@@ -189,6 +189,7 @@ FDefaultInstallBundleManager::FContentRequest::~FContentRequest() = default;
 FDefaultInstallBundleManager::FDefaultInstallBundleManager(FInstallBundleSourceFactoryFunction InInstallBundleSourceFactory)
 	: InstallBundleSourceFactory(InInstallBundleSourceFactory ? MoveTemp(InInstallBundleSourceFactory) : InstallBundleManagerUtil::MakeBundleSource )
 	, PersistentStats(MakeShared<InstallBundleManagerUtil::FPersistentStatContainer>())
+	, PersistentStateCache(AsyncIOTasks)
 	, AnalyticsProvider(nullptr)
 	, StatsMap(MakeShared<InstallBundleUtil::FContentRequestStatsMap>())
 {
@@ -209,12 +210,16 @@ FDefaultInstallBundleManager::~FDefaultInstallBundleManager()
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	TickHandle.Reset();
 
-	InstallBundleUtil::CleanupInstallBundleAsyncIOTasks(AsyncMountTasks);
+	FTSTicker::GetCoreTicker().RemoveTicker(ReportingHandle);
+	ReportingHandle.Reset();
+
+	InstallBundleUtil::CleanupInstallBundleAsyncIOTasks(AsyncIOTasks);
 }
 
 void FDefaultInstallBundleManager::Initialize()
 {
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDefaultInstallBundleManager::Tick));
+	ReportingHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDefaultInstallBundleManager::TickReporting), 2.0f);
 
 	InitErrorHandlerStack.Push(FInstallBundleManagerInitErrorHandler::CreateLambda(
 		[](EInstallBundleManagerInitResult Error)
@@ -262,7 +267,7 @@ bool FDefaultInstallBundleManager::Tick(float dt)
 
 	TickPauseStatus(false);
 
-	TickAsyncMountTasks();
+	TickAsyncIOTasks();
 
 	TickReleaseRequests();
 
@@ -420,6 +425,10 @@ void FDefaultInstallBundleManager::TickInit()
 		case EAsyncInitStep::InitBundleCaches:
 			InitResult = EInstallBundleManagerInitResult::OK;
 			AsyncInit_InitBundleCaches();
+			break;
+		case EAsyncInitStep::InitPersisentReportCache:
+			InitResult = EInstallBundleManagerInitResult::OK;
+			AsyncInit_InitPersistentReportCache();
 			break;
 		case EAsyncInitStep::QueryBundleInfo:
 			InitResult = EInstallBundleManagerInitResult::OK;
@@ -1556,11 +1565,11 @@ void FDefaultInstallBundleManager::UpdateBundleSourceReleaseComplete(TSharedRef<
 	Request->StepResult = EContentRequestStepResult::Done;
 }
 
-void FDefaultInstallBundleManager::TickAsyncMountTasks()
+void FDefaultInstallBundleManager::TickAsyncIOTasks()
 {
 	CSV_SCOPED_TIMING_STAT(InstallBundleManager, InstallBundleManager_TickAsyncMountTasks);
 
-	InstallBundleUtil::FinishInstallBundleAsyncIOTasks(AsyncMountTasks);
+	InstallBundleUtil::FinishInstallBundleAsyncIOTasks(AsyncIOTasks);
 }
 
 void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
@@ -2537,6 +2546,21 @@ void FDefaultInstallBundleManager::TickPruneBundleInfo()
 		BundleInfoMap.Remove(BundleName);
 		It.RemoveCurrent();
 	}
+}
+
+bool FDefaultInstallBundleManager::TickReporting(float dt)
+{
+	// If it it hasn't changed, don't do anything
+	if (bPersistentStateDirty)
+	{
+		bPersistentStateDirty = false;
+
+		// Update the cache now (so it's saved to disk), and broadcast to listeners
+		PersistentStateCache.SetReport(PersistentState);
+		ReportingDelegate.Broadcast(PersistentState);
+		//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("InstallBundleManager: %s"), *PersistentState.GetLongProgressString());
+	}
+	return true;
 }
 
 void FDefaultInstallBundleManager::IterateContentRequests(TFunctionRef<bool(const FContentRequestRef& QueuedRequest)> OnFound)
@@ -4565,6 +4589,51 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 			{
 				check(SourceType == Source->GetSourceType());
 				Source->SetErrorSimulationCommands(FCommandLine::Get());
+				if (Source->SupportsReportingDelegate())
+				{
+					Source->SetReportingDelegate(FInstallBundleReportingDelegate::CreateLambda([this, WeakSource = Source.ToWeakPtr()](FInstallBundleReport BundleReport)
+						{
+							checkf(IsInGameThread(), TEXT("ReportingDelegate may only be called on game thread"));
+							TSharedPtr<IInstallBundleSource> PinnedSource = WeakSource.Pin();
+							if (PinnedSource.IsValid())
+							{
+								FInstallBundleSourceReport& PersistentSourceReport = PersistentState.FindOrAddBundleSourceReport(PinnedSource->GetSourceType());
+								FInstallBundleReport& PersistentReport = PersistentSourceReport.FindOrAddBundleReport(BundleReport.BundleName);
+
+								const int32 PersistentIndex = PersistentReport.State.IsSet() ? PersistentReport.State->GetIndex() : -1;
+								const int32 NewIndex = BundleReport.State.IsSet() ? BundleReport.State->GetIndex() : -1;
+
+								if (PersistentIndex != NewIndex)
+								{
+									LOG_INSTALL_BUNDLE_MAN(Verbose, TEXT("InstallBundleManager: bundle %s changed type index from %d to %d"), *BundleReport.BundleName.ToString(), PersistentIndex, NewIndex);
+								}
+
+								// We blindly copy what comes in if there is no state set yet in the persistent data
+								if (!PersistentReport.State.IsSet())
+								{
+									PersistentReport = BundleReport;
+									bPersistentStateDirty = true;
+								}
+								// Otherwise, if the persistent state is not set to FStateUpdated, we take whatever came in, but we add the difference
+								// in total to compensate for a source potentially reporting less than what was truly needed
+								else if (!PersistentReport.State->IsType<FInstallBundleReport::FStateUpdated>())
+								{
+									const uint64 TotalPersistent = PersistentReport.TotalDownloadSize();
+									const uint64 TotalNew = BundleReport.TotalDownloadSize();
+									if (ensureMsgf(TotalNew <= TotalPersistent, TEXT("Bundle %s has TotalPersistent=%" UINT64_FMT ", and TotalNew=%" UINT64_FMT ", which is not expected"), *BundleReport.BundleName.ToString(), TotalPersistent, TotalNew))
+									{
+										if (const uint64 Discrepancy = TotalPersistent - TotalNew)
+										{
+											BundleReport.AddDiscrepancy(Discrepancy);
+										}
+									}
+									PersistentReport = BundleReport;
+									bPersistentStateDirty = true;
+								}
+
+							}
+						}));
+				}
 				BundleSources.Add(SourceType, Source);
 				if (OutNewSources)
 				{
@@ -4911,6 +4980,17 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 	InitStepResult = EAsyncInitStepResult::Done;
 }
 
+void FDefaultInstallBundleManager::AsyncInit_InitPersistentReportCache()
+{
+	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Initializing persistent report cache..."));
+	InitStepResult = EAsyncInitStepResult::Waiting;
+	PersistentStateCache.Load(FInstallManagerBundleReportCacheDoneLoadingDelegate::CreateLambda([this]() {
+		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Persistent report cache context set to [%s]"), *PersistentState.ContextName.ToString());
+		PersistentState = PersistentStateCache.GetReport();
+		InitStepResult = EAsyncInitStepResult::Done;
+	}));
+}
+
 void FDefaultInstallBundleManager::AsyncInit_QueryBundleInfo()
 {
 	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Querying bundle sources for bundle info..."));
@@ -5171,7 +5251,61 @@ void FDefaultInstallBundleManager::LogStats(const InstallBundleUtil::FContentReq
 	InstallBundleManagerUtil::LogBundleRequestStats(Key, RequestStats, LogVerbosityOverride);
 }
 
+void FDefaultInstallBundleManager::SetContext(FName NewContextName) {
+	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Changing context to [%s]"), *NewContextName.ToString());
 
+	// Check prerequisites
+	checkf(InitState == EInstallBundleManagerInitState::Succeeded, TEXT("Init state must be set to Succeeded when setting a new context"));
+	checkf(ContextName == FName() || NewContextName == FName(), TEXT("Cannot have active context when setting a new context"));
+	ContextName = NewContextName;
+
+	// If we have the same context as the last time, check if any of our sources are planning to update to a different version 
+	if (PersistentState.ContextName == ContextName)
+	{
+		bool bFoundTargetVersionMismatch = false;
+		for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
+		{
+			if (Pair.Value->SupportsReportingDelegate())
+			{
+				FInstallBundleSourceReport* BundleSourceReport = PersistentState.TryFindBundleSourceReport(Pair.Key);
+				if (!BundleSourceReport || !BundleSourceReport->TargetVersion.IsSet() || BundleSourceReport->TargetVersion.GetValue() != Pair.Value->GetContentVersion())
+				{
+					bFoundTargetVersionMismatch = true;
+					break;
+				}
+			}
+		}
+
+		// The context name is the same as last time, and all bundles still updating to the same version, we can continue
+		// with this persistent state.
+		if (!bFoundTargetVersionMismatch)
+		{
+			LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Keep persistent state for context [%s]"), *ContextName.ToString());
+			return;
+		}
+	}
+
+	// Rebuild the persistent state from scratch
+	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Resetting persistent state to context [%s]"), *ContextName.ToString());
+	PersistentState = {};
+	PersistentState.ContextName = ContextName;
+	PersistentState.SessionId = FGuid::NewGuid().ToString();
+	for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
+	{
+		if (Pair.Value->SupportsReportingDelegate())
+		{
+			PersistentState.FindOrAddBundleSourceReport(Pair.Key).TargetVersion = Pair.Value->GetContentVersion();
+		}
+	}
+
+	// NOTE: we don't call FPersistentStateCache::SetReport, so that we don't store the XML file if the system isn't otherwise used
+}
+
+bool FDefaultInstallBundleManager::CopyReportTo(FInstallManagerBundleReport& Report)
+{
+	Report = PersistentState;
+	return true;
+}
 
 const TCHAR* LexToString(FDefaultInstallBundleManager::EContentRequestBatch Val)
 {
@@ -5196,9 +5330,6 @@ const TCHAR* LexToString(FDefaultInstallBundleManager::EContentReleaseRequestBat
 	return InstallBundleUtil::TLexToString(Val, Strings);
 }
 
-
-
-
 class FDefaultInstallBundleManagerModule : public TInstallBundleManagerModule<FDefaultInstallBundleManager>
 {
 public:
@@ -5209,4 +5340,3 @@ public:
 };
 
 IMPLEMENT_GAME_MODULE(FDefaultInstallBundleManagerModule, DefaultInstallBundleManager)
-

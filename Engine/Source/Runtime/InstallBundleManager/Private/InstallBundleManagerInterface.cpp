@@ -2,6 +2,7 @@
 
 #include "InstallBundleManagerInterface.h"
 #include "InstallBundleManagerModule.h"
+#include "InstallBundleManagerReporting.h"
 
 FInstallBundleManagerInitCompleteMultiDelegate IInstallBundleManager::InitCompleteDelegate;
 
@@ -14,6 +15,8 @@ FInstallBundlePausedMultiDelegate IInstallBundleManager::PausedBundleDelegate;
 FInstallBundleReleasedMultiDelegate IInstallBundleManager::ReleasedDelegate;
 
 FInstallBundleManagerOnPatchCheckComplete IInstallBundleManager::PatchCheckCompleteDelegate;
+
+FInstallBundleManagerReportingDelegate IInstallBundleManager::ReportingDelegate;
 
 TSharedPtr<IInstallBundleManager> IInstallBundleManager::GetPlatformInstallBundleManager()
 {
@@ -50,11 +53,19 @@ TSharedPtr<IInstallBundleManager> IInstallBundleManager::GetPlatformInstallBundl
 	return {};
 }
 
+void IInstallBundleManager::SetContext(FName ContextName) 
+{
+}
+
+bool IInstallBundleManager::CopyReportTo(FInstallManagerBundleReport& Report)
+{ 
+	return false; 
+}
+
 const TSharedPtr<IInstallBundleSource> IInstallBundleManager::GetBundleSource(FInstallBundleSourceType SourceType) const
 {
 	return {};
 }
-
 
 TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> IInstallBundleManager::RequestUpdateContent(FName BundleName, EInstallBundleRequestFlags Flags, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/,  InstallBundleUtil::FContentRequestSharedContextPtr RequestSharedContext /*= nullptr*/)
 {

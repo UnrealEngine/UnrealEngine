@@ -195,6 +195,7 @@ enum class EInstallBundleGetContentStateFlags : uint32
 {
 	None = 0,
 	ForceNoPatching UE_DEPRECATED(5.7, "ForceNoPatching is no longer supported, use uninstall") = (1 << 0),
+	UpdateBundleReports = (1 << 1), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
 };
 ENUM_CLASS_FLAGS(EInstallBundleGetContentStateFlags);
 
@@ -244,6 +245,7 @@ enum class EInstallBundleRequestFlags : uint32
 	TrackPersistentBundleStats = (1 << 4),
 	SkipMount = (1 << 5),
 	AsyncMount = (1 << 6),
+	UpdateBundleReports = (1 << 7), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
 	Defaults = UseBackgroundDownloads,
 };
 ENUM_CLASS_FLAGS(EInstallBundleRequestFlags)

@@ -5,6 +5,7 @@
 #include "InstallBundleManagerInterface.h"
 #include "InstallBundleManagerUtil.h"
 #include "InstallBundleCache.h"
+#include "InstallBundleManagerReporting.h"
 
 #include "Experimental/UnifiedError/UnifiedError.h"
 
@@ -85,6 +86,7 @@ protected:
 		None,
 		InitBundleSources,
 		InitBundleCaches,
+		InitPersisentReportCache,
 		QueryBundleInfo,
 		SetUpdateBundleInfoCallback,
 		CreateAnalyticsSession,
@@ -99,6 +101,7 @@ protected:
 			TEXT("None"),
 			TEXT("InitBundleSources"),
 			TEXT("InitBundleCaches"),
+			TEXT("InitPersisentReportCache"),
 			TEXT("QueryBundleInfo"),
 			TEXT("SetUpdateBundleInfoCallback"),
 			TEXT("CreateAnalyticsSession"),
@@ -597,11 +600,13 @@ protected:
 
 	UE_API void TickPauseStatus(bool bForceCallback);
 
-	UE_API void TickAsyncMountTasks();
+	UE_API void TickAsyncIOTasks();
 
 	UE_API void TickReleaseRequests();
 
 	UE_API void TickPruneBundleInfo();
+
+	UE_API bool TickReporting(float dt);
 
 	UE_API void IterateContentRequests(TFunctionRef<bool(const FContentRequestRef& QueuedRequest)> OnFound);
 	UE_API void IterateReleaseRequests(TFunctionRef<bool(const FContentReleaseRequestRef& QueuedRequest)> OnFound);
@@ -637,6 +642,8 @@ public:
 
 	UE_API virtual const TSharedPtr<IInstallBundleSource> GetBundleSource(FInstallBundleSourceType SourceType) const override;
 
+	UE_API virtual void SetContext(FName ContextName) override;
+	UE_API virtual bool CopyReportTo(FInstallManagerBundleReport& Report) override;
 
 	UE_API virtual FDelegateHandle PushInitErrorCallback(FInstallBundleManagerInitErrorHandler Callback) override;
 	UE_API virtual void PopInitErrorCallback() override;
@@ -730,6 +737,7 @@ protected:
 	UE_API void AsyncInit_InitBundleSources();
 	UE_API void AsyncInit_OnBundleSourceInitComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceAsyncInitInfo InInitInfo);
 	UE_API void AsyncInit_InitBundleCaches();
+	UE_API void AsyncInit_InitPersistentReportCache();
 	UE_API void AsyncInit_QueryBundleInfo();
 	UE_API void AsyncInit_OnQueryBundleInfoComplete(TSharedRef<IInstallBundleSource> Source, FInstallBundleSourceBundleInfoQueryResult Result);
 	UE_API void AsyncInit_OnQueryBundleInfoComplete_HandleClientPatchCheck(EPatchCheckResult Result);
@@ -745,6 +753,7 @@ protected:
 
 protected:
 	FTSTicker::FDelegateHandle TickHandle;
+	FTSTicker::FDelegateHandle ReportingHandle;
 	FDelegateHandle AsyncInit_PatchCheckHandle;
 	FDelegateHandle PatchCheckHandle;
 	UE::IoStore::IOnDemandIoStore* OnDemandIoStore = nullptr;
@@ -795,7 +804,7 @@ protected:
 
 	TSharedRef<InstallBundleManagerUtil::FPersistentStatContainer> PersistentStats;
 
-	TArray<TUniquePtr<InstallBundleUtil::FInstallBundleTask>> AsyncMountTasks;
+	TArray<TUniquePtr<InstallBundleUtil::FInstallBundleTask>> AsyncIOTasks;
 	
 	bool bIsCheckingForPatch = false;
 	bool bDelayCheckingForContentPatch = false;
@@ -811,6 +820,12 @@ protected:
 	bool bOverrideCommand_SkipPatchCheck = false;
 
 	bool bHasEverUpdatedContent = false;
+
+	// Persistent update state
+	bool bPersistentStateDirty = false;
+	FName ContextName;
+	FInstallManagerBundleReport PersistentState;
+	FInstallManagerBundleReportCache PersistentStateCache; // must be declared after AsyncIOTasks
 
 protected:
 	// Analytics

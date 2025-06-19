@@ -20,6 +20,7 @@
 
 class IAnalyticsProviderET;
 class IInstallBundleSource;
+struct FInstallManagerBundleReport;
 
 namespace InstallBundleUtil
 {
@@ -109,6 +110,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleReleasedMultiDelegate, FInstal
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleManagerOnPatchCheckComplete, EInstallBundleManagerPatchCheckResult);
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleManagerReportingDelegate, const FInstallManagerBundleReport&);
+
 DECLARE_DELEGATE_RetVal(bool, FInstallBundleManagerEnvironmentWantsPatchCheck);
 
 DECLARE_DELEGATE_OneParam(FInstallBundleGetInstallStateDelegate, FInstallBundleCombinedInstallState);
@@ -125,6 +128,7 @@ public:
 	static INSTALLBUNDLEMANAGER_API FInstallBundlePausedMultiDelegate PausedBundleDelegate;
 	static INSTALLBUNDLEMANAGER_API FInstallBundleReleasedMultiDelegate ReleasedDelegate; // Called when content release request is complete
 	static INSTALLBUNDLEMANAGER_API FInstallBundleManagerOnPatchCheckComplete PatchCheckCompleteDelegate;
+	static INSTALLBUNDLEMANAGER_API FInstallBundleManagerReportingDelegate ReportingDelegate;
 
 	static INSTALLBUNDLEMANAGER_API TSharedPtr<IInstallBundleManager> GetPlatformInstallBundleManager();
 
@@ -133,6 +137,9 @@ public:
 	virtual void Initialize() {}
 
 	virtual bool HasBundleSource(FInstallBundleSourceType SourceType) const = 0;
+
+	virtual INSTALLBUNDLEMANAGER_API void SetContext(FName ContextName);
+	virtual INSTALLBUNDLEMANAGER_API bool CopyReportTo(FInstallManagerBundleReport& Report);
 
 	INSTALLBUNDLEMANAGER_API virtual const TSharedPtr<IInstallBundleSource> GetBundleSource(FInstallBundleSourceType SourceType) const;
 

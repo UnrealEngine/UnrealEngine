@@ -30,6 +30,19 @@
 #define JSON_SERIALIZE(JsonName, JsonValue) \
 		Serializer.Serialize(TEXTVIEW(JsonName), JsonValue)
 
+#define JSON_SERIALIZE_NAME(JsonName, JsonValue) \
+		if (Serializer.IsLoading()) \
+		{ \
+			FString NameStr; \
+			Serializer.Serialize(TEXTVIEW(JsonName), NameStr); \
+			JsonValue = FName(*NameStr); \
+		} \
+		else \
+		{ \
+			FString NameStr = JsonValue.ToString(); \
+			Serializer.Serialize(TEXTVIEW(JsonName), NameStr); \
+		}
+
 #define JSON_SERIALIZE_WITHDEFAULT(JsonName, JsonValue, DefaultJsonValue) \
 		if (Serializer.IsLoading()) \
 		{ \
@@ -410,3 +423,107 @@ else \
 	} \
 	Serializer.EndArray(); \
 }
+
+/**
+ * Private macros for Variant JSON serialization
+ */
+#define JSON_SERIALIZE_PRIVATE_VARIANT_BEGIN(JsonName, JsonValue) \
+	TSharedPtr<FJsonObject> VariantJsonObj; \
+	FString VariantTypeStr; \
+	if (VariantValue != nullptr) \
+	{ \
+		if (Serializer.IsLoading()) \
+		{ \
+			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
+			{ \
+				VariantJsonObj = Serializer.GetObject()->GetObjectField(TEXTVIEW(JsonName)); \
+				if (VariantJsonObj.IsValid()) \
+				{ \
+					VariantTypeStr = VariantJsonObj->GetStringField(TEXTVIEW("Type")); \
+					const TSharedPtr<FJsonObject>* VariantValueObject = nullptr; \
+					if (VariantJsonObj->TryGetObjectField(TEXTVIEW("Value"), VariantValueObject); VariantValueObject != nullptr) \
+					{ \
+						VariantJsonObj = *VariantValueObject; \
+					} \
+					else \
+					{ \
+						VariantJsonObj = {}; \
+					} \
+				} \
+			} \
+		} \
+		else \
+		{ \
+			Serializer.StartObject(TEXTVIEW(JsonName)); \
+		} \
+	}
+
+#define JSON_SERIALIZE_PRIVATE_VARIANT_END() \
+	if (VariantValue != nullptr) \
+	{ \
+		if (!Serializer.IsLoading()) \
+		{ \
+			Serializer.EndObject(); \
+		} \
+	}
+
+/**
+ * Macros for begin/end of regular TVariant<...> value, insert JSON_SERIALIZE_VARIANT_IFTYPE_SERIALIZABLE in between BEGIN/END pair
+ */
+#define JSON_SERIALIZE_VARIANT_BEGIN(JsonName, JsonValue) \
+	if (true) \
+	{ \
+		auto* VariantValue = &JsonValue; \
+		JSON_SERIALIZE_PRIVATE_VARIANT_BEGIN(JsonName, JsonValue)
+
+#define JSON_SERIALIZE_VARIANT_END() \
+		JSON_SERIALIZE_PRIVATE_VARIANT_END() \
+	}
+
+/**
+ * Macros for begin/end of TOptional<TVariant<...>> value, insert JSON_SERIALIZE_VARIANT_IFTYPE_SERIALIZABLE in between BEGIN/END pair
+ */
+#define JSON_SERIALIZE_OPTIONAL_VARIANT_BEGIN(JsonName, JsonValue) \
+	if (true) \
+	{ \
+		if (Serializer.IsLoading()) \
+		{ \
+			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
+			{ \
+				JsonValue.Emplace(); \
+			} \
+		} \
+		auto* VariantValue = JsonValue.IsSet() ? &JsonValue.GetValue() : nullptr; \
+		JSON_SERIALIZE_PRIVATE_VARIANT_BEGIN(JsonName, JsonValue)
+
+#define JSON_SERIALIZE_OPTIONAL_VARIANT_END() \
+		JSON_SERIALIZE_PRIVATE_VARIANT_END() \
+	}
+
+/**
+ * Macros for serializing a specific sub type of a variant, only to be insert in between (optional) VARIANT begin/end pair
+ */
+#define JSON_SERIALIZE_VARIANT_IFTYPE_SERIALIZABLE(TypeName, Type) \
+		if (VariantValue != nullptr) \
+		{ \
+			if (Serializer.IsLoading()) \
+			{ \
+				if (VariantJsonObj.IsValid() && VariantTypeStr == TEXTVIEW(TypeName)) \
+				{ \
+					VariantValue->Emplace<Type>(); \
+					VariantValue->Get<Type>().FromJson(VariantJsonObj); \
+				} \
+			} \
+			else \
+			{ \
+				/* created Value + Type */ \
+				if (VariantValue->IsType<Type>()) \
+				{ \
+					VariantTypeStr = TEXTVIEW(TypeName); \
+					Serializer.Serialize(TEXTVIEW("Type"), VariantTypeStr); \
+					Serializer.StartObject(TEXTVIEW("Value")); \
+					VariantValue->Get<Type>().Serialize(Serializer, true); \
+					Serializer.EndObject(); \
+				} \
+			} \
+		}
