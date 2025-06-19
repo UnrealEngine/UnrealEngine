@@ -33,7 +33,7 @@ void UGizmoElementLineStrip::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 		}
 
 		const float CurrentLineThickness = GetCurrentLineThickness(View->IsPerspectiveProjection(), View->FOV);
-		const FColor LineColor = CurrentRenderState.GetCurrentLineColor().ToFColor(false);
+		const FColor LineColor = CurrentRenderState.GetCurrentLineColor().ToFColor(true);
 
 		// Boost depth bias for lines to avoid z-fighting with the fill (of this or other elements)
 		const float LineDepthBias = 1.0f + CurrentLineThickness;

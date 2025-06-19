@@ -173,8 +173,8 @@ void UGizmoElementArc::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTr
 
 	const double WorldOuterRadius = Radius * CurrentRenderState.LocalToWorldTransform.GetScale3D().X;
 	const double WorldInnerRadius = InnerRadius * CurrentRenderState.LocalToWorldTransform.GetScale3D().X;
-	const FColor VertexColor = CurrentRenderState.GetCurrentVertexColor().ToFColor(false);
-	const FColor LineColor = CurrentRenderState.GetCurrentLineColor().ToFColor(false);
+	const FColor VertexColor = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
+	const FColor LineColor = CurrentRenderState.GetCurrentLineColor().ToFColor(true);
 	const double CurrentLineThickness = GetCurrentLineThickness(View->IsPerspectiveProjection(), View->FOV);
 
 	FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
