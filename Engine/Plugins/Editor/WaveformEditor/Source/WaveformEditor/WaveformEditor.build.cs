@@ -12,11 +12,12 @@ namespace UnrealBuildTool.Rules
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 			PublicDependencyModuleNames.AddRange(
-				new string[] {
+				new string[]
+				{
 					"AssetRegistry",
 					"AudioExtensions",
 					"AudioWidgets",
-					"Core", 
+					"Core",
 					"CoreUObject",
 					"ContentBrowser",
 					"DeveloperSettings",
@@ -28,10 +29,18 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"ToolMenus",
-					"UnrealEd", 
+					"UnrealEd",
 					"WaveformEditorWidgets",
 					"WaveformTransformations",
 					"WaveformTransformationsWidgets"
+				}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AssetDefinition",
+					"AudioEditor",
 				}
 			);
 		}

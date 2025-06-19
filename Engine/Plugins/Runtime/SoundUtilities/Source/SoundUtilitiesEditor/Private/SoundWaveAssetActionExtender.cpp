@@ -1,13 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SoundWaveAssetActionExtender.h"
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
+
 #include "AssetToolsModule.h"
+#include "AssetTypeActions/AssetDefinition_SoundWave.h"
 #include "ToolMenus.h"
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserMenuContexts.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "Misc/PackageName.h"
+#include "Sound/AudioSettings.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "SoundSimple.h"
 #include "SoundSimpleFactory.h"
@@ -25,10 +32,12 @@ void FSoundWaveAssetActionExtender::RegisterMenus()
 	}
 
 	FToolMenuOwnerScoped MenuOwner("SoundUtilities");
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.SoundWave");
-	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-	
-	Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundWave::StaticClass());
+	FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+	check(Section);
+
+	Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
 		if (UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
 		{
@@ -37,11 +46,22 @@ void FSoundWaveAssetActionExtender::RegisterMenus()
 				return;
 			}
 
+			FToolUIAction UIAction;
+			UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&FSoundWaveAssetActionExtender::ExecuteCreateSimpleSound);
 			const TAttribute<FText> Label = LOCTEXT("SoundWave_CreateSimpleSound", "Create Simple Sound");
 			const TAttribute<FText> ToolTip = LOCTEXT("SoundWave_CreateSimpleSoundTooltip", "Creates a simple sound asset using the selected sound waves.");
 			const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundSimple");
-			const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateStatic(&FSoundWaveAssetActionExtender::ExecuteCreateSimpleSound);
-
+			UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda([](const FToolMenuContext&)
+			{
+				if (const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>())
+				{
+					if (AudioSettings->bEnableLegacyAssetTypes)
+					{
+						return true;
+					}
+				}
+				return FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
+			});
 			InSection.AddMenuEntry("SoundWave_CreateSimpleSound", Label, ToolTip, Icon, UIAction);
 		}
 	}));

@@ -1,21 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioEditorSettings.h"
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
 #include "AudioDeviceManager.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
+#include "AssetTypeActions/AssetDefinition_SoundBase.h"
 #include "DetailsNameWidgetOverrideCustomization.h"
 #include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
 #include "SSearchableComboBox.h"
 #include "SSimpleComboButton.h"
+#include "ToolMenus.h"
 #include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "FAudioOutputDevicePropertyCustomization"
 
-struct FPropertyChangedEvent;
-using namespace Audio;
+
+TArray<FName> UAudioEditorSettings::GetAllowedMenuPositions()
+{
+	const UEnum* EnumClass = StaticEnum<EToolMenuInsertType>();
+	check(EnumClass);
+
+	auto ToAuthoredFName = [&EnumClass](const EToolMenuInsertType& InType)
+	{
+		return FName(*EnumClass->GetAuthoredNameStringByValue(static_cast<uint8>(InType)));
+	};
+	return TArray<FName> { ToAuthoredFName(EToolMenuInsertType::First), ToAuthoredFName(EToolMenuInsertType::Last) };
+}
 
 void UAudioEditorSettings::PostInitProperties()
 {
@@ -33,8 +47,33 @@ void UAudioEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	{
 		ApplyAttenuationForAllAudioDevices();
 	}
+
+	if (PropertyChangedEvent.Property)
+	{
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioEditorSettings, MenuPosition))
+		{
+			RebuildSoundContextMenuSections();
+		}
+	}
 }
 
+void UAudioEditorSettings::RebuildSoundContextMenuSections() const
+{
+	if (UToolMenus::IsToolMenuUIEnabled())
+	{
+		const UAssetDefinitionRegistry* DefRegistry = UAssetDefinitionRegistry::Get();
+		check(DefRegistry);
+
+		TArray<TObjectPtr<UAssetDefinition>> AssetDefinitions = DefRegistry->GetAllAssetDefinitions();
+		for (TObjectPtr<UAssetDefinition> AssetDef : AssetDefinitions)
+		{
+			if (UAssetDefinition_SoundAssetBase* SoundAssetDef = Cast<UAssetDefinition_SoundAssetBase>(AssetDef.Get()))
+			{
+				SoundAssetDef->RebuildSoundContextMenuSections();
+			}
+		}
+	}
+}
 void UAudioEditorSettings::SetUseAudioAttenuation(bool bInUseAudioAttenuation) 
 {
 	bUseAudioAttenuation = bInUseAudioAttenuation;
@@ -130,6 +169,8 @@ bool FAudioOutputDeviceCustomization::Tick(float DeltaTime)
 
 void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	using namespace Audio;
+
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("AudioOutputDevice"));
 
 	// Hide the entire category on platforms where this functionality is not enabled
@@ -167,6 +208,8 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 			})
 			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) -> void
 			{
+				using namespace Audio;
+
 				bool bUseSystemDefault = (NewState == ECheckBoxState::Checked);
 				UseSystemDevicePropertyHandle->SetValue(bUseSystemDefault);
 				SetIsListeningForDeviceEvents(bUseSystemDefault);
@@ -307,8 +350,10 @@ bool FAudioOutputDeviceCustomization::IsDeviceSettingsEnabled()
 #endif
 }
 
-TArray<FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::GetAvailableAudioOutputDevices()
+TArray<Audio::FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::GetAvailableAudioOutputDevices()
 {
+	using namespace Audio;
+
 	TArray<FAudioPlatformDeviceInfo> OutputDevices;
 
 	if (GEditor)
@@ -343,8 +388,10 @@ TArray<FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::GetAvailableAu
 	return OutputDevices;
 }
 
-TOptional<FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::FindDefaultOutputDevice()
+TOptional<Audio::FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::FindDefaultOutputDevice()
 {
+	using namespace Audio;
+
 	if (GEditor)
 	{
 		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
@@ -362,8 +409,10 @@ TOptional<FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::FindDefault
 	return{};
 }
 
-FAudioPlatformDeviceInfo FAudioOutputDeviceCustomization::GetDeviceInfo(const FString& InDeviceId)
+Audio::FAudioPlatformDeviceInfo FAudioOutputDeviceCustomization::GetDeviceInfo(const FString& InDeviceId)
 {
+	using namespace Audio;
+
 	if (GEditor)
 	{
 		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
@@ -392,12 +441,16 @@ FAudioPlatformDeviceInfo FAudioOutputDeviceCustomization::GetDeviceInfo(const FS
 
 FString FAudioOutputDeviceCustomization::GetDeviceNameForDeviceId(const FString& InDeviceId)
 {
+	using namespace Audio;
+
 	FAudioPlatformDeviceInfo DeviceInfo = GetDeviceInfo(InDeviceId);
 	return DeviceInfo.Name;
 }
 
 FString FAudioOutputDeviceCustomization::GetCurrentAudioMixerDeviceName()
 {
+	using namespace Audio;
+
 	if (GEditor)
 	{
 		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
@@ -414,6 +467,8 @@ FString FAudioOutputDeviceCustomization::GetCurrentAudioMixerDeviceName()
 
 void FAudioOutputDeviceCustomization::SetIsListeningForDeviceEvents(bool bInListeningForDeviceEvents)
 {
+	using namespace Audio;
+
 	if (GEditor)
 	{
 		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
@@ -428,6 +483,8 @@ void FAudioOutputDeviceCustomization::SetIsListeningForDeviceEvents(bool bInList
 
 void FAudioOutputDeviceCustomization::RequestDeviceSwap(const FString& InDeviceId)
 {
+	using namespace Audio;
+
 	if (GEditor)
 	{
 		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
@@ -442,6 +499,8 @@ void FAudioOutputDeviceCustomization::RequestDeviceSwap(const FString& InDeviceI
 
 bool FAudioOutputDeviceCustomization::IsAggregateHardwareDeviceId(const FString& InDeviceId)
 {
+	using namespace Audio;
+
 	if (GEditor)
 	{
 		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
@@ -461,6 +520,8 @@ bool FAudioOutputDeviceCustomization::IsAggregateHardwareDeviceId(const FString&
 
 TSharedRef<SWidget> FAudioOutputDeviceCustomization::OnGenerateDeviceMenu()
 {
+	using namespace Audio;
+
 	FMenuBuilder MenuBuilder(true, nullptr, nullptr);
 
 	TArray<FAudioPlatformDeviceInfo> OutputDevices = GetAvailableAudioOutputDevices();
@@ -523,7 +584,7 @@ TSharedRef<SWidget> FAudioOutputDeviceCustomization::OnGenerateDeviceMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-void FAudioOutputDeviceCustomization::MenuItemDeviceSelected(FAudioPlatformDeviceInfo InDeviceInfo)
+void FAudioOutputDeviceCustomization::MenuItemDeviceSelected(Audio::FAudioPlatformDeviceInfo InDeviceInfo)
 {
 	CurrentDeviceName = InDeviceInfo.Name;
 	AudioDeviceIdPropertyHandle->SetValue(InDeviceInfo.DeviceId);

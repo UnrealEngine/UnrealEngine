@@ -368,8 +368,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
 	UE_API UPARAM(DisplayName = "Is Constructor Pin") bool GetNodeOutputIsConstructorPin(const FMetaSoundBuilderNodeOutputHandle& OutputHandle) const;
 
-	// Return the asset referenced by this preset builder. Returns nullptr if the builder is not a preset.
-	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
+	// Return the parent asset referenced by this preset builder. Returns nullptr if the builder is not a preset.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DisplayName = "Get Preset Parent"))
 	UE_API UPARAM(DisplayName = "Referenced Preset") UObject* GetReferencedPresetAsset() const;
 
 	// Returns if a given interface is declared.

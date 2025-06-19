@@ -1,19 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetTypeActions/AssetDefinition_SoundBase.h"
-#include "AudioDeviceManager.h"
-#include "ContentBrowserMenuContexts.h"
 #include "Audio/AudioDebug.h"
+#include "AudioDeviceManager.h"
+#include "AudioEditorSettings.h"
+#include "ContentBrowserMenuContexts.h"
+#include "Components/AudioComponent.h"
+#include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundWave.h"
-#include "ToolMenus.h"
-#include "Editor.h"
 #include "Styling/AppStyle.h"
-#include "Components/AudioComponent.h"
+#include "ToolMenus.h"
+#include "ToolMenuSection.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"
+#include "AssetDefinitionRegistry.h"
 
 #define LOCTEXT_NAMESPACE "AudioEditor"
 
@@ -58,6 +63,87 @@ namespace UE::AudioEditor
 	
 		return false;
 	}
+} // namespace UE::AudioEditor
+
+TArray<FToolMenuSection*> UAssetDefinition_SoundAssetBase::RebuildSoundContextMenuSections() const
+{
+	const UAudioEditorSettings* EdSettings = GetDefault<UAudioEditorSettings>();
+	if (!EdSettings)
+	{
+		return { };
+	}
+
+	const UEnum* EnumClass = StaticEnum<EToolMenuInsertType>();
+	check(EnumClass);
+	const EToolMenuInsertType InsertType = static_cast<EToolMenuInsertType>(EnumClass->GetValueByName(EdSettings->MenuPosition));
+
+	UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(GetAssetClass());
+	check(Menu);
+
+	FToolMenuSection& SoundSection = Menu->FindOrAddSection("Sound");
+	SoundSection.Label = LOCTEXT("SoundActions_Label", "Sound");
+
+	const FToolMenuEntry* PositionEntry = SoundSection.FindEntry("PositionActions");
+	if (!PositionEntry)
+	{
+		SoundSection.AddDynamicEntry("PositionActions", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			const TAttribute<FText> Label = TAttribute<FText>::CreateLambda([]()
+			{
+				if (const UAudioEditorSettings* EdSettings = GetDefault<UAudioEditorSettings>())
+				{
+					if (EdSettings->MenuPosition == "Last")
+					{
+						return LOCTEXT("Sound_MenuPositionSendToTop", "Move To Top");
+					}
+				}
+				return LOCTEXT("Sound_MenuPositionSendToBottom", "Move To Bottom");
+			});
+			const TAttribute<FSlateIcon> Icon = TAttribute<FSlateIcon>::CreateLambda([]()
+			{
+				if (const UAudioEditorSettings* EdSettings = GetDefault<UAudioEditorSettings>())
+				{
+					if (EdSettings->MenuPosition == "Last")
+					{
+						return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ArrowUp");
+					}
+				}
+				return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ArrowDown");
+			});
+
+			const TAttribute<FText> ToolTip = LOCTEXT("Sound_MoveActionsTooltip", "Sets where in this right-click menu to place sound-related actions (includes playback, etc.).");
+			FToolUIAction UIAction;
+			UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext&)
+			{
+				if (UAudioEditorSettings* EdSettings = GetMutableDefault<UAudioEditorSettings>())
+				{
+					EdSettings->MenuPosition = EdSettings->MenuPosition == "Last" ? "First" : "Last";
+					EdSettings->RebuildSoundContextMenuSections();
+				}
+			});
+			UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda([](const FToolMenuContext&)
+			{
+				return FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
+			});
+			InSection.AddMenuEntry("Sound_SortLocation", Label, ToolTip, Icon, UIAction);
+		}));
+	}
+
+	return TArray<FToolMenuSection*> { &SoundSection };
+}
+
+FToolMenuSection* UAssetDefinition_SoundAssetBase::FindSoundContextMenuSection(FName SectionName) const
+{
+	TArray<FToolMenuSection*> Sections = RebuildSoundContextMenuSections();
+	for (FToolMenuSection* Section : Sections)
+	{
+		if (Section->Name == SectionName)
+		{
+			return Section;
+		}
+	}
+
+	return nullptr;
 }
 
 EAssetCommandResult UAssetDefinition_SoundBase::ActivateSoundBase(const FAssetActivateArgs& ActivateArgs)
@@ -182,6 +268,27 @@ void UAssetDefinition_SoundBase::GetAssetActionButtonExtensions(const FAssetData
 	UAssetDefinition_SoundBase::GetSoundBaseAssetActionButtonExtensions(InAssetData, OutExtensions);
 }
 
+TSoftClassPtr<UObject> UAssetDefinition_SoundBase::GetAssetClass() const
+{
+	return USoundBase::StaticClass();
+}
+
+FText UAssetDefinition_SoundBase::GetAssetDisplayName() const
+{
+	return LOCTEXT("AssetTypeActions_SoundBase", "Sound Base");
+}
+
+FLinearColor UAssetDefinition_SoundBase::GetAssetColor() const
+{
+	return FLinearColor(FColor(97, 85, 212));
+}
+
+TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundBase::GetAssetCategories() const
+{
+	static const auto Categories = { EAssetCategoryPaths::Audio };
+	return Categories;
+}
+
 TSharedPtr<SWidget> UAssetDefinition_SoundBase::GetThumbnailOverlay(const FAssetData& InAssetData) const
 {
 	auto OnClickedLambda = [InAssetData]() -> FReply
@@ -245,342 +352,375 @@ bool UAssetDefinition_SoundBase::GetThumbnailActionOverlay(const FAssetData& InA
 	return true;
 }
 
-// Menu Extensions
-//--------------------------------------------------------------------
-
-	void UAssetDefinition_SoundBase::ExecutePlaySound(const FToolMenuContext& InContext)
+void UAssetDefinition_SoundBase::ExecutePlaySound(const FToolMenuContext& InContext)
+{
+	if (USoundBase* Sound = UContentBrowserAssetContextMenuContext::LoadSingleSelectedAsset<USoundBase>(InContext))
 	{
-		if (USoundBase* Sound = UContentBrowserAssetContextMenuContext::LoadSingleSelectedAsset<USoundBase>(InContext))
-		{
-			// Only play the first valid sound
-			UE::AudioEditor::PlaySound(Sound);
-		}
+		// Only play the first valid sound
+		UE::AudioEditor::PlaySound(Sound);
+	}
+}
+
+void UAssetDefinition_SoundBase::ExecuteStopSound(const FToolMenuContext& InContext)
+{
+	UE::AudioEditor::StopSound();
+}
+
+bool UAssetDefinition_SoundBase::CanExecutePlayCommand(const FToolMenuContext& InContext)
+{
+	if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+	{
+		return CBContext->SelectedAssets.Num() == 1;
 	}
 
-	void UAssetDefinition_SoundBase::ExecuteStopSound(const FToolMenuContext& InContext)
-	{
-		UE::AudioEditor::StopSound();
-	}
-
-	bool UAssetDefinition_SoundBase::CanExecutePlayCommand(const FToolMenuContext& InContext)
+	return false;
+}
+	
+ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedMute(const FToolMenuContext& InContext)
+{
+#if ENABLE_AUDIO_DEBUG
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
 	{
 		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			return CBContext->SelectedAssets.Num() == 1;
-		}
+			// If *any* of the selection are muted, show the tick box as ticked.
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
 
-		return false;
+			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+			{
+				if (Debugger.IsMuteSoundCue(SoundCueAsset.AssetName))
+				{
+					return ECheckBoxState::Checked;
+				}
+			}
+				
+			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
+			{
+				if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
+				{
+					return ECheckBoxState::Checked;
+				}
+			}
+		}
 	}
+#endif
+	return ECheckBoxState::Unchecked;
+}
 	
-	ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedMute(const FToolMenuContext& InContext)
-	{
+ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedSolo(const FToolMenuContext& InContext)
+{
 #if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	// If *any* of the selection are solod, show the tick box as ticked.
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-			{
-				// If *any* of the selection are muted, show the tick box as ticked.
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
 
-				for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+			{
+				if (Debugger.IsSoloSoundCue(SoundCueAsset.AssetName))
 				{
-					if (Debugger.IsMuteSoundCue(SoundCueAsset.AssetName))
-					{
-						return ECheckBoxState::Checked;
-					}
+					return ECheckBoxState::Checked;
 				}
+			}
 				
-				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
+			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
+			{
+				if (Debugger.IsSoloSoundWave(SoundWaveAsset.AssetName))
 				{
-					if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
-					{
-						return ECheckBoxState::Checked;
-					}
+					return ECheckBoxState::Checked;
 				}
 			}
 		}
-#endif
-		return ECheckBoxState::Unchecked;
 	}
-	
-	ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedSolo(const FToolMenuContext& InContext)
-	{
-#if ENABLE_AUDIO_DEBUG
-		// If *any* of the selection are solod, show the tick box as ticked.
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
-		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-			{
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+#endif
+	return ECheckBoxState::Unchecked;
+}
 
-				for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
-				{
-					if (Debugger.IsSoloSoundCue(SoundCueAsset.AssetName))
-					{
-						return ECheckBoxState::Checked;
-					}
-				}
+void UAssetDefinition_SoundBase::ExecuteMuteSound(const FToolMenuContext& InContext)
+{
+#if ENABLE_AUDIO_DEBUG
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		{
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+
+			// In a selection that consists of some already muted, toggle everything in the same direction,
+			// to avoid AB problem.
+			const bool bAnyMuted = IsActionCheckedMute(InContext) == ECheckBoxState::Checked;
+
+			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+			{
+				Debugger.SetMuteSoundCue(SoundCueAsset.AssetName, !bAnyMuted);
+			}
 				
-				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
-				{
-					if (Debugger.IsSoloSoundWave(SoundWaveAsset.AssetName))
-                    {
-                    	return ECheckBoxState::Checked;
-                    }
-				}
-			}
-		}
-#endif
-		return ECheckBoxState::Unchecked;
-	}
-
-	void UAssetDefinition_SoundBase::ExecuteMuteSound(const FToolMenuContext& InContext)
-	{
-#if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
-		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 			{
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
-
-				// In a selection that consists of some already muted, toggle everything in the same direction,
-				// to avoid AB problem.
-				const bool bAnyMuted = IsActionCheckedMute(InContext) == ECheckBoxState::Checked;
-
-				for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
-				{
-					Debugger.SetMuteSoundCue(SoundCueAsset.AssetName, !bAnyMuted);
-				}
-				
-				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
-				{
-					Debugger.SetMuteSoundWave(SoundWaveAsset.AssetName, !bAnyMuted);
-				}
+				Debugger.SetMuteSoundWave(SoundWaveAsset.AssetName, !bAnyMuted);
 			}
 		}
-#endif
 	}
+#endif // ENABLE_AUDIO_DEBUG
+}
 
-	bool UAssetDefinition_SoundBase::CanExecuteClearMutesAndSolos(const FToolMenuContext& InContext)
-	{
+bool UAssetDefinition_SoundBase::CanExecuteClearMutesAndSolos(const FToolMenuContext& InContext)
+{
 #if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-			{
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
-				return Debugger.IsMuteOrSoloActive();
-			}
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+			return Debugger.IsMuteOrSoloActive();
 		}
+	}
 #endif // ENABLE_AUDIO_DEBUG
 
-		return false;
-	}
+	return false;
+}
 
-	void UAssetDefinition_SoundBase::ExecuteClearMutesAndSolos(const FToolMenuContext& InContext)
-	{
+void UAssetDefinition_SoundBase::ExecuteClearMutesAndSolos(const FToolMenuContext& InContext)
+{
 #if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-			{
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
-				Debugger.ClearMutesAndSolos();
-			}
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+			Debugger.ClearMutesAndSolos();
 		}
+	}
 #endif // ENABLE_AUDIO_DEBUG
-	}
+}
 
-	void UAssetDefinition_SoundBase::ExecuteSoloSound(const FToolMenuContext& InContext)
-	{
+void UAssetDefinition_SoundBase::ExecuteSoloSound(const FToolMenuContext& InContext)
+{
 #if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+
+			// In a selection that consists of some already soloed, toggle everything in the same direction,
+			// to avoid AB problem.
+
+			const bool bAnySoloed = IsActionCheckedSolo(InContext) == ECheckBoxState::Checked;
+
+			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
 			{
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
-
-				// In a selection that consists of some already soloed, toggle everything in the same direction,
-				// to avoid AB problem.
-
-				const bool bAnySoloed = IsActionCheckedSolo(InContext) == ECheckBoxState::Checked;
-
-				for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
-				{
-					Debugger.SetSoloSoundCue(SoundCueAsset.AssetName, !bAnySoloed);
-				}
+				Debugger.SetSoloSoundCue(SoundCueAsset.AssetName, !bAnySoloed);
+			}
 				
-				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
-				{
-					Debugger.SetSoloSoundWave(SoundWaveAsset.AssetName, !bAnySoloed);
-				}
+			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
+			{
+				Debugger.SetSoloSoundWave(SoundWaveAsset.AssetName, !bAnySoloed);
 			}
 		}
-#endif
-	}	
+	}
+#endif // ENABLE_AUDIO_DEBUG
+}
 
-	bool UAssetDefinition_SoundBase::CanExecuteMuteCommand(const FToolMenuContext& InContext)
-	{
+bool UAssetDefinition_SoundBase::CanExecuteMuteCommand(const FToolMenuContext& InContext)
+{
 #if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-			{
-				// Allow muting if we're not Soloing.
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+			// Allow muting if we're not Soloing.
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
 
-				for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+			{
+				if (Debugger.IsSoloSoundCue(SoundCueAsset.AssetName))
 				{
-					if (Debugger.IsSoloSoundCue(SoundCueAsset.AssetName))
-					{
-						return false;
-					}
+					return false;
 				}
+			}
 				
-				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
-				{
-					if (Debugger.IsSoloSoundWave(SoundWaveAsset.AssetName))
-					{
-						return false;
-					}
-				}
-
-				// Ok.
-				return true;
-			}
-		}
-#endif
-		return false;
-	}
-
-	bool UAssetDefinition_SoundBase::CanExecuteSoloCommand(const FToolMenuContext& InContext)
-	{
-#if ENABLE_AUDIO_DEBUG
-		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
-		{
-			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 			{
-				// Allow Soloing if we're not Muting.
-				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
-			
-				for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
+				if (Debugger.IsSoloSoundWave(SoundWaveAsset.AssetName))
 				{
-					if (Debugger.IsMuteSoundCue(SoundCueAsset.AssetName))
-					{
-						return false;
-					}
+					return false;
 				}
-
-				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
-				{
-					if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
-					{
-						return false;
-					}
-				}
-
-				// Ok.
-				return true;
 			}
-		}
-#endif
-		return false;
-	}
 
-	bool UAssetDefinition_SoundBase::IsPlayingContextAsset(const FToolMenuContext& InContext, bool bMustMatchContext)
-	{
-		const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
-		if (!PreviewComponent || !PreviewComponent->IsPlaying())
-		{
-			return false;
-		}
-
-		if (!bMustMatchContext)
-		{
+			// Ok.
 			return true;
 		}
+	}
+#endif // ENABLE_AUDIO_DEBUG
+	return false;
+}
 
+bool UAssetDefinition_SoundBase::CanExecuteSoloCommand(const FToolMenuContext& InContext)
+{
+#if ENABLE_AUDIO_DEBUG
+	if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+	{
 		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
 		{
-			if (CBContext->SelectedAssets.Num() == 1)
+			// Allow Soloing if not Muting.
+			Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+			
+			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
 			{
-				if (const USoundBase* PreviewSound = PreviewComponent->Sound)
+				if (Debugger.IsMuteSoundCue(SoundCueAsset.AssetName))
 				{
-					const FAssetData AssetData = CBContext->SelectedAssets.Last();
-					if (AssetData.IsAssetLoaded())
+					return false;
+				}
+			}
+
+			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
+			{
+				if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+#endif
+	return false;
+}
+
+bool UAssetDefinition_SoundBase::IsPlayingContextAsset(const FToolMenuContext& InContext, bool bMustMatchContext)
+{
+	const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
+	if (!PreviewComponent || !PreviewComponent->IsPlaying())
+	{
+		return false;
+	}
+
+	if (!bMustMatchContext)
+	{
+		return true;
+	}
+
+	if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+	{
+		if (CBContext->SelectedAssets.Num() == 1)
+		{
+			if (const USoundBase* PreviewSound = PreviewComponent->Sound)
+			{
+				const FAssetData AssetData = CBContext->SelectedAssets.Last();
+				if (AssetData.IsAssetLoaded())
+				{
+					if (UObject* ContextObject = AssetData.GetAsset())
 					{
-						if (UObject* ContextObject = AssetData.GetAsset())
-						{
-							return PreviewSound->GetUniqueID() == ContextObject->GetUniqueID();
-						}
+						return PreviewSound->GetUniqueID() == ContextObject->GetUniqueID();
 					}
 				}
 			}
 		}
-
-		return false;
 	}
 
-	const USoundBase* UAssetDefinition_SoundBase::GetPlayingSound()
-	{
-		const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
-		if (!PreviewComponent || !PreviewComponent->IsPlaying())
-		{
-			return nullptr;
-		}
+	return false;
+}
 
-		return PreviewComponent->Sound.Get();
+const USoundBase* UAssetDefinition_SoundBase::GetPlayingSound()
+{
+	const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
+	if (!PreviewComponent || !PreviewComponent->IsPlaying())
+	{
+		return nullptr;
 	}
 
-	void UAssetDefinition_SoundBase::GetSoundBaseAssetActionButtonExtensions(const FAssetData& InAssetData, TArray<FAssetButtonActionExtension>& OutExtensions)
+	return PreviewComponent->Sound.Get();
+}
+
+void UAssetDefinition_SoundBase::GetSoundBaseAssetActionButtonExtensions(const FAssetData& InAssetData, TArray<FAssetButtonActionExtension>& OutExtensions)
+{
+	FAssetButtonActionExtension AssetButtonActionExtension
 	{
-		FAssetButtonActionExtension AssetButtonActionExtension
+		.PickTooltipAttribute = TAttribute<FText>::CreateLambda([InAssetData]() -> const FText
 		{
-			.PickTooltipAttribute = TAttribute<FText>::CreateLambda([InAssetData]() -> const FText
+			if (UE::AudioEditor::IsSoundPlaying(InAssetData))
+			{
+				return LOCTEXT("SoundAudition_PlaySoundToolTip", "Stop selected sound");
+			}
+
+			return LOCTEXT("SoundAudition_StopSoundToolTip", "Play selected sound");
+		}),
+		.PickBrushAttribute = TAttribute<const FSlateBrush*>::CreateLambda([InAssetData]() -> const FSlateBrush* {
+
+			if (UE::AudioEditor::IsSoundPlaying(InAssetData))
+			{
+				return FAppStyle::GetBrush("MediaAsset.AssetActions.Stop.Small");
+			}
+
+			return FAppStyle::GetBrush("MediaAsset.AssetActions.Play.Small");
+		}),
+		.OnClicked = FOnClicked::CreateLambda([InAssetData]() -> FReply
 			{
 				if (UE::AudioEditor::IsSoundPlaying(InAssetData))
 				{
-					return LOCTEXT("SoundAudition_PlaySoundToolTip", "Stop selected sound");
+					UE::AudioEditor::StopSound();
+				}
+				else
+				{
+					// Load and play sound
+					UE::AudioEditor::PlaySound(Cast<USoundBase>(InAssetData.GetAsset()));
 				}
 
-				return LOCTEXT("SoundAudition_StopSoundToolTip", "Play selected sound");
-			}),
-			.PickBrushAttribute = TAttribute<const FSlateBrush*>::CreateLambda([InAssetData]() -> const FSlateBrush* {
+			return FReply::Handled();
+		})
+	};
 
-				if (UE::AudioEditor::IsSoundPlaying(InAssetData))
-				{
-					return FAppStyle::GetBrush("MediaAsset.AssetActions.Stop.Small");
-				}
+	OutExtensions.Add(AssetButtonActionExtension);
+}
 
-				return FAppStyle::GetBrush("MediaAsset.AssetActions.Play.Small");
-			}),
-			.OnClicked = FOnClicked::CreateLambda([InAssetData]() -> FReply
-				{
-					if (UE::AudioEditor::IsSoundPlaying(InAssetData))
-					{
-						UE::AudioEditor::StopSound();
-					}
-					else
-					{
-						// Load and play sound
-						UE::AudioEditor::PlaySound(Cast<USoundBase>(InAssetData.GetAsset()));
-					}
-
-				return FReply::Handled();
-			})
-		};
-
-		OutExtensions.Add(AssetButtonActionExtension);
+TArray<FToolMenuSection*> UAssetDefinition_SoundBase::RebuildSoundContextMenuSections() const
+{
+	const UAudioEditorSettings* EdSettings = GetDefault<UAudioEditorSettings>();
+	if (!EdSettings)
+	{
+		return { };
 	}
+
+	TArray<FToolMenuSection*> AssetSections = Super::RebuildSoundContextMenuSections();
+
+	const UEnum* EnumClass = StaticEnum<EToolMenuInsertType>();
+	check(EnumClass);
+	const EToolMenuInsertType InsertType = static_cast<EToolMenuInsertType>(EnumClass->GetValueByName(EdSettings->MenuPosition));
+
+	UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(GetAssetClass());
+	check(Menu);
+
+	FToolMenuSection& PlaySection = Menu->FindOrAddSection("Playback");
+	PlaySection.Label = LOCTEXT("PlaybackActions_Label", "Playback");
+
+	if (InsertType == EToolMenuInsertType::Last)
+	{
+		AssetSections.Last()->InsertPosition = FToolMenuInsert("Playback", EToolMenuInsertType::Before);
+		PlaySection.InsertPosition = FToolMenuInsert(FName(), EToolMenuInsertType::Last);
+	}
+	else
+	{
+		PlaySection.InsertPosition = FToolMenuInsert(FName(), EToolMenuInsertType::First);
+		AssetSections.Last()->InsertPosition = FToolMenuInsert("Playback", EToolMenuInsertType::After);
+	}
+
+	AssetSections.Add(&PlaySection);
+	return AssetSections;
+}
 
 namespace MenuExtension_SoundBase
 {
 	static void RegisterAssetActions(UClass* InClass)
 	{
-		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(InClass);
+		const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(InClass);
 
-		FToolMenuSection& Section = Menu->FindOrAddSection("AudioPlaybackActions", LOCTEXT("PlaybackActions_Label", "Playback"), FToolMenuInsert(FName{ }, EToolMenuInsertType::Last));
-		Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		FToolMenuSection* PlaySection = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Playback");
+		check(PlaySection);
+
+		PlaySection->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 		{
 			if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
 			{
@@ -685,8 +825,8 @@ namespace MenuExtension_SoundBase
 		}));
 	}
 
-	
-	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []{ 
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
+	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{
 			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);

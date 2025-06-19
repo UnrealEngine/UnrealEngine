@@ -54,6 +54,8 @@ public class MetaHumanBatchProcessor : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
+				"AssetDefinition",
+				"AudioEditor",
 				"SlateCore",
 				"Slate",
 				"ToolMenus",

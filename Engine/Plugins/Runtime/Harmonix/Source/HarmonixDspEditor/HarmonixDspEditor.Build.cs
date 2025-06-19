@@ -12,7 +12,8 @@ public class HarmonixDspEditor : ModuleRules
 
 		PublicDependencyModuleNames.AddRange
 		(
-			new string[] {
+			new string[]
+			{
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings"
@@ -20,7 +21,9 @@ public class HarmonixDspEditor : ModuleRules
 		);
 
 		PrivateDependencyModuleNames.AddRange(
-			new string[] {
+			new string[]
+			{
+				"AudioEditor",
 				"ContentBrowser",
 				"CurveEditor",
 				"Engine",

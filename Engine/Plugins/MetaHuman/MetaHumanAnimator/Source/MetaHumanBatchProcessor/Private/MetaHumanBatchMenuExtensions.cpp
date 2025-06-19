@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanBatchMenuExtensions.h"
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
+#include "AssetTypeActions/AssetDefinition_SoundBase.h"
 #include "ContentBrowserMenuContexts.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
@@ -422,10 +425,10 @@ void FMetaHumanBatchMenuExtensions::AddSoundWaveMenuExtensions()
 {
 	FToolMenuOwnerScoped OwnerScoped(this);
 
-	UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(USoundWave::StaticClass());
-
-	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-	Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundWave::StaticClass());
+	FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+	check(Section);
+	Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 	{
 		InSection.AddSubMenu("SoundWave_ProcessMetaHumanPerformanceSubMenu",
 			LOCTEXT("ProcessMetaHumanPerformanceSubMenu", "MetaHuman Performance"),

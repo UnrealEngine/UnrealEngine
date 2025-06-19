@@ -48,18 +48,8 @@ UMetasoundEditorSettings::UMetasoundEditorSettings(const FObjectInitializer& Obj
 #if WITH_EDITOR
 void UMetasoundEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FName PropertyName = PropertyChangedEvent.Property->GetFName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, bPinMetaSoundPatchInAssetMenu)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, bPinMetaSoundSourceInAssetMenu))
-	{
-		FNotificationInfo Info(LOCTEXT("MetasoundEditorSettings_ChangeRequiresEditorRestart", "Change to Asset Menu Settings requires editor restart in order for changes to take effect."));
-		Info.bFireAndForget = true;
-		Info.ExpireDuration = 2.0f;
-		Info.bUseThrobber = true;
-		FSlateNotificationManager::Get().AddNotification(Info);
-	}
-
 	// Update the page override if relevant settings have changed. 
+	const FName PropertyName = PropertyChangedEvent.Property->GetFName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, AuditionPlatform)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, AuditionPage))
 	{

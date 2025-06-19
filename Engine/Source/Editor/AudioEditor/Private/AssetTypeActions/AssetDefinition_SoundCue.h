@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Sound/SoundCue.h"
 #include "AssetTypeActions/AssetDefinition_SoundBase.h"
 

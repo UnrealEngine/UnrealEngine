@@ -2,14 +2,16 @@
 #include "AudioImpulseResponseAsset.h"
 
 #include "Algo/AnyOf.h"
-#include "EffectConvolutionReverb.h"
-#include "ToolMenus.h"
+#include "AssetTypeActions/AssetDefinition_SoundWave.h"
 #include "ContentBrowserMenuContexts.h"
+#include "DSP/FloatArrayMath.h"
+#include "EffectConvolutionReverb.h"
 #include "Misc/PackageName.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "ToolMenu.h"
+#include "ToolMenus.h"
 #include "ToolMenuSection.h"
-#include "DSP/FloatArrayMath.h"
+#include "AssetDefinitionRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioImpulseResponseAsset)
 
@@ -22,10 +24,16 @@ UClass* FAssetTypeActions_AudioImpulseResponse::GetSupportedClass() const
 
 void FAudioImpulseResponseExtension::RegisterMenus()
 {
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.SoundWave");
-	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+	if (!UToolMenus::IsToolMenuUIEnabled())
+	{
+		return;
+	}
 
-	Section.AddDynamicEntry("SoundWaveAssetConversion_CreateImpulseResponse", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundWave::StaticClass());
+	FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+	check(Section);
+
+	Section->AddDynamicEntry("SoundWaveAssetConversion_CreateImpulseResponse", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
 		if (const UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
 		{

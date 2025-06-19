@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SoundWaveAssetActionExtenderMotoSynth.h"
+
+#include "AssetDefinitionRegistry.h"
+#include "AssetTypeActions/AssetDefinition_SoundBase.h"
 #include "Misc/PackageName.h"
 #include "ToolMenus.h"
 #include "Logging/MessageLog.h"
@@ -15,16 +18,13 @@
 
 void FMotoSynthExtension::RegisterMenus()
 {
-	if (!UToolMenus::IsToolMenuUIEnabled())
-	{
-		return;
-	}
-
 	FToolMenuOwnerScoped MenuOwner("MotoSynth");
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.SoundWave");
-	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 
-	Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundWave::StaticClass());
+	FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+	check(Section);
+
+	Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
 		UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
 		if (!Context || Context->SelectedAssets.IsEmpty())

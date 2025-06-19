@@ -19,7 +19,6 @@ namespace UnrealBuildTool.Rules
 					"Synthesis",
 					"AudioMixer",
 					"ToolMenus",
-					
 					"Slate",
 					"SlateCore",
 					"ContentBrowser",
@@ -30,6 +29,7 @@ namespace UnrealBuildTool.Rules
 			(
 				new string[]
 				{
+					"AssetDefinition",
 					"AudioSynesthesiaCore",
 					"DeveloperSettings",
 					"UMG",

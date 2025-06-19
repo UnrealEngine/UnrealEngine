@@ -4,9 +4,12 @@
 #include "AssetTypeActions/AssetDefinition_SoundBase.h"
 #include "MetasoundAssetDefinitions.generated.h"
 
+// Forward Declarations
+struct FToolMenuSection;
+
 
 UCLASS()
-class UAssetDefinition_MetaSoundPatch : public UAssetDefinitionDefault
+class UAssetDefinition_MetaSoundPatch : public UAssetDefinition_SoundAssetBase
 {
 	GENERATED_BODY()
 
@@ -22,10 +25,11 @@ public:
 	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	// UAssetDefinition End
 
+	virtual TArray<FToolMenuSection*> RebuildSoundContextMenuSections() const override;
 };
 
 UCLASS()
-class UAssetDefinition_MetaSoundSource : public UAssetDefinitionDefault
+class UAssetDefinition_MetaSoundSource : public UAssetDefinition_SoundBase
 {
 	GENERATED_BODY()
 
@@ -46,6 +50,8 @@ public:
  	virtual const FSlateBrush* GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const override;
 	// UAssetDefinition End
 
+	virtual TArray<FToolMenuSection*> RebuildSoundContextMenuSections() const override;
+
 	// Menu Extension statics
 	static void ExecutePlaySound(const FToolMenuContext& InContext);
 	static void ExecuteStopSound(const FToolMenuContext& InContext);
@@ -56,5 +62,4 @@ public:
 	static void ExecuteSoloSound(const FToolMenuContext& InContext);
 	static bool CanExecuteMuteCommand(const FToolMenuContext& InContext);
 	static bool CanExecuteSoloCommand(const FToolMenuContext& InContext);
-
 };

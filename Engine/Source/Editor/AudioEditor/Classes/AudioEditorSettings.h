@@ -9,6 +9,7 @@
 #include "DetailWidgetRow.h"
 #include "IDetailCustomization.h"
 #include "HAL/Platform.h"
+#include "ToolMenuMisc.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
@@ -97,6 +98,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = EditorPlaybackOptions, DisplayName = "Use Submixes When Previewing Sounds")
 	bool bUseSubmixesForPreviewSound = true;
 
+	/** Specify placement of sound menus when right-clicking on sound asset types in Content Browser (ex. 'Last' will sort to bottom, 'First' to top). */
+	UPROPERTY(EditAnywhere, config, Category = AssetActionMenu, meta = (GetOptions = "AudioEditor.AudioEditorSettings.GetAllowedMenuPositions"))
+	FName MenuPosition = "Last";
+
 	/** Set and apply, whether audio attenuation is used for non-game worlds*/
 	UE_API void SetUseAudioAttenuation(bool bInUseAudioAttenuation);
 
@@ -111,6 +116,11 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostInitProperties() override;
 	//~ End UObject
+
+	UE_API void RebuildSoundContextMenuSections() const;
+
+	UFUNCTION()
+	static TArray<FName> GetAllowedMenuPositions();
 
 private:
 
@@ -147,7 +157,7 @@ private:
 	TArray<FAudioPlatform> AudioMixerPlatforms;
 	TArray<TSharedPtr<FString>> AudioBackends;
 	TSharedPtr<FString> CurrentBackendName;
-	
+
 	static TArray<Audio::FAudioPlatformDeviceInfo> GetAvailableAudioOutputDevices();
 	static Audio::FAudioPlatformDeviceInfo GetDeviceInfo(const FString& InDeviceId);
 	static TOptional<Audio::FAudioPlatformDeviceInfo> FindDefaultOutputDevice();

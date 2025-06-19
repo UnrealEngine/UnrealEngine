@@ -2,21 +2,23 @@
 
 #include "AssetDefinition_SoundCueTemplate.h"
 
+#include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
-#include "IAssetTools.h"
-#include "SoundCueTemplateFactory.h"
-
+#include "AssetTypeActions/AssetDefinition_SoundBase.h"
 #include "AudioEditorSettings.h"
-#include "Misc/PackageName.h"
-#include "ToolMenus.h"
-#include "ToolMenu.h"
-#include "ToolMenuSection.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserMenuContexts.h"
+#include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
+#include "Misc/PackageName.h"
+#include "ToolMenu.h"
+#include "ToolMenuSection.h"
+#include "ToolMenus.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "SoundCueTemplateFactory.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
+
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundCueTemplate::GetAssetCategories() const
 {
@@ -104,10 +106,10 @@ namespace MenuExtension_SoundCueTemplate
 			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
 			{
-				UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(USoundWave::StaticClass());
-		
-				FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-				Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundWave::StaticClass());
+				FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+				check(Section);
+				Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 				{
 					const TAttribute<FText> Label = LOCTEXT("SoundWave_CreateSoundCueTemplate", "Create SoundCueTemplate");
 					const TAttribute<FText> ToolTip = LOCTEXT("SoundWave_CreateSoundCueTemplateToolTip", "Creates a SoundCueTemplate from the selected sound waves.");
@@ -122,10 +124,9 @@ namespace MenuExtension_SoundCueTemplate
 
 
 			{
-				UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(USoundCueTemplate::StaticClass());
-				
-				FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-				Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundCueTemplate::StaticClass());
+				FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+				Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 				{
 					if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
 					{
@@ -135,7 +136,7 @@ namespace MenuExtension_SoundCueTemplate
 							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
 							
 							FToolUIAction UIAction;
-                            UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCopyToSoundCue);
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCopyToSoundCue);
 							InSection.AddMenuEntry("SoundCueTemplate_CopyToSoundCue", Label, ToolTip, Icon, UIAction);
 						}
 					}
@@ -144,5 +145,4 @@ namespace MenuExtension_SoundCueTemplate
 		}));
 	});
 }
-
 #undef LOCTEXT_NAMESPACE

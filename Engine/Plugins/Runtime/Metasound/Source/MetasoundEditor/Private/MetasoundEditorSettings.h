@@ -5,6 +5,7 @@
 #include "AudioSpectrumAnalyzer.h"
 #include "MetasoundFrontendDocument.h"
 #include "Misc/CoreDefines.h"
+#include "ToolMenuMisc.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -117,12 +118,12 @@ public:
 
 	/** Whether to pin the MetaSound Patch asset type when creating new assets.
 	  * Requires editor restart for change to take effect.*/
-	UPROPERTY(EditAnywhere, config, DisplayName = "Pin MetaSound Patch in Asset Menu", Category = AssetMenu)
+	UPROPERTY(EditAnywhere, config, meta = (ConfigRestartRequired = true), Category = AssetMenu)
 	bool bPinMetaSoundPatchInAssetMenu = false;
 
 	/** Whether to pin the MetaSound Source asset type when creating new assets. 
 	  * Requires editor restart for change to take effect.*/
-	UPROPERTY(EditAnywhere, config, DisplayName = "Pin MetaSound Source in Asset Menu", Category = AssetMenu)
+	UPROPERTY(EditAnywhere, config, meta = (ConfigRestartRequired = true), Category = AssetMenu)
 	bool bPinMetaSoundSourceInAssetMenu = true;
 
 	/** If true, uses editor page/platform audition settings in PIE. If false, uses project's defined values

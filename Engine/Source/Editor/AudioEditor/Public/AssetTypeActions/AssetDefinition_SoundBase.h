@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Sound/SoundBase.h"
 #include "AssetDefinitionDefault.h"
 #include "ContentBrowserMenuContexts.h"
 
 #include "AssetDefinition_SoundBase.generated.h"
 
 #define UE_API AUDIOEDITOR_API
+
+// Forward Declarations
+struct FToolMenuSection;
+class USoundBase;
 
 namespace UE::AudioEditor
 {
@@ -21,26 +22,37 @@ namespace UE::AudioEditor
 	AUDIOEDITOR_API bool IsSoundPlaying(const FAssetData& AssetData);
 }
 
+UCLASS(Abstract, MinimalAPI)
+class UAssetDefinition_SoundAssetBase : public UAssetDefinitionDefault
+{
+	GENERATED_BODY()
+
+public:
+	// Enables asset types used for audio to customize and register a given menu section
+	// for use in the ContentBrowser right-click menu and organize it accordingly.
+	UE_API virtual TArray<FToolMenuSection*> RebuildSoundContextMenuSections() const;
+
+	UE_API FToolMenuSection* FindSoundContextMenuSection(FName SectionName) const;
+};
+
 UCLASS(MinimalAPI)
-class UAssetDefinition_SoundBase : public UAssetDefinitionDefault
+class UAssetDefinition_SoundBase : public UAssetDefinition_SoundAssetBase
 {
 	GENERATED_BODY()
 
 public:
 	// UAssetDefinition Begin
-	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_SoundBase", "Sound Base"); }
-	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(97, 85, 212)); }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return USoundBase::StaticClass(); }
-	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
-	{
-		static const auto Categories = { EAssetCategoryPaths::Audio };
-		return Categories;
-	}
+	UE_API virtual FText GetAssetDisplayName() const override;
+	UE_API virtual FLinearColor GetAssetColor() const override;
+	UE_API virtual TSoftClassPtr<UObject> GetAssetClass() const override;
+	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	UE_API virtual TSharedPtr<SWidget> GetThumbnailOverlay(const FAssetData& InAssetData) const override;
 	UE_API virtual bool GetThumbnailActionOverlay(const FAssetData& InAssetData, FAssetActionThumbnailOverlayInfo& OutActionOverlayInfo) const override;
 	UE_API virtual EAssetCommandResult ActivateAssets(const FAssetActivateArgs& ActivateArgs) const override;
 	UE_API virtual void GetAssetActionButtonExtensions(const FAssetData& InAssetData, TArray<FAssetButtonActionExtension>& OutExtensions) const override;
 	// UAssetDefinition End
+
+	UE_API virtual TArray<FToolMenuSection*> RebuildSoundContextMenuSections() const override;
 
 	// Menu Extension statics
 	static UE_API void ExecutePlaySound(const FToolMenuContext& InContext);
@@ -62,5 +74,4 @@ public:
 	static UE_API void GetSoundBaseAssetActionButtonExtensions(const FAssetData& InAssetData, TArray<FAssetButtonActionExtension>& OutExtensions);
 	static UE_API EAssetCommandResult ActivateSoundBase(const FAssetActivateArgs& ActivateArgs);
 };
-
 #undef UE_API

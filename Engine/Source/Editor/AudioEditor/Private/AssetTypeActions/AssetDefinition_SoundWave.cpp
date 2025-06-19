@@ -2,6 +2,7 @@
 
 #include "AssetTypeActions/AssetDefinition_SoundWave.h"
 
+#include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
 #include "AudioEditorModule.h"
 #include "AudioEditorSettings.h"
@@ -42,6 +43,26 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundWave::GetAssetCategori
 	static const auto Categories = { EAssetCategoryPaths::Audio / LOCTEXT("AssetSoundWaveSubMenu", "Source") };
 	
 	return Categories;
+}
+
+FText UAssetDefinition_SoundWave::GetAssetDisplayName() const
+{
+	return LOCTEXT("AssetTypeActions_SoundWave", "Sound Wave");
+}
+
+FLinearColor UAssetDefinition_SoundWave::GetAssetColor() const
+{
+	return FLinearColor(FColor(97, 85, 212));
+}
+
+TSoftClassPtr<UObject> UAssetDefinition_SoundWave::GetAssetClass() const
+{
+	return USoundWave::StaticClass();
+}
+
+bool UAssetDefinition_SoundWave::CanImport() const
+{
+	return true;
 }
 
 EAssetCommandResult UAssetDefinition_SoundWave::OpenAssets(const FAssetOpenArgs& OpenArgs) const
@@ -165,7 +186,7 @@ namespace MenuExtension_SoundWave
 			FOnAssetSelected::CreateStatic(&ExecuteCreateDialogueWave, InSoftObjects),
 			FSimpleDelegate());
 
-		FToolMenuSection& Section = InMenu->FindOrAddSection("GetAssetActions");
+		FToolMenuSection& Section = InMenu->FindOrAddSection("Voice");
 		Section.AddEntry(FToolMenuEntry::InitWidget("VoicePickerWidget", VoicePicker, FText::GetEmpty(), false));
 	}
 
@@ -239,69 +260,73 @@ namespace MenuExtension_SoundWave
 	}
 
 	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
-	{ 
+	{
+		if (!UToolMenus::IsToolMenuUIEnabled())
+		{
+			return;
+		}
+
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{
 			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+
+			const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(USoundWave::StaticClass());
+			FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection("Sound");
+			check(Section);
+
+			Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
-				if (UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(USoundWave::StaticClass()))
+				if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
 				{
-					FToolMenuSection& Section = Menu->FindOrAddSection("SoundActions", LOCTEXT("SoundActions_Label", "Sound"));
-					Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+					TArray<TSoftObjectPtr<USoundWave>> SoundNodes = Context->GetSelectedAssetSoftObjects<USoundWave>();
+					bool bCreateCueForEachSoundWave = true;
+				
+					if (Context->SelectedAssets.Num() == 1)
 					{
-						if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
-						{
-							TArray<TSoftObjectPtr<USoundWave>> SoundNodes = Context->GetSelectedAssetSoftObjects<USoundWave>();
-							bool bCreateCueForEachSoundWave = true;
+						const TAttribute<FText> Label = LOCTEXT("SoundWave_CreateSoundCue", "Create SoundCue");
+						const TAttribute<FText> ToolTip = LOCTEXT("SoundWave_CreateCueTooltip", "Creates a SoundCue referencing the selected SoundWave.");
+						const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
 				
-							if (Context->SelectedAssets.Num() == 1)
-							{
-								const TAttribute<FText> Label = LOCTEXT("SoundWave_CreateSoundCue", "Create SoundCue");
-								const TAttribute<FText> ToolTip = LOCTEXT("SoundWave_CreateCueTooltip", "Creates a SoundCue referencing the selected SoundWave.");
-								const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
+						FToolUIAction UIAction;
+						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSoundCue, SoundNodes, bCreateCueForEachSoundWave);
+						InSection.AddMenuEntry("SoundWave_CreateCue", Label, ToolTip, Icon, UIAction);
+					}
+					else
+					{
+						bCreateCueForEachSoundWave = false;
 				
-								FToolUIAction UIAction;
-								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSoundCue, SoundNodes, bCreateCueForEachSoundWave);
-								InSection.AddMenuEntry("SoundWave_CreateCue", Label, ToolTip, Icon, UIAction);
-							}
-							else
-							{
-								bCreateCueForEachSoundWave = false;
+						const TAttribute<FText> Label_Single = LOCTEXT("SoundWave_CreateSingleSoundCue", "Create SoundCue (Single)");
+						const TAttribute<FText> ToolTip_Single = LOCTEXT("SoundWave_CreateSingleCueTooltip", "Creates a single SoundCue Referencing the selected SoundWaves.");
+						const FSlateIcon Icon_Single = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
 				
-								const TAttribute<FText> Label_Single = LOCTEXT("SoundWave_CreateSingleSoundCue", "Create SoundCue (Single)");
-								const TAttribute<FText> ToolTip_Single = LOCTEXT("SoundWave_CreateSingleCueTooltip", "Creates a single SoundCue Referencing the selected SoundWaves.");
-								const FSlateIcon Icon_Single = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
+						FToolUIAction UIAction_Single;
+						UIAction_Single.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSoundCue, SoundNodes, bCreateCueForEachSoundWave);
+						InSection.AddMenuEntry("SoundWave_CreateSingleCue", Label_Single, ToolTip_Single, Icon_Single, UIAction_Single);
 				
-								FToolUIAction UIAction_Single;
-								UIAction_Single.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSoundCue, SoundNodes, bCreateCueForEachSoundWave);
-								InSection.AddMenuEntry("SoundWave_CreateSingleCue", Label_Single, ToolTip_Single, Icon_Single, UIAction_Single);
+						bCreateCueForEachSoundWave = true;
 				
-								bCreateCueForEachSoundWave = true;
+						const TAttribute<FText> Label_Multi = LOCTEXT("SoundWave_CreateMultiCue", "Create SoundCues (Multiple)");
+						const TAttribute<FText> ToolTip_Multi = LOCTEXT("SoundWave_CreateMultiCueTooltip", "Creates multiple SoundCues, one referencing each selected SoundWave.");
+						const FSlateIcon Icon_Multi = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
 				
-								const TAttribute<FText> Label_Multi = LOCTEXT("SoundWave_CreateMultiCue", "Create SoundCues (Multiple)");
-								const TAttribute<FText> ToolTip_Multi = LOCTEXT("SoundWave_CreateMultiCueTooltip", "Creates multiple SoundCues, one referencing each selected SoundWave.");
-								const FSlateIcon Icon_Multi = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
+						FToolUIAction UIAction_Multi;
+						UIAction_Multi.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSoundCue, SoundNodes, bCreateCueForEachSoundWave);
+						InSection.AddMenuEntry("SoundWave_CreateMultiCue", Label_Multi, ToolTip_Multi, Icon_Multi, UIAction_Multi);
+					}
 				
-								FToolUIAction UIAction_Multi;
-								UIAction_Multi.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteCreateSoundCue, SoundNodes, bCreateCueForEachSoundWave);
-								InSection.AddMenuEntry("SoundWave_CreateMultiCue", Label_Multi, ToolTip_Multi, Icon_Multi, UIAction_Multi);
-							}
+					const TAttribute<FText> Label_Dialogue = LOCTEXT("SoundWave_CreateDialogue", "Create Dialogue");
+					const TAttribute<FText> ToolTip_Dialogue = LOCTEXT("SoundWave_CreateDialogueTooltip", "Creates a DialogueWave referencing the selected SoundWave.");
 				
-							const TAttribute<FText> Label_Dialogue = LOCTEXT("SoundWave_CreateDialogue", "Create Dialogue");
-							const TAttribute<FText> ToolTip_Dialogue = LOCTEXT("SoundWave_CreateDialogueTooltip", "Creates a DialogueWave referencing the selected SoundWave.");
-				
-							InSection.AddSubMenu(
-								"SoundWave_CreateDialogue",
-								Label_Dialogue,
-								ToolTip_Dialogue,
-								FNewToolMenuDelegate::CreateStatic(&FillVoiceMenu, SoundNodes),
-								false,
-								FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.DialogueWave")
-							);
-						}
-					}));
+					InSection.AddSubMenu(
+						"SoundWave_CreateDialogue",
+						Label_Dialogue,
+						ToolTip_Dialogue,
+						FNewToolMenuDelegate::CreateStatic(&FillVoiceMenu, SoundNodes),
+						false,
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.DialogueWave")
+					);
 				}
-			}
+			}));
 		}));
 	});
 }
