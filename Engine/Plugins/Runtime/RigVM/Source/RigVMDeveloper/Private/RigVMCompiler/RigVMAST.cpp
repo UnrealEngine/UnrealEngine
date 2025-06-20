@@ -3302,11 +3302,19 @@ void FRigVMParserAST::Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<
 				return false;
 			}
 			
-			if (URigVMRerouteNode* RerouteNode = Cast<URigVMRerouteNode>(Node))
+			if (Cast<URigVMRerouteNode>(Node))
 			{
 				return true;
 			}
-			
+
+			if (OutTraversalInfo.Settings->bFoldSubPinCopies)
+			{
+				if (IsBreakStructDispatchNode(Node))
+				{
+					return true;
+				}
+			}
+				
 			return Node->IsA<URigVMLibraryNode>() ||
 				Node->IsA<URigVMFunctionInterfaceNode>();
 		}
@@ -3482,6 +3490,24 @@ void FRigVMParserAST::Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<
 								if(SourceSourcePinProxy.IsValid())
 								{
 									SourcePinProxy = SourceSourcePinProxy;
+								}
+							}
+						}
+					}
+					else if (IsBreakStructDispatchNode(ChildPin->GetNode()))
+					{
+						if (OutTraversalInfo.Settings->bFoldSubPinCopies)
+						{
+							if (URigVMPin* StructPin = ChildPin->GetNode()->FindRootPinByName(FRigVMDispatch_BreakStruct::StructName.Resolve()))
+							{
+								SourcePinProxy = InPinProxy.GetSibling(StructPin); 
+								if (ShouldRecursePin(SourcePinProxy, OutTraversalInfo))
+								{
+									FRigVMASTProxy SourceSourcePinProxy = FindSourcePin(SourcePinProxy, OutTraversalInfo);
+									if(SourceSourcePinProxy.IsValid())
+									{
+										SourcePinProxy = SourceSourcePinProxy;
+									}
 								}
 							}
 						}
