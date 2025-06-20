@@ -423,17 +423,6 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		return;
 	}
 	
-	if (IsRunningGame())
-	{
-		FCompileCallbackParams Params;
-		Params.bRequestFailed = true;
-		Params.bCompiled = CompileRequest->GetCustomizableObject()->IsCompiled();
-
-		CompileRequest->Callback.ExecuteIfBound(Params);
-		CompileRequest->CallbackNative.ExecuteIfBound(Params);
-		return;
-	}
-	
 	{
 		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();

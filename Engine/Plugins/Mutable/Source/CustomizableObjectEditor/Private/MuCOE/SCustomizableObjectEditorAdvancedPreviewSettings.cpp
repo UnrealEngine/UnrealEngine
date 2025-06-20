@@ -488,7 +488,10 @@ void SCustomizableObjectEditorAdvancedPreviewSettings::LoadProfileEnvironment()
 				LoadedObject = Redirector->DestinationObject;
 			}
 
-			DefaultSettings->Profiles[i].EnvironmentCubeMap = CastChecked<UTextureCube>(LoadedObject);
+			if (LoadedObject)
+			{
+				DefaultSettings->Profiles[i].EnvironmentCubeMap = CastChecked<UTextureCube>(LoadedObject);
+			}
 		}
 	}
 }

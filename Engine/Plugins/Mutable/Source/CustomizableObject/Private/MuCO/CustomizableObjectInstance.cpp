@@ -6469,7 +6469,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			SkeletalMesh->SetMaterials(Materials);
 
 #if WITH_EDITOR
-			if (RecreateRenderStateOnInstanceComponent[InstanceComponentIndex])
+			if (GEditor && RecreateRenderStateOnInstanceComponent[InstanceComponentIndex])
 			{
 				// Close all open editors for this mesh to invalidate viewports.
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(SkeletalMesh);

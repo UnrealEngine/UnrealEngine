@@ -20,7 +20,7 @@
 		},
 		{
 			"Name": "MutableTools",
-			"Type": "Editor",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault"
 		},
 		{
@@ -30,7 +30,7 @@
 		},
 		{
 			"Name": "CustomizableObjectEditor",
-			"Type": "Editor",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
 		}
 	],

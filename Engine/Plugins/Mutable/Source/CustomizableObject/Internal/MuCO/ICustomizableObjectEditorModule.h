@@ -41,26 +41,18 @@ class ICustomizableObjectEditorModule : public IModuleInterface
 public:
 	static ICustomizableObjectEditorModule* Get()
 	{
-		// Prevent access to this module if the game is being played (in Standalone mode for example)
-		if (IsRunningGame())
-		{
-			return nullptr;
-		}
-
-		// If this is a dedicated server no access to the editor module should be allowed.
-		if (IsRunningDedicatedServer())
-		{
-			return nullptr;
-		}
-		
+#if WITH_EDITOR
 		return FModuleManager::LoadModulePtr<ICustomizableObjectEditorModule>(MODULE_NAME_COE);
+#else
+		return nullptr; // IsRunningGame
+#endif
 	}
 	
 	static ICustomizableObjectEditorModule& GetChecked()
 	{
-		// This module is editor-only. DO NOT try to access it during gameplay
-		checkf(!IsRunningGame(), TEXT("Unable to access \"ICustomizableObjectEditorModule\" module. Running standalone game."))
-		checkf(!IsRunningDedicatedServer(), TEXT("Unable to access \"ICustomizableObjectEditorModule\" module. Running dedicated server."))
+#if !WITH_EDITOR
+		check(false); // This module is editor-only. DO NOT try to access it during gameplay
+#endif
 		return FModuleManager::LoadModuleChecked<ICustomizableObjectEditorModule>(MODULE_NAME_COE);
 	}
 
