@@ -4,7 +4,7 @@
 
 #include "uLang/SourceProject/SourceProject.h"
 #include "uLang/SourceProject/IFileSystem.h"
-
+#include "uLang/SourceProject/IndexedSourceText.h"
 
 namespace uLang
 {
@@ -20,7 +20,9 @@ public:
     CSourceFileSnippet(CUTF8String&& FilePath, const TSRef<IFileSystem>& FileSystem)
         : _FilePath(Move(FilePath))
         , _FileSystem(FileSystem)
-    {}
+    {
+        ClearLineIndexCache();
+    }
 
     // This mimics what Unreal allows for package names, except that we allow periods in filenames as well.
     static constexpr char _InvalidSnippetCharacters[] = "\\:*?\"<>|' ,&!~\n\r\t@#";
@@ -42,12 +44,19 @@ public:
 
     operator const CUTF8String&() const { return _FilePath; } // For set/map lookup
 
+    void ClearLineIndexCache() { _LineIndexCache.SetNumZeroed(1, false); }
+    void TruncateLineIndexCache(int32_t DeadLine) { if (DeadLine < _LineIndexCache.Num()) _LineIndexCache.SetNum(DeadLine, false); }
+
+    TOptional<SIndexedSourceText> GetIndexedSourceText();
+
 private:
     CUTF8String            _FilePath;     // Path on disk
     TOptional<CUTF8String> _ModifiedText; // Version of the file content that was edited in memory, if exists
     TSRef<IFileSystem>     _FileSystem;
 
     TOptional<TSRef<Verse::Vst::Snippet>> _Vst;
+
+    TArray<int64_t> _LineIndexCache;     // File offset cache for each line in the file. 
 };
 
 /**

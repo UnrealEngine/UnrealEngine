@@ -32,6 +32,7 @@ namespace uLang
 {
 class CAstNode;
 class CExpressionBase;
+struct SIndexedSourceText;
 
 /// This is used as a helper struct for storing the result of a signed distance check.
 struct LocusDistanceResult
@@ -49,6 +50,8 @@ using string = uLang::CUTF8String;
 using CUTF8String = uLang::CUTF8String;
 using CUTF8StringView = uLang::CUTF8StringView;
 using CUTF8StringBuilder = uLang::CUTF8StringBuilder;
+
+using SIndexedSourceText = uLang::SIndexedSourceText;
 
 using ChType = uLang::UTF8Char;
 
@@ -264,8 +267,7 @@ namespace Vst
         UE_API const CUTF8String& GetSnippetPath() const;
         UE_API const Snippet* FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
         UE_API const Node* FindChildByPosition(const SPosition& TextPosition) const;
-        UE_API const TSRef<Node> FindChildClosestToPosition(const SPosition& TextPosition, const CUTF8StringView& SourceText) const;
-
+        UE_API const TSRef<Node> FindChildClosestToPosition(const SPosition& TextPosition, const SIndexedSourceText& SourceText) const;
         template<class VisitPolicy, typename ReturnType = void >
         static void VisitWith(const TSRef<Vst::Node>& node, VisitPolicy& visit_policy);
 
@@ -1914,7 +1916,7 @@ VERSECOMPILER_API TSPtr<Vst::Node> GetNodeFromPath(const TSRef<Vst::Snippet>& Vs
  * 
  * @return 			The signed distance between the two. If A comes before B, the result is positive and vice versa.
  */
-VERSECOMPILER_API int32_t GetSignedDistanceBetweenPositionAndLocus(const SLocus& A, const SPosition& B, const CUTF8StringView& SourceText);
+VERSECOMPILER_API int32_t GetSignedDistanceBetweenPositionAndLocus(const SLocus& A, const SPosition& B, const SIndexedSourceText& SourceText);
 
 }  // namespace Verse
 

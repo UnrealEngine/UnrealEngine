@@ -14,6 +14,7 @@ namespace uLang
 {
 
 class CAstNode;
+struct SIndexedSourceText;
 
 /**
  * The severity of a diagnostic.
@@ -414,8 +415,10 @@ struct SGlitch : public CSharedMix
 
 /** Convert a Row/Col offset to a byte offset from beginning of 'Source' */
 VERSECOMPILER_API TOptional<int32_t> ScanToRowCol(CUTF8StringView const& Source, const STextPosition& Position);
+VERSECOMPILER_API TOptional<int32_t> ScanToRowCol(const SIndexedSourceText& SourceText, const STextPosition& Position);
 
 /** Given a 'Range', return a corresponding string subview of 'Source' */
 VERSECOMPILER_API CUTF8StringView TextRangeToStringView(CUTF8StringView const& Source, STextRange const& Range);
+VERSECOMPILER_API CUTF8StringView TextRangeToStringView(const SIndexedSourceText& SourceText, STextRange const& Range);
 
 }  // namespace uLang

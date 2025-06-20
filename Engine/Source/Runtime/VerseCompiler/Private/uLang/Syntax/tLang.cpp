@@ -10,6 +10,7 @@
 #include "uLang/Syntax/vsyntax_types.h"  // Alter for new parser?
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Diagnostics/Glitch.h"
+#include "uLang/SourceProject/IndexedSourceText.h"
 
 namespace Verse
 {
@@ -2098,7 +2099,7 @@ namespace Verse
             return nullptr;
         }
 
-        const TSRef<Node> Node::FindChildClosestToPosition(const SPosition& TextPosition, const CUTF8StringView& SourceText) const
+        const TSRef<Node> Node::FindChildClosestToPosition(const SPosition& TextPosition, const uLang::SIndexedSourceText& SourceText) const
         {
             ULANG_ASSERTF(TextPosition.IsValid(), "An invalid text position was passed in as a parameter!");
             // NOTE: (yiliang.siew) We DFS the VST and at each traversal, we store the signed distance between the node and
@@ -2116,7 +2117,9 @@ namespace Verse
                 const TSRef<Node> CurrentNode = Stack.Pop();
                 // Since we're just finding the closest node regardless of prefix/suffix, we can rely on the absolute distance.
                 const int32_t AbsDistance = abs(GetSignedDistanceBetweenPositionAndLocus(CurrentNode->Whence(), TextPosition, SourceText));
-                AbsDistances.Add({CurrentNode, AbsDistance});
+                AbsDistances.Add({
+                    .Node = CurrentNode,
+                    .Distance = AbsDistance });
                 Stack.Append(CurrentNode->GetChildren());
             }
             ULANG_ASSERTF(AbsDistances.Num() > 0, "Invalid traversal of VST encountered!");
@@ -2299,10 +2302,10 @@ namespace Verse
         }
     } // namespace Vst
 
-    int32_t GetSignedDistanceBetweenPositionAndLocus(const SLocus& A, const SPosition& B, const CUTF8StringView& SourceText)
+    int32_t GetSignedDistanceBetweenPositionAndLocus(const SLocus& A, const SPosition& B, const uLang::SIndexedSourceText& SourceText)
     {
         ULANG_ASSERTF(A.IsValid() && B.IsValid(), "Invalid parameters passed into function!");
-        ULANG_ASSERTF(!SourceText.IsEmpty(), "Invalid zero-length text was specified!");
+        ULANG_ASSERTF(!SourceText._SourceText.IsEmpty(), "Invalid zero-length text was specified!");
         if (A.GetBegin() == B || A.GetEnd() == B)
         {
             return 0;
@@ -2313,7 +2316,7 @@ namespace Verse
         {
             return INT32_MAX;
         }
-        const uLang::SIdxRange RangeA = SourceText.SubRange(SourceTextA);
+        const uLang::SIdxRange RangeA = SourceText._SourceText.ToStringView().SubRange(SourceTextA);
         uLang::TOptional<int32_t> IndexPositionB = uLang::ScanToRowCol(SourceText, B);
         ULANG_ASSERTF(IndexPositionB.IsSet(), "The position provided was not valid for the source text!");
         if (A.IsInRange(B))
@@ -2330,5 +2333,4 @@ namespace Verse
         // A comes after B
         return (RangeA._Begin - IndexPositionB.GetValue()) * -1;
     }
-
 }  // namespace Verse

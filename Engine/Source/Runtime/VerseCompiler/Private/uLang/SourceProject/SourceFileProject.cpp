@@ -57,6 +57,20 @@ TOptional<CUTF8String> CSourceFileSnippet::GetText() const
     return uLang::EResult::Error;
 }
 
+TOptional<SIndexedSourceText> CSourceFileSnippet::GetIndexedSourceText()
+{
+    if (TOptional<CUTF8String> SourceText = GetText())
+    {
+        return SIndexedSourceText
+        {
+            ._SourceText = Move(*SourceText),
+            ._LineIndexCache = _LineIndexCache,
+        };
+    }
+
+    return EResult::Error;
+}
+
 //====================================================================================
 // CSourceFileModule implementation
 //====================================================================================

@@ -4,6 +4,7 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Semantics/Expression.h"
+#include "uLang/SourceProject/IndexedSourceText.h"
 
 namespace uLang
 {
@@ -173,14 +174,67 @@ TOptional<int32_t> ScanToRowCol(CUTF8StringView const& Source, const STextPositi
         }
     }
 
+    // TODO: Account for wider characters
     if (CurRow == Position._Row && CurCol == Position._Column)
     {
         return int32_t(Ch - Source._Begin);
     }
     else
     {
-        return TOptional<int32_t>();
+        return EResult::Unspecified;
     }
+}
+
+TOptional<int32_t> ScanToRowCol(const SIndexedSourceText& SourceText, const STextPosition& Position)
+{
+    if (TOptional<int64_t> LineOffset = SourceText.CalculateOffsetForLine(Position._Row))
+    {
+        const CUTF8StringView Source = SourceText._SourceText;
+
+        // Scan to row, col
+        uint32_t CurRow = Position._Row;
+        uint32_t CurCol = 0;
+        const UTF8Char* Ch = Source._Begin + *LineOffset;
+
+        // We shouldn't iterate here very much
+        while (Ch < Source._End && (CurRow < Position._Row || (CurRow == Position._Row && CurCol < Position._Column)))
+        {
+            if (*Ch == '\n')
+            {
+                ++Ch;
+                ++CurRow;
+                CurCol = 0;
+            }
+            else if (*Ch == '\r')
+            {
+                ++Ch;
+                ++CurRow;
+                CurCol = 0;
+        
+                if (*Ch == '\n')
+                {
+                    ++Ch;
+                }
+            }
+            else
+            {
+                ++Ch;
+                ++CurCol;
+            }
+        }
+
+        // TODO: Account for wider characters
+        if (CurRow == Position._Row && CurCol == Position._Column)
+        {
+            return int32_t(Ch - Source._Begin);
+        }
+        else
+        {
+            return EResult::Unspecified;
+        }
+    }
+
+    return EResult::Error;
 }
 
 CUTF8StringView TextRangeToStringView(CUTF8StringView const& Source, STextRange const& Range)
@@ -198,6 +252,21 @@ CUTF8StringView TextRangeToStringView(CUTF8StringView const& Source, STextRange 
     {
         return CUTF8StringView();
     }
+}
+
+CUTF8StringView TextRangeToStringView(const uLang::SIndexedSourceText& SourceText, STextRange const& Range)
+{
+    ULANG_ASSERT(Range.IsOrdered());
+    TOptional<int32_t> BeginOffset = ScanToRowCol(SourceText, Range.GetBegin());
+    TOptional<int32_t> EndOffset = ScanToRowCol(SourceText, Range.GetEnd());
+
+    if (BeginOffset && EndOffset)
+    {
+        ULANG_ASSERT(BeginOffset.GetValue() <= EndOffset.GetValue());
+        return SourceText._SourceText.ToStringView().SubView(BeginOffset.GetValue(), EndOffset.GetValue() - BeginOffset.GetValue());
+    }
+
+    return CUTF8StringView();
 }
 
 }  // namespace uLang
