@@ -39,7 +39,7 @@
 	],
 	"Plugins": [
 		{
-			"Name": "PythonFoundationPackages",
+			"Name": "PythonMLPackages",
 			"Enabled": true
 		},
 		{

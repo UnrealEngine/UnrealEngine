@@ -41,7 +41,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "PythonFoundationPackages",
+			"Name": "PythonMLPackages",
 			"Enabled": true
 		},
 		{
