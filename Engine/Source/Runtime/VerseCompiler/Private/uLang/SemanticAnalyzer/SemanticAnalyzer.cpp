@@ -4909,6 +4909,21 @@ private:
             if (auto* DataField = AsNullable<CExprDataDefinition>(FieldExpr))
             {
                 // PredictsInitObjectField(SelfID, "FieldName", Self.Field)
+
+                TSPtr<CExpressionBase> SelfDotField;
+                if (DataField->_DataMember->IsVar())
+                {
+                    SelfDotField = TSRef<CExprReferenceToValue>::New(
+                        TSRef<CExprPointerToReference>::New(
+                            TSRef<CExprIdentifierData>::New(
+                                *_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class))));
+                }
+                else
+                {
+                    SelfDotField = TSRef<CExprIdentifierData>::New(*_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class));
+                }
+                SelfDotField->SetResultType(SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive));
+
                 ClassBlockClause->AppendSubExpr(
                     TSRef<CExprInvocation>::New(
                         CExprInvocation::EBracketingStyle::Parentheses,
@@ -4923,12 +4938,7 @@ private:
                              TSRef<CExprString>::New(CUTF8String("%s", DataField->_DataMember->AsNameCString()))
                              .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
                         //                         Self.Field
-                        .Map(&CExprMakeTuple::AppendSubExpr,
-                             TSRef<CExprReferenceToValue>::New(
-                                 TSRef<CExprPointerToReference>::New(
-                                     TSRef<CExprIdentifierData>::New(*_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class))))
-                             .Map(&CExpressionBase::SetResultType,
-                                  SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive)))
+                        .Map(&CExprMakeTuple::AppendSubExpr, SelfDotField)
 
                         .Map(&CExpressionBase::SetResultType,
                              &_Program->GetOrCreateTupleType({
