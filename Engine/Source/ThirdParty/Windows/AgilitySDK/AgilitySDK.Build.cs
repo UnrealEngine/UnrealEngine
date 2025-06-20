@@ -24,6 +24,10 @@ public class AgilitySDK : ModuleRules
 				Target.Logger.LogWarning($"AgilitySDK \"{AgilitySDKVersion}\" is not supported, falling back to \"{DefaultVersion}\"");
 				AgilitySDKVersion = DefaultVersion;
 			}
+			else
+			{
+				Log.TraceInformationOnce($"Using configured AgilitySDK {AgilitySDKVersion}");
+			}
 		}
 		else
 		{
@@ -40,9 +44,6 @@ public class AgilitySDK : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			string AgilitySDKVersion = GetAgilitySDKVersion();
-
-			Log.TraceInformationOnce($"Using AgilitySDK {AgilitySDKVersion}");
-
 			string AgilitySDKDir = Path.Combine(ModuleDirectory, AgilitySDKVersion);
 
 			PublicDependencyModuleNames.Add("DirectX");
