@@ -31,8 +31,30 @@ public:
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
-	/** Also provide the post-processing composite graph to SSR input. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	/** Get reflection & shadow caster actors. */
+	UFUNCTION(BlueprintGetter)
+	UE_API const TArray<AActor*> GetActors() const;
+
+	/** Set reflection & shadow caster actors. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetActors(TArray<AActor*> InActors);
+
+	/**
+	 * When enabled, we automatically toggle the following (primitive component) properties on actors when registered:
+	 * 
+	 * * bHiddenInSceneCapture: true
+	 * * bAffectIndirectLightingWhileHidden: true
+	 * * bCastHiddenShadow: true
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (DisplayName = "Auto-Configure Actors"))
+	bool bAutoConfigureActors;
+
+private:
+	/** Convenience function to configure actor primitives. */
+	void ConfigurePrimitivesForShadowReflectionCatching();
+
+	/** List of reflection & shadow caster actors. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite")
 	TArray<TObjectPtr<AActor>> Actors;
 };
 

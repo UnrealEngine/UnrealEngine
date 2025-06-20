@@ -65,11 +65,11 @@ protected:
 
 public:
 
-	/** Get the enabled state. */
+	/** Get composite meshes. */
 	UFUNCTION(BlueprintGetter)
 	UE_API const TArray<AActor*> GetCompositeMeshes() const;
 
-	/** Set the enabled state. */
+	/** Set composite meshes. */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeMeshes(TArray<AActor*> InCompositeMeshes);
 
