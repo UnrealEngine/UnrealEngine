@@ -114,7 +114,7 @@ FString LexToString(FAssetHeaderPatcher::EResult InResult)
 	}
 }
 
-FAssetHeaderPatcher::FContext::FContext(const TMap<FString, FString>& SourceAndDestPackages, const bool bInGatherDependentPackages)
+FAssetHeaderPatcher::FContext::FContext(const TMap<FString, FString>& SourceAndDestPackages, const bool bInGatherDependentPackages, const TArray<FString>* InSrcPackagePathsToPatch)
 	: PackagePathRenameMap(SourceAndDestPackages)
 {
 	AddVerseMounts();
@@ -124,16 +124,42 @@ FAssetHeaderPatcher::FContext::FContext(const TMap<FString, FString>& SourceAndD
 		GatherDependentPackages();
 	}
 
-	GenerateFilePathsFromPackagePaths();
+	GenerateFilePathsFromPackagePaths(InSrcPackagePathsToPatch);
 	GenerateAdditionalRemappings();
 }
 
-FAssetHeaderPatcher::FContext::FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const TMap<FString, FString>& InSrcAndDstFilePaths, const TMap<FString, FString>& InMountPointReplacements)
+FAssetHeaderPatcher::FContext::FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, 
+	const TMap<FString, FString>& InSrcAndDstFilePaths, const TMap<FString, FString>& InMountPointReplacements,
+	const TArray<FString>* InSrcFilePathsToPatch)
 	: FilePathRenameMap(InSrcAndDstFilePaths)
 	, StringMountReplacements(InMountPointReplacements)
 {
+
+	// If we have a patch file list, verify we have mappings for the passed in files and update our FilePathsToPatchMap.
+	// Otherwise use the complete mapping information from InSrcAndDstFilePaths.
+	if (!InSrcFilePathsToPatch)
+	{
+		FilePathsToPatchMap = InSrcAndDstFilePaths;
+	}
+	else
+	{
+		FilePathsToPatchMap.Reserve(InSrcFilePathsToPatch->Num());
+		for (const FString& SrcFile : *InSrcFilePathsToPatch)
+		{
+			const FString* DstFile = InSrcAndDstFilePaths.Find(SrcFile);
+			if (!DstFile)
+			{
+				UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("No remapping for file %s was provided when patching. This file will not be patched."), *SrcFile);
+			}
+			else
+			{
+				FilePathsToPatchMap.Emplace(SrcFile, *DstFile);
+			}
+		}
+	}
+
 	AddVerseMounts();
-	GeneratePackagePathsFromFilePaths(InSrcRoot, InDstRoot, InSrcBaseDir);
+	GeneratePackagePathsFromFilePaths(InSrcRoot, InDstRoot, InSrcBaseDir, InSrcFilePathsToPatch);
 	GenerateAdditionalRemappings();
 }
 
@@ -143,19 +169,23 @@ void FAssetHeaderPatcher::FContext::AddVerseMounts()
 	VerseMountPoints.Add(TEXT("localhost"));
 }
 
-void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths()
+void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths(const TArray<FString>* InFilePathsToPatch)
 {
+	if (InFilePathsToPatch)
+	{
+		FilePathsToPatchMap.Reserve(InFilePathsToPatch->Num());
+	}
 	FilePathRenameMap.Reserve(PackagePathRenameMap.Num());
 
 	// Construct all source and destination filenames from our package map
 	for (const TTuple<FString, FString>& Package : PackagePathRenameMap)
 	{
-		const FString& PackageName = Package.Key;
+		const FString& SrcPackageName = Package.Key;
 		const FString& DestPackage = Package.Value;
 		FString SrcFilename;
 
 		// To consider: Allow the caller to provide their own file filter
-		if (FPackageName::IsVersePackage(PackageName))
+		if (FPackageName::IsVersePackage(SrcPackageName))
 		{
 			// Verse packages are not header patchable.
 			// They are also not Packages as far as DoesPackageExist tells me.
@@ -163,19 +193,38 @@ void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths()
 			continue;
 		}
 
-		if (FPackageName::DoesPackageExist(PackageName, &SrcFilename))
+		if (FPackageName::DoesPackageExist(SrcPackageName, &SrcFilename))
 		{
 			FString DestFilename = FPackageName::LongPackageNameToFilename(DestPackage, FString(FPathViews::GetExtension(SrcFilename, true)));
-			FilePathRenameMap.Add({ MoveTemp(SrcFilename), MoveTemp(DestFilename) });
+			FilePathRenameMap.Add({ SrcFilename, DestFilename });
+
+			// If we have a patch file list, verify we have mappings for the passed in packages and update our FilePathsToPatchMap.
+			// Otherwise use the complete mapping information from PackagePathRenameMap.
+			if (InFilePathsToPatch)
+			{
+				if (!InFilePathsToPatch->Contains(SrcPackageName))
+				{
+					UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("No remapping for package %s was provided. This package will not be patched."), *SrcPackageName);
+				}
+				else
+				{
+					FilePathsToPatchMap.Add({ SrcFilename, DestFilename });
+				}
+			}
+			else
+			{
+				// Patch all files we have a remapping for whose src asset exists on disk
+				FilePathsToPatchMap.Add({ SrcFilename, DestFilename });
+			}
 		}
 		else
 		{
-			UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("{%s} package does not exist, and will not be patched."), *PackageName);
+			UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("{%s} package does not exist, and will not be patched."), *SrcPackageName);
 		}
 	}
 }
 
-void FAssetHeaderPatcher::FContext::GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir)
+void FAssetHeaderPatcher::FContext::GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const TArray<FString>* InFilePathsToPatch)
 {
 	const FString SourceContentPath = FPaths::Combine(InSrcBaseDir, TEXT("Content"));
 	for (const TTuple<FString, FString>& SourceAndDest : FilePathRenameMap)
@@ -1074,7 +1123,7 @@ UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, in
 
 UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, int32* InOutNumFilesPatched, FAssetHeaderPatcherCompletionDelegate InOnSuccess, FAssetHeaderPatcherCompletionDelegate InOnError)
 {
-	PatchedFiles = Context.FilePathRenameMap;
+	PatchedFiles = Context.FilePathsToPatchMap;
 	if (InOutNumFilesToPatch)
 	{
 		*InOutNumFilesToPatch = PatchedFiles.Num();

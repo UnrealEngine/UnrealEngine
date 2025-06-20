@@ -49,10 +49,17 @@ UE_INTERNAL struct FAssetHeaderPatcher
 		 * be patched due to internal references. The mapping provided in InSrcAndDstPackagePaths will be used 
 		 * to determine the filepath on disk to write when patching.
 		 *
-		 * @param InSrcAndDstPackagePaths Map of all long package names (/Root/Folder/Package) to be patched and to which new name they should be patched to.
-		 * @param bInGatherDependentPackages If true (default), upon creating the context GatherDependentPackages() will be called.
+		 * @param	InSrcAndDstPackagePaths Map of all long package names (/Root/Folder/Package) that are patchable 
+					and to which new name they should be patched to. Note, this should be all possible remappings
+					so that references to unpatched assets may still be corrected when patching assets. If a subset
+					of packages should be written to disk during patching, pass that list in InSrcPackagePathsToPatch.
+		 * @param	bInGatherDependentPackages If true (default), upon creating the context GatherDependentPackages() will be called.
+		 * @param	InSrcPackagePathsToPatch Optional. List of long package names (/Root/Folder/Package) to be patched on disk. 
+					This set of package names must be a subset or complete set of the keys in InSrcAndDstPackagePaths. If not
+					provided, the keys in InSrcAndDstPackagePaths will be used instead.
 		 **/
-		UE_API FContext(const TMap<FString, FString>& InSrcAndDstPackagePaths, const bool bInGatherDependentPackages = true);
+		UE_API FContext(const TMap<FString, FString>& InSrcAndDstPackagePaths, const bool bInGatherDependentPackages = true,
+			const TArray<FString>* InSrcPackagePathsToPatch = nullptr);
 
 		/**
 		 * Context used for patching. Contains all information for how object and package references
@@ -61,15 +68,25 @@ UE_INTERNAL struct FAssetHeaderPatcher
 		 * When patching, package paths to patch will be deduced by the filepath mappings provided in InSrcAndDstFilePaths. All assets
 		 * under InSrcRoot will be written as package paths under a mountpoint located at InSrcBaseDir.
 		 * 
-		 * e.g. Path "C:/User/Repo/Project/Content/Skeletons/Player.uasset" -> "/InSrcRoot/Skeletons/Player" when InSrcBaseDir=C:/User/Repo/Project (/Content is assumed internally)
+		 * e.g. Path "C:/User/Repo/Project/Content/Skeletons/Player.uasset" -> "/InSrcRoot/Skeletons/Player" 
+				when InSrcBaseDir=C:/User/Repo/Project (/Content is assumed internally)
 		 * 
-		 * @param InSrcRoot The root mount point for assets to be patched
-		 * @param InDstRoot The new root mount point for patched assets to be placed under
-		 * @param InSrcBaseDir Path to the directory holding the /Content/ directory for assets to patch
-		 * @param InSrcAndDstFilePaths Map of filepaths for files to be patched and where to write the patched version to
-		 * @param InMountPointReplacements Map of root mountpoints (name only, no "/" prefix or suffix) to replace when patching
+		 * @param	InSrcRoot The root mount point for assets to be patched
+		 * @param	InDstRoot The new root mount point for patched assets to be placed under
+		 * @param	InSrcBaseDir Path to the directory holding the /Content/ directory for assets to patch
+		 * @param	InSrcAndDstFilePaths Map of filepaths of all files possible to be patched and where to write the patched 
+					version to. Note, this should be all possible remappings so that references to unpatched assets may still 
+					be corrected when patching assets. If a subset of files should be written to disk during patching, 
+					pass that list in InSrcFilePathsToPatch.
+		 * @param	InMountPointReplacements Map of root mountpoints (name only, no "/" prefix or suffix) to replace when patching
+		 * @param	InSrcFilePathsToPatch Optional. List of filepaths for the files to be patched on disk. This set of files must be a 
+					subset or complete set of the keys in InSrcAndDstFilePaths. If not provided the keys in InSrcAndDstFilePaths 
+					will be used instead.
 		 **/
-		UE_API FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const TMap<FString, FString>& InSrcAndDstFilePaths, const TMap<FString, FString>& InMountPointReplacements);
+		UE_API FContext(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir,
+			const TMap<FString, FString>& InSrcAndDstFilePathsForRemapping,
+			const TMap<FString, FString>& InMountPointReplacements,
+			const TArray<FString>* InSrcFilePathsToPatch = nullptr);
 
 		/*
 		* Returns the mapping of source long package names to destination package paths used when patching.
@@ -87,13 +104,18 @@ UE_INTERNAL struct FAssetHeaderPatcher
 
 		UE_API void AddVerseMounts();
 		UE_API void GatherDependentPackages();
-		UE_API void GenerateFilePathsFromPackagePaths();
-		UE_API void GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir);
+		UE_API void GenerateFilePathsFromPackagePaths(const TArray<FString>* InFilePathsToPatch = nullptr);
+		UE_API void GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, 
+			const FString& InSrcBaseDir, const TArray<FString>* InFilePathsToPatch = nullptr);
 		UE_API void GenerateAdditionalRemappings();
 	
 		TArray<FString> VerseMountPoints;
+		// PackagePath remapping information to use while patching
 		TMap<FString, FString> PackagePathRenameMap;
+		// FilePath remapping information to use while patching
 		TMap<FString, FString> FilePathRenameMap;
+		// Map of Src -> Dst for files on disk to patch
+		TMap<FString, FString> FilePathsToPatchMap;
 
 		// Todo: Make TSet once FCoreRedirect GetTypeHash is implemented
 		TArray<FCoreRedirect> Redirects;
