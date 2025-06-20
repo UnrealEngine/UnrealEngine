@@ -203,13 +203,16 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 					{
 						// Filter to only show assets with public variables
 						FAnimNextAssetRegistryExports Exports;
-						if(UE::AnimNext::UncookedOnly::FUtils::GetExportedVariablesForAsset(InAssetData, Exports))
+						if(UncookedOnly::FUtils::GetExportedVariablesForAsset(InAssetData, Exports))
 						{
 							for(const FAnimNextExport& Export : Exports.Exports)
 							{
-								if((static_cast<EAnimNextExportedVariableFlags>(Export.Data.Get<FAnimNextVariableDeclarationData>().Flags) & EAnimNextExportedVariableFlags::Public) != EAnimNextExportedVariableFlags::NoFlags)
+								if (const FAnimNextVariableDeclarationData* VariableDeclaration = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
 								{
-									return false;
+									if (EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableDeclaration->Flags),EAnimNextExportedVariableFlags::Public))
+									{
+										return false;
+									}					
 								}
 							}
 						}

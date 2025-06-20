@@ -32,8 +32,10 @@ FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(con
 	{
 		if (SearchReference.GetName() == Export.Identifier)
 		{
-			const FAnimNextVariableReferenceData& ReferenceData = Export.Data.Get<FAnimNextVariableReferenceData>();
-			ReferenceNames.Add(ReferenceData.PinPath);
+			if (const FAnimNextVariableReferenceData* ReferenceData = Export.Data.GetPtr<FAnimNextVariableReferenceData>())
+			{
+				ReferenceNames.Add(ReferenceData->PinPath);
+			}
 		}
 	}
 	
@@ -240,6 +242,68 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 {	
 	using namespace UE::AnimNext::Editor;
 
+
+	auto VariableScopeFilter = FOnFilterVariable::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference)
+	{
+      	// Filter variable picker to correct scope
+      	bool bShouldFilterAsset = false;
+      	TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin();
+      	if (SharedWorkspaceEditor.IsValid())
+      	{
+      		// Include everything within the export chain of the currently opened asset
+      		if (CurrentSearchScope == ESearchScope::Asset)
+      		{
+      			const UE::Workspace::FWorkspaceDocument& Document = SharedWorkspaceEditor->GetFocusedWorkspaceDocument();
+  
+      			TArray<const UAnimNextRigVMAsset*> AssetsInExportChain;
+      			Document.Export.GetAssetsOfType<const UAnimNextRigVMAsset>(AssetsInExportChain, true);
+  
+      			auto ProcessAsset = [&AssetsInExportChain](const UAnimNextRigVMAsset* InAsset)
+      			{
+      				if (InAsset)
+      				{
+      					const UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData,const UAnimNextRigVMAsset>(InAsset);
+      					EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&AssetsInExportChain](const UAnimNextSharedVariablesEntry* VariablesEntry)
+      					{
+      						// [TODO] struct, currently doesn't have any exports so cannot filter against them
+      						if (VariablesEntry->GetAsset())
+      						{
+      							AssetsInExportChain.AddUnique(VariablesEntry->GetAsset());							
+      						}
+  
+      						return true;
+      					});
+      				}
+      			};
+      	
+      			for (int32 AssetIndex = 0; AssetIndex < AssetsInExportChain.Num(); ++AssetIndex)
+      			{
+      				const UAnimNextRigVMAsset* Asset = AssetsInExportChain[AssetIndex];
+      				// This can append to AssetsInExportChain array so it handles recursive shared variable references
+      				ProcessAsset(Asset);
+      			}
+      			
+      			// GetAssetsOfType force loads the assets, so if the variable owner is part of the export chain it would have been loaded		
+      			const UObject* VariableOwner = InVariableReference.GetSoftObjectPath().ResolveObject();
+      			bShouldFilterAsset = !VariableOwner || !AssetsInExportChain.Contains(VariableOwner);
+      		}
+      		else if (CurrentSearchScope == ESearchScope::Workspace)
+      		{
+      			TArray<FAssetData> Assets;
+      			SharedWorkspaceEditor->GetAssets(Assets);
+  
+      			if (!Assets.ContainsByPredicate([ObjectPath = InVariableReference.GetSoftObjectPath()](const FAssetData& AssetData)
+      			{
+      				return AssetData.GetSoftObjectPath() == ObjectPath;
+      			}))
+      			{
+      				bShouldFilterAsset = true;
+      			}
+      		}
+      	}			
+      	return (SearchReference != InVariableReference && !bShouldFilterAsset) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;		
+    });
+
 	{
 		FVariablePickerArgs SearchArgs;
 		SearchArgs.OnVariablePicked = FOnVariablePicked::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
@@ -255,8 +319,10 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 			return EFilterVariableResult::Include;
 		});
 
+		SearchArgs.OnFilterVariable = VariableScopeFilter;
+
 		// Filter to all declared variables (public and private)
-		SearchArgs.FlagFilter = EAnimNextExportedVariableFlags::Declared;
+		SearchArgs.FlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
 	
 		SearchVariableComboBox = SNew(SVariablePickerCombo)
 			.PickerArgs(SearchArgs)
@@ -272,70 +338,12 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 	
 	{
 		FVariablePickerArgs ReplaceArgs;
+		ReplaceArgs.FlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
 		ReplaceArgs.OnVariablePicked = FOnVariablePicked::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
 		{
 			ReplaceReference = InVariableReference;
 		});
-		ReplaceArgs.OnFilterVariable = FOnFilterVariable::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference)
-		{
-			// Filter variable picker to correct scope
-			bool bShouldFilterAsset = false;
-			TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin();
-			if (SharedWorkspaceEditor.IsValid())
-			{
-				// Include everything within the export chain of the currently opened asset
-				if (CurrentSearchScope == ESearchScope::Asset)
-				{
-					const UE::Workspace::FWorkspaceDocument& Document = SharedWorkspaceEditor->GetFocusedWorkspaceDocument();
-
-					TArray<const UAnimNextRigVMAsset*> AssetsInExportChain;
-					Document.Export.GetAssetsOfType<const UAnimNextRigVMAsset>(AssetsInExportChain, true);
-
-					auto ProcessAsset = [&AssetsInExportChain](const UAnimNextRigVMAsset* InAsset)
-					{
-						if (InAsset)
-						{
-							const UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData,const UAnimNextRigVMAsset>(InAsset);
-							EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&AssetsInExportChain](const UAnimNextSharedVariablesEntry* VariablesEntry)
-							{
-								// [TODO] struct, currently doesn't have any exports so cannot filter against them
-								if (VariablesEntry->GetAsset())
-								{
-									AssetsInExportChain.AddUnique(VariablesEntry->GetAsset());							
-								}
-
-								return true;
-							});
-						}
-					};
-			
-					for (int32 AssetIndex = 0; AssetIndex < AssetsInExportChain.Num(); ++AssetIndex)
-					{
-						const UAnimNextRigVMAsset* Asset = AssetsInExportChain[AssetIndex];
-						// This can append to AssetsInExportChain array so it handles recursive shared variable references
-						ProcessAsset(Asset);
-					}
-					
-					// GetAssetsOfType force loads the assets, so if the variable owner is part of the export chain it would have been loaded		
-					const UObject* VariableOwner = InVariableReference.GetSoftObjectPath().ResolveObject();
-					bShouldFilterAsset = !VariableOwner || !AssetsInExportChain.Contains(VariableOwner);
-				}
-				else if (CurrentSearchScope == ESearchScope::Workspace)
-				{
-					TArray<FAssetData> Assets;
-					SharedWorkspaceEditor->GetAssets(Assets);
-
-					if (!Assets.ContainsByPredicate([ObjectPath = InVariableReference.GetSoftObjectPath()](const FAssetData& AssetData)
-					{
-						return AssetData.GetSoftObjectPath() == ObjectPath;
-					}))
-					{
-						bShouldFilterAsset = true;
-					}
-				}
-			}			
-			return (SearchReference != InVariableReference && !bShouldFilterAsset) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;		
-		});
+		ReplaceArgs.OnFilterVariable = VariableScopeFilter;
 		ReplaceArgs.OnFilterVariableType  = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
 		{
 			if(SearchType.IsValid())

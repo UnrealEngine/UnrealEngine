@@ -97,18 +97,20 @@ void SVariablePicker::RefreshEntries()
 				PropertyDescs.Reserve(ExportPair.Value.Exports.Num());
 				for(const FAnimNextExport& Export : ExportPair.Value.Exports)
 				{
-					if (Export.Data.GetScriptStruct() == FAnimNextVariableDeclarationData::StaticStruct())
+					if (const FAnimNextVariableDeclarationData* VariableEntry = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
 					{
-						const FAnimNextVariableDeclarationData& VariableEntry = Export.Data.Get<FAnimNextVariableDeclarationData>();
-						if(EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry.Flags), Args.FlagFilter) && Export.Identifier != NAME_None && VariableEntry.Type.IsValid())
+						const bool bHasInclusionFlags = EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), Args.FlagInclusionFilter);
+						const bool bHasExclusionFlags = EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), Args.FlagExclusionFilter);
+						
+						if(bHasInclusionFlags && !bHasExclusionFlags && Export.Identifier != NAME_None && VariableEntry->Type.IsValid())
 						{
 							FAnimNextSoftVariableReference VariableReference(Export.Identifier, ExportPair.Key.ToSoftObjectPath());
 
 							if (!Args.OnFilterVariable.IsBound() || Args.OnFilterVariable.Execute(VariableReference) == EFilterVariableResult::Include)
 							{
-								if (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(VariableEntry.Type) == EFilterVariableResult::Include)
+								if (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(VariableEntry->Type) == EFilterVariableResult::Include)
 								{
-									PropertyDescs.Emplace(Export.Identifier, VariableEntry.Type.GetContainerType(), VariableEntry.Type.GetValueType(), VariableEntry.Type.GetValueTypeObject());
+									PropertyDescs.Emplace(Export.Identifier, VariableEntry->Type.GetContainerType(), VariableEntry->Type.GetValueType(), VariableEntry->Type.GetValueTypeObject());
 								}
 							}
 						}

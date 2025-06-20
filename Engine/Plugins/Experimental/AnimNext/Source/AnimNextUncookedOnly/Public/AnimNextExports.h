@@ -21,6 +21,7 @@ enum class EAnimNextExportedVariableFlags : uint32
 	Read = 0x02,
 	Write = 0x04,
 	Declared = 0x08,
+	Referenced = 0x10,
 	Max
 };
 

@@ -735,7 +735,10 @@ FAnimNextParamType FUtils::FindVariableType(const FAnimNextVariableReference& In
 			{
 				if(Export.Identifier == InVariableReference.GetName())
 				{
-					return Export.Data.Get<FAnimNextVariableDeclarationData>().Type;
+					if (const FAnimNextVariableDeclarationData* VariableDeclaration = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
+					{
+						return VariableDeclaration->Type;
+					}
 				}
 			}
 		}
@@ -775,9 +778,10 @@ FAnimNextParamType FUtils::FindVariableType(const FAnimNextSoftVariableReference
 
 			for(const FAnimNextExport& Export : Exports.Exports)
 			{
-				if(Export.Identifier == InSoftVariableReference.GetName())
+				const FAnimNextVariableDeclarationData* Data = Export.Data.GetPtr<FAnimNextVariableDeclarationData>();
+				if(Export.Identifier == InSoftVariableReference.GetName() && Data)
 				{
-					return Export.Data.Get<FAnimNextVariableDeclarationData>().Type;
+					return Data->Type;
 				}
 			}
 		}
@@ -791,7 +795,10 @@ FAnimNextParamType FUtils::FindVariableType(const FAnimNextSoftVariableReference
 				{
 					if(Export.Identifier == InSoftVariableReference.GetName())
 					{
-						return Export.Data.Get<FAnimNextVariableDeclarationData>().Type;
+						if (const FAnimNextVariableDeclarationData* VariableDeclaration = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
+						{
+							return VariableDeclaration->Type;
+						}
 					}
 				}
 			}
@@ -860,13 +867,15 @@ static void AddParamToSet(const FAnimNextExport& InNewParam, TSet<FAnimNextExpor
 {
 	if(FAnimNextExport* ExistingEntry = OutExports.Find(InNewParam))
 	{
-		const FAnimNextVariableDeclarationData& NewData = InNewParam.Data.Get<FAnimNextVariableDeclarationData>();
-		FAnimNextVariableDeclarationData& ExistingData = ExistingEntry->Data.GetMutable<FAnimNextVariableDeclarationData>();
-		if(ExistingData.Type != NewData.Type)
+		const FAnimNextVariableDeclarationData* NewData = InNewParam.Data.GetPtr<FAnimNextVariableDeclarationData>();
+		FAnimNextVariableDeclarationData* ExistingData = ExistingEntry->Data.GetMutablePtr<FAnimNextVariableDeclarationData>();
+		check(NewData && ExistingData);
+		
+		if(ExistingData->Type != NewData->Type)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "Type mismatch between parameter {ParameterName}. {ParamType1} vs {ParamType1}", InNewParam.Identifier, NewData.Type.ToString(), ExistingData.Type.ToString());
+			UE_LOGFMT(LogAnimation, Warning, "Type mismatch between parameter {ParameterName}. {ParamType1} vs {ParamType1}", InNewParam.Identifier, NewData->Type.ToString(), ExistingData->Type.ToString());
 		}
-		ExistingData.Flags |= NewData.Flags;
+		ExistingData->Flags |= NewData->Flags;
 	}
 	else
 	{
@@ -883,19 +892,20 @@ void FUtils::GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* Editor
 	OutExports.Exports.Append(ExportSet.Array());
 }
 
-void FUtils::GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FAnimNextExport>& OutExports, FAssetRegistryTagsContext Context)
+void FUtils::GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FAnimNextExport>& OutExports, FAssetRegistryTagsContext Context, EAnimNextExportedVariableFlags InFlags /*= EAnimNextExportedVariableFlags::NoFlags*/)
 {
 	for(const UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
 	{
 		if(const IAnimNextRigVMExportInterface* ExportInterface = Cast<IAnimNextRigVMExportInterface>(Entry))
 		{
-			EAnimNextExportedVariableFlags Flags = EAnimNextExportedVariableFlags::Declared;
+			EAnimNextExportedVariableFlags Flags = EAnimNextExportedVariableFlags::Declared | InFlags;
 			if(ExportInterface->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
 			{
-				Flags |= EAnimNextExportedVariableFlags::Public;			
-				FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(ExportInterface->GetExportName(), ExportInterface->GetExportType(), Flags);
-				AddParamToSet(ParameterExport, OutExports);
+				Flags |= EAnimNextExportedVariableFlags::Public;
 			}
+						
+			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(ExportInterface->GetExportName(), ExportInterface->GetExportType(), Flags);
+			AddParamToSet(ParameterExport, OutExports);
 		}
 		else if(const UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
@@ -905,7 +915,7 @@ void FUtils::GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* InEdit
 				if(const UAnimNextSharedVariables* SharedVariablesAsset = DataInterfaceEntry->Asset)
 				{
 					UAnimNextSharedVariables_EditorData* EditorData = GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesAsset);
-					GetAssetVariableExports(EditorData, OutExports, Context);
+					GetAssetVariableExports(EditorData, OutExports, Context, EAnimNextExportedVariableFlags::Referenced);
 				}
 				break;
 			case EAnimNextSharedVariablesType::Struct:
@@ -1526,7 +1536,7 @@ void FUtils::MoveVariableToAsset(UAnimNextVariableEntry* VariableEntry, UAnimNex
 						
 			FString DefaultValueString;
 			VariableEntry->GetDefaultValueString(DefaultValueString);
-			
+
 			check(NewEditorData->AddVariable(VariableEntry->GetVariableName(), VariableEntry->GetType(), DefaultValueString, bSetupUndoRedo, bPrintPythonCommands));
 
 			const FAnimNextSoftVariableReference FindReference(VariableEntry->GetEntryName(), CurrentOuter);

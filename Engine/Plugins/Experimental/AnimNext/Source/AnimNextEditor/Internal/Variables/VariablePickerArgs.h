@@ -48,8 +48,9 @@ struct FVariablePickerArgs
 	FOnContextSensitivityChanged OnContextSensitivityChanged;
 
 	// Default filter for AnimNext export flags to be used for variable list population
-	EAnimNextExportedVariableFlags FlagFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
-
+	EAnimNextExportedVariableFlags FlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+	EAnimNextExportedVariableFlags FlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+	
 	// Whether the search box should be focused on widget creation
 	bool bFocusSearchWidget = true;
 };
