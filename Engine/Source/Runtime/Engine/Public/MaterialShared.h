@@ -2174,7 +2174,7 @@ public:
 	 * @return true if the shader should be compiled
 	 */
 	UE_DEPRECATED(5.7, "Call ShouldCachePipeline without EShaderPlatform as its now cached inside the FMaterial")
-	ENGINE_API virtual bool ShouldCache(EShaderPlatform Platform, const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const;
+	ENGINE_API virtual bool ShouldCache(EShaderPlatform Platform, const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const final;
 	ENGINE_API virtual bool ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const;
 
 	UE_DEPRECATED(5.7, "Call ShouldCachePipeline without EShaderPlatform as its now cached inside the FMaterial")
@@ -2240,7 +2240,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Call GetStaticParameterSet without EShaderPlatform as its now cached inside the FMaterial")
-	ENGINE_API virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const;
+	ENGINE_API	virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const final;
 	ENGINE_API virtual void GetStaticParameterSet(FStaticParameterSet& OutSet) const;
 #endif // WITH_EDITORONLY_DATA
 	virtual EMaterialDomain GetMaterialDomain() const = 0; // See EMaterialDomain.
@@ -2331,7 +2331,7 @@ public:
 	virtual bool IsTranslucencyAfterDOFEnabled() const { return false; }
 	virtual bool IsTranslucencyAfterMotionBlurEnabled() const { return false; }
 	UE_DEPRECATED(5.7, "Call IsDualBlendingEnabled without EShaderPlatform as its now cached inside the FMaterial")
-	virtual bool IsDualBlendingEnabled(EShaderPlatform Platform) const { return false; }
+	virtual bool IsDualBlendingEnabled(EShaderPlatform Platform) const final { return false; }
 	virtual bool IsDualBlendingEnabled() const { return false; }
 	virtual bool IsMobileSeparateTranslucencyEnabled() const { return false; }
 	virtual FLinearColor GetTranslucentMultipleScatteringExtinction() const { return FLinearColor::White; }
@@ -2671,7 +2671,7 @@ public:
 
 	/** call during shader compilation jobs setup to fill additional settings that may be required by classes who inherit from this */
 	UE_DEPRECATED(5.7, "Call SetupExtraCompilationSettings without EShaderPlatform as its now cached inside the FMaterial")
-	virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const { SetupExtraCompilationSettings(Settings); }
+	virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const final { SetupExtraCompilationSettings(Settings); }
 	virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const {}
 
 	void DumpDebugInfo(FOutputDevice& OutputDevice);
@@ -3039,8 +3039,6 @@ protected:
 	ENGINE_API virtual void BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const override;
 public:
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.7, "Call GetStaticParameterSet without EShaderPlatform as its now cached inside the FMaterial")
-	ENGINE_API virtual void GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const override;
 	ENGINE_API virtual void GetStaticParameterSet(FStaticParameterSet& OutSet) const override;
 #endif
 #if WITH_EDITOR
@@ -3141,8 +3139,6 @@ public:
 	ENGINE_API virtual float GetTranslucentBackscatteringExponent() const override;
 	ENGINE_API virtual bool IsTranslucencyAfterDOFEnabled() const override;
 	ENGINE_API virtual bool IsTranslucencyAfterMotionBlurEnabled() const override;
-	UE_DEPRECATED(5.7, "Call IsDualBlendingEnabled without EShaderPlatform as its now cached inside the FMaterial")
-	ENGINE_API virtual bool IsDualBlendingEnabled(EShaderPlatform Platform) const override;
 	ENGINE_API virtual bool IsDualBlendingEnabled() const override;
 	ENGINE_API virtual bool IsMobileSeparateTranslucencyEnabled() const override;
 	ENGINE_API virtual FDisplacementScaling GetDisplacementScaling() const override;

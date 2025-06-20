@@ -379,11 +379,6 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 }
 
 #if WITH_EDITORONLY_DATA
-// Deprecated 5.7
-void FMaterialResource::GetStaticParameterSet(EShaderPlatform Platform, FStaticParameterSet& OutSet) const
-{
-	GetStaticParameterSet(OutSet);
-}
 void FMaterialResource::GetStaticParameterSet(FStaticParameterSet& OutSet) const
 {
 	FMaterial::GetStaticParameterSet(OutSet);
@@ -1215,12 +1210,6 @@ FMaterialResource* UMaterial::AllocateResource()
 	return new FMaterialResource();
 }
 
-// Deprecated in 5.7
-void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, ERHIFeatureLevel::Type FeatureLevel, bool bAllFeatureLevels) const
-{
-	GetUsedTextures(OutTextures, QualityLevel, bAllQualityLevels, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), bAllFeatureLevels);
-}
-
 void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, EShaderPlatform ShaderPlatform, bool bAllShaderPlatforms) const
 {
 	OutTextures.Empty();
@@ -1332,12 +1321,6 @@ void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQuality
 #endif // WITH_EDITOR
 		}
 	}
-}
-
-// Deprecated in 5.7
-void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const
-{
-	GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 }
 
 void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
@@ -1484,12 +1467,6 @@ void UMaterial::OverrideTexture(const UTexture* InTextureToOverride, UTexture* O
 		RecacheUniformExpressions(false);
 	}
 #endif // WITH_EDITOR
-}
-
-// Deprecated in 5.7
-void UMaterial::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, ERHIFeatureLevel::Type InFeatureLevel)
-{
-	return OverrideNumericParameterDefault(Type, ParameterInfo, Value, bOverride, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
 }
 
 void UMaterial::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, EShaderPlatform InShaderPlatform)
@@ -2993,12 +2970,6 @@ bool UMaterial::AttemptInsertNewGroupName(const FString & InNewName)
 	return false;
 }
 
-// Deprecated in 5.7
-FMaterialResource* UMaterial::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel)
-{
-	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
-}
-
 FMaterialResource* UMaterial::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel)
 {
 	if (QualityLevel == EMaterialQualityLevel::Num)
@@ -3006,12 +2977,6 @@ FMaterialResource* UMaterial::GetMaterialResource(EShaderPlatform InShaderPlatfo
 		QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 	}
 	return FindMaterialResource(MaterialResources, InShaderPlatform, QualityLevel, true);
-}
-
-// Deprecated in 5.7
-const FMaterialResource* UMaterial::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel) const
-{
-	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
 }
 
 const FMaterialResource* UMaterial::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel) const

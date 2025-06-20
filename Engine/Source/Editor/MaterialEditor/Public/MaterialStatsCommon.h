@@ -32,8 +32,6 @@ public:
 	virtual bool RequiresSynchronousCompilation() const override { return false; }
 
 	/** this will enable shader source extraction and pass paths to (eventual) offline shader compilers */
-	UE_DEPRECATED(5.7, "Call SetupExtraCompilationSettings without EShaderPlatform as its now cached inside the FMaterial")
-	UE_API virtual void SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const override;
 	UE_API virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const override;
 };
 

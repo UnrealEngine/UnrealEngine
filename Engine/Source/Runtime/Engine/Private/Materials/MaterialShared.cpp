@@ -1821,12 +1821,6 @@ bool FMaterialResource::IsTranslucencyAfterMotionBlurEnabled() const
 		&& !IsDeferredDecal();
 }
 
-// Deprecated in 5.7
-bool FMaterialResource::IsDualBlendingEnabled(EShaderPlatform Platform) const
-{
-	return IsDualBlendingEnabled();
-}
-
 bool FMaterialResource::IsDualBlendingEnabled() const
 {
 	bool bMaterialRequestsDualSourceBlending = Material->ShadingModel == MSM_ThinTranslucent;

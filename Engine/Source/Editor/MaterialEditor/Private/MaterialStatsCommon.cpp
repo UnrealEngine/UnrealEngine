@@ -15,12 +15,6 @@
 /***********************************************************************************************************************/
 /*begin FMaterialResourceStats functions*/
 
-// Deprecated 5.7
-void FMaterialResourceStats::SetupExtraCompilationSettings(const EShaderPlatform Platform, FExtraShaderCompilerSettings& Settings) const
-{
-	SetupExtraCompilationSettings(Settings);
-}
-
 void FMaterialResourceStats::SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const
 {
 	Settings.bExtractShaderSource = true;

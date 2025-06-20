@@ -1403,12 +1403,6 @@ void UMaterialInstance::GetTextureCollectionExpressionValues(const FMaterialReso
 	}
 }
 
-// Deprecated in 5.7
-void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, ERHIFeatureLevel::Type FeatureLevel, bool bAllFeatureLevels) const
-{
-	GetUsedTextures(OutTextures, QualityLevel, bAllQualityLevels, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), bAllFeatureLevels);
-}
-
 void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, EShaderPlatform ShaderPlatform, bool bAllShaderPlatforms) const
 {
 	OutTextures.Empty();
@@ -1673,12 +1667,6 @@ void UMaterialInstance::ValidateTextureOverrides(EShaderPlatform InShaderPlatfor
 	}
 }
 
-// Deprecated in 5.7
-void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, ERHIFeatureLevel::Type FeatureLevel) const
-{
-	GetUsedTexturesAndIndices(OutTextures, OutIndices, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
-}
-
 void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
 {
 	OutTextures.Empty();
@@ -1767,12 +1755,6 @@ void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTe
 	// Override texture parameters as well
 	OverrideTextureParameterValue(InTextureToOverride, OverrideTexture);
 #endif // #if WITH_EDITOR
-}
-
-//Deprecated in 5.7
-void UMaterialInstance::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, ERHIFeatureLevel::Type FeatureLevel)
-{
-	return OverrideNumericParameterDefault(Type, ParameterInfo, Value, bOverride, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 }
 
 void UMaterialInstance::OverrideNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, bool bOverride, EShaderPlatform InShaderPlatform)
@@ -2119,12 +2101,6 @@ void UMaterialInstance::CopyMaterialInstanceParameters(UMaterialInterface* Sourc
 	}
 }
 
-// Deprecated in 5.7
-FMaterialResource* UMaterialInstance::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel)
-{
-	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
-}
-
 FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel)
 {
 	if (bHasStaticPermutationResource)
@@ -2163,12 +2139,6 @@ bool UMaterialInstance::HasMeshPaintTexture() const
 bool UMaterialInstance::HasCustomPrimitiveData() const
 {
 	return Parent ? Parent->HasCustomPrimitiveData() : false;
-}
-
-// Deprecated in 5.7
-const FMaterialResource* UMaterialInstance::GetMaterialResource(ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel) const
-{
-	return GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), QualityLevel);
 }
 
 const FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel) const
