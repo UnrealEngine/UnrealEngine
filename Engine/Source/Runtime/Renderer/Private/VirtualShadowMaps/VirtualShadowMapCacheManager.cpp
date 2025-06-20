@@ -1184,6 +1184,11 @@ void FVirtualShadowMapPerLightCacheEntry::OnPrimitiveRendered(const FPrimitiveSc
 void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 	FVirtualShadowMapArray& VirtualShadowMapArray)
 {
+	if (!VirtualShadowMapArray.IsEnabled())
+	{
+		return;
+	}
+
 	const uint32 SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	const int32 MaxLightAge = CVarMaxLightAgeSinceLastRequest.GetValueOnRenderThread();
 

@@ -609,7 +609,10 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 
 void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 {
-	// TODO: Move the bReferencedThisRender setting stuff to here as well just for organization?
+	if (!VirtualShadowMapArray.IsEnabled())
+	{
+		return;
+	}
 
 	// Directional lights allocated first
 	for (const FDirectionalLightShadowFrameSetup& FrameSetup : DirectionalLights)
