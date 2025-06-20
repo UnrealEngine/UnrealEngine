@@ -75,6 +75,8 @@ DECLARE_DELEGATE_TwoParams(FOnStateTreeDebuggerBreakpointHit, FStateTreeInstance
 DECLARE_DELEGATE_OneParam(FOnStateTreeDebuggerActiveStatesChanges, const FStateTreeTraceActiveStates& ActiveStates);
 DECLARE_DELEGATE_OneParam(FOnStateTreeDebuggerNewInstance, FStateTreeInstanceDebugId InstanceId);
 DECLARE_DELEGATE(FOnStateTreeDebuggerNewSession);
+
+UE_DEPRECATED(5.7, "Delegate type no longer used and will be removed")
 DECLARE_DELEGATE(FOnStateTreeDebuggerDebuggedInstanceSet);
 
 struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceReader
@@ -85,7 +87,7 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 		FTraceDescriptor(const FString& Name, const uint32 Id) : Name(Name), TraceId(Id)
 		{
 		}
-		
+
 		bool operator==(const FTraceDescriptor& Other) const
 		{
 			return Other.TraceId == TraceId;
@@ -145,10 +147,10 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	{
 		StateTreeAsset = Asset;
 	}
-	
+
 	/** Forces a single refresh to latest state. Useful when simulation is paused. */
 	UE_API void SyncToCurrentSessionDuration();
-	
+
 	UE_API bool CanStepBackToPreviousStateWithEvents() const;
 	UE_API void StepBackToPreviousStateWithEvents();
 
@@ -212,6 +214,11 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	bool HasHitBreakpoint() const
 	{
 		return HitBreakpoint.IsSet();
+	}
+
+	bool CanProcessBreakpoints() const
+	{
+		return OnBreakpointHit.IsBound();
 	}
 
 	static UE_API FText DescribeTrace(const FTraceDescriptor& TraceDescriptor);
@@ -327,7 +334,12 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 
 	FOnStateTreeDebuggerNewSession OnNewSession;
 	FOnStateTreeDebuggerNewInstance OnNewInstance;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Delegate no longer used and will be removed")
 	FOnStateTreeDebuggerDebuggedInstanceSet OnSelectedInstanceCleared;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FOnStateTreeDebuggerScrubStateChanged OnScrubStateChanged;
 	FOnStateTreeDebuggerBreakpointHit OnBreakpointHit;
 	FOnStateTreeDebuggerActiveStatesChanges OnActiveStatesChanged;
@@ -354,7 +366,7 @@ protected:
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FStateTreeDebugger, STATGROUP_Tickables);
 	}
-	
+
 private:
 	enum class EAnalysisSourceType : uint8
 	{
@@ -377,7 +389,7 @@ private:
 	};
 
 	void UpdateAnalysisTransitionType(EAnalysisSourceType SourceType);
-	
+
 	void ReadTrace(double ScrubTime);
 	void ReadTrace(uint64 FrameIndex);
 
@@ -429,9 +441,9 @@ private:
 	/** Module used to access the store client and analysis sessions .*/
 	IStateTreeModule& StateTreeModule;
 
-	/** The StateTree asset associated to this debugger. All instances will be using this asset. */ 
+	/** The StateTree asset associated to this debugger. All instances will be using this asset. */
 	TWeakObjectPtr<const UStateTree> StateTreeAsset;
-	
+
 	/** The trace analysis session. */
 	TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession;
 
@@ -455,13 +467,13 @@ private:
 	 * This is to keep track of the previous last live session id so we can detect when the new one is available.
 	 */
 	int32 LastLiveSessionId = INDEX_NONE;
-	
+
 	/**
 	 * When auto-connecting on next live session it is possible that a few frames are required for the tracing session to be accessible and connected to.
 	 * This is to keep track of the time window where we will retry.
 	 */
 	float RetryLoadNextLiveSessionTimer = 0.0f;
-	
+
 	/**
 	 * Most recent processed world time. This value is updated from received events so it might increase by large deltas.
 	 */
@@ -473,7 +485,7 @@ private:
 	/** Last time in the recording that we use to fetch events and we will use for the next read. */
 	double LastTraceReadTime = 0;
 
-	/** Combined information regarding current scrub time (e.g. frame index, event collection index, etc.) */ 
+	/** Combined information regarding current scrub time (e.g. frame index, event collection index, etc.) */
 	UE::StateTreeDebugger::FScrubState ScrubState;
 
 	/** Information stored when a breakpoint is hit while processing events and used to send notifications. */

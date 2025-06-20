@@ -2,6 +2,7 @@
 
 #include "StateTreeRewindDebuggerTrack.h"
 #include "Debugger/SCompactTreeDebuggerView.h"
+#include "Debugger/SStateTreeFrameEventsView.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Editor.h"
@@ -16,7 +17,6 @@ namespace UE::StateTreeDebugger
 {
 
 static const FLazyName StateTreeInstancesName("StateTreeInstances");
-
 
 //----------------------------------------------------------------------//
 // FRewindDebuggerTrackCreator
@@ -94,7 +94,7 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 	}
 
 	check(Descriptor.IsValid());
-	SAssignNew(DebugTreeView, UE::StateTree::SCompactTreeDebuggerView, Descriptor->StateTree.Get())
+	SAssignNew(CompactTreeView, UE::StateTree::SCompactTreeDebuggerView, Descriptor->StateTree.Get())
 		.ActiveStates_Lambda([WeakTrackHelper = InstanceTrackHelper->AsWeak()]
 			{
 				if (const TSharedPtr<FInstanceTrackHelper> TrackHelper = WeakTrackHelper.Pin())
@@ -103,6 +103,8 @@ FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InOb
 				}
 				return FStateTreeTraceActiveStates{};
 			});
+
+	SAssignNew(EventsView, UE::StateTreeDebugger::SFrameEventsView, Descriptor->StateTree.Get());
 }
 
 FText FRewindDebuggerTrack::GetDisplayNameInternal() const
@@ -171,13 +173,14 @@ bool FRewindDebuggerTrack::UpdateInternal()
 		if (!FMath::IsNearlyEqual(LastUpdateScrubTime, RewindDebugger->GetScrubTime()))
 		{
 			const double InstanceLastActiveTime = Descriptor->IsInstanceActive() ? RewindDebugger->GetRecordingDuration() : Descriptor->Lifetime.GetUpperBoundValue();
-			LastUpdateScrubTime = RewindDebugger->GetScrubTime();
+			const double ScrubTime = RewindDebugger->GetScrubTime();
+			LastUpdateScrubTime = ScrubTime;
 
 			FStateTreeTraceActiveStates ActiveStates;
 			const bool bTimelineDataChanged = InstanceTrackHelper.Get().RebuildEventData(StateTree
 				, EventCollection
 				, InstanceLastActiveTime
-				, RewindDebugger->GetScrubTime()
+				, ScrubTime
 				, &ActiveStates);
 
 			const bool bActivateStatesChanged = ActiveStates != InstanceTrackHelper.Get().GetActiveStates();
@@ -189,7 +192,12 @@ bool FRewindDebuggerTrack::UpdateInternal()
 			if (bTimelineDataChanged
 				|| bActivateStatesChanged)
 			{
-				DebugTreeView->Refresh();
+				CompactTreeView->Refresh();
+
+				FScrubState ScrubState({EventCollection});
+				ScrubState.SetScrubTime(ScrubTime);
+				ScrubState.SetEventCollectionIndex(0);
+				EventsView->RequestRefresh(ScrubState);
 				return true;
 			}
 		}
@@ -205,7 +213,18 @@ TSharedPtr<SWidget> FRewindDebuggerTrack::GetTimelineViewInternal()
 
 TSharedPtr<SWidget> FRewindDebuggerTrack::GetDetailsViewInternal()
 {
-	return DebugTreeView;
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Fill)
+		[
+			CompactTreeView.ToSharedRef()
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			EventsView.ToSharedRef()
+		];
 }
 
 bool FRewindDebuggerTrack::HandleDoubleClickInternal()

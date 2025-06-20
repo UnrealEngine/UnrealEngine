@@ -19,6 +19,24 @@ public:
 	static UE_API const FSlateBrush* GetBrushForSelectionBehaviorType(EStateTreeStateSelectionBehavior InSelectionBehavior, bool bInHasChildren, EStateTreeStateType InStateType);
 
 protected:
+	struct FContentRootScope
+	{
+		FContentRootScope(FSlateStyleSet* InStyle, const FString& NewContentRoot)
+			: Style(InStyle)
+			, PreviousContentRoot(InStyle->GetContentRootDir())
+		{
+			Style->SetContentRoot(NewContentRoot);
+		}
+
+		~FContentRootScope()
+		{
+			Style->SetContentRoot(PreviousContentRoot);
+		}
+	private:
+		FSlateStyleSet* Style;
+		FString PreviousContentRoot;
+	};
+
 	friend class FStateTreeDeveloperModule;
 
 	UE_API explicit FStateTreeStyle(const FName& InStyleSetName);

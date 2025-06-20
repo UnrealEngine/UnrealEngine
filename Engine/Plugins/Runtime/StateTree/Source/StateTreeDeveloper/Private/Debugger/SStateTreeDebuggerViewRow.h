@@ -13,17 +13,20 @@
 
 class FStateTreeViewModel;
 
-/** An item in the StateTreeDebugger trace event tree */
-struct FStateTreeDebuggerEventTreeElement : TSharedFromThis<FStateTreeDebuggerEventTreeElement>
+namespace UE::StateTreeDebugger
 {
-	explicit FStateTreeDebuggerEventTreeElement(const TraceServices::FFrame& Frame, const FStateTreeTraceEventVariantType& Event, const UStateTree* StateTree)
+
+/** An item in the StateTreeDebugger trace event tree */
+struct FFrameEventTreeElement : TSharedFromThis<FFrameEventTreeElement>
+{
+	explicit FFrameEventTreeElement(const TraceServices::FFrame& Frame, const FStateTreeTraceEventVariantType& Event, const UStateTree* StateTree)
 		: Frame(Frame), Event(Event), WeakStateTree(StateTree)
 	{
 	}
 
 	TraceServices::FFrame Frame;
 	FStateTreeTraceEventVariantType Event;
-	TArray<TSharedPtr<FStateTreeDebuggerEventTreeElement>> Children;
+	TArray<TSharedPtr<FFrameEventTreeElement>> Children;
 	FString Description;
 	TWeakObjectPtr<const UStateTree> WeakStateTree;
 };
@@ -32,12 +35,12 @@ struct FStateTreeDebuggerEventTreeElement : TSharedFromThis<FStateTreeDebuggerEv
 /**
  * Widget for row inside the StateTreeDebugger TreeView.
  */
-class SStateTreeDebuggerViewRow : public STableRow<TSharedPtr<FStateTreeDebuggerEventTreeElement>>
+class SFrameEventViewRow : public STableRow<TSharedPtr<FFrameEventTreeElement>>
 {
 public:
 	void Construct(const FArguments& InArgs,
-				   const TSharedPtr<STableViewBase>& InOwnerTableView,
-				   const TSharedPtr<FStateTreeDebuggerEventTreeElement>& InElement);
+		const TSharedPtr<STableViewBase>& InOwnerTableView,
+		const TSharedPtr<FFrameEventTreeElement>& InElement);
 
 private:
 	TSharedPtr<SWidget> CreateImageForEvent() const;
@@ -45,7 +48,9 @@ private:
 	FText GetEventDescription() const;
 	FText GetEventTooltip() const;
 
-	TSharedPtr<FStateTreeDebuggerEventTreeElement> Item;
+	TSharedPtr<FFrameEventTreeElement> Item;
 };
+
+} // UE::StateTreeDebugger
 
 #endif // WITH_STATETREE_TRACE_DEBUGGER

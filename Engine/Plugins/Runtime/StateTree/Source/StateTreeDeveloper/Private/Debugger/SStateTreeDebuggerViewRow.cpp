@@ -2,16 +2,18 @@
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 
-#include "Debugger/SStateTreeDebuggerViewRow.h"
-#include "StateTreeEditorStyle.h"
+#include "SStateTreeDebuggerViewRow.h"
+#include "StateTreeStyle.h"
 #include "StateTree.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 
+namespace UE::StateTreeDebugger
+{
 
-void SStateTreeDebuggerViewRow::Construct(const FArguments& InArgs,
-										  const TSharedPtr<STableViewBase>& InOwnerTableView,
-										  const TSharedPtr<FStateTreeDebuggerEventTreeElement>& InElement)
+void SFrameEventViewRow::Construct(const FArguments& InArgs,
+		const TSharedPtr<STableViewBase>& InOwnerTableView,
+		const TSharedPtr<FFrameEventTreeElement>& InElement)
 {
 	Item = InElement;
 	STableRow::Construct(InArgs, InOwnerTableView.ToSharedRef());
@@ -60,9 +62,9 @@ void SStateTreeDebuggerViewRow::Construct(const FArguments& InArgs,
 		];
 }
 
-TSharedPtr<SWidget> SStateTreeDebuggerViewRow::CreateImageForEvent() const
+TSharedPtr<SWidget> SFrameEventViewRow::CreateImageForEvent() const
 {
-	const FStateTreeEditorStyle& StyleSet = FStateTreeEditorStyle::Get();
+	const FStateTreeStyle& StyleSet = FStateTreeStyle::Get();
 
 	// Phase events
 	if (const FStateTreeTracePhaseEvent* PhaseEvent = Item->Event.TryGet<FStateTreeTracePhaseEvent>())
@@ -162,9 +164,9 @@ TSharedPtr<SWidget> SStateTreeDebuggerViewRow::CreateImageForEvent() const
 	return nullptr;
 }
 
-const FTextBlockStyle& SStateTreeDebuggerViewRow::GetEventTextStyle() const
+const FTextBlockStyle& SFrameEventViewRow::GetEventTextStyle() const
 {
-	const FStateTreeEditorStyle& StyleSet = FStateTreeEditorStyle::Get();
+	const FStateTreeStyle& StyleSet = FStateTreeStyle::Get();
 
 	if (Item->Event.IsType<FStateTreeTracePhaseEvent>())
 	{
@@ -188,7 +190,7 @@ const FTextBlockStyle& SStateTreeDebuggerViewRow::GetEventTextStyle() const
 	return StyleSet.GetWidgetStyle<FTextBlockStyle>("StateTreeDebugger.Element.Normal");
 }
 
-FText SStateTreeDebuggerViewRow::GetEventDescription() const
+FText SFrameEventViewRow::GetEventDescription() const
 {
 	FString EventDescription;
 	if (Item->Description.IsEmpty())
@@ -225,7 +227,7 @@ FText SStateTreeDebuggerViewRow::GetEventDescription() const
 	return FText::FromString(EventDescription);
 }
 
-FText SStateTreeDebuggerViewRow::GetEventTooltip() const
+FText SFrameEventViewRow::GetEventTooltip() const
 {
 	FString Tooltip;
 	if (const UStateTree* StateTree = Item->WeakStateTree.Get())
@@ -238,5 +240,7 @@ FText SStateTreeDebuggerViewRow::GetEventTooltip() const
 
 	return FText::FromString(Tooltip);
 }
+
+} // UE::StateTreeDebugger
 
 #endif // WITH_STATETREE_TRACE_DEBUGGER

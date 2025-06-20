@@ -12,31 +12,6 @@
 #include "StateTreeTypes.h"
 #include "Styling/SlateStyleMacros.h"
 
-
-namespace UE::StateTree::Editor
-{
-
-class FContentRootScope
-{
-public:
-	FContentRootScope(FStateTreeEditorStyle* InStyle, const FString& NewContentRoot)
-		: Style(InStyle)
-		, PreviousContentRoot(InStyle->GetContentRootDir())
-	{
-		Style->SetContentRoot(NewContentRoot);
-	}
-
-	~FContentRootScope()
-	{
-		Style->SetContentRoot(PreviousContentRoot);
-	}
-private:
-	FStateTreeEditorStyle* Style;
-	FString PreviousContentRoot;
-};
-
-}; // UE::StateTree::Editor
-
 FStateTreeEditorStyle::FStateTreeEditorStyle()
 	: FStateTreeStyle(TEXT("StateTreeEditorStyle"))
 {
@@ -54,7 +29,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 			.SetBackgroundImageHovered(CORE_BOX_BRUSH("Common/TextBox_Hovered", FMargin(4.0f / 16.0f)))
 			.SetBackgroundImageFocused(CORE_BOX_BRUSH("Common/TextBox_Hovered", FMargin(4.0f / 16.0f)))
 			.SetBackgroundImageReadOnly(CORE_BOX_BRUSH("Common/TextBox_ReadOnly", FMargin(4.0f / 16.0f)))
-			.SetBackgroundColor(FLinearColor(0,0,0,0.1f))
+			.SetBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.1f))
 			.SetPadding(FMargin(0))
 			.SetScrollBarStyle(ScrollBar);
 		Set("StateTree.State.TitleEditableText", StateTitleEditableText);
@@ -85,7 +60,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 
 	// Task
 	{
-		const FLinearColor ForegroundCol =  FStyleColors::Foreground.GetSpecifiedColor();
+		const FLinearColor ForegroundCol = FStyleColors::Foreground.GetSpecifiedColor();
 
 		Set("StateTree.Task.Title", FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Regular", 10))
@@ -121,7 +96,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 
 	// Transition rich text
 	{
-		const FLinearColor ForegroundCol =  FStyleColors::White.GetSpecifiedColor();
+		const FLinearColor ForegroundCol = FStyleColors::White.GetSpecifiedColor();
 		Set("Transition.Normal", FTextBlockStyle(NormalText)
 			.SetColorAndOpacity(ForegroundCol.CopyWithNewOpacity(0.9f))
 			.SetFont(DEFAULT_FONT("Regular", 11)));
@@ -150,22 +125,6 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("DiffTools.Properties", FLinearColor(0.2f, 0.4f, 1.f)); // blue
 	}
 
-	// Debugger
-	{
-		Set("StateTreeDebugger.Element.Normal",
-			FTextBlockStyle(NormalText)
-			.SetFont(DEFAULT_FONT("Regular", 10)));
-
-		Set("StateTreeDebugger.Element.Bold",
-			FTextBlockStyle(NormalText)
-			.SetFont(DEFAULT_FONT("Bold", 10)));
-
-		Set("StateTreeDebugger.Element.Subdued",
-			FTextBlockStyle(NormalText)
-			.SetFont(DEFAULT_FONT("Regular", 10))
-			.SetColorAndOpacity(FSlateColor::UseSubduedForeground()));
-	}
-	
 	const FLinearColor SelectionColor = FColor(0, 0, 0, 32);
 	const FTableRowStyle& NormalTableRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
 	Set("StateTree.Selection",
@@ -207,7 +166,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		.SetFontSize(7));
 
 	Set("StateTree.Param.Background", new FSlateRoundedBoxBrush(FStyleColors::Hover, 6.f));
-	
+
 	// Expression Indent combo button
 	const FButtonStyle IndentButton = FButtonStyle()
 		.SetNormal(FSlateRoundedBoxBrush(FLinearColor::Transparent, 2.0f))
@@ -218,10 +177,9 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		.SetPressedForeground(FStyleColors::Foreground)
 		.SetNormalPadding(FMargin(2, 2, 2, 2))
 		.SetPressedPadding(FMargin(2, 3, 2, 1));
-	
+
 	Set("StateTree.Node.Indent.ComboBox", FComboButtonStyle(ComboButtonStyle).SetButtonStyle(IndentButton));
 
-	
 	// Node text styles
 	{
 		FEditableTextStyle EditableTextStyle = FEditableTextStyle(FAppStyle::GetWidgetStyle<FEditableTextStyle>("NormalEditableText"));
@@ -256,7 +214,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 	// Command icons
 	{
 		// From generic Engine
-		UE::StateTree::Editor::FContentRootScope Scope(this, EngineSlateContentDir);
+		FContentRootScope Scope(this, EngineSlateContentDir);
 		Set("StateTreeEditor.CutStates", new IMAGE_BRUSH_SVG("Starship/Common/Cut", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.CopyStates", new IMAGE_BRUSH_SVG("Starship/Common/Copy", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.DuplicateStates", new IMAGE_BRUSH_SVG("Starship/Common/Duplicate", CoreStyleConstants::Icon16x16));
@@ -266,25 +224,10 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 
 		Set("StateTreeEditor.Debugger.ResetTracks", new IMAGE_BRUSH_SVG("Starship/Common/Delete", CoreStyleConstants::Icon16x16));
 
-		Set("StateTreeEditor.Debugger.State.Enter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-right", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
-		Set("StateTreeEditor.Debugger.State.Exit", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-left", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
-		Set("StateTreeEditor.Debugger.State.Selected", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-right", CoreStyleConstants::Icon16x16, FStyleColors::AccentYellow));
-		Set("StateTreeEditor.Debugger.State.Completed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check", CoreStyleConstants::Icon16x16, FStyleColors::AccentGreen));
-
 		Set("StateTreeEditor.Debugger.Task.Enter", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-right", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
 		Set("StateTreeEditor.Debugger.Task.Exit", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-left", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
-		Set("StateTreeEditor.Debugger.Task.Failed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", CoreStyleConstants::Icon16x16, FStyleColors::AccentRed));
-		Set("StateTreeEditor.Debugger.Task.Succeeded", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check", CoreStyleConstants::Icon16x16, FStyleColors::AccentGreen));
-		Set("StateTreeEditor.Debugger.Task.Stopped", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", CoreStyleConstants::Icon16x16, FStyleColors::AccentRed));
-
-		Set("StateTreeEditor.Debugger.Condition.Passed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check", CoreStyleConstants::Icon16x16, FStyleColors::AccentGreen));
-		Set("StateTreeEditor.Debugger.Condition.Failed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", CoreStyleConstants::Icon16x16, FStyleColors::AccentRed));
-		Set("StateTreeEditor.Debugger.Condition.OnEvaluating", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Update", CoreStyleConstants::Icon16x16, FStyleColors::AccentYellow));
 
 		Set("StateTreeEditor.Debugger.Unset", new CORE_IMAGE_BRUSH_SVG("Starship/Common/help", CoreStyleConstants::Icon16x16, FStyleColors::AccentBlack));
-
-		Set("StateTreeEditor.Debugger.Log.Warning", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-circle", CoreStyleConstants::Icon16x16, FStyleColors::AccentYellow));
-		Set("StateTreeEditor.Debugger.Log.Error", new CORE_IMAGE_BRUSH_SVG("Starship/Common/x-circle", CoreStyleConstants::Icon16x16, FStyleColors::AccentRed));
 
 		// Common Node Icons
 		Set("Node.EnableDisable", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check-circle", CoreStyleConstants::Icon16x16));
@@ -294,11 +237,11 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 
 	{
 		// From generic Engine Editor
-		UE::StateTree::Editor::FContentRootScope Scope(this, EngineEditorSlateContentDir);
+		FContentRootScope Scope(this, EngineEditorSlateContentDir);
 
 		Set("StateTreeEditor.Debugger.StartRecording", new IMAGE_BRUSH("Sequencer/Transport_Bar/Record_24x", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.Debugger.StopRecording", new IMAGE_BRUSH("Sequencer/Transport_Bar/Recording_24x", CoreStyleConstants::Icon16x16));
-		
+
 		Set("StateTreeEditor.Debugger.PreviousFrameWithStateChange", new IMAGE_BRUSH("Sequencer/Transport_Bar/Go_To_Front_24x", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.Debugger.PreviousFrameWithEvents", new IMAGE_BRUSH("Sequencer/Transport_Bar/Step_Backwards_24x", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.Debugger.NextFrameWithEvents", new IMAGE_BRUSH("Sequencer/Transport_Bar/Step_Forward_24x", CoreStyleConstants::Icon16x16));
@@ -313,7 +256,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("StateTreeEditor.Debugger.InstanceTrack", new IMAGE_BRUSH_SVG("Starship/AssetIcons/AnimInstance_64", CoreStyleConstants::Icon16x16));
 
 		Set("StateTreeEditor.EnableStates", new IMAGE_BRUSH("Icons/Empty_16x", CoreStyleConstants::Icon16x16));
-		Set("StateTreeEditor.Debugger.Breakpoint.EnabledAndValid", new IMAGE_BRUSH_SVG( "Starship/Blueprints/Breakpoint_Valid", CoreStyleConstants::Icon16x16, FStyleColors::AccentRed));
+		Set("StateTreeEditor.Debugger.Breakpoint.EnabledAndValid", new IMAGE_BRUSH_SVG("Starship/Blueprints/Breakpoint_Valid", CoreStyleConstants::Icon16x16, FStyleColors::AccentRed));
 		Set("StateTreeEditor.Debugger.ResumeDebuggerAnalysis", new IMAGE_BRUSH_SVG("Starship/Common/Timeline", CoreStyleConstants::Icon16x16));
 
 		Set("StateTreeEditor.Transition.None", new CORE_IMAGE_BRUSH_SVG("Starship/Common/x-circle", CoreStyleConstants::Icon16x16, FSlateColor::UseSubduedForeground()));
@@ -366,7 +309,6 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("StateTreeEditor.Transition.Parent", new IMAGE_BRUSH_SVG("Icons/Transition_Parent", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
 
 		Set("StateTreeEditor.Transition.Condition", new IMAGE_BRUSH_SVG("Icons/State_Conditions", CoreStyleConstants::Icon16x16, FStyleColors::AccentGray));
-		Set("StateTreeEditor.Debugger.Condition.OnTransition", new IMAGE_BRUSH_SVG("Icons/State_Conditions", CoreStyleConstants::Icon16x16, FStyleColors::AccentGray));
 
 		// Common Node Icons
 		Set("Node.Movement", new IMAGE_BRUSH_SVG("Icons/Movement", CoreStyleConstants::Icon16x16));

@@ -27,7 +27,7 @@
 //----------------------------------------------------------------//
 namespace UE::StateTreeDebugger
 {
-	struct FDiagnosticsSessionAnalyzer : public UE::Trace::IAnalyzer
+	struct FDiagnosticsSessionAnalyzer : UE::Trace::IAnalyzer
 	{
 		virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override
 		{
@@ -93,6 +93,7 @@ FStateTreeDebugger::FStateTreeDebugger()
 		});
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FStateTreeDebugger::~FStateTreeDebugger()
 {
 	UE::StateTree::Delegates::OnTracingStateChanged.Remove(TracingStateChangedHandle);
@@ -103,6 +104,7 @@ FStateTreeDebugger::~FStateTreeDebugger()
 
 	StopSessionAnalysis();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FStateTreeDebugger::Tick(const float DeltaTime)
 {
@@ -190,9 +192,6 @@ void FStateTreeDebugger::SelectInstance(const FStateTreeInstanceDebugId Instance
 	if (SelectedInstanceId != InstanceId)
 	{
 		SelectedInstanceId = InstanceId;
-
-		// Notify so listener can clean up anything related to previous instance
-		OnSelectedInstanceCleared.ExecuteIfBound();
 
 		// Update event collection index for newly debugged instance
 		SetScrubStateCollectionIndex(InstanceId.IsValid()
@@ -429,7 +428,7 @@ void FStateTreeDebugger::UpdateMetadata(FTraceDescriptor& TraceDescriptor) const
 	}
 
 	// inspired from FStoreBrowser
-	struct FDataStream : public UE::Trace::IInDataStream
+	struct FDataStream : UE::Trace::IInDataStream
 	{
 		enum class EReadStatus
 		{

@@ -15,6 +15,7 @@ namespace RewindDebugger
 namespace UE::StateTreeDebugger
 {
 	struct FFrameSpan;
+	class SFrameEventsView;
 }
 
 enum class EStateTreeBreakpointType : uint8;
@@ -23,7 +24,6 @@ struct FSlateIcon;
 struct FStateTreeDebugger;
 struct FStateTreeInstanceDebugId;
 struct FStateTreeDebuggerBreakpoint;
-struct FStateTreeDebuggerEventTreeElement;
 class FStateTreeEditor;
 class FStateTreeViewModel;
 class FUICommandList;
@@ -45,7 +45,7 @@ public:
 
 	~SStateTreeDebuggerView();
 
-	void Construct(const FArguments& InArgs, const UStateTree& InStateTree, const TSharedRef<FStateTreeViewModel>& InStateTreeViewModel, const TSharedRef<FUICommandList>& InCommandList);
+	void Construct(const FArguments& InArgs, TNotNull<const UStateTree*> InStateTree, const TSharedRef<FStateTreeViewModel>& InStateTreeViewModel, const TSharedRef<FUICommandList>& InCommandList);
 
 	[[nodiscard]] TSharedPtr<FStateTreeDebugger> GetDebugger() const
 	{
@@ -72,11 +72,10 @@ private:
 	void OnPIEPaused(bool bIsSimulating) const;
 	void OnPIEResumed(bool bIsSimulating) const;
 	void OnPIESingleStepped(bool bIsSimulating) const;
-	
+
 	void OnBreakpointHit(const FStateTreeInstanceDebugId InstanceId, const FStateTreeDebuggerBreakpoint Breakpoint, const TSharedRef<FUICommandList> ActionList) const;
 	void OnNewSession();
 	void OnNewInstance(FStateTreeInstanceDebugId InstanceId);
-	void OnSelectedInstanceCleared();
 
 	void BindDebuggerToolbarCommands(const TSharedRef<FUICommandList>& ToolkitCommands);
 
@@ -125,11 +124,6 @@ private:
 	/** Callback used to reflect debugger scrub state in the UI. */
 	void OnDebuggerScrubStateChanged(const UE::StateTreeDebugger::FScrubState& ScrubState);
 
-	static void GenerateElementsForProperties(const FStateTreeTraceEventVariantType& Event, const TSharedRef<FStateTreeDebuggerEventTreeElement>& ParentElement);
-
-	/** Recursively sets tree items as expanded. */
-	void ExpandAll(const TArray<TSharedPtr<FStateTreeDebuggerEventTreeElement>>& Items);
-
 	TSharedPtr<FStateTreeDebugger> Debugger;
 	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 	TWeakObjectPtr<const UStateTree> StateTree;
@@ -159,11 +153,8 @@ private:
 	/** Splitter between instances names and their timelines. Used with HeaderSplitter to keep header and content in sync */
 	TSharedPtr<SSplitter> TreeViewsSplitter;
 
-	/** All trace events received for a given instance. */
-	TArray<TSharedPtr<FStateTreeDebuggerEventTreeElement>> EventsTreeElements;
-	
 	/** Tree view displaying the frame events of the instance associated to the selected track. */
-	TSharedPtr<STreeView<TSharedPtr<FStateTreeDebuggerEventTreeElement>>> EventsTreeView;
+	TSharedPtr<UE::StateTreeDebugger::SFrameEventsView> EventsView;
 
 	/** Attribute provided by the debugger scrub position to control cursor and timelines positions. */
 	TAttribute<double> ScrubTimeAttribute;

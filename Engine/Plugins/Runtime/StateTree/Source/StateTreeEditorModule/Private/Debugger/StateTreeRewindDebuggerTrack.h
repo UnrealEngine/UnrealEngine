@@ -14,6 +14,8 @@ class SCompactTreeDebuggerView;
 
 namespace UE::StateTreeDebugger
 {
+class SFrameEventsView;
+
 /**
  * RewindDebugger track creator for StateTree instances
  */
@@ -59,7 +61,8 @@ private:
 	FInstanceEventCollection EventCollection;
 	TSharedRef<FInstanceTrackHelper> InstanceTrackHelper;
 	TSharedPtr<const FInstanceDescriptor> Descriptor;
-	TSharedPtr<UE::StateTree::SCompactTreeDebuggerView> DebugTreeView;
+	TSharedPtr<StateTree::SCompactTreeDebuggerView> CompactTreeView;
+	TSharedPtr<SFrameEventsView> EventsView;
 	FSlateIcon Icon;
 	RewindDebugger::FObjectId ObjectId;
 
