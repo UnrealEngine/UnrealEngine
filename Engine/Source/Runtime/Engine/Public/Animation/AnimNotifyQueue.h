@@ -14,7 +14,7 @@ struct FAnimInstanceProxy;
 struct FAnimNotifyEvent;
 class UMirrorDataTable;
 struct FAnimTickRecord;
-
+class UWorld;
 
 USTRUCT(BlueprintType)
 struct FAnimNotifyEventReference
@@ -216,4 +216,7 @@ private:
 
 	/** Adds the contents of the NewNotifies array to the DestArray (maintaining uniqueness of notify states*/
 	void AddAnimNotifiesToDestNoFiltering(const TArray<FAnimNotifyEventReference>& NewNotifies, TArray<FAnimNotifyEventReference>& DestArray) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWorld> World;
 };
