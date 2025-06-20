@@ -313,7 +313,7 @@ namespace PCGGeometryHelpers
 					}
 					else
 					{
-						UE::Geometry::ConvertSimpleCollisionToMeshes(BodySetup->AggGeom, AccumulatedMesh, Transforms, SphereResolution, true, true, nullptr, false, ExternalScale);
+						UE::Geometry::ConvertSimpleCollisionToMeshes(BodySetup->AggGeom, AccumulatedMesh, Transforms, SphereResolution, false, false, nullptr, false, ExternalScale);
 						bHasData = true;
 					}
 				}
