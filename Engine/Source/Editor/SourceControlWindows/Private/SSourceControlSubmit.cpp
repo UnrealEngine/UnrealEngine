@@ -259,7 +259,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	.Padding(5)
 	[
 		SNew(STextBlock)
-		.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Changelist Description"))
+		.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Description"))
 	];
 
 	Contents->AddSlot()
@@ -319,7 +319,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 				.Padding(5)
 				[
 					SNew(SErrorText)
-					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDescWarning", "Changelist description is required to submit"))
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDescWarning", "Description is required to submit"))
 				]
 			]
 			+ SVerticalBox::Slot()
@@ -342,7 +342,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 				.Padding(5)
 				[
 					SNew(SErrorText)
-					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Changelist errors need to be fixed to submit")) // Other errors exist and a better mechanism should be built in to display the right error. 
+					.ErrorText(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListErrorWarning", "Errors need to be fixed to submit")) // Other errors exist and a better mechanism should be built in to display the right error. 
 				]
 			]
 		];

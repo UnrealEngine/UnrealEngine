@@ -2457,7 +2457,7 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	FText UserEditChangelistDescription = ChangelistDescriptionToSubmit;
 
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm changelist submit"))
+		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit"))
 		.SizingRule(ESizingRule::UserSized)
 		.ClientSize(FVector2D(800, 600))
 		.SupportsMaximize(true)

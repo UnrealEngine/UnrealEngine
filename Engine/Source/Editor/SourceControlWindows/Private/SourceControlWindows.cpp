@@ -392,7 +392,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Create a submit files window
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-		.Title(NSLOCTEXT("SourceControl.SubmitWindow", "Title", "Submit Files"))
+		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit"))
 		.SizingRule(ESizingRule::UserSized)
 		.ClientSize(FVector2D(800, 600))
 		.SupportsMaximize(true)
