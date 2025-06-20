@@ -262,9 +262,11 @@ public:
 	template <typename T>
 	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FPCGAttributeIdentifier AttributeName) const;
 
+	/** Get all the attributes names and type on the default domain. If you need all the attributes on all domains, use GetAllAttributes. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	UE_API void GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
 
+	/** Get all the attributes identifiers and their type for all domains. */
 	UE_API void GetAllAttributes(TArray<FPCGAttributeIdentifier>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
 
 	/** Returns name of the most recently created attribute, or none if no attributes are present. */
