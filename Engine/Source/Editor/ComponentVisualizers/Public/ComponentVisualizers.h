@@ -33,13 +33,20 @@ public:
 		return true;
 	}
 
-	/** Register a visualizer for a particular componen class */
+	/** Register a visualizer for a particular component class */
 	COMPONENTVISUALIZERS_API void RegisterComponentVisualizer(FName ComponentClassName, TSharedPtr<FComponentVisualizer> Visualizer);
+
+	/** Mutes a registered visualizer so that it will no longer be used. Can be restored without re-registering. */
+	COMPONENTVISUALIZERS_API void MuteComponentVisualizer(FName ComponentClassName);
+
+	/** Unmutes a muted visualizer so that it will be used again by the editor. */
+	COMPONENTVISUALIZERS_API void UnmuteComponentVisualizer(FName ComponentClassName);
 
 private:
 
-	
-
 	/** Array of component class names we have registered, so we know what to unregister afterwards */
 	TArray<FName> RegisteredComponentClassNames;
+
+	/** Set of muted component visualizers. We must retain the shared pointer so we can unregister from the editor. */
+	TMap<FName, TSharedPtr<FComponentVisualizer>> MutedComponentVisualizers;
 };
