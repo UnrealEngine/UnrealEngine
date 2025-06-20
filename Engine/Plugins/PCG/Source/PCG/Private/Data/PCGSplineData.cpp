@@ -239,6 +239,11 @@ FTransform UPCGSplineData::GetTransformAtAlpha(float Alpha) const
 
 void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
+	return WriteMetadataToEntry(InputKey, OutPoint.MetadataEntry, OutMetadata);
+}
+
+void UPCGSplineData::WriteMetadataToEntry(float InputKey, PCGMetadataEntryKey& OutEntryKey, UPCGMetadata* OutMetadata) const
+{
 	if (!OutMetadata || !ensure(Metadata))
 	{
 		return;
@@ -283,7 +288,7 @@ void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, U
 
 		check(EntryKeys.IsValidIndex(PreviousIndex) && EntryKeys.IsValidIndex(NextIndex));
 		
-		OutMetadataDomain->InitializeOnSet(OutPoint.MetadataEntry, EntryKeys[PreviousIndex], MetadataDomain);
+		OutMetadataDomain->InitializeOnSet(OutEntryKey, EntryKeys[PreviousIndex], MetadataDomain);
 		
 		if (PreviousIndex != NextIndex && !FMath::IsNearlyEqual(PreviousInputKey, NextInputKey))
 		{
@@ -291,20 +296,20 @@ void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, U
 			TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
 			Coefficients[0] = {EntryKeys[PreviousIndex], 1.0f - Alpha};
 			Coefficients[1] = {EntryKeys[NextIndex], Alpha};
-			OutMetadataDomain->ComputeWeightedAttribute(OutPoint.MetadataEntry, Coefficients, MetadataDomain);
+			OutMetadataDomain->ComputeWeightedAttribute(OutEntryKey, Coefficients, MetadataDomain);
 		}
 	}
 
 	if (const TArray<FName>& ChannelNames = SplineStruct.GetAttributeChannelNames(); ChannelNames.Num() > 0)
 	{
-		OutMetadataDomain->InitializeOnSet(OutPoint.MetadataEntry);
+		OutMetadataDomain->InitializeOnSet(OutEntryKey);
 
 		// Sample attribute channels,
 		for (const FName& ChannelName : ChannelNames)
 		{
 			if (FPCGMetadataAttribute<float>* UserAttribute = OutMetadataDomain->FindOrCreateAttribute<float>(ChannelName, /*DefaultValue=*/0.f))
 			{
-				UserAttribute->SetValue(OutPoint.MetadataEntry, SplineStruct.GetAttributeValue(InputKey, ChannelName));
+				UserAttribute->SetValue(OutEntryKey, SplineStruct.GetAttributeValue(InputKey, ChannelName));
 			}
 		}
 	}
@@ -523,7 +528,7 @@ TArray<FSplinePoint> UPCGSplineData::GetSplinePoints() const
 	TArray<FSplinePoint> ControlPoints;
 	ControlPoints.Reserve(ControlPointsPosition.Points.Num());
 
-	for (int i = 0; i < ControlPointsPosition.Points.Num() - 1; ++i)
+	for (int i = 0; i < ControlPointsPosition.Points.Num(); ++i)
 	{
 		ControlPoints.Emplace(static_cast<float>(ControlPoints.Num()),
 			ControlPointsPosition.Points[i].OutVal,

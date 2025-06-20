@@ -65,8 +65,8 @@ struct FPCGSplineStruct
 	FTransform GetTransform() const { return Transform; }
 
 	// Spline-related methods
-	UE_API void AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline); 
-	UE_API void AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline);
+	UE_API void AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline, const int64* InOptionalEntryKey = nullptr); 
+	UE_API void AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline, const TArray<int64>* InOptionalEntryKeys = nullptr);
 
 	UE_API void SetLocation(int32 Index, const FVector& InLocation);
 	UE_API FVector GetLocation(const int32 Index) const;
@@ -99,6 +99,7 @@ struct FPCGSplineStruct
 	bool IsClosedLoop() const { return bClosedLoop; }
 	UE_API FVector::FReal GetSplineLength() const;
 	UE_API FBox GetBounds() const;
+	UE_API FBox GetSegmentBounds(int32 Index) const;
 
 	UE_API const FInterpCurveVector& GetSplinePointsScale() const;
 	UE_API const FInterpCurveQuat& GetSplinePointsRotation() const;
@@ -109,6 +110,7 @@ struct FPCGSplineStruct
 	UE_API FVector GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
 	UE_API FQuat GetQuaternionAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
 	UE_API FVector GetScaleAtSplineInputKey(float InKey) const;
+	UE_API FVector GetTangentAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
 
 	UE_API FVector::FReal GetDistanceAlongSplineAtSplinePoint(int32 PointIndex) const;
 	UE_API FVector GetLocationAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;
@@ -122,6 +124,7 @@ struct FPCGSplineStruct
 	UE_API bool ConvertSplineToPolyLine(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
 	
 	UE_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
+	UE_API float FindInputKeyOnSegmentClosestToWorldLocation(const FVector& WorldLocation, int32 Index) const;
 
 	/** Return the index of the segment for a given InputKey, and the input key at the segment start.
 	 * It's for future-proof-ness as even if there is no guarantee a segment start is at an integer input key, right now it is not well supported.

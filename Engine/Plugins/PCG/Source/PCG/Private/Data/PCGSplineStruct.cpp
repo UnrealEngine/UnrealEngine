@@ -157,7 +157,8 @@ void FPCGSplineStruct::Initialize(const TArray<FSplinePoint>& InSplinePoints, bo
 	ReparamStepsPerSegment = 10; // default value in USplineComponent
 
 	bClosedLoop = bIsClosedLoop;
-	AddPoints(InSplinePoints, true);
+	const bool bShouldUseOptionalEntryKeys = !InOptionalEntryKeys.IsEmpty() && InSplinePoints.Num() == InOptionalEntryKeys.Num();
+	AddPoints(InSplinePoints, true, bShouldUseOptionalEntryKeys ? &InOptionalEntryKeys : nullptr);
 
 	if (ShouldUseSplineCurves())
 	{
@@ -170,11 +171,7 @@ void FPCGSplineStruct::Initialize(const TArray<FSplinePoint>& InSplinePoints, bo
 		LocalBounds = PCGSplineStruct::CalcBounds(Spline, bClosedLoop, FTransform::Identity);
 	}
 
-	if (!InOptionalEntryKeys.IsEmpty() && InSplinePoints.Num() == InOptionalEntryKeys.Num())
-	{
-		ControlPointsEntryKeys = std::move(InOptionalEntryKeys);
-	}
-	else
+	if (!bShouldUseOptionalEntryKeys)
 	{
 		// If we have a mismatch, we can't set the entry keys, so reset it
 		ControlPointsEntryKeys.Empty();
@@ -253,7 +250,7 @@ FPCGSplineStruct& FPCGSplineStruct::operator=(FPCGSplineStruct&& Other)
 	return *this;
 }
 
-void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline)
+void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline, const int64* InOptionalControlPointEntryKey)
 {
 	Spline.AddPoint(InSplinePoint);
  
@@ -285,7 +282,7 @@ void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateS
 
 	if (!ControlPointsEntryKeys.IsEmpty())
 	{
-		ControlPointsEntryKeys.Insert(PCGInvalidEntryKey, Index);
+		ControlPointsEntryKeys.Insert(InOptionalControlPointEntryKey ? *InOptionalControlPointEntryKey : PCGInvalidEntryKey, Index);
 	}
 
 	if (bUpdateSpline)
@@ -294,16 +291,18 @@ void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateS
 	}
 }
 
-void FPCGSplineStruct::AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline)
+void FPCGSplineStruct::AddPoints(const TArray<FSplinePoint>& InSplinePoints, bool bUpdateSpline, const TArray<int64>* InOptionalControlPointsEntryKeys)
 {
 	if (!ControlPointsEntryKeys.IsEmpty())
 	{
 		ControlPointsEntryKeys.Reserve(ControlPointsEntryKeys.Num() + InSplinePoints.Num());
 	}
 
-	for (const auto& SplinePoint : InSplinePoints)
+	check(!InOptionalControlPointsEntryKeys || InSplinePoints.Num() == InOptionalControlPointsEntryKeys->Num());
+
+	for (int SplinePointIndex = 0; SplinePointIndex < InSplinePoints.Num(); ++SplinePointIndex)
 	{
-		AddPoint(SplinePoint, false);
+		AddPoint(InSplinePoints[SplinePointIndex], false, InOptionalControlPointsEntryKeys ? &((*InOptionalControlPointsEntryKeys)[SplinePointIndex]) : nullptr);
 	}
 
 	if (bUpdateSpline)
@@ -454,43 +453,47 @@ FVector::FReal FPCGSplineStruct::GetSplineLength() const
 
 FBox FPCGSplineStruct::GetBounds() const
 {
-	// See USplineComponent::CalcBounds
-	const int32 NumPoints = GetNumberOfPoints();
-	const int32 NumSegments = GetNumberOfSplineSegments();
-	
+	FBoxSphereBounds BoundsFromStruct;
+
+	if (ShouldUseSplineCurves())
+	{
+		BoundsFromStruct = PCGSplineStruct::CalcBounds(WarninglessSplineCurves(), bClosedLoop, FTransform::Identity);
+	}
+	else
+	{
+		BoundsFromStruct = PCGSplineStruct::CalcBounds(Spline, bClosedLoop, FTransform::Identity);
+	}
+
+	return BoundsFromStruct.GetBox();
+}
+
+FBox FPCGSplineStruct::GetSegmentBounds(int32 SegmentIndex) const
+{
+	if (SegmentIndex < 0 || SegmentIndex >= GetNumberOfSplineSegments())
+	{
+		return FBox(EForceInit::ForceInit);
+	}
+
 	const FInterpCurveVector& SplinePointsPosition = ShouldUseSplineCurves()
 		? WarninglessSplineCurves().Position
 		: Spline.GetSplinePointsPosition();
 
-	FVector Min(WORLD_MAX);
-	FVector Max(-WORLD_MAX);
-	if (NumSegments > 0)
+	const int32 NumPoints = GetNumberOfPoints();
+	const bool bLoopSegment = (SegmentIndex == NumPoints - 1);
+	const int32 NextIndex = bLoopSegment ? 0 : SegmentIndex + 1;
+	const FInterpCurvePoint<FVector>& ThisInterpPoint = SplinePointsPosition.Points[SegmentIndex];
+	FInterpCurvePoint<FVector> NextInterpPoint = SplinePointsPosition.Points[NextIndex];
+	if (bLoopSegment)
 	{
-		for (int32 Index = 0; Index < NumSegments; Index++)
-		{
-			const bool bLoopSegment = (Index == NumPoints - 1);
-			const int32 NextIndex = bLoopSegment ? 0 : Index + 1;
-			const FInterpCurvePoint<FVector>& ThisInterpPoint = SplinePointsPosition.Points[Index];
-			FInterpCurvePoint<FVector> NextInterpPoint = SplinePointsPosition.Points[NextIndex];
-			if (bLoopSegment)
-			{
-				NextInterpPoint.InVal = ThisInterpPoint.InVal /* + SplinePointsPosition.LoopKeyOffset*/;
-			}
-
-			CurveVectorFindIntervalBounds(ThisInterpPoint, NextInterpPoint, Min, Max);
-		}
-	}
-	else if (NumPoints == 1)
-	{
-		Min = Max = SplinePointsPosition.Points[0].OutVal;
-	}
-	else
-	{
-		Min = FVector::ZeroVector;
-		Max = FVector::ZeroVector;
+		NextInterpPoint.InVal = ThisInterpPoint.InVal + SplinePointsPosition.LoopKeyOffset;
 	}
 
-	return FBox(Min, Max);
+	FVector CurrentMin(WORLD_MAX);
+	FVector CurrentMax(-WORLD_MAX);
+
+	CurveVectorFindIntervalBounds(ThisInterpPoint, NextInterpPoint, CurrentMin, CurrentMax);
+
+	return FBox(CurrentMin, CurrentMax);
 }
 
 const FInterpCurveVector& FPCGSplineStruct::GetSplinePointsScale() const
@@ -614,6 +617,15 @@ float FPCGSplineStruct::FindInputKeyClosestToWorldLocation(const FVector& WorldL
 		: Spline.FindNearest(LocalLocation, Dummy);
 }
 
+float FPCGSplineStruct::FindInputKeyOnSegmentClosestToWorldLocation(const FVector& WorldLocation, int32 Index) const
+{
+	const FVector LocalLocation = Transform.InverseTransformPosition(WorldLocation);
+	float Dummy;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.FindNearestOnSegment(LocalLocation, Index, Dummy)
+		: Spline.FindNearestOnSegment(LocalLocation, Index, Dummy);
+}
+
 TTuple<int, float> FPCGSplineStruct::GetSegmentStartIndexAndKeyAtInputKey(float InKey) const
 {
 	const int32 Index = ShouldUseSplineCurves()
@@ -701,6 +713,20 @@ FVector FPCGSplineStruct::GetScaleAtSplineInputKey(float InKey) const
 	return ShouldUseSplineCurves()
 		? WarninglessSplineCurves().Scale.Eval(InKey, FVector(1.0f))
 		: Spline.GetSplinePointsScale().Eval(InKey, FVector(1.0f));
+}
+
+FVector FPCGSplineStruct::GetTangentAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const
+{
+	FVector Tangent = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.EvalDerivative(InKey, FVector::ZeroVector)
+		: Spline.EvaluateDerivative(InKey);
+
+	if (CoordinateSpace == ESplineCoordinateSpace::World)
+	{
+		Tangent = Transform.TransformVector(Tangent);
+	}
+
+	return Tangent;
 }
 
 /** Taken from USplineComponent::ConvertSplineSegmentToPolyLine. */

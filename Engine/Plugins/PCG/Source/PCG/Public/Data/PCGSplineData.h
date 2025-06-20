@@ -96,7 +96,6 @@ public:
 	/** Helper to create an accessor keys for data that doesn't yet exist. */
 	UE_API TUniquePtr<IPCGAttributeAccessorKeys> CreateAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
 	UE_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false) const;
-
 	
 	// Get the functions to the accessor factory
 	static UE_API FPCGAttributeAccessorMethods GetSplineAccessorMethods();
@@ -118,13 +117,15 @@ protected:
 
 	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
+public:
 	UFUNCTION(BlueprintCallable, Category = "SplineData")
 	UE_API TArray<FSplinePoint> GetSplinePoints() const;
 
 	UFUNCTION(BlueprintCallable, Category = "SplineData")
 	UE_API TArray<int64> GetMetadataEntryKeysForSplinePoints() const;
 
-public:
+	UE_API void WriteMetadataToEntry(float InputKey, PCGMetadataEntryKey& OutEntryKey, UPCGMetadata* OutMetadata) const;
+
 	// Minimal data needed to replicate the behavior from USplineComponent
 	UPROPERTY()
 	FPCGSplineStruct SplineStruct;
