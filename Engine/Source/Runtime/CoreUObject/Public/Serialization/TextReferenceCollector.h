@@ -38,7 +38,7 @@ public:
 /** Struct to automatically register a callback when it's constructed */
 struct FAutoRegisterTextReferenceCollectorCallback
 {
-	FORCEINLINE FAutoRegisterTextReferenceCollectorCallback(const UClass* InClass, const FTextReferenceCollector::FTextReferenceCollectorCallback& InCallback)
+	UE_FORCEINLINE_HINT FAutoRegisterTextReferenceCollectorCallback(const UClass* InClass, const FTextReferenceCollector::FTextReferenceCollectorCallback& InCallback)
 	{
 		FTextReferenceCollector::GetTypeSpecificTextReferenceCollectorCallbacks().Add(InClass, InCallback);
 	}

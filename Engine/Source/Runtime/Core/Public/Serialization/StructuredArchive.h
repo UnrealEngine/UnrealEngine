@@ -93,7 +93,7 @@ public:
 	/**
 	 * Gets the serialization context from the underlying archive.
 	 */
-	FORCEINLINE FArchive& GetUnderlyingArchive() const
+	UE_FORCEINLINE_HINT FArchive& GetUnderlyingArchive() const
 	{
 		return Formatter.GetUnderlyingArchive();
 	}
@@ -101,7 +101,7 @@ public:
 	/**
 	 * Gets the archiving state.
 	 */
-	FORCEINLINE const FArchiveState& GetArchiveState() const
+	UE_FORCEINLINE_HINT const FArchiveState& GetArchiveState() const
 	{
 		return GetUnderlyingArchive().GetArchiveState();
 	}
@@ -209,21 +209,21 @@ private:
 
 #if !WITH_TEXT_ARCHIVE_SUPPORT
 
-	FORCEINLINE FStructuredArchive::FStructuredArchive(FArchiveFormatterType& InFormatter)
+	UE_FORCEINLINE_HINT FStructuredArchive::FStructuredArchive(FArchiveFormatterType& InFormatter)
 		: Formatter(InFormatter)
 	{
 	}
 
-	FORCEINLINE FStructuredArchive::~FStructuredArchive()
+	UE_FORCEINLINE_HINT FStructuredArchive::~FStructuredArchive()
 	{
 	}
 
-	FORCEINLINE FStructuredArchiveSlot FStructuredArchive::Open()
+	UE_FORCEINLINE_HINT FStructuredArchiveSlot FStructuredArchive::Open()
 	{
 		return FStructuredArchiveSlot(FStructuredArchiveSlot::EPrivateToken{}, *this);
 	}
 
-	FORCEINLINE void FStructuredArchive::Close()
+	UE_FORCEINLINE_HINT void FStructuredArchive::Close()
 	{
 	}
 
@@ -231,24 +231,24 @@ private:
 
 namespace UE::StructuredArchive::Private
 {
-	FORCEINLINE FArchive& GetUnderlyingArchiveImpl(FStructuredArchive& StructuredArchive)
+	UE_FORCEINLINE_HINT FArchive& GetUnderlyingArchiveImpl(FStructuredArchive& StructuredArchive)
 	{
 		return StructuredArchive.GetUnderlyingArchive();
 	}
 
-	FORCEINLINE FArchiveState& GetUnderlyingArchiveStateImpl(FStructuredArchive& StructuredArchive)
+	UE_FORCEINLINE_HINT FArchiveState& GetUnderlyingArchiveStateImpl(FStructuredArchive& StructuredArchive)
 	{
 		return StructuredArchive.GetUnderlyingArchive().GetArchiveState();
 	}
 
 #if WITH_TEXT_ARCHIVE_SUPPORT
-	FORCEINLINE FElementId GetCurrentSlotElementIdImpl(FStructuredArchive& StructuredArchive)
+	UE_FORCEINLINE_HINT FElementId GetCurrentSlotElementIdImpl(FStructuredArchive& StructuredArchive)
 	{
 		return StructuredArchive.CurrentSlotElementId;
 	}
 #endif
 
-	FORCEINLINE FArchiveFormatterType& GetFormatterImpl(FStructuredArchive& StructuredArchive)
+	UE_FORCEINLINE_HINT FArchiveFormatterType& GetFormatterImpl(FStructuredArchive& StructuredArchive)
 	{
 		return StructuredArchive.Formatter;
 	}

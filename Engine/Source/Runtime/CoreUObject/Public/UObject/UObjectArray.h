@@ -169,18 +169,18 @@ public:
 #endif
 	}
 
-	FORCEINLINE void SetOwnerIndex(int32 OwnerIndex)
+	UE_FORCEINLINE_HINT void SetOwnerIndex(int32 OwnerIndex)
 	{
 		ClusterRootIndex = OwnerIndex;
 	}
 
-	FORCEINLINE int32 GetOwnerIndex() const
+	UE_FORCEINLINE_HINT int32 GetOwnerIndex() const
 	{
 		return ClusterRootIndex;
 	}
 
 	/** Encodes the cluster index in the ClusterRootIndex variable */
-	FORCEINLINE void SetClusterIndex(int32 ClusterIndex)
+	UE_FORCEINLINE_HINT void SetClusterIndex(int32 ClusterIndex)
 	{
 		ClusterRootIndex = -ClusterIndex - 1;
 	}
@@ -205,17 +205,17 @@ public:
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	FORCEINLINE void SetRemoteId(FRemoteObjectId Id)
+	UE_FORCEINLINE_HINT void SetRemoteId(FRemoteObjectId Id)
 	{
 		RemoteId = Id.GetLocalized();
 	}
-	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	UE_FORCEINLINE_HINT FRemoteObjectId GetRemoteId() const
 	{
 		return RemoteId;
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
-	FORCEINLINE void SetFlags(EInternalObjectFlags FlagsToSet)
+	UE_FORCEINLINE_HINT void SetFlags(EInternalObjectFlags FlagsToSet)
 	{
 		ThisThreadAtomicallySetFlag(FlagsToSet);
 	}
@@ -229,7 +229,7 @@ public:
 #endif
 	}
 
-	FORCEINLINE void ClearFlags(EInternalObjectFlags FlagsToClear)
+	UE_FORCEINLINE_HINT void ClearFlags(EInternalObjectFlags FlagsToClear)
 	{
 		ThisThreadAtomicallyClearedFlag(FlagsToClear);
 	}
@@ -283,48 +283,48 @@ public:
 		return Result;
 	}
 
-	FORCEINLINE bool HasAnyFlags(EInternalObjectFlags InFlags) const
+	UE_FORCEINLINE_HINT bool HasAnyFlags(EInternalObjectFlags InFlags) const
 	{
 		return !!(GetFlagsInternal() & int32(InFlags));
 	}
 
-	FORCEINLINE bool HasAllFlags(EInternalObjectFlags InFlags) const
+	UE_FORCEINLINE_HINT bool HasAllFlags(EInternalObjectFlags InFlags) const
 	{
 		return (GetFlagsInternal() & int32(InFlags)) == int32(InFlags);
 	}
 
-	FORCEINLINE bool IsUnreachable() const
+	UE_FORCEINLINE_HINT bool IsUnreachable() const
 	{
 		return !!(GetFlagsInternal() & int32(EInternalObjectFlags::Unreachable));
 	}
 
-	FORCEINLINE void SetGarbage()
+	UE_FORCEINLINE_HINT void SetGarbage()
 	{
 		AtomicallySetFlag_ForGC(EInternalObjectFlags::Garbage);
 	}
-	FORCEINLINE void ClearGarbage()
+	UE_FORCEINLINE_HINT void ClearGarbage()
 	{
 		AtomicallyClearFlag_ForGC(EInternalObjectFlags::Garbage);
 	}
-	FORCEINLINE bool IsGarbage() const
+	UE_FORCEINLINE_HINT bool IsGarbage() const
 	{
 		return !!(GetFlagsInternal() & int32(EInternalObjectFlags::Garbage));
 	}
 
-	FORCEINLINE void SetRootSet()
+	UE_FORCEINLINE_HINT void SetRootSet()
 	{
 		ThisThreadAtomicallySetFlag(EInternalObjectFlags::RootSet);
 	}
-	FORCEINLINE void ClearRootSet()
+	UE_FORCEINLINE_HINT void ClearRootSet()
 	{
 		ThisThreadAtomicallyClearedFlag(EInternalObjectFlags::RootSet);
 	}
-	FORCEINLINE bool IsRootSet() const
+	UE_FORCEINLINE_HINT bool IsRootSet() const
 	{
 		return !!(GetFlagsInternal() & int32(EInternalObjectFlags::RootSet));
 	}
 
-	FORCEINLINE int32 GetRefCount() const
+	UE_FORCEINLINE_HINT int32 GetRefCount() const
 	{
 		return (int32)(FlagsAndRefCount & EInternalObjectFlags_RefCountMask);
 	}
@@ -389,22 +389,22 @@ public:
 #endif
 
 private:
-	FORCEINLINE static int32 GetFlagsInternal(int64 FlagsAndRefCount)
+	UE_FORCEINLINE_HINT static int32 GetFlagsInternal(int64 FlagsAndRefCount)
 	{
 		return (int32)(FlagsAndRefCount >> 32);
 	}
 
-	FORCEINLINE int32 GetFlagsInternal() const
+	UE_FORCEINLINE_HINT int32 GetFlagsInternal() const
 	{
 		return GetFlagsInternal(FPlatformAtomics::AtomicRead_Relaxed((int64*)&FlagsAndRefCount));
 	}
 	
-	FORCEINLINE static int32 GetRefCountInternal(int64 FlagsAndRefCount)
+	UE_FORCEINLINE_HINT static int32 GetRefCountInternal(int64 FlagsAndRefCount)
 	{
 		return (int32)(FlagsAndRefCount & EInternalObjectFlags_RefCountMask);
 	}
 
-	FORCEINLINE int32 GetRefCountInternal() const
+	UE_FORCEINLINE_HINT int32 GetRefCountInternal() const
 	{
 		return GetRefCountInternal(FPlatformAtomics::AtomicRead_Relaxed((int64*)&FlagsAndRefCount));
 	}
@@ -628,7 +628,7 @@ public:
 	* Thread safe, but you know, someone might have added more elements before this even returns
 	* @return	the number of elements in the array
 	**/
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return NumElements;
 	}
@@ -638,7 +638,7 @@ public:
 	* Thread safe, but you know, someone might have added more elements before this even returns
 	* @return	the maximum number of elements in the array
 	**/
-	FORCEINLINE int32 Capacity() const
+	UE_FORCEINLINE_HINT int32 Capacity() const
 	{
 		return MaxElements;
 	}
@@ -649,7 +649,7 @@ public:
 	* @param	Index	Index to test
 	* @return	true, if this is a valid
 	**/
-	FORCEINLINE bool IsValidIndex(int32 Index) const
+	UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const
 	{
 		return Index < Num() && Index >= 0;
 	}
@@ -795,7 +795,7 @@ public:
 	* Thread safe, but you know, someone might have added more elements before this even returns
 	* @return	the number of elements in the array
 	**/
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return NumElements;
 	}
@@ -805,7 +805,7 @@ public:
 	* Thread safe, but you know, someone might have added more elements before this even returns
 	* @return	the maximum number of elements in the array
 	**/
-	FORCEINLINE int32 Capacity() const
+	UE_FORCEINLINE_HINT int32 Capacity() const
 	{
 		return MaxElements;
 	}
@@ -816,7 +816,7 @@ public:
 	* @param	Index	Index to test
 	* @return	true, if this is a valid
 	**/
-	FORCEINLINE bool IsValidIndex(int32 Index) const
+	UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const
 	{
 		return Index < Num() && Index >= 0;
 	}
@@ -1052,7 +1052,7 @@ public:
 	 * @param Object object to get the index of
 	 * @return index of this object
 	 */
-	FORCEINLINE int32 ObjectToIndex(const class UObjectBase* Object) const
+	UE_FORCEINLINE_HINT int32 ObjectToIndex(const class UObjectBase* Object) const
 	{
 		return Object->InternalIndex;
 	}
@@ -1073,7 +1073,7 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE FUObjectItem* IndexToObjectUnsafeForGC(int32 Index)
+	UE_FORCEINLINE_HINT FUObjectItem* IndexToObjectUnsafeForGC(int32 Index)
 	{
 		return const_cast<FUObjectItem*>(&ObjObjects[Index]);
 	}
@@ -1119,7 +1119,7 @@ public:
 		return IsValid(ObjectItem, bEvenIfGarbage);
 	}
 
-	FORCEINLINE bool IsStale(FUObjectItem* ObjectItem, bool bIncludingGarbage)
+	UE_FORCEINLINE_HINT bool IsStale(FUObjectItem* ObjectItem, bool bIncludingGarbage)
 	{
 		// This method assumes ObjectItem is valid.
 		return bIncludingGarbage ? (ObjectItem->HasAnyFlags(EInternalObjectFlags::Unreachable | EInternalObjectFlags::Garbage)) : (ObjectItem->IsUnreachable());
@@ -1137,7 +1137,7 @@ public:
 	}
 
 	/** Returns the index of the first object outside of the disregard for GC pool */
-	FORCEINLINE int32 GetFirstGCIndex() const
+	UE_FORCEINLINE_HINT int32 GetFirstGCIndex() const
 	{
 		return ObjFirstGCIndex;
 	}
@@ -1186,7 +1186,7 @@ public:
 	COREUOBJECT_API bool IsValid(const UObjectBase* Object) const;
 
 	/** Checks if the object index is valid. */
-	FORCEINLINE bool IsValidIndex(const UObjectBase* Object) const 
+	UE_FORCEINLINE_HINT bool IsValidIndex(const UObjectBase* Object) const 
 	{ 
 		return ObjObjects.IsValidIndex(Object->InternalIndex);
 	}
@@ -1197,7 +1197,7 @@ public:
 	 * @param Object object to get for disregard for GC
 	 * @return true if this object si disregard for GC
 	 */
-	FORCEINLINE bool IsDisregardForGC(const class UObjectBase* Object)
+	UE_FORCEINLINE_HINT bool IsDisregardForGC(const class UObjectBase* Object)
 	{
 		return Object->InternalIndex <= ObjLastNonGCIndex;
 	}
@@ -1206,7 +1206,7 @@ public:
 	 *
 	 * @return	the number of UObjects in the global array
 	 */
-	FORCEINLINE int32 GetObjectArrayNum() const 
+	UE_FORCEINLINE_HINT int32 GetObjectArrayNum() const 
 	{ 
 		return ObjObjects.Num();
 	}
@@ -1216,7 +1216,7 @@ public:
 	 *
 	 * @return	the number of UObjects in the global array
 	 */
-	FORCEINLINE int32 GetObjectArrayNumMinusPermanent() const 
+	UE_FORCEINLINE_HINT int32 GetObjectArrayNumMinusPermanent() const 
 	{ 
 		return ObjObjects.Num() - (ObjLastNonGCIndex + 1);
 	}
@@ -1226,7 +1226,7 @@ public:
 	 *
 	 * @return	the number of permanent objects
 	 */
-	FORCEINLINE int32 GetObjectArrayNumPermanent() const 
+	UE_FORCEINLINE_HINT int32 GetObjectArrayNumPermanent() const 
 	{ 
 		return ObjLastNonGCIndex + 1;
 	}
@@ -1359,7 +1359,7 @@ public:
 		/**
 		 * Iterator advance
 		 */
-		FORCEINLINE void operator++()
+		UE_FORCEINLINE_HINT void operator++()
 		{
 			Advance();
 		}
@@ -1368,17 +1368,17 @@ public:
 		bool operator!=(const TIterator& Rhs) const { return Index != Rhs.Index; }
 
 		/** Conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
+		UE_FORCEINLINE_HINT explicit operator bool() const
 		{ 
 			return !!CurrentObject;
 		}
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const 
+		UE_FORCEINLINE_HINT bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		FORCEINLINE int32 GetIndex() const
+		UE_FORCEINLINE_HINT int32 GetIndex() const
 		{
 			return Index;
 		}
@@ -1390,7 +1390,7 @@ public:
 		 *
 		 * @return	the UObject at the iterator
 		 */
-		FORCEINLINE FUObjectItem* GetObject() const
+		UE_FORCEINLINE_HINT FUObjectItem* GetObject() const
 		{ 
 			return CurrentObject;
 		}

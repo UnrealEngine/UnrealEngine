@@ -1016,7 +1016,7 @@ public:
 	 *
 	 * @param Addr The address to check.
 	 */
-	FORCEINLINE void CheckAddress(const ElementType* Addr) const
+	UE_FORCEINLINE_HINT void CheckAddress(const ElementType* Addr) const
 	{
 		Data.CheckAddress(Addr);
 	}
@@ -1048,41 +1048,41 @@ private:
 			return *this;
 		}
 
-		[[nodiscard]] FORCEINLINE int32 GetIndex() const
+		[[nodiscard]] UE_FORCEINLINE_HINT int32 GetIndex() const
 		{
 			return BitArrayIt.GetIndex();
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const
 		{
 			return BitArrayIt == Rhs.BitArrayIt && &Array == &Rhs.Array;
 		}
-		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const
 		{
 			return BitArrayIt != Rhs.BitArrayIt || &Array != &Rhs.Array;
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{
 			return !!BitArrayIt;
 		}
 
 		/** inverse of the "bool" operator */
-		[[nodiscard]] FORCEINLINE bool operator !() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		[[nodiscard]] FORCEINLINE ItElementType& operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType& operator*() const
 		{
 			return Array[GetIndex()];
 		}
-		[[nodiscard]] FORCEINLINE ItElementType* operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType* operator->() const
 		{
 			return &Array[GetIndex()];
 		}
-		[[nodiscard]] FORCEINLINE const FRelativeBitReference& GetRelativeBitReference() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const FRelativeBitReference& GetRelativeBitReference() const
 		{
 			return BitArrayIt;
 		}
@@ -1198,10 +1198,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] FORCEINLINE TRangedForIterator      begin()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
-	[[nodiscard]] FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
-	[[nodiscard]] FORCEINLINE TRangedForIterator      end  ()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
-	[[nodiscard]] FORCEINLINE TRangedForConstIterator end  () const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator      begin()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator begin() const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags)); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator      end  ()       { return TRangedForIterator     (*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator end  () const { return TRangedForConstIterator(*this, TConstSetBitIterator<typename Allocator::BitArrayAllocator>(AllocationFlags, AllocationFlags.Num())); }
 
 public:
 	/** An iterator which only iterates over the elements of the array which correspond to set bits in a separate bit array. */
@@ -1220,31 +1220,31 @@ public:
 			++BitArrayIt;
 			return *this;
 		}
-		[[nodiscard]] FORCEINLINE int32 GetIndex() const
+		[[nodiscard]] UE_FORCEINLINE_HINT int32 GetIndex() const
 		{
 			return BitArrayIt.GetIndex();
 		}
 		
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{ 
 			return !!BitArrayIt; 
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] FORCEINLINE bool operator !() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		[[nodiscard]] FORCEINLINE const ElementType& operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& operator*() const
 		{
 			return Array[GetIndex()];
 		}
-		[[nodiscard]] FORCEINLINE const ElementType* operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* operator->() const
 		{
 			return &Array[GetIndex()];
 		}
-		[[nodiscard]] FORCEINLINE const FRelativeBitReference& GetRelativeBitReference() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const FRelativeBitReference& GetRelativeBitReference() const
 		{
 			return BitArrayIt;
 		}
@@ -1651,7 +1651,7 @@ private:
 	};
 
 	/** Accessor for the element or free list data. */
-	FORCEINLINE FFreeListLink* GetFreeListLink(int32 Index, const FScriptSparseArrayLayout& Layout)
+	UE_FORCEINLINE_HINT FFreeListLink* GetFreeListLink(int32 Index, const FScriptSparseArrayLayout& Layout)
 	{
 		return (FFreeListLink*)GetData(Index, Layout);
 	}

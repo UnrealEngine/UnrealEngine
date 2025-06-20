@@ -72,7 +72,7 @@ protected:
 };
 
 template< typename KeyType, typename IndexType >
-[[nodiscard]] FORCEINLINE FBinaryHeap< KeyType, IndexType >::FBinaryHeap()
+[[nodiscard]] UE_FORCEINLINE_HINT FBinaryHeap< KeyType, IndexType >::FBinaryHeap()
 {
 	ResetInternal();
 }
@@ -105,7 +105,7 @@ template< typename KeyType, typename IndexType >
 }
 
 template< typename KeyType, typename IndexType >
-FORCEINLINE FBinaryHeap< KeyType, IndexType >::~FBinaryHeap()
+UE_FORCEINLINE_HINT FBinaryHeap< KeyType, IndexType >::~FBinaryHeap()
 {
 	Free();
 }

@@ -75,7 +75,7 @@ public:
 		return Result;
 	}
 
-	FORCEINLINE bool HasAnyPropertyFlags( uint64 FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAnyPropertyFlags( uint64 FlagsToCheck ) const
 	{
 		return (PropertyFlags & FlagsToCheck) != 0 || FlagsToCheck == CPF_AllFlags;
 	}
@@ -89,7 +89,7 @@ public:
 	 *
 	 * @return true if all of the passed in flags are set (including no flags passed in), false otherwise
 	 */
-	FORCEINLINE bool HasAllPropertyFlags( uint64 FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAllPropertyFlags( uint64 FlagsToCheck ) const
 	{
 		return ((PropertyFlags & FlagsToCheck) == FlagsToCheck);
 	}
@@ -101,7 +101,7 @@ public:
 	 *		Boolean properties (may affect GCC_BITFIELD_MAGIC computation)
 	 *		Native properties (native serialisation)
 	 */
-	FORCEINLINE bool IsEditorOnlyProperty() const
+	UE_FORCEINLINE_HINT bool IsEditorOnlyProperty() const
 	{
 		return (PropertyFlags & CPF_DevelopmentAssets) != 0;
 	}
@@ -152,22 +152,22 @@ private:
 public:
 
 	template<typename ValueType>
-	FORCEINLINE ValueType* ContainerPtrToValuePtr(UObject* ContainerPtr, int32 ArrayIndex = 0) const
+	UE_FORCEINLINE_HINT ValueType* ContainerPtrToValuePtr(UObject* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		return (ValueType*)ContainerUObjectPtrToValuePtrInternal(ContainerPtr, ArrayIndex);
 	}
 	template<typename ValueType>
-	FORCEINLINE ValueType* ContainerPtrToValuePtr(void* ContainerPtr, int32 ArrayIndex = 0) const
+	UE_FORCEINLINE_HINT ValueType* ContainerPtrToValuePtr(void* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		return (ValueType*)ContainerVoidPtrToValuePtrInternal(ContainerPtr, ArrayIndex);
 	}
 	template<typename ValueType>
-	FORCEINLINE ValueType const* ContainerPtrToValuePtr(UObject const* ContainerPtr, int32 ArrayIndex = 0) const
+	UE_FORCEINLINE_HINT ValueType const* ContainerPtrToValuePtr(UObject const* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		return ContainerPtrToValuePtr<ValueType>((UObject*)ContainerPtr, ArrayIndex);
 	}
 	template<typename ValueType>
-	FORCEINLINE ValueType const* ContainerPtrToValuePtr(void const* ContainerPtr, int32 ArrayIndex = 0) const
+	UE_FORCEINLINE_HINT ValueType const* ContainerPtrToValuePtr(void const* ContainerPtr, int32 ArrayIndex = 0) const
 	{
 		return ContainerPtrToValuePtr<ValueType>((void*)ContainerPtr, ArrayIndex);
 	}
@@ -489,7 +489,7 @@ public:
 	/**
 	 * If the return value is true this UBoolProperty represents C++ bool type.
 	 */
-	FORCEINLINE bool IsNativeBool() const
+	UE_FORCEINLINE_HINT bool IsNativeBool() const
 	{
 		return FieldMask == 0xff;
 	}
@@ -529,7 +529,7 @@ public:
 #if USE_UPROPERTY_LOAD_DEFERRING
 	COREUOBJECT_API void SetPropertyClass(UClass* NewPropertyClass);
 #else
-	FORCEINLINE void SetPropertyClass(UClass* NewPropertyClass) { PropertyClass = NewPropertyClass; }
+	UE_FORCEINLINE_HINT void SetPropertyClass(UClass* NewPropertyClass) { PropertyClass = NewPropertyClass; }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 };
 
@@ -664,7 +664,7 @@ public:
 #if USE_UPROPERTY_LOAD_DEFERRING
 	COREUOBJECT_API void SetMetaClass(UClass* NewMetaClass);
 #else
-	FORCEINLINE void SetMetaClass(UClass* NewMetaClass) { MetaClass = NewMetaClass; }
+	UE_FORCEINLINE_HINT void SetMetaClass(UClass* NewMetaClass) { MetaClass = NewMetaClass; }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 };
 
@@ -711,7 +711,7 @@ public:
 #if USE_UPROPERTY_LOAD_DEFERRING
 	COREUOBJECT_API void SetMetaClass(UClass* NewMetaClass);
 #else
-	FORCEINLINE void SetMetaClass(UClass* NewMetaClass) { MetaClass = NewMetaClass; }
+	UE_FORCEINLINE_HINT void SetMetaClass(UClass* NewMetaClass) { MetaClass = NewMetaClass; }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 };
 
@@ -760,7 +760,7 @@ public:
 #if USE_UPROPERTY_LOAD_DEFERRING
 	COREUOBJECT_API void SetInterfaceClass(UClass* NewInterfaceClass);
 #else
-	FORCEINLINE void SetInterfaceClass(UClass* NewInterfaceClass) { InterfaceClass = NewInterfaceClass; }
+	UE_FORCEINLINE_HINT void SetInterfaceClass(UClass* NewInterfaceClass) { InterfaceClass = NewInterfaceClass; }
 #endif // USE_UPROPERTY_LOAD_DEFERRING
 };
 

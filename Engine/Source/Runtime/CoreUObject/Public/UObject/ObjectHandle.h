@@ -62,7 +62,7 @@ namespace UE::CoreUObject::Private
 		//Stores either FPackedObjectRef or a UObject*
 		TSAN_ATOMIC(UPTRINT) PointerOrRef;
 
-		FORCEINLINE UPTRINT GetPointerOrRef() const
+		UE_FORCEINLINE_HINT UPTRINT GetPointerOrRef() const
 		{
 			return PointerOrRef;
 		}
@@ -95,7 +95,7 @@ namespace UE::CoreUObject::Private
 			PointerOrHandle = UPTRINT(RemoteInfo) | 1;
 		}
 
-		FORCEINLINE const UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const
+		UE_FORCEINLINE_HINT const UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const
 		{
 			return reinterpret_cast<UE::RemoteObject::Handle::FRemoteObjectStub*>(PointerOrHandle & ~UPTRINT(1));
 		}

@@ -151,7 +151,7 @@ struct FStructArrayView
 	 *
 	 * @returns Size in bytes of array type.
 	 */
-	FORCEINLINE_DEBUGGABLE uint32 GetTypeSize() const
+	UE_FORCEINLINE_HINT uint32 GetTypeSize() const
 	{
 		return ElementSize;
 	}
@@ -359,7 +359,7 @@ struct FStructArrayView
 				&& Index == Other.Index;
 		}
 
-		FORCEINLINE bool operator != (const FIterator& Other) const
+		UE_FORCEINLINE_HINT bool operator != (const FIterator& Other) const
 		{
 			return !(*this == Other);
 		}
@@ -370,11 +370,11 @@ struct FStructArrayView
 	};
 
 	/** Ranged iteration support. DO NOT USE DIRECTLY. */
-	FORCEINLINE FIterator begin() const { return FIterator(*this, 0); }
-	FORCEINLINE FIterator end() const { return FIterator(*this, Num()); }
+	UE_FORCEINLINE_HINT FIterator begin() const { return FIterator(*this, 0); }
+	UE_FORCEINLINE_HINT FIterator end() const { return FIterator(*this, Num()); }
 
 	/** Swaps the elements at the specified Indicies. The indicies must be valid! */
-	FORCEINLINE void Swap(const int32 Index1, const int32 Index2)
+	UE_FORCEINLINE_HINT void Swap(const int32 Index1, const int32 Index2)
 	{
 		FMemory::Memswap(GetDataAt(Index1), GetDataAt(Index2), ElementSize); // GetDataAt() calls RangeCheck().
 	}
@@ -528,7 +528,7 @@ struct FConstStructArrayView
 	 *
 	 * @returns Size in bytes of array type.
 	 */
-	FORCEINLINE_DEBUGGABLE uint32 GetTypeSize()
+	UE_FORCEINLINE_HINT uint32 GetTypeSize()
 	{
 		return ElementSize;
 	}
@@ -697,7 +697,7 @@ struct FConstStructArrayView
 				&& Index == Other.Index;
 		}
 
-		FORCEINLINE bool operator != (const FIterator& Other) const
+		UE_FORCEINLINE_HINT bool operator != (const FIterator& Other) const
 		{
 			return !(*this == Other);
 		}
@@ -708,8 +708,8 @@ struct FConstStructArrayView
 	};
 
 	/** Ranged iteration support. DO NOT USE DIRECTLY. */
-	FORCEINLINE FIterator begin() const { return FIterator(*this, 0); }
-	FORCEINLINE FIterator end() const { return FIterator(*this, Num()); }
+	UE_FORCEINLINE_HINT FIterator begin() const { return FIterator(*this, 0); }
+	UE_FORCEINLINE_HINT FIterator end() const { return FIterator(*this, Num()); }
 
 private:
 	const void* DataPtr = nullptr;

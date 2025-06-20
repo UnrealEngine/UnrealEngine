@@ -73,12 +73,12 @@ public:
 	 */
 	COREUOBJECT_API void SetHistorySize(int32 HistorySize);
 
-	FORCEINLINE int32 GetHistorySize() const
+	UE_FORCEINLINE_HINT int32 GetHistorySize() const
 	{
 		return Snapshots.Num();
 	}
 
-	FORCEINLINE bool IsActive() const
+	UE_FORCEINLINE_HINT bool IsActive() const
 	{
 		return GetHistorySize() > 0;
 	}
@@ -102,7 +102,7 @@ public:
 	COREUOBJECT_API int64 GetAllocatedSize() const;
 
 	/** Returns an object representing GC Barrier */
-	FORCEINLINE UObject* GetBarrierObject() const
+	UE_FORCEINLINE_HINT UObject* GetBarrierObject() const
 	{
 		return GCBarrier;
 	}

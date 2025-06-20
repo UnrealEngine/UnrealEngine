@@ -64,13 +64,13 @@ namespace UE::Core::Private
 		TReverseIterationAdapter(const TReverseIterationAdapter&) = delete;
 		~TReverseIterationAdapter() = default;
 
-		FORCEINLINE constexpr auto begin() const UE_LIFETIMEBOUND
+		UE_FORCEINLINE_HINT constexpr auto begin() const UE_LIFETIMEBOUND
 		{
 			using std::rbegin;
 			return rbegin(Range);
 		}
 
-		FORCEINLINE constexpr auto end() const UE_LIFETIMEBOUND
+		UE_FORCEINLINE_HINT constexpr auto end() const UE_LIFETIMEBOUND
 		{
 			using std::rend;
 			return rend(Range);

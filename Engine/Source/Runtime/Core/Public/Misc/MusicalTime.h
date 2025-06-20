@@ -95,37 +95,37 @@ public:
 		return Ar;
 	}
 
-	friend FORCEINLINE_DEBUGGABLE bool operator==(const FMusicalTime& A, const FMusicalTime& B)
+	friend UE_FORCEINLINE_HINT bool operator==(const FMusicalTime& A, const FMusicalTime& B)
 	{
 		return A.Bar == B.Bar && A.TickInBar == B.TickInBar;
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator!=(const FMusicalTime& A, const FMusicalTime& B)
+	friend UE_FORCEINLINE_HINT bool operator!=(const FMusicalTime& A, const FMusicalTime& B)
 	{
 		return A.Bar != B.Bar || A.TickInBar != B.TickInBar;
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator> (const FMusicalTime& A, const FMusicalTime& B)
+	friend UE_FORCEINLINE_HINT bool operator> (const FMusicalTime& A, const FMusicalTime& B)
 	{
 		return A.Bar >  B.Bar || ( A.Bar == B.Bar && A.TickInBar > B.TickInBar );
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator>=(const FMusicalTime& A, const FMusicalTime& B)
+	friend UE_FORCEINLINE_HINT bool operator>=(const FMusicalTime& A, const FMusicalTime& B)
 	{
 		return A.Bar > B.Bar || ( A.Bar == B.Bar && A.TickInBar >= B.TickInBar );
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator< (const FMusicalTime& A, const FMusicalTime& B)
+	friend UE_FORCEINLINE_HINT bool operator< (const FMusicalTime& A, const FMusicalTime& B)
 	{
 		return A.Bar <  B.Bar || ( A.Bar == B.Bar && A.TickInBar < B.TickInBar );
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator<=(const FMusicalTime& A, const FMusicalTime& B)
+	friend UE_FORCEINLINE_HINT bool operator<=(const FMusicalTime& A, const FMusicalTime& B)
 	{
 		return A.Bar < B.Bar || ( A.Bar == B.Bar && A.TickInBar <= B.TickInBar );
 	}

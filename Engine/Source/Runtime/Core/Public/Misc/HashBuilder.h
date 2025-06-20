@@ -28,7 +28,7 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE typename TEnableIf<TIsPODType<T>::Value, FHashBuilder&>::Type AppendRaw(const T& InData)
+	UE_FORCEINLINE_HINT typename TEnableIf<TIsPODType<T>::Value, FHashBuilder&>::Type AppendRaw(const T& InData)
 	{
 		return AppendRaw(&InData, sizeof(T));
 	}
@@ -79,12 +79,12 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE FHashBuilder& operator<<(const T& InData)
+	UE_FORCEINLINE_HINT FHashBuilder& operator<<(const T& InData)
 	{
 		return Append(InData);
 	}
 
-	FORCEINLINE uint32 GetHash() const
+	UE_FORCEINLINE_HINT uint32 GetHash() const
 	{
 		return ~Hash;
 	}

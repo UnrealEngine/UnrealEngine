@@ -313,7 +313,7 @@ COREUOBJECT_API int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass
 COREUOBJECT_API UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectFast")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
 {
 	return StaticFindObjectFast(Class, InOuter, InName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
 }
@@ -335,7 +335,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFast(UClass* Class, UObject* InO
 COREUOBJECT_API UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectFastSafe")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
 {
 	return StaticFindObjectFastSafe(Class, InOuter, InName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
 }
@@ -353,7 +353,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFastSafe(UClass* Class, UObject*
 COREUOBJECT_API UObject* StaticFindObject( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObject")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObject( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass )
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObject( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass )
 {
 	return StaticFindObject(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -370,7 +370,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObject( UClass* Class, UObject* InOute
 COREUOBJECT_API UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObject")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
 {
 	return StaticFindObject(Class, ObjectPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -379,7 +379,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObject(UClass* Class, FTopLevelAssetPa
 COREUOBJECT_API UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectChecked")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass)
 {
 	return StaticFindObjectChecked(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -388,7 +388,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObjectChecked( UClass* Class, UObject*
 COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass )
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass )
 {
 	return StaticFindObjectSafe(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -406,7 +406,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe( UClass* Class, UObject* In
 COREUOBJECT_API UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
 {
 	return StaticFindObjectSafe(Class, ObjectPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -427,7 +427,7 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAss
 COREUOBJECT_API bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjectsFast")
-UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
 {
 	return StaticFindAllObjectsFast(OutFoundObjects, ObjectClass, ObjectName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
 }
@@ -449,7 +449,7 @@ UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundO
 COREUOBJECT_API bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjectsFastSafe")
-UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
 {
 	return StaticFindAllObjectsFastSafe(OutFoundObjects, ObjectClass, ObjectName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
 }
@@ -467,7 +467,7 @@ UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFo
 COREUOBJECT_API bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjects")
-UE_NODEBUG FORCEINLINE bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, ExactClassType bExactClass)
 {
 	return StaticFindAllObjects(OutFoundObjects, Class, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -486,7 +486,7 @@ UE_NODEBUG FORCEINLINE bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjec
 COREUOBJECT_API bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjectsSafe")
-UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, ExactClassType bExactClass)
 {
 	return StaticFindAllObjectsSafe(OutFoundObjects, Class, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -1318,7 +1318,7 @@ public:
 	/** 
 	 * Return the archetype that this object will copy properties from later
 	**/
-	FORCEINLINE UObject* GetArchetype() const
+	UE_FORCEINLINE_HINT UObject* GetArchetype() const
 	{
 		return ObjectArchetype;
 	}
@@ -1326,17 +1326,17 @@ public:
 	/**
 	* Return the object that is being constructed
 	**/
-	FORCEINLINE UObject* GetObj() const
+	UE_FORCEINLINE_HINT UObject* GetObj() const
 	{
 		return Obj;
 	}
 
-	FORCEINLINE struct FObjectInstancingGraph* GetInstancingGraph()
+	UE_FORCEINLINE_HINT struct FObjectInstancingGraph* GetInstancingGraph()
 	{
 		return InstanceGraph;
 	}
 
-	FORCEINLINE void AddPropertyPostInitCallback(TFunction<void()>&& Callback)
+	UE_FORCEINLINE_HINT void AddPropertyPostInitCallback(TFunction<void()>&& Callback)
 	{
 		PropertyPostInitCallbacks.Add(MoveTemp(Callback));
 	}
@@ -1527,7 +1527,7 @@ public:
 	 **/
 	static COREUOBJECT_API void AssertIfInConstructor(UObject* Outer, const TCHAR* ErrorMessage);
 
-	FORCEINLINE void FinalizeSubobjectClassInitialization()
+	UE_FORCEINLINE_HINT void FinalizeSubobjectClassInitialization()
 	{
 		bSubobjectClassInitializationAllowed = false;
 	}
@@ -2017,7 +2017,7 @@ inline T* FindObjectFast(UObject* Outer, FName Name, EFindObjectFlags Flags = EF
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectFast")
-UE_NODEBUG FORCEINLINE T* FindObjectFast(UObject* Outer, FName Name, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags)
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectFast(UObject* Outer, FName Name, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags)
 {
 	return FindObjectFast<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags);
 }
@@ -2033,7 +2033,7 @@ inline T* FindObject( UObject* Outer, FStringView Name, EFindObjectFlags Flags =
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObject")
-UE_NODEBUG FORCEINLINE T* FindObject(UObject* Outer, FStringView Name, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObject(UObject* Outer, FStringView Name, ExactClassType bExactClass)
 {
 	return FindObject<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2049,7 +2049,7 @@ inline T* FindObject(FTopLevelAssetPath InPath, EFindObjectFlags Flags = EFindOb
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObject")
-UE_NODEBUG FORCEINLINE T* FindObject(FTopLevelAssetPath InPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObject(FTopLevelAssetPath InPath, ExactClassType bExactClass)
 {
 	return FindObject<T>(InPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2065,7 +2065,7 @@ inline T* FindObjectChecked( UObject* Outer, FStringView Name, EFindObjectFlags 
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectChecked")
-UE_NODEBUG FORCEINLINE T* FindObjectChecked( UObject* Outer, FStringView Name, ExactClassType bExactClass )
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectChecked( UObject* Outer, FStringView Name, ExactClassType bExactClass )
 {
 	return FindObjectChecked<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2081,7 +2081,7 @@ inline T* FindObjectSafe( UObject* Outer, FStringView Name, EFindObjectFlags Fla
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectSafe")
-UE_NODEBUG FORCEINLINE T* FindObjectSafe( UObject* Outer, FStringView Name, ExactClassType bExactClass )
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectSafe( UObject* Outer, FStringView Name, ExactClassType bExactClass )
 {
 	return FindObjectSafe<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2097,7 +2097,7 @@ inline T* FindObjectSafe(FTopLevelAssetPath InPath, EFindObjectFlags Flags = EFi
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectSafe")
-UE_NODEBUG FORCEINLINE T* FindObjectSafe(FTopLevelAssetPath InPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectSafe(FTopLevelAssetPath InPath, ExactClassType bExactClass)
 {
 	return FindObjectSafe<T>(InPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2222,7 +2222,7 @@ bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck,
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("ContainsObjectOfClass")
-UE_NODEBUG FORCEINLINE bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck, ExactClassType bExactClass, TArray<T*>* out_Objects=nullptr )
+UE_NODEBUG UE_FORCEINLINE_HINT bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck, ExactClassType bExactClass, TArray<T*>* out_Objects=nullptr )
 {
 	return ContainsObjectOfClass(ObjectArray, ClassToCheck, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, out_Objects );
 }
@@ -2310,24 +2310,24 @@ public:
 	}
 	template <UE::CSameAs<bool> ExactClassType>
 	UE_EXACTCLASS_BOOL_DEPRECATED("TObjectArrayIterator")
-	UE_NODEBUG FORCEINLINE TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck, ExactClassType bInExactClass)
+	UE_NODEBUG UE_FORCEINLINE_HINT TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck, ExactClassType bInExactClass)
 		: TObjectArrayIterator(InArray, InClassToCheck, bInExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None)
 	{
 	}
 	/**
 		* Iterator advance
 		*/
-	FORCEINLINE void operator++()
+	UE_FORCEINLINE_HINT void operator++()
 	{
 		Advance();
 	}
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	UE_FORCEINLINE_HINT explicit operator bool() const
 	{ 
 		return Index < Array.Num(); 
 	}
 	/** inverse of the "bool" operator */
-	FORCEINLINE bool operator !() const 
+	UE_FORCEINLINE_HINT bool operator !() const 
 	{
 		return !(bool)*this;
 	}
@@ -2355,7 +2355,7 @@ public:
 	  * Removes the current element from the array, slower, but preserves the order. 
 	  * Iterator is decremented for you so a loop will check all items.
 	*/
-	FORCEINLINE void RemoveCurrent()
+	UE_FORCEINLINE_HINT void RemoveCurrent()
 	{
 		Array.RemoveAt(Index--);
 	}
@@ -2363,7 +2363,7 @@ public:
 	  * Removes the current element from the array, faster, but does not preserves the array order. 
 	  * Iterator is decremented for you so a loop will check all items.
 	*/
-	FORCEINLINE void RemoveCurrentSwap()
+	UE_FORCEINLINE_HINT void RemoveCurrentSwap()
 	{
 		Array.RemoveSwap(Index--);
 	}
@@ -2373,7 +2373,7 @@ protected:
 		* Dereferences the iterator with an ordinary name for clarity in derived classes
 		* @return	the UObject at the iterator
 	*/
-	FORCEINLINE TObjectClass* GetObject() const 
+	UE_FORCEINLINE_HINT TObjectClass* GetObject() const 
 	{ 
 		return Array(Index);
 	}
@@ -2421,7 +2421,7 @@ class FReferenceCollectorArchive : public FArchiveUObject
 	class FReferenceCollector& Collector;
 
 protected:
-	FORCEINLINE class FReferenceCollector& GetCollector()
+	UE_FORCEINLINE_HINT class FReferenceCollector& GetCollector()
 	{
 		return Collector;
 	}
@@ -2565,19 +2565,19 @@ public:
 	}
 
 	template<class UObjectType>
-	FORCEINLINE void AddStableReference(TObjectPtr<UObjectType>* Object)
+	UE_FORCEINLINE_HINT void AddStableReference(TObjectPtr<UObjectType>* Object)
 	{
 		AddStableReferenceFwd(reinterpret_cast<FObjectPtr*>(Object));
 	}
 
 	template<class UObjectType>
-	FORCEINLINE void AddStableReferenceArray(TArray<TObjectPtr<UObjectType>>* Objects)
+	UE_FORCEINLINE_HINT void AddStableReferenceArray(TArray<TObjectPtr<UObjectType>>* Objects)
 	{
 		AddStableReferenceArrayFwd(reinterpret_cast<TArray<FObjectPtr>*>(Objects));
 	}
 
 	template<class UObjectType>
-	FORCEINLINE void AddStableReferenceSet(TSet<TObjectPtr<UObjectType>>* Objects)
+	UE_FORCEINLINE_HINT void AddStableReferenceSet(TSet<TObjectPtr<UObjectType>>* Objects)
 	{
 		AddStableReferenceSetFwd(reinterpret_cast<TSet<FObjectPtr>*>(Objects));
 	}

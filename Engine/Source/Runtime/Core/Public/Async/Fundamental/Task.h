@@ -366,7 +366,7 @@ namespace LowLevelTasks
 		*/
 		CORE_API static const FTask* GetActiveTask();
 #else
-		FORCEINLINE static const FTask* GetActiveTask()
+		UE_FORCEINLINE_HINT static const FTask* GetActiveTask()
 		{
 			return ActiveTask;
 		}

@@ -247,13 +247,13 @@ protected:
 private:
 
 	/** Swaps the read and temp buffer indices in the Flags field. */
-	[[nodiscard]] static FORCEINLINE int32 SwapReadWithTempFlags(int32 Flags)
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 SwapReadWithTempFlags(int32 Flags)
 	{
 		return ((Flags & EBufferFlag::ReaderMask) << 4) | ((Flags & EBufferFlag::TempMask) >> 4) | (Flags & EBufferFlag::WriterMask);
 	}
 
 	/** Swaps the write and temp buffer indices in the Flags field, and sets the dirty bit. */
-	[[nodiscard]] static FORCEINLINE int32 SwapWriteWithTempFlags(int32 Flags)
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 SwapWriteWithTempFlags(int32 Flags)
 	{
 		return ((Flags & EBufferFlag::TempMask) >> 2) | ((Flags & EBufferFlag::WriterMask) << 2) | (Flags & EBufferFlag::ReaderMask) | EBufferFlag::Dirty;
 	}

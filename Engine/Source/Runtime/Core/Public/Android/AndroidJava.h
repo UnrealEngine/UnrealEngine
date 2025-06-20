@@ -37,7 +37,7 @@ public:
 	template<typename ReturnType>
 	ReturnType CallMethod(FJavaClassMethod Method, ...);
 
-	FORCEINLINE jobject GetJObject() const
+	UE_FORCEINLINE_HINT jobject GetJObject() const
 	{
 		return Object;
 	}

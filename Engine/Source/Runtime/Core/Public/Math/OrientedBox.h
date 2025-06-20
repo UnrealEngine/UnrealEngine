@@ -56,14 +56,14 @@ public:
 	 *
 	 * @param Verts The array to fill in with the vertices.
 	 */
-	FORCEINLINE void CalcVertices(FVector* Verts) const;
+	inline void CalcVertices(FVector* Verts) const;
 
 	/**
 	 * Finds the projection interval of the box when projected onto Axis.
 	 *
 	 * @param Axis The unit vector defining the axis to project the box onto.
 	 */
-	[[nodiscard]] FORCEINLINE FFloatInterval Project(const FVector& Axis) const;
+	[[nodiscard]] inline FFloatInterval Project(const FVector& Axis) const;
 };
 
 

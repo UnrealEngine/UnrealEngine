@@ -72,7 +72,7 @@ public:
 	 *
 	 * @param EForceInit Force init enum: if equal to ForceInitToZero then W is 0, otherwise W = 1 (creating an identity transform)
 	 */
-	[[nodiscard]] explicit FORCEINLINE TQuat(EForceInit);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TQuat(EForceInit);
 
 	/**
 	 * Constructor.
@@ -82,7 +82,7 @@ public:
 	 * @param InZ Z component of the quaternion
 	 * @param InW W component of the quaternion
 	 */
-	[[nodiscard]] FORCEINLINE TQuat(T InX, T InY, T InZ, T InW);
+	[[nodiscard]] inline TQuat(T InX, T InY, T InZ, T InW);
 
 	/**
 	 * Initializes all elements to V
@@ -107,7 +107,7 @@ protected:
 
 public:
 
-	[[nodiscard]] FORCEINLINE static TQuat<T> MakeFromVectorRegister(QuatVectorRegister V)
+	[[nodiscard]] UE_FORCEINLINE_HINT static TQuat<T> MakeFromVectorRegister(QuatVectorRegister V)
 	{
 		return TQuat<T>(V);
 	}
@@ -119,7 +119,7 @@ public:
 	 */
 	explicit TQuat(const TRotator<T>& R);
 
-	[[nodiscard]] FORCEINLINE static TQuat<T> MakeFromRotator(const TRotator<T>& R)
+	[[nodiscard]] UE_FORCEINLINE_HINT static TQuat<T> MakeFromRotator(const TRotator<T>& R)
 	{
 		return TQuat<T>(R);
 	}
@@ -148,7 +148,7 @@ public:
 	 * @param Q The Quaternion to add.
 	 * @return The result of addition.
 	 */
-	[[nodiscard]] FORCEINLINE TQuat<T> operator+(const TQuat<T>& Q) const;
+	[[nodiscard]] inline TQuat<T> operator+(const TQuat<T>& Q) const;
 
 	/**
 	 * Adds to this quaternion.
@@ -157,7 +157,7 @@ public:
 	 * @param Other The quaternion to add to this.
 	 * @return Result after addition.
 	 */
-	FORCEINLINE TQuat<T> operator+=(const TQuat<T>& Q);
+	inline TQuat<T> operator+=(const TQuat<T>& Q);
 
 	/**
 	 * Gets the result of subtracting a Quaternion to this.
@@ -166,14 +166,14 @@ public:
 	 * @param Q The Quaternion to subtract.
 	 * @return The result of subtraction.
 	 */
-	[[nodiscard]] FORCEINLINE TQuat<T> operator-(const TQuat<T>& Q) const;
+	[[nodiscard]] inline TQuat<T> operator-(const TQuat<T>& Q) const;
 
 	/**
 	* Negates the quaternion. Note that this represents the same rotation.
 	*
 	* @return The result of negation.
 	*/
-	[[nodiscard]] FORCEINLINE TQuat<T> operator-() const;
+	[[nodiscard]] inline TQuat<T> operator-() const;
 
 	/**
 	 * Checks whether another Quaternion is equal to this, within specified tolerance.
@@ -182,7 +182,7 @@ public:
 	 * @param Tolerance Error tolerance for comparison with other Quaternion.
 	 * @return true if two Quaternions are equal, within specified tolerance, otherwise false.
 	 */
-	[[nodiscard]] FORCEINLINE bool Equals(const TQuat<T>& Q, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] inline bool Equals(const TQuat<T>& Q, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
 	/**
 	 * Checks whether this Quaternion is an Identity Quaternion.
@@ -191,7 +191,7 @@ public:
 	 * @param Tolerance Error tolerance for comparison with Identity Quaternion.
 	 * @return true if Quaternion is a normalized Identity Quaternion.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsIdentity(T Tolerance=UE_SMALL_NUMBER) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsIdentity(T Tolerance=UE_SMALL_NUMBER) const;
 
 	/**
 	 * Subtracts another quaternion from this.
@@ -200,7 +200,7 @@ public:
 	 * @param Q The other quaternion.
 	 * @return reference to this after subtraction.
 	 */
-	FORCEINLINE TQuat<T> operator-=(const TQuat<T>& Q);
+	inline TQuat<T> operator-=(const TQuat<T>& Q);
 
 	/**
 	 * Gets the result of multiplying this by another quaternion (this * Q).
@@ -211,7 +211,7 @@ public:
 	 * @param Q The Quaternion to multiply this by.
 	 * @return The result of multiplication (this * Q).
 	 */
-	[[nodiscard]] FORCEINLINE TQuat<T> operator*(const TQuat<T>& Q) const;
+	[[nodiscard]] inline TQuat<T> operator*(const TQuat<T>& Q) const;
 
 	/**
 	 * Multiply this by a quaternion (this = this * Q).
@@ -222,7 +222,7 @@ public:
 	 * @param Q the quaternion to multiply this by.
 	 * @return The result of multiplication (this * Q).
 	 */
-	FORCEINLINE TQuat<T> operator*=(const TQuat<T>& Q);
+	inline TQuat<T> operator*=(const TQuat<T>& Q);
 
 	/**
 	 * Rotate a vector by this quaternion.
@@ -382,7 +382,7 @@ public:
 	 *
 	 * @param Tolerance Minimum squared length of quaternion for normalization.
 	 */
-	FORCEINLINE void Normalize(T Tolerance = UE_SMALL_NUMBER);
+	inline void Normalize(T Tolerance = UE_SMALL_NUMBER);
 
 	/**
 	 * Get a normalized copy of this quaternion.
@@ -390,7 +390,7 @@ public:
 	 *
 	 * @param Tolerance Minimum squared length of quaternion for normalization.
 	 */
-	[[nodiscard]] FORCEINLINE TQuat<T> GetNormalized(T Tolerance = UE_SMALL_NUMBER) const;
+	[[nodiscard]] inline TQuat<T> GetNormalized(T Tolerance = UE_SMALL_NUMBER) const;
 
 	// Return true if this quaternion is normalized
 	[[nodiscard]] bool IsNormalized() const;
@@ -400,21 +400,21 @@ public:
 	 *
 	 * @return The length of this quaternion.
 	 */
-	[[nodiscard]] FORCEINLINE T Size() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T Size() const;
 
 	/**
 	 * Get the length squared of this quaternion.
 	 *
 	 * @return The length of this quaternion.
 	 */
-	[[nodiscard]] FORCEINLINE T SizeSquared() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T SizeSquared() const;
 
 	/** 
 	 * Get the angle in radians of this quaternion 
 	 * @warning : The rotation returned may not be the shortest version.
 	 *            You may wish to call GetShortestArcWith(FQuat::Identity) first.
 	 */
-	[[nodiscard]] FORCEINLINE T GetAngle() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T GetAngle() const;
 
 	/** 
 	 * get the axis and angle of rotation of this quaternion
@@ -498,7 +498,7 @@ public:
 	 * @return inverse of this quaternion
 	 * @warning : Requires this quaternion to be normalized.
 	 */
-	[[nodiscard]] FORCEINLINE TQuat<T> Inverse() const;
+	[[nodiscard]] TQuat<T> Inverse() const;
 
 	/**
 	 * Enforce that the delta between this Quaternion and another one represents
@@ -513,31 +513,31 @@ public:
 	[[nodiscard]] TQuat<T> GetShortestArcWith(const TQuat<T>& OtherQuat) const;
 
 	/** Get the forward direction (X axis) after it has been rotated by this Quaternion. */
-	[[nodiscard]] FORCEINLINE TVector<T> GetAxisX() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetAxisX() const;
 
 	/** Get the right direction (Y axis) after it has been rotated by this Quaternion. */
-	[[nodiscard]] FORCEINLINE TVector<T> GetAxisY() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetAxisY() const;
 
 	/** Get the up direction (Z axis) after it has been rotated by this Quaternion. */
-	[[nodiscard]] FORCEINLINE TVector<T> GetAxisZ() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetAxisZ() const;
 
 	/** Get the forward direction (X axis) after it has been rotated by this Quaternion. */
-	[[nodiscard]] FORCEINLINE TVector<T> GetForwardVector() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetForwardVector() const;
 
 	/** Get the right direction (Y axis) after it has been rotated by this Quaternion. */
-	[[nodiscard]] FORCEINLINE TVector<T> GetRightVector() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetRightVector() const;
 
 	/** Get the up direction (Z axis) after it has been rotated by this Quaternion. */
-	[[nodiscard]] FORCEINLINE TVector<T> GetUpVector() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetUpVector() const;
 
 	/** Convert a rotation into a unit vector facing in its direction. Equivalent to GetForwardVector(). */
-	[[nodiscard]] FORCEINLINE TVector<T> Vector() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> Vector() const;
 
 	/** Get the TRotator<T> representation of this Quaternion. */
 	[[nodiscard]] CORE_API TRotator<T> Rotator() const;
 
 	/** Get the TMatrix<T> representation of this Quaternion. */
-	[[nodiscard]] FORCEINLINE TMatrix<T> ToMatrix() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TMatrix<T> ToMatrix() const;
 
 	/** Get the TMatrix<T> representation of this Quaternion and store it in Mat */
 	CORE_API void ToMatrix(TMatrix<T>& Mat) const;
@@ -547,10 +547,10 @@ public:
 	 * This is the axis around which rotation occurs to transform the canonical coordinate system to the target orientation.
 	 * For the identity Quaternion which has no such rotation, TVector<T>(1,0,0) is returned.
 	 */
-	[[nodiscard]] FORCEINLINE TVector<T> GetRotationAxis() const;
+	[[nodiscard]] inline TVector<T> GetRotationAxis() const;
 
 	/** Find the angular distance between two rotation quaternions (in radians) */
-	[[nodiscard]] FORCEINLINE T AngularDistance(const TQuat<T>& Q) const;
+	[[nodiscard]] T AngularDistance(const TQuat<T>& Q) const;
 
 	/**
 	 * Serializes the vector compressed for e.g. network transmission.
@@ -604,8 +604,8 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN() const {}
-	FORCEINLINE void DiagnosticCheckNaN(const TCHAR* Message) const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN(const TCHAR* Message) const {}
 #endif
 
 public:
@@ -613,7 +613,7 @@ public:
 	/**
 	 * Generates the 'smallest' (geodesic) rotation between two vectors of arbitrary length.
 	 */
-	[[nodiscard]] static FORCEINLINE TQuat<T> FindBetween(const TVector<T>& Vector1, const TVector<T>& Vector2)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TQuat<T> FindBetween(const TVector<T>& Vector1, const TVector<T>& Vector2)
 	{
 		return FindBetweenVectors(Vector1, Vector2);
 	}
@@ -633,31 +633,31 @@ public:
 	 * Returns the hypersphere-angle between two quaternions; alignment shouldn't matter, though 
 	 * @note normalized input is expected.
 	 */
-	[[nodiscard]] static FORCEINLINE T Error(const TQuat<T>& Q1, const TQuat<T>& Q2);
+	[[nodiscard]] static inline T Error(const TQuat<T>& Q1, const TQuat<T>& Q2);
 
 	/**
 	 * TQuat<T>::Error with auto-normalization.
 	 */
-	[[nodiscard]] static FORCEINLINE T ErrorAutoNormalize(const TQuat<T>& A, const TQuat<T>& B);
+	[[nodiscard]] static inline T ErrorAutoNormalize(const TQuat<T>& A, const TQuat<T>& B);
 
 	/** 
 	 * Fast Linear Quaternion Interpolation.
 	 * Result is NOT normalized.
 	 */
-	[[nodiscard]] static FORCEINLINE TQuat<T> FastLerp(const TQuat<T>& A, const TQuat<T>& B, const T Alpha);
+	[[nodiscard]] static inline TQuat<T> FastLerp(const TQuat<T>& A, const TQuat<T>& B, const T Alpha);
 
 	/** 
 	 * Bi-Linear Quaternion interpolation.
 	 * Result is NOT normalized.
 	 */
-	[[nodiscard]] static FORCEINLINE TQuat<T> FastBilerp(const TQuat<T>& P00, const TQuat<T>& P10, const TQuat<T>& P01, const TQuat<T>& P11, T FracX, T FracY);
+	[[nodiscard]] static inline TQuat<T> FastBilerp(const TQuat<T>& P00, const TQuat<T>& P10, const TQuat<T>& P01, const TQuat<T>& P11, T FracX, T FracY);
 
 
 	/** Spherical interpolation. Will correct alignment. Result is NOT normalized. */
 	[[nodiscard]] static CORE_API TQuat<T> Slerp_NotNormalized(const TQuat<T>& Quat1, const TQuat<T>& Quat2, T Slerp);
 
 	/** Spherical interpolation. Will correct alignment. Result is normalized. */
-	[[nodiscard]] static FORCEINLINE TQuat<T> Slerp(const TQuat<T>& Quat1, const TQuat<T>& Quat2, T Slerp)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TQuat<T> Slerp(const TQuat<T>& Quat1, const TQuat<T>& Quat2, T Slerp)
 	{
 		return Slerp_NotNormalized(Quat1, Quat2, Slerp).GetNormalized();
 	}
@@ -674,7 +674,7 @@ public:
 	 * We need this for the cubic interpolation stuff so that the multiple Slerps dont go in different directions.
 	 * Result is normalized.
 	 */
-	[[nodiscard]] static FORCEINLINE TQuat<T> SlerpFullPath(const TQuat<T>& quat1, const TQuat<T>& quat2, T Alpha)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TQuat<T> SlerpFullPath(const TQuat<T>& quat1, const TQuat<T>& quat2, T Alpha)
 	{
 		return SlerpFullPath_NotNormalized(quat1, quat2, Alpha).GetNormalized();
 	}
@@ -857,7 +857,7 @@ inline TQuat<T>::TQuat(const TRotator<T>& R)
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::operator*(const TVector<T>& V) const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::operator*(const TVector<T>& V) const
 {
 	return RotateVector(V);
 }
@@ -866,7 +866,7 @@ FORCEINLINE TVector<T> TQuat<T>::operator*(const TVector<T>& V) const
  *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TQuat<T>::TQuat(EForceInit ZeroOrNot)
+UE_FORCEINLINE_HINT TQuat<T>::TQuat(EForceInit ZeroOrNot)
 	:	X(0), Y(0), Z(0), W(ZeroOrNot == ForceInitToZero ? 0.0f : 1.0f)
 { }
 
@@ -890,7 +890,7 @@ inline TQuat<T>::TQuat(QuatVectorRegister V)
 
 
 template<typename T>
-FORCEINLINE FString TQuat<T>::ToString() const
+UE_FORCEINLINE_HINT FString TQuat<T>::ToString() const
 {
 	return FString::Printf(TEXT("X=%.9f Y=%.9f Z=%.9f W=%.9f"), X, Y, Z, W);
 }
@@ -999,7 +999,7 @@ inline bool TQuat<T>::Equals(const TQuat<T>& Q, T Tolerance) const
 }
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::IsIdentity(T Tolerance) const
+UE_FORCEINLINE_HINT bool TQuat<T>::IsIdentity(T Tolerance) const
 {
 	return Equals(TQuat<T>::Identity, Tolerance);
 }
@@ -1052,20 +1052,20 @@ inline TQuat<T> TQuat<T>::operator*=(const TQuat<T>& Q)
 
 // Global operator for (float * Quat)
 template<typename T>
-FORCEINLINE TQuat<T> operator*(const float Scale, const TQuat<T>& Q)
+UE_FORCEINLINE_HINT TQuat<T> operator*(const float Scale, const TQuat<T>& Q)
 {
 	return Q.operator*(Scale);
 }
 
 // Global operator for (double * Quat)
 template<typename T>
-FORCEINLINE TQuat<T> operator*(const double Scale, const TQuat<T>& Q)
+UE_FORCEINLINE_HINT TQuat<T> operator*(const double Scale, const TQuat<T>& Q)
 {
 	return Q.operator*(Scale);
 }
 
 template<typename T>
-FORCEINLINE bool TQuat<T>::Identical(const TQuat* Q, const uint32 PortFlags) const
+UE_FORCEINLINE_HINT bool TQuat<T>::Identical(const TQuat* Q, const uint32 PortFlags) const
 {
 	return X == Q->X && Y == Q->Y && Z == Q->Z && W == Q->W;
 }
@@ -1097,7 +1097,7 @@ inline bool TQuat<T>::operator!=(const TQuat<T>& Q) const
 
 
 template<typename T>
-FORCEINLINE T TQuat<T>::operator|(const TQuat<T>& Q) const
+UE_FORCEINLINE_HINT T TQuat<T>::operator|(const TQuat<T>& Q) const
 {
 	return X * Q.X + Y * Q.Y + Z * Q.Z + W * Q.W;
 }
@@ -1159,19 +1159,19 @@ inline bool TQuat<T>::IsNormalized() const
 
 
 template<typename T>
-FORCEINLINE T TQuat<T>::Size() const
+UE_FORCEINLINE_HINT T TQuat<T>::Size() const
 {
 	return FMath::Sqrt(X * X + Y * Y + Z * Z + W * W);
 }
 
 template<typename T>
-FORCEINLINE T TQuat<T>::SizeSquared() const
+UE_FORCEINLINE_HINT T TQuat<T>::SizeSquared() const
 {
 	return (X * X + Y * Y + Z * Z + W * W);
 }
 
 template<typename T>
-FORCEINLINE T TQuat<T>::GetAngle() const
+UE_FORCEINLINE_HINT T TQuat<T>::GetAngle() const
 {
 	return T(2.0) * FMath::Acos(W);
 }
@@ -1293,46 +1293,46 @@ inline TQuat<T> TQuat<T>::GetShortestArcWith(const TQuat<T>& OtherQuat) const
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetAxisX() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::GetAxisX() const
 {
 	return RotateVector(TVector<T>(1.f, 0.f, 0.f));
 }
 
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetAxisY() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::GetAxisY() const
 {
 	return RotateVector(TVector<T>(0.f, 1.f, 0.f));
 }
 
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetAxisZ() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::GetAxisZ() const
 {
 	return RotateVector(TVector<T>(0.f, 0.f, 1.f));
 }
 
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetForwardVector() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::GetForwardVector() const
 {
 	return GetAxisX();
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetRightVector() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::GetRightVector() const
 {
 	return GetAxisY();
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::GetUpVector() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::GetUpVector() const
 {
 	return GetAxisZ();
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TQuat<T>::Vector() const
+UE_FORCEINLINE_HINT TVector<T> TQuat<T>::Vector() const
 {
 	return GetAxisX();
 }
@@ -1479,7 +1479,7 @@ struct TCustomLerp< UE::Math::TQuat<T> >
 	using QuatType = UE::Math::TQuat<T>;
 
 	template<class U>
-	static FORCEINLINE_DEBUGGABLE QuatType Lerp(const QuatType& A, const QuatType& B, const U& Alpha)
+	static UE_FORCEINLINE_HINT QuatType Lerp(const QuatType& A, const QuatType& B, const U& Alpha)
 	{
 		return QuatType::Slerp(A, B, (T)Alpha);
 	}
@@ -1499,7 +1499,7 @@ struct TCustomLerp< UE::Math::TQuat<T> >
 	}
 
 	template<class U>
-	static FORCEINLINE_DEBUGGABLE QuatType CubicInterp(const QuatType& P0, const QuatType& T0, const QuatType& P1, const QuatType& T1, const U& A)
+	static UE_FORCEINLINE_HINT QuatType CubicInterp(const QuatType& P0, const QuatType& T0, const QuatType& P1, const QuatType& T1, const U& A)
 	{
 		return QuatType::Squad(P0, T0, P1, T1, (T)A);
 	}

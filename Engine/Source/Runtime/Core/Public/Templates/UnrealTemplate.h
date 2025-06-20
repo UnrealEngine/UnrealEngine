@@ -120,7 +120,7 @@ constexpr int32 GetNum(std::initializer_list<T> List)
  * Returns a non-const reference type as const.
  */
 template <typename T>
-constexpr FORCEINLINE const T& AsConst(T& Ref)
+constexpr UE_FORCEINLINE_HINT const T& AsConst(T& Ref)
 {
 	return Ref;
 }
@@ -136,7 +136,7 @@ void AsConst(const T&& Ref) = delete;
  * This overload is only required until the pointer overloads are removed.
  */
 template <typename T, SIZE_T N>
-constexpr FORCEINLINE const T (&AsConst(T (&Array)[N]))[N]
+constexpr UE_FORCEINLINE_HINT const T (&AsConst(T (&Array)[N]))[N]
 {
 	return Array;
 }
@@ -354,7 +354,7 @@ struct TGuardValue : private FNoncopyable
 	 *
 	 * @return	a const reference to the original data value
 	 */
-	FORCEINLINE const AssignedType& GetOriginalValue() const
+	UE_FORCEINLINE_HINT const AssignedType& GetOriginalValue() const
 	{
 		return OriginalValue;
 	}
@@ -396,7 +396,7 @@ struct TOptionalGuardValue : private FNoncopyable
 	 *
 	 * @return	a const reference to the original data value
 	 */
-	FORCEINLINE const AssignedType& GetOriginalValue() const
+	UE_FORCEINLINE_HINT const AssignedType& GetOriginalValue() const
 	{
 		return OriginalValue;
 	}
@@ -483,7 +483,7 @@ struct TKeyValuePair
 	{
 		return Key < Other.Key;
 	}
-	FORCEINLINE bool operator()( const TKeyValuePair& A, const TKeyValuePair& B ) const
+	UE_FORCEINLINE_HINT bool operator()( const TKeyValuePair& A, const TKeyValuePair& B ) const
 	{
 		return A.Key < B.Key;
 	}
@@ -671,7 +671,7 @@ inline T ReverseBits( T Bits )
  * Generates a bitmask with a given number of bits set.
  */
 template <typename T>
-FORCEINLINE T BitMask( uint32 Count );
+UE_FORCEINLINE_HINT T BitMask( uint32 Count );
 
 template <>
 inline uint64 BitMask<uint64>( uint32 Count )

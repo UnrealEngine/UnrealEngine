@@ -209,28 +209,28 @@ struct FGenericPlatformMath
 	 * @param F		Floating point value to convert
 	 * @return		Truncated integer.
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE int32 TruncToInt32(float F)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT int32 TruncToInt32(float F)
 	{
 		return (int32)F;
 	}
-	[[nodiscard]] static constexpr FORCEINLINE int32 TruncToInt32(double F)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT int32 TruncToInt32(double F)
 	{
 		return (int32)F;
 	}
-	[[nodiscard]] static constexpr FORCEINLINE int64 TruncToInt64(double F)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT int64 TruncToInt64(double F)
 	{
 		return (int64)F;
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE int32 TruncToInt(float F) { return TruncToInt32(F); }
-	[[nodiscard]] static constexpr FORCEINLINE int64 TruncToInt(double F) { return TruncToInt64(F); }
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT int32 TruncToInt(float F) { return TruncToInt32(F); }
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT int64 TruncToInt(double F) { return TruncToInt64(F); }
 
 	/**
 	 * Converts a float to an integer value with truncation towards zero.
 	 * @param F		Floating point value to convert
 	 * @return		Truncated integer value.
 	 */
-	[[nodiscard]] static FORCEINLINE float TruncToFloat(float F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float TruncToFloat(float F)
 	{
 		return truncf(F);
 	}
@@ -240,12 +240,12 @@ struct FGenericPlatformMath
 	 * @param F		Floating point value to convert
 	 * @return		Truncated integer value.
 	 */
-	[[nodiscard]] static FORCEINLINE double TruncToDouble(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double TruncToDouble(double F)
 	{
 		return trunc(F);
 	}
 
-	[[nodiscard]] static FORCEINLINE double TruncToFloat(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double TruncToFloat(double F)
 	{
 		return TruncToDouble(F);
 	}
@@ -274,8 +274,8 @@ struct FGenericPlatformMath
 		return I;
 	}
 
-	[[nodiscard]] static FORCEINLINE int32 FloorToInt(float F) { return FloorToInt32(F); }
-	[[nodiscard]] static FORCEINLINE int64 FloorToInt(double F) { return FloorToInt64(F); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 FloorToInt(float F) { return FloorToInt32(F); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int64 FloorToInt(double F) { return FloorToInt64(F); }
 	
 	
 	/**
@@ -283,7 +283,7 @@ struct FGenericPlatformMath
 	* @param F		Floating point value to convert
 	* @return		An integer less or equal to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE float FloorToFloat(float F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float FloorToFloat(float F)
 	{
 		return floorf(F);
 	}
@@ -293,12 +293,12 @@ struct FGenericPlatformMath
 	* @param F		Floating point value to convert
 	* @return		The nearest integer value to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE double FloorToDouble(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double FloorToDouble(double F)
 	{
 		return floor(F);
 	}
 
-	[[nodiscard]] static FORCEINLINE double FloorToFloat(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double FloorToFloat(double F)
 	{
 		return FloorToDouble(F);
 	}
@@ -308,28 +308,28 @@ struct FGenericPlatformMath
 	 * @param F		Floating point value to convert
 	 * @return		The nearest integer to 'F'.
 	 */
-	[[nodiscard]] static FORCEINLINE int32 RoundToInt32(float F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 RoundToInt32(float F)
 	{
 		return FloorToInt32(F + 0.5f);
 	}
-	[[nodiscard]] static FORCEINLINE int32 RoundToInt32(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 RoundToInt32(double F)
 	{
 		return FloorToInt32(F + 0.5);
 	}
-	[[nodiscard]] static FORCEINLINE int64 RoundToInt64(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT int64 RoundToInt64(double F)
 	{
 		return FloorToInt64(F + 0.5);
 	}
 	
-	[[nodiscard]] static FORCEINLINE int32 RoundToInt(float F) { return RoundToInt32(F); }
-	[[nodiscard]] static FORCEINLINE int64 RoundToInt(double F) { return RoundToInt64(F); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 RoundToInt(float F) { return RoundToInt32(F); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int64 RoundToInt(double F) { return RoundToInt64(F); }
 
 	/**
 	* Converts a float to the nearest integer. Rounds up when the fraction is .5
 	* @param F		Floating point value to convert
 	* @return		The nearest integer to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE float RoundToFloat(float F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float RoundToFloat(float F)
 	{
 		return FloorToFloat(F + 0.5f);
 	}
@@ -339,12 +339,12 @@ struct FGenericPlatformMath
 	* @param F		Floating point value to convert
 	* @return		The nearest integer to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE double RoundToDouble(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double RoundToDouble(double F)
 	{
 		return FloorToDouble(F + 0.5);
 	}
 
-	[[nodiscard]] static FORCEINLINE double RoundToFloat(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double RoundToFloat(double F)
 	{
 		return RoundToDouble(F);
 	}
@@ -373,15 +373,15 @@ struct FGenericPlatformMath
 		return I;
 	}
 
-	[[nodiscard]] static FORCEINLINE int32 CeilToInt(float F) { return CeilToInt32(F); }
-	[[nodiscard]] static FORCEINLINE int64 CeilToInt(double F) { return CeilToInt64(F); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 CeilToInt(float F) { return CeilToInt32(F); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int64 CeilToInt(double F) { return CeilToInt64(F); }
 
 	/**
 	* Converts a float to the nearest greater or equal integer.
 	* @param F		Floating point value to convert
 	* @return		An integer greater or equal to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE float CeilToFloat(float F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float CeilToFloat(float F)
 	{
 		return ceilf(F);
 	}
@@ -391,12 +391,12 @@ struct FGenericPlatformMath
 	* @param F		Floating point value to convert
 	* @return		An integer greater or equal to 'F'.
 	*/
-	[[nodiscard]] static FORCEINLINE double CeilToDouble(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double CeilToDouble(double F)
 	{
 		return ceil(F);
 	}
 
-	[[nodiscard]] static FORCEINLINE double CeilToFloat(double F)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double CeilToFloat(double F)
 	{
 		return CeilToDouble(F);
 	}
@@ -432,12 +432,12 @@ struct FGenericPlatformMath
 	* @param Value	Floating point value to convert
 	* @return		A float between >=0 and < 1 for nonnegative input. A float between >= -1 and < 0 for negative input.
 	*/
-	[[nodiscard]] static FORCEINLINE float Fractional(float Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Fractional(float Value)
 	{
 		return Value - TruncToFloat(Value);
 	}
 
-	[[nodiscard]] static FORCEINLINE double Fractional(double Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Fractional(double Value)
 	{
 		return Value - TruncToDouble(Value);
 	}
@@ -447,13 +447,13 @@ struct FGenericPlatformMath
 	* @param Value	Floating point value to convert
 	* @return		A float between >=0 and < 1.
 	*/
-	[[nodiscard]] static FORCEINLINE float Frac(float Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Frac(float Value)
 	{
 		return Value - FloorToFloat(Value);
 	}
 	
 
-	[[nodiscard]] static FORCEINLINE double Frac(double Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Frac(double Value)
 	{
 		return Value - FloorToDouble(Value);
 	}
@@ -464,7 +464,7 @@ struct FGenericPlatformMath
 	* @param OutIntPart Floating point value that receives the integral part of the number.
 	* @return			The fractional part of the number.
 	*/
-	[[nodiscard]] static FORCEINLINE float Modf(const float InValue, float* OutIntPart)
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Modf(const float InValue, float* OutIntPart)
 	{
 		return modff(InValue, OutIntPart);
 	}
@@ -475,34 +475,34 @@ struct FGenericPlatformMath
 	* @param OutIntPart Floating point value that receives the integral part of the number.
 	* @return			The fractional part of the number.
 	*/
-	[[nodiscard]] static FORCEINLINE double Modf(const double InValue, double* OutIntPart)
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Modf(const double InValue, double* OutIntPart)
 	{
 		return modf(InValue, OutIntPart);
 	}
 
 	// Returns e^Value
 #if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
-	[[nodiscard]] static FORCEINLINE float Exp( volatile float Value ) { return expf(Value); } // #jira UE-261901 : workaround optimization bug for expf()
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Exp( volatile float Value ) { return expf(Value); } // #jira UE-261901 : workaround optimization bug for expf()
 #else
-	[[nodiscard]] static FORCEINLINE float Exp( float Value ) { return expf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Exp( float Value ) { return expf(Value); }
 #endif
-	[[nodiscard]] static FORCEINLINE double Exp(double Value) { return exp(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Exp(double Value) { return exp(Value); }
 
 	// Returns 2^Value
-	[[nodiscard]] static FORCEINLINE float Exp2( float Value ) { return powf(2.f, Value); /*exp2f(Value);*/ }
-	[[nodiscard]] static FORCEINLINE double Exp2(double Value) { return pow(2.0, Value); /*exp2(Value);*/ }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Exp2( float Value ) { return powf(2.f, Value); /*exp2f(Value);*/ }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Exp2(double Value) { return pow(2.0, Value); /*exp2(Value);*/ }
 
-	[[nodiscard]] static FORCEINLINE float Loge( float Value ) {	return logf(Value); }
-	[[nodiscard]] static FORCEINLINE double Loge(double Value) { return log(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Loge( float Value ) {	return logf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Loge(double Value) { return log(Value); }
 
-	[[nodiscard]] static FORCEINLINE float LogX( float Base, float Value ) { return Loge(Value) / Loge(Base); }
-	[[nodiscard]] static FORCEINLINE double LogX(double Base, double Value) { return Loge(Value) / Loge(Base); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float LogX( float Base, float Value ) { return Loge(Value) / Loge(Base); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double LogX(double Base, double Value) { return Loge(Value) / Loge(Base); }
 	RESOLVE_FLOAT_AMBIGUITY_2_ARGS(LogX);
 
 	// 1.0 / Loge(2) = 1.4426950f
-	[[nodiscard]] static FORCEINLINE float Log2( float Value ) { return Loge(Value) * 1.4426950f; }	
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Log2( float Value ) { return Loge(Value) * 1.4426950f; }	
 	// 1.0 / Loge(2) = 1.442695040888963387
-	[[nodiscard]] static FORCEINLINE double Log2(double Value) { return Loge(Value) * 1.442695040888963387; }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Log2(double Value) { return Loge(Value) * 1.442695040888963387; }
 
 	/**
 	 * Returns the floating-point remainder of X / Y
@@ -518,119 +518,119 @@ struct FGenericPlatformMath
 	[[nodiscard]] static CORE_API FORCENOINLINE double Fmod(double X, double Y);
 	RESOLVE_FLOAT_AMBIGUITY_2_ARGS(Fmod);
 
-	[[nodiscard]] static FORCEINLINE float Sin( float Value ) { return sinf(Value); }
-	[[nodiscard]] static FORCEINLINE double Sin( double Value ) { return sin(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Sin( float Value ) { return sinf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Sin( double Value ) { return sin(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Asin( float Value ) { return asinf( (Value<-1.f) ? -1.f : ((Value<1.f) ? Value : 1.f) ); }
-	[[nodiscard]] static FORCEINLINE double Asin( double Value ) { return asin( (Value<-1.0) ? -1.0 : ((Value<1.0) ? Value : 1.0) ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Asin( float Value ) { return asinf( (Value<-1.f) ? -1.f : ((Value<1.f) ? Value : 1.f) ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Asin( double Value ) { return asin( (Value<-1.0) ? -1.0 : ((Value<1.0) ? Value : 1.0) ); }
 
-	[[nodiscard]] static FORCEINLINE float Sinh(float Value) { return sinhf(Value); }
-	[[nodiscard]] static FORCEINLINE double Sinh(double Value) { return sinh(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Sinh(float Value) { return sinhf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Sinh(double Value) { return sinh(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Cos( float Value ) { return cosf(Value); }
-	[[nodiscard]] static FORCEINLINE double Cos( double Value ) { return cos(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Cos( float Value ) { return cosf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Cos( double Value ) { return cos(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Acos( float Value ) { return acosf( (Value<-1.f) ? -1.f : ((Value<1.f) ? Value : 1.f) ); }
-	[[nodiscard]] static FORCEINLINE double Acos( double Value ) { return acos( (Value<-1.0) ? -1.0 : ((Value<1.0) ? Value : 1.0) ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Acos( float Value ) { return acosf( (Value<-1.f) ? -1.f : ((Value<1.f) ? Value : 1.f) ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Acos( double Value ) { return acos( (Value<-1.0) ? -1.0 : ((Value<1.0) ? Value : 1.0) ); }
 
-	[[nodiscard]] static FORCEINLINE float Cosh(float Value) { return coshf(Value); }
-	[[nodiscard]] static FORCEINLINE double Cosh(double Value) { return cosh(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Cosh(float Value) { return coshf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Cosh(double Value) { return cosh(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Tan( float Value ) { return tanf(Value); }
-	[[nodiscard]] static FORCEINLINE double Tan( double Value ) { return tan(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Tan( float Value ) { return tanf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Tan( double Value ) { return tan(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Atan( float Value ) { return atanf(Value); }
-	[[nodiscard]] static FORCEINLINE double Atan( double Value ) { return atan(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Atan( float Value ) { return atanf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Atan( double Value ) { return atan(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Tanh(float Value) { return tanhf(Value); }
-	[[nodiscard]] static FORCEINLINE double Tanh(double Value) { return tanh(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Tanh(float Value) { return tanhf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Tanh(double Value) { return tanh(Value); }
 
 	[[nodiscard]] static CORE_API float Atan2( float Y, float X );
 	[[nodiscard]] static CORE_API double Atan2( double Y, double X );
 	RESOLVE_FLOAT_AMBIGUITY_2_ARGS(Atan2);
 
-	[[nodiscard]] static FORCEINLINE float Sqrt( float Value ) { return sqrtf(Value); }
-	[[nodiscard]] static FORCEINLINE double Sqrt( double Value ) { return sqrt(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Sqrt( float Value ) { return sqrtf(Value); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Sqrt( double Value ) { return sqrt(Value); }
 
-	[[nodiscard]] static FORCEINLINE float Pow( float A, float B ) { return powf(A,B); }
-	[[nodiscard]] static FORCEINLINE double Pow( double A, double B ) { return pow(A,B); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float Pow( float A, float B ) { return powf(A,B); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double Pow( double A, double B ) { return pow(A,B); }
 	RESOLVE_FLOAT_AMBIGUITY_2_ARGS(Pow);
 
 	/** Computes a fully accurate inverse square root */
-	[[nodiscard]] static FORCEINLINE float InvSqrt( float F ) { return 1.0f / sqrtf( F ); }
-	[[nodiscard]] static FORCEINLINE double InvSqrt( double F ) { return 1.0 / sqrt( F ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float InvSqrt( float F ) { return 1.0f / sqrtf( F ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double InvSqrt( double F ) { return 1.0 / sqrt( F ); }
 
 	/** Computes a faster but less accurate inverse square root */
-	[[nodiscard]] static FORCEINLINE float InvSqrtEst( float F ) { return InvSqrt( F ); }
-	[[nodiscard]] static FORCEINLINE double InvSqrtEst( double F ) { return InvSqrt( F ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float InvSqrtEst( float F ) { return InvSqrt( F ); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double InvSqrtEst( double F ) { return InvSqrt( F ); }
 
 	/** Composes a floating-point value with the magnitude of X and the sign of Y. */
-	[[nodiscard]] static FORCEINLINE float CopySign(float X, float Y) { return copysignf(X, Y); }
-	[[nodiscard]] static FORCEINLINE double CopySign(double X, double Y) { return copysign(X, Y); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT float CopySign(float X, float Y) { return copysignf(X, Y); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT double CopySign(double X, double Y) { return copysign(X, Y); }
 	RESOLVE_FLOAT_AMBIGUITY_2_ARGS(CopySign);
 
 	/** Return true if value is NaN (not a number). */
-	[[nodiscard]] static FORCEINLINE bool IsNaN( float A ) 
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNaN( float A ) 
 	{
 		return (BitCast<uint32>(A) & 0x7FFFFFFFU) > 0x7F800000U;
 	}
-	[[nodiscard]] static FORCEINLINE bool IsNaN(double A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNaN(double A)
 	{
 		return (BitCast<uint64>(A) & 0x7FFFFFFFFFFFFFFFULL) > 0x7FF0000000000000ULL;
 	}
 
 	/** Return true if value is finite (not NaN and not Infinity). */
-	[[nodiscard]] static FORCEINLINE bool IsFinite( float A )
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsFinite( float A )
 	{
 		return (BitCast<uint32>(A) & 0x7F800000U) != 0x7F800000U;
 	}
-	[[nodiscard]] static FORCEINLINE bool IsFinite(double A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsFinite(double A)
 	{
 		return (BitCast<uint64>(A) & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
 	}
 
-	[[nodiscard]] static FORCEINLINE bool IsNegativeOrNegativeZero(float A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeOrNegativeZero(float A)
 	{
 		return BitCast<uint32>(A) >= (uint32)0x80000000; // Detects sign bit.
 	}
 
-	[[nodiscard]] static FORCEINLINE bool IsNegativeOrNegativeZero(double A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeOrNegativeZero(double A)
 	{
 		return BitCast<uint64>(A) >= (uint64)0x8000000000000000; // Detects sign bit.
 	}
 
 	UE_DEPRECATED(5.1, "IsNegativeFloat has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static FORCEINLINE bool IsNegativeFloat(float A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeFloat(float A)
 	{
 		return IsNegativeOrNegativeZero(A);
 	}
 
 	UE_DEPRECATED(5.1, "IsNegativeDouble has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static FORCEINLINE bool IsNegativeDouble(double A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegativeDouble(double A)
 	{
 		return IsNegativeOrNegativeZero(A);
 	}
 
 	UE_DEPRECATED(5.1, "IsNegative has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static FORCEINLINE bool IsNegative(float A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegative(float A)
 	{
 		return IsNegativeOrNegativeZero(A);
 	}
 
 	UE_DEPRECATED(5.1, "IsNegative has been deprecated in favor of IsNegativeOrNegativeZero or simply A < 0.")
-	[[nodiscard]] static FORCEINLINE bool IsNegative(double A)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool IsNegative(double A)
 	{
 		return IsNegativeOrNegativeZero(A);
 	}
 
 	/** Returns a random integer between 0 and RAND_MAX, inclusive */
-	[[nodiscard]] static FORCEINLINE int32 Rand() { return rand(); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 Rand() { return rand(); }
 
 	/** Returns a random integer between 0 and MAX_int32, inclusive. RAND_MAX may only be 15 bits, so compose from multiple calls. */
-	[[nodiscard]] static FORCEINLINE int32 Rand32() { return ((rand() & 0x7fff) << 16) | ((rand() & 0x7fff) << 1) | (rand() & 0x1); }
+	[[nodiscard]] static UE_FORCEINLINE_HINT int32 Rand32() { return ((rand() & 0x7fff) << 16) | ((rand() & 0x7fff) << 1) | (rand() & 0x1); }
 
 	/** Seeds global random number functions Rand() and FRand() */
-	static FORCEINLINE void RandInit(int32 Seed) { srand( Seed ); }
+	static UE_FORCEINLINE_HINT void RandInit(int32 Seed) { srand( Seed ); }
 
 	/** Returns a random float between 0 and 1, inclusive. */
 	[[nodiscard]] static inline float FRand() 
@@ -668,7 +668,7 @@ struct FGenericPlatformMath
 	}
 
 	/** FloorLog2 but the caller guarantees that Value is not 0. */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 FloorLog2NonZero(uint32 Value)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint32 FloorLog2NonZero(uint32 Value)
 	{
 		return FloorLog2(Value);
 	}
@@ -693,7 +693,7 @@ struct FGenericPlatformMath
 	}
 
 	/** FloorLog2_64 but the caller guarantees that Value is not 0. */
-	[[nodiscard]] static constexpr FORCEINLINE uint64 FloorLog2NonZero_64(uint64 Value)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 FloorLog2NonZero_64(uint64 Value)
 	{
 		return FloorLog2_64(Value);
 	}
@@ -759,7 +759,7 @@ struct FGenericPlatformMath
 		return Result;
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE uint32 CountTrailingZeros(uint32 Value)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint32 CountTrailingZeros(uint32 Value)
 	{
 		return CountTrailingZerosConstExpr(Value);
 	}
@@ -786,7 +786,7 @@ struct FGenericPlatformMath
 		return Result;
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE uint64 CountTrailingZeros64(uint64 Value)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 CountTrailingZeros64(uint64 Value)
 	{
 		return CountTrailingZeros64ConstExpr(Value);
 	}
@@ -828,12 +828,12 @@ struct FGenericPlatformMath
 	}
 
 	/** @return Rounds the given number up to the next highest power of two. */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 RoundUpToPowerOfTwo(uint32 Arg)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint32 RoundUpToPowerOfTwo(uint32 Arg)
 	{
 		return 1u << CeilLogTwo(Arg);
 	}
 
-	[[nodiscard]] static constexpr FORCEINLINE uint64 RoundUpToPowerOfTwo64(uint64 V)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 RoundUpToPowerOfTwo64(uint64 V)
 	{
 		return uint64(1) << CeilLogTwo64(V);
 	}
@@ -918,7 +918,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return	ValueGEZero if Comparand >= 0, ValueLTZero otherwise
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE float FloatSelect( float Comparand, float ValueGEZero, float ValueLTZero )
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT float FloatSelect( float Comparand, float ValueGEZero, float ValueLTZero )
 	{
 		return Comparand >= 0.f ? ValueGEZero : ValueLTZero;
 	}
@@ -937,28 +937,28 @@ struct FGenericPlatformMath
 	 *
 	 * @return	ValueGEZero if Comparand >= 0, ValueLTZero otherwise
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE double FloatSelect( double Comparand, double ValueGEZero, double ValueLTZero )
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT double FloatSelect( double Comparand, double ValueGEZero, double ValueLTZero )
 	{
 		return Comparand >= 0.0 ? ValueGEZero : ValueLTZero;
 	}
 
 	/** Computes absolute value in a generic way */
 	template< class T > 
-	[[nodiscard]] static constexpr FORCEINLINE T Abs( const T A )
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT T Abs( const T A )
 	{
 		return (A < (T)0) ? -A : A;
 	}
 
 	/** Returns 1, 0, or -1 depending on relation of T to 0 */
 	template< class T > 
-	[[nodiscard]] static constexpr FORCEINLINE T Sign( const T A )
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT T Sign( const T A )
 	{
 		return (A > (T)0) ? (T)1 : ((A < (T)0) ? (T)-1 : (T)0);
 	}
 
 	/** Returns higher value in a generic way */
 	template <typename T> 
-	[[nodiscard]] static constexpr FORCEINLINE T Max(T A, T B)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT T Max(T A, T B)
 	{
 		// Even though this should be covered by the variadic, we still need this overload because of the many instances of
 		// FMath::Max<T>(a, b) with an explicit template parameter, which needs to continue to be supported.
@@ -980,7 +980,7 @@ struct FGenericPlatformMath
 
 	/** Returns lower value in a generic way */
 	template <typename T> 
-	[[nodiscard]] static constexpr FORCEINLINE T Min(T A, T B)
+	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT T Min(T A, T B)
 	{
 		// Even though this should be covered by the variadic, we still need this overload because of the many instances of
 		// FMath::Min<T>(a, b) with an explicit template parameter, which needs to continue to be supported.
@@ -1345,12 +1345,12 @@ private:
 
 /** Float specialization */
 template<>
-[[nodiscard]] FORCEINLINE float FGenericPlatformMath::Abs( const float A )
+[[nodiscard]] UE_FORCEINLINE_HINT float FGenericPlatformMath::Abs( const float A )
 {
 	return fabsf( A );
 }
 template<>
-[[nodiscard]] FORCEINLINE double FGenericPlatformMath::Abs(const double A)
+[[nodiscard]] UE_FORCEINLINE_HINT double FGenericPlatformMath::Abs(const double A)
 {
 	return fabs(A);
 }

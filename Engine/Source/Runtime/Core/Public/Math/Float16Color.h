@@ -52,7 +52,7 @@ public:
 };
 
 
-FORCEINLINE FFloat16Color::FFloat16Color() { }
+UE_FORCEINLINE_HINT FFloat16Color::FFloat16Color() { }
 
 
 inline FFloat16Color::FFloat16Color(const FFloat16Color& Src)
@@ -64,7 +64,7 @@ inline FFloat16Color::FFloat16Color(const FFloat16Color& Src)
 }
 
 
-FORCEINLINE FFloat16Color::FFloat16Color(const FLinearColor& Src)
+UE_FORCEINLINE_HINT FFloat16Color::FFloat16Color(const FLinearColor& Src)
 {
 	FPlatformMath::VectorStoreHalf( GetFourHalves(), (const float *)&Src );
 }

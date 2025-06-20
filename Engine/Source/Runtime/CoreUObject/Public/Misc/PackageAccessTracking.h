@@ -88,10 +88,10 @@ namespace PackageAccessTracking_Private
 
 		COREUOBJECT_API void SetPackageName(FName InPackageName);
 
-		FORCEINLINE FName GetPackageName() const { return DirectData.PackageName; }
-		FORCEINLINE FName GetOpName() const { return DirectData.OpName; }
-		FORCEINLINE FPackageAccessRefScope* GetOuter() const { return Outer; }
-		FORCEINLINE const ITargetPlatform* GetTargetPlatform() const { return DirectData.TargetPlatform; }
+		UE_FORCEINLINE_HINT FName GetPackageName() const { return DirectData.PackageName; }
+		UE_FORCEINLINE_HINT FName GetOpName() const { return DirectData.OpName; }
+		UE_FORCEINLINE_HINT FPackageAccessRefScope* GetOuter() const { return Outer; }
+		UE_FORCEINLINE_HINT const ITargetPlatform* GetTargetPlatform() const { return DirectData.TargetPlatform; }
 
 		static COREUOBJECT_API FPackageAccessRefScope* GetCurrentThreadScope();
 		static COREUOBJECT_API FTrackedData* GetCurrentThreadAccumulatedData();

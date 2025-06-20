@@ -327,7 +327,7 @@ inline bool IsBlockCompressedFormat(EPixelFormat Format)
 	return false;
 }
 
-FORCEINLINE bool IsAnyBlockCompressedPixelFormat(EPixelFormat PixelFormat)
+UE_FORCEINLINE_HINT bool IsAnyBlockCompressedPixelFormat(EPixelFormat PixelFormat)
 {
 	return IsBlockCompressedFormat(PixelFormat) || IsASTCBlockCompressedTextureFormat(PixelFormat) || IsETCBlockCompressedPixelFormat(PixelFormat);
 }
@@ -438,7 +438,7 @@ inline bool IsDXTCBlockCompressedTextureFormat(EPixelFormat PixelFormat)
 	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 }
 
-FORCEINLINE bool RequiresBlock4Alignment(EPixelFormat PixelFormat)
+UE_FORCEINLINE_HINT bool RequiresBlock4Alignment(EPixelFormat PixelFormat)
 {
 	// BCN DXTC formats require 4x4 alignment, but ASTC/ETC do not
 	return IsDXTCBlockCompressedTextureFormat(PixelFormat);

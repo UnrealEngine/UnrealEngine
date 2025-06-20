@@ -32,7 +32,7 @@ public:
 	 * Iterator dereference
 	 * @return	the object pointer pointed at by the iterator
 	 */
-	FORCEINLINE FUObjectItem* operator*() const
+	UE_FORCEINLINE_HINT FUObjectItem* operator*() const
 	{
 		// casting UObjectBase to UObject for clients
 		return GetObject();
@@ -41,7 +41,7 @@ public:
 	 * Iterator dereference
 	 * @return	the object pointer pointed at by the iterator
 	 */
-	FORCEINLINE FUObjectItem* operator->() const
+	UE_FORCEINLINE_HINT FUObjectItem* operator->() const
 	{
 		return GetObject();
 	}
@@ -282,18 +282,18 @@ public:
 	/**
 	 * Iterator advance
 	 */
-	FORCEINLINE void operator++()
+	UE_FORCEINLINE_HINT void operator++()
 	{
 		Advance();
 	}
 
 	/** Conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	UE_FORCEINLINE_HINT explicit operator bool() const
 	{ 
 		return ObjectArray.IsValidIndex(Index); 
 	}
 	/** Conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE bool operator !() const 
+	UE_FORCEINLINE_HINT bool operator !() const 
 	{
 		return !(bool)*this;
 	}
@@ -303,7 +303,7 @@ public:
 	 * @return	the object pointer pointed at by the iterator
 	 */
 	FUNCTION_NON_NULL_RETURN_START
-		FORCEINLINE T* operator* () const
+		UE_FORCEINLINE_HINT T* operator* () const
 	FUNCTION_NON_NULL_RETURN_END
 	{
 		return (T*)GetObject();
@@ -313,14 +313,14 @@ public:
 	 * @return	the object pointer pointed at by the iterator
 	 */
 	FUNCTION_NON_NULL_RETURN_START
-		FORCEINLINE T* operator-> () const
+		UE_FORCEINLINE_HINT T* operator-> () const
 	FUNCTION_NON_NULL_RETURN_END
 	{
 		return (T*)GetObject();
 	}
 
-	FORCEINLINE bool operator==(const TObjectIterator& Rhs) const { return Index == Rhs.Index; }
-	FORCEINLINE bool operator!=(const TObjectIterator& Rhs) const { return Index != Rhs.Index; }
+	UE_FORCEINLINE_HINT bool operator==(const TObjectIterator& Rhs) const { return Index == Rhs.Index; }
+	UE_FORCEINLINE_HINT bool operator!=(const TObjectIterator& Rhs) const { return Index != Rhs.Index; }
 
 protected:
 	/**
@@ -328,7 +328,7 @@ protected:
 	 *
 	 * @return	the UObject at the iterator
 	 */
-	FORCEINLINE UObject* GetObject() const 
+	UE_FORCEINLINE_HINT UObject* GetObject() const 
 	{ 
 		return ObjectArray[Index];
 	}

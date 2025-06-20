@@ -110,7 +110,7 @@ namespace LowLevelTasks
 		using FConditional = TTaskDelegate<bool(), 16>;
 
 	public: // Public Interface of the Scheduler
-		FORCEINLINE_DEBUGGABLE static FScheduler& Get();
+		inline static FScheduler& Get();
 
 		//start number of workers where 0 is the system default
 		CORE_API void StartWorkers(uint32 NumForegroundWorkers = 0, uint32 NumBackgroundWorkers = 0, FThread::EForkable IsForkable = FThread::NonForkable, EThreadPriority InWorkerPriority = EThreadPriority::TPri_Normal, EThreadPriority InBackgroundPriority = EThreadPriority::TPri_BelowNormal, uint64 InWorkerAffinity = 0, uint64 InBackgroundAffinity = 0);
@@ -175,7 +175,7 @@ namespace LowLevelTasks
 		FOversubscriptionLimitReached                  OversubscriptionLimitReachedEvent;
 	};
 
-	FORCEINLINE_DEBUGGABLE bool TryLaunch(FTask& Task, EQueuePreference QueuePreference = EQueuePreference::DefaultPreference, bool bWakeUpWorker = true)
+	UE_FORCEINLINE_HINT bool TryLaunch(FTask& Task, EQueuePreference QueuePreference = EQueuePreference::DefaultPreference, bool bWakeUpWorker = true)
 	{
 		return FScheduler::Get().TryLaunch(Task, QueuePreference, bWakeUpWorker);
 	}

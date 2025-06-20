@@ -174,12 +174,12 @@ protected:
 		}
 
 	private:
-		FORCEINLINE void CheckFrozen() const
+		UE_FORCEINLINE_HINT void CheckFrozen() const
 		{
 			checkf(bFrozen, TEXT("Container has not been frozen and cannot be searched yet"));
 		}
 
-		FORCEINLINE void CheckUnfrozen() const
+		UE_FORCEINLINE_HINT void CheckUnfrozen() const
 		{
 			checkf(!bFrozen, TEXT("Container has been frozen and cannot be modified anymore"));
 		}

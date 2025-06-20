@@ -488,12 +488,12 @@ struct FGenericPlatformMemory
 		FBasicVirtualMemoryBlock(const FBasicVirtualMemoryBlock& Other) = default;
 		FBasicVirtualMemoryBlock& operator=(const FBasicVirtualMemoryBlock& Other) = default;
 
-		FORCEINLINE uint32 GetActualSizeInPages() const
+		UE_FORCEINLINE_HINT uint32 GetActualSizeInPages() const
 		{
 			return VMSizeDivVirtualSizeAlignment;
 		}
 
-		FORCEINLINE void* GetVirtualPointer() const
+		UE_FORCEINLINE_HINT void* GetVirtualPointer() const
 		{
 			return Ptr;
 		}
@@ -504,27 +504,27 @@ struct FGenericPlatformMemory
 		void Decommit(size_t InOffset, size_t InSize);
 		void FreeVirtual();
 
-		FORCEINLINE void CommitByPtr(void *InPtr, size_t InSize)
+		UE_FORCEINLINE_HINT void CommitByPtr(void *InPtr, size_t InSize)
 		{
 			Commit(size_t(((uint8*)InPtr) - ((uint8*)Ptr)), InSize);
 		}
 
-		FORCEINLINE void DecommitByPtr(void *InPtr, size_t InSize)
+		UE_FORCEINLINE_HINT void DecommitByPtr(void *InPtr, size_t InSize)
 		{
 			Decommit(size_t(((uint8*)InPtr) - ((uint8*)Ptr)), InSize);
 		}
 
-		FORCEINLINE void Commit()
+		UE_FORCEINLINE_HINT void Commit()
 		{
 			Commit(0, GetActualSize());
 		}
 
-		FORCEINLINE void Decommit()
+		UE_FORCEINLINE_HINT void Decommit()
 		{
 			Decommit(0, GetActualSize());
 		}
 
-		FORCEINLINE size_t GetActualSize() const
+		UE_FORCEINLINE_HINT size_t GetActualSize() const
 		{
 			return VMSizeDivVirtualSizeAlignment * GetVirtualSizeAlignment();
 		}
@@ -568,39 +568,39 @@ struct FGenericPlatformMemory
 	 * in the overlapping region are copied before being overwritten.  NOTE: make sure
 	 * that the destination buffer is the same size or larger than the source buffer!
 	 */
-	static FORCEINLINE void* Memmove( void* Dest, const void* Src, SIZE_T Count )
+	static UE_FORCEINLINE_HINT void* Memmove( void* Dest, const void* Src, SIZE_T Count )
 	{
 		return memmove( Dest, Src, Count );
 	}
 
-	static FORCEINLINE int32 Memcmp( const void* Buf1, const void* Buf2, SIZE_T Count )
+	static UE_FORCEINLINE_HINT int32 Memcmp( const void* Buf1, const void* Buf2, SIZE_T Count )
 	{
 		return memcmp( Buf1, Buf2, Count );
 	}
 
-	static FORCEINLINE void* Memset(void* Dest, uint8 Char, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* Memset(void* Dest, uint8 Char, SIZE_T Count)
 	{
 		return memset( Dest, Char, Count );
 	}
 
-	static FORCEINLINE void* Memzero(void* Dest, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* Memzero(void* Dest, SIZE_T Count)
 	{
 		return memset( Dest, 0, Count );
 	}
 
-	static FORCEINLINE void* Memcpy(void* Dest, const void* Src, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* Memcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
 		return memcpy( Dest, Src, Count );
 	}
 
 	/** Memcpy optimized for big blocks. */
-	static FORCEINLINE void* BigBlockMemcpy(void* Dest, const void* Src, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* BigBlockMemcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
 		return memcpy(Dest, Src, Count);
 	}
 
 	/** On some platforms memcpy optimized for big blocks that avoid L2 cache pollution are available */
-	static FORCEINLINE void* StreamingMemcpy(void* Dest, const void* Src, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* StreamingMemcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
 		return memcpy( Dest, Src, Count );
 	}
@@ -704,7 +704,7 @@ public:
 	* @param Value value to write at Ptr
 	*/
 	template <typename T>
-	static FORCEINLINE void WriteUnaligned(void* Ptr, const T& InValue)
+	static UE_FORCEINLINE_HINT void WriteUnaligned(void* Ptr, const T& InValue)
 	{
 		memcpy(Ptr, &InValue, sizeof(T));
 	}
@@ -736,7 +736,7 @@ public:
 	*
 	*	@return	bool		true if supported, false if not
 	*/
-	static FORCEINLINE bool SupportsFastVRAMMemory()
+	static UE_FORCEINLINE_HINT bool SupportsFastVRAMMemory()
 	{
 		return false;
 	}
@@ -779,8 +779,8 @@ public:
 	* Called for all default tracker LLM allocations and frees, when LLM is enabled.
 	* Provides a single alloc/free hook that platforms can implement to support platform specific memory analysis tools.
 	*/
-	FORCEINLINE static void OnLowLevelMemory_Alloc(void const* Pointer, uint64 Size, uint64 Tag) { }
-	FORCEINLINE static void OnLowLevelMemory_Free(void const* Pointer, uint64 Size, uint64 Tag) { }
+	UE_FORCEINLINE_HINT static void OnLowLevelMemory_Alloc(void const* Pointer, uint64 Size, uint64 Tag) { }
+	UE_FORCEINLINE_HINT static void OnLowLevelMemory_Free(void const* Pointer, uint64 Size, uint64 Tag) { }
 
 	/**
 	* Called once at LLM initialization time to let the platform add any custom tags
@@ -829,7 +829,7 @@ public:
 	* Return true if the platform can allocate a lot more virtual memory than physical memory
 	* It's true for most platforms, but iOS needs a special entitlement and Linux a kernel config for this
 	*/
-	FORCEINLINE static bool CanOverallocateVirtualMemory()
+	UE_FORCEINLINE_HINT static bool CanOverallocateVirtualMemory()
 	{
 		return true;
 	}

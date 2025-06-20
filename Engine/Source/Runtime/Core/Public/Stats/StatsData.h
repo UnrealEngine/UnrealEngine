@@ -181,7 +181,7 @@ struct FStatCallCountComparer
 template<>
 struct FStatNameComparer<FStatMessage>
 {
-	FORCEINLINE_STATS bool operator()( const FStatMessage& A, const FStatMessage& B ) const
+	UE_FORCEINLINE_HINT bool operator()( const FStatMessage& A, const FStatMessage& B ) const
 	{
 		return A.NameAndInfo.GetRawName().Compare( B.NameAndInfo.GetRawName() ) < 0;
 	}
@@ -343,7 +343,7 @@ protected:
 template<>
 struct FStatNameComparer<FRawStatStackNode>
 {
-	FORCEINLINE_STATS bool operator()( const FRawStatStackNode& A, const FRawStatStackNode& B ) const
+	UE_FORCEINLINE_HINT bool operator()( const FRawStatStackNode& A, const FRawStatStackNode& B ) const
 	{
 		return A.Meta.NameAndInfo.GetRawName().Compare( B.Meta.NameAndInfo.GetRawName() ) < 0;
 	}

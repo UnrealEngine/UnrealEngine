@@ -90,27 +90,27 @@ struct TProcHandle
 public:
 
 	/** Default constructor. */
-	FORCEINLINE TProcHandle()
+	UE_FORCEINLINE_HINT TProcHandle()
 		: Handle( InvalidHandleValue )
 	{ }
 
 	/** Initialization constructor. */
-	FORCEINLINE explicit TProcHandle( T Other )
+	UE_FORCEINLINE_HINT explicit TProcHandle( T Other )
 		: Handle( Other )
 	{ }
 
 	/** Accessors. */
-	FORCEINLINE T Get() const
+	UE_FORCEINLINE_HINT T Get() const
 	{
 		return Handle;
 	}
 
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		Handle = InvalidHandleValue;
 	}
 
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return Handle != InvalidHandleValue;
 	}
@@ -237,25 +237,25 @@ struct FGenericPlatformProcess
 	static CORE_API void* GetDllExport( void* DllHandle, const TCHAR* ProcName );
 
 	/** Adds a directory to search in when resolving implicitly loaded or filename-only DLLs. **/
-	FORCEINLINE static void AddDllDirectory(const TCHAR* Directory)
+	UE_FORCEINLINE_HINT static void AddDllDirectory(const TCHAR* Directory)
 	{
 
 	}
 
 	/** Set a directory to look for DLL files. NEEDS to have a Pop call when complete */
-	FORCEINLINE static void PushDllDirectory(const TCHAR* Directory)
+	UE_FORCEINLINE_HINT static void PushDllDirectory(const TCHAR* Directory)
 	{
 	
 	}
 
 	/** Unsets a directory to look for DLL files. The same directory must be passed in as the Push call to validate */
-	FORCEINLINE static void PopDllDirectory(const TCHAR* Directory)
+	UE_FORCEINLINE_HINT static void PopDllDirectory(const TCHAR* Directory)
 	{
 
 	}
 
 	/** Get the list of registered directories to search in when resolving implicitly loaded or filename-only DLLs. **/
-	FORCEINLINE static void GetDllDirectories(TArray<FString>& OutDllDirectories)
+	UE_FORCEINLINE_HINT static void GetDllDirectories(TArray<FString>& OutDllDirectories)
 	{
 
 	}

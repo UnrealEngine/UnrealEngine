@@ -53,7 +53,7 @@ public:
 	/**
 	 * Access this time's frame number
 	 */
-	FORCEINLINE FFrameNumber GetFrame() const
+	UE_FORCEINLINE_HINT FFrameNumber GetFrame() const
 	{
 		return FrameNumber;
 	}
@@ -61,7 +61,7 @@ public:
 	/**
 	 * Access this time's sub frame
 	 */
-	FORCEINLINE float GetSubFrame() const
+	UE_FORCEINLINE_HINT float GetSubFrame() const
 	{
 		return SubFrame;
 	}
@@ -117,37 +117,37 @@ public:
 		return Ar;
 	}
 
-	friend FORCEINLINE_DEBUGGABLE bool operator==(FFrameTime A, FFrameTime B)
+	friend UE_FORCEINLINE_HINT bool operator==(FFrameTime A, FFrameTime B)
 	{
 		return A.FrameNumber == B.FrameNumber && A.SubFrame == B.SubFrame;
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator!=(FFrameTime A, FFrameTime B)
+	friend UE_FORCEINLINE_HINT bool operator!=(FFrameTime A, FFrameTime B)
 	{
 		return A.FrameNumber != B.FrameNumber || A.SubFrame != B.SubFrame;
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator> (FFrameTime A, FFrameTime B)
+	friend UE_FORCEINLINE_HINT bool operator> (FFrameTime A, FFrameTime B)
 	{
 		return A.FrameNumber >  B.FrameNumber || ( A.FrameNumber == B.FrameNumber && A.SubFrame > B.SubFrame );
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator>=(FFrameTime A, FFrameTime B)
+	friend UE_FORCEINLINE_HINT bool operator>=(FFrameTime A, FFrameTime B)
 	{
 		return A.FrameNumber > B.FrameNumber || ( A.FrameNumber == B.FrameNumber && A.SubFrame >= B.SubFrame );
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator< (FFrameTime A, FFrameTime B)
+	friend UE_FORCEINLINE_HINT bool operator< (FFrameTime A, FFrameTime B)
 	{
 		return A.FrameNumber <  B.FrameNumber || ( A.FrameNumber == B.FrameNumber && A.SubFrame < B.SubFrame );
 	}
 
 
-	friend FORCEINLINE_DEBUGGABLE bool operator<=(FFrameTime A, FFrameTime B)
+	friend UE_FORCEINLINE_HINT bool operator<=(FFrameTime A, FFrameTime B)
 	{
 		return A.FrameNumber < B.FrameNumber || ( A.FrameNumber == B.FrameNumber && A.SubFrame <= B.SubFrame );
 	}
@@ -229,17 +229,17 @@ public:
 	}
 
 
-	friend FORCEINLINE FFrameTime operator*(FFrameTime A, double Scalar)
+	friend UE_FORCEINLINE_HINT FFrameTime operator*(FFrameTime A, double Scalar)
 	{
 		return FFrameTime::FromDecimal(A.AsDecimal() * Scalar);
 	}
 
-	friend FORCEINLINE FFrameTime operator*(double Scalar, FFrameTime A)
+	friend UE_FORCEINLINE_HINT FFrameTime operator*(double Scalar, FFrameTime A)
 	{
 		return FFrameTime::FromDecimal(A.AsDecimal() * Scalar);
 	}
 
-	friend FORCEINLINE FFrameTime operator/(FFrameTime A, double Scalar)
+	friend UE_FORCEINLINE_HINT FFrameTime operator/(FFrameTime A, double Scalar)
 	{
 		return FFrameTime::FromDecimal(A.AsDecimal() / Scalar);
 	}
@@ -287,25 +287,25 @@ inline FFrameTime& FFrameTime::operator=(FFrameNumber InFrameNumber)
 	return *this;
 }
 
-FORCEINLINE_DEBUGGABLE FFrameNumber FFrameTime::FloorToFrame() const
+UE_FORCEINLINE_HINT FFrameNumber FFrameTime::FloorToFrame() const
 {
 	return FrameNumber;
 }
 
 
-FORCEINLINE_DEBUGGABLE FFrameNumber FFrameTime::CeilToFrame() const
+UE_FORCEINLINE_HINT FFrameNumber FFrameTime::CeilToFrame() const
 {
 	return SubFrame == 0.f ? FrameNumber : FrameNumber+1;
 }
 
 
-FORCEINLINE_DEBUGGABLE FFrameNumber FFrameTime::RoundToFrame() const
+UE_FORCEINLINE_HINT FFrameNumber FFrameTime::RoundToFrame() const
 {
 	return SubFrame < .5f ? FrameNumber : FrameNumber+1;
 }
 
 
-FORCEINLINE_DEBUGGABLE double FFrameTime::AsDecimal() const
+UE_FORCEINLINE_HINT double FFrameTime::AsDecimal() const
 {
 	return double(FrameNumber.Value) + SubFrame;
 }

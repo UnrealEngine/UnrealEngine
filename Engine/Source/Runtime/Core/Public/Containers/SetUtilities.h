@@ -34,7 +34,7 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 	/**
 	 * @return The key used to index the given element.
 	 */
-	[[nodiscard]] static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+	[[nodiscard]] static UE_FORCEINLINE_HINT KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element;
 	}
@@ -42,7 +42,7 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 	/**
 	 * @return True if the keys match.
 	 */
-	[[nodiscard]] static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
@@ -51,20 +51,20 @@ struct DefaultKeyFuncs : BaseKeyFuncs<ElementType,ElementType,bInAllowDuplicateK
 	 * @return True if the keys match.
 	 */
 	template<typename ComparableKey>
-	[[nodiscard]] static FORCEINLINE bool Matches(KeyInitType A, ComparableKey B)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, ComparableKey B)
 	{
 		return A == B;
 	}
 
 	/** Calculates a hash index for a key. */
-	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}
 
 	/** Calculates a hash index for a key. */
 	template<typename ComparableKey>
-	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(ComparableKey Key)
+	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(ComparableKey Key)
 	{
 		return GetTypeHash(Key);
 	}
@@ -89,30 +89,30 @@ class FSetElementId
 {
 public:
 	/** Default constructor. */
-	FORCEINLINE FSetElementId() = default;
+	UE_FORCEINLINE_HINT FSetElementId() = default;
 
 	/** @return a boolean value representing whether the id is NULL. */
-	[[nodiscard]] FORCEINLINE bool IsValidId() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidId() const
 	{
 		return Index != INDEX_NONE;
 	}
 
 	/** Comparison operators. */
-	[[nodiscard]] FORCEINLINE friend bool operator==(const FSetElementId& A, const FSetElementId& B)
+	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator==(const FSetElementId& A, const FSetElementId& B)
 	{
 		return A.Index == B.Index;
 	}
-	[[nodiscard]] FORCEINLINE friend bool operator!=(const FSetElementId& A, const FSetElementId& B)
+	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator!=(const FSetElementId& A, const FSetElementId& B)
 	{
 		return A.Index != B.Index;
 	}
 
-	[[nodiscard]] FORCEINLINE int32 AsInteger() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 AsInteger() const
 	{
 		return Index;
 	}
 
-	[[nodiscard]] FORCEINLINE static FSetElementId FromInteger(int32 Integer)
+	[[nodiscard]] UE_FORCEINLINE_HINT static FSetElementId FromInteger(int32 Integer)
 	{
 		return FSetElementId(Integer);
 	}
@@ -122,7 +122,7 @@ private:
 	int32 Index = INDEX_NONE;
 
 	/** Initialization constructor. */
-	[[nodiscard]] FORCEINLINE explicit FSetElementId(int32 InIndex)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit FSetElementId(int32 InIndex)
 	: Index(InIndex)
 	{
 	}

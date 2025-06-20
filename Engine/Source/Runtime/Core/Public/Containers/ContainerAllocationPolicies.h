@@ -69,7 +69,7 @@ struct FArraySlackTrackingHeader
 		}
 	}
 
-	static FORCEINLINE void UpdateNumUsed(void* Ptr, int64 NewNumUsed)
+	static UE_FORCEINLINE_HINT void UpdateNumUsed(void* Ptr, int64 NewNumUsed)
 	{
 		if (Ptr)
 		{
@@ -79,7 +79,7 @@ struct FArraySlackTrackingHeader
 		}
 	}
 
-	static FORCEINLINE void DisableTracking(void* Ptr)
+	static UE_FORCEINLINE_HINT void DisableTracking(void* Ptr)
 	{
 		if (Ptr)
 		{
@@ -94,7 +94,7 @@ struct FArraySlackTrackingHeader
 		}
 	}
 
-	FORCEINLINE int64 SlackSizeInBytes() const
+	UE_FORCEINLINE_HINT int64 SlackSizeInBytes() const
 	{
 		return (ArrayMax - ArrayNum) * ElemSize;
 	}
@@ -141,7 +141,7 @@ template<int IndexSize> class TSizedDefaultAllocator;
 using FDefaultAllocator = TSizedDefaultAllocator<32>;
 
 template <typename SizeType>
-FORCEINLINE SizeType DefaultCalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
+UE_FORCEINLINE_HINT SizeType DefaultCalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
 {
 	SizeType Retval;
 	checkSlow(NewMax < CurrentMax);
@@ -171,7 +171,7 @@ FORCEINLINE SizeType DefaultCalculateSlackShrink(SizeType NewMax, SizeType Curre
 }
 
 template <typename SizeType>
-FORCEINLINE SizeType DefaultCalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
+UE_FORCEINLINE_HINT SizeType DefaultCalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
 {
 #if !defined(AGGRESSIVE_MEMORY_SAVING)
 	#error "AGGRESSIVE_MEMORY_SAVING must be defined"
@@ -225,7 +225,7 @@ FORCEINLINE SizeType DefaultCalculateSlackGrow(SizeType NewMax, SizeType Current
 }
 
 template <typename SizeType>
-FORCEINLINE SizeType DefaultCalculateSlackReserve(SizeType NewMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
+UE_FORCEINLINE_HINT SizeType DefaultCalculateSlackReserve(SizeType NewMax, SIZE_T BytesPerElement, bool bAllowQuantize, uint32 Alignment = DEFAULT_ALIGNMENT)
 {
 	SizeType Retval = NewMax;
 	checkSlow(NewMax > 0);
@@ -470,7 +470,7 @@ public:
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		FORCEINLINE void MoveToEmpty(ForAnyElementType& Other)
+		UE_FORCEINLINE_HINT void MoveToEmpty(ForAnyElementType& Other)
 		{
 			checkSlow(this != &Other);
 
@@ -488,7 +488,7 @@ public:
 		}
 
 		/** Destructor. */
-		FORCEINLINE ~ForAnyElementType()
+		UE_FORCEINLINE_HINT ~ForAnyElementType()
 		{
 			if(Data)
 			{
@@ -501,7 +501,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		FORCEINLINE FScriptContainerElement* GetAllocation() const
+		UE_FORCEINLINE_HINT FScriptContainerElement* GetAllocation() const
 		{
 			return Data;
 		}
@@ -529,15 +529,15 @@ public:
 #endif
 			}
 		}
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true, Alignment);
 		}
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true, Alignment);
 		}
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true, Alignment);
 		}
@@ -558,14 +558,14 @@ public:
 		}
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		FORCEINLINE void SlackTrackerLogNum(SizeType NewNumUsed)
+		UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
 		{
 			FArraySlackTrackingHeader::UpdateNumUsed(Data, (int64)NewNumUsed);
 		}
 
 		// Suppress slack tracking on an allocation -- should be called whenever the container may have been resized.
 		// Useful for debug allocations you don't want to show up in slack reports.
-		FORCEINLINE void DisableSlackTracking()
+		UE_FORCEINLINE_HINT void DisableSlackTracking()
 		{
 			FArraySlackTrackingHeader::DisableTracking(Data);
 		}
@@ -591,7 +591,7 @@ public:
 			static_assert(alignof(ElementType) <= MinimumAlignment, "Using TAlignedHeapAllocator with an alignment lower than the element type's alignment - please update the alignment parameter");
 		}
 
-		FORCEINLINE ElementType* GetAllocation() const
+		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
 			return (ElementType*)ForAnyElementType::GetAllocation();
 		}
@@ -649,7 +649,7 @@ public:
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
 		template <typename OtherAllocator>
-		FORCEINLINE void MoveToEmptyFromOtherAllocator(typename OtherAllocator::ForAnyElementType& Other)
+		UE_FORCEINLINE_HINT void MoveToEmptyFromOtherAllocator(typename OtherAllocator::ForAnyElementType& Other)
 		{
 			checkSlow((void*)this != (void*)&Other);
 
@@ -673,13 +673,13 @@ public:
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		FORCEINLINE void MoveToEmpty(ForAnyElementType& Other)
+		UE_FORCEINLINE_HINT void MoveToEmpty(ForAnyElementType& Other)
 		{
 			this->MoveToEmptyFromOtherAllocator<TSizedHeapAllocator>(Other);
 		}
 
 		/** Destructor. */
-		FORCEINLINE ~ForAnyElementType()
+		UE_FORCEINLINE_HINT ~ForAnyElementType()
 		{
 			if(Data)
 			{
@@ -692,7 +692,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		FORCEINLINE FScriptContainerElement* GetAllocation() const
+		UE_FORCEINLINE_HINT FScriptContainerElement* GetAllocation() const
 		{
 			return Data;
 		}
@@ -746,27 +746,27 @@ public:
 #endif
 			}
 		}
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true);
 		}
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true);
 		}
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true);
 		}
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
@@ -787,14 +787,14 @@ public:
 		}
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		FORCEINLINE void SlackTrackerLogNum(SizeType NewNumUsed)
+		UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
 		{
 			FArraySlackTrackingHeader::UpdateNumUsed(Data, (int64)NewNumUsed);
 		}
 
 		// Suppress slack tracking on an allocation -- should be called whenever the container may have been resized.
 		// Useful for debug allocations you don't want to show up in slack reports.
-		FORCEINLINE void DisableSlackTracking()
+		UE_FORCEINLINE_HINT void DisableSlackTracking()
 		{
 			FArraySlackTrackingHeader::DisableTracking(Data);
 		}
@@ -815,7 +815,7 @@ public:
 		/** Default constructor. */
 		ForElementType() = default;
 
-		FORCEINLINE ElementType* GetAllocation() const
+		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
 			return (ElementType*)ForAnyElementType::GetAllocation();
 		}
@@ -878,7 +878,7 @@ public:
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		FORCEINLINE void MoveToEmpty(ForElementType& Other)
+		UE_FORCEINLINE_HINT void MoveToEmpty(ForElementType& Other)
 		{
 			checkSlow(this != &Other);
 
@@ -894,7 +894,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		FORCEINLINE ElementType* GetAllocation() const
+		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
 			if (ElementType* Result = SecondaryData.GetAllocation())
 			{
@@ -935,21 +935,21 @@ public:
 			}
 		}
 
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return NewMax <= NumInlineElements ?
 				NumInlineElements :
 				SecondaryData.CalculateSlackReserve(NewMax, NumBytesPerElement);
 		}
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return NewMax <= NumInlineElements ?
 				NumInlineElements :
 				SecondaryData.CalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement);
 		}
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			// Also, when computing slack growth, don't count inline elements -- the slack algorithm has a special
@@ -980,7 +980,7 @@ public:
 		}
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		FORCEINLINE void SlackTrackerLogNum(SizeType NewNumUsed)
+		UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
 		{
 			if constexpr (TAllocatorTraits<SecondaryAllocator>::SupportsSlackTracking)
 			{
@@ -1065,7 +1065,7 @@ public:
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		FORCEINLINE void MoveToEmpty(ForElementType& Other)
+		UE_FORCEINLINE_HINT void MoveToEmpty(ForElementType& Other)
 		{
 			checkSlow(this != &Other);
 
@@ -1091,7 +1091,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		FORCEINLINE ElementType* GetAllocation() const
+		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
 			return Data;
 		}
@@ -1139,19 +1139,19 @@ public:
 			}
 		}
 
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return (NewMax <= NumInlineElements) ? NumInlineElements : DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true);
 		}
 
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return (NewMax <= NumInlineElements) ? NumInlineElements : DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true);
 		}
 
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// If the elements use less space than the inline allocation, only use the inline allocation as slack.
 			return (NewMax <= NumInlineElements) ? NumInlineElements : DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true);
@@ -1162,7 +1162,7 @@ public:
 			return HasAllocation() ? (CurrentMax * NumBytesPerElement) : 0;
 		}
 
-		FORCEINLINE bool HasAllocation() const
+		UE_FORCEINLINE_HINT bool HasAllocation() const
 		{
 			return Data != GetInlineElements();
 		}
@@ -1173,7 +1173,7 @@ public:
 		}
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		FORCEINLINE void SlackTrackerLogNum(SizeType NewNumUsed)
+		UE_FORCEINLINE_HINT void SlackTrackerLogNum(SizeType NewNumUsed)
 		{
 			if (HasAllocation())
 			{
@@ -1195,7 +1195,7 @@ public:
 		TTypeCompatibleBytes<ElementType> InlineData[NumInlineElements];
 
 		/** @return the base of the aligned inline element data */
-		FORCEINLINE ElementType* GetInlineElements() const
+		UE_FORCEINLINE_HINT ElementType* GetInlineElements() const
 		{
 			return (ElementType*)InlineData;
 		}
@@ -1238,7 +1238,7 @@ public:
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		FORCEINLINE void MoveToEmpty(ForElementType& Other)
+		UE_FORCEINLINE_HINT void MoveToEmpty(ForElementType& Other)
 		{
 			checkSlow(this != &Other);
 
@@ -1247,7 +1247,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		FORCEINLINE ElementType* GetAllocation() const
+		UE_FORCEINLINE_HINT ElementType* GetAllocation() const
 		{
 			return GetInlineElements();
 		}
@@ -1258,19 +1258,19 @@ public:
 			check(NewMax >= 0 && NewMax <= NumInlineElements);
 		}
 
-		FORCEINLINE SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackReserve(SizeType NewMax, SIZE_T NumBytesPerElement) const
 		{
 			// Ensure the requested allocation will fit in the inline data area.
 			check(NewMax <= NumInlineElements);
 			return NumInlineElements;
 		}
-		FORCEINLINE SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackShrink(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// Ensure the requested allocation will fit in the inline data area.
 			check(CurrentMax <= NumInlineElements);
 			return NumInlineElements;
 		}
-		FORCEINLINE SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
+		UE_FORCEINLINE_HINT SizeType CalculateSlackGrow(SizeType NewMax, SizeType CurrentMax, SIZE_T NumBytesPerElement) const
 		{
 			// Ensure the requested allocation will fit in the inline data area.
 			check(NewMax <= NumInlineElements);
@@ -1393,7 +1393,7 @@ class TSetAllocator
 public:
 
 	/** Computes the number of hash buckets to use for a given number of elements. */
-	static FORCEINLINE uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
+	static UE_FORCEINLINE_HINT uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
 	{
 		if(NumHashedElements >= MinNumberOfHashedElements)
 		{
@@ -1441,7 +1441,7 @@ private:
 public:
 
 	/** Computes the number of hash buckets to use for a given number of elements. */
-	static FORCEINLINE uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
+	static UE_FORCEINLINE_HINT uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
 	{
 		const uint32 NumDesiredHashBuckets = FPlatformMath::RoundUpToPowerOfTwo(NumHashedElements / AverageNumberOfElementsPerHashBucket);
 		if (NumDesiredHashBuckets < NumInlineHashBuckets)
@@ -1478,7 +1478,7 @@ private:
 public:
 
 	/** Computes the number of hash buckets to use for a given number of elements. */
-	static FORCEINLINE uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
+	static UE_FORCEINLINE_HINT uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
 	{
 		const uint32 NumDesiredHashBuckets = FPlatformMath::RoundUpToPowerOfTwo(NumHashedElements / AverageNumberOfElementsPerHashBucket);
 		if (NumDesiredHashBuckets < NumInlineHashBuckets)

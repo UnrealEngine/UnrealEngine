@@ -106,7 +106,7 @@ private:
 #endif
 
 	/** FOR INTERNAL USE ONLY: gets the pointer to the resolved field without trying to resolve it */
-	FORCEINLINE FUObjectItem* GetResolvedOwnerItemInternal()
+	UE_FORCEINLINE_HINT FUObjectItem* GetResolvedOwnerItemInternal()
 	{
 		return ResolvedOwner.Internal_GetObjectItem();
 	}
@@ -252,12 +252,12 @@ public:
 		Path.Empty();
 	}
 
-	FORCEINLINE bool operator==(const FFieldPath& InOther) const
+	UE_FORCEINLINE_HINT bool operator==(const FFieldPath& InOther) const
 	{
 		return ResolvedOwner == InOther.ResolvedOwner && Path == InOther.Path;
 	}
 
-	FORCEINLINE bool operator!=(const FFieldPath& InOther) const
+	UE_FORCEINLINE_HINT bool operator!=(const FFieldPath& InOther) const
 	{
 		return ResolvedOwner != InOther.ResolvedOwner || Path != InOther.Path;
 	}
@@ -308,7 +308,7 @@ public:
 	/**
 	* Construct from a null pointer
 	**/
-	FORCEINLINE TFieldPath(TYPE_OF_NULLPTR)
+	UE_FORCEINLINE_HINT TFieldPath(TYPE_OF_NULLPTR)
 		: FFieldPath()
 	{
 	}
@@ -402,7 +402,7 @@ public:
 	 * @param InCurrentStruct Struct that's trying to resolve this field path
 	 * @return Field represented by this FFieldPath or null if it couldn't be resolved
 	 */
-	FORCEINLINE PropertyType* Get(UStruct* InCurrentStruct = nullptr) const
+	UE_FORCEINLINE_HINT PropertyType* Get(UStruct* InCurrentStruct = nullptr) const
 	{
 		return (PropertyType*)GetTyped(PropertyType::StaticClass(), InCurrentStruct);
 	}
@@ -417,7 +417,7 @@ public:
 	/**
 	* Dereference the weak pointer
 	**/
-	FORCEINLINE PropertyType* operator*() const
+	UE_FORCEINLINE_HINT PropertyType* operator*() const
 	{
 		return Get();
 	}
@@ -425,7 +425,7 @@ public:
 	/**
 	* Dereference the weak pointer
 	**/
-	FORCEINLINE PropertyType* operator->() const
+	UE_FORCEINLINE_HINT PropertyType* operator->() const
 	{
 		return Get();
 	}
@@ -437,7 +437,7 @@ public:
 * @param Rhs weak pointer to compare
 **/
 template <typename LhsType, typename RhsType>
-FORCEINLINE auto operator==(const TFieldPath<LhsType>& Lhs, const TFieldPath<LhsType>& Rhs)
+UE_FORCEINLINE_HINT auto operator==(const TFieldPath<LhsType>& Lhs, const TFieldPath<LhsType>& Rhs)
 	-> decltype((LhsType*)nullptr == (RhsType*)nullptr)
 {
 	return *(const FFieldPath*)&Lhs == *(const FFieldPath*)&Rhs;
@@ -449,7 +449,7 @@ FORCEINLINE auto operator==(const TFieldPath<LhsType>& Lhs, const TFieldPath<Lhs
 * @param Rhs pointer to compare
 **/
 template <typename LhsType, typename RhsType>
-FORCEINLINE auto operator==(const TFieldPath<LhsType>& Lhs, const RhsType* Rhs)
+UE_FORCEINLINE_HINT auto operator==(const TFieldPath<LhsType>& Lhs, const RhsType* Rhs)
 	-> decltype((LhsType*)nullptr == Rhs)
 {
 	return Lhs.Get() == Rhs;
@@ -461,7 +461,7 @@ FORCEINLINE auto operator==(const TFieldPath<LhsType>& Lhs, const RhsType* Rhs)
 * @param Rhs weak pointer to compare
 **/
 template <typename LhsType, typename RhsType>
-FORCEINLINE auto operator==(const LhsType* Lhs, const TFieldPath<RhsType>& Rhs)
+UE_FORCEINLINE_HINT auto operator==(const LhsType* Lhs, const TFieldPath<RhsType>& Rhs)
 	-> decltype(Lhs == (RhsType*)nullptr)
 {
 	return Lhs == Rhs.Get();
@@ -472,7 +472,7 @@ FORCEINLINE auto operator==(const LhsType* Lhs, const TFieldPath<RhsType>& Rhs)
 * @param Lhs pointer to test
 **/
 template <typename LhsType>
-FORCEINLINE bool operator==(TFieldPath<LhsType>& Lhs, TYPE_OF_NULLPTR)
+UE_FORCEINLINE_HINT bool operator==(TFieldPath<LhsType>& Lhs, TYPE_OF_NULLPTR)
 {
 	return !Lhs.Get();
 }
@@ -482,7 +482,7 @@ FORCEINLINE bool operator==(TFieldPath<LhsType>& Lhs, TYPE_OF_NULLPTR)
 * @param Rhs pointer to test
 **/
 template <typename RhsType>
-FORCEINLINE bool operator==(TYPE_OF_NULLPTR, TFieldPath<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR, TFieldPath<RhsType>& Rhs)
 {
 	return !Rhs.Get();
 }
@@ -494,7 +494,7 @@ FORCEINLINE bool operator==(TYPE_OF_NULLPTR, TFieldPath<RhsType>& Rhs)
 * @param Rhs weak pointer to compare
 **/
 template <typename LhsType, typename RhsType>
-FORCEINLINE auto operator!=(const TFieldPath<LhsType>& Lhs, const TFieldPath<LhsType>& Rhs)
+UE_FORCEINLINE_HINT auto operator!=(const TFieldPath<LhsType>& Lhs, const TFieldPath<LhsType>& Rhs)
 	-> decltype((LhsType*)nullptr != (RhsType*)nullptr)
 {
 	return !(Lhs == Rhs);
@@ -506,7 +506,7 @@ FORCEINLINE auto operator!=(const TFieldPath<LhsType>& Lhs, const TFieldPath<Lhs
 * @param Rhs pointer to compare
 **/
 template <typename LhsType, typename RhsType>
-FORCEINLINE auto operator!=(const TFieldPath<LhsType>& Lhs, const RhsType* Rhs)
+UE_FORCEINLINE_HINT auto operator!=(const TFieldPath<LhsType>& Lhs, const RhsType* Rhs)
 	-> decltype((LhsType*)nullptr != Rhs)
 {
 	return !(Lhs == Rhs);
@@ -518,7 +518,7 @@ FORCEINLINE auto operator!=(const TFieldPath<LhsType>& Lhs, const RhsType* Rhs)
 * @param Rhs weak pointer to compare
 **/
 template <typename LhsType, typename RhsType>
-FORCEINLINE auto operator!=(const LhsType* Lhs, const TFieldPath<RhsType>& Rhs)
+UE_FORCEINLINE_HINT auto operator!=(const LhsType* Lhs, const TFieldPath<RhsType>& Rhs)
 	-> decltype(Lhs != (RhsType*)nullptr)
 {
 	return !(Lhs == Rhs);
@@ -529,7 +529,7 @@ FORCEINLINE auto operator!=(const LhsType* Lhs, const TFieldPath<RhsType>& Rhs)
 * @param Lhs pointer to test
 **/
 template <typename LhsType>
-FORCEINLINE bool operator!=(TFieldPath<LhsType>& Lhs, TYPE_OF_NULLPTR)
+UE_FORCEINLINE_HINT bool operator!=(TFieldPath<LhsType>& Lhs, TYPE_OF_NULLPTR)
 {
 	return !(Lhs == nullptr);
 }
@@ -539,7 +539,7 @@ FORCEINLINE bool operator!=(TFieldPath<LhsType>& Lhs, TYPE_OF_NULLPTR)
 * @param Rhs pointer to test
 **/
 template <typename RhsType>
-FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, TFieldPath<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR, TFieldPath<RhsType>& Rhs)
 {
 	return !(nullptr == Rhs);
 }
@@ -547,7 +547,7 @@ FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, TFieldPath<RhsType>& Rhs)
 
 // Helper function which deduces the type of the initializer
 template <typename PropertyType>
-FORCEINLINE TFieldPath<PropertyType> MakePropertyPath(PropertyType* Ptr)
+UE_FORCEINLINE_HINT TFieldPath<PropertyType> MakePropertyPath(PropertyType* Ptr)
 {
 	return TFieldPath<PropertyType>(Ptr);
 }
@@ -566,12 +566,12 @@ struct TPropertyPathMapKeyFuncs : public TDefaultMapKeyFuncs<KeyType, ValueType,
 {
 	typedef typename TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>::KeyInitType KeyInitType;
 
-	static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+	static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
 
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}

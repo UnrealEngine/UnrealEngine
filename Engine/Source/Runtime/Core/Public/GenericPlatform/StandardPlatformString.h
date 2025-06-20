@@ -104,72 +104,72 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Dest;
 	}
 
-	static FORCEINLINE int32 Strcmp( const WIDECHAR* String1, const WIDECHAR* String2 )
+	static UE_FORCEINLINE_HINT int32 Strcmp( const WIDECHAR* String1, const WIDECHAR* String2 )
 	{
 		return wcscmp(String1, String2);
 	}
 
-	static FORCEINLINE int32 Strncmp( const WIDECHAR* String1, const WIDECHAR* String2, SIZE_T Count )
+	static UE_FORCEINLINE_HINT int32 Strncmp( const WIDECHAR* String1, const WIDECHAR* String2, SIZE_T Count )
 	{
 		return wcsncmp( String1, String2, Count );
 	}
 
-	static FORCEINLINE int32 Strlen( const WIDECHAR* String )
+	static UE_FORCEINLINE_HINT int32 Strlen( const WIDECHAR* String )
 	{
 		return (int32)wcslen( String );
 	}
 
-	static FORCEINLINE int32 Strnlen( const WIDECHAR* String, SIZE_T StringSize )
+	static UE_FORCEINLINE_HINT int32 Strnlen( const WIDECHAR* String, SIZE_T StringSize )
 	{
 		return (int32)wcsnlen_s( String, StringSize );
 	}
 
-	static FORCEINLINE const WIDECHAR* Strstr( const WIDECHAR* String, const WIDECHAR* Find)
+	static UE_FORCEINLINE_HINT const WIDECHAR* Strstr( const WIDECHAR* String, const WIDECHAR* Find)
 	{
 		return wcsstr( String, Find );
 	}
 
-	static FORCEINLINE const WIDECHAR* Strchr( const WIDECHAR* String, WIDECHAR C)
+	static UE_FORCEINLINE_HINT const WIDECHAR* Strchr( const WIDECHAR* String, WIDECHAR C)
 	{
 		return wcschr( String, C );
 	}
 
-	static FORCEINLINE const WIDECHAR* Strrchr( const WIDECHAR* String, WIDECHAR C)
+	static UE_FORCEINLINE_HINT const WIDECHAR* Strrchr( const WIDECHAR* String, WIDECHAR C)
 	{
 		return wcsrchr( String, C );
 	}
 
-	static FORCEINLINE int32 Atoi(const WIDECHAR* String)
+	static UE_FORCEINLINE_HINT int32 Atoi(const WIDECHAR* String)
 	{
 		return (int32)wcstol( String, NULL, 10 );
 	}
 
-	static FORCEINLINE int64 Atoi64(const WIDECHAR* String)
+	static UE_FORCEINLINE_HINT int64 Atoi64(const WIDECHAR* String)
 	{
 		return wcstoll( String, NULL, 10 );
 	}
 
-	static FORCEINLINE float Atof(const WIDECHAR* String)
+	static UE_FORCEINLINE_HINT float Atof(const WIDECHAR* String)
 	{
 		return wcstof( String, NULL );
 	}
 
-	static FORCEINLINE double Atod(const WIDECHAR* String)
+	static UE_FORCEINLINE_HINT double Atod(const WIDECHAR* String)
 	{
 		return wcstod( String, NULL );
 	}
 
-	static FORCEINLINE int32 Strtoi( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
+	static UE_FORCEINLINE_HINT int32 Strtoi( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
 	{
 		return (int32)wcstol( Start, End, Base );
 	}
 
-	static FORCEINLINE int64 Strtoi64( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
+	static UE_FORCEINLINE_HINT int64 Strtoi64( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
 	{
 		return wcstoll( Start, End, Base );
 	}
 
-	static FORCEINLINE uint64 Strtoui64( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
+	static UE_FORCEINLINE_HINT uint64 Strtoui64( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
 	{
 		return wcstoull( Start, End, Base );
 	}
@@ -296,77 +296,77 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static FORCEINLINE ANSICHAR* Strncat(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T SrcLen)
+	static UE_FORCEINLINE_HINT ANSICHAR* Strncat(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T SrcLen)
 	{
 		return (ANSICHAR*)strncat(Dest, Src, SrcLen);
 	}
 
-	static FORCEINLINE int32 Strcmp( const ANSICHAR* String1, const ANSICHAR* String2 )
+	static UE_FORCEINLINE_HINT int32 Strcmp( const ANSICHAR* String1, const ANSICHAR* String2 )
 	{
 		return strcmp(String1, String2);
 	}
 
-	static FORCEINLINE int32 Strncmp( const ANSICHAR* String1, const ANSICHAR* String2, SIZE_T Count )
+	static UE_FORCEINLINE_HINT int32 Strncmp( const ANSICHAR* String1, const ANSICHAR* String2, SIZE_T Count )
 	{
 		return strncmp( String1, String2, Count );
 	}
 
-	static FORCEINLINE int32 Strlen( const ANSICHAR* String )
+	static UE_FORCEINLINE_HINT int32 Strlen( const ANSICHAR* String )
 	{
 		return (int32)strlen( String );
 	}
 
-	static FORCEINLINE int32 Strnlen( const ANSICHAR* String, SIZE_T StringSize )
+	static UE_FORCEINLINE_HINT int32 Strnlen( const ANSICHAR* String, SIZE_T StringSize )
 	{
 		return (int32)strnlen_s( String, StringSize );
 	}
 
-	static FORCEINLINE const ANSICHAR* Strstr( const ANSICHAR* String, const ANSICHAR* Find)
+	static UE_FORCEINLINE_HINT const ANSICHAR* Strstr( const ANSICHAR* String, const ANSICHAR* Find)
 	{
 		return strstr(String, Find);
 	}
 
-	static FORCEINLINE const ANSICHAR* Strchr( const ANSICHAR* String, ANSICHAR C)
+	static UE_FORCEINLINE_HINT const ANSICHAR* Strchr( const ANSICHAR* String, ANSICHAR C)
 	{
 		return strchr(String, C);
 	}
 
-	static FORCEINLINE const ANSICHAR* Strrchr( const ANSICHAR* String, ANSICHAR C)
+	static UE_FORCEINLINE_HINT const ANSICHAR* Strrchr( const ANSICHAR* String, ANSICHAR C)
 	{
 		return strrchr(String, C);
 	}
 
-	static FORCEINLINE int32 Atoi(const ANSICHAR* String)
+	static UE_FORCEINLINE_HINT int32 Atoi(const ANSICHAR* String)
 	{
 		return atoi( String );
 	}
 
-	static FORCEINLINE int64 Atoi64(const ANSICHAR* String)
+	static UE_FORCEINLINE_HINT int64 Atoi64(const ANSICHAR* String)
 	{
 		return strtoll( String, NULL, 10 );
 	}
 
-	static FORCEINLINE float Atof(const ANSICHAR* String)
+	static UE_FORCEINLINE_HINT float Atof(const ANSICHAR* String)
 	{
 		return (float)atof( String );
 	}
 
-	static FORCEINLINE double Atod(const ANSICHAR* String)
+	static UE_FORCEINLINE_HINT double Atod(const ANSICHAR* String)
 	{
 		return atof( String );
 	}
 
-	static FORCEINLINE int32 Strtoi( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
+	static UE_FORCEINLINE_HINT int32 Strtoi( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
 	{
 		return (int32)strtol( Start, End, Base );
 	}
 
-	static FORCEINLINE int64 Strtoi64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
+	static UE_FORCEINLINE_HINT int64 Strtoi64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
 	{
 		return strtoll(Start, End, Base);
 	}
 
-	static FORCEINLINE uint64 Strtoui64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
+	static UE_FORCEINLINE_HINT uint64 Strtoui64( const ANSICHAR* Start, ANSICHAR** End, int32 Base )
 	{
 		return strtoull(Start, End, Base);
 	}
@@ -388,7 +388,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * UTF8CHAR implementation.
 	 */
-	static FORCEINLINE UTF8CHAR* Strcpy(UTF8CHAR* Dest, const UTF8CHAR* Src)
+	static UE_FORCEINLINE_HINT UTF8CHAR* Strcpy(UTF8CHAR* Dest, const UTF8CHAR* Src)
 	{
 		return (UTF8CHAR*)Strcpy((ANSICHAR*)Dest, (const ANSICHAR*)Src);
 	}
@@ -403,12 +403,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static FORCEINLINE UTF8CHAR* Strncpy(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T MaxLen)
+	static UE_FORCEINLINE_HINT UTF8CHAR* Strncpy(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T MaxLen)
 	{
 		return (UTF8CHAR*)Strncpy((ANSICHAR*)Dest, (const ANSICHAR*)Src, MaxLen);
 	}
 
-	static FORCEINLINE UTF8CHAR* Strcat(UTF8CHAR* Dest, const UTF8CHAR* Src)
+	static UE_FORCEINLINE_HINT UTF8CHAR* Strcat(UTF8CHAR* Dest, const UTF8CHAR* Src)
 	{
 		return (UTF8CHAR*)Strcat((ANSICHAR*)Dest, (const ANSICHAR*)Src);
 	}
@@ -422,87 +422,87 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	static FORCEINLINE UTF8CHAR* Strncat(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T SrcLen)
+	static UE_FORCEINLINE_HINT UTF8CHAR* Strncat(UTF8CHAR* Dest, const UTF8CHAR* Src, SIZE_T SrcLen)
 	{
 		return (UTF8CHAR*)Strncat((ANSICHAR*)Dest, (const ANSICHAR*)Src, SrcLen);
 	}
 
-	static FORCEINLINE int32 Strcmp(const UTF8CHAR* String1, const UTF8CHAR* String2)
+	static UE_FORCEINLINE_HINT int32 Strcmp(const UTF8CHAR* String1, const UTF8CHAR* String2)
 	{
 		return Strcmp((const ANSICHAR*)String1, (const ANSICHAR*)String2);
 	}
 
-	static FORCEINLINE int32 Strncmp(const UTF8CHAR* String1, const UTF8CHAR* String2, SIZE_T Count)
+	static UE_FORCEINLINE_HINT int32 Strncmp(const UTF8CHAR* String1, const UTF8CHAR* String2, SIZE_T Count)
 	{
 		return Strncmp((const ANSICHAR*)String1, (const ANSICHAR*)String2, Count);
 	}
 
-	static FORCEINLINE int32 Strlen(const UTF8CHAR* String)
+	static UE_FORCEINLINE_HINT int32 Strlen(const UTF8CHAR* String)
 	{
 		return Strlen((const ANSICHAR*)String);
 	}
 
-	static FORCEINLINE int32 Strnlen(const UTF8CHAR* String, SIZE_T StringSize)
+	static UE_FORCEINLINE_HINT int32 Strnlen(const UTF8CHAR* String, SIZE_T StringSize)
 	{
 		return Strnlen((const ANSICHAR*)String, StringSize);
 	}
 
-	static FORCEINLINE const UTF8CHAR* Strstr(const UTF8CHAR* String, const UTF8CHAR* Find)
+	static UE_FORCEINLINE_HINT const UTF8CHAR* Strstr(const UTF8CHAR* String, const UTF8CHAR* Find)
 	{
 		return (const UTF8CHAR*)Strstr((const ANSICHAR*)String, (const ANSICHAR*)Find);
 	}
 
-	static FORCEINLINE const UTF8CHAR* Strchr(const UTF8CHAR* String, UTF8CHAR C)
+	static UE_FORCEINLINE_HINT const UTF8CHAR* Strchr(const UTF8CHAR* String, UTF8CHAR C)
 	{
 		return (const UTF8CHAR*)Strchr((const ANSICHAR*)String, (ANSICHAR)C);
 	}
 
-	static FORCEINLINE const UTF8CHAR* Strrchr(const UTF8CHAR* String, UTF8CHAR C)
+	static UE_FORCEINLINE_HINT const UTF8CHAR* Strrchr(const UTF8CHAR* String, UTF8CHAR C)
 	{
 		return (const UTF8CHAR*)Strrchr((const ANSICHAR*)String, (ANSICHAR)C);
 	}
 
-	static FORCEINLINE int32 Atoi(const UTF8CHAR* String)
+	static UE_FORCEINLINE_HINT int32 Atoi(const UTF8CHAR* String)
 	{
 		return Atoi((const ANSICHAR*)String);
 	}
 
-	static FORCEINLINE int64 Atoi64(const UTF8CHAR* String)
+	static UE_FORCEINLINE_HINT int64 Atoi64(const UTF8CHAR* String)
 	{
 		return Atoi64((const ANSICHAR*)String);
 	}
 
-	static FORCEINLINE float Atof(const UTF8CHAR* String)
+	static UE_FORCEINLINE_HINT float Atof(const UTF8CHAR* String)
 	{
 		return Atof((const ANSICHAR*)String);
 	}
 
-	static FORCEINLINE double Atod(const UTF8CHAR* String)
+	static UE_FORCEINLINE_HINT double Atod(const UTF8CHAR* String)
 	{
 		return Atod((const ANSICHAR*)String);
 	}
 
-	static FORCEINLINE int32 Strtoi(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
+	static UE_FORCEINLINE_HINT int32 Strtoi(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
 	{
 		return Strtoi((const ANSICHAR*)Start, (ANSICHAR**)End, Base);
 	}
 
-	static FORCEINLINE int64 Strtoi64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
+	static UE_FORCEINLINE_HINT int64 Strtoi64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
 	{
 		return Strtoi64((const ANSICHAR*)Start, (ANSICHAR**)End, Base);
 	}
 
-	static FORCEINLINE uint64 Strtoui64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
+	static UE_FORCEINLINE_HINT uint64 Strtoui64(const UTF8CHAR* Start, UTF8CHAR** End, int32 Base)
 	{
 		return Strtoui64((const ANSICHAR*)Start, (ANSICHAR**)End, Base);
 	}
 
-	static FORCEINLINE UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
+	static UE_FORCEINLINE_HINT UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
 	{
 		return (UTF8CHAR*)Strtok((ANSICHAR*)StrToken, (const ANSICHAR*)Delim, (ANSICHAR**)Context);
 	}
 
-	static FORCEINLINE int32 GetVarArgs(UTF8CHAR* Dest, SIZE_T DestSize, const UTF8CHAR*& Fmt, va_list ArgPtr)
+	static UE_FORCEINLINE_HINT int32 GetVarArgs(UTF8CHAR* Dest, SIZE_T DestSize, const UTF8CHAR*& Fmt, va_list ArgPtr)
 	{
 		return GetVarArgs((ANSICHAR*)Dest, DestSize, *(const ANSICHAR**)&Fmt, ArgPtr);
 	}

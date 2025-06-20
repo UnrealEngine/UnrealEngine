@@ -32,19 +32,19 @@ public:
 	RegisterType Value;
 
 	/** default constructor */
-	[[nodiscard]] FORCEINLINE ScalarRegister();
+	[[nodiscard]] UE_FORCEINLINE_HINT ScalarRegister();
 
 	/** Copy Constructor */
-	[[nodiscard]] FORCEINLINE ScalarRegister(const ScalarRegister& VectorValue);
+	[[nodiscard]] UE_FORCEINLINE_HINT ScalarRegister(const ScalarRegister& VectorValue);
 
 	/** Constructor using float value */
-	[[nodiscard]] explicit FORCEINLINE ScalarRegister(const float& ScalarValue);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT ScalarRegister(const float& ScalarValue);
 
 	/** Constructor
 	 *
 	 * @param RegisterType float4 vector register type
 	 */
-	[[nodiscard]] explicit FORCEINLINE ScalarRegister(RegisterType VectorValue);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT ScalarRegister(RegisterType VectorValue);
 
 	/**
 	 * Gets the result of multiplying a scalar register to this.
@@ -53,7 +53,7 @@ public:
 	 *
 	 * @return The result of multiplication.
 	 */
-	[[nodiscard]] FORCEINLINE ScalarRegister operator*(const ScalarRegister& RHS) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT ScalarRegister operator*(const ScalarRegister& RHS) const;
 
 	/**
 	 * Gets the result of adding a scalar register to this.
@@ -62,7 +62,7 @@ public:
 	 *
 	 * @return The result of addition.
 	 */
-	[[nodiscard]] FORCEINLINE ScalarRegister operator+(const ScalarRegister& RHS) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT ScalarRegister operator+(const ScalarRegister& RHS) const;
 
 	/**
 	 * Adds to this scalar register.
@@ -71,7 +71,7 @@ public:
 	 *
 	 * @return Reference to this after addition.
 	 */
-	FORCEINLINE ScalarRegister& operator+=(const ScalarRegister& RHS);
+	inline ScalarRegister& operator+=(const ScalarRegister& RHS);
 
 	/**
 	 * Subtracts another scalar register from this.
@@ -80,7 +80,7 @@ public:
 	 *
 	 * @return reference to this after subtraction.
 	 */
-	FORCEINLINE ScalarRegister& operator-=(const ScalarRegister& RHS);
+	inline ScalarRegister& operator-=(const ScalarRegister& RHS);
 
 	/**
 	 * Gets the result of subtracting a scalar register to this.
@@ -89,52 +89,52 @@ public:
 	 *
 	 * @return The result of subtraction.
 	 */
-	[[nodiscard]] FORCEINLINE ScalarRegister operator-(const ScalarRegister& RHS) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT ScalarRegister operator-(const ScalarRegister& RHS) const;
 
 	
 	/** assignment operator
 	 *
 	 * @param RHS a ScalarRegister
 	 */
-	FORCEINLINE ScalarRegister& operator=(const ScalarRegister& RHS);
+	inline ScalarRegister& operator=(const ScalarRegister& RHS);
 
 	/** assignment operator
 	 *
 	 * @param RHS a RegisterType
 	 */
-	FORCEINLINE ScalarRegister& operator=(const RegisterType& RHS);
+	inline ScalarRegister& operator=(const RegisterType& RHS);
 
 	/**
 	 * ScalarRegister to RegisterType conversion operator.
 	 */
-	FORCEINLINE operator RegisterType() const;
+	UE_FORCEINLINE_HINT operator RegisterType() const;
 };
 
-FORCEINLINE ScalarRegister::ScalarRegister()
+UE_FORCEINLINE_HINT ScalarRegister::ScalarRegister()
 {
 }
 
-FORCEINLINE ScalarRegister::ScalarRegister(const ScalarRegister& VectorValue)
+UE_FORCEINLINE_HINT ScalarRegister::ScalarRegister(const ScalarRegister& VectorValue)
 {
 	Value = VectorValue.Value;
 }
 
-FORCEINLINE ScalarRegister::ScalarRegister(const float& ScalarValue)
+UE_FORCEINLINE_HINT ScalarRegister::ScalarRegister(const float& ScalarValue)
 {
 	Value = VectorLoadFloat1(&ScalarValue);
 }
 
-FORCEINLINE ScalarRegister::ScalarRegister(RegisterType VectorValue)
+UE_FORCEINLINE_HINT ScalarRegister::ScalarRegister(RegisterType VectorValue)
 {
 	Value = VectorValue;
 }
 
-FORCEINLINE ScalarRegister ScalarRegister::operator*(const ScalarRegister& RHS) const
+UE_FORCEINLINE_HINT ScalarRegister ScalarRegister::operator*(const ScalarRegister& RHS) const
 {
 	return ScalarRegister(VectorMultiply(Value, RHS.Value));
 }
 
-FORCEINLINE ScalarRegister ScalarRegister::operator+(const ScalarRegister& RHS) const
+UE_FORCEINLINE_HINT ScalarRegister ScalarRegister::operator+(const ScalarRegister& RHS) const
 {
 	return ScalarRegister(VectorAdd(Value, RHS.Value));
 }
@@ -151,7 +151,7 @@ inline ScalarRegister& ScalarRegister::operator-=(const ScalarRegister& RHS)
 	return *this;
 }
 
-FORCEINLINE ScalarRegister ScalarRegister::operator-(const ScalarRegister& RHS) const
+UE_FORCEINLINE_HINT ScalarRegister ScalarRegister::operator-(const ScalarRegister& RHS) const
 {
 	return ScalarRegister(VectorSubtract(Value, RHS.Value));
 }
@@ -169,7 +169,7 @@ inline ScalarRegister& ScalarRegister::operator=(const RegisterType& RHS)
 	return *this;
 }
 
-FORCEINLINE ScalarRegister::operator RegisterType() const
+UE_FORCEINLINE_HINT ScalarRegister::operator RegisterType() const
 {
 	return Value;
 }
@@ -182,13 +182,13 @@ FORCEINLINE ScalarRegister::operator RegisterType() const
 ----------------------------------------------------------------------------*/
 
 /** Returns the smaller of the two values */
-FORCEINLINE ScalarRegister ScalarMin(const ScalarRegister& A, const ScalarRegister& B)
+UE_FORCEINLINE_HINT ScalarRegister ScalarMin(const ScalarRegister& A, const ScalarRegister& B)
 {
 	return ScalarRegister(VectorMin(A.Value, B.Value));
 }
 
 /** Returns the larger of the two values */
-FORCEINLINE ScalarRegister ScalarMax(const ScalarRegister& A, const ScalarRegister& B)
+UE_FORCEINLINE_HINT ScalarRegister ScalarMax(const ScalarRegister& A, const ScalarRegister& B)
 {
 	return ScalarRegister(VectorMax(A.Value, B.Value));
 }
@@ -212,7 +212,7 @@ template<> struct TCustomLerp<ScalarRegister>
  * @param A	1st scalar
  * @return		ScalarRegister( 1.0f / A.x, 1.0f / A.y, 1.0f / A.z, 1.0f / A.w )
  */
-FORCEINLINE ScalarRegister ScalarReciprocal(const ScalarRegister& A)
+UE_FORCEINLINE_HINT ScalarRegister ScalarReciprocal(const ScalarRegister& A)
 {
 	return ScalarRegister(VectorReciprocalAccurate(A.Value));
 }

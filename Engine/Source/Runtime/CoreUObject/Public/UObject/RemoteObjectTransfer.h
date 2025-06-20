@@ -103,7 +103,7 @@ namespace UE::RemoteObject::Transfer
 	* Utility that converts FRemoteObjectId to TObjectPtr of a given type. Will not resolve the object if it's not local.
 	*/
 	UE_DEPRECATED(5.6, "RemoteObjectIdToObjectPtr is deprecated use FObjectPtr(FRemoteObjectId) instead.")
-	FORCEINLINE FObjectPtr RemoteObjectIdToObjectPtr(FRemoteObjectId RemoteId)
+	UE_FORCEINLINE_HINT FObjectPtr RemoteObjectIdToObjectPtr(FRemoteObjectId RemoteId)
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		return FObjectPtr(UE::CoreUObject::Private::FRemoteObjectHandlePrivate::FromIdNoResolve(RemoteId));
@@ -199,7 +199,7 @@ public:
 	{
 	}
 
-	FORCEINLINE bool operator==(const FRemoteObjectReference& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FRemoteObjectReference& Other) const
 	{
 		return ObjectId == Other.ObjectId;
 	}
@@ -208,15 +208,15 @@ public:
 	COREUOBJECT_API FWeakObjectPtr ToWeakPtr() const;
 	COREUOBJECT_API UObject* Resolve() const;
 
-	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	UE_FORCEINLINE_HINT FRemoteObjectId GetRemoteId() const
 	{
 		return ObjectId;
 	}
-	FORCEINLINE FRemoteServerId GetSharingServerId() const
+	UE_FORCEINLINE_HINT FRemoteServerId GetSharingServerId() const
 	{
 		return ServerId;
 	}
-	FORCEINLINE bool IsRemote() const
+	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
 		return UE::RemoteObject::Handle::IsRemote(ObjectId);
 	}

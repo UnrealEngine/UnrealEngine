@@ -46,14 +46,14 @@ struct alignas(16) PersistentVectorRegister4Double
 {
 	double XYZW[4];
 
-	FORCEINLINE PersistentVectorRegister4Double() = default;
+	UE_FORCEINLINE_HINT PersistentVectorRegister4Double() = default;
 
-	FORCEINLINE PersistentVectorRegister4Double(const VectorRegister4Double& Register)
+	UE_FORCEINLINE_HINT PersistentVectorRegister4Double(const VectorRegister4Double& Register)
 	{
 		VectorStore(Register, XYZW);
 	}
 
-	FORCEINLINE PersistentVectorRegister4Double(const VectorRegister4Float& Register)
+	UE_FORCEINLINE_HINT PersistentVectorRegister4Double(const VectorRegister4Float& Register)
 	{
 		VectorStore(VectorRegister4Double(Register), XYZW);
 	}
@@ -70,7 +70,7 @@ struct alignas(16) PersistentVectorRegister4Double
 		return *this;
 	}
 
-	FORCEINLINE operator VectorRegister4Double() const
+	UE_FORCEINLINE_HINT operator VectorRegister4Double() const
 	{
 		return VectorLoad(XYZW);
 	}

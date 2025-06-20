@@ -59,7 +59,7 @@ public:
 	std::conditional_t<std::is_rvalue_reference_v<KeyInitType>, KeyInitType&, KeyInitType> Key;
 
 	/** Initialization constructor. */
-	[[nodiscard]] FORCEINLINE explicit TKeyInitializer(KeyInitType InKey)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit TKeyInitializer(KeyInitType InKey)
 		: Key(InKey)
 	{
 	}
@@ -78,29 +78,29 @@ struct TDefaultMapKeyFuncs : BaseKeyFuncs<TPair<KeyType, ValueType>, KeyType, bI
 	typedef typename TTypeTraits<KeyType>::ConstPointerType KeyInitType;
 	typedef const TPairInitializer<typename TTypeTraits<KeyType>::ConstInitType, typename TTypeTraits<ValueType>::ConstInitType>& ElementInitType;
 
-	[[nodiscard]] static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+	[[nodiscard]] static UE_FORCEINLINE_HINT KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element.Key;
 	}
 
-	[[nodiscard]] static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
 
 	template<typename ComparableKey>
-	[[nodiscard]] static FORCEINLINE bool Matches(KeyInitType A, ComparableKey B)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, ComparableKey B)
 	{
 		return A == B;
 	}
 
-	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}
 
 	template<typename ComparableKey>
-	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(ComparableKey Key)
+	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(ComparableKey Key)
 	{
 		return GetTypeHash(Key);
 	}
@@ -244,37 +244,37 @@ public:
 	 *
 	 * @param ExpectedNumElements The number of elements about to be added to the set.
 	 */
-	FORCEINLINE void Empty(int32 ExpectedNumElements = 0)
+	UE_FORCEINLINE_HINT void Empty(int32 ExpectedNumElements = 0)
 	{
 		Pairs.Empty(ExpectedNumElements);
 	}
 
 	/** Efficiently empties out the map but preserves all allocations and capacities */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		Pairs.Reset();
 	}
 
 	/** Shrinks the pair set to avoid slack. */
-	FORCEINLINE void Shrink()
+	UE_FORCEINLINE_HINT void Shrink()
 	{
 		Pairs.Shrink();
 	}
 
 	/** Compacts the pair set to remove holes */
-	FORCEINLINE void Compact()
+	UE_FORCEINLINE_HINT void Compact()
 	{
 		Pairs.Compact();
 	}
 
 	/** Compacts the pair set to remove holes. Does not change the iteration order of the elements. */
-	FORCEINLINE void CompactStable()
+	UE_FORCEINLINE_HINT void CompactStable()
 	{
 		Pairs.CompactStable();
 	}
 
 	/** Preallocates enough memory to contain Number elements */
-	FORCEINLINE void Reserve(int32 Number)
+	UE_FORCEINLINE_HINT void Reserve(int32 Number)
 	{
 		Pairs.Reserve(Number);
 	}
@@ -291,19 +291,19 @@ public:
 	}
 
 	/** @return The number of elements in the map. */
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Pairs.Num();
 	}
 
 	/** @return The number of elements the map can hold before reallocation. */
-	[[nodiscard]] FORCEINLINE int32 Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
 	{
 		return Pairs.Max();
 	}
 
 	/** @return The non-inclusive maximum index of elements in the map. */
-	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
 	{
 		return Pairs.GetMaxIndex();
 	}
@@ -313,19 +313,19 @@ public:
 	 * @param Id - The element id to check.
 	 * @return true if the element identifier refers to a valid element in this map.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValidId(FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidId(FSetElementId Id) const
 	{
 		return Pairs.IsValidId(Id);
 	}
 
 	/** Return a mapped pair by internal identifier. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE ElementType& Get(FSetElementId Id)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& Get(FSetElementId Id)
 	{
 		return Pairs[Id];
 	}
 
 	/** Return a mapped pair by internal identifier.  Element must be valid (see @IsValidId).*/
-	[[nodiscard]] FORCEINLINE const ElementType& Get(FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& Get(FSetElementId Id) const
 	{
 		return Pairs[Id];
 	}
@@ -394,7 +394,7 @@ public:
 	 * @return Number of bytes allocated by this container.
 	 * @see CountBytes
 	 */
-	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize() const
 	{
 		return Pairs.GetAllocatedSize();
 	}
@@ -405,7 +405,7 @@ public:
 	 * @param Ar The archive to use.
 	 * @see GetAllocatedSize
 	 */
-	FORCEINLINE void CountBytes(FArchive& Ar) const
+	UE_FORCEINLINE_HINT void CountBytes(FArchive& Ar) const
 	{
 		Pairs.CountBytes(Ar);
 	}
@@ -417,16 +417,16 @@ public:
 	 * @param InValue The value to associate with the key.
 	 * @return A reference to the value as stored in the map. The reference is only valid until the next change to any key in the map.
 	 */
-	FORCEINLINE ValueType& Add(const KeyType&  InKey, const ValueType&  InValue) { return Emplace(InKey, InValue); }
-	FORCEINLINE ValueType& Add(const KeyType&  InKey,		ValueType&& InValue) { return Emplace(InKey, MoveTempIfPossible(InValue)); }
-	FORCEINLINE ValueType& Add(		 KeyType&& InKey, const ValueType&  InValue) { return Emplace(MoveTempIfPossible(InKey), InValue); }
-	FORCEINLINE ValueType& Add(		 KeyType&& InKey,		ValueType&& InValue) { return Emplace(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue)); }
+	UE_FORCEINLINE_HINT ValueType& Add(const KeyType&  InKey, const ValueType&  InValue) { return Emplace(InKey, InValue); }
+	UE_FORCEINLINE_HINT ValueType& Add(const KeyType&  InKey,		ValueType&& InValue) { return Emplace(InKey, MoveTempIfPossible(InValue)); }
+	UE_FORCEINLINE_HINT ValueType& Add(		 KeyType&& InKey, const ValueType&  InValue) { return Emplace(MoveTempIfPossible(InKey), InValue); }
+	UE_FORCEINLINE_HINT ValueType& Add(		 KeyType&& InKey,		ValueType&& InValue) { return Emplace(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue)); }
 
 	/** See Add() and class documentation section on ByHash() functions */
-	FORCEINLINE ValueType& AddByHash(uint32 KeyHash, const KeyType&  InKey, const ValueType&  InValue) { return EmplaceByHash(KeyHash, InKey, InValue); }
-	FORCEINLINE ValueType& AddByHash(uint32 KeyHash, const KeyType&  InKey,		  ValueType&& InValue) { return EmplaceByHash(KeyHash, InKey, MoveTempIfPossible(InValue)); }
-	FORCEINLINE ValueType& AddByHash(uint32 KeyHash,	   KeyType&& InKey, const ValueType&  InValue) { return EmplaceByHash(KeyHash, MoveTempIfPossible(InKey), InValue); }
-	FORCEINLINE ValueType& AddByHash(uint32 KeyHash,	   KeyType&& InKey,		  ValueType&& InValue) { return EmplaceByHash(KeyHash, MoveTempIfPossible(InKey), MoveTempIfPossible(InValue)); }
+	UE_FORCEINLINE_HINT ValueType& AddByHash(uint32 KeyHash, const KeyType&  InKey, const ValueType&  InValue) { return EmplaceByHash(KeyHash, InKey, InValue); }
+	UE_FORCEINLINE_HINT ValueType& AddByHash(uint32 KeyHash, const KeyType&  InKey,		  ValueType&& InValue) { return EmplaceByHash(KeyHash, InKey, MoveTempIfPossible(InValue)); }
+	UE_FORCEINLINE_HINT ValueType& AddByHash(uint32 KeyHash,	   KeyType&& InKey, const ValueType&  InValue) { return EmplaceByHash(KeyHash, MoveTempIfPossible(InKey), InValue); }
+	UE_FORCEINLINE_HINT ValueType& AddByHash(uint32 KeyHash,	   KeyType&& InKey,		  ValueType&& InValue) { return EmplaceByHash(KeyHash, MoveTempIfPossible(InKey), MoveTempIfPossible(InValue)); }
 
 	/**
 	 * Set a default value associated with a key.
@@ -434,12 +434,12 @@ public:
 	 * @param InKey The key to associate the value with.
 	 * @return A reference to the value as stored in the map. The reference is only valid until the next change to any key in the map.
 	 */
-	FORCEINLINE ValueType& Add(const KeyType&  InKey) { return Emplace(InKey); }
-	FORCEINLINE ValueType& Add(		 KeyType&& InKey) { return Emplace(MoveTempIfPossible(InKey)); }
+	UE_FORCEINLINE_HINT ValueType& Add(const KeyType&  InKey) { return Emplace(InKey); }
+	UE_FORCEINLINE_HINT ValueType& Add(		 KeyType&& InKey) { return Emplace(MoveTempIfPossible(InKey)); }
 
 	/** See Add() and class documentation section on ByHash() functions */
-	FORCEINLINE ValueType& AddByHash(uint32 KeyHash, const KeyType&  InKey) { return EmplaceByHash(KeyHash, InKey); }
-	FORCEINLINE ValueType& AddByHash(uint32 KeyHash,	   KeyType&& InKey)	{ return EmplaceByHash(KeyHash, MoveTempIfPossible(InKey)); }
+	UE_FORCEINLINE_HINT ValueType& AddByHash(uint32 KeyHash, const KeyType&  InKey) { return EmplaceByHash(KeyHash, InKey); }
+	UE_FORCEINLINE_HINT ValueType& AddByHash(uint32 KeyHash,	   KeyType&& InKey)	{ return EmplaceByHash(KeyHash, MoveTempIfPossible(InKey)); }
 
 	/**
 	 * Set the value associated with a key.
@@ -447,8 +447,8 @@ public:
 	 * @param InKeyValue A Tuple containing the Key and Value to associate together
 	 * @return A reference to the value as stored in the map. The reference is only valid until the next change to any key in the map.
 	 */
-	FORCEINLINE ValueType& Add(const TTuple<KeyType, ValueType>&  InKeyValue) { return Emplace(InKeyValue.Key, InKeyValue.Value); }
-	FORCEINLINE ValueType& Add(		 TTuple<KeyType, ValueType>&& InKeyValue) { return Emplace(MoveTempIfPossible(InKeyValue.Key), MoveTempIfPossible(InKeyValue.Value)); }
+	UE_FORCEINLINE_HINT ValueType& Add(const TTuple<KeyType, ValueType>&  InKeyValue) { return Emplace(InKeyValue.Key, InKeyValue.Value); }
+	UE_FORCEINLINE_HINT ValueType& Add(		 TTuple<KeyType, ValueType>&& InKeyValue) { return Emplace(MoveTempIfPossible(InKeyValue.Key), MoveTempIfPossible(InKeyValue.Value)); }
 
 	/**
 	 * Sets the value associated with a key.
@@ -520,7 +520,7 @@ public:
 	 * Removes the element at the specified index. The caller has to ensure that the index is valid.
 	 * @param Id The index of the element to remove.
 	 */
-	FORCEINLINE void Remove(FSetElementId Id)
+	UE_FORCEINLINE_HINT void Remove(FSetElementId Id)
 	{
 		Pairs.Remove(Id);
 	}
@@ -585,7 +585,7 @@ public:
 
 		return nullptr;
 	}
-	[[nodiscard]] FORCEINLINE const ValueType* Find(KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* Find(KeyConstPointerType Key) const
 	{
 		return const_cast<TMapBase*>(this)->Find(Key);
 	}
@@ -602,7 +602,7 @@ public:
 		return nullptr;
 	}
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE const ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* FindByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return const_cast<TMapBase*>(this)->FindByHash(KeyHash, Key);
 	}
@@ -615,7 +615,7 @@ public:
 		return Pair->Value;
 	}
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE const ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType& FindByHashChecked(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return const_cast<TMapBase*>(this)->FindByHashChecked(KeyHash, Key);
 	}
@@ -626,20 +626,20 @@ public:
 	 *
 	 * @param Key The key to search for.
 	 */
-	FORCEINLINE FSetElementId FindId(KeyInitType Key) const
+	UE_FORCEINLINE_HINT FSetElementId FindId(KeyInitType Key) const
 	{
 		return Pairs.FindId(Key);
 	}
 
 	/** See FindId() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	FORCEINLINE FSetElementId FindIdByHash(uint32 KeyHash, const ComparableKey& Key) const
+	UE_FORCEINLINE_HINT FSetElementId FindIdByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return Pairs.FindIdByHash(KeyHash, Key);
 	}
 
 private:
-	[[nodiscard]] FORCEINLINE static uint32 HashKey(const KeyType& Key)
+	[[nodiscard]] UE_FORCEINLINE_HINT static uint32 HashKey(const KeyType& Key)
 	{
 		return KeyFuncs::GetKeyHash(Key);
 	}
@@ -690,12 +690,12 @@ public:
 	 * @param Key The key to search for.
 	 * @return A reference to the value associated with the specified key.
 	 */
-	FORCEINLINE ValueType& FindOrAdd(const KeyType&  Key) { return FindOrAddImpl(HashKey(Key),					  Key); }
-	FORCEINLINE ValueType& FindOrAdd(      KeyType&& Key) { return FindOrAddImpl(HashKey(Key), MoveTempIfPossible(Key)); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAdd(const KeyType&  Key) { return FindOrAddImpl(HashKey(Key),					  Key); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAdd(      KeyType&& Key) { return FindOrAddImpl(HashKey(Key), MoveTempIfPossible(Key)); }
 
 	/** See FindOrAdd() and class documentation section on ByHash() functions */
-	FORCEINLINE ValueType& FindOrAddByHash(uint32 KeyHash, const KeyType&  Key) { return FindOrAddImpl(KeyHash,                    Key); }
-	FORCEINLINE ValueType& FindOrAddByHash(uint32 KeyHash,       KeyType&& Key) { return FindOrAddImpl(KeyHash, MoveTempIfPossible(Key)); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAddByHash(uint32 KeyHash, const KeyType&  Key) { return FindOrAddImpl(KeyHash,                    Key); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAddByHash(uint32 KeyHash,       KeyType&& Key) { return FindOrAddImpl(KeyHash, MoveTempIfPossible(Key)); }
 
 	/**
 	 * Find the value associated with a specified key, or if none exists, 
@@ -705,16 +705,16 @@ public:
 	 * @param Value The value to associate with the key.
 	 * @return A reference to the value associated with the specified key.
 	 */
-	FORCEINLINE ValueType& FindOrAdd(const KeyType&  Key, const ValueType&  Value) { return FindOrAddImpl(HashKey(Key),						Key,                    Value  ); }
-	FORCEINLINE ValueType& FindOrAdd(const KeyType&  Key, ValueType&&       Value) { return FindOrAddImpl(HashKey(Key),						Key, MoveTempIfPossible(Value) ); }
-	FORCEINLINE ValueType& FindOrAdd(      KeyType&& Key, const ValueType&  Value) { return FindOrAddImpl(HashKey(Key), MoveTempIfPossible(Key),                    Value  ); }
-	FORCEINLINE ValueType& FindOrAdd(      KeyType&& Key, ValueType&&       Value) { return FindOrAddImpl(HashKey(Key), MoveTempIfPossible(Key), MoveTempIfPossible(Value) ); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAdd(const KeyType&  Key, const ValueType&  Value) { return FindOrAddImpl(HashKey(Key),						Key,                    Value  ); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAdd(const KeyType&  Key, ValueType&&       Value) { return FindOrAddImpl(HashKey(Key),						Key, MoveTempIfPossible(Value) ); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAdd(      KeyType&& Key, const ValueType&  Value) { return FindOrAddImpl(HashKey(Key), MoveTempIfPossible(Key),                    Value  ); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAdd(      KeyType&& Key, ValueType&&       Value) { return FindOrAddImpl(HashKey(Key), MoveTempIfPossible(Key), MoveTempIfPossible(Value) ); }
 
 	/** See FindOrAdd() and class documentation section on ByHash() functions */
-	FORCEINLINE ValueType& FindOrAddByHash(uint32 KeyHash, const KeyType&  Key, const ValueType&  Value) { return FindOrAddImpl(KeyHash,                     Key,                    Value); }
-	FORCEINLINE ValueType& FindOrAddByHash(uint32 KeyHash, const KeyType&  Key,       ValueType&& Value) { return FindOrAddImpl(KeyHash,                     Key, MoveTempIfPossible(Value)); }
-	FORCEINLINE ValueType& FindOrAddByHash(uint32 KeyHash,       KeyType&& Key, const ValueType&  Value) { return FindOrAddImpl(KeyHash, MoveTempIfPossible(Key),                    Value); }
-	FORCEINLINE ValueType& FindOrAddByHash(uint32 KeyHash,       KeyType&& Key,       ValueType&& Value) { return FindOrAddImpl(KeyHash, MoveTempIfPossible(Key), MoveTempIfPossible(Value)); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAddByHash(uint32 KeyHash, const KeyType&  Key, const ValueType&  Value) { return FindOrAddImpl(KeyHash,                     Key,                    Value); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAddByHash(uint32 KeyHash, const KeyType&  Key,       ValueType&& Value) { return FindOrAddImpl(KeyHash,                     Key, MoveTempIfPossible(Value)); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAddByHash(uint32 KeyHash,       KeyType&& Key, const ValueType&  Value) { return FindOrAddImpl(KeyHash, MoveTempIfPossible(Key),                    Value); }
+	UE_FORCEINLINE_HINT ValueType& FindOrAddByHash(uint32 KeyHash,       KeyType&& Key,       ValueType&& Value) { return FindOrAddImpl(KeyHash, MoveTempIfPossible(Key), MoveTempIfPossible(Value)); }
 
 	/**
 	 * Find a reference to the value associated with a specified key.
@@ -797,14 +797,14 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	[[nodiscard]] FORCEINLINE bool Contains(KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyConstPointerType Key) const
 	{
 		return Pairs.Contains(Key);
 	}
 
 	/** See Contains() and class documentation section on ByHash() functions */
 	template<typename ComparableKey>
-	[[nodiscard]] FORCEINLINE bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool ContainsByHash(uint32 KeyHash, const ComparableKey& Key) const
 	{
 		return Pairs.ContainsByHash(KeyHash, Key);
 	}
@@ -873,56 +873,56 @@ protected:
 		typedef std::conditional_t<bConst, const typename ElementSetType::ElementType, typename ElementSetType::ElementType> PairType;
 
 	public:
-		[[nodiscard]] FORCEINLINE TBaseIterator(const PairItType& InElementIt)
+		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const PairItType& InElementIt)
 			: PairIt(InElementIt)
 		{
 		}
 
-		FORCEINLINE TBaseIterator& operator++()
+		UE_FORCEINLINE_HINT TBaseIterator& operator++()
 		{
 			++PairIt;
 			return *this;
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{ 
 			return !!PairIt; 
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] FORCEINLINE bool operator !() const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const
 		{
 			return !(bool)*this;
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const
 		{
 			return PairIt == Rhs.PairIt;
 		}
-		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const
 		{
 			return PairIt != Rhs.PairIt;
 		}
 
-		[[nodiscard]] FORCEINLINE ItKeyType& Key() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItKeyType& Key() const
 		{
 			return PairIt->Key;
 		}
-		[[nodiscard]] FORCEINLINE ItValueType& Value() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItValueType& Value() const
 		{
 			return PairIt->Value;
 		}
 
-		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
+		[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId GetId() const
 		{
 			return PairIt.GetId();
 		}
 
-		[[nodiscard]] FORCEINLINE PairType& operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT PairType& operator*() const
 		{
 			return *PairIt;
 		}
-		[[nodiscard]] FORCEINLINE PairType* operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT PairType* operator->() const
 		{
 			return &*PairIt;
 		}
@@ -942,46 +942,46 @@ protected:
 
 	public:
 		/** Initialization constructor. */
-		[[nodiscard]] FORCEINLINE TBaseKeyIterator(const SetItType& InSetIt)
+		[[nodiscard]] UE_FORCEINLINE_HINT TBaseKeyIterator(const SetItType& InSetIt)
 			: SetIt(InSetIt)
 		{
 		}
 
-		FORCEINLINE TBaseKeyIterator& operator++()
+		UE_FORCEINLINE_HINT TBaseKeyIterator& operator++()
 		{
 			++SetIt;
 			return *this;
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{
 			return !!SetIt; 
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] FORCEINLINE bool operator !() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const 
 		{
 			return !(bool)*this;
 		}
 
-		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
+		[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId GetId() const
 		{
 			return SetIt.GetId();
 		}
-		[[nodiscard]] FORCEINLINE ItKeyType& Key() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItKeyType& Key() const
 		{
 			return SetIt->Key;
 		}
-		[[nodiscard]] FORCEINLINE ItValueType& Value() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItValueType& Value() const
 		{
 			return SetIt->Value;
 		}
 
-		[[nodiscard]] FORCEINLINE decltype(auto) operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT decltype(auto) operator*() const
 		{
 			return SetIt.operator*();
 		}
-		[[nodiscard]] FORCEINLINE decltype(auto) operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT decltype(auto) operator->() const
 		{
 			return SetIt.operator->();
 		}
@@ -1052,7 +1052,7 @@ public:
 	class TConstIterator : public TBaseIterator<true>
 	{
 	public:
-		[[nodiscard]] FORCEINLINE TConstIterator(const TMapBase& InMap)
+		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator(const TMapBase& InMap)
 			: TBaseIterator<true>(InMap.Pairs.CreateConstIterator())
 		{
 		}
@@ -1071,7 +1071,7 @@ public:
 	public:
 		using KeyArgumentType = typename IteratorType::KeyArgumentType;
 
-		[[nodiscard]] FORCEINLINE TConstKeyIterator(const TMapBase& InMap, KeyArgumentType InKey)
+		[[nodiscard]] UE_FORCEINLINE_HINT TConstKeyIterator(const TMapBase& InMap, KeyArgumentType InKey)
 			: Super(IteratorType(InMap.Pairs, InKey))
 		{
 		}
@@ -1087,38 +1087,38 @@ public:
 	public:
 		using KeyArgumentType = typename IteratorType::KeyArgumentType;
 
-		[[nodiscard]] FORCEINLINE TKeyIterator(TMapBase& InMap, KeyArgumentType InKey)
+		[[nodiscard]] UE_FORCEINLINE_HINT TKeyIterator(TMapBase& InMap, KeyArgumentType InKey)
 			: Super(IteratorType(InMap.Pairs, InKey))
 		{
 		}
 
 		/** Removes the current key-value pair from the map. */
-		FORCEINLINE void RemoveCurrent()
+		UE_FORCEINLINE_HINT void RemoveCurrent()
 		{
 			TBaseKeyIterator<false>::SetIt.RemoveCurrent();
 		}
 	};
 
 	/** Creates an iterator over all the pairs in this map */
-	[[nodiscard]] FORCEINLINE TIterator CreateIterator()
+	[[nodiscard]] UE_FORCEINLINE_HINT TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
 
 	/** Creates a const iterator over all the pairs in this map */
-	[[nodiscard]] FORCEINLINE TConstIterator CreateConstIterator() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
 
 	/** Creates an iterator over the values associated with a specified key in a map */
-	[[nodiscard]] FORCEINLINE TKeyIterator CreateKeyIterator(typename TKeyIterator::KeyArgumentType InKey)
+	[[nodiscard]] UE_FORCEINLINE_HINT TKeyIterator CreateKeyIterator(typename TKeyIterator::KeyArgumentType InKey)
 	{
 		return TKeyIterator(*this, InKey);
 	}
 
 	/** Creates a const iterator over the values associated with a specified key in a map */
-	[[nodiscard]] FORCEINLINE TConstKeyIterator CreateConstKeyIterator(typename TConstKeyIterator::KeyArgumentType InKey) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TConstKeyIterator CreateConstKeyIterator(typename TConstKeyIterator::KeyArgumentType InKey) const
 	{
 		return TConstKeyIterator(*this, InKey);
 	}
@@ -1130,10 +1130,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] FORCEINLINE TRangedForIterator      begin() { return TRangedForIterator(Pairs.begin()); }
-	[[nodiscard]] FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(Pairs.begin()); }
-	[[nodiscard]] FORCEINLINE TRangedForIterator      end() { return TRangedForIterator(Pairs.end()); }
-	[[nodiscard]] FORCEINLINE TRangedForConstIterator end() const { return TRangedForConstIterator(Pairs.end()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator      begin() { return TRangedForIterator(Pairs.begin()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator begin() const { return TRangedForConstIterator(Pairs.begin()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator      end() { return TRangedForIterator(Pairs.end()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator end() const { return TRangedForConstIterator(Pairs.end()); }
 
 	// Maps are deliberately prevented from being hashed or compared, because this would hide potentially major performance problems behind default operations.
 	friend uint32 GetTypeHash(const TMapBase& Map) = delete;
@@ -1208,7 +1208,7 @@ public:
 	 * Invoked using "MyMapVar.KeySort( PREDICATE_CLASS() );"
 	 */
 	template<typename PREDICATE_CLASS>
-	FORCEINLINE void KeySort(const PREDICATE_CLASS& Predicate)
+	UE_FORCEINLINE_HINT void KeySort(const PREDICATE_CLASS& Predicate)
 	{
 		Super::Pairs.Sort(FKeyComparisonClass<PREDICATE_CLASS>(Predicate));
 	}
@@ -1218,7 +1218,7 @@ public:
 	 * Invoked using "MyMapVar.KeySort( PREDICATE_CLASS() );"
 	 */
 	template<typename PREDICATE_CLASS>
-	FORCEINLINE void KeyStableSort(const PREDICATE_CLASS& Predicate)
+	UE_FORCEINLINE_HINT void KeyStableSort(const PREDICATE_CLASS& Predicate)
 	{
 		Super::Pairs.StableSort(FKeyComparisonClass<PREDICATE_CLASS>(Predicate));
 	}
@@ -1228,7 +1228,7 @@ public:
 	 * Invoked using "MyMapVar.ValueSort( PREDICATE_CLASS() );"
 	 */
 	template<typename PREDICATE_CLASS>
-	FORCEINLINE void ValueSort(const PREDICATE_CLASS& Predicate)
+	UE_FORCEINLINE_HINT void ValueSort(const PREDICATE_CLASS& Predicate)
 	{
 		Super::Pairs.Sort(FValueComparisonClass<PREDICATE_CLASS>(Predicate));
 	}
@@ -1238,7 +1238,7 @@ public:
 	 * Invoked using "MyMapVar.ValueSort( PREDICATE_CLASS() );"
 	 */
 	template<typename PREDICATE_CLASS>
-	FORCEINLINE void ValueStableSort(const PREDICATE_CLASS& Predicate)
+	UE_FORCEINLINE_HINT void ValueStableSort(const PREDICATE_CLASS& Predicate)
 	{
 		Super::Pairs.StableSort(FValueComparisonClass<PREDICATE_CLASS>(Predicate));
 	}
@@ -1263,7 +1263,7 @@ private:
 
 	public:
 
-		[[nodiscard]] FORCEINLINE FKeyComparisonClass(const PREDICATE_CLASS& InPredicate)
+		[[nodiscard]] UE_FORCEINLINE_HINT FKeyComparisonClass(const PREDICATE_CLASS& InPredicate)
 			: Predicate(InPredicate)
 		{
 		}
@@ -1282,7 +1282,7 @@ private:
 
 	public:
 
-		[[nodiscard]] FORCEINLINE FValueComparisonClass(const PREDICATE_CLASS& InPredicate)
+		[[nodiscard]] UE_FORCEINLINE_HINT FValueComparisonClass(const PREDICATE_CLASS& InPredicate)
 			: Predicate(InPredicate)
 		{
 		}
@@ -1478,11 +1478,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] FORCEINLINE ValueType& operator[](KeyConstPointerType Key)
+	[[nodiscard]] UE_FORCEINLINE_HINT ValueType& operator[](KeyConstPointerType Key)
 	{
 		return this->FindChecked(Key);
 	}
-	[[nodiscard]] FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType& operator[](KeyConstPointerType Key) const
 	{
 		return this->FindChecked(Key);
 	}
@@ -1662,10 +1662,10 @@ public:
 	 * @param InValue The value to associate.
 	 * @return A reference to the value as stored in the map; the reference is only valid until the next change to any key in the map.
 	 */
-	FORCEINLINE ValueType& AddUnique(const KeyType&  InKey, const ValueType&  InValue) { return EmplaceUnique(InKey, InValue); }
-	FORCEINLINE ValueType& AddUnique(const KeyType&  InKey, ValueType&& InValue) { return EmplaceUnique(InKey, MoveTempIfPossible(InValue)); }
-	FORCEINLINE ValueType& AddUnique(KeyType&& InKey, const ValueType&  InValue) { return EmplaceUnique(MoveTempIfPossible(InKey), InValue); }
-	FORCEINLINE ValueType& AddUnique(KeyType&& InKey, ValueType&& InValue) { return EmplaceUnique(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue)); }
+	UE_FORCEINLINE_HINT ValueType& AddUnique(const KeyType&  InKey, const ValueType&  InValue) { return EmplaceUnique(InKey, InValue); }
+	UE_FORCEINLINE_HINT ValueType& AddUnique(const KeyType&  InKey, ValueType&& InValue) { return EmplaceUnique(InKey, MoveTempIfPossible(InValue)); }
+	UE_FORCEINLINE_HINT ValueType& AddUnique(KeyType&& InKey, const ValueType&  InValue) { return EmplaceUnique(MoveTempIfPossible(InKey), InValue); }
+	UE_FORCEINLINE_HINT ValueType& AddUnique(KeyType&& InKey, ValueType&& InValue) { return EmplaceUnique(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue)); }
 
 	/**
 	 * Add a key-value association to the map.
@@ -1696,7 +1696,7 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	FORCEINLINE int32 Remove(KeyConstPointerType InKey)
+	UE_FORCEINLINE_HINT int32 Remove(KeyConstPointerType InKey)
 	{
 		return Super::Remove(InKey);
 	}
@@ -1758,7 +1758,7 @@ public:
 	 * @return If the map contains a matching association, a pointer to the value in the map is returned.  Otherwise nullptr is returned.
 	 *			The pointer is only valid as long as the map isn't changed.
 	 */
-	[[nodiscard]] FORCEINLINE const ValueType* FindPair(KeyInitType Key, ValueInitType Value) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* FindPair(KeyInitType Key, ValueInitType Value) const
 	{
 		return const_cast<TMultiMap*>(this)->FindPair(Key, Value);
 	}
@@ -1799,7 +1799,7 @@ public:
 	}
 
 	// Since we implement an overloaded Num() function in TMultiMap, we need to reimplement TMapBase::Num to make it visible.
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Super::Num();
 	}
@@ -2160,7 +2160,7 @@ struct TMapPrivateFriend
 	}
 
 	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-	FORCEINLINE static void SerializeStructured(FStructuredArchive::FSlot Slot, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
+	UE_FORCEINLINE_HINT static void SerializeStructured(FStructuredArchive::FSlot Slot, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
 	{
 		/*
 		if (Slot.GetUnderlyingArchive().IsTextFormat())
@@ -2207,14 +2207,14 @@ struct TMapPrivateFriend
 
 /** Serializer. */
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-FORCEINLINE FArchive& operator<<(FArchive& Ar, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& Map)
+UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& Map)
 {
 	return TMapPrivateFriend::Serialize(Ar, Map);
 }
 
 /** Structured archive serializer. */
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-FORCEINLINE void operator<<(FStructuredArchive::FSlot Slot, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
+UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TMapBase<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
 {
 	TMapPrivateFriend::SerializeStructured(Slot, InMap);
 }

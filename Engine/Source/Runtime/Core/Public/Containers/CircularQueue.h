@@ -168,7 +168,7 @@ public:
 	 * @return true if the queue is empty, false otherwise.
 	 * @see Empty, IsFull
 	 */
-	FORCEINLINE bool IsEmpty() const
+	UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return (Head.Load() == Tail.Load());
 	}

@@ -10,7 +10,7 @@ struct TObjectPtrLinkedListBuilderNextLink
 {
 	using ElementType = InElementType;
 
-	[[nodiscard]] FORCEINLINE static auto GetNextPtr(ElementType& Element)
+	[[nodiscard]] UE_FORCEINLINE_HINT static auto GetNextPtr(ElementType& Element)
 	{
 		return &(Element.Next);
 	}
@@ -31,7 +31,7 @@ public:
 	UE_NONCOPYABLE(TObjectPtrLinkedListBuilder);
 
 private:
-	FORCEINLINE void WriteEndPtr(InElementType* NewValue)
+	UE_FORCEINLINE_HINT void WriteEndPtr(InElementType* NewValue)
 	{
 		// Do not overwrite the same value to avoid dirtying the cache and
 		// also prevent TSAN from thinking we are messing around with existing data.
@@ -60,26 +60,26 @@ public:
 
 	// Move builder back to start and prepare for overwriting
 	// It only changes state of builder, use NullTerminate() to mark list as empty!
-	FORCEINLINE void Restart()
+	UE_FORCEINLINE_HINT void Restart()
 	{
 		EndPtr = StartPtr;
 	}
 
 	// Append element, don't touch next link
-	FORCEINLINE void AppendNoTerminate(ElementType& Element)
+	UE_FORCEINLINE_HINT void AppendNoTerminate(ElementType& Element)
 	{
 		WriteEndPtr(&Element);
 		EndPtr = LinkAccessor::GetNextPtr(Element);
 	}
 
 	// Append element and mark it as last
-	FORCEINLINE void AppendTerminated(ElementType& Element)
+	UE_FORCEINLINE_HINT void AppendTerminated(ElementType& Element)
 	{
 		AppendNoTerminate(Element);
 		NullTerminate();
 	}
 
-	FORCEINLINE void Remove(ElementType& Element)
+	UE_FORCEINLINE_HINT void Remove(ElementType& Element)
 	{
 		TObjectPtr<ElementType>* PrevIt = StartPtr;
 		for (TObjectPtr<ElementType> It = *StartPtr; It; It = GetNext(*It))
@@ -97,12 +97,12 @@ public:
 	}
 
 	// Mark end of the list
-	FORCEINLINE void NullTerminate()
+	UE_FORCEINLINE_HINT void NullTerminate()
 	{
 		WriteEndPtr(nullptr);
 	}
 
-	FORCEINLINE void MoveToEnd()
+	UE_FORCEINLINE_HINT void MoveToEnd()
 	{
 		for (TObjectPtr<ElementType> It = *StartPtr; It; It = GetNext(*It))
 		{
@@ -110,7 +110,7 @@ public:
 		}
 	}
 
-	FORCEINLINE bool MoveToNext()
+	UE_FORCEINLINE_HINT bool MoveToNext()
 	{
 		if (*EndPtr)
 		{
@@ -121,23 +121,23 @@ public:
 		return false;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetNext(ElementType& Element) const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetNext(ElementType& Element) const
 	{
 		return GetNextRef(Element);
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetListStart() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetListStart() const
 	{
 		return *StartPtr;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetListEnd() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetListEnd() const
 	{
 		return *EndPtr;
 	}
 
 private:
-	[[nodiscard]] FORCEINLINE TObjectPtr<ElementType>& GetNextRef(ElementType& Element) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TObjectPtr<ElementType>& GetNextRef(ElementType& Element) const
 	{
 		return *LinkAccessor::GetNextPtr(Element);
 	}

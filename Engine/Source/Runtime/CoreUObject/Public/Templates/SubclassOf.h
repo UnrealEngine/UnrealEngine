@@ -43,7 +43,7 @@ public:
 	~TSubclassOf() = default;
 
 	/** Constructor that takes a UClass*. */
-	[[nodiscard]] FORCEINLINE TSubclassOf(UClass* From)
+	[[nodiscard]] UE_FORCEINLINE_HINT TSubclassOf(UClass* From)
 		: Class(From)
 	{
 	}
@@ -56,7 +56,7 @@ public:
 			std::is_convertible_v<U, UClass*>
 		)
 	>
-	[[nodiscard]] FORCEINLINE TSubclassOf(U&& From)
+	[[nodiscard]] UE_FORCEINLINE_HINT TSubclassOf(U&& From)
 		: Class(From)
 	{
 	}
@@ -116,19 +116,19 @@ public:
 	}
 
 	/** Dereference back into a UClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE UClass* Get() const
+	[[nodiscard]] UE_FORCEINLINE_HINT UClass* Get() const
 	{
 		return **this;
 	}
 
 	/** Dereference back into a UClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE UClass* operator->() const
+	[[nodiscard]] UE_FORCEINLINE_HINT UClass* operator->() const
 	{
 		return **this;
 	}
 
 	/** Implicit conversion to UClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE operator UClass*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT operator UClass*() const
 	{
 		return **this;
 	}
@@ -149,12 +149,12 @@ public:
 		return (T*)Result;
 	}
 
-	FORCEINLINE void Serialize(FArchive& Ar)
+	UE_FORCEINLINE_HINT void Serialize(FArchive& Ar)
 	{
 		Ar << Class;
 	}
 
-	FORCEINLINE void Serialize(FStructuredArchiveSlot& Slot)
+	UE_FORCEINLINE_HINT void Serialize(FStructuredArchiveSlot& Slot)
 	{
 		Slot << Class;
 	}

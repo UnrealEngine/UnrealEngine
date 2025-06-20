@@ -212,7 +212,7 @@ template <typename T>
 
 // Use this when inside type that has GetTypeHash() (no in-parameters) implemented. It makes GetTypeHash dispatch in global namespace
 template <typename T>
-[[nodiscard]] FORCEINLINE uint32 GetTypeHashHelper(const T& V) { return static_cast<uint32>(GetTypeHash(V)); }
+[[nodiscard]] UE_FORCEINLINE_HINT uint32 GetTypeHashHelper(const T& V) { return static_cast<uint32>(GetTypeHash(V)); }
 
 // Use this when in a scope that has AppendHash to dispatch AppendHash using unqualified lookup.
 template <typename BuilderType, typename ArgType>

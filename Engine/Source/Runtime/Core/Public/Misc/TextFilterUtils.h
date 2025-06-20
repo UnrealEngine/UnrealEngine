@@ -75,19 +75,19 @@ public:
 	CORE_API bool CompareNumeric(const FTextFilterString& InOther, const ETextFilterComparisonOperation InComparisonOperation) const;
 
 	/** Get the internal uppercase string of this filter string */
-	FORCEINLINE const FString& AsString() const
+	UE_FORCEINLINE_HINT const FString& AsString() const
 	{
 		return InternalString;
 	}
 
 	/** Get the internal uppercase string of this filter string as an FName */
-	FORCEINLINE FName AsName() const
+	UE_FORCEINLINE_HINT FName AsName() const
 	{
 		return FName(*InternalString);
 	}
 
 	/** Is the internal string empty? */
-	FORCEINLINE bool IsEmpty() const
+	UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return InternalString.IsEmpty();
 	}
@@ -169,7 +169,7 @@ namespace TextFilterUtils
 			Init(NameEntry, NumberInternal);
 		}
 
-		FORCEINLINE void Init(const FName& Name)
+		UE_FORCEINLINE_HINT void Init(const FName& Name)
 		{
 			Init(Name.GetDisplayNameEntry(), Name.GetNumber());
 		}
@@ -207,7 +207,7 @@ namespace TextFilterUtils
 			}
 		}
 
-		FORCEINLINE bool IsWide() const
+		UE_FORCEINLINE_HINT bool IsWide() const
 		{
 			return bIsWide;
 		}
@@ -224,7 +224,7 @@ namespace TextFilterUtils
 			return WideName;
 		}
 
-		FORCEINLINE int32 GetMaxBufferLength()
+		UE_FORCEINLINE_HINT int32 GetMaxBufferLength()
 		{
 			return NAME_WITH_NUMBER_SIZE;
 		}

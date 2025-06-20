@@ -140,22 +140,22 @@ PGO_LINK_ENABLE_WARNINGS
 		return Bit;
 	}
 
-	FORCEINLINE_DEBUGGABLE void Serialize( void* Dest, int64 LengthBytes )
+	UE_FORCEINLINE_HINT void Serialize( void* Dest, int64 LengthBytes )
 	{
 		SerializeBits( Dest, LengthBytes*8 );
 	}
 
-	FORCEINLINE_DEBUGGABLE uint8* GetData()
+	UE_FORCEINLINE_HINT uint8* GetData()
 	{
 		return Buffer.GetData();
 	}
 
-	FORCEINLINE_DEBUGGABLE const uint8* GetData() const
+	UE_FORCEINLINE_HINT const uint8* GetData() const
 	{
 		return Buffer.GetData();
 	}
 
-	FORCEINLINE_DEBUGGABLE const TArray<uint8>& GetBuffer() const
+	UE_FORCEINLINE_HINT const TArray<uint8>& GetBuffer() const
 	{
 		return Buffer;
 	}
@@ -166,27 +166,27 @@ PGO_LINK_ENABLE_WARNINGS
 		return &Buffer[(int32)(Pos >> 3)];
 	}
 
-	FORCEINLINE_DEBUGGABLE int64 GetBytesLeft() const
+	UE_FORCEINLINE_HINT int64 GetBytesLeft() const
 	{
 		return ((Num - Pos) + 7) >> 3;
 	}
-	FORCEINLINE_DEBUGGABLE int64 GetBitsLeft() const
+	UE_FORCEINLINE_HINT int64 GetBitsLeft() const
 	{
 		return (Num - Pos);
 	}
-	FORCEINLINE_DEBUGGABLE bool AtEnd()
+	UE_FORCEINLINE_HINT bool AtEnd()
 	{
 		return IsError() || Pos>=Num;
 	}
-	FORCEINLINE_DEBUGGABLE int64 GetNumBytes() const
+	UE_FORCEINLINE_HINT int64 GetNumBytes() const
 	{
 		return (Num+7)>>3;
 	}
-	FORCEINLINE_DEBUGGABLE int64 GetNumBits() const
+	UE_FORCEINLINE_HINT int64 GetNumBits() const
 	{
 		return Num;
 	}
-	FORCEINLINE_DEBUGGABLE int64 GetPosBits() const
+	UE_FORCEINLINE_HINT int64 GetPosBits() const
 	{
 		return Pos;
 	}
@@ -243,7 +243,7 @@ protected:
 
 private:
 
-	FORCEINLINE uint8 Shift(uint8 Cnt)
+	UE_FORCEINLINE_HINT uint8 Shift(uint8 Cnt)
 	{
 		return (uint8)(1<<Cnt);
 	}
@@ -266,12 +266,12 @@ public:
 		: Pos(Reader.Pos)
 	{ }
 
-	FORCEINLINE_DEBUGGABLE int64 GetPos() const
+	UE_FORCEINLINE_HINT int64 GetPos() const
 	{
 		return Pos;
 	}
 
-	FORCEINLINE_DEBUGGABLE void Pop( FBitReader& Reader )
+	UE_FORCEINLINE_HINT void Pop( FBitReader& Reader )
 	{
 		Reader.Pos = Pos;
 	}

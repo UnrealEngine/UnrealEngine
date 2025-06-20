@@ -23,32 +23,32 @@ public:
 	TGenericPlatformSharedMutex() = default;
 	~TGenericPlatformSharedMutex() = default;
 
-	FORCEINLINE bool TryLock()
+	UE_FORCEINLINE_HINT bool TryLock()
 	{
 		return Mutex.TryLock();
 	}
 
-	FORCEINLINE void Lock()
+	UE_FORCEINLINE_HINT void Lock()
 	{
 		Mutex.Lock();
 	}
 
-	FORCEINLINE void Unlock()
+	UE_FORCEINLINE_HINT void Unlock()
 	{
 		Mutex.Unlock();
 	}
 
-	FORCEINLINE bool TryLockShared()
+	UE_FORCEINLINE_HINT bool TryLockShared()
 	{
 		return Mutex.TryLock();
 	}
 
-	FORCEINLINE void LockShared()
+	UE_FORCEINLINE_HINT void LockShared()
 	{
 		Mutex.Lock();
 	}
 
-	FORCEINLINE void UnlockShared()
+	UE_FORCEINLINE_HINT void UnlockShared()
 	{
 		Mutex.Unlock();
 	}

@@ -36,7 +36,7 @@ class FFileManagerGeneric
 	: public IFileManager
 {
 	// instead of caching the LowLevel, we call the singleton each time to never be incorrect
-	FORCEINLINE IPlatformFile& GetLowLevel() const
+	UE_FORCEINLINE_HINT IPlatformFile& GetLowLevel() const
 	{
 		return FPlatformFileManager::Get().GetPlatformFile();
 	}

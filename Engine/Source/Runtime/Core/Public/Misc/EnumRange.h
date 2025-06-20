@@ -104,7 +104,7 @@ namespace NEnumRangePrivate
 	{
 		using IntType = std::underlying_type_t<EnumType>;
 
-		FORCEINLINE explicit TEnumContiguousIterator(IntType InValue)
+		UE_FORCEINLINE_HINT explicit TEnumContiguousIterator(IntType InValue)
 			: Value(InValue)
 		{
 		}
@@ -115,7 +115,7 @@ namespace NEnumRangePrivate
 			return *this;
 		}
 
-		FORCEINLINE EnumType operator*() const
+		UE_FORCEINLINE_HINT EnumType operator*() const
 		{
 			return (EnumType)Value;
 		}
@@ -123,7 +123,7 @@ namespace NEnumRangePrivate
 	private:
 		IntType Value;
 
-		FORCEINLINE friend bool operator!=(const TEnumContiguousIterator& Lhs, const TEnumContiguousIterator& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator!=(const TEnumContiguousIterator& Lhs, const TEnumContiguousIterator& Rhs)
 		{
 			return Lhs.Value != Rhs.Value;
 		}
@@ -132,7 +132,7 @@ namespace NEnumRangePrivate
 	template <typename EnumType>
 	struct TEnumValueArrayIterator
 	{
-		FORCEINLINE explicit TEnumValueArrayIterator(const EnumType* InPtr)
+		UE_FORCEINLINE_HINT explicit TEnumValueArrayIterator(const EnumType* InPtr)
 			: Ptr(InPtr)
 		{
 		}
@@ -143,7 +143,7 @@ namespace NEnumRangePrivate
 			return *this;
 		}
 
-		FORCEINLINE EnumType operator*() const
+		UE_FORCEINLINE_HINT EnumType operator*() const
 		{
 			return *Ptr;
 		}
@@ -151,7 +151,7 @@ namespace NEnumRangePrivate
 	private:
 		const EnumType* Ptr;
 
-		FORCEINLINE friend bool operator!=(const TEnumValueArrayIterator& Lhs, const TEnumValueArrayIterator& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator!=(const TEnumValueArrayIterator& Lhs, const TEnumValueArrayIterator& Rhs)
 		{
 			return Lhs.Ptr != Rhs.Ptr;
 		}
@@ -194,9 +194,9 @@ namespace NEnumRangePrivate
 	template <typename EnumType>
 	struct TEnumRange_Impl<EnumType, 1>
 	{
-		FORCEINLINE explicit TEnumRange_Impl() = default;
+		UE_FORCEINLINE_HINT explicit TEnumRange_Impl() = default;
 
-		FORCEINLINE explicit TEnumRange_Impl(const EnumType InFirstValue, const EnumType InLastValue) = delete;
+		UE_FORCEINLINE_HINT explicit TEnumRange_Impl(const EnumType InFirstValue, const EnumType InLastValue) = delete;
 
 		TEnumValueArrayIterator<EnumType> begin() const { return TEnumValueArrayIterator<EnumType>(TEnumRangeTraits<EnumType>::template GetPointer<void>(false)); }
 		TEnumValueArrayIterator<EnumType> end  () const { return TEnumValueArrayIterator<EnumType>(TEnumRangeTraits<EnumType>::template GetPointer<void>(true )); }
@@ -210,7 +210,7 @@ namespace UE::EnumFlags::Private
 	{
 		using IntType = std::underlying_type_t<EnumType>;
 
-		FORCEINLINE explicit TIterator(EnumType InFlags)
+		UE_FORCEINLINE_HINT explicit TIterator(EnumType InFlags)
 			: Flags(IntType(InFlags))
 		{
 		}
@@ -231,7 +231,7 @@ namespace UE::EnumFlags::Private
 	private:
 		IntType Flags;
 
-		FORCEINLINE friend bool operator!=(const TIterator& Lhs, const TIterator& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator!=(const TIterator& Lhs, const TIterator& Rhs)
 		{
 			return Lhs.Flags != Rhs.Flags;
 		}

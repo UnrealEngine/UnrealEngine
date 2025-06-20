@@ -167,12 +167,12 @@ public:
 	{
 		bSuppressEventTag = bInSuppressEventTag;
 	}
-	FORCEINLINE bool GetSuppressEventTag() const	{	return bSuppressEventTag;	}
+	UE_FORCEINLINE_HINT bool GetSuppressEventTag() const	{	return bSuppressEventTag;	}
 	void SetAutoEmitLineTerminator(bool bInAutoEmitLineTerminator)
 	{
 		bAutoEmitLineTerminator = bInAutoEmitLineTerminator;
 	}
-	FORCEINLINE bool GetAutoEmitLineTerminator() const	{	return bAutoEmitLineTerminator;	}
+	UE_FORCEINLINE_HINT bool GetAutoEmitLineTerminator() const	{	return bAutoEmitLineTerminator;	}
 
 	/** 
 	 * Dumps the contents of this output device's buffer to an archive (supported by output device that have a memory buffer) 

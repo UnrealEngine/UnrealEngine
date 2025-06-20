@@ -442,13 +442,13 @@ struct TStaticDeprecateExpression
 struct FPlatformUserId
 {
 	/** Sees if this is a valid user */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return InternalId != INDEX_NONE;
 	}
 
 	/** Returns the internal id for debugging/etc */
-	FORCEINLINE int32 GetInternalId() const
+	UE_FORCEINLINE_HINT int32 GetInternalId() const
 	{
 		return InternalId;
 	}
@@ -461,24 +461,24 @@ struct FPlatformUserId
 		return IdToReturn;
 	}
 
-	FORCEINLINE bool operator==(const FPlatformUserId& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FPlatformUserId& Other) const
 	{
 		return InternalId == Other.InternalId;
 	}
 
-	FORCEINLINE bool operator!=(const FPlatformUserId& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const FPlatformUserId& Other) const
 	{
 		return InternalId != Other.InternalId;
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FPlatformUserId& UserId)
+	UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const FPlatformUserId& UserId)
 	{
 		return UserId.InternalId;
 	}
 
 	// This should be deprecated when the online code uniformly handles FPlatformUserId */
 	// UE_DEPRECATED(5.x, "Implicit conversion to user index is deprecated, use FPlatformMisc::GetUserIndexForPlatformUser")
-	FORCEINLINE constexpr operator int32() const { return InternalId; }
+	UE_FORCEINLINE_HINT constexpr operator int32() const { return InternalId; }
 
 private:
 	/** Raw id, will be allocated by application layer */
@@ -503,48 +503,48 @@ struct FInputDeviceId
 		return IdToReturn;
 	}
 	
-	FORCEINLINE int32 GetId() const
+	UE_FORCEINLINE_HINT int32 GetId() const
 	{
 		return InternalId;
 	}
 
 	/** Sees if this is a valid input device */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return InternalId >= 0;
 	}
 
-	FORCEINLINE bool operator==(const FInputDeviceId& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FInputDeviceId& Other) const
 	{
 		return InternalId == Other.InternalId;
 	}
 
-	FORCEINLINE bool operator!=(const FInputDeviceId& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const FInputDeviceId& Other) const
 	{
 		return InternalId != Other.InternalId;
 	}
 	
-	FORCEINLINE bool operator<(const FInputDeviceId& Other) const
+	UE_FORCEINLINE_HINT bool operator<(const FInputDeviceId& Other) const
 	{
 		return InternalId < Other.InternalId;
 	}
 
-	FORCEINLINE bool operator<=(const FInputDeviceId& Other) const
+	UE_FORCEINLINE_HINT bool operator<=(const FInputDeviceId& Other) const
 	{
 		return InternalId <= Other.InternalId;
 	}
 
-	FORCEINLINE bool operator>(const FInputDeviceId& Other) const
+	UE_FORCEINLINE_HINT bool operator>(const FInputDeviceId& Other) const
 	{
 		return InternalId > Other.InternalId;
 	}
 
-	FORCEINLINE bool operator>=(const FInputDeviceId& Other) const
+	UE_FORCEINLINE_HINT bool operator>=(const FInputDeviceId& Other) const
 	{
 		return InternalId >= Other.InternalId;
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FInputDeviceId& InputId)
+	UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const FInputDeviceId& InputId)
 	{
 		return InputId.InternalId;
 	}

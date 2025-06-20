@@ -80,32 +80,32 @@ public:
 		}
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsValidIndex(SizeType Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(SizeType Index) const
 	{
 		return (Index >= 0) && (Index < NumElements);
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return NumElements == 0;
 	}
 
-	[[nodiscard]] FORCEINLINE SizeType Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Num() const
 	{
 		return NumElements;
 	}
 
-	[[nodiscard]] FORCEINLINE SizeType GetStride() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType GetStride() const
 	{
 		return BytesBetweenElements;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& GetUnsafe(SizeType Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& GetUnsafe(SizeType Index) const
 	{
 		return *GetElementPtrUnsafe(Index);
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& operator[](SizeType Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator[](SizeType Index) const
 	{
 		return *GetElementPtr(Index);
 	}
@@ -115,13 +115,13 @@ public:
 		const TStridedView* Owner;
 		SizeType Index;
 
-		FORCEINLINE FIterator& operator++()
+		UE_FORCEINLINE_HINT FIterator& operator++()
 		{
 			++Index;
 			return *this;
 		}
 
-		FORCEINLINE ElementType& operator*()
+		UE_FORCEINLINE_HINT ElementType& operator*()
 		{
 			return *Owner->GetElementPtrUnsafe(Index);
 		}
@@ -132,7 +132,7 @@ public:
 				&& Index == Other.Index;
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator!=(const FIterator& Other) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const FIterator& Other) const
 		{
 			return !(*this == Other);
 		}
@@ -140,12 +140,12 @@ public:
 
 	/** Ranged iteration support. DO NOT USE DIRECTLY. */
 
-	[[nodiscard]] FORCEINLINE FIterator begin() const { return FIterator{ this, 0 }; }
-	[[nodiscard]] FORCEINLINE FIterator end() const { return FIterator{ this, Num() }; }
+	[[nodiscard]] UE_FORCEINLINE_HINT FIterator begin() const { return FIterator{ this, 0 }; }
+	[[nodiscard]] UE_FORCEINLINE_HINT FIterator end() const { return FIterator{ this, Num() }; }
 
 private:
 
-	FORCEINLINE void RangeCheck(SizeType Index) const
+	UE_FORCEINLINE_HINT void RangeCheck(SizeType Index) const
 	{
 		checkf((Index >= 0) & (Index < NumElements), TEXT("Array index out of bounds: %" INT64_FMT " from an array of size %" INT64_FMT), int64(Index), int64(NumElements))
 	}

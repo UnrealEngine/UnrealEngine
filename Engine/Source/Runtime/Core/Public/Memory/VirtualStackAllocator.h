@@ -78,7 +78,7 @@ public:
     CORE_API FVirtualStackAllocator(size_t RequestedStackSize, EVirtualStackAllocatorDecommitMode Mode);
     CORE_API ~FVirtualStackAllocator();
 
-	FORCEINLINE FScopedStackAllocatorBookmark CreateScopedBookmark()
+	UE_FORCEINLINE_HINT FScopedStackAllocatorBookmark CreateScopedBookmark()
     {
         // Note that this depends on mandatory Return Value Optimization to ensure the memory is only freed once
         return FScopedStackAllocatorBookmark(NextAllocationStart, this);

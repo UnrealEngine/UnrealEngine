@@ -95,7 +95,7 @@ public:
 	}
 
 	/** Returns the number of Filters in the collection */
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return ChildFilters.Num();
 	}

@@ -712,7 +712,7 @@ struct FAutomationExpectedMessage
 
 };
 
-FORCEINLINE uint32 GetTypeHash(const FAutomationExpectedMessage& Object)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const FAutomationExpectedMessage& Object)
 {
 	return GetTypeHash(Object.MessagePatternString);
 }

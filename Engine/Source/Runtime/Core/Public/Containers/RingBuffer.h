@@ -71,18 +71,18 @@ public:
 		return Tmp -= Offset;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator*() const
 	{
 		return Container[Index];
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* operator->() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* operator->() const
 	{
 		return &Container[Index];
 	}
 
 	/** conversion to "bool" returning true if the iterator has not reached the last element. */
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return Container.IsValidIndex(Index);
 	}
@@ -112,8 +112,8 @@ public:
 		--Index;
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator==(const TRingBufferIterator& Rhs) const { return &Container == &Rhs.Container && Index == Rhs.Index; }
-	[[nodiscard]] FORCEINLINE bool operator!=(const TRingBufferIterator& Rhs) const { return &Container != &Rhs.Container || Index != Rhs.Index; }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TRingBufferIterator& Rhs) const { return &Container == &Rhs.Container && Index == Rhs.Index; }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TRingBufferIterator& Rhs) const { return &Container != &Rhs.Container || Index != Rhs.Index; }
 
 private:
 
@@ -976,7 +976,7 @@ private:
 	}
 
 	/** Return a pointer to the underlying storage of the RingBuffer */
-	[[nodiscard]] FORCEINLINE const ElementType* GetStorage() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* GetStorage() const
 	{
 		return const_cast<TRingBuffer*>(this)->GetStorage();
 	}

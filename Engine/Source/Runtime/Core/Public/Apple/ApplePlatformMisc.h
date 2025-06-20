@@ -65,7 +65,7 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 	static bool IsDebuggerPresent();
 #endif
 
-	FORCEINLINE static void MemoryBarrier()
+	UE_FORCEINLINE_HINT static void MemoryBarrier()
 	{
 		__sync_synchronize();
 	}

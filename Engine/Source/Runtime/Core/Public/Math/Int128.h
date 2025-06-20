@@ -63,7 +63,7 @@ public:
 	}
 
 	/** Sets this number to 0. */
-	FORCEINLINE void Zero()
+	UE_FORCEINLINE_HINT void Zero()
 	{
 		Hi = Lo = 0;
 	}
@@ -76,10 +76,10 @@ public:
 	}
 
 	/** Default constructors. */
-    [[nodiscard]] FORCEINLINE FUInt128(const FUInt128&) = default;
-    [[nodiscard]] FORCEINLINE FUInt128(FUInt128&&) = default;
-    FORCEINLINE FUInt128& operator=(FUInt128 const&) = default;
-    FORCEINLINE FUInt128& operator=(FUInt128&&) = default;
+    [[nodiscard]] UE_FORCEINLINE_HINT FUInt128(const FUInt128&) = default;
+    [[nodiscard]] UE_FORCEINLINE_HINT FUInt128(FUInt128&&) = default;
+    UE_FORCEINLINE_HINT FUInt128& operator=(FUInt128 const&) = default;
+    UE_FORCEINLINE_HINT FUInt128& operator=(FUInt128&&) = default;
 
 	/** Default constructor. Initializes the number to zero. */
 	[[nodiscard]] inline FUInt128()
@@ -146,7 +146,7 @@ public:
 	}
 
 	/** this == Other */
-	[[nodiscard]] FORCEINLINE bool IsEqual(const FUInt128& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEqual(const FUInt128& Other) const
 	{
 		return (Hi == Other.Hi) && (Lo == Other.Lo);
 	}
@@ -209,37 +209,37 @@ public:
 	/**
 	 * Comparison operators
 	 */
-	[[nodiscard]] FORCEINLINE bool operator>(const FUInt128& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator>(const FUInt128& Other) const
 	{
 		return IsGreater(Other);
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator>=(const FUInt128& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator>=(const FUInt128& Other) const
 	{
 		return IsGreaterOrEqual(Other);
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator==(const FUInt128& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const FUInt128& Other) const
 	{
 		return IsEqual(Other);
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator<(const FUInt128& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator<(const FUInt128& Other) const
 	{
 		return IsLess(Other);
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator<=(const FUInt128& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator<=(const FUInt128& Other) const
 	{
 		return IsLessOrEqual(Other);
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsZero() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsZero() const
 	{
 		return !(Hi | Lo);
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsGreaterThanZero() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsGreaterThanZero() const
 	{
 		return !IsZero();
 	}

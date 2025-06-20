@@ -20,7 +20,7 @@ private:
 	using VectorType = UE::Math::TVector<TScalar>;
 
 public:
-	FORCEINLINE static TScalar GetTileSize()
+	UE_FORCEINLINE_HINT static TScalar GetTileSize()
 	{
 		return static_cast<TScalar>(UE_LWC_RENDER_TILE_SIZE);
 	}

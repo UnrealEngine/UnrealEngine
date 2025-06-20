@@ -44,7 +44,7 @@ struct FAndroidTLS : public FGenericPlatformTLS
 	 * @param SlotIndex the TLS index to store it in
 	 * @param Value the value to store in the slot
 	 */
-	static FORCEINLINE void SetTlsValue(uint32 SlotIndex,void* Value)
+	static UE_FORCEINLINE_HINT void SetTlsValue(uint32 SlotIndex,void* Value)
 	{
 		pthread_setspecific((pthread_key_t)SlotIndex, Value);
 	}
@@ -54,7 +54,7 @@ struct FAndroidTLS : public FGenericPlatformTLS
 	 *
 	 * @return the value stored in the slot
 	 */
-	static FORCEINLINE void* GetTlsValue(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT void* GetTlsValue(uint32 SlotIndex)
 	{
 		return pthread_getspecific((pthread_key_t)SlotIndex);
 	}
@@ -64,7 +64,7 @@ struct FAndroidTLS : public FGenericPlatformTLS
 	 *
 	 * @param SlotIndex the TLS index to store it in
 	 */
-	static FORCEINLINE void FreeTlsSlot(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT void FreeTlsSlot(uint32 SlotIndex)
 	{
 		pthread_key_delete((pthread_key_t)SlotIndex);
 	}

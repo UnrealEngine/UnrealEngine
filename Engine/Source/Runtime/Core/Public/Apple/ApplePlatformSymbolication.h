@@ -46,7 +46,7 @@ struct FApplePlatformSymbolDatabaseKeyFuncs
 	/**
 	 * @return The key used to index the given element.
 	 */
-	static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+	static UE_FORCEINLINE_HINT KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element.GenericDB->Signature;
 	}
@@ -54,13 +54,13 @@ struct FApplePlatformSymbolDatabaseKeyFuncs
 	/**
 	 * @return True if the keys match.
 	 */
-	static FORCEINLINE bool Matches(KeyInitType A,KeyInitType B)
+	static UE_FORCEINLINE_HINT bool Matches(KeyInitType A,KeyInitType B)
 	{
 		return A == B;
 	}
 
 	/** Calculates a hash index for a key. */
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}

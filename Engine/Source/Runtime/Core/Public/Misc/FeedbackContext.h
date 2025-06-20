@@ -44,7 +44,7 @@ public:
 	virtual bool ReceivedUserCancel() { return false; }
 	
 	/** Public const access to the current state of the scope stack */
-	FORCEINLINE const FSlowTaskStack& GetScopeStack() const
+	UE_FORCEINLINE_HINT const FSlowTaskStack& GetScopeStack() const
 	{
 		return ScopeStack;
 	}

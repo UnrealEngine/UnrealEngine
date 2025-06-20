@@ -155,7 +155,7 @@ protected:
 	// Variables.
 public:
 
-	FORCEINLINE static ELinkerType::Type StaticType()
+	UE_FORCEINLINE_HINT static ELinkerType::Type StaticType()
 	{
 		return ELinkerType::Load;
 	}
@@ -176,7 +176,7 @@ public:
 
 	/** True if Loader is FAsyncArchive  */
 	bool					bIsAsyncLoader;
-	FORCEINLINE FAsyncArchive* GetAsyncLoader()
+	UE_FORCEINLINE_HINT FAsyncArchive* GetAsyncLoader()
 	{
 		return bIsAsyncLoader ? (FAsyncArchive*)Loader : nullptr;
 	}
@@ -192,7 +192,7 @@ public:
 		return PackagePath;
 	}
 
-	FORCEINLINE const FLinkerInstancingContext& GetInstancingContext() const
+	UE_FORCEINLINE_HINT const FLinkerInstancingContext& GetInstancingContext() const
 	{
 		return InstancingContext;
 	}
@@ -283,7 +283,7 @@ public:
 	 */
 	COREUOBJECT_API void DetachLoader();
 
-	FORCEINLINE bool IsDestroyingLoader() const
+	UE_FORCEINLINE_HINT bool IsDestroyingLoader() const
 	{
 		return bIsDestroyingLoader;
 	}
@@ -304,7 +304,7 @@ public:
 	static constexpr int32 ExportHashCount = 256;
 	TUniquePtr<int32[]> ExportHash;
 
-	FORCEINLINE static int32 GetHashBucket(FName Object)
+	UE_FORCEINLINE_HINT static int32 GetHashBucket(FName Object)
 	{
 		return GetTypeHash(Object.GetComparisonIndex()) & (ExportHashCount - 1);
 	}
@@ -537,7 +537,7 @@ private:
 	FScopedSlowTask* LoadProgressScope;
 
 	/** Test whether we should report progress or not */
-	FORCEINLINE bool ShouldReportProgress() const
+	UE_FORCEINLINE_HINT bool ShouldReportProgress() const
 	{
 		return !IsAsyncLoading() && (LoadFlags & (LOAD_Quiet | LOAD_Async)) == 0;
 	}
@@ -610,13 +610,13 @@ public:
 	 *
 	 * @return true if initialized, false if pending.
 	 */
-	FORCEINLINE bool HasFinishedInitialization() const
+	UE_FORCEINLINE_HINT bool HasFinishedInitialization() const
 	{
         return bHasFinishedInitialization;
 	}
 
 	/** Returns ID of the thread that created this linker */
-	FORCEINLINE int32 GetOwnerThreadId() const
+	UE_FORCEINLINE_HINT int32 GetOwnerThreadId() const
 	{
 		return OwnerThread;
 	}

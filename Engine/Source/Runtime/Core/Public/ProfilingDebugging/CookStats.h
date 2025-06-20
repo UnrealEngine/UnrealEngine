@@ -83,7 +83,7 @@ public:
 		{
 			return Key < Other.Key;
 		}
-		FORCEINLINE bool operator()(const TKeyValuePair& A, const TKeyValuePair& B) const
+		UE_FORCEINLINE_HINT bool operator()(const TKeyValuePair& A, const TKeyValuePair& B) const
 		{
 			return A.Key < B.Key;
 		}

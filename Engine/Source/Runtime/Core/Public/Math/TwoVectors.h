@@ -24,7 +24,7 @@ public:
 public:
 
 	/** Default constructor. */
-	[[nodiscard]] FORCEINLINE	FTwoVectors();
+	[[nodiscard]] UE_FORCEINLINE_HINT	FTwoVectors();
 
 	/**
 	 * Creates and initializes a new instance with the specified vectors.
@@ -32,14 +32,14 @@ public:
 	 * @param In1 The first Vector.
 	 * @param In2 The second Vector.
 	 */
-	[[nodiscard]] FORCEINLINE	FTwoVectors( FVector In1, FVector In2 );
+	[[nodiscard]] UE_FORCEINLINE_HINT	FTwoVectors( FVector In1, FVector In2 );
 
 	/**
 	 * Constructor.
 	 *
 	 * @param EForceInit Force Init Enum
 	 */
-	[[nodiscard]] explicit FORCEINLINE FTwoVectors( EForceInit );
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT FTwoVectors( EForceInit );
 
 public:
 
@@ -49,7 +49,7 @@ public:
 	 * @param V The pair to add.
 	 * @return Result of addition.
 	 */
-	[[nodiscard]] FORCEINLINE FTwoVectors operator+( const FTwoVectors& V ) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT FTwoVectors operator+( const FTwoVectors& V ) const;
 
 	/**
 	 * Gets result of subtraction of two pairs of vectors.
@@ -57,7 +57,7 @@ public:
 	 * @param V The pair to subtract.
 	 * @return Result of subtraction.
 	 */
-	[[nodiscard]] FORCEINLINE FTwoVectors operator-( const FTwoVectors& V ) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT FTwoVectors operator-( const FTwoVectors& V ) const;
 
 	/**
 	 * Gets result of scaling pair of vectors.
@@ -65,7 +65,7 @@ public:
 	 * @param Scale The scaling factor.
 	 * @return Result of Scaling.
 	 */
-	[[nodiscard]] FORCEINLINE FTwoVectors operator*( float Scale ) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT FTwoVectors operator*( float Scale ) const;
 
 	/**
 	 * Gets result of dividing pair of vectors.
@@ -81,7 +81,7 @@ public:
 	 * @param V The pair to multiply with.
 	 * @return Result of multiplication.
 	 */
-	[[nodiscard]] FORCEINLINE FTwoVectors operator*( const FTwoVectors& V ) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT FTwoVectors operator*( const FTwoVectors& V ) const;
 
 	/**
 	 * Gets result of division of two pairs of vectors.
@@ -89,7 +89,7 @@ public:
 	 * @param V The pair to divide by.
 	 * @return Result of division.
 	 */
-	[[nodiscard]] FORCEINLINE FTwoVectors operator/( const FTwoVectors& V ) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT FTwoVectors operator/( const FTwoVectors& V ) const;
 
 	// Binary comparison operators.
 
@@ -125,7 +125,7 @@ public:
 	 *
 	 * @return A negated copy of the pair.
 	 */
-	[[nodiscard]] FORCEINLINE FTwoVectors operator-() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT FTwoVectors operator-() const;
 
 	// Assignment operators.
 
@@ -135,7 +135,7 @@ public:
 	 * @param The pair to add.
 	 * @return Copy of the pair after addition.
 	 */
-	FORCEINLINE FTwoVectors operator+=( const FTwoVectors& V );
+	UE_FORCEINLINE_HINT FTwoVectors operator+=( const FTwoVectors& V );
 
 	/**
 	 * Subtract a pair from this.
@@ -143,7 +143,7 @@ public:
 	 * @param The pair to subtract.
 	 * @return Copy of the pair after subtraction.
 	 */
-	FORCEINLINE FTwoVectors operator-=( const FTwoVectors& V );
+	UE_FORCEINLINE_HINT FTwoVectors operator-=( const FTwoVectors& V );
 
 	/**
 	 * Scale the pair.
@@ -151,7 +151,7 @@ public:
 	 * @param Scale What to scale by.
 	 * @return Copy of the pair after scaling.
 	 */
-	FORCEINLINE FTwoVectors operator*=( float Scale );
+	UE_FORCEINLINE_HINT FTwoVectors operator*=( float Scale );
 
 	/**
 	 * Divide the pair.
@@ -234,7 +234,7 @@ public:
 /* FTwoVectors inline functions
  *****************************************************************************/
 
-FORCEINLINE FTwoVectors operator*( float Scale, const FTwoVectors& V )
+UE_FORCEINLINE_HINT FTwoVectors operator*( float Scale, const FTwoVectors& V )
 {
 	return V.operator*( Scale );
 }
@@ -314,19 +314,19 @@ inline FTwoVectors FTwoVectors::operator/( const FTwoVectors& V ) const
 }
 
 
-FORCEINLINE bool FTwoVectors::operator==( const FTwoVectors& V ) const
+UE_FORCEINLINE_HINT bool FTwoVectors::operator==( const FTwoVectors& V ) const
 {
 	return ((v1 == V.v1) && (v2 == V.v2));
 }
 
 
-FORCEINLINE bool FTwoVectors::operator!=( const FTwoVectors& V ) const
+UE_FORCEINLINE_HINT bool FTwoVectors::operator!=( const FTwoVectors& V ) const
 {
 	return ((v1 != V.v1) || (v2 != V.v2));
 }
 
 
-FORCEINLINE bool FTwoVectors::Equals( const FTwoVectors& V, float Tolerance ) const
+UE_FORCEINLINE_HINT bool FTwoVectors::Equals( const FTwoVectors& V, float Tolerance ) const
 {
 	return v1.Equals(V.v1, Tolerance) && v2.Equals(V.v2, Tolerance);
 }
@@ -431,7 +431,7 @@ inline FVector::FReal& FTwoVectors::operator[]( int32 i )
 }
 
 
-FORCEINLINE FString FTwoVectors::ToString() const
+UE_FORCEINLINE_HINT FString FTwoVectors::ToString() const
 {
 	return FString::Printf(TEXT("V1=(%s) V2=(%s)"), *v1.ToString(), *v2.ToString());
 }

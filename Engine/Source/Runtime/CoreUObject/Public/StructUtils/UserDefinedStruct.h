@@ -141,7 +141,7 @@ public:
 	COREUOBJECT_API void UpdateStructFlags();
 
 #if WITH_EDITORONLY_DATA
-	FORCEINLINE FOnStructChanged& OnStructChanged() { return ChangedEvent; }
+	UE_FORCEINLINE_HINT FOnStructChanged& OnStructChanged() { return ChangedEvent; }
 public:
 	FOnStructChanged ChangedEvent;
 

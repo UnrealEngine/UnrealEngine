@@ -589,7 +589,7 @@ struct TTypeBitSetBase
 	 * @param Other - The other bitset to intersect with.
 	 * @return A new bitset representing the intersection.
 	 */
-	FORCEINLINE TImplementation operator&(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT TImplementation operator&(const TImplementation& Other) const
 	{
 		return TImplementation(TBitArray<>::BitwiseAND(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MinSize));
 	}
@@ -599,12 +599,12 @@ struct TTypeBitSetBase
 	 * @param Other - The other bitset to union with.
 	 * @return A new bitset representing the union.
 	 */
-	FORCEINLINE TImplementation operator|(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT TImplementation operator|(const TImplementation& Other) const
 	{
 		return TImplementation(TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize));
 	}
 
-	FORCEINLINE TImplementation GetOverlap(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT TImplementation GetOverlap(const TImplementation& Other) const
 	{
 		return GetImplementation() & Other;
 	}
@@ -615,22 +615,22 @@ struct TTypeBitSetBase
 	 * @param Other - The other bitset to compare.
 	 * @return True if both bitsets are equivalent; false otherwise.
 	 */
-	FORCEINLINE bool IsEquivalent(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT bool IsEquivalent(const TImplementation& Other) const
 	{
 		return StructTypesBitArray.CompareSetBits(Other.StructTypesBitArray, /*bMissingBitValue=*/false);
 	}
 
-	FORCEINLINE bool HasAll(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT bool HasAll(const TImplementation& Other) const
 	{
 		return StructTypesBitArray.HasAll(Other.StructTypesBitArray);
 	}
 
-	FORCEINLINE bool HasAny(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT bool HasAny(const TImplementation& Other) const
 	{
 		return StructTypesBitArray.HasAny(Other.StructTypesBitArray);
 	}
 
-	FORCEINLINE bool HasNone(const TImplementation& Other) const
+	UE_FORCEINLINE_HINT bool HasNone(const TImplementation& Other) const
 	{
 		return !StructTypesBitArray.HasAny(Other.StructTypesBitArray);
 	}
@@ -649,7 +649,7 @@ struct TTypeBitSetBase
 	 * @param BitIndex - The index of the bit to check.
 	 * @return True if the bit is set; false otherwise.
 	 */
-	FORCEINLINE bool IsBitSet(const int32 BitIndex) const
+	UE_FORCEINLINE_HINT bool IsBitSet(const int32 BitIndex) const
 	{
 		return StructTypesBitArray.Contains(BitIndex);
 	}
@@ -658,7 +658,7 @@ struct TTypeBitSetBase
 	 * Adds the bits from another bitset to this one (union).
 	 * @param Other - The other bitset to add.
 	 */
-	FORCEINLINE void operator+=(const TImplementation& Other)
+	UE_FORCEINLINE_HINT void operator+=(const TImplementation& Other)
 	{
 		StructTypesBitArray = TBitArray<>::BitwiseOR(StructTypesBitArray, Other.StructTypesBitArray, EBitwiseOperatorFlags::MaxSize);
 	}
@@ -667,7 +667,7 @@ struct TTypeBitSetBase
 	 * Removes the bits from another bitset from this one (difference).
 	 * @param Other - The other bitset to subtract.
 	 */
-	FORCEINLINE void operator-=(const TImplementation& Other)
+	UE_FORCEINLINE_HINT void operator-=(const TImplementation& Other)
 	{
 		StructTypesBitArray -= Other.StructTypesBitArray;
 	}
@@ -1016,7 +1016,7 @@ public:
 	 * Removes the bits from another bitset from this one (difference).
 	 * @param Other - The other bitset to subtract.
 	 */
-	FORCEINLINE void Remove(const TStructTypeBitSet& Other)
+	UE_FORCEINLINE_HINT void Remove(const TStructTypeBitSet& Other)
 	{
 		StructTypesBitArray -= Other.StructTypesBitArray;
 	}
@@ -1060,7 +1060,7 @@ public:
 	 * @param Other - The other bitset to compare
 	 * @return True if the bitsets are equal; false otherwise.
 	 */
-	FORCEINLINE bool operator==(const TStructTypeBitSet& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const TStructTypeBitSet& Other) const
 	{
 		return Super::StructTypesBitArray == Other.StructTypesBitArray;
 	}
@@ -1070,7 +1070,7 @@ public:
 	 * @param Other - The other bitset to compare.
 	 * @return True if the bitsets are not equal; false otherwise.
 	 */
-	FORCEINLINE bool operator!=(const TStructTypeBitSet& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const TStructTypeBitSet& Other) const
 	{
 		return !(*this == Other);
 	}

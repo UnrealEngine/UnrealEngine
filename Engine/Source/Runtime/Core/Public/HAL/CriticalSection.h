@@ -13,32 +13,32 @@ namespace UE
 class FPlatformRWLock final
 {
 public:
-	FORCEINLINE bool TryWriteLock()
+	UE_REWRITE bool TryWriteLock()
 	{
 		return Mutex.TryLock();
 	}
 
-	FORCEINLINE void WriteLock()
+	UE_REWRITE void WriteLock()
 	{
 		Mutex.Lock();
 	}
 
-	FORCEINLINE void WriteUnlock()
+	UE_REWRITE void WriteUnlock()
 	{
 		Mutex.Unlock();
 	}
 
-	FORCEINLINE bool TryReadLock()
+	UE_REWRITE bool TryReadLock()
 	{
 		return Mutex.TryLockShared();
 	}
 
-	FORCEINLINE void ReadLock()
+	UE_REWRITE void ReadLock()
 	{
 		Mutex.LockShared();
 	}
 
-	FORCEINLINE void ReadUnlock()
+	UE_REWRITE void ReadUnlock()
 	{
 		Mutex.UnlockShared();
 	}

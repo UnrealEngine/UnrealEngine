@@ -10,7 +10,7 @@ struct TLinkedListBuilderNextLink
 {
 	using ElementType = InElementType;
 
-	[[nodiscard]] FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	[[nodiscard]] UE_FORCEINLINE_HINT static ElementType** GetNextPtr(ElementType& Element)
 	{
 		return &(Element.Next);
 	}
@@ -21,7 +21,7 @@ struct TLinkedListBuilderNextLinkMemberVar
 {
 	using ElementType = InElementType;
 
-	[[nodiscard]] FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	[[nodiscard]] UE_FORCEINLINE_HINT static ElementType** GetNextPtr(ElementType& Element)
 	{
 		return &(Element.*NextLink);
 	}
@@ -60,13 +60,13 @@ public:
 
 	// Move builder back to start and prepare for overwriting
 	// It only changes state of builder, use NullTerminate() to mark list as empty!
-	FORCEINLINE void Restart()
+	UE_FORCEINLINE_HINT void Restart()
 	{
 		EndPtr = StartPtr;
 	}
 
 	UE_DEPRECATED(5.6, "Append is deprecated. Please use AppendTerminated instead.")
-	FORCEINLINE void Append(ElementType& Element)
+	UE_FORCEINLINE_HINT void Append(ElementType& Element)
 	{
 		AppendTerminated(Element);
 	}
@@ -103,7 +103,7 @@ public:
 	}
 
 	// Mark end of the list
-	FORCEINLINE void NullTerminate()
+	UE_FORCEINLINE_HINT void NullTerminate()
 	{
 		WriteEndPtr(nullptr);
 	}
@@ -127,23 +127,23 @@ public:
 		return false;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetNext(ElementType& Element) const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetNext(ElementType& Element) const
 	{
 		return GetNextRef(Element);
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetListStart() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetListStart() const
 	{
 		return *StartPtr;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetListEnd() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetListEnd() const
 	{
 		return *EndPtr;
 	}
 
 private:
-	[[nodiscard]] FORCEINLINE ElementType*& GetNextRef(ElementType& Element) const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType*& GetNextRef(ElementType& Element) const
 	{
 		return *LinkAccessor::GetNextPtr(Element);
 	}

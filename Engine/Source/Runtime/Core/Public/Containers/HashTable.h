@@ -128,7 +128,7 @@ inline TStaticHashTable< HashSize, IndexSize >::TStaticHashTable(ENoInit)
 }
 
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE void TStaticHashTable< HashSize, IndexSize >::Clear()
+UE_FORCEINLINE_HINT void TStaticHashTable< HashSize, IndexSize >::Clear()
 {
 	FMemory::Memset( Hash, 0xff, HashSize * 2 );
 }
@@ -150,7 +150,7 @@ inline uint16 TStaticHashTable< HashSize, IndexSize >::Next( uint16 Index ) cons
 }
 
 template< uint16 HashSize, uint16 IndexSize >
-FORCEINLINE bool TStaticHashTable< HashSize, IndexSize >::IsValid( uint16 Index ) const
+UE_FORCEINLINE_HINT bool TStaticHashTable< HashSize, IndexSize >::IsValid( uint16 Index ) const
 {
 	return Index != 0xffff;
 }
@@ -342,7 +342,7 @@ inline FHashTable& FHashTable::operator=(FHashTable&& Other)
 	return *this;
 }
 
-FORCEINLINE FHashTable::~FHashTable()
+UE_FORCEINLINE_HINT FHashTable::~FHashTable()
 {
 	Free();
 }
@@ -406,7 +406,7 @@ inline uint32 FHashTable::Next( uint32 Index ) const
 	return NextIndex[ Index ];
 }
 
-FORCEINLINE bool FHashTable::IsValid( uint32 Index ) const
+UE_FORCEINLINE_HINT bool FHashTable::IsValid( uint32 Index ) const
 {
 	return Index != ~0u;
 }
@@ -497,10 +497,10 @@ public:
 	void			Remove(uint16 Key, uint32 Index);
 
 private:
-	FORCEINLINE uint32 HashAt(uint32 Index) const { return ((uint32*)Hash.GetAllocation())[Index]; }
-	FORCEINLINE uint32 NextIndexAt(uint32 Index) const { return ((uint32*)NextIndex.GetAllocation())[Index]; }
-	FORCEINLINE uint32& HashAt(uint32 Index) { return ((uint32*)Hash.GetAllocation())[Index]; }
-	FORCEINLINE uint32& NextIndexAt(uint32 Index) { return ((uint32*)NextIndex.GetAllocation())[Index]; }
+	UE_FORCEINLINE_HINT uint32 HashAt(uint32 Index) const { return ((uint32*)Hash.GetAllocation())[Index]; }
+	UE_FORCEINLINE_HINT uint32 NextIndexAt(uint32 Index) const { return ((uint32*)NextIndex.GetAllocation())[Index]; }
+	UE_FORCEINLINE_HINT uint32& HashAt(uint32 Index) { return ((uint32*)Hash.GetAllocation())[Index]; }
+	UE_FORCEINLINE_HINT uint32& NextIndexAt(uint32 Index) { return ((uint32*)NextIndex.GetAllocation())[Index]; }
 
 	ElementAllocatorType	Hash;
 	ElementAllocatorType	NextIndex;
@@ -556,7 +556,7 @@ inline THashTable<InAllocator>::THashTable(uint32 InHashSize, uint32 InIndexSize
 }
 
 template<typename InAllocator>
-FORCEINLINE THashTable<InAllocator>::~THashTable()
+UE_FORCEINLINE_HINT THashTable<InAllocator>::~THashTable()
 {
 }
 
@@ -600,7 +600,7 @@ inline uint32 THashTable<InAllocator>::Next(uint32 Index) const
 }
 
 template<typename InAllocator>
-FORCEINLINE bool THashTable<InAllocator>::IsValid(uint32 Index) const
+UE_FORCEINLINE_HINT bool THashTable<InAllocator>::IsValid(uint32 Index) const
 {
 	return Index != ~0u;
 }

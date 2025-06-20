@@ -102,13 +102,13 @@ public:
 	}
 
 	/** Equality operator. This is efficient because elements are always sorted. */
-	FORCEINLINE bool operator==(const TSortedSet& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const TSortedSet& Other) const
 	{
 		return Elements == Other.Elements;
 	}
 
 	/** Inequality operator. This is efficient because elements are always sorted. */
-	FORCEINLINE bool operator!=(const TSortedSet& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const TSortedSet& Other) const
 	{
 		return Elements != Other.Elements;
 	}
@@ -118,25 +118,25 @@ public:
 	 *
 	 * @param ExpectedNumElements The number of elements about to be added to the set.
 	 */
-	FORCEINLINE void Empty(int32 ExpectedNumElements = 0)
+	UE_FORCEINLINE_HINT void Empty(int32 ExpectedNumElements = 0)
 	{
 		Elements.Empty(ExpectedNumElements);
 	}
 
 	/** Efficiently empties out the set but preserves all allocations and capacities. */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		Elements.Reset();
 	}
 
 	/** Shrinks the set to avoid slack. */
-	FORCEINLINE void Shrink()
+	UE_FORCEINLINE_HINT void Shrink()
 	{
 		Elements.Shrink();
 	}
 
 	/** Preallocates enough memory to contain Number elements. */
-	FORCEINLINE void Reserve(int32 Number)
+	UE_FORCEINLINE_HINT void Reserve(int32 Number)
 	{
 		Elements.Reserve(Number);
 	}
@@ -153,19 +153,19 @@ public:
 	}
 
 	/** @return The number of elements in the set. */
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Elements.Num();
 	}
 
 	/** @return The number of elements the set can hold before reallocation. */
-	[[nodiscard]] FORCEINLINE int32 Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
 	{
 		return Elements.Max();
 	}
 
 	/** @return The non-inclusive maximum index of elements in the set. */
-	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
 	{
 		return Elements.Num();
 	}
@@ -176,13 +176,13 @@ public:
 	 *
 	 * @return number of bytes allocated by this container.
 	 */
-	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize() const
 	{
 		return Elements.GetAllocatedSize();
 	}
 
 	/** Tracks the container's memory use through an archive. */
-	FORCEINLINE void CountBytes(FArchive& Ar) const
+	UE_FORCEINLINE_HINT void CountBytes(FArchive& Ar) const
 	{
 		Elements.CountBytes(Ar);
 	}
@@ -194,11 +194,11 @@ public:
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return A handle to the value in the set (only valid until the next change to the set).
 	 */
-	FORCEINLINE FSetElementId Add(const ElementType& InValue, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT FSetElementId Add(const ElementType& InValue, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return Emplace(InValue, bIsAlreadyInSetPtr);
 	}
-	FORCEINLINE FSetElementId Add(ElementType&& InValue, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT FSetElementId Add(ElementType&& InValue, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return Emplace(MoveTemp(InValue), bIsAlreadyInSetPtr);
 	}
@@ -226,7 +226,7 @@ public:
 	 * @param	InKey	The key to match elements against.
 	 * @return	The number of elements removed.
 	 */
-	FORCEINLINE int32 Remove(KeyInitType InKey)
+	UE_FORCEINLINE_HINT int32 Remove(KeyInitType InKey)
 	{
 		int32 RemoveIndex = FindIndex(InKey);
 		if (RemoveIndex == INDEX_NONE)
@@ -244,7 +244,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this set.  The pointer (only valid until the next change to any key in the set).
 	 */
-	[[nodiscard]] FORCEINLINE ElementType* Find(KeyInitType Key)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* Find(KeyInitType Key)
 	{
 		int32 FoundIndex = FindIndex(Key);
 		if (FoundIndex != INDEX_NONE)
@@ -254,7 +254,7 @@ public:
 
 		return nullptr;
 	}
-	[[nodiscard]] FORCEINLINE const ElementType* Find(KeyInitType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* Find(KeyInitType Key) const
 	{
 		return const_cast<TSortedSet*>(this)->Find(Key);
 	}
@@ -266,11 +266,11 @@ public:
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return A handle to the value in the set (only valid until the next change to the set).
 	 */
-	FORCEINLINE ElementType& FindOrAdd(const ElementType& InValue, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT ElementType& FindOrAdd(const ElementType& InValue, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return FindOrAddImpl(InValue, bIsAlreadyInSetPtr);
 	}
-	FORCEINLINE ElementType& FindOrAdd(ElementType&& InValue, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT ElementType& FindOrAdd(ElementType&& InValue, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return FindOrAddImpl(MoveTemp(InValue), bIsAlreadyInSetPtr);
 	}
@@ -297,7 +297,7 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the set contains the key.
 	 */
-	[[nodiscard]] FORCEINLINE bool Contains(KeyInitType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyInitType Key) const
 	{
 		return FindIndex(Key) != INDEX_NONE;
 	}
@@ -473,24 +473,24 @@ public:
 	 * @param Id - The element id to check.
 	 * @return true if the element identifier refers to a valid element in this set.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValidId(FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidId(FSetElementId Id) const
 	{
 		return Elements.IsValidIndex(Id.AsInteger());
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& operator[](FSetElementId Id)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator[](FSetElementId Id)
 	{
 		return Elements[Id.AsInteger()];
 	}
-	[[nodiscard]] FORCEINLINE const ElementType& operator[](FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& operator[](FSetElementId Id) const
 	{
 		return (*const_cast<TSortedSet*>(this))[Id];
 	}
-	[[nodiscard]] FORCEINLINE ElementType& Get(FSetElementId Id)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& Get(FSetElementId Id)
 	{
 		return (*this)[Id];
 	}
-	[[nodiscard]] FORCEINLINE const ElementType& Get(FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& Get(FSetElementId Id) const
 	{
 		return (*this)[Id];
 	}
@@ -500,7 +500,7 @@ private:
 
 	/** Implementation of find and add */
 	template <typename InitArgType>
-	[[nodiscard]] FORCEINLINE ElementType& FindOrAddImpl(InitArgType&& InInitArg, bool* bIsAlreadyInSetPtr)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& FindOrAddImpl(InitArgType&& InInitArg, bool* bIsAlreadyInSetPtr)
 	{
 		int32 InsertIndex = Algo::LowerBound(Elements, InInitArg, SortPredicate());
 
@@ -522,14 +522,14 @@ private:
 	}
 
 	/** Find index of key */
-	[[nodiscard]] FORCEINLINE int32 FindIndex(KeyInitType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 FindIndex(KeyInitType Key) const
 	{
 		return Algo::BinarySearch(Elements, Key, SortPredicate());
 	}
 
 	/** Allocates raw memory for emplacing */
 	template <typename InitArgType>
-	FORCEINLINE ElementType* AllocateMemoryForEmplace(InitArgType&& InInitArg, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT ElementType* AllocateMemoryForEmplace(InitArgType&& InInitArg, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		int32 InsertIndex = Algo::LowerBound(Elements, InInitArg, SortPredicate());
 
@@ -567,43 +567,43 @@ private:
 		using ItElementType = std::conditional_t<bConst, const ElementType, ElementType>;
 
 	protected:
-		[[nodiscard]] FORCEINLINE TBaseIterator(const ArrayIteratorType& InArrayIt)
+		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const ArrayIteratorType& InArrayIt)
 			: ArrayIt(InArrayIt)
 		{
 		}
 
 	public:
-		FORCEINLINE TBaseIterator& operator++()
+		UE_FORCEINLINE_HINT TBaseIterator& operator++()
 		{
 			++ArrayIt;
 			return *this;
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{
 			return !!ArrayIt; 
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const
 		{
 			return ArrayIt == Rhs.ArrayIt;
 		}
-		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const
 		{
 			return !(*this == Rhs);
 		}
 
-		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
+		[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId GetId() const
 		{
 			return FSetElementId::FromInteger(ArrayIt.GetIndex());
 		}
 
-		FORCEINLINE ItElementType& operator*() const
+		UE_FORCEINLINE_HINT ItElementType& operator*() const
 		{
 			return *ArrayIt;
 		}
-		FORCEINLINE ItElementType* operator->() const
+		UE_FORCEINLINE_HINT ItElementType* operator->() const
 		{
 			return &*ArrayIt;
 		}
@@ -620,13 +620,13 @@ public:
 	class TIterator : public TBaseIterator<false>
 	{
 	public:
-		[[nodiscard]] FORCEINLINE explicit TIterator(TSortedSet& InSet)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TIterator(TSortedSet& InSet)
 			: TBaseIterator<false>(InSet.Elements.CreateIterator())
 		{
 		}
 
 		/** Removes the current element from the set */
-		FORCEINLINE void RemoveCurrent()
+		UE_FORCEINLINE_HINT void RemoveCurrent()
 		{
 			TBaseIterator<false>::ArrayIt.RemoveCurrent();
 		}
@@ -636,20 +636,20 @@ public:
 	class TConstIterator : public TBaseIterator<true>
 	{
 	public:
-		[[nodiscard]] FORCEINLINE explicit TConstIterator(const TSortedSet& InSet)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TConstIterator(const TSortedSet& InSet)
 			: TBaseIterator<true>(InSet.Elements.CreateConstIterator())
 		{
 		}
 	};
 
 	/** Creates an iterator over all the elements in this set */
-	[[nodiscard]] FORCEINLINE TIterator CreateIterator()
+	[[nodiscard]] UE_FORCEINLINE_HINT TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
 
 	/** Creates a const iterator over all the elements in this set */
-	[[nodiscard]] FORCEINLINE TConstIterator CreateConstIterator() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
@@ -659,19 +659,19 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] FORCEINLINE auto begin()
+	[[nodiscard]] UE_FORCEINLINE_HINT auto begin()
 	{
 		return Elements.begin();
 	}
-	[[nodiscard]] FORCEINLINE auto begin() const
+	[[nodiscard]] UE_FORCEINLINE_HINT auto begin() const
 	{
 		return Elements.begin();
 	}
-	[[nodiscard]] FORCEINLINE auto end()
+	[[nodiscard]] UE_FORCEINLINE_HINT auto end()
 	{
 		return Elements.end();
 	}
-	[[nodiscard]] FORCEINLINE auto end() const
+	[[nodiscard]] UE_FORCEINLINE_HINT auto end() const
 	{
 		return Elements.end();
 	}
@@ -680,7 +680,7 @@ public:
 DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename ElementType, typename ArrayAllocator, typename SortPredicate>), (TSortedSet<ElementType, ArrayAllocator, SortPredicate>));
 
 template <typename ElementType, typename ArrayAllocator, typename SortPredicate>
-FORCEINLINE FArchive& operator<<(FArchive& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set)
+UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TSortedSet<ElementType, ArrayAllocator, SortPredicate>& Set)
 {
 	Ar << Set.Elements;
 

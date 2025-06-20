@@ -770,12 +770,12 @@ public:
 
 	CORE_API void OnPreFork();
 
-	FORCEINLINE bool IsInitialized() const
+	UE_FORCEINLINE_HINT bool IsInitialized() const
 	{
 		return bFullyInitialised;
 	}
 
-	FORCEINLINE bool IsConfigured() const
+	UE_FORCEINLINE_HINT bool IsConfigured() const
 	{
 		return bConfigurationComplete;
 	}

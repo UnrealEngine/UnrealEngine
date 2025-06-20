@@ -102,11 +102,11 @@ public:
 
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN_Translate() const {}
-	FORCEINLINE void DiagnosticCheckNaN_Rotate() const {}
-	FORCEINLINE void DiagnosticCheckNaN_Scale3D() const {}
-	FORCEINLINE void DiagnosticCheckNaN_All() const {}
-	FORCEINLINE void DiagnosticCheck_IsValid() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN_Translate() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN_Rotate() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN_Scale3D() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN_All() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheck_IsValid() const {}
 #endif
 
 	/** Default constructor. */
@@ -295,7 +295,7 @@ public:
 	/**
 	* Convert this Transform to matrix with scaling and compute the inverse of that.
 	*/
-	[[nodiscard]] FORCEINLINE TMatrix<T> ToInverseMatrixWithScale() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TMatrix<T> ToInverseMatrixWithScale() const
 	{
 		// todo: optimize
 		return ToMatrixWithScale().Inverse();
@@ -435,7 +435,7 @@ public:
 	* Use only within blends!!
 	* Rotation part is NOT normalized!!
 	*/
-	[[nodiscard]] FORCEINLINE TTransform<T> operator+(const TTransform<T>& Atom) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TTransform<T> operator+(const TTransform<T>& Atom) const
 	{
 		return TTransform(Rotation + Atom.Rotation, Translation + Atom.Translation, Scale3D + Atom.Scale3D);
 	}
@@ -454,7 +454,7 @@ public:
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE TTransform<T> operator*(T Mult) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TTransform<T> operator*(T Mult) const
 	{
 		return TTransform(Rotation * Mult, Translation * Mult, Scale3D * Mult);
 	}
@@ -478,7 +478,7 @@ public:
 	* @param  Other other transform by which to multiply.
 	* @return new transform: this * Other
 	*/
-	[[nodiscard]] FORCEINLINE TTransform<T> operator*(const TTransform<T>& Other) const;
+	[[nodiscard]] inline TTransform<T> operator*(const TTransform<T>& Other) const;
 
 
 	/**
@@ -487,7 +487,7 @@ public:
 	*
 	* @param  Other other transform by which to multiply.
 	*/
-	FORCEINLINE void operator*=(const TTransform<T>& Other);
+	UE_FORCEINLINE_HINT void operator*=(const TTransform<T>& Other);
 
 	/**
 	* Return a transform that is the result of this multiplied by another transform (made only from a rotation).
@@ -496,7 +496,7 @@ public:
 	* @param  Other other quaternion rotation by which to multiply.
 	* @return new transform: this * TTransform(Other)
 	*/
-	[[nodiscard]] FORCEINLINE TTransform<T> operator*(const TQuat<T>& Other) const;
+	[[nodiscard]] inline TTransform<T> operator*(const TQuat<T>& Other) const;
 
 	/**
 	* Sets this transform to the result of this multiplied by another transform (made only from a rotation).
@@ -504,14 +504,14 @@ public:
 	*
 	* @param  Other other quaternion rotation by which to multiply.
 	*/
-	FORCEINLINE void operator*=(const TQuat<T>& Other);
+	inline void operator*=(const TQuat<T>& Other);
 
-	[[nodiscard]] FORCEINLINE static bool AnyHasNegativeScale(const TVector<T>& InScale3D, const TVector<T>& InOtherScale3D);
-	FORCEINLINE void ScaleTranslation(const TVector<T>& InScale3D);
-	FORCEINLINE void ScaleTranslation(const FReal& Scale);
-	FORCEINLINE void RemoveScaling(FReal Tolerance = UE_SMALL_NUMBER);
-	[[nodiscard]] FORCEINLINE T GetMaximumAxisScale() const;
-	[[nodiscard]] FORCEINLINE T GetMinimumAxisScale() const;
+	[[nodiscard]] inline static bool AnyHasNegativeScale(const TVector<T>& InScale3D, const TVector<T>& InOtherScale3D);
+	inline void ScaleTranslation(const TVector<T>& InScale3D);
+	inline void ScaleTranslation(const FReal& Scale);
+	inline void RemoveScaling(FReal Tolerance = UE_SMALL_NUMBER);
+	[[nodiscard]] inline T GetMaximumAxisScale() const;
+	[[nodiscard]] inline T GetMinimumAxisScale() const;
 
 	// Inverse does not work well with VQS format(in particular non-uniform), so removing it, but made two below functions to be used instead. 
 
@@ -530,56 +530,56 @@ public:
 	*/
 	CORE_API void SetToRelativeTransform(const TTransform<T>& ParentTransform);
 
-	[[nodiscard]] FORCEINLINE TVector4<T> TransformFVector4(const TVector4<T>& V) const;
-	[[nodiscard]] FORCEINLINE TVector4<T> TransformFVector4NoScale(const TVector4<T>& V) const;
-	[[nodiscard]] FORCEINLINE TVector<T> TransformPosition(const TVector<T>& V) const;
-	[[nodiscard]] FORCEINLINE TVector<T> TransformPositionNoScale(const TVector<T>& V) const;
+	[[nodiscard]] inline TVector4<T> TransformFVector4(const TVector4<T>& V) const;
+	[[nodiscard]] inline TVector4<T> TransformFVector4NoScale(const TVector4<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> TransformPosition(const TVector<T>& V) const;
+	[[nodiscard]] inline TVector<T> TransformPositionNoScale(const TVector<T>& V) const;
 
 	/** Inverts the transform and then transforms V - correctly handles scaling in this transform. */
-	[[nodiscard]] FORCEINLINE TVector<T> InverseTransformPosition(const TVector<T> &V) const;
-	[[nodiscard]] FORCEINLINE TVector<T> InverseTransformPositionNoScale(const TVector<T> &V) const;
-	[[nodiscard]] FORCEINLINE TVector<T> TransformVector(const TVector<T>& V) const;
-	[[nodiscard]] FORCEINLINE TVector<T> TransformVectorNoScale(const TVector<T>& V) const;
+	[[nodiscard]] inline TVector<T> InverseTransformPosition(const TVector<T> &V) const;
+	[[nodiscard]] inline TVector<T> InverseTransformPositionNoScale(const TVector<T> &V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> TransformVector(const TVector<T>& V) const;
+	[[nodiscard]] inline TVector<T> TransformVectorNoScale(const TVector<T>& V) const;
 
 	/**
 	*	Transform a direction vector by the inverse of this transform - will not take into account translation part.
 	*	If you want to transform a surface normal (or plane) and correctly account for non-uniform scaling you should use TransformByUsingAdjointT with adjoint of matrix inverse.
 	*/
-	[[nodiscard]] FORCEINLINE TVector<T> InverseTransformVector(const TVector<T> &V) const;
-	[[nodiscard]] FORCEINLINE TVector<T> InverseTransformVectorNoScale(const TVector<T> &V) const;
+	[[nodiscard]] inline TVector<T> InverseTransformVector(const TVector<T> &V) const;
+	[[nodiscard]] inline TVector<T> InverseTransformVectorNoScale(const TVector<T> &V) const;
 
 	/**
 	 * Transform a rotation.
 	 * For example if this is a LocalToWorld transform, TransformRotation(Q) would transform Q from local to world space.
 	 */
-	[[nodiscard]] FORCEINLINE TQuat<T> TransformRotation(const TQuat<T>& Q) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TQuat<T> TransformRotation(const TQuat<T>& Q) const;
 	
 	/**
 	* Inverse transform a rotation.
 	* For example if this is a LocalToWorld transform, InverseTransformRotation(Q) would transform Q from world to local space.
 	*/
-	[[nodiscard]] FORCEINLINE TQuat<T> InverseTransformRotation(const TQuat<T>& Q) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TQuat<T> InverseTransformRotation(const TQuat<T>& Q) const;
 
-	[[nodiscard]] FORCEINLINE TTransform<T> GetScaled(T Scale) const;
-	[[nodiscard]] FORCEINLINE TTransform<T> GetScaled(TVector<T> Scale) const;
-	[[nodiscard]] FORCEINLINE TVector<T> GetScaledAxis(EAxis::Type InAxis) const;
-	[[nodiscard]] FORCEINLINE TVector<T> GetUnitAxis(EAxis::Type InAxis) const;
-	[[nodiscard]] FORCEINLINE void Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis);
-	[[nodiscard]] FORCEINLINE static TVector<T> GetSafeScaleReciprocal(const TVector<T>& InScale, FReal Tolerance = UE_SMALL_NUMBER);
+	[[nodiscard]] inline TTransform<T> GetScaled(T Scale) const;
+	[[nodiscard]] inline TTransform<T> GetScaled(TVector<T> Scale) const;
+	[[nodiscard]] inline TVector<T> GetScaledAxis(EAxis::Type InAxis) const;
+	[[nodiscard]] inline TVector<T> GetUnitAxis(EAxis::Type InAxis) const;
+	[[nodiscard]] inline void Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis);
+	[[nodiscard]] inline static TVector<T> GetSafeScaleReciprocal(const TVector<T>& InScale, FReal Tolerance = UE_SMALL_NUMBER);
 
 	// temp function for easy conversion
-	[[nodiscard]] FORCEINLINE TVector<T> GetLocation() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetLocation() const
 	{
 		return GetTranslation();
 	}
 
-	[[nodiscard]] FORCEINLINE TRotator<T> Rotator() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TRotator<T> Rotator() const
 	{
 		return Rotation.Rotator();
 	}
 
 	/** Calculate the determinant of this transformation */
-	[[nodiscard]] FORCEINLINE FReal GetDeterminant() const
+	[[nodiscard]] UE_FORCEINLINE_HINT FReal GetDeterminant() const
 	{
 		return (float)(Scale3D.X * Scale3D.Y * Scale3D.Z);
 	}
@@ -662,17 +662,17 @@ public:
 
 private:
 
-	FORCEINLINE bool Private_RotationEquals(const TQuat<T>& InRotation, const FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	UE_FORCEINLINE_HINT bool Private_RotationEquals(const TQuat<T>& InRotation, const FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Rotation.Equals(InRotation, Tolerance);
 	}
 
-	FORCEINLINE bool Private_TranslationEquals(const TVector<T>& InTranslation, const FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	UE_FORCEINLINE_HINT bool Private_TranslationEquals(const TVector<T>& InTranslation, const FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Translation.Equals(InTranslation, Tolerance);
 	}
 
-	FORCEINLINE bool Private_Scale3DEquals(const TVector<T>& InScale3D, const FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	UE_FORCEINLINE_HINT bool Private_Scale3DEquals(const TVector<T>& InScale3D, const FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Scale3D.Equals(InScale3D, Tolerance);
 	}
@@ -680,19 +680,19 @@ private:
 public:
 
 	// Test if A's rotation equals B's rotation, within a tolerance. Preferred over "A.GetRotation().Equals(B.GetRotation())" because it is faster on some platforms.
-	[[nodiscard]] FORCEINLINE static bool AreRotationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance = UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] UE_FORCEINLINE_HINT static bool AreRotationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Private_RotationEquals(B.Rotation, Tolerance);
 	}
 
 	// Test if A's translation equals B's translation, within a tolerance. Preferred over "A.GetTranslation().Equals(B.GetTranslation())" because it is faster on some platforms.
-	[[nodiscard]] FORCEINLINE static bool AreTranslationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance = UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] UE_FORCEINLINE_HINT static bool AreTranslationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Private_TranslationEquals(B.Translation, Tolerance);
 	}
 
 	// Test if A's scale equals B's scale, within a tolerance. Preferred over "A.GetScale3D().Equals(B.GetScale3D())" because it is faster on some platforms.
-	[[nodiscard]] FORCEINLINE static bool AreScale3DsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance = UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] UE_FORCEINLINE_HINT static bool AreScale3DsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Private_Scale3DEquals(B.Scale3D, Tolerance);
 	}
@@ -700,37 +700,37 @@ public:
 
 
 	// Test if this Transform's rotation equals another's rotation, within a tolerance. Preferred over "GetRotation().Equals(Other.GetRotation())" because it is faster on some platforms.
-	[[nodiscard]] FORCEINLINE bool RotationEquals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool RotationEquals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return AreRotationsEqual(*this, Other, Tolerance);
 	}
 
 	// Test if this Transform's translation equals another's translation, within a tolerance. Preferred over "GetTranslation().Equals(Other.GetTranslation())" because it is faster on some platforms.
-	[[nodiscard]] FORCEINLINE bool TranslationEquals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool TranslationEquals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return AreTranslationsEqual(*this, Other, Tolerance);
 	}
 
 	// Test if this Transform's scale equals another's scale, within a tolerance. Preferred over "GetScale3D().Equals(Other.GetScale3D())" because it is faster on some platforms.
-	[[nodiscard]] FORCEINLINE bool Scale3DEquals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Scale3DEquals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return AreScale3DsEqual(*this, Other, Tolerance);
 	}
 
 	// Test if all components of the transforms are equal, within a tolerance.
-	[[nodiscard]] FORCEINLINE bool Equals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Equals(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Private_TranslationEquals(Other.Translation, Tolerance) && Private_RotationEquals(Other.Rotation, Tolerance) && Private_Scale3DEquals(Other.Scale3D, Tolerance);
 	}
 
 	// Test if all components of the transform property are equal.
-	[[nodiscard]] FORCEINLINE bool Identical(const TTransform<T>* Other, uint32 PortFlags) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Identical(const TTransform<T>* Other, uint32 PortFlags) const
 	{
 		return Equals(*Other, 0.f);
 	}
 
 	// Test if rotation and translation components of the transforms are equal, within a tolerance.
-	[[nodiscard]] FORCEINLINE bool EqualsNoScale(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool EqualsNoScale(const TTransform<T>& Other, FReal Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Private_TranslationEquals(Other.Translation, Tolerance) && Private_RotationEquals(Other.Rotation, Tolerance);
 	}
@@ -744,7 +744,7 @@ public:
 	* @param  A Transform A.
 	* @param  B Transform B.
 	*/
-	FORCEINLINE static void Multiply(TTransform<T>* OutTransform, const TTransform<T>* A, const TTransform<T>* B);
+	UE_FORCEINLINE_HINT static void Multiply(TTransform<T>* OutTransform, const TTransform<T>* A, const TTransform<T>* B);
 
 	/**
 	* Sets the components
@@ -808,7 +808,7 @@ public:
 	}
 
 	/** Copy translation from another TTransform<T>. */
-	FORCEINLINE void CopyTranslation(const TTransform<T>& Other)
+	UE_FORCEINLINE_HINT void CopyTranslation(const TTransform<T>& Other)
 	{
 		Translation = Other.Translation;
 	}
@@ -837,7 +837,7 @@ public:
 	* Add the translations from two TTransform<T>s and return the result.
 	* @return A.Translation + B.Translation
 	*/
-	[[nodiscard]] FORCEINLINE static TVector<T> AddTranslations(const TTransform<T>& A, const TTransform<T>& B)
+	[[nodiscard]] UE_FORCEINLINE_HINT static TVector<T> AddTranslations(const TTransform<T>& A, const TTransform<T>& B)
 	{
 		return A.Translation + B.Translation;
 	}
@@ -846,7 +846,7 @@ public:
 	* Subtract translations from two TTransform<T>s and return the difference.
 	* @return A.Translation - B.Translation.
 	*/
-	[[nodiscard]] FORCEINLINE static TVector<T> SubtractTranslations(const TTransform<T>& A, const TTransform<T>& B)
+	[[nodiscard]] UE_FORCEINLINE_HINT static TVector<T> SubtractTranslations(const TTransform<T>& A, const TTransform<T>& B)
 	{
 		return A.Translation - B.Translation;
 	}
@@ -862,7 +862,7 @@ public:
 	}
 
 	/** Copy rotation from another TTransform<T>. */
-	FORCEINLINE void CopyRotation(const TTransform<T>& Other)
+	UE_FORCEINLINE_HINT void CopyRotation(const TTransform<T>& Other)
 	{
 		Rotation = Other.Rotation;
 	}
@@ -878,7 +878,7 @@ public:
 	}
 
 	/** Copy scale from another TTransform<T>. */
-	FORCEINLINE void CopyScale3D(const TTransform<T>& Other)
+	UE_FORCEINLINE_HINT void CopyScale3D(const TTransform<T>& Other)
 	{
 		Scale3D = Other.Scale3D;
 	}
@@ -1065,7 +1065,7 @@ public:
 	*
 	* @return true if the rotation component is normalized, and false otherwise.
 	*/
-	[[nodiscard]] FORCEINLINE bool IsRotationNormalized() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsRotationNormalized() const
 	{
 		return Rotation.IsNormalized();
 	}
@@ -1196,7 +1196,7 @@ private:
 	* @param  A Transform A.
 	* @param  B Transform B.
 	*/
-	FORCEINLINE static void MultiplyUsingMatrixWithScale(TTransform<T>* OutTransform, const TTransform<T>* A, const TTransform<T>* B);
+	UE_FORCEINLINE_HINT static void MultiplyUsingMatrixWithScale(TTransform<T>* OutTransform, const TTransform<T>* A, const TTransform<T>* B);
 	/**
 	* Create a new transform from multiplications of given to matrices (AMatrix*BMatrix) using desired scale
 	* This is used by MultiplyUsingMatrixWithScale and GetRelativeTransformUsingMatrixWithScale
@@ -1207,7 +1207,7 @@ private:
 	* @param	DesiredScale - there is no check on if the magnitude is correct here. It assumes that is correct.
 	* @param	OutTransform the constructed transform
 	*/
-	FORCEINLINE static void ConstructTransformFromMatrixWithDesiredScale(const TMatrix<T>& AMatrix, const TMatrix<T>& BMatrix, const TVector<T>& DesiredScale, TTransform<T>& OutTransform);
+	UE_FORCEINLINE_HINT static void ConstructTransformFromMatrixWithDesiredScale(const TMatrix<T>& AMatrix, const TMatrix<T>& BMatrix, const TVector<T>& DesiredScale, TTransform<T>& OutTransform);
 	/**
 	* Create a new transform: OutTransform = Base * Relative(-1) using the matrix while keeping the scale that's given by Base and Relative
 	* Please note that this operation is a lot more expensive than normal GetRelativeTrnasform
@@ -1269,7 +1269,7 @@ inline void TTransform<T>::RemoveScaling(T Tolerance/*=SMALL_NUMBER*/)
 }
 
 template<typename T>
-FORCEINLINE void TTransform<T>::MultiplyUsingMatrixWithScale(TTransform<T>* OutTransform, const TTransform<T>* A, const TTransform<T>* B)
+UE_FORCEINLINE_HINT void TTransform<T>::MultiplyUsingMatrixWithScale(TTransform<T>* OutTransform, const TTransform<T>* A, const TTransform<T>* B)
 {
 	// the goal of using M is to get the correct orientation
 	// but for translation, we still need scale
@@ -1487,13 +1487,13 @@ inline TVector<T> TTransform<T>::InverseTransformVectorNoScale(const TVector<T> 
 }
 
 template<typename T>
-FORCEINLINE TQuat<T> TTransform<T>::TransformRotation(const TQuat<T>& Q) const
+UE_FORCEINLINE_HINT TQuat<T> TTransform<T>::TransformRotation(const TQuat<T>& Q) const
 {
 	return GetRotation() * Q;
 }
 
 template<typename T>
-FORCEINLINE TQuat<T> TTransform<T>::InverseTransformRotation(const TQuat<T>& Q) const
+UE_FORCEINLINE_HINT TQuat<T> TTransform<T>::InverseTransformRotation(const TQuat<T>& Q) const
 {
 	return GetRotation().Inverse() * Q;
 }
@@ -1508,7 +1508,7 @@ inline TTransform<T> TTransform<T>::operator*(const TTransform<T>& Other) const
 
 
 template<typename T>
-FORCEINLINE void TTransform<T>::operator*=(const TTransform<T>& Other)
+UE_FORCEINLINE_HINT void TTransform<T>::operator*=(const TTransform<T>& Other)
 {
 	Multiply(this, this, &Other);
 }

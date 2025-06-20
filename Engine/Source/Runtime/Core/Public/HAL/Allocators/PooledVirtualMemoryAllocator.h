@@ -111,7 +111,7 @@ private:
 	 *
 	 * This function should not be passed 0 as Size!
 	 */
-	FORCEINLINE int32 GetAllocationSizeClass(SIZE_T Size)
+	UE_FORCEINLINE_HINT int32 GetAllocationSizeClass(SIZE_T Size)
 	{
 		return static_cast<int32>(Size >> 16) + ((Size & 0xFFFF) ? 1 : 0) - 1;
 	}
@@ -119,7 +119,7 @@ private:
 	/**
 	* Returns allocation size for a class.
 	*/
-	FORCEINLINE SIZE_T CalculateAllocationSizeFromClass(int32 Class)
+	UE_FORCEINLINE_HINT SIZE_T CalculateAllocationSizeFromClass(int32 Class)
 	{
 		return (static_cast<SIZE_T>(Class) + 1) * 65536;
 	}

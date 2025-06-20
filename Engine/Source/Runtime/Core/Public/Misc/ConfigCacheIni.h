@@ -368,7 +368,7 @@ public:
 #endif
 
 	/** Gets the expanded value (GetValue) without marking it as having been accessed for e.g. writing out to a ConfigFile to disk */
-	FORCEINLINE FString GetValueForWriting() const
+	UE_FORCEINLINE_HINT FString GetValueForWriting() const
 	{
 		return bExpandOnDemand ? ExpandValue(SavedValue) : SavedValue;
 	};

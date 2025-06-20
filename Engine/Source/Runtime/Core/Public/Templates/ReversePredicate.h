@@ -21,7 +21,7 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE bool operator()( T&& A, T&& B ) const
+	UE_FORCEINLINE_HINT bool operator()( T&& A, T&& B ) const
 	{
 		return Invoke( Predicate, Forward<T>(B), Forward<T>(A) );
 	}

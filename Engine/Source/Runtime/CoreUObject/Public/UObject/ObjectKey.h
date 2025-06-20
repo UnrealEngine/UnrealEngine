@@ -44,7 +44,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U, const UObject*>)
 	>
-	FORCEINLINE FObjectKey(U Object)
+	UE_FORCEINLINE_HINT FObjectKey(U Object)
 		: FObjectKey(ImplicitConv<const UObject*>(Object))
 	{
 	}
@@ -230,50 +230,50 @@ public:
 	typedef InElementType ElementType;
 
 	/** Default constructor */
-	FORCEINLINE TObjectKey() = default;
+	UE_FORCEINLINE_HINT TObjectKey() = default;
 
 	/** Construct from an object pointer */
 	template <
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U, const InElementType*>)
 	>
-	FORCEINLINE TObjectKey(U Object)
+	UE_FORCEINLINE_HINT TObjectKey(U Object)
 		: ObjectKey(ImplicitConv<const InElementType*>(Object))
 	{
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator==(const TObjectKey& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const TObjectKey& Other) const
 	{
 		return ObjectKey == Other.ObjectKey;
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator!=(const TObjectKey& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const TObjectKey& Other) const
 	{
 		return ObjectKey != Other.ObjectKey;
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator<(const TObjectKey& Other) const
+	UE_FORCEINLINE_HINT bool operator<(const TObjectKey& Other) const
 	{
 		return ObjectKey < Other.ObjectKey;
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator<=(const TObjectKey& Other) const
+	UE_FORCEINLINE_HINT bool operator<=(const TObjectKey& Other) const
 	{
 		return ObjectKey <= Other.ObjectKey;
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator>(const TObjectKey& Other) const
+	UE_FORCEINLINE_HINT bool operator>(const TObjectKey& Other) const
 	{
 		return ObjectKey > Other.ObjectKey;
 	}
 
 	/** Compare this key with another */
-	FORCEINLINE bool operator>=(const TObjectKey& Other) const
+	UE_FORCEINLINE_HINT bool operator>=(const TObjectKey& Other) const
 	{
 		return ObjectKey >= Other.ObjectKey;
 	}

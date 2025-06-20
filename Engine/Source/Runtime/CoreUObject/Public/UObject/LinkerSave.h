@@ -47,7 +47,7 @@ class FLinkerSave : public FLinker, public FArchiveUObject
 {
 public:
 
-	FORCEINLINE static ELinkerType::Type StaticType()
+	UE_FORCEINLINE_HINT static ELinkerType::Type StaticType()
 	{
 		return ELinkerType::Save;
 	}

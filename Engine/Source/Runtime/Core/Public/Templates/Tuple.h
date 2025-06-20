@@ -129,7 +129,7 @@ namespace UE::Core::Private::Tuple
 		}
 
 		template <typename TupleType>
-		static FORCEINLINE decltype(auto) Get(TupleType&& Tuple)
+		static UE_FORCEINLINE_HINT decltype(auto) Get(TupleType&& Tuple)
 		{
 			return GetImpl(Tuple, Forward<TupleType>(Tuple));
 		}
@@ -182,13 +182,13 @@ namespace UE::Core::Private::Tuple
 	struct TTupleElementGetterByType
 	{
 		template <uint32 DeducedIndex, typename TupleType>
-		static FORCEINLINE decltype(auto) GetImpl(const volatile TTupleBaseElement<Type, DeducedIndex, TupleSize>&, TupleType&& Tuple)
+		static UE_FORCEINLINE_HINT decltype(auto) GetImpl(const volatile TTupleBaseElement<Type, DeducedIndex, TupleSize>&, TupleType&& Tuple)
 		{
 			return TTupleElementGetterByIndex<DeducedIndex, TupleSize>::Get(Forward<TupleType>(Tuple));
 		}
 
 		template <typename TupleType>
-		static FORCEINLINE decltype(auto) Get(TupleType&& Tuple)
+		static UE_FORCEINLINE_HINT decltype(auto) Get(TupleType&& Tuple)
 		{
 			return GetImpl(Tuple, Forward<TupleType>(Tuple));
 		}
@@ -218,7 +218,7 @@ namespace UE::Core::Private::Tuple
 	struct FEqualityHelper
 	{
 		template <typename TupleType>
-		FORCEINLINE static bool Compare(const TupleType& Lhs, const TupleType& Rhs)
+		UE_FORCEINLINE_HINT static bool Compare(const TupleType& Lhs, const TupleType& Rhs)
 		{
 			return Lhs.template Get<ArgToCompare>() == Rhs.template Get<ArgToCompare>() && FEqualityHelper<ArgCount, ArgToCompare + 1>::Compare(Lhs, Rhs);
 		}
@@ -228,7 +228,7 @@ namespace UE::Core::Private::Tuple
 	struct FEqualityHelper<ArgCount, ArgCount>
 	{
 		template <typename TupleType>
-		FORCEINLINE static bool Compare(const TupleType& Lhs, const TupleType& Rhs)
+		UE_FORCEINLINE_HINT static bool Compare(const TupleType& Lhs, const TupleType& Rhs)
 		{
 			return true;
 		}
@@ -238,7 +238,7 @@ namespace UE::Core::Private::Tuple
 	struct TLessThanHelper
 	{
 		template <typename TupleType>
-		FORCEINLINE static bool Do(const TupleType& Lhs, const TupleType& Rhs)
+		UE_FORCEINLINE_HINT static bool Do(const TupleType& Lhs, const TupleType& Rhs)
 		{
 			return Lhs.template Get<ArgToCompare>() < Rhs.template Get<ArgToCompare>() || (!(Rhs.template Get<ArgToCompare>() < Lhs.template Get<ArgToCompare>()) && TLessThanHelper<NumArgs, ArgToCompare + 1>::Do(Lhs, Rhs));
 		}
@@ -248,7 +248,7 @@ namespace UE::Core::Private::Tuple
 	struct TLessThanHelper<NumArgs, ArgToCompare, true>
 	{
 		template <typename TupleType>
-		FORCEINLINE static bool Do(const TupleType& Lhs, const TupleType& Rhs)
+		UE_FORCEINLINE_HINT static bool Do(const TupleType& Lhs, const TupleType& Rhs)
 		{
 			return Lhs.template Get<ArgToCompare>() < Rhs.template Get<ArgToCompare>();
 		}
@@ -258,7 +258,7 @@ namespace UE::Core::Private::Tuple
 	struct TLessThanHelper<NumArgs, NumArgs, false>
 	{
 		template <typename TupleType>
-		FORCEINLINE static bool Do(const TupleType& Lhs, const TupleType& Rhs)
+		UE_FORCEINLINE_HINT static bool Do(const TupleType& Lhs, const TupleType& Rhs)
 		{
 			return false;
 		}
@@ -294,23 +294,23 @@ namespace UE::Core::Private::Tuple
 		TTupleBase& operator=(TTupleBase&& Other) = default;
 		TTupleBase& operator=(const TTupleBase& Other) = default;
 
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()               &  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<               TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const         &  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const          TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()       volatile&  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const volatile&  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()               && { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<               TTupleBase&&>(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const         && { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const          TTupleBase&&>(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()       volatile&& { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const volatile&& { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()               &  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<               TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const         &  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const          TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&  { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()               && { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<               TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const         && { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const          TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&& { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&& { static_assert(Index < sizeof...(Types), "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
 
-		template <typename T> FORCEINLINE decltype(auto) Get()               &  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<               TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const         &  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const          TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get()       volatile&  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const volatile&  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get()               && { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<               TTupleBase&&>(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const         && { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const          TTupleBase&&>(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get()       volatile&& { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const volatile&& { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()               &  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<               TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const         &  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const          TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&  { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()               && { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<               TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const         && { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const          TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&& { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&& { static_assert(TTypeCountInParameterPack_V<T, Types...> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, sizeof...(Types)>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
 
 		template <typename FuncType, typename... ArgTypes> decltype(auto) ApplyAfter(FuncType&& Func, ArgTypes&&... Args)               &  { return ::Invoke(Func, Forward<ArgTypes>(Args)..., static_cast<               TTupleBase& >(*this).template Get<Indices>()...); }
 		template <typename FuncType, typename... ArgTypes> decltype(auto) ApplyAfter(FuncType&& Func, ArgTypes&&... Args) const         &  { return ::Invoke(Func, Forward<ArgTypes>(Args)..., static_cast<const          TTupleBase& >(*this).template Get<Indices>()...); }
@@ -345,33 +345,33 @@ namespace UE::Core::Private::Tuple
 			(void)Temp;
 		}
 
-		FORCEINLINE bool operator==(const TTupleBase& Rhs) const
+		UE_FORCEINLINE_HINT bool operator==(const TTupleBase& Rhs) const
 		{
 			// This could be implemented with a fold expression when our compilers support it
 			return FEqualityHelper<sizeof...(Types), 0>::Compare(*this, Rhs);
 		}
 
-		FORCEINLINE bool operator!=(const TTupleBase& Rhs) const
+		UE_FORCEINLINE_HINT bool operator!=(const TTupleBase& Rhs) const
 		{
 			return !(*this == Rhs);
 		}
 
-		FORCEINLINE bool operator<(const TTupleBase& Rhs) const
+		UE_FORCEINLINE_HINT bool operator<(const TTupleBase& Rhs) const
 		{
 			return TLessThanHelper<sizeof...(Types)>::Do(*this, Rhs);
 		}
 
-		FORCEINLINE bool operator<=(const TTupleBase& Rhs) const
+		UE_FORCEINLINE_HINT bool operator<=(const TTupleBase& Rhs) const
 		{
 			return !(Rhs < *this);
 		}
 
-		FORCEINLINE bool operator>(const TTupleBase& Rhs) const
+		UE_FORCEINLINE_HINT bool operator>(const TTupleBase& Rhs) const
 		{
 			return Rhs < *this;
 		}
 
-		FORCEINLINE bool operator>=(const TTupleBase& Rhs) const
+		UE_FORCEINLINE_HINT bool operator>=(const TTupleBase& Rhs) const
 		{
 			return !(*this < Rhs);
 		}
@@ -414,23 +414,23 @@ namespace UE::Core::Private::Tuple
 		TTupleBase& operator=(TTupleBase&& Other) = default;
 		TTupleBase& operator=(const TTupleBase& Other) = default;
 
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()               &  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<               TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const         &  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const          TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()       volatile&  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<      volatile TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const volatile&  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const volatile TTupleBase& >(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()               && { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<               TTupleBase&&>(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const         && { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const          TTupleBase&&>(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get()       volatile&& { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
-		template <uint32 Index> FORCEINLINE decltype(auto) Get() const volatile&& { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()               &  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<               TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const         &  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const          TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<      volatile TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&  { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const volatile TTupleBase& >(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()               && { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<               TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const         && { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const          TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&& { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
+		template <uint32 Index> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&& { static_assert(Index < 2, "Invalid index passed to TTuple::Get"); return TTupleElementGetterByIndex<Index, 2>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
 
-		template <typename T> FORCEINLINE decltype(auto) Get()               &  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<               TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const         &  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const          TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get()       volatile&  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<      volatile TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const volatile&  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const volatile TTupleBase& >(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get()               && { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<               TTupleBase&&>(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const         && { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const          TTupleBase&&>(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get()       volatile&& { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
-		template <typename T> FORCEINLINE decltype(auto) Get() const volatile&& { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()               &  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<               TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const         &  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const          TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<      volatile TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&  { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const volatile TTupleBase& >(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()               && { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<               TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const         && { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const          TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get()       volatile&& { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<      volatile TTupleBase&&>(*this)); }
+		template <typename T> UE_FORCEINLINE_HINT decltype(auto) Get() const volatile&& { static_assert(TTypeCountInParameterPack_V<T, KeyType, ValueType> == 1, "Invalid type passed to TTuple::Get"); return TTupleElementGetterByType<T, 2>::Get(static_cast<const volatile TTupleBase&&>(*this)); }
 
 		template <typename FuncType, typename... ArgTypes> decltype(auto) ApplyAfter(FuncType&& Func, ArgTypes&&... Args)               &  { return ::Invoke(Func, Forward<ArgTypes>(Args)..., static_cast<               TTupleBase& >(*this).template Get<0>(), static_cast<               TTupleBase& >(*this).template Get<1>()); }
 		template <typename FuncType, typename... ArgTypes> decltype(auto) ApplyAfter(FuncType&& Func, ArgTypes&&... Args) const         &  { return ::Invoke(Func, Forward<ArgTypes>(Args)..., static_cast<const          TTupleBase& >(*this).template Get<0>(), static_cast<const          TTupleBase& >(*this).template Get<1>()); }
@@ -463,33 +463,33 @@ namespace UE::Core::Private::Tuple
 			Stream.EnterElement() << Tuple.Value;
 		}
 
-		FORCEINLINE friend bool operator==(const TTupleBase& Lhs, const TTupleBase& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator==(const TTupleBase& Lhs, const TTupleBase& Rhs)
 		{
 			// This could be implemented with a fold expression when our compilers support it
 			return FEqualityHelper<2, 0>::Compare(Lhs, Rhs);
 		}
 
-		FORCEINLINE friend bool operator!=(const TTupleBase& Lhs, const TTupleBase& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator!=(const TTupleBase& Lhs, const TTupleBase& Rhs)
 		{
 			return !(Lhs == Rhs);
 		}
 
-		FORCEINLINE friend bool operator<(const TTupleBase& Lhs, const TTupleBase& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator<(const TTupleBase& Lhs, const TTupleBase& Rhs)
 		{
 			return TLessThanHelper<2>::Do(Lhs, Rhs);
 		}
 
-		FORCEINLINE friend bool operator<=(const TTupleBase& Lhs, const TTupleBase& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator<=(const TTupleBase& Lhs, const TTupleBase& Rhs)
 		{
 			return !(Rhs < Lhs);
 		}
 
-		FORCEINLINE friend bool operator>(const TTupleBase& Lhs, const TTupleBase& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator>(const TTupleBase& Lhs, const TTupleBase& Rhs)
 		{
 			return Rhs < Lhs;
 		}
 
-		FORCEINLINE friend bool operator>=(const TTupleBase& Lhs, const TTupleBase& Rhs)
+		UE_FORCEINLINE_HINT friend bool operator>=(const TTupleBase& Lhs, const TTupleBase& Rhs)
 		{
 			return !(Lhs < Rhs);
 		}
@@ -510,7 +510,7 @@ namespace UE::Core::Private::Tuple
 	}
 
 	template <typename... ElementTypes, typename... Types>
-	FORCEINLINE TTuple<ElementTypes...> MakeTupleImpl(Types&&... Args)
+	UE_FORCEINLINE_HINT TTuple<ElementTypes...> MakeTupleImpl(Types&&... Args)
 	{
 		return TTuple<ElementTypes...>(Forward<Types>(Args)...);
 	}
@@ -537,7 +537,7 @@ namespace UE::Core::Private::Tuple
 		// We need a second function to do the invocation for a particular index, to avoid the pack expansion being
 		// attempted on the indices and tuples simultaneously.
 		template <uint32 Index, typename FuncType, typename... TupleTypes>
-		FORCEINLINE static void InvokeFunc(FuncType&& Func, TupleTypes&&... Tuples)
+		UE_FORCEINLINE_HINT static void InvokeFunc(FuncType&& Func, TupleTypes&&... Tuples)
 		{
 			::Invoke(Forward<FuncType>(Func), Forward<TupleTypes>(Tuples).template Get<Index>()...);
 		}
@@ -633,7 +633,7 @@ namespace UE::Core::Private::Tuple
 	struct TGetTupleHashHelper
 	{
 		template <typename TupleType>
-		FORCEINLINE static uint32 Do(uint32 Hash, const TupleType& Tuple)
+		UE_FORCEINLINE_HINT static uint32 Do(uint32 Hash, const TupleType& Tuple)
 		{
 			return TGetTupleHashHelper<ArgToCombine + 1, ArgCount>::Do(HashCombineFast(Hash, GetTypeHashHelper(Tuple.template Get<ArgToCombine>())), Tuple);
 		}
@@ -643,7 +643,7 @@ namespace UE::Core::Private::Tuple
 	struct TGetTupleHashHelper<ArgIndex, ArgIndex>
 	{
 		template <typename TupleType>
-		FORCEINLINE static uint32 Do(uint32 Hash, const TupleType& Tuple)
+		UE_FORCEINLINE_HINT static uint32 Do(uint32 Hash, const TupleType& Tuple)
 		{
 			return Hash;
 		}
@@ -718,12 +718,12 @@ public:
 };
 
 template <typename... Types>
-FORCEINLINE uint32 GetTypeHash(const TTuple<Types...>& Tuple)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const TTuple<Types...>& Tuple)
 {
 	return UE::Core::Private::Tuple::TGetTupleHashHelper<1u, sizeof...(Types)>::Do(GetTypeHash(Tuple.template Get<0>()), Tuple);
 }
 
-FORCEINLINE uint32 GetTypeHash(const TTuple<>& Tuple)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const TTuple<>& Tuple)
 {
 	return 0;
 }
@@ -810,7 +810,7 @@ using TTupleElement = UE::Core::Private::Tuple::TCVTupleElement<Index, const vol
  * }
  */
 template <typename... Types>
-FORCEINLINE TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args)
+UE_FORCEINLINE_HINT TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args)
 {
 	return UE::Core::Private::Tuple::MakeTupleImpl<std::decay_t<Types>...>(Forward<Types>(Args)...);
 }
@@ -835,7 +835,7 @@ FORCEINLINE TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args)
  * }
  */
 template <typename... Types>
-FORCEINLINE TTuple<Types&&...> ForwardAsTuple(Types&&... Args)
+UE_FORCEINLINE_HINT TTuple<Types&&...> ForwardAsTuple(Types&&... Args)
 {
 	return UE::Core::Private::Tuple::MakeTupleImpl<Types&&...>(Forward<Types>(Args)...);
 }
@@ -863,13 +863,13 @@ FORCEINLINE TTuple<Types&&...> ForwardAsTuple(Types&&... Args)
  * }
  */
 template <typename FuncType, typename... Types>
-FORCEINLINE decltype(auto) TransformTuple(TTuple<Types...>&& Tuple, FuncType Func)
+UE_FORCEINLINE_HINT decltype(auto) TransformTuple(TTuple<Types...>&& Tuple, FuncType Func)
 {
 	return UE::Core::Private::Tuple::TTransformTuple_Impl<TMakeIntegerSequence<uint32, sizeof...(Types)>>::Do(MoveTemp(Tuple), MoveTemp(Func));
 }
 
 template <typename FuncType, typename... Types>
-FORCEINLINE decltype(auto) TransformTuple(const TTuple<Types...>& Tuple, FuncType Func)
+UE_FORCEINLINE_HINT decltype(auto) TransformTuple(const TTuple<Types...>& Tuple, FuncType Func)
 {
 	return UE::Core::Private::Tuple::TTransformTuple_Impl<TMakeIntegerSequence<uint32, sizeof...(Types)>>::Do(Tuple, MoveTemp(Func));
 }
@@ -894,7 +894,7 @@ FORCEINLINE decltype(auto) TransformTuple(const TTuple<Types...>& Tuple, FuncTyp
  * }
  */
 template <typename FuncType, typename FirstTupleType, typename... TupleTypes>
-FORCEINLINE void VisitTupleElements(FuncType&& Func, FirstTupleType&& FirstTuple, TupleTypes&&... Tuples)
+UE_FORCEINLINE_HINT void VisitTupleElements(FuncType&& Func, FirstTupleType&& FirstTuple, TupleTypes&&... Tuples)
 {
 	UE::Core::Private::Tuple::TVisitTupleElements_Impl<TMakeIntegerSequence<uint32, TTupleArity<std::decay_t<FirstTupleType>>::Value>>::Do(Forward<FuncType>(Func), Forward<FirstTupleType>(FirstTuple), Forward<TupleTypes>(Tuples)...);
 }
@@ -915,7 +915,7 @@ FORCEINLINE void VisitTupleElements(FuncType&& Func, FirstTupleType&& FirstTuple
  * // Now Ret1, Ret2 and Ret3 contain the unpacked return values.
  */
 template <typename... Types>
-FORCEINLINE TTuple<Types&...> Tie(Types&... Args)
+UE_FORCEINLINE_HINT TTuple<Types&...> Tie(Types&... Args)
 {
 	return TTuple<Types&...>(Args...);
 }
@@ -975,7 +975,7 @@ inline FArchive& operator<<(FArchive& Ar, TTuple<Types...>& Tuple)
 }
 
 template <typename... Types>
-FORCEINLINE void operator<<(FStructuredArchive::FSlot Slot, TTuple<Types...>& Tuple)
+UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TTuple<Types...>& Tuple)
 {
 	TTuple<Types...>::SerializeStructured(Slot, Tuple);
 }

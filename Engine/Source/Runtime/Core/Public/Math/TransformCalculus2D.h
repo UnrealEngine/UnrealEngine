@@ -616,7 +616,7 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() const {}
 #endif
 
 private:

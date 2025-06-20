@@ -455,7 +455,7 @@ namespace UE::UnifiedError
 
 		CORE_API void SerializeDetailsForLog(FCbWriter& Writer) const;
 
-		FORCEINLINE bool IsValid() const
+		UE_FORCEINLINE_HINT bool IsValid() const
 		{
 			return (ErrorCode != 0) && (ModuleId != 0);
 		}
@@ -669,7 +669,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 				return TRefCountPtr<const FStaticErrorDetails>(&StaticErrorDetails);\
 			}\
 			inline const int32 ErrorCodeId = UE::UnifiedError::FErrorRegistry::Get().RegisterErrorCode(TEXTVIEW(#ErrorName), UE::UnifiedError::ModuleName::StaticModuleId, ErrorCode);\
-			FORCEINLINE int32 GetErrorCodeId() \
+			UE_FORCEINLINE_HINT int32 GetErrorCodeId() \
 			{\
 				return ErrorCodeId;\
 			}\
@@ -679,7 +679,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 #define DECLARE_ERROR(ErrorName, ErrorCode, ModuleName, FormatString) \
 	DECLARE_ERROR_INTERNAL(ErrorName, ErrorCode, ModuleName, FormatString) \
 	namespace UE::UnifiedError { namespace ModuleName { namespace ErrorName {\
-			FORCEINLINE FError MakeError() { return FError(UE::UnifiedError::ModuleName::StaticModuleId, GetErrorCodeId(), TRefCountPtr<const UE::UnifiedError::FManditoryErrorDetails>(GetStaticErrorDetails().GetReference())); }\
+			UE_FORCEINLINE_HINT FError MakeError() { return FError(UE::UnifiedError::ModuleName::StaticModuleId, GetErrorCodeId(), TRefCountPtr<const UE::UnifiedError::FManditoryErrorDetails>(GetStaticErrorDetails().GetReference())); }\
 			inline const FError& GetStaticError() \
 			{\
 				static FError StaticError = MakeError();\

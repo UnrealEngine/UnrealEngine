@@ -38,7 +38,7 @@ struct TBounds
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE TBounds<T> operator+( const TBounds<T>& Other ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBounds<T> operator+( const TBounds<T>& Other ) const
 	{
 		return TBounds<T>(*this) += Other;
 	}
@@ -68,17 +68,17 @@ struct TBounds
 		return VectorDot3Scalar( rClosest, rClosest );
 	}
 
-	[[nodiscard]] FORCEINLINE TVector<T> GetCenter() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetCenter() const
 	{
 		return (Max + Min) * 0.5f;
 	}
 
-	[[nodiscard]] FORCEINLINE TVector<T> GetExtent() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetExtent() const
 	{
 		return (Max - Min) * 0.5f;
 	}
 
-	[[nodiscard]] FORCEINLINE TVector<T> GetSize() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetSize() const
 	{
 		return (Max - Min);
 	}

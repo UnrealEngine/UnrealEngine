@@ -64,7 +64,7 @@ public:
 	/** Returns the local IO info object */
 	FRemoteConfigAsyncIOInfo& GetIOInfo();
 
-	FORCEINLINE TStatId GetStatId() const
+	UE_FORCEINLINE_HINT TStatId GetStatId() const
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FRemoteConfigAsyncWorker, STATGROUP_ThreadPoolAsyncTasks);
 	}

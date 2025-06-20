@@ -34,7 +34,7 @@ public:
 	 *
 	 * @param InValue value to construct with.
 	 */
-	[[nodiscard]] FORCEINLINE TEnumAsByte( EnumType InValue )
+	[[nodiscard]] UE_FORCEINLINE_HINT TEnumAsByte( EnumType InValue )
 		: Value(static_cast<uint8>(InValue))
 	{
 	}
@@ -44,7 +44,7 @@ public:
 	 *
 	 * @param InValue value to construct with.
 	 */
-	[[nodiscard]] explicit FORCEINLINE TEnumAsByte( int32 InValue )
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TEnumAsByte( int32 InValue )
 		: Value(static_cast<uint8>(InValue))
 	{
 	}
@@ -54,7 +54,7 @@ public:
 	 *
 	 * @param InValue value to construct with.
 	 */
-	[[nodiscard]] explicit FORCEINLINE TEnumAsByte( uint8 InValue )
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TEnumAsByte( uint8 InValue )
 		: Value(InValue)
 	{
 	}
@@ -117,7 +117,7 @@ private:
 };
 
 template<class T>
-[[nodiscard]] FORCEINLINE uint32 GetTypeHash(const TEnumAsByte<T>& Enum)
+[[nodiscard]] UE_FORCEINLINE_HINT uint32 GetTypeHash(const TEnumAsByte<T>& Enum)
 {
 	return GetTypeHash((uint8)Enum.GetValue());
 }

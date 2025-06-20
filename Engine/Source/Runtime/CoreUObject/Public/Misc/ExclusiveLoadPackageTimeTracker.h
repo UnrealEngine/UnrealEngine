@@ -79,7 +79,7 @@ public:
 	};
 
 	/** Starts a time for the specified package name. */
-	FORCEINLINE static void PushLoadPackage(FName PackageName)
+	UE_FORCEINLINE_HINT static void PushLoadPackage(FName PackageName)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		Get().InternalPushLoadPackage(PackageName);
@@ -87,7 +87,7 @@ public:
 	}
 
 	/** Records a time and stats for the loaded package. */
-	FORCEINLINE static void PopLoadPackage(UPackage* LoadedPackage)
+	UE_FORCEINLINE_HINT static void PopLoadPackage(UPackage* LoadedPackage)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		Get().InternalPopLoadPackage(LoadedPackage, nullptr);
@@ -108,7 +108,7 @@ public:
 	}
 
 	/** Records a time and stats for the loaded package. Optionally provide the loaded asset if it is known, otherwise the asset in the package is detected. */
-	FORCEINLINE static void PopPostLoad(UObject* PostLoadObject)
+	UE_FORCEINLINE_HINT static void PopPostLoad(UObject* PostLoadObject)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		Get().InternalPopLoadPackage(nullptr, PostLoadObject);
@@ -125,7 +125,7 @@ public:
 	}
 
 	/** Records some time spent in "EndLoad" */
-	FORCEINLINE static void PopEndLoad()
+	UE_FORCEINLINE_HINT static void PopEndLoad()
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		Get().InternalPopLoadPackage(nullptr, nullptr);
@@ -133,7 +133,7 @@ public:
 	}
 
 	/** Displays the data gathered in various ways. */
-	FORCEINLINE static void DumpReport(const TArray<FString>& Args)
+	UE_FORCEINLINE_HINT static void DumpReport(const TArray<FString>& Args)
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		Get().InternalDumpReport(Args);
@@ -141,7 +141,7 @@ public:
 	}
 
 	/** Resets the data. */
-	FORCEINLINE static void ResetReport()
+	UE_FORCEINLINE_HINT static void ResetReport()
 	{
 #if WITH_LOADPACKAGE_TIME_TRACKER
 		Get().InternalResetReport();

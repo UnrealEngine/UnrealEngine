@@ -181,7 +181,7 @@ inline TVector4<T> TMatrix<T>::TransformFVector4(const TVector4<T>& P) const
 
 /** Transform a location - will take into account translation part of the TMatrix<T>. */
 template<typename T>
-FORCEINLINE TVector4<T> TMatrix<T>::TransformPosition(const TVector<T>& V) const
+UE_FORCEINLINE_HINT TVector4<T> TMatrix<T>::TransformPosition(const TVector<T>& V) const
 {
 	return TransformFVector4(TVector4<T>(V.X, V.Y, V.Z, 1.0f));
 }
@@ -201,7 +201,7 @@ inline TVector<T> TMatrix<T>::InverseTransformPosition(const TVector<T>& V) cons
  *	If you want to transform a surface normal (or plane) and correctly account for non-uniform scaling you should use TransformByUsingAdjointT.
  */
 template<typename T>
-FORCEINLINE TVector4<T> TMatrix<T>::TransformVector(const TVector<T>& V) const
+UE_FORCEINLINE_HINT TVector4<T> TMatrix<T>::TransformVector(const TVector<T>& V) const
 {
 	return TransformFVector4(TVector4<T>(V.X, V.Y, V.Z, 0.0f));
 }
@@ -977,7 +977,7 @@ inline TLookFromMatrix<T>::TLookFromMatrix(const TVector<T>& EyePosition, const 
 
 
 template<typename T>
-FORCEINLINE TLookAtMatrix<T>::TLookAtMatrix(const TVector<T>& EyePosition, const TVector<T>& LookAtPosition, const TVector<T>& UpVector) :
+UE_FORCEINLINE_HINT TLookAtMatrix<T>::TLookAtMatrix(const TVector<T>& EyePosition, const TVector<T>& LookAtPosition, const TVector<T>& UpVector) :
 	TLookFromMatrix<T>(EyePosition, LookAtPosition - EyePosition, UpVector)
 {
 }

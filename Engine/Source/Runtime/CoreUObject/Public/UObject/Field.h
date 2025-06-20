@@ -403,12 +403,12 @@ public:
 		}
 	}
 	/** FOR INTERNAL USE ONLY: Function that returns the owner as FField without checking if it's actually an FField */
-	FORCEINLINE FField* ToFieldUnsafe() const
+	UE_FORCEINLINE_HINT FField* ToFieldUnsafe() const
 	{
 		return Container.Field;
 	}
 	/** FOR INTERNAL USE ONLY: Function that returns the owner as UObject without checking if it's actually a UObject */
-	FORCEINLINE UObject* ToUObjectUnsafe() const
+	UE_FORCEINLINE_HINT UObject* ToUObjectUnsafe() const
 	{
 		return (UObject*)((uintptr_t)Container.Object & ~UObjectMask);
 	}
@@ -646,7 +646,7 @@ public:
 	}
 
 	/** Internal function for quickly getting the owner of this object as UObject. FOR INTERNAL USE ONLY */
-	FORCEINLINE UObject* InternalGetOwnerAsUObjectUnsafe() const
+	UE_FORCEINLINE_HINT UObject* InternalGetOwnerAsUObjectUnsafe() const
 	{
 		return Owner.ToUObjectUnsafe();
 	}
@@ -966,25 +966,25 @@ public:
 // Support for casting between different FFIeld types
 
 template<typename FieldType>
-FORCEINLINE FieldType* CastField(FField* Src)
+UE_FORCEINLINE_HINT FieldType* CastField(FField* Src)
 {
 	return Src && Src->IsA<FieldType>() ? static_cast<FieldType*>(Src) : nullptr;
 }
 
 template<typename FieldType>
-FORCEINLINE const FieldType* CastField(const FField* Src)
+UE_FORCEINLINE_HINT const FieldType* CastField(const FField* Src)
 {
 	return Src && Src->IsA<FieldType>() ? static_cast<const FieldType*>(Src) : nullptr;
 }
 
 template<typename FieldType>
-FORCEINLINE FieldType* ExactCastField(FField* Src)
+UE_FORCEINLINE_HINT FieldType* ExactCastField(FField* Src)
 {
 	return (Src && (Src->GetClass() == FieldType::StaticClass())) ? static_cast<FieldType*>(Src) : nullptr;
 }
 
 template<typename FieldType>
-FORCEINLINE FieldType* ExactCastField(const FField* Src)
+UE_FORCEINLINE_HINT FieldType* ExactCastField(const FField* Src)
 {
 	return (Src && (Src->GetClass() == FieldType::StaticClass())) ? static_cast<const FieldType*>(Src) : nullptr;
 }

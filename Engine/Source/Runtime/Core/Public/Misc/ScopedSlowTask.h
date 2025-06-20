@@ -44,7 +44,7 @@ struct FScopedSlowTask : FSlowTask
 		Initialize();
 	}
 
-	FORCEINLINE ~FScopedSlowTask()
+	UE_FORCEINLINE_HINT ~FScopedSlowTask()
 	{
 		Destroy();
 	}

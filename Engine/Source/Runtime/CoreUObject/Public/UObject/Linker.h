@@ -433,7 +433,7 @@ public:
 
 	virtual ~FLinker();
 
-	FORCEINLINE ELinkerType::Type GetType() const
+	UE_FORCEINLINE_HINT ELinkerType::Type GetType() const
 	{
 		return LinkerType;
 	}
@@ -597,7 +597,7 @@ public:
 
 
 template<typename T> 
-FORCEINLINE T* Cast(FLinker* Src)
+UE_FORCEINLINE_HINT T* Cast(FLinker* Src)
 {
 	return Src && T::StaticType() == Src->GetType() ? (T*)Src : nullptr;
 }

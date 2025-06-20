@@ -642,11 +642,11 @@ protected:
 	/**
 	 * Returns a pointer to the correctly-typed delegate instance.
 	 */
-	FORCEINLINE DelegateInstanceInterfaceType* GetDelegateInstanceProtected()
+	UE_FORCEINLINE_HINT DelegateInstanceInterfaceType* GetDelegateInstanceProtected()
 	{
 		return static_cast<DelegateInstanceInterfaceType*>(Super::GetDelegateInstanceProtected());
 	}
-	FORCEINLINE const DelegateInstanceInterfaceType* GetDelegateInstanceProtected() const
+	UE_FORCEINLINE_HINT const DelegateInstanceInterfaceType* GetDelegateInstanceProtected() const
 	{
 		return static_cast<const DelegateInstanceInterfaceType*>(Super::GetDelegateInstanceProtected());
 	}

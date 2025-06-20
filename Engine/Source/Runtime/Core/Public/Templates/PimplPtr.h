@@ -233,8 +233,8 @@ public:
 		}
 	}
 
-	FORCEINLINE bool operator==(TYPE_OF_NULLPTR) { return !IsValid(); }
-	FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) { return  IsValid(); }
+	UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) { return !IsValid(); }
+	UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) { return  IsValid(); }
 
 private:
 	T* Ptr = nullptr;
@@ -304,8 +304,8 @@ public:
 };
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-template <typename T, EPimplPtrMode Mode> FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TPimplPtr<T, Mode>& Ptr) { return !Ptr.IsValid(); }
-template <typename T, EPimplPtrMode Mode> FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TPimplPtr<T, Mode>& Ptr) { return  Ptr.IsValid(); }
+template <typename T, EPimplPtrMode Mode> UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR, const TPimplPtr<T, Mode>& Ptr) { return !Ptr.IsValid(); }
+template <typename T, EPimplPtrMode Mode> UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR, const TPimplPtr<T, Mode>& Ptr) { return  Ptr.IsValid(); }
 #endif
 
 /**

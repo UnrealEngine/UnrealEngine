@@ -12,10 +12,10 @@
 struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericPlatformMath>
 {
 #if PLATFORM_ENABLE_VECTORINTRINSICS
-	static FORCEINLINE bool IsNaN( float A ) { return _isnan(A) != 0; }
-	static FORCEINLINE bool IsNaN(double A) { return _isnan(A) != 0; }
-	static FORCEINLINE bool IsFinite( float A ) { return _finite(A) != 0; }
-	static FORCEINLINE bool IsFinite(double A) { return _finite(A) != 0; }
+	static UE_FORCEINLINE_HINT bool IsNaN( float A ) { return _isnan(A) != 0; }
+	static UE_FORCEINLINE_HINT bool IsNaN(double A) { return _isnan(A) != 0; }
+	static UE_FORCEINLINE_HINT bool IsFinite( float A ) { return _finite(A) != 0; }
+	static UE_FORCEINLINE_HINT bool IsFinite(double A) { return _finite(A) != 0; }
 
 	#pragma intrinsic(_BitScanReverse)
 
@@ -55,12 +55,12 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 		return 32 - CountLeadingZeros(Arg - 1);
 	}
 
-	static FORCEINLINE uint32 RoundUpToPowerOfTwo(uint32 Arg)
+	static UE_FORCEINLINE_HINT uint32 RoundUpToPowerOfTwo(uint32 Arg)
 	{
 		return 1u << CeilLogTwo(Arg);
 	}
 
-	static FORCEINLINE uint64 RoundUpToPowerOfTwo64(uint64 Arg)
+	static UE_FORCEINLINE_HINT uint64 RoundUpToPowerOfTwo64(uint64 Arg)
 	{
 		return uint64(1) << CeilLogTwo64(Arg);
 	}
@@ -126,7 +126,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 #endif
 
 #if PLATFORM_ENABLE_POPCNT_INTRINSIC
-	static FORCEINLINE int32 CountBits(uint64 Bits)
+	static UE_FORCEINLINE_HINT int32 CountBits(uint64 Bits)
 	{
 		return _mm_popcnt_u64(Bits);
 	}

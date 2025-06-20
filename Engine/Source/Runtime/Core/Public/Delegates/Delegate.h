@@ -408,7 +408,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
 	 * Custom literal operator which converts a string into a TIntegerSequence of chars.
 	 */
 	template <typename T, T... Chars>
-	FORCEINLINE constexpr TIntegerSequence<T, Chars...> operator""_intseq()
+	UE_FORCEINLINE_HINT constexpr TIntegerSequence<T, Chars...> operator""_intseq()
 	{
 		return {};
 	}

@@ -28,7 +28,7 @@ struct FCrc
 	/** Generates CRC hash of the memory area. Prefer Hash/xxhash.h for new code, CRCs are not very good and fairly slow. */
 	typedef uint32 (*MemCrc32Functor)( const void* Data, int32 Length, uint32 CRC );
 	static CORE_API MemCrc32Functor MemCrc32Func;
-	[[nodiscard]] static FORCEINLINE uint32 MemCrc32(const void* Data, int32 Length, uint32 CRC = 0)
+	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 MemCrc32(const void* Data, int32 Length, uint32 CRC = 0)
 	{
 		return MemCrc32Func(Data, Length, CRC);
 	}
@@ -299,7 +299,7 @@ inline uint32 FCrc::Strihash_DEPRECATED(const int32 DataLen, const UTF8CHAR* Dat
  *     Logf(TEXT("Value: %s"), ToCStr(LexToString(Val)));
  * }
  */
-FORCEINLINE const TCHAR* ToCStr(const TCHAR* Ptr)
+UE_FORCEINLINE_HINT const TCHAR* ToCStr(const TCHAR* Ptr)
 {
 	return Ptr;
 }
@@ -318,19 +318,19 @@ struct TStringPointerSetKeyFuncs_DEPRECATED
 
 	static constexpr bool bAllowDuplicateKeys = bInAllowDuplicateKeys;
 
-	static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+	static UE_FORCEINLINE_HINT KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element;
 	}
 
 	template <typename ComparableKey>
-	static FORCEINLINE bool Matches(KeyInitType A, const ComparableKey& B)
+	static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, const ComparableKey& B)
 	{
 		return A == B;
 	}
 
 	template <typename ComparableKey = KeyInitType>
-	static FORCEINLINE uint32 GetKeyHash(ComparableKey Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(ComparableKey Key)
 	{
 		return FCrc::Strihash_DEPRECATED(ToCStr(Key));
 	}
@@ -350,19 +350,19 @@ struct TStringPointerMapKeyFuncs_DEPRECATED
 
 	static constexpr bool bAllowDuplicateKeys = bInAllowDuplicateKeys;
 
-	static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+	static UE_FORCEINLINE_HINT KeyInitType GetSetKey(ElementInitType Element)
 	{
 		return Element.Key;
 	}
 
 	template <typename ComparableKey>
-	static FORCEINLINE bool Matches(KeyInitType A, const ComparableKey& B)
+	static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, const ComparableKey& B)
 	{
 		return A == B;
 	}
 
 	template <typename ComparableKey = KeyInitType>
-	static FORCEINLINE uint32 GetKeyHash(ComparableKey Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(ComparableKey Key)
 	{
 		return FCrc::Strihash_DEPRECATED(ToCStr(Key));
 	}

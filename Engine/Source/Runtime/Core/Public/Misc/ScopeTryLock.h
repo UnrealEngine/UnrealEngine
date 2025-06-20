@@ -51,7 +51,7 @@ namespace UE
 			}
 		}
 
-		FORCEINLINE bool IsLocked()
+		UE_FORCEINLINE_HINT bool IsLocked()
 		{
 			return HeldMutex != nullptr;
 		}

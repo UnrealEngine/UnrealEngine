@@ -32,20 +32,20 @@ public:
 		, Prev(GetThisElement())
 	{}
 
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		Next = Prev = GetThisElement();
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsInList() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsInList() const
 	{
 		return Next != GetThisElement();
 	}
-	[[nodiscard]] FORCEINLINE ElementType* GetNext() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetNext() const
 	{
 		return Next;
 	}
-	[[nodiscard]] FORCEINLINE ElementType* GetPrev() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetPrev() const
 	{
 		return Prev;
 	}
@@ -88,8 +88,8 @@ protected:
 	friend class TIntrusiveDoubleLinkedListIterator<TIntrusiveDoubleLinkedListNode>;
 	friend class TIntrusiveDoubleLinkedList<ElementType, ContainerType>;
 
-	[[nodiscard]] FORCEINLINE ElementType*       GetThisElement()       { return static_cast<ElementType*>(this); }
-	[[nodiscard]] FORCEINLINE const ElementType* GetThisElement() const { return static_cast<const ElementType*>(this); }
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType*       GetThisElement()       { return static_cast<ElementType*>(this); }
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* GetThisElement() const { return static_cast<const ElementType*>(this); }
 
 	ElementType* Next;
 	ElementType* Prev;
@@ -105,7 +105,7 @@ class TIntrusiveDoubleLinkedListIterator
 public:
 	using ElementType = typename NodeType::ElementType;
 
-	[[nodiscard]] FORCEINLINE explicit TIntrusiveDoubleLinkedListIterator(ElementType* Node)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit TIntrusiveDoubleLinkedListIterator(ElementType* Node)
 		: CurrentNode(Node)
 	{
 	}
@@ -157,8 +157,8 @@ public:
 		return CurrentNode;
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator==(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode == Other.CurrentNode; }
-	[[nodiscard]] FORCEINLINE bool operator!=(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode != Other.CurrentNode; }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode == Other.CurrentNode; }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TIntrusiveDoubleLinkedListIterator& Other) const { return CurrentNode != Other.CurrentNode; }
 
 private:
 	ElementType* CurrentNode;
@@ -178,37 +178,37 @@ public:
 	using ElementType = InElementType;
 	using NodeType = TIntrusiveDoubleLinkedListNode<ElementType, ContainerType>;
 
-	[[nodiscard]] FORCEINLINE TIntrusiveDoubleLinkedList()
+	[[nodiscard]] UE_FORCEINLINE_HINT TIntrusiveDoubleLinkedList()
 	{
 	}
 
-	FORCEINLINE TIntrusiveDoubleLinkedList(const TIntrusiveDoubleLinkedList&) = delete;
-	FORCEINLINE TIntrusiveDoubleLinkedList& operator=(const TIntrusiveDoubleLinkedList&) = delete;
+	UE_FORCEINLINE_HINT TIntrusiveDoubleLinkedList(const TIntrusiveDoubleLinkedList&) = delete;
+	UE_FORCEINLINE_HINT TIntrusiveDoubleLinkedList& operator=(const TIntrusiveDoubleLinkedList&) = delete;
 
 	/**
 	 * Fast empty that clears this list *without* changing the links in any elements.
 	 * 
 	 * @see IsEmpty, IsFilled
 	 */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		Sentinel.Reset();
 	}
 
 	// Accessors.
 
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return Sentinel.Next == GetSentinel();
 	}
-	[[nodiscard]] FORCEINLINE bool IsFilled() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsFilled() const
 	{
 		return Sentinel.Next != GetSentinel();
 	}
 
 	// Adding/Removing methods
 
-	FORCEINLINE void AddHead(ElementType* Element)
+	UE_FORCEINLINE_HINT void AddHead(ElementType* Element)
 	{
 		static_cast<NodeType*>(Element)->InsertAfter(GetSentinel());
 	}
@@ -225,7 +225,7 @@ public:
 		}
 	}
 
-	FORCEINLINE void AddTail(ElementType* Element)
+	UE_FORCEINLINE_HINT void AddTail(ElementType* Element)
 	{
 		static_cast<NodeType*>(Element)->InsertBefore(GetSentinel());
 	}
@@ -242,12 +242,12 @@ public:
 		}
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetHead()
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetHead()
 	{
 		return IsFilled() ? Sentinel.Next : nullptr;
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetTail()
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetTail()
 	{
 		return IsFilled() ? Sentinel.Prev : nullptr;
 	}
@@ -276,17 +276,17 @@ public:
 		return Tail;
 	}
 
-	FORCEINLINE static void Remove(ElementType* Element)
+	UE_FORCEINLINE_HINT static void Remove(ElementType* Element)
 	{
 		static_cast<NodeType*>(Element)->Remove();
 	}
 
-	FORCEINLINE static void InsertAfter(ElementType* InsertThis, ElementType* AfterThis)
+	UE_FORCEINLINE_HINT static void InsertAfter(ElementType* InsertThis, ElementType* AfterThis)
 	{
 		static_cast<NodeType*>(InsertThis)->InsertAfter(AfterThis);
 	}
 
-	FORCEINLINE static void InsertBefore(ElementType* InsertThis, ElementType* BeforeThis)
+	UE_FORCEINLINE_HINT static void InsertBefore(ElementType* InsertThis, ElementType* BeforeThis)
 	{
 		static_cast<NodeType*>(InsertThis)->InsertBefore(BeforeThis);
 	}
@@ -294,15 +294,15 @@ public:
 	using TIterator = TIntrusiveDoubleLinkedListIterator<NodeType>;
 	using TConstIterator = TIntrusiveDoubleLinkedListIterator<const NodeType>;
 
-	[[nodiscard]] FORCEINLINE TIterator      begin()       { return TIterator(Sentinel.Next); }
-	[[nodiscard]] FORCEINLINE TConstIterator begin() const { return TConstIterator(Sentinel.Next); }
-	[[nodiscard]] FORCEINLINE TIterator      end()         { return TIterator(GetSentinel()); }
-	[[nodiscard]] FORCEINLINE TConstIterator end() const   { return TConstIterator(GetSentinel()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TIterator      begin()       { return TIterator(Sentinel.Next); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator begin() const { return TConstIterator(Sentinel.Next); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TIterator      end()         { return TIterator(GetSentinel()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator end() const   { return TConstIterator(GetSentinel()); }
 
 private:
 
-	[[nodiscard]] FORCEINLINE ElementType*       GetSentinel()       { return static_cast<ElementType*>(&Sentinel); }       //-V717
-	[[nodiscard]] FORCEINLINE const ElementType* GetSentinel() const { return static_cast<const ElementType*>(&Sentinel); } //-V717
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType*       GetSentinel()       { return static_cast<ElementType*>(&Sentinel); }       //-V717
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* GetSentinel() const { return static_cast<const ElementType*>(&Sentinel); } //-V717
 
 	NodeType Sentinel;
 

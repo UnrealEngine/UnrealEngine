@@ -40,7 +40,7 @@ struct FUniqueObjectGuid
 	{}
 
 	/** Reset the guid pointer back to the invalid state */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		Guid.Invalidate();
 	}
@@ -65,34 +65,34 @@ struct FUniqueObjectGuid
 	COREUOBJECT_API UObject* ResolveObject() const;
 
 	/** Test if this can ever point to a live UObject */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return Guid.IsValid();
 	}
 
-	FORCEINLINE bool operator==(const FUniqueObjectGuid& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FUniqueObjectGuid& Other) const
 	{
 		return Guid == Other.Guid;
 	}
 
-	FORCEINLINE bool operator!=(const FUniqueObjectGuid& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const FUniqueObjectGuid& Other) const
 	{
 		return Guid != Other.Guid;
 	}
 
 	/** Returns true is this is the default value */
-	FORCEINLINE bool IsDefault() const
+	UE_FORCEINLINE_HINT bool IsDefault() const
 	{
 		// A default GUID is 0,0,0,0 and this is "invalid"
 		return !IsValid(); 
 	}
 
-	FORCEINLINE friend uint32 GetTypeHash(const FUniqueObjectGuid& ObjectGuid)
+	UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const FUniqueObjectGuid& ObjectGuid)
 	{
 		return GetTypeHash(ObjectGuid.Guid);
 	}
 	/** Returns wrapped Guid */
-	FORCEINLINE const FGuid& GetGuid() const
+	UE_FORCEINLINE_HINT const FGuid& GetGuid() const
 	{
 		return Guid;
 	}
@@ -120,12 +120,12 @@ struct FUniqueObjectGuid
 	}
 
 	static COREUOBJECT_API FUniqueObjectGuid GetOrCreateIDForObject(FObjectPtr Object);
-	static FORCEINLINE FUniqueObjectGuid GetOrCreateIDForObject(const UObject* Object)
+	static UE_FORCEINLINE_HINT FUniqueObjectGuid GetOrCreateIDForObject(const UObject* Object)
 	{
 		return GetOrCreateIDForObject(FObjectPtr(const_cast<UObject*>(Object)));
 	}
 	template <typename T>
-	static FORCEINLINE FUniqueObjectGuid GetOrCreateIDForObject(TObjectPtr<T> Object)
+	static UE_FORCEINLINE_HINT FUniqueObjectGuid GetOrCreateIDForObject(TObjectPtr<T> Object)
 	{
 		return GetOrCreateIDForObject(FObjectPtr(Object));
 	}
@@ -154,21 +154,21 @@ private:
 
 public:
 	/** Default constructor, sets to null */
-	FORCEINLINE FLazyObjectPtr()
+	UE_FORCEINLINE_HINT FLazyObjectPtr()
 	{
 	}
 
 	/** Construct from object already in memory */
-	explicit FORCEINLINE FLazyObjectPtr(FObjectPtr Object)
+	explicit UE_FORCEINLINE_HINT FLazyObjectPtr(FObjectPtr Object)
 	{
 		(*this)=Object;
 	}
-	explicit FORCEINLINE FLazyObjectPtr(const UObject* Object)
+	explicit UE_FORCEINLINE_HINT FLazyObjectPtr(const UObject* Object)
 		: FLazyObjectPtr(FObjectPtr(const_cast<UObject*>(Object)))
 	{
 	}
 	template <typename T>
-	explicit FORCEINLINE FLazyObjectPtr(TObjectPtr<T> Object)
+	explicit UE_FORCEINLINE_HINT FLazyObjectPtr(TObjectPtr<T> Object)
 		: FLazyObjectPtr(FObjectPtr(Object))
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
@@ -179,16 +179,16 @@ public:
 	}
 
 	/** Copy from an object already in memory */
-	FORCEINLINE void operator=(FObjectPtr Object)
+	UE_FORCEINLINE_HINT void operator=(FObjectPtr Object)
 	{
 		Super::operator=(Object);
 	}
-	FORCEINLINE void operator=(const UObject* Object)
+	UE_FORCEINLINE_HINT void operator=(const UObject* Object)
 	{
 		*this = FObjectPtr(const_cast<UObject*>(Object));
 	}
 	template <typename T>
-	FORCEINLINE void operator=(TObjectPtr<T> Object)
+	UE_FORCEINLINE_HINT void operator=(TObjectPtr<T> Object)
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
 		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>
@@ -200,13 +200,13 @@ public:
 	}
 
 	/** Copy from a unique object identifier */
-	FORCEINLINE void operator=(const FUniqueObjectGuid& InObjectID)
+	UE_FORCEINLINE_HINT void operator=(const FUniqueObjectGuid& InObjectID)
 	{
 		Super::operator=(InObjectID);
 	}
 
 	/** Fixes up this FLazyObjectPtr to target the right UID as set in PIEGuidMap, this only works for directly serialized pointers */
-	FORCEINLINE void FixupForPIE(int32 PIEInstance)
+	UE_FORCEINLINE_HINT void FixupForPIE(int32 PIEInstance)
 	{
 		*this = GetUniqueID().FixupForPIE(PIEInstance);
 	}
@@ -243,7 +243,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TLazyObjectPtr(const TLazyObjectPtr<U>& Other) :
+	UE_FORCEINLINE_HINT TLazyObjectPtr(const TLazyObjectPtr<U>& Other) :
 		FLazyObjectPtr((const FLazyObjectPtr&)Other)
 	{
 	}
@@ -253,26 +253,26 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TLazyObjectPtr<T>& operator=(const TLazyObjectPtr<U>& Other)
+	UE_FORCEINLINE_HINT TLazyObjectPtr<T>& operator=(const TLazyObjectPtr<U>& Other)
 	{
 		FLazyObjectPtr::operator=((const FLazyObjectPtr&)Other);
 		return *this;
 	}
 
 	/** Construct from an object pointer */
-	FORCEINLINE TLazyObjectPtr(T* Object)
+	UE_FORCEINLINE_HINT TLazyObjectPtr(T* Object)
 	{
 		FLazyObjectPtr::operator=(Object);
 	}
 
 	/** Reset the lazy pointer back to the null state */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		FLazyObjectPtr::Reset();
 	}
 
 	/** Copy from an object pointer */
-	FORCEINLINE void operator=(T* Object)
+	UE_FORCEINLINE_HINT void operator=(T* Object)
 	{
 		FLazyObjectPtr::operator=(Object);
 	}
@@ -284,7 +284,7 @@ public:
 	 *
 	 * @param ObjectID Object identifier to create a lazy pointer to
 	 */
-	FORCEINLINE void operator=(const FUniqueObjectGuid& InObjectID)
+	UE_FORCEINLINE_HINT void operator=(const FUniqueObjectGuid& InObjectID)
 	{
 		FLazyObjectPtr::operator=(InObjectID);
 	}
@@ -294,7 +294,7 @@ public:
 	 *
 	 * @return Unique ID for this object, or an invalid FUniqueObjectID if this pointer isn't set to anything
 	 */
-	FORCEINLINE const FUniqueObjectGuid& GetUniqueID() const
+	UE_FORCEINLINE_HINT const FUniqueObjectGuid& GetUniqueID() const
 	{
 		return FLazyObjectPtr::GetUniqueID();
 	}
@@ -304,7 +304,7 @@ public:
 	 *
 	 * @return nullptr if this object is gone or the lazy pointer was null, otherwise a valid UObject pointer
 	 */
-	FORCEINLINE T* Get() const
+	UE_FORCEINLINE_HINT T* Get() const
 	{
 		// there are cases where a TLazyObjectPtr can get an object of the wrong type assigned to it which are difficult to avoid
 		// e.g. operator=(const FUniqueObjectGuid& ObjectID)
@@ -313,19 +313,19 @@ public:
 	}
 
 	/** Dereference the lazy pointer */
-	FORCEINLINE T& operator*() const
+	UE_FORCEINLINE_HINT T& operator*() const
 	{
 		return *Get();
 	}
 
 	/** Dereference the lazy pointer */
-	FORCEINLINE T* operator->() const
+	UE_FORCEINLINE_HINT T* operator->() const
 	{
 		return Get();
 	}
 
 	/** Test if this points to a live UObject */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return FLazyObjectPtr::IsValid();
 	}
@@ -335,7 +335,7 @@ public:
 	 *
 	 * @return true if this used to point at a real object but no longer does.
 	 */
-	FORCEINLINE bool IsStale() const
+	UE_FORCEINLINE_HINT bool IsStale() const
 	{
 		return FLazyObjectPtr::IsStale();
 	}
@@ -345,7 +345,7 @@ public:
 	 *
 	 * @return true if this does not point to a real object, but could possibly
 	 */
-	FORCEINLINE bool IsPending() const
+	UE_FORCEINLINE_HINT bool IsPending() const
 	{
 		return FLazyObjectPtr::IsPending();
 	}
@@ -355,61 +355,61 @@ public:
 	 *
 	 * @return true if this is explicitly pointing to no object
 	 */
-	FORCEINLINE bool IsNull() const
+	UE_FORCEINLINE_HINT bool IsNull() const
 	{
 		return FLazyObjectPtr::IsNull();
 	}
 
 	/** Dereference lazy pointer to see if it points somewhere valid */
-	FORCEINLINE explicit operator bool() const
+	UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return IsValid();
 	}
 
 	/** Hash function. */
-	FORCEINLINE uint32 GetLazyObjecPtrTypeHash() const
+	UE_FORCEINLINE_HINT uint32 GetLazyObjecPtrTypeHash() const
 	{
 		return GetTypeHash(static_cast<const FLazyObjectPtr&>(*this));
 	}
 
-	FORCEINLINE void SerializePtr(FArchive& Ar)
+	UE_FORCEINLINE_HINT void SerializePtr(FArchive& Ar)
 	{
 		Ar << static_cast<FLazyObjectPtr&>(*this);
 	}
 
 	/** Compare with another TLazyObjectPtr of related type */
 	template<typename U, typename = decltype((T*)nullptr == (U*)nullptr)>
-	FORCEINLINE bool operator==(const TLazyObjectPtr<U>& Rhs) const
+	UE_FORCEINLINE_HINT bool operator==(const TLazyObjectPtr<U>& Rhs) const
 	{
 		return (const FLazyObjectPtr&)*this == (const FLazyObjectPtr&)Rhs;
 	}
 	template<typename U, typename = decltype((T*)nullptr != (U*)nullptr)>
-	FORCEINLINE bool operator!=(const TLazyObjectPtr<U>& Rhs) const
+	UE_FORCEINLINE_HINT bool operator!=(const TLazyObjectPtr<U>& Rhs) const
 	{
 		return (const FLazyObjectPtr&)*this != (const FLazyObjectPtr&)Rhs;
 	}
 
 	/** Compare for equality with a raw pointer **/
 	template<typename U, typename = decltype((T*)nullptr == (U*)nullptr)>
-	FORCEINLINE bool operator==(const U* Rhs) const
+	UE_FORCEINLINE_HINT bool operator==(const U* Rhs) const
 	{
 		return Get() == Rhs;
 	}
 
 	/** Compare to null */
-	FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
 	}
 	/** Compare for inequality with a raw pointer	**/
 	template<typename U, typename = decltype((T*)nullptr != (U*)nullptr)>
-	FORCEINLINE bool operator!=(const U* Rhs) const
+	UE_FORCEINLINE_HINT bool operator!=(const U* Rhs) const
 	{
 		return Get() != Rhs;
 	}
 
 	/** Compare for inequality with null **/
-	FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return IsValid();
 	}
@@ -417,7 +417,7 @@ public:
 
 /** Hash function. */
 template<typename T>
-FORCEINLINE uint32 GetTypeHash(const TLazyObjectPtr<T>& LazyObjectPtr)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const TLazyObjectPtr<T>& LazyObjectPtr)
 {
 	return LazyObjectPtr.GetLazyObjecPtrTypeHash();
 }
@@ -431,28 +431,28 @@ FArchive& operator<<(FArchive& Ar, TLazyObjectPtr<T>& LazyObjectPtr)
 
 /** Compare for equality with a raw pointer **/
 template<typename T, typename U, typename = decltype((T*)nullptr == (U*)nullptr)>
-FORCEINLINE bool operator==(const U* Lhs, const TLazyObjectPtr<T>& Rhs)
+UE_FORCEINLINE_HINT bool operator==(const U* Lhs, const TLazyObjectPtr<T>& Rhs)
 {
 	return Lhs == Rhs.Get();
 }
 
 /** Compare to null */
 template<typename T>
-FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TLazyObjectPtr<T>& Rhs)
+UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR, const TLazyObjectPtr<T>& Rhs)
 {
 	return !Rhs.IsValid();
 }
 
 /** Compare for inequality with a raw pointer	**/
 template<typename T, typename U, typename = decltype((T*)nullptr != (U*)nullptr)>
-FORCEINLINE bool operator!=(const U* Lhs, const TLazyObjectPtr<T>& Rhs)
+UE_FORCEINLINE_HINT bool operator!=(const U* Lhs, const TLazyObjectPtr<T>& Rhs)
 {
 	return Lhs != Rhs.Get();
 }
 
 /** Compare for inequality with null **/
 template<typename T>
-FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TLazyObjectPtr<T>& Rhs)
+UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR, const TLazyObjectPtr<T>& Rhs)
 {
 	return Rhs.IsValid();
 }

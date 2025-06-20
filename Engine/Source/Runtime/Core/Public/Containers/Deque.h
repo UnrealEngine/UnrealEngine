@@ -26,7 +26,7 @@ namespace Private
  * avoid the modulo operator or a power of 2 range value requirement and have an efficient wrap around function.
  */
 template <typename InSizeType>
-FORCEINLINE InSizeType WrapAround(InSizeType Index, InSizeType Range)
+UE_FORCEINLINE_HINT InSizeType WrapAround(InSizeType Index, InSizeType Range)
 {
 	return (Index < Range) ? Index : Index - Range;
 }
@@ -52,7 +52,7 @@ protected:
 	{
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType& Dereference() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& Dereference() const
 	{
 		return *(Data + WrapAround(Offset, Range));
 	}
@@ -63,7 +63,7 @@ protected:
 		Offset++;
 	}
 
-	[[nodiscard]] FORCEINLINE bool Equals(const TIteratorBase& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Equals(const TIteratorBase& Other) const
 	{
 		return Data + Offset == Other.Data + Other.Offset;
 	}
@@ -195,17 +195,17 @@ public:
 		return GetData()[Head];
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return !Count;
 	}
 
-	[[nodiscard]] FORCEINLINE SizeType Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Max() const
 	{
 		return Capacity;
 	}
 
-	[[nodiscard]] FORCEINLINE SizeType Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Num() const
 	{
 		return Count;
 	}
@@ -216,7 +216,7 @@ public:
 	 *
 	 * @returns Number of bytes allocated by this container.
 	 */
-	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize() const
 	{
 		return Storage.GetAllocatedSize(Capacity, sizeof(ElementType));
 	}
@@ -254,12 +254,12 @@ public:
 	/*
 	 * Adds the parameter element at the back of the queue.
 	 */
-	FORCEINLINE void PushLast(const ElementType& Element)
+	UE_FORCEINLINE_HINT void PushLast(const ElementType& Element)
 	{
 		EmplaceLast(Element);
 	}
 
-	FORCEINLINE void PushLast(ElementType&& Element)
+	UE_FORCEINLINE_HINT void PushLast(ElementType&& Element)
 	{
 		EmplaceLast(MoveTempIfPossible(Element));
 	}
@@ -267,12 +267,12 @@ public:
 	/*
 	 * Adds the parameter element at the front of the queue.
 	 */
-	FORCEINLINE void PushFirst(const ElementType& Element)
+	UE_FORCEINLINE_HINT void PushFirst(const ElementType& Element)
 	{
 		EmplaceFirst(Element);
 	}
 
-	FORCEINLINE void PushFirst(ElementType&& Element)
+	UE_FORCEINLINE_HINT void PushFirst(ElementType&& Element)
 	{
 		EmplaceFirst(MoveTempIfPossible(Element));
 	}
@@ -384,19 +384,19 @@ public:
 	/*
 	 * STL IteratorType model compliance methods.
 	 */
-	[[nodiscard]] FORCEINLINE ConstIteratorType begin() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ConstIteratorType begin() const
 	{
 		return GetIterator(Head);
 	}
-	[[nodiscard]] FORCEINLINE IteratorType begin()
+	[[nodiscard]] UE_FORCEINLINE_HINT IteratorType begin()
 	{
 		return GetIterator(Head);
 	}
-	[[nodiscard]] FORCEINLINE ConstIteratorType end() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ConstIteratorType end() const
 	{
 		return GetIterator(Head + Count);
 	}
-	[[nodiscard]] FORCEINLINE IteratorType end()
+	[[nodiscard]] UE_FORCEINLINE_HINT IteratorType end()
 	{
 		return GetIterator(Head + Count);
 	}
@@ -408,22 +408,22 @@ private:
 	SizeType Head = 0;
 	SizeType Tail = 0;
 
-	[[nodiscard]] FORCEINLINE const ElementType* GetData() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* GetData() const
 	{
 		return (const ElementType*)Storage.GetAllocation();
 	}
 
-	[[nodiscard]] FORCEINLINE ElementType* GetData()
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetData()
 	{
 		return (ElementType*)Storage.GetAllocation();
 	}
 
-	[[nodiscard]] FORCEINLINE ConstIteratorType GetIterator(SizeType HeadOffset) const
+	[[nodiscard]] UE_FORCEINLINE_HINT ConstIteratorType GetIterator(SizeType HeadOffset) const
 	{
 		return ConstIteratorType(InPlace, GetData(), Max(), HeadOffset);
 	}
 
-	[[nodiscard]] FORCEINLINE IteratorType GetIterator(SizeType HeadOffset)
+	[[nodiscard]] UE_FORCEINLINE_HINT IteratorType GetIterator(SizeType HeadOffset)
 	{
 		return IteratorType(InPlace, GetData(), Max(), HeadOffset);
 	}

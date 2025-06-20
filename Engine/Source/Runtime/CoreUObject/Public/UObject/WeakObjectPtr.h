@@ -55,13 +55,13 @@ public:
 #if UE_WEAKOBJECTPTR_ZEROINIT_FIX
 	FWeakObjectPtr() = default;
 
-	FORCEINLINE FWeakObjectPtr(TYPE_OF_NULLPTR)
+	UE_FORCEINLINE_HINT FWeakObjectPtr(TYPE_OF_NULLPTR)
 		: FWeakObjectPtr()
 	{
 	}
 #else
 	/** Null constructor **/
-	FORCEINLINE FWeakObjectPtr()
+	UE_FORCEINLINE_HINT FWeakObjectPtr()
 	{
 		Reset();
 	}
@@ -70,14 +70,14 @@ public:
 	 * Construct from nullptr or something that can be implicitly converted to nullptr (eg: NULL)
 	 * @param Object object to create a weak pointer to
 	 */
-	FORCEINLINE FWeakObjectPtr(TYPE_OF_NULLPTR)
+	UE_FORCEINLINE_HINT FWeakObjectPtr(TYPE_OF_NULLPTR)
 	{
 		(*this) = nullptr;
 	}
 #endif
 
 	UE_DEPRECATED(5.6, "Constructing a FWeakObjectPtr from NULL has been deprecated - please use nullptr instead.")
-	FORCEINLINE FWeakObjectPtr(int)
+	UE_FORCEINLINE_HINT FWeakObjectPtr(int)
 	{
 		(*this) = nullptr;
 	}
@@ -86,16 +86,16 @@ public:
 	 * Construct from an object pointer or something that can be implicitly converted to an object pointer
 	 * @param Object object to create a weak pointer to
 	 */
-	FORCEINLINE FWeakObjectPtr(FObjectPtr Object)
+	UE_FORCEINLINE_HINT FWeakObjectPtr(FObjectPtr Object)
 	{
 		*this = Object;
 	}
-	FORCEINLINE FWeakObjectPtr(const UObject* Object)
+	UE_FORCEINLINE_HINT FWeakObjectPtr(const UObject* Object)
 		: FWeakObjectPtr(FObjectPtr(const_cast<UObject*>(Object)))
 	{
 	}
 	template <typename T>
-	FORCEINLINE FWeakObjectPtr(TObjectPtr<T> Object)
+	UE_FORCEINLINE_HINT FWeakObjectPtr(TObjectPtr<T> Object)
 		: FWeakObjectPtr(FObjectPtr(const_cast<UObject*>(ImplicitConv<const UObject*>(Object.Get()))))
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
@@ -142,12 +142,12 @@ public:
 	 * @param Object object to create a weak pointer to
 	 */
 	COREUOBJECT_API void operator=(FObjectPtr Object);
-	FORCEINLINE void operator=(const UObject* Object)
+	UE_FORCEINLINE_HINT void operator=(const UObject* Object)
 	{
 		*this = FObjectPtr(const_cast<UObject*>(Object));
 	}
 	template <typename T>
-	FORCEINLINE void operator=(TObjectPtr<T> Object)
+	UE_FORCEINLINE_HINT void operator=(TObjectPtr<T> Object)
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
 		// pointer conversions ('standard conversion sequences') in situations that TSmartPtr<Derived>-to-TSmartPtr<Base>
@@ -325,7 +325,7 @@ public:
 	/**
 	* Returns remote Id of the object this pointer is referencing
 	*/
-	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	UE_FORCEINLINE_HINT FRemoteObjectId GetRemoteId() const
 	{
 		return ObjectRemoteId;
 	}
@@ -338,12 +338,12 @@ public:
 	/**
 	* Returns true if the object this weak pointer represents is owned by another server
 	*/
-	FORCEINLINE bool IsRemote() const
+	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
 		return UE::RemoteObject::Handle::IsRemote(ObjectRemoteId);
 	}
 #else
-	FORCEINLINE bool IsRemote() const
+	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
 		return false;
 	}
@@ -369,7 +369,7 @@ public:
 
 protected:
 	UE_DEPRECATED(5.1, "GetObjectIndex is now deprecated, and will be removed.")
-	FORCEINLINE int32 GetObjectIndex() const
+	UE_FORCEINLINE_HINT int32 GetObjectIndex() const
 	{
 		return ObjectIndex;
 	}
@@ -561,7 +561,7 @@ private:
 };
 
 /** Hash function. */
-FORCEINLINE uint32 GetTypeHash(const FWeakObjectPtr& WeakObjectPtr)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const FWeakObjectPtr& WeakObjectPtr)
 {
 	return WeakObjectPtr.GetTypeHash();
 }

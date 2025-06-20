@@ -1439,20 +1439,20 @@ public:
 	CORE_API FAutoConsoleVariable(const TCHAR* Name, const TCHAR* DefaultValue, const TCHAR* Help, const FConsoleVariableDelegate& Callback, uint32 Flags = ECVF_Default);
 
 	/** Dereference back to a console variable**/
-	FORCEINLINE IConsoleVariable& operator*()
+	UE_FORCEINLINE_HINT IConsoleVariable& operator*()
 	{
 		return *AsVariable();
 	}
-	FORCEINLINE const IConsoleVariable& operator*() const
+	UE_FORCEINLINE_HINT const IConsoleVariable& operator*() const
 	{
 		return *AsVariable();
 	}
 	/** Dereference back to a console variable**/
-	FORCEINLINE IConsoleVariable* operator->()
+	UE_FORCEINLINE_HINT IConsoleVariable* operator->()
 	{
 		return AsVariable();
 	}
-	FORCEINLINE const IConsoleVariable* operator->() const
+	UE_FORCEINLINE_HINT const IConsoleVariable* operator->() const
 	{
 		return AsVariable();
 	}
@@ -1559,20 +1559,20 @@ public:
 	{
 	}
 	/** Dereference back to a variable**/
-	FORCEINLINE IConsoleVariable& operator*()
+	UE_FORCEINLINE_HINT IConsoleVariable& operator*()
 	{
 		return *AsVariable();
 	}
-	FORCEINLINE const IConsoleVariable& operator*() const
+	UE_FORCEINLINE_HINT const IConsoleVariable& operator*() const
 	{
 		return *AsVariable();
 	}
 	/** Dereference back to a variable**/
-	FORCEINLINE IConsoleVariable* operator->()
+	UE_FORCEINLINE_HINT IConsoleVariable* operator->()
 	{
 		return AsVariable();
 	}
-	FORCEINLINE const IConsoleVariable* operator->() const
+	UE_FORCEINLINE_HINT const IConsoleVariable* operator->() const
 	{
 		return AsVariable();
 	}
@@ -1760,20 +1760,20 @@ public:
 	}
 	
 	/** Dereference back to a variable**/
-	FORCEINLINE IConsoleVariable& operator*()
+	UE_FORCEINLINE_HINT IConsoleVariable& operator*()
 	{
 		return *AsVariable();
 	}
-	FORCEINLINE const IConsoleVariable& operator*() const
+	UE_FORCEINLINE_HINT const IConsoleVariable& operator*() const
 	{
 		return *AsVariable();
 	}
 	/** Dereference back to a variable**/
-	FORCEINLINE IConsoleVariable* operator->()
+	UE_FORCEINLINE_HINT IConsoleVariable* operator->()
 	{
 		return AsVariable();
 	}
-	FORCEINLINE const IConsoleVariable* operator->() const
+	UE_FORCEINLINE_HINT const IConsoleVariable* operator->() const
 	{
 		return AsVariable();
 	}

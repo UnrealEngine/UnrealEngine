@@ -15,17 +15,17 @@ namespace UObjectStats
 {
 	extern COREUOBJECT_API std::atomic<int32> GUObjectCount;
 
-	FORCEINLINE void IncrementUObjectCount()
+	UE_FORCEINLINE_HINT void IncrementUObjectCount()
 	{
 		GUObjectCount.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	FORCEINLINE void DecrementUObjectCount()
+	UE_FORCEINLINE_HINT void DecrementUObjectCount()
 	{
 		GUObjectCount.fetch_sub(1, std::memory_order_relaxed);
 	}
 
-	FORCEINLINE int32 GetUObjectCount()
+	UE_FORCEINLINE_HINT int32 GetUObjectCount()
 	{
 		return GUObjectCount.load(std::memory_order_relaxed);
 	}

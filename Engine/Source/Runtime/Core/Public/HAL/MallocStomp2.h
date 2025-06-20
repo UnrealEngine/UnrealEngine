@@ -28,7 +28,7 @@
 class FMallocStomp2 final : public FMalloc
 {
 private:
-	FORCEINLINE SIZE_T GetAlignedSize(SIZE_T InSize, SIZE_T InAlignment)
+	UE_FORCEINLINE_HINT SIZE_T GetAlignedSize(SIZE_T InSize, SIZE_T InAlignment)
 	{
 		return (((InSize)+(InAlignment - 1)) & ~(InAlignment - 1));
 	}

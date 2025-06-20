@@ -20,8 +20,8 @@ struct TDereferenceWrapper
 		: Predicate( InPredicate ) {}
   
 	/** Pass through for non-pointer types */
-	FORCEINLINE bool operator()( T& A, T& B ) { return Predicate( A, B ); } 
-	FORCEINLINE bool operator()( const T& A, const T& B ) const { return Predicate( A, B ); } 
+	UE_FORCEINLINE_HINT bool operator()( T& A, T& B ) { return Predicate( A, B ); } 
+	UE_FORCEINLINE_HINT bool operator()( const T& A, const T& B ) const { return Predicate( A, B ); } 
 };
 /** Partially specialized version of the above class */
 template<typename T, class PREDICATE_CLASS> 
@@ -33,7 +33,7 @@ struct TDereferenceWrapper<T*, PREDICATE_CLASS>
 		: Predicate( InPredicate ) {}
   
 	/** Dereference pointers */
-	FORCEINLINE bool operator()( T* A, T* B ) const 
+	UE_FORCEINLINE_HINT bool operator()( T* A, T* B ) const 
 	{
 		return Predicate( *A, *B ); 
 	} 
@@ -511,7 +511,7 @@ void RadixSort32( ValueType* RESTRICT Dst, ValueType* RESTRICT Src, CountType Nu
 template< typename T >
 struct TRadixSortKeyCastUint32
 {
-	FORCEINLINE uint32 operator()( const T& Value ) const
+	UE_FORCEINLINE_HINT uint32 operator()( const T& Value ) const
 	{
 		return (uint32)Value;
 	}
@@ -682,7 +682,7 @@ void RadixSort64(ValueType* RESTRICT Array, ValueType* RESTRICT Buffer, CountTyp
 template< typename T >
 struct TRadixSortKeyCastUint64
 {
-	FORCEINLINE uint64 operator()(const T& Value) const
+	UE_FORCEINLINE_HINT uint64 operator()(const T& Value) const
 	{
 		return (uint64)Value;
 	}

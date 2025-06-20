@@ -553,7 +553,7 @@ public:
 	static CORE_API bool FindTextInLiveTable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString = nullptr);
 
 	UE_DEPRECATED(5.5, "FText::FindText is deprecated as it can no longer find untranslated text. Consider FText::FindTextInLiveTable_Advanced or FText::AsLocalizable_Advanced as a replacement, depending on your use-case.")
-	static FORCEINLINE bool FindText(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString = nullptr)
+	static UE_FORCEINLINE_HINT bool FindText(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString = nullptr)
 	{
 		return FText::FindTextInLiveTable_Advanced(Namespace, Key, OutText, SourceString);
 	}
@@ -1000,7 +1000,7 @@ public:
 	CORE_API void ToExportedString(FString& OutResult, const bool bStripPackageNamespace = false) const;
 	CORE_API const TCHAR* FromExportedString(const TCHAR* InBuffer);
 
-	FORCEINLINE EFormatArgumentType::Type GetType() const
+	UE_FORCEINLINE_HINT EFormatArgumentType::Type GetType() const
 	{
 		return Type;
 	}

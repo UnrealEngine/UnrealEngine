@@ -13,12 +13,12 @@ struct FProcHandle : public TProcHandle<void*, nullptr>
 {
 public:
 	/** Default constructor. */
-	FORCEINLINE FProcHandle()
+	UE_FORCEINLINE_HINT FProcHandle()
 		: TProcHandle()
 	{}
 
 	/** Initialization constructor. */
-	FORCEINLINE explicit FProcHandle( HandleType Other )
+	UE_FORCEINLINE_HINT explicit FProcHandle( HandleType Other )
 		: TProcHandle( Other )
 	{}
 };

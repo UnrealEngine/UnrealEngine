@@ -124,7 +124,7 @@
  * @param  InSharedRef  The shared reference to cast
  */
 template< class CastToType, class CastFromType, ESPMode Mode >
-[[nodiscard]] FORCEINLINE TSharedRef< CastToType, Mode > StaticCastSharedRef( TSharedRef< CastFromType, Mode > const& InSharedRef )
+[[nodiscard]] UE_FORCEINLINE_HINT TSharedRef< CastToType, Mode > StaticCastSharedRef( TSharedRef< CastFromType, Mode > const& InSharedRef )
 {
 	return TSharedRef< CastToType, Mode >( InSharedRef, SharedPointerInternals::FStaticCastTag() );
 }
@@ -135,7 +135,7 @@ namespace UE::Core::Private
 	// Needed to work around an Android compiler bug - we need to construct a TSharedRef
 	// from MakeShared without making MakeShared a friend in order to access the private constructor.
 	template <typename ObjectType, ESPMode Mode>
-	FORCEINLINE TSharedRef<ObjectType, Mode> MakeSharedRef(ObjectType* InObject, SharedPointerInternals::TReferenceControllerBase<Mode>* InSharedReferenceCount)
+	UE_FORCEINLINE_HINT TSharedRef<ObjectType, Mode> MakeSharedRef(ObjectType* InObject, SharedPointerInternals::TReferenceControllerBase<Mode>* InSharedReferenceCount)
 	{
 		return TSharedRef<ObjectType, Mode>(InObject, InSharedReferenceCount);
 	}
@@ -451,7 +451,7 @@ public:
 	 *
 	 * @return  Shared pointer to the object
 	 */
-	[[nodiscard]] FORCEINLINE TSharedPtr<ObjectType, Mode> ToSharedPtr() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TSharedPtr<ObjectType, Mode> ToSharedPtr() const
 	{
 		return TSharedPtr<ObjectType, Mode>(*this);
 	}
@@ -461,7 +461,7 @@ public:
 	 *
 	 * @return  Weak pointer to the object
 	 */
-	[[nodiscard]] FORCEINLINE TWeakPtr<ObjectType, Mode> ToWeakPtr() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakPtr<ObjectType, Mode> ToWeakPtr() const
 	{
 		return TWeakPtr<ObjectType, Mode>(*this);
 	}
@@ -508,7 +508,7 @@ public:
 	 *
 	 * @return  Number of shared references to the object (including this reference.)
 	 */
-	[[nodiscard]] FORCEINLINE int32 GetSharedReferenceCount() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetSharedReferenceCount() const
 	{
 		return SharedReferenceCount.GetSharedReferenceCount();
 	}
@@ -524,7 +524,7 @@ public:
 	 *
 	 * @return  True if there is only one shared reference to the object, and this is it!
 	 */
-	[[nodiscard]] FORCEINLINE bool IsUnique() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsUnique() const
 	{
 		return SharedReferenceCount.IsUnique();
 	}
@@ -626,7 +626,7 @@ private:
 	 *
 	 * @return  True if the shared reference is valid and can be dereferenced
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValid() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return Object != nullptr;
 	}
@@ -1052,7 +1052,7 @@ public:
 	 *
 	 * @return  Weak pointer to the object
 	 */
-	[[nodiscard]] FORCEINLINE TWeakPtr<ObjectType, Mode> ToWeakPtr() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakPtr<ObjectType, Mode> ToWeakPtr() const
 	{
 		return TWeakPtr<ObjectType, Mode>(*this);
 	}
@@ -1062,7 +1062,7 @@ public:
 	 *
 	 * @return  The object owned by this shared pointer, or nullptr
 	 */
-	[[nodiscard]] FORCEINLINE ObjectType* Get() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ObjectType* Get() const
 	{
 		return Object;
 	}
@@ -1072,7 +1072,7 @@ public:
 	 *
 	 * @return  True if the shared pointer is valid and can be dereferenced
 	 */
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return Object != nullptr;
 	}
@@ -1082,7 +1082,7 @@ public:
 	 *
 	 * @return  True if the shared pointer is valid and can be dereferenced
 	 */
-	[[nodiscard]] FORCEINLINE const bool IsValid() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const bool IsValid() const
 	{
 		return Object != nullptr;
 	}
@@ -1117,7 +1117,7 @@ public:
 	 * Resets this shared pointer, removing a reference to the object.  If there are no other shared
 	 * references to the object then it will be destroyed.
 	 */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
  		*this = TSharedPtr< ObjectType, Mode >();
 	}
@@ -1128,7 +1128,7 @@ public:
 	 *
 	 * @return  Number of shared references to the object (including this reference.)
 	 */
-	[[nodiscard]] FORCEINLINE int32 GetSharedReferenceCount() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetSharedReferenceCount() const
 	{
 		return SharedReferenceCount.GetSharedReferenceCount();
 	}
@@ -1140,7 +1140,7 @@ public:
 	 *
 	 * @return  True if there is only one shared reference to the object, and this is it!
 	 */
-	[[nodiscard]] FORCEINLINE bool IsUnique() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsUnique() const
 	{
 		return SharedReferenceCount.IsUnique();
 	}
@@ -1509,7 +1509,7 @@ public:
 	 *
 	 * @return  Shared pointer for this object (will only be valid if still referenced!)
 	 */
-	[[nodiscard]] FORCEINLINE TSharedPtr< ObjectType, Mode > Pin() const&
+	[[nodiscard]] UE_FORCEINLINE_HINT TSharedPtr< ObjectType, Mode > Pin() const&
 	{
 		return TSharedPtr< ObjectType, Mode >( *this );
 	}
@@ -1522,7 +1522,7 @@ public:
 	 *
 	 * @return  Shared pointer for this object (will only be valid if still referenced!)
 	 */
-	[[nodiscard]] FORCEINLINE TSharedPtr< ObjectType, Mode > Pin() &&
+	[[nodiscard]] UE_FORCEINLINE_HINT TSharedPtr< ObjectType, Mode > Pin() &&
 	{
 		return TSharedPtr< ObjectType, Mode >( MoveTemp( *this ) );
 	}
@@ -1532,7 +1532,7 @@ public:
 	 *
 	 * @return  True if the weak pointer is valid and a pin operator would have succeeded
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValid() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return Object != nullptr && WeakReferenceCount.IsValid();
 	}
@@ -1541,7 +1541,7 @@ public:
 	 * Resets this weak pointer, removing a weak reference to the object.  If there are no other shared
 	 * or weak references to the object, then the tracking object will be destroyed.
 	 */
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		*this = TWeakPtr< ObjectType, Mode >();
 	}
@@ -1549,12 +1549,12 @@ public:
 	/**
 	 * Returns true if the object this weak pointer points to is the same as the specified object pointer.
 	 */
-	[[nodiscard]] FORCEINLINE bool HasSameObject( const void* InOtherPtr ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool HasSameObject( const void* InOtherPtr ) const
 	{
 		return Pin().Get() == InOtherPtr;
 	}
 
-	FORCEINLINE uint32 GetWeakPtrTypeHash() const
+	UE_FORCEINLINE_HINT uint32 GetWeakPtrTypeHash() const
 	{
 		return ::PointerHash( Object );
 	}
@@ -1777,7 +1777,7 @@ protected:
 	 * @return	Returns this object as a shared pointer
 	 */
 	template< class OtherType >
-	[[nodiscard]] FORCEINLINE static TSharedRef< OtherType, Mode > SharedThis( OtherType* ThisPtr )
+	[[nodiscard]] UE_FORCEINLINE_HINT static TSharedRef< OtherType, Mode > SharedThis( OtherType* ThisPtr )
 	{
 		return StaticCastSharedRef< OtherType >( ThisPtr->AsShared() );
 	}
@@ -1791,7 +1791,7 @@ protected:
 	 * @return	Returns this object as a shared pointer (const)
 	 */
 	template< class OtherType >
-	[[nodiscard]] FORCEINLINE static TSharedRef< OtherType const, Mode > SharedThis( const OtherType* ThisPtr )
+	[[nodiscard]] UE_FORCEINLINE_HINT static TSharedRef< OtherType const, Mode > SharedThis( const OtherType* ThisPtr )
 	{
 		return StaticCastSharedRef< OtherType const >( ThisPtr->AsShared() );
 	}
@@ -1837,7 +1837,7 @@ public:		// @todo: Ideally this would be private, but template sharing problems 
 	 *  - Is currently within its constructor (so the shared instance isn't yet available).
 	 *  - Is currently within its destructor (so the shared instance is no longer available).
 	 */
-	[[nodiscard]] FORCEINLINE bool DoesSharedInstanceExist() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool DoesSharedInstanceExist() const
 	{
 		return WeakThis.IsValid();
 	}
@@ -1859,7 +1859,7 @@ protected:
 	TSharedFromThis( TSharedFromThis const& ) { }
 
 	/** Hidden stub assignment operator */
-	FORCEINLINE TSharedFromThis& operator=( TSharedFromThis const& )
+	UE_FORCEINLINE_HINT TSharedFromThis& operator=( TSharedFromThis const& )
 	{
 		return *this;
 	}
@@ -1883,7 +1883,7 @@ private:
  * @param  InSharedPtr  The shared pointer to cast
  */
 template< class CastToType, class CastFromType, ESPMode Mode >
-[[nodiscard]] FORCEINLINE TSharedPtr< CastToType, Mode > StaticCastSharedPtr(TSharedPtr< CastFromType, Mode > const& InSharedPtr)
+[[nodiscard]] UE_FORCEINLINE_HINT TSharedPtr< CastToType, Mode > StaticCastSharedPtr(TSharedPtr< CastFromType, Mode > const& InSharedPtr)
 {
 	return TSharedPtr< CastToType, Mode >(InSharedPtr, SharedPointerInternals::FStaticCastTag());
 }
@@ -1895,7 +1895,7 @@ template< class CastToType, class CastFromType, ESPMode Mode >
  * @param  InWeakPtr  The weak pointer to cast
  */
 template< class CastToType, class CastFromType, ESPMode Mode >
-[[nodiscard]] FORCEINLINE TWeakPtr< CastToType, Mode > StaticCastWeakPtr(TWeakPtr< CastFromType, Mode > const& InWeakPtr)
+[[nodiscard]] UE_FORCEINLINE_HINT TWeakPtr< CastToType, Mode > StaticCastWeakPtr(TWeakPtr< CastFromType, Mode > const& InWeakPtr)
 {
 	return TWeakPtr< CastToType, Mode >(InWeakPtr, SharedPointerInternals::FStaticCastTag());
 }
@@ -1907,7 +1907,7 @@ template< class CastToType, class CastFromType, ESPMode Mode >
  * @param  InSharedRef  The shared reference to cast
  */
 template< class CastToType, class CastFromType, ESPMode Mode >
-[[nodiscard]] FORCEINLINE TSharedRef< CastToType, Mode > ConstCastSharedRef( TSharedRef< CastFromType, Mode > const& InSharedRef )
+[[nodiscard]] UE_FORCEINLINE_HINT TSharedRef< CastToType, Mode > ConstCastSharedRef( TSharedRef< CastFromType, Mode > const& InSharedRef )
 {
 	return TSharedRef< CastToType, Mode >( InSharedRef, SharedPointerInternals::FConstCastTag() );
 }
@@ -1919,7 +1919,7 @@ template< class CastToType, class CastFromType, ESPMode Mode >
  * @param  InSharedPtr  The shared pointer to cast
  */
 template< class CastToType, class CastFromType, ESPMode Mode >
-[[nodiscard]] FORCEINLINE TSharedPtr< CastToType, Mode > ConstCastSharedPtr( TSharedPtr< CastFromType, Mode > const& InSharedPtr )
+[[nodiscard]] UE_FORCEINLINE_HINT TSharedPtr< CastToType, Mode > ConstCastSharedPtr( TSharedPtr< CastFromType, Mode > const& InSharedPtr )
 {
 	return TSharedPtr< CastToType, Mode >( InSharedPtr, SharedPointerInternals::FConstCastTag() );
 }
@@ -1931,7 +1931,7 @@ template< class CastToType, class CastFromType, ESPMode Mode >
  * @param  InWeakPtr  The weak pointer to cast
  */
 template< class CastToType, class CastFromType, ESPMode Mode >
-[[nodiscard]] FORCEINLINE TWeakPtr< CastToType, Mode > ConstCastWeakPtr(TWeakPtr< CastFromType, Mode > const& InWeakPtr)
+[[nodiscard]] UE_FORCEINLINE_HINT TWeakPtr< CastToType, Mode > ConstCastWeakPtr(TWeakPtr< CastFromType, Mode > const& InWeakPtr)
 {
 	return TWeakPtr< CastToType, Mode >(InWeakPtr, SharedPointerInternals::FConstCastTag());
 }

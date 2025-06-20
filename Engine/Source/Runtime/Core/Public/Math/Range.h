@@ -633,7 +633,7 @@ public:
 	 * @return A new range.
 	 * @see AtLeast, AtMost, Empty, Exclusive, GreaterThan, Inclusive, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange All()
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange All()
 	{
 		return TRange(BoundsType::Open(), BoundsType::Open());
 	}
@@ -645,7 +645,7 @@ public:
 	 * @return A new range.
 	 * @see All, AtMost, Empty, Exclusive, GreaterThan, Inclusive, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange AtLeast(ElementValueOrConstRef Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange AtLeast(ElementValueOrConstRef Value)
 	{
 		return TRange(BoundsType::Inclusive(Value), BoundsType::Open());
 	}
@@ -657,7 +657,7 @@ public:
 	 * @return A new range.
 	 * @see All, AtLeast, Empty, Exclusive, GreaterThan, Inclusive, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange AtMost(ElementValueOrConstRef Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange AtMost(ElementValueOrConstRef Value)
 	{
 		return TRange(BoundsType::Open(), BoundsType::Inclusive(Value));
 	}
@@ -668,7 +668,7 @@ public:
 	 * @return Empty range.
 	 * @see All, AtLeast, AtMost, Exclusive, GreaterThan, Inclusive, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Empty()
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange Empty()
 	{
 		return TRange(BoundsType::Exclusive(ElementType()), BoundsType::Exclusive(ElementType()));
 	}
@@ -681,7 +681,7 @@ public:
 	 * @return A new range.
 	 * @see All, AtLeast, AtMost, Empty, Exclusive, GreaterThan, Inclusive, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Exclusive(ElementValueOrConstRef Min, ElementValueOrConstRef Max)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange Exclusive(ElementValueOrConstRef Min, ElementValueOrConstRef Max)
 	{
 		return TRange(BoundsType::Exclusive(Min), BoundsType::Exclusive(Max));
 	}
@@ -693,7 +693,7 @@ public:
 	 * @return A new range.
 	 * @see All, AtLeast, AtMost, Empty, Exclusive, Inclusive, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange GreaterThan(ElementValueOrConstRef Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange GreaterThan(ElementValueOrConstRef Value)
 	{
 		return TRange(BoundsType::Exclusive(Value), BoundsType::Open());
 	}
@@ -706,7 +706,7 @@ public:
 	 * @return A new range.
 	 * @see All, AtLeast, AtMost, Empty, Exclusive, GreaterThan, LessThan
 	 */
-	[[nodiscard]] static FORCEINLINE TRange Inclusive(ElementValueOrConstRef Min, ElementValueOrConstRef Max)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange Inclusive(ElementValueOrConstRef Min, ElementValueOrConstRef Max)
 	{
 		return TRange(BoundsType::Inclusive(Min), BoundsType::Inclusive(Max));
 	}
@@ -718,7 +718,7 @@ public:
 	 * @return A new range.
 	 * @see All, AtLeast, AtMost, Empty, Exclusive, GreaterThan, Inclusive
 	 */
-	[[nodiscard]] static FORCEINLINE TRange LessThan(ElementValueOrConstRef Value)
+	[[nodiscard]] static UE_FORCEINLINE_HINT TRange LessThan(ElementValueOrConstRef Value)
 	{
 		return TRange(BoundsType::Open(), BoundsType::Exclusive(Value));
 	}
@@ -798,62 +798,62 @@ private:
 			return TArray<Name>(Super::Split(Element)); \
 		} \
 		 \
-		static FORCEINLINE TArray<Name> Difference(const Name& X, const Name& Y) \
+		static UE_FORCEINLINE_HINT TArray<Name> Difference(const Name& X, const Name& Y) \
 		{ \
 			return TArray<Name>(Super::Difference(X, Y)); \
 		} \
 		 \
-		static FORCEINLINE Name Empty() \
+		static UE_FORCEINLINE_HINT Name Empty() \
 		{ \
 			return Super::Empty(); \
 		} \
 		 \
-		static FORCEINLINE Name Hull(const Name& X, const Name& Y) \
+		static UE_FORCEINLINE_HINT Name Hull(const Name& X, const Name& Y) \
 		{ \
 			return Super::Hull(X, Y); \
 		} \
 		 \
-		static FORCEINLINE Name Hull(const TArray<Name>& Ranges) \
+		static UE_FORCEINLINE_HINT Name Hull(const TArray<Name>& Ranges) \
 		{ \
 			return Super::Hull(reinterpret_cast<const TArray<Super>&>(Ranges)); \
 		} \
 		 \
-		static FORCEINLINE Name Intersection(const Name& X, const Name& Y) \
+		static UE_FORCEINLINE_HINT Name Intersection(const Name& X, const Name& Y) \
 		{ \
 			return Super::Intersection(X, Y); \
 		} \
 		 \
-		static FORCEINLINE Name Intersection(const TArray<Name>& Ranges) \
+		static UE_FORCEINLINE_HINT Name Intersection(const TArray<Name>& Ranges) \
 		{ \
 			return Super::Intersection(reinterpret_cast<const TArray<Super>&>(Ranges)); \
 		} \
 		 \
-		static FORCEINLINE TArray<Name> Union(const Name& X, const Name& Y) \
+		static UE_FORCEINLINE_HINT TArray<Name> Union(const Name& X, const Name& Y) \
 		{ \
 			return TArray<Name>(Super::Union(X, Y)); \
 		} \
 		 \
-		static FORCEINLINE Name All() \
+		static UE_FORCEINLINE_HINT Name All() \
 		{ \
 			return Super::All(); \
 		} \
 		 \
-		static FORCEINLINE Name AtLeast(ElementValueOrConstRef Value) \
+		static UE_FORCEINLINE_HINT Name AtLeast(ElementValueOrConstRef Value) \
 		{ \
 			return Super::AtLeast(Value); \
 		} \
 		 \
-		static FORCEINLINE Name AtMost(ElementValueOrConstRef Value) \
+		static UE_FORCEINLINE_HINT Name AtMost(ElementValueOrConstRef Value) \
 		{ \
 			return Super::AtMost(Value); \
 		} \
 		 \
-		static FORCEINLINE TRange GreaterThan(ElementValueOrConstRef Value) \
+		static UE_FORCEINLINE_HINT TRange GreaterThan(ElementValueOrConstRef Value) \
 		{ \
 			return Super::GreaterThan(Value); \
 		} \
 		 \
-		static FORCEINLINE TRange LessThan(ElementValueOrConstRef Value) \
+		static UE_FORCEINLINE_HINT TRange LessThan(ElementValueOrConstRef Value) \
 		{ \
 			return Super::LessThan(Value); \
 		} \

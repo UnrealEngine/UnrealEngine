@@ -61,18 +61,18 @@ namespace StringConv
 	}
 
 	/** Is the provided Codepoint within the range of the high-surrogates? */
-	[[nodiscard]] FORCEINLINE bool IsHighSurrogate(const uint32 Codepoint)
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsHighSurrogate(const uint32 Codepoint)
 	{
 		return Codepoint >= HIGH_SURROGATE_START_CODEPOINT && Codepoint <= HIGH_SURROGATE_END_CODEPOINT;
 	}
 
 	/** Is the provided Codepoint within the range of the low-surrogates? */
-	[[nodiscard]] FORCEINLINE bool IsLowSurrogate(const uint32 Codepoint)
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsLowSurrogate(const uint32 Codepoint)
 	{
 		return Codepoint >= LOW_SURROGATE_START_CODEPOINT && Codepoint <= LOW_SURROGATE_END_CODEPOINT;
 	}
 
-	[[nodiscard]] FORCEINLINE uint32 EncodeSurrogate(const uint16 HighSurrogate, const uint16 LowSurrogate)
+	[[nodiscard]] UE_FORCEINLINE_HINT uint32 EncodeSurrogate(const uint16 HighSurrogate, const uint16 LowSurrogate)
 	{
 		return ((HighSurrogate - HIGH_SURROGATE_START_CODEPOINT) << 10) + (LowSurrogate - LOW_SURROGATE_START_CODEPOINT) + 0x10000;
 	}
@@ -85,7 +85,7 @@ namespace StringConv
 	}
 
 	/** Is the provided Codepoint outside of the range of the basic multilingual plane, but within the valid range of UTF8/16? */
-	[[nodiscard]] FORCEINLINE bool IsEncodedSurrogate(const uint32 Codepoint)
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEncodedSurrogate(const uint32 Codepoint)
 	{
 		return Codepoint >= ENCODED_SURROGATE_START_CODEPOINT && Codepoint <= ENCODED_SURROGATE_END_CODEPOINT;
 	}
@@ -324,7 +324,7 @@ namespace UE::Core::Private
 			typename SrcBufferType
 			UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 		>
-		static FORCEINLINE int32 Convert(ToType* Dest, int32 DestLen, const SrcBufferType* Source, int32 SourceLen)
+		static UE_FORCEINLINE_HINT int32 Convert(ToType* Dest, int32 DestLen, const SrcBufferType* Source, int32 SourceLen)
 		{
 			// This helper function is only for backwards compatibility and won't be necessary once IntendedToType becomes the ToType
 			return FTCHARToUTF8_Convert::Convert((IntendedToType*)Dest, DestLen, Source, SourceLen);
@@ -339,7 +339,7 @@ namespace UE::Core::Private
 			typename SrcBufferType
 			UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 		>
-		[[nodiscard]] static FORCEINLINE int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
+		[[nodiscard]] static UE_FORCEINLINE_HINT int32 ConvertedLength(const SrcBufferType* Source, int32 SourceLen)
 		{
 			return FPlatformString::ConvertedLength<IntendedToType>((const FromType*)Source, SourceLen);
 		}
@@ -380,11 +380,11 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	static FORCEINLINE void Convert(ToType* Dest, const int32 DestLen, const SrcBufferType* Source, const int32 SourceLen)
+	static UE_FORCEINLINE_HINT void Convert(ToType* Dest, const int32 DestLen, const SrcBufferType* Source, const int32 SourceLen)
 	{
 		FPlatformString::Convert(Dest, DestLen, (const FromType*)Source, SourceLen);
 	}
-	static FORCEINLINE void Convert(ToType* Dest, const int32 DestLen, const LegacyFromType* Source, const int32 SourceLen)
+	static UE_FORCEINLINE_HINT void Convert(ToType* Dest, const int32 DestLen, const LegacyFromType* Source, const int32 SourceLen)
 	{
 		FPlatformString::Convert(Dest, DestLen, (const FromType*)Source, SourceLen);
 	}
@@ -488,7 +488,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	static FORCEINLINE void Convert(ToType* Dest, int32 DestLen, const SrcBufferType* Source, int32 SourceLen)
+	static UE_FORCEINLINE_HINT void Convert(ToType* Dest, int32 DestLen, const SrcBufferType* Source, int32 SourceLen)
 	{
 		Convert_Impl(Dest, DestLen, (const FromType*)Source, SourceLen);
 	}
@@ -564,7 +564,7 @@ public:
 		typename SrcBufferType
 		UE_REQUIRES(TIsCharEncodingCompatibleWith_V<SrcBufferType, FromType>)
 	>
-	static FORCEINLINE void Convert(ToType* Dest, const int32 DestLen, const SrcBufferType* Source, const int32 SourceLen)
+	static UE_FORCEINLINE_HINT void Convert(ToType* Dest, const int32 DestLen, const SrcBufferType* Source, const int32 SourceLen)
 	{
 		Convert_Impl(Dest, DestLen, (const FromType*)Source, SourceLen);
 	}
@@ -778,7 +778,7 @@ public:
 	 *
 	 * @return A const pointer to the converted string.
 	 */
-	[[nodiscard]] FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_FORCEINLINE_HINT const ToType* Get() const UE_LIFETIMEBOUND
 	{
 		return Ptr;
 	}
@@ -788,7 +788,7 @@ public:
 	 *
 	 * @return The number of characters in the converted string, excluding any null terminator.
 	 */
-	[[nodiscard]] FORCEINLINE int32 Length() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Length() const
 	{
 		return StringLength;
 	}
@@ -915,7 +915,7 @@ public:
 	 *
 	 * @return A const pointer to the string.
 	 */
-	[[nodiscard]] FORCEINLINE const ToType* Get() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_FORCEINLINE_HINT const ToType* Get() const UE_LIFETIMEBOUND
 	{
 		return Ptr;
 	}
@@ -925,7 +925,7 @@ public:
 	 *
 	 * @return The number of characters in the string, excluding any null terminator.
 	 */
-	[[nodiscard]] FORCEINLINE int32 Length() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Length() const
 	{
 		return StringLength == -1 ? TCString<ToType>::Strlen(Ptr) : StringLength;
 	}
@@ -1248,7 +1248,7 @@ public:
 		AllocatorType::ResizeAllocation(0, SrcLen, sizeof(FromType));
 	}
 
-	[[nodiscard]] FORCEINLINE TStringPassthru(TStringPassthru&& Other)
+	[[nodiscard]] UE_FORCEINLINE_HINT TStringPassthru(TStringPassthru&& Other)
 	{
 		AllocatorType::MoveToEmpty(Other);
 	}
@@ -1260,7 +1260,7 @@ public:
 		FPlatformString::Convert(Dest, DestLen, Source, SrcLen);
 	}
 
-	[[nodiscard]] FORCEINLINE FromType* Get() UE_LIFETIMEBOUND
+	[[nodiscard]] UE_FORCEINLINE_HINT FromType* Get() UE_LIFETIMEBOUND
 	{
 		return (FromType*)AllocatorType::GetAllocation();
 	}
@@ -1281,18 +1281,18 @@ template <typename T>
 class TPassthruPointer
 {
 public:
-	[[nodiscard]] FORCEINLINE explicit TPassthruPointer(T* InPtr)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit TPassthruPointer(T* InPtr)
 		: Ptr(InPtr)
 	{
 	}
 
 	// @note Setting to UE_LIFETIMEBOUND even though TPassthruPointer doesn't own the pointer, because we want StringMemoryPassthru to give consistent warnings no matter what implementation choice it makes
-	[[nodiscard]] FORCEINLINE T* Get() const UE_LIFETIMEBOUND
+	[[nodiscard]] UE_FORCEINLINE_HINT T* Get() const UE_LIFETIMEBOUND
 	{
 		return Ptr;
 	}
 
-	FORCEINLINE void Apply() const
+	UE_FORCEINLINE_HINT void Apply() const
 	{
 	}
 
@@ -1359,7 +1359,7 @@ template <typename ToType, typename FromType>
 }
 
 template <typename ToType, typename FromType>
-[[nodiscard]] FORCEINLINE TArray<ToType> StringToArray(const FromType* Str)
+[[nodiscard]] UE_FORCEINLINE_HINT TArray<ToType> StringToArray(const FromType* Str)
 {
 	return StringToArray<ToType>(Str, TCString<FromType>::Strlen(Str) + 1);
 }

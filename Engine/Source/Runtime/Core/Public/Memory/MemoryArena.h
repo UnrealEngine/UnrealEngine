@@ -51,10 +51,10 @@ private:
 	uint16	ArenaTag = 0;
 
 public:
-	FORCEINLINE const uint16	GetArenaIndex() const									{ return ArenaTag; }
-	FORCEINLINE void*			GetPointer()											{ return Ptr; }
-	FORCEINLINE const void*		GetPointer() const										{ return Ptr; }
-	FORCEINLINE void			SetPointerAndArena(void* InPtr, uint16 InArenaTag)	{ Ptr = InPtr; ArenaTag = InArenaTag; }
+	UE_FORCEINLINE_HINT const uint16	GetArenaIndex() const									{ return ArenaTag; }
+	UE_FORCEINLINE_HINT void*			GetPointer()											{ return Ptr; }
+	UE_FORCEINLINE_HINT const void*		GetPointer() const										{ return Ptr; }
+	UE_FORCEINLINE_HINT void			SetPointerAndArena(void* InPtr, uint16 InArenaTag)	{ Ptr = InPtr; ArenaTag = InArenaTag; }
 
 	inline FArenaPointer(void* InPtr, uint16 InArenaTag) : Ptr(InPtr), ArenaTag(InArenaTag) {}
 
@@ -68,10 +68,10 @@ private:
 	void*	TaggedPointer = nullptr;
 
 public:
-	FORCEINLINE const uint16	GetArenaIndex() const	{ return uint16(UPTRINT(TaggedPointer) >> ArenaShift); }
-	FORCEINLINE void*			GetPointer()			{ return reinterpret_cast<void*>(UPTRINT(TaggedPointer) & PointerMask); }
-	FORCEINLINE const void*		GetPointer() const		{ return reinterpret_cast<const void*>(UPTRINT(TaggedPointer) & PointerMask); }
-	FORCEINLINE void			SetPointerAndArena(void* InPtr, uint16 InArenaTag) { TaggedPointer = reinterpret_cast<void*>(UPTRINT(InPtr) | (UPTRINT(InArenaTag) << ArenaShift)); }
+	UE_FORCEINLINE_HINT const uint16	GetArenaIndex() const	{ return uint16(UPTRINT(TaggedPointer) >> ArenaShift); }
+	UE_FORCEINLINE_HINT void*			GetPointer()			{ return reinterpret_cast<void*>(UPTRINT(TaggedPointer) & PointerMask); }
+	UE_FORCEINLINE_HINT const void*		GetPointer() const		{ return reinterpret_cast<const void*>(UPTRINT(TaggedPointer) & PointerMask); }
+	UE_FORCEINLINE_HINT void			SetPointerAndArena(void* InPtr, uint16 InArenaTag) { TaggedPointer = reinterpret_cast<void*>(UPTRINT(InPtr) | (UPTRINT(InArenaTag) << ArenaShift)); }
 
 	inline FArenaPointer(void* Ptr, uint16 ArenaIndex) : TaggedPointer(reinterpret_cast<void*>(UPTRINT(Ptr) | (UPTRINT(ArenaIndex) << ArenaShift))) {};
 #endif

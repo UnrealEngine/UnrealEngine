@@ -597,12 +597,12 @@ public:
 	*
 	* @return	the number of child nodes of this node
 	*/
-	FORCEINLINE int32 NumChildren() const
+	UE_FORCEINLINE_HINT int32 NumChildren() const
 	{
 		return Children.Num();
 	}
 
-	FORCEINLINE const FClassTree* GetChild(int32 Index) const
+	UE_FORCEINLINE_HINT const FClassTree* GetChild(int32 Index) const
 	{
 		return Children[Index];
 	}

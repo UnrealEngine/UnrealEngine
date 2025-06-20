@@ -20,7 +20,7 @@ struct TPersistentObjectPtr
 	using ElementType = TObjectID;
 
 	/** Default constructor, will be null */
-	FORCEINLINE TPersistentObjectPtr()
+	UE_FORCEINLINE_HINT TPersistentObjectPtr()
 	{
 		Reset();
 	}
@@ -33,7 +33,7 @@ struct TPersistentObjectPtr
 	}
 
 	/** Resets the weak ptr only, call this when ObjectId may change */
-	FORCEINLINE void ResetWeakPtr()
+	UE_FORCEINLINE_HINT void ResetWeakPtr()
 	{
 		WeakPtr.Reset();
 	}
@@ -72,12 +72,12 @@ struct TPersistentObjectPtr
 			Reset();
 		}
 	}
-	FORCEINLINE void operator=(const UObject* Object)
+	UE_FORCEINLINE_HINT void operator=(const UObject* Object)
 	{
 		*this = FObjectPtr(const_cast<UObject*>(Object));
 	}
 	template <typename T>
-	FORCEINLINE void operator=(TObjectPtr<T> Object)
+	UE_FORCEINLINE_HINT void operator=(TObjectPtr<T> Object)
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
 		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>
@@ -101,13 +101,13 @@ struct TPersistentObjectPtr
 	 *
 	 * @return Unique ID for this object, or an invalid FUniqueObjectGuid if this pointer isn't set to anything
 	 */
-	FORCEINLINE const TObjectID& GetUniqueID() const
+	UE_FORCEINLINE_HINT const TObjectID& GetUniqueID() const
 	{
 		return ObjectID;
 	}
 
 	/** Non-const version of the above */
-	FORCEINLINE TObjectID& GetUniqueID()
+	UE_FORCEINLINE_HINT TObjectID& GetUniqueID()
 	{
 		return ObjectID;
 	}
@@ -165,46 +165,46 @@ struct TPersistentObjectPtr
 	}
 
 	/** Dereference the pointer */
-	FORCEINLINE UObject& operator*() const
+	UE_FORCEINLINE_HINT UObject& operator*() const
 	{
 		return *Get();
 	}
 
 	/** Dereference the pointer */
-	FORCEINLINE UObject* operator->() const
+	UE_FORCEINLINE_HINT UObject* operator->() const
 	{
 		return Get();
 	}
 
 	/** Compare pointers for equality. Only Serial Number matters for the base implementation */
-	FORCEINLINE bool operator==(const TPersistentObjectPtr& Rhs) const
+	UE_FORCEINLINE_HINT bool operator==(const TPersistentObjectPtr& Rhs) const
 	{
 		return ObjectID == Rhs.ObjectID;
 	}
 
-	FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
 	}
 
 	/** Compare pointers for inequality. Only Serial Number matters for the base implementation */
-	FORCEINLINE bool operator!=(const TPersistentObjectPtr& Rhs) const
+	UE_FORCEINLINE_HINT bool operator!=(const TPersistentObjectPtr& Rhs) const
 	{
 		return ObjectID != Rhs.ObjectID;
 	}
 
-	FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return IsValid();
 	}
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	FORCEINLINE friend bool operator==(TYPE_OF_NULLPTR, const TPersistentObjectPtr& Rhs)
+	UE_FORCEINLINE_HINT friend bool operator==(TYPE_OF_NULLPTR, const TPersistentObjectPtr& Rhs)
 	{
 		return !Rhs.IsValid();
 	}
 
-	FORCEINLINE friend bool operator!=(TYPE_OF_NULLPTR, const TPersistentObjectPtr& Rhs)
+	UE_FORCEINLINE_HINT friend bool operator!=(TYPE_OF_NULLPTR, const TPersistentObjectPtr& Rhs)
 	{
 		return Rhs.IsValid();
 	}
@@ -215,7 +215,7 @@ struct TPersistentObjectPtr
 	 * 
 	 * @return true if this does not point to a real object, but could possibly
 	 */
-	FORCEINLINE bool IsPending() const
+	UE_FORCEINLINE_HINT bool IsPending() const
 	{
 		return Get() == nullptr && ObjectID.IsValid();
 	}
@@ -225,7 +225,7 @@ struct TPersistentObjectPtr
 	 *
 	 * @return true if Get() would return a valid non-null pointer
 	 */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return !!Get();
 	}
@@ -235,7 +235,7 @@ struct TPersistentObjectPtr
 	 *
 	 * @return true if this used to point at a real object but no longer does.
 	 */
-	FORCEINLINE bool IsStale() const
+	UE_FORCEINLINE_HINT bool IsStale() const
 	{
 		return WeakPtr.IsStale();
 	}
@@ -244,13 +244,13 @@ struct TPersistentObjectPtr
 	 *
 	 * @return true if this is explicitly pointing to no object
 	 */
-	FORCEINLINE bool IsNull() const
+	UE_FORCEINLINE_HINT bool IsNull() const
 	{
 		return !ObjectID.IsValid();
 	}
 
 	/** Hash function */
-	FORCEINLINE friend uint32 GetTypeHash(const TPersistentObjectPtr& Ptr)
+	UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const TPersistentObjectPtr& Ptr)
 	{
 		return GetTypeHash(Ptr.ObjectID);
 	}

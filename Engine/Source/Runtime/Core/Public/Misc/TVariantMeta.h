@@ -332,19 +332,19 @@ namespace Private
 
 	/** Cast a TVariant to its private base */
 	template <typename... Ts>
-	FORCEINLINE TVariantStorage<Ts...>& CastToStorage(TVariant<Ts...>& Variant)
+	UE_FORCEINLINE_HINT TVariantStorage<Ts...>& CastToStorage(TVariant<Ts...>& Variant)
 	{
 		return *(TVariantStorage<Ts...>*)(&Variant);
 	}
 
 	template <typename... Ts>
-	FORCEINLINE TVariantStorage<Ts...>&& CastToStorage(TVariant<Ts...>&& Variant)
+	UE_FORCEINLINE_HINT TVariantStorage<Ts...>&& CastToStorage(TVariant<Ts...>&& Variant)
 	{
 		return (TVariantStorage<Ts...>&&)(*(TVariantStorage<Ts...>*)(&Variant));
 	}
 
 	template <typename... Ts>
-	FORCEINLINE const TVariantStorage<Ts...>& CastToStorage(const TVariant<Ts...>& Variant)
+	UE_FORCEINLINE_HINT const TVariantStorage<Ts...>& CastToStorage(const TVariant<Ts...>& Variant)
 	{
 		return *(const TVariantStorage<Ts...>*)(&Variant);
 	}

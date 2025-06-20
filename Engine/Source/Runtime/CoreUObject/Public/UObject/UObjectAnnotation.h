@@ -540,7 +540,7 @@ struct FBoolAnnotation
 	 * Determine if this annotation
 	 * @return true is this is a default pair. We only check the linker because CheckInvariants rules out bogus combinations
 	 */
-	FORCEINLINE bool IsDefault()
+	UE_FORCEINLINE_HINT bool IsDefault()
 	{
 		return !Mark;
 	}
@@ -569,7 +569,7 @@ public:
 	 *
 	 * @param Object		Object to annotate.
 	 */
-	FORCEINLINE void Set(const UObjectBase *Object)
+	UE_FORCEINLINE_HINT void Set(const UObjectBase *Object)
 	{
 		this->AddAnnotation(Object,FBoolAnnotation(true));
 	}
@@ -578,7 +578,7 @@ public:
 	 *
 	 * @param Object		Object to de-annotate.
 	 */
-	FORCEINLINE void Clear(const UObjectBase *Object)
+	UE_FORCEINLINE_HINT void Clear(const UObjectBase *Object)
 	{
 		this->RemoveAnnotation(Object);
 	}
@@ -587,7 +587,7 @@ public:
 	 * Removes all bool annotations 
 	 *
 	 */
-	FORCEINLINE void ClearAll()
+	UE_FORCEINLINE_HINT void ClearAll()
 	{
 		this->RemoveAllAnnotations();
 	}
@@ -597,7 +597,7 @@ public:
 	 *
 	 * @param Object		Object to return the bool annotation for
 	 */
-	FORCEINLINE bool Get(const UObjectBase *Object)
+	UE_FORCEINLINE_HINT bool Get(const UObjectBase *Object)
 	{
 		return this->GetAnnotation(Object).Mark;
 	}
@@ -605,12 +605,12 @@ public:
 	/** 
 	 * Reserves memory for the annotation map for the specified number of elements, used to avoid reallocations. 
 	 */
-	FORCEINLINE void Reserve(int32 ExpectedNumElements)
+	UE_FORCEINLINE_HINT void Reserve(int32 ExpectedNumElements)
 	{
 		FUObjectAnnotationSparse<FBoolAnnotation,true>::Reserve(ExpectedNumElements);
 	}
 
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return this->GetAnnotationMap().Num();
 	}
@@ -957,7 +957,7 @@ public:
 	* Thread safe, but you know, someone might have added more elements before this even returns
 	* @return	the number of elements in the array
 	**/
-	FORCEINLINE int32 GetAnnotationCount() const
+	UE_FORCEINLINE_HINT int32 GetAnnotationCount() const
 	{
 		return NumAnnotations;
 	}
@@ -967,7 +967,7 @@ public:
 	* Thread safe, but you know, someone might have added more elements before this even returns
 	* @return	the maximum number of elements in the array
 	**/
-	FORCEINLINE int32 GetMaxAnnotations() const TSAN_SAFE
+	UE_FORCEINLINE_HINT int32 GetMaxAnnotations() const TSAN_SAFE
 	{
 		return MaxAnnotations;
 	}
@@ -978,7 +978,7 @@ public:
 	* @return	the maximum number of elements in the array
 	**/
 	UE_DEPRECATED(5.3, "Use GetMaxAnnotations instead")
-	FORCEINLINE int32 GetMaxAnnottations() const TSAN_SAFE
+	UE_FORCEINLINE_HINT int32 GetMaxAnnottations() const TSAN_SAFE
 	{
 		return MaxAnnotations;
 	}
@@ -989,7 +989,7 @@ public:
 	* @param	Index	Index to test
 	* @return	true, if this is a valid
 	**/
-	FORCEINLINE bool IsValidIndex(int32 Index) const
+	UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const
 	{
 		return Index >= 0 && Index < MaxAnnotations;
 	}
@@ -1411,7 +1411,7 @@ public:
 	 * Removes all bool annotations 
 	 *
 	 */
-	FORCEINLINE void ClearAll()
+	UE_FORCEINLINE_HINT void ClearAll()
 	{
 		RemoveAllAnnotations();
 	}

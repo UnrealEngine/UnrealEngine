@@ -29,7 +29,7 @@
 #if MALLOC_GT_HOOKS
 CORE_API void DoGamethreadHook(int32 Index);
 #else
-FORCEINLINE void DoGamethreadHook(int32 Index)
+UE_FORCEINLINE_HINT void DoGamethreadHook(int32 Index)
 { 
 }
 #endif
@@ -64,7 +64,7 @@ struct FScopedMallocTimer
 			Spew();
 		}
 	}
-	static FORCEINLINE void Miss(int32 InIndex)
+	static UE_FORCEINLINE_HINT void Miss(int32 InIndex)
 	{
 		FPlatformAtomics::InterlockedAdd((volatile int64*)&GTotalMisses[InIndex], 1);
 	}
@@ -73,13 +73,13 @@ struct FScopedMallocTimer
 #else
 struct FScopedMallocTimer
 {
-	FORCEINLINE FScopedMallocTimer(int32 InIndex)
+	UE_FORCEINLINE_HINT FScopedMallocTimer(int32 InIndex)
 	{
 	}
-	FORCEINLINE ~FScopedMallocTimer()
+	UE_FORCEINLINE_HINT ~FScopedMallocTimer()
 	{
 	}
-	FORCEINLINE void Hit(int32 InIndex)
+	UE_FORCEINLINE_HINT void Hit(int32 InIndex)
 	{
 	}
 }; 
@@ -106,17 +106,17 @@ struct FMemory
 
 	/** @name Memory functions (wrapper for FPlatformMemory) */
 
-	static FORCEINLINE void* Memmove( void* Dest, const void* Src, SIZE_T Count )
+	static UE_FORCEINLINE_HINT void* Memmove( void* Dest, const void* Src, SIZE_T Count )
 	{
 		return FPlatformMemory::Memmove( Dest, Src, Count );
 	}
 
-	static FORCEINLINE int32 Memcmp( const void* Buf1, const void* Buf2, SIZE_T Count )
+	static UE_FORCEINLINE_HINT int32 Memcmp( const void* Buf1, const void* Buf2, SIZE_T Count )
 	{
 		return FPlatformMemory::Memcmp( Buf1, Buf2, Count );
 	}
 
-	static FORCEINLINE void* Memset(void* Dest, uint8 Char, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* Memset(void* Dest, uint8 Char, SIZE_T Count)
 	{
 		return FPlatformMemory::Memset( Dest, Char, Count );
 	}
@@ -128,7 +128,7 @@ struct FMemory
 		Memset( &Src, ValueToSet, sizeof( T ) );
 	}
 
-	static FORCEINLINE void* Memzero(void* Dest, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* Memzero(void* Dest, SIZE_T Count)
 	{
 		return FPlatformMemory::Memzero( Dest, Count );
 	}
@@ -157,7 +157,7 @@ struct FMemory
 		Memzero( &Src, sizeof( T ) );
 	}
 
-	static FORCEINLINE void* Memcpy(void* Dest, const void* Src, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* Memcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
 		return FPlatformMemory::Memcpy(Dest,Src,Count);
 	}
@@ -169,22 +169,22 @@ struct FMemory
 		Memcpy( &Dest, &Src, sizeof( T ) );
 	}
 
-	static FORCEINLINE void* BigBlockMemcpy(void* Dest, const void* Src, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* BigBlockMemcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
 		return FPlatformMemory::BigBlockMemcpy(Dest,Src,Count);
 	}
 
-	static FORCEINLINE void* StreamingMemcpy(void* Dest, const void* Src, SIZE_T Count)
+	static UE_FORCEINLINE_HINT void* StreamingMemcpy(void* Dest, const void* Src, SIZE_T Count)
 	{
 		return FPlatformMemory::StreamingMemcpy(Dest,Src,Count);
 	}
 
-	static FORCEINLINE void* ParallelMemcpy(void* Dest, const void* Src, SIZE_T Count, EMemcpyCachePolicy Policy = EMemcpyCachePolicy::StoreCached)
+	static UE_FORCEINLINE_HINT void* ParallelMemcpy(void* Dest, const void* Src, SIZE_T Count, EMemcpyCachePolicy Policy = EMemcpyCachePolicy::StoreCached)
 	{
 		return FPlatformMemory::ParallelMemcpy(Dest, Src, Count, Policy);
 	}
 
-	static FORCEINLINE void Memswap( void* Ptr1, void* Ptr2, SIZE_T Size )
+	static UE_FORCEINLINE_HINT void Memswap( void* Ptr1, void* Ptr2, SIZE_T Size )
 	{
 		FPlatformMemory::Memswap(Ptr1,Ptr2,Size);
 	}

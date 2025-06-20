@@ -37,13 +37,13 @@ public:
 	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{ 
 		return CurrentLink != nullptr;
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator==(const TLinkedListIteratorBase& Rhs) const { return CurrentLink == Rhs.CurrentLink; }
-	[[nodiscard]] FORCEINLINE bool operator!=(const TLinkedListIteratorBase& Rhs) const { return CurrentLink != Rhs.CurrentLink; }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TLinkedListIteratorBase& Rhs) const { return CurrentLink == Rhs.CurrentLink; }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TLinkedListIteratorBase& Rhs) const { return CurrentLink != Rhs.CurrentLink; }
 protected:
 
 	ContainerType* CurrentLink;
@@ -240,22 +240,22 @@ public:
 	 *
 	 * @return true if currently linked, false otherwise
 	 */
-	[[nodiscard]] FORCEINLINE bool IsLinked()
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsLinked()
 	{
 		return PrevLink != nullptr;
 	}
 
-	[[nodiscard]] FORCEINLINE ContainerType** GetPrevLink() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ContainerType** GetPrevLink() const
 	{
 		return PrevLink;
 	}
 
-	[[nodiscard]] FORCEINLINE ContainerType* GetNextLink() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ContainerType* GetNextLink() const
 	{
 		return NextLink;
 	}
 
-	[[nodiscard]] FORCEINLINE ContainerType* Next()
+	[[nodiscard]] UE_FORCEINLINE_HINT ContainerType* Next()
 	{
 		return NextLink;
 	}
@@ -268,10 +268,10 @@ private:
 	ContainerType** PrevLink;
 
 
-	[[nodiscard]] FORCEINLINE friend TIterator      begin(      ContainerType& List) { return TIterator     (&List); }
-	[[nodiscard]] FORCEINLINE friend TConstIterator begin(const ContainerType& List) { return TConstIterator(const_cast<ContainerType*>(&List)); }
-	[[nodiscard]] FORCEINLINE friend TIterator      end  (      ContainerType& List) { return TIterator     (nullptr); }
-	[[nodiscard]] FORCEINLINE friend TConstIterator end  (const ContainerType& List) { return TConstIterator(nullptr); }
+	[[nodiscard]] UE_FORCEINLINE_HINT friend TIterator      begin(      ContainerType& List) { return TIterator     (&List); }
+	[[nodiscard]] UE_FORCEINLINE_HINT friend TConstIterator begin(const ContainerType& List) { return TConstIterator(const_cast<ContainerType*>(&List)); }
+	[[nodiscard]] UE_FORCEINLINE_HINT friend TIterator      end  (      ContainerType& List) { return TIterator     (nullptr); }
+	[[nodiscard]] UE_FORCEINLINE_HINT friend TConstIterator end  (const ContainerType& List) { return TConstIterator(nullptr); }
 };
 
 /**
@@ -304,19 +304,19 @@ public:
 
 
 	// Accessors.
-	[[nodiscard]] FORCEINLINE ElementType* operator->()
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* operator->()
 	{
 		return &Element;
 	}
-	[[nodiscard]] FORCEINLINE const ElementType* operator->() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* operator->() const
 	{
 		return &Element;
 	}
-	[[nodiscard]] FORCEINLINE ElementType& operator*()
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator*()
 	{
 		return Element;
 	}
-	[[nodiscard]] FORCEINLINE const ElementType& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& operator*() const
 	{
 		return Element;
 	}
@@ -368,7 +368,7 @@ public:
 	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{ 
 		return CurrentNode != nullptr; 
 	}

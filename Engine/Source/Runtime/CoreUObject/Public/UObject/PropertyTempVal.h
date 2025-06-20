@@ -29,13 +29,13 @@ struct FPropertyTempVal
 	COREUOBJECT_API void ExportText(FString& ValueStr, const void* Defaults = nullptr, UObject* Parent = nullptr, int32 PortFlags = 0, UObject* ExportRootScope = nullptr);
 
 	// Returns a pointer to the internal instance
-	FORCEINLINE void* Get()
+	UE_FORCEINLINE_HINT void* Get()
 	{
 		return Value;
 	}
 
 	// Returns a pointer to the internal instance
-	FORCEINLINE const void* Get() const
+	UE_FORCEINLINE_HINT const void* Get() const
 	{
 		return Value;
 	}

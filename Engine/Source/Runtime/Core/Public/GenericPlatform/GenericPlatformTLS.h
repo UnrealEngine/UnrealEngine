@@ -17,7 +17,7 @@ struct FGenericPlatformTLS
 	 * @param SlotIndex the TLS index to check
 	 * @return true if this looks like a valid slot
 	 */
-	static FORCEINLINE bool IsValidTlsSlot(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT bool IsValidTlsSlot(uint32 SlotIndex)
 	{
 		return SlotIndex != InvalidTlsSlot;
 	}
@@ -26,14 +26,14 @@ struct FGenericPlatformTLS
 	/**
 	 * Returns the currently executing thread's id
 	 */
-	static FORCEINLINE uint32 GetCurrentThreadId(void)
+	static UE_FORCEINLINE_HINT uint32 GetCurrentThreadId(void)
 	{
 	}
 
 	/**
 	 * Allocates a thread local store slot
 	 */
-	static FORCEINLINE uint32 AllocTlsSlot(void)
+	static UE_FORCEINLINE_HINT uint32 AllocTlsSlot(void)
 	{
 	}
 
@@ -43,7 +43,7 @@ struct FGenericPlatformTLS
 	 * @param SlotIndex the TLS index to store it in
 	 * @param Value the value to store in the slot
 	 */
-	static FORCEINLINE void SetTlsValue(uint32 SlotIndex,void* Value)
+	static UE_FORCEINLINE_HINT void SetTlsValue(uint32 SlotIndex,void* Value)
 	{
 	}
 
@@ -52,7 +52,7 @@ struct FGenericPlatformTLS
 	 *
 	 * @return the value stored in the slot
 	 */
-	static FORCEINLINE void* GetTlsValue(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT void* GetTlsValue(uint32 SlotIndex)
 	{
 	}
 
@@ -61,7 +61,7 @@ struct FGenericPlatformTLS
 	 *
 	 * @param SlotIndex the TLS index to store it in
 	 */
-	static FORCEINLINE void FreeTlsSlot(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT void FreeTlsSlot(uint32 SlotIndex)
 	{
 	}
 #endif

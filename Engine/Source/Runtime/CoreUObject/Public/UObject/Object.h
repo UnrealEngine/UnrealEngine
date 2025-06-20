@@ -309,8 +309,8 @@ public:
 	COREUOBJECT_API bool CanModify() const;
 
 #else
-	FORCEINLINE bool Modify(bool bAlwaysMarkDirty = true) { return false; }
-	FORCEINLINE bool IsCapturingAsRootObjectForTransaction() const { return false; };
+	UE_FORCEINLINE_HINT bool Modify(bool bAlwaysMarkDirty = true) { return false; }
+	UE_FORCEINLINE_HINT bool IsCapturingAsRootObjectForTransaction() const { return false; };
 #endif
 
 #if WITH_EDITOR
@@ -1844,7 +1844,7 @@ private:
 * @param	Test			The object to test
 * @return	Return true if the object is usable: non-null and not pending kill or garbage
 */
-FORCEINLINE bool IsValid(const UObject *Test)
+UE_FORCEINLINE_HINT bool IsValid(const UObject *Test)
 {
 	return Test && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Test);
 }

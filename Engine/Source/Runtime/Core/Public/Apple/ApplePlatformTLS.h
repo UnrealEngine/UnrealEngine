@@ -21,7 +21,7 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	/**
 	 * Returns the currently executing thread's id
 	 */
-	static FORCEINLINE uint32 GetCurrentThreadId(void)
+	static UE_FORCEINLINE_HINT uint32 GetCurrentThreadId(void)
 	{
 		return (uint32)pthread_mach_thread_np(pthread_self());
 	}
@@ -46,7 +46,7 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	 * @param SlotIndex the TLS index to store it in
 	 * @param Value the value to store in the slot
 	 */
-	static FORCEINLINE void SetTlsValue(uint32 SlotIndex,void* Value)
+	static UE_FORCEINLINE_HINT void SetTlsValue(uint32 SlotIndex,void* Value)
 	{
 		pthread_setspecific((pthread_key_t)SlotIndex, Value);
 	}
@@ -56,7 +56,7 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	 *
 	 * @return the value stored in the slot
 	 */
-	static FORCEINLINE void* GetTlsValue(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT void* GetTlsValue(uint32 SlotIndex)
 	{
 		return pthread_getspecific((pthread_key_t)SlotIndex);
 	}
@@ -66,7 +66,7 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	 *
 	 * @param SlotIndex the TLS index to store it in
 	 */
-	static FORCEINLINE void FreeTlsSlot(uint32 SlotIndex)
+	static UE_FORCEINLINE_HINT void FreeTlsSlot(uint32 SlotIndex)
 	{
 		pthread_key_delete((pthread_key_t)SlotIndex);
 	}

@@ -260,7 +260,7 @@ public:
 	/**
 	* Dereference the weak pointer
 	**/
-	FORCEINLINE T & operator*() const
+	UE_FORCEINLINE_HINT T & operator*() const
 	{
 		return *Get();
 	}
@@ -268,7 +268,7 @@ public:
 	/**
 	* Dereference the weak pointer
 	**/
-	FORCEINLINE T * operator->() const
+	UE_FORCEINLINE_HINT T * operator->() const
 	{
 		return Get();
 	}
@@ -280,7 +280,7 @@ public:
 	*							FField is gone forever (@return false) or if it is still there (@return true, no object flags checked).
 	* @return true if Get() would return a valid non-null pointer
 	**/
-	FORCEINLINE bool IsValid(bool bEvenIfPendingKill, bool bThreadsafeTest = false) const
+	UE_FORCEINLINE_HINT bool IsValid(bool bEvenIfPendingKill, bool bThreadsafeTest = false) const
 	{
 		return Owner.IsValid(bEvenIfPendingKill, bThreadsafeTest) && Field.Get();
 	}
@@ -289,7 +289,7 @@ public:
 	* Test if this points to a live FField. This is an optimized version implying bEvenIfPendingKill=false, bThreadsafeTest=false.
 	* @return true if Get() would return a valid non-null pointer
 	*/
-	FORCEINLINE bool IsValid(/*bool bEvenIfPendingKill = false, bool bThreadsafeTest = false*/) const
+	UE_FORCEINLINE_HINT bool IsValid(/*bool bEvenIfPendingKill = false, bool bThreadsafeTest = false*/) const
 	{
 		return Owner.IsValid() && Field.Get();
 	}
@@ -300,18 +300,18 @@ public:
 	* @param bThreadsafeTest, set it to true when testing outside of Game Thread. Results in false if WeakObjPtr point to an existing object (no flags checked)
 	* @return true if this used to point at a real object but no longer does.
 	**/
-	FORCEINLINE bool IsStale(bool bIncludingIfPendingKill = false, bool bThreadsafeTest = false) const
+	UE_FORCEINLINE_HINT bool IsStale(bool bIncludingIfPendingKill = false, bool bThreadsafeTest = false) const
 	{
 		return Owner.IsStale(bIncludingIfPendingKill, bThreadsafeTest);
 	}
 
-	FORCEINLINE bool HasSameIndexAndSerialNumber(const TWeakFieldPtr& Other) const
+	UE_FORCEINLINE_HINT bool HasSameIndexAndSerialNumber(const TWeakFieldPtr& Other) const
 	{
 		return Owner.HasSameIndexAndSerialNumber(Other.Owner);
 	}
 
 	/** Hash function. */
-	[[nodiscard]] FORCEINLINE friend uint32 GetTypeHash(const TWeakFieldPtr& WeakObjectPtr)
+	[[nodiscard]] UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const TWeakFieldPtr& WeakObjectPtr)
 	{
 		return GetTypeHash(WeakObjectPtr.Field);
 	}
@@ -333,7 +333,7 @@ template <
 	typename RhsType
 	UE_REQUIRES_DEFINITION(UE_REQUIRES_EXPR((LhsType*)nullptr == (RhsType*)nullptr))
 >
-FORCEINLINE bool operator==(const TWeakFieldPtr<LhsType>& Lhs, const TWeakFieldPtr<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator==(const TWeakFieldPtr<LhsType>& Lhs, const TWeakFieldPtr<RhsType>& Rhs)
 {
 	return Lhs.Field == Rhs.Field;
 }
@@ -348,7 +348,7 @@ template <
 	typename RhsType
 	UE_REQUIRES_DEFINITION(UE_REQUIRES_EXPR((LhsType*)nullptr == (const RhsType*)nullptr))
 >
-FORCEINLINE bool operator==(const TWeakFieldPtr<LhsType>& Lhs, const RhsType* Rhs)
+UE_FORCEINLINE_HINT bool operator==(const TWeakFieldPtr<LhsType>& Lhs, const RhsType* Rhs)
 {
 	return Lhs.Field == Rhs;
 }
@@ -363,7 +363,7 @@ template <
 	typename RhsType
 	UE_REQUIRES_DEFINITION(UE_REQUIRES_EXPR((const LhsType*)nullptr == (RhsType*)nullptr))
 >
-FORCEINLINE bool operator==(const LhsType* Lhs, const TWeakFieldPtr<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator==(const LhsType* Lhs, const TWeakFieldPtr<RhsType>& Rhs)
 {
 	return Lhs == Rhs.Field;
 }
@@ -373,7 +373,7 @@ FORCEINLINE bool operator==(const LhsType* Lhs, const TWeakFieldPtr<RhsType>& Rh
 * @param Lhs weak pointer to test
 **/
 template <typename LhsType>
-FORCEINLINE bool operator==(const TWeakFieldPtr<LhsType>& Lhs, TYPE_OF_NULLPTR)
+UE_FORCEINLINE_HINT bool operator==(const TWeakFieldPtr<LhsType>& Lhs, TYPE_OF_NULLPTR)
 {
 	return !Lhs.Get();
 }
@@ -383,7 +383,7 @@ FORCEINLINE bool operator==(const TWeakFieldPtr<LhsType>& Lhs, TYPE_OF_NULLPTR)
 * @param Rhs weak pointer to test
 **/
 template <typename RhsType>
-FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TWeakFieldPtr<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR, const TWeakFieldPtr<RhsType>& Rhs)
 {
 	return !Rhs.Get();
 }
@@ -399,7 +399,7 @@ template <
 	typename RhsType
 	UE_REQUIRES_DEFINITION(UE_REQUIRES_EXPR((LhsType*)nullptr != (RhsType*)nullptr))
 >
-FORCEINLINE bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, const TWeakFieldPtr<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, const TWeakFieldPtr<RhsType>& Rhs)
 {
 	return !(Lhs == Rhs);
 }
@@ -414,7 +414,7 @@ template <
 	typename RhsType
 	UE_REQUIRES_DEFINITION(UE_REQUIRES_EXPR((LhsType*)nullptr != (const RhsType*)nullptr))
 >
-FORCEINLINE bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, const RhsType* Rhs)
+UE_FORCEINLINE_HINT bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, const RhsType* Rhs)
 {
 	return !(Lhs == Rhs);
 }
@@ -429,7 +429,7 @@ template <
 	typename RhsType
 	UE_REQUIRES_DEFINITION(UE_REQUIRES_EXPR((const LhsType*)nullptr != (RhsType*)nullptr))
 >
-FORCEINLINE bool operator!=(const LhsType* Lhs, const TWeakFieldPtr<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator!=(const LhsType* Lhs, const TWeakFieldPtr<RhsType>& Rhs)
 {
 	return !(Lhs == Rhs);
 }
@@ -439,7 +439,7 @@ FORCEINLINE bool operator!=(const LhsType* Lhs, const TWeakFieldPtr<RhsType>& Rh
 * @param Lhs weak pointer to test
 **/
 template <typename LhsType>
-FORCEINLINE bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, TYPE_OF_NULLPTR)
+UE_FORCEINLINE_HINT bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, TYPE_OF_NULLPTR)
 {
 	return !(Lhs == nullptr);
 }
@@ -449,7 +449,7 @@ FORCEINLINE bool operator!=(const TWeakFieldPtr<LhsType>& Lhs, TYPE_OF_NULLPTR)
 * @param Rhs weak pointer to test
 **/
 template <typename RhsType>
-FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TWeakFieldPtr<RhsType>& Rhs)
+UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR, const TWeakFieldPtr<RhsType>& Rhs)
 {
 	return !(nullptr == Rhs);
 }
@@ -457,7 +457,7 @@ FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TWeakFieldPtr<RhsType>& Rhs)
 
 // Helper function which deduces the type of the initializer
 template <typename T>
-FORCEINLINE TWeakFieldPtr<T> MakeWeakFieldPtr(T* Ptr)
+UE_FORCEINLINE_HINT TWeakFieldPtr<T> MakeWeakFieldPtr(T* Ptr)
 {
 	return TWeakFieldPtr<T>(Ptr);
 }
@@ -475,12 +475,12 @@ struct TWeakFieldPtrMapKeyFuncs : public TDefaultMapKeyFuncs<KeyType, ValueType,
 {
 	typedef typename TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>::KeyInitType KeyInitType;
 
-	static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+	static UE_FORCEINLINE_HINT bool Matches(KeyInitType A, KeyInitType B)
 	{
 		return A == B;
 	}
 
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyInitType Key)
 	{
 		return GetTypeHash(Key);
 	}

@@ -12,7 +12,7 @@ struct FRemoteObjectTables
 	TArray<FName> Names;
 	TArray<FRemoteObjectId> RemoteIds;
 
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Names.Num();
 	}
@@ -38,17 +38,17 @@ struct FPackedRemoteObjectPathName
 	TArray<FNameIndexType> RemoteIds;
 	TArray<FNameIndexType> Names;
 
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Names.Num();
 	}
 
-	FORCEINLINE FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
+	UE_FORCEINLINE_HINT FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
 	{
 		return InTables.Names[Names[InSegmentIndex]];
 	}
 
-	FORCEINLINE FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
+	UE_FORCEINLINE_HINT FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
 	{
 		return InTables.RemoteIds[RemoteIds[InSegmentIndex]];
 	}
@@ -80,12 +80,12 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 	FRemoteObjectPathName(const FRemoteObjectPathName&) = default;
 	FRemoteObjectPathName& operator=(const FRemoteObjectPathName&) = default;
 
-	FORCEINLINE FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables&) const
+	UE_FORCEINLINE_HINT FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables&) const
 	{
 		return Names[InSegmentIndex];
 	}
 
-	FORCEINLINE FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables&) const
+	UE_FORCEINLINE_HINT FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables&) const
 	{
 		return RemoteIds[InSegmentIndex];
 	}

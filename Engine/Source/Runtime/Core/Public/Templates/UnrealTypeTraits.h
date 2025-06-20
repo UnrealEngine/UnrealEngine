@@ -97,7 +97,7 @@ template<> \
 struct TFormatSpecifier<type> \
 {  \
 	template <typename CharType = TCHAR> \
-	FORCEINLINE static constexpr decltype(auto) GetFormatSpecifier() \
+	UE_FORCEINLINE_HINT static constexpr decltype(auto) GetFormatSpecifier() \
 	{ \
 		return CHARTEXT(CharType, format); \
 	} \
@@ -200,7 +200,7 @@ struct TNameOf
 template<> \
 struct TNameOf<type> \
 {  \
-	FORCEINLINE static TCHAR const* GetName() \
+	UE_FORCEINLINE_HINT static TCHAR const* GetName() \
 	{ \
 		return TEXT(#type); \
 	} \

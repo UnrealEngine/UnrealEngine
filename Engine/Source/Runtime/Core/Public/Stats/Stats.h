@@ -61,27 +61,27 @@ struct FStatGroup_##StatName\
 		CompileTimeEnable = InCompileTimeEnable, \
 		SortByName = InSortByName \
 	}; \
-	static FORCEINLINE const char* GetGroupName() \
+	static UE_FORCEINLINE_HINT const char* GetGroupName() \
 	{ \
 		return #StatName; \
 	} \
-	static FORCEINLINE const char* GetGroupCategory() \
+	static UE_FORCEINLINE_HINT const char* GetGroupCategory() \
 	{ \
 		return #StatCategory; \
 	} \
-	static FORCEINLINE const TCHAR* GetDescription() \
+	static UE_FORCEINLINE_HINT const TCHAR* GetDescription() \
 	{ \
 		return Description; \
 	} \
-	static FORCEINLINE bool IsDefaultEnabled() \
+	static UE_FORCEINLINE_HINT bool IsDefaultEnabled() \
 	{ \
 		return (bool)DefaultEnable; \
 	} \
-	static FORCEINLINE bool IsCompileTimeEnable() \
+	static UE_FORCEINLINE_HINT bool IsCompileTimeEnable() \
 	{ \
 		return (bool)CompileTimeEnable; \
 	} \
-	static FORCEINLINE bool GetSortByName() \
+	static UE_FORCEINLINE_HINT bool GetSortByName() \
 	{ \
 		return (bool)SortByName; \
 	} \
@@ -91,31 +91,31 @@ struct FStatGroup_##StatName\
 struct FStat_##StatName\
 { \
 	typedef FStatGroup_##GroupName TGroup; \
-	static FORCEINLINE const char* GetStatName() \
+	static UE_FORCEINLINE_HINT const char* GetStatName() \
 	{ \
 		return #StatName; \
 	} \
-	static FORCEINLINE const TCHAR* GetDescription() \
+	static UE_FORCEINLINE_HINT const TCHAR* GetDescription() \
 	{ \
 		return Description; \
 	} \
-	static FORCEINLINE EStatDataType::Type GetStatType() \
+	static UE_FORCEINLINE_HINT EStatDataType::Type GetStatType() \
 	{ \
 		return StatType; \
 	} \
-	static FORCEINLINE bool IsClearEveryFrame() \
+	static UE_FORCEINLINE_HINT bool IsClearEveryFrame() \
 	{ \
 		return EnumHasAnyFlags(GetFlags(), EStatFlags::ClearEveryFrame); \
 	} \
-	static FORCEINLINE bool IsCycleStat() \
+	static UE_FORCEINLINE_HINT bool IsCycleStat() \
 	{ \
 		return EnumHasAnyFlags(GetFlags(), EStatFlags::CycleStat); \
 	} \
-	static FORCEINLINE EStatFlags GetFlags() \
+	static UE_FORCEINLINE_HINT EStatFlags GetFlags() \
 	{ \
 		return StatFlags; \
 	} \
-	static FORCEINLINE FPlatformMemory::EMemoryCounterRegion GetMemoryRegion() \
+	static UE_FORCEINLINE_HINT FPlatformMemory::EMemoryCounterRegion GetMemoryRegion() \
 	{ \
 		return MemoryRegion; \
 	} \

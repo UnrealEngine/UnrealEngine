@@ -10,7 +10,7 @@
 struct FIdentityFunctor
 {
 	template <typename T>
-	FORCEINLINE T&& operator()(T&& Val) const
+	UE_FORCEINLINE_HINT T&& operator()(T&& Val) const
 	{
 		return (T&&)Val;
 	}

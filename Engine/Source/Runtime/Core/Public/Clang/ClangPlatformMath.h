@@ -25,7 +25,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	static FORCEINLINE constexpr uint8 CountLeadingZeros8(uint8 Value)
+	static UE_FORCEINLINE_HINT constexpr uint8 CountLeadingZeros8(uint8 Value)
 	{
 		return uint8(__builtin_clz((uint32(Value) << 1) | 1) - 23);
 	}
@@ -37,7 +37,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	static FORCEINLINE constexpr uint32 CountLeadingZeros(uint32 Value)
+	static UE_FORCEINLINE_HINT constexpr uint32 CountLeadingZeros(uint32 Value)
 	{
 		return __builtin_clzll((uint64(Value) << 1) | 1) - 31;
 	}
@@ -76,7 +76,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 		return (uint32)__builtin_ctz(Value);
 	}
 
-	static FORCEINLINE constexpr uint32 CountTrailingZerosConstExpr(uint32 Value)
+	static UE_FORCEINLINE_HINT constexpr uint32 CountTrailingZerosConstExpr(uint32 Value)
 	{
 		return CountTrailingZeros(Value);
 	}
@@ -98,28 +98,28 @@ struct FClangPlatformMath : public FGenericPlatformMath
 		return (uint64)__builtin_ctzll(Value);
 	}
 
-	static FORCEINLINE constexpr uint64 CountTrailingZeros64ConstExpr(uint64 Value)
+	static UE_FORCEINLINE_HINT constexpr uint64 CountTrailingZeros64ConstExpr(uint64 Value)
 	{
 		return CountTrailingZeros64(Value);
 	}
 	
 
-	static FORCEINLINE constexpr uint32 FloorLog2(uint32 Value)
+	static UE_FORCEINLINE_HINT constexpr uint32 FloorLog2(uint32 Value)
 	{
 		return 31 - __builtin_clz(Value | 1);
 	}
 
-	static FORCEINLINE constexpr uint32 FloorLog2NonZero(uint32 Value)
+	static UE_FORCEINLINE_HINT constexpr uint32 FloorLog2NonZero(uint32 Value)
 	{
 		return 31 - __builtin_clz(Value);
 	}
 
-	static FORCEINLINE constexpr uint64 FloorLog2_64(uint64 Value)
+	static UE_FORCEINLINE_HINT constexpr uint64 FloorLog2_64(uint64 Value)
 	{
 		return 63 - __builtin_clzll(Value | 1);
 	}
 
-	static FORCEINLINE constexpr uint64 FloorLog2NonZero_64(uint64 Value)
+	static UE_FORCEINLINE_HINT constexpr uint64 FloorLog2NonZero_64(uint64 Value)
 	{
 		return 63 - __builtin_clzll(Value);
 	}
@@ -130,7 +130,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 * If there wasn't overflow, it returns true, and the result of the addition is written to OutResult.
 	 */
 	template <UE::CIntegral IntType>
-	static FORCEINLINE bool AddAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
+	static UE_FORCEINLINE_HINT bool AddAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		return !__builtin_add_overflow(A, B, &OutResult);
 	}
@@ -141,7 +141,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 * If there wasn't overflow, it returns true, and the result of the subtraction is written to OutResult.
 	 */
 	template <UE::CIntegral IntType>
-	static FORCEINLINE bool SubtractAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
+	static UE_FORCEINLINE_HINT bool SubtractAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		return !__builtin_sub_overflow(A, B, &OutResult);
 	}
@@ -152,7 +152,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 * If there wasn't overflow, it returns true, and the result of the multiplication is written to OutResult.
 	 */
 	template <UE::CIntegral IntType>
-	static FORCEINLINE bool MultiplyAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
+	static UE_FORCEINLINE_HINT bool MultiplyAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		return !__builtin_mul_overflow(A, B, &OutResult);
 	}

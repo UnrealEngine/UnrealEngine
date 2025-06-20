@@ -70,32 +70,32 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE bool operator==(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FLocKey& Other) const
 	{
 		return Hash == Other.Hash && Compare(Other) == 0;
 	}
 
-	FORCEINLINE bool operator!=(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const FLocKey& Other) const
 	{
 		return Hash != Other.Hash || Compare(Other) != 0;
 	}
 
-	FORCEINLINE bool operator<(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool operator<(const FLocKey& Other) const
 	{
 		return Compare(Other) < 0;
 	}
 
-	FORCEINLINE bool operator<=(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool operator<=(const FLocKey& Other) const
 	{
 		return Compare(Other) <= 0;
 	}
 
-	FORCEINLINE bool operator>(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool operator>(const FLocKey& Other) const
 	{
 		return Compare(Other) > 0;
 	}
 
-	FORCEINLINE bool operator>=(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool operator>=(const FLocKey& Other) const
 	{
 		return Compare(Other) >= 0;
 	}
@@ -105,27 +105,27 @@ public:
 		return Id.Hash;
 	}
 
-	FORCEINLINE bool IsEmpty() const
+	UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return Str.IsEmpty();
 	}
 
-	FORCEINLINE bool Equals(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT bool Equals(const FLocKey& Other) const
 	{
 		return *this == Other;
 	}
 
-	FORCEINLINE int32 Compare(const FLocKey& Other) const
+	UE_FORCEINLINE_HINT int32 Compare(const FLocKey& Other) const
 	{
 		return FCString::Strcmp(*Str, *Other.Str);
 	}
 
-	FORCEINLINE const FString& GetString() const
+	UE_FORCEINLINE_HINT const FString& GetString() const
 	{
 		return Str;
 	}
 
-	static FORCEINLINE uint32 ProduceHash(const FString& InStr, const uint32 InBaseHash = 0)
+	static UE_FORCEINLINE_HINT uint32 ProduceHash(const FString& InStr, const uint32 InBaseHash = 0)
 	{
 		return FCrc::StrCrc32<TCHAR>(*InStr, InBaseHash);
 	}
@@ -141,15 +141,15 @@ private:
 /** Case sensitive hashing function for TSet */
 struct FLocKeySetFuncs : BaseKeyFuncs<FString, FString>
 {
-	static FORCEINLINE const FString& GetSetKey(const FString& Element)
+	static UE_FORCEINLINE_HINT const FString& GetSetKey(const FString& Element)
 	{
 		return Element;
 	}
-	static FORCEINLINE bool Matches(const FString& A, const FString& B)
+	static UE_FORCEINLINE_HINT bool Matches(const FString& A, const FString& B)
 	{
 		return A.Equals(B, ESearchCase::CaseSensitive);
 	}
-	static FORCEINLINE uint32 GetKeyHash(const FString& Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(const FString& Key)
 	{
 		return FLocKey::ProduceHash(Key);
 	}
@@ -159,15 +159,15 @@ struct FLocKeySetFuncs : BaseKeyFuncs<FString, FString>
 template <typename ValueType>
 struct FLocKeyMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplicateKeys*/false>
 {
-	static FORCEINLINE const FString& GetSetKey(const TPair<FString, ValueType>& Element)
+	static UE_FORCEINLINE_HINT const FString& GetSetKey(const TPair<FString, ValueType>& Element)
 	{
 		return Element.Key;
 	}
-	static FORCEINLINE bool Matches(const FString& A, const FString& B)
+	static UE_FORCEINLINE_HINT bool Matches(const FString& A, const FString& B)
 	{
 		return A.Equals(B, ESearchCase::CaseSensitive);
 	}
-	static FORCEINLINE uint32 GetKeyHash(const FString& Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(const FString& Key)
 	{
 		return FLocKey::ProduceHash(Key);
 	}
@@ -177,15 +177,15 @@ struct FLocKeyMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplicateKey
 template <typename ValueType>
 struct FLocKeyMultiMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplicateKeys*/true>
 {
-	static FORCEINLINE const FString& GetSetKey(const TPair<FString, ValueType>& Element)
+	static UE_FORCEINLINE_HINT const FString& GetSetKey(const TPair<FString, ValueType>& Element)
 	{
 		return Element.Key;
 	}
-	static FORCEINLINE bool Matches(const FString& A, const FString& B)
+	static UE_FORCEINLINE_HINT bool Matches(const FString& A, const FString& B)
 	{
 		return A.Equals(B, ESearchCase::CaseSensitive);
 	}
-	static FORCEINLINE uint32 GetKeyHash(const FString& Key)
+	static UE_FORCEINLINE_HINT uint32 GetKeyHash(const FString& Key)
 	{
 		return FLocKey::ProduceHash(Key);
 	}
@@ -194,7 +194,7 @@ struct FLocKeyMultiMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplica
 /** Case sensitive comparison function for TSortedMap */
 struct FLocKeySortedMapLess
 {
-	FORCEINLINE bool operator()(const FString& A, const FString& B) const
+	UE_FORCEINLINE_HINT bool operator()(const FString& A, const FString& B) const
 	{
 		return A.Compare(B, ESearchCase::CaseSensitive) < 0;
 	}

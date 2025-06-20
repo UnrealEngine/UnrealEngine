@@ -20,7 +20,7 @@ class IMappedFileRegion
 	FString DebugFilename;
 	size_t DebugOffsetRelativeToFile;
 
-	FORCEINLINE void CheckInvariants()
+	UE_FORCEINLINE_HINT void CheckInvariants()
 	{
 		check(MappedPtr && MappedSize);
 	}
@@ -130,7 +130,7 @@ public:
 	/**
 	* Return the size of the mapped file.
 	**/
-	FORCEINLINE int64 GetFileSize() const
+	UE_FORCEINLINE_HINT int64 GetFileSize() const
 	{
 		return MappedFileSize;
 	}

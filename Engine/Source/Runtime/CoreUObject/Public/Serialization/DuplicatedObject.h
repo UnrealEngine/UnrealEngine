@@ -31,7 +31,7 @@ struct FDuplicatedObject
 	/**
 	 * @return true if this is the default annotation and holds no information about a duplicated object
 	 */
-	FORCEINLINE bool IsDefault()
+	UE_FORCEINLINE_HINT bool IsDefault()
 	{
 		return bIsDefault;
 	}

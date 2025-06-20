@@ -128,37 +128,37 @@ namespace Windows
 	MINIMAL_WINDOWS_API BOOLEAN WINAPI TryAcquireSRWLockExclusive(PSRWLOCK SRWLock);
 	MINIMAL_WINDOWS_API BOOLEAN WINAPI TryAcquireSRWLockShared(PSRWLOCK SRWLock);
 
-	FORCEINLINE void WINAPI InitializeSRWLock(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT void WINAPI InitializeSRWLock(SRWLOCK* SRWLock)
 	{
 		InitializeSRWLock((PSRWLOCK)SRWLock);
 	}
 
-	FORCEINLINE BOOLEAN WINAPI TryAcquireSRWLockExclusive(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT BOOLEAN WINAPI TryAcquireSRWLockExclusive(SRWLOCK* SRWLock)
 	{
 		return TryAcquireSRWLockExclusive((PSRWLOCK)SRWLock);
 	}
 
-	FORCEINLINE BOOLEAN WINAPI TryAcquireSRWLockShared(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT BOOLEAN WINAPI TryAcquireSRWLockShared(SRWLOCK* SRWLock)
 	{
 		return TryAcquireSRWLockShared((PSRWLOCK)SRWLock);
 	}
 	
-	FORCEINLINE void WINAPI AcquireSRWLockShared(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT void WINAPI AcquireSRWLockShared(SRWLOCK* SRWLock)
 	{
 		AcquireSRWLockShared((PSRWLOCK)SRWLock);
 	}
 
-	FORCEINLINE void WINAPI ReleaseSRWLockShared(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT void WINAPI ReleaseSRWLockShared(SRWLOCK* SRWLock)
 	{
 		ReleaseSRWLockShared((PSRWLOCK)SRWLock);
 	}
 
-	FORCEINLINE void WINAPI AcquireSRWLockExclusive(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT void WINAPI AcquireSRWLockExclusive(SRWLOCK* SRWLock)
 	{
 		AcquireSRWLockExclusive((PSRWLOCK)SRWLock);
 	}
 
-	FORCEINLINE void WINAPI ReleaseSRWLockExclusive(SRWLOCK* SRWLock)
+	UE_FORCEINLINE_HINT void WINAPI ReleaseSRWLockExclusive(SRWLOCK* SRWLock)
 	{
 		ReleaseSRWLockExclusive((PSRWLOCK)SRWLock);
 	}
@@ -193,62 +193,62 @@ namespace Windows
 	struct OVERLAPPED { void *Opaque[3]; unsigned long Opaque2[2]; };
 	union LARGE_INTEGER { struct { DWORD LowPart; LONG HighPart; }; LONGLONG QuadPart; };
 
-	FORCEINLINE BOOL WINAPI ConnectNamedPipe(HANDLE hNamedPipe, OVERLAPPED* lpOverlapped)
+	UE_FORCEINLINE_HINT BOOL WINAPI ConnectNamedPipe(HANDLE hNamedPipe, OVERLAPPED* lpOverlapped)
 	{
 		return ConnectNamedPipe(hNamedPipe, (LPOVERLAPPED)lpOverlapped);
 	}
 
-	FORCEINLINE BOOL WINAPI GetOverlappedResult(HANDLE hFile, OVERLAPPED* lpOverlapped, LPDWORD lpNumberOfBytesTransferred, BOOL bWait)
+	UE_FORCEINLINE_HINT BOOL WINAPI GetOverlappedResult(HANDLE hFile, OVERLAPPED* lpOverlapped, LPDWORD lpNumberOfBytesTransferred, BOOL bWait)
 	{
 		return GetOverlappedResult(hFile, (LPOVERLAPPED)lpOverlapped, lpNumberOfBytesTransferred, bWait);
 	}
 
-	FORCEINLINE BOOL WINAPI WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, OVERLAPPED* lpOverlapped)
+	UE_FORCEINLINE_HINT BOOL WINAPI WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, OVERLAPPED* lpOverlapped)
 	{
 		return WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, (LPOVERLAPPED)lpOverlapped);
 	}
 
-	FORCEINLINE BOOL WINAPI ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, OVERLAPPED* lpOverlapped)
+	UE_FORCEINLINE_HINT BOOL WINAPI ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, OVERLAPPED* lpOverlapped)
 	{
 		return ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, (LPOVERLAPPED)lpOverlapped);
 	}
 
-	FORCEINLINE void WINAPI InitializeCriticalSection(CRITICAL_SECTION* lpCriticalSection)
+	UE_FORCEINLINE_HINT void WINAPI InitializeCriticalSection(CRITICAL_SECTION* lpCriticalSection)
 	{
 		InitializeCriticalSection((LPCRITICAL_SECTION)lpCriticalSection);
 	}
 
-	FORCEINLINE BOOL WINAPI InitializeCriticalSectionAndSpinCount(CRITICAL_SECTION* lpCriticalSection, DWORD dwSpinCount)
+	UE_FORCEINLINE_HINT BOOL WINAPI InitializeCriticalSectionAndSpinCount(CRITICAL_SECTION* lpCriticalSection, DWORD dwSpinCount)
 	{
 		return InitializeCriticalSectionAndSpinCount((LPCRITICAL_SECTION)lpCriticalSection, dwSpinCount);
 	}
 
-	FORCEINLINE DWORD WINAPI SetCriticalSectionSpinCount(CRITICAL_SECTION* lpCriticalSection, DWORD dwSpinCount)
+	UE_FORCEINLINE_HINT DWORD WINAPI SetCriticalSectionSpinCount(CRITICAL_SECTION* lpCriticalSection, DWORD dwSpinCount)
 	{
 		return SetCriticalSectionSpinCount((LPCRITICAL_SECTION)lpCriticalSection, dwSpinCount);
 	}
 
-	FORCEINLINE BOOL WINAPI TryEnterCriticalSection(CRITICAL_SECTION* lpCriticalSection)
+	UE_FORCEINLINE_HINT BOOL WINAPI TryEnterCriticalSection(CRITICAL_SECTION* lpCriticalSection)
 	{
 		return TryEnterCriticalSection((LPCRITICAL_SECTION)lpCriticalSection);
 	}
 
-	FORCEINLINE void WINAPI EnterCriticalSection(CRITICAL_SECTION* lpCriticalSection)
+	UE_FORCEINLINE_HINT void WINAPI EnterCriticalSection(CRITICAL_SECTION* lpCriticalSection)
 	{
 		EnterCriticalSection((LPCRITICAL_SECTION)lpCriticalSection);
 	}
 
-	FORCEINLINE void WINAPI LeaveCriticalSection(CRITICAL_SECTION* lpCriticalSection)
+	UE_FORCEINLINE_HINT void WINAPI LeaveCriticalSection(CRITICAL_SECTION* lpCriticalSection)
 	{
 		LeaveCriticalSection((LPCRITICAL_SECTION)lpCriticalSection);
 	}
 
-	FORCEINLINE void WINAPI DeleteCriticalSection(CRITICAL_SECTION* lpCriticalSection)
+	UE_FORCEINLINE_HINT void WINAPI DeleteCriticalSection(CRITICAL_SECTION* lpCriticalSection)
 	{
 		DeleteCriticalSection((LPCRITICAL_SECTION)lpCriticalSection);
 	}
 
-	FORCEINLINE BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER* Cycles)
+	UE_FORCEINLINE_HINT BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER* Cycles)
 	{
 		return QueryPerformanceCounter((LPLARGE_INTEGER)Cycles);
 	}

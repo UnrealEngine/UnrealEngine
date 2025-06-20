@@ -267,7 +267,7 @@ public:
 		AccessDetector.AcquireReadAccess();
 	}
 
-	FORCEINLINE ~TScopedReaderAccessDetector()
+	UE_FORCEINLINE_HINT ~TScopedReaderAccessDetector()
 	{
 		AccessDetector.ReleaseReadAccess();
 	}
@@ -276,7 +276,7 @@ private:
 };
 
 template<typename RWAccessDetector>
-FORCEINLINE TScopedReaderAccessDetector<RWAccessDetector> MakeScopedReaderAccessDetector(RWAccessDetector& InAccessDetector)
+UE_FORCEINLINE_HINT TScopedReaderAccessDetector<RWAccessDetector> MakeScopedReaderAccessDetector(RWAccessDetector& InAccessDetector)
 {
 	return TScopedReaderAccessDetector<RWAccessDetector>(InAccessDetector);
 }
@@ -291,7 +291,7 @@ public:
 		AccessDetector.AcquireWriteAccess();
 	}
 
-	FORCEINLINE ~TScopedWriterDetector()
+	UE_FORCEINLINE_HINT ~TScopedWriterDetector()
 	{
 		AccessDetector.ReleaseWriteAccess();
 	}
@@ -300,7 +300,7 @@ private:
 };
 
 template<typename RWAccessDetector>
-FORCEINLINE TScopedWriterDetector<RWAccessDetector> MakeScopedWriterAccessDetector(RWAccessDetector& InAccessDetector)
+UE_FORCEINLINE_HINT TScopedWriterDetector<RWAccessDetector> MakeScopedWriterAccessDetector(RWAccessDetector& InAccessDetector)
 {
 	return TScopedWriterDetector<RWAccessDetector>(InAccessDetector);
 }
@@ -359,12 +359,12 @@ private:
 	// all atomic ops are relaxed to preserve the original memory order, as the detector is compiled out in non-dev builds
 	mutable std::atomic<uint64> State{ 0 }; // it's actually FState, but we need to do `atomic::fetch_add` on it
 
-	FORCEINLINE FState LoadState() const
+	UE_FORCEINLINE_HINT FState LoadState() const
 	{
 		return FState(State.load(std::memory_order_relaxed));
 	}
 
-	FORCEINLINE FState ExchangeState(FState NewState)
+	UE_FORCEINLINE_HINT FState ExchangeState(FState NewState)
 	{
 		return FState(State.exchange(NewState.Value, std::memory_order_relaxed));
 	}
@@ -381,7 +381,7 @@ private:
 		return FState(State.fetch_sub(OneReader.Value, std::memory_order_relaxed));
 	}
 
-	FORCEINLINE friend bool operator==(FState L, FState R)
+	UE_FORCEINLINE_HINT friend bool operator==(FState L, FState R)
 	{
 		return L.Value == R.Value;
 	}
@@ -443,7 +443,7 @@ public:
 
 	struct FDestructionSentinel
 	{
-		FORCEINLINE explicit FDestructionSentinel(EAccessType InAccessType)
+		UE_FORCEINLINE_HINT explicit FDestructionSentinel(EAccessType InAccessType)
 			: AccessType(InAccessType)
 		{
 		}
@@ -501,7 +501,7 @@ private:
 public:
 	FMRSWRecursiveAccessDetector() = default;
 
-	FORCEINLINE FMRSWRecursiveAccessDetector(const FMRSWRecursiveAccessDetector& Other)
+	UE_FORCEINLINE_HINT FMRSWRecursiveAccessDetector(const FMRSWRecursiveAccessDetector& Other)
 		// just default initialization, the copy is not being accessed
 	{
 		CheckOtherThreadWriters(Other.LoadState());

@@ -70,7 +70,7 @@ namespace UE::Core::Private
 			return FOptional::IsSet(this);
 		}
 
-		FORCEINLINE constexpr void DestroyValue()
+		UE_FORCEINLINE_HINT constexpr void DestroyValue()
 		{
 			// Type is known to be trivially destructible
 		}
@@ -110,7 +110,7 @@ namespace UE::Core::Private
 			return FOptional::IsSet(this);
 		}
 
-		FORCEINLINE constexpr void DestroyValue()
+		UE_FORCEINLINE_HINT constexpr void DestroyValue()
 		{
 			DestructItem(std::addressof(this->TypedValue));
 		}
@@ -433,7 +433,7 @@ public:
 	using Super::IsSet;
 #endif
 
-	[[nodiscard]] FORCEINLINE explicit constexpr operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit constexpr operator bool() const
 	{
 		return IsSet();
 	}
@@ -444,7 +444,7 @@ public:
 		checkf(IsSet(), TEXT("It is an error to call GetValue() on an unset TOptional. Please either check IsSet() or use Get(DefaultValue) instead."));
 		return this->TypedValue;
 	}
-	[[nodiscard]] FORCEINLINE constexpr const OptionalType& GetValue() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& GetValue() const
 	{
 		return const_cast<TOptional*>(this)->GetValue();
 	}
@@ -453,7 +453,7 @@ public:
 	{
 		return std::addressof(GetValue());
 	}
-	[[nodiscard]] FORCEINLINE constexpr const OptionalType* operator->() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType* operator->() const
 	{
 		return const_cast<TOptional*>(this)->operator->();
 	}
@@ -462,7 +462,7 @@ public:
 	{
 		return GetValue();
 	}
-	[[nodiscard]] FORCEINLINE constexpr const OptionalType& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& operator*() const
 	{
 		return const_cast<TOptional*>(this)->operator*();
 	}
@@ -478,7 +478,7 @@ public:
 	{
 		return IsSet() ? std::addressof(this->TypedValue) : nullptr;
 	}
-	[[nodiscard]] FORCEINLINE constexpr const OptionalType* GetPtrOrNull() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType* GetPtrOrNull() const
 	{
 		return const_cast<TOptional*>(this)->GetPtrOrNull();
 	}
@@ -488,7 +488,7 @@ private:
 	 * Destroys the value, must only be called if the value is set, and callers must then mark the value unset or construct a new value in place. 
 	 */
 #if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	FORCEINLINE constexpr void DestroyValue()
+	UE_FORCEINLINE_HINT constexpr void DestroyValue()
 	{
 		DestructItem(std::addressof(this->TypedValue));
 	}

@@ -52,7 +52,7 @@ public:
 		return ID != Rhs.ID;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FDelegateHandle& Key)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const FDelegateHandle& Key)
 	{
 		return GetTypeHash(Key.ID);
 	}
@@ -85,19 +85,19 @@ public:
 		UserObject = (const void*)InUserObject;
 		bIsUObject = std::is_convertible_v<UserObjectType*, UObject*>;
 	}
-	FORCEINLINE bool IsUObject() const
+	UE_FORCEINLINE_HINT bool IsUObject() const
 	{
 		return bIsUObject;
 	}
-	FORCEINLINE const void* GetRaw() const
+	UE_FORCEINLINE_HINT const void* GetRaw() const
 	{
 		return UserObject;
 	}
-	FORCEINLINE const UObject* GetUObject() const
+	UE_FORCEINLINE_HINT const UObject* GetUObject() const
 	{
 		return (const UObject*)UserObject;
 	}
-	FORCEINLINE operator const void* () const
+	UE_FORCEINLINE_HINT operator const void* () const
 	{
 		return UserObject;
 	}

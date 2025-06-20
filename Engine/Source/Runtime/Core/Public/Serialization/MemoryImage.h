@@ -613,20 +613,20 @@ public:
 	CORE_API ~FMemoryImageAllocatorBase();
 
 	// FContainerAllocatorInterface
-	FORCEINLINE FScriptContainerElement* GetAllocation() const
+	UE_FORCEINLINE_HINT FScriptContainerElement* GetAllocation() const
 	{
 		return Data.Get();
 	}
 
-	FORCEINLINE SIZE_T GetAllocatedSize(int32 CurrentMax, SIZE_T NumBytesPerElement) const
+	UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize(int32 CurrentMax, SIZE_T NumBytesPerElement) const
 	{
 		return CurrentMax * NumBytesPerElement;
 	}
-	FORCEINLINE bool HasAllocation()
+	UE_FORCEINLINE_HINT bool HasAllocation()
 	{
 		return Data.IsValid();
 	}
-	FORCEINLINE int64 GetFrozenOffsetFromThis() const { return Data.GetFrozenOffsetFromThis(); }
+	UE_FORCEINLINE_HINT int64 GetFrozenOffsetFromThis() const { return Data.GetFrozenOffsetFromThis(); }
 
 	CORE_API void ResizeAllocation(int32 PreviousNumElements, int32 NumElements, SIZE_T NumBytesPerElement, uint32 Alignment);
 	CORE_API void WriteMemoryImage(FMemoryImageWriter& Writer, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, uint32 Alignment) const;
@@ -653,44 +653,44 @@ public:
 		/** Default constructor. */
 		ForAnyElementType() = default;
 
-		FORCEINLINE SizeType GetInitialCapacity() const
+		UE_FORCEINLINE_HINT SizeType GetInitialCapacity() const
 		{
 			return 0;
 		}
-		FORCEINLINE int32 CalculateSlackReserve(int32 NewMax, int32 NumBytesPerElement) const
+		UE_FORCEINLINE_HINT int32 CalculateSlackReserve(int32 NewMax, int32 NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true, Alignment);
 		}
-		FORCEINLINE int32 CalculateSlackReserve(int32 NewMax, int32 NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_FORCEINLINE_HINT int32 CalculateSlackReserve(int32 NewMax, int32 NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackReserve(NewMax, NumBytesPerElement, true, AlignmentOfElement);
 		}
-		FORCEINLINE int32 CalculateSlackShrink(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement) const
+		UE_FORCEINLINE_HINT int32 CalculateSlackShrink(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true, Alignment);
 		}
-		FORCEINLINE int32 CalculateSlackShrink(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_FORCEINLINE_HINT int32 CalculateSlackShrink(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackShrink(NewMax, CurrentMax, NumBytesPerElement, true, AlignmentOfElement);
 		}
-		FORCEINLINE int32 CalculateSlackGrow(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement) const
+		UE_FORCEINLINE_HINT int32 CalculateSlackGrow(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true, Alignment);
 		}
-		FORCEINLINE int32 CalculateSlackGrow(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement, uint32 AlignmentOfElement) const
+		UE_FORCEINLINE_HINT int32 CalculateSlackGrow(int32 NewMax, int32 CurrentMax, int32 NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackGrow(NewMax, CurrentMax, NumBytesPerElement, true, AlignmentOfElement);
 		}
-		FORCEINLINE void ResizeAllocation(int32 CurrentNum, int32 NewMax, SIZE_T NumBytesPerElement)
+		UE_FORCEINLINE_HINT void ResizeAllocation(int32 CurrentNum, int32 NewMax, SIZE_T NumBytesPerElement)
 		{
 			FMemoryImageAllocatorBase::ResizeAllocation(CurrentNum, NewMax, NumBytesPerElement, Alignment);
 		}
-		FORCEINLINE void ResizeAllocation(int32 CurrentNum, int32 NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement)
+		UE_FORCEINLINE_HINT void ResizeAllocation(int32 CurrentNum, int32 NewMax, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement)
 		{
 			FMemoryImageAllocatorBase::ResizeAllocation(CurrentNum, NewMax, NumBytesPerElement, AlignmentOfElement);
 		}
 
-		FORCEINLINE void WriteMemoryImage(FMemoryImageWriter& Writer, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements) const
+		UE_FORCEINLINE_HINT void WriteMemoryImage(FMemoryImageWriter& Writer, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements) const
 		{
 			FMemoryImageAllocatorBase::WriteMemoryImage(Writer, TypeDesc, NumAllocatedElements, Alignment);
 		}
@@ -701,7 +701,7 @@ public:
 	{
 	public:
 		ForElementType() {}
-		FORCEINLINE ElementType* GetAllocation() const { return (ElementType*)ForAnyElementType::GetAllocation(); }
+		UE_FORCEINLINE_HINT ElementType* GetAllocation() const { return (ElementType*)ForAnyElementType::GetAllocation(); }
 	};
 };
 
@@ -758,7 +758,7 @@ public:
 	FMemoryImageString& operator=(FMemoryImageString&&) = default;
 	FMemoryImageString& operator=(const FMemoryImageString&) = default;
 
-	FORCEINLINE FMemoryImageString(const FString& Other) : Data(Other.GetCharArray()) {}
+	UE_FORCEINLINE_HINT FMemoryImageString(const FString& Other) : Data(Other.GetCharArray()) {}
 
 	template <
 		typename CharType,
@@ -775,20 +775,20 @@ public:
 		}
 	}
 
-	FORCEINLINE operator FString() const
+	UE_FORCEINLINE_HINT operator FString() const
 	{
 		return FString::ConstructFromPtrSize(Data.GetData(), Len());
 	}
 
-	FORCEINLINE const TCHAR* operator*() const
+	UE_FORCEINLINE_HINT const TCHAR* operator*() const
 	{
 		return Data.Num() ? Data.GetData() : TEXT("");
 	}
 
-	FORCEINLINE bool IsEmpty() const { return Data.Num() <= 1; }
-	FORCEINLINE SIZE_T GetAllocatedSize() const { return Data.GetAllocatedSize(); }
+	UE_FORCEINLINE_HINT bool IsEmpty() const { return Data.Num() <= 1; }
+	UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize() const { return Data.GetAllocatedSize(); }
 
-	FORCEINLINE int32 Len() const
+	UE_FORCEINLINE_HINT int32 Len() const
 	{
 		return Data.Num() ? Data.Num() - 1 : 0;
 	}
@@ -832,7 +832,7 @@ public:
 	inline DataType::ElementAllocatorType& GetAllocatorInstance() { return Data.GetAllocatorInstance(); }
 
 	/** Case insensitive string hash function. */
-	friend FORCEINLINE uint32 GetTypeHash(const FMemoryImageString& S)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const FMemoryImageString& S)
 	{
 		return FCrc::Strihash_DEPRECATED(*S);
 	}

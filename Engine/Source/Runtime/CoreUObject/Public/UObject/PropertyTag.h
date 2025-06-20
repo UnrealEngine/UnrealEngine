@@ -117,7 +117,7 @@ struct UE_INTERNAL FPropertyTagScope
 		CurrentPropertyTag = PropertyTagToRestore;
 	}
 
-	static FORCEINLINE const FPropertyTag* GetCurrentPropertyTag()
+	static UE_FORCEINLINE_HINT const FPropertyTag* GetCurrentPropertyTag()
 	{
 		return CurrentPropertyTag;
 	}

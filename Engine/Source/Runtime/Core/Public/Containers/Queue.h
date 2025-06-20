@@ -244,7 +244,7 @@ public:
 		return &Tail->NextNode->Item;
 	}
 
-	[[nodiscard]] FORCEINLINE const FElementType* Peek() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const FElementType* Peek() const
 	{
 		return const_cast<TQueue*>(this)->Peek();
 	}

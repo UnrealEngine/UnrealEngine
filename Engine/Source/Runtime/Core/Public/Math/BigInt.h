@@ -79,18 +79,18 @@ private:
 
 public:
 
-	[[nodiscard]] FORCEINLINE uint32* GetBits()
+	[[nodiscard]] UE_FORCEINLINE_HINT uint32* GetBits()
 	{
 		return Bits;
 	}
 
-	[[nodiscard]] FORCEINLINE const uint32* GetBits() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const uint32* GetBits() const
 	{
 		return Bits;
 	}
 
 	/** Sets this integer to 0. */
-	FORCEINLINE void Zero()
+	UE_FORCEINLINE_HINT void Zero()
 	{
 		FMemory::Memset(Bits, 0, sizeof(Bits));
 	}

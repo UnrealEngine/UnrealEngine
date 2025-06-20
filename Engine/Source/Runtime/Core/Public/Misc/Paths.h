@@ -703,7 +703,7 @@ public:
 	static CORE_API const FString& GetRelativePathToRoot();
 
 	template <typename... PathTypes>
-	FORCEINLINE static FString Combine(PathTypes&&... InPaths)
+	UE_FORCEINLINE_HINT static FString Combine(PathTypes&&... InPaths)
 	{
 		return CombineImpl<PathTypes...>(Forward<PathTypes>(InPaths)...);
 	}

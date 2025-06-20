@@ -34,7 +34,7 @@ struct TGuardValueAccessors
 	 *
 	 * @return	a const reference to the original data value
 	 */
-	FORCEINLINE const AssignedType& GetOriginalValue() const
+	UE_FORCEINLINE_HINT const AssignedType& GetOriginalValue() const
 	{
 		return OriginalValue;
 	}

@@ -130,7 +130,7 @@ struct FWindowsPlatformMisc
 
 	static CORE_API void AsymmetricThreadFenceHeavy();
 
-	FORCEINLINE static void AsymmetricThreadFenceLight()
+	UE_FORCEINLINE_HINT static void AsymmetricThreadFenceLight()
 	{
 		_ReadWriteBarrier();
 	}

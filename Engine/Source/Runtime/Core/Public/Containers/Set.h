@@ -37,7 +37,7 @@ public:
 		typename InitType
 		UE_REQUIRES(!std::is_same_v<TSetElementBase, std::decay_t<InitType>>)
 	>
-	[[nodiscard]] explicit FORCEINLINE TSetElementBase(InitType&& InValue)
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElementBase(InitType&& InValue)
 		: Value(Forward<InitType>(InValue))
 	{
 	}
@@ -71,7 +71,7 @@ public:
 		typename InitType
 		UE_REQUIRES(!std::is_same_v<TSetElementBase, std::decay_t<InitType>>)
 	>
-	[[nodiscard]] explicit FORCEINLINE TSetElementBase(InitType&& InValue)
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElementBase(InitType&& InValue)
 		: Value(Forward<InitType>(InValue))
 	{
 	}
@@ -105,7 +105,7 @@ public:
 		typename InitType
 		UE_REQUIRES(!std::is_same_v<TSetElement, std::decay_t<InitType>>)
 	>
-	[[nodiscard]] explicit FORCEINLINE TSetElement(InitType&& InValue)
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TSetElement(InitType&& InValue)
 		: Super(Forward<InitType>(InValue))
 	{
 	}
@@ -116,11 +116,11 @@ public:
 	TSetElement& operator=(const TSetElement&) = default;
 
 	// Comparison operators
-	[[nodiscard]] FORCEINLINE bool operator==(const TSetElement& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TSetElement& Other) const
 	{
 		return this->Value == Other.Value;
 	}
-	[[nodiscard]] FORCEINLINE bool operator!=(const TSetElement& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSetElement& Other) const
 	{
 		return this->Value != Other.Value;
 	}
@@ -208,26 +208,26 @@ private:
 
 public:
 	/** Initialization constructor. */
-	[[nodiscard]] FORCEINLINE TSet() = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT TSet() = default;
 
 	/** Copy constructor. */
-	[[nodiscard]] FORCEINLINE TSet(const TSet& Copy)
+	[[nodiscard]] UE_FORCEINLINE_HINT TSet(const TSet& Copy)
 	{
 		*this = Copy;
 	}
 
-	[[nodiscard]] FORCEINLINE explicit TSet(TArrayView<const ElementType> InArrayView)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit TSet(TArrayView<const ElementType> InArrayView)
 	{
 		Append(InArrayView);
 	}
 
-	[[nodiscard]] FORCEINLINE explicit TSet(TArray<ElementType>&& InArray)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit TSet(TArray<ElementType>&& InArray)
 	{
 		Append(MoveTemp(InArray));
 	}
 
 	/** Destructor. */
-	FORCEINLINE ~TSet()
+	UE_FORCEINLINE_HINT ~TSet()
 	{
 		UE_STATIC_ASSERT_WARN(TIsTriviallyRelocatable_V<InElementType>, "TSet can only be used with trivially relocatable types");
 
@@ -440,7 +440,7 @@ public:
 	}
 
 	/** Relaxes the set's hash to a size strictly bounded by the number of elements in the set. */
-	FORCEINLINE void Relax()
+	UE_FORCEINLINE_HINT void Relax()
 	{
 		ConditionalRehash(Elements.Num(), EAllowShrinking::Yes);
 	}
@@ -450,7 +450,7 @@ public:
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.
 	 * @return number of bytes allocated by this container
 	 */
-	[[nodiscard]] FORCEINLINE SIZE_T GetAllocatedSize( void ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T GetAllocatedSize( void ) const
 	{
 		return Elements.GetAllocatedSize() + Hash.GetAllocatedSize(HashSize, sizeof(FSetElementId));
 	}
@@ -474,19 +474,19 @@ public:
 	}
 
 	/** @return the number of elements. */
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Elements.Num();
 	}
 
 	/** @return The number of elements the set can hold before reallocation. */
-	[[nodiscard]] FORCEINLINE int32 Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
 	{
 		return Elements.Max();
 	}
 
 	/** @return The non-inclusive maximum index of elements in the set. */
-	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
 	{
 		return Elements.GetMaxIndex();
 	}
@@ -506,25 +506,25 @@ public:
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE ElementType& operator[](FSetElementId Id)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator[](FSetElementId Id)
 	{
 		return Elements[Id.AsInteger()].Value;
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE const ElementType& operator[](FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& operator[](FSetElementId Id) const
 	{
 		return Elements[Id.AsInteger()].Value;
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE ElementType& Get(FSetElementId Id)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& Get(FSetElementId Id)
 	{
 		return Elements[Id.AsInteger()].Value;
 	}
 
 	/** Accesses the identified element's value. Element must be valid (see @IsValidId). */
-	[[nodiscard]] FORCEINLINE const ElementType& Get(FSetElementId Id) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& Get(FSetElementId Id) const
 	{
 		return Elements[Id.AsInteger()].Value;
 	}
@@ -536,11 +536,11 @@ public:
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return	A pointer to the element stored in the set.
 	 */
-	FORCEINLINE FSetElementId Add(const InElementType&  InElement, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT FSetElementId Add(const InElementType&  InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return Emplace(InElement, bIsAlreadyInSetPtr);
 	}
-	FORCEINLINE FSetElementId Add(InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT FSetElementId Add(InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return Emplace(MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
 	}
@@ -552,11 +552,11 @@ public:
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
 	 * @return	A reference to the element stored in the set.
 	 */
-	FORCEINLINE ElementType& FindOrAdd(const InElementType& InElement, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT ElementType& FindOrAdd(const InElementType& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return FindOrAddByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), InElement, bIsAlreadyInSetPtr);
 	}
-	FORCEINLINE ElementType& FindOrAdd(InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT ElementType& FindOrAdd(InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return FindOrAddByHash(KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(InElement)), MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
 	}
@@ -569,11 +569,11 @@ public:
 	 * @param	bIsAlreadyInSetPtr	[out]	Optional pointer to bool that will be set depending on whether element is already in set
      * @return  A handle to the element stored in the set
      */
-	FORCEINLINE FSetElementId AddByHash(uint32 KeyHash, const InElementType& InElement, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT FSetElementId AddByHash(uint32 KeyHash, const InElementType& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return EmplaceByHash(KeyHash, InElement, bIsAlreadyInSetPtr);
 	}
-	FORCEINLINE FSetElementId AddByHash(uint32 KeyHash,		 InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
+	UE_FORCEINLINE_HINT FSetElementId AddByHash(uint32 KeyHash,		 InElementType&& InElement, bool* bIsAlreadyInSetPtr = nullptr)
 	{
 		return EmplaceByHash(KeyHash, MoveTempIfPossible(InElement), bIsAlreadyInSetPtr);
 	}
@@ -891,7 +891,7 @@ public:
 	 * @param Key - The key to search for.
 	 * @return A const pointer to an element with the given key.  If no element in the set has the given key, this will return NULL.
 	 */
-	[[nodiscard]] FORCEINLINE const ElementType* Find(KeyInitType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* Find(KeyInitType Key) const
 	{
 		return const_cast<TSet*>(this)->Find(Key);
 	}
@@ -999,7 +999,7 @@ public:
 	 * @param Key - The key to check for.
 	 * @return true if the set contains an element with the given key.
 	 */
-	[[nodiscard]] FORCEINLINE bool Contains(KeyInitType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyInitType Key) const
 	{
 		return FindIndexByHash(KeyFuncs::GetKeyHash(Key), Key) != INDEX_NONE;
 	}
@@ -1223,7 +1223,7 @@ public:
 	 *
 	 * @param Addr The address to check.
 	 */
-	FORCEINLINE void CheckAddress(const ElementType* Addr) const
+	UE_FORCEINLINE_HINT void CheckAddress(const ElementType* Addr) const
 	{
 		Elements.CheckAddress(Addr);
 	}
@@ -1318,12 +1318,12 @@ private:
 		TDereferenceWrapper< ElementType, PREDICATE_CLASS > Predicate;
 
 	public:
-		[[nodiscard]] FORCEINLINE FElementCompareClass( const PREDICATE_CLASS& InPredicate )
+		[[nodiscard]] UE_FORCEINLINE_HINT FElementCompareClass( const PREDICATE_CLASS& InPredicate )
 			: Predicate( InPredicate )
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator()( const SetElementType& A,const SetElementType& B ) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator()( const SetElementType& A,const SetElementType& B ) const
 		{
 			return Predicate( A.Value, B.Value );
 		}
@@ -1378,7 +1378,7 @@ public:
 
 private:
 
-	[[nodiscard]] FORCEINLINE FSetElementId& GetTypedHash(int32 HashIndex) const
+	[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId& GetTypedHash(int32 HashIndex) const
 	{
 		return ((FSetElementId*)Hash.GetAllocation())[HashIndex & (HashSize - 1)];
 	}
@@ -1396,7 +1396,7 @@ private:
 	}
 
 	/** Hashes and links an added element to the hash chain. */
-	FORCEINLINE void HashElement(SizeType ElementIndex, const SetElementType& Element) const
+	UE_FORCEINLINE_HINT void HashElement(SizeType ElementIndex, const SetElementType& Element) const
 	{
 		LinkElement(ElementIndex, Element, KeyFuncs::GetKeyHash(KeyFuncs::GetSetKey(Element.Value)));
 	}
@@ -1432,7 +1432,7 @@ private:
 	 * @param AllowShrinking - If the hash is allowed to shrink.
 	 * @return true if the set should berehashed.
 	 */
-	[[nodiscard]] FORCEINLINE bool ShouldRehash(int32 NumHashedElements, int32 DesiredHashSize, EAllowShrinking AllowShrinking) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool ShouldRehash(int32 NumHashedElements, int32 DesiredHashSize, EAllowShrinking AllowShrinking) const
 	{
 		// If the hash hasn't been created yet, or is smaller than the desired hash size, rehash.
 		// If shrinking is allowed and the hash is bigger than the desired hash size, rehash.
@@ -1491,45 +1491,45 @@ private:
 			std::conditional_t<bRangedFor, typename ElementArrayType::TRangedForIterator,      typename ElementArrayType::TIterator     >
 		> ElementItType;
 
-		[[nodiscard]] FORCEINLINE TBaseIterator(const ElementItType& InElementIt)
+		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const ElementItType& InElementIt)
 			: ElementIt(InElementIt)
 		{
 		}
 
 		/** Advances the iterator to the next element. */
-		FORCEINLINE TBaseIterator& operator++()
+		UE_FORCEINLINE_HINT TBaseIterator& operator++()
 		{
 			++ElementIt;
 			return *this;
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{ 
 			return !!ElementIt; 
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] FORCEINLINE bool operator!() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!() const 
 		{
 			return !(bool)*this;
 		}
 
 		// Accessors.
-		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
+		[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId GetId() const
 		{
 			return FSetElementId::FromInteger(ElementIt.GetIndex());
 		}
-		[[nodiscard]] FORCEINLINE ItElementType* operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType* operator->() const
 		{
 			return &ElementIt->Value;
 		}
-		[[nodiscard]] FORCEINLINE ItElementType& operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType& operator*() const
 		{
 			return ElementIt->Value;
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const { return ElementIt != Rhs.ElementIt; }
-		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const { return ElementIt == Rhs.ElementIt; }
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const { return ElementIt != Rhs.ElementIt; }
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const { return ElementIt == Rhs.ElementIt; }
 
 		ElementItType ElementIt;
 	};
@@ -1589,26 +1589,26 @@ private:
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{ 
 			return Index != INDEX_NONE;
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] FORCEINLINE bool operator!() const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!() const
 		{
 			return !(bool)*this;
 		}
 
 		// Accessors.
-		[[nodiscard]] FORCEINLINE FSetElementId GetId() const
+		[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId GetId() const
 		{
 			return FSetElementId::FromInteger(Index);
 		}
-		[[nodiscard]] FORCEINLINE ItElementType* operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType* operator->() const
 		{
 			return &Set.Elements[Index].Value;
 		}
-		[[nodiscard]] FORCEINLINE ItElementType& operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT ItElementType& operator*() const
 		{
 			return Set.Elements[Index].Value;
 		}
@@ -1628,7 +1628,7 @@ public:
 		friend class TSet;
 
 	public:
-		[[nodiscard]] FORCEINLINE TConstIterator(const TSet& InSet)
+		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator(const TSet& InSet)
 			: TBaseIterator<true>(InSet.Elements.begin())
 		{
 		}
@@ -1647,7 +1647,7 @@ public:
 		}
 
 		/** Removes the current element from the set. */
-		FORCEINLINE void RemoveCurrent()
+		UE_FORCEINLINE_HINT void RemoveCurrent()
 		{
 			Set.RemoveByIndex(TBaseIterator<false>::ElementIt.GetIndex());
 		}
@@ -1668,7 +1668,7 @@ public:
 	public:
 		using KeyArgumentType = typename Super::KeyArgumentType;
 
-		[[nodiscard]] FORCEINLINE TConstKeyIterator(const TSet& InSet, KeyArgumentType InKey)
+		[[nodiscard]] UE_FORCEINLINE_HINT TConstKeyIterator(const TSet& InSet, KeyArgumentType InKey)
 			: Super(InSet, InKey)
 		{
 		}
@@ -1683,7 +1683,7 @@ public:
 	public:
 		using KeyArgumentType = typename Super::KeyArgumentType;
 
-		[[nodiscard]] FORCEINLINE TKeyIterator(TSet& InSet, KeyArgumentType InKey)
+		[[nodiscard]] UE_FORCEINLINE_HINT TKeyIterator(TSet& InSet, KeyArgumentType InKey)
 			: Super(InSet, InKey)
 		{
 		}
@@ -1697,13 +1697,13 @@ public:
 	};
 
 	/** Creates an iterator for the contents of this set */
-	[[nodiscard]] FORCEINLINE TIterator CreateIterator()
+	[[nodiscard]] UE_FORCEINLINE_HINT TIterator CreateIterator()
 	{
 		return TIterator(*this);
 	}
 
 	/** Creates a const iterator for the contents of this set */
-	[[nodiscard]] FORCEINLINE TConstIterator CreateConstIterator() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator CreateConstIterator() const
 	{
 		return TConstIterator(*this);
 	}
@@ -1715,19 +1715,19 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] FORCEINLINE TRangedForIterator begin()
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator begin()
 	{
 		return TRangedForIterator(Elements.begin());
 	}
-	[[nodiscard]] FORCEINLINE TRangedForConstIterator begin() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator begin() const
 	{
 		return TRangedForConstIterator(Elements.begin());
 	}
-	[[nodiscard]] FORCEINLINE TRangedForIterator end()
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForIterator end()
 	{
 		return TRangedForIterator(Elements.end());
 	}
-	[[nodiscard]] FORCEINLINE TRangedForConstIterator end() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TRangedForConstIterator end() const
 	{
 		return TRangedForConstIterator(Elements.end());
 	}
@@ -2087,7 +2087,7 @@ private:
 	HashType         Hash;
 	int32            HashSize;
 
-	[[nodiscard]] FORCEINLINE FSetElementId& GetTypedHash(int32 HashIndex) const
+	[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId& GetTypedHash(int32 HashIndex) const
 	{
 		return ((FSetElementId*)Hash.GetAllocation())[HashIndex & (HashSize - 1)];
 	}
@@ -2211,14 +2211,14 @@ struct TSetPrivateFriend
 
 /** Serializer. */
 template <typename ElementType>
-FORCEINLINE FArchive& operator<<(FArchive& Ar, TSetElement<ElementType>& Element)
+UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TSetElement<ElementType>& Element)
 {
 	return Ar << Element.Value;
 }
 
 /** Structured archive serializer. */
 template <typename ElementType>
-FORCEINLINE void operator<<(FStructuredArchive::FSlot& Ar, TSetElement<ElementType>& Element)
+UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot& Ar, TSetElement<ElementType>& Element)
 {
 	Ar << Element.Value;
 }

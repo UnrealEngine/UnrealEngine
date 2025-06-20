@@ -16,14 +16,14 @@
 struct FLinearAllocator
 {
 	CORE_API FLinearAllocator(SIZE_T ReserveMemorySize);
-	FORCEINLINE ~FLinearAllocator()
+	UE_FORCEINLINE_HINT ~FLinearAllocator()
 	{
 		VirtualMemory.FreeVirtual();
 	}
 
 	CORE_API void* Allocate(SIZE_T Size, uint32 Alignment = 8);
 
-	FORCEINLINE SIZE_T GetAllocatedMemorySize() const
+	UE_FORCEINLINE_HINT SIZE_T GetAllocatedMemorySize() const
 	{
 		return Committed;
 	}
@@ -48,7 +48,7 @@ struct FLinearBlockAllocator
 
 	CORE_API void* Allocate(SIZE_T Size, uint32 Alignment = 8);
 
-	FORCEINLINE SIZE_T GetAllocatedMemorySize() const
+	UE_FORCEINLINE_HINT SIZE_T GetAllocatedMemorySize() const
 	{
 		return TotalAllocated;
 	}

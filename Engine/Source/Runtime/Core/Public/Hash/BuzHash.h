@@ -13,13 +13,13 @@ struct FBuzHash
 {
 public:
 	/** Reset the state of the hasher. */
-	FORCEINLINE void Reset() { *this = FBuzHash(); }
+	UE_FORCEINLINE_HINT void Reset() { *this = FBuzHash(); }
 
 	/** Gets the current hash value. */
-	FORCEINLINE uint32 Get() const { return State; }
+	UE_FORCEINLINE_HINT uint32 Get() const { return State; }
 
 	/** Gets the size of the window. */
-	FORCEINLINE uint64 GetWindowSize() const { return Count; }
+	UE_FORCEINLINE_HINT uint64 GetWindowSize() const { return Count; }
 
 	/** Appends a byte to the start of the window and updates the hash. */
 	inline void Add(uint8 X)
@@ -29,7 +29,7 @@ public:
 	}
 
 	/** Adds an array of bytes to the start of the window. */
-	FORCEINLINE void Add(FMemoryView View)
+	UE_FORCEINLINE_HINT void Add(FMemoryView View)
 	{
 		Add((const uint8*)View.GetData(), View.GetSize());
 	}

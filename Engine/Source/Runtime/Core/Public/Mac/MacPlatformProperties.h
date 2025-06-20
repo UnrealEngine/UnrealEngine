@@ -19,32 +19,32 @@ template<bool HAS_EDITOR_DATA, bool IS_DEDICATED_SERVER, bool IS_CLIENT_ONLY>
 struct FMacPlatformProperties
 	: public FGenericPlatformProperties
 {
-	constexpr static FORCEINLINE bool HasEditorOnlyData()
+	constexpr static UE_FORCEINLINE_HINT bool HasEditorOnlyData()
 	{
 		return HAS_EDITOR_DATA;
 	}
 
-	constexpr static FORCEINLINE const char* IniPlatformName()
+	constexpr static UE_FORCEINLINE_HINT const char* IniPlatformName()
 	{
 		return "Mac";
 	}
 
-	constexpr static FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
+	constexpr static UE_FORCEINLINE_HINT const TCHAR* GetRuntimeSettingsClassName()
 	{
 		return TEXT("/Script/MacTargetPlatform.MacTargetSettings");
 	}
 
-	constexpr static FORCEINLINE bool IsGameOnly()
+	constexpr static UE_FORCEINLINE_HINT bool IsGameOnly()
 	{
 		return UE_GAME;
 	}
 
-	constexpr static FORCEINLINE bool IsServerOnly()
+	constexpr static UE_FORCEINLINE_HINT bool IsServerOnly()
 	{
 		return IS_DEDICATED_SERVER;
 	}
 
-	constexpr static FORCEINLINE bool IsClientOnly()
+	constexpr static UE_FORCEINLINE_HINT bool IsClientOnly()
 	{
 		return IS_CLIENT_ONLY;
 	}
@@ -69,37 +69,37 @@ struct FMacPlatformProperties
 		return "Mac";
 	}
 
-	constexpr static FORCEINLINE bool RequiresCookedData()
+	constexpr static UE_FORCEINLINE_HINT bool RequiresCookedData()
 	{
 		return !HAS_EDITOR_DATA;
 	}
 
-	constexpr static FORCEINLINE bool HasSecurePackageFormat()
+	constexpr static UE_FORCEINLINE_HINT bool HasSecurePackageFormat()
 	{
 		return IS_DEDICATED_SERVER;
 	}
 
-	constexpr static FORCEINLINE bool SupportsMultipleGameInstances()
+	constexpr static UE_FORCEINLINE_HINT bool SupportsMultipleGameInstances()
 	{
 		return false;
 	}
 	
-	constexpr static FORCEINLINE bool SupportsWindowedMode()
+	constexpr static UE_FORCEINLINE_HINT bool SupportsWindowedMode()
 	{
 		return true;
 	}
 
-	constexpr static FORCEINLINE bool AllowsFramerateSmoothing()
+	constexpr static UE_FORCEINLINE_HINT bool AllowsFramerateSmoothing()
 	{
 		return true;
 	}
 
-	constexpr static FORCEINLINE bool HasFixedResolution()
+	constexpr static UE_FORCEINLINE_HINT bool HasFixedResolution()
 	{
 		return false;
 	}
 
-	constexpr static FORCEINLINE bool SupportsQuit()
+	constexpr static UE_FORCEINLINE_HINT bool SupportsQuit()
 	{
 		return true;
 	}
@@ -124,12 +124,12 @@ struct FMacPlatformProperties
 		return 1.0f;
 	}
 	
-	constexpr static FORCEINLINE bool SupportsAudioStreaming()
+	constexpr static UE_FORCEINLINE_HINT bool SupportsAudioStreaming()
 	{
 		return !IsServerOnly();
 	}
 
-	constexpr static FORCEINLINE bool SupportsMeshLODStreaming()
+	constexpr static UE_FORCEINLINE_HINT bool SupportsMeshLODStreaming()
 	{
 		return !IsServerOnly() && !HasEditorOnlyData();
 	}

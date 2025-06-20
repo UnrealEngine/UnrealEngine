@@ -137,7 +137,7 @@ public:
 	/**
 	 * Check if this container is wrapping a valid object
 	 */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return bIsValid;
 	}
@@ -156,7 +156,7 @@ public:
 	 * Get the wrapped object, or a user-specified default
 	 * @return The object, or the user-specified default
 	 */
-	FORCEINLINE const BaseType& Get(const BaseType& Default) const
+	UE_FORCEINLINE_HINT const BaseType& Get(const BaseType& Default) const
 	{
 		return bIsValid ? GetValue() : Default;
 	}
@@ -165,13 +165,13 @@ public:
 	 * Get a pointer the wrapped object, or a user-specified default
 	 * @return A pointer to the object, or the user-specified default
 	 */
-	FORCEINLINE BaseType* GetPtr(BaseType* Default = nullptr) const
+	UE_FORCEINLINE_HINT BaseType* GetPtr(BaseType* Default = nullptr) const
 	{
 		return bIsValid ? &GetValue() : Default;
 	}
 
-	FORCEINLINE BaseType&		operator*() const	{ return GetValue(); }
-	FORCEINLINE BaseType*		operator->() const	{ return &GetValue(); }
+	UE_FORCEINLINE_HINT BaseType&		operator*() const	{ return GetValue(); }
+	UE_FORCEINLINE_HINT BaseType*		operator->() const	{ return &GetValue(); }
 
 	/**
 	 * Reserve space for a structure derived from BaseType, of the size and alignment specified .

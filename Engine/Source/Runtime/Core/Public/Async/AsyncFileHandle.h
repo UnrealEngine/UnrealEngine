@@ -83,7 +83,7 @@ public:
 	* Nonblocking poll of the state of completion.
 	* @return true if the request is complete
 	**/
-	FORCEINLINE bool PollCompletion()
+	UE_FORCEINLINE_HINT bool PollCompletion()
 	{
 		return bCompleteAndCallbackCalled;
 	}

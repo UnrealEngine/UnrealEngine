@@ -29,7 +29,7 @@ namespace UE::Core::ArrayView::Private
 	// Simply forwards to an unqualified GetData(), but can be called from within TArrayView
 	// where GetData() is already a member and so hides any others.
 	template <typename T>
-	FORCEINLINE auto GetDataHelper(T&& Arg) -> decltype(GetData(Forward<T>(Arg)))
+	UE_FORCEINLINE_HINT auto GetDataHelper(T&& Arg) -> decltype(GetData(Forward<T>(Arg)))
 	{
 		return GetData(Forward<T>(Arg));
 	}
@@ -292,7 +292,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry.
 	 */
-	[[nodiscard]] FORCEINLINE ElementType* GetData() const
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetData() const
 	{
 		return DataPtr;
 	}
@@ -302,7 +302,7 @@ public:
 	 *
 	 * @returns Size in bytes of array type.
 	 */
-	[[nodiscard]] FORCEINLINE static constexpr size_t GetTypeSize()
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetTypeSize()
 	{
 		return sizeof(ElementType);
 	}
@@ -310,7 +310,7 @@ public:
 	/** 
 	 * Helper function returning the alignment of the inner type.
 	 */
-	[[nodiscard]] FORCEINLINE static constexpr size_t GetTypeAlignment()
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetTypeAlignment()
 	{
 		return alignof(ElementType);
 	}
@@ -318,7 +318,7 @@ public:
 	/**
 	 * Checks array invariants: if array size is greater than or equal to zero.
 	 */
-	FORCEINLINE void CheckInvariants() const
+	UE_FORCEINLINE_HINT void CheckInvariants() const
 	{
 		checkSlow(ArrayNum >= 0);
 	}
@@ -356,7 +356,7 @@ public:
 	 *
 	 * @returns True if index is valid. False otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValidIndex(SizeType Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(SizeType Index) const
 	{
 		return (Index >= 0) && (Index < ArrayNum);
 	}
@@ -377,13 +377,13 @@ public:
 	 *
 	 * @returns Number of elements in array.
 	 */
-	[[nodiscard]] FORCEINLINE SizeType Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Num() const
 	{
 		return ArrayNum;
 	}
 
 	/** @returns Number of bytes used, excluding slack */
-	[[nodiscard]] FORCEINLINE SIZE_T NumBytes() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SIZE_T NumBytes() const
 	{
 		return static_cast<SIZE_T>(ArrayNum) * sizeof(ElementType);
 	}
@@ -604,7 +604,7 @@ public:
 	* @returns Index of the found element. INDEX_NONE otherwise.
 	*/
 	template <typename Predicate>
-	[[nodiscard]] FORCEINLINE SizeType FindLastByPredicate(Predicate Pred) const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType FindLastByPredicate(Predicate Pred) const
 	{
 		return FindLastByPredicate(Pred, ArrayNum);
 	}
@@ -746,7 +746,7 @@ public:
 	 * @returns	True if found. False otherwise.
 	 */
 	template <typename Predicate>
-	[[nodiscard]] FORCEINLINE bool ContainsByPredicate(Predicate Pred) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool ContainsByPredicate(Predicate Pred) const
 	{
 		return FindByPredicate(Pred) != nullptr;
 	}
@@ -756,10 +756,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] FORCEINLINE ElementType*                         begin () const { return GetData(); }
-	[[nodiscard]] FORCEINLINE ElementType*                         end   () const { return GetData() + Num(); }
-	[[nodiscard]] FORCEINLINE TReversePointerIterator<ElementType> rbegin() const { return TReversePointerIterator<ElementType>(GetData() + Num()); }
-	[[nodiscard]] FORCEINLINE TReversePointerIterator<ElementType> rend  () const { return TReversePointerIterator<ElementType>(GetData()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType*                         begin () const { return GetData(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType*                         end   () const { return GetData() + Num(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TReversePointerIterator<ElementType> rbegin() const { return TReversePointerIterator<ElementType>(GetData() + Num()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TReversePointerIterator<ElementType> rend  () const { return TReversePointerIterator<ElementType>(GetData()); }
 
 public:
 	/**
@@ -928,7 +928,7 @@ template <typename ElementType>
 
 template<typename InElementType, typename InAllocatorType>
 template<typename OtherElementType, typename OtherSizeType>
-[[nodiscard]] FORCEINLINE TArray<InElementType, InAllocatorType>::TArray(const TArrayView<OtherElementType, OtherSizeType>& Other)
+[[nodiscard]] UE_FORCEINLINE_HINT TArray<InElementType, InAllocatorType>::TArray(const TArrayView<OtherElementType, OtherSizeType>& Other)
 {
 	CopyToEmpty(Other.GetData(), Other.Num(), 0);
 }

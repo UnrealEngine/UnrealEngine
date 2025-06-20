@@ -39,19 +39,19 @@ public:
 	CORE_API uint32 GetChangelist() const;	
 
 	/** Returns the Major version number corresponding to this version. */
-	FORCEINLINE uint16 GetMajor() const
+	UE_FORCEINLINE_HINT uint16 GetMajor() const
 	{
 		return Major;
 	}
 
 	/** Returns the Minor version number corresponding to this version. */
-	FORCEINLINE uint16 GetMinor() const
+	UE_FORCEINLINE_HINT uint16 GetMinor() const
 	{
 		return Minor;
 	}
 
 	/** Returns the Patch version number corresponding to this version. */
-	FORCEINLINE uint16 GetPatch() const
+	UE_FORCEINLINE_HINT uint16 GetPatch() const
 	{
 		return Patch;
 	}

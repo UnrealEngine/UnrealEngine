@@ -109,18 +109,18 @@ public:
 		return MaxElements == INDEX_NONE;
 	}
 
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return NumElements == 0;
 	}
 
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return NumElements;
 	}
 
 	/** Deprecated - unnecessary, keeping this here so TCompactSet can be swapped with TSet without changing code */
-	[[nodiscard]] FORCEINLINE int32 GetMaxIndex() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
 	{
 		return NumElements;
 	}
@@ -133,7 +133,7 @@ protected:
 	static_assert(std::is_same_v<SizeType, int32>, "TCompactSet currently only supports 32-bit allocators");
 	static_assert(sizeof(HashCountType) == UE::Core::CompactHashTable::GetMemoryAlignment(), "Hashtable alignment changed, need to make sure HashCountType is stored correctly");
 
-	[[nodiscard]] FORCEINLINE TCompactSetBase() = default;	
+	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSetBase() = default;	
 
 	[[nodiscard]] explicit TCompactSetBase(FIntrusiveUnsetOptionalState Tag)
 	: NumElements(0)
@@ -142,7 +142,7 @@ protected:
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set */
-	[[nodiscard]] FORCEINLINE const HashCountType* GetHashTableMemory(const FCompactSetLayout Layout) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const HashCountType* GetHashTableMemory(const FCompactSetLayout Layout) const
 	{
 		return (const HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout));
 	}
@@ -162,25 +162,25 @@ protected:
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set */
-	[[nodiscard]] FORCEINLINE static constexpr SizeType GetHashCount(uint32 NumElements)
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr SizeType GetHashCount(uint32 NumElements)
 	{
 		return UE::Core::CompactHashTable::GetHashCount(NumElements);
 	}
 
 	/* Calculate bytes required to store the elements, includes any padding required for the hash table */
-	[[nodiscard]] FORCEINLINE static constexpr size_t GetElementsSizeInBytes(uint32 NumElements, const FCompactSetLayout Layout)
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetElementsSizeInBytes(uint32 NumElements, const FCompactSetLayout Layout)
 	{
 		return Align(Layout.Size * NumElements, UE::Core::CompactHashTable::GetMemoryAlignment());
 	}
 
 	/* Get the total memory required for the compact set for the given number of elements and size of the number of hash elements */
-	[[nodiscard]] FORCEINLINE static constexpr size_t GetTotalMemoryRequiredInBytes(uint32 NumElements, uint32 HashCount, const FCompactSetLayout Layout)
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetTotalMemoryRequiredInBytes(uint32 NumElements, uint32 HashCount, const FCompactSetLayout Layout)
 	{
 		return NumElements ? GetElementsSizeInBytes(NumElements, Layout) + UE::Core::CompactHashTable::GetMemoryRequiredInBytes(NumElements, HashCount) + HashCountSize : 0;
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set assuming the default number of hash elements */
-	[[nodiscard]] FORCEINLINE static constexpr size_t GetTotalMemoryRequiredInBytes(uint32 NumElements, const FCompactSetLayout Layout)
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetTotalMemoryRequiredInBytes(uint32 NumElements, const FCompactSetLayout Layout)
 	{
 		return NumElements ? GetElementsSizeInBytes(NumElements, Layout) + UE::Core::CompactHashTable::GetMemoryRequiredInBytes(NumElements, GetHashCount(NumElements)) + HashCountSize : 0;
 	}

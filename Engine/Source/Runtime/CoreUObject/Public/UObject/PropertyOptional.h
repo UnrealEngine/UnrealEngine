@@ -167,11 +167,11 @@ protected:
 		return ValueProperty->GetSize();
 	}
 
-	FORCEINLINE bool* GetIsSetPointer(void* Data) const
+	UE_FORCEINLINE_HINT bool* GetIsSetPointer(void* Data) const
 	{
 		return reinterpret_cast<bool*>(reinterpret_cast<uint8*>(Data) + CalcIsSetOffset());
 	}
-	FORCEINLINE const bool* GetIsSetPointer(const void* Data) const
+	UE_FORCEINLINE_HINT const bool* GetIsSetPointer(const void* Data) const
 	{
 		return reinterpret_cast<const bool*>(reinterpret_cast<const uint8*>(Data) + CalcIsSetOffset());
 	}

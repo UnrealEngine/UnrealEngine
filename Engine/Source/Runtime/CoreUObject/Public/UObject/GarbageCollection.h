@@ -196,7 +196,7 @@ COREUOBJECT_API double GetLastGCDuration();
 /**
 * Whether we are inside garbage collection
 */
-FORCEINLINE bool IsGarbageCollecting()
+UE_FORCEINLINE_HINT bool IsGarbageCollecting()
 {
 	return GIsGarbageCollecting;
 }

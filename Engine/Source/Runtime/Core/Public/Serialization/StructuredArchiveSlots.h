@@ -96,13 +96,13 @@ public:
 		typename EnumType,
 		std::enable_if_t<TIsEnumClass<EnumType>::Value, int> = 0
 	>
-	FORCEINLINE void operator<<(EnumType& Value)
+	UE_FORCEINLINE_HINT void operator<<(EnumType& Value)
 	{
 		*this << (__underlying_type(EnumType)&)Value;
 	}
 
 	template <typename T>
-	FORCEINLINE void operator<<(UE::StructuredArchive::Private::TNamedAttribute<T> Item)
+	UE_FORCEINLINE_HINT void operator<<(UE::StructuredArchive::Private::TNamedAttribute<T> Item)
 	{
 		EnterAttribute(Item.Name) << Item.Value;
 	}
@@ -242,14 +242,14 @@ inline void operator<<(FStructuredArchiveSlot Slot, TArray<T>& InArray)
 }
 
 template <>
-FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8>& InArray)
+UE_FORCEINLINE_HINT void operator<<(FStructuredArchiveSlot Slot, TArray<uint8>& InArray)
 {
 	Slot.Serialize(InArray);
 }
 
 #if !WITH_TEXT_ARCHIVE_SUPPORT
 	//////////// FStructuredArchiveSlot ////////////
-	FORCEINLINE FStructuredArchiveRecord FStructuredArchiveSlot::EnterRecord()
+	UE_FORCEINLINE_HINT FStructuredArchiveRecord FStructuredArchiveSlot::EnterRecord()
 	{
 		return FStructuredArchiveRecord(FStructuredArchiveRecord::EPrivateToken{}, StructuredArchive);
 	}
@@ -260,7 +260,7 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 		return FStructuredArchiveArray(FStructuredArchiveArray::EPrivateToken{}, StructuredArchive);
 	}
 
-	FORCEINLINE FStructuredArchiveStream FStructuredArchiveSlot::EnterStream()
+	UE_FORCEINLINE_HINT FStructuredArchiveStream FStructuredArchiveSlot::EnterStream()
 	{
 		return FStructuredArchiveStream(FStructuredArchiveStream::EPrivateToken{}, StructuredArchive);
 	}
@@ -289,151 +289,151 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 		}
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (uint8& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (uint8& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (uint16& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (uint16& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (uint32& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (uint32& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (UTF32CHAR& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (UTF32CHAR& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (uint64& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (uint64& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (int8& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (int8& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (int16& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (int16& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (int32& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (int32& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (int64& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (int64& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (float& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (float& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (double& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (double& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (bool& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (bool& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FString& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FString& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FName& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FName& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (UObject*& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (UObject*& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (Verse::VCell*& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (Verse::VCell*& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 #endif
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FText& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FText& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FWeakObjectPtr& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FWeakObjectPtr& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FSoftObjectPath& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FSoftObjectPath& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FSoftObjectPtr& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FSoftObjectPtr& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FLazyObjectPtr& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FLazyObjectPtr& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::operator<< (FObjectPtr& Value)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::operator<< (FObjectPtr& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::Serialize(TArray<uint8>& Data)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::Serialize(TArray<uint8>& Data)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Data);
 	}
 
-	FORCEINLINE void FStructuredArchiveSlot::Serialize(void* Data, uint64 DataSize)
+	UE_FORCEINLINE_HINT void FStructuredArchiveSlot::Serialize(void* Data, uint64 DataSize)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Data, DataSize);
 	}
 
 	//////////// FStructuredArchiveRecord ////////////
 
-	FORCEINLINE FStructuredArchiveSlot FStructuredArchiveRecord::EnterField(FArchiveFieldName Name)
+	UE_FORCEINLINE_HINT FStructuredArchiveSlot FStructuredArchiveRecord::EnterField(FArchiveFieldName Name)
 	{
 		return FStructuredArchiveSlot(FStructuredArchiveSlot::EPrivateToken{}, StructuredArchive);
 	}
 
-	FORCEINLINE FStructuredArchiveRecord FStructuredArchiveRecord::EnterRecord(FArchiveFieldName Name)
+	UE_FORCEINLINE_HINT FStructuredArchiveRecord FStructuredArchiveRecord::EnterRecord(FArchiveFieldName Name)
 	{
 		return EnterField(Name).EnterRecord();
 	}
 
-	FORCEINLINE FStructuredArchiveArray FStructuredArchiveRecord::EnterArray(FArchiveFieldName Name, int32& Num)
+	UE_FORCEINLINE_HINT FStructuredArchiveArray FStructuredArchiveRecord::EnterArray(FArchiveFieldName Name, int32& Num)
 	{
 		return EnterField(Name).EnterArray(Num);
 	}
 
-	FORCEINLINE FStructuredArchiveStream FStructuredArchiveRecord::EnterStream(FArchiveFieldName Name)
+	UE_FORCEINLINE_HINT FStructuredArchiveStream FStructuredArchiveRecord::EnterStream(FArchiveFieldName Name)
 	{
 		return EnterField(Name).EnterStream();
 	}
 
-	FORCEINLINE FStructuredArchiveMap FStructuredArchiveRecord::EnterMap(FArchiveFieldName Name, int32& Num)
+	UE_FORCEINLINE_HINT FStructuredArchiveMap FStructuredArchiveRecord::EnterMap(FArchiveFieldName Name, int32& Num)
 	{
 		return EnterField(Name).EnterMap(Num);
 	}
@@ -452,14 +452,14 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 
 	//////////// FStructuredArchiveArray ////////////
 
-	FORCEINLINE FStructuredArchiveSlot FStructuredArchiveArray::EnterElement()
+	UE_FORCEINLINE_HINT FStructuredArchiveSlot FStructuredArchiveArray::EnterElement()
 	{
 		return FStructuredArchiveSlot(FStructuredArchiveSlot::EPrivateToken{}, StructuredArchive);
 	}
 
 	//////////// FStructuredArchiveStream ////////////
 
-	FORCEINLINE FStructuredArchiveSlot FStructuredArchiveStream::EnterElement()
+	UE_FORCEINLINE_HINT FStructuredArchiveSlot FStructuredArchiveStream::EnterElement()
 	{
 		return FStructuredArchiveSlot(FStructuredArchiveSlot::EPrivateToken{}, StructuredArchive);
 	}

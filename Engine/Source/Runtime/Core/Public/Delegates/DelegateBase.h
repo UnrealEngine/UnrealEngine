@@ -343,12 +343,12 @@ protected:
 	 * @return The delegate instance.
 	 * @see SetDelegateInstance
 	 */
-	FORCEINLINE IDelegateInstance* GetDelegateInstanceProtected()
+	UE_FORCEINLINE_HINT IDelegateInstance* GetDelegateInstanceProtected()
 	{
 		return DelegateSize ? (IDelegateInstance*)DelegateAllocator.GetAllocation() : nullptr;
 	}
 
-	FORCEINLINE const IDelegateInstance* GetDelegateInstanceProtected() const
+	UE_FORCEINLINE_HINT const IDelegateInstance* GetDelegateInstanceProtected() const
 	{
 		return DelegateSize ? (const IDelegateInstance*)DelegateAllocator.GetAllocation() : nullptr;
 	}
@@ -407,12 +407,12 @@ namespace UE::Core::Private
 }
 
 template <typename ThreadSafetyMode>
-FORCEINLINE void* operator new(size_t Size, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
+UE_FORCEINLINE_HINT void* operator new(size_t Size, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
 {
 	return UE::Core::Private::DelegateAllocate(Size, LockedAllocation.Allocation);
 }
 
 template <typename ThreadSafetyMode>
-FORCEINLINE void operator delete(void*, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
+UE_FORCEINLINE_HINT void operator delete(void*, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
 {
 }

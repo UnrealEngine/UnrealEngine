@@ -106,7 +106,7 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheck() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheck() const {}
 #endif
 
 	[[nodiscard]] bool ContainsNaN() const
@@ -184,7 +184,7 @@ public:
 	 *
 	 * @return true if the boxes are equal, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator==( const TBox<T>& Other ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==( const TBox<T>& Other ) const
 	{
 		return (!IsValid && !Other.IsValid) || ((IsValid && Other.IsValid) && (Min == Other.Min) && (Max == Other.Max));
 	}
@@ -194,7 +194,7 @@ public:
 	 * 
 	 * @return false if the boxes are equal, true otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator!=( const TBox<T>& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=( const TBox<T>& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -219,7 +219,7 @@ public:
 	 * @param Other the point to increase the bounding volume to.
 	 * @return Reference to this bounding box after resizing to include the other point.
 	 */
-	FORCEINLINE TBox<T>& operator+=( const TVector<T> &Other );
+	inline TBox<T>& operator+=( const TVector<T> &Other );
 
 	/**
 	 * Gets the result of addition to this bounding volume.
@@ -227,7 +227,7 @@ public:
 	 * @param Other The other point to add to this.
 	 * @return A new bounding volume.
 	 */
-	[[nodiscard]] FORCEINLINE TBox<T> operator+( const TVector<T>& Other ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBox<T> operator+( const TVector<T>& Other ) const
 	{
 		return TBox<T>(*this) += Other;
 	}
@@ -238,7 +238,7 @@ public:
 	 * @param Other the bounding volume to increase the bounding volume to.
 	 * @return Reference to this bounding volume after resizing to include the other bounding volume.
 	 */
-	FORCEINLINE TBox<T>& operator+=( const TBox<T>& Other );
+	inline TBox<T>& operator+=( const TBox<T>& Other );
 
 	/**
 	 * Gets the result of addition to this bounding volume.
@@ -246,7 +246,7 @@ public:
 	 * @param Other The other volume to add to this.
 	 * @return A new bounding volume.
 	 */
-	[[nodiscard]] FORCEINLINE TBox<T> operator+( const TBox<T>& Other ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBox<T> operator+( const TBox<T>& Other ) const
 	{
 		return TBox<T>(*this) += Other;
 	}
@@ -294,7 +294,7 @@ public:
 	 * @param Point The point.
 	 * @return The distance.
 	 */
-	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceToPoint( const TVector<T>& Point ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT T ComputeSquaredDistanceToPoint( const TVector<T>& Point ) const
 	{
 		return ComputeSquaredDistanceFromBoxToPoint(Min, Max, Point);
 	}
@@ -315,7 +315,7 @@ public:
 	 * @param W The size to increase the volume by.
 	 * @return A new bounding box.
 	 */
-	[[nodiscard]] FORCEINLINE TBox<T> ExpandBy(T W) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBox<T> ExpandBy(T W) const
 	{
 		return TBox<T>(Min - TVector<T>(W, W, W), Max + TVector<T>(W, W, W));
 	}
@@ -326,7 +326,7 @@ public:
 	* @param V The size to increase the volume by.
 	* @return A new bounding box.
 	*/
-	[[nodiscard]] FORCEINLINE TBox<T> ExpandBy(const TVector<T>& V) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBox<T> ExpandBy(const TVector<T>& V) const
 	{
 		return TBox<T>(Min - V, Max + V);
 	}
@@ -349,7 +349,7 @@ public:
 	 * @param Offset The vector to shift the box by.
 	 * @return A new bounding box.
 	 */
-	[[nodiscard]] FORCEINLINE TBox<T> ShiftBy( const TVector<T>& Offset ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBox<T> ShiftBy( const TVector<T>& Offset ) const
 	{
 		return TBox<T>(Min + Offset, Max + Offset);
 	}
@@ -397,7 +397,7 @@ public:
 	 * @param Point The point in space.
 	 * @return The closest point on or inside the box.
 	 */
-	FORCEINLINE TVector<T> GetClosestPointTo( const TVector<T>& Point ) const;
+	inline TVector<T> GetClosestPointTo( const TVector<T>& Point ) const;
 
 	/**
 	 * Gets the extents of this box.
@@ -453,7 +453,7 @@ public:
 	 * @note  This function assumes boxes have closed bounds, i.e. boxes with
 	 *        coincident borders on any edge will overlap.
 	 */
-	FORCEINLINE bool Intersect( const TBox<T>& Other ) const;
+	inline bool Intersect( const TBox<T>& Other ) const;
 
 	/**
 	 * Checks whether the given bounding box intersects this bounding box in the XY plane.
@@ -464,7 +464,7 @@ public:
 	 * @note  This function assumes boxes have closed bounds, i.e. boxes with
 	 *        coincident borders on any edge will overlap.
 	 */
-	FORCEINLINE bool IntersectXY( const TBox<T>& Other ) const;
+	inline bool IntersectXY( const TBox<T>& Other ) const;
 
 	/**
 	 * Returns the overlap TBox<T> of two box
@@ -524,7 +524,7 @@ public:
 	 * @note  This function assumes boxes have open bounds, i.e. boxes with
 	 *        coincident borders on any edge are not encapsulated.
 	 */
-	FORCEINLINE bool IsInside( const TBox<T>& Other ) const
+	UE_FORCEINLINE_HINT bool IsInside( const TBox<T>& Other ) const
 	{
 		return (IsInside(Other.Min) && IsInside(Other.Max));
 	}
@@ -539,7 +539,7 @@ public:
 	 * @note  This function assumes boxes have closed bounds, i.e. boxes with
 	 *        coincident borders on any edge are encapsulated.
 	 */
-	FORCEINLINE bool IsInsideOrOn( const TBox<T>& Other ) const
+	UE_FORCEINLINE_HINT bool IsInsideOrOn( const TBox<T>& Other ) const
 	{
 		return (IsInsideOrOn(Other.Min) && IsInsideOrOn(Other.Max));
 	}
@@ -586,7 +586,7 @@ public:
 	 * @note  This function assumes boxes have open bounds, i.e. boxes with
 	 *        coincident borders on any edge are not encapsulated.
 	 */
-	FORCEINLINE bool IsInsideXY( const TBox<T>& Other ) const
+	UE_FORCEINLINE_HINT bool IsInsideXY( const TBox<T>& Other ) const
 	{
 		return (IsInsideXY(Other.Min) && IsInsideXY(Other.Max));
 	}
@@ -855,13 +855,13 @@ inline bool TBox<T>::IntersectXY( const TBox<T>& Other ) const
 
 
 template<typename T>
-FORCEINLINE FString TBox<T>::ToString() const
+UE_FORCEINLINE_HINT FString TBox<T>::ToString() const
 {
 	return FString::Printf(TEXT("IsValid=%s, Min=(%s), Max=(%s)"), IsValid ? TEXT("true") : TEXT("false"), *Min.ToString(), *Max.ToString());
 }
 
 template<typename T>
-FORCEINLINE FString TBox<T>::ToCompactString() const
+UE_FORCEINLINE_HINT FString TBox<T>::ToCompactString() const
 {
 	return IsValid ? FString::Printf(TEXT("Min=(%s), Max=(%s)"), *Min.ToString(), *Max.ToString()) : TEXT("IsValid=false");
 }

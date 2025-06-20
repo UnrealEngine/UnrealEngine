@@ -354,7 +354,7 @@ public:
 	  * @see GetModuleChecked, LoadModulePtr, LoadModuleChecked
 	  */
 	template<typename TModuleInterface>
-	static FORCEINLINE TModuleInterface* GetModulePtr( const FName ModuleName )
+	static UE_FORCEINLINE_HINT TModuleInterface* GetModulePtr( const FName ModuleName )
 	{
 		return static_cast<TModuleInterface*>(GetModulePtr_Internal(ModuleName));
 	}
@@ -676,12 +676,12 @@ private:
 	CORE_API ModuleInfoPtr FindModule(FName InModuleName);
 	CORE_API ModuleInfoRef FindModuleChecked(FName InModuleName);
 
-	FORCEINLINE TSharedPtr<const FModuleInfo, ESPMode::ThreadSafe> FindModule(FName InModuleName) const
+	UE_FORCEINLINE_HINT TSharedPtr<const FModuleInfo, ESPMode::ThreadSafe> FindModule(FName InModuleName) const
 	{
 		return const_cast<FModuleManager*>(this)->FindModule(InModuleName);
 	}
 
-	FORCEINLINE TSharedRef<const FModuleInfo, ESPMode::ThreadSafe> FindModuleChecked(FName InModuleName) const
+	UE_FORCEINLINE_HINT TSharedRef<const FModuleInfo, ESPMode::ThreadSafe> FindModuleChecked(FName InModuleName) const
 	{
 		return const_cast<FModuleManager*>(this)->FindModuleChecked(InModuleName);
 	}

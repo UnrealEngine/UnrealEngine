@@ -38,7 +38,7 @@ public:
 		return TEXT("TGCObjectScopeGuard");
 	}
 
-	FORCEINLINE_DEBUGGABLE ObjectType* Get() const
+	UE_FORCEINLINE_HINT ObjectType* Get() const
 	{
 		return Object;
 	}
@@ -82,7 +82,7 @@ public:
 		return TEXT("TGCObjectsScopeGuard");
 	}
 
-	FORCEINLINE_DEBUGGABLE const TArray<ObjectType*>& Get() const
+	UE_FORCEINLINE_HINT const TArray<ObjectType*>& Get() const
 	{
 		return Objects;
 	}

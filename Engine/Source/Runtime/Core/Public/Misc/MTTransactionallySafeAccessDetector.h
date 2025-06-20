@@ -233,14 +233,14 @@ private:
 		}
 	}
 
-	FORCEINLINE void RegisterOnAbortRelease() const
+	UE_FORCEINLINE_HINT void RegisterOnAbortRelease() const
 	{
 		// We explicitly copy the state here for the case that `this` was stack
 		// allocated and has already died before the on-abort is hit.
 		AutoRTFM::OnAbort([State = this->State] { ReleaseAccess(State); });
 	}
 
-	FORCEINLINE void RegisterOnCommitRelease() const
+	UE_FORCEINLINE_HINT void RegisterOnCommitRelease() const
 	{
 		// We explicitly copy the state here for the case that `this` was stack
 		// allocated and has already died before the on-abort is hit.

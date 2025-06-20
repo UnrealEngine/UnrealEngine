@@ -122,7 +122,7 @@ public:
 	 *
 	 * @return true if the bound is closed, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool IsClosed() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsClosed() const
 	{
 		return (Type != ERangeBoundTypes::Open);
 	}
@@ -132,7 +132,7 @@ public:
 	 *
 	 * @return true if the bound is exclusive, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool IsExclusive() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsExclusive() const
 	{
 		return (Type == ERangeBoundTypes::Exclusive);
 	}
@@ -142,7 +142,7 @@ public:
 	 *
 	 * @return true if the bound is inclusive, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool IsInclusive() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsInclusive() const
 	{
 		return (Type == ERangeBoundTypes::Inclusive);
 	}
@@ -152,7 +152,7 @@ public:
 	 *
 	 * @return true if the bound is open, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool IsOpen() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsOpen() const
 	{
 		return (Type == ERangeBoundTypes::Open);
 	}
@@ -358,42 +358,42 @@ private:
 			: Super(InValue) \
 		{ } \
 		 \
-		static FORCEINLINE Name Exclusive(ElementValueOrConstRef Value) \
+		static UE_FORCEINLINE_HINT Name Exclusive(ElementValueOrConstRef Value) \
 		{ \
 			return static_cast<const Name&>(Super::Exclusive(Value)); \
 		} \
 		 \
-		static FORCEINLINE Name Inclusive(ElementValueOrConstRef Value) \
+		static UE_FORCEINLINE_HINT Name Inclusive(ElementValueOrConstRef Value) \
 		{ \
 			return static_cast<const Name&>(Super::Inclusive(Value)); \
 		} \
 		 \
-		static FORCEINLINE Name Open() \
+		static UE_FORCEINLINE_HINT Name Open() \
 		{ \
 			return static_cast<const Name&>(Super::Open()); \
 		} \
 		 \
-		static FORCEINLINE Name FlipInclusion(const Name& Bound) \
+		static UE_FORCEINLINE_HINT Name FlipInclusion(const Name& Bound) \
 		{ \
 			return static_cast<const Name&>(Super::FlipInclusion(Bound)); \
 		} \
 		 \
-		static FORCEINLINE const Name& MaxLower(const Name& A, const Name& B) \
+		static UE_FORCEINLINE_HINT const Name& MaxLower(const Name& A, const Name& B) \
 		{ \
 			return static_cast<const Name&>(Super::MaxLower(A, B)); \
 		} \
 		 \
-		static FORCEINLINE const Name& MaxUpper(const Name& A, const Name& B) \
+		static UE_FORCEINLINE_HINT const Name& MaxUpper(const Name& A, const Name& B) \
 		{ \
 			return static_cast<const Name&>(Super::MaxUpper(A, B)); \
 		} \
 		 \
-		static FORCEINLINE const Name& MinLower(const Name& A, const Name& B) \
+		static UE_FORCEINLINE_HINT const Name& MinLower(const Name& A, const Name& B) \
 		{ \
 			return static_cast<const Name&>(Super::MinLower(A, B)); \
 		} \
 		 \
-		static FORCEINLINE const Name& MinUpper(const Name& A, const Name& B) \
+		static UE_FORCEINLINE_HINT const Name& MinUpper(const Name& A, const Name& B) \
 		{ \
 			return static_cast<const Name&>(Super::MinUpper(A, B)); \
 		} \

@@ -53,7 +53,7 @@ struct FCustomVersion
 	CustomVersionValidatorFunc Validator;
 
 	/** Constructor. */
-	FORCEINLINE FCustomVersion()
+	UE_FORCEINLINE_HINT FCustomVersion()
 	: Validator(nullptr)
 	{
 	}
@@ -69,13 +69,13 @@ struct FCustomVersion
 	}
 
 	/** Equality comparison operator for Key */
-	FORCEINLINE bool operator==(FGuid InKey) const
+	UE_FORCEINLINE_HINT bool operator==(FGuid InKey) const
 	{
 		return Key == InKey;
 	}
 
 	/** Inequality comparison operator for Key */
-	FORCEINLINE bool operator!=(FGuid InKey) const
+	UE_FORCEINLINE_HINT bool operator!=(FGuid InKey) const
 	{
 		return Key != InKey;
 	}
@@ -113,7 +113,7 @@ class FCustomVersionContainer
 
 public:
 	/** Gets available custom versions in this container. */
-	FORCEINLINE const FCustomVersionArray& GetAllVersions() const
+	UE_FORCEINLINE_HINT const FCustomVersionArray& GetAllVersions() const
 	{
 		return Versions;
 	}

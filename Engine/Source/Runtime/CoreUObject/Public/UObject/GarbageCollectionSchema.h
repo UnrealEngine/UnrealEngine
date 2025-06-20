@@ -155,8 +155,8 @@ enum class EMemberlessId
 class FMemberId
 {
 public:
-	FORCEINLINE /* implicit */ FMemberId(EMemberlessId Memberless) : Index(0), MemberlessId((uint32)Memberless) {}
-	FORCEINLINE explicit FMemberId(uint32 Idx) : Index(Idx), MemberlessId(0) {}
+	UE_FORCEINLINE_HINT /* implicit */ FMemberId(EMemberlessId Memberless) : Index(0), MemberlessId((uint32)Memberless) {}
+	UE_FORCEINLINE_HINT explicit FMemberId(uint32 Idx) : Index(Idx), MemberlessId(0) {}
 	
 	bool IsMemberless() const { return MemberlessId != 0; }
 	uint32 GetIndex() const { check(!IsMemberless()); return Index; }

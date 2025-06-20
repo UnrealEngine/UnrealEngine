@@ -21,7 +21,7 @@ struct FVector2DHalf
 public:
 
 	/** Default Constructor (no initialization). */
-	[[nodiscard]] FORCEINLINE FVector2DHalf() { }
+	[[nodiscard]] UE_FORCEINLINE_HINT FVector2DHalf() { }
 
 	/**
 	 * Constructor.
@@ -29,21 +29,21 @@ public:
 	 * InX half float X value
 	 * Iny half float Y value
 	 */
- 	[[nodiscard]] FORCEINLINE FVector2DHalf( const FFloat16& InX,const FFloat16& InY );
+ 	[[nodiscard]] UE_FORCEINLINE_HINT FVector2DHalf( const FFloat16& InX,const FFloat16& InY );
 
 	/** Constructor 
 	 *
 	 * InX float X value
 	 * Iny float Y value
 	 */
-	[[nodiscard]] FORCEINLINE FVector2DHalf( float InX,float InY );
+	[[nodiscard]] UE_FORCEINLINE_HINT FVector2DHalf( float InX,float InY );
 
 	/** Constructor 
 	 *
 	 * Vector2D float vector
 	 */
-	[[nodiscard]] FORCEINLINE FVector2DHalf( const FVector2f& Vector2D );
-	[[nodiscard]] FORCEINLINE FVector2DHalf( const FVector2d& Vector2D );// LWC_TODO: This should probably be explicit
+	[[nodiscard]] UE_FORCEINLINE_HINT FVector2DHalf( const FVector2f& Vector2D );
+	[[nodiscard]] UE_FORCEINLINE_HINT FVector2DHalf( const FVector2d& Vector2D );// LWC_TODO: This should probably be explicit
 
 public:
 
@@ -98,21 +98,21 @@ public:
 /* FVector2DHalf inline functions
  *****************************************************************************/
 
-FORCEINLINE FVector2DHalf::FVector2DHalf( const FFloat16& InX, const FFloat16& InY )
+UE_FORCEINLINE_HINT FVector2DHalf::FVector2DHalf( const FFloat16& InX, const FFloat16& InY )
  	:	X(InX), Y(InY)
 { }
 
 
-FORCEINLINE FVector2DHalf::FVector2DHalf( float InX, float InY )
+UE_FORCEINLINE_HINT FVector2DHalf::FVector2DHalf( float InX, float InY )
 	:	X(InX), Y(InY)
 { }
 
-FORCEINLINE FVector2DHalf::FVector2DHalf( const FVector2f& Vector2D )
+UE_FORCEINLINE_HINT FVector2DHalf::FVector2DHalf( const FVector2f& Vector2D )
 	:	X(Vector2D.X), Y(Vector2D.Y)
 { }
 
 // LWC_TODO: Precision loss.
-FORCEINLINE FVector2DHalf::FVector2DHalf( const FVector2d& Vector2D )
+UE_FORCEINLINE_HINT FVector2DHalf::FVector2DHalf( const FVector2d& Vector2D )
 	:	X((float)Vector2D.X), Y((float)Vector2D.Y)
 { }
 
@@ -133,18 +133,18 @@ inline FVector2DHalf& FVector2DHalf::operator=( const FVector2d& Vector2D )
 	return *this;
 }
 
-FORCEINLINE FString FVector2DHalf::ToString() const
+UE_FORCEINLINE_HINT FString FVector2DHalf::ToString() const
 {
 	return FString::Printf(TEXT("X=%3.3f Y=%3.3f"), (float)X, (float)Y );
 }
 
 
-FORCEINLINE FVector2DHalf::operator FVector2f() const
+UE_FORCEINLINE_HINT FVector2DHalf::operator FVector2f() const
 {
 	return FVector2f((float)X,(float)Y);
 }
 
-FORCEINLINE FVector2DHalf::operator FVector2d() const
+UE_FORCEINLINE_HINT FVector2DHalf::operator FVector2d() const
 {
 	return FVector2d((float)X,(float)Y);
 }
@@ -155,12 +155,12 @@ inline void FVector2DHalf::SetTruncate( float InX, float InY )
 	Y.SetTruncate(InY);
 }
 
-FORCEINLINE void FVector2DHalf::SetTruncate( const FVector2f& Vector2D )
+UE_FORCEINLINE_HINT void FVector2DHalf::SetTruncate( const FVector2f& Vector2D )
 {
 	SetTruncate(Vector2D.X,Vector2D.Y);
 }
 
-FORCEINLINE void FVector2DHalf::SetTruncate( const FVector2d& Vector2D )
+UE_FORCEINLINE_HINT void FVector2DHalf::SetTruncate( const FVector2d& Vector2D )
 {
 	SetTruncate((float)Vector2D.X,(float)Vector2D.Y);
 }

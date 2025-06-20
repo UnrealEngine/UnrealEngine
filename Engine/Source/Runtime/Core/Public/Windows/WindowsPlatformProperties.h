@@ -13,32 +13,32 @@ template<bool HAS_EDITOR_DATA, bool IS_DEDICATED_SERVER, bool IS_CLIENT_ONLY>
 struct FWindowsPlatformProperties
 	: public FGenericPlatformProperties
 {
-	static constexpr FORCEINLINE bool HasEditorOnlyData()
+	static constexpr UE_FORCEINLINE_HINT bool HasEditorOnlyData()
 	{
 		return HAS_EDITOR_DATA;
 	}
 
-	static constexpr FORCEINLINE const char* IniPlatformName()
+	static constexpr UE_FORCEINLINE_HINT const char* IniPlatformName()
 	{
 		return "Windows";
 	}
 
-	static constexpr FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
+	static constexpr UE_FORCEINLINE_HINT const TCHAR* GetRuntimeSettingsClassName()
 	{
 		return TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings");
 	}
 
-	static constexpr FORCEINLINE bool IsGameOnly()
+	static constexpr UE_FORCEINLINE_HINT bool IsGameOnly()
 	{
 		return UE_GAME;
 	}
 
-	static constexpr FORCEINLINE bool IsServerOnly()
+	static constexpr UE_FORCEINLINE_HINT bool IsServerOnly()
 	{
 		return IS_DEDICATED_SERVER;
 	}
 
-	static constexpr FORCEINLINE bool IsClientOnly()
+	static constexpr UE_FORCEINLINE_HINT bool IsClientOnly()
 	{
 		return IS_CLIENT_ONLY;
 	}
@@ -63,57 +63,57 @@ struct FWindowsPlatformProperties
 		return "Windows";
 	}
 
-	static constexpr FORCEINLINE bool RequiresCookedData()
+	static constexpr UE_FORCEINLINE_HINT bool RequiresCookedData()
 	{
 		return !HAS_EDITOR_DATA;
 	}
 
-	static constexpr FORCEINLINE bool HasSecurePackageFormat()
+	static constexpr UE_FORCEINLINE_HINT bool HasSecurePackageFormat()
 	{
 		return IS_DEDICATED_SERVER;
 	}
 
-	static constexpr FORCEINLINE bool SupportsMemoryMappedFiles()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsMemoryMappedFiles()
 	{
 		return true;
 	}
 
-	static constexpr FORCEINLINE bool SupportsAudioStreaming()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsAudioStreaming()
 	{
 		return !IsServerOnly();
 	}
 
-	static constexpr FORCEINLINE bool SupportsMeshLODStreaming()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsMeshLODStreaming()
 	{
 		return !IsServerOnly() && !HasEditorOnlyData();
 	}
 
-	static constexpr FORCEINLINE bool SupportsRayTracing()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsRayTracing()
 	{
 		return true;
 	}
 
-	static constexpr FORCEINLINE bool SupportsGrayscaleSRGB()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsGrayscaleSRGB()
 	{
 		return false; // Requires expand from G8 to RGBA
 	}
 
-	static constexpr FORCEINLINE bool SupportsMultipleGameInstances()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsMultipleGameInstances()
 	{
 		return true;
 	}
 
-	static constexpr FORCEINLINE bool SupportsWindowedMode()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsWindowedMode()
 	{
 		return true;
 	}
 	
-	static constexpr FORCEINLINE bool HasFixedResolution()
+	static constexpr UE_FORCEINLINE_HINT bool HasFixedResolution()
 	{
 		return false;
 	}
 
-	static constexpr FORCEINLINE bool SupportsQuit()
+	static constexpr UE_FORCEINLINE_HINT bool SupportsQuit()
 	{
 		return true;
 	}
@@ -138,12 +138,12 @@ struct FWindowsPlatformProperties
 		return 1.0f;
 	}
 
-	static constexpr FORCEINLINE int64 GetMemoryMappingAlignment()
+	static constexpr UE_FORCEINLINE_HINT int64 GetMemoryMappingAlignment()
 	{
 		return 4096;
 	}
 
-	static constexpr FORCEINLINE int GetMaxSupportedVirtualMemoryAlignment()
+	static constexpr UE_FORCEINLINE_HINT int GetMaxSupportedVirtualMemoryAlignment()
 	{
 		return 65536;
 	}

@@ -52,30 +52,30 @@ class FPackageIndex
 	int32 Index;
 
 	/** Internal constructor, sets the index directly **/
-	FORCEINLINE explicit FPackageIndex(int32 InIndex)
+	UE_FORCEINLINE_HINT explicit FPackageIndex(int32 InIndex)
 		: Index(InIndex)
 	{
 
 	}
 public:
 	/** Constructor, sets the value to null **/
-	FORCEINLINE FPackageIndex()
+	UE_FORCEINLINE_HINT FPackageIndex()
 		: Index(0)
 	{
 
 	}
 	/** return true if this is an index into the import map **/
-	FORCEINLINE bool IsImport() const
+	UE_FORCEINLINE_HINT bool IsImport() const
 	{
 		return Index < 0;
 	}
 	/** return true if this is an index into the export map **/
-	FORCEINLINE bool IsExport() const
+	UE_FORCEINLINE_HINT bool IsExport() const
 	{
 		return Index > 0;
 	}
 	/** return true if this null (i.e. neither an import nor an export) **/
-	FORCEINLINE bool IsNull() const
+	UE_FORCEINLINE_HINT bool IsNull() const
 	{
 		return Index == 0;
 	}
@@ -92,7 +92,7 @@ public:
 		return Index - 1;
 	}
 	/** Return the raw value, for debugging purposes**/
-	FORCEINLINE int32 ForDebugging() const
+	UE_FORCEINLINE_HINT int32 ForDebugging() const
 	{
 		return Index;
 	}
@@ -111,30 +111,30 @@ public:
 	}
 
 	/** Compare package indecies for equality **/
-	FORCEINLINE bool operator==(const FPackageIndex& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FPackageIndex& Other) const
 	{
 		return Index == Other.Index;
 	}
 	/** Compare package indecies for inequality **/
-	FORCEINLINE bool operator!=(const FPackageIndex& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const FPackageIndex& Other) const
 	{
 		return Index != Other.Index;
 	}
 
 	/** Compare package indecies **/
-	FORCEINLINE bool operator<(const FPackageIndex& Other) const
+	UE_FORCEINLINE_HINT bool operator<(const FPackageIndex& Other) const
 	{
 		return Index < Other.Index;
 	}
-	FORCEINLINE bool operator>(const FPackageIndex& Other) const
+	UE_FORCEINLINE_HINT bool operator>(const FPackageIndex& Other) const
 	{
 		return Index > Other.Index;
 	}
-	FORCEINLINE bool operator<=(const FPackageIndex& Other) const
+	UE_FORCEINLINE_HINT bool operator<=(const FPackageIndex& Other) const
 	{
 		return Index <= Other.Index;
 	}
-	FORCEINLINE bool operator>=(const FPackageIndex& Other) const
+	UE_FORCEINLINE_HINT bool operator>=(const FPackageIndex& Other) const
 	{
 		return Index >= Other.Index;
 	}
@@ -156,12 +156,12 @@ public:
 	 * @param Slot - The structured archive slot to serialize from or to.
 	 * @param Value - The value to serialize.
 	 */
-	FORCEINLINE friend void operator<<(FStructuredArchive::FSlot Slot, FPackageIndex& Value)
+	UE_FORCEINLINE_HINT friend void operator<<(FStructuredArchive::FSlot Slot, FPackageIndex& Value)
 	{
 		Slot << Value.Index;
 	}
 
-	[[nodiscard]] FORCEINLINE friend uint32 GetTypeHash(const FPackageIndex& In)
+	[[nodiscard]] UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const FPackageIndex& In)
 	{
 		return uint32(In.Index);
 	}

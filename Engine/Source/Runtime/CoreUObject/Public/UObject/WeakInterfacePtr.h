@@ -19,17 +19,17 @@ struct TWeakInterfacePtr
 	using ElementType = T;
 	using UObjectType = TCopyQualifiersFromTo_T<T, UObject>;
 
-	[[nodiscard]] FORCEINLINE TWeakInterfacePtr() = default;
-	[[nodiscard]] FORCEINLINE TWeakInterfacePtr(const TWeakInterfacePtr& Other) = default;
-	[[nodiscard]] FORCEINLINE TWeakInterfacePtr(TWeakInterfacePtr&& Other) = default;
-	FORCEINLINE ~TWeakInterfacePtr() = default;
-	FORCEINLINE TWeakInterfacePtr& operator=(const TWeakInterfacePtr& Other) = default;
-	FORCEINLINE TWeakInterfacePtr& operator=(TWeakInterfacePtr&& Other) = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakInterfacePtr() = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakInterfacePtr(const TWeakInterfacePtr& Other) = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakInterfacePtr(TWeakInterfacePtr&& Other) = default;
+	UE_FORCEINLINE_HINT ~TWeakInterfacePtr() = default;
+	UE_FORCEINLINE_HINT TWeakInterfacePtr& operator=(const TWeakInterfacePtr& Other) = default;
+	UE_FORCEINLINE_HINT TWeakInterfacePtr& operator=(TWeakInterfacePtr&& Other) = default;
 
 	/**
 	* Construct from a null pointer
 	*/
-	[[nodiscard]] FORCEINLINE TWeakInterfacePtr(TYPE_OF_NULLPTR) :
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakInterfacePtr(TYPE_OF_NULLPTR) :
 		ObjectInstance(nullptr)
 	{
 	}
@@ -87,7 +87,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Test if this points to a live object. Parameters are passed to the underlying TWeakObjectPtr.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValid(bool bEvenIfPendingKill, bool bThreadsafeTest = false) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid(bool bEvenIfPendingKill, bool bThreadsafeTest = false) const
 	{
 		return InterfaceInstance != nullptr && ObjectInstance.IsValid(bEvenIfPendingKill, bThreadsafeTest);
 	}
@@ -95,7 +95,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Test if this points to a live object. Calls the underlying TWeakObjectPtr's parameterless IsValid method.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValid() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return InterfaceInstance != nullptr && ObjectInstance.IsValid();
 	}
@@ -103,7 +103,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Test if this pointer is stale. Parameters are passed to the underlying TWeakObjectPtr.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsStale(bool bEvenIfPendingKill = false, bool bThreadsafeTest = false) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsStale(bool bEvenIfPendingKill = false, bool bThreadsafeTest = false) const
 	{
 		return InterfaceInstance != nullptr && ObjectInstance.IsStale(bEvenIfPendingKill, bThreadsafeTest);
 	}
@@ -111,7 +111,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Dereference the weak pointer into an interface pointer.
 	 */
-	[[nodiscard]] FORCEINLINE T* Get() const
+	[[nodiscard]] UE_FORCEINLINE_HINT T* Get() const
 	{
 		return IsValid() ? InterfaceInstance : nullptr;
 	}
@@ -119,7 +119,7 @@ struct TWeakInterfacePtr
 	/**
 	 * Dereference the weak pointer into a UObject pointer.
 	 */
-	[[nodiscard]] FORCEINLINE UObjectType* GetObject() const
+	[[nodiscard]] UE_FORCEINLINE_HINT UObjectType* GetObject() const
 	{
 		return ObjectInstance.Get();
 	}
@@ -161,12 +161,12 @@ struct TWeakInterfacePtr
 		return *this;
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator==(const TWeakInterfacePtr<T>& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TWeakInterfacePtr<T>& Other) const
 	{
 		return InterfaceInstance == Other.InterfaceInstance;
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator!=(const TWeakInterfacePtr<T>& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TWeakInterfacePtr<T>& Other) const
 	{
 		return InterfaceInstance != Other.InterfaceInstance;
 	}
@@ -176,7 +176,7 @@ struct TWeakInterfacePtr
 		return !IsValid();
 	}
 
-	[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return !(*this == nullptr);
 	}
@@ -192,7 +192,7 @@ struct TWeakInterfacePtr
 		return TScriptInterface<T>();
 	}
 
-	[[nodiscard]] FORCEINLINE TWeakObjectPtr<UObjectType> GetWeakObjectPtr() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TWeakObjectPtr<UObjectType> GetWeakObjectPtr() const
 	{
 		return ObjectInstance;
 	}

@@ -77,10 +77,10 @@ public:
 };
 
 #if !UE_TRACE_ENABLED
-FORCEINLINE UE::Trace::FEventRef32 FStringTrace::GetNameRef(const FName& Name) { return UE::Trace::FEventRef32(0,0); }
-FORCEINLINE UE::Trace::FEventRef64 FStringTrace::GetStaticStringRef(const TCHAR* String) { return UE::Trace::FEventRef64(0,0); }
-FORCEINLINE UE::Trace::FEventRef64 FStringTrace::GetStaticStringRef(const ANSICHAR* String) { return UE::Trace::FEventRef64(0,0); }
-FORCEINLINE void FStringTrace::OnConnection() {};
+UE_FORCEINLINE_HINT UE::Trace::FEventRef32 FStringTrace::GetNameRef(const FName& Name) { return UE::Trace::FEventRef32(0,0); }
+UE_FORCEINLINE_HINT UE::Trace::FEventRef64 FStringTrace::GetStaticStringRef(const TCHAR* String) { return UE::Trace::FEventRef64(0,0); }
+UE_FORCEINLINE_HINT UE::Trace::FEventRef64 FStringTrace::GetStaticStringRef(const ANSICHAR* String) { return UE::Trace::FEventRef64(0,0); }
+UE_FORCEINLINE_HINT void FStringTrace::OnConnection() {};
 #endif
 
 #undef UE_API

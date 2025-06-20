@@ -59,7 +59,7 @@ public:
 	/**
 	 * Returns the ObjectPointer contained by this FScriptInterface
 	 */
-	FORCEINLINE UObject* GetObject() const
+	UE_FORCEINLINE_HINT UObject* GetObject() const
 	{
 		return ObjectPointer;
 	}
@@ -67,7 +67,7 @@ public:
 	/**
 	 * Returns the ObjectPointer contained by this FScriptInterface
 	 */
-	FORCEINLINE TObjectPtr<UObject>& GetObjectRef()
+	UE_FORCEINLINE_HINT TObjectPtr<UObject>& GetObjectRef()
 	{
 		return ObjectPointer;
 	}
@@ -75,7 +75,7 @@ public:
 	/**
 	 * Returns the pointer to the native interface if it is valid
 	 */
-	FORCEINLINE void* GetInterface() const
+	UE_FORCEINLINE_HINT void* GetInterface() const
 	{
 		// Only access the InterfacePointer if we have a valid ObjectPointer. This is necessary because garbage collection may only clear the ObjectPointer.
 		// This will also return null for objects that only implement the interface in a blueprint class because there is no native representation.
@@ -97,7 +97,7 @@ public:
 	/**
 	 * Sets the value of the InterfacePointer for this FScriptInterface
 	 */
-	FORCEINLINE void SetInterface( void* InInterfacePointer )
+	UE_FORCEINLINE_HINT void SetInterface( void* InInterfacePointer )
 	{
 		InterfacePointer = InInterfacePointer;
 	}
@@ -105,11 +105,11 @@ public:
 	/**
 	 * Comparison operator, taking a reference to another FScriptInterface
 	 */
-	FORCEINLINE bool operator==( const FScriptInterface& Other ) const
+	UE_FORCEINLINE_HINT bool operator==( const FScriptInterface& Other ) const
 	{
 		return GetInterface() == Other.GetInterface() && ObjectPointer == Other.GetObject();
 	}
-	FORCEINLINE bool operator!=( const FScriptInterface& Other ) const
+	UE_FORCEINLINE_HINT bool operator!=( const FScriptInterface& Other ) const
 	{
 		return GetInterface() != Other.GetInterface() || ObjectPointer != Other.GetObject();
 	}
@@ -274,7 +274,7 @@ public:
 		typename OtherInterface
 		UE_REQUIRES(std::is_convertible_v<OtherInterface*, InInterfaceType*>)
 	>
-	FORCEINLINE bool operator==( const OtherInterface* Other ) const
+	UE_FORCEINLINE_HINT bool operator==( const OtherInterface* Other ) const
 	{
 		return GetInterface() == Other;
 	}
@@ -282,7 +282,7 @@ public:
 		typename OtherInterface
 		UE_REQUIRES(std::is_convertible_v<OtherInterface*, InInterfaceType*>)
 	>
-	FORCEINLINE bool operator!=( const OtherInterface* Other ) const
+	UE_FORCEINLINE_HINT bool operator!=( const OtherInterface* Other ) const
 	{
 		return GetInterface() != Other;
 	}
@@ -290,11 +290,11 @@ public:
 	/**
 	 * Comparison operator, taking a reference to another TScriptInterface
 	 */
-	FORCEINLINE bool operator==( const TScriptInterface& Other ) const
+	UE_FORCEINLINE_HINT bool operator==( const TScriptInterface& Other ) const
 	{
 		return GetInterface() == Other.GetInterface() && GetObject() == Other.GetObject();
 	}
-	FORCEINLINE bool operator!=( const TScriptInterface& Other ) const
+	UE_FORCEINLINE_HINT bool operator!=( const TScriptInterface& Other ) const
 	{
 		return GetInterface() != Other.GetInterface() || GetObject() != Other.GetObject();
 	}
@@ -302,11 +302,11 @@ public:
 	/**
 	 * Comparison operator, taking a nullptr
 	 */
-	FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
 	{
 		return GetInterface() == nullptr;
 	}
-	FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return GetInterface() != nullptr;
 	}
@@ -314,7 +314,7 @@ public:
 	/**
 	 * Member access operator.  Provides transparent access to the native interface pointer contained by this TScriptInterface
 	 */
-	FORCEINLINE InInterfaceType* operator->() const
+	UE_FORCEINLINE_HINT InInterfaceType* operator->() const
 	{
 		return GetInterface();
 	}
@@ -324,7 +324,7 @@ public:
 	 *
 	 * @return	a reference (of type InterfaceType) to the object pointed to by InterfacePointer
 	 */
-	FORCEINLINE InInterfaceType& operator*() const
+	UE_FORCEINLINE_HINT InInterfaceType& operator*() const
 	{
 		return *GetInterface();
 	}
@@ -332,7 +332,7 @@ public:
 	/**
 	 * Returns the pointer to the interface
 	 */
-	FORCEINLINE InInterfaceType* GetInterface() const
+	UE_FORCEINLINE_HINT InInterfaceType* GetInterface() const
 	{
 		return (InInterfaceType*)FScriptInterface::GetInterface();
 	}
@@ -340,7 +340,7 @@ public:
 	/**
 	 * Sets the value of the InterfacePointer for this TScriptInterface
 	 */
-	FORCEINLINE void SetInterface(InInterfaceType* InInterfacePointer)
+	UE_FORCEINLINE_HINT void SetInterface(InInterfaceType* InInterfacePointer)
 	{
 		FScriptInterface::SetInterface((void*)InInterfacePointer);
 	}
@@ -348,7 +348,7 @@ public:
 	/**
 	 * Returns the ObjectPointer contained by this TScriptInterface
 	 */
-	FORCEINLINE UObjectType* GetObject() const
+	UE_FORCEINLINE_HINT UObjectType* GetObject() const
 	{
 		return FScriptInterface::GetObject();
 	}
@@ -356,7 +356,7 @@ public:
 	/**
 	 * Returns the ObjectPointer contained by this TScriptInterface
 	 */
-	FORCEINLINE TObjectPtr<UObjectType>& GetObjectRef()
+	UE_FORCEINLINE_HINT TObjectPtr<UObjectType>& GetObjectRef()
 	{
 		return *(TObjectPtr<UObjectType>*)&FScriptInterface::GetObjectRef();
 	}
@@ -364,7 +364,7 @@ public:
 	/**
 	 * Sets the value of the ObjectPointer for this TScriptInterface
 	 */
-	FORCEINLINE void SetObject( UObjectType* InObjectPointer )
+	UE_FORCEINLINE_HINT void SetObject( UObjectType* InObjectPointer )
 	{
 		FScriptInterface::SetObject(const_cast<UObject*>(InObjectPointer));
 	}
@@ -373,7 +373,7 @@ public:
 	 * Boolean operator, returns true if this object natively implements InterfaceType.
 	 * This will return false for objects that only implement the interface in blueprint classes.
 	 */
-	FORCEINLINE explicit operator bool() const
+	UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return GetInterface() != nullptr;
 	}

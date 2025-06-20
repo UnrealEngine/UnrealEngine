@@ -120,22 +120,22 @@ namespace ENamedThreads
 		friend void SetRenderThread_Local(Type Thread);
 	};
 
-	FORCEINLINE Type GetRenderThread()
+	UE_FORCEINLINE_HINT Type GetRenderThread()
 	{
 		return FRenderThreadStatics::RenderThread.Load(EMemoryOrder::Relaxed);
 	}
 
-	FORCEINLINE Type GetRenderThread_Local()
+	UE_FORCEINLINE_HINT Type GetRenderThread_Local()
 	{
 		return FRenderThreadStatics::RenderThread_Local.Load(EMemoryOrder::Relaxed);
 	}
 
-	FORCEINLINE void SetRenderThread(Type Thread)
+	UE_FORCEINLINE_HINT void SetRenderThread(Type Thread)
 	{
 		FRenderThreadStatics::RenderThread.Store(Thread, EMemoryOrder::Relaxed);
 	}
 
-	FORCEINLINE void SetRenderThread_Local(Type Thread)
+	UE_FORCEINLINE_HINT void SetRenderThread_Local(Type Thread)
 	{
 		FRenderThreadStatics::RenderThread_Local.Store(Thread, EMemoryOrder::Relaxed);
 	}
@@ -145,17 +145,17 @@ namespace ENamedThreads
 	extern CORE_API int32 bHasBackgroundThreads; 
 	extern CORE_API int32 bHasHighPriorityThreads;
 
-	FORCEINLINE Type GetThreadIndex(Type ThreadAndIndex)
+	UE_FORCEINLINE_HINT Type GetThreadIndex(Type ThreadAndIndex)
 	{
 		return ((ThreadAndIndex & ThreadIndexMask) == AnyThread) ? AnyThread : Type(ThreadAndIndex & ThreadIndexMask);
 	}
 
-	FORCEINLINE int32 GetQueueIndex(Type ThreadAndIndex)
+	UE_FORCEINLINE_HINT int32 GetQueueIndex(Type ThreadAndIndex)
 	{
 		return (ThreadAndIndex & QueueIndexMask) >> QueueIndexShift;
 	}
 
-	FORCEINLINE int32 GetTaskPriority(Type ThreadAndIndex)
+	UE_FORCEINLINE_HINT int32 GetTaskPriority(Type ThreadAndIndex)
 	{
 		return (ThreadAndIndex & TaskPriorityMask) >> TaskPriorityShift;
 	}
@@ -771,7 +771,7 @@ public:
 		checkThreadGraph(ThreadToReturnFrom != ENamedThreads::AnyThread); // doesn't make any sense to return from any thread
 	}
 
-	FORCEINLINE TStatId GetStatId() const
+	UE_FORCEINLINE_HINT TStatId GetStatId() const
 	{
 		return GET_STATID(STAT_FReturnGraphTask);
 	}
@@ -904,7 +904,7 @@ public:
 		check(Event);
 	}
 
-	FORCEINLINE TStatId GetStatId() const
+	UE_FORCEINLINE_HINT TStatId GetStatId() const
 	{
 		return GET_STATID(STAT_FTriggerEventGraphTask);
 	}
@@ -1089,25 +1089,25 @@ public:
 		return SubsequentsMode;
 	}
 
-	FORCEINLINE void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+	UE_FORCEINLINE_HINT void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		DoTaskImpl(Function, CurrentThread, MyCompletionGraphEvent);
 	}
 
 private:
-	FORCEINLINE static void DoTaskImpl(TUniqueFunction<void()>& Function, ENamedThreads::Type CurrentThread,
+	UE_FORCEINLINE_HINT static void DoTaskImpl(TUniqueFunction<void()>& Function, ENamedThreads::Type CurrentThread,
 		const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		Function();
 	}
 
-	FORCEINLINE static void DoTaskImpl(TUniqueFunction<void(const FGraphEventRef&)>& Function,
+	UE_FORCEINLINE_HINT static void DoTaskImpl(TUniqueFunction<void(const FGraphEventRef&)>& Function,
 		ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		Function(MyCompletionGraphEvent);
 	}
 
-	FORCEINLINE static void DoTaskImpl(TUniqueFunction<void(ENamedThreads::Type, const FGraphEventRef&)>& Function,
+	UE_FORCEINLINE_HINT static void DoTaskImpl(TUniqueFunction<void(ENamedThreads::Type, const FGraphEventRef&)>& Function,
 		ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		Function(CurrentThread, MyCompletionGraphEvent);

@@ -39,12 +39,12 @@ public:
 	}
 
 	/** conversion to "bool" returning true if the iterator is valid. */
-	FORCEINLINE explicit operator bool() const
+	UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return Field != nullptr;
 	}
 	/** inverse of the "bool" operator */
-	FORCEINLINE bool operator !() const
+	UE_FORCEINLINE_HINT bool operator !() const
 	{
 		return !(bool)*this;
 	}

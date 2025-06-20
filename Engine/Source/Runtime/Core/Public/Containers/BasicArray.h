@@ -105,17 +105,17 @@ public:
 		return LocalData ? &LocalData->Data[0] : nullptr;
 	}
 
-	[[nodiscard]] FORCEINLINE const T* GetData() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const T* GetData() const
 	{
 		return const_cast<TBasicArray*>(this)->GetData();
 	}
 
-	[[nodiscard]] FORCEINLINE T& operator[](int32 Index)
+	[[nodiscard]] UE_FORCEINLINE_HINT T& operator[](int32 Index)
 	{
 		return GetData()[Index];
 	}
 
-	[[nodiscard]] FORCEINLINE const T& operator[](int32 Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const T& operator[](int32 Index) const
 	{
 		return GetData()[Index];
 	}
@@ -123,7 +123,7 @@ public:
 private:
 	static constexpr int32 InitialReservationSize = 16;
 
-	static FORCEINLINE int32 ApplyGrowthFactor(int32 CurrentNum)
+	static UE_FORCEINLINE_HINT int32 ApplyGrowthFactor(int32 CurrentNum)
 	{
 		return CurrentNum + CurrentNum / 2;
 	}

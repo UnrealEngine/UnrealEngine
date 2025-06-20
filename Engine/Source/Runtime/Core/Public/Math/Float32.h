@@ -38,6 +38,6 @@ public:
 };
 
 
-FORCEINLINE FFloat32::FFloat32(float InValue)
+UE_FORCEINLINE_HINT FFloat32::FFloat32(float InValue)
 	: FloatValue(InValue)
 { }

@@ -573,7 +573,7 @@ public:
 		CORE_API bool CallShouldVisitAndVisit(const TCHAR* FilenameOrDirectory, bool bIsDirectory);
 
 		/** True if the Visit function can be called from multiple threads at once. **/
-		FORCEINLINE bool IsThreadSafe() const
+		UE_FORCEINLINE_HINT bool IsThreadSafe() const
 		{
 			return (DirectoryVisitorFlags & EDirectoryVisitorFlags::ThreadSafe) != EDirectoryVisitorFlags::None;
 		}

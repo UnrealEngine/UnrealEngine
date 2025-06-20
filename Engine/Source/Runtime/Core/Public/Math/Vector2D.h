@@ -92,14 +92,14 @@ public:
 	* @param InX X coordinate.
 	* @param InY Y coordinate.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T>(T InX, T InY);
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T>(T InX, T InY);
 
 	/**
 	* Constructor initializing both components to a single T value.
 	*
 	* @param InF Value to set both components to.
 	*/
-	[[nodiscard]] explicit FORCEINLINE TVector2<T>(T InF);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TVector2<T>(T InF);
 
 	/**
 	* Constructs a vector from an FIntPoint.
@@ -107,7 +107,7 @@ public:
 	* @param InPos Integer point used to set this vector.
 	*/
 	template <typename IntType>
-	[[nodiscard]] FORCEINLINE TVector2<T>(TIntPoint<IntType> InPos);
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T>(TIntPoint<IntType> InPos);
 
 	template <typename IntType>
     [[nodiscard]] explicit  TVector2<T>(TIntVector2<IntType> V);
@@ -117,14 +117,14 @@ public:
 	*
 	* @param EForceInit Force init enum
 	*/
-	[[nodiscard]] explicit FORCEINLINE TVector2<T>(EForceInit);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TVector2<T>(EForceInit);
 
 	/**
 	* Constructor that does not initialize.  More explicit than the default constructor.
 	*
 	* @param ENoInit Don't init
 	*/
-	[[nodiscard]] explicit FORCEINLINE TVector2<T>(ENoInit) { }
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TVector2<T>(ENoInit) { }
 
 	/**
 	* Constructs a vector from an FVector.
@@ -132,7 +132,7 @@ public:
 	*
 	* @param V Vector to copy from.
 	*/
-	[[nodiscard]] explicit FORCEINLINE TVector2<T>(const TVector<T>& V);
+	[[nodiscard]] explicit inline TVector2<T>(const TVector<T>& V);
 
 	/**
 	* Constructs a vector from an FVector4.
@@ -140,7 +140,7 @@ public:
 	*
 	* @param V Vector to copy from.
 	*/
-	[[nodiscard]] explicit FORCEINLINE TVector2<T>(const TVector4<T>& V);
+	[[nodiscard]] explicit inline TVector2<T>(const TVector4<T>& V);
 
 public:
 
@@ -150,7 +150,7 @@ public:
 	* @param V The other vector to add to this.
 	* @return The result of adding the vectors together.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator+(const TVector2<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator+(const TVector2<T>& V) const;
 
 	/**
 	* Gets the result of subtracting a vector from this one.
@@ -158,7 +158,7 @@ public:
 	* @param V The other vector to subtract from this.
 	* @return The result of the subtraction.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator-(const TVector2<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator-(const TVector2<T>& V) const;
 
 	/**
 	* Gets the result of scaling the vector (multiplying each component by a value).
@@ -166,7 +166,7 @@ public:
 	* @param Scale How much to scale the vector by.
 	* @return The result of scaling this vector.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator*(T Scale) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator*(T Scale) const;
 
 	/**
 	* Gets the result of dividing each component of the vector by a value.
@@ -182,7 +182,7 @@ public:
 	* @param A T to add to each component.
 	* @return The result of adding A to each component.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator+(T A) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator+(T A) const;
 
 	/**
 	* Gets the result of subtracting A from each component of the vector.
@@ -190,7 +190,7 @@ public:
 	* @param A T to subtract from each component
 	* @return The result of subtracting A from each component.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator-(T A) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator-(T A) const;
 
 	/**
 	* Gets the result of component-wise multiplication of this vector by another.
@@ -198,7 +198,7 @@ public:
 	* @param V The other vector to multiply this by.
 	* @return The result of the multiplication.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator*(const TVector2<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator*(const TVector2<T>& V) const;
 
 	/**
 	* Gets the result of component-wise division of this vector by another.
@@ -206,7 +206,7 @@ public:
 	* @param V The other vector to divide this by.
 	* @return The result of the division.
 	*/
-	[[nodiscard]] TVector2<T> operator/(const TVector2<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator/(const TVector2<T>& V) const;
 
 	/**
 	* Calculates dot product of this vector and another.
@@ -214,7 +214,7 @@ public:
 	* @param V The other vector.
 	* @return The dot product.
 	*/
-	[[nodiscard]] FORCEINLINE T operator|(const TVector2<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T operator|(const TVector2<T>& V) const;
 
 	/**
 	* Calculates cross product of this vector and another.
@@ -222,7 +222,7 @@ public:
 	* @param V The other vector.
 	* @return The cross product.
 	*/
-	[[nodiscard]] FORCEINLINE T operator^(const TVector2<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T operator^(const TVector2<T>& V) const;
 
 public:
 
@@ -280,7 +280,7 @@ public:
 	*
 	* @return A negated copy of the vector.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> operator-() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> operator-() const;
 
 	/**
 	* Adds another vector to this.
@@ -288,7 +288,7 @@ public:
 	* @param V The other vector to add.
 	* @return Copy of the vector after addition.
 	*/
-	FORCEINLINE TVector2<T> operator+=(const TVector2<T>& V);
+	inline TVector2<T> operator+=(const TVector2<T>& V);
 
 	/**
 	* Subtracts another vector from this.
@@ -296,7 +296,7 @@ public:
 	* @param V The other vector to subtract.
 	* @return Copy of the vector after subtraction.
 	*/
-	FORCEINLINE TVector2<T> operator-=(const TVector2<T>& V);
+	inline TVector2<T> operator-=(const TVector2<T>& V);
 
 	/**
 	* Scales this vector.
@@ -304,7 +304,7 @@ public:
 	* @param Scale The scale to multiply vector by.
 	* @return Copy of the vector after scaling.
 	*/
-	FORCEINLINE TVector2<T> operator*=(T Scale);
+	inline TVector2<T> operator*=(T Scale);
 
 	/**
 	* Divides this vector.
@@ -379,7 +379,7 @@ public:
 	* @param B The second vector.
 	* @return The dot product.
 	*/
-	[[nodiscard]] FORCEINLINE static T DotProduct(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] UE_FORCEINLINE_HINT static T DotProduct(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Squared distance between two 2D points.
@@ -388,7 +388,7 @@ public:
 	* @param V2 The second point.
 	* @return The squared distance between two 2D points.
 	*/
-	[[nodiscard]] FORCEINLINE static T DistSquared(const TVector2<T>& V1, const TVector2<T>& V2);
+	[[nodiscard]] UE_FORCEINLINE_HINT static T DistSquared(const TVector2<T>& V1, const TVector2<T>& V2);
 
 	/**
 	* Distance between two 2D points.
@@ -397,7 +397,7 @@ public:
 	* @param V2 The second point.
 	* @return The distance between two 2D points.
 	*/
-	[[nodiscard]] FORCEINLINE static T Distance(const TVector2<T>& V1, const TVector2<T>& V2);
+	[[nodiscard]] UE_FORCEINLINE_HINT static T Distance(const TVector2<T>& V1, const TVector2<T>& V2);
 
 	/**
 	* Calculate the cross product of two vectors.
@@ -406,7 +406,7 @@ public:
 	* @param B The second vector.
 	* @return The cross product.
 	*/
-	[[nodiscard]] FORCEINLINE static T CrossProduct(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] UE_FORCEINLINE_HINT static T CrossProduct(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Returns a vector with the maximum component for each dimension from the pair of vectors.
@@ -415,7 +415,7 @@ public:
 	* @param B The second vector.
 	* @return The max vector.
 	*/
-	[[nodiscard]] FORCEINLINE static TVector2<T> Max(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] UE_FORCEINLINE_HINT static TVector2<T> Max(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Returns a vector with the minimum component for each dimension from the pair of vectors.
@@ -424,7 +424,7 @@ public:
 	* @param B The second vector.
 	* @return The min vector.
 	*/
-	[[nodiscard]] FORCEINLINE static TVector2<T> Min(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] UE_FORCEINLINE_HINT static TVector2<T> Min(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Returns a vector with each component clamped between a minimum and a maximum.
@@ -434,7 +434,7 @@ public:
 	* @param MaxValue The maximum vector.
 	* @return The clamped vector.
 	*/
-	[[nodiscard]] FORCEINLINE static TVector2<T> Clamp(const TVector2<T>& V, const TVector2<T>& MinValue, const TVector2<T>& MaxValue);
+	[[nodiscard]] UE_FORCEINLINE_HINT static TVector2<T> Clamp(const TVector2<T>& V, const TVector2<T>& MinValue, const TVector2<T>& MaxValue);
 
 	/**
 	* Checks for equality with error-tolerant comparison.
@@ -494,7 +494,7 @@ public:
     * @return The length of this vector.
     * @see Size - This function is a synonym for Size()
     */
-	[[nodiscard]] FORCEINLINE T Length() const
+	[[nodiscard]] UE_FORCEINLINE_HINT T Length() const
 	{
 		return Size();
 	}
@@ -513,7 +513,7 @@ public:
 	* @return The squared length of this vector.
     * @see SizeSquared - This function is a synonym for SizeSquared()
 	*/
-	[[nodiscard]] FORCEINLINE T SquaredLength() const
+	[[nodiscard]] UE_FORCEINLINE_HINT T SquaredLength() const
 	{
 		return SizeSquared();
 	}
@@ -621,14 +621,14 @@ public:
 	*
 	* @param A copy of the vector with each component set to +1 or -1
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> GetSignVector() const;
+	[[nodiscard]] inline TVector2<T> GetSignVector() const;
 
 	/**
 	* Get a copy of this vector with absolute value of each component.
 	*
 	* @return A copy of this vector with absolute value of each component.
 	*/
-	[[nodiscard]] FORCEINLINE TVector2<T> GetAbs() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector2<T> GetAbs() const;
 
 	/**
 	* Get a textual representation of the vector.
@@ -680,7 +680,7 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN() {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() {}
 #endif
 
 	/**
@@ -738,7 +738,7 @@ public:
 * @return The hash value from the components
 */
 template<typename T>
-FORCEINLINE uint32 GetTypeHash(const TVector2<T>& Vector)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const TVector2<T>& Vector)
 {
 	// Note: this assumes there's no padding in TVector2<T> that could contain uncompared data.
 	return FCrc::MemCrc_DEPRECATED(&Vector,sizeof(Vector));
@@ -827,18 +827,18 @@ template<> CORE_API const FVector2d FVector2d::Unit45Deg;
  * @return Result of multiplication.
  */
 template<typename T, typename T2 UE_REQUIRES(std::is_arithmetic_v<T2>)>
-FORCEINLINE TVector2<T> operator*(T2 Scale, const TVector2<T>& V)
+UE_FORCEINLINE_HINT TVector2<T> operator*(T2 Scale, const TVector2<T>& V)
 {
 	return V.operator*(Scale);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T>::TVector2(T InX,T InY)
+UE_FORCEINLINE_HINT TVector2<T>::TVector2(T InX,T InY)
 	:	X(InX), Y(InY)
 { }
 
 template<typename T>
-FORCEINLINE TVector2<T>::TVector2(T InF)
+UE_FORCEINLINE_HINT TVector2<T>::TVector2(T InF)
 	:	X(InF), Y(InF)
 { }
 
@@ -859,25 +859,25 @@ inline TVector2<T>::TVector2(TIntVector2<IntType> V)
 }
 
 template<typename T>
-FORCEINLINE TVector2<T>::TVector2(EForceInit)
+UE_FORCEINLINE_HINT TVector2<T>::TVector2(EForceInit)
 	: X(0), Y(0)
 {
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator+(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator+(const TVector2<T>& V) const
 {
 	return TVector2<T>(X + V.X, Y + V.Y);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator-(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator-(const TVector2<T>& V) const
 {
 	return TVector2<T>(X - V.X, Y - V.Y);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator*(T Scale) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator*(T Scale) const
 {
 	return TVector2<T>(X * Scale, Y * Scale);
 }
@@ -890,127 +890,127 @@ inline TVector2<T> TVector2<T>::operator/(T Scale) const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator+(T A) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator+(T A) const
 {
 	return TVector2<T>(X + A, Y + A);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator-(T A) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator-(T A) const
 {
 	return TVector2<T>(X - A, Y - A);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator*(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator*(const TVector2<T>& V) const
 {
 	return TVector2<T>(X * V.X, Y * V.Y);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator/(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator/(const TVector2<T>& V) const
 {
 	return TVector2<T>(X / V.X, Y / V.Y);
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::operator|(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT T TVector2<T>::operator|(const TVector2<T>& V) const
 {
 	return X*V.X + Y*V.Y;
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::operator^(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT T TVector2<T>::operator^(const TVector2<T>& V) const
 {
 	return X*V.Y - Y*V.X;
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::DotProduct(const TVector2<T>& A, const TVector2<T>& B)
+UE_FORCEINLINE_HINT T TVector2<T>::DotProduct(const TVector2<T>& A, const TVector2<T>& B)
 {
 	return A | B;
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::DistSquared(const TVector2<T> &V1, const TVector2<T> &V2)
+UE_FORCEINLINE_HINT T TVector2<T>::DistSquared(const TVector2<T> &V1, const TVector2<T> &V2)
 {
 	return FMath::Square(V2.X-V1.X) + FMath::Square(V2.Y-V1.Y);
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::Distance(const TVector2<T>& V1, const TVector2<T>& V2)
+UE_FORCEINLINE_HINT T TVector2<T>::Distance(const TVector2<T>& V1, const TVector2<T>& V2)
 {
 	return FMath::Sqrt(TVector2<T>::DistSquared(V1, V2));
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::CrossProduct(const TVector2<T>& A, const TVector2<T>& B)
+UE_FORCEINLINE_HINT T TVector2<T>::CrossProduct(const TVector2<T>& A, const TVector2<T>& B)
 {
 	return A ^ B;
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::Max(const TVector2<T>& A, const TVector2<T>& B)
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::Max(const TVector2<T>& A, const TVector2<T>& B)
 {
 	return TVector2<T>(FMath::Max(A.X, B.X), FMath::Max(A.Y, B.Y));
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::Min(const TVector2<T>& A, const TVector2<T>& B)
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::Min(const TVector2<T>& A, const TVector2<T>& B)
 {
 	return TVector2<T>(FMath::Min(A.X, B.X), FMath::Min(A.Y, B.Y));
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::Clamp(const TVector2<T>& V, const TVector2<T>& MinValue, const TVector2<T>& MaxValue)
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::Clamp(const TVector2<T>& V, const TVector2<T>& MinValue, const TVector2<T>& MaxValue)
 {
 	return TVector2<T>(FMath::Clamp(V.X, MinValue.X, MaxValue.X), FMath::Clamp(V.Y, MinValue.Y, MaxValue.Y));
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::operator==(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT bool TVector2<T>::operator==(const TVector2<T>& V) const
 {
 	return X==V.X && Y==V.Y;
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::operator!=(const TVector2<T>& V) const
+UE_FORCEINLINE_HINT bool TVector2<T>::operator!=(const TVector2<T>& V) const
 {
 	return X!=V.X || Y!=V.Y;
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::ComponentwiseAllLessThan(const TVector2<T>& Other) const
+UE_FORCEINLINE_HINT bool TVector2<T>::ComponentwiseAllLessThan(const TVector2<T>& Other) const
 {
 	return X < Other.X && Y < Other.Y;
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::ComponentwiseAllGreaterThan(const TVector2<T>& Other) const
+UE_FORCEINLINE_HINT bool TVector2<T>::ComponentwiseAllGreaterThan(const TVector2<T>& Other) const
 {
 	return X > Other.X && Y > Other.Y;
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::ComponentwiseAllLessOrEqual(const TVector2<T>& Other) const
+UE_FORCEINLINE_HINT bool TVector2<T>::ComponentwiseAllLessOrEqual(const TVector2<T>& Other) const
 {
 	return X <= Other.X && Y <= Other.Y;
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::ComponentwiseAllGreaterOrEqual(const TVector2<T>& Other) const
+UE_FORCEINLINE_HINT bool TVector2<T>::ComponentwiseAllGreaterOrEqual(const TVector2<T>& Other) const
 {
 	return X >= Other.X && Y >= Other.Y;
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::Equals(const TVector2<T>& V, T Tolerance) const
+UE_FORCEINLINE_HINT bool TVector2<T>::Equals(const TVector2<T>& V, T Tolerance) const
 {
 	return FMath::Abs(X-V.X) <= Tolerance && FMath::Abs(Y-V.Y) <= Tolerance;
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::operator-() const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::operator-() const
 {
 	return TVector2<T>(-X, -Y);
 }
@@ -1059,13 +1059,13 @@ inline TVector2<T> TVector2<T>::operator/=(const TVector2<T>& V)
 }
 
 template<typename T>
-FORCEINLINE T& TVector2<T>::operator[](int32 Index)
+UE_FORCEINLINE_HINT T& TVector2<T>::operator[](int32 Index)
 {
 	return Component(Index);
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::operator[](int32 Index) const
+UE_FORCEINLINE_HINT T TVector2<T>::operator[](int32 Index) const
 {
 	return Component(Index);
 }
@@ -1078,49 +1078,49 @@ inline void TVector2<T>::Set(T InX, T InY)
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::GetMax() const
+UE_FORCEINLINE_HINT T TVector2<T>::GetMax() const
 {
 	return FMath::Max(X,Y);
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::GetAbsMax() const
+UE_FORCEINLINE_HINT T TVector2<T>::GetAbsMax() const
 {
 	return FMath::Max(FMath::Abs(X),FMath::Abs(Y));
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::GetMin() const
+UE_FORCEINLINE_HINT T TVector2<T>::GetMin() const
 {
 	return FMath::Min(X,Y);
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::ComponentMin(const TVector2<T>& Other) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::ComponentMin(const TVector2<T>& Other) const
 {
     return TVector2<T>(FMath::Min(X, Other.X), FMath::Min(Y, Other.Y));
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::ComponentMax(const TVector2<T>& Other) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::ComponentMax(const TVector2<T>& Other) const
 {
     return TVector2<T>(FMath::Max(X, Other.X), FMath::Max(Y, Other.Y));
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::Size() const
+UE_FORCEINLINE_HINT T TVector2<T>::Size() const
 {
 	return FMath::Sqrt(X*X + Y*Y);
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::SizeSquared() const
+UE_FORCEINLINE_HINT T TVector2<T>::SizeSquared() const
 {
 	return X*X + Y*Y;
 }
 
 template<typename T>
-FORCEINLINE T TVector2<T>::Dot(const TVector2<T>& V2) const
+UE_FORCEINLINE_HINT T TVector2<T>::Dot(const TVector2<T>& V2) const
 { 
 	return X * V2.X + Y * V2.Y;
 } 
@@ -1189,7 +1189,7 @@ inline bool TVector2<T>::IsNearlyZero(T Tolerance) const
 }
 
 template<typename T>
-FORCEINLINE bool TVector2<T>::IsZero() const
+UE_FORCEINLINE_HINT bool TVector2<T>::IsZero() const
 {
 	return X==0.f && Y==0.f;
 }
@@ -1246,7 +1246,7 @@ inline TVector2<T> TVector2<T>::RoundToVector() const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::ClampAxes(T MinAxisVal, T MaxAxisVal) const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::ClampAxes(T MinAxisVal, T MaxAxisVal) const
 {
 	return TVector2<T>(FMath::Clamp(X, MinAxisVal, MaxAxisVal), FMath::Clamp(Y, MinAxisVal, MaxAxisVal));
 }
@@ -1293,13 +1293,13 @@ inline TVector2<T> TVector2<T>::GetSignVector() const
 }
 
 template<typename T>
-FORCEINLINE TVector2<T> TVector2<T>::GetAbs() const
+UE_FORCEINLINE_HINT TVector2<T> TVector2<T>::GetAbs() const
 {
 	return TVector2<T>(FMath::Abs(X), FMath::Abs(Y));
 }
 
 template<typename T>
-FORCEINLINE FString TVector2<T>::ToString() const
+UE_FORCEINLINE_HINT FString TVector2<T>::ToString() const
 {
 	return FString::Printf(TEXT("X=%3.3f Y=%3.3f"), X, Y);
 }

@@ -55,19 +55,19 @@ namespace UE::StructuredArchive::Private
 	};
 
 	template <typename T>
-	FORCEINLINE TNamedValue<T> MakeNamedValue(FArchiveFieldName Name, T& Value)
+	UE_FORCEINLINE_HINT TNamedValue<T> MakeNamedValue(FArchiveFieldName Name, T& Value)
 	{
 		return TNamedValue<T>{ Name, Value };
 	}
 
 	template <typename T>
-	FORCEINLINE TNamedAttribute<T> MakeNamedAttribute(FArchiveFieldName Name, T& Value)
+	UE_FORCEINLINE_HINT TNamedAttribute<T> MakeNamedAttribute(FArchiveFieldName Name, T& Value)
 	{
 		return TNamedAttribute<T>{ Name, Value };
 	}
 
 	template <typename T>
-	FORCEINLINE TOptionalNamedAttribute<T> MakeOptionalNamedAttribute(FArchiveFieldName Name, T& Value, const typename TIdentity<T>::Type& Default)
+	UE_FORCEINLINE_HINT TOptionalNamedAttribute<T> MakeOptionalNamedAttribute(FArchiveFieldName Name, T& Value, const typename TIdentity<T>::Type& Default)
 	{
 		return TOptionalNamedAttribute<T>{ Name, Value, Default };
 	}

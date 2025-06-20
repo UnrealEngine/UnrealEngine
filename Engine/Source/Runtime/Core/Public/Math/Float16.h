@@ -120,18 +120,18 @@ template<> struct TCanBulkSerialize<FFloat16> { enum { Value = true }; };
 
 DECLARE_INTRINSIC_TYPE_LAYOUT(FFloat16);
 
-FORCEINLINE FFloat16::FFloat16()
+UE_FORCEINLINE_HINT FFloat16::FFloat16()
 	:	Encoded(0)
 { }
 
 
-FORCEINLINE FFloat16::FFloat16(const FFloat16& FP16Value)
+UE_FORCEINLINE_HINT FFloat16::FFloat16(const FFloat16& FP16Value)
 {
 	Encoded = FP16Value.Encoded;
 }
 
 
-FORCEINLINE FFloat16::FFloat16(float FP32Value)
+UE_FORCEINLINE_HINT FFloat16::FFloat16(float FP32Value)
 {
 	Set(FP32Value);
 }	
@@ -151,14 +151,14 @@ inline FFloat16& FFloat16::operator=(const FFloat16& FP16Value)
 }
 
 
-FORCEINLINE FFloat16::operator float() const
+UE_FORCEINLINE_HINT FFloat16::operator float() const
 {
 	return GetFloat();
 }
 
 
 // NOTE: Set() on values out of F16 max range store them as +-Inf
-FORCEINLINE void FFloat16::Set(float FP32Value)
+UE_FORCEINLINE_HINT void FFloat16::Set(float FP32Value)
 {
 	// FPlatformMath::StoreHalf follows RTNE (round-to-nearest-even) rounding default convention
 	FPlatformMath::StoreHalf(&Encoded, FP32Value);
@@ -166,7 +166,7 @@ FORCEINLINE void FFloat16::Set(float FP32Value)
 
 
 
-FORCEINLINE float FFloat16::GetFloat() const
+UE_FORCEINLINE_HINT float FFloat16::GetFloat() const
 {
 	return FPlatformMath::LoadHalf(&Encoded);
 }

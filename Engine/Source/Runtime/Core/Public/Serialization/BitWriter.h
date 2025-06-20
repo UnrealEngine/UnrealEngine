@@ -110,7 +110,7 @@ public:
 	/**
 	 * Returns the number of bytes written.
 	 */
-	FORCEINLINE int64 GetNumBytes(void) const
+	UE_FORCEINLINE_HINT int64 GetNumBytes(void) const
 	{
 		return (Num+7)>>3;
 	}
@@ -118,7 +118,7 @@ public:
 	/**
 	 * Returns the number of bits written.
 	 */
-	FORCEINLINE int64 GetNumBits(void) const
+	UE_FORCEINLINE_HINT int64 GetNumBits(void) const
 	{
 		return Num;
 	}
@@ -126,7 +126,7 @@ public:
 	/**
 	 * Returns the number of bits the buffer supports.
 	 */
-	FORCEINLINE int64 GetMaxBits(void) const
+	UE_FORCEINLINE_HINT int64 GetMaxBits(void) const
 	{
 		return Max;
 	}
@@ -141,7 +141,7 @@ public:
 	/**
 	 * Sets whether or not this writer intentionally allows overflows (to avoid logspam)
 	 */
-	FORCEINLINE void SetAllowOverflow(bool bInAllow)
+	UE_FORCEINLINE_HINT void SetAllowOverflow(bool bInAllow)
 	{
 		bAllowOverflow = bInAllow;
 	}
@@ -173,7 +173,7 @@ public:
 		return true;
 	}
 
-	FORCEINLINE void SetAllowResize(bool NewResize)
+	UE_FORCEINLINE_HINT void SetAllowResize(bool NewResize)
 	{
 		bAllowResize = NewResize;
 	}
@@ -183,7 +183,7 @@ public:
 	 */
 	CORE_API void Reset() override;
 
-	FORCEINLINE void WriteAlign()
+	UE_FORCEINLINE_HINT void WriteAlign()
 	{
 		Num = ( Num + 7 ) & ( ~0x07 );
 	}
@@ -219,7 +219,7 @@ public:
 		Init(Writer);
 	}
 
-	FORCEINLINE_DEBUGGABLE int64 GetNumBits() const
+	UE_FORCEINLINE_HINT int64 GetNumBits() const
 	{
 		return Num;
 	}
@@ -240,7 +240,7 @@ public:
 	CORE_API void Copy( FBitWriter& Writer, TArray<uint8> &Buffer );
 
 	/** Pops the BitWriter back to the start but doesn't clear what was written. */
-	FORCEINLINE_DEBUGGABLE void PopWithoutClear( FBitWriter& Writer )
+	UE_FORCEINLINE_HINT void PopWithoutClear( FBitWriter& Writer )
 	{
 		Writer.Num = Num;
 	}

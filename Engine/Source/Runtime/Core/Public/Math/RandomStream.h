@@ -173,7 +173,7 @@ public:
 	 *
 	 * @return Random number.
 	 */
-	FORCEINLINE float FRand() const
+	UE_FORCEINLINE_HINT float FRand() const
 	{
 		return GetFraction();
 	}
@@ -183,7 +183,7 @@ public:
 	 *
 	 * @return A random number in [0..A)
 	 */
-	FORCEINLINE int32 RandHelper( int32 A ) const
+	UE_FORCEINLINE_HINT int32 RandHelper( int32 A ) const
 	{
 		// GetFraction guarantees a result in the [0,1) range.
 		return ((A > 0) ? FMath::TruncToInt(GetFraction() * float(A)) : 0);
@@ -206,7 +206,7 @@ public:
 	 *
 	 * @return A random number >= Min and <= Max
 	 */
-	FORCEINLINE FVector::FReal FRandRange( FVector::FReal InMin, FVector::FReal InMax ) const
+	UE_FORCEINLINE_HINT FVector::FReal FRandRange( FVector::FReal InMin, FVector::FReal InMax ) const
 	{
 		return InMin + (InMax - InMin) * FRand();
 	}
@@ -216,7 +216,7 @@ public:
 	 *
 	 * @return Random unit vector.
 	 */
-	FORCEINLINE FVector VRand() const
+	UE_FORCEINLINE_HINT FVector VRand() const
 	{
 		return GetUnitVector();
 	}

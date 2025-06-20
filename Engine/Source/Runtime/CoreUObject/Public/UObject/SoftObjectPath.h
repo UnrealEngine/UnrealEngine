@@ -237,21 +237,21 @@ public:
 
 	/** Returns the sub path, which is often empty */
 	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::GetSubPathString has been deprecated - please use GetSubPathUtf8String() instead.")
-	[[nodiscard]] FORCEINLINE FString GetSubPathString() const
+	[[nodiscard]] UE_FORCEINLINE_HINT FString GetSubPathString() const
 	{
 		return FString(SubPathString);
 	}
-	[[nodiscard]] FORCEINLINE const FUtf8String& GetSubPathUtf8String() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const FUtf8String& GetSubPathUtf8String() const
 	{
 		return SubPathString;
 	}
 
 	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromAssetPathAndSubpath with a wide string subpath has been deprecated - please use a UTF8 subpath instead.")
-	FORCEINLINE void SetSubPathString(TStringOverload<FWideString> InSubPathString)
+	UE_FORCEINLINE_HINT void SetSubPathString(TStringOverload<FWideString> InSubPathString)
 	{
 		SubPathString = FUtf8String(InSubPathString.MoveTemp());
 	}
-	FORCEINLINE void SetSubPathString(TStringOverload<FUtf8String> InSubPathString)
+	UE_FORCEINLINE_HINT void SetSubPathString(TStringOverload<FUtf8String> InSubPathString)
 	{
 		SubPathString = InSubPathString.MoveTemp();
 	}
@@ -340,25 +340,25 @@ public:
 	}
 	
 	/** Check if this could possibly refer to a real object, or was initialized to null */
-	[[nodiscard]] FORCEINLINE bool IsValid() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return AssetPath.IsValid();
 	}
 
 	/** Checks to see if this is initialized to null */
-	[[nodiscard]] FORCEINLINE bool IsNull() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsNull() const
 	{
 		return AssetPath.IsNull();
 	}
 
 	/** Check if this represents an asset, meaning it is not null but does not have a sub path */
-	[[nodiscard]] FORCEINLINE bool IsAsset() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsAsset() const
 	{
 		return !AssetPath.IsNull() && SubPathString.IsEmpty();
 	}
 
 	/** Check if this represents a sub object, meaning it has a sub path */
-	[[nodiscard]] FORCEINLINE bool IsSubobject() const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsSubobject() const
 	{
 		return !AssetPath.IsNull() && !SubPathString.IsEmpty();
 	}
@@ -438,12 +438,12 @@ public:
 	}
 
 	[[nodiscard]] static COREUOBJECT_API FSoftObjectPath GetOrCreateIDForObject(FObjectPtr Object);
-	[[nodiscard]] static FORCEINLINE FSoftObjectPath GetOrCreateIDForObject(const UObject* Object)
+	[[nodiscard]] static UE_FORCEINLINE_HINT FSoftObjectPath GetOrCreateIDForObject(const UObject* Object)
 	{
 		return GetOrCreateIDForObject(FObjectPtr(const_cast<UObject*>(Object)));
 	}
 	template <typename T>
-	[[nodiscard]] static FORCEINLINE FSoftObjectPath GetOrCreateIDForObject(TObjectPtr<T> Object)
+	[[nodiscard]] static UE_FORCEINLINE_HINT FSoftObjectPath GetOrCreateIDForObject(TObjectPtr<T> Object)
 	{
 		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
 		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>

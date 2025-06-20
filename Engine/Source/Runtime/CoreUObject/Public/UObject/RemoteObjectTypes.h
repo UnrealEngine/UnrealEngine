@@ -116,7 +116,7 @@ struct FRemoteServerId
 		return (Id == (uint32)ERemoteServerIdConstants::Local) || (*this == GlobalServerId);
 	}
 
-	static FORCEINLINE FRemoteServerId GetLocalServerId()
+	static UE_FORCEINLINE_HINT FRemoteServerId GetLocalServerId()
 	{
 		return FRemoteServerId(ERemoteServerIdConstants::Local);
 	}
@@ -132,7 +132,7 @@ struct FRemoteServerId
 	COREUOBJECT_API bool Serialize(FArchive& Ar);
 	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
-	FORCEINLINE uint32 GetTypeHash() const
+	UE_FORCEINLINE_HINT uint32 GetTypeHash() const
 	{
 		return ::GetTypeHash(GetLocalized().Id);
 	}
@@ -254,58 +254,58 @@ public:
 
 	explicit COREUOBJECT_API FRemoteObjectId(const UObjectBase* InObject);
 
-	FORCEINLINE uint32 GetTypeHash() const
+	UE_FORCEINLINE_HINT uint32 GetTypeHash() const
 	{
 		return ::GetTypeHash(GetLocalized().Id);
 	}
 
-	FORCEINLINE bool operator==(const FRemoteObjectId& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const FRemoteObjectId& Other) const
 	{
 		// Don't compare against the Reserved bit
 		return Compare(Other) == 0;
 	}
-	FORCEINLINE bool operator!=(const FRemoteObjectId& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const FRemoteObjectId& Other) const
 	{
 		// Don't compare against the Reserved bit
 		return Compare(Other) != 0;
 	}
-	FORCEINLINE bool operator<(const FRemoteObjectId& Other) const
+	UE_FORCEINLINE_HINT bool operator<(const FRemoteObjectId& Other) const
 	{
 		return Compare(Other) < 0;
 	}
-	FORCEINLINE bool operator<=(const FRemoteObjectId& Other) const
+	UE_FORCEINLINE_HINT bool operator<=(const FRemoteObjectId& Other) const
 	{
 		return Compare(Other) <= 0;
 	}
-	FORCEINLINE bool operator>(const FRemoteObjectId& Other) const
+	UE_FORCEINLINE_HINT bool operator>(const FRemoteObjectId& Other) const
 	{
 		return Compare(Other) > 0;
 	}
-	FORCEINLINE bool operator>=(const FRemoteObjectId& Other) const
+	UE_FORCEINLINE_HINT bool operator>=(const FRemoteObjectId& Other) const
 	{
 		return Compare(Other) >= 0;
 	}
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return *this != FRemoteObjectId();
 	}
 
-	FORCEINLINE uint64 GetIdNumber() const
+	UE_FORCEINLINE_HINT uint64 GetIdNumber() const
 	{
 		return GetGlobalized().Id;
 	}
 	
-	FORCEINLINE FRemoteServerId GetServerId() const
+	UE_FORCEINLINE_HINT FRemoteServerId GetServerId() const
 	{
 		return FRemoteServerId(ServerId, ERemoteServerIdConstants::Invalid);
 	}
 
-	FORCEINLINE bool IsAsset() const
+	UE_FORCEINLINE_HINT bool IsAsset() const
 	{
 		return GetServerId().IsAsset();
 	}
 
-	FORCEINLINE bool IsLocal() const
+	UE_FORCEINLINE_HINT bool IsLocal() const
 	{
 		return GetServerId().IsLocal();
 	}
@@ -324,12 +324,12 @@ public:
 	friend class FNetGUIDCache;	
 };
 
-FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
 {
 	return ObjectId.GetTypeHash();
 }
 
-FORCEINLINE uint32 GetTypeHash(const FRemoteServerId& ServerId)
+UE_FORCEINLINE_HINT uint32 GetTypeHash(const FRemoteServerId& ServerId)
 {
 	return ServerId.GetTypeHash();
 }

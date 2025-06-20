@@ -300,13 +300,13 @@ public:
 	}
 #if WITH_EDITORONLY_DATA
 	/** Returns true if the stack of currently serialized properties contains an editor-only property */
-	virtual FORCEINLINE bool IsEditorOnlyPropertyOnTheStack() const override
+	virtual UE_FORCEINLINE_HINT bool IsEditorOnlyPropertyOnTheStack() const override
 	{
 		return InnerArchive.IsEditorOnlyPropertyOnTheStack();
 	}
 #endif
 
-	virtual FORCEINLINE bool IsProxyOf(FArchive* InOther) const override
+	virtual UE_FORCEINLINE_HINT bool IsProxyOf(FArchive* InOther) const override
 	{
 		return InOther == this || InOther == &InnerArchive || InnerArchive.IsProxyOf(InOther);
 	}

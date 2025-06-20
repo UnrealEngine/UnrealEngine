@@ -26,7 +26,7 @@ public:
 	/**
 	 * Hack that can be used under extraordinary circumstances
 	 */
-	FORCEINLINE TNonNullPtr(EDefaultConstructNonNullPtr)
+	UE_FORCEINLINE_HINT TNonNullPtr(EDefaultConstructNonNullPtr)
 		: Object(nullptr)
 	{	
 	}
@@ -34,7 +34,7 @@ public:
 	/**
 	 * nullptr constructor - not allowed.
 	 */
-	FORCEINLINE TNonNullPtr(TYPE_OF_NULLPTR)
+	UE_FORCEINLINE_HINT TNonNullPtr(TYPE_OF_NULLPTR)
 	{
 		// Essentially static_assert(false), but this way prevents GCC/Clang from crying wolf by merely inspecting the function body
 		static_assert(sizeof(ObjectType) == 0, "Tried to initialize TNonNullPtr with a null pointer!");
@@ -57,7 +57,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(std::is_convertible_v<OtherObjectType, ObjectType*>)
 	>
-	FORCEINLINE TNonNullPtr(TNotNull<OtherObjectType> InObject)
+	UE_FORCEINLINE_HINT TNonNullPtr(TNotNull<OtherObjectType> InObject)
 		: Object(InObject)
 	{
 	}
@@ -70,7 +70,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(std::is_convertible_v<OtherObjectType*, ObjectType*>)
 	>
-	FORCEINLINE TNonNullPtr(const TNonNullPtr<OtherObjectType>& Other)
+	UE_FORCEINLINE_HINT TNonNullPtr(const TNonNullPtr<OtherObjectType>& Other)
 		: Object(Other.Get())
 	{
 	}
@@ -126,12 +126,12 @@ public:
 	/**
 	 * Comparison, will also handle default constructed state
 	 */
-	FORCEINLINE bool operator==(const TNonNullPtr& Other) const
+	UE_FORCEINLINE_HINT bool operator==(const TNonNullPtr& Other) const
 	{
 		return Object == Other.Object;
 	}
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	FORCEINLINE bool operator!=(const TNonNullPtr& Other) const
+	UE_FORCEINLINE_HINT bool operator!=(const TNonNullPtr& Other) const
 	{
 		return Object != Other.Object;
 	}
@@ -144,7 +144,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(UE_REQUIRES_EXPR(std::declval<ObjectType*>() == std::declval<OtherObjectType*>()))
 	>
-	FORCEINLINE bool operator==(OtherObjectType* Other) const
+	UE_FORCEINLINE_HINT bool operator==(OtherObjectType* Other) const
 	{
 		return Object == Other;
 	}
@@ -152,7 +152,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(UE_REQUIRES_EXPR(std::declval<OtherObjectType*>() == std::declval<ObjectType*>()))
 	>
-	FORCEINLINE friend bool operator==(OtherObjectType* Lhs, const TNonNullPtr& Rhs)
+	UE_FORCEINLINE_HINT friend bool operator==(OtherObjectType* Lhs, const TNonNullPtr& Rhs)
 	{
 		return Lhs == Rhs.Object;
 	}
@@ -161,7 +161,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(UE_REQUIRES_EXPR(std::declval<ObjectType*>() == std::declval<OtherObjectType*>()))
 	>
-	FORCEINLINE bool operator!=(OtherObjectType* Other) const
+	UE_FORCEINLINE_HINT bool operator!=(OtherObjectType* Other) const
 	{
 		return Object != Other;
 	}
@@ -169,7 +169,7 @@ public:
 		typename OtherObjectType
 		UE_REQUIRES(UE_REQUIRES_EXPR(std::declval<OtherObjectType*>() == std::declval<ObjectType*>()))
 	>
-	FORCEINLINE friend bool operator!=(OtherObjectType* Lhs, const TNonNullPtr& Rhs)
+	UE_FORCEINLINE_HINT friend bool operator!=(OtherObjectType* Lhs, const TNonNullPtr& Rhs)
 	{
 		return Lhs != Rhs.Object;
 	}
@@ -216,7 +216,7 @@ public:
 	 * should always be valid but might be in the EDefaultConstructNonNullPtr state 
 	 * during initialization.
 	 */
-	FORCEINLINE bool IsInitialized() const
+	UE_FORCEINLINE_HINT bool IsInitialized() const
 	{
 		return Object != nullptr;
 	}
@@ -231,11 +231,11 @@ public:
 	////////////////////////////////////////////////////
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TNonNullPtr;
-	FORCEINLINE explicit TNonNullPtr(FIntrusiveUnsetOptionalState)
+	UE_FORCEINLINE_HINT explicit TNonNullPtr(FIntrusiveUnsetOptionalState)
 		: Object(nullptr)
 	{
 	}
-	FORCEINLINE bool operator==(FIntrusiveUnsetOptionalState) const
+	UE_FORCEINLINE_HINT bool operator==(FIntrusiveUnsetOptionalState) const
 	{
 		return Object == nullptr;
 	}
@@ -244,7 +244,7 @@ public:
 	//////////////////////////////////////////////////
 
 private:
-	friend FORCEINLINE uint32 GetTypeHash(const TNonNullPtr& InPtr)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const TNonNullPtr& InPtr)
 	{
 		return PointerHash(InPtr.Object);
 	}

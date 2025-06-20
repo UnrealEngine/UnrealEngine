@@ -17,7 +17,7 @@ namespace TextKeyUtil
 {
 	/** Utility to produce a hash for a UTF-16 string (as used by FTextKey) */
 	CORE_API uint32 HashString(const FTCHARToUTF16& InStr);
-	FORCEINLINE uint32 HashString(const FTCHARToUTF16& InStr, const uint32 InBaseHash)
+	UE_FORCEINLINE_HINT uint32 HashString(const FTCHARToUTF16& InStr, const uint32 InBaseHash)
 	{
 		return HashCombine(HashString(InStr), InBaseHash);
 	}
@@ -47,21 +47,21 @@ namespace TextKeyUtil
 	}
 
 	/** Utility to produce a hash for a string (as used by FTextKey) */
-	FORCEINLINE uint32 HashString(const FString& InStr)
+	UE_FORCEINLINE_HINT uint32 HashString(const FString& InStr)
 	{
 		return HashString(*InStr, InStr.Len());
 	}
-	FORCEINLINE uint32 HashString(const FString& InStr, const uint32 InBaseHash)
+	UE_FORCEINLINE_HINT uint32 HashString(const FString& InStr, const uint32 InBaseHash)
 	{
 		return HashString(*InStr, InStr.Len(), InBaseHash);
 	}
 
 	/** Utility to produce a hash for a string (as used by FTextKey) */
-	FORCEINLINE uint32 HashString(FStringView InStr)
+	UE_FORCEINLINE_HINT uint32 HashString(FStringView InStr)
 	{
 		return HashString(InStr.GetData(), InStr.Len());
 	}
-	FORCEINLINE uint32 HashString(FStringView InStr, const uint32 InBaseHash)
+	UE_FORCEINLINE_HINT uint32 HashString(FStringView InStr, const uint32 InBaseHash)
 	{
 		return HashString(InStr.GetData(), InStr.Len(), InBaseHash);
 	}
@@ -91,13 +91,13 @@ public:
 	CORE_API void AppendString(FStringBuilderBase& Out) const;
 
 	/** Compare for equality */
-	friend FORCEINLINE bool operator==(const FTextKey& A, const FTextKey& B)
+	friend UE_FORCEINLINE_HINT bool operator==(const FTextKey& A, const FTextKey& B)
 	{
 		return A.Index == B.Index;
 	}
 
 	/** Compare for inequality */
-	friend FORCEINLINE bool operator!=(const FTextKey& A, const FTextKey& B)
+	friend UE_FORCEINLINE_HINT bool operator!=(const FTextKey& A, const FTextKey& B)
 	{
 		return A.Index != B.Index;
 	}
@@ -124,7 +124,7 @@ public:
 	CORE_API void SerializeDiscardHash(FStructuredArchiveSlot Slot);
 
 	/** Is this text key empty? */
-	FORCEINLINE bool IsEmpty() const
+	UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return Index == INDEX_NONE;
 	}
@@ -171,31 +171,31 @@ public:
 	}
 
 	/** Get the namespace component of this text identity */
-	FORCEINLINE FTextKey GetNamespace() const
+	UE_FORCEINLINE_HINT FTextKey GetNamespace() const
 	{
 		return Namespace;
 	}
 
 	/** Get the key component of this text identity */
-	FORCEINLINE FTextKey GetKey() const
+	UE_FORCEINLINE_HINT FTextKey GetKey() const
 	{
 		return Key;
 	}
 
 	/** Compare for equality */
-	friend FORCEINLINE bool operator==(const FTextId& A, const FTextId& B)
+	friend UE_FORCEINLINE_HINT bool operator==(const FTextId& A, const FTextId& B)
 	{
 		return A.Namespace == B.Namespace && A.Key == B.Key;
 	}
 
 	/** Compare for inequality */
-	friend FORCEINLINE bool operator!=(const FTextId& A, const FTextId& B)
+	friend UE_FORCEINLINE_HINT bool operator!=(const FTextId& A, const FTextId& B)
 	{
 		return A.Namespace != B.Namespace || A.Key != B.Key;
 	}
 
 	/** Get the hash of this text identity */
-	friend FORCEINLINE uint32 GetTypeHash(const FTextId& A)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const FTextId& A)
 	{
 		return HashCombine(GetTypeHash(A.Namespace), GetTypeHash(A.Key));
 	}
@@ -249,7 +249,7 @@ public:
 	}
 
 	/** Is this text identity empty? */
-	FORCEINLINE bool IsEmpty() const
+	UE_FORCEINLINE_HINT bool IsEmpty() const
 	{
 		return Namespace.IsEmpty() && Key.IsEmpty();
 	}

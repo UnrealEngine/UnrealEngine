@@ -48,7 +48,7 @@ struct FAndroidMisc : public FGenericPlatformMisc
 	static CORE_API void SetCellularPreference(int32 Value);
 	static CORE_API int32 GetCellularPreference();
     
-	FORCEINLINE static int32 GetMaxPathLength()
+	UE_FORCEINLINE_HINT static int32 GetMaxPathLength()
 	{
 		return ANDROID_MAX_PATH;
 	}
@@ -243,7 +243,7 @@ public:
 	static CORE_API bool IsDebuggerPresent();
 #endif
 
-	FORCEINLINE static void MemoryBarrier()
+	UE_FORCEINLINE_HINT static void MemoryBarrier()
 	{
 		__sync_synchronize();
 	}

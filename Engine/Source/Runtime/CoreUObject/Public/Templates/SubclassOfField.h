@@ -40,7 +40,7 @@ public:
 	~TSubclassOfField() = default;
 
 	/** Constructor that takes a FFieldClass*. */
-	[[nodiscard]] FORCEINLINE TSubclassOfField(FFieldClass* From)
+	[[nodiscard]] UE_FORCEINLINE_HINT TSubclassOfField(FFieldClass* From)
 		: Class(From)
 	{
 	}
@@ -53,7 +53,7 @@ public:
 			std::is_convertible_v<U, FFieldClass*>
 		)
 	>
-	[[nodiscard]] FORCEINLINE TSubclassOfField(U&& From)
+	[[nodiscard]] UE_FORCEINLINE_HINT TSubclassOfField(U&& From)
 		: Class(From)
 	{
 	}
@@ -63,7 +63,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	[[nodiscard]] FORCEINLINE TSubclassOfField(const TSubclassOfField<OtherT>& Other)
+	[[nodiscard]] UE_FORCEINLINE_HINT TSubclassOfField(const TSubclassOfField<OtherT>& Other)
 		: Class(Other.Class)
 	{
 	}
@@ -111,19 +111,19 @@ public:
 	}
 
 	/** Dereference back into a FFieldClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE FFieldClass* Get() const
+	[[nodiscard]] UE_FORCEINLINE_HINT FFieldClass* Get() const
 	{
 		return **this;
 	}
 
 	/** Dereference back into a FFieldClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE FFieldClass* operator->() const
+	[[nodiscard]] UE_FORCEINLINE_HINT FFieldClass* operator->() const
 	{
 		return **this;
 	}
 
 	/** Implicit conversion to FFieldClass*, does runtime type checking. */
-	[[nodiscard]] FORCEINLINE operator FFieldClass*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT operator FFieldClass*() const
 	{
 		return **this;
 	}
@@ -144,7 +144,7 @@ public:
 		return (T*)Result;
 	}
 
-	FORCEINLINE void Serialize(FArchive& Ar)
+	UE_FORCEINLINE_HINT void Serialize(FArchive& Ar)
 	{
 		Ar << Class;
 	}

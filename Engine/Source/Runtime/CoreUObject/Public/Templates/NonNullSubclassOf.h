@@ -21,7 +21,7 @@ class TNonNullSubclassOf : public TSubclassOf<T>
 
 public:
 	/** Default Constructor, defaults to null */
-	[[nodiscard]] FORCEINLINE TNonNullSubclassOf(EDefaultConstructNonNullSubclassOf)
+	[[nodiscard]] UE_FORCEINLINE_HINT TNonNullSubclassOf(EDefaultConstructNonNullSubclassOf)
 		: Super(nullptr)
 	{
 	}
@@ -41,7 +41,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	[[nodiscard]] FORCEINLINE TNonNullSubclassOf(const TSubclassOf<U>& From)
+	[[nodiscard]] UE_FORCEINLINE_HINT TNonNullSubclassOf(const TSubclassOf<U>& From)
 		: Super(From)
 	{
 	}
@@ -73,12 +73,12 @@ public:
 	///////////////////////////////////////////////////////////
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TNonNullSubclassOf;
-	[[nodiscard]] FORCEINLINE explicit TNonNullSubclassOf(FIntrusiveUnsetOptionalState)
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit TNonNullSubclassOf(FIntrusiveUnsetOptionalState)
 		: Super(nullptr)
 	{
 	}
 	
-	[[nodiscard]] FORCEINLINE bool operator==(FIntrusiveUnsetOptionalState) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(FIntrusiveUnsetOptionalState) const
 	{
 		return Super::Get() == nullptr;
 	}

@@ -22,7 +22,7 @@ namespace UE::RemoteObject
 	* Returns a unique id associated with this (server) process
 	*/
 	UE_DEPRECATED(5.6, "Use FRemoteServerId::GetLocalServerId() instead.")
-	FORCEINLINE FRemoteServerId GetGlobalServerId()
+	UE_FORCEINLINE_HINT FRemoteServerId GetGlobalServerId()
 	{
 		return FRemoteServerId::GetLocalServerId();
 	}
@@ -82,7 +82,7 @@ namespace UE::RemoteObject::Handle
 		}
 	};
 
-	FORCEINLINE uint32 GetTypeHash(const FPhysicsIslandId& Key)
+	UE_FORCEINLINE_HINT uint32 GetTypeHash(const FPhysicsIslandId& Key)
 	{
 		// Combine hashes of the members
 		return HashCombine(::GetTypeHash(Key.PhysicsServerId.GetIdNumber()), ::GetTypeHash(Key.PhysicsLocalIslandId));

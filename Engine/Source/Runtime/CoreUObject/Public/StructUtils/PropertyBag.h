@@ -144,12 +144,12 @@ struct FPropertyBagContainerTypes
 
 	UE_API bool operator == (const FPropertyBagContainerTypes& Other) const;
 
-	FORCEINLINE bool operator !=(const FPropertyBagContainerTypes& Other) const
+	UE_FORCEINLINE_HINT bool operator !=(const FPropertyBagContainerTypes& Other) const
 	{
 		return !(Other == *this);
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FPropertyBagContainerTypes& PropertyBagContainerTypes)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const FPropertyBagContainerTypes& PropertyBagContainerTypes)
 	{
 		return GetArrayHash(PropertyBagContainerTypes.Types.GetData(), PropertyBagContainerTypes.NumContainers);
 	}
@@ -222,7 +222,7 @@ struct FPropertyBagPropertyDescMetaData
 		return Ar;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const FPropertyBagPropertyDescMetaData& PropertyDescMetaData)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const FPropertyBagPropertyDescMetaData& PropertyDescMetaData)
 	{
 		return HashCombine(GetTypeHash(PropertyDescMetaData.Key), GetTypeHash(PropertyDescMetaData.Value));
 	}
@@ -237,7 +237,7 @@ struct FPropertyBagPropertyDescMetaData
 		return Hash;
 	}
 
-	friend FORCEINLINE uint32 GetTypeHash(const TArray<FPropertyBagPropertyDescMetaData>& MetaData)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const TArray<FPropertyBagPropertyDescMetaData>& MetaData)
 	{
 		return GetTypeHash(TArrayView<const FPropertyBagPropertyDescMetaData>(MetaData.GetData(), MetaData.Num()));
 	}
@@ -1213,7 +1213,7 @@ public:
 	}
 
 	/** Returns number of elements in set. */
-	FORCEINLINE int32 Num() const
+	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return FScriptSetHelper::Num();
 	}

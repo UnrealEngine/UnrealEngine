@@ -193,7 +193,7 @@ public:
 	 * @param ComponentIndex The index of the component.
 	 * @return Reference to the desired component.
 	 */
-	[[nodiscard]] FORCEINLINE T& operator[](int32 ComponentIndex);
+	[[nodiscard]] UE_FORCEINLINE_HINT T& operator[](int32 ComponentIndex);
 
 	/**
 	 * Access a specific component of the vector.
@@ -201,7 +201,7 @@ public:
 	 * @param ComponentIndex The index of the component.
 	 * @return Copy of the desired component.
 	 */
-	[[nodiscard]] FORCEINLINE T operator[](int32 ComponentIndex) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T operator[](int32 ComponentIndex) const;
 
 	// Unary operators.
 
@@ -210,7 +210,7 @@ public:
 	 *
 	 * @return A negated copy of the vector.
 	 */
-	[[nodiscard]] FORCEINLINE TVector4<T> operator-() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector4<T> operator-() const;
 
 	/**
 	 * Gets the result of adding a vector to this.
@@ -218,7 +218,7 @@ public:
 	 * @param V The vector to add.
 	 * @return The result of vector addition.
 	 */
-	[[nodiscard]] FORCEINLINE TVector4<T> operator+(const TVector4<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector4<T> operator+(const TVector4<T>& V) const;
 
 	/**
 	 * Adds another vector to this one.
@@ -226,7 +226,7 @@ public:
 	 * @param V The other vector to add.
 	 * @return Copy of the vector after addition.
 	 */
-	FORCEINLINE TVector4<T> operator+=(const TVector4<T>& V);
+	inline TVector4<T> operator+=(const TVector4<T>& V);
 
 	/**
 	 * Gets the result of subtracting a vector from this.
@@ -234,7 +234,7 @@ public:
 	 * @param V The vector to subtract.
 	 * @return The result of vector subtraction.
 	 */
-	[[nodiscard]] FORCEINLINE TVector4<T> operator-(const TVector4<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector4<T> operator-(const TVector4<T>& V) const;
 
 	/**
 	 * Subtracts another vector to this one.
@@ -242,7 +242,7 @@ public:
 	 * @param V The other vector to subtract.
 	 * @return Copy of the vector after subtraction.
 	 */
-	FORCEINLINE TVector4<T> operator-=(const TVector4<T>& V);
+	inline TVector4<T> operator-=(const TVector4<T>& V);
 
 	/**
      * Gets the result of adding to each component of the vector.
@@ -251,7 +251,7 @@ public:
      * @return The result of addition.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TVector4<T> operator+(FArg Bias) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector4<T> operator+(FArg Bias) const
 	{
 		return TVector4<T>(X + (T)Bias, Y + (T)Bias, Z + (T)Bias, W + (T)Bias);
 	}
@@ -263,7 +263,7 @@ public:
      * @return The result of subtraction.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TVector4<T> operator-(FArg Bias) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector4<T> operator-(FArg Bias) const
 	{
 		return TVector4<T>(X - (T)Bias, Y - (T)Bias, Z - (T)Bias, W - (T)Bias);
 	}
@@ -275,7 +275,7 @@ public:
 	 * @return The result of vector scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	[[nodiscard]] FORCEINLINE TVector4<T> operator*(FArg Scale) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector4<T> operator*(FArg Scale) const
 	{
 		return TVector4(X * Scale, Y * Scale, Z * Scale, W * Scale);
 	}
@@ -445,14 +445,14 @@ public:
 	 * @param Tolerance Minimum squared length of vector for normalization.
 	 * @return A normalized copy of the vector or a zero vector.
 	 */
-	[[nodiscard]] FORCEINLINE TVector4 GetSafeNormal(T Tolerance = UE_SMALL_NUMBER) const;
+	[[nodiscard]] inline TVector4 GetSafeNormal(T Tolerance = UE_SMALL_NUMBER) const;
 
 	/**
 	 * Calculates normalized version of vector without checking if it is non-zero.
 	 *
 	 * @return Normalized version of vector.
 	 */
-	[[nodiscard]] FORCEINLINE TVector4 GetUnsafeNormal3() const;
+	[[nodiscard]] inline TVector4 GetUnsafeNormal3() const;
 
 	/**
 	 * Return the FRotator orientation corresponding to the direction in which the vector points.
@@ -474,7 +474,7 @@ public:
 	 * @return FRotator from the Vector's direction.
 	 * @see ToOrientationRotator()
 	 */
-	[[nodiscard]] FORCEINLINE TRotator<T> Rotation() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TRotator<T> Rotation() const
 	{
 		return ToOrientationRotator();
 	}
@@ -487,7 +487,7 @@ public:
 	 * @param InZ New Z Coordinate.
 	 * @param InW New W Coordinate.
 	 */
-	FORCEINLINE void Set(T InX, T InY, T InZ, T InW);
+	inline void Set(T InX, T InY, T InZ, T InW);
 
 	/** Gets the component-wise min of two vectors. */
 	[[nodiscard]] TVector4<T> ComponentMin(const TVector4<T>& Other) const;
@@ -552,7 +552,7 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN() { }
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() { }
 #endif
 
 private:
@@ -597,7 +597,7 @@ public:
 	 *
 	 * @return The hash value from the components
 	 */
-	FORCEINLINE friend uint32 GetTypeHash(const UE::Math::TVector4<T>& Vector)
+	UE_FORCEINLINE_HINT friend uint32 GetTypeHash(const UE::Math::TVector4<T>& Vector)
 	{
 		return FCrc::MemCrc_DEPRECATED(&Vector, sizeof(Vector));
 	}
@@ -669,7 +669,7 @@ inline TVector4<T>::TVector4(EForceInit)
 
 
 template<typename T>
-FORCEINLINE TVector4<T>::TVector4(ENoInit)
+UE_FORCEINLINE_HINT TVector4<T>::TVector4(ENoInit)
 {
 }
 
@@ -686,7 +686,7 @@ inline TVector4<T>::TVector4(TVector2<T> InXY, TVector2<T> InZW)
 
 template<typename T>
 template<typename IntType>
-FORCEINLINE TVector4<T>::TVector4(const TIntVector4<IntType>& InVector)
+UE_FORCEINLINE_HINT TVector4<T>::TVector4(const TIntVector4<IntType>& InVector)
 	: X((T)InVector.X)
 	, Y((T)InVector.Y)
 	, Z((T)InVector.Z)
@@ -695,14 +695,14 @@ FORCEINLINE TVector4<T>::TVector4(const TIntVector4<IntType>& InVector)
 }
 
 template<typename T>
-FORCEINLINE T& TVector4<T>::operator[](int32 ComponentIndex)
+UE_FORCEINLINE_HINT T& TVector4<T>::operator[](int32 ComponentIndex)
 {
 	return Component(ComponentIndex);
 }
 
 
 template<typename T>
-FORCEINLINE T TVector4<T>::operator[](int32 ComponentIndex) const
+UE_FORCEINLINE_HINT T TVector4<T>::operator[](int32 ComponentIndex) const
 {
 	return Component(ComponentIndex);
 }
@@ -721,14 +721,14 @@ inline void TVector4<T>::Set(T InX, T InY, T InZ, T InW)
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator-() const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::operator-() const
 {
 	return TVector4(-X, -Y, -Z, -W);
 }
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator+(const TVector4<T>& V) const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::operator+(const TVector4<T>& V) const
 {
 	return TVector4(X + V.X, Y + V.Y, Z + V.Z, W + V.W);
 }
@@ -744,7 +744,7 @@ inline TVector4<T> TVector4<T>::operator+=(const TVector4<T>& V)
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator-(const TVector4<T>& V) const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::operator-(const TVector4<T>& V) const
 {
 	return TVector4(X - V.X, Y - V.Y, Z - V.Z, W - V.W);
 }
@@ -760,7 +760,7 @@ inline TVector4<T> TVector4<T>::operator-=(const TVector4<T>& V)
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator*(const TVector4<T>& V) const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::operator*(const TVector4<T>& V) const
 {
 	return TVector4(X * V.X, Y * V.Y, Z * V.Z, W * V.W);
 }
@@ -803,28 +803,28 @@ bool TVector4<T>::IsValidIndex(int32 Index) const
 }
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::operator==(const TVector4<T>& V) const
+UE_FORCEINLINE_HINT bool TVector4<T>::operator==(const TVector4<T>& V) const
 {
 	return ((X == V.X) && (Y == V.Y) && (Z == V.Z) && (W == V.W));
 }
 
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::operator!=(const TVector4<T>& V) const
+UE_FORCEINLINE_HINT bool TVector4<T>::operator!=(const TVector4<T>& V) const
 {
 	return ((X != V.X) || (Y != V.Y) || (Z != V.Z) || (W != V.W));
 }
 
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::Equals(const TVector4<T>& V, T Tolerance) const
+UE_FORCEINLINE_HINT bool TVector4<T>::Equals(const TVector4<T>& V, T Tolerance) const
 {
 	return FMath::Abs(X-V.X) <= Tolerance && FMath::Abs(Y-V.Y) <= Tolerance && FMath::Abs(Z-V.Z) <= Tolerance && FMath::Abs(W-V.W) <= Tolerance;
 }
 
 
 template<typename T>
-FORCEINLINE FString TVector4<T>::ToString() const
+UE_FORCEINLINE_HINT FString TVector4<T>::ToString() const
 {
 	return FString::Printf(TEXT("X=%3.3f Y=%3.3f Z=%3.3f W=%3.3f"), X, Y, Z, W);
 }
@@ -867,45 +867,45 @@ inline TVector4<T> TVector4<T>::GetUnsafeNormal3() const
 }
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::ComponentMin(const TVector4<T>& Other) const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::ComponentMin(const TVector4<T>& Other) const
 {
     return TVector4<T>(FMath::Min(X, Other.X), FMath::Min(Y, Other.Y), FMath::Min(Z, Other.Z), FMath::Min(W, Other.W));
 }
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::ComponentMax(const TVector4<T>& Other) const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::ComponentMax(const TVector4<T>& Other) const
 {
     return TVector4<T>(FMath::Max(X, Other.X), FMath::Max(Y, Other.Y), FMath::Max(Z, Other.Z), FMath::Max(W, Other.W));
 }
 
 template<typename T>
-FORCEINLINE T TVector4<T>::Size3() const
+UE_FORCEINLINE_HINT T TVector4<T>::Size3() const
 {
 	return FMath::Sqrt(X*X + Y*Y + Z*Z);
 }
 
 
 template<typename T>
-FORCEINLINE T TVector4<T>::SizeSquared3() const
+UE_FORCEINLINE_HINT T TVector4<T>::SizeSquared3() const
 {
 	return X*X + Y*Y + Z*Z;
 }
 
 template<typename T>
-FORCEINLINE T TVector4<T>::Size() const
+UE_FORCEINLINE_HINT T TVector4<T>::Size() const
 {
 	return FMath::Sqrt(X*X + Y*Y + Z*Z + W*W);
 }
 
 template<typename T>
-FORCEINLINE T TVector4<T>::SizeSquared() const
+UE_FORCEINLINE_HINT T TVector4<T>::SizeSquared() const
 {
 	return X*X + Y*Y + Z*Z + W*W;
 }
 
 
 template<typename T>
-FORCEINLINE bool TVector4<T>::IsUnit3(T LengthSquaredTolerance) const
+UE_FORCEINLINE_HINT bool TVector4<T>::IsUnit3(T LengthSquaredTolerance) const
 {
 	return FMath::Abs(1.0f - SizeSquared3()) < LengthSquaredTolerance;
 }
@@ -959,7 +959,7 @@ inline TVector4<T> TVector4<T>::operator/=(const TVector4<T>& V)
 
 
 template<typename T>
-FORCEINLINE TVector4<T> TVector4<T>::operator/(const TVector4<T>& V) const
+UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::operator/(const TVector4<T>& V) const
 {
 	return TVector4(X / V.X, Y / V.Y, Z / V.Z, W / V.W);
 }
@@ -1015,7 +1015,7 @@ DECLARE_INTRINSIC_TYPE_LAYOUT(FVector4d);
  */
 
 template<typename T>
-FORCEINLINE T Dot3(const UE::Math::TVector4<T>& V1, const UE::Math::TVector4<T>& V2)
+UE_FORCEINLINE_HINT T Dot3(const UE::Math::TVector4<T>& V1, const UE::Math::TVector4<T>& V2)
 {
 	return V1.X * V2.X + V1.Y * V2.Y + V1.Z * V2.Z;
 }
@@ -1030,13 +1030,13 @@ FORCEINLINE T Dot3(const UE::Math::TVector4<T>& V1, const UE::Math::TVector4<T>&
  */
 
 template<typename T>
-FORCEINLINE T Dot3(const UE::Math::TVector4<T>& V1, const UE::Math::TVector<T>& V2)
+UE_FORCEINLINE_HINT T Dot3(const UE::Math::TVector4<T>& V1, const UE::Math::TVector<T>& V2)
 {
 	return V1.X * V2.X + V1.Y * V2.Y + V1.Z * V2.Z;
 }
 
 template<typename T>
-FORCEINLINE T Dot3(const UE::Math::TVector<T>& V1, const UE::Math::TVector4<T>& V2)
+UE_FORCEINLINE_HINT T Dot3(const UE::Math::TVector<T>& V1, const UE::Math::TVector4<T>& V2)
 {
 	return V1.X * V2.X + V1.Y * V2.Y + V1.Z * V2.Z;
 }
@@ -1049,7 +1049,7 @@ FORCEINLINE T Dot3(const UE::Math::TVector<T>& V1, const UE::Math::TVector4<T>& 
  * @return The 4D Dot Product.
  */
 template<typename T>
-FORCEINLINE T Dot4(const UE::Math::TVector4<T>& V1, const UE::Math::TVector4<T>& V2)
+UE_FORCEINLINE_HINT T Dot4(const UE::Math::TVector4<T>& V1, const UE::Math::TVector4<T>& V2)
 {
 	return V1.X * V2.X + V1.Y * V2.Y + V1.Z * V2.Z + V1.W * V2.W;
 }
@@ -1066,14 +1066,14 @@ namespace Math
 	 * @return The result of scaling.
 	 */
 	template<typename T, typename T2 UE_REQUIRES(std::is_arithmetic_v<T2>)>
-	FORCEINLINE TVector4<T> operator*(T2 Scale, const TVector4<T>& V)
+	UE_FORCEINLINE_HINT TVector4<T> operator*(T2 Scale, const TVector4<T>& V)
 	{
 		return V.operator*(Scale);
 	}
 
 
 	template<typename T>
-	FORCEINLINE TVector4<T> TVector4<T>::Reflect3(const TVector4<T>& Normal) const
+	UE_FORCEINLINE_HINT TVector4<T> TVector4<T>::Reflect3(const TVector4<T>& Normal) const
 	{
 		return T(2.0f) * Dot3(*this, Normal) * Normal - *this;
 	}

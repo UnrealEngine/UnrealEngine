@@ -37,7 +37,7 @@ public:
 	
 private:
 	/** return sign of a number */
-	FORCEINLINE T sgn(T a );
+	inline T sgn(T a );
 };
 
 

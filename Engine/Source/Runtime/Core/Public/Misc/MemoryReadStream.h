@@ -22,7 +22,7 @@ public:
 	CORE_API virtual void CopyTo(void* Buffer, int64 InOffset, int64 InSize);
 	virtual void EnsureReadNonBlocking() {};		// Incur any potential wait such that future Read() or CopyTo() calls are wait and thread switch free.
 
-	FORCEINLINE uint32 AddRef() const { return uint32(NumRefs.Increment()); }
+	UE_FORCEINLINE_HINT uint32 AddRef() const { return uint32(NumRefs.Increment()); }
 
 	inline uint32 Release() const
 	{
@@ -34,7 +34,7 @@ public:
 		return uint32(Refs);
 	}
 
-	FORCEINLINE uint32 GetRefCount() const
+	UE_FORCEINLINE_HINT uint32 GetRefCount() const
 	{
 		return uint32(NumRefs.GetValue());
 	}

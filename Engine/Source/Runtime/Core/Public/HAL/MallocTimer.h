@@ -54,13 +54,13 @@ struct FScopedVirtualMallocTimer
 
 	static CORE_API void UpdateStats();
 #else	//UE_TIME_VIRTUALMALLOC
-	FORCEINLINE FScopedVirtualMallocTimer(int32 InIndex = 0, int32 InPlatformTypeIndex = 0)
+	UE_FORCEINLINE_HINT FScopedVirtualMallocTimer(int32 InIndex = 0, int32 InPlatformTypeIndex = 0)
 	{
 	}
-	FORCEINLINE ~FScopedVirtualMallocTimer()
+	UE_FORCEINLINE_HINT ~FScopedVirtualMallocTimer()
 	{
 	}
-	static FORCEINLINE void UpdateStats()
+	static UE_FORCEINLINE_HINT void UpdateStats()
 	{
 	}
 #endif	//UE_TIME_VIRTUALMALLOC

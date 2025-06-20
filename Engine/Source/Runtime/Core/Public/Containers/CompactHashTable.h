@@ -51,22 +51,22 @@ namespace UE::Core::CompactHashTable::Private
 /* Helpers for interacting with compact hash table memory layouts */
 namespace UE::Core::CompactHashTable
 {
-	[[nodiscard]] FORCEINLINE constexpr uint32 GetTypeSize(uint32 IndexCount)
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr uint32 GetTypeSize(uint32 IndexCount)
 	{
 		return 1 + int(IndexCount > 0xff) + int(IndexCount > 0xffff) * 2;
 	}
 
-	[[nodiscard]] FORCEINLINE constexpr uint32 GetTypeShift(uint32 IndexCount)
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr uint32 GetTypeShift(uint32 IndexCount)
 	{
 		return 0 + int(IndexCount > 0xff) + int(IndexCount > 0xffff);
 	}
 
-	[[nodiscard]] FORCEINLINE constexpr size_t GetMemoryRequiredInBytes(uint32 IndexCount, uint32 HashCount)
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr size_t GetMemoryRequiredInBytes(uint32 IndexCount, uint32 HashCount)
 	{
 		return ((size_t)IndexCount + HashCount) << GetTypeShift(IndexCount);
 	}
 
-	[[nodiscard]] FORCEINLINE constexpr size_t GetMemoryAlignment()
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr size_t GetMemoryAlignment()
 	{
 		return 4; // only support uint32 for now, pick highest alignment so we don't change alignment between allocations
 	}
@@ -234,17 +234,17 @@ public:
 	}
 	TStaticCompactHashTable(ENoInit) {}
 	
-	FORCEINLINE void Reset()
+	UE_FORCEINLINE_HINT void Reset()
 	{
 		FMemory::Memset(HashData, 0xff, sizeof(HashData));
 	}
 
-	[[nodiscard]] FORCEINLINE uint32 GetFirst(uint32 Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT uint32 GetFirst(uint32 Key) const
 	{
 		return UE::Core::CompactHashTable::GetFirst(Key, HashData, HashCount);
 	}
 
-	[[nodiscard]] FORCEINLINE uint32 GetFirstByIndex(uint32 HashIndex) const
+	[[nodiscard]] UE_FORCEINLINE_HINT uint32 GetFirstByIndex(uint32 HashIndex) const
 	{
 		return UE::Core::CompactHashTable::GetFirstByIndex(HashIndex, HashData, HashCount);
 	}
@@ -268,7 +268,7 @@ public:
 		UE::Core::CompactHashTable::Add(CurrentCount, Key, HashData, HashCount, NextIndexData, CurrentCount + 1);
 	}
 
-	FORCEINLINE void Remove(uint32 Index, uint32 Key, uint32 LastIndex, uint32 OptLastKey)
+	UE_FORCEINLINE_HINT void Remove(uint32 Index, uint32 Key, uint32 LastIndex, uint32 OptLastKey)
 	{
 		UE::Core::CompactHashTable::Remove(Index, Key, LastIndex, OptLastKey, HashData, HashCount, NextIndexData, ElementCount);
 	}
@@ -349,7 +349,7 @@ protected:
 class FCompactHashTableView : public FConstCompactHashTableView
 {
 public:
-	FORCEINLINE explicit FCompactHashTableView(uint8* Memory, uint32 InNextIndexCount, uint32 InHashCount, size_t MemorySize)
+	UE_FORCEINLINE_HINT explicit FCompactHashTableView(uint8* Memory, uint32 InNextIndexCount, uint32 InHashCount, size_t MemorySize)
 	: FConstCompactHashTableView(Memory, InNextIndexCount, InHashCount, MemorySize)
 	{
 	}
@@ -370,14 +370,14 @@ public:
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 	}
 
-	FORCEINLINE void Remove(uint32 Index, uint32 Key, uint32 LastIndex, uint32 OptLastKey) const
+	UE_FORCEINLINE_HINT void Remove(uint32 Index, uint32 Key, uint32 LastIndex, uint32 OptLastKey) const
 	{
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::Remove(Index, Key, LastIndex, OptLastKey, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);
 		#undef UE_COMPACTHASHTABLE_EXECUTEBYTYPE
 	}
 
-	FORCEINLINE void RemoveStable(uint32 Index, uint32 Key) const
+	UE_FORCEINLINE_HINT void RemoveStable(uint32 Index, uint32 Key) const
 	{
 		#define UE_COMPACTHASHTABLE_EXECUTEBYTYPE(Type) return UE::Core::CompactHashTable::RemoveStable(Index, Key, (Type*)(HashData), HashCount, (Type*)(NextIndexData), NextIndexCount)
 		UE_COMPACTHASHTABLE_CALLBYTYPE(NextIndexCount);

@@ -126,7 +126,7 @@ public:
 	 * @param Other The point to increase the bounding volume to.
 	 * @return Reference to this bounding box after resizing to include the other point.
 	 */
-	FORCEINLINE TBox2<T>& operator+=( const TVector2<T> &Other );
+	inline TBox2<T>& operator+=( const TVector2<T> &Other );
 
 	/**
 	 * Gets the result of addition to this bounding volume.
@@ -145,7 +145,7 @@ public:
 	 * @param Other The bounding volume to increase the bounding volume to.
 	 * @return Reference to this bounding volume after resizing to include the other bounding volume.
 	 */
-	FORCEINLINE TBox2<T>& operator+=( const TBox2<T>& Other );
+	inline TBox2<T>& operator+=( const TBox2<T>& Other );
 
 	/**
 	 * Gets the result of addition to this bounding volume.
@@ -293,7 +293,7 @@ public:
 	 *
 	 * @return The closest point on or inside the box.
 	 */
-	[[nodiscard]] FORCEINLINE TVector2<T> GetClosestPointTo( const TVector2<T>& Point ) const;
+	[[nodiscard]] inline TVector2<T> GetClosestPointTo( const TVector2<T>& Point ) const;
 
 	/**
 	 * Gets the box extents around the center.
@@ -341,7 +341,7 @@ public:
 	 * @param other bounding box to test intersection
 	 * @return true if boxes intersect, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool Intersect( const TBox2<T> & other ) const;
+	[[nodiscard]] inline bool Intersect( const TBox2<T> & other ) const;
 
 	/**
 	 * Checks whether the given point is inside this box.
@@ -611,7 +611,7 @@ inline bool TBox2<T>::Intersect( const TBox2<T> & Other ) const
 }
 
 template<typename T>
-FORCEINLINE FString TBox2<T>::ToString() const
+UE_FORCEINLINE_HINT FString TBox2<T>::ToString() const
 {
 	return FString::Printf(TEXT("bIsValid=%s, Min=(%s), Max=(%s)"), bIsValid ? TEXT("true") : TEXT("false"), *Min.ToString(), *Max.ToString());
 }

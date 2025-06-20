@@ -169,7 +169,7 @@ enum EFunctionFlags : uint32
 	FUNC_AllFlags		= 0xFFFFFFFF,
 };
 
-FORCEINLINE FArchive& operator<<(FArchive& Ar, EFunctionFlags& Flags)
+UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, EFunctionFlags& Flags)
 {
 	Ar << (uint32&)Flags;
 	return Ar;
@@ -475,7 +475,7 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 	void ResetRunaway();
 
 	/** Increments and returns the Runaway counter */
-	FORCEINLINE int32 AddRunaway()
+	UE_FORCEINLINE_HINT int32 AddRunaway()
 	{
 		return ++Runaway;
 	}
@@ -493,25 +493,25 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 	bool RecordAccessViolation(const UObject* Object);
 
 	/** Returns how many function executions deep we are, may be higher than ScriptStack size */
-	FORCEINLINE int32 GetScriptEntryTag() const
+	UE_FORCEINLINE_HINT int32 GetScriptEntryTag() const
 	{
 		return ScriptEntryTag;
 	}
 
 	/** Returns current script stack frame */
 	UE_DEPRECATED(5.1, "GetScriptStack() inefficiently copies the array to return and is now deprecated. Use GetCurrentScriptStack() which returns a TArrayView instead")
-	FORCEINLINE TArray<const FFrame*> GetScriptStack() const
+	UE_FORCEINLINE_HINT TArray<const FFrame*> GetScriptStack() const
 	{
 		return TArray<const FFrame*>(GetCurrentScriptStack());
 	}
 
 	/** Returns current script stack frame */
-	FORCEINLINE TArrayView<const FFrame* const> GetCurrentScriptStack() const
+	UE_FORCEINLINE_HINT TArrayView<const FFrame* const> GetCurrentScriptStack() const
 	{
 		return MakeArrayView<const FFrame* const>(ScriptStack.GetData(), ScriptStack.Num());
 	}
 
-	FORCEINLINE TArrayView<FFrame* const> GetCurrentScriptStackWritable() const
+	UE_FORCEINLINE_HINT TArrayView<FFrame* const> GetCurrentScriptStackWritable() const
 	{
 		return MakeArrayView<FFrame* const>(ScriptStack.GetData(), ScriptStack.Num());
 	}

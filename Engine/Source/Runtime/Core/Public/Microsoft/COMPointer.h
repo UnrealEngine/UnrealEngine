@@ -149,7 +149,7 @@ public:
 
 public:
 
-	FORCEINLINE PointerType** operator&()
+	UE_FORCEINLINE_HINT PointerType** operator&()
 	{
 		return &(RawPointer);
 	}
@@ -160,17 +160,17 @@ public:
 		return RawPointer;
 	}
 
-	FORCEINLINE bool operator==(PointerType* const Object) const
+	UE_FORCEINLINE_HINT bool operator==(PointerType* const Object) const
 	{
 		return RawPointer == Object;
 	}
 
-	FORCEINLINE bool operator!=(PointerType* const Object) const
+	UE_FORCEINLINE_HINT bool operator!=(PointerType* const Object) const
 	{
 		return RawPointer != Object;
 	}
 
-	FORCEINLINE operator PointerType*() const
+	UE_FORCEINLINE_HINT operator PointerType*() const
 	{
 		return RawPointer;
 	}
@@ -227,7 +227,7 @@ public:
 	 * @return Pointer to the object, or NULL if not valid.
 	 * @see IsValid
 	 */
-	FORCEINLINE PointerType* Get() const
+	UE_FORCEINLINE_HINT PointerType* Get() const
 	{
 		return RawPointer;
 	}
@@ -238,7 +238,7 @@ public:
 	 * @return true if the pointer is valid, false otherwise.
 	 * @see Get
 	 */
-	FORCEINLINE const bool IsValid() const
+	UE_FORCEINLINE_HINT const bool IsValid() const
 	{
 		return (RawPointer != NULL);
 	}
@@ -258,7 +258,7 @@ private:
 	/** Pointer to the actual object, if any. */
 	PointerType* RawPointer;
 
-	friend FORCEINLINE uint32 GetTypeHash(const TComPtr<T>& InObjectPtr)
+	friend UE_FORCEINLINE_HINT uint32 GetTypeHash(const TComPtr<T>& InObjectPtr)
 	{
 		return GetTypeHash(InObjectPtr.RawPointer);
 	}

@@ -24,7 +24,7 @@ public:
 	CORE_API bool Write(void* InData, int64 InOffset, int64 InNum);
 
 	/** Append data at the given offset. */
-	FORCEINLINE void Append(void* InData, int64 InNum)
+	UE_FORCEINLINE_HINT void Append(void* InData, int64 InNum)
 	{
 		Write(InData, NumBytes, InNum);
 	}
@@ -33,19 +33,19 @@ public:
 	CORE_API bool Read(void* OutData, int64 InOffset, int64 InNum) const;
 
 	/** Gets the size of the data written. */
-	FORCEINLINE int64 GetSize() const
+	UE_FORCEINLINE_HINT int64 GetSize() const
 	{
 		return NumBytes;
 	}
 
 	/** Returns the written data.  */
-	FORCEINLINE uint8* GetData()
+	UE_FORCEINLINE_HINT uint8* GetData()
 	{
 		return Data;
 	}
 
 	/** Returns the written data.  */
-	FORCEINLINE const uint8* GetData() const
+	UE_FORCEINLINE_HINT const uint8* GetData() const
 	{
 		return Data;
 	}

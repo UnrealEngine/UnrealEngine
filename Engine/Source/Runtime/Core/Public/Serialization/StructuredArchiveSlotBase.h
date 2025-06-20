@@ -80,7 +80,7 @@ namespace UE::StructuredArchive::Private
 		{
 		}
 #else
-		FORCEINLINE explicit FSlotBase(EPrivateToken, FStructuredArchive& InStructuredArchive)
+		UE_FORCEINLINE_HINT explicit FSlotBase(EPrivateToken, FStructuredArchive& InStructuredArchive)
 			: StructuredArchive(InStructuredArchive)
 		{
 		}

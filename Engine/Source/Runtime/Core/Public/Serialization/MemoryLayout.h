@@ -84,9 +84,9 @@ namespace EFieldLayoutFlags
 		UseInstanceWithNoProperty = (1u << 3),
 	};
 
-	FORCEINLINE Type MakeFlags(uint32 Flags = None) { return (Type)Flags; }
-	FORCEINLINE Type MakeFlagsEditorOnly(uint32 Flags = None) { return (Type)(WithEditorOnly | Flags); }
-	FORCEINLINE Type MakeFlagsRayTracing(uint32 Flags = None) { return (Type)(WithRayTracing | Flags); }
+	UE_FORCEINLINE_HINT Type MakeFlags(uint32 Flags = None) { return (Type)Flags; }
+	UE_FORCEINLINE_HINT Type MakeFlagsEditorOnly(uint32 Flags = None) { return (Type)(WithEditorOnly | Flags); }
+	UE_FORCEINLINE_HINT Type MakeFlagsRayTracing(uint32 Flags = None) { return (Type)(WithRayTracing | Flags); }
 }
 
 struct FFieldLayoutDesc
@@ -261,7 +261,7 @@ namespace Freeze
 	}
 
 	template<typename T>
-	FORCEINLINE void IntrinsicWriteMemoryImage(FMemoryImageWriter& Writer, const T& Object, const FTypeLayoutDesc& TypeDesc)
+	UE_FORCEINLINE_HINT void IntrinsicWriteMemoryImage(FMemoryImageWriter& Writer, const T& Object, const FTypeLayoutDesc& TypeDesc)
 	{
 		IntrinsicWriteMemoryImage(Writer, &Object, sizeof(T));
 	}
@@ -274,13 +274,13 @@ namespace Freeze
 	}
 
 	template<typename T>
-	FORCEINLINE uint32 IntrinsicAppendHash(const T* DummyObject, const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams, FSHA1& Hasher)
+	UE_FORCEINLINE_HINT uint32 IntrinsicAppendHash(const T* DummyObject, const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams, FSHA1& Hasher)
 	{
 		return DefaultAppendHash(TypeDesc, LayoutParams, Hasher);
 	}
 
 	template<typename T>
-	FORCEINLINE uint32 IntrinsicGetTargetAlignment(const T* DummyObject, const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams)
+	UE_FORCEINLINE_HINT uint32 IntrinsicGetTargetAlignment(const T* DummyObject, const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams)
 	{
 		return TypeDesc.Alignment;
 	}
@@ -332,13 +332,13 @@ struct TUsePropertyFreezing
 template <typename T, bool bUsePropertyFreezing=TUsePropertyFreezing<T>::Value>
 struct TGetFreezeImageHelper
 {
-	static FORCEINLINE FTypeLayoutDesc::FWriteFrozenMemoryImageFunc* Do() { return &Freeze::DefaultWriteMemoryImage; }
+	static UE_FORCEINLINE_HINT FTypeLayoutDesc::FWriteFrozenMemoryImageFunc* Do() { return &Freeze::DefaultWriteMemoryImage; }
 };
 
 template <typename T, bool bProvidesStaticStruct=TModels_V<CStaticStructProvider, T>>
 struct TGetFreezeImageFieldHelper
 {
-	static FORCEINLINE FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* Do() { return &Freeze::DefaultWriteMemoryImageField; }
+	static UE_FORCEINLINE_HINT FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* Do() { return &Freeze::DefaultWriteMemoryImageField; }
 };
 
 template<typename T, typename BaseType>
@@ -359,7 +359,7 @@ static void InternalInitializeBaseHelper(FTypeLayoutDesc& TypeDesc)
 }
 
 template<typename T>
-static FORCEINLINE void InternalInitializeBasesHelper(FTypeLayoutDesc& TypeDesc) {}
+static UE_FORCEINLINE_HINT void InternalInitializeBasesHelper(FTypeLayoutDesc& TypeDesc) {}
 
 template<typename T, typename BaseType, typename ...RemainingBaseTypes>
 static void InternalInitializeBasesHelper(FTypeLayoutDesc& TypeDesc)
@@ -389,7 +389,7 @@ template<typename T>
 struct TInitializeBaseHelper<T, void>
 {
 	UE_STATIC_ONLY(TInitializeBaseHelper);
-	static FORCEINLINE void Initialize(FTypeLayoutDesc& TypeDesc) {}
+	static UE_FORCEINLINE_HINT void Initialize(FTypeLayoutDesc& TypeDesc) {}
 };
 
 namespace Freeze
@@ -509,7 +509,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static constexpr int CounterBase = __COUNTER__; \
 	public: using DerivedType = PREPROCESSOR_REMOVE_OPTIONAL_PARENS(T); \
 	static constexpr ETypeLayoutInterface::Type InterfaceType = ETypeLayoutInterface::InInterface; \
-	UE_DECLARE_INTERNAL_LINK_BASE(InternalLinkType) { UE_STATIC_ONLY(InternalLinkType); static FORCEINLINE void Initialize(FTypeLayoutDesc& TypeDesc) {} }
+	UE_DECLARE_INTERNAL_LINK_BASE(InternalLinkType) { UE_STATIC_ONLY(InternalLinkType); static UE_FORCEINLINE_HINT void Initialize(FTypeLayoutDesc& TypeDesc) {} }
 
 #define INTERNAL_DECLARE_INLINE_TYPE_LAYOUT(T, InInterface) \
 	private: static void InternalDestroy(void* Object, const FTypeLayoutDesc&, const FPointerTableBase* PtrTable, bool bIsFrozen) { \

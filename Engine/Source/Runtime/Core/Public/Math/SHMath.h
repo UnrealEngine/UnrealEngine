@@ -24,7 +24,7 @@ extern CORE_API float LegendrePolynomial(int32 L, int32 M, float X);
 extern CORE_API FLinearColor SHGetLuminanceFactors();
 
 /** Returns the basis index of the SH basis L,M. */
-FORCEINLINE int32 SHGetBasisIndex(int32 L,int32 M)
+UE_FORCEINLINE_HINT int32 SHGetBasisIndex(int32 L,int32 M)
 {
 	return L * (L + 1) + M;
 }

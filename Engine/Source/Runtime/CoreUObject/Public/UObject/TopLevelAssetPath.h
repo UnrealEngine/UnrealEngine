@@ -216,7 +216,7 @@ inline FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, const
 /** Fast non-alphabetical order that is only stable during this process' lifetime */
 struct FTopLevelAssetPathFastLess
 {
-	FORCEINLINE bool operator()(const FTopLevelAssetPath& A, const FTopLevelAssetPath& B) const
+	UE_FORCEINLINE_HINT bool operator()(const FTopLevelAssetPath& A, const FTopLevelAssetPath& B) const
 	{
 		return A.CompareFast(B) < 0;
 	}
@@ -225,7 +225,7 @@ struct FTopLevelAssetPathFastLess
 /** Slow alphabetical order that is stable / deterministic over process runs */
 struct FTopLevelAssetPathLexicalLess
 {
-	FORCEINLINE bool operator()(const FTopLevelAssetPath& A, const FTopLevelAssetPath& B) const
+	UE_FORCEINLINE_HINT bool operator()(const FTopLevelAssetPath& A, const FTopLevelAssetPath& B) const
 	{
 		return A.Compare(B) < 0;
 	}

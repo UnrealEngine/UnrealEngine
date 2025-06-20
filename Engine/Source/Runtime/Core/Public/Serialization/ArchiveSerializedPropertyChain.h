@@ -107,7 +107,7 @@ public:
 #endif
 	}
 
-	FORCEINLINE TArray<class FProperty*, TInlineAllocator<8>>::TConstIterator GetRootIterator() const
+	UE_FORCEINLINE_HINT TArray<class FProperty*, TInlineAllocator<8>>::TConstIterator GetRootIterator() const
 	{
 		return SerializedPropertyChain.CreateConstIterator();
 	}

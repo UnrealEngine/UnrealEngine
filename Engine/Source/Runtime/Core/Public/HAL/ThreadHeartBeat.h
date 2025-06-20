@@ -415,11 +415,11 @@ typedef FGameThreadHitchHeartBeatThreaded FGameThreadHitchHeartBeat;
 /** Suspends hitch detection in the current scope */
 struct FDisableHitchDetectorScope
 {
-	FORCEINLINE FDisableHitchDetectorScope()
+	UE_FORCEINLINE_HINT FDisableHitchDetectorScope()
 	{
 		FGameThreadHitchHeartBeat::Get().SuspendHeartBeat();
 	}
-	FORCEINLINE ~FDisableHitchDetectorScope()
+	UE_FORCEINLINE_HINT ~FDisableHitchDetectorScope()
 	{
 		FGameThreadHitchHeartBeat::Get().ResumeHeartBeat();
 	}

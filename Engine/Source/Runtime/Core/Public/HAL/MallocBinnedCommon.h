@@ -221,7 +221,7 @@ protected:
 			OutPoolIndex = uint32((Ptr >> PtrToPoolPageBitShift) & PoolMask);
 		}
 
-		FORCEINLINE uint64 GetMaxHashBuckets() const
+		UE_FORCEINLINE_HINT uint64 GetMaxHashBuckets() const
 		{
 			return MaxHashBuckets;
 		}
@@ -246,7 +246,7 @@ protected:
 private:
 	struct FBundle
 	{
-		FORCEINLINE FBundle()
+		UE_FORCEINLINE_HINT FBundle()
 		{
 			Reset();
 		}
@@ -299,7 +299,7 @@ protected:
 			return true;
 		}
 
-		FORCEINLINE bool CanPushToFront(uint32 InPoolIndex, uint32 InBinSize) const
+		UE_FORCEINLINE_HINT bool CanPushToFront(uint32 InPoolIndex, uint32 InBinSize) const
 		{
 			return !((!!FullBundle.Head) & ((PartialBundle.Count >= (uint32)GMallocBinnedBundleCount) | (PartialBundle.Count * InBinSize >= (uint32)GMallocBinnedBundleSize)));
 		}
@@ -539,19 +539,19 @@ protected:
 			FPlatformTLS::SetTlsValue(BinnedTlsSlot, nullptr);
 		}
 
-		FORCEINLINE void* Malloc(uint32 InPoolIndex)
+		UE_FORCEINLINE_HINT void* Malloc(uint32 InPoolIndex)
 		{
 			return FreeLists[InPoolIndex].PopFromFront(InPoolIndex);
 		}
 
 		// return true if the pointer was pushed
-		FORCEINLINE bool Free(void* InPtr, uint32 InPoolIndex, uint32 InBinSize)
+		UE_FORCEINLINE_HINT bool Free(void* InPtr, uint32 InPoolIndex, uint32 InBinSize)
 		{
 			return FreeLists[InPoolIndex].PushToFront(InPtr, InPoolIndex, InBinSize);
 		}
 
 		// return true if a pointer can be pushed
-		FORCEINLINE bool CanFree(uint32 InPoolIndex, uint32 InBinSize) const
+		UE_FORCEINLINE_HINT bool CanFree(uint32 InPoolIndex, uint32 InBinSize) const
 		{
 			return FreeLists[InPoolIndex].CanPushToFront(InPoolIndex, InBinSize);
 		}

@@ -146,12 +146,12 @@ public:
 	static COREUOBJECT_API FLocalizationDataObjectGatheringCallbackMap& GetTypeSpecificLocalizationDataObjectGatheringCallbacks();
 	static COREUOBJECT_API FLocalizationDataStructGatheringCallbackMap& GetTypeSpecificLocalizationDataStructGatheringCallbacks();
 
-	FORCEINLINE TArray<FGatherableTextData>& GetGatherableTextDataArray() const
+	UE_FORCEINLINE_HINT TArray<FGatherableTextData>& GetGatherableTextDataArray() const
 	{
 		return GatherableTextDataArray;
 	}
 
-	FORCEINLINE bool IsObjectValidForGather(const UObject* Object) const
+	UE_FORCEINLINE_HINT bool IsObjectValidForGather(const UObject* Object) const
 	{
 		return AllObjectsInPackage.Contains(Object);
 	}
@@ -177,7 +177,7 @@ private:
 				&& GatherTextFlags == Other.GatherTextFlags;
 		}
 
-		FORCEINLINE bool operator!=(const FObjectAndGatherFlags& Other) const
+		UE_FORCEINLINE_HINT bool operator!=(const FObjectAndGatherFlags& Other) const
 		{
 			return !(*this == Other);
 		}
@@ -206,12 +206,12 @@ private:
 /** Struct to automatically register a callback when it's constructed */
 struct FAutoRegisterLocalizationDataGatheringCallback
 {
-	FORCEINLINE FAutoRegisterLocalizationDataGatheringCallback(const UClass* InClass, const FPropertyLocalizationDataGatherer::FLocalizationDataObjectGatheringCallback& InCallback)
+	UE_FORCEINLINE_HINT FAutoRegisterLocalizationDataGatheringCallback(const UClass* InClass, const FPropertyLocalizationDataGatherer::FLocalizationDataObjectGatheringCallback& InCallback)
 	{
 		FPropertyLocalizationDataGatherer::GetTypeSpecificLocalizationDataObjectGatheringCallbacks().Add(InClass, InCallback);
 	}
 
-	FORCEINLINE FAutoRegisterLocalizationDataGatheringCallback(const UScriptStruct* InStruct, const FPropertyLocalizationDataGatherer::FLocalizationDataStructGatheringCallback& InCallback)
+	UE_FORCEINLINE_HINT FAutoRegisterLocalizationDataGatheringCallback(const UScriptStruct* InStruct, const FPropertyLocalizationDataGatherer::FLocalizationDataStructGatheringCallback& InCallback)
 	{
 		FPropertyLocalizationDataGatherer::GetTypeSpecificLocalizationDataStructGatheringCallbacks().Add(InStruct, InCallback);
 	}

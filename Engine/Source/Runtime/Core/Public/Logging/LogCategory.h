@@ -30,7 +30,7 @@ struct FLogCategoryBase
 	UE_API ~FLogCategoryBase();
 
 	/** Should not generally be used directly. Tests the runtime verbosity and maybe triggers a debug break, etc. */
-	FORCEINLINE constexpr bool IsSuppressed(ELogVerbosity::Type VerbosityLevel) const
+	UE_FORCEINLINE_HINT constexpr bool IsSuppressed(ELogVerbosity::Type VerbosityLevel) const
 	{
 		return !((VerbosityLevel & ELogVerbosity::VerbosityMask) <= Verbosity);
 	}
@@ -80,7 +80,7 @@ struct FLogCategory : public FLogCategoryBase
 
 	inline constexpr ELogVerbosity::Type GetCompileTimeVerbosity() const { return CompileTimeVerbosity; }
 
-	FORCEINLINE FLogCategory(const FLogCategoryName& InCategoryName)
+	UE_FORCEINLINE_HINT FLogCategory(const FLogCategoryName& InCategoryName)
 		: FLogCategoryBase(InCategoryName, InDefaultVerbosity, CompileTimeVerbosity)
 	{
 	}

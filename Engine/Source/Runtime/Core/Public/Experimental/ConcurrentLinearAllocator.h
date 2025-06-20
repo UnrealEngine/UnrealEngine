@@ -50,7 +50,7 @@ struct FAlignedAllocator
 		return UE::Private::GMalloc->Malloc(Size, Alignment);
 	}
 
-	FORCEINLINE static void Free(void* Pointer, SIZE_T Size)
+	UE_FORCEINLINE_HINT static void Free(void* Pointer, SIZE_T Size)
 	{
 		UE::Private::GMalloc->Free(Pointer);
 	}
@@ -209,12 +209,12 @@ class TLinearAllocatorBase
 			AllocationSize = uint32(InAllocationSize);
 		}
 
-		FORCEINLINE FBlockHeader* GetBlockHeader() const
+		UE_FORCEINLINE_HINT FBlockHeader* GetBlockHeader() const
 		{
 			return reinterpret_cast<FBlockHeader*>(uintptr_t(this) - BlockHeaderOffset);
 		}
 
-		FORCEINLINE SIZE_T GetAllocationSize() const
+		UE_FORCEINLINE_HINT SIZE_T GetAllocationSize() const
 		{
 			return SIZE_T(AllocationSize);
 		}
@@ -238,7 +238,7 @@ class TLinearAllocatorBase
 
 	struct FBlockHeader
 	{
-		FORCEINLINE FBlockHeader() 
+		UE_FORCEINLINE_HINT FBlockHeader() 
 			//We need to reserve space for at least one BlockHeader as well as one AllocationHeader
 			: NextAllocationPtr(uintptr_t(this) + sizeof(FBlockHeader) + sizeof(FAllocationHeader))
 		{
@@ -332,13 +332,13 @@ class TLinearAllocatorBase
 
 public:
 	template<uint32 Alignment> //this can help the compiler folding away the alignment when it is statically known
-	static FORCEINLINE_DEBUGGABLE void* Malloc(SIZE_T Size)
+	static UE_FORCEINLINE_HINT void* Malloc(SIZE_T Size)
 	{
 		return Malloc(Size, Alignment);
 	}
 
 	template<typename T>
-	static FORCEINLINE_DEBUGGABLE void* Malloc()
+	static UE_FORCEINLINE_HINT void* Malloc()
 	{
 		return Malloc(sizeof(T), alignof(T));
 	}
@@ -602,12 +602,12 @@ public:
 		return TConcurrentLinearAllocator<BlockAllocationTag>::template Malloc<alignof(ObjectType)>(Size);
 	}
 
-	FORCEINLINE_DEBUGGABLE static void operator delete(void* Ptr)
+	UE_FORCEINLINE_HINT static void operator delete(void* Ptr)
 	{
 		return TConcurrentLinearAllocator<BlockAllocationTag>::Free(Ptr);
 	}
 
-	FORCEINLINE_DEBUGGABLE static  void operator delete[](void* Ptr)
+	UE_FORCEINLINE_HINT static  void operator delete[](void* Ptr)
 	{
 		return TConcurrentLinearAllocator<BlockAllocationTag>::Free(Ptr);
 	}

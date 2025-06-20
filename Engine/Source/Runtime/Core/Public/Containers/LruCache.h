@@ -15,13 +15,13 @@
 template<typename KeyType>
 struct DefaultKeyComparer
 {
-	[[nodiscard]] static FORCEINLINE bool Matches(KeyType A, KeyType B)
+	[[nodiscard]] static UE_FORCEINLINE_HINT bool Matches(KeyType A, KeyType B)
 	{
 		return (A == B);
 	}
 
 	/** Calculates a hash index for a key. */
-	[[nodiscard]] static FORCEINLINE uint32 GetKeyHash(KeyType Key)
+	[[nodiscard]] static UE_FORCEINLINE_HINT uint32 GetKeyHash(KeyType Key)
 	{
 		return GetTypeHash(Key);
 	}
@@ -112,17 +112,17 @@ class TLruCache
 	/** Lookup set key functions. */
 	struct FKeyFuncs : public BaseKeyFuncs<FCacheEntry*, KeyType>
 	{
-		[[nodiscard]] FORCEINLINE static const KeyType& GetSetKey(const FCacheEntry* Entry)
+		[[nodiscard]] UE_FORCEINLINE_HINT static const KeyType& GetSetKey(const FCacheEntry* Entry)
 		{
 			return Entry->Key;
 		}
 
-		[[nodiscard]] FORCEINLINE static bool Matches(KeyType A, KeyType B)
+		[[nodiscard]] UE_FORCEINLINE_HINT static bool Matches(KeyType A, KeyType B)
 		{
 			return KeyComp::Matches(A, B);
 		}
 
-		[[nodiscard]] FORCEINLINE static uint32 GetKeyHash(KeyType Key)
+		[[nodiscard]] UE_FORCEINLINE_HINT static uint32 GetKeyHash(KeyType Key)
 		{
 			return KeyComp::GetKeyHash(Key);
 		}
@@ -263,7 +263,7 @@ public:
 	 * @return true if the entry is in the cache, false otherwise.
 	 * @see Add, ContainsByPredicate, Empty, FilterByPredicate, Find, GetKeys, Remove
 	 */
-	[[nodiscard]] FORCEINLINE bool Contains(const KeyType& Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(const KeyType& Key) const
 	{
 		return LookupSet.Contains(Key);
 	}
@@ -517,7 +517,7 @@ public:
 	 * @return Maximum number of entries.
 	 * @see Empty, Num
 	 */
-	[[nodiscard]] FORCEINLINE int32 Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
 	{
 		return MaxNumElements;
 	}
@@ -539,7 +539,7 @@ public:
 	 * @return Number of entries.
 	 * @see Empty, Max
 	 */
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return LookupSet.Num();
 	}
@@ -634,12 +634,12 @@ public:
 	{
 	public:
 
-		[[nodiscard]] FORCEINLINE TBaseIterator()
+		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator()
 			: CurrentEntry(nullptr)
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE TBaseIterator(const TLruCache& Cache)
+		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const TLruCache& Cache)
 			: CurrentEntry(Cache.MostRecent)
 		{
 		}
@@ -652,12 +652,12 @@ public:
 			return *this;
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const
 		{
 			return CurrentEntry == Rhs.CurrentEntry;
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator!=(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const
 		{
 			return CurrentEntry != Rhs.CurrentEntry;
 		}
@@ -674,12 +674,12 @@ public:
 			return CurrentEntry->Value;
 		}
 
-		[[nodiscard]] FORCEINLINE explicit operator bool() const
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 		{
 			return (CurrentEntry != nullptr);
 		}
 
-		[[nodiscard]] FORCEINLINE bool operator!() const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!() const
 		{
 			return !(bool)*this;
 		}
@@ -725,12 +725,12 @@ public:
 	{
 	public:
 
-		[[nodiscard]] FORCEINLINE TConstIterator()
+		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator()
 			: TBaseIterator<true>()
 		{
 		}
 
-		[[nodiscard]] FORCEINLINE TConstIterator(const TLruCache& Cache)
+		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator(const TLruCache& Cache)
 			: TBaseIterator<true>(Cache)
 		{
 		}

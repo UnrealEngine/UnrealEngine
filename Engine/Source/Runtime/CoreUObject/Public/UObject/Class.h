@@ -659,19 +659,19 @@ public:
 	virtual const TCHAR* GetPrefixCPP() const { return TEXT("F"); }
 
 	/** Total size of all UProperties, the allocated structure may be larger due to alignment */
-	FORCEINLINE int32 GetPropertiesSize() const
+	UE_FORCEINLINE_HINT int32 GetPropertiesSize() const
 	{
 		return PropertiesSize;
 	}
 
 	/** Alignment of structure in memory, structure will be at least this large */
-	FORCEINLINE int32 GetMinAlignment() const
+	UE_FORCEINLINE_HINT int32 GetMinAlignment() const
 	{
 		return MinAlignment;
 	}
 
 	/** Returns actual allocated size of structure in memory */
-	FORCEINLINE int32 GetStructureSize() const
+	UE_FORCEINLINE_HINT int32 GetStructureSize() const
 	{
 		return Align(PropertiesSize,MinAlignment);
 	}
@@ -792,7 +792,7 @@ public:
 	UE_INTERNAL COREUOBJECT_API virtual void TrackDefaultInitializedProperties(void* DefaultData) const;
 
 	/* Returns true if this struct has Asset Registry searchable properties */
-	FORCEINLINE bool HasAssetRegistrySearchableProperties() const
+	UE_FORCEINLINE_HINT bool HasAssetRegistrySearchableProperties() const
 	{
 		return bHasAssetRegistrySearchableProperties;
 	}
@@ -1097,12 +1097,12 @@ public:
 		/** Call the C++ destructor **/
 		virtual void Destruct(void *Dest) = 0;
 		/** return the sizeof() of this structure **/
-		FORCEINLINE int32 GetSize() const
+		UE_FORCEINLINE_HINT int32 GetSize() const
 		{
 			return Size;
 		}
 		/** return the alignof() of this structure **/
-		FORCEINLINE int32 GetAlignment() const
+		UE_FORCEINLINE_HINT int32 GetAlignment() const
 		{
 			return Alignment;
 		}
@@ -1904,7 +1904,7 @@ public:
 	 * If it is native, it is assumed to have defaults because it has a constructor
 	 * @return true if this struct has defaults
 	 */
-	FORCEINLINE bool HasDefaults() const
+	UE_FORCEINLINE_HINT bool HasDefaults() const
 	{
 		return !!GetCppStructOps();
 	}
@@ -2117,7 +2117,7 @@ public:
 	 *
 	 * @return The native function pointer.
 	 */
-	FORCEINLINE FNativeFuncPtr GetNativeFunc() const
+	UE_FORCEINLINE_HINT FNativeFuncPtr GetNativeFunc() const
 	{
 		return Func;
 	}
@@ -2127,7 +2127,7 @@ public:
 	 *
 	 * @param InFunc - The new function pointer.
 	 */
-	FORCEINLINE void SetNativeFunc(FNativeFuncPtr InFunc)
+	UE_FORCEINLINE_HINT void SetNativeFunc(FNativeFuncPtr InFunc)
 	{
 		Func = InFunc;
 	}
@@ -2170,7 +2170,7 @@ public:
 	COREUOBJECT_API FProperty* GetReturnProperty() const;
 
 	/** Returns the owning UClass* without branching */
-	FORCEINLINE UClass* GetOuterUClassUnchecked() const
+	UE_FORCEINLINE_HINT UClass* GetOuterUClassUnchecked() const
 	{
 		// declaration order mandates reinterpret_cast:
 		return reinterpret_cast<UClass*>(GetOuter());
@@ -2184,7 +2184,7 @@ public:
 	 * @return	true if the passed in flag is set, false otherwise
 	 *			(including no flag passed in, unless the FlagsToCheck is CLASS_AllFlags)
 	 */
-	FORCEINLINE bool HasAnyFunctionFlags( EFunctionFlags FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAnyFunctionFlags( EFunctionFlags FlagsToCheck ) const
 	{
 		return (FunctionFlags&FlagsToCheck) != 0 || FlagsToCheck == FUNC_AllFlags;
 	}
@@ -2195,7 +2195,7 @@ public:
 	 * @param FlagsToCheck	Function flags to check for
 	 * @return true if all of the passed in flags are set (including no flags passed in), false otherwise
 	 */
-	FORCEINLINE bool HasAllFunctionFlags( EFunctionFlags FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAllFunctionFlags( EFunctionFlags FlagsToCheck ) const
 	{
 		return ((FunctionFlags & FlagsToCheck) == FlagsToCheck);
 	}
@@ -2622,13 +2622,13 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE static FString GetValueAsString( const TCHAR* EnumPath, const TEnumAsByte<T> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FString GetValueAsString( const TCHAR* EnumPath, const TEnumAsByte<T> EnumeratorValue)
 	{
 		return GetValueAsString_Internal(EnumPath, (int64)EnumeratorValue.GetValue());
 	}
 
 	template< class T >
-	FORCEINLINE static void GetValueAsString( const TCHAR* EnumPath, const T EnumeratorValue, FString& out_StringValue )
+	UE_FORCEINLINE_HINT static void GetValueAsString( const TCHAR* EnumPath, const T EnumeratorValue, FString& out_StringValue )
 	{
 		out_StringValue = GetValueAsString( EnumPath, EnumeratorValue );
 	}
@@ -2642,13 +2642,13 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE static FString GetValueOrBitfieldAsString(const TCHAR* EnumPath, const TEnumAsByte<T> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FString GetValueOrBitfieldAsString(const TCHAR* EnumPath, const TEnumAsByte<T> EnumeratorValue)
 	{
 		return GetValueOrBitfieldAsString_Internal(EnumPath, (int64)EnumeratorValue.GetValue());
 	}
 
 	template< class T >
-	FORCEINLINE static void GetValueOrBitfieldAsString(const TCHAR* EnumPath, const T EnumeratorValue, FString& out_StringValue)
+	UE_FORCEINLINE_HINT static void GetValueOrBitfieldAsString(const TCHAR* EnumPath, const T EnumeratorValue, FString& out_StringValue)
 	{
 		out_StringValue = GetValueOrBitfieldAsString( EnumPath, EnumeratorValue );
 	}
@@ -2667,13 +2667,13 @@ public:
 	}
 
 	template <typename T>
-	FORCEINLINE static FText GetDisplayValueAsText( const TCHAR* EnumPath, const TEnumAsByte<T> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FText GetDisplayValueAsText( const TCHAR* EnumPath, const TEnumAsByte<T> EnumeratorValue)
 	{
 		return GetDisplayValueAsText_Internal(EnumPath, (int64)EnumeratorValue.GetValue());
 	}
 
 	template< class T >
-	FORCEINLINE static void GetDisplayValueAsText( const TCHAR* EnumPath, const T EnumeratorValue, FText& out_TextValue )
+	UE_FORCEINLINE_HINT static void GetDisplayValueAsText( const TCHAR* EnumPath, const T EnumeratorValue, FText& out_TextValue )
 	{
 		out_TextValue = GetDisplayValueAsText( EnumPath, EnumeratorValue);
 	}
@@ -2694,13 +2694,13 @@ public:
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static FName GetValueAsName(const TEnumAsByte<EnumType> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FName GetValueAsName(const TEnumAsByte<EnumType> EnumeratorValue)
 	{
 		return GetValueAsName(EnumeratorValue.GetValue());
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static void GetValueAsName(const EnumType EnumeratorValue, FName& out_NameValue )
+	UE_FORCEINLINE_HINT static void GetValueAsName(const EnumType EnumeratorValue, FName& out_NameValue )
 	{
 		out_NameValue = GetValueAsName(EnumeratorValue);
 	}
@@ -2719,13 +2719,13 @@ public:
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static FString GetValueAsString(const TEnumAsByte<EnumType> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FString GetValueAsString(const TEnumAsByte<EnumType> EnumeratorValue)
 	{
 		return GetValueAsString(EnumeratorValue.GetValue());
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static void GetValueAsString(const EnumType EnumeratorValue, FString& out_StringValue )
+	UE_FORCEINLINE_HINT static void GetValueAsString(const EnumType EnumeratorValue, FString& out_StringValue )
 	{
 		out_StringValue = GetValueAsString(EnumeratorValue );
 	}
@@ -2754,7 +2754,7 @@ public:
 		typename EnumType
 		UE_REQUIRES(!TIsEnumClass<EnumType>::Value)
 	>
-	FORCEINLINE static FString GetValueOrBitfieldAsString(const TEnumAsByte<EnumType> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FString GetValueOrBitfieldAsString(const TEnumAsByte<EnumType> EnumeratorValue)
 	{
 		return GetValueOrBitfieldAsString(EnumeratorValue.GetValue());
 	}
@@ -2774,7 +2774,7 @@ public:
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static void GetValueOrBitfieldAsString(const EnumType EnumeratorValue, FString& out_StringValue)
+	UE_FORCEINLINE_HINT static void GetValueOrBitfieldAsString(const EnumType EnumeratorValue, FString& out_StringValue)
 	{
 		out_StringValue = GetValueOrBitfieldAsString(EnumeratorValue);
 	}
@@ -2784,7 +2784,7 @@ public:
 		typename IntegralType
 		UE_REQUIRES(TIsEnum<EnumType>::Value && std::is_integral_v<IntegralType>)
 	>
-	FORCEINLINE static void GetValueOrBitfieldAsString(const IntegralType EnumeratorValue, FString& out_StringValue)
+	UE_FORCEINLINE_HINT static void GetValueOrBitfieldAsString(const IntegralType EnumeratorValue, FString& out_StringValue)
 	{
 		out_StringValue = GetValueOrBitfieldAsString<EnumType>(EnumeratorValue);
 	}
@@ -2805,13 +2805,13 @@ public:
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static FText GetDisplayValueAsText(const TEnumAsByte<EnumType> EnumeratorValue)
+	UE_FORCEINLINE_HINT static FText GetDisplayValueAsText(const TEnumAsByte<EnumType> EnumeratorValue)
 	{
 		return GetDisplayValueAsText(EnumeratorValue.GetValue());
 	}
 
 	template<typename EnumType>
-	FORCEINLINE static void GetDisplayValueAsText(const EnumType EnumeratorValue, FText& out_TextValue )
+	UE_FORCEINLINE_HINT static void GetDisplayValueAsText(const EnumType EnumeratorValue, FText& out_TextValue )
 	{
 		out_TextValue = GetDisplayValueAsText(EnumeratorValue);
 	}
@@ -3409,7 +3409,7 @@ public:
 	/**
 	 * Returns class path name as a package + class FName pair
 	 */
-	FORCEINLINE FTopLevelAssetPath GetClassPathName() const
+	UE_FORCEINLINE_HINT FTopLevelAssetPath GetClassPathName() const
 	{
 		return GetStructPathName();
 	}
@@ -3709,7 +3709,7 @@ public:
 	 * @return	true if the passed in flag is set, false otherwise
 	 *			(including no flag passed in, unless the FlagsToCheck is CLASS_AllFlags)
 	 */
-	FORCEINLINE bool HasAnyClassFlags( EClassFlags FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAnyClassFlags( EClassFlags FlagsToCheck ) const
 	{
 		return EnumHasAnyFlags(ClassFlags, FlagsToCheck) != 0;
 	}
@@ -3720,7 +3720,7 @@ public:
 	 * @param FlagsToCheck	Class flags to check for
 	 * @return true if all of the passed in flags are set (including no flags passed in), false otherwise
 	 */
-	FORCEINLINE bool HasAllClassFlags( EClassFlags FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAllClassFlags( EClassFlags FlagsToCheck ) const
 	{
 		return EnumHasAllFlags(ClassFlags, FlagsToCheck);
 	}
@@ -3730,7 +3730,7 @@ public:
 	 *
 	 * @return	The class flags.
 	 */
-	FORCEINLINE EClassFlags GetClassFlags() const
+	UE_FORCEINLINE_HINT EClassFlags GetClassFlags() const
 	{
 		return ClassFlags;
 	}
@@ -3743,11 +3743,11 @@ public:
 	 * @return	true if the passed in flag is set, false otherwise
 	 *			(including no flag passed in)
 	 */
-	FORCEINLINE bool HasAnyCastFlag(EClassCastFlags FlagToCheck) const
+	UE_FORCEINLINE_HINT bool HasAnyCastFlag(EClassCastFlags FlagToCheck) const
 	{
 		return (ClassCastFlags&FlagToCheck) != 0;
 	}
-	FORCEINLINE bool HasAllCastFlags(EClassCastFlags FlagsToCheck) const
+	UE_FORCEINLINE_HINT bool HasAllCastFlags(EClassCastFlags FlagsToCheck) const
 	{
 		return (ClassCastFlags&FlagsToCheck) == FlagsToCheck;
 	}

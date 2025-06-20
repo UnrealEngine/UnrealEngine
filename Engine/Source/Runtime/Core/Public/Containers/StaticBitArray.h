@@ -20,7 +20,7 @@ public:
 	{
 	}
 
-	[[nodiscard]] FORCEINLINE operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT operator bool() const
 	{
 		 return (Data & Mask) != 0;
 	}
@@ -55,7 +55,7 @@ public:
 	{
 	}
 
-	[[nodiscard]] FORCEINLINE operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT operator bool() const
 	{
 		 return (Data & Mask) != 0;
 	}
@@ -82,14 +82,14 @@ class TStaticBitArray
 public:
 
 	/** Minimal initialization constructor */
-	[[nodiscard]] FORCEINLINE TStaticBitArray()
+	[[nodiscard]] UE_FORCEINLINE_HINT TStaticBitArray()
 	{
 		Clear_();
 	}
 
 	/** Constructor that allows initializing by assignment from 0 */
 	UE_DEPRECATED(5.4, "Implicitly constructing a TStaticBitArray from 0 has been deprecated - please use the default constructor instead")
-	[[nodiscard]] FORCEINLINE TStaticBitArray(UnspecifiedZeroType)
+	[[nodiscard]] UE_FORCEINLINE_HINT TStaticBitArray(UnspecifiedZeroType)
 	{
 		Clear_();
 	}
@@ -160,13 +160,13 @@ public:
 	}
 
 	// Explicit conversion to bool
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return this->HasAnyBitsSet();
 	}
 
 	// Accessors.
-	[[nodiscard]] FORCEINLINE static int32 Num()
+	[[nodiscard]] UE_FORCEINLINE_HINT static int32 Num()
 	{
 		return NumBits;
 	}
@@ -271,18 +271,18 @@ public:
 	}
 	/** This operator only exists to disambiguate == in statements of the form (flags == 0) */
 	UE_DEPRECATED(5.4, "Comparing a TStaticBitArray to zero has been deprecated - please use !BitArray.HasAnyBitsSet() instead")
-	[[nodiscard]] friend FORCEINLINE bool operator==(const TStaticBitArray<NumBits>& A, UnspecifiedBoolType Value)
+	[[nodiscard]] friend UE_FORCEINLINE_HINT bool operator==(const TStaticBitArray<NumBits>& A, UnspecifiedBoolType Value)
 	{
 		return (UnspecifiedBoolType)A == Value;
 	}
 	/** != simple maps to == */
-	[[nodiscard]] FORCEINLINE bool operator!=(const TStaticBitArray<NumBits>& B) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TStaticBitArray<NumBits>& B) const
 	{
 		return !(*this == B);
 	}
 	/** != simple maps to == */
 	UE_DEPRECATED(5.4, "Comparing a TStaticBitArray to zero has been deprecated - please use BitArray.HasAnyBitsSet() instead")
-	[[nodiscard]] friend FORCEINLINE bool operator!=(const TStaticBitArray<NumBits>& A, UnspecifiedBoolType Value)
+	[[nodiscard]] friend UE_FORCEINLINE_HINT bool operator!=(const TStaticBitArray<NumBits>& A, UnspecifiedBoolType Value)
 	{
 		return !(A == Value);
 	}

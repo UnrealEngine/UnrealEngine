@@ -25,9 +25,9 @@ struct FAssetBundleEntry
 	GENERATED_BODY()
 public:
 	/** Declare constructors inline so this can be a header only class */
-	FORCEINLINE FAssetBundleEntry() {}
+	UE_FORCEINLINE_HINT FAssetBundleEntry() {}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FORCEINLINE ~FAssetBundleEntry() {}
+	UE_FORCEINLINE_HINT ~FAssetBundleEntry() {}
 	// Explicitly declared constructors/operators because we explicitly declared the destructor to hide deprecation warnings.
 	// These can be removed along with the destructor after deprecation.
 	FAssetBundleEntry(const FAssetBundleEntry&) = default;
@@ -84,8 +84,8 @@ struct FAssetBundleData
 public:
 
 	/** Declare constructors inline so this can be a header only class */
-	FORCEINLINE FAssetBundleData() {}
-	FORCEINLINE ~FAssetBundleData() {}
+	UE_FORCEINLINE_HINT FAssetBundleData() {}
+	UE_FORCEINLINE_HINT ~FAssetBundleData() {}
 	FAssetBundleData(const FAssetBundleData&) = default;
 	FAssetBundleData(FAssetBundleData&&) = default;
 	FAssetBundleData& operator=(const FAssetBundleData&) = default;

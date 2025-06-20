@@ -267,7 +267,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	FORCEINLINE ~TUniquePtr()
+	UE_FORCEINLINE_HINT ~TUniquePtr()
 	{
 		GetDeleter()(Ptr);
 	}
@@ -287,7 +287,7 @@ public:
 	 *
 	 * @return true if the TUniquePtr currently owns an object, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return IsValid();
 	}
@@ -297,7 +297,7 @@ public:
 	 *
 	 * @return A pointer to the object owned by the TUniquePtr.
 	 */
-	[[nodiscard]] FORCEINLINE T* operator->() const
+	[[nodiscard]] UE_FORCEINLINE_HINT T* operator->() const
 	{
 		return Ptr;
 	}
@@ -311,7 +311,7 @@ public:
 		typename DummyT = T
 		UE_REQUIRES(UE_REQUIRES_EXPR(*(DummyT*)nullptr)) // this construct means that operator* is only considered for overload resolution if T is dereferenceable
 	>
-	[[nodiscard]] FORCEINLINE DummyT& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT DummyT& operator*() const
 	{
 		return *Ptr;
 	}
@@ -321,7 +321,7 @@ public:
 	 *
 	 * @return A copy of the pointer to the object owned by the TUniquePtr, or nullptr if no object is being owned.
 	 */
-	[[nodiscard]] FORCEINLINE T* Get() const
+	[[nodiscard]] UE_FORCEINLINE_HINT T* Get() const
 	{
 		return Ptr;
 	}
@@ -359,7 +359,7 @@ public:
 	 *
 	 * @return A reference to the deleter.
 	 */
-	[[nodiscard]] FORCEINLINE Deleter& GetDeleter()
+	[[nodiscard]] UE_FORCEINLINE_HINT Deleter& GetDeleter()
 	{
 		return static_cast<Deleter&>(*this);
 	}
@@ -369,7 +369,7 @@ public:
 	 *
 	 * @return A reference to the deleter.
 	 */
-	[[nodiscard]] FORCEINLINE const Deleter& GetDeleter() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const Deleter& GetDeleter() const
 	{
 		return static_cast<const Deleter&>(*this);
 	}
@@ -388,7 +388,7 @@ public:
 	 * @return true if the two TUniquePtrs are logically substitutable for each other, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator==(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() == Rhs.Get();
 	}
@@ -402,7 +402,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is less than the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator<(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator<(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() < Rhs.Get();
 	}
@@ -416,7 +416,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is greater than the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator>(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator>(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() > Rhs.Get();
 	}
@@ -430,7 +430,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is less than or equal to the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator<=(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator<=(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() <= Rhs.Get();
 	}
@@ -444,7 +444,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is greater than or equal to the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator>=(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator>=(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() >= Rhs.Get();
 	}
@@ -456,7 +456,7 @@ public:
 	 *
 	 * @return true if the TUniquePtr is null, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
 	}
@@ -471,7 +471,7 @@ public:
 	 * @return false if the two TUniquePtrs are logically substitutable for each other, true otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator!=(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() != Rhs.Get();
 	}
@@ -483,7 +483,7 @@ public:
 	 *
 	 * @return true if the TUniquePtr is not null, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return IsValid();
 	}
@@ -652,7 +652,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	FORCEINLINE ~TUniquePtr()
+	UE_FORCEINLINE_HINT ~TUniquePtr()
 	{
 		GetDeleter()(Ptr);
 	}
@@ -672,7 +672,7 @@ public:
 	 *
 	 * @return true if the TUniquePtr currently owns an array, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return IsValid();
 	}
@@ -682,7 +682,7 @@ public:
 	 *
 	 * @return A reference to the object at the specified index by the TUniquePtr.
 	 */
-	[[nodiscard]] FORCEINLINE T& operator[](SIZE_T Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT T& operator[](SIZE_T Index) const
 	{
 		return Ptr[Index];
 	}
@@ -692,7 +692,7 @@ public:
 	 *
 	 * @return A copy of the pointer to the array owned by the TUniquePtr, or nullptr if no array is being owned.
 	 */
-	[[nodiscard]] FORCEINLINE T* Get() const
+	[[nodiscard]] UE_FORCEINLINE_HINT T* Get() const
 	{
 		return Ptr;
 	}
@@ -739,7 +739,7 @@ public:
 	 *
 	 * @return A reference to the deleter.
 	 */
-	[[nodiscard]] FORCEINLINE Deleter& GetDeleter()
+	[[nodiscard]] UE_FORCEINLINE_HINT Deleter& GetDeleter()
 	{
 		return static_cast<Deleter&>(*this);
 	}
@@ -749,7 +749,7 @@ public:
 	 *
 	 * @return A reference to the deleter.
 	 */
-	[[nodiscard]] FORCEINLINE const Deleter& GetDeleter() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const Deleter& GetDeleter() const
 	{
 		return static_cast<const Deleter&>(*this);
 	}
@@ -767,7 +767,7 @@ public:
 	 * @return true if the two TUniquePtrs are logically substitutable for each other, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator==(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() == Rhs.Get();
 	}
@@ -781,7 +781,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is less than the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator<(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator<(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() < Rhs.Get();
 	}
@@ -795,7 +795,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is greater than the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator>(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator>(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() > Rhs.Get();
 	}
@@ -809,7 +809,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is less than or equal to the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator<=(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator<=(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() <= Rhs.Get();
 	}
@@ -823,7 +823,7 @@ public:
 	 * @return true if the inner pointer of the left TUniquePtr is greater than or equal to the inner pointer of the right, false otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator>=(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator>=(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() >= Rhs.Get();
 	}
@@ -835,7 +835,7 @@ public:
 	 *
 	 * @return true if the TUniquePtr is null, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
 	}
@@ -850,7 +850,7 @@ public:
 	 * @return false if the two TUniquePtrs are logically substitutable for each other, true otherwise.
 	 */
 	template <typename RhsT>
-	[[nodiscard]] FORCEINLINE bool operator!=(const TUniquePtr<RhsT>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TUniquePtr<RhsT>& Rhs) const
 	{
 		return Get() != Rhs.Get();
 	}
@@ -862,7 +862,7 @@ public:
 	 *
 	 * @return true if the TUniquePtr is not null, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return IsValid();
 	}
@@ -876,13 +876,13 @@ public:
 
 #if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
 template <typename T>
-[[nodiscard]] FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TUniquePtr<T>& Rhs)
+[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR, const TUniquePtr<T>& Rhs)
 {
 	return !Rhs.IsValid();
 }
 
 template <typename T>
-[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TUniquePtr<T>& Rhs)
+[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR, const TUniquePtr<T>& Rhs)
 {
 	return Rhs.IsValid();
 }
@@ -915,7 +915,7 @@ template <
 	typename... TArgs
 	UE_REQUIRES(!std::is_array_v<T>)
 >
-[[nodiscard]] FORCEINLINE TUniquePtr<T> MakeUnique(TArgs&&... Args)
+[[nodiscard]] UE_FORCEINLINE_HINT TUniquePtr<T> MakeUnique(TArgs&&... Args)
 {
 	return TUniquePtr<T>(new T(Forward<TArgs>(Args)...));
 }
@@ -933,7 +933,7 @@ template <
 	typename... TArgs
 	UE_REQUIRES(!std::is_array_v<T>)
 >
-[[nodiscard]] FORCEINLINE TUniquePtr<T> MakeUniqueForOverwrite()
+[[nodiscard]] UE_FORCEINLINE_HINT TUniquePtr<T> MakeUniqueForOverwrite()
 {
 	return TUniquePtr<T>(new T);
 }

@@ -52,7 +52,7 @@ namespace UE
 		}
 
 		/** Returns true if this was created from Never and does not need to be repeatedly checked */
-		FORCEINLINE bool WillNeverExpire() const
+		UE_FORCEINLINE_HINT bool WillNeverExpire() const
 		{
 			return TimeoutCycles == NeverExpireCycles;
 		}
@@ -64,7 +64,7 @@ namespace UE
 		}
 
 		/** Returns true if this was created from AlwaysExpired and does not need to be repeatedly checked */
-		FORCEINLINE bool IsAlwaysExpired() const
+		UE_FORCEINLINE_HINT bool IsAlwaysExpired() const
 		{
 			return TimeoutCycles == 0;
 		}

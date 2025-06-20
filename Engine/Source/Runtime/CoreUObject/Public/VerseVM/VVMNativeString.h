@@ -58,7 +58,7 @@ class FNativeString
 			return CachedHash;
 		}
 
-		FORCEINLINE void ResetCachedHash()
+		UE_FORCEINLINE_HINT void ResetCachedHash()
 		{
 			CachedHash = 0;
 		}
@@ -66,10 +66,10 @@ class FNativeString
 
 	struct FCopyOnWrite final
 	{
-		FORCEINLINE FCopyOnWrite() = default;
-		FORCEINLINE FCopyOnWrite(const FUtf8String& String)
+		UE_FORCEINLINE_HINT FCopyOnWrite() = default;
+		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& String)
 			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::NotThreadSafe>(String)) {}
-		FORCEINLINE FCopyOnWrite(FUtf8String&& String)
+		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& String)
 			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::NotThreadSafe>(String)) {}
 
 		const FUtf8String& Read() const
@@ -130,17 +130,17 @@ public:
 	FNativeString& operator=(FNativeString&&) = default;
 	FNativeString& operator=(const FNativeString&) = default;
 
-	FORCEINLINE FNativeString(const ANSICHAR* Str)
+	UE_FORCEINLINE_HINT FNativeString(const ANSICHAR* Str)
 		: Payload(Str) {}
 
-	FORCEINLINE FNativeString(FUtf8String&& InString)
+	UE_FORCEINLINE_HINT FNativeString(FUtf8String&& InString)
 		: Payload(MoveTemp(InString)) {}
 
 	template <
 		typename CharRangeType,
 		typename CharRangeElementType = TElementType_T<CharRangeType>
 			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& TIsCharType_V<CharRangeElementType>)>
-	FORCEINLINE explicit FNativeString(CharRangeType&& Range)
+	UE_FORCEINLINE_HINT explicit FNativeString(CharRangeType&& Range)
 		: Payload(FUtf8String(Forward<CharRangeType>(Range)))
 	{
 	}
@@ -155,37 +155,37 @@ public:
 		return *this;
 	}
 
-	friend FORCEINLINE ElementType* GetData(FNativeString& InString) { return GetData(InString.Payload.Write()); }
-	friend FORCEINLINE const ElementType* GetData(const FNativeString& InString) { return GetData(InString.Payload.Read()); }
+	friend UE_FORCEINLINE_HINT ElementType* GetData(FNativeString& InString) { return GetData(InString.Payload.Write()); }
+	friend UE_FORCEINLINE_HINT const ElementType* GetData(const FNativeString& InString) { return GetData(InString.Payload.Read()); }
 
-	friend FORCEINLINE int32 GetNum(const FNativeString& InString) { return GetNum(InString.Payload.Read()); }
+	friend UE_FORCEINLINE_HINT int32 GetNum(const FNativeString& InString) { return GetNum(InString.Payload.Read()); }
 
-	FORCEINLINE ElementType& operator[](int32 Index) UE_LIFETIMEBOUND { return Payload.Write()[Index]; }
-	FORCEINLINE const ElementType& operator[](int32 Index) const UE_LIFETIMEBOUND { return Payload.Read()[Index]; }
+	UE_FORCEINLINE_HINT ElementType& operator[](int32 Index) UE_LIFETIMEBOUND { return Payload.Write()[Index]; }
+	UE_FORCEINLINE_HINT const ElementType& operator[](int32 Index) const UE_LIFETIMEBOUND { return Payload.Read()[Index]; }
 
-	[[nodiscard]] FORCEINLINE const ElementType* operator*() const UE_LIFETIMEBOUND { return *Payload.Read(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* operator*() const UE_LIFETIMEBOUND { return *Payload.Read(); }
 
-	[[nodiscard]] FORCEINLINE int Len() const { return Payload.Read().Len(); }
-	[[nodiscard]] FORCEINLINE bool IsEmpty() const { return Payload.Read().IsEmpty(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT int Len() const { return Payload.Read().Len(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const { return Payload.Read().IsEmpty(); }
 
-	[[nodiscard]] FORCEINLINE friend bool operator==(const FNativeString& Lhs, const FNativeString& Rhs)
+	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator==(const FNativeString& Lhs, const FNativeString& Rhs)
 	{
 		// Do not forward to FUtf8String::operator==, which is case-insensitive.
 		return Lhs.Equals(Rhs);
 	}
 
-	[[nodiscard]] FORCEINLINE friend bool operator!=(const FNativeString& Lhs, const FNativeString& Rhs)
+	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator!=(const FNativeString& Lhs, const FNativeString& Rhs)
 	{
 		// Do not forward to FUtf8String::operator!=, which is case-insensitive.
 		return !Lhs.Equals(Rhs);
 	}
 
-	[[nodiscard]] FORCEINLINE bool Equals(const FNativeString& Other) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Equals(const FNativeString& Other) const
 	{
 		return Payload.Read().Equals(Other.Payload.Read(), ESearchCase::CaseSensitive);
 	}
 
-	friend FORCEINLINE int32 GetTypeHash(const FNativeString& S)
+	friend UE_FORCEINLINE_HINT int32 GetTypeHash(const FNativeString& S)
 	{
 		return S.Payload.Hash();
 	}
@@ -223,12 +223,12 @@ public:
 	}
 
 	template <typename... Types>
-	[[nodiscard]] FORCEINLINE static FNativeString Printf(UE::Core::TCheckedFormatString<FUtf8String::FmtCharType, Types...> Fmt, Types... Args)
+	[[nodiscard]] UE_FORCEINLINE_HINT static FNativeString Printf(UE::Core::TCheckedFormatString<FUtf8String::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		return FUtf8String::Printf(Fmt, Args...);
 	}
 
-	friend FORCEINLINE FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.Payload.Write(); }
+	friend UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.Payload.Write(); }
 
 	static void AutoRTFMAssignFromOpenToClosed(FNativeString& Closed, const FNativeString& Open)
 	{

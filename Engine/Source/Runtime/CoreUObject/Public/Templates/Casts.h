@@ -171,7 +171,7 @@ inline TCopyQualifiersFromTo_T<From, To>* Cast(From* Src)
 }
 
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* ExactCast(From* Src)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* ExactCast(From* Src)
 {
 	return Src && (Src->GetClass() == To::StaticClass()) ? (To*)Src : nullptr;
 }
@@ -279,7 +279,7 @@ FORCEINLINE TCopyQualifiersFromTo_T<From, To>* ExactCast(From* Src)
 	}
 
 	template <typename To, typename From>
-	FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(From* Src, ECastCheckedType::Type CheckType)
+	UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* CastChecked(From* Src, ECastCheckedType::Type CheckType)
 	{
 		return CastChecked<To>(Src);
 	}
@@ -288,22 +288,22 @@ FORCEINLINE TCopyQualifiersFromTo_T<From, To>* ExactCast(From* Src)
 
 // auto weak versions
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* Cast(const TWeakObjectPtr<From>& Src)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* Cast(const TWeakObjectPtr<From>& Src)
 {
 	return Cast<To>(Src.Get());
 }
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* ExactCast(const TWeakObjectPtr<From>& Src)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* ExactCast(const TWeakObjectPtr<From>& Src)
 {
 	return ExactCast  <To>(Src.Get());
 }
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(const TWeakObjectPtr<From>& Src)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* CastChecked(const TWeakObjectPtr<From>& Src)
 {
 	return CastChecked<To>(Src.Get());
 }
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(const TWeakObjectPtr<From>& Src, ECastCheckedType::Type CheckType)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* CastChecked(const TWeakObjectPtr<From>& Src, ECastCheckedType::Type CheckType)
 {
 	return CastChecked<To>(Src.Get(), CheckType);
 }
@@ -423,17 +423,17 @@ inline TCopyQualifiersFromTo_T<From, To>* CastChecked(const TObjectPtr<From>& Sr
 
 // TSubclassOf versions
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* Cast(const TSubclassOf<From>& Src)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* Cast(const TSubclassOf<From>& Src)
 {
 	return Cast<To>(*Src);
 }
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(const TSubclassOf<From>& Src)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* CastChecked(const TSubclassOf<From>& Src)
 {
 	return CastChecked<To>(*Src);
 }
 template <typename To, typename From>
-FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(const TSubclassOf<From>& Src, ECastCheckedType::Type CheckType)
+UE_FORCEINLINE_HINT TCopyQualifiersFromTo_T<From, To>* CastChecked(const TSubclassOf<From>& Src, ECastCheckedType::Type CheckType)
 {
 	return CastChecked<To>(*Src, CheckType);
 }
@@ -441,22 +441,22 @@ FORCEINLINE TCopyQualifiersFromTo_T<From, To>* CastChecked(const TSubclassOf<Fro
 // TNotNull versions of the casts
 #if UE_ENABLE_NOTNULL_WRAPPER
 	template <typename T, typename U>
-	FORCEINLINE auto Cast(TNotNull<U> Ptr) -> decltype(Cast<T>((U)Ptr))
+	UE_FORCEINLINE_HINT auto Cast(TNotNull<U> Ptr) -> decltype(Cast<T>((U)Ptr))
 	{
 		return Cast<T>((U)Ptr);
 	}
 	template <typename T, typename U>
-	FORCEINLINE auto ExactCast(TNotNull<U> Ptr) -> decltype(ExactCast<T>((U)Ptr))
+	UE_FORCEINLINE_HINT auto ExactCast(TNotNull<U> Ptr) -> decltype(ExactCast<T>((U)Ptr))
 	{
 		return ExactCast<T>((U)Ptr);
 	}
 	template <typename T, typename U>
-	FORCEINLINE auto CastChecked(TNotNull<U> Ptr) -> decltype(CastChecked<T>((U)Ptr))
+	UE_FORCEINLINE_HINT auto CastChecked(TNotNull<U> Ptr) -> decltype(CastChecked<T>((U)Ptr))
 	{
 		return CastChecked<T>((U)Ptr);
 	}
 	template <typename T, typename U>
-	FORCEINLINE auto CastChecked(TNotNull<U> Ptr, ECastCheckedType::Type CheckType) -> decltype(CastChecked<T>((U)Ptr, CheckType))
+	UE_FORCEINLINE_HINT auto CastChecked(TNotNull<U> Ptr, ECastCheckedType::Type CheckType) -> decltype(CastChecked<T>((U)Ptr, CheckType))
 	{
 		return CastChecked<T>((U)Ptr, CheckType);
 	}

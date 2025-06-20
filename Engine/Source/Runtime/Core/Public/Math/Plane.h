@@ -54,7 +54,7 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() const {}
 #endif
 
 public:
@@ -67,7 +67,7 @@ public:
 	 *
 	 * @param V 4D vector to set up plane.
 	 */
-	[[nodiscard]] FORCEINLINE TPlane(const TVector4<T>& V);
+	[[nodiscard]] UE_FORCEINLINE_HINT TPlane(const TVector4<T>& V);
 
 	/**
 	 * Constructor.
@@ -77,7 +77,7 @@ public:
 	 * @param InZ Z-coefficient.
 	 * @param InW W-coefficient.
 	 */
-	[[nodiscard]] FORCEINLINE TPlane(T InX, T InY, T InZ, T InW);
+	[[nodiscard]] inline TPlane(T InX, T InY, T InZ, T InW);
 
 	/**
 	 * Constructor.
@@ -85,7 +85,7 @@ public:
 	 * @param InNormal Plane Normal Vector.
 	 * @param InW Plane W-coefficient.
 	 */
-	[[nodiscard]] FORCEINLINE TPlane(TVector<T> InNormal, T InW);
+	[[nodiscard]] inline TPlane(TVector<T> InNormal, T InW);
 
 	/**
 	 * Constructor.
@@ -93,7 +93,7 @@ public:
 	 * @param InBase Base point in plane.
 	 * @param InNormal Plane Normal Vector.
 	 */
-	[[nodiscard]] FORCEINLINE TPlane(TVector<T> InBase, const TVector<T>& InNormal);
+	[[nodiscard]] inline TPlane(TVector<T> InBase, const TVector<T>& InNormal);
 
 	/**
 	 * Constructor.
@@ -109,7 +109,7 @@ public:
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	[[nodiscard]] explicit FORCEINLINE TPlane(EForceInit);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT TPlane(EForceInit);
 
 	// Functions.
 
@@ -118,21 +118,21 @@ public:
 	 *
 	 * @return true if the plane is well-defined (has a non-zero normal), otherwise false.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValid() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const;
 
 	/**
 	 * Get the origin of this plane.
 	 *
 	 * @return The origin (base point) of this plane.
 	 */
-	[[nodiscard]] FORCEINLINE TVector<T> GetOrigin() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT TVector<T> GetOrigin() const;
 
 	/**
 	 * Get the normal of this plane.
 	 *
 	 * @return The normal of this plane.
 	 */
-	[[nodiscard]] FORCEINLINE const TVector<T>& GetNormal() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT const TVector<T>& GetNormal() const;
 
 
 	/**
@@ -141,7 +141,7 @@ public:
 	 * @param P The other point.
 	 * @return The distance from the plane to the point. 0: Point is on the plane. >0: Point is in front of the plane. <0: Point is behind the plane.
 	 */
-	[[nodiscard]] FORCEINLINE T PlaneDot(const TVector<T>& P) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T PlaneDot(const TVector<T>& P) const;
 
 	/**
 	 * Normalize this plane in-place if it is larger than a given tolerance. Leaves it unchanged if not.
@@ -217,7 +217,7 @@ public:
 	 * @param V The other plane.
 	 * @return The dot product.
 	 */
-	[[nodiscard]] FORCEINLINE T operator|(const TPlane<T>& V) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT T operator|(const TPlane<T>& V) const;
 
 	/**
 	 * Gets result of adding a plane to this.
@@ -407,7 +407,7 @@ inline FArchive& operator<<(FArchive& Ar, TPlane<double>& P)
  *****************************************************************************/
 
 template<typename T>
-FORCEINLINE TPlane<T>::TPlane(const TVector4<T>& V)
+UE_FORCEINLINE_HINT TPlane<T>::TPlane(const TVector4<T>& V)
 	: TVector<T>(V)
 	, W(V.W)
 {}
@@ -448,30 +448,30 @@ inline TPlane<T>::TPlane(TVector<T> A, TVector<T> B, TVector<T> C)
 
 
 template<typename T>
-FORCEINLINE TPlane<T>::TPlane(EForceInit)
+UE_FORCEINLINE_HINT TPlane<T>::TPlane(EForceInit)
 	: TVector<T>(ForceInit), W(0.f)
 {}
 
 template<typename T>
-FORCEINLINE bool TPlane<T>::IsValid() const
+UE_FORCEINLINE_HINT bool TPlane<T>::IsValid() const
 {
 	return !this->IsNearlyZero();
 }
 
 template<typename T>
-FORCEINLINE const TVector<T>& TPlane<T>::GetNormal() const
+UE_FORCEINLINE_HINT const TVector<T>& TPlane<T>::GetNormal() const
 {
 	return *this;
 }
 
 template<typename T>
-FORCEINLINE TVector<T> TPlane<T>::GetOrigin() const
+UE_FORCEINLINE_HINT TVector<T> TPlane<T>::GetOrigin() const
 {
 	return GetNormal() * W;
 }
 
 template<typename T>
-FORCEINLINE T TPlane<T>::PlaneDot(const TVector<T>& P) const
+UE_FORCEINLINE_HINT T TPlane<T>::PlaneDot(const TVector<T>& P) const
 {
 	return X * P.X + Y * P.Y + Z * P.Z - W;
 }
@@ -490,54 +490,54 @@ inline bool TPlane<T>::Normalize(T Tolerance)
 }
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::Flip() const
+UE_FORCEINLINE_HINT TPlane<T> TPlane<T>::Flip() const
 {
 	return TPlane<T>(-X, -Y, -Z, -W);
 }
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::TranslateBy(const TVector<T>& V) const
+UE_FORCEINLINE_HINT TPlane<T> TPlane<T>::TranslateBy(const TVector<T>& V) const
 {
 	return TPlane<T>(GetOrigin() + V, GetNormal());
 }
 
 template<typename T>
-FORCEINLINE bool TPlane<T>::operator==(const TPlane<T>& V) const
+UE_FORCEINLINE_HINT bool TPlane<T>::operator==(const TPlane<T>& V) const
 {
 	return (X == V.X) && (Y == V.Y) && (Z == V.Z) && (W == V.W);
 }
 
 
 template<typename T>
-FORCEINLINE bool TPlane<T>::operator!=(const TPlane<T>& V) const
+UE_FORCEINLINE_HINT bool TPlane<T>::operator!=(const TPlane<T>& V) const
 {
 	return (X != V.X) || (Y != V.Y) || (Z != V.Z) || (W != V.W);
 }
 
 
 template<typename T>
-FORCEINLINE bool TPlane<T>::Equals(const TPlane<T>& V, T Tolerance) const
+UE_FORCEINLINE_HINT bool TPlane<T>::Equals(const TPlane<T>& V, T Tolerance) const
 {
 	return (FMath::Abs(X - V.X) < Tolerance) && (FMath::Abs(Y - V.Y) < Tolerance) && (FMath::Abs(Z - V.Z) < Tolerance) && (FMath::Abs(W - V.W) < Tolerance);
 }
 
 
 template<typename T>
-FORCEINLINE T TPlane<T>::operator|(const TPlane<T>& V) const
+UE_FORCEINLINE_HINT T TPlane<T>::operator|(const TPlane<T>& V) const
 {
 	return X * V.X + Y * V.Y + Z * V.Z + W * V.W;
 }
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator+(const TPlane<T>& V) const
+UE_FORCEINLINE_HINT TPlane<T> TPlane<T>::operator+(const TPlane<T>& V) const
 {
 	return TPlane<T>(X + V.X, Y + V.Y, Z + V.Z, W + V.W);
 }
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator-(const TPlane<T>& V) const
+UE_FORCEINLINE_HINT TPlane<T> TPlane<T>::operator-(const TPlane<T>& V) const
 {
 	return TPlane<T>(X - V.X, Y - V.Y, Z - V.Z, W - V.W);
 }
@@ -552,14 +552,14 @@ inline TPlane<T> TPlane<T>::operator/(T Scale) const
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator*(T Scale) const
+UE_FORCEINLINE_HINT TPlane<T> TPlane<T>::operator*(T Scale) const
 {
 	return TPlane<T>(X * Scale, Y * Scale, Z * Scale, W * Scale);
 }
 
 
 template<typename T>
-FORCEINLINE TPlane<T> TPlane<T>::operator*(const TPlane<T>& V) const
+UE_FORCEINLINE_HINT TPlane<T> TPlane<T>::operator*(const TPlane<T>& V) const
 {
 	return TPlane<T>(X * V.X, Y * V.Y, Z * V.Z, W * V.W);
 }

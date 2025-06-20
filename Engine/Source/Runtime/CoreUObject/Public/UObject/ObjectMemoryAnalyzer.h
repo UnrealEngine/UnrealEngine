@@ -54,15 +54,15 @@ struct FObjectMemoryUsage
 	 * Determine if this annotation
 	 * @return true is this is a default pair. We only check the linker because CheckInvariants rules out bogus combinations
 	 */
-	FORCEINLINE bool IsDefault()
+	UE_FORCEINLINE_HINT bool IsDefault()
 	{
 		return false;
 	}
 
-	FORCEINLINE bool IsRoot() const { return !!(Flags&EObjFlags::IsRoot); }
-	FORCEINLINE bool IsReferencedByRoot() const { return !!(Flags&EObjFlags::IsReferencedByRoot); }
-	FORCEINLINE bool IsProcessed() const { return !!(Flags&EObjFlags::IsProcessed); }
-	FORCEINLINE bool IsReferencedByNonRoot() const { return !!(Flags&EObjFlags::IsReferencedByNonRoot); }
+	UE_FORCEINLINE_HINT bool IsRoot() const { return !!(Flags&EObjFlags::IsRoot); }
+	UE_FORCEINLINE_HINT bool IsReferencedByRoot() const { return !!(Flags&EObjFlags::IsReferencedByRoot); }
+	UE_FORCEINLINE_HINT bool IsProcessed() const { return !!(Flags&EObjFlags::IsProcessed); }
+	UE_FORCEINLINE_HINT bool IsReferencedByNonRoot() const { return !!(Flags&EObjFlags::IsReferencedByNonRoot); }
 	
 	SIZE_T InclusiveMemoryUsage;
 	SIZE_T ExclusiveMemoryUsage;

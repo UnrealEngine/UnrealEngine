@@ -29,7 +29,7 @@ struct FProcState
 	~FProcState();
 
 	/** Getter for process id */
-	FORCEINLINE pid_t GetProcessId() const
+	UE_FORCEINLINE_HINT pid_t GetProcessId() const
 	{
 		return ProcessId;
 	}
@@ -125,7 +125,7 @@ struct FProcHandle
 	}
 
 	/** Accessors. */
-	FORCEINLINE pid_t Get() const
+	UE_FORCEINLINE_HINT pid_t Get() const
 	{
 		return ProcInfo ? ProcInfo->GetProcessId() : OpenedPid;
 	}
@@ -138,13 +138,13 @@ struct FProcHandle
 	}
 
 	/** Checks the validity of handle */
-	FORCEINLINE bool IsValid() const
+	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return ProcInfo != nullptr || OpenedPid != -1;
 	}
 
 	// the below is not part of FProcHandle API and is specific to Unix implementation
-	FORCEINLINE FProcState* GetProcessInfo() const
+	UE_FORCEINLINE_HINT FProcState* GetProcessInfo() const
 	{
 		return ProcInfo;
 	}

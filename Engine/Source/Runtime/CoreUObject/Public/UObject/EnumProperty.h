@@ -93,7 +93,7 @@ public:
 	 * Set the UEnum of this property.
 	 * @note Internal! Used for creation of enums that use impersonation.
 	 */
-	UE_INTERNAL FORCEINLINE void SetEnumForImpersonation(UEnum* InEnum)
+	UE_INTERNAL UE_FORCEINLINE_HINT void SetEnumForImpersonation(UEnum* InEnum)
 	{
 		Enum = InEnum;
 	}
@@ -101,7 +101,7 @@ public:
 	/**
 	 * Returns a pointer to the UEnum of this property.
 	 */
-	FORCEINLINE UEnum* GetEnum() const
+	UE_FORCEINLINE_HINT UEnum* GetEnum() const
 	{
 		return Enum;
 	}
@@ -109,7 +109,7 @@ public:
 	/**
 	 * Returns the numeric property which represents the integral type of the enum.
 	 */
-	FORCEINLINE FNumericProperty* GetUnderlyingProperty() const
+	UE_FORCEINLINE_HINT FNumericProperty* GetUnderlyingProperty() const
 	{
 		return UnderlyingProp;
 	}

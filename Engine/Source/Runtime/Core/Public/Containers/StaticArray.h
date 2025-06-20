@@ -99,7 +99,7 @@ public:
 	}
 
 	/** The number of elements in the array. */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE constexpr int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr int32 Num() const
 	{
 		return NumElements;
 	}
@@ -110,7 +110,7 @@ public:
 		static_assert((alignof(ElementType) % Alignment) == 0, "GetData() cannot be called on a TStaticArray with non-standard alignment");
 		return &Storage.Elements[0].Element;
 	}
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE constexpr const InElementType* GetData() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const InElementType* GetData() const
 	{
 		return const_cast<TStaticArray*>(this)->GetData();
 	}
@@ -210,14 +210,14 @@ public:
 	using RangedForConstReverseIteratorType = FRangedForIterator<const TArrayStorageElementAligned, true>;
 
 	/** STL-like iterators to enable range-based for loop support. */
-	[[nodiscard]] FORCEINLINE RangedForIteratorType             constexpr begin()        { return RangedForIteratorType(Storage.Elements); }
-	[[nodiscard]] FORCEINLINE RangedForConstIteratorType        constexpr begin()  const { return RangedForConstIteratorType(Storage.Elements); }
-	[[nodiscard]] FORCEINLINE RangedForIteratorType             constexpr end()          { return RangedForIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] FORCEINLINE RangedForConstIteratorType        constexpr end()    const { return RangedForConstIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] FORCEINLINE RangedForReverseIteratorType      constexpr rbegin()       { return RangedForReverseIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] FORCEINLINE RangedForConstReverseIteratorType constexpr rbegin() const { return RangedForConstReverseIteratorType(Storage.Elements + NumElements); }
-	[[nodiscard]] FORCEINLINE RangedForReverseIteratorType      constexpr rend()         { return RangedForReverseIteratorType(Storage.Elements); }
-	[[nodiscard]] FORCEINLINE RangedForConstReverseIteratorType constexpr rend()   const { return RangedForConstReverseIteratorType(Storage.Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForIteratorType             constexpr begin()        { return RangedForIteratorType(Storage.Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstIteratorType        constexpr begin()  const { return RangedForConstIteratorType(Storage.Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForIteratorType             constexpr end()          { return RangedForIteratorType(Storage.Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstIteratorType        constexpr end()    const { return RangedForConstIteratorType(Storage.Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForReverseIteratorType      constexpr rbegin()       { return RangedForReverseIteratorType(Storage.Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstReverseIteratorType constexpr rbegin() const { return RangedForConstReverseIteratorType(Storage.Elements + NumElements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForReverseIteratorType      constexpr rend()         { return RangedForReverseIteratorType(Storage.Elements); }
+	[[nodiscard]] UE_FORCEINLINE_HINT RangedForConstReverseIteratorType constexpr rend()   const { return RangedForConstReverseIteratorType(Storage.Elements); }
 };
 
 /** Creates a static array filled with the specified value. */

@@ -34,22 +34,22 @@ public:
 		pthread_mutexattr_destroy(&MutexAttributes);
 	}
 
-	FORCEINLINE ~FPThreadsRecursiveMutex()
+	UE_FORCEINLINE_HINT ~FPThreadsRecursiveMutex()
 	{
 		pthread_mutex_destroy(&Mutex);
 	}
 
-	FORCEINLINE bool TryLock()
+	UE_FORCEINLINE_HINT bool TryLock()
 	{
 		return pthread_mutex_trylock(&Mutex) == 0;
 	}
 
-	FORCEINLINE void Lock()
+	UE_FORCEINLINE_HINT void Lock()
 	{
 		pthread_mutex_lock(&Mutex);
 	}
 
-	FORCEINLINE void Unlock()
+	UE_FORCEINLINE_HINT void Unlock()
 	{
 		pthread_mutex_unlock(&Mutex);
 	}

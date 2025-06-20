@@ -159,7 +159,7 @@ public:
 	 * @param Other The other bounding volume.
 	 * @return The combined bounding volume.
 	 */
-	[[nodiscard]] FORCEINLINE TBoxSphereBounds<T, TExtent> operator+( const TBoxSphereBounds<T, TExtent>& Other ) const;
+	[[nodiscard]] inline TBoxSphereBounds<T, TExtent> operator+( const TBoxSphereBounds<T, TExtent>& Other ) const;
 
 	/**
 	 * Compare bounding volume this and Other.
@@ -167,7 +167,7 @@ public:
 	 * @param Other The other bounding volume.
 	 * @return true of they match.
 	 */
-	[[nodiscard]] FORCEINLINE bool operator==(const TBoxSphereBounds<T, TExtent>& Other) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBoxSphereBounds<T, TExtent>& Other) const;
 	
 	/**
 	 * Compare bounding volume this and Other.
@@ -175,7 +175,7 @@ public:
 	 * @param Other The other bounding volume.
 	 * @return true of they do not match.
 	 */	
-	[[nodiscard]] FORCEINLINE bool operator!=(const TBoxSphereBounds<T, TExtent>& Other) const;
+	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBoxSphereBounds<T, TExtent>& Other) const;
 
 public:
 
@@ -201,7 +201,7 @@ public:
 	 * @param  Tolerance Error tolerance added to test distance.
 	 * @return true if spheres intersect, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE static bool SpheresIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B, TExtent Tolerance = UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] UE_FORCEINLINE_HINT static bool SpheresIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B, TExtent Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return (A.Origin - B.Origin).SizeSquared() <= FMath::Square(FMath::Max<TExtent>(0, A.SphereRadius + B.SphereRadius + Tolerance));
 	}
@@ -213,7 +213,7 @@ public:
 	 * @param  B Second BoxSphereBounds to test.
 	 * @return true if boxes intersect, false otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE static bool BoxesIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B)
+	[[nodiscard]] UE_FORCEINLINE_HINT static bool BoxesIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B)
 	{
 		return A.GetBox().Intersect(B.GetBox());
 	}
@@ -223,7 +223,7 @@ public:
 	 *
 	 * @return The bounding box.
 	 */
-	[[nodiscard]] FORCEINLINE TBox<T> GetBox() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBox<T> GetBox() const
 	{
 		return TBox<T>(Origin - BoxExtent,Origin + BoxExtent);
 	}
@@ -249,7 +249,7 @@ public:
 	 *
 	 * @return The bounding sphere.
 	 */
-	[[nodiscard]] FORCEINLINE TSphere<T> GetSphere() const
+	[[nodiscard]] UE_FORCEINLINE_HINT TSphere<T> GetSphere() const
 	{
 		return TSphere<T>(Origin,SphereRadius);
 	}
@@ -260,7 +260,7 @@ public:
 	 * @param ExpandAmount The size to increase by.
 	 * @return A new box with the expanded size.
 	 */
-	[[nodiscard]] FORCEINLINE TBoxSphereBounds<T, TExtent> ExpandBy(TExtent ExpandAmount ) const
+	[[nodiscard]] UE_FORCEINLINE_HINT TBoxSphereBounds<T, TExtent> ExpandBy(TExtent ExpandAmount ) const
 	{
 		return TBoxSphereBounds(Origin, BoxExtent + ExpandAmount, SphereRadius + ExpandAmount);
 	}
@@ -318,7 +318,7 @@ public:
 		}
 	}
 #else
-	FORCEINLINE void DiagnosticCheckNaN() const {}
+	UE_FORCEINLINE_HINT void DiagnosticCheckNaN() const {}
 #endif
 
 	[[nodiscard]] inline bool ContainsNaN() const
@@ -334,32 +334,32 @@ public:
 	 */
 	struct Builder
 	{
-		FORCEINLINE Builder& operator+=(const TBoxSphereBounds<T, TExtent>& Other)
+		UE_FORCEINLINE_HINT Builder& operator+=(const TBoxSphereBounds<T, TExtent>& Other)
 		{
 			return Append(Other);
 		}
 
-		FORCEINLINE Builder& operator+=(const TBox<T>& Box)
+		UE_FORCEINLINE_HINT Builder& operator+=(const TBox<T>& Box)
 		{
 			return Append(Box);
 		}
 
-		FORCEINLINE Builder& operator+=(const TSphere<T>& Sphere)
+		UE_FORCEINLINE_HINT Builder& operator+=(const TSphere<T>& Sphere)
 		{
 			return Append(Sphere);
 		}
 
-		FORCEINLINE Builder& operator+=(const TVector<T>& Point)
+		UE_FORCEINLINE_HINT Builder& operator+=(const TVector<T>& Point)
 		{
 			return Append(TBoxSphereBounds<T, TExtent>(Point, TVector<T>::ZeroVector, T(0)));
 		}
 
-		FORCEINLINE bool IsValid() const
+		UE_FORCEINLINE_HINT bool IsValid() const
 		{
 			return BoxSphereBounds.IsSet();
 		}
 
-		FORCEINLINE operator TBoxSphereBounds<T, TExtent>() const
+		UE_FORCEINLINE_HINT operator TBoxSphereBounds<T, TExtent>() const
 		{
 			return BoxSphereBounds.Get(TBoxSphereBounds<T, TExtent>(ForceInitToZero));
 		}
@@ -473,13 +473,13 @@ inline TBoxSphereBounds<T, TExtent> TBoxSphereBounds<T, TExtent>::operator+( con
 }
 
 template<typename T, typename TExtent>
-FORCEINLINE bool TBoxSphereBounds<T, TExtent>::operator==(const TBoxSphereBounds<T, TExtent>& Other) const
+UE_FORCEINLINE_HINT bool TBoxSphereBounds<T, TExtent>::operator==(const TBoxSphereBounds<T, TExtent>& Other) const
 {
 	return Origin == Other.Origin && BoxExtent == Other.BoxExtent &&  SphereRadius == Other.SphereRadius;
 }
 
 template<typename T, typename TExtent>
-FORCEINLINE bool TBoxSphereBounds<T, TExtent>::operator!=(const TBoxSphereBounds<T, TExtent>& Other) const
+UE_FORCEINLINE_HINT bool TBoxSphereBounds<T, TExtent>::operator!=(const TBoxSphereBounds<T, TExtent>& Other) const
 {
 	return !(*this == Other);
 }
@@ -492,7 +492,7 @@ inline bool TBoxSphereBounds<T, TExtent>::Serialize(FArchive &Ar)
 }
 
 template<typename T, typename TExtent>
-FORCEINLINE FString TBoxSphereBounds<T, TExtent>::ToString() const
+UE_FORCEINLINE_HINT FString TBoxSphereBounds<T, TExtent>::ToString() const
 {
 	return FString::Printf(TEXT("Origin=%s, BoxExtent=(%s), SphereRadius=(%f)"), *Origin.ToString(), *BoxExtent.ToString(), SphereRadius);
 }

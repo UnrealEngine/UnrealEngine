@@ -98,12 +98,12 @@ public:
 	 *
 	 * @param EForceInit Force init enum
 	 */
-	[[nodiscard]] explicit FORCEINLINE FInterpCurvePoint(EForceInit);
+	[[nodiscard]] explicit UE_FORCEINLINE_HINT FInterpCurvePoint(EForceInit);
 
 public:
 
 	/** @return true if the key value is using a curve interp mode, otherwise false */
-	[[nodiscard]] FORCEINLINE bool IsCurveKey() const;
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsCurveKey() const;
 
 public:
 
@@ -180,7 +180,7 @@ inline FInterpCurvePoint<T>::FInterpCurvePoint(EForceInit)
 }
 
 template< class T > 
-FORCEINLINE bool FInterpCurvePoint<T>::IsCurveKey() const
+UE_FORCEINLINE_HINT bool FInterpCurvePoint<T>::IsCurveKey() const
 {
 	return ((InterpMode == CIM_CurveAuto) || (InterpMode == CIM_CurveAutoClamped) || (InterpMode == CIM_CurveUser) || (InterpMode == CIM_CurveBreak));
 }

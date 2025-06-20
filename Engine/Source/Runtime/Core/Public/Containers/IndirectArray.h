@@ -91,7 +91,7 @@ public:
 	 *
 	 * @returns Number of elements in array.
 	 */
-	[[nodiscard]] FORCEINLINE int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Array.Num();
 	}
@@ -101,7 +101,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if this->ArrayMax == 0.
 	 */
-	[[nodiscard]] FORCEINLINE T** GetData()
+	[[nodiscard]] UE_FORCEINLINE_HINT T** GetData()
 	{
 		return (T**)Array.GetData();
 	}
@@ -111,7 +111,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if this->ArrayMax == 0.
 	 */
-	[[nodiscard]] FORCEINLINE const T** GetData() const
+	[[nodiscard]] UE_FORCEINLINE_HINT const T** GetData() const
 	{
 		return (const T**)Array.GetData();
 	}
@@ -132,7 +132,7 @@ public:
 	 * @param Index Position of element to return.
 	 * @returns Reference to element in array at given position.
 	 */
-	[[nodiscard]] FORCEINLINE T& operator[](int32 Index)
+	[[nodiscard]] UE_FORCEINLINE_HINT T& operator[](int32 Index)
 	{
 		return *(T*)Array[Index];
 	}
@@ -145,7 +145,7 @@ public:
 	 * @param Index Position of element to return.
 	 * @returns Reference to element in array at given position.
 	 */
-	[[nodiscard]] FORCEINLINE const T& operator[](int32 Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const T& operator[](int32 Index) const
 	{
 		return *(T*)Array[Index];
 	}
@@ -156,7 +156,7 @@ public:
 	 * @param IndexFromTheEnd (Optional) Index from the end of array (default = 0).
 	 * @returns Reference to n-th last element from the array.
 	 */
-	[[nodiscard]] FORCEINLINE ElementType& Last(int32 IndexFromTheEnd = 0)
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType& Last(int32 IndexFromTheEnd = 0)
 	{
 		return *(T*)Array.Last(IndexFromTheEnd);
 	}
@@ -169,7 +169,7 @@ public:
 	 * @param IndexFromTheEnd (Optional) Index from the end of array (default = 0).
 	 * @returns Reference to n-th last element from the array.
 	 */
-	[[nodiscard]] FORCEINLINE const ElementType& Last(int32 IndexFromTheEnd = 0) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType& Last(int32 IndexFromTheEnd = 0) const
 	{
 		return *(T*)Array.Last(IndexFromTheEnd);
 	}
@@ -283,7 +283,7 @@ public:
 		Array.RemoveAt(Index, Count, AllowShrinking);
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	FORCEINLINE void RemoveAt(int32 Index, int32 Count, bool bAllowShrinking)
+	UE_FORCEINLINE_HINT void RemoveAt(int32 Index, int32 Count, bool bAllowShrinking)
 	{
 		RemoveAt(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -334,7 +334,7 @@ public:
 		Array.RemoveAtSwap(Index, Count, AllowShrinking);
 	}
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	FORCEINLINE void RemoveAtSwap(int32 Index, int32 Count, bool bAllowShrinking)
+	UE_FORCEINLINE_HINT void RemoveAtSwap(int32 Index, int32 Count, bool bAllowShrinking)
 	{
 		RemoveAtSwap(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
@@ -371,7 +371,7 @@ public:
 	 * @param Item The item to add.
 	 * @returns Index to the new item.
 	 */
-	FORCEINLINE int32 Add(T* Item)
+	UE_FORCEINLINE_HINT int32 Add(T* Item)
 	{
 		return Array.Add(Item);
 	}
@@ -382,7 +382,7 @@ public:
 	 * @param Item The element to insert.
 	 * @param Index Tells where to insert the new elements.
 	 */
-	FORCEINLINE void Insert(T* Item, int32 Index)
+	UE_FORCEINLINE_HINT void Insert(T* Item, int32 Index)
 	{
 		Array.Insert(Item, Index);
 	}
@@ -393,7 +393,7 @@ public:
 	 * @param Number The number of elements that the array should be able to
 	 *               contain after allocation.
 	 */
-	FORCEINLINE void Reserve(int32 Number)
+	UE_FORCEINLINE_HINT void Reserve(int32 Number)
 	{
 		Array.Reserve(Number);
 	}
@@ -405,7 +405,7 @@ public:
 	 * @param Index Index to test.
 	 * @returns True if index is valid. False otherwise.
 	 */
-	[[nodiscard]] FORCEINLINE bool IsValidIndex(int32 Index) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const
 	{
 		return Array.IsValidIndex(Index);
 	}
@@ -464,10 +464,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] FORCEINLINE TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > begin()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.begin()); }
-	[[nodiscard]] FORCEINLINE TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> begin() const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.begin()); }
-	[[nodiscard]] FORCEINLINE TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > end  ()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.end()); }
-	[[nodiscard]] FORCEINLINE TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> end  () const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.end()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > begin()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.begin()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> begin() const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.begin()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     > end  ()       { return TDereferencingIterator<      ElementType, typename InternalArrayType::RangedForIteratorType     >(Array.end()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType> end  () const { return TDereferencingIterator<const ElementType, typename InternalArrayType::RangedForConstIteratorType>(Array.end()); }
 
 private:
 

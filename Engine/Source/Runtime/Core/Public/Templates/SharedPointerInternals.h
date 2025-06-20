@@ -46,7 +46,7 @@ namespace SharedPointerInternals
 		using RefCountType = std::conditional_t<Mode == ESPMode::ThreadSafe, std::atomic<int32>, int32>;
 
 	public:
-		FORCEINLINE explicit TReferenceControllerBase() = default;
+		UE_FORCEINLINE_HINT explicit TReferenceControllerBase() = default;
 
 		// Number of shared references to this object.  When this count reaches zero, the associated object
 		// will be destroyed (even if there are still weak references!), but not the reference controller.
@@ -97,7 +97,7 @@ namespace SharedPointerInternals
 		}
 
 		/** Checks if there is exactly one reference left to the object. */
-		FORCEINLINE bool IsUnique() const
+		UE_FORCEINLINE_HINT bool IsUnique() const
 		{
 			return 1 == GetSharedReferenceCount();
 		}
@@ -449,7 +449,7 @@ namespace SharedPointerInternals
 	template <typename Type>
 	struct DefaultDeleter
 	{
-		FORCEINLINE void operator()(Type* Object) const
+		UE_FORCEINLINE_HINT void operator()(Type* Object) const
 		{
 			delete Object;
 		}
@@ -486,13 +486,13 @@ namespace SharedPointerInternals
 		ObjectType* Object;
 
 		/** Construct implicitly from a nullptr */
-		FORCEINLINE TRawPtrProxy( TYPE_OF_NULLPTR )
+		UE_FORCEINLINE_HINT TRawPtrProxy( TYPE_OF_NULLPTR )
 			: Object( nullptr )
 		{
 		}
 
 		/** Construct explicitly from an object */
-		explicit FORCEINLINE TRawPtrProxy( ObjectType* InObject )
+		explicit UE_FORCEINLINE_HINT TRawPtrProxy( ObjectType* InObject )
 			: Object( InObject )
 		{
 		}
@@ -536,7 +536,7 @@ namespace SharedPointerInternals
 	public:
 
 		/** Constructor for an empty shared referencer object */
-		FORCEINLINE FSharedReferencer()
+		UE_FORCEINLINE_HINT FSharedReferencer()
 			: ReferenceController( nullptr )
 		{ }
 
@@ -668,7 +668,7 @@ namespace SharedPointerInternals
 		 *
 		 * @return  True if reference is valid
 		 */
-		FORCEINLINE const bool IsValid() const
+		UE_FORCEINLINE_HINT const bool IsValid() const
 		{
 			return ReferenceController != nullptr;
 		}
@@ -678,7 +678,7 @@ namespace SharedPointerInternals
 		 *
 		 * @return  Number of shared references to the object (including this reference.)
 		 */
-		FORCEINLINE const int32 GetSharedReferenceCount() const
+		UE_FORCEINLINE_HINT const int32 GetSharedReferenceCount() const
 		{
 			return ReferenceController != nullptr ? ReferenceController->GetSharedReferenceCount() : 0;
 		}
@@ -689,7 +689,7 @@ namespace SharedPointerInternals
 		 *
 		 * @return  True if there is only one shared reference to the object, and this is it!
 		 */
-		FORCEINLINE const bool IsUnique() const
+		UE_FORCEINLINE_HINT const bool IsUnique() const
 		{
 			return ReferenceController != nullptr && ReferenceController->IsUnique();
 		}
@@ -716,7 +716,7 @@ namespace SharedPointerInternals
 	public:
 
 		/** Default constructor with empty counter */
-		FORCEINLINE FWeakReferencer()
+		UE_FORCEINLINE_HINT FWeakReferencer()
 			: ReferenceController( nullptr )
 		{ }
 
@@ -798,7 +798,7 @@ namespace SharedPointerInternals
 		 *
 		 * @return  True if reference is valid
 		 */
-		FORCEINLINE const bool IsValid() const
+		UE_FORCEINLINE_HINT const bool IsValid() const
 		{
 			return ReferenceController != nullptr && ReferenceController->GetSharedReferenceCount() > 0;
 		}

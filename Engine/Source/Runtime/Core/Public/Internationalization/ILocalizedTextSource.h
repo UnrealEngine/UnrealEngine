@@ -53,37 +53,37 @@ public:
 	}
 
 	/** Should we load native data based on the given load flags and environment? */
-	static FORCEINLINE bool ShouldLoadNative(const ELocalizationLoadFlags InLoadFlags)
+	static UE_FORCEINLINE_HINT bool ShouldLoadNative(const ELocalizationLoadFlags InLoadFlags)
 	{
 		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Native);
 	}
 
 	/** Should we load editor data based on the given load flags and environment? */
-	static FORCEINLINE bool ShouldLoadEditor(const ELocalizationLoadFlags InLoadFlags)
+	static UE_FORCEINLINE_HINT bool ShouldLoadEditor(const ELocalizationLoadFlags InLoadFlags)
 	{
 		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Editor);
 	}
 
 	/** Should we load game data based on the given load flags and environment? */
-	static FORCEINLINE bool ShouldLoadGame(const ELocalizationLoadFlags InLoadFlags)
+	static UE_FORCEINLINE_HINT bool ShouldLoadGame(const ELocalizationLoadFlags InLoadFlags)
 	{
 		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Game | ELocalizationLoadFlags::ForceLocalizedGame);
 	}
 
 	/** Should we load engine data based on the given load flags and environment? */
-	static FORCEINLINE bool ShouldLoadEngine(const ELocalizationLoadFlags InLoadFlags)
+	static UE_FORCEINLINE_HINT bool ShouldLoadEngine(const ELocalizationLoadFlags InLoadFlags)
 	{
 		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Engine);
 	}
 
 	/** Should we load additional (eg, plugin) data based on the given load flags and environment? */
-	static FORCEINLINE bool ShouldLoadAdditional(const ELocalizationLoadFlags InLoadFlags)
+	static UE_FORCEINLINE_HINT bool ShouldLoadAdditional(const ELocalizationLoadFlags InLoadFlags)
 	{
 		return EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Additional);
 	}
 
 	/** Should we load native game data based on the given load flags and environment? */
-	static FORCEINLINE bool ShouldLoadNativeGameData(const ELocalizationLoadFlags InLoadFlags)
+	static UE_FORCEINLINE_HINT bool ShouldLoadNativeGameData(const ELocalizationLoadFlags InLoadFlags)
 	{
 		// The editor loads native game data by default to prevent authoring issues
 		// It will load localized data only if the request is forced (eg, when entering game localization preview mode)

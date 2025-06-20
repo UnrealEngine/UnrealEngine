@@ -12,12 +12,12 @@
 // Encapsulate Byte swapping generic versions for benchmarking purpose (compare the generic vs intrinsic performance: See ByteSwapTest.cpp).
 namespace Internal
 {
-	static FORCEINLINE uint16 ByteSwapGeneric16(uint16 Value)
+	static UE_FORCEINLINE_HINT uint16 ByteSwapGeneric16(uint16 Value)
 	{
 		return (BYTESWAP_ORDER16_unsigned(Value));
 	}
 
-	static FORCEINLINE uint32 ByteSwapGeneric32(uint32 Value)
+	static UE_FORCEINLINE_HINT uint32 ByteSwapGeneric32(uint32 Value)
 	{
 		return (BYTESWAP_ORDER32_unsigned(Value));
 	}
@@ -56,7 +56,7 @@ inline uint16 BYTESWAP_ORDER16(uint16 Val)
 #endif
 }
 
-FORCEINLINE int16 BYTESWAP_ORDER16(int16 Val)
+UE_FORCEINLINE_HINT int16 BYTESWAP_ORDER16(int16 Val)
 {
 	return static_cast<int16>(BYTESWAP_ORDER16(static_cast<uint16>(Val)));
 }
@@ -70,7 +70,7 @@ inline uint32 BYTESWAP_ORDER32(uint32 Val)
 #endif
 }
 
-FORCEINLINE int32 BYTESWAP_ORDER32(int32 val)
+UE_FORCEINLINE_HINT int32 BYTESWAP_ORDER32(int32 val)
 {
 	return static_cast<int32>(BYTESWAP_ORDER32(static_cast<uint32>(val)));
 }
@@ -84,7 +84,7 @@ inline uint64 BYTESWAP_ORDER64(uint64 Value)
 #endif
 }
 
-FORCEINLINE int64 BYTESWAP_ORDER64(int64 Value)
+UE_FORCEINLINE_HINT int64 BYTESWAP_ORDER64(int64 Value)
 {
 	return static_cast<int64>(BYTESWAP_ORDER64(static_cast<uint64>(Value)));
 }
@@ -103,7 +103,7 @@ inline double BYTESWAP_ORDERD(double val)
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR
 
-FORCEINLINE void BYTESWAP_ORDER_TCHARARRAY(TCHAR* str)
+UE_FORCEINLINE_HINT void BYTESWAP_ORDER_TCHARARRAY(TCHAR* str)
 {
 	static_assert(sizeof(TCHAR) == 1, "Assuming TCHAR is 1 byte wide.");
 

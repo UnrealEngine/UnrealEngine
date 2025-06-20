@@ -352,11 +352,11 @@ private:
 /** Defined in !WITH_EDITOR to remove the need for #ifdef boilerplate, but it is a noop. */
 struct FCookLoadScope
 {
-	FORCEINLINE explicit FCookLoadScope(ECookLoadType ScopeType)
+	UE_FORCEINLINE_HINT explicit FCookLoadScope(ECookLoadType ScopeType)
 	{
 	}
 
-	FORCEINLINE ~FCookLoadScope()
+	UE_FORCEINLINE_HINT ~FCookLoadScope()
 	{
 	}
 };

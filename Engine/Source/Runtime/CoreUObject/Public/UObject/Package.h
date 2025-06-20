@@ -877,7 +877,7 @@ public:
 	* @return	true if the passed in flag is set, false otherwise
 	*			(including no flag passed in, unless the FlagsToCheck is CLASS_AllFlags)
 	*/
-	FORCEINLINE bool HasAnyPackageFlags( uint32 FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAnyPackageFlags( uint32 FlagsToCheck ) const
 	{
 		return (GetPackageFlags() & FlagsToCheck) != 0;
 	}
@@ -888,7 +888,7 @@ public:
 	* @param FlagsToCheck	Package flags to check for
 	* @return true if all of the passed in flags are set (including no flags passed in), false otherwise
 	*/
-	FORCEINLINE bool HasAllPackagesFlags( uint32 FlagsToCheck ) const
+	UE_FORCEINLINE_HINT bool HasAllPackagesFlags( uint32 FlagsToCheck ) const
 	{
 		return ((GetPackageFlags() & FlagsToCheck) == FlagsToCheck);
 	}
@@ -913,7 +913,7 @@ public:
 	/**
 	* @return true if the package is marked as ExternallyReferenceable by all plugins and mount points
 	*/
-	FORCEINLINE bool IsExternallyReferenceable() const
+	UE_FORCEINLINE_HINT bool IsExternallyReferenceable() const
 	{
 		return GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public;
 	}
@@ -923,7 +923,7 @@ public:
 	* 
 	* @param bValue Sets the package to be ExternallyReferenceable if true
 	*/
-	FORCEINLINE void SetIsExternallyReferenceable(bool bValue)
+	UE_FORCEINLINE_HINT void SetIsExternallyReferenceable(bool bValue)
 	{
 		SetAssetAccessSpecifier(bValue ? EAssetAccessSpecifier::Public : EAssetAccessSpecifier::Private);
 	}
@@ -1002,12 +1002,12 @@ public:
 	}
 
 	/** returns our persistent Guid */
-	FORCEINLINE FGuid GetPersistentGuid() const
+	UE_FORCEINLINE_HINT FGuid GetPersistentGuid() const
 	{
 		return PersistentGuid;
 	}
 	/** sets a specific persistent Guid */
-	FORCEINLINE void SetPersistentGuid(FGuid NewPersistentGuid)
+	UE_FORCEINLINE_HINT void SetPersistentGuid(FGuid NewPersistentGuid)
 	{
 		PersistentGuid = NewPersistentGuid;
 	}
@@ -1051,7 +1051,7 @@ public:
 	}
 
 	/** returns our FileSize */
-	FORCEINLINE int64 GetFileSize() const
+	UE_FORCEINLINE_HINT int64 GetFileSize() const
 	{
 		return AdditionalInfo.IsValid() ? AdditionalInfo->FileSize : 0;
 	}
@@ -1068,7 +1068,7 @@ public:
 	}
 
 	/** sets our ChunkIDs */
-	FORCEINLINE void SetChunkIDs(const TArray<int32>& InChunkIDs)
+	UE_FORCEINLINE_HINT void SetChunkIDs(const TArray<int32>& InChunkIDs)
 	{
 #if WITH_EDITORONLY_DATA
 		ChunkIDs = InChunkIDs;
@@ -1076,19 +1076,19 @@ public:
 	}
 
 	/** returns the unique package id */
-	FORCEINLINE FPackageId GetPackageId() const
+	UE_FORCEINLINE_HINT FPackageId GetPackageId() const
 	{
 		return PackageId;
 	}
 
 	/** sets the unique package id */
-	FORCEINLINE void SetPackageId(FPackageId InPackageId)
+	UE_FORCEINLINE_HINT void SetPackageId(FPackageId InPackageId)
 	{
 		PackageId = InPackageId;
 	}
 
 	/** returns the unique package id to load */
-	FORCEINLINE FPackageId GetPackageIdToLoad() const
+	UE_FORCEINLINE_HINT FPackageId GetPackageIdToLoad() const
 	{
 		return FPackageId::FromName(LoadedPath.GetPackageFName());
 	}
