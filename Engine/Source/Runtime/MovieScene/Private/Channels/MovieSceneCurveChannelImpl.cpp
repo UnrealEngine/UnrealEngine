@@ -5,6 +5,7 @@
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneInterpolation.h"
 #include "HAL/ConsoleManager.h"
+#include "MovieSceneDrawBezierCurve.h"
 #include "MovieSceneFrameMigration.h"
 #include "Curves/CurveEvaluation.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -1085,83 +1086,18 @@ void TMovieSceneCurveChannelImpl<ChannelType>::AssignValue(ChannelType* InChanne
 }
 
 template<typename ChannelType>
-void TMovieSceneCurveChannelImpl<ChannelType>::PopulateCurvePoints(const ChannelType* InChannel, double StartTimeSeconds, double EndTimeSeconds, double TimeThreshold, CurveValueType ValueThreshold, FFrameRate InTickResolution, TArray<TTuple<double, double>>& InOutPoints)
+void TMovieSceneCurveChannelImpl<ChannelType>::PopulateCurvePoints(const ChannelType* InChannel, double StartTimeSeconds, double EndTimeSeconds, double TimeThreshold, CurveValueType ValueThreshold, FFrameRate InTickResolution, TArray<TTuple<double, double>>& OutPoints)
 {
-	const FFrameNumber StartFrame = (StartTimeSeconds * InTickResolution).FloorToFrame();
-	const FFrameNumber EndFrame   = (EndTimeSeconds   * InTickResolution).CeilToFrame();
-
-	const int32 StartingIndex = Algo::UpperBound(InChannel->Times, StartFrame);
-	const int32 EndingIndex   = Algo::LowerBound(InChannel->Times, EndFrame);
-
-	// Add the lower bound of the visible space
-	CurveValueType EvaluatedValue = 0;
-	if (Evaluate(InChannel, StartFrame, EvaluatedValue))
+	if (InChannel)
 	{
-		InOutPoints.Add(MakeTuple(StartFrame / InTickResolution, double(EvaluatedValue)));
-	}
-
-	// Add all keys in-between
-	for (int32 KeyIndex = StartingIndex; KeyIndex < EndingIndex; ++KeyIndex)
-	{
-		InOutPoints.Add(MakeTuple(InChannel->Times[KeyIndex] / InTickResolution, double(InChannel->Values[KeyIndex].Value)));
-	}
-
-	// Add the upper bound of the visible space
-	if (Evaluate(InChannel, EndFrame, EvaluatedValue))
-	{
-		InOutPoints.Add(MakeTuple(EndFrame / InTickResolution, double(EvaluatedValue)));
-	}
-
-	int32 OldSize = InOutPoints.Num();
-	do
-	{
-		OldSize = InOutPoints.Num();
-		RefineCurvePoints(InChannel, InTickResolution, TimeThreshold, ValueThreshold, InOutPoints);
-	}
-	while(OldSize != InOutPoints.Num());
-}
-
-template<typename ChannelType>
-void TMovieSceneCurveChannelImpl<ChannelType>::RefineCurvePoints(const ChannelType* InChannel, FFrameRate InTickResolution, double TimeThreshold, CurveValueType ValueThreshold, TArray<TTuple<double, double>>& InOutPoints)
-{
-	const float InterpTimes[] = { 0.25f, 0.5f, 0.6f };
-
-	for (int32 Index = 0; Index < InOutPoints.Num() - 1; ++Index)
-	{
-		TTuple<double, double> Lower = InOutPoints[Index];
-		TTuple<double, double> Upper = InOutPoints[Index + 1];
-
-		if ((Upper.Get<0>() - Lower.Get<0>()) >= TimeThreshold)
-		{
-			bool bSegmentIsLinear = true;
-
-			TTuple<double, double> Evaluated[UE_ARRAY_COUNT(InterpTimes)] = { TTuple<double, double>(0, 0) };
-
-			for (int32 InterpIndex = 0; InterpIndex < UE_ARRAY_COUNT(InterpTimes); ++InterpIndex)
-			{
-				double& EvalTime  = Evaluated[InterpIndex].Get<0>();
-
-				EvalTime = FMath::Lerp(Lower.Get<0>(), Upper.Get<0>(), InterpTimes[InterpIndex]);
-
-				CurveValueType Value = 0.0;
-				Evaluate(InChannel, EvalTime * InTickResolution, Value);
-
-				const CurveValueType LinearValue = FMath::Lerp(Lower.Get<1>(), Upper.Get<1>(), InterpTimes[InterpIndex]);
-				if (bSegmentIsLinear)
-				{
-					bSegmentIsLinear = FMath::IsNearlyEqual(Value, LinearValue, ValueThreshold);
-				}
-
-				Evaluated[InterpIndex].Get<1>() = Value;
-			}
-
-			if (!bSegmentIsLinear)
-			{
-				// Add the point
-				InOutPoints.Insert(Evaluated, UE_ARRAY_COUNT(Evaluated), Index+1);
-				--Index;
-			}
-		}
+		UE::MovieScene::DrawBezierCurve(
+			*InChannel, 
+			InTickResolution, 
+			TimeThreshold, 
+			ValueThreshold, 
+			StartTimeSeconds, 
+			EndTimeSeconds, 
+			OutPoints);
 	}
 }
 

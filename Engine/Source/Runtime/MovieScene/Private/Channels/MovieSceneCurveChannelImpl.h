@@ -58,7 +58,7 @@ struct TMovieSceneCurveChannelImpl
 	  * Populate the specified array with times and values that represent the smooth interpolation of 
 	  * the given channel across the specified range
 	  */
-	static void PopulateCurvePoints(const ChannelType* InChannel, double StartTimeSeconds, double EndTimeSeconds, double TimeThreshold, CurveValueType ValueThreshold, FFrameRate TickResolution, TArray<TTuple<double, double>>& InOutPoints);
+	static void PopulateCurvePoints(const ChannelType* InChannel, double StartTimeSeconds, double EndTimeSeconds, double TimeThreshold, CurveValueType ValueThreshold, FFrameRate TickResolution, TArray<TTuple<double, double>>& OutPoints);
 
 	/** Checks if the given value is the curve channel's value at the given time */
 	static bool ValueExistsAtTime(const ChannelType* Channel, FFrameNumber InFrameNumber, typename ChannelType::CurveValueType Value);
@@ -159,16 +159,6 @@ private:
 	 * @return The index of the new key
 	 */
 	static int32 InsertKeyInternal(ChannelType* InChannel, FFrameNumber InTime);
-
-	/**
-	 * Adds median points between each of the supplied points if their evaluated value is significantly different than the linear interpolation of those points
-	 *
-	 * @param TickResolution        The tick resolution with which to interpret this channel's times
-	 * @param TimeThreshold         A small time threshold in seconds below which we should stop adding new points
-	 * @param ValueThreshold        A small value threshold below which we should stop adding new points where the linear interpolation would suffice
-	 * @param InOutPoints           An array to populate with the evaluated points
-	 */
-	static void RefineCurvePoints(const ChannelType* InChannel, FFrameRate TickResolution, double TimeThreshold, CurveValueType ValueThreshold, TArray<TTuple<double, double>>& InOutPoints);
 
 	static bool EvaluateCached(const ChannelType* InChannel, FTimeEvaluationCache* InOutEvaluationCache, FFrameTime InTime, CurveValueType& OutValue);
 };
