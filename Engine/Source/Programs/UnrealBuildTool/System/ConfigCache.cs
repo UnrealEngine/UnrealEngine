@@ -373,7 +373,9 @@ namespace UnrealBuildTool
 			{
 				// Find all the input files
 				List<ConfigFile> Files = new List<ConfigFile>();
-				foreach (FileReference IniFileName in ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDir, Platform, CustomConfig, IncludePluginsForTargetType))
+				IEnumerable<FileReference> IniFileNames = ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDir, Platform, CustomConfig, IncludePluginsForTargetType);
+				List<FileReference> ReadFiles = [];
+				foreach (FileReference IniFileName in IniFileNames)
 				{
 					ConfigFile? File;
 					Logger.LogInformation($"Trying to load: {IniFileName}");
@@ -381,6 +383,7 @@ namespace UnrealBuildTool
 					{
 						Logger.LogInformation($"    Found!");
 						Files.Add(File);
+						ReadFiles.Add(IniFileName);
 					}
 
 					if (HotfixDir != null)
@@ -391,6 +394,7 @@ namespace UnrealBuildTool
 						{
 							Logger.LogInformation($"    Hotfixed with '{HotfixFile}'");
 							Files.Add(File);
+							ReadFiles.Add(HotfixFile);
 						}
 					}
 				}
@@ -403,7 +407,7 @@ namespace UnrealBuildTool
 				}
 
 				// Create the hierarchy
-				return new ConfigHierarchy(Files);
+				return new ConfigHierarchy(Files, ReadFiles);
 			});
 		}
 

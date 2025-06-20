@@ -178,25 +178,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Array of 
 		/// </summary>
-		ConfigFile[] Files;
+		readonly ConfigFile[] Files;
+
+		/// <summary>
+		/// Set of file references
+		/// </summary>
+		public IEnumerable<FileReference> FileReferences { get; }
 
 		/// <summary>
 		/// Cache of requested config sections
 		/// </summary>
-		Dictionary<string, ConfigHierarchySection> NameToSection = new Dictionary<string, ConfigHierarchySection>(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, ConfigHierarchySection> NameToSection = new(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Lock for NameToSection
 		/// </summary>
-		System.Threading.ReaderWriterLockSlim NameToSectionLock = new System.Threading.ReaderWriterLockSlim();
+		readonly System.Threading.ReaderWriterLockSlim NameToSectionLock = new();
 
 		/// <summary>
 		/// Construct a config hierarchy from the given files
 		/// </summary>
 		/// <param name="Files">Set of files to include (in order)</param>
-		public ConfigHierarchy(IEnumerable<ConfigFile> Files)
+		/// <param name="FileReferences">Set of file paths, for tracking</param>
+		public ConfigHierarchy(IEnumerable<ConfigFile> Files, IEnumerable<FileReference>? FileReferences = null)
 		{
-			this.Files = Files.ToArray();
+			this.Files = [.. Files];
+			this.FileReferences = FileReferences ?? [];
 		}
 
 		#region IDisposible
@@ -211,24 +218,7 @@ namespace UnrealBuildTool
 		/// Names of all sections in all config files
 		/// </summary>
 		/// <returns></returns>
-		public HashSet<string> SectionNames
-		{
-			get
-			{
-				HashSet<string> Result = new HashSet<string>();
-				foreach (ConfigFile File in Files)
-				{
-					foreach (string SectionName in File.SectionNames)
-					{
-						if (!Result.Contains(SectionName))
-						{
-							Result.Add(SectionName);
-						}
-					}
-				}
-				return Result;
-			}
-		}
+		public HashSet<string> SectionNames => [.. Files.SelectMany(x => x.SectionNames)];
 
 		/// <summary>
 		/// Finds a config section with the given name
