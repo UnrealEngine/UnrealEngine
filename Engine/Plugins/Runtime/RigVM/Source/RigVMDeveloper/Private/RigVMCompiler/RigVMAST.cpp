@@ -2318,6 +2318,12 @@ void FRigVMParserAST::FoldSubPinCopies()
 		{
 			continue;
 		}
+
+		// Skip folding onto a return node
+		if (TargetPin->GetNode()->IsA<URigVMFunctionReturnNode>())
+		{
+			continue;
+		}
 		
 		FRigVMExprAST* Parent = CopyExpr->Parents[0];
 		if (!Parent->IsA(FRigVMExprAST::EType::Var))

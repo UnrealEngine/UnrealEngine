@@ -3042,6 +3042,7 @@ void URigVM::CacheSingleMemoryHandle(FRigVMExtendedExecuteContext& Context, cons
 	{
 		check(Memory->GetPropertyPaths().IsValidIndex(InArg.GetRegisterOffset()));
 		PropertyPath = &Memory->GetPropertyPaths()[InArg.GetRegisterOffset()];
+		check(!PropertyPath->IsEmpty());
 	}
 
 	// if you are hitting this it's likely that the VM was created outside of a valid
