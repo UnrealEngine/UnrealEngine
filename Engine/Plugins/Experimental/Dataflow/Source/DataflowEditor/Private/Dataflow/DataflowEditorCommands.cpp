@@ -81,7 +81,8 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 	UI_COMMAND(AddNewSubGraph, "SubGraph", "Adds a new subgraph to this dataflow graph.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ConvertToBasicSubGraph, "Convert to Basic Subgraph", "Convert the subgraph to a basic one (no loop).", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ConvertToForEachSubGraph, "Convert to For Each Subgraph", "Convert the subgraph to be able to iterate through an array.", EUserInterfaceActionType::Button, FInputChord());
-	
+	UI_COMMAND(CollapseToSubGraph, "Collapse to Sub-graph", "Collapse the selection into a subgraph", EUserInterfaceActionType::Button, FInputChord());
+
 
 	for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& NameAndMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
 	{
@@ -393,7 +394,7 @@ void FDataflowEditorCommands::OnAssetPropertyValueChanged(TObjectPtr<UDataflowBa
 	}
 }
 
-void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSharedPtr<UE::Dataflow::FEngineContext>& Context, UE::Dataflow::FTimestamp& OutLastNodeTimestamp, const FPropertyChangedEvent& InPropertyChangedEvent, const TSet<TObjectPtr<UObject> >& SelectedNodes)
+void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSharedPtr<UE::Dataflow::FEngineContext>& Context, UE::Dataflow::FTimestamp& OutLastNodeTimestamp, const FPropertyChangedEvent& InPropertyChangedEvent, const TSet<TObjectPtr<UDataflowEdNode>>& SelectedNodes)
 {
 	if (InPropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
@@ -401,32 +402,29 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 		{
 			OutDataflow->Modify();  // Modify must be called even if SelectedNodes is empty because comment nodes aren't part of the selection set but still have properties
 
-			for (UObject* const SelectedNode : SelectedNodes)
+			for (UDataflowEdNode* const SelectedNode : SelectedNodes)
 			{
-				if (UDataflowEdNode* const Node = Cast<UDataflowEdNode>(SelectedNode))
+				if (TSharedPtr<FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())
 				{
-					if (TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode())
+					// Active state update
+					if (InPropertyChangedEvent.GetPropertyName() == FDataflowNode::GetActivePropertyName())
 					{
-						// Active state update
-						if (InPropertyChangedEvent.GetPropertyName() == FDataflowNode::GetActivePropertyName())
+						// Reflect the active state on the drawing of the node
+						constexpr bool bCheckIsActiveFlagOnly = true;
+						if (DataflowNode->IsActive(bCheckIsActiveFlagOnly) != SelectedNode->IsNodeEnabled())
 						{
-							// Reflect the active state on the drawing of the node
-							constexpr bool bCheckIsActiveFlagOnly = true;
-							if (DataflowNode->IsActive(bCheckIsActiveFlagOnly) != Node->IsNodeEnabled())
-							{
-								Node->SetEnabledState(DataflowNode->IsActive(bCheckIsActiveFlagOnly) ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
-							}
+							SelectedNode->SetEnabledState(DataflowNode->IsActive(bCheckIsActiveFlagOnly) ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
 						}
-						if (DataflowNode->ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent))
-						{
-							// Invalidate the node and reset the editor timestamp
-							DataflowNode->Invalidate();
-							OutLastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
-						}
-						if (Context.IsValid())
-						{
-							DataflowNode->OnPropertyChanged(*Context, InPropertyChangedEvent);
-						}
+					}
+					if (DataflowNode->ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent))
+					{
+						// Invalidate the node and reset the editor timestamp
+						DataflowNode->Invalidate();
+						OutLastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
+					}
+					if (Context.IsValid())
+					{
+						DataflowNode->OnPropertyChanged(*Context, InPropertyChangedEvent);
 					}
 				}
 			}

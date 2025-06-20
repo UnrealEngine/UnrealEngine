@@ -72,6 +72,9 @@ public:
 	/** Array of all DynamicMeshComponents in the scene */
 	UE_API TArray<TObjectPtr<UDynamicMeshComponent>> GetDynamicMeshComponents() const;
 
+	/** select only the components that are relates to a specific node */
+	UE_API void SelectNodeComponents(const UDataflowEdNode* EdNode);
+
 	FDebugMesh DebugMesh;
 
 private:

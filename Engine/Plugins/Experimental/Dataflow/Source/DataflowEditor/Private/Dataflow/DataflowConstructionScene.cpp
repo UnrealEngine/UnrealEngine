@@ -588,6 +588,46 @@ void FDataflowConstructionScene::UpdateConstructionScene()
 	}
 }
 
+void FDataflowConstructionScene::SelectNodeComponents(const UDataflowEdNode* EdNode)
+{
+	TArray<AActor*> FoundActors;
+	if (USelection* SelectedComponents = GetDataflowModeManager()->GetSelectedComponents())
+	{
+		SelectedComponents->Modify();
+		SelectedComponents->BeginBatchSelectOperation();
+
+		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+		const int32 NumSelected = SelectedComponents->GetSelectedObjects(SelectedObjects);
+		for (TWeakObjectPtr<UObject> WeakObject : SelectedObjects)
+		{
+			if (WeakObject.IsValid())
+			{
+				if (UDataflowEditorCollectionComponent* ActorComponent = Cast< UDataflowEditorCollectionComponent>(WeakObject.Get()))
+				{
+					SelectedComponents->Deselect(ActorComponent);
+					ActorComponent->PushSelectionToProxy();
+				}
+			}
+		}
+
+		if (TObjectPtr<AActor> RootActor = GetRootActor())
+		{
+			for (UActorComponent* ActorComponent : RootActor->GetComponents())
+			{
+				if (UDataflowEditorCollectionComponent* Component = Cast<UDataflowEditorCollectionComponent>(ActorComponent))
+				{
+					if (Component->Node == EdNode)
+					{
+						SelectedComponents->Select(Component);
+						Component->PushSelectionToProxy();
+					}
+				}
+			}
+		}
+		SelectedComponents->EndBatchSelectOperation();
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE
 

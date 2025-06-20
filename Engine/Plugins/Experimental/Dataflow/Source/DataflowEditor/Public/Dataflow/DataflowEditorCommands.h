@@ -78,6 +78,7 @@ public:
 	TSharedPtr<FUICommandInfo> ConvertToBasicSubGraph;
 	TSharedPtr<FUICommandInfo> ConvertToForEachSubGraph;
 	TSharedPtr<FUICommandInfo> ToggleAsyncEvaluation;
+	TSharedPtr<FUICommandInfo> CollapseToSubGraph;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 
@@ -173,7 +174,7 @@ public:
 	/*
 	*  OnPropertyValueChanged
 	*/
-	static UE_API void OnPropertyValueChanged(UDataflow* Graph, TSharedPtr<UE::Dataflow::FEngineContext>& Context, UE::Dataflow::FTimestamp& OutLastNodeTimestamp, const FPropertyChangedEvent& PropertyChangedEvent, const TSet<TObjectPtr<UObject>>& NewSelection = TSet<TObjectPtr<UObject>>());
+	static UE_API void OnPropertyValueChanged(UDataflow* Graph, TSharedPtr<UE::Dataflow::FEngineContext>& Context, UE::Dataflow::FTimestamp& OutLastNodeTimestamp, const FPropertyChangedEvent& PropertyChangedEvent, const TSet<TObjectPtr<UDataflowEdNode>>& NewSelection = {});
 	static UE_API void OnAssetPropertyValueChanged(TObjectPtr<UDataflowBaseContent> Content, const FPropertyChangedEvent& PropertyChangedEvent);
 
 	/*

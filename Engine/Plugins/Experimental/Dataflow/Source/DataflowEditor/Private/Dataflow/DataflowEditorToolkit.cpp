@@ -1379,235 +1379,127 @@ void FDataflowEditorToolkit::OnNodeDoubleClicked(UEdGraphNode* ClickedNode)
 	}
 }
 
-void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewSelection)
+void FDataflowEditorToolkit::ResetViewListeners(UDataflowEdNode* Node)
 {
-	//
-	// Local helper lambdas
-	//
-
-	auto FindDataflowNodesInSet = [](const TSet<TObjectPtr<UObject>>& InSet) {
-		TSet<TObjectPtr<UObject>> Results;
-		for (UObject* Item : InSet)
-		{
-			if (Cast<UDataflowEdNode>(Item))
-			{
-				Results.Add(Item);
-			}
-		}
-		return Results;
-	};
-
-	auto ResetListeners = [&ViewListeners = ViewListeners](UDataflowEdNode* Node = nullptr)
+	for (IDataflowViewListener* Listener : ViewListeners)
+	{
+		Listener->OnSelectedNodeChanged(nullptr);
+	}
+	if (Node)
 	{
 		for (IDataflowViewListener* Listener : ViewListeners)
 		{
-			Listener->OnSelectedNodeChanged(nullptr);
+			Listener->OnSelectedNodeChanged(Node);
 		}
-		if (Node)
-		{
-			for (IDataflowViewListener* Listener : ViewListeners)
-			{
-				Listener->OnSelectedNodeChanged(Node);
-			}
-		}
-	};
+	}
+};
 
-	auto IsControlDown = [&DataflowEditor = GraphEditor]()
+TSet<TObjectPtr<UDataflowEdNode>> FDataflowEditorToolkit::FilterDataflowEdNodesFromSet(const TSet<UObject*>& Set)
+{
+	TSet<TObjectPtr<UDataflowEdNode>> DataflowEdNodes;
+	for (UObject* ObjectPtr : Set)
 	{
-		if (DataflowEditor)
+		if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(ObjectPtr))
 		{
-			return DataflowEditor->IsControlDown();
+			DataflowEdNodes.Add(DataflowEdNode);
 		}
-		return false;
-	};
+	}
+	return DataflowEdNodes;
+}
 
-	auto SelectComponentsInView = [&](TObjectPtr<UDataflowEdNode> Node)
+const TObjectPtr<UDataflowEdNode> FDataflowEditorToolkit::GetFirstFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set)
+{
+	if (Set.Num() > 0)
 	{
-		TArray<AActor*> FoundActors;
-		if (USelection* SelectedComponents = ConstructionScene->GetDataflowModeManager()->GetSelectedComponents())
+		return *Set.CreateConstIterator();
+	}
+	return nullptr;
+}
+
+void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewSelection)
+{
+	// update the current selection set and keep the previous one
+	TSet<TObjectPtr<UDataflowEdNode>> PreviouslySelectedNodes = SelectedDataflowNodes;
+	SelectedDataflowNodes = FilterDataflowEdNodesFromSet(InNewSelection);
+
+	// compute the various delta sets
+	TSet<TObjectPtr<UDataflowEdNode>> DeselectedNodes = PreviouslySelectedNodes.Difference(SelectedDataflowNodes);
+	TSet<TObjectPtr<UDataflowEdNode>> StillSelectedNodes = PreviouslySelectedNodes.Intersect(SelectedDataflowNodes);
+	TSet<TObjectPtr<UDataflowEdNode>> NewlySelectedNodes = SelectedDataflowNodes.Difference(PreviouslySelectedNodes);
+
+	// update the render flag 
+	auto SetShouldRenderNodeFlag = [](const TSet<TObjectPtr<UDataflowEdNode>>& Nodes, bool bValue)
 		{
-			SelectedComponents->Modify();
-			SelectedComponents->BeginBatchSelectOperation();
-
-			TArray<TWeakObjectPtr<UObject>> SelectedObjects;
-			const int32 NumSelected = SelectedComponents->GetSelectedObjects(SelectedObjects);
-			for (TWeakObjectPtr<UObject> WeakObject : SelectedObjects)
+			for (UDataflowEdNode* const Node : Nodes)
 			{
-				if (WeakObject.IsValid())
-				{
-					if (UDataflowEditorCollectionComponent* ActorComponent = Cast< UDataflowEditorCollectionComponent>(WeakObject.Get()))
-					{
-						SelectedComponents->Deselect(ActorComponent);
-						ActorComponent->PushSelectionToProxy();
-					}
-				}
+				Node->SetShouldRenderNode(bValue);
 			}
-
-			if (TObjectPtr<AActor> RootActor = ConstructionScene->GetRootActor())
-			{
-				for (UActorComponent* ActorComponent : RootActor->GetComponents())
-				{
-					if (UDataflowEditorCollectionComponent* Component = Cast<UDataflowEditorCollectionComponent>(ActorComponent))
-					{
-						if (Component->Node == Node)
-						{
-							SelectedComponents->Select(Component);
-							Component->PushSelectionToProxy();
-						}
-					}
-				}
-			}
-			SelectedComponents->EndBatchSelectOperation();
-		}
-	};
-
-	//
-	// Actual function
-	// 
-	
-	// Despite this function's name, we might not have actually changed which node is selected
-	bool bPrimarySelectionChanged = false;
-
-	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent(); EditorContent->GetDataflowAsset())
-	{
-		auto AsObjectPointers = [](const TSet<UObject*>& Set) {
-			TSet<TObjectPtr<UObject> > Objs; for (UObject* Elem : Set) Objs.Add(Elem);
-			return Objs;
 		};
 
-		const TSet<TObjectPtr<UObject>> PreviouslySelectedNodes = SelectedDataflowNodes;
-		for (UObject* const PreviouslySelectedNode : SelectedDataflowNodes)
+	SetShouldRenderNodeFlag(DeselectedNodes, false);
+	SetShouldRenderNodeFlag(NewlySelectedNodes, true);
+
+	const TObjectPtr<UDataflowEdNode> PrevSelectedNode = GetFirstFromSet(PreviouslySelectedNodes);
+	const TObjectPtr<UDataflowEdNode> NewSelectedNode = GetFirstFromSet(SelectedDataflowNodes);
+	ResetViewListeners(NewSelectedNode);
+
+	// todo : move the tool logic somewhere else: we should not be activelly looking for a collection here, we should have some sort of interface to talk to the tools
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent(); EditorContent->GetDataflowAsset())
+	{
+		if (NewSelectedNode != PrevSelectedNode)
 		{
-			if (UDataflowEdNode* const PreviouslySelectedEdNode = Cast<UDataflowEdNode>(PreviouslySelectedNode))
-			{
-				PreviouslySelectedEdNode->SetShouldRenderNode(false);
-			}
-		}
-
-		// Only keep UDataflowEdNode from NewSelection
-		TSet< TObjectPtr<UObject> > NodeSelection = FindDataflowNodesInSet(AsObjectPointers(InNewSelection));
-
-		if (!NodeSelection.Num())
-		{
-			// The selection is empty. 
-			ResetListeners();
-			SelectedDataflowNodes = TSet<TObjectPtr<UObject>>();
-			if (PrimarySelection) bPrimarySelectionChanged = true;
-			PrimarySelection = nullptr;
-		}
-		else
-		{
-			TSet<TObjectPtr<UObject>> DeselectedNodes = SelectedDataflowNodes.Difference(NodeSelection);
-			TSet<TObjectPtr<UObject>> StillSelectedNodes = SelectedDataflowNodes.Intersect(NodeSelection);
-			TSet<TObjectPtr<UObject>> NewlySelectedNodes = NodeSelection.Difference(SelectedDataflowNodes);
-
-			// Something has been removed
-			if (DeselectedNodes.Num())
-			{
-				if (DeselectedNodes.Contains(PrimarySelection))
-				{
-					ResetListeners();
-
-					if (PrimarySelection) bPrimarySelectionChanged = true;
-					PrimarySelection = nullptr;
-
-					// pick a new primary if nothing new was selected
-					if (!NewlySelectedNodes.Num() && StillSelectedNodes.Num())
-					{
-						PrimarySelection = Cast< UDataflowEdNode>(StillSelectedNodes.Array()[0]);
-						ResetListeners(PrimarySelection);
-						bPrimarySelectionChanged = true;
-					}
-				}
-			}
-
-			// Something new has been selected.
-			if (NewlySelectedNodes.Num() >= 1)
-			{
-				PrimarySelection = Cast< UDataflowEdNode>(NewlySelectedNodes.Array()[0]);
-				ResetListeners(PrimarySelection);
-				bPrimarySelectionChanged = true;
-			}
-
-			SelectedDataflowNodes = NodeSelection;
-		}
-
-		for (UObject* const SelectedNode : NodeSelection)
-		{
-			if (UDataflowEdNode* SelectedEdNode = Cast<UDataflowEdNode>(SelectedNode))
-			{
-				SelectedEdNode->SetShouldRenderNode(true);
-			}
-		}
-
-		if (bPrimarySelectionChanged)
-		{
-			for (UObject* const PreviouslySelectedNode : PreviouslySelectedNodes)
-			{
-				if (UDataflowEdNode* PreviouslySelectedEdNode = Cast<UDataflowEdNode>(PreviouslySelectedNode))
-				{
-					PreviouslySelectedEdNode->SetShouldRenderNode(false);
-				}
-			}
-
-			for (UObject* const SelectedNode : NodeSelection)
-			{
-				if (UDataflowEdNode* SelectedEdNode = Cast<UDataflowEdNode>(SelectedNode))
-				{
-					SelectedEdNode->SetShouldRenderNode(true);
-				}
-			}
-
 			EditorContent->SetSelectedNode(nullptr);
-
 			EditorContent->SetSelectedCollection(nullptr, /*bCollectionIsInput=*/ false);
 
-			if( UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)) )
+			if (NewSelectedNode)
 			{
-				// Close any running tool. OnNodeSingleClicked() will start a new tool if a new node was clicked.
-
-				UEditorInteractiveToolsContext* const ToolsContext = DataflowMode->GetInteractiveToolsContext();
-				checkf(ToolsContext, TEXT("No valid ToolsContext found for FDataflowEditorToolkit"));
-
-				UInteractiveToolManager* const ToolManager = ToolsContext->ToolManager;
-				checkf(ToolManager, TEXT("ToolsContext doesn't have a valid ToolManager"));
-
-				if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
+				if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
 				{
-					ToolManager->PostActiveToolShutdownRequest(ActiveTool, EToolShutdownType::Accept);
-				}
+					// Close any running tool. OnNodeSingleClicked() will start a new tool if a new node was clicked.
 
-				EditorContent->SetSelectedNode(PrimarySelection);
+					UEditorInteractiveToolsContext* const ToolsContext = DataflowMode->GetInteractiveToolsContext();
+					checkf(ToolsContext, TEXT("No valid ToolsContext found for FDataflowEditorToolkit"));
 
-				// Call the node's OnSelected function. Some nodes use this to cache information from the inputs (e.g. FDataflowCollectionAddScalarVertexPropertyNode::CachedCollectionGroupNames)
-				TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext();
-				if (PrimarySelection && DataflowContext.IsValid())
-				{
-					if (const TSharedPtr<FDataflowNode> DataflowNode = PrimarySelection->GetDataflowNode())
+					UInteractiveToolManager* const ToolManager = ToolsContext->ToolManager;
+					checkf(ToolManager, TEXT("ToolsContext doesn't have a valid ToolManager"));
+
+					if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
 					{
-						// Update selected Collection in the ContextObject
-						for (const FDataflowOutput* const Output : DataflowNode->GetOutputs())
+						ToolManager->PostActiveToolShutdownRequest(ActiveTool, EToolShutdownType::Accept);
+					}
+
+					EditorContent->SetSelectedNode(NewSelectedNode);
+
+					// Call the node's OnSelected function. Some nodes use this to cache information from the inputs (e.g. FDataflowCollectionAddScalarVertexPropertyNode::CachedCollectionGroupNames)
+					TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext();
+					if (NewSelectedNode && DataflowContext.IsValid())
+					{
+						if (const TSharedPtr<FDataflowNode> DataflowNode = NewSelectedNode->GetDataflowNode())
 						{
-							if (Output->GetType() == FName(TEXT("FManagedArrayCollection")))
+							// Update selected Collection in the ContextObject
+							for (const FDataflowOutput* const Output : DataflowNode->GetOutputs())
 							{
-								const FManagedArrayCollection DefaultValue;
-								TSharedRef<FManagedArrayCollection> Collection = MakeShared<FManagedArrayCollection>(Output->GetValue<FManagedArrayCollection>(*DataflowContext, DefaultValue));
-								constexpr bool bCollectionIsInput = false;
-								EditorContent->SetSelectedCollection(Collection, bCollectionIsInput);
+								if (Output->GetType() == FName(TEXT("FManagedArrayCollection")))
+								{
+									const FManagedArrayCollection DefaultValue;
+									TSharedRef<FManagedArrayCollection> Collection = MakeShared<FManagedArrayCollection>(Output->GetValue<FManagedArrayCollection>(*DataflowContext, DefaultValue));
+									constexpr bool bCollectionIsInput = false;
+									EditorContent->SetSelectedCollection(Collection, bCollectionIsInput);
+								}
 							}
 						}
 					}
 				}
 			}
-
+			
 			if (GetDataflowGraphEditor()->IsAltDown())
 			{
-				SelectComponentsInView(PrimarySelection);
+				ConstructionScene->SelectNodeComponents(NewSelectedNode);
 			}
-
-			UpdateDebugDraw();
 		}
 
+		// todo: need a better way to trigger the update of the various views ( should also include what ResetViewListeners does )
+		UpdateDebugDraw();
 		EditorContent->SetConstructionDirty(true);
 	}
 
@@ -1617,13 +1509,13 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 
 	if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
 	{
-		if (PrimarySelection && GetEditorContent())
+		if (NewSelectedNode && GetEditorContent())
 		{
 			// Check the most recently used view mode for this "kind" of node -- where "kind" means nodes that have the same set of valid view modes
 			auto FindRecentViewMode = [&](FName& OutViewModeName) -> bool
 			{
 				TArray<FName> ViewModesForNode;
-				UE::Dataflow::GetViewModesForNode(*PrimarySelection, *GetEditorContent(), ViewModesForNode);
+				UE::Dataflow::GetViewModesForNode(*NewSelectedNode, *GetEditorContent(), ViewModesForNode);
 
 				if (const FName* const FoundViewMode = DataflowMode->FindRecentlyUsedViewMode(ViewModesForNode))
 				{
@@ -1639,7 +1531,7 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 				for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& ViewMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
 				{
 					check(ViewMode.Value.IsValid());
-					const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *ViewMode.Value);
+					const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*NewSelectedNode, *GetEditorContent(), *ViewMode.Value);
 					if (bCanRender)
 					{
 						OutViewModeName = ViewMode.Key;
@@ -1655,7 +1547,7 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 			{
 				DataflowMode->SetConstructionViewMode(NewViewMode);
 			}
-			else if (UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *DataflowMode->GetConstructionViewMode()))        // Can we use the current view mode?
+			else if (UE::Dataflow::CanRenderNodeOutput(*NewSelectedNode, *GetEditorContent(), *DataflowMode->GetConstructionViewMode()))        // Can we use the current view mode?
 			{
 				// no need to switch
 			}		
@@ -1762,7 +1654,8 @@ void FDataflowEditorToolkit::OnNodeSingleClicked(UObject* ClickedNode) const
 
 void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
 {
-	for (UObject* Node : NewSelection)
+	const TSet<TObjectPtr<UDataflowEdNode>> DeletedNodes = FilterDataflowEdNodesFromSet(NewSelection);
+	for (const UDataflowEdNode* Node : DeletedNodes)
 	{
 		if (SelectedDataflowNodes.Contains(Node))
 		{
@@ -2894,7 +2787,7 @@ FDataflowConstructionScene* FDataflowEditorToolkit::GetConstructionScene() const
 void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(SelectedDataflowNodes);
-	Collector.AddReferencedObject(PrimarySelection);
+	//Collector.AddReferencedObject(PrimarySelection);
 	if(ConstructionScene)
 	{
 		Collector.AddReferencedObject(ConstructionScene->ModifyDebugDrawComponent());

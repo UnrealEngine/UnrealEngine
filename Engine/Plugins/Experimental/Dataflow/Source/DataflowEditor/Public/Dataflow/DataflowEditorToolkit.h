@@ -267,6 +267,10 @@ private:
 	/** Update the debug draw based on a change of currently selected or pinned nodes */
 	UE_API void UpdateDebugDraw();
 
+	void ResetViewListeners(UDataflowEdNode* Node = nullptr);
+	static TSet<TObjectPtr<UDataflowEdNode>> FilterDataflowEdNodesFromSet(const TSet<UObject*>& Set);
+	static const TObjectPtr<UDataflowEdNode> GetFirstFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set);
+
 	// List of editor commands used  for the dataflow asset
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
@@ -294,12 +298,8 @@ private:
 
 	// The currently selected set of dataflow nodes. 
 	UPROPERTY()
-	TSet< TObjectPtr<UObject> > SelectedDataflowNodes;
+	TSet<TObjectPtr<UDataflowEdNode>> SelectedDataflowNodes;
 
-	// The most recently selected dataflow node.
-	UPROPERTY()
-	TObjectPtr<UDataflowEdNode> PrimarySelection;
-	
 	/** Pointer to the construction viewport scene. Note this is an alias of ObjectScene in FBaseCharacterFXEditorToolkit but with the specific type */
 	FDataflowConstructionScene* ConstructionScene;
 
