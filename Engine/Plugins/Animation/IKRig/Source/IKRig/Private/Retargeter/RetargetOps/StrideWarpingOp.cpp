@@ -389,6 +389,7 @@ FCriticalSection FIKRetargetStrideWarpingOp::DebugDataMutex;
 
 void FIKRetargetStrideWarpingOp::DebugDraw(
 	FPrimitiveDrawInterface* InPDI,
+	const FTransform& InSourceTransform,
 	const FTransform& InComponentTransform,
 	const double InComponentScale,
 	const FIKRetargetDebugDrawState& InEditorState) const

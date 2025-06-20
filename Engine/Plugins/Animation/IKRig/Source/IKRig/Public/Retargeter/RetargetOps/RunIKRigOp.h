@@ -98,6 +98,7 @@ struct FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 #if WITH_EDITOR
 	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InSourceTransform,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;

@@ -202,6 +202,7 @@ public:
 	/** (optional) override to draw debug info into the editor viewport when the Op is selected */
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InSourceTransform,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const {};

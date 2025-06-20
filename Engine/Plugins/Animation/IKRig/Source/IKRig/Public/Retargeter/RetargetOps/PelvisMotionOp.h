@@ -190,6 +190,7 @@ public:
 	IKRIG_API virtual FText GetWarningMessage() const override;
 	IKRIG_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InSourceTransform,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;

@@ -543,6 +543,7 @@ public:
 	/** Run all debug drawing on all ops in the stack (or just selected op if one is provided) */
 	UE_API void DebugDrawAllOps(
 		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InSourceTransform,
 		const FTransform& InComponentTransform,
 		const FIKRetargetDebugDrawState& EditorState,
 		const int32 InSelectedOpIndex) const;

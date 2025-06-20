@@ -1806,6 +1806,7 @@ FName FIKRetargetProcessor::GetFirstChainMappedToChain(
 
 void FIKRetargetProcessor::DebugDrawAllOps(
 	FPrimitiveDrawInterface* InPDI,
+	const FTransform& InSourceTransform,
 	const FTransform& InComponentTransform,
 	const FIKRetargetDebugDrawState& EditorState,
 	const int32 InSelectedOpIndex) const
@@ -1821,7 +1822,7 @@ void FIKRetargetProcessor::DebugDrawAllOps(
 			continue;
 		}
 
-		Op->DebugDraw(InPDI, InComponentTransform, ComponentScale, EditorState);
+		Op->DebugDraw(InPDI, InSourceTransform, InComponentTransform, ComponentScale, EditorState);
 	}
 }
 
