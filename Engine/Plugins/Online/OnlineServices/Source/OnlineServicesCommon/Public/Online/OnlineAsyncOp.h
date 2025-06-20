@@ -1556,6 +1556,7 @@ public:
 	TOnlineEvent<void(const TOnlineAsyncOp<OpType>&)> OnStart() { return OnStartEvent; }
 	TOnlineEvent<void(const TOnlineAsyncOp<OpType>&, const TOnlineResult<OpType>&)> OnComplete() { return OnCompleteEvent; }
 
+	const FString& GetInterfaceName() { return InterfaceName; }
 	void SetInterfaceName(FStringView InName) { InterfaceName = InName; }
 
 protected:
