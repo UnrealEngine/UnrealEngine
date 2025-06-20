@@ -255,6 +255,12 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		}));
 }
 
+void FStateTreeEditorDataDetails::PendingDelete()
+{
+	Super::PendingDelete();
+	bPendingDelete = true;
+}
+
 void FStateTreeEditorDataDetails::MakeArrayCategory(IDetailLayoutBuilder& DetailBuilder, FName CategoryName, const FText& DisplayName, int32 SortOrder, TSharedPtr<IPropertyHandle> PropertyHandle)
 {
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(CategoryName, DisplayName);
@@ -282,6 +288,11 @@ void FStateTreeEditorDataDetails::MakeArrayCategory(IDetailLayoutBuilder& Detail
 
 void FStateTreeEditorDataDetails::PostUndo(bool bSuccess)
 {
+	if (bPendingDelete)
+	{
+		return;
+	}
+
 	// Refresh view on undo or redo so that the customization based on e.g. Global tasks bindings, parameters, etc. will be reflected correctly.
 	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
 	{
@@ -291,6 +302,11 @@ void FStateTreeEditorDataDetails::PostUndo(bool bSuccess)
 
 void FStateTreeEditorDataDetails::PostRedo(bool bSuccess)
 {
+	if (bPendingDelete)
+	{
+		return;
+	}
+
 	// Refresh view on undo or redo so that the customization based on e.g. Global tasks bindings, parameters, etc. will be reflected correctly.
 	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
 	{
