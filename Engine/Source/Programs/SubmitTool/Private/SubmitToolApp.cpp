@@ -33,7 +33,7 @@ IMPLEMENT_APPLICATION(SubmitTool, "SubmitTool");
 #define LOCTEXT_NAMESPACE "SubmitTool"
 
 
-int RunSubmitTool(const TCHAR* CommandLine, const FGuid& InSessionID)
+int RunSubmitTool(const TCHAR* CommandLine)
 {
 	FTaskTagScope TaskTagScope(ETaskTag::EGameThread);
 
@@ -82,7 +82,7 @@ int RunSubmitTool(const TCHAR* CommandLine, const FGuid& InSessionID)
 		FSubmitToolParametersBuilder ParametersBuilder(ParameterFile);
 		FSubmitToolParameters Parameters = ParametersBuilder.Build();
 
-		FTelemetryService::Init(Parameters.Telemetry.Url, InSessionID);
+		FTelemetryService::Init(Parameters.Telemetry);
 
 		// Create a new instance of model Interface so that UI can communicate
 		const TUniquePtr<FModelInterface> ModelInterface = MakeUnique<FModelInterface>(Parameters);

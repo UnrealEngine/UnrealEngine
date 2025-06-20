@@ -5,7 +5,7 @@
 
 int RunSubmitToolWrapper(const TCHAR* Commandline)
 {
-    return RunSubmitTool(Commandline, FGuid());
+    return RunSubmitTool(Commandline);
 }
 
 int main(int argc, char *argv[])

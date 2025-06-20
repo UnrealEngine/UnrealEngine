@@ -26,6 +26,7 @@ public class SubmitTool : ModuleRules
 				"Slate",
 				"SlateCore",
 				"StandaloneRenderer",
+				"StudioTelemetry",
 				"ToolWidgets",
 				"SourceControl",
 				"DesktopPlatform", // Open file dialog

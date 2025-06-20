@@ -23,9 +23,7 @@ int WINAPI WinMain( _In_ HINSTANCE hInInstance, _In_opt_ HINSTANCE hPrevInstance
 		FString CmdLine = FCommandLine::BuildFromArgV(nullptr, __argc, __argv, "");
 		FCommandLine::Set(*CmdLine);
 
-		FGuid guid = FGuid::NewGuid();
-
-		RunSubmitTool(*CmdLine, guid);
+		RunSubmitTool(*CmdLine);
 		GIsGuarded = 0;
 	}
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED

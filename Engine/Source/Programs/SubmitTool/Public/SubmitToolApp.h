@@ -7,5 +7,5 @@
 /**
  * Run the SubmitTool .
  */
-int RunSubmitTool(const TCHAR* Commandline, const FGuid& SessionID);
+int RunSubmitTool(const TCHAR* Commandline);
 FString GetUserPrefsPath();
