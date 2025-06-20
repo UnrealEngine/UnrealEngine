@@ -371,6 +371,8 @@ void AddPostProcessingPasses(
 #endif
 	Inputs.Validate();
 
+	check(View.Family);
+
 	FScene* Scene = View.Family->Scene->GetRenderScene();
 
 	const FIntRect PrimaryViewRect = View.ViewRect;
@@ -1652,7 +1654,7 @@ void AddPostProcessingPasses(
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
-		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth);
+		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
 	}
 
 #if WITH_EDITOR
@@ -2369,6 +2371,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderPostProcessing);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
 	using namespace UE::Renderer::PostProcess;
+
+	check(View.Family);
 
 	check(IsInRenderingThread());
 	Inputs.Validate();
@@ -3384,7 +3388,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
-		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth);
+		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
 	}
 
 	if (ShaderPrint::IsEnabled(View.ShaderPrintData))
