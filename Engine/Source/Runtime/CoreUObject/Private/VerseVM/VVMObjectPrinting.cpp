@@ -105,32 +105,36 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 		Builder << UTF8TEXT("{");
 	}
 
-	// Print the fields of the object.
-	FUtf8StringView Separator = UTF8TEXT("");
-	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+	// VNativeStructs have no shape
+	if (EmergentType->Shape)
 	{
-		Builder << Separator;
-		Separator = UTF8TEXT(", ");
+		// Print the fields of the object.
+		FUtf8StringView Separator = UTF8TEXT("");
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		{
+			Builder << Separator;
+			Separator = UTF8TEXT(", ");
 
-		VUniqueString* FieldName = It->Key.Get();
-		if (bJSON)
-		{
-			Builder.Appendf(UTF8TEXT("\"%s\": "), Verse::Names::RemoveQualifier(FieldName->AsStringView()).GetData());
-		}
-		else
-		{
-			Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
-			Builder << UTF8TEXT(" := ");
-		}
+			VUniqueString* FieldName = It->Key.Get();
+			if (bJSON)
+			{
+				Builder.Appendf(UTF8TEXT("\"%s\": "), Verse::Names::RemoveQualifier(FieldName->AsStringView()).GetData());
+			}
+			else
+			{
+				Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
+				Builder << UTF8TEXT(" := ");
+			}
 
-		FOpResult FieldResult = LoadField(Context, *FieldName);
-		if (FieldResult.IsReturn())
-		{
-			FieldResult.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-		}
-		else
-		{
-			Builder << "\"(error)\"";
+			FOpResult FieldResult = LoadField(Context, *FieldName);
+			if (FieldResult.IsReturn())
+			{
+				FieldResult.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			}
+			else
+			{
+				Builder << "\"(error)\"";
+			}
 		}
 	}
 
