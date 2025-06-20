@@ -111,6 +111,7 @@ static void UE::Private::GetAllImportedObjects(TConstArrayView<const UObject*> R
 			, SearchRoots(InRoots)
 			, References(InReferences)
 		{
+			SetIsPersistent(true); // to avoid transient properties - these often contain unstable caches which cannot be used in key calculation!
 			SetIsSaving(true);
 			SetShouldSkipCompilingAssets(true);
 			SetWantBinaryPropertySerialization(true);
@@ -146,7 +147,8 @@ static void UE::Private::GetAllImportedObjects(TConstArrayView<const UObject*> R
 
 		virtual FArchive& operator<<(UObject*& ObjRef) override
 		{
-			if (ObjRef != nullptr &&
+			if (ShouldTraverseProperty() &&
+				ObjRef != nullptr &&
 				// uht objects are tagged as RF_Transient but they 'are native' 
 				// so still referencable:
 				(!ObjRef->HasAnyFlags(RF_Transient) || ObjRef->IsNative()) &&
