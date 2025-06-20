@@ -22,10 +22,15 @@ struct FDataflowSelection
 
 	DATAFLOWCORE_API void Initialize(int32 NumBits, bool Value);
 	DATAFLOWCORE_API void Initialize(const FDataflowSelection& Other);
+	DATAFLOWCORE_API void InitializeFromCollection(const FManagedArrayCollection& InCollection, bool Value);
 	DATAFLOWCORE_API void Clear();
 	int32 Num() const { return SelectionArray.Num(); }
 	DATAFLOWCORE_API int32 NumSelected() const;
 	DATAFLOWCORE_API bool AnySelected() const;
+	inline bool IsValidIndex(int32 Idx) const
+	{
+		return SelectionArray.IsValidIndex(Idx);
+	}
 	bool IsSelected(int32 Idx) const { return SelectionArray[Idx]; }
 	void SetSelected(int32 Idx) { SelectionArray[Idx] = true; }
 	DATAFLOWCORE_API void SetSelected(TArray<int32> Indices);

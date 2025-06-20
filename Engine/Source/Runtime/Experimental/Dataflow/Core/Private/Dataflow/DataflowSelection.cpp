@@ -16,6 +16,11 @@ void FDataflowSelection::Initialize(const FDataflowSelection& Other)
 	SelectionArray = Other.SelectionArray;
 }
 
+void FDataflowSelection::InitializeFromCollection(const FManagedArrayCollection& InCollection, bool Value)
+{
+	SelectionArray.Init(Value, InCollection.NumElements(GroupName));
+}
+
 void FDataflowSelection::Clear()
 {
 	SelectionArray.Init(false, SelectionArray.Num());
@@ -197,7 +202,7 @@ bool FDataflowSelection::IsValidForCollection(const FManagedArrayCollection& InC
 
 bool FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)
 {
-	Initialize(InCollection.NumElements(GroupName), false);
+	InitializeFromCollection(InCollection, false);
 	return SetFromArray(InSelectionArr);
 }
 
