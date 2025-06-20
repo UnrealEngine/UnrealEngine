@@ -328,15 +328,17 @@ namespace UE::Logging::Private
 struct FStaticLogDynamicData
 {
 	std::atomic<FLogTemplate*> Template = nullptr;
+#if LOGTRACE_ENABLED
 	std::atomic<bool> bInitializedTrace = false;
+#endif
 };
 
 /** Data about a static log that is constant for every occurrence. */
 struct FStaticLogRecord
 {
 	const TCHAR* Format = nullptr;
-	const ANSICHAR* File = nullptr;
-	int32 Line = 0;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
 	FStaticLogDynamicData& DynamicData;
 
@@ -348,8 +350,10 @@ struct FStaticLogRecord
 		ELogVerbosity::Type InVerbosity,
 		FStaticLogDynamicData& InDynamicData)
 		: Format(InFormat)
+	#if UE_LOG_INCLUDE_SOURCE_LOCATION
 		, File(InFile)
 		, Line(InLine)
+	#endif
 		, Verbosity(InVerbosity)
 		, DynamicData(InDynamicData)
 	{
@@ -362,8 +366,8 @@ struct FStaticLocalizedLogRecord
 	const TCHAR* TextNamespace = nullptr;
 	const TCHAR* TextKey = nullptr;
 	const TCHAR* Format = nullptr;
-	const ANSICHAR* File = nullptr;
-	int32 Line = 0;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
+	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
 	FStaticLogDynamicData& DynamicData;
 
@@ -379,8 +383,10 @@ struct FStaticLocalizedLogRecord
 		: TextNamespace(InTextNamespace)
 		, TextKey(InTextKey)
 		, Format(InFormat)
+	#if UE_LOG_INCLUDE_SOURCE_LOCATION
 		, File(InFile)
 		, Line(InLine)
+	#endif
 		, Verbosity(InVerbosity)
 		, DynamicData(InDynamicData)
 	{
@@ -595,7 +601,7 @@ struct FLogContext
 
 // This macro expands `Arg1, Arg2` to `UE_PRIVATE_LOGFMT_FIELD(Arg1), UE_PRIVATE_LOGFMT_FIELD(Arg2), ...`
 // This macro expands `("Name1", Arg1), ("Name2", Arg2)` to `UE_PRIVATE_LOGFMT_FIELD(("Name1", Arg1)), UE_PRIVATE_LOGFMT_FIELD(("Name2", Arg2)), ...
-#define UE_PRIVATE_LOGFMT_FIELDS(...) UE_PRIVATE_LOGFMT_CALL(PREPROCESSOR_JOIN(UE_PRIVATE_LOGFMT_FIELDS_, UE_PRIVATE_LOGFMT_COUNT(__VA_ARGS__)), (__VA_ARGS__))
+#define UE_PRIVATE_LOGFMT_FIELDS(...) UE_PRIVATE_LOGFMT_CALL(UE_JOIN(UE_PRIVATE_LOGFMT_FIELDS_, UE_PRIVATE_LOGFMT_COUNT(__VA_ARGS__)), (__VA_ARGS__))
 
 #define UE_PRIVATE_LOGFMT_FIELDS_0()
 #define UE_PRIVATE_LOGFMT_FIELDS_1(A)                 , UE_PRIVATE_LOGFMT_FIELD(A)

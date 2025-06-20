@@ -289,7 +289,7 @@ void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_
 		/* File */ File,
 		/* Line */ Line,
 		/* Verbosity */ SeverityToVerbosity(Severity),
-		/* DynamicData */ DynamicData
+		/* DynamicData */ &DynamicData
 	);
 
 	switch (Severity)
@@ -323,7 +323,7 @@ void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severi
 		/* File */ "",
 		/* Line */ 0,
 		/* Verbosity */ SeverityToVerbosity(Severity),
-		/* DynamicData */ DynamicData
+		/* DynamicData */ &DynamicData
 	);
 
 	switch (Severity)
