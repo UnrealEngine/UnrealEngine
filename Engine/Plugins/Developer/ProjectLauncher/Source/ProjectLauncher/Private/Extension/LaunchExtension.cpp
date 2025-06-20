@@ -483,6 +483,40 @@ namespace ProjectLauncher
 		}
 	}
 
+	int32 FLaunchExtensionInstance::GetConfigInteger( EConfig Config, const TCHAR* Name, int32 DefaultValue ) const
+	{
+		FString KeyName = GetConfigKeyName(Config, Name);
+
+		if (Config == EConfig::PerProfile)
+		{
+			const FString* ValuePtr = Profile->GetCustomStringProperties().Find( KeyName );
+			return ValuePtr ? FCString::Atoi(ValuePtr->GetCharArray().GetData()) : DefaultValue;
+
+		}
+		else
+		{
+			int32 Value;
+			return GConfig->GetInt( Model->GetConfigSection() , *KeyName, Value, Model->GetConfigIni() ) ? Value : DefaultValue;
+		}
+	}
+
+	float FLaunchExtensionInstance::GetConfigFloat( EConfig Config, const TCHAR* Name, float DefaultValue ) const
+	{
+		FString KeyName = GetConfigKeyName(Config, Name);
+
+		if (Config == EConfig::PerProfile)
+		{
+			const FString* ValuePtr = Profile->GetCustomStringProperties().Find( KeyName );
+			return ValuePtr ? FCString::Atof(ValuePtr->GetCharArray().GetData()) : DefaultValue;
+
+		}
+		else
+		{
+			float Value;
+			return GConfig->GetFloat( Model->GetConfigSection() , *KeyName, Value, Model->GetConfigIni() ) ? Value : DefaultValue;
+		}
+	}
+
 
 	void FLaunchExtensionInstance::SetConfigString( EConfig Config, const TCHAR* Name, const FString& Value ) const
 	{
@@ -502,9 +536,10 @@ namespace ProjectLauncher
 		}
 		else
 		{
-			GConfig->SetString( Model->GetConfigSection() , *KeyName, *Value, Model->GetConfigIni() );
+			GConfig->SetString( Model->GetConfigSection(), *KeyName, *Value, Model->GetConfigIni() );
 		}
 	}
+
 	void FLaunchExtensionInstance::SetConfigBool( EConfig Config, const TCHAR* Name, const bool& Value ) const
 	{
 		FString KeyName = GetConfigKeyName(Config, Name);
@@ -524,6 +559,50 @@ namespace ProjectLauncher
 		else
 		{
 			GConfig->SetBool( Model->GetConfigSection() , *KeyName, Value, Model->GetConfigIni() );
+		}
+	}
+
+	void FLaunchExtensionInstance::SetConfigInteger( EConfig Config, const TCHAR* Name, const int32& Value ) const
+	{
+		FString KeyName = GetConfigKeyName(Config, Name);
+
+		if (Config == EConfig::PerProfile)
+		{
+			if (Value == 0)
+			{
+				Profile->GetCustomStringProperties().Remove(KeyName);
+			}
+			else
+			{
+				Profile->GetCustomStringProperties().Add(KeyName, ::LexToString(Value) );
+			}
+			BroadcastPropertyChanged();
+		}
+		else
+		{
+			GConfig->SetInt( Model->GetConfigSection() , *KeyName, Value, Model->GetConfigIni() );
+		}
+	}
+
+	void FLaunchExtensionInstance::SetConfigFloat( EConfig Config, const TCHAR* Name, const float& Value ) const
+	{
+		FString KeyName = GetConfigKeyName(Config, Name);
+
+		if (Config == EConfig::PerProfile)
+		{
+			if (Value == 0.0f)
+			{
+				Profile->GetCustomStringProperties().Remove(KeyName);
+			}
+			else
+			{
+				Profile->GetCustomStringProperties().Add(KeyName, ::LexToString(Value) );
+			}
+			BroadcastPropertyChanged();
+		}
+		else
+		{
+			GConfig->SetFloat( Model->GetConfigSection() , *KeyName, Value, Model->GetConfigIni() );
 		}
 	}
 

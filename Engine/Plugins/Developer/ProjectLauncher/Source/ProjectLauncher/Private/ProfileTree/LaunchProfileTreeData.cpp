@@ -11,6 +11,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SBoxPanel.h"
 #include "Layout/Visibility.h"
@@ -184,6 +185,11 @@ namespace ProjectLauncher
 	{
 	}
 
+	void FLaunchProfileTreeNode::OnPropertyChanged()
+	{
+		TreeData->TreeBuilder->OnPropertyChanged();
+	}
+
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget )
 	{
 		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(TreeData);
@@ -230,7 +236,7 @@ namespace ProjectLauncher
 		auto SetCheckState = [this, BooleanCallbacks]( ECheckBoxState CheckState )
 		{
 			BooleanCallbacks.SetValue( (CheckState == ECheckBoxState::Checked) );
-			TreeData->TreeBuilder->OnPropertyChanged();
+			OnPropertyChanged();
 		};
 
 		auto GetCheckState = [BooleanCallbacks]()
@@ -274,7 +280,7 @@ namespace ProjectLauncher
 		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
 		{
 			StringCallbacks.SetValue( InText.ToString() );
-			TreeData->TreeBuilder->OnPropertyChanged();
+			OnPropertyChanged();
 		};
 
 		auto GetString = [StringCallbacks]()
@@ -322,7 +328,7 @@ namespace ProjectLauncher
 		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
 		{
 			StringCallbacks.SetValue( InText.ToString() );
-			TreeData->TreeBuilder->OnPropertyChanged();
+			OnPropertyChanged();
 		};
 
 		auto GetString = [StringCallbacks]()
@@ -352,7 +358,7 @@ namespace ProjectLauncher
 				}
 
 				StringCallbacks.SetValue( OutDirectory );
-				TreeData->TreeBuilder->OnPropertyChanged();
+				OnPropertyChanged();
 			}
 
 			return FReply::Handled();
@@ -428,7 +434,7 @@ namespace ProjectLauncher
 		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
 		{
 			StringCallbacks.SetValue( InText.ToString() );
-			TreeData->TreeBuilder->OnPropertyChanged();
+			OnPropertyChanged();
 		};
 
 		auto GetString = [StringCallbacks]()
@@ -506,6 +512,27 @@ namespace ProjectLauncher
 			]
 		);
 	}
+
+
+
+
+
+
+
+
+
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddInteger( FText InName, TTypeCallbacks<int32>&& TypeCallbacks, FInt32Interval Range, bool bShowSpinner )
+	{
+		return AddValue<int32>(InName, MoveTemp(TypeCallbacks), Range, bShowSpinner);
+	}
+
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddFloat( FText InName, TTypeCallbacks<float>&& TypeCallbacks, FFloatInterval Range, bool bShowSpinner )
+	{
+		return AddValue<float>(InName, MoveTemp(TypeCallbacks), Range, bShowSpinner);
+	}
+
 
 }
 

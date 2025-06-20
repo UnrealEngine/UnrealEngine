@@ -5,6 +5,8 @@
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Math/Interval.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "ILauncherProfile.h"
 #include <initializer_list>
 
@@ -56,6 +58,10 @@ namespace ProjectLauncher
 		typedef TFunction<void()> FFunction;
 		typedef TFunction<bool()> FGetBool;
 		typedef TFunction<void(bool)> FSetBool;
+		typedef TFunction<int32()> FGetInt;
+		typedef TFunction<void(int32)> FSetInt;
+		typedef TFunction<float()> FGetFloat;
+		typedef TFunction<void(float)> FSetFloat;
 		typedef TFunction<FString(void)> FGetString;
 		typedef TFunction<void(FString)> FSetString;
 
@@ -83,6 +89,7 @@ namespace ProjectLauncher
 		};
 		UE_API FLaunchProfileTreeNode& AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks );
 
+
 		struct FStringCallbacks
 		{
 			FGetString GetValue = nullptr;
@@ -97,6 +104,24 @@ namespace ProjectLauncher
 		UE_API FLaunchProfileTreeNode& AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks );
 
 
+		template<typename T>
+		struct TTypeCallbacks
+		{
+			TFunction<T()> GetValue = nullptr;
+			TFunction<void(T)> SetValue = nullptr;
+			TFunction<T()> GetDefaultValue = nullptr;
+			FGetBool IsVisible = nullptr;
+			FGetBool IsEnabled = nullptr;
+			FValidation Validation;
+		};
+		template<typename T>
+		FLaunchProfileTreeNode& AddValue( FText InName, TTypeCallbacks<T>&& TypeCallbacks, TInterval<T> Range = TInterval<T>(), bool bShowSpinner = false );
+
+
+		UE_API FLaunchProfileTreeNode& AddInteger( FText InName, TTypeCallbacks<int32>&& TypeCallbacks, FInt32Interval Range = FInt32Interval(), bool bShowSpinner = false );
+		UE_API FLaunchProfileTreeNode& AddFloat( FText InName, TTypeCallbacks<float>&& TypeCallbacks, FFloatInterval Range = FFloatInterval(), bool bShowSpinner = false );
+
+
 
 		// member variables
 		FText Name;
@@ -109,6 +134,8 @@ namespace ProjectLauncher
 		const FLaunchProfileTreeData* GetTreeData() const { return TreeData; }
 
 	protected:
+		UE_API void OnPropertyChanged();
+
 		FLaunchProfileTreeData* TreeData;
 	};
 
@@ -139,6 +166,81 @@ namespace ProjectLauncher
 	};
 
 
+
+
+	template<typename T>
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddValue( FText InName, TTypeCallbacks<T>&& TypeCallbacks, TInterval<T> Range, bool bShowSpinner )
+	{
+		check(TypeCallbacks.GetValue);
+		check(TypeCallbacks.SetValue);
+
+		FCallbacks WidgetCallbacks
+		{
+			.IsVisible = TypeCallbacks.IsVisible,
+			.IsEnabled = TypeCallbacks.IsEnabled,
+			.Validation = TypeCallbacks.Validation,
+		};
+		if (TypeCallbacks.GetDefaultValue != nullptr)
+		{
+			WidgetCallbacks.IsDefault = [TypeCallbacks]()
+			{
+				return TypeCallbacks.GetValue() == TypeCallbacks.GetDefaultValue();
+			};
+
+			WidgetCallbacks.SetToDefault = [TypeCallbacks]()
+			{
+				TypeCallbacks.SetValue(TypeCallbacks.GetDefaultValue());
+				// nb. OnPropertyChanged is called via SCustomLaunchWidgetTableRow's set to default
+			};
+		};
+
+		auto SetImmediateValue = [this, Range, TypeCallbacks]( T Value )
+		{
+			if (Range.IsValid())
+			{
+				TypeCallbacks.SetValue( FMath::Clamp( Value, Range.Min, Range.Max) );
+			}
+			else
+			{
+				TypeCallbacks.SetValue( Value );
+			}
+		};
+
+		auto SetValue = [this, SetImmediateValue]( T Value, ETextCommit::Type )
+		{
+			SetImmediateValue(Value);
+			OnPropertyChanged();
+		};
+
+		auto GetValue = [TypeCallbacks]()
+		{
+			return TypeCallbacks.GetValue();
+		};
+
+		if (Range.IsValid())
+		{
+			return AddWidget( InName,
+				MoveTemp(WidgetCallbacks),
+				SNew(SSpinBox<T>)
+				.Value_Lambda(GetValue)
+				.OnValueChanged_Lambda(SetImmediateValue)
+				.OnValueCommitted_Lambda(SetValue)
+				.MinValue(Range.Min)
+				.MaxValue(Range.Max)
+				.EnableSlider(bShowSpinner)
+			);
+		}
+		else
+		{
+			return AddWidget( InName,
+				MoveTemp(WidgetCallbacks),
+				SNew(SSpinBox<T>)
+				.Value_Lambda(GetValue)
+				.OnValueCommitted_Lambda(SetValue)
+				.EnableSlider(false)
+			);
+		}
+	}
 }
 
 #undef UE_API

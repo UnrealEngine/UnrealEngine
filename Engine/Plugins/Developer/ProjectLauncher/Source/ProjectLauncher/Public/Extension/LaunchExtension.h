@@ -236,6 +236,26 @@ namespace ProjectLauncher
 		UE_API bool GetConfigBool( EConfig Config, const TCHAR* Name, bool DefaultValue = false ) const;
 
 		/**
+		 * Read a configuration int value
+		 * 
+		 * @param Config where the value is stored
+		 * @param Name name of the value to read
+		 * @param DefaultValue value to return if the value isn't found
+		 * @returns the value of the bool, or DefaultValue if it isn't found
+		 */
+		UE_API int32 GetConfigInteger( EConfig Config, const TCHAR* Name, int32 DefaultValue = 0 ) const;
+
+		/**
+		 * Read a configuration float value
+		 * 
+		 * @param Config where the value is stored
+		 * @param Name name of the value to read
+		 * @param DefaultValue value to return if the value isn't found
+		 * @returns the value of the bool, or DefaultValue if it isn't found
+		 */
+		UE_API float GetConfigFloat( EConfig Config, const TCHAR* Name, float DefaultValue = 0.0f ) const;
+
+		/**
 		 * Write a configuration string value
 		 * 
 		 * @param Config where the value is stored
@@ -252,6 +272,26 @@ namespace ProjectLauncher
 		 * @param Value value to write
 		 */
 		UE_API void SetConfigBool( EConfig Config, const TCHAR* Name, const bool& Value ) const;
+
+		/**
+		 * Write a configuration int value
+		 * 
+		 * @param Config where the value is stored
+		 * @param Name name of the value to write
+		 * @param Value value to write
+		 */
+		UE_API void SetConfigInteger( EConfig Config, const TCHAR* Name, const int32& Value ) const;
+
+		/**
+		 * Write a configuration float value
+		 * 
+		 * @param Config where the value is stored
+		 * @param Name name of the value to write
+		 * @param Value value to write
+		 */
+		UE_API void SetConfigFloat( EConfig Config, const TCHAR* Name, const float& Value ) const;
+
+
 
 		/**
 		 * Get the final key name to use for reading & writing a configuration value
