@@ -268,16 +268,19 @@ void SStateTreeView::BindCommands()
 				StateTreeViewModel->HandleEnableStateBreakpoint(EStateTreeBreakpointType::OnEnter);
 			}
 		}),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSPLambda(this, [this]
+		{
+			return (StateTreeViewModel)
+				&& (StateTreeViewModel->CanAddStateBreakpoint(EStateTreeBreakpointType::OnEnter)
+					|| StateTreeViewModel->CanRemoveStateBreakpoint(EStateTreeBreakpointType::OnEnter));
+		}),
 		FGetActionCheckState::CreateSPLambda(this, [this]
 		{
 			return StateTreeViewModel ? StateTreeViewModel->GetStateBreakpointCheckState(EStateTreeBreakpointType::OnEnter) : ECheckBoxState::Unchecked;
 		}),
 		FIsActionButtonVisible::CreateSPLambda(this, [this]
 		{
-			return (StateTreeViewModel)
-				&& (StateTreeViewModel->CanAddStateBreakpoint(EStateTreeBreakpointType::OnEnter)
-					|| StateTreeViewModel->CanRemoveStateBreakpoint(EStateTreeBreakpointType::OnEnter));
+			return StateTreeViewModel.IsValid();
 		}));
 
 	CommandList->MapAction(
@@ -289,16 +292,19 @@ void SStateTreeView::BindCommands()
 				StateTreeViewModel->HandleEnableStateBreakpoint(EStateTreeBreakpointType::OnExit);
 			}
 		}),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSPLambda(this, [this]
+		{
+			return (StateTreeViewModel)
+				&& (StateTreeViewModel->CanAddStateBreakpoint(EStateTreeBreakpointType::OnExit)
+					|| StateTreeViewModel->CanRemoveStateBreakpoint(EStateTreeBreakpointType::OnExit));
+		}),
 		FGetActionCheckState::CreateSPLambda(this, [this]
 		{
 			return StateTreeViewModel ? StateTreeViewModel->GetStateBreakpointCheckState(EStateTreeBreakpointType::OnExit) : ECheckBoxState::Unchecked;
 		}),
 		FIsActionButtonVisible::CreateSPLambda(this, [this]
 		{
-			return (StateTreeViewModel)
-				&& (StateTreeViewModel->CanAddStateBreakpoint(EStateTreeBreakpointType::OnExit)
-					|| StateTreeViewModel->CanRemoveStateBreakpoint(EStateTreeBreakpointType::OnExit));
+			return StateTreeViewModel.IsValid();
 		}));
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 }

@@ -131,7 +131,12 @@ public:
 
 	UE_API UStateTreeState* FindStateAssociatedToBreakpoint(FStateTreeDebuggerBreakpoint Breakpoint) const;
 
-	TSharedRef<FStateTreeDebugger> GetDebugger() const { return Debugger; }
+	TSharedRef<FStateTreeDebugger> GetDebugger() const
+	{
+		return Debugger;
+	}
+
+	UE_API void RemoveAllBreakpoints();
 	UE_API void RefreshDebuggerBreakpoints();
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 

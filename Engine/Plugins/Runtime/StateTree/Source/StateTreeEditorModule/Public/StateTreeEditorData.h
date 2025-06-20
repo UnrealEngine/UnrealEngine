@@ -309,6 +309,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API const FStateTreeEditorBreakpoint* GetBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType) const;
 	UE_API void AddBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType);
 	UE_API bool RemoveBreakpoint(FGuid ID, EStateTreeBreakpointType BreakpointType);
+	UE_API void RemoveAllBreakpoints();
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 	// ~StateTree Builder API

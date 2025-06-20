@@ -1680,6 +1680,15 @@ bool UStateTreeEditorData::RemoveBreakpoint(const FGuid ID, const EStateTreeBrea
 	return Index != INDEX_NONE;
 }
 
+void UStateTreeEditorData::RemoveAllBreakpoints()
+{
+	Breakpoints.Reset();
+
+	const UStateTree* StateTree = GetTypedOuter<UStateTree>();
+	checkf(StateTree, TEXT("UStateTreeEditorData should only be allocated within a UStateTree"));
+	UE::StateTree::Delegates::OnBreakpointsChanged.Broadcast(*StateTree);
+}
+
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 #undef LOCTEXT_NAMESPACE

@@ -28,6 +28,11 @@
 //----------------------------------------------------------------------//
 SStateTreeDebuggerView::~SStateTreeDebuggerView()
 {
+	if (StateTreeViewModel)
+	{
+		StateTreeViewModel->RemoveAllBreakpoints();
+	}
+
 	UE::StateTree::Delegates::OnTracingStateChanged.RemoveAll(this);
 
 	check(Debugger);

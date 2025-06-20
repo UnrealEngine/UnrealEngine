@@ -442,6 +442,11 @@ void FStateTreeViewModel::HandleIdentifierChanged(const UStateTree& StateTree) c
 #if WITH_STATETREE_TRACE_DEBUGGER
 bool FStateTreeViewModel::CanAddStateBreakpoint(const EStateTreeBreakpointType Type) const
 {
+	if (!Debugger.Get().CanProcessBreakpoints())
+	{
+		return false;
+	}
+
 	const UStateTreeEditorData* EditorData = TreeDataWeak.Get();
 	if (!ensure(EditorData != nullptr))
 	{
@@ -632,6 +637,16 @@ void FStateTreeViewModel::HandlePostCompile(const UStateTree& StateTree)
 	if (GetStateTree() == &StateTree)
 	{
 		RefreshDebuggerBreakpoints();
+	}
+}
+
+void FStateTreeViewModel::RemoveAllBreakpoints()
+{
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		Debugger->ClearAllBreakpoints();
+
+		TreeData->RemoveAllBreakpoints();
 	}
 }
 
