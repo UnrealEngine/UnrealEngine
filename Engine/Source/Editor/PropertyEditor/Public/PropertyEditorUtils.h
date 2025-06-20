@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -37,4 +37,14 @@ namespace PropertyEditorUtils
 	 * @param	ObjectClass			The class to add to the disallowed classes if there is no allowed classes
 	 */
 	PROPERTYEDITOR_API void GetAllowedAndDisallowedClasses(const TArray<UObject*>& ObjectList, const FProperty& Property, TArray<const UClass*>& AllowedClasses, TArray<const UClass*>& DisallowedClasses, bool bExactClass, const UClass* ObjectClass = UObject::StaticClass());
+
+	/** 
+	 * Metadata key for specifying that the property editor's class picker should include the root Object 
+	 * type (/Script/CoreUObject.Object) in the displayed list of classes. By default Object is filtered out.
+	 * This metadata key has no value, behavior is determined by its presence or absence, e.g.:
+	 * 
+	 * UPROPERTY(meta=(ShowObjectRootClass))
+	 * TSoftClassPtr<UObject> Value;
+	 */
+	extern const FLazyName ShowObjectRootClassKey;
 }

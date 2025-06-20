@@ -142,6 +142,8 @@ private:
 	bool bShowTree;
 	/** Should we prettify class names on the class picker? (ie show their display name) */
 	bool bShowDisplayNames;
+	/** Should we include /Script/CoreUObject.Object in the list? */
+	bool bShowObjectRootClass;
 	/** Classes that can be picked with this property */
 	TArray<const UClass*> AllowedClassFilters;
 	/** Classes that can NOT be picked with this property */

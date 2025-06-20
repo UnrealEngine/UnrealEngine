@@ -148,6 +148,7 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 		bShowViewOptions = Property->GetOwnerProperty()->HasMetaData(TEXT("HideViewOptions")) ? false : true;
 		bShowTree = Property->GetOwnerProperty()->HasMetaData(TEXT("ShowTreeView"));
 		bShowDisplayNames = Property->GetOwnerProperty()->HasMetaData(TEXT("ShowDisplayNames"));
+		bShowObjectRootClass = Property->GetOwnerProperty()->HasMetaData(PropertyEditorUtils::ShowObjectRootClassKey);
 
 		if (RequiredInterface != nullptr)
 		{
@@ -213,6 +214,7 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 		bShowViewOptions = InArgs._ShowViewOptions;
 		bShowTree = InArgs._ShowTree;
 		bShowDisplayNames = InArgs._ShowDisplayNames;
+		bShowObjectRootClass = false;
 		AllowedClassFilters = InArgs._AllowedClasses;
 		DisallowedClassFilters = InArgs._DisallowedClasses;
 		SelectedClass = InArgs._SelectedClass;
@@ -312,6 +314,7 @@ void SPropertyEditorClass::CreateClassFilter(const TArray<TSharedRef<IClassViewe
 	ClassViewerOptions.DisplayMode = bShowTree ? EClassViewerDisplayMode::TreeView : EClassViewerDisplayMode::ListView;
 	ClassViewerOptions.bAllowViewOptions = bShowViewOptions;
 	ClassViewerOptions.ClassFilters.Append(InClassFilters);
+	ClassViewerOptions.bShowObjectRootClass	= bShowObjectRootClass;
 
 	TSharedRef<FPropertyEditorClassFilter> PropEdClassFilter = MakeShared<FPropertyEditorClassFilter>();
 	PropEdClassFilter->ClassPropertyMetaClass = MetaClass;
