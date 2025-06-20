@@ -1720,7 +1720,7 @@ public:
 		SHADER_PARAMETER(FUintVector2, InNumComponents)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InSourceHeightmapSampler)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InSourceHeightmap)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint8>, InValidityTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, InComponentIdTexture)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1925,14 +1925,15 @@ IMPLEMENT_GLOBAL_SHADER(FLandscapeEditLayersWeightmapsGenerateMipsPS, "/Engine/P
 class FCopyQuadsMultiSourcePSDefault : public FGlobalShader
 {
 public:
-	static constexpr int32 NumMultiSources = 63;
+	static constexpr int32 NumMultiSources = 62;
 
 	DECLARE_GLOBAL_SHADER(FCopyQuadsMultiSourcePSDefault);
 	SHADER_USE_PARAMETER_STRUCT(FCopyQuadsMultiSourcePSDefault, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, InQuadInfos)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, InQuadInfos)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InComponentIdTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_ARRAY(Texture2D, InSourceTexture, [NumMultiSources])
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1953,14 +1954,15 @@ public:
 class FCopyQuadsMultiSourcePSVulkanSM6 : public FGlobalShader
 {
 public:
-	static constexpr int32 NumMultiSources = 29;
+	static constexpr int32 NumMultiSources = 28;
 
 	DECLARE_GLOBAL_SHADER(FCopyQuadsMultiSourcePSVulkanSM6);
 	SHADER_USE_PARAMETER_STRUCT(FCopyQuadsMultiSourcePSVulkanSM6, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, InQuadInfos)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, InQuadInfos)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InComponentIdTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_ARRAY(Texture2D, InSourceTexture, [NumMultiSources])
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1990,6 +1992,7 @@ public:
 		FRDGBufferSRVRef InRectBufferSRV,
 		FRDGBufferSRVRef InQuadInfosBufferSRV,
 		FRDGBufferSRVRef InRectUVBufferSRV,
+		FRDGTextureSRVRef InComponentIdTextureSRV,
 		const FSceneView* InView,
 		int32 InArrayIndex,
 		int32 InNumRects,
@@ -2014,6 +2017,7 @@ public:
 		FRDGBufferSRVRef InRectBufferSRV, 
 		FRDGBufferSRVRef InQuadInfosBufferSRV, 
 		FRDGBufferSRVRef InRectUVBufferSRV,
+		FRDGTextureSRVRef InComponentIdTextureSRV,
 		const FSceneView* InView, 
 		int32 InArrayIndex,
 		int32 InNumRects, 
@@ -2029,6 +2033,7 @@ public:
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad, /*InMipIndex = */0, InArrayIndex);
 		PassParameters->PS.View = InView->ViewUniformBuffer;
 		PassParameters->PS.InQuadInfos = InQuadInfosBufferSRV;
+		PassParameters->PS.InComponentIdTexture = InComponentIdTextureSRV;
 		check(InSourceTextures.Num() == NumMultiSources);
 		for (int32 TextureIndex = 0; TextureIndex < NumMultiSources; ++TextureIndex)
 		{
@@ -2060,9 +2065,9 @@ END_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_GLOBAL_SHADER(FCopyQuadsMultiSourcePSDefault, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "CopyQuadsMultiSourcePS", SF_Pixel);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCopyQuadsMultiSourcePSParametersVulkanSM6, )
-	SHADER_PARAMETER_STRUCT_INCLUDE(FPixelShaderUtils::FRasterizeToRectsVS::FParameters, VS)
+SHADER_PARAMETER_STRUCT_INCLUDE(FPixelShaderUtils::FRasterizeToRectsVS::FParameters, VS)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FCopyQuadsMultiSourcePSVulkanSM6::FParameters, PS)
-	RENDER_TARGET_BINDING_SLOTS()
+RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_GLOBAL_SHADER(FCopyQuadsMultiSourcePSVulkanSM6, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "CopyQuadsMultiSourcePS", SF_Pixel);
 
@@ -5635,6 +5640,8 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 		int32 DestinationArrayIndex = 0;
 		// Weightmaps are packed in the source texture. This specifies which channel to read from in the source texture for this quad :
 		uint8 SourceChannelIndex = 0;
+		// Linear index of this component within this batch. Allows to resolve conflicts in case 2 components render to the same pixel on a border, for example :
+		uint32 ComponentId = INDEX_NONE;
 	};
 	TArray<FCopyQuadParams> CopyQuadsParams;
 	CopyQuadsParams.Reserve(RenderParams.SortedComponentMergeRenderInfos.Num() * NumTargetLayersInGroup * Landscape->NumSubsections * Landscape->NumSubsections);
@@ -5647,6 +5654,7 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 	// Build the full list of quads to copy :
 	for (const FComponentMergeRenderInfo& ComponentMergeRenderInfo : RenderParams.SortedComponentMergeRenderInfos)
 	{
+		const uint32 ComponentId = RenderParams.MergeRenderContext->GetCurrentRenderBatch()->ComputeComponentLinearIndex(ComponentMergeRenderInfo.Component->GetComponentKey());
 		for (int32 TargetLayerIndexInGroup = 0; TargetLayerIndexInGroup < NumTargetLayersInGroup; ++TargetLayerIndexInGroup)
 		{
 			const FName TargetLayerName = RenderParams.TargetLayerGroupLayerNames[TargetLayerIndexInGroup];
@@ -5705,6 +5713,7 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 						QuadParams.DestinationRect = FIntRect(DestinationPosition, DestinationPosition + FIntPoint(SubsectionSizeVerts, SubsectionSizeVerts));
 						QuadParams.DestinationArrayIndex = TargetLayerIndexInGroup;
 						QuadParams.SourceChannelIndex = SourceChannelIndex;
+						QuadParams.ComponentId = ComponentId;
 					}
 				}
 			}
@@ -5724,6 +5733,10 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 	WriteRT->Clear(RDGBuilderRecorder);
 	// We will write to the RT using a (bunch of) PS : 
 	check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
+
+	ULandscapeScratchRenderTarget* ComponentIdRT = RenderParams.MergeRenderContext->GetComponentIdRenderTarget();
+	check(ComponentIdRT != nullptr);
+	ComponentIdRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 	// In this render step, we'll simply render the edit layer's component quads
 
@@ -5746,8 +5759,9 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 
 	// Now process this list of quads and prepare as many passes as necessary for performing all the copies :
 	auto RDGCommand =
-		[ CopyQuadsParams = MoveTemp(CopyQuadsParams)
+		[CopyQuadsParams = MoveTemp(CopyQuadsParams)
 		, OutputResource = WriteRT->GetRenderTarget()->GetResource()
+		, ComponentIdResource = ComponentIdRT->GetRenderTarget()->GetResource()
 		, OutputResourceName = WriteRT->GetDebugName()
 		, SceneInterface
 		, CommonSourceTextureSize
@@ -5779,16 +5793,19 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 			// The following variables allow to accumulate quads for rendering in a single pass. Then, we flush them all out when the pass is full and we start again : 
 			int32 CurrentDestinationArrayIndex = INDEX_NONE;
 			TArray<FTextureResource*> CurrentSourceTextureResources;
-			TArray<FUintVector2> CurrentQuadInfos;
+			TArray<FUintVector4> CurrentQuadInfos;
 			TArray<FUintVector4> CurrentSourceRects, CurrentDestinationRects;
 
 			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTextureRHI(), TEXT("OutputTexture")));
+			FRDGTextureRef ComponentIdTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ComponentIdResource->GetTextureRHI(), TEXT("ComponentIdTexture")));
+			FRDGTextureSRVRef ComponentIdTextureSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(ComponentIdTexture));
 
 			// When we've reached the limit of what we can render in one pass, flush all and add a render pass : 
 			auto FlushCopyQuads = [
 				&GraphBuilder, 
 				View, 
 				OutputTexture, 
+				ComponentIdTextureSRV,
 				&CurrentDestinationArrayIndex, 
 				&CurrentSourceTextureResources, 
 				&CurrentSourceRects, 
@@ -5808,14 +5825,14 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 
 					check(!CurrentSourceRects.IsEmpty() && (CurrentSourceRects.Num() == CurrentDestinationRects.Num()) && (CurrentSourceRects.Num() == CurrentQuadInfos.Num()));
 
-					FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("DestinationRects"), TConstArrayView<FUintVector4>(MakeArrayView(CurrentDestinationRects)));
+					FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("DestinationRects"), MakeConstArrayView(CurrentDestinationRects));
 					FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
 
-					FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("RectUVs"), TConstArrayView<FUintVector4>(MakeArrayView(CurrentSourceRects)));
+					FRDGBufferRef RectUVBuffer = CreateUploadBuffer(GraphBuilder, TEXT("RectUVs"), MakeConstArrayView(CurrentSourceRects));
 					FRDGBufferSRVRef RectUVBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectUVBuffer, PF_R32G32B32A32_UINT));
 
-					FRDGBufferRef QuadInfosBuffer = CreateUploadBuffer(GraphBuilder, TEXT("QuadInfos"), TConstArrayView<FUintVector2>(MakeArrayView(CurrentQuadInfos)));
-					FRDGBufferSRVRef QuadInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(QuadInfosBuffer, PF_R32G32_UINT));
+					FRDGBufferRef QuadInfosBuffer = CreateUploadBuffer(GraphBuilder, TEXT("QuadInfos"), MakeConstArrayView(CurrentQuadInfos));
+					FRDGBufferSRVRef QuadInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(QuadInfosBuffer, PF_R32G32B32A32_UINT)); 
 
 					// We may target an array slice directly : 
 					int32 ArrayIndex = -1;
@@ -5844,6 +5861,7 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 						RectBufferSRV,
 						QuadInfosBufferSRV,
 						RectUVBufferSRV,
+						ComponentIdTextureSRV,
 						View,
 						ArrayIndex,
 						CurrentDestinationRects.Num(),
@@ -5892,7 +5910,7 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 				if (InSingleQuadParams.SourceTextureResource == CurrentSourceTextureResources.Last())
 				{
 					const int32 SourceTextureIndex = CurrentSourceTextureResources.Num() - 1;
-					CurrentQuadInfos.Add(FUintVector2(static_cast<uint32>(SourceTextureIndex), InSingleQuadParams.SourceChannelIndex));
+					CurrentQuadInfos.Add(FUintVector4(static_cast<uint32>(SourceTextureIndex), InSingleQuadParams.SourceChannelIndex, InSingleQuadParams.ComponentId, 0));
 					CurrentSourceRects.Add(FUintVector4(InSingleQuadParams.SourceRect.Min.X, InSingleQuadParams.SourceRect.Min.Y, InSingleQuadParams.SourceRect.Max.X, InSingleQuadParams.SourceRect.Max.Y));
 					CurrentDestinationRects.Add(FUintVector4(InSingleQuadParams.DestinationRect.Min.X, InSingleQuadParams.DestinationRect.Min.Y, InSingleQuadParams.DestinationRect.Max.X, InSingleQuadParams.DestinationRect.Max.Y));
 				}
@@ -5902,8 +5920,14 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 			FlushCopyQuads();
 		};
 
-	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV } });
+	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask (even those that end up as SRVMask at the end of this command,
+	//  because they will likely be part of another RDGCommand down the line so we need to maintain an accurate picture of every external texture ever involved in the recorded command so that 
+	//  we can set a proper access when the recorder is flushed (and the FRDGBuilder, executed) :
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, 
+	{ 
+		{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV }, 
+		{ ComponentIdRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask } 
+	});
 
 	// We've rendered at least a quad : 
 	return true;
@@ -6476,12 +6500,12 @@ bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(UE::Landscape::Edi
 	RenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
 	ULandscapeScratchRenderTarget* WriteRT = RenderContext->GetBlendRenderTargetWrite();
 	ULandscapeScratchRenderTarget* ReadRT = RenderContext->GetBlendRenderTargetRead();
-	ULandscapeScratchRenderTarget* ValidityRT = RenderContext->GetValidityRenderTarget(RenderParams.TargetLayerGroupLayerNames[0]);
-	check((WriteRT != nullptr) && (ReadRT != nullptr) && (ValidityRT != nullptr));
+	ULandscapeScratchRenderTarget* ComponentIdRT = RenderContext->GetComponentIdRenderTarget();
+	check((WriteRT != nullptr) && (ReadRT != nullptr) && (ComponentIdRT != nullptr));
 
 	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
 	ReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
-	ValidityRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
+	ComponentIdRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 	FIntPoint NumComponentsInRenderArea = RenderBatch->MaxComponentKey - RenderBatch->MinComponentKey + 1;
 	check((NumComponentsInRenderArea.X > 0) && (NumComponentsInRenderArea.Y > 0));
@@ -6490,7 +6514,7 @@ bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(UE::Landscape::Edi
 		[OutputResource = WriteRT->GetRenderTarget2D()->GetResource()
 		, OutputResourceName = WriteRT->GetDebugName()
 		, SourceResource = ReadRT->GetRenderTarget2D()->GetResource()
-		, ValidityResource = ValidityRT->GetRenderTarget2D()->GetResource()
+		, ComponentIdResource = ComponentIdRT->GetRenderTarget2D()->GetResource()
 		, EffectiveTextureSize = RenderBatch->GetRenderTargetResolution(/*bInWithDuplicateBorders = */false)
 		, LandscapeGridScale = Landscape->GetRootComponent()->GetRelativeScale3D()
 		, ComponentSizeQuads = Landscape->ComponentSizeQuads
@@ -6498,7 +6522,7 @@ bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(UE::Landscape::Edi
 	{
 		FRDGTextureRef OutputTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->TextureRHI, TEXT("OutputTexture")));
 		FRDGTextureRef SourceTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SourceResource->TextureRHI, TEXT("SourceTexture")));
-		FRDGTextureRef ValidityTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ValidityResource->TextureRHI, TEXT("ValidityTexture")));
+		FRDGTextureRef ComponentIdTextureRef = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ComponentIdResource->TextureRHI, TEXT("ComponentIdTexture")));
 
 		FLandscapeEditLayersHeightmapsGenerateNormalsPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersHeightmapsGenerateNormalsPS::FParameters>();
 		PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction);
@@ -6508,7 +6532,7 @@ bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(UE::Landscape::Edi
 		PSParams->InNumComponents = FUintVector2(NumComponentsInRenderArea.X, NumComponentsInRenderArea.Y);
 		PSParams->InSourceHeightmapSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp>::GetRHI();
 		PSParams->InSourceHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SourceTextureRef));
-		PSParams->InValidityTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(ValidityTextureRef));
+		PSParams->InComponentIdTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(ComponentIdTextureRef));
 			FLandscapeEditLayersHeightmapsGenerateNormalsPS::GenerateNormalsPS(
 				RDG_EVENT_NAME("GenerateNormals -> %s", *OutputResourceName), GraphBuilder, PSParams, EffectiveTextureSize);
 		};
@@ -6520,7 +6544,7 @@ bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(UE::Landscape::Edi
 	{
 		{ WriteRT->GetRenderTarget()->GetResource(), ERHIAccess::RTV },
 		{ ReadRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
-		{ ValidityRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
+		{ ComponentIdRT->GetRenderTarget()->GetResource(), ERHIAccess::SRVMask },
 	};
 	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 
@@ -7180,7 +7204,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			MergeRenderBatch.TargetLayerBitIndices.SetNum(MergeRenderContext.AllTargetLayerNames.Num(), false);
 
 			MergeRenderContext.MaxNeededResolution = MergeRenderContext.MaxNeededResolution.ComponentMax(MergeRenderBatch.Resolution);
-		
+			MergeRenderContext.MaxNumComponents = MergeRenderContext.MaxNumComponents.ComponentMax(MergeRenderBatch.MaxComponentKey - MergeRenderBatch.MinComponentKey + 1);
 
 			// For each renderer, find the list of components actually needed and store that in a separate array, to avoid recomputing it for each target group : 
 			int32 LocalNumRenderers = OrderedEditLayerRendererRenderInfos.Num();
@@ -7409,7 +7433,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			}
 		}
 
-		// Sort the batches for easier debugging : 
+		// Sort the batches in a deterministic order :
 		MergeRenderContext.RenderBatches.Sort();
 	}
 

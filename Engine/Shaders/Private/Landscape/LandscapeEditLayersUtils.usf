@@ -7,7 +7,7 @@
 
 #if defined (__INTELLISENSE__)
 // Uncomment the appropriate define for enabling syntax highlighting with HLSL Tools for Visual Studio : 
-//#define MARK_VALIDITY 1
+//#define RENDER_COMPONENTID 1
 //#define COPY_QUADS 1
 //#define COPY_QUADS_MULTISOURCE 1
 //#define COPY_WEIGHTMAP 1
@@ -16,6 +16,11 @@
 
 
 // ----------------------------------------------------------------------------------
+
+#if RENDER_COMPONENTID
+// RenderComponentIdPS inputs/outputs :
+Buffer<uint> InQuadComponentIds; // Id to write into the output for each quad 
+#endif // RENDER_COMPONENTID
 
 #if COPY_QUADS
 // CopyQuadsPS inputs/outputs :
@@ -121,11 +126,11 @@ Texture2D<float4> InSourceTexture;
 	op(58) \
 	op(59) \
 	op(60) \
-	op(61) \
-	op(62)
+	op(61) 
 #endif // !VULKAN_PROFILE_SM6 
 
-Buffer<uint2> InQuadInfos; // .x = source texture index, .y = source texture channel (for weightmaps)
+Buffer<uint4> InQuadInfos; // .x = source texture index, .y = source texture channel (for weightmaps), .z = component id of the component this quad corresponds to, .w = unused
+Texture2D<float> InComponentIdTexture; // texture containing the linear index of the components in this batch. This allows to resolve conflicts in case multiple quads render to the same pixel
 
 // Define N input textures :
 #define DECLARE_SOURCE_TEXTURE(n) Texture2D<float4> InSourceTexture_##n;
@@ -140,14 +145,15 @@ Texture2D<float4> InSourceTexture;
 // ----------------------------------------------------------------------------------
 // Pixel shaders : 
 
-#if MARK_VALIDITY
+#if RENDER_COMPONENTID
 
-void MarkValidityPS(out float OutValidity : SV_Target0)
+void RenderComponentIdPS(float4 SvPosition : SV_POSITION, float2 SourceUV : TEXCOORD0, float2 UnusedQuadUV : TEXCOORD1, float InRectIndex : RECT_INDEX, out float OutColor : SV_Target0)
 {
-	OutValidity = 1.0f;
+	uint QuadIndex = (uint)InRectIndex;
+	OutColor = asfloat(InQuadComponentIds[QuadIndex]);
 }
 
-#endif // MARK_VALIDITY
+#endif // RENDER_COMPONENTID
 
 
 // ----------------------------------------------------------------------------------
@@ -169,8 +175,17 @@ void CopyQuadsPS(float4 SvPosition : SV_POSITION, float2 QuadUV : TEXCOORD0, out
 void CopyQuadsMultiSourcePS(float4 SvPosition : SV_POSITION, float2 SourceUV : TEXCOORD0, float2 UnusedQuadUV : TEXCOORD1, float InRectIndex : RECT_INDEX, out float4 OutColor : SV_Target0)
 {
 	uint QuadIndex = (uint)InRectIndex;
-	int SourceTextureIndex = InQuadInfos[QuadIndex].x;
+	uint SourceTextureIndex = InQuadInfos[QuadIndex].x;
+	uint QuadComponentId = InQuadInfos[QuadIndex].z;
 	float4 ColorSample = 0.0f;
+
+	float ComponentIdSample = InComponentIdTexture.Load(int3(SvPosition.xy, 0)); // xy = coordinates, z = mip level
+	uint ComponentIdUint = asuint(ComponentIdSample);
+	// if we're not the authoritative component for this pixel, bail out and don't render anything :
+	if (ComponentIdUint != QuadComponentId)
+	{
+		discard;
+	}
 
 	BRANCH
 	switch (SourceTextureIndex)
@@ -187,7 +202,7 @@ void CopyQuadsMultiSourcePS(float4 SvPosition : SV_POSITION, float2 SourceUV : T
 
 #if COPY_WEIGHTMAP
 	// For weightmaps, copy from the appropriate channel and pack : 
-	uint SourceChannelIndex = (uint)InQuadInfos[QuadIndex].y;
+	uint SourceChannelIndex = InQuadInfos[QuadIndex].y;
 	float Weight = ColorSample[SourceChannelIndex];
 	OutColor = float4(PackWeight(Weight), PackWeightAlpha(1.0f, EWEIGHTMAPALPHAFLAGS_NONE));
 #else // COPY_WEIGHTMAP

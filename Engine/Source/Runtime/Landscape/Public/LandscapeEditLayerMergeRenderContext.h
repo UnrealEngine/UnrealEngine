@@ -205,6 +205,9 @@ public:
 	 * @param OutSubsectionRectsWithDuplicateBorders List of all subsection rects when taking into account duplicate borders (inclusive bounds)
 	 */
 	void ComputeAllSubsectionRects(TArray<FIntRect>& OutSubsectionRects, TArray<FIntRect>& OutSubsectionRectsWithDuplicateBorders) const;
+
+	/** Compute the component's linear index within that batch starting from the upper-left corner. This ensures a deterministic order within batch */
+	uint32 ComputeComponentLinearIndex(const FIntPoint& InComponentKey) const;
 };
 
 
@@ -315,7 +318,7 @@ public:
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ULandscapeScratchRenderTarget* GetBlendRenderTargetReadPrevious() const;
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API ULandscapeScratchRenderTarget* GetValidityRenderTarget(const FName& InTargetLayerName) const;
+	LANDSCAPE_API ULandscapeScratchRenderTarget* GetComponentIdRenderTarget() const;
 	
 	struct FOnRenderBatchTargetGroupDoneParams
 	{
@@ -372,11 +375,11 @@ public:
 #endif // ENABLE_VISUAL_LOG
 
 	/** 
-	 * Render the stencil render targets for each target layer in this merge for this batch 
+	 * Render the component ids in this merge for this batch 
 	 * 
 	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
 	 */
-	void RenderValidityRenderTargets(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
+	void RenderComponentIds(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
 	/** 
 	 * Duplicates the vertex data from the (sub-)sections of the batch, assuming GetBlendRenderTargetRead() is the RT that is read from and GetBlendRenderTargetWrite() the one that is written to 
@@ -473,15 +476,19 @@ private:
 	  because it has been requested or one of the target layers that have been requested needs it to be present (e.g. weight-blending). Each bit in that bit array corresponds to an entry in AllTargetLayerNames */
 	TBitArray<> FinalTargetLayerBitIndices;
 
-	/** Render targets storing the validity of each pixel wrt the target layer (i.e. stencil-like buffer, but stored as a RT to let users access it as a standard texture) : 
-	 Useful when sampling neighbors to know whether the data there corresponds to a valid neighbor.*/
-	TMap<FName, ULandscapeScratchRenderTarget*> PerTargetLayerValidityRenderTargets;
+	/** Render targets storing the id (uint32, stored as a RTF_R32f) of the component within the batch that each pixel belongs to. It can be used as a stencil-like buffer, which can be useful when sampling neighbors,
+	  to know whether the data there corresponds to a valid neighbor, but also to resolve ambiguities when rendering overlapping quads (because the borders then belong to 2 components but this render target
+	  has the authority as to which one of those a given pixel "belongs to") */
+	ULandscapeScratchRenderTarget* ComponentIdRenderTarget = nullptr;
 
-	/** Maximum resolution needed by a given batch in this context (means we won't ever need more than this size of a render target during the whole merge */
+	/** Maximum resolution needed by a given batch in this context (means we won't ever need more than this size of a render target during the whole merge) */
 	FIntPoint MaxNeededResolution = FIntPoint(ForceInit);
 
-	/** Maximum number of slices needed by a given batch / target layer group in this context (means we won't ever need more than this number of slices in a given render target texture array during the whole merge */
+	/** Maximum number of slices needed by a given batch / target layer group in this context (means we won't ever need more than this number of slices in a given render target texture array during the whole merge) */
 	int32 MaxNeededNumSlices = 0;
+
+	/** Maximum number of components needed by a given batch in this context (means we won't ever render more than this amount of components during the whole merge) */
+	FIntPoint MaxNumComponents = FIntPoint(ForceInit);
 
 	/** Successive batches of components being processed by this context. Each batch should be self-contained so that we won't ever need to keep more than one in memory (VRAM)
 	  in order to compute the info we need (heightmap/weightmaps), i.e. nothing should ever depend on 2 different batches. */
