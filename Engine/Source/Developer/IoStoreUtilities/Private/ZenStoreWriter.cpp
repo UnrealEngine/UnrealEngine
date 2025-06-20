@@ -1010,7 +1010,7 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			if (CommitEventArgs.EntryIndex == PackageStoreEntries.Num())
 			{
 				PackageStoreEntries.Emplace();
-				CookedPackagesInfo.Emplace();
+				CookedPackagesInfo.Emplace(CommitInfo.PackageName);
 			}
 			PackageStoreEntries[CommitEventArgs.EntryIndex] = MoveTemp(PackageStoreEntry);
 
