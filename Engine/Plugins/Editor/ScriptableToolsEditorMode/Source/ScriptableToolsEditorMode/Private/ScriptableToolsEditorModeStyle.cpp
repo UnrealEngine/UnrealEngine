@@ -15,6 +15,8 @@
 #define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FScriptableToolsEditorModeStyle::InContent( RelativePath, ".svg"), __VA_ARGS__)
 #define RootToContentDir StyleSet->RootToContentDir
 
+TMap<FName, FSlateBrush*> FScriptableToolsEditorModeStyle::IconTextureBrushes;
+
 FString FScriptableToolsEditorModeStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("ScriptableToolsEditorMode"))->GetContentDir();
@@ -120,6 +122,42 @@ bool FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(FName StyleIdentifie
 	return true;
 }
 
+bool FScriptableToolsEditorModeStyle::RegisterIconTexture(FName StyleIdentifier, TObjectPtr<UTexture2D> InTexture)
+{
+	if (!InTexture)
+	{
+		return false;
+	}
+
+	RegisterIconTextures({{StyleIdentifier, InTexture}});
+	return true;
+}
+
+void FScriptableToolsEditorModeStyle::RegisterIconTextures(const FIconTextureMap& InIcons)
+{
+	// need to re-register style to be able to modify it
+	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleSet.Get());
+
+	const FVector2D Icon20x20(20.0f, 20.0f);
+	for (const TPair<FName, TObjectPtr<UTexture2D>>& IconData : InIcons)
+	{
+		if (IconData.Value)
+		{
+			if (FSlateBrush** OldBrush = IconTextureBrushes.Find(IconData.Key))
+			{
+				delete *OldBrush;
+			}
+			FSlateBrush* NewBrush = new FSlateImageBrush(static_cast<UObject*>(IconData.Value), Icon20x20);
+			IconTextureBrushes.Add(IconData.Key, NewBrush);
+			StyleSet->Set(IconData.Key, NewBrush);
+		}
+	}
+	
+	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
+}
+
+
+
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #undef IMAGE_PLUGIN_BRUSH
@@ -134,4 +172,10 @@ void FScriptableToolsEditorModeStyle::Shutdown()
 		ensure(StyleSet.IsUnique());
 		StyleSet.Reset();
 	}
+
+	for (TPair<FName, FSlateBrush*> IconBrush : IconTextureBrushes)
+	{
+		delete IconBrush.Value;
+	}
+	IconTextureBrushes.Reset();
 }

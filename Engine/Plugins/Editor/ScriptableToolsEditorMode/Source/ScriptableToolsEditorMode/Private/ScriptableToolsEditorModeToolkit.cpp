@@ -831,7 +831,10 @@ void FScriptableToolsEditorModeToolkit::BuildToolPalette(FName PaletteIndex, cla
 
 		// if a custom icon is defined, try to find it, this can fail in many ways, in that case
 		// the default icon is kept
-		if (ToolCDO->CustomIconPath.IsEmpty() == false)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FString CustomIconPath = ToolCDO->CustomIconPath;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (CustomIconPath.IsEmpty() == false)
 		{
 			FName ToolIconToken( FString("ScriptableToolsEditorModeToolCommands.") + ToolIdentifier );
 
@@ -844,10 +847,10 @@ void FScriptableToolsEditorModeToolkit::BuildToolPalette(FName PaletteIndex, cla
 			FString PathPart, FilenamePart, ExtensionPart;
 			FPaths::Split(FullPathName, PathPart, FilenamePart, ExtensionPart);
 
-			FString FullIconPath = ToolCDO->CustomIconPath;
+			FString FullIconPath = CustomIconPath;
 			if (PathPart.StartsWith("/Game"))
 			{
-				FullIconPath = FPaths::ProjectContentDir() / ToolCDO->CustomIconPath;
+				FullIconPath = FPaths::ProjectContentDir() / CustomIconPath;
 			}
 			else
 			{
@@ -856,15 +859,17 @@ void FScriptableToolsEditorModeToolkit::BuildToolPalette(FName PaletteIndex, cla
 				if (PathParts.Num() > 0)
 				{
 					FString PluginContentDir = IPluginManager::Get().FindPlugin(PathParts[0])->GetContentDir();
-					FullIconPath = PluginContentDir / ToolCDO->CustomIconPath;
+					FullIconPath = PluginContentDir / CustomIconPath;
 				}
 				else  // something is wrong, fall back to project content dir
 				{
-					FullIconPath = FPaths::ProjectContentDir() / ToolCDO->CustomIconPath;
+					FullIconPath = FPaths::ProjectContentDir() / CustomIconPath;
 				}
 			}
 
-			if (FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(ToolIconToken, FullIconPath, ToolCDO->CustomIconPath))
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(ToolIconToken, FullIconPath, CustomIconPath))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				Icon = FSlateIcon(FScriptableToolsEditorModeStyle::Get()->GetStyleSetName(), ToolIconToken);
 			}

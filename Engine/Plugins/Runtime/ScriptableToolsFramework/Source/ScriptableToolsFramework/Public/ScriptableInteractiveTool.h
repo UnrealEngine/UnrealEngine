@@ -22,6 +22,7 @@ class FCanvas;
 class FSceneView;
 
 class UPreviewGeometry;
+class UTexture2D;
 
 class UScriptableToolLineSet;
 class UScriptableToolPointSet;
@@ -342,9 +343,13 @@ public:
 	 * So for example if the Tool BP is in a plugin named MyCustomTools, the icon must be in 
 	 *      MyProject/Plugins/MyCustomTools/Content/<SubFolders>/MyToolIcon.png,
 	 * and the relative path to use here would be <SubFolders>/MyToolIcon.png
-	 */ 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Scriptable Tool Settings", meta = (DisplayName = "Custom Icon Path"))
+	 */
+	UE_DEPRECATED(5.7, "Use ToolIconTexture instead.")
+	UPROPERTY(meta = (DisplayName = "Custom Icon Path", DeprecatedProperty, DeprecationMessage="Use ToolIconTexture instead."))
 	FString CustomIconPath;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Scriptable Tool Settings", meta = (DisplayName = "Tool Icon"))
+	TObjectPtr<UTexture2D> ToolIconTexture;
 
 	/** A generic flag to indicate whether this Tool should be shown in the UE Editor. This may be interpreted in different ways */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Scriptable Tool Settings", meta=(DisplayName="Visible in Editor"))

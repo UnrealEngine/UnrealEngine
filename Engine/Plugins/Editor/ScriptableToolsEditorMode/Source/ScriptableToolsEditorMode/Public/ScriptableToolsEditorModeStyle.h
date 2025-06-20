@@ -33,7 +33,13 @@ public:
 	// the user enters as (eg) a property/etc. To help with debugging, this path can be provided as ExternalRelativePath,
 	// and it will be printed out instead of the absolute path as part of the log error message.
 	//
+	UE_DEPRECATED(5.7, "Use RegisterIconTexture(s) instead.")
 	static UE_API bool TryRegisterCustomIcon(FName StyleIconIdentifier, FString FileNameWithPath, FString ExternalRelativePath);
+
+	// Register tool icons from a UTexture2D
+	using FIconTextureMap = TMap<FName, TObjectPtr<UTexture2D>>;
+	static UE_API bool RegisterIconTexture(FName StyleIdentifier, TObjectPtr<UTexture2D> InTexture);
+	static UE_API void RegisterIconTextures(const FIconTextureMap& InIcons);
 
 
 private:
@@ -41,6 +47,8 @@ private:
 
 private:
 	static UE_API TSharedPtr< class FSlateStyleSet > StyleSet;
+
+	static TMap<FName, FSlateBrush*> IconTextureBrushes;
 };
 
 #undef UE_API

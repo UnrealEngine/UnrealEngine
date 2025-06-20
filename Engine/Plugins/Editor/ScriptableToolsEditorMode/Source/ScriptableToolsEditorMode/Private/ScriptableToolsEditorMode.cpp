@@ -13,6 +13,7 @@
 #include "ScriptableToolsEditorModeToolkit.h"
 #include "ScriptableToolsEditorModeManagerCommands.h"
 #include "ScriptableToolsEditorModeSettings.h"
+#include "ScriptableToolsEditorModeStyle.h"
 
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "Snapping/ModelingSceneSnappingManager.h"
@@ -245,10 +246,35 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 
 		// Rebind mode commands.
 		BindCommands();
-		
+
+		auto GetToolIconName = [](const FString& ToolIdentifier)
+		{
+			return FName(ToolIdentifier + ".Icon");
+		};
+
+		// Register tool icons
+		FScriptableToolsEditorModeStyle::FIconTextureMap IconTextureMap;
+		ScriptableTools->ForEachScriptableTool([this, GetToolIconName, &IconTextureMap](UClass* ToolClass, UInteractiveToolBuilder* ToolBuilder)
+		{
+			FString ToolIdentifier;
+			ToolClass->GetClassPathName().ToString(ToolIdentifier);
+
+			if (UScriptableInteractiveTool* ToolCDO = Cast<UScriptableInteractiveTool>(ToolClass->GetDefaultObject()))
+			{
+				if (ToolCDO->ToolIconTexture)
+				{
+					IconTextureMap.Emplace(GetToolIconName(ToolIdentifier), ToolCDO->ToolIconTexture);
+				}
+			}
+		});
+		if (IconTextureMap.Num() > 0)
+		{
+			FScriptableToolsEditorModeStyle::RegisterIconTextures(IconTextureMap);
+		}
+
+		// Register tools with ToolManager
 		FScriptableToolsEditorModeManagerCommands& ToolManagerCommands = const_cast<FScriptableToolsEditorModeManagerCommands&>(FScriptableToolsEditorModeManagerCommands::Get());
-		// register each of them with ToolManager
-		ScriptableTools->ForEachScriptableTool([this, &ToolManagerCommands](UClass* ToolClass, UInteractiveToolBuilder* ToolBuilder)
+		ScriptableTools->ForEachScriptableTool([this, &ToolManagerCommands, GetToolIconName](UClass* ToolClass, UInteractiveToolBuilder* ToolBuilder)
 		{
 			FString ToolIdentifier;
 			ToolClass->GetClassPathName().ToString(ToolIdentifier);
@@ -261,11 +287,17 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 				FString ToolNameString = ToolCDO->ToolName.IsEmpty() ? ToolIdentifier : ToolCDO->ToolName.ToString();
 				const FText ToolLabel = ToolCDO->ToolLongName.IsEmpty() ? FText::FromString(ToolNameString) : ToolCDO->ToolLongName;
 				const FText ToolTooltip = ToolCDO->ToolTooltip.IsEmpty() ? ToolLabel : ToolCDO->ToolTooltip;
+				FSlateIcon ToolIcon;
+				if (ToolCDO->ToolIconTexture)
+				{
+					FName ToolIconName = GetToolIconName(ToolIdentifier);
+					ToolIcon = FSlateIcon(FScriptableToolsEditorModeStyle::Get()->GetStyleSetName(), ToolIconName);
+				}
 				TSharedPtr<FUICommandInfo> ToolCommand = ToolManagerCommands.RegisterCommand(
 					FName(ToolIdentifier),
 					ToolLabel,
 					ToolTooltip,
-					FSlateIcon(),
+					ToolIcon,
 					EUserInterfaceActionType::ToggleButton,
 					FInputChord());
 
