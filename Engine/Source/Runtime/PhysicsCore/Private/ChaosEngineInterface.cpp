@@ -908,12 +908,11 @@ struct FChaosStateOps
 	}
 
 	static void AddForce(BodyHandleType& BodyHandle, const FVector& Force, bool bAllowSubstepping, bool bAccelChange)
-	{
-		Chaos::EObjectStateType ObjectState = BodyHandle.ObjectState();
-		
+	{		
 		if (!Force.IsZero())
 		{
-			BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic, true);
+			constexpr bool bAllowEvents = true;
+			BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic, bAllowEvents);
 		}
 
 		if (bAccelChange)
@@ -930,11 +929,10 @@ struct FChaosStateOps
 
 	static void AddForceAtPosition(BodyHandleType& BodyHandle, const FVector& Force, const FVector& Position, bool bAllowSubstepping, bool bIsLocalForce /*= false*/)
 	{
-		
-		Chaos::EObjectStateType ObjectState = BodyHandle.ObjectState();
 		const Chaos::FVec3 WorldCOM = Chaos::FParticleUtilitiesGT::GetCoMWorldPosition(&BodyHandle);
 
-		BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic);
+		constexpr bool bAllowEvents = true;
+		BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic, bAllowEvents);
 
 		if (bIsLocalForce)
 		{
@@ -967,7 +965,8 @@ struct FChaosStateOps
 				return;
 			}
 
-			BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic);
+			constexpr bool bAllowEvents = true;
+			BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic, bAllowEvents);
 
 			if (Distance < 1e-4)
 			{
