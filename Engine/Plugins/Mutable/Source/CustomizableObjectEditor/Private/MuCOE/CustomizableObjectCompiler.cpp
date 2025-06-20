@@ -1542,7 +1542,7 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 					{
 						const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
 						MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
-							NumBulkDataFilesPerBucket, PlatformData->BulkDataFiles);
+							NumBulkDataFilesPerBucket, false, PlatformData->BulkDataFiles);
 					}
 					else
 					{

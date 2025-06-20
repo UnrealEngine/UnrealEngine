@@ -355,52 +355,48 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 #if WITH_EDITOR
 		if (PinnedModelStreamableBulkData->bIsStoredInDDC)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::OpenReadFileDDC);
-
 			using namespace UE::DerivedData;
 
+			UE::FSharedString SharedName = UE::FSharedString(TEXT("UnrealMutableModelBulkReader"));
 
-			// Skip loading values by default
-			FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default | ECachePolicy::SkipData);
-
-			// Override policy for the resource to load.
-			FValueId ResourceId = GetDerivedDataValueIdForResource(MutablePrivate::EStreamableDataType::Model, Block->FileId, (uint16)ResourceType, Block->Flags);
-			PolicyBuilder.AddValuePolicy(ResourceId, ECachePolicy::Default);
-
-			FCacheGetRequest Request;
-			Request.Name = ObjectData->BulkFilePrefix;
+			FCacheGetValueRequest Request;
+			Request.Name = SharedName;
 			Request.Key = PinnedModelStreamableBulkData->DDCKey;
-			Request.Policy = PolicyBuilder.Build();
-
+			Request.Key.Hash = PinnedModelStreamableBulkData->DDCValues[Block->FileId];
+			Request.Policy = PinnedModelStreamableBulkData->DDCDefaultPolicy;
+			
 			FReadRequest ReadRequest;
 			ReadRequest.DDCReadRequest = MakeShared<FDDCReadRequest>();
+			GetCache().GetValue(MakeArrayView(&Request,1), ReadRequest.DDCReadRequest->RequestOwner,
+				[Request = ReadRequest.DDCReadRequest, CompletionCallbackCapture = *CompletionCallback, Block, Buffer, Size](FCacheGetValueResponse&& Response)
+			{
+				MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkStreamer::OpenReadFile_DDC_Callback);
+				bool bSuccess = Response.Status == EStatus::Ok;
 
-			GetCache().Get(MakeArrayView(&Request, 1), ReadRequest.DDCReadRequest->RequestOwner,
-				[CompletionCallbackCapture = *CompletionCallback, Request = ReadRequest.DDCReadRequest, Block, ResourceId, Buffer, Size](FCacheGetResponse&& Response)
+				if (bSuccess)
 				{
-					const bool bSuccess = Response.Status == EStatus::Ok;
-					if (bSuccess)
+					const FCompressedBuffer& CompressedBuffer = Response.Value.GetData();
+					if (ensure(!CompressedBuffer.IsNull()))
 					{
-						const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(ResourceId).GetData();
-						if (ensure(!CompressedBuffer.IsNull()))
+						if (Size == CompressedBuffer.GetRawSize())
 						{
-							if (Size < CompressedBuffer.GetRawSize())
-							{
-								check(CompressedBuffer.GetRawSize() >= Block->Offset + Size);
-								FSharedBuffer DecompressedBuffer = CompressedBuffer.Decompress();
-								FMemory::Memcpy(Buffer, reinterpret_cast<const uint8*>(DecompressedBuffer.GetData()) + Block->Offset, Size);
-							}
-							else
-							{
-								check(CompressedBuffer.TryDecompressTo(MakeMemoryView(Buffer, Size)));
-							}
-
-							Request->bSuccess = true;
+							bSuccess = CompressedBuffer.TryDecompressTo(MakeMemoryView(Buffer, Size));
+						}
+						else if (Block->Offset + Size <= CompressedBuffer.GetRawSize())
+						{
+							FCompressedBufferReader BufferReader(CompressedBuffer);
+							bSuccess = BufferReader.TryDecompressTo(MakeMemoryView(Buffer, Size), Block->Offset);
+						}
+						else 
+						{
+							bSuccess = false;
 						}
 					}
+				}
 
-					CompletionCallbackCapture(bSuccess);
-				});
+				Request->bSuccess = bSuccess;
+				CompletionCallbackCapture(bSuccess);
+			});
 
 			ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
 		}
@@ -624,9 +620,8 @@ void FUnrealMutableModelBulkWriterCook::CloseWriteFile()
 {
 }
 
-
 FDDCReadRequest::FDDCReadRequest() :
-RequestOwner(UE::DerivedData::EPriority::High)
+	RequestOwner(UE::DerivedData::EPriority::High)
 {
 }
 

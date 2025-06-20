@@ -424,7 +424,7 @@ void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 		// Generate list of files and update streamable blocks ids and offsets
 		if (Options.bUseBulkData)
 		{
-			MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, PlatformData->BulkDataFiles);
+			MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, false, PlatformData->BulkDataFiles);
 		}
 		else
 		{
@@ -454,21 +454,73 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 	check(PlatformData->Model.Get() != nullptr);
 	check(DDCKey.Hash.IsZero() == false);
 
-	bStoredSuccessfully = false;
+	UE::FSharedString SharedName = UE::FSharedString(CustomizableObjectName);
+
+	bStoredSuccessfully = true;
 
 	// DDC record
 	FCacheRecordBuilder RecordBuilder(DDCKey);
 
-	// Store streamable resources info as FValues
+	// ModelStreamable  will be modified for the DDC record. Modify a copy
 	FModelStreamableBulkData ModelStreamablesDDC = *PlatformData->ModelStreamableBulkData.Get();
+	
+	// Store streamable resources as FValues.
 	{
-		MUTABLE_CPUPROFILER_SCOPE(SerializeModelStreamables);
-
-		// ModelStreamable  will be modified for the DDC record. Modify a copy
+		MUTABLE_CPUPROFILER_SCOPE(SerializeBulkDataForDDC);
 
 		// Generate list of files and update streamable blocks ids and offsets
 		constexpr int32 MaxDDCFiles = 1 << 13;
-		MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, ModelStreamablesDDC, MaxDDCFiles, BulkDataFilesDDC);
+		MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, ModelStreamablesDDC, MaxDDCFiles, !Options.bIsCooking, BulkDataFilesDDC);
+
+		if (!Options.bIsCooking)
+		{
+			TArray<FCachePutValueRequest> PutValueRequests;
+			PutValueRequests.Reserve(BulkDataFilesDDC.Num());
+
+			const auto WriteBulkDataDDC = [&PutValueRequests, &ModelStreamablesDDC, SharedName, DefaultDDCPolicy = DefaultDDCPolicy, DDCKey = DDCKey]
+			(MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
+				{
+					FCachePutValueRequest& ValueRequest = PutValueRequests.AddDefaulted_GetRef();
+					ValueRequest.Name = SharedName;
+					ValueRequest.Policy = DefaultDDCPolicy;
+					ValueRequest.Value = FValue::Compress(FSharedBuffer::MakeView(FileBulkData.GetData(), FileBulkData.Num()));
+					ValueRequest.Key = DDCKey;
+					ValueRequest.Key.Hash = ValueRequest.Value.GetRawHash();
+					ModelStreamablesDDC.DDCValues.Add(ValueRequest.Value.GetRawHash());
+				};
+
+			constexpr bool bDropData = false;
+			MutablePrivate::SerializeBulkDataFiles(*PlatformData.Get(), BulkDataFilesDDC, WriteBulkDataDDC, bDropData);
+
+			FRequestOwner RequestOwner(UE::DerivedData::EPriority::Blocking);
+			GetCache().PutValue(PutValueRequests, RequestOwner,
+				[&bStoredSuccessfully](FCachePutValueResponse&& Response)
+				{
+					if (Response.Status != EStatus::Ok)
+					{
+						bStoredSuccessfully = false;
+					}
+				});
+			RequestOwner.Wait();
+		}
+		else
+		{
+			const auto WriteBulkDataDDC = [&RecordBuilder](MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
+				{
+					const FValueId ValueId = GetDerivedDataValueIdForResource(File.DataType, FileIndex, File.ResourceType, File.Flags);
+					const FValue Value = FValue::Compress(FSharedBuffer::MakeView(FileBulkData.GetData(), FileBulkData.Num()));
+
+					RecordBuilder.AddValue(ValueId, Value);
+				};
+
+			constexpr bool bDropData = false;
+			MutablePrivate::SerializeBulkDataFiles(*PlatformData.Get(), BulkDataFilesDDC, WriteBulkDataDDC, bDropData);
+		}
+	}
+
+	// Store streamable resources info as FValues
+	{
+		MUTABLE_CPUPROFILER_SCOPE(SerializeModelStreamables);
 
 		TArray64<uint8> ModelStreamablesBytesDDC;
 		FMemoryWriter64 MemoryWriterDDC(ModelStreamablesBytesDDC);
@@ -476,22 +528,6 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 
 		const FValue ModelStreamablesValue = FValue::Compress(FSharedBuffer::MakeView(ModelStreamablesBytesDDC.GetData(), ModelStreamablesBytesDDC.Num()));
 		RecordBuilder.AddValue(MutablePrivate::GetDerivedDataModelStreamableBulkDataId(), ModelStreamablesValue);
-	}
-
-	// Store streamable resources as FValues
-	{
-		MUTABLE_CPUPROFILER_SCOPE(SerializeBulkDataForDDC);
-	
-		const auto WriteBulkDataDDC = [&RecordBuilder](MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
-			{
-				const FValueId ValueId = GetDerivedDataValueIdForResource(File.DataType, FileIndex, File.ResourceType, File.Flags);
-				const FValue Value = FValue::Compress(FSharedBuffer::MakeView(FileBulkData.GetData(), FileBulkData.Num()));
-
-				RecordBuilder.AddValue(ValueId, Value);
-			};
-
-		constexpr bool bDropData = false;
-		MutablePrivate::SerializeBulkDataFiles(*PlatformData.Get(), BulkDataFilesDDC, WriteBulkDataDDC, bDropData);
 	}
 
 
@@ -527,19 +563,21 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 	// Push record to the DDC
 	{
 		MUTABLE_CPUPROFILER_SCOPE(PushRecordToDDC);
-
-		FRequestOwner RequestOwner(UE::DerivedData::EPriority::Blocking);
-		const FCachePutRequest PutRequest = { UE::FSharedString(CustomizableObjectName), RecordBuilder.Build(), DefaultDDCPolicy };
-		GetCache().Put(MakeArrayView(&PutRequest, 1), RequestOwner,
-			[&bStoredSuccessfully](FCachePutResponse&& Response)
-			{
-				if (Response.Status == EStatus::Ok)
+		if (bStoredSuccessfully)
+		{
+			FRequestOwner RequestOwner(UE::DerivedData::EPriority::Blocking);
+			const FCachePutRequest PutRequest = { UE::FSharedString(CustomizableObjectName), RecordBuilder.Build(), DefaultDDCPolicy };
+			GetCache().Put(MakeArrayView(&PutRequest, 1), RequestOwner,
+				[&bStoredSuccessfully](FCachePutResponse&& Response)
 				{
-					bStoredSuccessfully = true;
-				}
-			});
+					if (Response.Status != EStatus::Ok)
+					{
+						bStoredSuccessfully = false;
+					}
+				});
 
-		RequestOwner.Wait();
+			RequestOwner.Wait();
+		}
 
 		if (bStoredSuccessfully)
 		{

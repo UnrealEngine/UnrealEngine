@@ -924,7 +924,8 @@ namespace MutablePrivate
 		/** Id generated from a hash of the file content + offset to avoid collisions. */
 		uint32 Id = 0;
 
-		uint32 Padding = 0;
+		/** File size */
+		uint64 Size = 0;
 
 		/** List of blocks that are contained in the file, in order. */
 		TArray<FBlock> Blocks;
@@ -1052,6 +1053,7 @@ namespace MutablePrivate
 		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
+		bool bAllowSplit,
 		TArray<FFile>& OutBulkDataFiles);
 
 	/** Generate the list of BulkData files with a soft restriction to the size of the files.
@@ -1102,6 +1104,7 @@ struct FModelStreamableBulkData
 	bool bIsStoredInDDC = false;
 	UE::DerivedData::FCacheKey DDCKey = UE::DerivedData::FCacheKey::Empty;
 	UE::DerivedData::ECachePolicy DDCDefaultPolicy = UE::DerivedData::ECachePolicy::Default;
+	TArray<FIoHash> DDCValues;
 #endif
 
 	// File path to stream resources from when not using FByteBulkData or DDC.
@@ -1115,7 +1118,7 @@ struct FModelStreamableBulkData
 		Ar << Data.ModelStreamables;
 		Ar << Data.ClothingStreamables;
 		Ar << Data.RealTimeMorphStreamables;
-
+		Ar << Data.DDCValues;
 		// Don't serialize FByteBulkData manually, the data will be skipped.
 		
 		Ar << Data.FullFilePath;
@@ -1630,6 +1633,8 @@ enum class ECustomizableObjectVersions : int32
 
 	StoreMipTailInASingleRom,
 
+	FixDDCCrashesAndLoadTimes,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1895,7 +1900,7 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x28f3f788;
+	static constexpr int32 DerivedDataVersion = 0x2c537a2f;
 };
 
 #if WITH_EDITOR

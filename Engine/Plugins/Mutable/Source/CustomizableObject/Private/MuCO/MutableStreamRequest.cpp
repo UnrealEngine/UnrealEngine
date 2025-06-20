@@ -70,6 +70,11 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 
 	bIsStreaming = true;
 
+	if (BlockReadInfos.IsEmpty())
+	{
+		return UE::Tasks::MakeCompletedTask<void>();
+	}
+
 	for (const FBlockReadInfo& Block : BlockReadInfos)
 	{
 		HeapMemory->CompletionEvents.Emplace(TEXT("AsyncReadDataReadyEvent"));
@@ -102,69 +107,70 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 			{
 				using namespace UE::DerivedData;
 
-				// Skip loading values by default
-				FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default | ECachePolicy::SkipData);
+				UE::FSharedString SharedName = UE::FSharedString(TEXT("MutableStreamRequest"));
 
-				TArray<FValueId> ResourceIds;
-				ResourceIds.Reserve(BlockReadInfos.Num());
+				TArray<FCacheGetValueRequest> Requests;
+				Requests.Reserve(BlockReadInfos.Num());
 
-				// Override policy for the resources to load.
+				TArray<uint32> UniqueFileIds;
 				for (const FBlockReadInfo& Block : BlockReadInfos)
 				{
-					FValueId ResourceId = GetDerivedDataValueIdForResource(Block.DataType, Block.FileId, Block.ResourceType, Block.ResourceFlags);
-
-					if (ResourceIds.Find(ResourceId) == INDEX_NONE)
+					if (UniqueFileIds.Find(Block.FileId) == INDEX_NONE)
 					{
-						// Add value policy once.
-						PolicyBuilder.AddValuePolicy(ResourceId, ECachePolicy::Default);
-					}
+						FCacheGetValueRequest Request;
+						Request.Name = SharedName;
+						Request.Key = ModelStreamableBulkData->DDCKey;
+						Request.Key.Hash = ModelStreamableBulkData->DDCValues[Block.FileId];
+						Request.UserData = (uint32)Block.FileId;
+						Request.Policy = ModelStreamableBulkData->DDCDefaultPolicy;
+						Requests.Add(MoveTemp(Request));
 
-					ResourceIds.Add(ResourceId);
+						UniqueFileIds.Add(Block.FileId);
+					}
 				}
 
-				FCacheGetRequest Request;
-				Request.Name = ModelStreamableBulkData->FullFilePath;
-				Request.Key = ModelStreamableBulkData->DDCKey;
-				Request.Policy = PolicyBuilder.Build();
-
-				HeapMemory->DDCReadRequest = MakeShared<FRequestOwner>(EPriority::High);
-
-				GetCache().Get(MakeArrayView(&Request, 1), *HeapMemory->DDCReadRequest,
-					[HeapMemory, BlockReadInfos = MoveTemp(BlockReadInfos), CapturedResourceIds = MoveTemp(ResourceIds)](FCacheGetResponse&& Response) mutable
+				HeapMemory->DDCRequestOwner = MakeShared<FRequestOwner>(EPriority::High);
+				HeapMemory->DDCRequestOwner->KeepAlive();
+				
+				GetCache().GetValue(Requests, *HeapMemory->DDCRequestOwner,
+					[HeapMemory, BlockReadInfos = MoveTemp(BlockReadInfos)](FCacheGetValueResponse&& Response) mutable
 					{
+						MUTABLE_CPUPROFILER_SCOPE(MutableStreamRequest_DDC_Callback);
 						bool bSuccess = Response.Status == EStatus::Ok;
 
-						if (ensure(bSuccess))
+						if (!bSuccess)
 						{
-							const int32 NumResources = CapturedResourceIds.Num();
-							for (int32 Index = 0; Index < NumResources; ++Index)
+							for (UE::Tasks::FTaskEvent& CompletionEvent : HeapMemory->CompletionEvents)
 							{
-								const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(CapturedResourceIds[Index]).GetData();
-								if (ensure(!CompressedBuffer.IsNull()))
+								CompletionEvent.Trigger();
+							}
+
+							return;
+						}
+						
+						for (int32 Index = 0; Index < BlockReadInfos.Num(); ++Index)
+						{
+							const FBlockReadInfo& Block = BlockReadInfos[Index];
+							if (Block.FileId == Response.UserData)
+							{
+								const FCompressedBuffer& CompressedBuffer = Response.Value.GetData();
+								if (!CompressedBuffer.IsNull())
 								{
-									const FBlockReadInfo& Block = BlockReadInfos[Index];
 									const uint64 Size = Block.AllocatedMemoryView.Num();
-									if (Size < CompressedBuffer.GetRawSize())
+									if (Size == CompressedBuffer.GetRawSize())
 									{
-										check(CompressedBuffer.GetRawSize() >= Block.Offset + Size);
-										FSharedBuffer DecompressedBuffer = CompressedBuffer.Decompress();
-										FMemory::Memcpy(Block.AllocatedMemoryView.GetData(), reinterpret_cast<const uint8*>(DecompressedBuffer.GetData()) + Block.Offset, Size);
+										bSuccess = CompressedBuffer.TryDecompressTo(MakeMemoryView(Block.AllocatedMemoryView.GetData(), Size));
 									}
-									else
+									else if (Block.Offset + Size <= CompressedBuffer.GetRawSize())
 									{
-										check(CompressedBuffer.TryDecompressTo(MakeMemoryView(Block.AllocatedMemoryView.GetData(), Size)));
+										FCompressedBufferReader BufferReader(CompressedBuffer);
+										bSuccess = BufferReader.TryDecompressTo(MakeMemoryView(Block.AllocatedMemoryView.GetData(), Size), Block.Offset);
 									}
 								}
+
+								HeapMemory->CompletionEvents[Index].Trigger();
 							}
 						}
-
-						HeapMemory->DDCReadRequest->KeepAlive();
-
-						for (UE::Tasks::FTaskEvent& CompletionEvent : HeapMemory->CompletionEvents)
-						{
-							CompletionEvent.Trigger();
-						}
-
 					});
 
 				return;

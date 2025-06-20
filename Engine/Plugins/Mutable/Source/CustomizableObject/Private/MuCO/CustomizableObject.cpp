@@ -2425,6 +2425,7 @@ namespace MutablePrivate
 		TSharedPtr<const mu::FModel, ESPMode::ThreadSafe> Model,
 		FModelStreamableBulkData& ModelStreamableBulkData,
 		uint32 NumFilesPerBucket,
+		bool bAllowSplit,
 		TArray<FFile>& OutBulkDataFiles)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateBulkDataFilesListWithFileLimit);
@@ -2524,18 +2525,21 @@ namespace MutablePrivate
 		}
 		
 		// Function to create the list of bulk data files. Blocks will be grouped by source Id.
-		const auto CreateFileList = [Categories](const FFileCategoryID& CategoryID, const FClassifyNode& Node, TArray<FFile>& OutBulkDataFiles)
+		const auto CreateFileList = [Categories, bAllowSplit](const FFileCategoryID& CategoryID, const FClassifyNode& Node, TArray<FFile>& OutBulkDataFiles)
 			{
 				const FFileCategory* Category = Categories.FindByPredicate(
 					[CategoryID](const FFileCategory& C) { return C.Id == CategoryID; });
 				check(Category);
 
+				const int32 FirstFile = OutBulkDataFiles.Num();
 				int32 NumBulkDataFiles = OutBulkDataFiles.Num();
 				OutBulkDataFiles.Reserve(NumBulkDataFiles + Category->NumFiles);
 
 				// FileID (File Index) to BulkData file index.
 				TArray<int64> BulkDataFileIndex;
 				BulkDataFileIndex.Init(INDEX_NONE, Category->NumFiles);
+
+				uint64 MaxSize = 0;
 
 				const int32 NumBlocks = Node.Blocks.Num();
 				for (const FBlock& Block : Node.Blocks)
@@ -2559,6 +2563,56 @@ namespace MutablePrivate
 
 					// Add block to the file 
 					OutBulkDataFiles[FileIndex].Blocks.Add(Block);
+					OutBulkDataFiles[FileIndex].Size += Block.Size;
+
+					MaxSize = FMath::Max(OutBulkDataFiles[FileIndex].Size, MaxSize);
+				}
+
+				if (bAllowSplit)
+				{
+					// Split big files
+					constexpr uint64 MinSplitSize = 10 * 1024 * 1024;
+					const int32 PartitionsPerFile = FMath::Min(FMath::DivideAndRoundDown(Category->NumFiles, (uint32)(NumBulkDataFiles - FirstFile)), 3u);
+
+					if (MaxSize > MinSplitSize && PartitionsPerFile > 1)
+					{
+						for (int32 FileIndex = FirstFile; FileIndex < NumBulkDataFiles; ++FileIndex)
+						{
+							FFile& BaseFile = OutBulkDataFiles[FileIndex];
+							if (BaseFile.Size < MinSplitSize)
+							{
+								continue;
+							}
+
+							const uint64 MaxPartitionSize = FMath::DivideAndRoundUp(BaseFile.Size, (uint64)PartitionsPerFile);
+							BaseFile.Size = 0;
+
+							TArray<FBlock> BaseBlocks;
+							Exchange(BaseBlocks, BaseFile.Blocks);
+
+							TArray<int32> NewFileIndices;
+							NewFileIndices.Add(FileIndex);
+							for (int32 Index = 1; Index < PartitionsPerFile; ++Index)
+							{
+								NewFileIndices.Add(OutBulkDataFiles.Num());
+								FFile NewFile = BaseFile;
+								OutBulkDataFiles.Add(MoveTemp(NewFile));
+							}
+
+							int32 NewFileIndex = 0;
+							for (const FBlock& BaseBlock : BaseBlocks)
+							{
+								FFile& NewFile = OutBulkDataFiles[NewFileIndices[NewFileIndex]];
+								NewFile.Blocks.Add(BaseBlock);
+								NewFile.Size += BaseBlock.Size;
+
+								if (NewFile.Size > MaxPartitionSize)
+								{
+									NewFileIndex++;
+								}
+							}
+						}
+					}
 				}
 			};
 
