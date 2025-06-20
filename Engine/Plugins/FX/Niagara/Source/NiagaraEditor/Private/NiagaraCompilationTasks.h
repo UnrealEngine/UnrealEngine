@@ -89,11 +89,11 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		TArray<TObjectKey<UNiagaraScript>> OwnedScriptKeys;
 
 		// Index into the EmitterHandles[] of the owning System
-		int32 SourceEmitterIndex;
+		int32 SourceEmitterIndex = INDEX_NONE;
 
 		// Index of the this in FSystemInfo::EmitterInfo
-		int32 DigestedEmitterIndex;
-		bool Enabled;
+		int32 DigestedEmitterIndex = INDEX_NONE;
+		bool Enabled = false;
 	};
 
 	struct FSystemInfo
@@ -109,8 +109,8 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		FNiagaraFixedConstantResolver ConstantResolver;
 		TArray<TObjectKey<UNiagaraScript>> OwnedScriptKeys;
 
-		bool bUseRapidIterationParams;
-		bool bDisableDebugSwitches;
+		bool bUseRapidIterationParams = false;
+		bool bDisableDebugSwitches = false;
 
 		const FEmitterInfo* EmitterInfoBySourceEmitter(int32 InSourceEmitterIndex) const;
 		FEmitterInfo* EmitterInfoBySourceEmitter(int32 InSourceEmitterIndex);

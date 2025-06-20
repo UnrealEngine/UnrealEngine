@@ -375,11 +375,13 @@ void SNiagaraGeneratedCodeView::UpdateUI()
 	if(SelectedEmitterHandleIds.Num() == 1)
 	{
 		TSharedPtr<FNiagaraEmitterHandleViewModel> SelectedEmitterHandleViewModel = SystemViewModel->GetEmitterHandleViewModelById(SelectedEmitterHandleIds[0]);
+
 		FNiagaraEmitterHandle* Handle = SelectedEmitterHandleViewModel.IsValid() ? SelectedEmitterHandleViewModel->GetEmitterHandle() : nullptr;
-		if (Handle)
+		const FVersionedNiagaraEmitterData* EmitterData = Handle ? Handle->GetEmitterData() : nullptr;
+		if (EmitterData)
 		{
 			TArray<UNiagaraScript*> EmitterScripts;
-			Handle->GetEmitterData()->GetScripts(EmitterScripts);
+			EmitterData->GetScripts(EmitterScripts);
 			Scripts.Append(EmitterScripts);
 		}
 	}

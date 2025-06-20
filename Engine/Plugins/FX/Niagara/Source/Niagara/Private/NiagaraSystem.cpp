@@ -536,7 +536,7 @@ bool UNiagaraSystem::ChangeEmitterVersion(const FVersionedNiagaraEmitter& Versio
 		{
 			KillAllActiveCompilations();
 			Modify();
-			EmitterHandles[i].GetInstance().Version = NewVersion;
+			EmitterHandles[i].SetInstanceVersion(NewVersion);
 			return true;
 		}
 	}
@@ -3402,9 +3402,9 @@ bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 				{
 					Handle.GetInstance().Emitter->OnPostCompile(Handle.GetInstance().Version);
 				}
-				else
+				else if (FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
 				{
-					Handle.GetEmitterData()->InvalidateCompileResults();
+					EmitterData->InvalidateCompileResults();
 				}
 			}
 		}
@@ -3732,11 +3732,14 @@ void UNiagaraSystem::InitEmitterCompiledData()
 		for (int32 EmitterIdx = 0; EmitterIdx < EmitterHandles.Num(); ++EmitterIdx)
 		{
 			const FNiagaraEmitterHandle& EmitterHandle = EmitterHandles[EmitterIdx];
+			if (!EmitterHandle.GetIsEnabled() || EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+			{
+				continue;
+			}
+
 			const UNiagaraEmitter* Emitter = EmitterHandle.GetInstance().Emitter;
 			FNiagaraDataSetCompiledData& EmitterDataSetCompiledData = NewEmitterCompiledData[EmitterIdx]->DataSetCompiledData;
-			//-TODO:Stateless: Do we need stateless support here?
-			//if (ensureMsgf(Emitter != nullptr, TEXT("Failed to get Emitter Instance from Emitter Handle in post compile, please investigate.")))
-			if (Emitter != nullptr)
+			if (ensureMsgf(Emitter != nullptr, TEXT("Failed to get Emitter Instance from Emitter Handle in post compile, please investigate.")))
 			{
 				InitEmitterVariableAliasNames(NewEmitterCompiledData[EmitterIdx].Get(), Emitter);
 				InitEmitterDataSetCompiledData(EmitterDataSetCompiledData, EmitterHandle);			

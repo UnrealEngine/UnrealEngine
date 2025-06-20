@@ -1779,8 +1779,8 @@ struct FVersionedNiagaraEmitter
 		: Emitter(InEmitter), Version(InVersion)
 	{};
 
-	NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
-	NIAGARA_API FVersionedNiagaraEmitterWeakPtr ToWeakPtr() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterWeakPtr ToWeakPtr() const;
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraEmitter> Emitter = nullptr;
@@ -1808,14 +1808,15 @@ struct FVersionedNiagaraEmitterWeakPtr
 {
 	FVersionedNiagaraEmitterWeakPtr() : Emitter(nullptr) {}
 	NIAGARA_API FVersionedNiagaraEmitterWeakPtr(UNiagaraEmitter* InEmitter, const FGuid& InVersion);
-	NIAGARA_API FVersionedNiagaraEmitter ResolveWeakPtr() const;
-	NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
-	NIAGARA_API bool IsValid() const;
+
+	[[nodiscard]] NIAGARA_API bool IsValid() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitter ResolveWeakPtr() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
+
 	bool operator==(const FVersionedNiagaraEmitterWeakPtr& Other) const
 	{
 		return Emitter == Other.Emitter && Version == Other.Version;
 	}
-
 
 	bool operator!=(const FVersionedNiagaraEmitterWeakPtr& Other) const
 	{
@@ -1826,9 +1827,9 @@ struct FVersionedNiagaraEmitterWeakPtr
 	FGuid Version;
 
 	friend inline uint32 GetTypeHash(const FVersionedNiagaraEmitterWeakPtr& Item)
-{
-	return GetTypeHash(Item.Emitter);
-}
+	{
+		return GetTypeHash(Item.Emitter);
+	}
 };
 
 //////////////////////////////////////////////////////////////////////////

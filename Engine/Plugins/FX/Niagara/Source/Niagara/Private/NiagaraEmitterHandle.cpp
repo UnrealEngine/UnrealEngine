@@ -226,19 +226,19 @@ void FNiagaraEmitterHandle::SetEmitterMode(UNiagaraSystem& InOwningSystem, ENiag
 }
 #endif
 
-FVersionedNiagaraEmitter FNiagaraEmitterHandle::GetInstance() const
+const FVersionedNiagaraEmitter FNiagaraEmitterHandle::GetInstance() const
 {
 	return VersionedInstance;
 }
 
-FVersionedNiagaraEmitter& FNiagaraEmitterHandle::GetInstance()
+void FNiagaraEmitterHandle::SetInstanceVersion(const FGuid& InVersion)
 {
-	return VersionedInstance;
+	VersionedInstance.Version = InVersion;
 }
 
 FVersionedNiagaraEmitterData* FNiagaraEmitterHandle::GetEmitterData() const
 {
-	return VersionedInstance.GetEmitterData();
+	return EmitterMode == ENiagaraEmitterMode::Standard	? VersionedInstance.GetEmitterData() : nullptr;
 }
 
 FString FNiagaraEmitterHandle::GetUniqueInstanceName() const

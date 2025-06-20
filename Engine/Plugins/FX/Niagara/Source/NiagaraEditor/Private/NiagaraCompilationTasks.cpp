@@ -1566,11 +1566,11 @@ void FNiagaraSystemCompilationTask::DigestSystemInfo()
 
 		const int32 DigestedEmitterIndex = SystemInfo.EmitterInfo.Num();
 
-		FEmitterInfo& EmitterInfo = SystemInfo.EmitterInfo.AddDefaulted_GetRef();
 		const FVersionedNiagaraEmitter& HandleInstance = Handle.GetInstance();
-
 		if (FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
 		{
+			FEmitterInfo& EmitterInfo = SystemInfo.EmitterInfo.AddDefaulted_GetRef();
+
 			const UNiagaraGraph* EmitterGraph = GetGraphFromScriptSource(EmitterData->GraphSource);
 			ChangeIdBuilder.ParseReferencedGraphs(EmitterGraph);
 

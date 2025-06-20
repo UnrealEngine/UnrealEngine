@@ -78,8 +78,8 @@ public:
 #endif
 
 	/** Gets the copied instance of the emitter this handle references. */
-	NIAGARA_API FVersionedNiagaraEmitter GetInstance() const;
-	NIAGARA_API FVersionedNiagaraEmitter& GetInstance();
+	[[nodiscard]] NIAGARA_API const FVersionedNiagaraEmitter GetInstance() const;
+	NIAGARA_API void SetInstanceVersion(const FGuid& InVersion);
 
 	NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
 
