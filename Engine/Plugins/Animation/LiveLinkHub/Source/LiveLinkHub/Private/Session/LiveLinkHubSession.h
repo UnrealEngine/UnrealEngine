@@ -140,12 +140,23 @@ public:
 			Clients = CachedSessionClients;
 		}
 
+		const bool bResetTimecode = GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource;
+		const bool bResetCustomTimeStep = GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource;
+
 		if (LiveLinkProvider)
 		{
 			for (const FLiveLinkHubClientId& ClientId : Clients)
 			{
-				LiveLinkProvider->ResetTimecodeSettings(ClientId);
-				LiveLinkProvider->ResetCustomTimeStepSettings(ClientId);
+				if (bResetTimecode)
+				{
+					LiveLinkProvider->ResetTimecodeSettings(ClientId);
+				}
+
+				if (bResetCustomTimeStep)
+				{
+					LiveLinkProvider->ResetCustomTimeStepSettings(ClientId);
+				}
+
 				LiveLinkProvider->DisconnectClient(ClientId);
 			}
 		}
