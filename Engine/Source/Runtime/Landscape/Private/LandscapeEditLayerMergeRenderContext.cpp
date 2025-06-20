@@ -4,8 +4,6 @@
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
 #include "Algo/Count.h"
-#include "Algo/ForEach.h"
-#include "Algo/Sort.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
@@ -39,14 +37,12 @@ namespace UE::Landscape::EditLayers
 // ----------------------------------------------------------------------------------
 // /Engine/Private/Landscape/LandscapeEditLayersUtils.usf shaders : 
 
-class FRenderComponentIdPS : public FGlobalShader
+class FMarkValidityPS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FRenderComponentIdPS);
-	SHADER_USE_PARAMETER_STRUCT(FRenderComponentIdPS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FMarkValidityPS);
+	SHADER_USE_PARAMETER_STRUCT(FMarkValidityPS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InQuadComponentIds)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -58,15 +54,15 @@ class FRenderComponentIdPS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.SetDefine(TEXT("RENDER_COMPONENTID"), 1);
+		OutEnvironment.SetDefine(TEXT("MARK_VALIDITY"), 1);
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FRenderComponentIdPS, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "RenderComponentIdPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FMarkValidityPS, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "MarkValidityPS", SF_Pixel);
 
-BEGIN_SHADER_PARAMETER_STRUCT(FRenderComponentIdPSParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FMarkValidityPSParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FPixelShaderUtils::FRasterizeToRectsVS::FParameters, VS)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FRenderComponentIdPS::FParameters, PS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FMarkValidityPS::FParameters, PS)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -228,19 +224,14 @@ FRenderParams::FRenderParams(
 
 bool FMergeRenderBatch::operator<(const FMergeRenderBatch& InOther) const
 {
-	// Sort batches in a deterministic order (upper-left -> upper-right -> lower-left- -> lower-right) to ensure that components with a conflict on their
-	//  borders get rendered in a deterministic result : 
-	uint32 LinearIndex = ComputeComponentLinearIndex(MinComponentKey);
-	uint32 OtherLinearIndex = InOther.ComputeComponentLinearIndex(MinComponentKey);
-	if (LinearIndex < OtherLinearIndex)
+	// Sort by coordinates for making debugging more "logical" : 
+	if (MinComponentKey.Y < InOther.MinComponentKey.Y)
 	{
 		return true;
 	}
-	else if (LinearIndex == OtherLinearIndex)
+	else if (MinComponentKey.Y == InOther.MinComponentKey.Y)
 	{
-		LinearIndex = ComputeComponentLinearIndex(MaxComponentKey);
-		OtherLinearIndex = InOther.ComputeComponentLinearIndex(MaxComponentKey);
-		return LinearIndex < OtherLinearIndex;
+		return (MinComponentKey.X < InOther.MinComponentKey.X);
 	}
 	return false;
 }
@@ -339,13 +330,6 @@ void FMergeRenderBatch::ComputeAllSubsectionRects(TArray<FIntRect>& OutSubsectio
 	}
 }
 
-uint32 FMergeRenderBatch::ComputeComponentLinearIndex(const FIntPoint& InComponentKey) const
-{
-	check((InComponentKey.X >= MinComponentKey.X) && (InComponentKey.Y >= MinComponentKey.Y));
-	check((InComponentKey.X <= MaxComponentKey.X) && (InComponentKey.Y <= MaxComponentKey.Y));
-	return (InComponentKey.X - MinComponentKey.X) + (InComponentKey.Y - MinComponentKey.Y) * (MaxComponentKey.X - MinComponentKey.X + 1);
-}
-
 FIntPoint FMergeRenderBatch::GetRenderTargetResolution(bool bInWithDuplicateBorders) const
 {
 	return bInWithDuplicateBorders ? Resolution : SectionRect.Size();
@@ -367,8 +351,7 @@ FMergeRenderContext::~FMergeRenderContext()
 {
 	FreeResources();
 
-	checkf(Algo::AllOf(BlendRenderTargets, [](ULandscapeScratchRenderTarget* InRT) { return (InRT == nullptr); }) 
-		&& (ComponentIdRenderTarget == nullptr), TEXT("Every scratch render target should have been freed at this point."));
+	checkf(Algo::AllOf(BlendRenderTargets, [](ULandscapeScratchRenderTarget* InRT) { return (InRT == nullptr); }), TEXT("Every scratch render target should have been freed at this point."));
 }
 
 void FMergeRenderContext::AllocateResources()
@@ -402,8 +385,8 @@ void FMergeRenderContext::AllocateResources()
 	checkf(Algo::AllOf(BlendRenderTargets, [](ULandscapeScratchRenderTarget* InRT) { return (InRT == nullptr); }), TEXT("We shouldn't allocate without having freed first."));
 	check(CurrentBlendRenderTargetWriteIndex == -1);
 
+	// We need N render targets large enough to fit all batches : 
 	{
-		// We need N render targets large enough to fit all batches : 
 		// Write : 
 		FScratchRenderTargetParams ScratchRenderTargetParams(TEXT("ScratchRT0"), /*bInExactDimensions = */false, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */(NumSlices > 0),
 			MaxNeededResolution, NumSlices, RenderTargetFormat, RenderTargetClearColor, ERHIAccess::RTV);
@@ -414,25 +397,6 @@ void FMergeRenderContext::AllocateResources()
 		BlendRenderTargets[1] = LandscapeEditResourcesSubsystem->RequestScratchRenderTarget(ScratchRenderTargetParams);
 		ScratchRenderTargetParams.DebugName = TEXT("ScratchRT2");
 		BlendRenderTargets[2] = LandscapeEditResourcesSubsystem->RequestScratchRenderTarget(ScratchRenderTargetParams);
-	}
-
-	{
-		// We need a render target to store the component linear Ids within a given batch. i.e. for a batch dealing with N x M components : 
-		//  (0, 0) ---------- (N - 1, 0)  --> linear Ids --> 0 -------------------------- (N - 1)
-		//  |                          |                     |                                  |
-		//  |                          |                     |                                  |
-		//  (0, M - 1) -- (N - 1, M - 1)                     (M - 1) * N -- (N - 1 + (M - 1) * N)
-		check(ComponentIdRenderTarget == nullptr);
-		check((MaxNumComponents.X > 0) && (MaxNumComponents.Y > 0));
-		checkf(static_cast<uint64>(MaxNumComponents.X) * static_cast<uint64>(MaxNumComponents.Y) < static_cast<uint64>(MAX_uint32 - 1), TEXT("Cannot render %d x %d components in a given batch : the component index wouldn't fit on 32 bits"), MaxNumComponents.X, MaxNumComponents.Y);
-
-		static const uint32 NoComponentId = 0xffffffff;
-		static const FLinearColor ClearValue(*reinterpret_cast<const float*>(&NoComponentId), 0.0f, 0.0f, 0.0f);
-
-		// Using a uint32 for component ids is a tad overkill, but the cost is minimal and this avoids issues with very large batches : 
-		FScratchRenderTargetParams ScratchRenderTargetParams(TEXT("ComponentIdRT"), /*bInExactDimensions = */false, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
-			MaxNeededResolution, 0, ETextureRenderTargetFormat::RTF_R32f, ClearValue, ERHIAccess::RTV);
-		ComponentIdRenderTarget = LandscapeEditResourcesSubsystem->RequestScratchRenderTarget(ScratchRenderTargetParams);
 	}
 }
 
@@ -452,24 +416,48 @@ void FMergeRenderContext::FreeResources()
 			BlendRenderTargets[Index] = nullptr;
 		}
 	}
+	
 	CurrentBlendRenderTargetWriteIndex = -1;
-
-	if (ComponentIdRenderTarget != nullptr)
-	{
-		// We can now return the scratch render targets to the pool : 
-		LandscapeEditResourcesSubsystem->ReleaseScratchRenderTarget(ComponentIdRenderTarget);
-		ComponentIdRenderTarget = nullptr;
-	}
 }
 
 void FMergeRenderContext::AllocateBatchResources(const FMergeRenderBatch& InRenderBatch)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMergeRenderContext::AllocateBatchResources);
+
+	using namespace UE::Landscape;
+
+	// Prepare the transient render resources we'll need for this batch:
+	ULandscapeEditResourcesSubsystem* LandscapeEditResourcesSubsystem = GEngine->GetEngineSubsystem<ULandscapeEditResourcesSubsystem>();
+	check(LandscapeEditResourcesSubsystem != nullptr);
+	check(PerTargetLayerValidityRenderTargets.IsEmpty());
+
+	// We need a RT version of the stencil buffer, one per target layer, to let users sample it as a standard texture :
+	int32 VisibilityScratchRTIndex = 0;
+	ForEachTargetLayer(InRenderBatch.TargetLayerBitIndices,
+		[this, LandscapeEditResourcesSubsystem, &VisibilityScratchRTIndex](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+		{
+			FScratchRenderTargetParams ScratchRenderTargetParams(FString::Printf(TEXT("VisibilityScratchRT(%i)"), VisibilityScratchRTIndex), /*bInExactDimensions = */false, /*bInUseUAV = */false, /*bInTargetArraySlicesIndependently = */false,
+				MaxNeededResolution, 0, ETextureRenderTargetFormat::RTF_R8, FLinearColor::Black, ERHIAccess::RTV);
+			ULandscapeScratchRenderTarget* RenderTarget = LandscapeEditResourcesSubsystem->RequestScratchRenderTarget(ScratchRenderTargetParams);
+			PerTargetLayerValidityRenderTargets.FindOrAdd(InTargetLayerName) = RenderTarget;
+			++VisibilityScratchRTIndex;
+			return true;
+		});
 }
 
 void FMergeRenderContext::FreeBatchResources(const FMergeRenderBatch& InRenderBatch)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMergeRenderContext::FreeBatchResources);
+
+	ULandscapeEditResourcesSubsystem* LandscapeEditResourcesSubsystem = GEngine->GetEngineSubsystem<ULandscapeEditResourcesSubsystem>();
+	check(LandscapeEditResourcesSubsystem != nullptr);
+
+	// We can now return those scratch render targets to the pool : 
+	for (auto ItLayerNameRenderTargetPair : PerTargetLayerValidityRenderTargets)
+	{
+		LandscapeEditResourcesSubsystem->ReleaseScratchRenderTarget(ItLayerNameRenderTargetPair.Value);
+	}
+	PerTargetLayerValidityRenderTargets.Empty();
 }
 
 void FMergeRenderContext::CycleBlendRenderTargets(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
@@ -505,10 +493,10 @@ ULandscapeScratchRenderTarget* FMergeRenderContext::GetBlendRenderTargetReadPrev
 	return BlendRenderTargets[(CurrentBlendRenderTargetWriteIndex + BlendRenderTargets.Num() - 2) % BlendRenderTargets.Num()];
 }
 
-ULandscapeScratchRenderTarget* FMergeRenderContext::GetComponentIdRenderTarget() const
+ULandscapeScratchRenderTarget* FMergeRenderContext::GetValidityRenderTarget(const FName& InTargetLayerName) const
 {
-	check(ComponentIdRenderTarget != nullptr);
-	return ComponentIdRenderTarget;
+	check(PerTargetLayerValidityRenderTargets.Contains(InTargetLayerName));
+	return PerTargetLayerValidityRenderTargets[InTargetLayerName];
 }
 
 FTransform FMergeRenderContext::ComputeVisualLogTransform(const FTransform& InTransform) const
@@ -528,116 +516,90 @@ void FMergeRenderContext::ResetVisualLogOffset()
 	CurrentVisualLogOffset = FVector(ForceInitToZero);
 }
 
-void FMergeRenderContext::RenderComponentIds(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void FMergeRenderContext::RenderValidityRenderTargets(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 
 	const FMergeRenderBatch* RenderBatch = GetCurrentRenderBatch();
 	check(RenderBatch != nullptr);
-	check(ComponentIdRenderTarget != nullptr);
-	FSceneInterface* SceneInterface = Landscape->GetWorld()->Scene;
 
-	struct FQuadParams
+	struct FTextureAndRects
 	{
-		// Sort key for rendering overlapping quads in a deterministic way :
-		uint32 ComponentLinearIndex = INDEX_NONE;
-		// Texture region to write to :
-		FIntRect DestinationRect;
+		FTextureAndRects(const FName& InTargetLayerName, const FString& InTextureDebugName, FTextureResource* InTextureResource)
+			: TargetLayerName(InTargetLayerName)
+			, TextureDebugName(InTextureDebugName)
+			, TextureResource(InTextureResource)
+		{}
+
+		FName TargetLayerName;
+		FString TextureDebugName;
+		FTextureResource* TextureResource = nullptr;
+		TArray<FUintVector4> Rects;
 	};
-	TArray<FQuadParams> QuadParams;
-	QuadParams.Reserve(RenderBatch->ComponentsToRender.Num() * Landscape->NumSubsections * Landscape->NumSubsections);
-	for (ULandscapeComponent* Component : RenderBatch->ComponentsToRender)
-	{
-		FQuadParams& Quad = QuadParams.Emplace_GetRef();
-		Quad.ComponentLinearIndex = RenderBatch->ComputeComponentLinearIndex(Component->GetComponentKey());
-		check(Quad.ComponentLinearIndex < static_cast<uint64>(MaxNumComponents.X * MaxNumComponents.Y));
-		Quad.DestinationRect = RenderBatch->ComputeSectionRect(Component, /*bInWithDuplicateBorders = */false);
-	}
-	// We want to render quads for each component and we want to render them in a deterministic order : 
-	Algo::SortBy(QuadParams, &FQuadParams::ComponentLinearIndex);
 
-	TArray<FUintVector4> QuadRects;
-	TArray<uint32> QuadComponentLinearIds;
-	QuadRects.Reserve(QuadParams.Num());
-	QuadComponentLinearIds.Reserve(QuadParams.Num());
-	Algo::ForEach(QuadParams, [&QuadRects, &QuadComponentLinearIds](const FQuadParams& InQuadParams)
+	TArray<FTextureAndRects> TexturesAndRects;
+	TexturesAndRects.Reserve(RenderBatch->TargetLayerBitIndices.CountSetBits());
+	ForEachTargetLayer(RenderBatch->TargetLayerBitIndices,
+		[this, &RDGBuilderRecorder, &TexturesAndRects, RenderBatch](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 		{
-			QuadRects.Emplace(InQuadParams.DestinationRect.Min.X, InQuadParams.DestinationRect.Min.Y, InQuadParams.DestinationRect.Max.X + 1, InQuadParams.DestinationRect.Max.Y + 1);
-			QuadComponentLinearIds.Emplace(InQuadParams.ComponentLinearIndex);
+			ULandscapeScratchRenderTarget* ScratchRenderTarget = PerTargetLayerValidityRenderTargets.FindChecked(InTargetLayerName);
+			check(ScratchRenderTarget != nullptr);
+
+			// Make sure the validity mask is entirely cleared first:
+			ScratchRenderTarget->Clear(RDGBuilderRecorder);
+
+			FTextureAndRects& TextureAndRects = TexturesAndRects.Emplace_GetRef(InTargetLayerName, ScratchRenderTarget->GetDebugName(), ScratchRenderTarget->GetRenderTarget2D()->GetResource());
+
+			// Then build a list of quads for marking where the components are valid for this target layer on this batch:
+			const TSet<ULandscapeComponent*>& Components = RenderBatch->TargetLayersToComponents[InTargetLayerIndex];
+			TextureAndRects.Rects.Reserve(Components.Num());
+			for (ULandscapeComponent* Component : Components)
+			{
+				FIntRect ComponentRect = RenderBatch->ComputeSectionRect(Component, /*bInWithDuplicateBorders = */false);
+				TextureAndRects.Rects.Add(FUintVector4(ComponentRect.Min.X, ComponentRect.Min.Y, ComponentRect.Max.X + 1, ComponentRect.Max.Y + 1));
+			}
+
+			ScratchRenderTarget->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
+			return true;
 		});
 
-	ComponentIdRenderTarget->Clear(RDGBuilderRecorder);
-	ComponentIdRenderTarget->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
-
 	auto RDGCommand =
-		[ComponentIdRenderTargetResource = ComponentIdRenderTarget->GetRenderTarget2D()->GetResource(), 
-		SceneInterface,
-		QuadRects = MoveTemp(QuadRects), 
-		QuadComponentLinearIds = MoveTemp(QuadComponentLinearIds)]
-		(FRDGBuilder& GraphBuilder)
+		[TexturesAndRects = MoveTemp(TexturesAndRects)](FRDGBuilder& GraphBuilder)
 	{
-			FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ComponentIdRects"), MakeArrayView(QuadRects));
+		for (const FTextureAndRects& TextureAndRects : TexturesAndRects)
+		{
+			FRDGBufferRef RectBuffer = CreateUploadBuffer(GraphBuilder, TEXT("MarkValidityRects"), MakeArrayView(TextureAndRects.Rects));
 			FRDGBufferSRVRef RectBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RectBuffer, PF_R32G32B32A32_UINT));
-			FRDGBufferRef ComponentIdBuffer = CreateUploadBuffer(GraphBuilder, TEXT("ComponentIds"), MakeArrayView(QuadComponentLinearIds));
-			FRDGBufferSRVRef ComponentIdBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ComponentIdBuffer, PF_R32_UINT));
-			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ComponentIdRenderTargetResource->GetTexture2DRHI(), TEXT("ComponentIds")));
+			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureAndRects.TextureResource->GetTexture2DRHI(), TEXT("ValidityMask")));
 
-			// We need a depth texture to ensure overlapping quads render in a deterministic order :
-			FRDGTextureDesc DepthTextureDesc = FRDGTextureDesc::Create2D(OutputTexture->Desc.Extent, PF_DepthStencil, FClearValueBinding::DepthOne, TexCreate_DepthStencilTargetable);
-			FRDGTextureRef DepthTexture = GraphBuilder.CreateTexture(DepthTextureDesc, TEXT("ComponentIdRectsDepth"));
-
-			// TODO [jonathan.bard] this is just to avoid a RHI validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
-			// Create a SceneView to please the shader bindings, but it's unused in practice 
-			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game)).SetTime(FGameTime::GetTimeSinceAppStart()));
-			FSceneViewInitOptions ViewInitOptions;
-			ViewInitOptions.ViewFamily = &ViewFamily;
-			ViewInitOptions.SetViewRectangle(FIntRect(0, 0, 1, 1)); // Use a dummy rect to avoid a check(slow)
-			GetRendererModule().CreateAndInitSingleView(GraphBuilder.RHICmdList, &ViewFamily, &ViewInitOptions);
-			const FSceneView* View = ViewFamily.Views[0];
-
-			FRenderComponentIdPSParameters* PassParameters = GraphBuilder.AllocParameters<FRenderComponentIdPSParameters>();
-			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTexture,
-				/*InDepthLoadAction = */ ERenderTargetLoadAction::EClear,
-				/*InStencilLoadAction = */ERenderTargetLoadAction::ENoAction,
-				/*InDepthStencilAccess = */FExclusiveDepthStencil::DepthWrite_StencilNop);
+			FMarkValidityPSParameters* PassParameters = GraphBuilder.AllocParameters<FMarkValidityPSParameters>();
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
-			PassParameters->PS.View = View->ViewUniformBuffer;
-			PassParameters->PS.InQuadComponentIds = ComponentIdBufferSRV;
 			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-			TShaderRef<FRenderComponentIdPS> PixelShader = ShaderMap->GetShader<FRenderComponentIdPS>();
+			TShaderRef<FMarkValidityPS> PixelShader = ShaderMap->GetShader<FMarkValidityPS>();
 
-			// There is some overlap between quads of 2 neighboring components at this step (e.g. the last column of component (X, Y) is supposed to correspond to the first of component (X+1, Y))
-			//  Normally, this is fine but if both components don't agree on the values of those overlapped lines/columns (e.g. one component was submitted with updated values on the edge but
-			//  not the other), then we still need to ensure a deterministic value to be output. Since quads are sorted by coordinates and we can get AddRasterizeToRectsPass to render quads in 
-			//  a consistent near to far order (if DepthIncrement is passed), we can ensure a consistent ordering by enabling the depth test :
-			FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState</*bEnableDepthWrite = */true, CF_LessEqual>::GetRHI();
-
-			// Spread out the rects across the [0, 1[ range in case this is used with the depth test enabled (e.g. to ensure a deterministic result on overlapping quads) : 
-			//  Divide the Z space in NumQuads increments, so that the first rect stands at Z == 0 and the last one at Z == 1.0 - DepthIncrement (avoids standing exactly on the far clipping plane,
-			//  which could be problematic for precision reasons)
-			float DepthIncrement = 1.0f / QuadRects.Num();
-
-			FPixelShaderUtils::AddRasterizeToRectsPass<FRenderComponentIdPS>(GraphBuilder,
+			FPixelShaderUtils::AddRasterizeToRectsPass<FMarkValidityPS>(GraphBuilder,
 				ShaderMap,
-				RDG_EVENT_NAME("RenderComponentId"),
+				RDG_EVENT_NAME("MarkValidity(%s) -> %s", *TextureAndRects.TargetLayerName.ToString(), *TextureAndRects.TextureDebugName),
 				PixelShader,
 				PassParameters,
 				/*ViewportSize = */OutputTexture->Desc.Extent,
 				RectBufferSRV,
-				QuadRects.Num(),
+				TextureAndRects.Rects.Num(),
 				/*BlendState = */ nullptr,
 				/*RasterizerState = */ nullptr,
-				DepthStencilState,
+				/*DepthStencilState = */ nullptr,
 				/*StencilRef = */ 0,
-				/*TextureSize = */ OutputTexture->Desc.Extent,
-				/*RectUVBufferSRV = */nullptr,
-				/*DownsampleFactor = */1,
-				/*AdditionalPassFlags = */ERDGPassFlags::None,
-				DepthIncrement);
+				/*TextureSize = */ OutputTexture->Desc.Extent);
+		}
 		};
 
 	// We need to specify the final state of the external textures to prevent the graph builder from transitioning them to SRVMask :
-	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { ComponentIdRenderTarget->GetRenderTarget2D()->GetResource(), ERHIAccess::RTV } });
+	TArray<FRDGBuilderRecorder::FRDGExternalTextureAccessFinal> RDGExternalTextureAccessFinalList;
+	Algo::Transform(TexturesAndRects, RDGExternalTextureAccessFinalList, [](const FTextureAndRects& InTextureAndRects) -> FRDGBuilderRecorder::FRDGExternalTextureAccessFinal
+		{ 
+			return { InTextureAndRects.TextureResource, ERHIAccess::RTV };
+	});
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
 void FMergeRenderContext::RenderExpandedRenderTarget(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)

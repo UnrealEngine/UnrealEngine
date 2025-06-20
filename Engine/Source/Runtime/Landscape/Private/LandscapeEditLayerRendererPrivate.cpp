@@ -60,7 +60,7 @@ bool ULandscapeDefaultEditLayerRenderer::RenderLayer(UE::Landscape::EditLayers::
 	check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
 
 	// Render the components of the batch for each target layer into the "pseudo-stencil" buffer, so that it can be sampled by users as a UTextures in UMaterials and such : 
-	RenderContext->RenderComponentIds(RDGBuilderRecorder);
+	RenderContext->RenderValidityRenderTargets(RDGBuilderRecorder);
 
 	return true; 
 }
