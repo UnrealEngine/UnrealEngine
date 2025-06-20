@@ -49,6 +49,8 @@ void FDataflowDynamicConnections::Refresh()
 		return;
 	}
 
+	OwnerNode->PauseInvalidations();
+
 	// save the remote connections from the dynamic connections
 	using FRemoteConnections = TArray<FDataflowConnection*>;
 	TMap<FGuid, FRemoteConnections> RemoteConnectionsByPropertyId;
@@ -69,8 +71,7 @@ void FDataflowDynamicConnections::Refresh()
 	// clear all the dynamic connections
 	ClearDynamicConnections();
 
-	ConnectionNameToPropertyId.Reset();
-	DynamicProperties.Reset();
+	OwnerNode->ResumeInvalidations();
 
 	// Go through all the properties of the property bag recreate the output and reconnect them if needed
 	const TConnectionReference<FDataflowAllTypes> NullReference(nullptr);
@@ -96,12 +97,13 @@ void FDataflowDynamicConnections::Refresh()
 				}
 			}
 		}
-		// Todo : need to also remove the one that are no longer necessary
-		// ( need to disconnect if needed ? or keep the one that are still connected ?)
-		OwnerNode->Invalidate();
-
-		DataflowAsset->RefreshEdNodeByGuid(OwnerNode->GetGuid());
 	}
+
+	// Todo : need to also remove the one that are no longer necessary
+	// ( need to disconnect if needed ? or keep the one that are still connected ?)
+	OwnerNode->Invalidate();
+
+	DataflowAsset->RefreshEdNodeByGuid(OwnerNode->GetGuid());
 }
 
 FDataflowConnection* FDataflowDynamicConnections::AddNewConnectionFromPropertyDesc(const FPropertyBagPropertyDesc& PropertyDesc)
@@ -247,13 +249,18 @@ void FDataflowDynamicConnections::ClearDynamicConnections()
 {
 	if (FDataflowNode* OwnerNode = OwnerInterface ? OwnerInterface->GetOwner(this) : nullptr)
 	{
-		if (PinDirection == UE::Dataflow::FPin::EDirection::INPUT)
+		for (int32 ConnectionIndex = 0; ConnectionIndex < DynamicProperties.Num(); ++ConnectionIndex)
 		{
-			OwnerNode->ClearInputs();
-		}
-		else if (PinDirection == UE::Dataflow::FPin::EDirection::OUTPUT)
-		{
-			OwnerNode->ClearOutputs();
+			if (PinDirection == UE::Dataflow::FPin::EDirection::INPUT)
+			{
+				OwnerNode->UnregisterInputConnection(GetConnectionReference(ConnectionIndex));
+			}
+			else if (PinDirection == UE::Dataflow::FPin::EDirection::OUTPUT)
+			{
+				OwnerNode->UnregisterOutputConnection(GetConnectionReference(ConnectionIndex));
+			}
 		}
 	}
+	ConnectionNameToPropertyId.Reset();
+	DynamicProperties.Reset();
 }

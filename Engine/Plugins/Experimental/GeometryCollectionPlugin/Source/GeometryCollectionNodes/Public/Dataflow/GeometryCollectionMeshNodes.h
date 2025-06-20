@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowEngine.h"
 #include "Dataflow/DataflowMesh.h"
+#include "Dataflow/DataflowDynamicConnections.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowSelection.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -69,7 +70,11 @@ public:
  * Base class for nodes that applying Geometry Script Mesh Processors
  */
 USTRUCT()
-struct FMeshProcessorDataflowNodeBase : public FDataflowNode
+struct FMeshProcessorDataflowNodeBase 
+	: public FDataflowNode
+#if CPP
+	, public FDataflowDynamicConnections::IOwnerInterface
+#endif
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -79,6 +84,7 @@ public:
 
 	FMeshProcessorDataflowNodeBase(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid), OwningObject(InParam.OwningObject)
+		, DynamicConnections(UE::Dataflow::FPin::EDirection::INPUT, this, Cast<UDataflow>(InParam.OwningObject))
 	{
 	}
 
@@ -95,17 +101,16 @@ protected:
 	UPROPERTY(EditAnywhere, Instanced, NoClear, Category = "Instance", meta = (ShowOnlyInnerProperties))
 	TObjectPtr<UDynamicMeshProcessorBlueprint> MeshProcessorInstance;
 
-	virtual void PostSerialize(const FArchive& Ar) override final
-	{
-		Super::PostSerialize(Ar);
-		if (Ar.IsLoading())
-		{
-			TeardownBlueprintEvent();
-			SetupBlueprintEvent();
-		}
-	}
+	virtual void PostSerialize(const FArchive& Ar) override final;
+
+	void ApplyParametersToBlueprintInstance(UE::Dataflow::FContext& Context) const;
 
 private:
+
+	/* Begin IOwnerInterface */
+	virtual FDataflowNode* GetOwner(const FDataflowDynamicConnections* Caller) override { return this; }
+	virtual const FInstancedPropertyBag& GetPropertyBag(const FDataflowDynamicConnections* Caller) override { return PropertyBag; }
+	/* End IOwnerInterface */
 
 	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& PropertyChangedEvent) override;
 
@@ -119,10 +124,17 @@ private:
 	FDelegateHandle BlueprintChangeDelegateHandle;
 	void TeardownBlueprintEvent();
 	void SetupBlueprintEvent();
+	void RefreshConnectionsFromBlueprint();
 
 	// Remember the parent UObject so that we can properly parent MeshProcessorInstance when the MeshProcessor changes 
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> OwningObject;
+
+	UPROPERTY()
+	FDataflowDynamicConnections DynamicConnections;
+
+	UPROPERTY()
+	FInstancedPropertyBag PropertyBag;
 };
 
 /**

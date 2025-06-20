@@ -41,6 +41,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMeshNodes)
 
+DEFINE_LOG_CATEGORY_STATIC(LogGeometryCollectionMeshNodes, Warning, All);
+
 namespace UE::Dataflow
 {
 
@@ -783,20 +785,33 @@ void FGetMeshDataDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 }
 
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMeshProcessorDataflowNodeBase::PostSerialize(const FArchive& Ar)
+{
+	Super::PostSerialize(Ar);
+	if (Ar.IsLoading())
+	{
+		TeardownBlueprintEvent();
+		SetupBlueprintEvent();
+	}
+}
+
 void FMeshProcessorDataflowNodeBase::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet 
 		&& PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMeshProcessorDataflowNodeBase, MeshProcessor))
 	{
+		TeardownBlueprintEvent();
 		if (MeshProcessor)
 		{
 			MeshProcessorInstance = NewObject<UDynamicMeshProcessorBlueprint>(OwningObject, MeshProcessor, NAME_None, RF_Transactional);
-			TeardownBlueprintEvent();
 			SetupBlueprintEvent();
 		}
 		else
 		{
 			MeshProcessorInstance = nullptr;
+			RefreshConnectionsFromBlueprint();
 		}
 	}
 }
@@ -814,10 +829,12 @@ void FMeshProcessorDataflowNodeBase::SetupBlueprintEvent()
 			}
 			BlueprintChangeDelegateHandle = Blueprint->OnChanged().AddLambda([this](UBlueprint* BP)
 			{
+				RefreshConnectionsFromBlueprint();
 				Invalidate();
 			});
 		}
 	}
+	RefreshConnectionsFromBlueprint();
 #endif
 }
 
@@ -835,6 +852,71 @@ void FMeshProcessorDataflowNodeBase::TeardownBlueprintEvent()
 #endif
 }
 
+void FMeshProcessorDataflowNodeBase::RefreshConnectionsFromBlueprint()
+{
+#if WITH_EDITOR
+	PropertyBag.Reset();
+	if (MeshProcessor)
+	{
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
+		{
+			if (Blueprint->GeneratedClass != nullptr)
+			{
+				for (TFieldIterator<FProperty> PropertyIt(Blueprint->GeneratedClass, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+				{
+					FProperty* Property = *PropertyIt;
+					if (!Property->HasAnyPropertyFlags(CPF_Parm) && Property->HasAllPropertyFlags(CPF_BlueprintVisible))
+					{
+						PropertyBag.AddProperty(Property->GetFName(), Property, false);
+					}
+				}
+			}
+		}
+	}
+	// Make sure the node is up to date with the serialized data
+	DynamicConnections.Refresh();
+#endif
+}
+
+void FMeshProcessorDataflowNodeBase::ApplyParametersToBlueprintInstance(UE::Dataflow::FContext& Context) const
+{
+#if WITH_EDITOR
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
+	{
+		if (Blueprint->GeneratedClass != nullptr && MeshProcessorInstance)
+		{
+			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+			for (const FPropertyBagPropertyDesc& Desc : Descs)
+			{
+				if (FProperty* BPProperty = Blueprint->GeneratedClass->FindPropertyByName(Desc.Name))
+				{
+					if (BPProperty->GetClass() == Desc.CachedProperty->GetClass())
+					{
+						if (const FDataflowInput* Input = FindInput(Desc.Name))
+						{
+							// only send the data is the input is connected, other wise keep what was there before 
+							if (const FDataflowOutput* Output = Input->GetConnection())
+							{
+								Input->PullValue(Context);
+								if (const void* CachedValueAddress = Context.GetUntypedData(Output->CacheKey(), nullptr))
+								{
+									void* TargetAddress = BPProperty->ContainerPtrToValuePtr<void>(MeshProcessorInstance);
+									BPProperty->CopyCompleteValue(TargetAddress, CachedValueAddress);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+#else
+	UE_LOG(LogGeometryCollectionMeshNodes, Error, TEXT("FMeshProcessorDataflowNodeBase - trying to execute a mesh processing node ( running a Geometry script ) in a non-editor build - connected input parameters won't be passed to the script"));
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FApplyMeshProcessorToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<TObjectPtr<UDynamicMesh>>(&Mesh))
@@ -850,6 +932,8 @@ void FApplyMeshProcessorToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 			// Creating a new mesh object from InMesh
 			TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
 			NewMesh->SetMesh(InMesh->GetMeshRef());
+
+			ApplyParametersToBlueprintInstance(Context);
 
 			bool bFailed = false;
 			MeshProcessorInstance->ProcessDynamicMesh(NewMesh, bFailed);
@@ -912,6 +996,8 @@ void FApplyMeshProcessorToGeometryCollectionDataflowNode::Evaluate(UE::Dataflow:
 				for (UE::Geometry::FGeometryCollectionToDynamicMeshes::FMeshInfo& MeshInfo : CollectionToMeshes.Meshes)
 				{
 					NewMesh->SetMesh(MoveTemp(*MeshInfo.Mesh));
+
+					ApplyParametersToBlueprintInstance(Context);
 
 					bool bFailed = false;
 					MeshProcessorInstance->ProcessDynamicMesh(NewMesh, bFailed);

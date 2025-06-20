@@ -26,10 +26,10 @@ struct FDataflowDynamicConnections
 	};
 
 public:
-	FDataflowDynamicConnections();
-	FDataflowDynamicConnections(UE::Dataflow::FPin::EDirection PInDirection, IOwnerInterface* OwnerInterface, UDataflow* DataflowAsset);
+	DATAFLOWENGINE_API FDataflowDynamicConnections();
+	DATAFLOWENGINE_API FDataflowDynamicConnections(UE::Dataflow::FPin::EDirection PInDirection, IOwnerInterface* OwnerInterface, UDataflow* DataflowAsset);
 
-	void Refresh();
+	DATAFLOWENGINE_API void Refresh();
 
 private:
 	using FConnectionReference = UE::Dataflow::TConnectionReference<FDataflowAllTypes>;
