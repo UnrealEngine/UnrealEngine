@@ -702,6 +702,11 @@ void UMetaSoundSettings::UpdateCachedPageOrder()
 }
 #endif // WITH_EDITOR
 
+FName UMetaSoundSettings::GetCategoryName() const
+{
+	return FName("Plugins");
+}
+
 TArray<FGuid> UMetaSoundSettings::GeneratePageOrderInternal(const FName& InPlatformName, const FGuid& InTargetPageID) const
 {
 	// Reverse iterate over page settings to build the priority stack. Every page
