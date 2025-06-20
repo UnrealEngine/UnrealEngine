@@ -22,6 +22,8 @@ public:
 
 	FRDGBufferSRVRef GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder, int32& OutFirstRemappedAttributeId);
 
+	FRDGBufferSRVRef GetBufferToGraphStringKeySRV(FRDGBuilder& InGraphBuilder, int32& OutNumRemappedStringKeys);
+
 	/** Create buffer with the element counts of each data. Stored in a buffer because we do not constrain the max data count. */
 	FRDGBufferSRVRef GetDataElementCountsBufferSRV(FRDGBuilder& InGraphBuilder);
 
@@ -30,10 +32,14 @@ public:
 
 	bool UsesAttributeIdRemap() const { return !!ExternalBufferForReuse; }
 
+	bool UsesStringKeyRemap() const { return ExternalBufferMaxStringKeyValue != INDEX_NONE; }
+
 	bool IsUploadingFromCPU() const { return !ExternalBufferForReuse; }
 
 private:
 	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
+
+	int32 ExternalBufferMaxStringKeyValue = INDEX_NONE;
 
 	TWeakObjectPtr<UPCGDataBinding> DataBinding;
 
@@ -44,6 +50,9 @@ private:
 
 	/** Map from (this) compute graph attribute ID to the attribute ID used in the upstream compute graph that produced this buffer. */
 	TArray<int32> GraphToSourceBufferAttributeIndex;
+	
+	/** Map from string key values buffer from upstream compute graph to corresponding string key values in this graph. */
+	TArray<int32> BufferToGraphStringKey;
 
 	FName InputPinLabel;
 

@@ -99,6 +99,8 @@ public:
 protected:
 	virtual FRDGBufferSRVRef GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const;
 
+	virtual FRDGBufferSRVRef GetBufferToGraphStringKeySRV(FRDGBuilder& GraphBuilder, int32& OutNumRemappedStringKeys) const;
+
 public:
 	/** Generation count of the data provider when the proxy was created. */
 	uint64 OriginatingGenerationCount = 0;
@@ -128,6 +130,10 @@ protected:
 	FRDGBufferSRVRef AttributeIdRemapSRV = nullptr;
 
 	int32 FirstRemappedAttributeId = INDEX_NONE;
+
+	FRDGBufferSRVRef BufferToGraphStringKeySRV = nullptr;
+
+	int32 NumRemappedStringKeys = INDEX_NONE;
 
 	int32 LargestAttributeIndex = INDEX_NONE;
 };

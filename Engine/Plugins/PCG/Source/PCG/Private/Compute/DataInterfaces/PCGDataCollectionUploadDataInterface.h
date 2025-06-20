@@ -67,6 +67,8 @@ public:
 protected:
 	virtual FRDGBufferSRVRef GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const override;
 
+	virtual FRDGBufferSRVRef GetBufferToGraphStringKeySRV(FRDGBuilder& GraphBuilder, int32& OutNumRemappedStringKeys) const override;
+
 protected:
 	TSharedPtr<FPCGDataUploadAdaptor> DataAdaptor;
 

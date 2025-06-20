@@ -124,6 +124,14 @@ public:
 	/** Get map from this-graph attribute index and upstream source buffer to upstream attribute index. */
 	const TMap<FGraphAttributeIndexAndSourceBuffer, /*Source Buffer Attribute Index*/int32>& GetGraphAttributeToSourceBufferAttributeIndex() const { return GraphAttributeToSourceBufferAttributeIndex; }
 
+	using FSourceBufferAndStringKey = TPair<TRefCountPtr<FRDGPooledBuffer>, /*String Key*/int32>;
+
+	/** Map from string key value in graph to the key value for this string in the source buffer. */
+	const TMap<FSourceBufferAndStringKey, /*Graph String Key*/int32>& GetSourceBufferToGraphStringKey() const { return SourceBufferToGraphStringKey; }
+
+	/** Map from string key value in source buffer to the key value usable in this graph. */
+	const TMap<FSourceBufferAndStringKey, /*Source Buffer String Key*/int32>& GetGraphToSourceBufferStringKey() const { return GraphToSourceBufferStringKey; }
+
 	IPCGGraphExecutionSource* GetExecutionSource() const;
 
 	/** Helper to get index in input data collection of the first data item for the given kernel and input pin label. */
@@ -186,6 +194,12 @@ protected:
 
 	/** Map from this-graph attribute index and upstream source buffer to upstream attribute index. */
 	TMap<FGraphAttributeIndexAndSourceBuffer, /*Source Buffer Attribute Index*/int32> GraphAttributeToSourceBufferAttributeIndex;
+
+	/** Map from string key value in graph to the key value for this string in the source buffer. */
+	TMap<FSourceBufferAndStringKey, /*Graph String Key*/int32> SourceBufferToGraphStringKey;
+
+	/** Map from string key value in source buffer to the key value usable in this graph. */
+	TMap<FSourceBufferAndStringKey, /*Source Buffer String Key*/int32> GraphToSourceBufferStringKey;
 
 	/** Cache of data descriptions to amortize cost of computing them at runtime. */
 	TMap</*Binding index*/int32, FPCGDataCollectionDesc> DataDescriptionCache;

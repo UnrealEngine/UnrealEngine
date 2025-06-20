@@ -135,6 +135,7 @@ void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& G
 	BufferUAV = GraphBuilder.CreateUAV(Buffer);
 
 	AttributeIdRemapSRV = GetAttributeIdRemapBufferSRV(GraphBuilder, FirstRemappedAttributeId);
+	BufferToGraphStringKeySRV = GetBufferToGraphStringKeySRV(GraphBuilder, NumRemappedStringKeys);
 }
 
 FRDGBufferSRVRef FPCGDataProviderDataCollectionUploadProxy::GetAttributeIdRemapBufferSRV(FRDGBuilder& GraphBuilder, int32& OutFirstRemappedAttributeId) const
@@ -147,5 +148,18 @@ FRDGBufferSRVRef FPCGDataProviderDataCollectionUploadProxy::GetAttributeIdRemapB
 	else
 	{
 		return DataAdaptor->GetAttributeRemapBufferSRV(GraphBuilder, OutFirstRemappedAttributeId);
+	}
+}
+
+FRDGBufferSRVRef FPCGDataProviderDataCollectionUploadProxy::GetBufferToGraphStringKeySRV(FRDGBuilder& GraphBuilder, int32& OutNumRemappedStringKeys) const
+{
+	if (!DataAdaptor || !DataAdaptor->UsesStringKeyRemap())
+	{
+		// No remap required.
+		return FPCGDataCollectionDataProviderProxy::GetBufferToGraphStringKeySRV(GraphBuilder, OutNumRemappedStringKeys);
+	}
+	else
+	{
+		return DataAdaptor->GetBufferToGraphStringKeySRV(GraphBuilder, OutNumRemappedStringKeys);
 	}
 }

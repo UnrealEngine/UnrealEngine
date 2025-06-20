@@ -63,6 +63,8 @@ void UPCGDataBinding::ReleaseTransientResources()
 {
 	SourceBufferAttributeToGraphAttributeIndex.Reset();
 	GraphAttributeToSourceBufferAttributeIndex.Reset();
+	SourceBufferToGraphStringKey.Reset();
+	GraphToSourceBufferStringKey.Reset();
 	OutputDataCollection.TaggedData.Reset();
 	InputDataCollection.TaggedData.Reset();
 	MeshSpawnersToPrimitives.Reset();
@@ -392,24 +394,19 @@ void UPCGDataBinding::AddInputDataStringsToTable()
 
 				ProcessedBuffers.Add(GPUInfo);
 
-				if (GPUInfo->GetStringTable().IsEmpty())
+				// Add the string table from the upstream compute graph to the current graph string table (skipping 0 - null/empty string). There may
+				// be multiple upstream compute graphs with conflicting string key values, so we record a map from the current graph string key to the
+				// original source string key and use this map when reading string keys from source buffer.
+				for (int SourceBufferStringKey = 1; SourceBufferStringKey < GPUInfo->GetStringTable().Num(); ++SourceBufferStringKey)
 				{
-					continue;
-				}
+					const int GraphStringKey = StringTable.AddUnique(GPUInfo->GetStringTable()[SourceBufferStringKey]);
 
-				if (StringTable.IsEmpty())
-				{
-					StringTable = GPUInfo->GetStringTable();
-				}
-				else
-				{
-					for (const FString& String : GPUInfo->GetStringTable())
+					if (GraphStringKey != SourceBufferStringKey)
 					{
-						StringTable.AddUnique(String);
+						SourceBufferToGraphStringKey.Add({ GPUInfo->GetBuffer(), SourceBufferStringKey}, GraphStringKey);
+						GraphToSourceBufferStringKey.Add({ GPUInfo->GetBuffer(), GraphStringKey }, SourceBufferStringKey);
 					}
 				}
-
-				continue;
 			}
 		}
 		// Non-GPU-proxy: collect strings from metadata.

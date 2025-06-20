@@ -1,20 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Buffer format (sizes in bytes):
+// Buffer format:
 //
 // -- START HEADER --
-// PackedExecutionFlagAndNumData (4)
+// PackedExecutionFlagAndNumData (4 bytes)
 // For each data:
-//   TypeId (4)
-//   Attribute Count (4)
-//   Element Count (4)
+//   TypeId (4 bytes)
+//   Attribute Count (4 bytes)
+//   Element Count (4 bytes)
 //   For attribute ID 0 to MAX_NUM_ATTR:
-//     PackedIdAndStride (4)
-//     AttributeElementStartAddress (4)
+//     PackedIdAndStride (4 bytes)
+//     AttributeElementStartAddress (4 bytes)
 // -- END HEADER --
 // For each data:
 //   For each present attribute:
-//     <Packed element data> (element count * stride)
+//     <Packed element data> (element count * stride bytes)
 
 RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 
@@ -24,6 +24,10 @@ uint {DataInterfaceName}_ElementCountMultiplier;
 StructuredBuffer<int> {DataInterfaceName}_GraphToBufferAttributeId;
 
 int {DataInterfaceName}_FirstRemappedAttributeId;
+
+StructuredBuffer<int> {DataInterfaceName}_BufferToGraphStringKey;
+
+int {DataInterfaceName}_NumRemappedStringKeys;
 
 // #################### HEADER READERS ##########################
 
@@ -248,7 +252,8 @@ float4x4 GetTransform_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int
 int GetStringKey_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int AttributeId)
 {
 	// String keys are represented as ints.
-	return GetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId);
+	const int StringKey = GetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId);
+	return (StringKey < {DataInterfaceName}_NumRemappedStringKeys) ? {DataInterfaceName}_BufferToGraphStringKey[StringKey] : StringKey;
 }
 
 // TODO: left as uint2 which we locked into for 5.5.0. Future version should change this to int.

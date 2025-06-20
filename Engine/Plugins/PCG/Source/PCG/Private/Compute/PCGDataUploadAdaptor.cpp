@@ -82,13 +82,24 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		UniqueDataCollection.Reset();
 	}
 
-	if (!UniqueDataCollection)
+	if (UniqueDataCollection)
 	{
-		return;
-	}
+		ExternalBufferForReuse = UniqueDataCollection->GetBuffer();
+		ExternalBufferSizeBytes = UniqueDataCollection->GetBufferSizeBytes();
 
-	ExternalBufferForReuse = UniqueDataCollection->GetBuffer();
-	ExternalBufferSizeBytes = UniqueDataCollection->GetBufferSizeBytes();
+		ensureAlways(ExternalBufferMaxStringKeyValue == INDEX_NONE);
+
+		for (const FPCGDataDesc& DataDesc : UniqueDataCollection->GetDescription().DataDescs)
+		{
+			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
+			{
+				for (int32 StringKeyValue : AttrDesc.GetUniqueStringKeys())
+				{
+					ExternalBufferMaxStringKeyValue = FMath::Max(ExternalBufferMaxStringKeyValue, StringKeyValue);
+				}
+			}
+		}
+	}
 }
 
 /** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
@@ -116,6 +127,23 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 			const int32* SourceBufferAttributeIndex = Binding->GetGraphAttributeToSourceBufferAttributeIndex().Find({ GraphAttributeIndex, ExternalBufferForReuse });
 
 			GraphToSourceBufferAttributeIndex[GraphAttributeIndex] = SourceBufferAttributeIndex ? *SourceBufferAttributeIndex : GraphAttributeIndex;
+		}
+
+		ensureAlways(BufferToGraphStringKey.IsEmpty());
+
+		if (ExternalBufferMaxStringKeyValue != INDEX_NONE)
+		{
+			const int32 NumSourceStringKeys = ExternalBufferMaxStringKeyValue + 1;
+			BufferToGraphStringKey.SetNumUninitialized(NumSourceStringKeys);
+
+			// Now compute the mapping for any string keys.
+			BufferToGraphStringKey[0] = 0;
+			for (int32 SourceBufferStringKey = 1; SourceBufferStringKey < NumSourceStringKeys; ++SourceBufferStringKey)
+			{
+				const int32* GraphStringKeyIndex = Binding->GetSourceBufferToGraphStringKey().Find({ ExternalBufferForReuse, SourceBufferStringKey });
+
+				BufferToGraphStringKey[SourceBufferStringKey] = GraphStringKeyIndex ? *GraphStringKeyIndex : SourceBufferStringKey;
+			}
 		}
 	}
 	else
@@ -178,6 +206,30 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetAttributeRemapBufferSRV(FRDGBuilder& 
 		Buffer = InGraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGDataUploadAdaptor_GraphToBufferAttributeId"));
 
 		InGraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(GraphToSourceBufferAttributeIndex));
+	}
+	else
+	{
+		Buffer = GSystemTextures.GetDefaultStructuredBuffer(InGraphBuilder, sizeof(uint32));
+	}
+
+	return InGraphBuilder.CreateSRV(Buffer);
+}
+
+FRDGBufferSRVRef FPCGDataUploadAdaptor::GetBufferToGraphStringKeySRV(FRDGBuilder& InGraphBuilder, int32& OutNumRemappedStringKeys)
+{
+	// Should only be called if UsesStringKeyRemap() returns true and ExternalBufferForReuse is set.
+	check(ExternalBufferForReuse);
+
+	OutNumRemappedStringKeys = BufferToGraphStringKey.Num();
+
+	FRDGBufferRef Buffer = nullptr;
+
+	if (!BufferToGraphStringKey.IsEmpty())
+	{
+		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(BufferToGraphStringKey.GetTypeSize(), BufferToGraphStringKey.Num());
+		Buffer = InGraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGDataUploadAdaptor_BufferToGraphStringKey"));
+
+		InGraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(BufferToGraphStringKey));
 	}
 	else
 	{
