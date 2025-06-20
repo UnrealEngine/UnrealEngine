@@ -19,7 +19,7 @@ public:
 	{
 		const FVector2D Icon16x16(16.0f, 16.0f);
 
-		const FString RigPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Experimental/PhysicsControl/Content");
+		const FString RigPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Experimental/ControlRigPhysics/Content");
 		SetContentRoot(RigPluginContentDir);
 
 		// Component Icons
