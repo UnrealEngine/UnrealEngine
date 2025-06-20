@@ -2,6 +2,7 @@
 
 #include "IO/DMXOutputPort.h"
 
+#include "Async/Async.h"
 #include "DMXProtocolLog.h"
 #include "DMXProtocolSettings.h"
 #include "DMXProtocolUtils.h"
@@ -54,6 +55,7 @@ namespace UE::DMX::DMXOutputPort::Private::ConsoleCommands
 			FDMXOutputPortConfig PortConfig = OutputPort->MakeOutputPortConfig();
 			UE_LOG(LogDMXProtocol, Log, TEXT("Protocol: %s"), *PortConfig.GetProtocolName().ToString());
 			UE_LOG(LogDMXProtocol, Log, TEXT("Communication Type: %i"), static_cast<int32>(PortConfig.GetCommunicationType()));
+			UE_LOG(LogDMXProtocol, Log, TEXT("TimeToLive: %i"), PortConfig.GetTimeToLive());
 			UE_LOG(LogDMXProtocol, Log, TEXT("Device Address: %s"), *PortConfig.GetDeviceAddress());
 
 			const TArray<FDMXOutputPortDestinationAddress> DestinationAddresses = PortConfig.GetDestinationAddresses();
@@ -219,6 +221,36 @@ namespace UE::DMX::DMXOutputPort::Private::ConsoleCommands
 			})
 	);
 
+	static FAutoConsoleCommand GDMXSetTimeToLiveCommand(
+		TEXT("DMX.SetOutputPortTimeToLive"),
+		TEXT("DMX.SetOutputPortTimeToLive [PortName][TimeToLive (0-255, Default 1)]. Should usually not be changed. Sets how many hops a multicast DMX packet can take before being discarded. Example: DMX.SetOutputPortTimeToLive MyOutputPort 1"),
+		FConsoleCommandWithArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args)
+			{
+				constexpr int32 MinNumExpectedArgs = 2;
+				if (!VerifyConsoleCommandArguments(TEXT("DMX.SetOutputPortTimeToLive"), MinNumExpectedArgs, Args))
+				{
+					return;
+				}
+
+				const FString& PortName = Args[0];
+				const FString& TTLValueString = Args[1];
+
+				uint8 TTLValue;
+				if (LexTryParseString<uint8>(TTLValue, *TTLValueString))
+				{
+					const FDMXOutputPortSharedPtr OutputPort = FindOutputPortByName(PortName);
+
+					if (OutputPort.IsValid())
+					{
+						if (const IDMXProtocolPtr Protocol = OutputPort->GetProtocol())
+						{
+							DMX_OVERRIDE_OUTPUTPORT_VAR(TimeToLive, PortName, TTLValue);
+						}
+					}
+				}
+			})
+	);
 
 	static FAutoConsoleCommand GDMXSetOutputPortOutputPortDeviceAddressCommand(
 		TEXT("DMX.SetOutputPortDeviceAddress"),
@@ -645,7 +677,8 @@ void FDMXOutputPort::UpdateFromConfig(FDMXOutputPortConfig& InOutOutputPortConfi
 			DestinationAddresses == OutputPortConfig.GetDestinationAddresses() &&
 			CommunicationType == OutputPortConfig.GetCommunicationType() &&
 			Priority == OutputPortConfig.GetPriority() &&
-			DelaySeconds == OutputPortConfig.GetDelay() * OutputPortConfig.GetDelayFrameRate().AsDecimal())
+			DelaySeconds == OutputPortConfig.GetDelay() * OutputPortConfig.GetDelayFrameRate().AsDecimal() &&
+			TimeToLive == OutputPortConfig.GetTimeToLive())
 		{
 			return false;
 		}	
@@ -670,6 +703,7 @@ void FDMXOutputPort::UpdateFromConfig(FDMXOutputPortConfig& InOutOutputPortConfi
 	PortGuid = ConfigPortGuid;
 
 	CommunicationType = OutputPortConfig.GetCommunicationType();
+	TimeToLive = OutputPortConfig.GetTimeToLive();
 	bAutoCompleteDeviceAddressEnabled = OutputPortConfig.IsAutoCompleteDeviceAddressEnabled();
 	AutoCompleteDeviceAddress = OutputPortConfig.GetAutoCompleteDeviceAddress();
 	DeviceAddress = OutputPortConfig.GetDeviceAddress();
@@ -684,22 +718,30 @@ void FDMXOutputPort::UpdateFromConfig(FDMXOutputPortConfig& InOutOutputPortConfi
 
 	CommunicationDeterminator.SetLoopbackToEngine(OutputPortConfig.NeedsLoopbackToEngine());
 
-	const bool bValidDeviceAddress = FDMXProtocolUtils::GetLocalNetworkInterfaceCardIPs().ContainsByPredicate([this](const TSharedPtr<FString>& IPAddress)
+	// Only update on the next tick to give the OS time to fully release previous sockets
+	if (bPendingRegistration)
+	{
+		return;
+	}
+	bPendingRegistration = true;
+
+	AsyncTask(ENamedThreads::GameThread, [bNeedsUpdateRegistration, WeakThis = AsWeak(), this]()
 		{
-			return *IPAddress == DeviceAddress;
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+
+			// Re-register the port if required
+			if (bNeedsUpdateRegistration)
+			{
+				Register();
+			}
+
+			bPendingRegistration = false;
+
+			OnPortUpdated.Broadcast();
 		});
-	if (!bValidDeviceAddress && !IsRunningCookCommandlet())
-	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot register Output Port %s. Device Address '%s' does not exist on the local machine."), *PortName, *DeviceAddress);
-	}
-
-	// Re-register the port if required
-	if (bNeedsUpdateRegistration)
-	{
-		Register();
-	}
-
-	OnPortUpdated.Broadcast();
 }
 
 const FGuid& FDMXOutputPort::GetPortGuid() const

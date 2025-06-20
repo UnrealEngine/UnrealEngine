@@ -74,8 +74,7 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateUnicastSende
 		FUdpSocketBuilder(TEXT("UDPSACNUnicastSocket"))
 		.AsBlocking()
 		.AsReusable()
-		.BoundToEndpoint(NewNetworkInterfaceEndpoint)
-		.WithMulticastLoopback();
+		.BoundToEndpoint(NewNetworkInterfaceEndpoint);
 
 	if(!NewSocket)
 	{
@@ -99,9 +98,15 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateUnicastSende
 TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateMulticastSender(
 	const TSharedPtr<FDMXProtocolSACN,
 	ESPMode::ThreadSafe>& SACNProtocol,
-	const FString& InNetworkInterfaceIP)
+	const FString& InNetworkInterfaceIP, 
+	const uint8 TTL)
 {
 	// Try to create a socket
+#if !PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
+	UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create a multicast sACN sender. Platform doesn't support UDP multicast groups."));
+	return nullptr;
+#endif 
+
 	const TSharedPtr<FInternetAddr> NewNetworkInterfaceInternetAddr = FDMXProtocolUtils::CreateInternetAddr(InNetworkInterfaceIP, ACN_PORT);
 	if (!NewNetworkInterfaceInternetAddr.IsValid())
 	{
@@ -114,9 +119,12 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateMulticastSen
 		FUdpSocketBuilder(TEXT("UDPSACNMulticastSocket"))
         .AsBlocking()
         .AsReusable()
+#if PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
         .WithMulticastLoopback()
 		.WithMulticastInterface(NewNetworkInterfaceEndpoint.Address)
-        .WithMulticastTtl(1);
+        .WithMulticastTtl(TTL)
+#endif
+	;
 	
 	if(!NewSocket)
 	{

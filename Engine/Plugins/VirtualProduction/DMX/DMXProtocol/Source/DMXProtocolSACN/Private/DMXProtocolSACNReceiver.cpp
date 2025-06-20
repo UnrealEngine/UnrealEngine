@@ -65,15 +65,20 @@ TSharedPtr<FDMXProtocolSACNReceiver> FDMXProtocolSACNReceiver::TryCreate(const T
 		return nullptr;
 	}
 	const FIPv4Endpoint Endpoint(EndpointInternetAddr);
-	const FIPv4Endpoint AnyEndpoint(FIPv4Address::Any, ACN_PORT);
 
 	FSocket* NewListeningSocket = FUdpSocketBuilder(TEXT("UDPSACNListeningSocket"))
 		.AsBlocking()
 		.AsReusable()
-		.BoundToEndpoint(AnyEndpoint)
+#if PLATFORM_WINDOWS
+		.BoundToAddress(Endpoint.Address)
+#endif
+		.BoundToPort(ACN_PORT)
+#if PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
 		.WithMulticastLoopback()
 		.WithMulticastTtl(1)
 		.WithMulticastInterface(Endpoint.Address);
+#endif
+	;
 
 	if (!NewListeningSocket)
 	{

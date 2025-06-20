@@ -2,6 +2,7 @@
 
 #include "IO/DMXInputPort.h"
 
+#include "Async/Async.h"
 #include "DMXProtocolSettings.h"
 #include "DMXProtocolUtils.h"
 #include "DMXStats.h"
@@ -530,22 +531,30 @@ void FDMXInputPort::UpdateFromConfig(FDMXInputPortConfig& InOutInputPortConfig, 
 	PriorityStrategy = InputPortConfig.GetPortPriorityStrategy();
 	Priority = InputPortConfig.GetPriority();
 
-	const bool bValidDeviceAddress = FDMXProtocolUtils::GetLocalNetworkInterfaceCardIPs().ContainsByPredicate([this](const TSharedPtr<FString>& IPAddress)
+	// Only update on the next tick to give the OS time to fully release previous sockets
+	if (bPendingRegistration)
+	{
+		return;
+	}
+	bPendingRegistration = true;
+
+	AsyncTask(ENamedThreads::GameThread, [bNeedsUpdateRegistration, WeakThis = AsWeak(), this]()
 		{
-			return *IPAddress == DeviceAddress;
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+
+			// Re-register the port if required
+			if (bNeedsUpdateRegistration)
+			{
+				Register();
+			}
+
+			bPendingRegistration = false;
+
+			OnPortUpdated.Broadcast();
 		});
-	if (!bValidDeviceAddress && !IsRunningCookCommandlet())
-	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot register Input Port %s. Device Address '%s' does not exist on the local machine."), *PortName, *DeviceAddress);
-	}
-
-	// Re-register the port if required
-	if (bNeedsUpdateRegistration && bValidDeviceAddress)
-	{
-		Register();
-	}
-
-	OnPortUpdated.Broadcast();
 }
 
 bool FDMXInputPort::IsRegistered() const

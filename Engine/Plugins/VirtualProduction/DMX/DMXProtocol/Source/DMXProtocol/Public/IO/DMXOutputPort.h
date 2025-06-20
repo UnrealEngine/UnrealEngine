@@ -149,6 +149,9 @@ public:
 	UE_DEPRECATED(4.27, "Use GameThreadGetDMXSignal instead. GameThreadGetDMXSignalFromRemoteUniverse only exists to support deprecated blueprint nodes.")
 	bool GameThreadGetDMXSignalFromRemoteUniverse(FDMXSignalSharedPtr& OutDMXSignal, int32 RemoteUniverseID, bool bEvenIfNotLoopbackToEngine);
 
+	/** Returns the multicast Time-to-Live (TTL), only used when the port is set to multicast */
+	uint8 GetTimeToLive() const { return TimeToLive; }
+
 	/** Returns the output port's delay in seconds */
 	FORCEINLINE double GetDelaySeconds() const { return DelaySeconds; }
 
@@ -210,11 +213,17 @@ private:
 	/** Mutex access to members required to send DMX  */
 	mutable FCriticalSection SendDMXMutex;
 
+	/** Multicast Time-to-Live (TTL), only used when the port is set to multicast */
+	uint8 TimeToLive = 1;
+
 	/** Priority on which packets are being sent */
 	int32 Priority = 0;
 
 	/** Map of raw Inputs */
 	TSet<TSharedRef<FDMXRawListener>> RawListeners;
+
+	/** True while registration is pending */
+	bool bPendingRegistration = false;
 
 	/** True if the port is registered with its protocol */
 	TAtomic<bool> bRegistered = false;

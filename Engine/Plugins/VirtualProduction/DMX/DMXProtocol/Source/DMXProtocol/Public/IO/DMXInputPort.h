@@ -147,6 +147,9 @@ private:
 	/** Mutex access for the RawListeners array */
 	FCriticalSection AccessRawListenersMutex;
 
+	/** True while registration is pending */
+	bool bPendingRegistration = false;
+
 	/** True if the port is registered with it its protocol */
 	TAtomic<bool> bRegistered = false;
 

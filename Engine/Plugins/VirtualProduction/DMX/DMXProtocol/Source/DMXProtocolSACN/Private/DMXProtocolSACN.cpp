@@ -147,7 +147,8 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolSACN::RegisterOutputPort(const TShare
 	check(!CachedOutputPorts.Contains(OutputPort));
 
 	const FString& NetworkInterfaceAddress = OutputPort->GetDeviceAddress();
-	EDMXCommunicationType CommunicationType = OutputPort->GetCommunicationType();
+	const EDMXCommunicationType CommunicationType = OutputPort->GetCommunicationType();
+	const uint8 TTL = OutputPort->GetTimeToLive();
 
 	// Try to use an existing receiver or create a new one
 	TArray<TSharedPtr<IDMXSender>> NewSenders;
@@ -156,7 +157,7 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolSACN::RegisterOutputPort(const TShare
 		TSharedPtr<FDMXProtocolSACNSender> NewSender = FindExistingMulticastSender(NetworkInterfaceAddress);
 		if (!NewSender.IsValid())
 		{
-			NewSender = FDMXProtocolSACNSender::TryCreateMulticastSender(SharedThis(this), NetworkInterfaceAddress);
+			NewSender = FDMXProtocolSACNSender::TryCreateMulticastSender(SharedThis(this), NetworkInterfaceAddress, TTL);
 		}
 
 		if (NewSender.IsValid())
