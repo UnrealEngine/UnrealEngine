@@ -1396,6 +1396,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	{
 		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), 1);
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE"), 1);
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
 	}
 	else if (InternalState.IsSM6())
 	{
@@ -1405,6 +1406,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	else if (InternalState.IsSM5())
 	{
 		Input.Environment.SetDefine(TEXT("VULKAN_PROFILE_SM5"), 1);
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
 	}
 	Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
 

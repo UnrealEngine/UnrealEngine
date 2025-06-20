@@ -83,6 +83,7 @@ public:
 		case GLSL_ES3_1_ANDROID:
 			Input.Environment.SetDefine(TEXT("COMPILER_GLSL_ES3_1"), 1);
 			Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), 1);
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
 			break;
 
 		case GLSL_150_ES3_1:
