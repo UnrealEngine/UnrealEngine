@@ -271,7 +271,7 @@ FORCENOINLINE void StaticFailDebugV(
 	FErrorHistWriter Writer;
 	Writer.Append(Error);
 	Writer.Append(Expression);
-	Writer.Appendf(TEXT(FILE_LINE_DESC_ANSI "\n"), File, Line);
+	Writer.Appendf(TEXT(FILE_LINE_DESC_ANSI "\n"), File ? File : "Unknown", Line);
 	if (Message)
 	{
 		Writer.Append(Message);
