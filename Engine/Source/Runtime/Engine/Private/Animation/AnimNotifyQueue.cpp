@@ -5,6 +5,7 @@
 #include "Animation/AnimEventsFilterScope.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNotifyQueue)
 
