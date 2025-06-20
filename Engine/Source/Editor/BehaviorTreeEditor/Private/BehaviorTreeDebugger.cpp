@@ -143,7 +143,8 @@ void FBehaviorTreeDebugger::Tick(float DeltaTime)
 		return;
 	}
 
-	if (!TreeInstance.IsValid() && !IsPlaySessionPaused())
+	if ((!TreeInstance.IsValid() || !RootNode.IsValid())
+		&& !IsPlaySessionPaused())
 	{
 		// clear state when active tree is lost
 		if (DebuggerInstanceIndex != INDEX_NONE)
@@ -263,20 +264,23 @@ void FBehaviorTreeDebugger::Tick(float DeltaTime)
 		FBehaviorTreeExecutionStep& ExecutionStep = TreeInstance->DebuggerSteps[ActiveStepIndex];
 		const FBehaviorTreeDebuggerInstance& ShowInstance = ExecutionStep.InstanceStack[DebuggerInstanceIndex];
 
-		if (DisplayedExecutionStepId != ExecutionStep.ExecutionStepId)
+		if (UBTNode* InstanceRootNode = ShowInstance.RootNode.Get(); IsValidChecked(InstanceRootNode))
 		{
-			UpdateAssetFlags(ShowInstance, RootNode.Get(), ExecutionStep.ExecutionStepId);
-		}
-		
-		// Collect current runtime descriptions for every node when displaying the most recent step.
-		// Otherwise we keep the descriptions from the displayed debugger step that were updated by UpdateAssetFlags.
-		int32 LatestStepIndex = TreeInstance->DebuggerSteps.Num() - 1;
-		if (ActiveStepIndex == LatestStepIndex)
-		{
-			TArray<FString> RuntimeDescriptions;
-			TreeInstance->StoreDebuggerRuntimeValues(RuntimeDescriptions, ShowInstance.RootNode, IntCastChecked<uint16>(DebuggerInstanceIndex));
+			if (DisplayedExecutionStepId != ExecutionStep.ExecutionStepId)
+			{
+				UpdateAssetFlags(ShowInstance, RootNode.Get(), ExecutionStep.ExecutionStepId);
+			}
 
-			UpdateAssetRuntimeDescription(RuntimeDescriptions, RootNode.Get());
+			// Collect current runtime descriptions for every node when displaying the most recent step.
+			// Otherwise we keep the descriptions from the displayed debugger step that were updated by UpdateAssetFlags.
+			int32 LatestStepIndex = TreeInstance->DebuggerSteps.Num() - 1;
+			if (ActiveStepIndex == LatestStepIndex)
+			{
+				TArray<FString> RuntimeDescriptions;
+				TreeInstance->StoreDebuggerRuntimeValues(RuntimeDescriptions, InstanceRootNode, IntCastChecked<uint16>(DebuggerInstanceIndex));
+
+				UpdateAssetRuntimeDescription(RuntimeDescriptions, RootNode.Get());
+			}
 		}
 	}
 

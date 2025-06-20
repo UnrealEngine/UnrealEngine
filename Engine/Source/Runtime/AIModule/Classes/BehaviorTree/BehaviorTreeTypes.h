@@ -246,7 +246,7 @@ struct FBehaviorTreeDebuggerInstance
 	UBehaviorTree* TreeAsset;
 
 	/** root node in template */
-	UBTCompositeNode* RootNode;
+	TWeakObjectPtr<UBTCompositeNode> RootNode;
 
 	/** execution indices of active nodes */
 	TArray<uint16> ActivePath;

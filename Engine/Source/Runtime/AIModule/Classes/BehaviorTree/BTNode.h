@@ -229,7 +229,7 @@ private:
 
 #if USE_BEHAVIORTREE_DEBUGGER
 	/** next node in execution order */
-	UBTNode* NextExecutionNode;
+	TWeakObjectPtr<UBTNode> NextExecutionNode;
 #endif
 
 	/** depth first index (execution order) */
@@ -273,7 +273,7 @@ inline UBTCompositeNode* UBTNode::GetParentNode() const
 #if USE_BEHAVIORTREE_DEBUGGER
 inline UBTNode* UBTNode::GetNextNode() const
 {
-	return NextExecutionNode;
+	return NextExecutionNode.Get();
 }
 #endif
 
