@@ -339,11 +339,19 @@ bool FEdModeLandscape::IsLandscapeViewModeExclusiveToEditorMode(ELandscapeViewMo
 void FEdModeLandscape::SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo)
 {
 	check(!InLandscapeInfo || InLandscapeInfo->SupportsLandscapeEditing());
+	const bool bIsInitialLandscapeInfo = CurrentToolTarget.LandscapeInfo == nullptr;
 	if (CurrentToolTarget.LandscapeInfo != InLandscapeInfo)
 	{
 		{
 			TGuardValue<bool> GuardFlag(bUpdatingLandscapeInfo, true);
 			CurrentToolTarget.LandscapeInfo = InLandscapeInfo;
+
+			// Only update the selected edit layer index for the initial landscape, 
+			// this avoids setting the last saved index to 0 when switching between existing landscapes
+			if (bIsInitialLandscapeInfo && CanHaveLandscapeLayersContent())
+			{
+				SetSelectedEditLayer(0);
+			}
 
 			UpdateTargetList();
 			UpdateToolModes();
@@ -2482,11 +2490,6 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 			FName CurrentToolName = CurrentTool != nullptr ? CurrentTool->GetToolName() : FName();
 			SetLandscapeInfo(LandscapeList[0].Info);
 			CurrentIndex = 0;
-
-			if (CanHaveLandscapeLayersContent())
-			{
-				SetSelectedEditLayer(0);
-			}
 
 			UpdateLayerUsageInformation();
 						
