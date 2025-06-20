@@ -15,7 +15,7 @@ namespace Algo
 	 * @param  Callable   Callable object
 	 */
 	template <typename InT, typename PredicateT, typename CallableT>
-	inline void ForEachIf(InT&& Input, PredicateT Predicate, CallableT Callable)
+	void ForEachIf(InT&& Input, PredicateT Predicate, CallableT Callable)
 	{
 		for (auto& Value : Input)
 		{
@@ -33,7 +33,7 @@ namespace Algo
 	 * @param  Callable   Callable object
 	 */
 	template <typename InT, typename CallableT>
-	inline void ForEach(InT&& Input, CallableT Callable)
+	void ForEach(InT&& Input, CallableT Callable)
 	{
 		for (auto& Value : Input)
 		{

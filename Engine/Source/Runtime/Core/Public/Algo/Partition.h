@@ -55,7 +55,7 @@ namespace Algo
 	 * @return	index of the first element in the second group
 	 */
 	template <typename RangeType, typename UnaryPredicateType>
-	FORCEINLINE auto Partition(RangeType&& Range, UnaryPredicateType Predicate) -> decltype(GetNum(Range))
+	UE_REWRITE auto Partition(RangeType&& Range, UnaryPredicateType Predicate) -> decltype(GetNum(Range))
 	{
 		return Partition(GetData(Range), GetNum(Range), MoveTemp(Predicate));
 	}

@@ -26,7 +26,7 @@ namespace Algo
 	 * @return The index of the found string in the array, or -1 if the string was not found.
 	 */
 	template <int32 ArraySize>
-	[[nodiscard]] FORCEINLINE int32 FindSortedStringCaseInsensitive(const TCHAR* Str, const TCHAR* const (&SortedArray)[ArraySize])
+	[[nodiscard]] UE_REWRITE int32 FindSortedStringCaseInsensitive(const TCHAR* Str, const TCHAR* const (&SortedArray)[ArraySize])
 	{
 		return FindSortedStringCaseInsensitive(Str, SortedArray, ArraySize);
 	}

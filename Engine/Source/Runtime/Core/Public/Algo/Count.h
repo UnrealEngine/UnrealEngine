@@ -13,7 +13,7 @@ namespace Algo
 	 * @param  InValue  Value to compare against
 	 */
 	template <typename InT, typename ValueT>
-	[[nodiscard]] inline SIZE_T Count(const InT& Input, const ValueT& InValue)
+	[[nodiscard]] SIZE_T Count(const InT& Input, const ValueT& InValue)
 	{
 		SIZE_T Result = 0;
 		for (const auto& Value : Input)
@@ -33,7 +33,7 @@ namespace Algo
 	 * @param  Predicate  Condition which returns true for elements that should be counted and false for elements that should be skipped
 	 */
 	template <typename InT, typename PredicateT>
-	[[nodiscard]] inline SIZE_T CountIf(const InT& Input, PredicateT Predicate)
+	[[nodiscard]] SIZE_T CountIf(const InT& Input, PredicateT Predicate)
 	{
 		SIZE_T Result = 0;
 		for (const auto& Value : Input)
@@ -54,7 +54,7 @@ namespace Algo
 	 * @param  Projection  The projection to apply to the element
 	 */
 	template <typename InT, typename ValueT, typename ProjectionT>
-	[[nodiscard]] inline SIZE_T CountBy(const InT& Input, const ValueT& InValue, ProjectionT Proj)
+	[[nodiscard]] SIZE_T CountBy(const InT& Input, const ValueT& InValue, ProjectionT Proj)
 	{
 		SIZE_T Result = 0;
 		for (const auto& Value : Input)

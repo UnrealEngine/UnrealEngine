@@ -15,7 +15,7 @@ namespace Algo
 	 * @param InNew The value to copy in as a replacement.
 	 */
 	template <typename RangeType, typename ValueType>
-	inline void Replace(RangeType&& Range, const ValueType& InOld, const ValueType& InNew)
+	void Replace(RangeType&& Range, const ValueType& InOld, const ValueType& InNew)
 	{
 		for (auto& Elem : Forward<RangeType>(Range))
 		{
@@ -34,7 +34,7 @@ namespace Algo
 	 * @param InNew The value to copy in as a replacement for each element satisfying the predicate.
 	 */
 	template <typename RangeType, typename ValueType, typename PredicateType>
-	inline void ReplaceIf(RangeType&& Range, PredicateType InPred, const ValueType& InNew)
+	void ReplaceIf(RangeType&& Range, PredicateType InPred, const ValueType& InNew)
 	{
 		for (auto& Elem : Forward<RangeType>(Range))
 		{

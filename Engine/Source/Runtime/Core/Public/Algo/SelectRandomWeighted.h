@@ -58,7 +58,7 @@ namespace Algo
 	 * @param  Proj   The projection to weight the random selection by. Should yield a numeric type.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	inline auto SelectRandomWeightedBy(RangeType&& Range, ProjectionType Proj)
+	UE_REWRITE auto SelectRandomWeightedBy(RangeType&& Range, ProjectionType Proj)
 		-> decltype(AlgoImpl::SelectRandomWeightedBy(Forward<RangeType>(Range), MoveTemp(Proj)))
 	{
 		return AlgoImpl::SelectRandomWeightedBy(Forward<RangeType>(Range), MoveTemp(Proj));

@@ -47,7 +47,7 @@ namespace Algo
 	 * @return	returns	true if the range is a min-heap
 	 */
 	template <typename RangeType>
-	[[nodiscard]] FORCEINLINE bool IsHeap(const RangeType& Range)
+	[[nodiscard]] UE_REWRITE bool IsHeap(const RangeType& Range)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), TLess<>());
 	}
@@ -61,7 +61,7 @@ namespace Algo
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeType, typename PredicateType>
-	[[nodiscard]] FORCEINLINE bool IsHeap(const RangeType& Range, PredicateType Predicate)
+	[[nodiscard]] UE_REWRITE bool IsHeap(const RangeType& Range, PredicateType Predicate)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), MoveTemp(Predicate));
 	}
@@ -75,7 +75,7 @@ namespace Algo
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeType, typename ProjectionType>
-	[[nodiscard]] FORCEINLINE bool IsHeapBy(const RangeType& Range, ProjectionType Projection)
+	[[nodiscard]] UE_REWRITE bool IsHeapBy(const RangeType& Range, ProjectionType Projection)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), MoveTemp(Projection), TLess<>());
 	}
@@ -90,7 +90,7 @@ namespace Algo
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	[[nodiscard]] FORCEINLINE bool IsHeapBy(const RangeType& Range, ProjectionType Projection, PredicateType Predicate)
+	[[nodiscard]] UE_REWRITE bool IsHeapBy(const RangeType& Range, ProjectionType Projection, PredicateType Predicate)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), MoveTemp(Projection), MoveTemp(Predicate));
 	}

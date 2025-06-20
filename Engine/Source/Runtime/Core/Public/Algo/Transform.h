@@ -44,7 +44,7 @@ namespace Algo
 	 * @param  Trans      Transformation operation
 	 */
 	template <typename InT, typename OutT, typename PredicateT, typename TransformT>
-	inline void TransformIf(const InT& Input, OutT&& Output, PredicateT Predicate, TransformT Trans)
+	void TransformIf(const InT& Input, OutT&& Output, PredicateT Predicate, TransformT Trans)
 	{
 		for (const auto& Value : Input)
 		{
@@ -63,7 +63,7 @@ namespace Algo
 	 * @param  Trans   Transformation operation
 	 */
 	template <typename InT, typename OutT, typename TransformT>
-	inline void Transform(const InT& Input, OutT&& Output, TransformT Trans)
+	void Transform(const InT& Input, OutT&& Output, TransformT Trans)
 	{
 		for (const auto& Value : Input)
 		{

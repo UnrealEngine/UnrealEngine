@@ -8,7 +8,7 @@
 namespace AlgoImpl
 {
 	template <typename T>
-	inline void Reverse(T* Array, int32 ArraySize)
+	void Reverse(T* Array, int32 ArraySize)
 	{
 		for (int32 i = 0, i2 = ArraySize - 1; i < ArraySize / 2 /*rounding down*/; ++i, --i2)
 		{
@@ -25,7 +25,7 @@ namespace Algo
 	 * @param  Array  The array to reverse.
 	 */
 	template <typename T, int32 ArraySize>
-	FORCEINLINE void Reverse(T (&Array)[ArraySize])
+	UE_REWRITE void Reverse(T (&Array)[ArraySize])
 	{
 		return AlgoImpl::Reverse((T*)Array, ArraySize);
 	}
@@ -37,7 +37,7 @@ namespace Algo
 	 * @param  ArraySize  The number of elements in the array.
 	 */
 	template <typename T>
-	FORCEINLINE void Reverse(T* Array, int32 ArraySize)
+	UE_REWRITE void Reverse(T* Array, int32 ArraySize)
 	{
 		return AlgoImpl::Reverse(Array, ArraySize);
 	}
@@ -48,7 +48,7 @@ namespace Algo
 	 * @param  Container  The container to reverse
 	 */
 	template <typename ContainerType>
-	FORCEINLINE void Reverse(ContainerType&& Container)
+	UE_REWRITE void Reverse(ContainerType&& Container)
 	{
 		return AlgoImpl::Reverse(Container.GetData(), Container.Num());
 	}

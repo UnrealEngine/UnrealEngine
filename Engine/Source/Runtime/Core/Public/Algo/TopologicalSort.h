@@ -28,7 +28,7 @@ namespace Algo
 	 * @return True if succeeded, false if failed due to cycles.
 	 */
 	template <typename RangeType, typename GetElementDependenciesType>
-	FORCEINLINE bool TopologicalSort(RangeType&& UniqueRange, GetElementDependenciesType GetElementDependencies,
+	UE_REWRITE bool TopologicalSort(RangeType&& UniqueRange, GetElementDependenciesType GetElementDependencies,
 		ETopologicalSort Flags = ETopologicalSort::None)
 	{
 		return KahnTopologicalSort(Forward<RangeType>(UniqueRange), Forward<GetElementDependenciesType>(GetElementDependencies), Flags);

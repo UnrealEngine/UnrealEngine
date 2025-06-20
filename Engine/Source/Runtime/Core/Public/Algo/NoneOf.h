@@ -17,7 +17,7 @@ namespace Algo
 	 * @return  true if no element is truthy, false otherwise.
 	 */
 	template <typename RangeType>
-	[[nodiscard]] inline bool NoneOf(const RangeType& Range)
+	[[nodiscard]] bool NoneOf(const RangeType& Range)
 	{
 		for (const auto& Element : Range)
 		{
@@ -39,7 +39,7 @@ namespace Algo
 	 * @return  true if none of the projections are truthy, false otherwise.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	[[nodiscard]] inline bool NoneOf(const RangeType& Range, ProjectionType Projection)
+	[[nodiscard]] bool NoneOf(const RangeType& Range, ProjectionType Projection)
 	{
 		for (const auto& Element : Range)
 		{
@@ -62,7 +62,7 @@ namespace Algo
 	 * @return  true if none of the projections are truthy, false otherwise.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	[[nodiscard]] inline bool NoneOf(const RangeType& Range, ProjectionType Projection, ENoRef NoRef)
+	[[nodiscard]] bool NoneOf(const RangeType& Range, ProjectionType Projection, ENoRef NoRef)
 	{
 		for (const auto Element : Range)
 		{

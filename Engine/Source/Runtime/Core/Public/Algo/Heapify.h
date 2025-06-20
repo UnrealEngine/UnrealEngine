@@ -17,7 +17,7 @@ namespace Algo
 	 * @param Range	The range to heapify.
 	 */
 	template <typename RangeType>
-	FORCEINLINE void Heapify(RangeType&& Range)
+	UE_REWRITE void Heapify(RangeType&& Range)
 	{
 		AlgoImpl::HeapifyInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), TLess<>());
 	}
@@ -29,7 +29,7 @@ namespace Algo
 	 * @param Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
 	template <typename RangeType, typename PredicateType>
-	FORCEINLINE void Heapify(RangeType&& Range, PredicateType Predicate)
+	UE_REWRITE void Heapify(RangeType&& Range, PredicateType Predicate)
 	{
 		AlgoImpl::HeapifyInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), Predicate);
 	}
@@ -42,7 +42,7 @@ namespace Algo
 	 * @param Projection	The projection to apply to the elements.
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE void HeapifyBy(RangeType&& Range, ProjectionType Projection)
+	UE_REWRITE void HeapifyBy(RangeType&& Range, ProjectionType Projection)
 	{
 		AlgoImpl::HeapifyInternal(GetData(Range), GetNum(Range), Projection, TLess<>());
 	}
@@ -55,7 +55,7 @@ namespace Algo
 	 * @param Predicate		A binary predicate object used to specify if one element should precede another.
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE void HeapifyBy(RangeType&& Range, ProjectionType Projection, PredicateType Predicate)
+	UE_REWRITE void HeapifyBy(RangeType&& Range, ProjectionType Projection, PredicateType Predicate)
 	{
 		AlgoImpl::HeapifyInternal(GetData(Range), GetNum(Range), Projection, Predicate);
 	}

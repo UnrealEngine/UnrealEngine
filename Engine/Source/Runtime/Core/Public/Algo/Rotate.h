@@ -56,7 +56,7 @@ namespace Algo
 	 * @return The new index of the element that was previously at the start of the range.
 	 */
 	template <typename RangeType>
-	FORCEINLINE int32 Rotate(RangeType&& Range, int32 Count)
+	UE_REWRITE int32 Rotate(RangeType&& Range, int32 Count)
 	{
 		return AlgoImpl::RotateInternal(GetData(Range), GetNum(Range), Count);
 	}
