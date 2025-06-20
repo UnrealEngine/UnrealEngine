@@ -68,9 +68,9 @@ public class ChaosVisualDebugger : ModuleRules
 			);
 		}
 
-		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDefinitions.Add("USE_D3D12_REDIST=1");
+			PrivateDependencyModuleNames.Add("AgilitySDK");
 		}
 	}
 }

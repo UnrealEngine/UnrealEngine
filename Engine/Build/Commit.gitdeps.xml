@@ -99722,6 +99722,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/ARPACK_2.1.LICENSE" Hash="0c0621764049b5d2c16ba8068593c2c26706d16b" />
     <File Name="Engine/Source/ThirdParty/Licenses/Academy Color Encoding System Core Transforms_v2.0.license" Hash="a3294a8c862b07e4327a3feac9657261ecfcb035" />
     <File Name="Engine/Source/ThirdParty/Licenses/AdvancedSharpAdbClient_v3.4.14.license" Hash="0f1c80e67abcefae6bcb67dad8c5ba392d5f6089" />
+    <File Name="Engine/Source/ThirdParty/Licenses/AgilitySDK_v1.614.0.license" Hash="48ec9c6f251b400fcb7e8a9bbb28695de310e516" />
     <File Name="Engine/Source/ThirdParty/Licenses/Animation Compression Library Plugin_v2.1.0.LICENSE" Hash="b47d3ce9d19dc71ee150c234b1c23dfc72dddf76" />
     <File Name="Engine/Source/ThirdParty/Licenses/Animation Compression Library_V2.1.0.LICENSE" Hash="a6c1965d39fbd22fa51f9e647cf48d80dcef1a3a" />
     <File Name="Engine/Source/ThirdParty/Licenses/Asio C++ Library v1.30.2.license" Hash="22f0ee40f4d04156e1bb6c7c9766dbfc8f2593af" />
@@ -108746,6 +108747,12 @@
     <File Name="Engine/Source/ThirdParty/WiX/3.8/wix2010.targets" Hash="05cbd06b2a6485be97c8d11ee4af5164edeefb21" />
     <File Name="Engine/Source/ThirdParty/WiX/3.8/wui.dll" Hash="883f1814817df23e288f4b60da85909042de48bf" />
     <File Name="Engine/Source/ThirdParty/WiX/3.8/x86/burn.exe" Hash="0c3ba53e38448e77914e8466d7cc10289b104550" IsExecutable="true" />
+    <File Name="Engine/Source/ThirdParty/Windows/AgilitySDK/1.614.0/Binaries/arm64/D3D12Core.dll" Hash="b32eb4b1df8a74e96d58843388a10b2f4a032525" />
+    <File Name="Engine/Source/ThirdParty/Windows/AgilitySDK/1.614.0/Binaries/arm64/d3d12SDKLayers.dll" Hash="bf492d28892b3de4a97ba5a69c153fe27dc9ce52" />
+    <File Name="Engine/Source/ThirdParty/Windows/AgilitySDK/1.614.0/Binaries/arm64/d3dconfig.exe" Hash="6a20831bb3ac21673a86ec1eada40c10674e1dff" IsExecutable="true" />
+    <File Name="Engine/Source/ThirdParty/Windows/AgilitySDK/1.614.0/Binaries/x64/D3D12Core.dll" Hash="a497b35209d8e2121634d5acedd547d314e18231" />
+    <File Name="Engine/Source/ThirdParty/Windows/AgilitySDK/1.614.0/Binaries/x64/d3d12SDKLayers.dll" Hash="e57eb3da15b397233df5a2ab955f5709f2e53e7a" />
+    <File Name="Engine/Source/ThirdParty/Windows/AgilitySDK/1.614.0/Binaries/x64/d3dconfig.exe" Hash="08283d3a397802d048ac6dabdf300820c45614dd" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/Windows/DirectStorage/Lib/ARM64/dstorage.lib" Hash="b9ec17dba581764760bfb81720ec216707bc8e91" />
     <File Name="Engine/Source/ThirdParty/Windows/DirectStorage/Lib/x64/dstorage.lib" Hash="a76060b485097227c0589d9b9b8b536e32e68fe3" />
     <File Name="Engine/Source/ThirdParty/Windows/DirectX/Lib/arm64/d3d10.lib" Hash="71be2cd0af6b294e12a04196c1bd687d408975af" />
@@ -136674,6 +136681,7 @@
     <Blob Hash="48eb3172079c44a95c699673d3a42fd3bdb81a03" Size="35339" PackHash="b6cc7cbd8cbce7a24d3fbc1c50dad0f78edd91ab" PackOffset="1049114" />
     <Blob Hash="48ebb1ea3414f7c1ed177f73a50f34c86a7465cb" Size="3949" PackHash="5b8721da03f7ea75f4e479f585bc4b67d1a7c16b" PackOffset="339852" />
     <Blob Hash="48ec07ad9465322128451f11fa37b9ac2fae21cd" Size="25782" PackHash="3c47bfb2dced8a97d37e43b9b14d9e8f6d6afb60" PackOffset="177832" />
+    <Blob Hash="48ec9c6f251b400fcb7e8a9bbb28695de310e516" Size="13265" PackHash="38f1e8c7275eced5ce05d7e28c07cf7f9f1f595e" PackOffset="8" />
     <Blob Hash="48ecd2a0dfa997aba54712960ee3db008ecbe58a" Size="861" PackHash="2cbd3ec92267e1f0cfff13e4e39f40e67e8e592c" PackOffset="4939" />
     <Blob Hash="48ecfc8d2408a2ce366a4637389a1a958b019398" Size="7425832" PackHash="d8f6e101a9c53a88f358e3c358abda52256f1f1c" PackOffset="8" />
     <Blob Hash="48ed1a446e5353525b02c18379b11fe008fb92ef" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="1060188" />
@@ -191763,6 +191771,7 @@
     <Pack Hash="38ed2d9bc149a7d504bbe0ea1e180f39b0971d87" Size="23616459" CompressedSize="23563425" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="38ee0e6677c48b8ea0849bed9c96634af766880e" Size="46440592" CompressedSize="11658728" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="38f15b707a41184cd038b58cb76abf671a83aee1" Size="2879100" CompressedSize="591497" RemotePath="UnrealEngine-43462096" />
+    <Pack Hash="38f1e8c7275eced5ce05d7e28c07cf7f9f1f595e" Size="13273" CompressedSize="5402" RemotePath="UnrealEngine-43705225" />
     <Pack Hash="38fa973760879e9c4d1fe78011a0c490d43e2c5f" Size="4829005" CompressedSize="4599541" RemotePath="UnrealEngine-41787542" />
     <Pack Hash="38fab31fd28c895a2aca1a7abb731b26c126d71c" Size="2097082" CompressedSize="683053" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="38ff1b65f7203eb24592542db50bb9d47589236a" Size="315201" CompressedSize="102188" RemotePath="UnrealEngine-25357016" />

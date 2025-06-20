@@ -92,6 +92,11 @@ public class LiveLinkHubLauncher : ModuleRules
 			);
 		}
 
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PrivateDependencyModuleNames.Add("AgilitySDK");
+		}
+
 		ShortName = "LLHub";
 
 		AddRuntimeDependencies();

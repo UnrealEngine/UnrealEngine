@@ -87,6 +87,7 @@ public class Launch : ModuleRules
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
+				PrivateDependencyModuleNames.Add("AgilitySDK");
 				DynamicallyLoadedModuleNames.AddRange(new string[] {
 					"AudioMixerXAudio2",
 					"AudioMixerWasapi",
