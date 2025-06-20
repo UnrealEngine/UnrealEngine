@@ -663,8 +663,8 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 
 	// Editable conditions should not exist by default when loading WorldConditions
 	// in cooked builds other than for hotfix purposes.
-	if (Ar.IsSaving()
-		&& Ar.IsCooking())
+	if (Ar.IsLoading()
+		&& IsRunningCookCommandlet())
 	{
 		EditableConditions.Reset();
 	}
