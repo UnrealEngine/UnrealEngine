@@ -63,7 +63,7 @@ struct FTexture2DMipMap
 	{
 		if (InSizeX > 0xFFFF || InSizeY > 0xFFFF || InSizeZ > 0xFFFF)
 		{
-			LowLevelFatalError(TEXT("texture mip size doesn't fit in 16 bits! %ux&ux%u"), InSizeX, InSizeY, InSizeZ);
+			LowLevelFatalError(TEXT("texture mip size doesn't fit in 16 bits! %ux%ux%u"), InSizeX, InSizeY, InSizeZ);
 		}
 	}
 	FTexture2DMipMap(FTexture2DMipMap&&) = default;
