@@ -23,7 +23,7 @@ static const FName AnimNextModulesName("AnimNextModules");
 
  FName FAnimNextModuleTrackCreator::GetTargetTypeNameInternal() const
  {
- 	static const FName ObjectName("AnimNextComponent");
+ 	static const FName ObjectName("UAFAssetInstance");
 	return ObjectName;
 }
 
@@ -60,16 +60,9 @@ void FAnimNextModuleTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::F
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimNextModuleTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& ObjectId) const
 {
-	return MakeShared<FAnimNextModuleTrack>(ObjectId.GetMainId());
+	return MakeShared<FAnimNextModuleTrack>(ObjectId.GetMainId(), ObjectId.GetChildElementId());
 }
 
-		
-FAnimNextModuleTrack::FAnimNextModuleTrack(uint64 InObjectId) :
-	ObjectId(InObjectId)
-{
-	Initialize();
-}
-	
 FAnimNextModuleTrack::FAnimNextModuleTrack(uint64 InObjectId, uint64 InInstanceId) :
    	ObjectId(InObjectId),
 	InstanceId(InInstanceId)
@@ -212,46 +205,11 @@ bool FAnimNextModuleTrack::UpdateInternal()
 				ExistenceRange->Windows[0].TimeStart = Data->StartTime;
 				ExistenceRange->Windows[0].TimeEnd = Data->EndTime;
 			}
-
-			TArray<uint64, TInlineAllocator<32>> CurrentChildren;
-		
-			// update/create child tracks
-			AnimNextProvider->EnumerateChildInstances(InstanceId, [this, &bChanged, &CurrentChildren, &ViewRange](const FDataInterfaceData& ChildData)
-			{
-				if (ChildData.StartTime < ViewRange.GetUpperBoundValue() && ChildData.EndTime > ViewRange.GetLowerBoundValue())
-				{
-					CurrentChildren.Add(ChildData.InstanceId);
-					if (!Children.ContainsByPredicate([&ChildData](TSharedPtr<FAnimNextModuleTrack>& Child) { return Child->InstanceId == ChildData.InstanceId; } ))
-					{
-						Children.Add(MakeShared<FAnimNextModuleTrack>(ObjectId, ChildData.InstanceId));
-						bChanged = true;
-					}
-				}
-			});
-			
-			int32 NumRemoved = Children.RemoveAll([&CurrentChildren](TSharedPtr<FAnimNextModuleTrack>& Child)
-			{
-				return !CurrentChildren.Contains(Child->InstanceId);
-			});
-			bChanged |= (NumRemoved > 0);
-		}
-
-		for (auto& Child : Children)
-		{
-			bChanged |= Child->Update();
 		}
 	}
 	
  	return bChanged;
 }
-
-void FAnimNextModuleTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
-{
-	for(TSharedPtr<FAnimNextModuleTrack>& Track : Children)
-	{
-		IteratorFunction(Track);
-	}
-};
 
 bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 {

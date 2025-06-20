@@ -57,7 +57,7 @@ struct FObjectTrace
 	ENGINE_API static void Reset();
 
 	/** Helper function to output an object */
-	ENGINE_API static void OutputClass(const UClass* InClass);
+	ENGINE_API static void OutputClass(const UStruct* InClass);
 
 	/** Helper function to output an object */
 	ENGINE_API static void OutputObject(const UObject* InObject);
@@ -111,7 +111,8 @@ struct FObjectTrace
 	ENGINE_API static void OutputWorld(const UWorld* InWorld);
 
 	/** Helper function to output a child element of a UObject */
-	ENGINE_API static void OutputChildElement(const UObject* InObject, uint64 InChildElementId, const UObject* InOuterObject = nullptr, uint64 InOuterChildElementId = InvalidObjectId);
+	ENGINE_API static void OutputChildElement(const UObject* InObject, uint64 InChildElementId,
+			const UObject* InOuterObject = nullptr, uint64 InOuterChildElementId = InvalidObjectId, const UStruct* InStructType = nullptr, const FString& InName = "");
 
 	/** Helper function to output destruction event of a child element */
 	ENGINE_API static void OutputChildElementLifetimeEnd(const UObject* InObject, uint64 InChildElementId);
@@ -147,10 +148,10 @@ struct FObjectTrace
 	if (CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) { FObjectTrace::OutputPawnPossess(Controller, Pawn); }
 
 #define TRACE_CHILD_ELEMENT(Object, ChildElementId) \
-	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputChildElement(Object, ChildElementId, Object, FObjectTrace::InvalidObjectId); }
+	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputChildElement(Object, ChildElementId); }
 
-#define TRACE_CHILD_ELEMENT_WITH_OUTER(Object, ChildElementId, OuterObject, OuterChildElementId) \
-	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputChildElement(Object, ChildElementId, OuterObject, OuterChildElementId); }
+#define TRACE_CHILD_ELEMENT_WITH_OUTER(Object, ChildElementId, OuterObject, OuterChildElementId, StructType, Name) \
+	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputChildElement(Object, ChildElementId, OuterObject, OuterChildElementId, StructType, Name); }
 
 #define TRACE_CHILD_ELEMENT_LIFETIME_BEGIN(Object, ChildElementId) \
 	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputChildElement(Object, ChildElementId, Object, FObjectTrace::InvalidObjectId); }
@@ -183,6 +184,10 @@ struct FObjectTrace
 
 #define TRACE_CHILD_ELEMENT(Object, ChildElementId) \
 	FObjectTrace::OutputChildElement(Object, ChildElementId, Object, FObjectTrace::InvalidObjectId);
+
+
+#define TRACE_CHILD_ELEMENT_WITH_OUTER_(Object, ChildElementId, OuterObject, OuterChildElementId, Type, Name) \
+	FObjectTrace::OutputChildElement(Object, ChildElementId, OuterObject, OuterChildElementId, Type, Name);
 
 #define TRACE_CHILD_ELEMENT_WITH_OUTER(Object, ChildElementId, OuterObject, OuterChildElementId) \
 	FObjectTrace::OutputChildElement(Object, ChildElementId, OuterObject, OuterChildElementId);

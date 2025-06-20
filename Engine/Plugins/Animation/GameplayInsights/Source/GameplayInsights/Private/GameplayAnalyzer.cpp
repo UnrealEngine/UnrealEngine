@@ -236,11 +236,12 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 	{
 		uint64 Id = EventData.GetValue<uint64>("Id");
 		uint64 ChildElementId = EventData.GetValue<uint64>("ChildElementId");
+		uint64 StructTypeId = EventData.GetValue<uint64>("StructTypeId", 0);
 		uint64 OuterId = EventData.GetValue<uint64>("OuterId");
 		uint64 OuterChildElementId = EventData.GetValue<uint64>("OuterChildElementId");
 		FString ElementName;
 		EventData.GetString("Name", ElementName);
-		GameplayProvider.AppendObject(RewindDebugger::FObjectId(Id, ChildElementId), RewindDebugger::FObjectId(OuterId, OuterChildElementId), /*ClassId*/0, *ElementName, /*PathName*/{});
+		GameplayProvider.AppendObject(RewindDebugger::FObjectId(Id, ChildElementId), RewindDebugger::FObjectId(OuterId, OuterChildElementId), StructTypeId, *ElementName, /*PathName*/{});
 		break;
 	}
 	case RouteId_ChildElementLifetimeBegin:

@@ -18,14 +18,21 @@ namespace RewindDebugger
 {
 
 // check if an object is or is a subclass of a type by name, based on Insights traced type info
-static bool GetTypeHierarchyNames(const uint64 InObjectId, const TraceServices::IAnalysisSession& InSession, TArray<const TCHAR*>& OutTypeNames)
+static bool GetTypeHierarchyNames(const RewindDebugger::FObjectId InObjectId, const TraceServices::IAnalysisSession& InSession, TArray<const TCHAR*>& OutTypeNames)
 {
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(InSession);
 
 	const IGameplayProvider* GameplayProvider = InSession.ReadProvider<IGameplayProvider>("GameplayProvider");
 	const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(InObjectId);
 	uint64 ClassId = ObjectInfo.ClassId;
-
+	
+	if (InObjectId.IsChildElement() && ClassId == FObjectId::InvalidId)
+	{
+		// for child elements with no traced ClassId (actually a StructId in this case... pending rename), use the main object ClassId (backwards compatibility with previous behavior)
+		const FObjectInfo& BaseObjectInfo = GameplayProvider->GetObjectInfo(InObjectId.GetMainId());
+		ClassId = BaseObjectInfo.ClassId;
+	}
+	
 	while (ClassId != FObjectId::InvalidId)
 	{
 		const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(ClassId);
@@ -47,7 +54,7 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 	
 	const TraceServices::IAnalysisSession* Session = IRewindDebugger::Instance()->GetAnalysisSession();
 
-	if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(InObjectId.GetMainId(), *Session, TypeNames))
+	if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(InObjectId, *Session, TypeNames))
 	{
 		FRewindDebuggerTrackCreators::EnumerateCreators([&Creators = ChildTrackCreators, &TypeNames, IsChildElementTrack = InObjectId.IsChildElement()](const IRewindDebuggerTrackCreator* Creator)
 			{
@@ -346,7 +353,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal_AddViews);
 
-		if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(ObjectId.GetMainId(), *Session, TypeNames))
+		if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(ObjectId, *Session, TypeNames))
 		{
 			FRewindDebuggerViewCreators::EnumerateCreators([ObjectId = ObjectId.GetMainId(), &Children = Children, &bChanged, &TypeNames](const IRewindDebuggerViewCreator* Creator)
 				{

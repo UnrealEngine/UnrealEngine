@@ -100,6 +100,7 @@ UE_TRACE_EVENT_BEGIN(Object, ChildElement)
 	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
 	UE_TRACE_EVENT_FIELD(uint64, OuterId)
 	UE_TRACE_EVENT_FIELD(uint64, OuterChildElementId)
+	UE_TRACE_EVENT_FIELD(uint64, StructTypeId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_END()
 
@@ -400,7 +401,7 @@ uint16 FObjectTrace::GetObjectWorldTickCounter(const UObject* InObject)
 	return 0;
 }
 
-void FObjectTrace::OutputClass(const UClass* InClass)
+void FObjectTrace::OutputClass(const UStruct* InClass)
 {
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InClass == nullptr)
@@ -413,7 +414,7 @@ void FObjectTrace::OutputClass(const UClass* InClass)
 		return;
 	}
 
-	OutputClass(InClass->GetSuperClass());
+	OutputClass(InClass->GetSuperStruct());
 
 	const FString ClassPathName = InClass->GetPathName();
 	TCHAR ClassName[FName::StringBufferSize];
@@ -421,7 +422,7 @@ void FObjectTrace::OutputClass(const UClass* InClass)
 
 	UE_TRACE_LOG(Object, Class, ObjectChannel)
 		<< Class.Id(ObjectId)
-		<< Class.SuperId(GetObjectId(InClass->GetSuperClass()))
+		<< Class.SuperId(GetObjectId(InClass->GetSuperStruct()))
 		<< Class.Name(ClassName, ClassNameLength)
 		<< Class.Path(*ClassPathName, ClassPathName.Len());
 }
@@ -588,38 +589,41 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 	TRACE_OBJECT(InWorld);
 }
 
-void FObjectTrace::OutputChildElement(const UObject* InObject, const uint64 InChildElementId, const UObject* InOuterObject, const uint64 InOuterChildElementId)
+void FObjectTrace::OutputChildElement(const UObject* InObject, const uint64 InChildElementId, const UObject* InOuterObject, const uint64 InOuterChildElementId, const UStruct* InStructType, const FString& InName)
 {
 	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
 	{
 		return;
 	}
-
+	
 	const uint64 ObjectId = GetObjectId(InObject);
 	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ObjectId, InChildElementId}))
 	{
 		return;
 	}
 
-	if (InOuterChildElementId == InvalidObjectId)
-	{
-		OutputObject(InOuterObject);
-	}
-	else
-	{
-		OutputChildElement(InOuterObject, InOuterChildElementId);
-	}
+	OutputObject(InOuterObject);
+	// intentionally not tracing the outer child element from here because we don't know what its parent should be
+	//   - game systems must ensure they trace the whole child element hierarchy
+	// 	OutputChildElement(InOuterObject, InOuterChildElementId);
 
-	check(InObject);
-	FString ObjectName = InObject->GetName();
-	ObjectName += FString::Printf(TEXT(" : [0x%llX]"), InChildElementId);
+	FString Name = InName;
+	if (Name.IsEmpty())
+	{
+		check(InObject);
+		Name = InObject->GetName();
+		Name += FString::Printf(TEXT(" : [0x%llX]"), InChildElementId);
+	}
+	
+	TRACE_CLASS(InStructType);
 
 	UE_TRACE_LOG(Object, ChildElement, ObjectChannel)
 		<< ChildElement.Id(ObjectId)
 		<< ChildElement.ChildElementId(InChildElementId)
 		<< ChildElement.OuterId(GetObjectId(InOuterObject))
 		<< ChildElement.OuterChildElementId(InOuterChildElementId)
-		<< ChildElement.Name(*ObjectName, ObjectName.Len());
+		<< ChildElement.StructTypeId(GetObjectId(InStructType))
+		<< ChildElement.Name(*Name, Name.Len());
 
 	UE_TRACE_LOG(Object, ChildElementLifetimeBegin, ObjectChannel)
 		<< ChildElementLifetimeBegin.Cycle(FPlatformTime::Cycles64())
@@ -635,8 +639,7 @@ void FObjectTrace::OutputChildElementLifetimeEnd(const UObject* InObject, const 
 		return;
 	}
 
-	check(InObject);
-	TRACE_CHILD_ELEMENT(InObject, InChildElementId);
+	TRACE_OBJECT(InObject);
 
 	UE_TRACE_LOG(Object, ChildElementLifetimeEnd, ObjectChannel)
 		<< ChildElementLifetimeEnd.Cycle(FPlatformTime::Cycles64())
@@ -652,7 +655,7 @@ void FObjectTrace::OutputChildElementEvent(const UObject* InObject, const uint64
 		return;
 	}
 
-	TRACE_CHILD_ELEMENT(InObject, InChildElementId);
+	TRACE_OBJECT(InObject);
 
 	UE_TRACE_LOG(Object, ChildElementEvent, ObjectChannel)
 		<< ChildElementEvent.Cycle(FPlatformTime::Cycles64())

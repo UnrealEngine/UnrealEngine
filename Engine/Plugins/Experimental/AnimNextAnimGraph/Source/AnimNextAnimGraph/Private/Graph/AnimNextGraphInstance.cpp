@@ -3,6 +3,7 @@
 #include "Graph/AnimNextGraphInstance.h"
 
 #include "AnimNextAnimGraphStats.h"
+#include "ObjectTrace.h"
 #include "UAFRigVMComponent.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphContextData.h"
@@ -23,6 +24,7 @@ FAnimNextGraphInstance::FAnimNextGraphInstance()
 
 FAnimNextGraphInstance::~FAnimNextGraphInstance()
 {
+	TRACE_CHILD_ELEMENT_LIFETIME_END(GetModuleInstance() ? GetModuleInstance()->GetObject() : nullptr, GetUniqueId());
 	Release();
 }
 

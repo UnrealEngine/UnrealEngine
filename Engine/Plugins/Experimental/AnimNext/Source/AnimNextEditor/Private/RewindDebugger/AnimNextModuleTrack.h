@@ -34,7 +34,6 @@ namespace UE::AnimNextEditor
 class FAnimNextModuleTrack : public RewindDebugger::FRewindDebuggerTrack
 {
 public:
-	FAnimNextModuleTrack(uint64 InObjectId);
 	FAnimNextModuleTrack(uint64 InObjectId, uint64 InstanceId);
 	virtual ~FAnimNextModuleTrack();
 	
@@ -42,13 +41,28 @@ public:
 private:
 	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
 	virtual bool UpdateInternal() override;
-	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override { return DetailsView; }
-
-	virtual FSlateIcon GetIconInternal() override { return Icon; }
-	virtual FName GetNameInternal() const override { return "AnimNextModule"; }
+	
+	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override
+	{
+		return DetailsView;
+	}
+	
+	virtual FSlateIcon GetIconInternal() override
+	{
+		return Icon;
+	}
+	
+	virtual FName GetNameInternal() const override
+	{
+		return "AnimNextModule";
+	}
+	
+	virtual uint64 GetObjectIdInternal() const override
+	{
+		return ObjectId;
+	}
+	
 	virtual FText GetDisplayNameInternal() const override;
-	virtual uint64 GetObjectIdInternal() const override { return ObjectId; }
-	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) override;
 	virtual bool HandleDoubleClickInternal() override;
 
 	void Initialize();
@@ -63,7 +77,6 @@ private:
 	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
 	mutable FText DisplayNameCache;
 
-	TArray<TSharedPtr<FAnimNextModuleTrack>> Children;
 	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
 };
 
@@ -72,10 +85,25 @@ class FAnimNextModuleTrackCreator : public RewindDebugger::IRewindDebuggerTrackC
 {
 private:
 	virtual FName GetTargetTypeNameInternal() const;
-	virtual FName GetNameInternal() const override { return "AnimNextModule"; }
 	virtual void GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const override;
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
+	
+	
+	virtual FName GetNameInternal() const override
+	{
+		return "AnimNextModule";
+	}
+	
+	virtual bool IsChildElementSupportedInternal() const override
+	{
+		return true;
+	}
+	
+	virtual bool IsCreatingPrimaryChildTrackInternal() const override
+	{
+		return true;
+	}
 };
 
 }
