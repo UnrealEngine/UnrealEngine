@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/GeometryCollectionUtils.h"
+#include "Dataflow/DataflowSettings.h"
 
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 
@@ -84,6 +85,28 @@ namespace UE::Dataflow
 						Centers.Reset();
 					}
 				}
+			}
+		}
+
+		FLinearColor GetColorByLevel(const FManagedArrayCollection& InCollection, int32 InLevel)
+		{
+			const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>();
+			const int32 NumTransformLevelColors = DataflowSettings->TransformLevelColors.LevelColors.Num();
+
+			if (const TManagedArray<int32>* Levels = InCollection.FindAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
+			{
+				const int32 NumTransforms = Levels->Num();
+
+				if (InLevel >= 0)
+				{
+					return DataflowSettings->TransformLevelColors.LevelColors[InLevel % NumTransformLevelColors];
+				}
+
+				return DataflowSettings->TransformLevelColors.BlankColor;
+			}
+			else
+			{
+				return FLinearColor::White;
 			}
 		}
 #endif

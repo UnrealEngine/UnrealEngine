@@ -128,6 +128,9 @@ namespace GeometryCollection::Facades
 		/** Adds a Identity transform and nests all roots under the new transform */
 		CHAOS_API void EnforceSingleRoot(const FString & RootName);
 
+		/** Computes the Min/Max values of the Level attribute */
+		CHAOS_API void ComputeLevelsBounds(float& LevelsMin, float& LevelsMax);
+
 	private:
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;

@@ -12,6 +12,7 @@
 #include "Math/MathFwd.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Dataflow/DataflowDebugDraw.h"
+#include "Curves/CurveFloat.h"
 
 #include "GeometryCollectionNodes.generated.h"
 
@@ -640,15 +641,33 @@ private:
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection TransformSelection;
 
+	/** Control point color by level or setting */
 	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	bool bColorByLevel = true;
+
+	/** Point color */
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (EditCondition = "bColorByLevel == false", EditConditionHides))
 	FLinearColor Color = FLinearColor::Blue;
 
+	/** Control the point size by level or setting */
 	UPROPERTY(EditAnywhere, Category = "Debug Draw")
-	float PointSize = 12.f;
+	bool bSizeByLevel = true;
+
+	/** Point size */
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (EditCondition = "bSizeByLevel == false", EditConditionHides))
+	float Size = 8.f;
+
+	/** Float curve to control point size by level */
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	FRuntimeFloatCurve PointSize;
 
 	/** Output centroids */
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "Points"))
 	TArray<FVector> Centroids = TArray<FVector>();
+
+	/** Hidden output to store computed level values for centroids */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> Levels;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
@@ -659,7 +678,6 @@ private:
 #endif
 public:
 	FGetCentroidsFromCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
 };
 
 

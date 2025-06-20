@@ -428,4 +428,26 @@ namespace GeometryCollection::Facades
 		}
 	}
 
+	void FCollectionTransformFacade::ComputeLevelsBounds(float& OutLevelsMin, float& OutLevelsMax)
+	{
+		const TManagedArray<int32>& Levels = Collection->GetAttribute<int32>(FTransformCollection::LevelAttribute, FTransformCollection::TransformGroup);
+
+		int32 LevelsMin = INT_MAX, LevelsMax = -INT_MAX;
+		for (int32 Idx = 0; Idx < Levels.Num(); ++Idx)
+		{
+			const int32 Level = Levels[Idx];
+			if (Level < LevelsMin)
+			{
+				LevelsMin = Level;
+			}
+			else if (Level > LevelsMax)
+			{
+				LevelsMax = Level;
+			}
+		}
+
+		OutLevelsMin = (float)LevelsMin;
+		OutLevelsMax = (float)LevelsMax;
+	}
+
 }

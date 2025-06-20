@@ -25,6 +25,8 @@ namespace UE::Dataflow
 			const FLinearColor CenterColor,
 			const bool bRandomizeColor,
 			const int32 ColorRandomSeed);
+
+		GEOMETRYCOLLECTIONNODES_API FLinearColor GetColorByLevel(const FManagedArrayCollection& InCollection, int32 InLevel);
 #endif
 	}
 }
