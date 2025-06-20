@@ -271,15 +271,10 @@ namespace EpicGames.UHT.Tokenizer
 				{
 					tokenReader.ConsumeToken();
 				}
-				else if (token.IsIdentifier("UE_NODISCARD") || token.IsIdentifier("UE_NODISCARD_CTOR"))
+				else if (token.IsIdentifier("UE_NODISCARD_CTOR"))
 				{
 					tokenReader.ConsumeToken();
 					attributeAction?.Invoke("nodiscard");
-				}
-				else if (token.IsIdentifier("UE_NORETURN"))
-				{
-					tokenReader.ConsumeToken();
-					attributeAction?.Invoke("noreturn");
 				}
 				else if (token.IsIdentifier("UE_NO_UNIQUE_ADDRESS"))
 				{
