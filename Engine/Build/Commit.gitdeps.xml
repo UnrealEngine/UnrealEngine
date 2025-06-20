@@ -74649,6 +74649,8 @@
     <File Name="Engine/Plugins/Experimental/ActorPalette/Resources/Palette_16x.png" Hash="d117b89a5e438ac40b949db241a8e679198fef66" />
     <File Name="Engine/Plugins/Experimental/ActorPalette/Resources/Palette_40x.png" Hash="4bd791e77ee9e44fa68fc2cc7af38d1783785d0c" />
     <File Name="Engine/Plugins/Experimental/AdvancedRenamer/Resources/Icons/radio-background.svg" Hash="42be7a798c1647116c585390fb3152dc47fdc2e1" />
+    <File Name="Engine/Plugins/Experimental/AnimNext/Content/Slate/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
+    <File Name="Engine/Plugins/Experimental/AnimNext/Content/Slate/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
     <File Name="Engine/Plugins/Experimental/AnimNext/Source/AnimNext/AnimNext.natvis" Hash="53a0f9ccb6a4b70544326eda9a8a85785464b024" />
     <File Name="Engine/Plugins/Experimental/AnimToTexture/Content/Characters/Mannequin/Animations/Non_Combat_Idle.uasset" Hash="6e8b93da004986616582179f3c05432472bcdf94" />
     <File Name="Engine/Plugins/Experimental/AnimToTexture/Content/Characters/Mannequin/Animations/Walk_Fwd.uasset" Hash="6d55ce967847aef797e01f8deb212e7fa72cfe56" />
