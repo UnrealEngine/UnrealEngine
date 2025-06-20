@@ -48,7 +48,7 @@ namespace Audio
 		SIGNALPROCESSING_API virtual ~FLFO();
 
 		//~ Begin FOscBase
-		SIGNALPROCESSING_API virtual void Init(const float InSampleRate, const int32 InVoiceId = 0, FModulationMatrix* InMatrix = nullptr, const int32 ModMatrixStage = 0) override;
+		SIGNALPROCESSING_API virtual void Init(const float InSampleRate, const int32 InVoiceId = 0, FModulationMatrix* InMatrix = nullptr, const int32 ModMatrixStage = 1) override;
 		SIGNALPROCESSING_API virtual void Start() override;
 		SIGNALPROCESSING_API virtual void Stop() override;
 		SIGNALPROCESSING_API virtual void Reset() override;
