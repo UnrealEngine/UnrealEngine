@@ -14,7 +14,8 @@
 #include "Containers/StaticArray.h"
 
 #if WITH_EDITOR
-#include "Editor/IPCGEditorModule.h"
+#include "Compute/PCGHLSLSyntaxTokenizer.h"
+
 #include "Framework/Text/SyntaxTokenizer.h"
 #include "Internationalization/Regex.h"
 #endif
@@ -803,12 +804,10 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 	AdditionalKeywords.Append(CopyElementKeywords);
 	AdditionalKeywords.Append(InitializeKeywords);
 
-	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
-	check(PCGEditorModule);
-
 	FPCGSyntaxTokenizerParams TokenizerParams;
 	TokenizerParams.AdditionalKeywords = MoveTemp(AdditionalKeywords);
-	TSharedPtr<ISyntaxTokenizer> Tokenizer = PCGEditorModule->CreateHLSLSyntaxTokenizer(TokenizerParams);
+
+	TSharedPtr<ISyntaxTokenizer> Tokenizer = MakeShared<FPCGHLSLSyntaxTokenizer>(TokenizerParams);
 	check(Tokenizer.IsValid());
 
 	auto ParseHelper = [&](FPCGCustomHLSLParsedSource& InOutParsedSource)

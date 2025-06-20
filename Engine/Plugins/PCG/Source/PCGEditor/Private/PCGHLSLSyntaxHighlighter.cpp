@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGHLSLSyntaxHighlighter.h"
-#include "PCGHLSLSyntaxTokenizer.h"
+
+#include "Compute/PCGHLSLSyntaxTokenizer.h"
+
 #include "PCGEditorStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Framework/Text/IRun.h"

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "Editor/PCGSyntaxTokenizerParams.h"
 
 #include "Text/HLSLSyntaxTokenizer.h"
@@ -12,5 +14,7 @@
 class FPCGHLSLSyntaxTokenizer : public FHlslSyntaxTokenizer
 {
 public:
-	FPCGHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams = {});
+	PCG_API FPCGHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams = {});
 };
+
+#endif // WITH_EDITOR

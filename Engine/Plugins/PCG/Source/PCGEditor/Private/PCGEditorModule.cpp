@@ -28,7 +28,6 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
-#include "PCGHLSLSyntaxTokenizer.h"
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
 #include "DataVisualizations/PCGLandscapeDataVisualization.h"
 #include "DataVisualizations/PCGParamDataVisualization.h"
@@ -262,11 +261,6 @@ void FPCGEditorModule::SetOutlinerUIRefreshDelay(float InDelay)
 bool FPCGEditorModule::CanSelectPartitionActors() const
 {
 	return GetDefault<UPCGEditorSettings>()->bCanSelectPartitionActors;
-}
-
-TSharedPtr<ISyntaxTokenizer> FPCGEditorModule::CreateHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams) const
-{
-	return MakeShared<FPCGHLSLSyntaxTokenizer>(InParams);
 }
 
 IPCGBaseSubsystem* FPCGEditorModule::GetEditorSubsystem() const
