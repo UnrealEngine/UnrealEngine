@@ -51,7 +51,7 @@ struct FPixelShaderUtils
 			SHADER_PARAMETER(FVector2f, InvViewSize)
 			SHADER_PARAMETER(FVector2f, InvTextureSize)
 			SHADER_PARAMETER(float, DownsampleFactor)
-			SHADER_PARAMETER(float, DepthIncrement)
+			SHADER_PARAMETER(uint32, NumRects)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FRectUV : SHADER_PERMUTATION_BOOL("RECT_UV");
@@ -258,8 +258,7 @@ struct FPixelShaderUtils
 		FIntPoint TextureSize = FIntPoint(1, 1),
 		FRDGBufferSRVRef RectUVBufferSRV = nullptr,
 		uint32 DownsampleFactor = 1,
-		ERDGPassFlags AdditionalPassFlags = ERDGPassFlags::None,
-		float DepthIncrement = 0.0f)
+		ERDGPassFlags AdditionalPassFlags = ERDGPassFlags::None)
 	{
 		FRasterizeToRectsVS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FRasterizeToRectsVS::FRectUV>(RectUVBufferSRV != nullptr);
@@ -270,7 +269,7 @@ struct FPixelShaderUtils
 		Parameters->VS.DownsampleFactor = 1.0f / DownsampleFactor;
 		Parameters->VS.RectCoordBuffer = RectCoordBufferSRV;
 		Parameters->VS.RectUVBuffer = RectUVBufferSRV;
-		Parameters->VS.DepthIncrement = DepthIncrement;
+		Parameters->VS.NumRects = NumRects;
 
 		ClearUnusedGraphResources(PixelShader, &Parameters->PS);
 
@@ -282,7 +281,7 @@ struct FPixelShaderUtils
 			Forward<FRDGEventName>(PassName),
 			Parameters,
 			PassFlags,
-			[Parameters, GlobalShaderMap, VertexShader, PixelShader, ViewportSize, BlendState, RasterizerState, DepthStencilState, StencilRef, bSkipRenderPass, NumRects](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[Parameters, GlobalShaderMap, VertexShader, PixelShader, ViewportSize, BlendState, RasterizerState, DepthStencilState, StencilRef, bSkipRenderPass](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			if (bSkipRenderPass)
 			{
@@ -315,7 +314,7 @@ struct FPixelShaderUtils
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), Parameters->PS);
 
 			const uint32 NumPrimitives = GRHISupportsRectTopology ? 1 : 2;
-			const uint32 NumInstances = NumRects;
+			const uint32 NumInstances = Parameters->VS.NumRects;
 			RHICmdList.DrawPrimitive(0, NumPrimitives, NumInstances);
 
 			if (bSkipRenderPass)
