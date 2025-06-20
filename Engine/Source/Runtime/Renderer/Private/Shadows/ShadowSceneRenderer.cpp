@@ -636,7 +636,10 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 	}
 
 	// Then add any unreferenced lights that we still may keep around their cached pages at the end, and allocate VSM IDs for everything
-	VirtualShadowMapArray.CacheManager->UpdateUnreferencedCacheEntries(VirtualShadowMapArray);
+	if (VirtualShadowMapArray.CacheManager)
+	{
+		VirtualShadowMapArray.CacheManager->UpdateUnreferencedCacheEntries(VirtualShadowMapArray);
+	}
 }
 
 void FShadowSceneRenderer::PostInitDynamicShadowsSetup()
