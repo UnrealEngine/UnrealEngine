@@ -591,6 +591,7 @@ TSharedRef<class SWidget> FWidgetNavigationCustomization::MakeRoutingPolicyMenu(
 			if (!EnumPtr->HasMetaData(TEXT("Hidden"), Index))
 			{
 				const EWidgetNavigationRoutingPolicy Value = StaticCast<EWidgetNavigationRoutingPolicy>(EnumPtr->GetValueByIndex(Index));
+
 				const FText DisplayName = EnumPtr->GetDisplayNameTextByIndex(Index);
 				const FText Tooltip = EnumPtr->GetToolTipTextByIndex(Index);
 
