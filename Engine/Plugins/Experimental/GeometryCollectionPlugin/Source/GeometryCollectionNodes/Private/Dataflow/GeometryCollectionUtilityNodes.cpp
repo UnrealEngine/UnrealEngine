@@ -765,7 +765,7 @@ void FCopyConvexHullsFromRootDataflowNode::DebugDraw(UE::Dataflow::FContext& Con
 			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectRootBones();
 
 			FDataflowTransformSelection RootSelection;
-			RootSelection.Initialize(InCollection.NumElements(FTransformCollection::TransformGroup), false);
+			RootSelection.InitializeFromCollection(InCollection, false);
 			RootSelection.SetFromArray(SelectionArr);
 
 			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, RootSelection);
@@ -1117,7 +1117,7 @@ void FFixTinyGeoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
 
 			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+			NewTransformSelection.InitializeFromCollection(InCollection, false);
 			NewTransformSelection.SetFromArray(SelectionArr);
 
 			InTransformSelection = NewTransformSelection;
@@ -1166,7 +1166,7 @@ void FRecomputeNormalsInGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::F
 			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
 
 			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+			NewTransformSelection.InitializeFromCollection(InCollection, false);
 			NewTransformSelection.SetFromArray(SelectionArr);
 
 			InTransformSelection = NewTransformSelection;
@@ -1208,7 +1208,7 @@ void FResampleGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
 
 			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+			NewTransformSelection.InitializeFromCollection(InCollection, false);
 			NewTransformSelection.SetFromArray(SelectionArr);
 
 			InTransformSelection = NewTransformSelection;

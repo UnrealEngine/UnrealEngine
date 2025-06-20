@@ -303,7 +303,7 @@ void FAssignMaterialInterfaceToCollectionDataflowNode::Evaluate(UE::Dataflow::FC
 		if (!IsConnected(&FaceSelection))
 		{
 			// if not connected select all faces
-			InFaceSelection.Initialize(NumFaces, true);
+			InFaceSelection.InitializeFromCollection(InCollection, true);
 		}
 
 		static const FName MaterialIdAttributeName = "MaterialID";

@@ -249,7 +249,7 @@ void FCollectionToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		{
 			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 
-			InTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), true);
+			InTransformSelection.InitializeFromCollection(InCollection, true);
 		}
 
 		if (InTransformSelection.AnySelected())
@@ -972,7 +972,7 @@ void FApplyMeshProcessorToGeometryCollectionDataflowNode::Evaluate(UE::Dataflow:
 			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
 
 			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+			NewTransformSelection.InitializeFromCollection(InCollection, false);
 			NewTransformSelection.SetFromArray(SelectionArr);
 
 			InTransformSelection = NewTransformSelection;
@@ -1088,7 +1088,7 @@ void FAppendMeshesToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 			}
 			if (bModifiedCollection)
 			{
-				NewSelection.Initialize(GeomCollection->Transform.Num(), false);
+				NewSelection.InitializeFromCollection(*GeomCollection, false);
 				for (int32 Idx = FirstNewTransformIndex; Idx < NewSelection.Num(); ++Idx)
 				{
 					NewSelection.SetSelected(Idx);
@@ -1126,7 +1126,7 @@ void FCollectionSelectionToMeshesDataflowNode::Evaluate(UE::Dataflow::FContext& 
 		{
 			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 
-			InTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), true);
+			InTransformSelection.InitializeFromCollection(InCollection, true);
 		}
 
 		if (InTransformSelection.AnySelected())
