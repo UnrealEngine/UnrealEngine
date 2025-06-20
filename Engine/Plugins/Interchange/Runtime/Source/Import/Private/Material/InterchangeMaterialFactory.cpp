@@ -1008,6 +1008,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 							if(ParentPath == PreviousParentPath)
 							{
 								SetupReimportedMaterialInstance(*MaterialInstance, *Arguments.NodeContainer, *MaterialInstanceFactoryNode, *PreviousNode);
+								MaterialInstance->UpdateStaticPermutation();
 								bApplyPipelineProperties = false;
 							}
 						}
