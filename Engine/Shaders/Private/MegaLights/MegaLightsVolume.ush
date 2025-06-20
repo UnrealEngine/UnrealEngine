@@ -16,16 +16,15 @@ uint3 GetSampleVoxelCoordJitter(uint3 DownsampledVolumeCoord)
 
 	if (VolumeDownsampleFactorMultShift > 0)
 	{
-// 		uint3 CellIndex = DownsampledVolumeCoord % 2;
-// 		uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
-// 		LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
-// 
-// 		// #ml_todo: investigate whether this produces a good pattern
-// 		// 4-rooks sampling pattern
-// 		uint3 Jitter;
-// 		Jitter.x = LinearIndex & 0x04 ? 0 : 1;
-// 		Jitter.y = LinearIndex & 0x02 ? 1 : 0;
-// 		Jitter.z = LinearIndex & 0x01 ? 0 : 1;
+ 		uint3 CellIndex = DownsampledVolumeCoord % 2;
+ 		uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
+ 		LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
+ 
+ 		// #ml_todo: investigate whether this produces a good pattern
+ 		// 4-rooks sampling pattern
+ 		Jitter.x = LinearIndex & 0x04 ? 0 : 1;
+ 		Jitter.y = LinearIndex & 0x02 ? 1 : 0;
+ 		Jitter.z = LinearIndex & 0x01 ? 0 : 1;
 	}
 
 	return Jitter;

@@ -53,12 +53,16 @@ void SampleLight(
 
 	bool bWasVisibleInLastFrame = true;
 
-	#if GUIDE_BY_HISTORY
+#if GUIDE_BY_HISTORY
 	if (SampleWeight > VolumeMinSampleWeight && PrevForwardLightIndex >= 0)
 	{
 		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
 	}
-	#endif
+	else
+	{
+		bWasVisibleInLastFrame = false;
+	}
+#endif
 				
 	if (DebugContext.bIsActive)
 	{
@@ -193,28 +197,45 @@ void VolumeGenerateLightSamplesCS(
 #endif
 
 			bool bHasValidHistory = true;
-			uint3 PrevDownsampledVolumeCoord = DownsampledVolumeCoord;
+			uint3 PrevVolumeCoord = VolumeCoord;
 
 #define REPROJECT_HISTORY_FOR_GUIDING (!TRANSLUCENCY_LIGHTING_VOLUME)
 #if GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
-				{
-					bHasValidHistory = false;
-					float3 HistoryUV = ComputeHistoryVolumeUVFromTranslatedPos(TranslatedWorldPosition, UnjitteredPrevTranslatedWorldToClip);
+			{
+				float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+				NDCPosition.xy /= NDCPosition.w;
 
-					bool bHistoryWasOnScreen = all(HistoryUV >= 0.0f) && all(HistoryUV < float3(View.VolumetricFogPrevUVMaxForTemporalBlend, 1.0f));
-
-					HistoryUV = clamp(HistoryUV, 0.0f, float3(View.VolumetricFogPrevUVMaxForTemporalBlend, 1.0f));
-
-					uint3 HistoryDownsampledVolumeCoord = floor(HistoryUV * DownsampledVolumeViewSize - 0.5f);
-
-					if (bHistoryWasOnScreen)
-					{
-						bHasValidHistory = true;
-					}
-
-					PrevDownsampledVolumeCoord = HistoryDownsampledVolumeCoord;
-				}
+				float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeNormalizedZSliceFromDepth(NDCPosition.w));
+				bHasValidHistory = all(HistoryUV >= 0.0f) && all(HistoryUV <= 1.0f);
+				PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize + 0.5f);
+			}
 #endif // GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
+
+			uint3 PrevVisibilityTileCoord = 0;
+#if GUIDE_BY_HISTORY
+			// #ml_todo: disabled as due to a low number of samples results are worse than simple filtering
+			// Bilinear filtering approximation using stochastic offset
+			/*{
+				uint3 Rand32Bits = Rand4DPCG32(int4(DownsampledVolumeCoord, MegaLightsStateFrameIndex)).xyz;
+				float3 RandomVec3 = (float3(Rand32Bits) / float(uint(0xffffffff)));
+				PrevVolumeCoord += (RandomVec3 - 0.5f) * VolumeVisibleLightHashTileSize;
+			}*/
+
+			PrevVisibilityTileCoord = clamp(PrevVolumeCoord / VolumeVisibleLightHashTileSize, 0u, HistoryVolumeVisibleLightHashViewSizeInTiles - 1);
+			const uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x);
+#endif
+
+			uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
+			for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
+			{
+				VisibleLightHash[IndexInHash] = 0xFFFFFFFF;
+
+				#if GUIDE_BY_HISTORY
+				{
+					VisibleLightHash[IndexInHash] = VolumeVisibleLightHashHistory[HistoryBufferBase + IndexInHash];
+				}
+				#endif
+			}
 
 			if (DebugContext.bIsActive)
 			{
@@ -226,9 +247,8 @@ void VolumeGenerateLightSamplesCS(
 				Print(DebugContext, TEXT("TWS               : "));
 				Print(DebugContext, TranslatedWorldPosition, FontValue);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("DebugLightId      : "));
-				Print(DebugContext, DebugLightId, FontValue);
-
+				Print(DebugContext, TEXT("PrevVisibilityTileCoord : "));
+				Print(DebugContext, PrevVisibilityTileCoord, FontValue, 4);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("NoiseCoord        : "));
 				Print(DebugContext, VolumeCoordToNoiseCoord(DownsampledVolumeCoord), FontValue);
@@ -242,27 +262,14 @@ void VolumeGenerateLightSamplesCS(
 				Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | History"), FontSilver);
 			}
 
-			uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
-			for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
-			{
-				VisibleLightHash[IndexInHash] = 0xFFFFFFFF;
-
-				#if GUIDE_BY_HISTORY
-				{
-					const uint3 PrevVisibilityTileCoord = clamp(PrevDownsampledVolumeCoord / VolumeVisibleLightHashTileSize, 0u, HistoryVolumeVisibleLightHashViewSizeInTiles - 1);
-					const uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x);
-					VisibleLightHash[IndexInHash] = VolumeVisibleLightHashHistory[HistoryBufferBase + IndexInHash];
-				}
-				#endif
-			}
-
 			uint3 CellIndex = DownsampledVolumeCoord % 2;
 			uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
 			LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
 
-			const float RandomScalar = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
-			FLightSampler LightSampler = InitLightSampler(RandomScalar);
-			FLightSampler HiddenLightSampler = InitLightSampler(1.0f - RandomScalar);
+			const float RandomScalar0 = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
+			const float RandomScalar1 = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord) + BlueNoise.Dimensions.xy / 2, MegaLightsStateFrameIndex);
+			FLightSampler LightSampler = InitLightSampler(RandomScalar0);
+			FLightSampler HiddenLightSampler = InitLightSampler(RandomScalar1);
 
 			const uint EyeIndex = 0;
 #if TRANSLUCENCY_LIGHTING_VOLUME
@@ -407,5 +414,10 @@ void VolumeGenerateLightSamplesCS(
 			}
 		}
 #endif
+
+		if (DebugContext.bIsActive)
+		{
+			AddTextBackground(DebugContext, FontBackground);
+		}
 	}
 }

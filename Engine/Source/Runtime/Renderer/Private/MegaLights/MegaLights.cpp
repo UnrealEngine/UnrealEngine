@@ -82,7 +82,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
 	TEXT("r.MegaLights.GuideByHistory"),
 	2,
 	TEXT("Whether to reduce sampling chance for lights which were hidden last frame. Reduces noise in areas where bright lights are shadowed.\n")
-	TEXT("0 - disabled\n")
+	TEXT("0 - disabled\n")	
 	TEXT("1 - more rays towards visible lights\n")
 	TEXT("2 - more rays towards visible parts of lights"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
@@ -97,7 +97,7 @@ static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryVisibleSampleFrac
 
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistoryFilter(
 	TEXT("r.MegaLights.GuideByHistory.Filter"),
-	1,
+	0,
 	TEXT("Whether to filter history by sharing visibility between nearby tiles."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -505,6 +505,7 @@ namespace MegaLights
 {
 	constexpr int32 TileSize = TILE_SIZE;
 	constexpr int32 VisibleLightHashSize = VISIBLE_LIGHT_HASH_SIZE;
+	constexpr int32 VisibleLightHashTileSize = VISIBLE_LIGHT_HASH_TILE_SIZE;
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
@@ -1428,6 +1429,7 @@ class FVolumeVisibleLightHashCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWVisibleLightHash)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, LightSamples)
 		SHADER_PARAMETER(FIntVector, VolumeVisibleLightHashTileSize)
@@ -1910,9 +1912,9 @@ static void InternalRenderMegaLights(
 		const bool bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && CVarMegaLightsSpatial.GetValueOnRenderThread() != 0;
 		const bool bTemporal = MegaLights::SupportsTemporalFilter(InputType) && CVarMegaLightsTemporal.GetValueOnRenderThread() != 0;
 
-		const FIntPoint VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
-		const FIntPoint VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::TileSize);
-		const FIntPoint VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::TileSize);
+		const FIntPoint VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::VisibleLightHashTileSize);
+		const FIntPoint VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::VisibleLightHashTileSize);
+		const FIntPoint VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::VisibleLightHashTileSize);
 		const uint32 VisibleLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightHashSize;
 
 		FVolumetricFogGlobalData VolumetricFogParamaters;
@@ -1929,16 +1931,16 @@ static void InternalRenderMegaLights(
 		const FIntVector VolumeSampleViewSize = VolumeDownsampledViewSize * NumSamplesPerVoxel3d;
 		const FIntVector VolumeSampleBufferSize = VolumeDownsampledBufferSize * NumSamplesPerVoxel3d;
 
-		const FIntVector VolumeVisibleLightHashTileSize = FIntVector(2, 2, 1);
+		const FIntVector VolumeVisibleLightHashTileSize = FIntVector(4, 4, 2);
 
 		const FIntVector VolumeVisibleLightHashSizeInTiles = FIntVector(
-			FMath::DivideAndRoundUp(VolumeDownsampledBufferSize.X, VolumeVisibleLightHashTileSize.X),
-			FMath::DivideAndRoundUp(VolumeDownsampledBufferSize.Y, VolumeVisibleLightHashTileSize.Y),
-			FMath::DivideAndRoundUp(VolumeDownsampledBufferSize.Z, VolumeVisibleLightHashTileSize.Z));
+			FMath::DivideAndRoundUp(VolumeBufferSize.X, VolumeVisibleLightHashTileSize.X),
+			FMath::DivideAndRoundUp(VolumeBufferSize.Y, VolumeVisibleLightHashTileSize.Y),
+			FMath::DivideAndRoundUp(VolumeBufferSize.Z, VolumeVisibleLightHashTileSize.Z));
 		const FIntVector VolumeVisibleLightHashViewSizeInTiles = FIntVector(
-			FMath::DivideAndRoundUp(VolumeDownsampledViewSize.X, VolumeVisibleLightHashTileSize.X),
-			FMath::DivideAndRoundUp(VolumeDownsampledViewSize.Y, VolumeVisibleLightHashTileSize.Y),
-			FMath::DivideAndRoundUp(VolumeDownsampledViewSize.Z, VolumeVisibleLightHashTileSize.Z));
+			FMath::DivideAndRoundUp(VolumeViewSize.X, VolumeVisibleLightHashTileSize.X),
+			FMath::DivideAndRoundUp(VolumeViewSize.Y, VolumeVisibleLightHashTileSize.Y),
+			FMath::DivideAndRoundUp(VolumeViewSize.Z, VolumeVisibleLightHashTileSize.Z));
 		const uint32 VolumeVisibleLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::VisibleLightHashSize;
 
 		const uint32 TranslucencyVolumeDownsampleFactor = MegaLightsTranslucencyVolume::GetDownsampleFactor();
@@ -1946,12 +1948,12 @@ static void InternalRenderMegaLights(
 		const FIntVector TranslucencyVolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(TranslucencyVolumeBufferSize, TranslucencyVolumeDownsampleFactor);
 		const FIntVector TranslucencyVolumeSampleBufferSize = TranslucencyVolumeDownsampledBufferSize * NumSamplesPerTranslucencyVoxel3d;
 
-		const FIntVector TranslucencyVolumeVisibleLightHashTileSize = FIntVector(1, 1, 1);
+		const FIntVector TranslucencyVolumeVisibleLightHashTileSize = FIntVector(2, 2, 2);
 
 		const FIntVector TranslucencyVolumeVisibleLightHashSizeInTiles = FIntVector(
-			FMath::DivideAndRoundUp(TranslucencyVolumeDownsampledBufferSize.X, TranslucencyVolumeVisibleLightHashTileSize.X),
-			FMath::DivideAndRoundUp(TranslucencyVolumeDownsampledBufferSize.Y, TranslucencyVolumeVisibleLightHashTileSize.Y),
-			FMath::DivideAndRoundUp(TranslucencyVolumeDownsampledBufferSize.Z, TranslucencyVolumeVisibleLightHashTileSize.Z));
+			FMath::DivideAndRoundUp(TranslucencyVolumeBufferSize.X, TranslucencyVolumeVisibleLightHashTileSize.X),
+			FMath::DivideAndRoundUp(TranslucencyVolumeBufferSize.Y, TranslucencyVolumeVisibleLightHashTileSize.Y),
+			FMath::DivideAndRoundUp(TranslucencyVolumeBufferSize.Z, TranslucencyVolumeVisibleLightHashTileSize.Z));
 		const uint32 TranslucencyVolumeVisibleLightHashBufferSize =
 			TranslucencyVolumeVisibleLightHashSizeInTiles.X *
 			TranslucencyVolumeVisibleLightHashSizeInTiles.Y *
@@ -2676,6 +2678,7 @@ static void InternalRenderMegaLights(
 			FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
 			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeVisibleLightHash);
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
 			PassParameters->LightSamples = VolumeLightSamples;
 			PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
 			PassParameters->VolumeVisibleLightHashViewSizeInTiles = VolumeVisibleLightHashViewSizeInTiles;
@@ -2702,6 +2705,7 @@ static void InternalRenderMegaLights(
 				FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
 				PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]);
 				PassParameters->MegaLightsParameters = MegaLightsParameters;
+				PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
 				PassParameters->LightSamples = TranslucencyVolumeLightSamples[CascadeIndex];
 				PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
 				PassParameters->VolumeVisibleLightHashViewSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;

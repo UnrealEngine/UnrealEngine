@@ -138,6 +138,7 @@ void VolumeShadeLightSamplesCS(
 		InterpolationWeights0.y = (2.0f - abs(SampleOffset100.x)) * (2.0f - abs(SampleOffset100.y)) * (2.0f - abs(SampleOffset100.z));
 		InterpolationWeights0.z = (2.0f - abs(SampleOffset010.x)) * (2.0f - abs(SampleOffset010.y)) * (2.0f - abs(SampleOffset010.z));
 		InterpolationWeights0.w = (2.0f - abs(SampleOffset110.x)) * (2.0f - abs(SampleOffset110.y)) * (2.0f - abs(SampleOffset110.z));
+
 		float4 InterpolationWeights1;
 		InterpolationWeights1.x = (2.0f - abs(SampleOffset001.x)) * (2.0f - abs(SampleOffset001.y)) * (2.0f - abs(SampleOffset001.z));
 		InterpolationWeights1.y = (2.0f - abs(SampleOffset101.x)) * (2.0f - abs(SampleOffset101.y)) * (2.0f - abs(SampleOffset101.z));
@@ -168,11 +169,11 @@ void VolumeShadeLightSamplesCS(
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("Offset #0: "));
-				Print(DebugContext, StochasticTrilinearOffset0, FontValue);
+				Print(DebugContext, TEXT("StOffset0: "));
+				Print(DebugContext, StochasticTrilinearOffset0, FontValue, 4, 1);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("Offset #1: "));
-				Print(DebugContext, StochasticTrilinearOffset1, FontValue);
+				Print(DebugContext, TEXT("StOffset1: "));
+				Print(DebugContext, StochasticTrilinearOffset1, FontValue, 4, 1);
 			}
 #endif
 
@@ -258,6 +259,7 @@ void VolumeShadeLightSamplesCS(
 			Newline(DebugContext);
 			Print(DebugContext, TEXT("Lighting: "));
 			Print(DebugContext, LightScattering, FontValue);
+			AddTextBackground(DebugContext, FontBackground);
 		}
 
 #if TRANSLUCENCY_LIGHTING_VOLUME

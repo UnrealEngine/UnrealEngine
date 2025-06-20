@@ -2,6 +2,7 @@
 
 #include "../Common.ush"
 #include "MegaLights.ush"
+#include "MegaLightsVolume.ush"
 
 RWStructuredBuffer<uint> RWVisibleLightHash;
 RWStructuredBuffer<uint> RWVisibleLightMaskHash;
@@ -13,6 +14,7 @@ Texture2D<uint> LightSampleRays;
 
 uint2 VisibleLightHashViewMinInTiles;
 uint2 VisibleLightHashViewSizeInTiles;
+uint2 SampleViewSize;
 
 /**
  * Prepare visible light list for light guiding in the next frame
@@ -31,12 +33,13 @@ void VisibleLightHashCS(
 		VisibleLightMaskHash[IndexInHash] = 0;
 	}
 
-	const uint2 VisibleLightHashTileSize = (uint(THREADGROUP_SIZE) >> DownsampleFactorMultShift) * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
+	const uint2 DownsampledTileSize = uint(VISIBLE_LIGHT_HASH_TILE_SIZE) >> DownsampleFactorMultShift;
+	const uint2 TileSize = DownsampledTileSize * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y);
 	const uint2 TileCoord = VisibleLightHashViewMinInTiles + GroupId.xy;
-	const uint2 TileSampleCoord = TileCoord * VisibleLightHashTileSize;
-	const uint2 TileSampleCoordMax = (TileCoord + 1) * VisibleLightHashTileSize;
-	const uint NumSamplesPerThreadX = DivideAndRoundUp(VisibleLightHashTileSize.x, THREADGROUP_SIZE);
-	const uint NumSamplesPerThreadY = DivideAndRoundUp(VisibleLightHashTileSize.y, THREADGROUP_SIZE);
+	const uint2 TileSampleCoord = TileCoord * TileSize;
+	const uint2 TileSampleCoordMax = min((TileCoord + 1) * TileSize, SampleViewSize);
+	const uint NumSamplesPerThreadX = DivideAndRoundUp(TileSize.x, THREADGROUP_SIZE);
+	const uint NumSamplesPerThreadY = DivideAndRoundUp(TileSize.y, THREADGROUP_SIZE);
 
 	for (uint SampleOffsetY = 0; SampleOffsetY < NumSamplesPerThreadY; ++SampleOffsetY)
 	{
@@ -104,6 +107,7 @@ Texture3D<uint> LightSamples;
 
 uint3 VolumeVisibleLightHashTileSize;
 uint3 VolumeVisibleLightHashViewSizeInTiles;
+uint3 VolumeSampleViewSize;
 
 /**
  * Prepare visible light list for light guiding in the next frame
@@ -120,14 +124,30 @@ void VolumeVisibleLightHashCS(
 		VisibleLightHash[IndexInHash] = 0;
 	}
 
-	const uint3 NumSamplesPerTile = VolumeVisibleLightHashTileSize * uint3(NUM_SAMPLES_PER_VOXEL_3D_X, NUM_SAMPLES_PER_VOXEL_3D_Y, NUM_SAMPLES_PER_VOXEL_3D_Z);
+	const uint3 NumSamplesPerTile = (VolumeVisibleLightHashTileSize * uint3(NUM_SAMPLES_PER_VOXEL_3D_X, NUM_SAMPLES_PER_VOXEL_3D_Y, NUM_SAMPLES_PER_VOXEL_3D_Z)) >> VolumeDownsampleFactorMultShift;
 
 	const uint3 TileCoord = DispatchThreadId.xyz;
 	const uint3 TileSampleCoord = TileCoord * NumSamplesPerTile;
-	const uint3 TileSampleCoordMax = (TileCoord + 1) * NumSamplesPerTile;
+	const uint3 TileSampleCoordMax = min((TileCoord + 1) * NumSamplesPerTile, VolumeSampleViewSize);
 	const uint NumSamplesPerThreadX = NumSamplesPerTile.x;
 	const uint NumSamplesPerThreadY = NumSamplesPerTile.y;
 	const uint NumSamplesPerThreadZ = NumSamplesPerTile.z;
+
+#if DEBUG_MODE
+	FShaderPrintContext DebugContext = InitVolumeDebugContext(0, /*bDownsampled*/ false, float2(0.05, 0.5));
+
+	int3 DebugVoxelCoord = int3(GetDebugScreenCoord() / MegaLightsVolumePixelSize, VolumeDebugSliceIndex);
+	DebugContext.bIsActive = false;//all(TileCoord == DebugVoxelCoord / VolumeVisibleLightHashTileSize);
+
+	Print(DebugContext, TEXT("VolumeVisibleLightHash"), FontTitle);
+	Newline(DebugContext);
+	Print(DebugContext, TEXT("TileCoord: "));
+	Print(DebugContext, TileCoord, FontValue, 4, 1);
+	Newline(DebugContext);
+	Print(DebugContext, TEXT("NumSamplesPerTile: "));
+	Print(DebugContext, NumSamplesPerTile, FontValue, 4, 1);
+	Newline(DebugContext);
+#endif
 
 	for (uint SampleOffsetZ = 0; SampleOffsetZ < NumSamplesPerThreadZ; ++SampleOffsetZ)
 	{
@@ -156,10 +176,23 @@ void VolumeVisibleLightHashCS(
 							VisibleLightHash[DWORDIndex] |= BitMask;
 						}
 					}
+
+#if DEBUG_MODE
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("SampleCoord: "));
+					Print(DebugContext, SampleCoord, FontValue, 4, 1);
+					Print(DebugContext, TEXT("LightSample: "));
+					Print(DebugContext, LightSample.LocalLightIndex, FontValue, 4, 1);
+					Print(DebugContext, LightSample.bVisible ? 1u : 0u, FontValue, 4, 1);
+#endif
 				}
 			}
 		}
 	}
+
+#if DEBUG_MODE
+	AddTextBackground(DebugContext, FontBackground);
+#endif
 
 	const uint HashBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((TileCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + TileCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + TileCoord.x);
 

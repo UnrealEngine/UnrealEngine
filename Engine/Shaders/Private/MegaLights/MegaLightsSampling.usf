@@ -206,14 +206,18 @@ void SampleLight(
 					
 	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
 
-	bool bWasVisibleInLastFrame = false;
+	bool bWasVisibleInLastFrame = true;
 
-	#if GUIDE_BY_HISTORY
+#if GUIDE_BY_HISTORY
 	if (LightTargetPDF.Weight > MinSampleWeight && PrevForwardLightIndex >= 0)
 	{
 		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
 	}
-	#endif
+	else
+	{
+		bWasVisibleInLastFrame = false;
+	}
+#endif
 
 	if (DebugContext.bIsActive)
 	{
@@ -399,6 +403,15 @@ void GenerateLightSamplesCS(
 					Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | LFAtlas   | IESAtlas  | History"), FontSilver);
 				}
 
+#if GUIDE_BY_HISTORY
+				// Bilinear filtering approximation using stochastic offset
+				const float2 RandomVec2 = BlueNoiseVec2(DownsampledScreenCoord, MegaLightsStateFrameIndex);
+				PrevScreenCoord += (RandomVec2 - 0.5f) * VISIBLE_LIGHT_HASH_TILE_SIZE;
+
+				uint2 PrevScreenTileCoord = clamp(PrevScreenCoord / VISIBLE_LIGHT_HASH_TILE_SIZE, HistoryVisibleLightHashViewMinInTiles, HistoryVisibleLightHashViewMinInTiles + HistoryVisibleLightHashViewSizeInTiles - 1);
+				uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * (PrevScreenTileCoord.y * HistoryVisibleLightHashViewSizeInTiles.x + PrevScreenTileCoord.x);
+#endif
+
 				uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
 				uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
 				for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
@@ -408,17 +421,16 @@ void GenerateLightSamplesCS(
 
 					#if GUIDE_BY_HISTORY
 					{
-						const uint2 PrevScreenTileCoord = clamp(PrevScreenCoord / TILE_SIZE, HistoryVisibleLightHashViewMinInTiles, HistoryVisibleLightHashViewMinInTiles + HistoryVisibleLightHashViewSizeInTiles - 1);
-						const uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * (PrevScreenTileCoord.y * HistoryVisibleLightHashViewSizeInTiles.x + PrevScreenTileCoord.x);
 						VisibleLightHash[IndexInHash] = VisibleLightHashHistory[HistoryBufferBase + IndexInHash];
 						VisibleLightMaskHash[IndexInHash] = VisibleLightMaskHashHistory[HistoryBufferBase + IndexInHash];
 					}
 					#endif
 				}
 
-				const float RandomScalar = BlueNoiseScalar(DownsampledScreenCoord, MegaLightsStateFrameIndex);
-				FLightSampler LightSampler = InitLightSampler(RandomScalar);
-				FLightSampler HiddenLightSampler = InitLightSampler(1.0f - RandomScalar);
+				const float RandomScalar0 = BlueNoiseScalar(DownsampledScreenCoord, MegaLightsStateFrameIndex);
+				const float RandomScalar1 = BlueNoiseScalar(DownsampledScreenCoord + BlueNoise.Dimensions.xy / 2, MegaLightsStateFrameIndex);
+				FLightSampler LightSampler = InitLightSampler(RandomScalar0);
+				FLightSampler HiddenLightSampler = InitLightSampler(RandomScalar1);
 
 				const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 				const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);

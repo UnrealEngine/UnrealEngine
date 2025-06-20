@@ -22,9 +22,10 @@
 #define TILE_MODE_MAX									13
 
 // Keep in sync with MegaLights.cpp
-#define TILE_SIZE					8
+#define TILE_SIZE						8
+#define VISIBLE_LIGHT_HASH_TILE_SIZE	8
 
 // Limited by PackLightSample and PackCandidateLightSample
-#define MAX_LOCAL_LIGHT_NUM			65536
-#define MAX_LOCAL_LIGHT_INDEX		(MAX_LOCAL_LIGHT_NUM - 1)
-#define VISIBLE_LIGHT_HASH_SIZE		4 // 4 uints
+#define MAX_LOCAL_LIGHT_NUM				65536
+#define MAX_LOCAL_LIGHT_INDEX			(MAX_LOCAL_LIGHT_NUM - 1)
+#define VISIBLE_LIGHT_HASH_SIZE			4 // 4 uints
