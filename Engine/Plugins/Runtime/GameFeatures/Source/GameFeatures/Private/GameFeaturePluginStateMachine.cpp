@@ -1691,6 +1691,12 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 		OnUpdateProgress(0.0f);
 
+		if (Result.HasError())
+		{
+			UpdateStateMachineImmediate();
+			return;
+		}
+
 		InstallIoStoreOnDemandContent();
 	}
 
