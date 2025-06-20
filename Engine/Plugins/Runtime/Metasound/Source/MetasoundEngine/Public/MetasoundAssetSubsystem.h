@@ -84,7 +84,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE_API bool IsInitialAssetScanComplete() const;
 
+		UE_DEPRECATED(5.7, "DenyList Cache no longer supported (auto-update is now required when cooking and not supported at runtime")
 		UE_API void RebuildDenyListCache(const UAssetManager& InAssetManager);
+
 		UE_API void RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
 
 #if WITH_EDITOR
@@ -111,7 +113,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API virtual FMetaSoundAssetKey AddOrUpdateFromObject(const UObject& InObject) override;
 		UE_API virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, Frontend::IMetaSoundAssetManager::FOnUpdatedAssetLoaded&& OnUpdatedAssetLoaded) override;
 		UE_API virtual void AddOrUpdateFromAssetData(const FAssetData& InAssetData) override;
-		UE_API virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const override;
+
 		UE_API virtual bool ContainsKey(const FMetaSoundAssetKey& InKey) const override;
 		UE_API virtual bool ContainsKey(const Frontend::FNodeRegistryKey& InRegistryKey) const override;
 		UE_API virtual FMetasoundAssetBase* FindAsset(const FMetaSoundAssetKey& InKey) const override;
@@ -156,6 +158,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
 
 		Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const;
+
 	private:
 		FMetaSoundAssetKey AddOrUpdateFromObjectInternal(const UObject& InObject);
 
@@ -188,9 +191,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FStreamableManager StreamableManager;
 		int32 AsyncLoadIDCounter = 0;
-
-		int32 AutoUpdateDenyListChangeID = INDEX_NONE;
-		TSet<FName> AutoUpdateDenyListCache;
 
 		FAssetClassInfoMap ClassInfoMap;
 
@@ -249,68 +249,6 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void Initialize(FSubsystemCollectionBase& InCollection) override;
 
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual void RemoveAsset(const UObject& InObject);
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual void RemoveAsset(const FAssetData& InAssetData);
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual void RenameAsset(const FAssetData& InAssetData, bool bInReregisterWithFrontend = true);
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual void AddAssetReferences(FMetasoundAssetBase& InAssetBase);
-#endif
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() 'AddOrLoadAndUpdateFromObjectAsync' call")
-	UE_API Metasound::Frontend::FNodeRegistryKey AddOrUpdateAsset(const FAssetData& InAssetData);
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() 'AddOrUpdateFromObject' call")
-	UE_API virtual Metasound::Frontend::FNodeRegistryKey AddOrUpdateAsset(const UObject& InObject);
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual bool ContainsKey(const Metasound::Frontend::FNodeRegistryKey& InRegistryKey) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual const FSoftObjectPath* FindObjectPathFromKey(const Metasound::Frontend::FNodeRegistryKey& RegistryKey) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual FMetasoundAssetBase* GetAsAsset(UObject& InObject) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual const FMetasoundAssetBase* GetAsAsset(const UObject& InObject) const;
-
-	UE_DEPRECATED(5.5, "Implementation of MetaSound asset management has been moved to raw c++ implementation for more reliable, monolithic "
-		"lifetime management. This subsystem continues to exist only for Blueprint-related asset functionality. "
-		"Use IMetaSoundAssetManager::GetChecked() instead")
-	static UE_API UMetaSoundAssetSubsystem& GetChecked();
-
-#if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual FMetasoundAssetBase* TryLoadAssetFromKey(const Metasound::Frontend::FNodeRegistryKey& RegistryKey) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	UE_API virtual bool TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase) { }
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) { }
-
 #if WITH_EDITOR
 	// Returns asset class info for the given MetaSound asset. Will attempt to get
 	// info without loading the asset if its tag data is up-to-date, or if set to force load, will load
@@ -357,25 +295,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Registration")
 	UE_API void UnregisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
 
-protected:
-	UE_DEPRECATED(5.5, "Moved to private implementation")
-	void PostEngineInit() { }
-
-	UE_DEPRECATED(5.5, "Moved to private implementation")
-	void PostInitAssetScan() { }
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	void RebuildDenyListCache(const UAssetManager& InAssetManager) { }
-
-	UE_DEPRECATED(5.5, "Use FMetaSoundDocumentBuilder::SetDisplayName instead (call now only available with editor compiled)")
-	void ResetAssetClassDisplayName(const FAssetData& InAssetData) { }
-
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
-	void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) { }
-
 private:
-	UE_API void PostEngineInitInternal();
-	UE_API void PostInitAssetScanInternal();
+	void PostEngineInitInternal();
+	void PostInitAssetScanInternal();
 };
 
 #undef UE_API

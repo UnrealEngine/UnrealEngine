@@ -183,9 +183,12 @@ public:
 	  */
 	UPROPERTY(EditAnywhere, config, Category = Registration, meta = (RelativePath, LongPackageName))
 	TArray<FDirectoryPath> DirectoriesToRegister;
-		
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "DenyList no longer supported (auto-update automatically executed during cook and not supported at runtime")
 	UPROPERTY(Transient)
 	int32 DenyListCacheChangeID = 0;
+#endif // WITH_EDITORONLY_DATA
 
 private:
 #if WITH_EDITORONLY_DATA

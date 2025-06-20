@@ -137,28 +137,9 @@ public:
 
 	UE_API UMetasoundEditorGraphMember* FindMember() const;
 
-	UE_DEPRECATED(5.5, "Due to serialization optimization, literals now inherit from LiteralMetadata and are no longer parented under members. "
-		"Use 'GetDefaultsPropertyName' instead to get transient paged defaults property name")
-	static FName GetDefaultPropertyName()
-	{
-		return "Default";
-	}
-
 	static FName GetDefaultsPropertyName()
 	{
 		return "Defaults";
-	}
-
-	UE_DEPRECATED(5.5, "Due to serialization optimization, literals now inherit from LiteralMetadata and are no longer parented under members. Use FindMember instead")
-	const UMetasoundEditorGraphMember* GetParentMember() const
-	{
-		return Cast<UMetasoundEditorGraphMember>(GetOuter());
-	}
-
-	UE_DEPRECATED(5.5, "Due to serialization optimization, literals now inherit from LiteralMetadata and are no longer parented under members. Use FindMember instead")
-	UMetasoundEditorGraphMember* GetParentMember()
-	{
-		return Cast<UMetasoundEditorGraphMember>(GetOuter());
 	}
 
 protected:
@@ -264,9 +245,6 @@ public:
 	UE_API void InitializeLiteral();
 
 protected:
-	UE_DEPRECATED(5.5, "No longer supported in favor of internal Editor::FGraphBuilder API which is actively being transitioned to using Document Builder API")
-	virtual UMetasoundEditorGraphNode* AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode) PURE_VIRTUAL(UMetasoundEditorGraphMember::AddNode, return nullptr;);
-
 	/** Default literal value of member */
 	UPROPERTY()
 	TObjectPtr<UMetasoundEditorGraphMemberDefaultLiteral> Literal;
@@ -286,9 +264,6 @@ class UMetasoundEditorGraphVertex : public UMetasoundEditorGraphMember
 	GENERATED_BODY()
 
 protected:
-	UE_DEPRECATED(5.5, "EditorGraph vertices no longer generates node handles (use Builder API instead)")
-	virtual Metasound::Frontend::FNodeHandle AddNodeHandle(const FName& InNodeName, const Metasound::Editor::FCreateNodeVertexParams& InParams) PURE_VIRTUAL(UMetasoundEditorGraphVertex::AddNodeHandle, return Metasound::Frontend::INodeController::GetInvalidHandle(); )
-
 	UE_API const FMetasoundFrontendNode* GetFrontendNode() const;
 
 	/** If the vertex's name contains an interface namespace, return true and set OutInterface to that interface if provided. */
@@ -399,12 +374,6 @@ public:
 	UE_API virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
 protected:
-	UE_DEPRECATED(5.5, "No longer supported in favor of internal Editor::FGraphBuilder API which is actively being transitioned to using Document Builder API")
-	UE_API virtual UMetasoundEditorGraphNode* AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode) override;
-
-	UE_DEPRECATED(5.5, "EditorGraph vertices no longer generates node handles (use Builder API instead)")
-	UE_API virtual Metasound::Frontend::FNodeHandle AddNodeHandle(const FName& InNodeName, const Metasound::Editor::FCreateNodeVertexParams& InParams) override;
-
 	UE_API virtual bool RenameFrontendMemberInternal(FMetaSoundFrontendDocumentBuilder& Builder, FName OldName, FName InNewName) const override;
 
 	virtual EMetasoundFrontendClassType GetClassType() const override { return EMetasoundFrontendClassType::Input; }
@@ -434,12 +403,6 @@ public:
 	UE_API virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
 protected:
-	UE_DEPRECATED(5.5, "No longer supported in favor of internal Editor::FGraphBuilder API which is actively being transitioned to using Document Builder API")
-	UE_API virtual UMetasoundEditorGraphNode* AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode) override;
-
-	UE_DEPRECATED(5.5, "No longer supported in favor of internal Editor::FGraphBuilder API which is actively being transitioned to using Document Builder API")
-	UE_API virtual Metasound::Frontend::FNodeHandle AddNodeHandle(const FName& InNodeName, const Metasound::Editor::FCreateNodeVertexParams& InParams) override;
-
 	UE_API virtual bool RenameFrontendMemberInternal(FMetaSoundFrontendDocumentBuilder& Builder, FName OldName, FName InNewName) const override;
 
 	virtual EMetasoundFrontendClassType GetClassType() const override { return EMetasoundFrontendClassType::Output; }
@@ -488,8 +451,9 @@ public:
 	/**Returns Breadcrumb data of this Variable*/
 	const FMetasoundEditorGraphVariableBreadcrumb& GetBreadcrumb() const { return Breadcrumb; };
 
-	UE_DEPRECATED(5.6, "")
+	UE_DEPRECATED(5.6, "Use MetasoundFrontendDocumentBuilder to edit variables")
 	UE_API Metasound::Frontend::FVariableHandle GetVariableHandle();
+
 	UE_API Metasound::Frontend::FConstVariableHandle GetConstVariableHandle() const;
 
 	UE_API virtual bool CanRename() const override;
@@ -498,10 +462,6 @@ protected:
 
 	UPROPERTY()
 	FMetasoundEditorGraphVariableBreadcrumb Breadcrumb;
-
-protected:
-	UE_DEPRECATED(5.5, "No longer supported in favor of internal Editor::FGraphBuilder API which is actively being transitioned to using Document Builder API")
-	UE_API virtual UMetasoundEditorGraphNode* AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode) override;
 
 private:
 	struct FVariableEditorNodes

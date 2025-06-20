@@ -36,9 +36,4 @@ namespace Metasound::Frontend
 		check(!DocumentInterfacePrivate::Instance.IsValid());
 		DocumentInterfacePrivate::Instance = MoveTemp(InInstance);
 	}
-
-	IMetaSoundDocumentBuilderRegistry& IMetaSoundDocumentBuilderRegistry::GetChecked()
-	{
-		return static_cast<IMetaSoundDocumentBuilderRegistry&>(IDocumentBuilderRegistry::GetChecked());
-	}
 } // namespace Metasound::Frontend

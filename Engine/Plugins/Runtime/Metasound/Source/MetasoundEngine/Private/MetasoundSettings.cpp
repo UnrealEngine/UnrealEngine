@@ -521,8 +521,6 @@ void UMetaSoundSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 		OnPageSettingsUpdated.Broadcast();
 	}
 	UpdateCachedPageOrder();
-
-	DenyListCacheChangeID++;
 }
 
 const FMetaSoundPageSettings* UMetaSoundSettings::GetTargetPageSettingsFromOverride(const FName InTargetPage) const

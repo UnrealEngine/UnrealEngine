@@ -1232,7 +1232,7 @@ namespace Metasound
 
 			const FMetasoundFrontendClassMetadata& NodeClassMetadata = GetClassMetadata();
 			const IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
-			if (AssetManager.IsAssetClass(NodeClassMetadata) && (!AssetManager.CanAutoUpdate(NodeClassMetadata.GetClassName())))
+			if (AssetManager.IsAssetClass(NodeClassMetadata))
 			{
 				return false;
 			}

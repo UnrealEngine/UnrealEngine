@@ -603,11 +603,6 @@ void UMetasoundEditorGraphMemberDefaultFloat::ClampDefaults()
 	}
 }
 
-float UMetasoundEditorGraphMemberDefaultFloat::GetDefault()
-{
-	return GetDefaultAs<float>();
-}
-
 EMetasoundFrontendLiteralType UMetasoundEditorGraphMemberDefaultFloat::GetLiteralType() const
 {
 	return EMetasoundFrontendLiteralType::Float;

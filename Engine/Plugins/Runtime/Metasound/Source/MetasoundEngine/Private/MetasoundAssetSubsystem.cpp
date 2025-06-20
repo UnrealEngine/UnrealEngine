@@ -345,17 +345,6 @@ namespace Metasound::Engine
 		}
 	}
 
-	bool FMetaSoundAssetManager::CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const
-	{
-		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
-		if (!Settings->bAutoUpdateEnabled)
-		{
-			return false;
-		}
-
-		return !AutoUpdateDenyListCache.Contains(InClassName.GetFullName());
-	}
-
 	bool FMetaSoundAssetManager::ContainsKey(const FMetaSoundAssetKey& InKey) const
 	{
 		FScopeLock Lock(&TagDataMapCriticalSection);
@@ -909,37 +898,6 @@ namespace Metasound::Engine
 
 	void FMetaSoundAssetManager::RebuildDenyListCache(const UAssetManager& InAssetManager)
 	{
-		using namespace Frontend;
-
-		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
-		if (Settings->DenyListCacheChangeID == AutoUpdateDenyListChangeID)
-		{
-			return;
-		}
-
-		AutoUpdateDenyListCache.Reset();
-
-		for (const FMetasoundFrontendClassName& ClassName : Settings->AutoUpdateDenylist)
-		{
-			AutoUpdateDenyListCache.Add(ClassName.GetFullName());
-		}
-
-		check(UAssetManager::IsInitialized());
-		UAssetManager& AssetManager = UAssetManager::Get();
-		for (const FDefaultMetaSoundAssetAutoUpdateSettings& UpdateSettings : Settings->AutoUpdateAssetDenylist)
-		{
-			FAssetData AssetData;
-			if (AssetManager.GetAssetDataForPath(UpdateSettings.MetaSound, AssetData))
-			{
-				const FMetaSoundAssetClassInfo ClassInfo(AssetData);
-				if (ClassInfo.bIsValid)
-				{
-					AutoUpdateDenyListCache.Add(ClassInfo.ClassName.GetFullName());
-				}
-			}
-		}
-
-		AutoUpdateDenyListChangeID = Settings->DenyListCacheChangeID;
 	}
 
 	void FMetaSoundAssetManager::RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& InDirectories)
@@ -1444,7 +1402,6 @@ void UMetaSoundAssetSubsystem::PostEngineInitInternal()
 	check(UAssetManager::IsInitialized());
 	UAssetManager& AssetManager = UAssetManager::Get();
 	AssetManager.CallOrRegister_OnCompletedInitialScan(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UMetaSoundAssetSubsystem::PostInitAssetScanInternal));
-	FMetaSoundAssetManager::GetChecked().RebuildDenyListCache(AssetManager);
 }
 
 void UMetaSoundAssetSubsystem::PostInitAssetScanInternal()
@@ -1454,57 +1411,28 @@ void UMetaSoundAssetSubsystem::PostInitAssetScanInternal()
 
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundAssetSubsystem::PostInitAssetScanInternal);
 
-	const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
-	if (ensureAlways(Settings))
+	if (!IsRunningCookCommandlet())
 	{
-		FMetaSoundAssetManager& Manager = FMetaSoundAssetManager::GetChecked();
-		FMetaSoundAssetRegistrationOptions RegOptions = Manager.GetRegistrationOptions();
-		Manager.SearchAndIterateDirectoryAssets(Settings->DirectoriesToRegister, [&Manager, &RegOptions](const FAssetData& AssetData)
+		const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>();
+		if (ensureAlways(Settings))
 		{
-			using namespace Metasound;
-
-			Manager.AddOrLoadAndUpdateFromObjectAsync(AssetData, [RegOptions](FMetaSoundAssetKey, UObject& AssetObject)
+			FMetaSoundAssetManager& Manager = FMetaSoundAssetManager::GetChecked();
+			FMetaSoundAssetRegistrationOptions RegOptions = Manager.GetRegistrationOptions();
+			Manager.SearchAndIterateDirectoryAssets(Settings->DirectoriesToRegister, [&Manager, &RegOptions](const FAssetData& AssetData)
 			{
-				FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&AssetObject);
-				check(MetaSoundAsset);
-				MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+				using namespace Metasound;
+
+				Manager.AddOrLoadAndUpdateFromObjectAsync(AssetData, [RegOptions](FMetaSoundAssetKey, UObject& AssetObject)
+				{
+					FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&AssetObject);
+					check(MetaSoundAsset);
+					MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+				});
 			});
-		});
-		AssetSubsystemPrivate::InitialAssetScanComplete.store(true);
+		}
 	}
-}
 
-#if WITH_EDITORONLY_DATA
-void UMetaSoundAssetSubsystem::AddAssetReferences(FMetasoundAssetBase& InAssetBase)
-{
-	using namespace Metasound::Frontend;
-	IMetaSoundAssetManager::GetChecked().AddAssetReferences(InAssetBase);
-}
-#endif // WITH_EDITORONLY_DATA
-
-Metasound::Frontend::FNodeRegistryKey UMetaSoundAssetSubsystem::AddOrUpdateAsset(const UObject& InObject)
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().AddOrUpdateFromObject(InObject);
-}
-
-Metasound::Frontend::FNodeRegistryKey UMetaSoundAssetSubsystem::AddOrUpdateAsset(const FAssetData& InAssetData)
-{
-	using namespace Metasound::Frontend;
-	IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetData(InAssetData);
-	return { };
-}
-
-bool UMetaSoundAssetSubsystem::CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().CanAutoUpdate(InClassName);
-}
-
-bool UMetaSoundAssetSubsystem::ContainsKey(const Metasound::Frontend::FNodeRegistryKey& InRegistryKey) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().ContainsKey(FMetaSoundAssetKey(InRegistryKey));
+	AssetSubsystemPrivate::InitialAssetScanComplete.store(true);
 }
 
 #if WITH_EDITOR
@@ -1618,85 +1546,6 @@ bool UMetaSoundAssetSubsystem::FindReferencingAssetClassInfo(TScriptInterface<IM
 	return bSuccess;
 }
 #endif // WITH_EDITOR
-
-FMetasoundAssetBase* UMetaSoundAssetSubsystem::GetAsAsset(UObject& InObject) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().GetAsAsset(InObject);
-}
-
-const FMetasoundAssetBase* UMetaSoundAssetSubsystem::GetAsAsset(const UObject& InObject) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().GetAsAsset(InObject);
-}
-
-#if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSet<UMetaSoundAssetSubsystem::FAssetInfo> UMetaSoundAssetSubsystem::GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const
-{
-	using namespace Metasound::Frontend;
-	return { };
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITOR
-
-FMetasoundAssetBase* UMetaSoundAssetSubsystem::TryLoadAssetFromKey(const Metasound::Frontend::FNodeRegistryKey& RegistryKey) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().TryLoadAssetFromKey(RegistryKey);
-}
-
-bool UMetaSoundAssetSubsystem::TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().TryLoadReferencedAssets(InAssetBase, OutReferencedAssets);
-}
-
-const FSoftObjectPath* UMetaSoundAssetSubsystem::FindObjectPathFromKey(const Metasound::Frontend::FNodeRegistryKey& InRegistryKey) const
-{
-	using namespace Metasound::Frontend;
-	static FSoftObjectPath TempPath;
-	TempPath.Reset();
-	const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(InRegistryKey);
-	if (Path.IsValid())
-	{
-		TempPath = FSoftObjectPath(Path);
-	}
-	return &TempPath;
-}
-
-FMetasoundAssetBase* UMetaSoundAssetSubsystem::TryLoadAsset(const FSoftObjectPath& InObjectPath) const
-{
-	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().TryLoadAsset(InObjectPath);
-}
-
-void UMetaSoundAssetSubsystem::RemoveAsset(const UObject& InObject)
-{
-	using namespace Metasound::Frontend;
-	IMetaSoundAssetManager::GetChecked().RemoveAsset(InObject);
-}
-
-void UMetaSoundAssetSubsystem::RemoveAsset(const FAssetData& InAssetData)
-{
-	using namespace Metasound::Frontend;
-	IMetaSoundAssetManager::GetChecked().RemoveAsset(InAssetData);
-}
-
-void UMetaSoundAssetSubsystem::RenameAsset(const FAssetData& InAssetData, bool /* bInReregisterWithFrontend */)
-{
-	using namespace Metasound::Frontend;
-	IMetaSoundAssetManager::GetChecked().RenameAsset(InAssetData, { });
-}
-
-UMetaSoundAssetSubsystem& UMetaSoundAssetSubsystem::GetChecked()
-{
-	check(GEngine);
-	UMetaSoundAssetSubsystem* Subsystem = GEngine->GetEngineSubsystem<UMetaSoundAssetSubsystem>();
-	check(Subsystem);
-	return *Subsystem;
-}
 
 #if WITH_EDITOR
 bool UMetaSoundAssetSubsystem::ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface)

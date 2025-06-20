@@ -272,8 +272,8 @@ namespace Metasound::Frontend
 		// and adds asynchronously if asset or associated tag schema is out-of-date.
 		virtual void AddOrUpdateFromAssetData(const FAssetData& InAssetData) = 0;
 
-		// Whether or not the class is eligible for auto-update
-		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const = 0;
+		UE_DEPRECATED(5.7, "AutoUpdate is required now prior to MetaSounds executing runtime builds")
+		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const { return true; }
 
 		// Whether or not the asset manager has loaded the given asset
 		virtual bool ContainsKey(const FMetaSoundAssetKey& InAssetKey) const = 0;

@@ -672,13 +672,11 @@ void UMetasoundEditorGraphMemberDefaultLiteral::PostEditChangeChainProperty(FPro
 		{
 			const FName ChildPropertyName = ChildProperty->GetFName();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (ChildPropertyName.IsEqual(GetDefaultsPropertyName()) || ChildPropertyName.IsEqual(GetDefaultPropertyName()))
+			if (ChildPropertyName.IsEqual(GetDefaultsPropertyName()))
 			{
 				ResolvePageDefaults();
 				SortPageDefaults();
 			}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
@@ -747,42 +745,6 @@ bool UMetasoundEditorGraphMemberDefaultLiteral::TryGetPreviewPageID(FGuid& OutPr
 Metasound::Editor::ENodeSection UMetasoundEditorGraphInput::GetSectionID() const 
 {
 	return Metasound::Editor::ENodeSection::Inputs;
-}
-
-Metasound::Frontend::FNodeHandle UMetasoundEditorGraphInput::AddNodeHandle(const FName& InName, const Metasound::Editor::FCreateNodeVertexParams& InParams)
-{
-	using namespace Metasound::Editor;
-	using namespace Metasound::Frontend;
-
-	UMetasoundEditorGraph* Graph = GetOwningGraph();
-	if (!ensure(Graph))
-	{
-		return Metasound::Frontend::INodeController::GetInvalidHandle();
-	}
-
-	UObject& MetaSound = Graph->GetMetasoundChecked();
-	FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound);
-	check(MetaSoundAsset);
-
-	FMetasoundFrontendClassInput ClassInput = FGraphBuilder::CreateUniqueClassInput(MetaSound, InParams, { }, &InName);
-	return MetaSoundAsset->GetRootGraphHandle()->AddInputVertex(ClassInput);
-}
-
-UMetasoundEditorGraphNode* UMetasoundEditorGraphInput::AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode)
-{
-	using namespace Metasound::Editor;
-	using namespace Metasound::Engine;
-	using namespace Metasound::Frontend;
-
-	UMetasoundEditorGraph* Graph = GetOwningGraph();
-	check(Graph);
-
-	if (const FMetasoundFrontendNode* TemplateNode = FInputNodeTemplate::CreateNode(GetFrontendBuilderChecked(), GetMemberName()))
-	{
-		return FGraphBuilder::AddInputNode(Graph->GetMetasoundChecked(), TemplateNode->GetID(), bInSelectNewNode);
-	}
-
-	return nullptr;
 }
 
 const FText& UMetasoundEditorGraphInput::GetGraphMemberLabel() const
@@ -1174,34 +1136,6 @@ EMetasoundFrontendVertexAccessType UMetasoundEditorGraphInput::GetVertexAccessTy
 	}
 
 	return EMetasoundFrontendVertexAccessType::Reference;
-}
-
-Metasound::Frontend::FNodeHandle UMetasoundEditorGraphOutput::AddNodeHandle(const FName& InName, const Metasound::Editor::FCreateNodeVertexParams& InParams)
-{
-	using namespace Metasound::Editor;
-	using namespace Metasound::Frontend;
-
-	UMetasoundEditorGraph* Graph = GetOwningGraph();
-	if (!ensure(Graph))
-	{
-		return Metasound::Frontend::INodeController::GetInvalidHandle();
-	} 
-
-	UObject& MetaSound = Graph->GetMetasoundChecked();
-
-	FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound);
-	check(MetaSoundAsset);
-
-	FMetasoundFrontendClassOutput ClassOutput = FGraphBuilder::CreateUniqueClassOutput(MetaSound, InParams, &InName);
-	return MetaSoundAsset->GetRootGraphHandle()->AddOutputVertex(ClassOutput);
-}
-
-UMetasoundEditorGraphNode* UMetasoundEditorGraphOutput::AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode)
-{
-	using namespace Metasound::Editor;
-	UMetasoundEditorGraph* Graph = GetOwningGraph();
-	check(Graph);
-	return FGraphBuilder::AddOutputNode(Graph->GetMetasoundChecked(), InNodeHandle->GetID(), bInSelectNewNode);
 }
 
 FText UMetasoundEditorGraphOutput::GetDescription() const
@@ -1601,14 +1535,6 @@ Metasound::Frontend::FConstVariableHandle UMetasoundEditorGraphVariable::GetCons
 
 	const FMetasoundAssetBase& MetaSound = Editor::FGraphBuilder::GetOutermostConstMetaSoundChecked(*this);
 	return MetaSound.GetRootGraphHandle()->FindVariable(VariableID);
-}
-
-UMetasoundEditorGraphNode* UMetasoundEditorGraphVariable::AddNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode)
-{
-	using namespace Metasound::Editor;
-
-	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
-	return FGraphBuilder::AddVariableNode(*MetaSound.GetOwningAsset(), InNodeHandle->GetID(), bInSelectNewNode);
 }
 
 void UMetasoundEditorGraphVariable::SetMemberName(const FName& InNewName, bool bPostTransaction)
