@@ -368,7 +368,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 // Currently limited for hard-coded root signature setup (see: FD3D12Adapter::StaticGraphicsRootSignature)
 // In theory this limitation is only required for DX12, but we don't want a shader to compile on DX11 while not working on DX12.
 // (DX11 has an API limit on 128 SRVs, 16 Samplers, 8 UAVs and 14 CBs but if you go over these values then the shader won't compile)
-inline bool ValidateResourceCounts(const FD3DShaderCompileData& CompileData, TArray<FString>& OutFilteredErrors)
+inline bool ValidateResourceCounts(const FD3DShaderCompileData& CompileData, TArray<FShaderCompilerError>& OutErrors)
 {
 	const bool bTooManySRVs     = !CompileData.bBindlessEnabled && CompileData.NumSRVs     > CompileData.MaxSRVs;
 	const bool bTooManyUAVs     = !CompileData.bBindlessEnabled && CompileData.NumUAVs     > CompileData.MaxUAVs;
@@ -379,22 +379,22 @@ inline bool ValidateResourceCounts(const FD3DShaderCompileData& CompileData, TAr
 	{
 		if (bTooManySRVs)
 		{
-			OutFilteredErrors.Add(FString::Printf(TEXT("Shader is using too many SRVs: %d (only %d supported)"), CompileData.NumSRVs, CompileData.MaxSRVs));
+			OutErrors.Add(FString::Printf(TEXT("Shader is using too many SRVs: %d (only %d supported)"), CompileData.NumSRVs, CompileData.MaxSRVs));
 		}
 
 		if (bTooManySamplers)
 		{
-			OutFilteredErrors.Add(FString::Printf(TEXT("Shader is using too many Samplers: %d (only %d supported)"), CompileData.NumSamplers, CompileData.MaxSamplers));
+			OutErrors.Add(FString::Printf(TEXT("Shader is using too many Samplers: %d (only %d supported)"), CompileData.NumSamplers, CompileData.MaxSamplers));
 		}
 
 		if (bTooManyUAVs)
 		{
-			OutFilteredErrors.Add(FString::Printf(TEXT("Shader is using too many UAVs: %d (only %d supported)"), CompileData.NumUAVs, CompileData.MaxUAVs));
+			OutErrors.Add(FString::Printf(TEXT("Shader is using too many UAVs: %d (only %d supported)"), CompileData.NumUAVs, CompileData.MaxUAVs));
 		}
 
 		if (bTooManyCBs)
 		{
-			OutFilteredErrors.Add(FString::Printf(TEXT("Shader is using too many Constant Buffers: %d (only %d supported)"), CompileData.NumCBs, CompileData.MaxCBs));
+			OutErrors.Add(FString::Printf(TEXT("Shader is using too many Constant Buffers: %d (only %d supported)"), CompileData.NumCBs, CompileData.MaxCBs));
 		}
 
 		return false;

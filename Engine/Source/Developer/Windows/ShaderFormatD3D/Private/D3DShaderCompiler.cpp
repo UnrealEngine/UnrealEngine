@@ -1173,15 +1173,8 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			Output.bSucceeded = false;
 		}
 		
-		TArray<FString> FilteredErrorsFromResourceCounts;
-		if (!ValidateResourceCounts(CompileData, FilteredErrorsFromResourceCounts))
+		if (!ValidateResourceCounts(CompileData, Output.Errors))
 		{
-			for (FString& error : FilteredErrorsFromResourceCounts)
-			{
-				FShaderCompilerError NewError;
-				NewError.StrippedErrorMessage = error;
-				Output.Errors.Add(NewError);
-			}
 			Result = E_FAIL;
 			Output.bSucceeded = false;
 		}

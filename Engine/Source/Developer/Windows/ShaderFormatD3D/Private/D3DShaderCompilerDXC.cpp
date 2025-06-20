@@ -48,11 +48,6 @@ THIRD_PARTY_INCLUDES_END
 #include "DXCUtils.inl"
 #include "D3DShaderCompiler.inl"
 
-FORCENOINLINE static void DXCFilterShaderCompileWarnings(const FString& CompileWarnings, TArray<FString>& FilteredWarnings)
-{
-	CompileWarnings.ParseIntoArray(FilteredWarnings, TEXT("\n"), true);
-}
-
 static bool IsGlobalConstantBufferSupported(const FShaderTarget& Target)
 {
 	switch (Target.Frequency)
@@ -843,11 +838,10 @@ bool CompileAndProcessD3DShaderDXC(
 		Ar << DebugData;
 	}
 
-	TArray<FString> FilteredErrors;
 	if (DxcErrorBlob && DxcErrorBlob->GetBufferSize())
 	{
-		FString ErrorString = DxcBlobEncodingToFString(DxcErrorBlob);
-		DXCFilterShaderCompileWarnings(ErrorString, FilteredErrors);
+		FAnsiStringView ErrorsString(static_cast<ANSICHAR*>(DxcErrorBlob->GetBufferPointer()), DxcErrorBlob->GetBufferSize());
+		CrossCompiler::FShaderConductorContext::ConvertCompileErrors(ErrorsString, Output.Errors);
 	}
 
 	if (SUCCEEDED(D3DCompileToDxilResult))
@@ -1103,7 +1097,7 @@ bool CompileAndProcessD3DShaderDXC(
 						}
 					}
 
-					FilteredErrors.Add(ErrorString);
+					Output.Errors.Add(MoveTemp(ErrorString));
 					Output.bSucceeded = false;
 				}
 			}
@@ -1138,7 +1132,7 @@ bool CompileAndProcessD3DShaderDXC(
 				);
 		}
 
-		if (!ValidateResourceCounts(CompileData, FilteredErrors))
+		if (!ValidateResourceCounts(CompileData, Output.Errors))
 		{
 			Output.bSucceeded = false;
 		}
@@ -1288,20 +1282,17 @@ bool CompileAndProcessD3DShaderDXC(
 	else
 	{
 		// If we failed and didn't get any error messages back from the compile call try and get a system error message.
-		if (FilteredErrors.Num() == 0)
+		if (Output.Errors.Num() == 0)
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, UE_ARRAY_COUNT(ErrorMsg), (int)D3DCompileToDxilResult);
 			const bool bKnownError = ErrorMsg[0] != TEXT('\0');
 
 			FString ErrorString = FString::Printf(TEXT("D3DCompileToDxil failed. Error code: %s (0x%08X)."), bKnownError ? ErrorMsg : TEXT("Unknown error"), (int)D3DCompileToDxilResult);
-
-			FilteredErrors.Add(ErrorString);
+			Output.Errors.Add(MoveTemp(ErrorString));
 		}
 	}
 
-	// Move intermediate filtered errors into compiler context for unification.
-	CrossCompiler::FShaderConductorContext::ConvertCompileErrors(MoveTemp(FilteredErrors), Output.Errors);
 
 	return Output.bSucceeded;
 }

@@ -83,7 +83,7 @@ bool CompileAndProcessD3DShaderDXC(
 	FShaderCompilerOutput& Output);
 
 struct FD3DShaderCompileData;
-bool ValidateResourceCounts(const FD3DShaderCompileData& CompiledData, TArray<FString>& OutFilteredErrors);
+bool ValidateResourceCounts(const FD3DShaderCompileData& CompiledData, TArray<FShaderCompilerError>& OutFilteredErrors);
 
 template <typename TBlobType>
 TConstArrayView<uint8> MakeArrayViewFromBlob(const TRefCountPtr<TBlobType> Blob)
