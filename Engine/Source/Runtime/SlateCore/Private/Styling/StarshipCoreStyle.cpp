@@ -149,6 +149,7 @@ void FStarshipCoreStyle::SetFocusBrush(FSlateBrush* NewBrush)
 	FSlateStyleRegistry::RegisterSlateStyle(Style.Get());
 }
 
+PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
 
 TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 {
@@ -1047,6 +1048,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 	return Style;
 }
 
+PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS
 
 const TSharedPtr<FSlateDynamicImageBrush> FStarshipCoreStyle::GetDynamicImageBrush(FName BrushTemplate, FName TextureName, const ANSICHAR* Specifier)
 {

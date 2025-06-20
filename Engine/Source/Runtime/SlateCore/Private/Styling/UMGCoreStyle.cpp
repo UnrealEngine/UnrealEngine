@@ -195,6 +195,8 @@ void FUMGCoreStyle::SetFocusBrush(FSlateBrush* NewBrush)
 	FSlateStyleRegistry::RegisterSlateStyle(Style.Get());
 }
 
+PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
+
 TSharedRef<ISlateStyle> FUMGCoreStyle::Create()
 {
 	TSharedRef<FUMGStyleSet> Style = MakeShareable(new FUMGStyleSet("UMGCoreStyle"));
@@ -1423,6 +1425,7 @@ TSharedRef<ISlateStyle> FUMGCoreStyle::Create()
 	return Style;
 }
 
+PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS
 
 void FUMGCoreStyle::SetStyle(const TSharedRef< ISlateStyle >& NewStyle)
 {

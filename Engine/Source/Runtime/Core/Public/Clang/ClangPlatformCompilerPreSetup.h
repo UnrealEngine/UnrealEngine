@@ -72,6 +72,14 @@
 	#define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 #endif // PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
+#ifndef PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
+	#define PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS _Pragma("clang attribute push(__attribute__((minsize)), apply_to=function)")
+#endif // PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
+
+#ifndef PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS
+	#define PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS _Pragma("clang attribute pop")
+#endif // PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS
+
 #if __has_warning("-Wimplicit-float-conversion")
 #define DISABLE_IMPLICIT_FLOAT_CONVERSION_FRAGMENT _Pragma("clang diagnostic ignored \"-Wimplicit-float-conversion\"")
 #else

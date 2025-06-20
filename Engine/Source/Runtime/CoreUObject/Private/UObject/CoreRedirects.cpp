@@ -3161,7 +3161,7 @@ ECoreRedirectFlags FCoreRedirects::GetFlagsForTypeClass(UClass *TypeClass)
 
 #if UE_WITH_CORE_REDIRECTS
 
-UE_DISABLE_OPTIMIZATION_SHIP
+PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
 
 template <typename T>
 FORCEINLINE static T& DiscardNoDiscard(T& Ref)
@@ -3169,14 +3169,49 @@ FORCEINLINE static T& DiscardNoDiscard(T& Ref)
 	return Ref;
 }
 
+static FORCENOINLINE FCoreRedirect& ClassRedirectImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class, OldName, NewName));
+}
+
+static FORCENOINLINE FCoreRedirect& ClassRedirectInstancesImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, OldName, NewName));
+}
+
+static FORCENOINLINE FCoreRedirect& StructRedirectImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Struct, OldName, NewName));
+}
+
+static FORCENOINLINE FCoreRedirect& EnumRedirectImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Enum, OldName, NewName));
+}
+
+static FORCENOINLINE FCoreRedirect& PropertyRedirectImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Property, OldName, NewName));
+}
+
+static FORCENOINLINE FCoreRedirect& FunctionRedirectImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Function, OldName, NewName));
+}
+
+static FORCENOINLINE FCoreRedirect& PackageRedirectImpl(TArray<FCoreRedirect>& Redirects, const TCHAR* OldName, const TCHAR* NewName)
+{
+	return DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Package, OldName, NewName));
+}
+
 // The compiler doesn't like having a massive string table in a single function so split it up
-#define CLASS_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class, TEXT(OldName), TEXT(NewName)))
-#define CLASS_REDIRECT_INSTANCES(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, TEXT(OldName), TEXT(NewName)))
-#define STRUCT_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Struct, TEXT(OldName), TEXT(NewName)))
-#define ENUM_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Enum, TEXT(OldName), TEXT(NewName)))
-#define PROPERTY_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Property, TEXT(OldName), TEXT(NewName)))
-#define FUNCTION_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Function, TEXT(OldName), TEXT(NewName)))
-#define PACKAGE_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Package, TEXT(OldName), TEXT(NewName)))
+#define CLASS_REDIRECT(OldName, NewName) ClassRedirectImpl(Redirects, TEXT(OldName), TEXT(NewName))
+#define CLASS_REDIRECT_INSTANCES(OldName, NewName) ClassRedirectInstancesImpl(Redirects, TEXT(OldName), TEXT(NewName))
+#define STRUCT_REDIRECT(OldName, NewName) StructRedirectImpl(Redirects, TEXT(OldName), TEXT(NewName))
+#define ENUM_REDIRECT(OldName, NewName) EnumRedirectImpl(Redirects, TEXT(OldName), TEXT(NewName))
+#define PROPERTY_REDIRECT(OldName, NewName) PropertyRedirectImpl(Redirects, TEXT(OldName), TEXT(NewName))
+#define FUNCTION_REDIRECT(OldName, NewName) FunctionRedirectImpl(Redirects, TEXT(OldName), TEXT(NewName))
+#define PACKAGE_REDIRECT(OldName, NewName) PackageRedirectImpl(Redirects, TEXT(OldName), TEXT(NewName))
 
 static void RegisterNativeRedirects40(TArray<FCoreRedirect>& Redirects)
 {
@@ -3906,7 +3941,7 @@ static void RegisterNativeRedirects49(TArray<FCoreRedirect>& Redirects)
 	ENUM_REDIRECT("EInterpolationBlend", "/Script/AnimGraphRuntime.EInterpolationBlend");
 }
 
-UE_ENABLE_OPTIMIZATION_SHIP
+PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS
 
 void FCoreRedirects::RegisterNativeRedirectsUnderWriteLock(FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
