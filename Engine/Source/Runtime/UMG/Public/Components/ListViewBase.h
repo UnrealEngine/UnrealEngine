@@ -873,7 +873,7 @@ private:
 	UPROPERTY(Transient)
 	FUserWidgetPool EntryWidgetPool;
 
-	FTimerHandle EntryGenAnnouncementTimerHandle;
+	FTSTicker::FDelegateHandle EntryGenAnnouncementDelegateHandle;
 	
 	FOnListEntryGenerated OnListEntryGeneratedEvent;
 	FOnEntryWidgetReleased OnEntryWidgetReleasedEvent;
