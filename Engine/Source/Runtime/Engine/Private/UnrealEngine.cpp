@@ -16171,6 +16171,9 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	// calling it after InitializeActorsForPlay has been called to have all potential bounding boxed initialized
 	FNavigationSystem::AddNavigationSystemToWorld(*WorldContext.World(), FNavigationSystemRunMode::GameMode);
 
+	// Flush streaming again in case registered world subsystems streaming interfaces have some more work to do
+	WorldContext.World()->FlushLevelStreaming(EFlushLevelStreamingType::Visibility);
+
 	// Remember the URL. Put this before spawning player controllers so that
 	// a player controller can get the map name during initialization and
 	// have it be correct

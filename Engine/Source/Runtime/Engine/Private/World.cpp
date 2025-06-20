@@ -2886,7 +2886,8 @@ void UWorld::UpdateWorldComponents(bool bRerunConstructionScripts, bool bCurrent
 		}
 	}
 
-	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem){
+	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
+	{
 		WorldSubsystem->OnWorldComponentsUpdated(*this);
 	});
 
@@ -5266,6 +5267,12 @@ void UWorld::FlushLevelStreaming(EFlushLevelStreamingType FlushType)
 		// the flush type, we'll need to do at least one additional loop to be certain all processing is complete
 		bLevelsPendingVisibility = ((LastStreamingType != FlushLevelStreamingType) || IsVisibilityRequestPending());
 	}
+
+	// Notify World Subsystems of the flush
+	SubsystemCollection.ForEachSubsystemWithInterface<UStreamingWorldSubsystemInterface>([](UWorldSubsystem* WorldSubsystem)
+	{
+		CastChecked<IStreamingWorldSubsystemInterface>(WorldSubsystem)->OnFlushStreaming();
+	});
 	
 	check(!IsVisibilityRequestPending());
 
@@ -10210,7 +10217,8 @@ void UWorld::PostInitializeSubsystems()
 {
 	check(bIsWorldInitialized);
 
-	SubsystemCollection.ForEachSubsystem([](UWorldSubsystem* WorldSubsystem){
+	SubsystemCollection.ForEachSubsystem([](UWorldSubsystem* WorldSubsystem)
+	{
 		WorldSubsystem->PostInitialize();
 	});
 }

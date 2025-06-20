@@ -18,5 +18,6 @@ class IStreamingWorldSubsystemInterface
 
 public:
 
-	virtual void OnUpdateStreamingState() {}
+	virtual void OnUpdateStreamingState() { }
+	virtual void OnFlushStreaming() {}
 };
