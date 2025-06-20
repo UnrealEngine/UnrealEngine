@@ -32,6 +32,7 @@
 #include "SSimpleComboButton.h"
 
 #if WITH_EDITOR
+	#include "Dialogs/Dialogs.h"
 	#include "Engine/Level.h"
 	#include "Engine/World.h"
 	#include "FileHelpers.h"
@@ -46,6 +47,9 @@
 #include "AutomationWindowStyle.h"
 #include "AutomationControllerSettings.h"
 #include "Framework/Notifications/NotificationManager.h"
+
+#include "SAutomationTestTagEditor.h"
+#include "SAutomationTestTagFilter.h"
 
 
 #define LOCTEXT_NAMESPACE "AutomationTest"
@@ -74,6 +78,7 @@ public:
 		UI_COMMAND( WarningFilter, "Warnings", "Toggle Warning Filter", EUserInterfaceActionType::ToggleButton, FInputChord() );
 		UI_COMMAND( DeveloperDirectoryContent, "Dev Content", "Developer Directory Content Filter (when enabled, developer directories are also included)", EUserInterfaceActionType::ToggleButton, FInputChord() );
 		UI_COMMAND( ExcludedTestsFilter, "Excluded Tests", "Toggle Excluded Tests only", EUserInterfaceActionType::ToggleButton, FInputChord());
+		UI_COMMAND( EditTags, "Edit Tags for Selection", "Edit Tags for Selection", EUserInterfaceActionType::Button, FInputChord());
 
 #if WITH_EDITOR
 		// Added button for running the currently open level test.
@@ -91,6 +96,7 @@ public:
 	TSharedPtr<FUICommandInfo> WarningFilter;
 	TSharedPtr<FUICommandInfo> DeveloperDirectoryContent;
 	TSharedPtr<FUICommandInfo> ExcludedTestsFilter;
+	TSharedPtr<FUICommandInfo> EditTags;
 
 #if WITH_EDITOR
 	TSharedPtr<FUICommandInfo> RunLevelTest;
@@ -274,7 +280,18 @@ void SAutomationWindow::Construct( const FArguments& InArgs, const IAutomationCo
 					.Text( LOCTEXT("TestName_Header", "Test") )
 				]
 			]
-	
+
+			+ SHeaderRow::Column(AutomationTestWindowConstants::Tags)
+			.FillWidth(0.20f)
+			.HAlignHeader(HAlign_Left)
+			.VAlignHeader(VAlign_Center)
+			.HAlignCell(HAlign_Left)
+			.VAlignCell(VAlign_Center)
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("TagsHeader", "Tags"))
+			]
+
 			+ SHeaderRow::Column( AutomationTestWindowConstants::SmokeTest )
 			.FixedWidth( 30.0f )
 			.HAlignHeader(HAlign_Center)
@@ -666,6 +683,8 @@ void SAutomationWindow::Construct( const FArguments& InArgs, const IAutomationCo
 	SessionManager->OnSessionInstanceUpdated().AddSP( this, &SAutomationWindow::HandleSessionManagerInstanceChanged );
 
 	FindWorkers();
+
+	FAutomationTestFramework::Get().LoadTestTagMappings();
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -743,6 +762,11 @@ void SAutomationWindow::CreateCommands()
 		FIsActionChecked::CreateRaw( this, &SAutomationWindow::IsExcludedTestsFilterOn )
 		);
 
+	ActionList.MapAction( Commands.EditTags,
+		FExecuteAction::CreateRaw(this, &SAutomationWindow::HandleEditTagsButtonClicked ),
+		FCanExecuteAction::CreateRaw(this, &SAutomationWindow::IsEditTagsButtonEnabled )
+		);
+
 	// Added button for running the currently open level test.
 #if WITH_EDITOR
 	ActionList.MapAction(Commands.RunLevelTest,
@@ -777,7 +801,7 @@ TSharedRef< SWidget > SAutomationWindow::MakeAutomationWindowToolBar( const TSha
 {
 	struct Local
 	{
-		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, TSharedRef<SWidget> RunTests, TSharedRef<SWidget> DeviceGroups, TSharedRef<SWidget> PresetBox, TWeakPtr<class SAutomationWindow> InAutomationWindow)
+		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, TSharedRef<SWidget> RunTests, TSharedRef<SWidget> DeviceGroups, TSharedRef<SWidget> PresetBox, TSharedRef<SWidget> TagFilter, TWeakPtr<class SAutomationWindow> InAutomationWindow)
 		{
 			ToolbarBuilder.BeginSection("Automation");
 			{
@@ -811,6 +835,15 @@ TSharedRef< SWidget > SAutomationWindow::MakeAutomationWindowToolBar( const TSha
 			{
 				ToolbarBuilder.AddWidget(SNew(SSpacer));
 				ToolbarBuilder.AddWidget( PresetBox );
+				ToolbarBuilder.AddWidget(SNew(SSpacer));
+			}
+			ToolbarBuilder.EndSection();
+			ToolbarBuilder.BeginSection("Tags");
+			{
+				ToolbarBuilder.AddWidget(SNew(SSpacer));
+				ToolbarBuilder.AddToolBarButton(FAutomationWindowCommands::Get().EditTags);
+				ToolbarBuilder.AddWidget(SNew(SSpacer));
+				ToolbarBuilder.AddWidget( TagFilter );
 				ToolbarBuilder.AddWidget(SNew(SSpacer));
 			}
 			ToolbarBuilder.EndSection();
@@ -975,10 +1008,19 @@ TSharedRef< SWidget > SAutomationWindow::MakeAutomationWindowToolBar( const TSha
 			]
 		];
 
+	TagFilter = SNew(SAutomationTestTagFilter);
+	TagFilter->SetOnTestFilterAppliedEvent(FOnTestFilterAppliedEvent::CreateLambda([this]()
+		{
+			AutomationController->SetEnabledTests(TArray<FString>());
+			TestTable->RequestTreeRefresh();
+			TestTable->ClearExpandedItems();
+			TestTable->RebuildList();
+		}));
+
 	FToolBarBuilder ToolbarBuilder( InCommandList, FMultiBoxCustomization::None );
 	ToolbarBuilder.SetLabelVisibility(bIsLabelVisibilityEnabled ? EVisibility::Visible : EVisibility::Collapsed);
 	TWeakPtr<SAutomationWindow> AutomationWindow = SharedThis(this);
-	Local::FillToolbar(ToolbarBuilder, RunTests, DeviceGroups, TestPresets, AutomationWindow);
+	Local::FillToolbar(ToolbarBuilder, RunTests, DeviceGroups, TestPresets, TagFilter.ToSharedRef(), AutomationWindow);
 
 	// Create the tool bar!
 	return
@@ -2629,6 +2671,23 @@ bool SAutomationWindow::HandleItemCheckBoxIsEnabled( ) const
 bool SAutomationWindow::HandleMainContentIsEnabled() const
 {
 	return (SessionManager->GetSelectedInstances().Num() > 0);
+}
+
+void SAutomationWindow::HandleEditTagsButtonClicked() const
+{
+#if WITH_EDITOR
+	SAutomationTestTagEditor::ShowInWindow(this->AsShared(), AutomationController->GetEnabledReports(),
+		FOnTestTagsSavedEvent::CreateLambda([this]()
+			{
+				AutomationController->OnTestsRefreshed().Broadcast();
+				TagFilter->ClearFilter();
+			}));
+#endif
+}
+
+bool SAutomationWindow::IsEditTagsButtonEnabled() const
+{
+	return AutomationController->GetEnabledReports().Num() > 0;
 }
 
 #if WITH_EDITOR

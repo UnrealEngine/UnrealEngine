@@ -56,6 +56,12 @@ public class BuildCookRun : BuildCommand, IProjectParamsHelpers
 			RawProjectPath: ProjectPath
 		);
 
+		var WithTagFilter = ParseParam("WithTagFilter");
+		if (WithTagFilter)
+		{
+			Params.StageTagMappingConfigFiles = true;
+		}
+
 		var DirectoriesToCook = ParseParamValue("cookdir");
 		if (!String.IsNullOrEmpty(DirectoriesToCook))
 		{

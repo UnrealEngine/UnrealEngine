@@ -1843,7 +1843,13 @@ namespace AutomationTool
         /// </summary>
         public string InternationalizationPreset;
 
-        /// <summary>
+		/// <summary>
+		/// Include all tag mapping ini files when staging
+		/// </summary>
+		[Help("StageTagMappingConfigFiles", "Include all tag mapping ini files when staging")]
+		public bool StageTagMappingConfigFiles;
+
+		/// <summary>
 		/// Cook: While cooking clean up packages as we go along rather then cleaning everything (and potentially having to reload some of it) when we run out of space
 		/// </summary>
 		[Help("CookPartialgc", "while cooking clean up packages as we are done with them rather then cleaning everything up when we run out of space")]

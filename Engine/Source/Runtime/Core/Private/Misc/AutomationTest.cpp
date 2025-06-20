@@ -374,15 +374,49 @@ bool FAutomationTestFramework::UnregisterAutomationTest( const FString& InTestNa
 	return bRegistered;
 }
 
-bool FAutomationTestFramework::RegisterAutomationTestTags( const FString& InTestNameToRegister, const FString& InTestTagsToRegister )
+bool FAutomationTestFramework::RegisterAutomationTestTags( const FString& InTestNameToRegister, const FString& InTestTagsToRegister, bool InImmutable)
 {
-	const bool bAlreadyRegistered = TestFullNameToTagDataMap.Contains( InTestNameToRegister );
-	if ( !bAlreadyRegistered )
+	TArray<FString> TagsToRegister;
+	if (InImmutable)
+	{
+		const bool bAlreadyRegistered = TestFullNameToTagDataMap.Contains(InTestNameToRegister);
+		if (!bAlreadyRegistered)
+		{
+			LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
+			TestFullNameToTagDataMap.Add(InTestNameToRegister, InTestTagsToRegister);
+
+			InTestTagsToRegister.Replace(TEXT("]"), TEXT("")).ParseIntoArray(TagsToRegister, TEXT("["), true);
+			AllExistingTags.Append(TagsToRegister);
+
+			if (!ImmutableTags.Contains(InTestNameToRegister))
+			{
+				ImmutableTags.Add(InTestNameToRegister, TSet<FString>());
+			}
+			ImmutableTags[InTestNameToRegister].Append(TagsToRegister);
+		}
+		return !bAlreadyRegistered;
+	}
+	else // Merge with existing tags, keep immutable tags
 	{
 		LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
-		TestFullNameToTagDataMap.Add(InTestNameToRegister, InTestTagsToRegister);
+		InTestTagsToRegister.Replace(TEXT("]"), TEXT("")).ParseIntoArray(TagsToRegister, TEXT("["), true);
+		AllExistingTags.Append(TagsToRegister);
+
+		TSet<FString> MergedTags =
+			TSet<FString>(TagsToRegister)
+			.Union(TSet<FString>(
+				GetTagsForAutomationTestAsArray(InTestTagsToRegister))
+				.Intersect(ImmutableTags.Contains(InTestNameToRegister) ? ImmutableTags[InTestNameToRegister] : TSet<FString>()));
+
+		TestFullNameToTagDataMap.Remove(InTestNameToRegister);
+		TestFullNameToTagDataMap.Add(InTestNameToRegister,
+			FString::JoinBy(MergedTags, TEXT(""),
+			[](const FString& InTag)
+			{
+				return FString::Printf(TEXT("[%s]"), *InTag);
+			}));
+		return true;
 	}
-	return !bAlreadyRegistered;
 }
 
 bool FAutomationTestFramework::UnregisterAutomationTestTags(const FString& InTestNameToUnregister)
@@ -401,6 +435,16 @@ bool FAutomationTestFramework::RegisterComplexAutomationTestTags(const FAutomati
 	return RegisterAutomationTestTags(FullTestName, InTestTagsToRegister);
 }
 
+TSet<FString> FAutomationTestFramework::GetAllExistingTags()
+{
+	return AllExistingTags;
+}
+
+bool FAutomationTestFramework::IsTagImmutable(const FString& InTestName, const FString& InTag) const
+{
+	return ImmutableTags.Contains(InTestName) && ImmutableTags[InTestName].Contains(InTag);
+}
+
 FString FAutomationTestFramework::GetTagsForAutomationTest(const FString& InTestName)
 {
 	FString * FindResult = TestFullNameToTagDataMap.Find(InTestName);
@@ -409,6 +453,17 @@ FString FAutomationTestFramework::GetTagsForAutomationTest(const FString& InTest
 		return *FindResult;
 	}
 	return FString();
+}
+
+TArray<FString> FAutomationTestFramework::GetTagsForAutomationTestAsArray(const FString& InTestName)
+{
+	TArray<FString> Tags;
+	FString* FindResult = TestFullNameToTagDataMap.Find(InTestName);
+	if (FindResult)
+	{
+		FindResult->Replace(TEXT("]"), TEXT("[")).ParseIntoArray(Tags, TEXT("["));
+	}
+	return Tags;
 }
 
 void FAutomationTestFramework::EnqueueLatentCommand(TSharedPtr<IAutomationLatentCommand> NewCommand)
@@ -847,6 +902,148 @@ void FAutomationTestFramework::GetTestFullNamesMatchingTagPattern(TArray<FString
 		{
 			OutTestNames.Add(TestIter.Key());
 		}
+	}
+}
+
+void FAutomationTestFramework::GetPossibleRestrictedPaths(const FString& BasePath, const TArray<FString>& RestrictedFolderNames, TArray<FString>& OutRestrictedFolders) const
+{
+	FString PotentialPath;
+	for (const FString& RestrictedFolderName : RestrictedFolderNames)
+	{
+		PotentialPath = BasePath / RestrictedFolderName;
+		if (IFileManager::Get().DirectoryExists(*PotentialPath))
+		{
+			OutRestrictedFolders.Add(PotentialPath);
+			GetPossibleRestrictedPaths(PotentialPath, RestrictedFolderNames, OutRestrictedFolders);
+		}
+	}
+}
+
+void FAutomationTestFramework::LoadTestTagMappings()
+{
+	static bool bTagMappingFilesLoaded = false;
+
+	if (!bTagMappingFilesLoaded)
+	{
+		LoadTestTagMappings(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+		LoadTestTagMappings(FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+		
+		bTagMappingFilesLoaded = true;
+	}
+}
+
+void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath)
+{
+	TArray<FString> RestrictedFolderNames = FPaths::GetRestrictedFolderNames();
+	RestrictedFolderNames.Append({ TEXT("Platforms"), TEXT("Restricted") });
+
+	TArray<FString> AllPaths;
+	AllPaths.Add(BasePath);
+
+	GetPossibleRestrictedPaths(BasePath, RestrictedFolderNames, AllPaths);
+
+	FString TagsSettingsFilePath;
+	TArray<FString> TestTagMappings;
+
+	for (const FString& Path : AllPaths)
+	{
+		TagsSettingsFilePath = Path / TEXT("Config") / TEXT("Tests") / TEXT("Tags.ini");
+
+		if (IFileManager::Get().FileExists(*TagsSettingsFilePath))
+		{
+			UE_LOG(LogAutomationTest, Log, TEXT("Loading tags from %s."), *TagsSettingsFilePath);
+			GConfig->LoadFile(TagsSettingsFilePath);
+
+			GConfig->GetSection(TEXT("TestTagMapping"), TestTagMappings, TagsSettingsFilePath);
+			FString TestName, TestTags;
+			for (FString MapLine : TestTagMappings)
+			{
+				MapLine.Split(TEXT("="), &TestName, &TestTags);
+				RegisterAutomationTestTags(TestName, TestTags, false);
+			}
+		}
+	}
+}
+
+void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths) const
+{
+	const FString ProjectDirPath = FPaths::ConvertRelativePathToFull(*FPaths::ProjectDir());
+	const FString EngineDirPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+
+	TArray<FString> RestrictedFolderNames = FPaths::GetRestrictedFolderNames();
+	RestrictedFolderNames.Append({ TEXT("Platforms"), TEXT("Restricted") });
+
+	TArray<FString> RestrictedPathsProject;
+	GetPossibleRestrictedPaths(ProjectDirPath, RestrictedFolderNames, RestrictedPathsProject);
+	TArray<FString> RestrictedPathsEngine;
+	GetPossibleRestrictedPaths(EngineDirPath, RestrictedFolderNames, RestrictedPathsEngine);
+
+	RestrictedPathsProject.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+	RestrictedPathsEngine.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+
+	FString TestSourcePath;
+	FString TagsSettingsFilePath;
+	TSet<FString> AllTagConfigPaths;
+	for (int i = 0; i < TestFilePaths.Num(); i++)
+	{
+		TagsSettingsFilePath.Empty();
+		TestSourcePath = TestFilePaths[i];
+		// Pick longest path with restricted names that is a suffix of the test path
+		for (int j = 0 ; j < RestrictedPathsProject.Num(); j++)
+		{
+			if (FPaths::IsUnderDirectory(TestSourcePath, RestrictedPathsProject[j]))
+			{
+				TagsSettingsFilePath = RestrictedPathsProject[j] / TEXT("Config") / TEXT("Tests") / TEXT("Tags.ini");
+				break;
+			}
+		}
+
+		if (TagsSettingsFilePath.IsEmpty())
+		{
+			for (int j = 0; j < RestrictedPathsEngine.Num(); j++)
+			{
+				if (FPaths::IsUnderDirectory(TestSourcePath, RestrictedPathsEngine[j]))
+				{
+					TagsSettingsFilePath = RestrictedPathsEngine[j] / TEXT("Config") / TEXT("Tests") / TEXT("Tags.ini");
+					break;
+				}
+			}
+		}
+
+		if (TagsSettingsFilePath.IsEmpty())
+		{
+			UE_LOG(LogAutomationTest, Error, TEXT("Test neither in project path or engine path, cannot be mapped. Path: %s"), *TestSourcePath);
+			continue;
+		}
+
+		if (!IFileManager::Get().FileExists(*TagsSettingsFilePath))
+		{
+			TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*TagsSettingsFilePath));
+			if (!Ar)
+			{
+				UE_LOG(LogAutomationTest, Warning, TEXT("Failed to create test tags mapping file."));
+			}
+			else
+			{
+				UE_LOG(LogAutomationTest, Log, TEXT("Created new test tags mapping file: %s."), *TagsSettingsFilePath);
+
+				const FString TagMappingHeader = TEXT("[TestTagMapping]");
+				Ar->Serialize(TCHAR_TO_ANSI(*TagMappingHeader), TagMappingHeader.Len());
+				Ar->Close();
+			}
+		}
+
+		if (!AllTagConfigPaths.Contains(TagsSettingsFilePath))
+		{
+			AllTagConfigPaths.Add(TagsSettingsFilePath);
+		}
+		GConfig->SetString(TEXT("TestTagMapping"), *TestFullNames[i], **TestFullNameToTagDataMap.Find(TestFullNames[i]), TagsSettingsFilePath);
+	}
+
+	for (FString ConfigPath : AllTagConfigPaths)
+	{
+		UE_LOG(LogAutomationTest, Log, TEXT("Saving tags to %s."), *ConfigPath);
+		GConfig->Flush(false, ConfigPath);
 	}
 }
 

@@ -242,6 +242,13 @@ public:
 	virtual FString GetTags() const = 0;
 
 	/**
+	 * Get the tags associated with this test, as an array.
+	 *
+	 * @return the tags as a string array.
+	 */
+	virtual TArray<FString> GetTagsArray() const = 0;
+
+	/**
 	 * Gets the asset path associated with a test, it may not have one.
 	 * 
 	 * @return the asset name.

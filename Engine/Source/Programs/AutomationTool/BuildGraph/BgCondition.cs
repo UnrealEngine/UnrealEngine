@@ -343,6 +343,13 @@ namespace AutomationTool
 
 				result = ContainsItem(arguments.ElementAt(0), arguments.ElementAt(1), arguments.ElementAt(2)) ? "true" : "false";
 			}
+			else if (String.Equals(_tokens[_idx], "Length", StringComparison.OrdinalIgnoreCase) && _tokens[_idx + 1] == "(")
+			{
+				// returns the length of the string
+				_idx++;
+				string argument = await EvaluateScalarAsync(context);
+				result = argument.Length.ToString();
+			}
 			else
 			{
 				// Raw scalar. Remove quotes from strings, and allow literals and simple identifiers to pass through directly.

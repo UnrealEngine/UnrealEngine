@@ -11,11 +11,12 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Text/STextBlock.h"
+
 
 class IAutomationReport;
 
 DECLARE_DELEGATE_OneParam(FOnItemCheckedStateChanged, TSharedPtr<IAutomationReport> /*TestStatus*/);
-
 
 /**
  * Implements a row widget for the automation list.
@@ -137,6 +138,18 @@ protected:
 	FReply OnEditExcludeOptionsClicked();
 
 	/**
+	 * Returns whether of not test tags can be edited on test.
+	*/
+	EVisibility CanEditTags_GetVisibility() const;
+
+	/**
+	* Open Test Tags editor.
+	* 
+	* @return Editor reply result.
+	*/
+	FReply OnEditTestTagsClicked();
+
+	/**
 	 * Returns color that indicates test status per cluster.
 	 *
 	 * @param ClusterIndex The cluster index.
@@ -232,4 +245,6 @@ private:
 
 	/** Holds a delegate to be invoked when the check box state changed. */
 	FOnItemCheckedStateChanged OnCheckedStateChangedDelegate;
+
+	SHorizontalBox::FSlot* TagsSlot;
 };

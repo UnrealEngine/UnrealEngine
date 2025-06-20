@@ -48,14 +48,14 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 }
 
 
-#define IMPLEMENT_SIMPLE_AUTOMATION_TEST_PRIVATE_LLT( TClass, PrettyName, TFlags, FileName, LineNumber ) \
+#define IMPLEMENT_SIMPLE_AUTOMATION_TEST_PRIVATE_LLT( TClass, PrettyName, TFlagsOrTags, FileName, LineNumber ) \
 		class TClass : public FAutomationTestBase \
 		{ \
 		public:\
 			TClass( const FString& InName) \
 			: FAutomationTestBase( InName, false ) \
 			{ \
-				TestFlags = ExtractAutomationTestFlags(TFlags); \
+				TestFlags = ExtractAutomationTestFlags(TFlagsOrTags); \
 				PrettyNameDotNotation = FString(PrettyName).Replace(TEXT("::"), TEXT(".")); \
 				if (!(TestFlags & EAutomationTestFlags_ApplicationContextMask)) \
 				{ \
@@ -65,6 +65,7 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 				{ \
 					TestFlags |= EAutomationTestFlags::EngineFilter; \
 				} \
+				FAutomationTestFramework::Get().RegisterAutomationTestTags(GetBeautifiedTestName(), TFlagsOrTags); \
 			} \
 			virtual EAutomationTestFlags GetTestFlags() const override { return TestFlags; } \
 			virtual bool IsStressTest() const { return false; } \
@@ -91,8 +92,8 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 #define LLT_JOIN(Prefix, Counter) LLT_JOIN_INNER(Prefix, Counter)
 #define LLT_JOIN_INNER(Prefix, Counter) Prefix##Counter
 
-#define TEST_CASE_NAMED_STR(TClass, StrName, PrettyName, TFlags) \
-		IMPLEMENT_SIMPLE_AUTOMATION_TEST_PRIVATE_LLT(TClass, PrettyName, TFlags, __FILE__, __LINE__) \
+#define TEST_CASE_NAMED_STR(TClass, StrName, PrettyName, TFlagsOrTags) \
+		IMPLEMENT_SIMPLE_AUTOMATION_TEST_PRIVATE_LLT(TClass, PrettyName, TFlagsOrTags, __FILE__, __LINE__) \
 		namespace \
 		{ \
 			TClass LLT_JOIN(TClass, Instance)(TEXT(StrName)); \
@@ -105,8 +106,8 @@ FString CaptureExpressionsAndValues(const FString& InExpressions, ArgTypes&&... 
 #define LLT_STR_EXPAND(Macro) LLT_STR(Macro)
 #define TEST_CASE_GENERATED_NAME_UNIQUE_STR LLT_STR_EXPAND(TEST_CASE_GENERATED_NAME_UNIQUE)
 // Note: TEST_CASE uses unique names which only work when used inside unique namespace in the same compilation unit?// Use TEST_CASE_NAMED instead and provide an unique global instance name
-#define TEST_CASE(PrettyName, TFlags) TEST_CASE_NAMED_STR(TEST_CASE_GENERATED_NAME_UNIQUE, TEST_CASE_GENERATED_NAME_UNIQUE_STR, PrettyName, TFlags)
-#define TEST_CASE_NAMED(ClassName, PrettyName, TFlags) TEST_CASE_NAMED_STR(ClassName, #ClassName, PrettyName, TFlags)
+#define TEST_CASE(PrettyName, TFlagsOrTags) TEST_CASE_NAMED_STR(TEST_CASE_GENERATED_NAME_UNIQUE, TEST_CASE_GENERATED_NAME_UNIQUE_STR, PrettyName, TFlagsOrTags)
+#define TEST_CASE_NAMED(ClassName, PrettyName, TFlagsOrTags) TEST_CASE_NAMED_STR(ClassName, #ClassName, PrettyName, TFlagsOrTags)
 
 // Both python and oodle don't trust __LINE__ for unique names, and use __COUNTER__ where possible
 #ifdef __COUNTER__
