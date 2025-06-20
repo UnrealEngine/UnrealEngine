@@ -393,6 +393,7 @@ namespace UE::Dataflow
 #endif // EDITOR_ONLY
 	}
 
+	// DEPRECATED 5.7
 	int32 FContext::GetArraySizeFromData(const FContextCacheKey InKey) const
 	{
 		// Query the size without knowning the type ( the cache elements do know it )
@@ -404,6 +405,7 @@ namespace UE::Dataflow
 		return 0;
 	}
 
+	// DEPRECATED 5.7
 	void FContext::SetArrayElementFromData(const FContextCacheKey InArrayKey, int32 Index, const FContextCacheKey InElementKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
 	{
 		// get the element from the cache 

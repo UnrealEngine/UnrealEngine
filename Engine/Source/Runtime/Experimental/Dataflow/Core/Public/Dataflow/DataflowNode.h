@@ -465,28 +465,41 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*   @param Reference : Pointer to a member of this node that corresponds with the output to set.
 	*						*Reference will be used as the default if the input is not connected. 
 	*/
-	template<class T, typename = std::enable_if_t<!std::is_base_of_v<FDataflowAnyType, T>>>
+	template<class T UE_REQUIRES(!std::is_base_of_v<FDataflowAnyType, T>)>
 	const T& GetValue(UE::Dataflow::FContext& Context, const UE::Dataflow::TConnectionReference<T>& Reference) const
 	{
 		checkSlow(FindInput(Reference));
 		return FindInput(Reference)->template GetValue<T>(Context, *static_cast<const T*>(Reference.Reference));
 	}
 
-	template<typename TAnyType, typename = std::enable_if_t<std::is_base_of_v<FDataflowAnyType, TAnyType>>>
+	template<typename TAnyType UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, TAnyType> && !std::is_same_v<typename TAnyType::FStorageType, void>)>
 	typename TAnyType::FStorageType GetValue(UE::Dataflow::FContext& Context, const UE::Dataflow::TConnectionReference<TAnyType>& Reference) const
 	{
 		checkSlow(Reference.Reference && FindInput(Reference));
 		return FindInput(Reference)->template GetValueFromAnyType<TAnyType>(Context, static_cast<const TAnyType*>(Reference.Reference)->Value);
 	}
 
-	template<class T, typename = std::enable_if_t<!std::is_base_of_v<FDataflowAnyType, T>>>
+	template<typename TAnyType UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, TAnyType> && std::is_same_v<typename TAnyType::FStorageType, void>)>
+	typename UE::Dataflow::FContextValue GetValue(UE::Dataflow::FContext& Context, const UE::Dataflow::TConnectionReference<TAnyType>& Reference) const
+	{
+		checkSlow(Reference.Reference && FindInput(Reference));
+		return FindInput(Reference)->template GetValueFromAnyType<TAnyType>(Context);
+	}
+
+	template<class T UE_REQUIRES(!std::is_base_of_v<FDataflowAnyType, T>)>
 	const T& GetValue(UE::Dataflow::FContext& Context, const T* Reference) const
 	{
 		return GetValue(Context, UE::Dataflow::TConnectionReference<T>(Reference));
 	}
-
-	template<typename TAnyType, typename = std::enable_if_t<std::is_base_of_v<FDataflowAnyType, TAnyType>>>
+	
+	template<typename TAnyType UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, TAnyType> && !std::is_same_v<typename TAnyType::FStorageType, void>)>
 	typename TAnyType::FStorageType GetValue(UE::Dataflow::FContext& Context, const TAnyType* Reference) const
+	{
+		return GetValue(Context, UE::Dataflow::TConnectionReference<TAnyType>(Reference));
+	}
+
+	template<typename TAnyType UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, TAnyType> && std::is_same_v<typename TAnyType::FStorageType, void>)>
+	typename UE::Dataflow::FContextValue GetValue(UE::Dataflow::FContext& Context, const TAnyType* Reference) const
 	{
 		return GetValue(Context, UE::Dataflow::TConnectionReference<TAnyType>(Reference));
 	}
@@ -549,7 +562,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*   @param Value : The value to store in the contexts data store. 
 	*   @param Reference : Pointer to a member of this node that corresponds with the output to set. 
 	*/
-	template<class T, class U, typename = std::enable_if_t<!std::is_base_of_v<FDataflowAnyType, U>>>
+	template<class T, class U UE_REQUIRES(!std::is_base_of_v<FDataflowAnyType, U>)>
 	void SetValue(UE::Dataflow::FContext& Context, T&& Value, const U* Reference) const
 	{
 		using FInValueType = typename TDecay<decltype(Value)>::Type;
@@ -561,11 +574,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			checkfSlow(false, TEXT("This output could not be found within this node, check this has been properly registered in the node constructor"));
+			ensureMsgf(false, TEXT("This output could not be found within this node, check this has been properly registered in the node constructor"));
 		}
 	}
 
-	template<typename TAnyType, typename = std::enable_if_t<std::is_base_of_v<FDataflowAnyType, TAnyType>>>
+	template<typename TAnyType UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, TAnyType> && !std::is_same_v<typename TAnyType::FStorageType, void>)>
 	void SetValue(UE::Dataflow::FContext& Context, const typename TAnyType::FStorageType& Value, const TAnyType* Reference) const
 	{
 		if (const FDataflowOutput* Output = FindOutput(Reference))
@@ -574,7 +587,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			checkfSlow(false, TEXT("This output could not be found within this node, check this has been properly registered in the node constructor"));
+			ensureMsgf(false, TEXT("This output could not be found within this node, check this has been properly registered in the node constructor"));
+		}
+	}
+
+	template<typename TAnyType UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, TAnyType> && std::is_same_v<typename TAnyType::FStorageType, void>)>
+	void SetValue(UE::Dataflow::FContext& Context, UE::Dataflow::FContextValue&& Value, const TAnyType* Reference) const
+	{
+		if (const FDataflowOutput* Output = FindOutput(Reference))
+		{
+			Output->SetValue(Forward<UE::Dataflow::FContextValue>(Value), Context);
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("This output could not be found within this node, check this has been properly registered in the node constructor"));
 		}
 	}
 
@@ -631,6 +657,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* When called, the input will be pulled as a result.
 	* If the input is not an array, the value set on the output will be 0
 	*/
+	UE_DEPRECATED(5.7, "Use UE::Dataflow::FContextValue from calling GetValue on the node to access the same functionality")
 	DATAFLOWCORE_API void SetArraySizeFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, const int32* OutputReference)  const;
 
 	/**
@@ -638,6 +665,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* When called, the input will be pulled as a result.
 	* If the input is not an array or if the index is out of bounds, a null value will be set on the output (which will result in a default value when read from) 
 	*/
+	UE_DEPRECATED(5.7, "Use UE::Dataflow::FContextValue from calling GetValue on the node to access the same functionality")
 	DATAFLOWCORE_API void SetArrayElementFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, int32 Index, const void* OutputReference) const;
 
 	/*

@@ -8,12 +8,16 @@
 #include "Templates/Decay.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/UnrealType.h"
+#include "Dataflow/DataflowTypePolicy.h"
 
 namespace UE::Dataflow
 {
 	class FContext;
 	struct FContextCacheElementBase;
 	struct FContextCacheElementNull;
+
+	template<class T>
+	struct TContextCacheElementUObjectArray;
 
 	typedef uint32 FContextCacheKey;
 
@@ -89,8 +93,10 @@ namespace UE::Dataflow
 
 		virtual const void* GetUntypedData(const IContextCacheStore& Context, const FProperty* PropertyIn) const = 0;
 
+		virtual bool IsArray(const IContextCacheStore& Context) const = 0;
 		virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const = 0;
 		virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const = 0;
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const = 0;
 
 		EType GetType() const {	return Type; }
 
@@ -138,12 +144,17 @@ namespace UE::Dataflow
 			: FContextCacheElementBase(EType::CacheElementTyped, Other.GetNodeGuid(), Other.GetProperty(), Other.GetNodeHash(), Other.GetTimestamp())
 			, Data(Other.Data)
 		{}
-		
+
 		inline const T& GetData(const IContextCacheStore& Context, const FProperty* PropertyIn, const T& Default) const;
 
 		virtual const void* GetUntypedData(const IContextCacheStore& Context, const FProperty* PropertyIn) const
 		{
 			return &Data;
+		}
+
+		virtual bool IsArray(const IContextCacheStore& Context) const override
+		{
+			return (TIsTArray<FDataType>::Value);
 		}
 
 		virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override
@@ -174,6 +185,19 @@ namespace UE::Dataflow
 			}
 		}
 
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
+		{
+			if constexpr (TIsTArray<FDataType>::Value)
+			{
+				return {}; // already an Array
+			}
+			else 
+			{
+				TArray<FDataType> Array{ Data };
+				return MakeUnique<TContextCacheElement<TArray<FDataType>>>(InNodeGuid, InProperty, MoveTemp(Array), InNodeHash, InTimestamp);
+			}
+		}
+
 		const T& GetDataDirect() const { return Data; }
 
 		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
@@ -193,14 +217,19 @@ namespace UE::Dataflow
 			, DataKey(InDataKey)
 		{}
 
+
 		template<class T>
 		inline const T& GetData(const IContextCacheStore& Context, const FProperty* PropertyIn, const T& Default) const;
 
 		inline virtual const void* GetUntypedData(const IContextCacheStore& Context, const FProperty* PropertyIn) const override;
 
+		inline virtual bool IsArray(const IContextCacheStore& Context) const override;
+
 		inline virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override;
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
+
+		inline virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override;
 
 		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
 
@@ -231,12 +260,22 @@ namespace UE::Dataflow
 			return nullptr;
 		}
 
+		virtual bool IsArray(const IContextCacheStore& Context) const override
+		{
+			return false; // we have no way to tell at this point , null entry means that we don't have a value and we let the requester of teh value to get a default value 
+		}
+
 		virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override
 		{
 			return 0;
 		}
 
 		virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
+		{
+			return {};
+		}
+
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
 		{
 			return {};
 		}
@@ -270,6 +309,11 @@ namespace UE::Dataflow
 			return (void*)ObjectPtr;
 		}
 
+		virtual bool IsArray(const IContextCacheStore& Context) const override
+		{
+			return false;
+		}
+
 		virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override
 		{
 			return 0;
@@ -278,6 +322,12 @@ namespace UE::Dataflow
 		virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
 		{
 			return {};
+		}
+
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
+		{
+			TArray<FDataType> Array{ ObjectPtr };
+			return MakeUnique<TContextCacheElementUObjectArray<FDataType>>(InNodeGuid, InProperty, MoveTemp(Array), InNodeHash, InTimestamp);
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
@@ -310,6 +360,11 @@ namespace UE::Dataflow
 			, ObjectPtrArray(Other.ObjectPtrArray)
 		{}
 
+		virtual bool IsArray(const IContextCacheStore& Context) const override
+		{
+			return true;
+		}
+
 		const TArray<T>& GetData(const IContextCacheStore& /*Context*/, const FProperty* /*PropertyIn*/, const TArray<T>& /*Default*/) const
 		{
 			return ObjectPtrArray;
@@ -333,6 +388,11 @@ namespace UE::Dataflow
 				return MakeUnique<TContextCacheElementUObject<FDataType>>(InNodeGuid, InProperty, MoveTemp(Element), InNodeHash, InTimestamp);
 			}
 			return {};
+		}
+
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
+		{
+			return {}; // no array of array 
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override;
@@ -380,6 +440,11 @@ namespace UE::Dataflow
 			return InstancedStruct.GetMemory();
 		}
 
+		virtual bool IsArray(const IContextCacheStore& Context) const override
+		{
+			return false;
+		}
+
 		virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override
 		{
 			return 0;
@@ -388,6 +453,11 @@ namespace UE::Dataflow
 		virtual TUniquePtr<FContextCacheElementBase> CreateFromArrayElement(const IContextCacheStore& Context, int32 Index, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
 		{
 			return {};
+		}
+
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
+		{
+			return {}; // can't make arrays of arrays
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override
@@ -434,6 +504,11 @@ namespace UE::Dataflow
 			return InstancedStructArray.GetMemory();
 		}
 
+		virtual bool IsArray(const IContextCacheStore& Context) const override
+		{
+			return true;
+		}
+
 		virtual int32 GetNumArrayElements(const IContextCacheStore& Context) const override
 		{
 			return InstancedStructArray.Num();
@@ -448,6 +523,11 @@ namespace UE::Dataflow
 				return {};
 			}
 			return {};
+		}
+
+		virtual TUniquePtr<FContextCacheElementBase> CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const override
+		{
+			return {}; // can't make arrays of arrays
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const IContextCacheStore& Context) const override
@@ -618,6 +698,15 @@ namespace UE::Dataflow
 		return nullptr;
 	}
 
+	bool FContextCacheElementReference::IsArray(const IContextCacheStore& Context) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
+		{
+			return (*Cache)->IsArray(Context);
+		}
+		return false;
+	}
+
 	int32 FContextCacheElementReference::GetNumArrayElements(const IContextCacheStore& Context) const
 	{
 		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
@@ -633,7 +722,16 @@ namespace UE::Dataflow
 		{
 			return (*Cache)->CreateFromArrayElement(Context, Index, InProperty, InNodeGuid, InNodeHash, InTimestamp);
 		}
-		return 0;
+		return {};
+	}
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementReference::CreateArrayFromElement(const IContextCacheStore& Context, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* Cache = Context.FindCacheElement(DataKey))
+		{
+			return (*Cache)->CreateArrayFromElement(Context, InProperty, InNodeGuid, InNodeHash, InTimestamp);
+		}
+		return {};
 	}
 
 	TUniquePtr<FContextCacheElementBase> FContextCacheElementReference::Clone(const IContextCacheStore& Context) const
@@ -664,6 +762,82 @@ namespace UE::Dataflow
 	{
 		return MakeUnique<TContextCacheElementUObjectArray<T>>(*this);
 	}
+
+	////////////////////////////////////////////////////
+
+	struct FContextValue
+	{
+	public:
+		FContextValue(IContextCacheStore& InContext, FContextCacheKey InCacheKey)
+			: Context(InContext)
+			, CacheKey(InCacheKey)
+		{}
+
+		FContextValue(IContextCacheStore& InContext, TUniquePtr<FContextCacheElementBase>&& InCacheElement)
+			: Context(InContext)
+			, CacheKey(0)
+			, CacheElement(MoveTemp(InCacheElement))
+		{}
+
+		int32 Num() const
+		{
+			if (const FContextCacheElementBase* CacheEntry = GetCacheEntry())
+			{
+				return CacheEntry->GetNumArrayElements(Context);
+			}
+			return 0;
+		}
+
+		FContextValue GetAt(int32 Index) const
+		{
+			if (const FContextCacheElementBase* CacheEntry = GetCacheEntry())
+			{
+				TUniquePtr<FContextCacheElementBase> NewCacheElement = CacheEntry->CreateFromArrayElement(Context, Index, CacheEntry->GetProperty(), CacheEntry->GetNodeGuid(), CacheEntry->GetNodeHash(), CacheEntry->GetTimestamp());
+				return FContextValue(Context, MoveTemp(NewCacheElement));
+			}
+			return FContextValue(Context, 0);
+		}
+
+		FContextValue ToArray() const
+		{
+			if (const FContextCacheElementBase* CacheEntry = GetCacheEntry())
+			{
+				// arrays return themselves
+				if (CacheEntry->IsArray(Context))
+				{
+					if (CacheElement)
+					{
+						return FContextValue(Context, CacheEntry->Clone(Context));
+					}
+					// simply return the reference to the original cached array 
+					return FContextValue(Context, CacheKey);
+				}
+
+				// actually convert to an array 
+				TUniquePtr<FContextCacheElementBase> NewCacheElement = CacheEntry->CreateArrayFromElement(Context, CacheEntry->GetProperty(), CacheEntry->GetNodeGuid(), CacheEntry->GetNodeHash(), CacheEntry->GetTimestamp());
+				return FContextValue(Context, MoveTemp(NewCacheElement));
+			}
+			return FContextValue(Context, 0);
+		}
+
+		const FContextCacheElementBase* GetCacheEntry() const
+		{
+			if (CacheElement)
+			{
+				return CacheElement.Get();
+			}
+			if (const TUniquePtr<FContextCacheElementBase>* CacheEntry = Context.FindCacheElement(CacheKey))
+			{
+				return CacheEntry->Get();
+			}
+			return nullptr;
+		}
+
+	private:
+		IContextCacheStore& Context;
+		FContextCacheKey CacheKey; // only set when CacheElement is null
+		TUniquePtr<FContextCacheElementBase> CacheElement; // when CacheKey is define this should be null
+	};
 };
 
 inline FArchive& operator<<(FArchive& Ar, UE::Dataflow::FTimestamp& ValueIn)
@@ -678,5 +852,7 @@ inline FArchive& operator<<(FArchive& Ar, UE::Dataflow::FContextCache& ValueIn)
 	ValueIn.Serialize(Ar);
 	return Ar;
 }
+
+
 
 

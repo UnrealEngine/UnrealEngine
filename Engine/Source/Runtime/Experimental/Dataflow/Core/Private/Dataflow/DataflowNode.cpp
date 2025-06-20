@@ -1443,6 +1443,7 @@ void FDataflowNode::ForwardInput(UE::Dataflow::FContext& Context, const UE::Data
 	}
 }
 
+// DEPRECATED 5.7
 void FDataflowNode::SetArraySizeFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, const int32* OutputReference) const
 {
 	int32 OutSize = 0;
@@ -1453,12 +1454,15 @@ void FDataflowNode::SetArraySizeFromInput(UE::Dataflow::FContext& Context, const
 			// Pull the value to populate the cache
 			ArrayInput->PullValue(Context);
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			OutSize = Context.GetArraySizeFromData(ArrayInput->GetConnection()->CacheKey());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 	SetValue(Context, OutSize, OutputReference);
 }
 
+// DEPRECATED 5.7
 void FDataflowNode::SetArrayElementFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, int32 Index, const void* OutputReference) const
 {
 	if (const FDataflowOutput* Output = FindOutput(OutputReference))
@@ -1473,7 +1477,9 @@ void FDataflowNode::SetArrayElementFromInput(UE::Dataflow::FContext& Context, co
 				const UE::Dataflow::FContextCacheKey ArrayKey = ArrayInput->GetConnection()->CacheKey();
 				const UE::Dataflow::FContextCacheKey ElementKey = Output->CacheKey();
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Context.SetArrayElementFromData(ArrayKey, Index, ElementKey, Output->GetProperty(), Output->GetOwningNodeGuid(), Output->GetOwningNodeValueHash(), Output->GetOwningNodeTimestamp());
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return;
 			}
 		}

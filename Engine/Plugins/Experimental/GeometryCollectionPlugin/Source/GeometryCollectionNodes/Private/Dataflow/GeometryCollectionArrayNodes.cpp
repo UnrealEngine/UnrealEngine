@@ -2,12 +2,27 @@
 
 #include "Dataflow/GeometryCollectionArrayNodes.h"
 #include "Dataflow/DataflowCore.h"
-
+#include "Dataflow/DataflowAnyTypeRegistry.h"
+#include "Dataflow/DataflowTypePolicy.h"
 
 //#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionArrayNodes)
 
 namespace UE::Dataflow
 {
+	namespace Private
+	{
+		static bool AutoConvertArrayToSingleFilter(FName FromType, FName ToType)
+		{
+			const FName ElementType = FDataflowArrayTypePolicy::GetElementType(FromType);
+			return (ToType == ElementType);
+		}
+
+		static bool AutoConvertSingleToArrayFilter(FName FromType, FName ToType)
+		{
+			const FName ElementType = FDataflowArrayTypePolicy::GetElementType(ToType);
+			return (FromType == ElementType);
+		}
+	}
 
 	void GeometryCollectionArrayNodes()
 	{
@@ -22,6 +37,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRandomizeFloatArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetArraySizeNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetArrayElementNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowConvertToArrayNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMakeManagedArrayCollectionArrayNode);
 		
 
@@ -29,6 +45,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetFloatArrayElementDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetArrayElementDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetNumArrayElementsDataflowNode);
+
+		UE_DATAFLOW_REGISTER_AUTOCONVERT_WITH_FILTER(FDataflowArrayTypes, FDataflowAnyType, FDataflowGetArrayElementNode, &Private::AutoConvertArrayToSingleFilter);
+		UE_DATAFLOW_REGISTER_AUTOCONVERT_WITH_FILTER(FDataflowAnyType, FDataflowArrayTypes, FDataflowConvertToArrayNode, &Private::AutoConvertSingleToArrayFilter);
 	}
 }
 
@@ -630,7 +649,8 @@ void FDataflowGetArraySizeNode::Evaluate(UE::Dataflow::FContext& Context, const 
 {
 	if (Out->IsA(&Size))
 	{
-		SetArraySizeFromInput(Context, &Array, &Size);
+		const UE::Dataflow::FContextValue InArray = GetValue(Context, &Array);
+		SetValue(Context, InArray.Num(), &Size);
 	}
 }
 
@@ -672,8 +692,47 @@ void FDataflowGetArrayElementNode::Evaluate(UE::Dataflow::FContext& Context, con
 	}
 	else if (Out->IsA(&Element))
 	{
+		const UE::Dataflow::FContextValue InArray = GetValue(Context, &Array);
 		const int32 InIndex = GetValue(Context, &Index);
-		SetArrayElementFromInput(Context, &Array, InIndex, &Element);
+		UE::Dataflow::FContextValue OutElement = InArray.GetAt(InIndex);
+		SetValue(Context, MoveTemp(OutElement), &Element);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+FDataflowConvertToArrayNode::FDataflowConvertToArrayNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	static FName ArrayElementDependencyGroup("ArrayElement");
+	
+	RegisterInputConnection(&Element)
+		.SetTypeDependencyGroup(ArrayElementDependencyGroup);
+
+	RegisterOutputConnection(&Array)
+		.SetTypeDependencyGroup(ArrayElementDependencyGroup);
+}
+
+FName FDataflowConvertToArrayNode::GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const
+{
+	if (SourceConnection.IsA(&Array) && DependentConnection.IsA(&Element))
+	{
+		return FDataflowArrayTypePolicy::GetElementType(SourceConnection.GetType());
+	}
+	else if (SourceConnection.IsA(&Element) && DependentConnection.IsA(&Array))
+	{
+		return FDataflowArrayTypePolicy::GetArrayType(SourceConnection.GetType());
+	}
+	// default for all the rest 
+	return FDataflowNode::GetDependentConnectionType(SourceConnection, DependentConnection);
+}
+
+void FDataflowConvertToArrayNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Array))
+	{
+		const UE::Dataflow::FContextValue InElement = GetValue(Context, &Element);
+		UE::Dataflow::FContextValue OutArray = InElement.ToArray();
+		SetValue(Context, MoveTemp(OutArray), &Array);
 	}
 }
 

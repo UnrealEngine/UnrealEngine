@@ -82,8 +82,11 @@ public:
 	template<class T>
 	const T& GetValue(UE::Dataflow::FContext& Context, const T& Default) const;
 
-	template<typename TAnyType>
+	template<typename TAnyType UE_REQUIRES(!std::is_same_v<typename TAnyType::FStorageType, void>)>
 	typename TAnyType::FStorageType GetValueFromAnyType(UE::Dataflow::FContext& Context, const typename TAnyType::FStorageType& Default) const;
+
+	template<typename TAnyType UE_REQUIRES(std::is_same_v<typename TAnyType::FStorageType, void>)>
+	typename UE::Dataflow::FContextValue GetValueFromAnyType(UE::Dataflow::FContext& Context) const;
 
 	/**
 	* pull the value from the upstream connections
@@ -420,7 +423,7 @@ const T& FDataflowInput::GetValue(UE::Dataflow::FContext& Context, const T& Defa
 	return Default;
 }
 
-template<typename TAnyType>
+template<typename TAnyType UE_REQUIRES(!std::is_same_v<typename TAnyType::FStorageType, void>)>
 typename TAnyType::FStorageType FDataflowInput::GetValueFromAnyType(UE::Dataflow::FContext& Context, const typename TAnyType::FStorageType& Default) const
 {
 	typename TAnyType::FStorageType ReturnValue = Default;
@@ -449,6 +452,25 @@ typename TAnyType::FStorageType FDataflowInput::GetValueFromAnyType(UE::Dataflow
 		}
 	}
 	return ReturnValue;
+}
+
+template<typename TAnyType UE_REQUIRES(std::is_same_v<typename TAnyType::FStorageType, void>)>
+typename UE::Dataflow::FContextValue FDataflowInput::GetValueFromAnyType(UE::Dataflow::FContext& Context) const
+{
+	UE::Dataflow::FContextCacheKey CacheKey = 0;
+	if (const FDataflowOutput* ConnectionOut = GetConnection())
+	{
+		if (ConnectionOut->HasFrozenValue())
+		{
+			//return ConnectionOut->GetFrozenValue(Default);
+			ensure(false); // unsupported because the frozen values are actually not in the cache, they should probably be 
+		}
+		else if (ConnectionOut->Evaluate(Context))
+		{
+			CacheKey = ConnectionOut->CacheKey();
+		}
+	}
+	return UE::Dataflow::FContextValue(Context, CacheKey);
 }
 
 template<class T>

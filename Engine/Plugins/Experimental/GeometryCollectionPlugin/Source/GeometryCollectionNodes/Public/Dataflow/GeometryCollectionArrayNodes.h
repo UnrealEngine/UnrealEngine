@@ -543,7 +543,7 @@ USTRUCT()
 struct FDataflowGetArraySizeNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetArraySizeNode, "GetArraySize", "Utilities|Array", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetArraySizeNode, "GetArraySize", "Utilities|Array", "Count Length Num")
 
 private:
 	/** Array to get size from */
@@ -567,14 +567,14 @@ USTRUCT()
 struct FDataflowGetArrayElementNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetArrayElementNode, "GetArrayElement", "Utilities|Array", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetArrayElementNode, "GetArrayElement", "Utilities|Array", "Index At")
 
 private:
-	/** Array to get size from */
+	/** Array to get the element from */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Array", DataflowIntrinsic))
 	FDataflowArrayTypes Array;
 
-	/** Array to get size from */
+	/** Index to get the element at */
 	UPROPERTY(EditAnywhere, Category = "Array", meta = (DataflowInput))
 	int32 Index = 0;
 
@@ -591,6 +591,31 @@ public:
 };
 
 
+/**
+ * convert a single element to an array 
+ */
+USTRUCT()
+struct FDataflowConvertToArrayNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowConvertToArrayNode, "ConvertToArray", "Utilities|Array", "Element")
+
+public:
+	FDataflowConvertToArrayNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Array to Convert to */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowArrayTypes Array;
+
+	/** Element to convert to an array */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowAllTypes Element;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual FName GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const override;
+};
 
 /**
  * Append an element to an array of ManagedArrayCollections.
