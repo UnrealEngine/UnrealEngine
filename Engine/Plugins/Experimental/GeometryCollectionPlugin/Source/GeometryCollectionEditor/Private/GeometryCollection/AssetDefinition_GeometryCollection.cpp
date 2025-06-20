@@ -136,9 +136,11 @@ namespace MenuExtension_GeometryCollection
 
 		// Create a frame in the package
 		T* NewAsset = NewObject<T>(OuterForAsset, T::StaticClass(), *UniqueAssetName, RF_Public | RF_Standalone | RF_Transactional);
-		FAssetRegistryModule::AssetCreated(NewAsset);
-
-		NewAsset->Modify();
+		if (NewAsset)
+		{
+			FAssetRegistryModule::AssetCreated(NewAsset);
+			NewAsset->Modify();
+		}
 		return NewAsset;
 	}
 
@@ -156,34 +158,36 @@ namespace MenuExtension_GeometryCollection
 					if (GeometryCollection)
 					{
 						// find path to reference asset
-						UPackage* AssetOuterPackage = CastChecked<UPackage>(GeometryCollection->GetOuter());
-						FString AssetPackageName = AssetOuterPackage->GetName();
-						FString AssetFolderPath = FPackageName::GetLongPackagePath(AssetPackageName);
-						FString AssetBaseName = FPaths::GetBaseFilename(AssetPackageName);
-						AssetBaseName.RemoveFromStart(TEXT("GC_"));
-
-						FString SkeletalMeshAssetName = FString::Printf(TEXT("SK_%s"), *AssetBaseName);
-						FString SkeletonAssetName = FString::Printf(TEXT("SKEL_%s"), *AssetBaseName);
-
-						USkeletalMesh* SkeletalMesh = GetOrCreateAsset<USkeletalMesh>(AssetFolderPath, SkeletalMeshAssetName);
-						USkeleton* Skeleton = GetOrCreateAsset<USkeleton>(AssetFolderPath, SkeletonAssetName);
-
-						if (SkeletalMesh && Skeleton)
+						if (UPackage* AssetOuterPackage = Cast<UPackage>(GeometryCollection->GetOuter()))
 						{
+							FString AssetPackageName = AssetOuterPackage->GetName();
+							FString AssetFolderPath = FPackageName::GetLongPackagePath(AssetPackageName);
+							FString AssetBaseName = FPaths::GetBaseFilename(AssetPackageName);
+							AssetBaseName.RemoveFromStart(TEXT("GC_"));
 
-							if (GeometryCollection->GetGeometryCollection())
+							FString SkeletalMeshAssetName = FString::Printf(TEXT("SK_%s"), *AssetBaseName);
+							FString SkeletonAssetName = FString::Printf(TEXT("SKEL_%s"), *AssetBaseName);
+
+							USkeletalMesh* SkeletalMesh = GetOrCreateAsset<USkeletalMesh>(AssetFolderPath, SkeletalMeshAssetName);
+							USkeleton* Skeleton = GetOrCreateAsset<USkeleton>(AssetFolderPath, SkeletonAssetName);
+
+							if (SkeletalMesh && Skeleton)
 							{
-								FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(*GeometryCollection->GetGeometryCollection(), GeometryCollection->Materials, *SkeletalMesh, *Skeleton);
+
+								if (GeometryCollection->GetGeometryCollection())
+								{
+									FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(*GeometryCollection->GetGeometryCollection(), GeometryCollection->Materials, *SkeletalMesh, *Skeleton);
+								}
+
+								SkeletalMesh->PostEditChange();
+								Skeleton->PostEditChange();
+
+								SkeletalMesh->MarkPackageDirty();
+								Skeleton->MarkPackageDirty();
+
+								FAssetRegistryModule::AssetCreated(SkeletalMesh);
+								FAssetRegistryModule::AssetCreated(Skeleton);
 							}
-
-							SkeletalMesh->PostEditChange();
-							Skeleton->PostEditChange();
-
-							SkeletalMesh->MarkPackageDirty();
-							Skeleton->MarkPackageDirty();
-
-							FAssetRegistryModule::AssetCreated(SkeletalMesh);
-							FAssetRegistryModule::AssetCreated(Skeleton);
 						}
 					}
 				}

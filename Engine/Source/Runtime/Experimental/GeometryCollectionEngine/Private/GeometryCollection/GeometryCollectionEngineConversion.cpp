@@ -2089,18 +2089,21 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 		// find corresponding bone from skeleton 
 		const FName BoneName = FName((*Names)[TransformIndex]);
 		const int32 BoneIndex = OutSkeleton.GetReferenceSkeleton().FindBoneIndex(BoneName);
-		const int32 ParentBoneIndex = (BoneIndex != INDEX_NONE)? OutSkeleton.GetReferenceSkeleton().GetParentIndex(BoneIndex): INDEX_NONE;
-
-		const TArray<FTransform> BoneTransforms = OutSkeleton.GetReferenceSkeleton().GetRefBonePose();
-		const FTransform BoneTransform = (BoneTransforms.IsValidIndex(BoneIndex)) ? BoneTransforms[BoneIndex] : FTransform::Identity;
-
-		const FBoneID BoneID(BoneIndex);
-
-		Attributes.CreateBone(BoneIndex);
+		if (BoneIndex != INDEX_NONE)
 		{
-			BoneNames.Set(BoneID, BoneName);
-			BoneParentIndices.Set(BoneID, ParentBoneIndex);
-			BonePoses.Set(BoneID, BoneTransform);
+			const int32 ParentBoneIndex = OutSkeleton.GetReferenceSkeleton().GetParentIndex(BoneIndex);
+
+			const TArray<FTransform> BoneTransforms = OutSkeleton.GetReferenceSkeleton().GetRefBonePose();
+			const FTransform BoneTransform = (BoneTransforms.IsValidIndex(BoneIndex)) ? BoneTransforms[BoneIndex] : FTransform::Identity;
+
+			const FBoneID BoneID(BoneIndex);
+
+			Attributes.CreateBone(BoneIndex);
+			{
+				BoneNames.Set(BoneID, BoneName);
+				BoneParentIndices.Set(BoneID, ParentBoneIndex);
+				BonePoses.Set(BoneID, BoneTransform);
+			}
 		}
 	}
 

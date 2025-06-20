@@ -48,7 +48,7 @@ if (Out->IsA(&SkeletalMesh) || Out->IsA(&Skeleton))
 		USkeletalMesh* OutSkeletalMesh = NewObject<USkeletalMesh>();
 		USkeleton* OutSkeleton = NewObject<USkeleton>();
 		
-		if (OutSkeletalMesh || OutSkeleton)
+		if (OutSkeletalMesh && OutSkeleton)
 		{
 			// make a copy so that we can ensure the level array is created
 			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
