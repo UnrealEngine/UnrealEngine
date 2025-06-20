@@ -35,7 +35,7 @@ void FVulkanCommandBuffer::AllocMemory()
 
 	VkCommandBufferAllocateInfo CreateCmdBufInfo;
 	ZeroVulkanStruct(CreateCmdBufInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
-	CreateCmdBufInfo.level = (GetCommandBufferType() == EVulkanCommandBufferType::Primary) ? VK_COMMAND_BUFFER_LEVEL_PRIMARY : VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+	CreateCmdBufInfo.level = (GetCommandBufferType() == EVulkanCommandBufferType::Secondary) ? VK_COMMAND_BUFFER_LEVEL_SECONDARY : VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 	CreateCmdBufInfo.commandBufferCount = 1;
 	CreateCmdBufInfo.commandPool = CommandBufferPool.GetHandle();
 
@@ -110,7 +110,24 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& Beg
 	State = EState::IsInsideRenderPass;
 }
 
-void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
+void FVulkanCommandBuffer::BeginDynamicRendering(const VkRenderingInfo& RenderingInfo)
+{
+	check(GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
+
+	VulkanRHI::vkCmdBeginRenderingKHR(CommandBufferHandle, &RenderingInfo);
+
+	LastDynamicRenderingFlags = RenderingInfo.flags;
+	State = EState::IsInsideRenderPass;
+}
+
+void FVulkanCommandBuffer::EndDynamicRendering()
+{
+	check(GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
+	VulkanRHI::vkCmdEndRenderingKHR(CommandBufferHandle);
+	State = EState::IsInsideBegin;
+}
+
+void FVulkanCommandBuffer::End(FVulkanQueryPool* OptionalQueryPool)
 {
 	checkf(IsOutsideRenderPass() || (GetCommandBufferType() == EVulkanCommandBufferType::Secondary), 
 		TEXT("Can't End as we're inside a render pass! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
@@ -122,17 +139,17 @@ void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
 	}
 
 #if RHI_NEW_GPU_PROFILER
-	if (QueryPool)
+	if (OptionalQueryPool)
 	{
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>(0);
-		const uint32 IndexInPool = QueryPool->ReserveQuery(&Event.GPUTimestampBOP);
-		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&Event.GPUTimestampBOP);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 #else
-	if (QueryPool)
+	if (OptionalQueryPool)
 	{
-		const uint32 IndexInPool = QueryPool->ReserveQuery(&EndTimestamp);
-		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&EndTimestamp);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 #endif
 
@@ -140,9 +157,9 @@ void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
 	State = EState::HasEnded;
 }
 
-void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool, VkRenderPass RenderPassHandle)
+void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPass RenderPassHandle)
 {
-	checkf((GetCommandBufferType() == EVulkanCommandBufferType::Primary) || (RenderPassHandle != VK_NULL_HANDLE),
+	checkf((GetCommandBufferType() != EVulkanCommandBufferType::Secondary) || (RenderPassHandle != VK_NULL_HANDLE),
 		TEXT("Secondary command buffers require the render pass handle!"));
 
 	{
@@ -184,19 +201,19 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool, VkRenderPass Rende
 	bNeedsDynamicStateSet = true;
 
 #if RHI_NEW_GPU_PROFILER
-	if (QueryPool)
+	if (OptionalQueryPool)
 	{
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0, UINT64_MAX);
-		const uint32 IndexInPool = QueryPool->ReserveQuery(&Event.GPUTimestampTOP);
-		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&Event.GPUTimestampTOP);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 #else
-	if (QueryPool)
+	if (OptionalQueryPool)
 	{
 		StartTimestamp = 0;
 		EndTimestamp = 0;
-		const uint32 IndexInPool = QueryPool->ReserveQuery(&StartTimestamp);
-		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&StartTimestamp);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 #endif
 }

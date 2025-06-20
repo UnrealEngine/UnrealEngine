@@ -273,6 +273,10 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 				CommandBufferStorage.Add(CommandBuffer->GetHandle());
 #if RHI_NEW_GPU_PROFILER
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
+				for (FVulkanCommandBuffer* SecondaryCommandBuffer : CommandBuffer->ExecutedSecondaryCommandBuffers)
+				{
+					SecondaryCommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
+				}
 #endif // RHI_NEW_GPU_PROFILER
 				CommandBuffer->SetSubmitted();
 			}

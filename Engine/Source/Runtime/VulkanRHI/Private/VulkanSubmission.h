@@ -46,6 +46,9 @@ public:
 
 protected:
 
+	// Must only be used to merge Secondary or Parallel command buffers
+	void Merge(FVulkanPayload& Other);
+
 	void PreExecute();
 
 	FVulkanQueue& Queue;

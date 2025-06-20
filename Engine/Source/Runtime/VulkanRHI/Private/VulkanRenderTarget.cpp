@@ -509,6 +509,51 @@ bool FVulkanCommandListContext::IsSwapchainImage(FRHITexture* InTexture) const
 	return false;
 }
 
+void FVulkanCommandListContext::ExtractDepthStencilLayouts(const FRHIRenderPassInfo& InInfo, VkImageLayout& OutDepthLayout, VkImageLayout& OutStencilLayout)
+{
+	FRHITexture* DSTexture = InInfo.DepthStencilRenderTarget.DepthStencilTarget;
+	if (DSTexture)
+	{
+		const bool bNeedsAllPlanes = Device.NeedsAllPlanes();
+
+		FVulkanTexture& VulkanTexture = *ResourceCast(DSTexture);
+		const VkImageAspectFlags AspectFlags = VulkanTexture.GetFullAspectMask();
+
+		const FExclusiveDepthStencil ExclusiveDepthStencil = InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
+		if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_DEPTH_BIT))
+		{
+			if (ExclusiveDepthStencil.IsDepthWrite())
+			{
+				OutDepthLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+			}
+			else if (ExclusiveDepthStencil.IsDepthRead())
+			{
+				OutDepthLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+			}
+			else if (bNeedsAllPlanes)
+			{
+				OutDepthLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(VulkanTexture.AllPlanesTrackedAccess[0]);
+			}
+		}
+
+		if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_STENCIL_BIT))
+		{
+			if (ExclusiveDepthStencil.IsStencilWrite())
+			{
+				OutStencilLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+			}
+			else if (ExclusiveDepthStencil.IsStencilRead())
+			{
+				OutStencilLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+			}
+			else if (bNeedsAllPlanes)
+			{
+				OutStencilLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(VulkanTexture.AllPlanesTrackedAccess[1]);
+			}
+		}
+	}
+}
+
 void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 {
 	RenderPassInfo = InInfo;
@@ -521,90 +566,85 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 	// Acquire a descriptor pool set on a first render pass
 	AcquirePoolSetContainer();
 
-	const bool bNeedsAllPlanes = Device.NeedsAllPlanes();
-
-	FRHITexture* DSTexture = InInfo.DepthStencilRenderTarget.DepthStencilTarget;
-	VkImageLayout CurrentDepthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	VkImageLayout CurrentStencilLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	if (DSTexture)
-	{
-		FVulkanTexture& VulkanTexture = *ResourceCast(DSTexture);
-		const VkImageAspectFlags AspectFlags = VulkanTexture.GetFullAspectMask();
-
-		const FExclusiveDepthStencil ExclusiveDepthStencil = InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
-		if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_DEPTH_BIT))
-		{
-			if (ExclusiveDepthStencil.IsDepthWrite())
-			{
-				CurrentDepthLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-			}
-			else if (ExclusiveDepthStencil.IsDepthRead())
-			{
-				CurrentDepthLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-			}
-			else if (bNeedsAllPlanes)
-			{
-				CurrentDepthLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(VulkanTexture.AllPlanesTrackedAccess[0]);
-			}
-		}
-
-		if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_STENCIL_BIT))
-		{
-			if (ExclusiveDepthStencil.IsStencilWrite())
-			{
-				CurrentStencilLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-			}
-			else if (ExclusiveDepthStencil.IsStencilRead())
-			{
-				CurrentStencilLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-			}
-			else if (bNeedsAllPlanes)
-			{
-				CurrentStencilLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(VulkanTexture.AllPlanesTrackedAccess[1]);
-			}
-		}
-	}
-
-	FVulkanRenderTargetLayout RTLayout(Device, InInfo, CurrentDepthLayout, CurrentStencilLayout);
-	check(RTLayout.GetExtent2D().width != 0 && RTLayout.GetExtent2D().height != 0);
-
-	FVulkanRenderPass* RenderPass = Device.GetRenderPassManager().GetOrCreateRenderPass(RTLayout);
-	FRHISetRenderTargetsInfo RTInfo;
-	InInfo.ConvertToRenderTargetsInfo(RTInfo);
-
-	FVulkanFramebuffer* Framebuffer = Device.GetRenderPassManager().GetOrCreateFramebuffer(RTInfo, RTLayout, *RenderPass);
-	checkf(RenderPass != nullptr && Framebuffer != nullptr, TEXT("RenderPass not started! Bad combination of values? Depth %p #Color %d Color0 %p"), (void*)InInfo.DepthStencilRenderTarget.DepthStencilTarget, InInfo.GetNumColorRenderTargets(), (void*)InInfo.ColorRenderTargets[0].RenderTarget);
-
 	const bool bIsParallelRenderPass = (CurrentParallelRenderPassInfo != nullptr);
-	FVulkanBeginRenderPassInfo BeginRenderPassInfo{*RenderPass, *Framebuffer, bIsParallelRenderPass};
-	Device.GetRenderPassManager().BeginRenderPass(*this, InInfo, RTLayout, BeginRenderPassInfo);
+	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		check(!CurrentRenderPass && !CurrentFramebuffer);
 
-	check(!CurrentRenderPass);
-	CurrentRenderPass = RenderPass;
-	CurrentFramebuffer = Framebuffer;
+		VkRect2D RenderArea;
+		if (bIsParallelRenderPass)
+		{
+			check(CurrentParallelRenderPassInfo->DynamicRenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
+			RenderArea = CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.renderArea;
+		}
+		else
+		{
+			FVulkanDynamicRenderingInfo DynamicRenderingInfo;
+			FillDynamicRenderingInfo(InInfo, DynamicRenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(DynamicRenderingInfo.RenderingInfo);
+			RenderArea = DynamicRenderingInfo.RenderingInfo.renderArea;
+		}
+
+		GetPendingGfxState()->SetViewport(RenderArea.offset.x, RenderArea.offset.y, 0, RenderArea.extent.width, RenderArea.extent.height, 1);
+	}
+	else
+	{
+		VkImageLayout CurrentDepthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		VkImageLayout CurrentStencilLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		ExtractDepthStencilLayouts(InInfo, CurrentDepthLayout, CurrentStencilLayout);
+
+		FVulkanRenderTargetLayout RTLayout(Device, InInfo, CurrentDepthLayout, CurrentStencilLayout);
+		check(RTLayout.GetExtent2D().width != 0 && RTLayout.GetExtent2D().height != 0);
+
+		FVulkanRenderPass* RenderPass = Device.GetRenderPassManager().GetOrCreateRenderPass(RTLayout);
+		FRHISetRenderTargetsInfo RTInfo;
+		InInfo.ConvertToRenderTargetsInfo(RTInfo);
+
+		FVulkanFramebuffer* Framebuffer = Device.GetRenderPassManager().GetOrCreateFramebuffer(RTInfo, RTLayout, *RenderPass);
+		checkf(RenderPass != nullptr && Framebuffer != nullptr, TEXT("RenderPass not started! Bad combination of values? Depth %p #Color %d Color0 %p"), (void*)InInfo.DepthStencilRenderTarget.DepthStencilTarget, InInfo.GetNumColorRenderTargets(), (void*)InInfo.ColorRenderTargets[0].RenderTarget);
+
+		FVulkanBeginRenderPassInfo BeginRenderPassInfo{ *RenderPass, *Framebuffer, bIsParallelRenderPass };
+		Device.GetRenderPassManager().BeginRenderPass(*this, InInfo, RTLayout, BeginRenderPassInfo);
+
+		check(!CurrentRenderPass);
+		CurrentRenderPass = RenderPass;
+		CurrentFramebuffer = Framebuffer;
+	}
 }
 
 void FVulkanCommandListContext::RHIEndRenderPass()
 {
-	Device.GetRenderPassManager().EndRenderPass(*this);
-
-	const bool bHasOcclusionQueries = (RenderPassInfo.NumOcclusionQueries > 0);
-	if (bHasOcclusionQueries)
+	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 	{
-		// Force the syncs points to be signaled right after the render pass containing the queries
-		FlushPendingSyncPoints();
+		GetCommandBuffer().EndDynamicRendering();
 	}
+	else
+	{
+		Device.GetRenderPassManager().EndRenderPass(*this);
 
-	check(CurrentRenderPass);
-	CurrentRenderPass = nullptr;
+		check(CurrentRenderPass);
+		CurrentRenderPass = nullptr;
+	}
 }
 
 void FVulkanCommandListContext::RHINextSubpass()
 {
-	check(CurrentRenderPass);
-	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
-	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
-	VulkanRHI::vkCmdNextSubpass(CommandBufferHandle, VK_SUBPASS_CONTENTS_INLINE);
+	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		// :todo: Need to properly handle local_read (VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ)
+		VkMemoryBarrier Barrier = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT };
+		VulkanRHI::vkCmdPipelineBarrier(GetCommandBuffer().GetHandle(), 
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 
+			VK_DEPENDENCY_BY_REGION_BIT, 1, &Barrier, 0, nullptr, 0, nullptr);
+	}
+	else
+	{
+		check(CurrentRenderPass);
+		FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+		VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+		VulkanRHI::vkCmdNextSubpass(CommandBufferHandle, VK_SUBPASS_CONTENTS_INLINE);
+	}
 }
 
 // Need a separate struct so we can memzero/remove dependencies on reference counts

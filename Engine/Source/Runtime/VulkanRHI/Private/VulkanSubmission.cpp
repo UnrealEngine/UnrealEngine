@@ -30,6 +30,25 @@ FVulkanPayload::~FVulkanPayload()
 	}
 }
 
+void FVulkanPayload::Merge(FVulkanPayload& OtherPayload)
+{
+	check(OtherPayload.SignalSemaphores.Num() == 0);
+	check(OtherPayload.WaitSemaphores.Num() == 0);
+
+	for (int32 QueryPoolTypeIndex = 0; QueryPoolTypeIndex < OtherPayload.QueryPools.Num(); ++QueryPoolTypeIndex)
+	{
+		QueryPools[QueryPoolTypeIndex].Append(MoveTemp(OtherPayload.QueryPools[QueryPoolTypeIndex]));
+	}
+
+	DescriptorPoolSetContainers.Append(MoveTemp(OtherPayload.DescriptorPoolSetContainers));
+
+	checkf(OtherPayload.CommandBuffers.IsEmpty() || (OtherPayload.CommandBuffers[0]->GetCommandBufferType() != EVulkanCommandBufferType::Primary),
+		TEXT("Merging payloads should only be used on Secondary or Parallel command buffers."));
+	CommandBuffers.Append(MoveTemp(OtherPayload.CommandBuffers));
+
+	SyncPoints.Append(MoveTemp(OtherPayload.SyncPoints));
+}
+
 
 
 class FVulkanThread final : private FRunnable
@@ -250,13 +269,39 @@ IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallel
 {
 	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = (FVulkanParallelRenderPassInfo*)ParallelRenderPass.RHIPlatformData;
 	checkf(VulkanParallelRenderPassInfo, TEXT("Must begin parallel render pass on parent context before creating parallel contexts!"));
-	return new FVulkanCommandListContext(*Device, &Device->GetImmediateContext(), VulkanParallelRenderPassInfo);
+	FVulkanCommandListContext* ParallelCommandContext = new FVulkanCommandListContext(*Device, &Device->GetImmediateContext(), VulkanParallelRenderPassInfo);
+	ParallelCommandContext->RenderPassInfo = ParallelRenderPass;
+
+	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		check(VulkanParallelRenderPassInfo->DynamicRenderingInfo);
+
+		const int32 ContextIndex = VulkanParallelRenderPassInfo->NumParallelContexts++;
+		if (ContextIndex < 2)
+		{
+			// Make sure to create bookends (first context who only suspends, last context who only resumes)
+			VkRenderingInfo RenderingInfo = VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo;
+			RenderingInfo.flags = (ContextIndex == 0) ? VK_RENDERING_SUSPENDING_BIT : VK_RENDERING_RESUMING_BIT;
+			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(RenderingInfo);
+		}
+		else
+		{
+			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
+		}
+	}
+
+	return ParallelCommandContext;
 }
 
 static FCriticalSection GSecondaryPayloadsCS;
 IRHIPlatformCommandList* FVulkanDynamicRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
 {
 	FVulkanCommandListContext* VulkanContext = static_cast<FVulkanCommandListContext*>(Context);
+
+	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		VulkanContext->GetCommandBuffer().EndDynamicRendering();
+	}
 
 	// Call Finalize under this lock
 	{

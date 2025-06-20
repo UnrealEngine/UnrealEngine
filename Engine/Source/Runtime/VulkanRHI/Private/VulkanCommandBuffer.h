@@ -18,6 +18,7 @@ class FVulkanQueue;
 class FVulkanDescriptorPoolSetContainer;
 class FVulkanQueryPool;
 struct FVulkanBeginRenderPassInfo;
+struct FVulkanDynamicRenderingInfo;
 
 namespace VulkanRHI
 {
@@ -28,7 +29,15 @@ namespace VulkanRHI
 enum class EVulkanCommandBufferType : uint8
 {
 	Primary,
+
+	// Secondary command buffer with an inherited render pass that will get executed from a primary cmd buffer
+	// Used for parallel contexts without dynamic rendering
 	Secondary,
+
+	// Primary command buffer that suspend/resume the current renderpass 
+	// Used for parallel contexts with dynamic rendering
+	Parallel,
+
 	Count
 };
 
@@ -81,8 +90,8 @@ public:
 
 	void SetSubmitted();
 
-	void Begin(FVulkanQueryPool* QueryPool, VkRenderPass RenderPassHandle);
-	void End(FVulkanQueryPool* QueryPool);
+	void Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPass RenderPassHandle);
+	void End(FVulkanQueryPool* OptionalQueryPool);
 
 	enum class EState : uint8
 	{
@@ -111,6 +120,13 @@ public:
 	// You never want to call Begin/EndRenderPass directly as it will mess up the layout manager.
 	void BeginRenderPass(const FVulkanBeginRenderPassInfo& BeginRenderPassInfo, const VkClearValue* AttachmentClearValues);
 	void EndRenderPass();
+
+	// Begin/End calls for when using VK_KHR_dynamic_rendering
+	void BeginDynamicRendering(const VkRenderingInfo& RenderingInfo);
+	void EndDynamicRendering();
+
+	// Flags used with the last dynamic rendering pass
+	VkRenderingFlags LastDynamicRenderingFlags = 0;
 
 	// Split barriers
 	void BeginSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);

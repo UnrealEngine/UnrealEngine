@@ -1325,7 +1325,43 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanRHIGrap
 	PipelineInfo.pMultisampleState = &MSInfo;
 	PipelineInfo.pViewportState = &VPInfo;
 
-	PipelineInfo.renderPass = PSO->RenderPass->GetHandle();
+	VkPipelineRenderingCreateInfo PipelineRenderingCreateInfo;
+	TStaticArray<VkFormat, MaxSimultaneousRenderTargets> ColorAttachmentFormats;
+	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		ZeroVulkanStruct(PipelineRenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO);
+		PipelineRenderingCreateInfo.pNext = PipelineInfo.pNext;
+		PipelineInfo.pNext = &PipelineRenderingCreateInfo;
+
+		PipelineRenderingCreateInfo.pColorAttachmentFormats = ColorAttachmentFormats.GetData();
+		PipelineRenderingCreateInfo.colorAttachmentCount = PSO->Desc.RenderTargets.NumColorAttachments;
+		for (uint8 ColorIndex = 0; ColorIndex < PSO->Desc.RenderTargets.NumColorAttachments; ++ColorIndex)
+		{
+			const uint32 Attachment = PSO->Desc.RenderTargets.ColorAttachments[ColorIndex].Attachment;
+			const FGfxPipelineDesc::FRenderTargets::FAttachmentDesc& Descripton = PSO->Desc.RenderTargets.Descriptions[Attachment];
+			ColorAttachmentFormats[ColorIndex] = (VkFormat)Descripton.Format;
+		}
+
+		if (PSO->Desc.RenderTargets.bHasDepthStencil)
+		{
+			// Depth
+			const uint32 Attachment = PSO->Desc.RenderTargets.Depth.Attachment;
+			const FGfxPipelineDesc::FRenderTargets::FAttachmentDesc& Descripton = PSO->Desc.RenderTargets.Descriptions[Attachment];
+			PipelineRenderingCreateInfo.depthAttachmentFormat = (VkFormat)Descripton.Format;
+
+			// Stencil
+			if (VulkanRHI::VulkanFormatHasStencil(PipelineRenderingCreateInfo.depthAttachmentFormat))
+			{
+				// :todo-jn: leave unused attachements to VK_FORMAT_UNDEFINED
+				PipelineRenderingCreateInfo.stencilAttachmentFormat = PipelineRenderingCreateInfo.depthAttachmentFormat;
+			}
+		}
+	}
+	else
+	{
+		PipelineInfo.renderPass = PSO->RenderPass->GetHandle();
+	}
+
 	PipelineInfo.subpass = GfxEntry->SubpassIndex;
 
 	VkPipelineInputAssemblyStateCreateInfo InputAssembly;
@@ -1357,7 +1393,8 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanRHIGrap
 
 	PipelineInfo.pDynamicState = &DynamicState;
 
-	const bool bUsingVariableRateShading = PSO->Desc.ShadingRate != EVRSShadingRate::VRSSR_1x1 || (PSO->RenderPass->Layout.bHasFragmentDensityAttachment && PSO->Desc.Combiner != EVRSRateCombiner::VRSRB_Passthrough);
+	const bool bUsingVariableRateShading = (PSO->Desc.ShadingRate != EVRSShadingRate::VRSSR_1x1) || 
+		(PSO->Desc.RenderTargets.bHasFragmentDensityAttachment && PSO->Desc.Combiner != EVRSRateCombiner::VRSRB_Passthrough);
 
 	VkPipelineFragmentShadingRateStateCreateInfoKHR PipelineFragmentShadingRate;
 	if (GRHISupportsPipelineVariableRateShading && GRHIVariableRateShadingImageDataType == VRSImage_Palette && bUsingVariableRateShading)
@@ -1370,6 +1407,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanRHIGrap
 		PipelineFragmentShadingRate.combinerOps[0] = PipelineToPrimitiveCombinerOperation;
 		PipelineFragmentShadingRate.combinerOps[1] = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR;		// @todo: This needs to be specified too.
 
+		PipelineFragmentShadingRate.pNext = PipelineInfo.pNext;
 		PipelineInfo.pNext = (void*)&PipelineFragmentShadingRate;
 	}
 
@@ -2131,7 +2169,12 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 			NewPSO->Layout = Layout;
 			NewPSO->bHasInputAttachments = Layout->GetDescriptorSetsLayout().HasInputAttachments();
 		}
-		NewPSO->RenderPass = Device->GetImmediateContext().PrepareRenderPassForPSOCreation(Initializer);
+
+		if (!Device->GetOptionalExtensions().HasKHRDynamicRendering)
+		{
+			NewPSO->RenderPass = Device->GetImmediateContext().PrepareRenderPassForPSOCreation(Initializer);
+		}
+		
 		{
 			const FBoundShaderStateInput& BSI = Initializer.BoundShaderState;
 			for (int32 StageIdx = 0; StageIdx < ShaderStage::NumGraphicsStages; ++StageIdx)

@@ -32,10 +32,21 @@ enum class EVulkanFlushFlags
 ENUM_CLASS_FLAGS(EVulkanFlushFlags)
 
 
+struct FVulkanDynamicRenderingInfo
+{
+	TStaticArray<VkRenderingAttachmentInfo, MaxSimultaneousRenderTargets> ColorAttachmentInfos;
+	VkRenderingAttachmentInfo DepthAttachmentInfo;
+	VkRenderingAttachmentInfo StencilAttachmentInfo;
+	VkRenderingFragmentShadingRateAttachmentInfoKHR FragmentShadingRateAttachmentInfo;
+	VkRenderingInfo RenderingInfo;
+};
+
 struct FVulkanParallelRenderPassInfo
 {
 	VkRenderPass RenderPassHandle = VK_NULL_HANDLE;
+	FVulkanDynamicRenderingInfo* DynamicRenderingInfo = nullptr;
 	TArray<FVulkanPayload*> SecondaryPayloads;
+	std::atomic<int32> NumParallelContexts = 0;
 };
 
 
@@ -195,6 +206,11 @@ public:
 	{
 		return nullptr;
 	}
+
+protected:
+
+	// End the current payload, insert the parallel rendering work, and leave context with a valid payload
+	void AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload);
 
 private:
 
@@ -401,7 +417,12 @@ public:
 
 	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
 
+
 protected:
+	void ExtractDepthStencilLayouts(const FRHIRenderPassInfo& InInfo, VkImageLayout& OutDepthLayout, VkImageLayout& OutStencilLayout);
+	void FillDynamicRenderingInfo(const FRHIRenderPassInfo& RenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo);
+	static FVulkanPayload* MergePayloads(TArray<FVulkanPayload*>&& Payloads);
+
 	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
 	const bool bSupportsBreadcrumbs;
