@@ -287,6 +287,9 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		[CommandLine, Help("CommonArgs", "Specify arguments that are run by all processes")]
 		public string CommonArgs = "";
 
+		[CommandLine, Help("Matchmake", "Project will use a matchmaking service to connect servers instead of passing the -MultiServerPeers and -ProxyGameServers options to servers.")]
+		public bool Matchmake = false;
+
 		// We should only parse the commandline arguments once, since doing so multiple times will add entries to the List<> args.
 		bool bParsedCommandLineArguments = false;
 
@@ -450,7 +453,12 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			ServerCommonArgs += NoTimeouts ? " -notimeouts" : "";
 			ServerCommonArgs += IsAttachingDebugger(ProcessLaunchType.Server) ? " -WaitForDebuggerNoBreak" : "";
 			ServerCommonArgs += $" -MultiServerNumServers={NumTotalServers}";
-			ServerCommonArgs += (NonLocalServers.Length > 0) ? $" -MultiServerPeers={string.Join(',', NonLocalServers)}" : "";
+
+			if (!Matchmake)
+			{
+				ServerCommonArgs += (NonLocalServers.Length > 0) ? $" -MultiServerPeers={string.Join(',', NonLocalServers)}" : "";
+				ServerCommonArgs += " -MultiServerLocalHost";
+			}
 
 			for (int ServerId = 1; ServerId <= NumLocalServers; ++ServerId)
 			{
@@ -460,7 +468,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				Logger.LogInformation("Starting Dedicated MultiServer for Game Port {0}", ServerGamePort);
 
 				string ServerArgs = ServerCommonArgs.Replace("{ServerId}", ServerId.ToString(), StringComparison.OrdinalIgnoreCase);
-				ServerArgs += String.Format(" -MultiServerLocalHost -port={0} -log=MultiServer-{1}.log", ServerGamePort, ServerId);
+				ServerArgs += String.Format(" -port={0} -log=MultiServer-{1}.log", ServerGamePort, ServerId);
 
 				string AppTitle = $"Server ID {ServerId}";
 				ExecuteApp(ProcessLaunchType.Server, AppTitle, ServerArgs);
@@ -507,7 +515,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			CommonProxyServerArgs += IsAttachingDebugger(ProcessLaunchType.ProxyServer) ? " -WaitForDebuggerNoBreak" : "";
 			CommonProxyServerArgs += " -port={ProxyServerPort}"; // will be Replaced() below.
 
-			if (AllGameServerAddresses.Length > 0)
+			if (!Matchmake && AllGameServerAddresses.Length > 0)
 			{
 				CommonProxyServerArgs += $" -ProxyGameServers={string.Join(',', AllGameServerAddresses)}";
 			}

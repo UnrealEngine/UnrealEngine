@@ -27,6 +27,9 @@ struct FMultiServerNodeCreateParams
 	/** String identifier of this node. Must be unique among all nodes that will connect to each other. */
 	FString LocalPeerId;
 
+	/** The local IP address of this node, only used so it can find itself in the PeerAddresses list. */
+	FString ListenIp;
+
 	/** The port on which this node will listen for new connections. */ 
 	uint16 ListenPort = 0;
 

@@ -25,7 +25,7 @@
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
 
-int32 GInitRemoteServerIdBeforeUObjectInit = 1;
+int32 GInitRemoteServerIdBeforeUObjectInit = 0;
 static FAutoConsoleVariableRef CVarInitRemoteServerIdBeforeUObjectInit(
 	TEXT("ro.InitRemoteServerIdBeforeUObjectInit"),
 	GInitRemoteServerIdBeforeUObjectInit,

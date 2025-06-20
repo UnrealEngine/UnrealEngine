@@ -6,6 +6,7 @@
 #include "MultiServerBeaconClient.h"
 #include "MultiServerPeerConnection.h"
 #include "MultiServerReplicationTypes.h"
+#include "Algo/Sort.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "Engine/NetDriver.h"
@@ -128,7 +129,14 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 	}
 	else
 	{
-		for (const FString& PeerAddress : Params.PeerAddresses)
+		// Assume every server wil receive the same list of addresses. Sort it so all servers can deterministically figure out who else they need to connect to.
+		TArray<FString> SortedPeerAddresses = Params.PeerAddresses;
+		Algo::Sort(SortedPeerAddresses);
+
+		// If our local IP wasn't passed in, assume localhost.
+		FString ListenIp = Params.ListenIp.IsEmpty() ? TEXT("127.0.0.1") : Params.ListenIp;
+
+		for (const FString& PeerAddress : SortedPeerAddresses)
 		{
 			FURL PeerURL(nullptr, ToCStr(PeerAddress), ETravelType::TRAVEL_Absolute);
 			
@@ -138,16 +146,10 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 				continue;
 			}
 
-			// Only connect if the peer port is "lower" than the listening port, to prevent redundant connections.
-			// This only works when connecting to instances on the same machine, so limit it to loopback addresses.
-			// TODO: Handle this for remote addresses, or require the filtering to be done at a higher level (command line, etc).
-			if (PeerURL.Host.Equals(TEXT("localhost"), ESearchCase::IgnoreCase) ||
-				PeerURL.Host.StartsWith(TEXT("127."), ESearchCase::IgnoreCase))
+			// Only connect to peers that are before this instance in the list to prevent redundant connections.
+			if (PeerURL.Host.Equals(ListenIp) && PeerURL.Port == Params.ListenPort)
 			{
-				if (Params.ListenPort != 0 && PeerURL.Port >= Params.ListenPort)
-				{
-					continue;
-				}
+				break;
 			}
 
 			if (!PeerAddress.IsEmpty())
