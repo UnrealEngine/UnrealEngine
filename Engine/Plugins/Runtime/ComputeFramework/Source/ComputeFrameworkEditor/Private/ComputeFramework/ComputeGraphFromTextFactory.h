@@ -3,16 +3,14 @@
 #pragma once
 
 #include "Factories/Factory.h"
-#include "ComputeKernelFactory.generated.h"
+#include "ComputeGraphFromTextFactory.generated.h"
 
 UCLASS(hidecategories = Object)
-class UComputeKernelFactory : public UFactory
+class UComputeGraphFromTextFactory : public UFactory
 {
 	GENERATED_BODY()
 
-public:
-	UComputeKernelFactory();
-
+	//~ Begin UFactory Interface.
 	virtual UObject* FactoryCreateNew(
 		UClass* InClass, 
 		UObject* InParent, 
@@ -21,4 +19,8 @@ public:
 		UObject* Context, 
 		FFeedbackContext* Warn
 		) override;
+	//~ End UFactory Interface.
+
+public:
+	UComputeGraphFromTextFactory();
 };

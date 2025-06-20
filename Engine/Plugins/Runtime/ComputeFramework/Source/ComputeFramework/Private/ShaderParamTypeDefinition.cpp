@@ -767,6 +767,7 @@ FShaderFunctionDefinition& FShaderFunctionDefinition::AddParam(FShaderValueTypeH
 	FShaderParamTypeDefinition Def;
 	Def.ValueType = InValueType;
 	Def.Modifier = InModifier;
+	Def.ResetTypeDeclaration();
 	ParamTypes.Add(Def);
 	return *this;
 }
@@ -788,6 +789,8 @@ FShaderFunctionDefinition& FShaderFunctionDefinition::AddParam(EShaderFundamenta
 	{
 		Def.ValueType = FShaderValueType::Get(InType);
 	}
+
+	Def.ResetTypeDeclaration();
 
 	ParamTypes.Add(Def);
 	return *this;

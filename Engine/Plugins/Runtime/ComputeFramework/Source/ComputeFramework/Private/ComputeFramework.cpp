@@ -5,7 +5,6 @@
 #include "ComputeFramework/ComputeFrameworkModule.h"
 #include "ComputeFramework/ComputeGraph.h"
 #include "ComputeFramework/ComputeGraphWorker.h"
-#include "ComputeFramework/ComputeKernelFromText.h"
 #include "ComputeFramework/ComputeKernelShaderCompilationManager.h"
 #include "ComputeFramework/ComputeSystem.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -67,10 +66,6 @@ namespace ComputeFramework
 #if WITH_EDITOR
 		FlushShaderFileCache();
 
-		for (TObjectIterator<UComputeKernelFromText> It; It; ++It)
-		{
-			It->ReparseKernelSourceText();
-		}
 		for (TObjectIterator<UComputeGraph> It; It; ++It)
 		{
 			It->UpdateResources();

@@ -21,7 +21,6 @@ class UComputeGraphComponent : public UActorComponent
 
 public:
 	UE_API UComputeGraphComponent();
-	UE_API ~UComputeGraphComponent();
 
 	/** The Compute Graph asset. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Compute")
@@ -41,9 +40,11 @@ public:
 
 protected:
 	//~ Begin UActorComponent Interface
-	UE_API void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-	UE_API void SendRenderDynamicData_Concurrent() override;
-	UE_API void DestroyRenderState_Concurrent() override;
+	void OnRegister() override;
+	void OnUnregister() override;
+	void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	void SendRenderDynamicData_Concurrent() override;
+	void DestroyRenderState_Concurrent() override;
 	bool ShouldCreateRenderState() const override { return true; }
 	//~ End UActorComponent Interface
 

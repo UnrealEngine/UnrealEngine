@@ -14,7 +14,7 @@ class UComputeSource;
  * Class representing the source for a UComputeKernel 
  * We derive from this for each authoring mechanism. (HLSL text, VPL graph, ML Meta Lang, etc.)
  */
-UCLASS(MinimalAPI, Abstract, EditInlineNew)
+UCLASS(MinimalAPI, Abstract)
 class UComputeKernelSource : public UObject
 {
 	GENERATED_BODY()
@@ -23,7 +23,6 @@ public:
 	/** Get kernel source code ready for HLSL compilation. */
 	virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
 
-public:
 	/** Kernel entry point. */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Kernel")
 	FString EntryPoint;
@@ -51,6 +50,22 @@ public:
 	/* Named external outputs for the kernel. These must be fulfilled by linked data providers. */
 	UPROPERTY(VisibleAnywhere, EditFixedSize, Category = "External")
 	TArray<FShaderFunctionDefinition> ExternalOutputs;
+};
+
+/** Simple concrete implementation of UComputeKernelSource with contained source text property. */
+UCLASS(MinimalAPI)
+class UComputeKernelSourceWithText final : public UComputeKernelSource
+{
+	GENERATED_BODY()
+
+public:
+	/* Kernel source text. */
+	UPROPERTY(EditAnywhere, Category = "Kernel")
+	FString SourceText;
+
+	//~ Begin UComputeKernelSource Interface.
+	virtual FString GetSource() const override { return SourceText; }
+	//~ End UComputeKernelSource Interface.
 };
 
 #undef UE_API

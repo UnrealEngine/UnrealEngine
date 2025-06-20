@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ComputeFramework/ComputeGraphComponent.h"
+
 #include "ComputeFramework/ComputeFramework.h"
-#include "ComputeFramework/ComputeGraph.h"
+#include "ComputeFramework/ComputeGraphInstance.h"
 #include "ComputeWorkerInterface.h"
 #include "GameFramework/Actor.h"
 
@@ -17,8 +18,16 @@ UComputeGraphComponent::UComputeGraphComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
-UComputeGraphComponent::~UComputeGraphComponent()
+void UComputeGraphComponent::OnRegister()
 {
+	Super::OnRegister();
+	CreateDataProviders(0, this);
+}
+
+void UComputeGraphComponent::OnUnregister()
+{
+	DestroyDataProviders();
+	Super::OnUnregister();
 }
 
 void UComputeGraphComponent::CreateDataProviders(int32 InBindingIndex, UObject* InBindingObject)
@@ -39,7 +48,7 @@ void UComputeGraphComponent::QueueExecute()
 	}
 }
 
-void UComputeGraphComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void UComputeGraphComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
