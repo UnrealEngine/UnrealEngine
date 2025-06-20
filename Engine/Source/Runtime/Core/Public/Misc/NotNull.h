@@ -158,14 +158,9 @@
 		~TNotNull() = default;
 
 		// Allow direct construction of the inner value
-		template <
-			typename... ArgTypes
-			UE_REQUIRES(std::is_constructible_v<T, ArgTypes...> && !UE::Core::Private::TIsTNotNullParam_V<std::decay_t<ArgTypes>...>)
-		>
-#if defined(__cpp_conditional_explicit)
-		explicit(!TIsImplicitlyConstructible_V<T, ArgTypes...>)
-#endif
-		TNotNull(ArgTypes&&... Args)
+		template <typename... ArgTypes>
+			requires (std::is_constructible_v<T, ArgTypes...> && !UE::Core::Private::TIsTNotNullParam_V<std::decay_t<ArgTypes>...>)
+		explicit(!TIsImplicitlyConstructible_V<T, ArgTypes...>) TNotNull(ArgTypes&&... Args)
 			: Val((ArgTypes&&)Args...)
 		{
 #if DO_CHECK

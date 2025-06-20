@@ -663,7 +663,6 @@ private:
 	typedef UE::Core::Private::Tuple::TTupleBase<TMakeIntegerSequence<uint32, sizeof...(Types)>, Types...> Super;
 
 public:
-#ifdef __cpp_conditional_explicit
 	template <
 		typename... ArgTypes,
 		decltype(UE::Core::Private::Tuple::ConstructibleConceptCheck<Types...>(DeclVal<ArgTypes&&>()...))* = nullptr
@@ -672,27 +671,6 @@ public:
 		: Super(UE::Core::Private::Tuple::ForwardingConstructor, Forward<ArgTypes>(Args)...)
 	{
 	}
-#else
-	template <
-		typename... ArgTypes,
-		decltype(UE::Core::Private::Tuple::ConstructibleConceptCheck<Types...>(DeclVal<ArgTypes&&>()...))* = nullptr
-		UE_REQUIRES((std::is_convertible_v<ArgTypes&&, Types> && ...))
-	>
-	TTuple(ArgTypes&&... Args)
-		: Super(UE::Core::Private::Tuple::ForwardingConstructor, Forward<ArgTypes>(Args)...)
-	{
-	}
-
-	template <
-		typename... ArgTypes,
-		decltype(UE::Core::Private::Tuple::ConstructibleConceptCheck<Types...>(DeclVal<ArgTypes&&>()...))* = nullptr
-		UE_REQUIRES(!(std::is_convertible_v<ArgTypes&&, Types> && ...))
-	>
-	explicit TTuple(ArgTypes&&... Args)
-		: Super(UE::Core::Private::Tuple::ForwardingConstructor, Forward<ArgTypes>(Args)...)
-	{
-	}
-#endif
 
 	template <
 		typename... OtherTypes,
