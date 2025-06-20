@@ -337,9 +337,10 @@ bool FSplinePointDetails::bAlreadyWarnedInvalidIndex = false;
 FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineComponent)
 	: SplineComp(nullptr)
 {
-	TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(InOwningSplineComponent->GetClass());
-	SplineVisualizer = StaticCastSharedPtr<FSplineComponentVisualizer>(Visualizer);
-	check(SplineVisualizer.IsValid());
+	if (TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(InOwningSplineComponent->GetClass()))
+	{
+		SplineVisualizer = StaticCastSharedPtr<FSplineComponentVisualizer>(Visualizer);
+	}
 
 	for (const FName& Property : USplineComponent::GetSplinePropertyNames())
 	{
@@ -1189,7 +1190,10 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 		}
 	}
 
-	SplineVisualizer->SetCachedRotation(NewRotationRelative);
+	if (SplineVisualizer.IsValid())
+	{
+		SplineVisualizer->SetCachedRotation(NewRotationRelative);
+	}
 
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
