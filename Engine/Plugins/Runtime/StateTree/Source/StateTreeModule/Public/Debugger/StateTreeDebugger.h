@@ -368,6 +368,9 @@ protected:
 	}
 
 private:
+
+	UE::StateTreeDebugger::FInstanceEventCollection* GetMutableEventCollection(const FStateTreeInstanceDebugId InstanceId);
+
 	enum class EAnalysisSourceType : uint8
 	{
 		// Analysis selected from available sessions
@@ -426,7 +429,7 @@ private:
 
 	bool StartSessionAnalysis(const FTraceDescriptor& TraceDescriptor);
 
-	void SetScrubStateCollectionIndex(int32 EventCollectionIndex);
+	void SetScrubStateCollection(const UE::StateTreeDebugger::FInstanceEventCollection* Collection);
 
 	/**
 	 * Recompute index of the span that contains the active states change event and update the active states.
@@ -451,7 +454,7 @@ private:
 	FTraceDescriptor ActiveSessionTraceDescriptor;
 
 	/** Processed events for each instance. */
-	TArray<UE::StateTreeDebugger::FInstanceEventCollection> EventCollections;
+	TIndirectArray<UE::StateTreeDebugger::FInstanceEventCollection> EventCollections;
 
 	/** Specific instance selected for more details */
 	FStateTreeInstanceDebugId SelectedInstanceId;

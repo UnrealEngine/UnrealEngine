@@ -25,6 +25,8 @@ enum class EStateTreeBreakpointType : uint8
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 
+#define UE_API STATETREEMODULE_API
+
 class UStateTree;
 enum class EStateTreeTraceEventType : uint8;
 
@@ -63,9 +65,9 @@ struct FFrameSpan
 struct FInstanceDescriptor : TSharedFromThis<FInstanceDescriptor>
 {
 	FInstanceDescriptor() = default;
-	STATETREEMODULE_API FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double>& InLifetime);
+	UE_API FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double>& InLifetime);
 
-	STATETREEMODULE_API bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	bool operator==(const FInstanceDescriptor& Other) const
 	{
@@ -125,14 +127,21 @@ struct FInstanceEventCollection
 		return !(Lhs == RHS);
 	}
 
-	bool IsValid() const { return InstanceId.IsValid(); }
-	bool IsInvalid() const { return !IsValid(); }
+	bool IsValid() const
+	{
+		return InstanceId.IsValid();
+	}
+
+	bool IsInvalid() const
+	{
+		return !IsValid();
+	}
 
 	struct FActiveStatesChangePair
 	{
 		FActiveStatesChangePair(const int32 SpanIndex, const int32 EventIndex)
-			: SpanIndex(SpanIndex),
-			  EventIndex(EventIndex)
+			: SpanIndex(SpanIndex)
+			, EventIndex(EventIndex)
 		{
 		}
 
@@ -171,30 +180,52 @@ struct FInstanceEventCollection
 	 * An invalid empty collection is returned if there is no selected instance. (IsValid needs to be called).
 	 * @return Event collection associated to the selected instance or an invalid one if not found.
 	 */
-	static STATETREEMODULE_API const FInstanceEventCollection Invalid;
+	static UE_API const FInstanceEventCollection Invalid;
 };
 
 struct FScrubState
 {
+	FScrubState() = default;
+	explicit FScrubState(const FInstanceEventCollection* EventCollection)
+		: EventCollection(EventCollection)
+	{
+	}
+	UE_DEPRECATED(5.7, "FScrubState will no longer support multiple collections.")
 	explicit FScrubState(const TArray<FInstanceEventCollection>& EventCollections)
-		: EventCollections(EventCollections)
 	{
 	}
 
-	/** @return Index of the currently selected event collection; INDEX_NONE if nothing is selected. */
-	int32 GetEventCollectionIndex() const { return EventCollectionIndex; }
+	UE_DEPRECATED(5.7, "FScrubState will no longer support multiple collections.")
+	int32 GetEventCollectionIndex() const
+	{
+		return INDEX_NONE;
+	}
 
-	/** Assigns a new collection index and updates internal indices for current scrub time. */
-	STATETREEMODULE_API void SetEventCollectionIndex(const int32 InEventCollectionIndex);
+	UE_DEPRECATED(5.7, "FScrubState will no longer support multiple collections.")
+	void SetEventCollectionIndex(const int32 InEventCollectionIndex)
+	{
+	}
+
+	/** Assigns a new collection and updates internal indices for current scrub time. */
+	UE_API void SetEventCollection(const FInstanceEventCollection* InEventCollection);
 
 	/** @return Index of the span for the currently selected frame; INDEX_NONE if there is no span for the current scrub time. */
-	int32 GetFrameSpanIndex() const { return FrameSpanIndex; }
+	int32 GetFrameSpanIndex() const
+	{
+		return FrameSpanIndex;
+	}
 
 	/** @return Index of the list of active states for the currently selected frame; INDEX_NONE if there is no active states for the current scrub time. */
-	int32 GetActiveStatesIndex() const { return ActiveStatesIndex; }
+	int32 GetActiveStatesIndex() const
+	{
+		return ActiveStatesIndex;
+	}
 
 	/** @return Current scrub time. */
-	double GetScrubTime() const { return ScrubTime; }
+	double GetScrubTime() const
+	{
+		return ScrubTime;
+	}
 
 	/**
 	 * Updates internal indices based on the new time.
@@ -202,66 +233,72 @@ struct FScrubState
 	 * @param bForceRefresh Whether to force update of internal indices regardless if the current stored scrub time is the same as the provided one
 	 * @return true if values were updated; false otherwise (i.e. no changes)
 	 */
-	STATETREEMODULE_API bool SetScrubTime(double NewScrubTime, bool bForceRefresh = false);
+	UE_API bool SetScrubTime(double NewScrubTime, bool bForceRefresh = false);
 
 	/**
 	 * Indicates if the current scrub state points to a valid frame.
 	 * @return True if the frame index is set
 	 */
-	bool IsInBounds() const { return ScrubTimeBoundState == EScrubTimeBoundState::InBounds; }
+	bool IsInBounds() const
+	{
+		return ScrubTimeBoundState == EScrubTimeBoundState::InBounds;
+	}
 
 	/**
 	 * Indicates if the current scrub state points to an active states entry in the event collection.
 	 * @return True if the collection and active states indices are set
 	 */
-	bool IsPointingToValidActiveStates() const { return EventCollectionIndex != INDEX_NONE && ActiveStatesIndex != INDEX_NONE; }
+	bool IsPointingToValidActiveStates() const
+	{
+		return EventCollection != nullptr && ActiveStatesIndex != INDEX_NONE;
+	}
 
 	/** Indicates if there is a frame before with events. */
-	STATETREEMODULE_API bool HasPreviousFrame() const;
-	
+	UE_API bool HasPreviousFrame() const;
+
 	/**
 	 * Set scrubbing info using the previous frame with events.
 	 * HasPreviousFrame must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	STATETREEMODULE_API double GotoPreviousFrame();
-	
+	UE_API double GotoPreviousFrame();
+
 	/** Indicates if there is a frame after with events. */
-	STATETREEMODULE_API bool HasNextFrame() const;
-	
+	UE_API bool HasNextFrame() const;
+
 	/**
 	 * Set scrubbing info using the next frame with events.
 	 * HasPreviousFrame must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	STATETREEMODULE_API double GotoNextFrame();
-	
+	UE_API double GotoNextFrame();
+
 	/** Indicates if there is a frame before where the StateTree has a different list of active states. */
-	STATETREEMODULE_API bool HasPreviousActiveStates() const;
-	
+	UE_API bool HasPreviousActiveStates() const;
+
 	/**
 	 * Set scrubbing info using the previous frame where the StateTree has a different list of active states.
 	 * HasPreviousActiveStates must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	STATETREEMODULE_API double GotoPreviousActiveStates();
-	
+	UE_API double GotoPreviousActiveStates();
+
 	/** Indicates if there is a frame after where the StateTree has a different list of active states. */
-	STATETREEMODULE_API bool HasNextActiveStates() const;
-	
+	UE_API bool HasNextActiveStates() const;
+
 	/**
 	 * Set scrubbing info using the next frame where the StateTree has a different list of active states.
 	 * HasNextActiveStates must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	STATETREEMODULE_API double GotoNextActiveStates();
+	UE_API double GotoNextActiveStates();
 
 	/**
-	 * Returns the event collection associated to the selected instance.
-	 * An invalid empty collection is returned if there is no selected instance (IsValid needs to be called).
-	 * @return Event collection associated to the selected instance or an invalid one if not found.
+	 * Returns the event collection associated.
+	 * An invalid empty collection is returned if no collection was set (IsValid needs to be called).
+	 * @return Event collection set or an invalid one if not set.
 	 */
-	STATETREEMODULE_API const FInstanceEventCollection& GetEventCollection() const;
+	UE_API const FInstanceEventCollection& GetEventCollection() const;
 
 private:
 	enum class EScrubTimeBoundState : uint8
@@ -275,13 +312,12 @@ private:
 		AfterHigherBound
 	};
 
-	STATETREEMODULE_API void SetFrameSpanIndex(int32 NewFrameSpanIndex);
-	STATETREEMODULE_API void SetActiveStatesIndex(int32 NewActiveStatesIndex);
-	STATETREEMODULE_API void UpdateActiveStatesIndex(int32 SpanIndex);
+	UE_API void SetFrameSpanIndex(int32 NewFrameSpanIndex);
+	UE_API void SetActiveStatesIndex(int32 NewActiveStatesIndex);
+	UE_API void UpdateActiveStatesIndex(int32 SpanIndex);
 
-	const TArray<FInstanceEventCollection>& EventCollections;
+	const FInstanceEventCollection* EventCollection = nullptr;
 	double ScrubTime = 0;
-	int32 EventCollectionIndex = INDEX_NONE;
 	uint64 TraceFrameIndex = INDEX_NONE;
 	int32 FrameSpanIndex = INDEX_NONE;
 	int32 ActiveStatesIndex = INDEX_NONE;
@@ -303,7 +339,7 @@ struct FStateTreeDebuggerBreakpoint
 
 		FStateTreeIndex16 Index;
 	};
-	
+
 	struct FStateTreeTransitionIndex
 	{
 		FStateTreeTransitionIndex() = default;
@@ -315,13 +351,13 @@ struct FStateTreeDebuggerBreakpoint
 	};
 
 	using FIdentifierVariantType = TVariant<FStateTreeStateHandle, FStateTreeTaskIndex, FStateTreeTransitionIndex>;
-	
+
 	FStateTreeDebuggerBreakpoint();
 	explicit FStateTreeDebuggerBreakpoint(const FStateTreeStateHandle StateHandle, const EStateTreeBreakpointType BreakpointType);
 	explicit FStateTreeDebuggerBreakpoint(const FStateTreeTaskIndex Index, const EStateTreeBreakpointType BreakpointType);
 	explicit FStateTreeDebuggerBreakpoint(const FStateTreeTransitionIndex Index, const EStateTreeBreakpointType BreakpointType);
 
-	STATETREEMODULE_API bool IsMatchingEvent(const FStateTreeTraceEventVariantType& Event) const;
+	UE_API bool IsMatchingEvent(const FStateTreeTraceEventVariantType& Event) const;
 
 	FIdentifierVariantType ElementIdentifier;
 	EStateTreeBreakpointType BreakpointType;
@@ -330,5 +366,7 @@ struct FStateTreeDebuggerBreakpoint
 private:
 	static EStateTreeTraceEventType GetMatchingEventType(EStateTreeBreakpointType BreakpointType);
 };
+
+#undef UE_API
 
 #endif // WITH_STATETREE_TRACE_DEBUGGER

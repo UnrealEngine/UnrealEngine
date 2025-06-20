@@ -76,7 +76,6 @@ namespace UE::StateTreeDebugger
 //----------------------------------------------------------------//
 FStateTreeDebugger::FStateTreeDebugger()
 	: StateTreeModule(FModuleManager::GetModuleChecked<IStateTreeModule>("StateTreeModule"))
-	, ScrubState(EventCollections)
 {
 	TracingStateChangedHandle = UE::StateTree::Delegates::OnTracingStateChanged.AddLambda([this](const EStateTreeTraceStatus TraceStatus)
 		{
@@ -193,13 +192,8 @@ void FStateTreeDebugger::SelectInstance(const FStateTreeInstanceDebugId Instance
 	{
 		SelectedInstanceId = InstanceId;
 
-		// Update event collection index for newly debugged instance
-		SetScrubStateCollectionIndex(InstanceId.IsValid()
-			? EventCollections.IndexOfByPredicate([InstanceId = InstanceId](const UE::StateTreeDebugger::FInstanceEventCollection& Entry)
-				{
-					return Entry.InstanceId == InstanceId;
-				})
-			: INDEX_NONE);
+		// Update event collection for newly debugged instance
+		SetScrubStateCollection(GetMutableEventCollection(InstanceId));
 	}
 }
 
@@ -293,13 +287,13 @@ bool FStateTreeDebugger::TryStartNewLiveSessionAnalysis(const float RetryPolling
 		{
 			UpdateAnalysisTransitionType(EAnalysisSourceType::EditorSession);
 
-			SetScrubStateCollectionIndex(INDEX_NONE);
+			SetScrubStateCollection(nullptr);
 			OnNewSession.ExecuteIfBound();
 		}
 
 		return bStarted;
 	}
-	
+
 	RetryLoadNextLiveSessionTimer = RetryPollingDuration;
 	UE_CLOG(RetryLoadNextLiveSessionTimer > 0, LogStateTree, Log, TEXT("Unable to start analysis for the most recent live session."));
 
@@ -357,7 +351,7 @@ bool FStateTreeDebugger::StartSessionAnalysis(const FTraceDescriptor& TraceDescr
 			TraceName = FPaths::Combine(TraceName, Name);
 			FPaths::NormalizeFilename(TraceName);
 		}
-		
+
 		ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
 		if (const TSharedPtr<TraceServices::IAnalysisService> TraceAnalysisService = TraceServicesModule.GetAnalysisService())
 		{
@@ -375,9 +369,9 @@ bool FStateTreeDebugger::StartSessionAnalysis(const FTraceDescriptor& TraceDescr
 	return ActiveSessionTraceDescriptor.IsValid();
 }
 
-void FStateTreeDebugger::SetScrubStateCollectionIndex(const int32 EventCollectionIndex)
+void FStateTreeDebugger::SetScrubStateCollection(const UE::StateTreeDebugger::FInstanceEventCollection* Collection)
 {
-	ScrubState.SetEventCollectionIndex(EventCollectionIndex);
+	ScrubState.SetEventCollection(Collection);
 
 	OnScrubStateChanged.ExecuteIfBound(ScrubState);
 
@@ -541,13 +535,13 @@ void FStateTreeDebugger::RefreshActiveStates()
 {
 	if (ScrubState.IsPointingToValidActiveStates())
 	{
-		const UE::StateTreeDebugger::FInstanceEventCollection& EventCollection = EventCollections[ScrubState.GetEventCollectionIndex()];
+		const UE::StateTreeDebugger::FInstanceEventCollection& EventCollection = ScrubState.GetEventCollection();
 		const int32 EventIndex = EventCollection.ActiveStatesChanges[ScrubState.GetActiveStatesIndex()].EventIndex;
 		SetActiveStates(EventCollection.Events[EventIndex].Get<FStateTreeTraceActiveStatesEvent>().ActiveStates);
 	}
 	else
 	{
-		SetActiveStates(FStateTreeTraceActiveStates());	
+		SetActiveStates(FStateTreeTraceActiveStates());
 	}
 }
 
@@ -560,7 +554,7 @@ void FStateTreeDebugger::StepBackToPreviousStateWithEvents()
 {
 	ScrubState.GotoPreviousFrame();
 	OnScrubStateChanged.Execute(ScrubState);
-	
+
 	RefreshActiveStates();
 }
 
@@ -586,7 +580,7 @@ void FStateTreeDebugger::StepBackToPreviousStateChange()
 {
 	ScrubState.GotoPreviousActiveStates();
 	OnScrubStateChanged.Execute(ScrubState);
-	
+
 	RefreshActiveStates();
 }
 
@@ -612,7 +606,7 @@ bool FStateTreeDebugger::HasStateBreakpoint(const FStateTreeStateHandle StateHan
 				const FStateTreeStateHandle* BreakpointStateHandle = Breakpoint.ElementIdentifier.TryGet<FStateTreeStateHandle>();
 				return (BreakpointStateHandle != nullptr && *BreakpointStateHandle == StateHandle);
 			}
-			return false; 
+			return false;
 		});
 }
 
@@ -625,7 +619,7 @@ bool FStateTreeDebugger::HasTaskBreakpoint(const FStateTreeIndex16 Index, const 
 			const FStateTreeDebuggerBreakpoint::FStateTreeTaskIndex* BreakpointTaskIndex = Breakpoint.ElementIdentifier.TryGet<FStateTreeDebuggerBreakpoint::FStateTreeTaskIndex>();
 			return (BreakpointTaskIndex != nullptr && BreakpointTaskIndex->Index == Index);
 		}
-		return false; 
+		return false;
 	});
 }
 
@@ -638,7 +632,7 @@ bool FStateTreeDebugger::HasTransitionBreakpoint(const FStateTreeIndex16 Index, 
 			const FStateTreeDebuggerBreakpoint::FStateTreeTransitionIndex* BreakpointTransitionIndex = Breakpoint.ElementIdentifier.TryGet<FStateTreeDebuggerBreakpoint::FStateTreeTransitionIndex>();
 			return (BreakpointTransitionIndex != nullptr && BreakpointTransitionIndex->Index == Index);
 		}
-		return false; 
+		return false;
 	});
 }
 
@@ -686,8 +680,8 @@ bool FStateTreeDebugger::RequestSessionAnalysis(const FTraceDescriptor& TraceDes
 	if (StartSessionAnalysis(TraceDescriptor))
 	{
 		UpdateAnalysisTransitionType(EAnalysisSourceType::SelectedSession);
-		
-		SetScrubStateCollectionIndex(INDEX_NONE);
+
+		SetScrubStateCollection(nullptr);
 		OnNewSession.ExecuteIfBound();
 		return true;
 	}
@@ -787,7 +781,7 @@ void FStateTreeDebugger::SendNotifications()
 		// This will notify scrub position changed and active states
 		SetScrubTime(HitBreakpoint.Time);
 
-		// Make sure the instance is selected in case the breakpoint was set for any instances 
+		// Make sure the instance is selected in case the breakpoint was set for any instances
 		if (SelectedInstanceId != HitBreakpoint.InstanceId)
 		{
 			SelectInstance(HitBreakpoint.InstanceId);
@@ -804,7 +798,7 @@ bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId Ins
 	if (StateTreeAsset == nullptr // asset is required to properly match state handles
 		|| HitBreakpoint.IsSet() // Only consider first hit breakpoint in the frame
 		|| Breakpoints.IsEmpty()
-		|| (SelectedInstanceId.IsValid() && InstanceId != SelectedInstanceId)) // ignore events not for the selected instances		
+		|| (SelectedInstanceId.IsValid() && InstanceId != SelectedInstanceId)) // ignore events not for the selected instances
 	{
 		return false;
 	}
@@ -825,11 +819,7 @@ bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId Ins
 
 UE::StateTreeDebugger::FInstanceEventCollection* FStateTreeDebugger::GetOrCreateEventCollection(FStateTreeInstanceDebugId InstanceId)
 {
-	UE::StateTreeDebugger::FInstanceEventCollection* ExistingCollection = EventCollections.FindByPredicate(
-		[InstanceId](const UE::StateTreeDebugger::FInstanceEventCollection& Entry)
-		{
-			return Entry.InstanceId == InstanceId;
-		});
+	UE::StateTreeDebugger::FInstanceEventCollection* ExistingCollection = GetMutableEventCollection(InstanceId);
 
 	// Create missing EventCollection if necessary
 	if (ExistingCollection == nullptr)
@@ -837,13 +827,14 @@ UE::StateTreeDebugger::FInstanceEventCollection* FStateTreeDebugger::GetOrCreate
 		// Push deferred notification for new instance Id
 		NewInstances.Push(InstanceId);
 
-		ExistingCollection = &EventCollections.Emplace_GetRef(InstanceId);
+		ExistingCollection = new UE::StateTreeDebugger::FInstanceEventCollection(InstanceId);
+		EventCollections.Add(ExistingCollection);
 
-		// Update the active event collection index when it's newly created for the currently debugged instance.
+		// Update the active event collection when it's newly created for the currently debugged instance.
 		// Otherwise (i.e. EventCollection already exists) it is updated when switching instance (i.e. SelectInstance)
-		if (SelectedInstanceId == InstanceId && ScrubState.GetEventCollectionIndex() == INDEX_NONE)
+		if (SelectedInstanceId == InstanceId && ScrubState.GetEventCollection().IsInvalid())
 		{
-			SetScrubStateCollectionIndex(EventCollections.Num() - 1);
+			SetScrubStateCollection(ExistingCollection);
 		}
 	}
 	return ExistingCollection;
@@ -859,21 +850,36 @@ void FStateTreeDebugger::OnTraceEventProcessed(const FStateTreeInstanceDebugId I
 	EvaluateBreakpoints(InstanceId, Event);
 }
 
-const UE::StateTreeDebugger::FInstanceEventCollection& FStateTreeDebugger::GetEventCollection(FStateTreeInstanceDebugId InstanceId) const
+const UE::StateTreeDebugger::FInstanceEventCollection& FStateTreeDebugger::GetEventCollection(const FStateTreeInstanceDebugId InstanceId) const
 {
-	using namespace UE::StateTreeDebugger;
-	const FInstanceEventCollection* ExistingCollection = EventCollections.FindByPredicate([InstanceId](const FInstanceEventCollection& Entry)
+	for (const UE::StateTreeDebugger::FInstanceEventCollection& EventCollection : EventCollections)
 	{
-		return Entry.InstanceId == InstanceId;
-	});
+		if (EventCollection.InstanceId == InstanceId)
+		{
+			return EventCollection;
+		}
+	}
 
-	return ExistingCollection != nullptr ? *ExistingCollection : FInstanceEventCollection::Invalid;
+	return UE::StateTreeDebugger::FInstanceEventCollection::Invalid;
+}
+
+UE::StateTreeDebugger::FInstanceEventCollection* FStateTreeDebugger::GetMutableEventCollection(const FStateTreeInstanceDebugId InstanceId)
+{
+	for (UE::StateTreeDebugger::FInstanceEventCollection& EventCollection : EventCollections)
+	{
+		if (EventCollection.InstanceId == InstanceId)
+		{
+			return &EventCollection;
+		}
+	}
+
+	return nullptr;
 }
 
 void FStateTreeDebugger::ResetEventCollections()
 {
 	EventCollections.Reset();
-	SetScrubStateCollectionIndex(INDEX_NONE);
+	SetScrubStateCollection(nullptr);
 	LastProcessedRecordedWorldTime = 0;
 }
 

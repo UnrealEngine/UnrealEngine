@@ -194,9 +194,8 @@ bool FRewindDebuggerTrack::UpdateInternal()
 			{
 				CompactTreeView->Refresh();
 
-				FScrubState ScrubState({EventCollection});
+				FScrubState ScrubState(&EventCollection);
 				ScrubState.SetScrubTime(ScrubTime);
-				ScrubState.SetEventCollectionIndex(0);
 				EventsView->RequestRefresh(ScrubState);
 				return true;
 			}

@@ -296,6 +296,12 @@ void SFrameEventsView::ExpandAll(const TArray<TSharedPtr<FFrameEventTreeElement>
 
 void SFrameEventsView::RequestRefresh(const FScrubState& InScrubState)
 {
+	const FInstanceEventCollection& EventCollection = InScrubState.GetEventCollection();
+	if (EventCollection.IsInvalid())
+	{
+		return;
+	}
+
 	// Rebuild frame details from the events of that frame
 	EventsTreeElements.Reset();
 	ON_SCOPE_EXIT
@@ -305,7 +311,7 @@ void SFrameEventsView::RequestRefresh(const FScrubState& InScrubState)
 		EventsTreeView->RequestTreeRefresh();
 	};
 
-	const TConstArrayView<const FStateTreeTraceEventVariantType> Events = InScrubState.GetEventCollection().Events;
+	const TConstArrayView<const FStateTreeTraceEventVariantType> Events = EventCollection.Events;
 
 	if (Events.IsEmpty()
 		|| !InScrubState.IsInBounds())
@@ -313,7 +319,7 @@ void SFrameEventsView::RequestRefresh(const FScrubState& InScrubState)
 		return;
 	}
 
-	const TConstArrayView<FFrameSpan> Spans = InScrubState.GetEventCollection().FrameSpans;
+	const TConstArrayView<FFrameSpan> Spans = EventCollection.FrameSpans;
 	check(Spans.Num());
 	check(WeakStateTree.IsValid());
 

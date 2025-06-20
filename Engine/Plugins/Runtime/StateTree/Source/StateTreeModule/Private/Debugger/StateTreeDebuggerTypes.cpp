@@ -35,7 +35,7 @@ const FInstanceEventCollection FInstanceEventCollection::Invalid;
 //----------------------------------------------------------------//
 bool FScrubState::SetScrubTime(const double NewScrubTime, const bool bForceRefresh)
 {
-	if (! bForceRefresh
+	if (!bForceRefresh
 		&& NewScrubTime == ScrubTime)
 	{
 		return false;
@@ -46,9 +46,9 @@ bool FScrubState::SetScrubTime(const double NewScrubTime, const bool bForceRefre
 	FrameSpanIndex = INDEX_NONE;
 	ActiveStatesIndex = INDEX_NONE;
 
-	if (EventCollectionIndex != INDEX_NONE)
+	if (EventCollection)
 	{
-		const TArray<FFrameSpan>& Spans = EventCollections[EventCollectionIndex].FrameSpans;
+		const TArray<FFrameSpan>& Spans = EventCollection->FrameSpans;
 		if (Spans.Num() > 0)
 		{
 			const double SpansLowerBound = Spans[0].GetWorldTimeStart();
@@ -84,24 +84,26 @@ bool FScrubState::SetScrubTime(const double NewScrubTime, const bool bForceRefre
 	return true;
 }
 
-void FScrubState::SetEventCollectionIndex(const int32 InEventCollectionIndex)
+void FScrubState::SetEventCollection(const FInstanceEventCollection* InEventCollection)
 {
-	EventCollectionIndex = InEventCollectionIndex;
+	EventCollection = InEventCollection;
 
-	// Force refresh of internal indices with current time applied on the new event collection.
-	constexpr bool bForceRefresh = true;
-	SetScrubTime(ScrubTime, bForceRefresh);
+	if (EventCollection)
+	{
+		// Force refresh of internal indices with current time applied on the new event collection.
+		constexpr bool bForceRefresh = true;
+		SetScrubTime(ScrubTime, bForceRefresh);
+	}
 }
 
 void FScrubState::SetFrameSpanIndex(const int32 NewFrameSpanIndex)
 {
 	FrameSpanIndex = NewFrameSpanIndex;
-	checkf(EventCollections.IsValidIndex(EventCollectionIndex), TEXT("Internal method expecting validity checks before getting called."));
-	const FInstanceEventCollection& EventCollection = EventCollections[EventCollectionIndex];
+	checkf(EventCollection != nullptr, TEXT("Internal method expecting validity checks before getting called."));
+	checkf(EventCollection->FrameSpans.IsValidIndex(FrameSpanIndex), TEXT("Internal method expecting validity checks before getting called."));
 
-	checkf(EventCollection.FrameSpans.IsValidIndex(FrameSpanIndex), TEXT("Internal method expecting validity checks before getting called."));
-	ScrubTime = EventCollection.FrameSpans[FrameSpanIndex].GetWorldTimeStart();
-	TraceFrameIndex = EventCollection.FrameSpans[FrameSpanIndex].Frame.Index;
+	ScrubTime = EventCollection->FrameSpans[FrameSpanIndex].GetWorldTimeStart();
+	TraceFrameIndex = EventCollection->FrameSpans[FrameSpanIndex].Frame.Index;
 	ScrubTimeBoundState = EScrubTimeBoundState::InBounds;
 	UpdateActiveStatesIndex(NewFrameSpanIndex);
 }
@@ -110,36 +112,35 @@ void FScrubState::SetActiveStatesIndex(const int32 NewActiveStatesIndex)
 {
 	ActiveStatesIndex = NewActiveStatesIndex;
 
-	checkf(EventCollections.IsValidIndex(EventCollectionIndex), TEXT("Internal method expecting validity checks before getting called."));
-	const FInstanceEventCollection& EventCollection = EventCollections[EventCollectionIndex];
+	checkf(EventCollection != nullptr, TEXT("Internal method expecting validity checks before getting called."));
+	checkf(EventCollection->ActiveStatesChanges.IsValidIndex(ActiveStatesIndex), TEXT("Internal method expecting validity checks before getting called."));
 
-	checkf(EventCollection.ActiveStatesChanges.IsValidIndex(ActiveStatesIndex), TEXT("Internal method expecting validity checks before getting called."));
-	FrameSpanIndex = EventCollection.ActiveStatesChanges[ActiveStatesIndex].SpanIndex;
-	ScrubTime = EventCollection.FrameSpans[FrameSpanIndex].GetWorldTimeStart();
-	TraceFrameIndex = EventCollection.FrameSpans[FrameSpanIndex].Frame.Index;
+	FrameSpanIndex = EventCollection->ActiveStatesChanges[ActiveStatesIndex].SpanIndex;
+	ScrubTime = EventCollection->FrameSpans[FrameSpanIndex].GetWorldTimeStart();
+	TraceFrameIndex = EventCollection->FrameSpans[FrameSpanIndex].Frame.Index;
 	ScrubTimeBoundState = EScrubTimeBoundState::InBounds;
 }
 
 bool FScrubState::HasPreviousFrame() const
 {
-	if (EventCollectionIndex != INDEX_NONE)
+	if (EventCollection != nullptr)
 	{
-		return IsInBounds() ? EventCollections[EventCollectionIndex].FrameSpans.IsValidIndex(FrameSpanIndex - 1) : ScrubTimeBoundState == EScrubTimeBoundState::AfterHigherBound;
+		return IsInBounds() ? EventCollection->FrameSpans.IsValidIndex(FrameSpanIndex - 1) : ScrubTimeBoundState == EScrubTimeBoundState::AfterHigherBound;
 	}
 	return false;
 }
 
 double FScrubState::GotoPreviousFrame()
 {
-	SetFrameSpanIndex(IsInBounds() ? (FrameSpanIndex - 1) : EventCollections[EventCollectionIndex].FrameSpans.Num()-1);
+	SetFrameSpanIndex(IsInBounds() ? (FrameSpanIndex - 1) : EventCollection->FrameSpans.Num() - 1);
 	return ScrubTime;
 }
 
 bool FScrubState::HasNextFrame() const
 {
-	if (EventCollectionIndex != INDEX_NONE)
+	if (EventCollection != nullptr)
 	{
-		return IsInBounds()	? EventCollections[EventCollectionIndex].FrameSpans.IsValidIndex(FrameSpanIndex + 1) : ScrubTimeBoundState == EScrubTimeBoundState::BeforeLowerBound;
+		return IsInBounds() ? EventCollection->FrameSpans.IsValidIndex(FrameSpanIndex + 1) : ScrubTimeBoundState == EScrubTimeBoundState::BeforeLowerBound;
 	}
 	return false;
 }
@@ -152,12 +153,12 @@ double FScrubState::GotoNextFrame()
 
 bool FScrubState::HasPreviousActiveStates() const
 {
-	if (EventCollectionIndex == INDEX_NONE || ActiveStatesIndex == INDEX_NONE)
+	if (EventCollection == nullptr || ActiveStatesIndex == INDEX_NONE)
 	{
 		return false;
 	}
 
-	const TArray<FInstanceEventCollection::FActiveStatesChangePair>& ActiveStatesChanges = EventCollections[EventCollectionIndex].ActiveStatesChanges;
+	const TArray<FInstanceEventCollection::FActiveStatesChangePair>& ActiveStatesChanges = EventCollection->ActiveStatesChanges;
 	if (ScrubTimeBoundState == EScrubTimeBoundState::AfterHigherBound && ActiveStatesChanges.Num() > 0)
 	{
 		return true;
@@ -173,10 +174,10 @@ bool FScrubState::HasPreviousActiveStates() const
 
 double FScrubState::GotoPreviousActiveStates()
 {
-	const TArray<FInstanceEventCollection::FActiveStatesChangePair>& ActiveStatesChanges = EventCollections[EventCollectionIndex].ActiveStatesChanges;
+	const TArray<FInstanceEventCollection::FActiveStatesChangePair>& ActiveStatesChanges = EventCollection->ActiveStatesChanges;
 	if (ScrubTimeBoundState == EScrubTimeBoundState::AfterHigherBound)
 	{
-		SetActiveStatesIndex(ActiveStatesChanges.Num()-1);
+		SetActiveStatesIndex(ActiveStatesChanges.Num() - 1);
 	}
 	else if (ActiveStatesChanges.IsValidIndex(ActiveStatesIndex) && ActiveStatesChanges[ActiveStatesIndex].SpanIndex < FrameSpanIndex)
 	{
@@ -192,18 +193,18 @@ double FScrubState::GotoPreviousActiveStates()
 
 bool FScrubState::HasNextActiveStates() const
 {
-	if (EventCollectionIndex == INDEX_NONE)
+	if (EventCollection == nullptr)
 	{
 		return false;
 	}
 
-	const TArray<FInstanceEventCollection::FActiveStatesChangePair>& ActiveStatesChanges = EventCollections[EventCollectionIndex].ActiveStatesChanges;
+	const TArray<FInstanceEventCollection::FActiveStatesChangePair>& ActiveStatesChanges = EventCollection->ActiveStatesChanges;
 	if (ScrubTimeBoundState == EScrubTimeBoundState::BeforeLowerBound && ActiveStatesChanges.Num() > 0)
 	{
 		return true;
 	}
 
-	return ActiveStatesIndex != INDEX_NONE && EventCollections[EventCollectionIndex].ActiveStatesChanges.IsValidIndex(ActiveStatesIndex + 1);
+	return ActiveStatesIndex != INDEX_NONE && EventCollection->ActiveStatesChanges.IsValidIndex(ActiveStatesIndex + 1);
 }
 
 double FScrubState::GotoNextActiveStates()
@@ -221,16 +222,15 @@ double FScrubState::GotoNextActiveStates()
 
 const FInstanceEventCollection& FScrubState::GetEventCollection() const
 {
-	return EventCollectionIndex != INDEX_NONE ? EventCollections[EventCollectionIndex] : FInstanceEventCollection::Invalid;
+	return EventCollection != nullptr ? *EventCollection : FInstanceEventCollection::Invalid;
 }
 
 void FScrubState::UpdateActiveStatesIndex(const int32 SpanIndex)
 {
-	check(EventCollectionIndex != INDEX_NONE);
-	const FInstanceEventCollection& EventCollection = EventCollections[EventCollectionIndex];
+	check(EventCollection != nullptr);
 
 	// Need to find the index of a frame span that contains an active states changed event; either the current one has it otherwise look backward to find the last one
-	ActiveStatesIndex = EventCollection.ActiveStatesChanges.FindLastByPredicate(
+	ActiveStatesIndex = EventCollection->ActiveStatesChanges.FindLastByPredicate(
 		[SpanIndex](const FInstanceEventCollection::FActiveStatesChangePair& SpanAndEventIndices)
 		{
 			return SpanAndEventIndices.SpanIndex <= SpanIndex;
