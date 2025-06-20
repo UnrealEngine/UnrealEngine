@@ -14,6 +14,7 @@
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
+#include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
@@ -630,6 +631,11 @@ void UVerseClass::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
 {
+	if (!Verse::FInstantiationScope::Context.bCallInitInstanceFunctions)
+	{
+		return;
+	}
+
 #if WITH_EDITOR
 	InObj->SetFlags(RF_Transactional);
 #endif

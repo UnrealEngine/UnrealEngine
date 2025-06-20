@@ -9,6 +9,7 @@ struct FInstantiationContext
 {
 	UObject* Outer = nullptr;
 	EObjectFlags Flags = RF_NoFlags;
+	bool bCallInitInstanceFunctions{true};
 };
 
 struct FInstantiationScope
@@ -16,10 +17,10 @@ struct FInstantiationScope
 	COREUOBJECT_API static FInstantiationContext Context;
 	FInstantiationContext OldContext;
 
-	FInstantiationScope(UObject* Outer, EObjectFlags Flags)
+	explicit FInstantiationScope(const FInstantiationContext& NewContext)
 		: OldContext(Context)
 	{
-		Context = FInstantiationContext{Outer, Flags};
+		Context = NewContext;
 	}
 
 	FInstantiationScope(const FInstantiationScope&) = delete;

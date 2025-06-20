@@ -1035,7 +1035,7 @@ VValue VClass::ConstructNativeDefaultObject(FRunningContext Context)
 	// TODO(SOL-7928): Don't run default field initializers on CDOs. This is a hack for BPVM compatibility.
 	// Serialized instances of Verse classes use these subobjects as their archetypes.
 	{
-		FInstantiationScope InitCtx(CDO, RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject);
+		FInstantiationScope InitCtx({.Outer = CDO, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject});
 		VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *CDO);
 		FOpResult InitResult = GetConstructor().InvokeWithSelf(Context, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
 		V_DIE_UNLESS(InitResult.IsReturn());
