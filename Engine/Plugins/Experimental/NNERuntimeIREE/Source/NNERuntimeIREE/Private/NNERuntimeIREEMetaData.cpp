@@ -8,6 +8,17 @@
 #include "NNERuntimeIREELog.h"
 #include "Serialization/CustomVersion.h"
 
+// We register our own error handler for the case when exceptions are diabled
+#ifdef NNEMLIR_NO_EXCEPTIONS
+#define NNEMLIR_CXX_API_THROW(Message) \
+	do { \
+		UE_LOG(LogNNERuntimeIREE, Fatal, TEXT("%hs"), Message.c_str()); \
+		abort(); \
+	} while (false)
+#endif
+
+#include "NNEMlirTools_cxx_api.h"
+
 namespace UE::NNERuntimeIREE::ModuleMetaData::Private
 {
 	enum Version : uint32
@@ -96,163 +107,6 @@ namespace UE::NNERuntimeIREE::ModuleMetaData::Private
 			}
 		}
 		return ENNETensorDataType::None;
-	}
-
-	int32 FindCorrespondingClosingSymbol(const FString& String, int32 Offset, const FString& OpenSymbol, const FString& CloseSymbol)
-	{
-		int32 OpenedSymbols = 1;
-		int32 NextClose = String.Find(CloseSymbol, ESearchCase::IgnoreCase, ESearchDir::FromStart, Offset);
-		if (NextClose == INDEX_NONE)
-		{
-			return INDEX_NONE;
-		}
-
-		int32 NextOpen = String.Find(OpenSymbol, ESearchCase::IgnoreCase, ESearchDir::FromStart, Offset);
-		while (OpenedSymbols > 0)
-		{
-			if (NextOpen == INDEX_NONE || NextClose < NextOpen)
-			{
-				OpenedSymbols--;
-				if (OpenedSymbols > 0)
-				{
-					NextClose = String.Find(CloseSymbol, ESearchCase::IgnoreCase, ESearchDir::FromStart, NextClose + 1);
-					if (NextClose == INDEX_NONE)
-					{
-						return INDEX_NONE;
-					}
-				}
-			}
-			else
-			{
-				OpenedSymbols++;
-				NextOpen = String.Find(OpenSymbol, ESearchCase::IgnoreCase, ESearchDir::FromStart, NextOpen + 1);
-			}
-		}
-		return NextClose;
-	}
-
-	bool ParseArgumentType(const FString& ArgumentType, UE::NNE::FSymbolicTensorShape& Shape, ENNETensorDataType& Type)
-	{
-		int32 ShapeStart = ArgumentType.Find("<");
-		if (ShapeStart != INDEX_NONE)
-		{
-			int32 ShapeEnd = ArgumentType.Find(">", ESearchCase::IgnoreCase, ESearchDir::FromStart, ShapeStart);
-			check(ShapeStart != INDEX_NONE);
-			FString ShapeString = ArgumentType.Mid(ShapeStart + 1, ShapeEnd - ShapeStart - 1).TrimStartAndEnd();
-			TArray<FString> ShapeList;
-			ShapeString.ParseIntoArray(ShapeList, TEXT(","));
-			if (ShapeList.Num() < 2)
-			{
-				ShapeString.ParseIntoArray(ShapeList, TEXT("x"));
-			}
-			TArray<int32> ShapeArray;
-			for (int32 i = 0; i < ShapeList.Num() - 1; i++)
-			{
-				if (ShapeList[i].Contains("?"))
-				{
-					ShapeArray.Emplace(-1);
-				}
-				else
-				{
-					// Match any integer possibly starting with a sign
-					// [-+]?: Matches 0 or 1 or optional times plus or minus
-					// \\d+: Matches one or more digits
-					const FRegexPattern Pattern(TEXT("[-+]?\\d+"));
-					FRegexMatcher Matcher(Pattern, ShapeList[i]);
-					if (Matcher.FindNext())
-					{
-						int32 IntegerStart = Matcher.GetMatchBeginning();
-						int32 IntegerEnd = Matcher.GetMatchEnding();
-						check(IntegerStart != INDEX_NONE && IntegerEnd != INDEX_NONE);
-						ShapeArray.Emplace(FCString::Atoi(*ShapeList[i].Mid(IntegerStart, IntegerEnd - IntegerStart)));
-					}
-				}
-
-			}
-			Shape = UE::NNE::FSymbolicTensorShape::Make(ShapeArray);
-			Type = ConvertTypeString(ShapeList[ShapeList.Num() - 1]);
-		}
-		else
-		{
-			Type = ConvertTypeString(ArgumentType);
-		}
-		return true;
-	}
-
-	bool ParseArguments(const FString& Arguments, TArray<UE::NNE::FTensorDesc>& TensorDescs)
-	{
-		FString ReducedArguments = "";
-		int32 LastStart = 0;
-		int32 NextOpenSymbol = Arguments.Find("{", ESearchCase::IgnoreCase, ESearchDir::FromStart, LastStart);
-		while (NextOpenSymbol != INDEX_NONE)
-		{
-			ReducedArguments += Arguments.Mid(LastStart, NextOpenSymbol - LastStart);
-			LastStart = FindCorrespondingClosingSymbol(Arguments, NextOpenSymbol + 1, "{", "}") + 1;
-			check(LastStart != INDEX_NONE);
-			NextOpenSymbol = Arguments.Find("{", ESearchCase::IgnoreCase, ESearchDir::FromStart, LastStart);
-		}
-		ReducedArguments += Arguments.Mid(LastStart);
-
-		FString FinalArguments = "";
-		LastStart = 0;
-		NextOpenSymbol = ReducedArguments.Find("(", ESearchCase::IgnoreCase, ESearchDir::FromStart, LastStart);
-		while (NextOpenSymbol != INDEX_NONE)
-		{
-			FinalArguments += ReducedArguments.Mid(LastStart, NextOpenSymbol - LastStart);
-			LastStart = FindCorrespondingClosingSymbol(ReducedArguments, NextOpenSymbol + 1, "(", ")") + 1;
-			check(LastStart != INDEX_NONE);
-			NextOpenSymbol = ReducedArguments.Find("(", ESearchCase::IgnoreCase, ESearchDir::FromStart, LastStart);
-		}
-		FinalArguments += ReducedArguments.Mid(LastStart);
-
-		TArray<FString> ArgumentList;
-		int32 LastIndex = 0;
-		int32 InsideShape = 0;
-		for (int32 i = 0; i < FinalArguments.Len(); i++)
-		{
-			if (FinalArguments[i] == *TEXT(",") && InsideShape == 0)
-			{
-				ArgumentList.Add(FinalArguments.Mid(LastIndex, i - LastIndex).TrimStartAndEnd());
-				LastIndex = i + 1;
-			}
-			else if (FinalArguments[i] == *TEXT("<"))
-			{
-				InsideShape++;
-			}
-			else if (FinalArguments[i] == *TEXT(">"))
-			{
-				InsideShape--;
-			}
-		}
-		ArgumentList.Add(FinalArguments.Mid(LastIndex).TrimStartAndEnd());
-
-		for (const FString& Argument : ArgumentList)
-		{
-			TArray<FString> ArgumentPartList;
-			Argument.ParseIntoArray(ArgumentPartList, TEXT(":"));
-
-			FString Name;
-			UE::NNE::FSymbolicTensorShape Shape;
-			ENNETensorDataType Type = ENNETensorDataType::None;
-			if (ArgumentPartList.Num() > 1)
-			{
-				Name = ArgumentPartList[0].TrimStartAndEnd();
-				if (!ParseArgumentType(ArgumentPartList[1].TrimStartAndEnd(), Shape, Type))
-				{
-					return false;
-				}
-			}
-			else
-			{
-				if (!ParseArgumentType(ArgumentPartList[0].TrimStartAndEnd(), Shape, Type))
-				{
-					return false;
-				}
-			}
-			TensorDescs.Add(UE::NNE::FTensorDesc::Make(Name, Shape, Type));
-		}
-
-		return true;
 	}
 } // UE::NNERuntimeIREE::ModuleMetaData::Private
 
@@ -347,90 +201,104 @@ void UNNERuntimeIREEModuleMetaData::Serialize(FArchive& Ar)
 	}
 }
 
-bool UNNERuntimeIREEModuleMetaData::ParseFromString(const FString& ModuleString)
+bool UNNERuntimeIREEModuleMetaData::ParseFromBuffer(TConstArrayView64<uint8> Buffer)
 {
+	using namespace UE::NNE;
 	using namespace UE::NNERuntimeIREE::ModuleMetaData::Private;
 
-	TArray<UE::NNERuntimeIREE::FFunctionMetaData> Result;
+	const char* BufferPtr = reinterpret_cast<const char*>(Buffer.GetData());
+	const size_t BufferSize = static_cast<size_t>(Buffer.Num());
 
-	// Match func.func [access modifier] @<function_name> (
-	// func\.func: Exact match of the word
-	// [^@]*: Skip zero or more characters not being @
-	// @: Have exactly one @
-	// [^(]*: Skip zero or more characters not being (
-	// (: Have exactly one (
-	const FRegexPattern FunctionNamePattern(TEXT("[func|util]\\.func[^@]*@[^(]*\\("));
-	FRegexMatcher FunctionNameMatcher(FunctionNamePattern, *ModuleString);
-	while (FunctionNameMatcher.FindNext())
+#if WITH_EDITOR
+	try
+#endif // WITH_EDITOR
 	{
-		int32 FunctionStart = FunctionNameMatcher.GetMatchBeginning();
-		int32 InputArgumentsStart = FunctionNameMatcher.GetMatchEnding();
-		check(FunctionStart != INDEX_NONE && InputArgumentsStart != INDEX_NONE);
+		NNEMlirTools::Context Ctx;
+		const NNEMlirTools::Module Mod = NNEMlirTools::Module::ParseFromBuffer(Ctx, BufferPtr, BufferSize);
 
-		FString MatchedFunctionPattern = ModuleString.Mid(FunctionStart, InputArgumentsStart - FunctionStart - 1);
-		bool bIsPrivate = MatchedFunctionPattern.Find("private") != INDEX_NONE;
-		bool bIsProtected = MatchedFunctionPattern.Find("protected") != INDEX_NONE;
-		if (bIsPrivate || bIsProtected)
+		auto MakeValueName = [] (const FString& Name, const FString& DefaultPrefix, int32 DefaultIndex)
 		{
-			continue;
-		}
-		int32 FunctionNameStart = MatchedFunctionPattern.Find("@");
-		check(FunctionNameStart != INDEX_NONE);
+			return !Name.IsEmpty() ? Name : (DefaultPrefix + FString::FromInt(DefaultIndex));
+		};
 
-		UE::NNERuntimeIREE::FFunctionMetaData MetaData;
-		MetaData.Name = MatchedFunctionPattern.Mid(FunctionNameStart+1).TrimStartAndEnd().TrimQuotes();
-		check(MetaData.Name.Len() > 0);
-
-		// Regex does not support recursive matching but mlir can contain paranthesis inside arguments
-		int32 InputArgumentsEnd = FindCorrespondingClosingSymbol(ModuleString, InputArgumentsStart, "(", ")");
-		check(InputArgumentsEnd != INDEX_NONE);
-
-		FString InputArguments = ModuleString.Mid(InputArgumentsStart, InputArgumentsEnd - InputArgumentsStart);
-		if (!ParseArguments(InputArguments, MetaData.InputDescs))
+		auto GetShape = [] (const NNEMlirTools::Value& Val)
 		{
-			return false;
-		}
+			const int32 Rank = static_cast<int32>(Val.GetRank());
 
-		// Match [white spaces] -> [white spaces]
-		// ^: Match start of the string to make sure that there are any non white space characters at the beginning
-		// [\\s]*: Match zero or more white spaces
-		// ->: Exact match of ->
-		// [\\s]*: Match zero or more white spaces
-		const FRegexPattern OutputArgumentsStartPattern(TEXT("^[\\s]*->[\\s]*"));
-		FString Rest = ModuleString.Mid(InputArgumentsEnd+1);
-		FRegexMatcher OutputArgumentsStartMatcher(OutputArgumentsStartPattern, Rest);
-		if (OutputArgumentsStartMatcher.FindNext())
+			TArray<int64_t> Shape64;
+			Shape64.SetNumUninitialized(Rank);
+			Val.GetShape(Shape64.GetData(), Rank);
+
+			TArray<int32> Result;
+			Result.SetNumUninitialized(Rank);
+
+			for (int i = 0; i < Rank; i++)
+			{
+				Result[i] = static_cast<int32>(Shape64[i]);
+			}
+
+			return Result;
+		};
+
+		auto GetTensorDesc = [&GetShape] (const FString& Name, const NNEMlirTools::Value& Val)
 		{
-			int32 OutputArgumentsStart = OutputArgumentsStartMatcher.GetMatchEnding();
-			int32 OutputArgumentsEnd = INDEX_NONE;
-			Rest = Rest.Mid(OutputArgumentsStart);
-			if (Rest.StartsWith("("))
-			{
-				OutputArgumentsStart = 1;
-				OutputArgumentsEnd = FindCorrespondingClosingSymbol(Rest, OutputArgumentsStart, "(", ")");
-			}
-			else
-			{
-				OutputArgumentsStart = 0;
-				int32 ClosestParanthesis = Rest.Find("(");
-				int32 ClosestBraces = Rest.Find("{");
-				OutputArgumentsEnd = (ClosestParanthesis == INDEX_NONE || ClosestBraces < ClosestParanthesis) ? ClosestBraces : ClosestParanthesis;
-			}
-			check(OutputArgumentsEnd != INDEX_NONE);
-			FString OutputArguments = Rest.Mid(OutputArgumentsStart, OutputArgumentsEnd - OutputArgumentsStart);
-			if (!ParseArguments(OutputArguments, MetaData.OutputDescs))
-			{
-				return false;
-			}
-		}
+			const TArray<int32> Shape = GetShape(Val);
+			FSymbolicTensorShape SymbolicShape = FSymbolicTensorShape::Make(Shape);
 
-		Result.Add(MetaData);
+			const FString TypeStr = Val.GetElementType().c_str();
+			check(!TypeStr.IsEmpty());
+
+			const ENNETensorDataType DataType = ConvertTypeString(TypeStr);
+
+			return FTensorDesc::Make(Name, SymbolicShape, DataType);
+		};
+
+		const int32 NumFun = Mod.GetFunctionCount();
+		FunctionMetaData.Reserve(NumFun);
+
+		for (int32 i = 0; i < NumFun; i++)
+		{
+			const NNEMlirTools::Function Fun = Mod.GetFunction(i);
+
+			UE::NNERuntimeIREE::FFunctionMetaData MetaData;
+			MetaData.Name = Fun.GetName().c_str();
+			check(!MetaData.Name.IsEmpty());
+
+			const int32 NumInputs = Fun.GetInputCount();
+			MetaData.InputDescs.Reserve(NumInputs);
+
+			for (int j = 0; j < NumInputs; j++)
+			{
+				const NNEMlirTools::Value Input = Fun.GetInput(j);
+				const FString Name = MakeValueName(Input.GetName().c_str(), TEXT("arg"), j);
+
+				MetaData.InputDescs.Add(GetTensorDesc(Name, Input));
+			}
+
+			const int32 NumOutputs = Fun.GetResultCount();
+			MetaData.OutputDescs.Reserve(NumOutputs);
+			
+			for (int j = 0; j < NumOutputs; j++)
+			{
+				const NNEMlirTools::Value Output = Fun.GetResult(j);
+				const FString Name = MakeValueName(Output.GetName().c_str(), TEXT("res"), j);
+
+				MetaData.OutputDescs.Add(GetTensorDesc(Name, Output));
+			}
+
+			FunctionMetaData.Add(MoveTemp(MetaData));
+		}
 	}
-	
-	if (!Result.IsEmpty())
+#if WITH_EDITOR
+	catch (const std::exception& Exception)
 	{
-		FunctionMetaData = Result;
-		return true;
+		UE_LOG(LogNNERuntimeIREE, Error, TEXT("Parse MLIR exception: %hs"), Exception.what());
 	}
-	return false;
+	catch (...)
+	{
+		UE_LOG(LogNNERuntimeIREE, Error, TEXT("Parse MLIR unknown exception."));
+	}
+#endif // WITH_EDITOR
+
+	return true;
 }

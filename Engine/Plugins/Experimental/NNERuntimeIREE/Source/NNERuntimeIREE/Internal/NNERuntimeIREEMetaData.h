@@ -29,7 +29,7 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface
 
-	bool ParseFromString(const FString& ModuleString);
+	bool ParseFromBuffer(TConstArrayView64<uint8> Buffer);
 
 	TArray<UE::NNERuntimeIREE::FFunctionMetaData> FunctionMetaData;
 };

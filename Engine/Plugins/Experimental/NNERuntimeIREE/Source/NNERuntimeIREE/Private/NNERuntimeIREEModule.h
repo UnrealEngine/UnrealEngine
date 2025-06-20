@@ -15,8 +15,10 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-#ifdef WITH_NNE_RUNTIME_IREE
 private:
+	void* DllHandle{};
+
+#ifdef WITH_NNE_RUNTIME_IREE
 	TWeakObjectPtr<UNNERuntimeIREECpu> NNERuntimeIREECpu;
 	TWeakObjectPtr<UNNERuntimeIREECuda> NNERuntimeIREECuda;
 	TWeakObjectPtr<UNNERuntimeIREEVulkan> NNERuntimeIREEVulkan;

@@ -202,9 +202,7 @@ namespace UE::NNERuntimeIREE
 			{
 				SCOPED_NAMED_EVENT_TEXT("Metadata", FColor::Magenta);
 
-				FString FileDataString = "";
-				FileDataString.AppendChars((char*)InFileData.GetData(), InFileData.Num());
-				ModuleMetaData.ParseFromString(FileDataString);
+				ModuleMetaData.ParseFromBuffer(InFileData);
 			}
 
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();

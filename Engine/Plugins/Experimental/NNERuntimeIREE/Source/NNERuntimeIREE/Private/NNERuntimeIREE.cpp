@@ -9,6 +9,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/FileHelper.h"
+#include "NNERuntimeIREEMetaData.h"
 #endif // WITH_EDITOR
 
 #include "HAL/Platform.h"
@@ -22,7 +23,6 @@
 #include "NNEModelData.h"
 #include "NNERuntimeIREECompiler.h"
 #include "NNERuntimeIREELog.h"
-#include "NNERuntimeIREEMetaData.h"
 #include "NNERuntimeIREEModel.h"
 #include "NNERuntimeIREEModelData.h"
 #include "RHIGlobals.h"
@@ -692,9 +692,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		{
 			TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> CompilerModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
 
-			FString FileDataString = "";
-			FileDataString.AppendChars((char*)FileData.GetData(), FileData.Num());
-			CompilerModuleMetaData->ParseFromString(FileDataString);
+			CompilerModuleMetaData->ParseFromBuffer(FileData);
 
 			FMemoryWriter64 Writer(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
 			CompilerModuleMetaData->Serialize(Writer);
