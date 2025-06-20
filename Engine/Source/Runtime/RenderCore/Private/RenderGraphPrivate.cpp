@@ -310,7 +310,7 @@ FAutoConsoleVariableRef CVarRDGParallelCompile(
 	TEXT(" 1: compile tasks are launched (default);"),
 	ECVF_RenderThreadSafe);
 
-int32 GRDGAsyncSetupQueue = 1;
+int32 GRDGAsyncSetupQueue = 0;
 FAutoConsoleVariableRef CVarRDGAsyncSetupQueue(
 	TEXT("r.RDG.AsyncSetupQueue"), GRDGAsyncSetupQueue,
 	TEXT("RDG will setup passes in parallel when prompted by calls to FRDGBuilder::FlushSetupQueue.")
