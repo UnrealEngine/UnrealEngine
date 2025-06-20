@@ -23,6 +23,7 @@ namespace UE::Audio::Insights
 		static const TCHAR* CPUChannelName = TEXT("Cpu");
 		static const TCHAR* AudioChannelName = TEXT("Audio");
 		static const TCHAR* AudioMixerChannelName = TEXT("AudioMixer");
+		static const TCHAR* BookmarkChannelName = TEXT("Bookmark");
 	}
 
 	void FRewindDebuggerAudioInsightsRuntime::RecordingStarted()
@@ -31,11 +32,12 @@ namespace UE::Audio::Insights
 
 		UE::Trace::ToggleChannel(AudioChannelName, true);
 		UE::Trace::ToggleChannel(AudioMixerChannelName, true);
+		UE::Trace::ToggleChannel(BookmarkChannelName, true);
 	}
 
 	FTraceModule::FTraceModule()
 #if !WITH_EDITOR
-		: AudioChannels({ FTraceModulePrivate::AudioChannelName, FTraceModulePrivate::AudioMixerChannelName } )
+		: AudioChannels({ FTraceModulePrivate::AudioChannelName, FTraceModulePrivate::AudioMixerChannelName, FTraceModulePrivate::BookmarkChannelName } )
 		, EmptyArray()
 #endif
 	{
@@ -90,8 +92,9 @@ namespace UE::Audio::Insights
  		const bool bCPUOn = UE::Trace::ToggleChannel(CPUChannelName, true);
  		const bool bAudioOn = UE::Trace::ToggleChannel(AudioChannelName, true);
  		const bool bAudioMixerOn = UE::Trace::ToggleChannel(AudioMixerChannelName, true);
+		const bool bBookmarkChannelOn = UE::Trace::ToggleChannel(BookmarkChannelName, true);
 
- 		return bCPUOn && bAudioOn && bAudioMixerOn;
+ 		return bCPUOn && bAudioOn && bAudioMixerOn && bBookmarkChannelOn;
 #else
 		if (!InstanceID.IsValid())
 		{
@@ -137,6 +140,7 @@ namespace UE::Audio::Insights
 		DisableIfNotMarkedToRestore(CPUChannelName);
 		DisableIfNotMarkedToRestore(AudioChannelName);
 		DisableIfNotMarkedToRestore(AudioMixerChannelName);
+		DisableIfNotMarkedToRestore(BookmarkChannelName);
 	}
 
 	void FTraceModule::CacheCurrentlyEnabledTraceChannels()

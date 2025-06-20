@@ -12,13 +12,15 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboBox.h"
 
+class FUICommandList;
+
 namespace UE::Audio::Insights
 {
 	class FEditorDashboardFactory : public IDashboardFactory, public TSharedFromThis<FEditorDashboardFactory>
 	{
 	public:
-		FEditorDashboardFactory() = default;
-		virtual ~FEditorDashboardFactory() = default;
+		FEditorDashboardFactory();
+		virtual ~FEditorDashboardFactory();
 
 		TSharedRef<SDockTab> MakeDockTabWidget(const FSpawnTabArgs& Args);
 
@@ -37,9 +39,12 @@ namespace UE::Audio::Insights
 		void OnDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
+		void CreateTraceBookmark();
 
 		void RefreshDeviceSelector();
 		void ResetDelegates();
+
+		void BindCommands();
 
 		TSharedRef<SWidget> MakeMenuBarWidget();
 		TSharedRef<SWidget> MakeMainToolbarWidget();
@@ -67,10 +72,13 @@ namespace UE::Audio::Insights
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
 
+		TSharedPtr<FUICommandList> CommandList;
+
 		TArray<TSharedPtr<::Audio::FDeviceId>> AudioDeviceIds;
 		TSharedPtr<SComboBox<TSharedPtr<::Audio::FDeviceId>>> AudioDeviceComboBox;
 
 		::Audio::FDeviceId ActiveDeviceId = INDEX_NONE;
+		int32 BookmarkIndex = 0;
 
 		TMap<FName, TSharedPtr<IDashboardViewFactory>> DashboardViewFactories;
 	};
