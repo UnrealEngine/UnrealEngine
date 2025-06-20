@@ -138,7 +138,7 @@ struct FPCGSplineSamplerParams
 
 	// TODO: DirtyCache for OnDependencyChanged when this float curve is an external asset
 	/** Defines the density for each sample based on its distance from the spline. X axis is normalized distance to boundary (0-1), Y axis is density value. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverridableChildProperties="ExternalCurve", EditCondition = "Dimension==EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
 	FRuntimeFloatCurve InteriorDensityFalloffCurve;
 
 	/** Compute the delta angle to the next point on the spline and write it to an attribute. */

@@ -8,9 +8,17 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "Curves/CurveFloat.h"
 #include "Templates/UniquePtr.h"
 
 #include "PCGAttributeRemap.generated.h"
+
+UENUM()
+enum class EPCGAttributeRemapMode
+{
+	Ranges,
+	Curve
+};
 
 /**
 * Remap attribute values from one range to another.
@@ -27,6 +35,7 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
 	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override;
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
 	virtual bool GroupPreconfiguredSettings() const override { return false; }
 	virtual bool HasFlippedTitleLines() const override { return false; }
@@ -51,33 +60,39 @@ public:
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	EPCGAttributeRemapMode Mode = EPCGAttributeRemapMode::Ranges;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FPCGAttributePropertyInputSelector InputSource;
 
 	/** If InRangeMin = InRangeMax, then that attribute value is mapped to the average of OutRangeMin and OutRangeMax */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	double InRangeMin = 0.f;
 
 	/** If InRangeMin = InRangeMax, then that attribute value is mapped to the average of OutRangeMin and OutRangeMax */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	double InRangeMax = 1.f;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	double OutRangeMin = 0.f;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	double OutRangeMax = 1.f;
 
 	/** If checked, outside values will be clamped between 0 and 1. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	bool bClampToUnitRange = false;
 
 	/** Attribute values outside of the input range will be unaffected by the remapping */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	bool bIgnoreValuesOutsideInputRange = false;
 
 	/** Allow remapping when Min is larger than Max, e.g. from [0.0, 1.0] -> [1.0, 0.0]. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "Mode == EPCGAttributeRemapMode::Ranges", EditConditionHides))
 	bool bAllowInverseRange = false; // Note that this is no longer the default value for new nodes, it is now 'true'
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverridableChildProperties="ExternalCurve", EditCondition = "Mode == EPCGAttributeRemapMode::Curve", EditConditionHides))
+	FRuntimeFloatCurve Curve;
 };
 
 class FPCGAttributeRemapElement : public FPCGMetadataElementBase

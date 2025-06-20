@@ -11,8 +11,13 @@
 
 namespace PCGAttributeRemapElement
 {
+	constexpr int32 DensityRemapPreconfiguredIndex = 0;
+	constexpr int32 CurveRemapPreconfiguredIndex = 1;
+	
 	struct FPCGAttributeRemapParams
 	{
+		EPCGAttributeRemapMode Mode = EPCGAttributeRemapMode::Ranges;
+
 		double InRangeStart; // Note: Start and End can be a positive or negative range (e.g. [0, 1] or [1, 0])
 		double InRangeEnd;
 		double InRangeMin; // Note: Min and Max are a true min/max used to reject samples that fall outside the range
@@ -21,6 +26,8 @@ namespace PCGAttributeRemapElement
 		double Intercept;
 		bool bClampToUnitRange;
 		bool bIgnoreValuesOutsideInputRange;
+		
+		const FRichCurve* Curve = nullptr;
 	};
 
 	// Fallback for all unsupported types, does nothing.
@@ -31,13 +38,20 @@ namespace PCGAttributeRemapElement
 	template <typename T> requires (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>)
 	void Remap(T& InOutValue, const FPCGAttributeRemapParams& InParams)
 	{
-		if (!InParams.bIgnoreValuesOutsideInputRange || (InOutValue >= InParams.InRangeMin && InOutValue <= InParams.InRangeMax))
+		if (InParams.Mode == EPCGAttributeRemapMode::Ranges)
 		{
-			InOutValue = InParams.Slope * (InOutValue - InParams.InRangeStart) + InParams.Intercept;
-			if (InParams.bClampToUnitRange)
+			if (!InParams.bIgnoreValuesOutsideInputRange || (InOutValue >= InParams.InRangeMin && InOutValue <= InParams.InRangeMax))
 			{
-				InOutValue = FMath::Clamp<T>(InOutValue, T(0.0), T(1.0));
+				InOutValue = InParams.Slope * (InOutValue - InParams.InRangeStart) + InParams.Intercept;
+				if (InParams.bClampToUnitRange)
+				{
+					InOutValue = FMath::Clamp<T>(InOutValue, T(0.0), T(1.0));
+				}
 			}
+		}
+		else if (InParams.Mode == EPCGAttributeRemapMode::Curve && ensure(InParams.Curve))
+		{
+			InOutValue = static_cast<T>(InParams.Curve->Eval(static_cast<float>(InOutValue)));
 		}
 	}
 
@@ -93,24 +107,51 @@ FText UPCGAttributeRemapSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Attribute Remap");
 }
 
+FText UPCGAttributeRemapSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("NodeTooltip", "Remap an attribute using either a range or a curve.");
+}
+
 TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeRemapSettings::GetPreconfiguredInfo() const
 {
-	return { FPCGPreConfiguredSettingsInfo{0, LOCTEXT("DensityNodeTitle", "Density Remap")} };
+	return {
+		FPCGPreConfiguredSettingsInfo{PCGAttributeRemapElement::DensityRemapPreconfiguredIndex, LOCTEXT("DensityNodeTitle", "Density Remap")},
+		FPCGPreConfiguredSettingsInfo{PCGAttributeRemapElement::CurveRemapPreconfiguredIndex, LOCTEXT("CurveNodeTitle", "Attribute Curve Remap")},
+	};
 }
 #endif // WITH_EDITOR
 
 FString UPCGAttributeRemapSettings::GetAdditionalTitleInformation() const
 {
-	return FString::Printf(TEXT("%s -> %s"), *InputSource.ToString(), *OutputTarget.ToString());
+	TStringBuilder<256> Builder;
+	Builder += (Mode == EPCGAttributeRemapMode::Curve ? LOCTEXT("CurveSubtitle", "Curve") : LOCTEXT("CurveSubtitle", "Ranges")).ToString();
+
+	if (!IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGAttributeRemapSettings, InputSource)) && !IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGAttributeRemapSettings, OutputTarget)))
+	{
+		if (OutputTarget.GetAttributeName() != PCGMetadataAttributeConstants::SourceAttributeName)
+		{
+			Builder += FString::Printf(TEXT(" %s -> %s"), *InputSource.ToString(), *OutputTarget.ToString());
+		}
+		else
+		{
+			Builder += TEXT(" ");
+			Builder += InputSource.ToString();
+		}
+	}
+	
+	return Builder.ToString();
 }
 
 void UPCGAttributeRemapSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
 {
 	switch (PreconfigureInfo.PreconfiguredIndex)
 	{
-	case 0:
+	case PCGAttributeRemapElement::DensityRemapPreconfiguredIndex:
 		InputSource.SetPointProperty(EPCGPointProperties::Density);
 		bClampToUnitRange = true;
+		break;
+	case PCGAttributeRemapElement::CurveRemapPreconfiguredIndex:
+		Mode = EPCGAttributeRemapMode::Curve;
 		break;
 	default:
 		break;
@@ -140,43 +181,62 @@ bool FPCGAttributeRemapElement::DoOperation(PCGMetadataOps::FOperationData& Oper
 	const UPCGAttributeRemapSettings* Settings = CastChecked<UPCGAttributeRemapSettings>(OperationData.Settings);
 
 	PCGAttributeRemapElement::FPCGAttributeRemapParams Params{};
-	Params.bClampToUnitRange = Settings->bClampToUnitRange;
-	Params.bIgnoreValuesOutsideInputRange = Settings->bIgnoreValuesOutsideInputRange;
+	Params.Mode = Settings->Mode;
 
-	Params.InRangeMin = FMath::Min(Settings->InRangeMin, Settings->InRangeMax);
-	Params.InRangeMax = FMath::Max(Settings->InRangeMin, Settings->InRangeMax);
-
-	double OutRangeMin = 0.0;
-	double OutRangeMax = 0.0;
-
-	if (Settings->bAllowInverseRange)
+	if (Params.Mode == EPCGAttributeRemapMode::Ranges)
 	{
-		Params.InRangeStart = Settings->InRangeMin;
-		Params.InRangeEnd = Settings->InRangeMax;
-		OutRangeMin = Settings->OutRangeMin;
-		OutRangeMax = Settings->OutRangeMax;
+		Params.bClampToUnitRange = Settings->bClampToUnitRange;
+		Params.bIgnoreValuesOutsideInputRange = Settings->bIgnoreValuesOutsideInputRange;
+
+		Params.InRangeMin = FMath::Min(Settings->InRangeMin, Settings->InRangeMax);
+		Params.InRangeMax = FMath::Max(Settings->InRangeMin, Settings->InRangeMax);
+
+		double OutRangeMin = 0.0;
+		double OutRangeMax = 0.0;
+
+		if (Settings->bAllowInverseRange)
+		{
+			Params.InRangeStart = Settings->InRangeMin;
+			Params.InRangeEnd = Settings->InRangeMax;
+			OutRangeMin = Settings->OutRangeMin;
+			OutRangeMax = Settings->OutRangeMax;
+		}
+		else
+		{
+			Params.InRangeStart = Params.InRangeMin;
+			Params.InRangeEnd = Params.InRangeMax;
+			OutRangeMin = FMath::Min(Settings->OutRangeMin, Settings->OutRangeMax);
+			OutRangeMax = FMath::Max(Settings->OutRangeMin, Settings->OutRangeMax);
+		}
+
+		const double InRangeDifference = Params.InRangeEnd - Params.InRangeStart;
+		const double OutRangeDifference = OutRangeMax - OutRangeMin;
+
+		// When InRange is a point leave the Slope at 0 so that Density = Intercept
+		if (InRangeDifference == 0)
+		{
+			Params.Slope = 0;
+			Params.Intercept = (OutRangeMin + OutRangeMax) / 2.f;
+		}
+		else
+		{
+			Params.Slope = OutRangeDifference / InRangeDifference;
+			Params.Intercept = OutRangeMin;
+		}
+	}
+	else if (Params.Mode == EPCGAttributeRemapMode::Curve)
+	{
+		Params.Curve = Settings->Curve.GetRichCurveConst();
+		if (!Params.Curve)
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidCurve", "Curve is invalid"), OperationData.Context);
+			return true;
+		}
 	}
 	else
 	{
-		Params.InRangeStart = Params.InRangeMin;
-		Params.InRangeEnd = Params.InRangeMax;
-		OutRangeMin = FMath::Min(Settings->OutRangeMin, Settings->OutRangeMax);
-		OutRangeMax = FMath::Max(Settings->OutRangeMin, Settings->OutRangeMax);
-	}
-
-	const double InRangeDifference = Params.InRangeEnd - Params.InRangeStart;
-	const double OutRangeDifference = OutRangeMax - OutRangeMin;
-
-	// When InRange is a point leave the Slope at 0 so that Density = Intercept
-	if (InRangeDifference == 0)
-	{
-		Params.Slope = 0;
-		Params.Intercept = (OutRangeMin + OutRangeMax) / 2.f;
-	}
-	else
-	{
-		Params.Slope = OutRangeDifference / InRangeDifference;
-		Params.Intercept = OutRangeMin;
+		PCGLog::LogErrorOnGraph(LOCTEXT("InvalidMode", "Invalid mode"), OperationData.Context);
+		return true;
 	}
 
 	auto RemapFunc = [this, &Params, &OperationData]<typename AttributeType>(AttributeType) -> bool
