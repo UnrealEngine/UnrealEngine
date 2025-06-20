@@ -69,6 +69,10 @@ float4 GetDBufferReprojectedWorldNormal(float2 UV)
 {
 	int2 BaseCoord = (int2)trunc(UV * View.BufferSizeAndInvSize.xy);
 
+	// When using Substrate with DBuffer pass, we can rely on TopLayerTexture to have been produced
+	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_USE_DBUFFER_PASS
+	float3 N = SubstrateUnpackTopLayerData(SubstrateStruct.TopLayerTexture.Load(int3(BaseCoord, 0))).WorldNormal;
+	#else
 	float DeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(int3(BaseCoord,0)).x;
 
 	// Velocity has to be the same size as the rest of the targets
@@ -111,6 +115,7 @@ float4 GetDBufferReprojectedWorldNormal(float2 UV)
 		}
 		N = normalize(lerp(FacetedNorm,ReprojNorm,Influence));
 	}
+	#endif
 
 	return float4(N,1.0f);
 }

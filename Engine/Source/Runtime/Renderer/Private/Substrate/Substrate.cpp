@@ -17,6 +17,8 @@
 #include "EngineAnalytics.h"
 #include "SystemTextures.h"
 #include "DBufferTextures.h"
+#include "DecalRenderingShared.h"
+#include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "MegaLights/MegaLights.h"
 
 
@@ -1782,6 +1784,40 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextu
 		DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalComplex : ESubstrateTileType::EComplex);
 		DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalSingle : ESubstrateTileType::ESingle);
 		DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalSimple : ESubstrateTileType::ESimple);
+	}
+}
+
+void AddSubstrateDBufferBasePass(
+	FRDGBuilder& GraphBuilder, 
+	TArray<FViewInfo>& Views, 
+	const FSceneTextures& InSceneTextures,
+	FDBufferTextures& DBufferTextures, 
+	FDecalVisibilityTaskData* DecalVisibility, 
+	FInstanceCullingManager& InstanceCullingManager, 
+	const FSubstrateSceneData& SubstrateSceneData)
+{
+	if (!IsSubstrateEnabled() || DecalVisibility == nullptr)
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, IsSubstrateEnabled() && Views.Num() > 0, "Substrate::DBufferBasePass");
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+
+		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::BeforeBasePass);
+		if (bEnableDecals)
+		{
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+
+			View.BeginRenderView();
+			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SubstrateSceneData, InSceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
+			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(ViewIndex, EDecalRenderStage::BeforeBasePass);
+			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
+		}
 	}
 }
 

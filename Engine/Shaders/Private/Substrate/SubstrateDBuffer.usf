@@ -168,10 +168,14 @@ void MainCS(
 		}
 
 		// 3. Top layer data
-		FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(SubstratePixelHeader.PackedTopLayerData);
-		TopLayerData.WorldNormal = TopLayerData.WorldNormal * DBufferData.OneMinusCoverage_WorldNormal + DBufferData.WorldNormal;
-		TopLayerData.Roughness = Roughness;
-		TopLayerTexture[PixelCoord] = SubstratePackTopLayerData(TopLayerData);
+		BRANCH
+		if (DBufferData.OneMinusCoverage_WorldNormal > 0 || DBufferData.OneMinusCoverage_Roughness > 0)
+		{
+			FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(SubstratePixelHeader.PackedTopLayerData);
+			TopLayerData.WorldNormal = TopLayerData.WorldNormal * DBufferData.OneMinusCoverage_WorldNormal + DBufferData.WorldNormal;
+			TopLayerData.Roughness = Roughness;
+			TopLayerTexture[PixelCoord] = SubstratePackTopLayerData(TopLayerData);
+		}
 
 		// 4. Rencode data
 		// SUBSTRATE_TODO: For now, doing manual reencoding by duplicating logic from Substrate export. Need to refactor Substrate export to have small reusable packing functions
