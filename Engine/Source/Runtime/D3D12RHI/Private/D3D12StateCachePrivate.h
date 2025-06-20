@@ -692,6 +692,7 @@ public:
 	{
 		if (RTArray) //NULL is legal
 		{
+			check(NumSimultaneousRTs);
 			FMemory::Memcpy(RTArray, PipelineState.Graphics.RenderTargetArray, sizeof(FD3D12RenderTargetView*)* D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT);
 			*NumSimultaneousRTs = PipelineState.Graphics.CurrentNumberOfRenderTargets;
 		}

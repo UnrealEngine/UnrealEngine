@@ -1224,9 +1224,9 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 #endif //PLATFORM_WINDOWS
 			}
 
+#if PLATFORM_WINDOWS
 			GUID FormatType = GUID_NULL;
 
-#if PLATFORM_WINDOWS
 			// prevent duplicates for legacy DirectShow media types
 			// see: https://msdn.microsoft.com/en-us/library/windows/desktop/ff485858(v=vs.85).aspx
 
@@ -1268,7 +1268,6 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 					}
 				}
 			}
-#endif //PLATFORM_WINDOWS
 
 			if (FormatIndex == INDEX_NONE)
 			{
@@ -1289,6 +1288,7 @@ bool FMfMediaTracks::AddStreamToTracks(uint32 StreamIndex, FString& OutInfo)
 					}
 				});
 			}
+#endif //PLATFORM_WINDOWS
 		}
 		else
 		{

@@ -4073,7 +4073,6 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 			bool bShadowDataCopied = false;
 			TArray<FProperty*>* RepNotifies = (ShadowData && RepState) ? &RepState->RepNotifies : nullptr;
 
-
 			FGuidReferencesMap* NewGuidReferencesArray = PrepReceivedArray(
 				ArrayNum,
 				ShadowArray,
@@ -4162,13 +4161,14 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 		{
 			const int32 ElementOffset = (Data.Data - OldData.Data);
 
+			TArray<FProperty*>* RepNotifies = (ShadowData && RepState) ? &RepState->RepNotifies : nullptr;
 			if (ReceivePropertyHelper(
 				TempReader,
 				GuidReferencesMap,
 				ElementOffset,
 				ShadowData,
 				Data,
-				ShadowData ? &RepState->RepNotifies : nullptr,
+				RepNotifies,
 				false /*bShadowDataCopied*/,
 				Parents,
 				Cmds,

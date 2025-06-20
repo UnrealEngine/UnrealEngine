@@ -321,6 +321,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 #if PLATFORM_DESKTOP
 	MessageProcessor = new FUdpMessageProcessor(*UnicastSocket, FGuid::NewGuid(), MulticastEndpoint);
 #else
+	check(MulticastSocket);
 	MessageProcessor = new FUdpMessageProcessor(*MulticastSocket, FGuid::NewGuid(), MulticastEndpoint);
 #endif
 	{

@@ -1232,6 +1232,7 @@ FInstancedStaticMeshVFLooseUniformShaderParametersRef FInstancedStaticMeshSceneP
 		// InstancedLODRange is only set for HierarchicalInstancedStaticMeshes
 		if (InstancingUserData && InstancedLODRange)
 		{
+			check(View);
 			int32 FirstLOD = InstancingUserData->MinLOD;
 
 			int32 DebugMin = FMath::Min(CVarMinLOD.GetValueOnRenderThread(), InstancingUserData->MeshRenderData->LODResources.Num() - 1);
