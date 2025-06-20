@@ -519,7 +519,7 @@ namespace EpicGames.Horde.Common
 		}
 
 		/// <summary>
-		/// Evaluate the condition using the given callback to retreive property values
+		/// Evaluate the condition using the given callback to retrieve property values
 		/// </summary>
 		/// <param name="getPropertyValues"></param>
 		/// <returns></returns>

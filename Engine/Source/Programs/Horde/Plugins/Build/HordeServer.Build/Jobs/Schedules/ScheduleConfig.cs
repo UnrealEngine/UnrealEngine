@@ -2,6 +2,7 @@
 
 using System.ComponentModel.DataAnnotations;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs.Schedules;
 using EpicGames.Horde.Jobs.Templates;
 using HordeServer.Streams;
@@ -17,6 +18,13 @@ namespace HordeServer.Jobs.Schedules
 		/// Whether the schedule should be enabled
 		/// </summary>
 		public bool Enabled { get; set; } = true;
+
+		/// <summary>
+		/// Condition for whether the schedule should be enabled.
+		/// When a condition is provided the result of the expression will be logically AND with the <see cref="Enabled"/> property to decide
+		/// if the schedule should be enabled.
+		/// </summary>
+		public Condition? Condition { get; set; }
 
 		/// <summary>
 		/// Maximum number of builds that can be active at once

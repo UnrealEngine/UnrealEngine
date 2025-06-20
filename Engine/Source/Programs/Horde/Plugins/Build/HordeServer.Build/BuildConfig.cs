@@ -111,7 +111,7 @@ namespace HordeServer
 			foreach (ProjectConfig project in Projects)
 			{
 				_projectLookup.Add(project.Id, project);
-				project.PostLoad(project.Id, configOptions.ParentAcl, ArtifactTypes);
+				project.PostLoad(project.Id, configOptions.ParentAcl, ArtifactTypes, configOptions.Logger);
 
 				foreach (StreamConfig stream in project.Streams)
 				{

@@ -17,6 +17,7 @@ using HordeServer.Devices;
 using HordeServer.Logs;
 using HordeServer.Streams;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -127,7 +128,8 @@ namespace HordeServer.Projects
 		/// <param name="id">Id of this project</param>
 		/// <param name="parentAcl">The owning global config object</param>
 		/// <param name="parentArtifactTypes">Set of artifact types</param>
-		public void PostLoad(ProjectId id, AclConfig parentAcl, IEnumerable<ArtifactTypeConfig> parentArtifactTypes)
+		/// <param name="logger">Logger for messages</param>
+		public void PostLoad(ProjectId id, AclConfig parentAcl, IEnumerable<ArtifactTypeConfig> parentArtifactTypes, ILogger? logger)
 		{
 			Id = id;
 			AclAction[] aclActions = AclConfig.GetActions([typeof(ArtifactAclAction), typeof(DeviceAclAction), typeof(LogAclAction), typeof(ProjectAclAction)]);
@@ -147,7 +149,7 @@ namespace HordeServer.Projects
 
 			foreach (StreamConfig stream in Streams)
 			{
-				stream.PostLoad(stream.Id, this, _artifactTypeLookup.Values);
+				stream.PostLoad(stream.Id, this, _artifactTypeLookup.Values, logger);
 			}
 		}
 	}

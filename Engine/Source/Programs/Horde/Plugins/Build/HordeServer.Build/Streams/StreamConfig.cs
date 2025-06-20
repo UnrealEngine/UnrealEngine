@@ -13,6 +13,7 @@ using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Common;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
@@ -34,6 +35,7 @@ using HordeServer.Notifications;
 using HordeServer.Projects;
 using HordeServer.Replicators;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -76,6 +78,22 @@ namespace HordeServer.Streams
 		/// Replicate full stream contents to storage
 		/// </summary>
 		Full,
+	}
+
+	/// <summary>
+	/// Tags for a stream
+	/// </summary>
+	public class StreamTag
+	{
+		/// <summary>
+		/// Name of the tag
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Whether the tag should be enabled
+		/// </summary>
+		public bool Enabled { get; set; }
 	}
 
 	/// <summary>
@@ -257,6 +275,11 @@ namespace HordeServer.Streams
 		/// </summary>
 		public List<ArtifactTypeConfig> ArtifactTypes { get; set; } = new List<ArtifactTypeConfig>();
 
+		/// <summary>
+		/// Tags for the stream
+		/// </summary>
+		public List<StreamTag> StreamTags { get; set; } = [];
+
 		readonly Dictionary<ArtifactType, ArtifactTypeConfig> _artifactTypeLookup = new Dictionary<ArtifactType, ArtifactTypeConfig>();
 
 		/// <inheritdoc cref="AclConfig.Authorize(AclAction, ClaimsPrincipal)"/>
@@ -269,7 +292,8 @@ namespace HordeServer.Streams
 		/// <param name="id">The stream id</param>
 		/// <param name="projectConfig">Owning project</param>
 		/// <param name="parentArtifactTypes">Parent artifact types</param>
-		public void PostLoad(StreamId id, ProjectConfig projectConfig, IEnumerable<ArtifactTypeConfig> parentArtifactTypes)
+		/// <param name="logger">Logger for messages</param>
+		public void PostLoad(StreamId id, ProjectConfig projectConfig, IEnumerable<ArtifactTypeConfig> parentArtifactTypes, ILogger? logger)
 		{
 			Id = id;
 			ProjectConfig = projectConfig;
@@ -320,6 +344,12 @@ namespace HordeServer.Streams
 				}
 			}
 
+			Dictionary<string, string> scheduleConditionPropertyLookup = new();
+			foreach (StreamTag streamTag in StreamTags)
+			{
+				scheduleConditionPropertyLookup.TryAdd(streamTag.Name, streamTag.Enabled.ToString());
+			}
+
 			foreach (TemplateRefConfig template in Templates)
 			{
 				ScheduleConfig? schedule = template.Schedule;
@@ -347,6 +377,25 @@ namespace HordeServer.Streams
 						{
 							throw new InvalidOperationException($"Missing definition for commit tag '{commitTag}' referenced by {Id}:{template.Id}");
 						}
+					}
+
+					if (schedule.Condition != null)
+					{
+						bool condition = schedule.Condition.Evaluate(name =>
+						{
+							if (scheduleConditionPropertyLookup.TryGetValue(name, out string? enabled))
+							{
+								return [enabled];
+							}
+							throw new ConditionException($"Unknown property '{name}' in schedule condition '{schedule.Condition}'");
+						});
+
+						if (schedule.Enabled)
+						{
+							logger?.LogInformation("Schedule for template {TemplateId} is {Enabled} given the condition '{Condition}'", template.Id, condition ? "enabled" : "disabled", schedule.Condition);
+						}
+
+						schedule.Enabled &= condition;
 					}
 				}
 			}

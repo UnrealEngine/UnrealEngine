@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Text.Json;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Schedules;
@@ -15,6 +17,7 @@ using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
+using HordeServer.Utilities;
 using Moq;
 
 namespace HordeServer.Tests.Jobs.Schedules
@@ -52,7 +55,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			PerforceService.AddChange(StreamId, 102, bob, "", new[] { "content.uasset" });
 		}
 
-		async Task<IStream> SetScheduleAsync(ScheduleConfig schedule)
+		async Task<IStream> SetScheduleAsync(ScheduleConfig schedule, List<StreamTag>? streamTags = null)
 		{
 			await ScheduleService.ResetAsync();
 
@@ -61,6 +64,11 @@ namespace HordeServer.Tests.Jobs.Schedules
 			streamConfig.Name = "//UE5/Main";
 			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { TemplateId } });
 			streamConfig.Templates.Add(new TemplateRefConfig { Id = TemplateId, Name = "Test", Schedule = schedule });
+
+			if (streamTags != null)
+			{
+				streamConfig.StreamTags = streamTags;
+			}
 
 			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { streamConfig });
 
@@ -735,6 +743,148 @@ namespace HordeServer.Tests.Jobs.Schedules
 			jobs.RemoveAll(x => _initialJobIds.Contains(x.Id));
 			_initialJobIds.UnionWith(jobs.Select(x => x.Id));
 			return jobs.OrderBy(x => x.CommitId).ToList();
+		}
+
+		[TestMethod]
+		public async Task ScheduleWithConditionEnabledTestAsync()
+		{
+			List<StreamTag> tags = [
+				new() { Name = "A", Enabled = true }
+			];
+			ScheduleConfig schedule = new()
+			{
+				Condition = Condition.Parse("A == true")
+			};
+			await SetScheduleAsync(schedule, tags);
+			Assert.IsTrue(schedule.Enabled);
+		}
+
+		[TestMethod]
+		public async Task ScheduleWithConditionDisabledTestAsync()
+		{
+			List<StreamTag> tags = [
+				new() { Name = "A", Enabled = false }
+			];
+			ScheduleConfig schedule = new()
+			{
+				Condition = Condition.Parse("A == true")
+			};
+			await SetScheduleAsync(schedule, tags);
+			Assert.IsFalse(schedule.Enabled);
+		}
+
+		[TestMethod]
+		public async Task ScheduleWithConditionDisabledFromJsonTestAsync()
+		{
+			string json = """
+			{
+				"id": "ue5-main",
+				"name": "//UE5/Main",
+				"streamTags": [
+					{
+						"name": "A",
+						"enabled": false
+					}
+				],
+				"tabs": [
+					{
+						"title": "foo",
+						"templates": ["template1"]
+					}
+				],
+				"templates": [
+					{
+						"id": "template1",
+						"name": "Test",
+						"schedule": {
+							"condition": "A == true"
+						}
+					}
+				]
+			}
+			""";
+			StreamConfig streamConfig = JsonSerializer.Deserialize<StreamConfig>(json, JsonUtils.DefaultSerializerOptions)!;
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = [streamConfig]);
+			Assert.IsFalse(streamConfig.Templates[0].Schedule?.Enabled);
+		}
+
+		[TestMethod]
+		public async Task ScheduleBackwardsCompatibilityDisabledTestAsync()
+		{
+			ScheduleConfig schedule = new()
+			{
+				Condition = Condition.Parse("true"),
+				// For backwards compatibility the Enabled property remains in use
+				Enabled = false
+			};
+			await SetScheduleAsync(schedule);
+			Assert.IsFalse(schedule.Enabled);
+		}
+
+		[TestMethod]
+		[DataRow(true, DisplayName = "Schedule enabled by default with empty condition")]
+		[DataRow(false, DisplayName = "Schedule enabled by default with no condition")]
+		public async Task ScheduleEnabledByDefaultValuesTestAsync(bool withCondition)
+		{
+			ScheduleConfig schedule = new();
+			if (withCondition)
+			{
+				schedule.Condition = Condition.Parse(String.Empty);
+			}
+			await SetScheduleAsync(schedule);
+			Assert.IsTrue(schedule.Enabled);
+		}
+
+		[TestMethod]
+		[ExpectedException(typeof(ConditionException))]
+		public async Task ScheduleWithMissingTagsTestAsync()
+		{
+			ScheduleConfig schedule = new()
+			{
+				Condition = Condition.Parse("A == true")
+			};
+			await SetScheduleAsync(schedule);
+		}
+
+		[TestMethod]
+		[DataRow(true, true, DisplayName = "Multiple tags and scheduled is enabled")]
+		[DataRow(true, false, DisplayName = "Multiple tags and schedule is disabled")]
+		public async Task ScheduleWithMultipleTagsFromJsonTestAsync(bool isShipped, bool isCutOver)
+		{
+			string json = $$"""
+			{
+				"id": "game1",
+				"name": "//depot/game1",
+				"streamTags": [
+					{
+						"name": "isShipped",
+						"enabled": {{isShipped.ToString().ToLower()}}
+					},
+					{
+						"name": "isCutOver",
+						"enabled": {{isCutOver.ToString().ToLower()}}
+					}
+				],
+				"tabs": [
+					{
+						"title": "title",
+						"templates": ["template1"]
+					}
+				],
+				"templates": [
+					{
+						"id": "template1",
+						"name": "template1",
+						"schedule": {
+							"condition": "(isShipped == true) && (isCutOver == true)"
+						}
+					}
+				]
+			}
+			""";
+			StreamConfig streamConfig = JsonSerializer.Deserialize<StreamConfig>(json, JsonUtils.DefaultSerializerOptions)!;
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = [streamConfig]);
+			Assert.AreEqual(isShipped && isCutOver, streamConfig.Templates[0].Schedule?.Enabled);
 		}
 	}
 }
