@@ -41,6 +41,10 @@ struct FNavLinkGenerationJumpConfig
 	/** Should this config be used to generate links. */
 	UPROPERTY(Config)		// @todo Hidden for now. Since there is currently only one config, it has no real usage.
 	bool bEnabled = true;
+
+	/** A name for this config */
+	UPROPERTY(EditAnywhere, Config, Category = Settings)
+	FName Name;
 	
 	/** Horizontal length of the jump.
 	 * How far from the starting point we will look for ground. */ 
@@ -51,8 +55,11 @@ struct FNavLinkGenerationJumpConfig
 	UPROPERTY(EditAnywhere, Config, Category = Settings, meta=(UIMin=0, ClampMin=0))
 	float JumpDistanceFromEdge = 10.f; 
 
-	/** How far below the starting height we want to look for landing ground. */
-	UPROPERTY(EditAnywhere, Config, Category = Settings, meta=(UIMin=0, ClampMin=0))
+	/** How far below the starting height we want to look for landing ground.
+	 * A negative value can be used to generate a trajectory landing above the starting height
+	 * (if negative, make sure to use a JumpHeight value big enough).
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = Settings)
 	float JumpMaxDepth = 150.f;
 
 	/** Peak height relative to the height of the starting point. */

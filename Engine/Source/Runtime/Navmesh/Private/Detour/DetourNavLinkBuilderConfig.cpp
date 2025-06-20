@@ -6,7 +6,6 @@
 void dtNavLinkBuilderJumpConfig::init()
 {
 	check(jumpHeight >= 0.f);
-	check(jumpMaxDepth >= 0.f);
 	
 	// Parabolic equation y(x) = ax^2 + (-d/l - al)x
 	// Where 'a' is constant
@@ -15,7 +14,7 @@ void dtNavLinkBuilderJumpConfig::init()
 
 	// Solving a for the jumpHeight (h) from the starting point gives:
 	// a(h) = -(1/l^2) * (d + 2h + 2*srt(h(h+d)))
-	cachedParabolaConstant = -(1/dtSqr(jumpLength)) * (jumpMaxDepth + 2*jumpHeight + 2*dtSqrt(jumpHeight*(jumpHeight+jumpMaxDepth)));
+	cachedParabolaConstant = -(1/dtSqr(jumpLength)) * (jumpMaxDepth + 2*jumpHeight + 2*dtSqrt(jumpHeight * dtMax(0.f, jumpHeight+jumpMaxDepth)));
 
 	// Caching this as well as it remains constant for all links
 	cachedDownRatio = -jumpMaxDepth/jumpLength;

@@ -309,9 +309,10 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 	if (drawFlags & DRAW_LINKS)
 	{
 		const bool drawFilteredLinks = drawFlags & DRAW_FILTERED_LINKS;
-		unsigned int jumpDownCol0 = duLerpCol(duColor::blue, duColor::white, 200);
+		constexpr int saturation = 50;
+		unsigned int jumpDownCol0 = duLerpCol(duColor::blue, duColor::white, saturation);
 		unsigned int jumpDownCol1 = duColor::blue;
-		unsigned int jumpOverCol0 = duLerpCol(duColor::lightGrey, duColor::white, 200);
+		unsigned int jumpOverCol0 = duLerpCol(duColor::lightGrey, duColor::white, saturation);
 		unsigned int jumpOverCol1 = duColor::lightGrey;
 
 		auto selectColors = [&](dtNavLinkBuilder::JumpLinkFlag flag, const uint8 configIndex, unsigned int& col0, unsigned int& col1)
@@ -330,7 +331,7 @@ void duDebugDrawNavLinkBuilder(duDebugDraw* dd, const dtNavLinkBuilder& linkBuil
 			else
 			{
 				col1 = duIntToCol(configIndex, 255);
-				col0 = duLerpCol(col1, duColor::white, 200);
+				col0 = duLerpCol(col1, duColor::white, saturation);
 			}
 
 			if (flag == dtNavLinkBuilder::FILTERED)
