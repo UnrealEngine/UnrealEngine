@@ -66,6 +66,12 @@ protected:
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
 		FTextureRHIRef										   Texture) override;
 
+	virtual void OnRHIResourceCaptured_RenderingThread(
+		FRHICommandListImmediate& RHICmdList,
+		const FCaptureBaseData& BaseData,
+		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
+		FTextureRHIRef Texture) override;
+
 	virtual void OnFrameCaptured_AnyThread(
 		const FCaptureBaseData&								   BaseData,
 		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,

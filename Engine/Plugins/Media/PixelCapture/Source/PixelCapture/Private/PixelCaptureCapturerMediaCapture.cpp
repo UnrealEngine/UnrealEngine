@@ -31,6 +31,15 @@ void UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread(
 	OnCaptureComplete.Broadcast(OutputFrame);
 }
 
+void UPixelCaptureMediaCapture::OnRHIResourceCaptured_RenderingThread(
+	FRHICommandListImmediate& RHICmdList,
+	const FCaptureBaseData& BaseData,
+	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
+	FTextureRHIRef Texture)
+{
+	OnRHIResourceCaptured_AnyThread(BaseData, UserData, Texture);
+}
+
 void UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread(
 	const FCaptureBaseData&								   BaseData,
 	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
