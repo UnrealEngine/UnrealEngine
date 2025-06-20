@@ -7,15 +7,7 @@
 #include "Containers/Map.h"
 #include "Misc/CoreMiscDefines.h"	// For FInputDeviceId/FPlatformUserId
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
-
-#if GAME_INPUT_SUPPORT
-THIRD_PARTY_INCLUDES_START
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-#include <GameInput.h>
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_END
-#include "Microsoft/COMPointer.h"
-#endif	// GAME_INPUT_SUPPORT
+#include "GameInputBaseIncludes.h"
 
 #if GAME_INPUT_SUPPORT
 

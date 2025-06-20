@@ -3,14 +3,7 @@
 #include "GameInputDeveloperSettings.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "GameInputLogging.h"
-
-#if GAME_INPUT_SUPPORT
-THIRD_PARTY_INCLUDES_START
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-#include <GameInput.h>
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_END
-#endif	// GAME_INPUT_SUPPORT
+#include "GameInputBaseIncludes.h"
 
 FGameInputDeviceIdentifier::FGameInputDeviceIdentifier()
 	: VendorId(0)

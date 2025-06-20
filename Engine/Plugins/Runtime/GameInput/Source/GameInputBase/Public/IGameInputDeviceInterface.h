@@ -4,16 +4,7 @@
 
 #include "IInputDevice.h"
 #include "Misc/CoreMiscDefines.h"	// For FInputDeviceId/FPlatformUserId
-
-#if GAME_INPUT_SUPPORT
-THIRD_PARTY_INCLUDES_START
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-#include <GameInput.h>
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_END
-#include "Microsoft/COMPointer.h"
-#endif	// GAME_INPUT_SUPPORT
-
+#include "GameInputBaseIncludes.h"
 #include "GameInputDeviceContainer.h"
 
 /**

@@ -13,15 +13,6 @@
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
 
-#if GAME_INPUT_SUPPORT
-THIRD_PARTY_INCLUDES_START
-#include "Microsoft/AllowMicrosoftPlatformTypes.h"
-#include <GameInput.h>
-#include "Microsoft/HideMicrosoftPlatformTypes.h"
-THIRD_PARTY_INCLUDES_END
-#include "Microsoft/COMPointer.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "GameInputBaseModule" 
 
 namespace UE::GameInput
