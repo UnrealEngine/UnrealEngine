@@ -42,6 +42,8 @@ namespace UE::Audio::Insights
 		void OnPIEStopped(bool bSimulating);
 		void OnPIEPaused(bool bSimulating);
 		void OnPIEResumed(bool bSimulating);
+
+		void OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
 #else
 		void OnAudioInsightsComponentTabSpawn();
 		void OnSessionAnalysisCompleted();

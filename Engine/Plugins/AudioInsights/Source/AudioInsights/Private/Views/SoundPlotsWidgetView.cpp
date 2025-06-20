@@ -41,6 +41,8 @@ namespace UE::Audio::Insights
 		FEditorDelegates::EndPIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEStopped);
 		FEditorDelegates::PausePIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEPaused);
 		FEditorDelegates::ResumePIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEResumed);
+
+		FTraceAuxiliary::OnTraceStopped.AddSP(this, &FSoundPlotsWidgetView::OnTraceStopped);
 #else
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 
@@ -59,7 +61,7 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
 	{
-		if (!PlotWidgetMetadataPerCurve.IsValid() || DataViewEntries.IsEmpty())
+		if (!PlotWidgetMetadataPerCurve.IsValid() || DataViewEntries.IsEmpty() || GameState == EGameState::Paused)
 		{
 			return;
 		}
@@ -126,8 +128,6 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::OnPIEStopped(bool bSimulating)
 	{
-		ResetPlots();
-
 		GameState = EGameState::Stopped;
 	}
 
@@ -139,6 +139,11 @@ namespace UE::Audio::Insights
 	void FSoundPlotsWidgetView::OnPIEResumed(bool bSimulating)
 	{
 		GameState = EGameState::Running;
+	}
+
+	void FSoundPlotsWidgetView::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
+	{
+		ResetPlots();
 	}
 #else
 	void FSoundPlotsWidgetView::OnAudioInsightsComponentTabSpawn()
@@ -409,11 +414,7 @@ namespace UE::Audio::Insights
 
 	TRange<double> FSoundPlotsWidgetView::GetViewRange()
 	{
-#if WITH_EDITOR
-		if (GameState == EGameState::Stopped || BeginTimestamp == TNumericLimits<double>::Max())
-#else
 		if (BeginTimestamp == TNumericLimits<double>::Max())
-#endif // WITH_EDITOR
 		{
 			return TRange<double>(0, MaxPlotHistorySeconds);
 		}
@@ -427,7 +428,7 @@ namespace UE::Audio::Insights
 
 		const bool bAnyMessageReceived = CurrentTimestamp != TNumericLimits<double>::Lowest();
 
-		if (GameState == EGameState::Running && bAnyMessageReceived)
+		if (GameState != EGameState::Paused && bAnyMessageReceived)
 		{
 			const double RelativeCurrentTime = CurrentTime - BeginTimestamp;
 			TimestampsDiff = RelativeCurrentTime - (CurrentTimestamp - BeginTimestamp);
