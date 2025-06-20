@@ -267,7 +267,7 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 				}
 			}
 		});
-		if (IconTextureMap.Num() > 0)
+		if (IconTextureMap.Num() > 0) //-V547
 		{
 			FScriptableToolsEditorModeStyle::RegisterIconTextures(IconTextureMap);
 		}
