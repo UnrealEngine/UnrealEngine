@@ -549,7 +549,7 @@ namespace Gauntlet
 				{
 					if (B.CanSupportRole(InRole)
 						&& (B.Flags & InFlags) == InFlags
-						&& (B.Flavor == InFlavor))
+						&& (B.Flavor.Equals(InFlavor, StringComparison.OrdinalIgnoreCase)))
 					{
 						Log.Warning("Build did not have configuration {0} for {1}, but selecting due to presence of -dev flag",
 							InConfiguration, InPlatform);
