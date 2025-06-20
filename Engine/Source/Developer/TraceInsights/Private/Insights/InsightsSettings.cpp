@@ -44,6 +44,7 @@ FInsightsSettings::FInsightsSettings(bool bInIsDefault)
 
 FInsightsSettings::~FInsightsSettings()
 {
+	ProfilerTimingViewTrackSettings.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -67,6 +68,45 @@ void FInsightsSettings::LoadFromConfig()
 	if (!FConfigContext::ReadIntoGConfig().Load(TEXT("UnrealInsightsSettings"), SettingsIni))
 	{
 		return;
+	}
+
+	//////////////////////////////////////////////////
+	// [Insights.(AllProfilers).TimingView]
+
+	TArray<FString> PersistentProfilers;
+	GConfig->GetArray(TEXT("Insights.PersistentTimingView"), TEXT("Profiler"), PersistentProfilers, SettingsIni);
+
+	for (const FString& Profiler : PersistentProfilers)
+	{
+		CreateIfNotExistProfilerTimingViewTrackSettings(*Profiler);
+		
+		TArray<FString> EnabledToggleOptions;
+		TArray<FString> DisabledToggleOptions;
+		GConfig->GetArray(*FString::Printf(TEXT("Insights.%s.TimingView"), *Profiler), TEXT("EnabledToggleOptions"), EnabledToggleOptions, SettingsIni);
+		GConfig->GetArray(*FString::Printf(TEXT("Insights.%s.TimingView"), *Profiler), TEXT("DisabledToggleOptions"), DisabledToggleOptions, SettingsIni);
+
+		for (const FString& Option : EnabledToggleOptions)
+		{
+			AddTimingViewToggleOption(*Option, true, *Profiler);
+		}
+		for (const FString& Option : DisabledToggleOptions)
+		{
+			AddTimingViewToggleOption(*Option, false, *Profiler);
+		}
+		
+		TArray<FString> VisibleCpuThreadGroups;
+		TArray<FString> HiddenCpuThreadGroups;
+		GConfig->GetArray(*FString::Printf(TEXT("Insights.%s.TimingView.CpuThreadGroups"), *Profiler), TEXT("VisibleCpuThreadGroups"), VisibleCpuThreadGroups, SettingsIni);
+		GConfig->GetArray(*FString::Printf(TEXT("Insights.%s.TimingView.CpuThreadGroups"), *Profiler), TEXT("HiddenCpuThreadGroups"), HiddenCpuThreadGroups, SettingsIni);
+
+		for (const FString& CpuGroup : VisibleCpuThreadGroups)
+		{
+			AddTimingViewCpuThreadGroupVisibility(*CpuGroup, true, *Profiler);
+		}
+		for (const FString& CpuGroup : HiddenCpuThreadGroups)
+		{
+			AddTimingViewCpuThreadGroupVisibility(*CpuGroup, false, *Profiler);
+		}
 	}
 
 	//////////////////////////////////////////////////
@@ -100,32 +140,6 @@ void FInsightsSettings::LoadFromConfig()
 	}
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("AutoScrollViewportOffsetPercent"), AutoScrollViewportOffsetPercent, SettingsIni);
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("AutoScrollMinDelay"), AutoScrollMinDelay, SettingsIni);
-
-	//////////////////////////////////////////////////
-	// [Insights.TimingProfiler.TimingView]
-
-	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuWorkTracks"), bTimingViewShowGpuWorkTracks, SettingsIni);
-	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuWorkOverlays"), bTimingViewShowGpuWorkOverlays, SettingsIni);
-	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuWorkExtendedLines"), bTimingViewShowGpuWorkExtendedLines, SettingsIni);
-
-	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesTracks"), bTimingViewShowGpuFencesTracks, SettingsIni);
-	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesExtendedLines"), bTimingViewShowGpuFencesExtendedLines, SettingsIni);
-	GConfig->GetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesRelations"), bTimingViewShowGpuFencesRelations, SettingsIni);
-
-	TArray<FString> VisibleCpuThreadGroups;
-	TArray<FString> HiddenCpuThreadGroups;
-	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("VisibleCpuThreadGroups"), VisibleCpuThreadGroups, SettingsIni);
-	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("HiddenCpuThreadGroups"), HiddenCpuThreadGroups, SettingsIni);
-
-	for (const FString& CpuGroup : VisibleCpuThreadGroups)
-	{
-		AddTimingViewCpuThreadVisibility(*CpuGroup, true);
-	}
-
-	for (const FString& CpuGroup : HiddenCpuThreadGroups)
-	{
-		AddTimingViewCpuThreadVisibility(*CpuGroup, false);
-	}
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
@@ -218,6 +232,39 @@ void FInsightsSettings::LoadFromConfig()
 void FInsightsSettings::SaveToConfig()
 {
 	//////////////////////////////////////////////////
+	// [Insights.(AllProfilers).TimingView]
+
+	TArray<FString> ProfilersWithPersistentTimingViews;
+	for (auto& ProfilerSettings : ProfilerTimingViewTrackSettings)
+	{
+		ProfilersWithPersistentTimingViews.Add(ProfilerSettings.Key.ToString());
+	}
+	GConfig->SetArray(TEXT("Insights.PersistentTimingView"), TEXT("Profiler"), ProfilersWithPersistentTimingViews, SettingsIni);
+	
+	for (auto& ProfilerSettings : ProfilerTimingViewTrackSettings)
+	{
+		FString Profiler = ProfilerSettings.Key.ToString();
+
+		TArray<FString> EnabledToggleOptions;
+		TArray<FString> DisabledToggleOptions;
+		for (auto& KV : GetProfilerTimingViewTrackSettings(*Profiler).GetToggleOptions())
+		{
+			KV.Value ? EnabledToggleOptions.Add(*KV.Key) : DisabledToggleOptions.Add(*KV.Key);
+		}
+		GConfig->SetArray(*FString::Printf(TEXT("Insights.%s.TimingView"),*Profiler), TEXT("EnabledToggleOptions"), EnabledToggleOptions, SettingsIni);
+		GConfig->SetArray(*FString::Printf(TEXT("Insights.%s.TimingView"),*Profiler), TEXT("DisabledToggleOptions"), DisabledToggleOptions, SettingsIni);
+			
+		TArray<FString> VisibleCpuThreadGroups;
+		TArray<FString> HiddenCpuThreadGroups;
+		for (auto& KV : GetProfilerTimingViewTrackSettings(*Profiler).GetCpuThreadGroups())
+		{
+			KV.Value ? VisibleCpuThreadGroups.Add(*KV.Key) : HiddenCpuThreadGroups.Add(*KV.Key);
+		}
+		GConfig->SetArray(*FString::Printf(TEXT("Insights.%s.TimingView.CpuThreadGroups"),*Profiler), TEXT("VisibleCpuThreadGroups"), VisibleCpuThreadGroups, SettingsIni);
+		GConfig->SetArray(*FString::Printf(TEXT("Insights.%s.TimingView.CpuThreadGroups"),*Profiler), TEXT("HiddenCpuThreadGroups"), HiddenCpuThreadGroups, SettingsIni);
+	}
+
+	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
 
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("DefaultZoomLevel"), DefaultZoomLevel, SettingsIni);
@@ -231,27 +278,6 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetString(TEXT("Insights.TimingProfiler"), TEXT("AutoScrollFrameAlignment"), FrameAlignment, SettingsIni);
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("AutoScrollViewportOffsetPercent"), AutoScrollViewportOffsetPercent, SettingsIni);
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("AutoScrollMinDelay"), AutoScrollMinDelay, SettingsIni);
-
-	//////////////////////////////////////////////////
-	// [Insights.TimingProfiler.TimingView]
-
-	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuWorkTracks"), bTimingViewShowGpuWorkTracks, SettingsIni);
-	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuWorkOverlays"), bTimingViewShowGpuWorkOverlays, SettingsIni);
-	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuWorkExtendedLines"), bTimingViewShowGpuWorkExtendedLines, SettingsIni);
-
-	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesTracks"), bTimingViewShowGpuFencesTracks, SettingsIni);
-	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesExtendedLines"), bTimingViewShowGpuFencesExtendedLines, SettingsIni);
-	GConfig->SetBool(TEXT("Insights.TimingProfiler.TimingView"), TEXT("ShowGpuFencesRelations"), bTimingViewShowGpuFencesRelations, SettingsIni);
-
-	TArray<FString> VisibleCpuThreadGroups;
-	TArray<FString> HiddenCpuThreadGroups;
-	for (auto& KV : TimingViewShowCpuThreadGroups)
-	{
-		KV.Value ? VisibleCpuThreadGroups.Add(KV.Key) : HiddenCpuThreadGroups.Add(KV.Key);
-	}
-	
-	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("VisibleCpuThreadGroups"), VisibleCpuThreadGroups, SettingsIni);
-	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimingView.CpuThreadGroups"), TEXT("HiddenCpuThreadGroups"), HiddenCpuThreadGroups, SettingsIni);
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]

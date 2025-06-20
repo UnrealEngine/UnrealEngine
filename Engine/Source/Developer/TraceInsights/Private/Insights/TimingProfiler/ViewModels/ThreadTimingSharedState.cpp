@@ -303,31 +303,29 @@ void FThreadTimingSharedState::GetVisibleTimelineIndexes(TSet<uint32>& OutSet) c
 
 void FThreadTimingSharedState::ResetToDefaultValues()
 {
+	RemoveGpuWorkChildTracks();
+	RemoveGpuFencesChildTracks();
+	Settings->Reset();
+	
 	if (TimingView &&
 		TimingView->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 	{
-		bShowHideAllGpuTracks = true;
-		bShowHideAllVerseTracks = true;
-		bShowHideAllCpuTracks = true;
 		ShowAllGpuTracks();
 		ShowAllVerseTracks();
 		ShowAllCpuTracks();
 	}
 	else
 	{
-		bShowHideAllGpuTracks = false;
-		bShowHideAllVerseTracks = false;
-		bShowHideAllCpuTracks = false;
 		HideAllGpuTracks();
 		HideAllVerseTracks();
 		HideAllCpuTracks();
 	}
 
-	Settings->SetTimingViewShowGpuWorkOverlays(true);
-	Settings->SetTimingViewShowGpuWorkExtendedLines(true);
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkOverlays, true);
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkExtendedLines, true);
 	SetGpuWorkTracksVisibility(true);
-	Settings->SetTimingViewShowGpuFencesRelations(true);
-	Settings->SetTimingViewShowGpuFencesExtendedLines(true);
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations, true);
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesExtendedLines, true);
 	SetGpuFencesTracksVisibility(true);
 }
 
@@ -343,17 +341,40 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 	if (TimingView &&
 		TimingView->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 	{
-		bShowHideAllGpuTracks = true;
-		bShowHideAllVerseTracks = true;
-		bShowHideAllCpuTracks = true;
+		Settings = MakeShared<FThreadSharedStatePersistentSettings>(FInsightsManagerTabs::TimingProfilerTabId);
 
-		Settings = MakeShared<FThreadSharedStatePersistentSettings>();
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllVerseTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllVerseTracks, true); }
+		
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkTracks, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkOverlays)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkOverlays, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkExtendedLines)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkExtendedLines, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesExtendedLines)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesExtendedLines, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations, true); }
+	}
+	else if (TimingView &&
+			 TimingView->GetName() == FInsightsManagerTabs::MemoryProfilerTabId)
+	{
+		Settings = MakeShared<FThreadSharedStatePersistentSettings>(FInsightsManagerTabs::MemoryProfilerTabId);
+		
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks, false); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks, false); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllVerseTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllVerseTracks, false); }
+
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkTracks, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkOverlays)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkOverlays, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkExtendedLines)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkExtendedLines, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesExtendedLines)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesExtendedLines, true); }
+		if (!Settings->HasTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations)) { Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations, true); }
 	}
 	else
 	{
-		bShowHideAllGpuTracks = false;
-		bShowHideAllVerseTracks = false;
-		bShowHideAllCpuTracks = false;
+		Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks, false);
+		Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks, false);
+		Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllVerseTracks, false);
 	}
 
 	OldGpu1Track = nullptr;
@@ -379,10 +400,6 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 	{
 		return;
 	}
-
-	bShowHideAllGpuTracks = false;
-	bShowHideAllVerseTracks = false;
-	bShowHideAllCpuTracks = false;
 
 	OldGpu1Track = nullptr;
 	OldGpu2Track = nullptr;
@@ -434,7 +451,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				{
 					OldGpu1Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu1ThreadId);
 					OldGpu1Track->SetOrder(FTimingTrackOrder::Gpu);
-					OldGpu1Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					OldGpu1Track->SetVisibilityFlag(Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks));
 					InSession.AddScrollableTrack(OldGpu1Track);
 				}
 			}
@@ -445,7 +462,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				{
 					OldGpu2Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU2"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu2ThreadId);
 					OldGpu2Track->SetOrder(FTimingTrackOrder::Gpu + 1);
-					OldGpu2Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					OldGpu2Track->SetVisibilityFlag(Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks));
 					InSession.AddScrollableTrack(OldGpu2Track);
 				}
 			}
@@ -464,7 +481,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					// Create new Timing Events track for the GPU Queue.
 					TSharedPtr<FGpuQueueTimingTrack> Track = MakeShared<FGpuQueueTimingTrack>(*this, QueueInfo.GetDisplayName(), QueueInfo.TimelineIndex, QueueInfo.Id);
 					Track->SetOrder(GpuTrackOrder);
-					Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					Track->SetVisibilityFlag(Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks));
 					GpuTracks.Add(QueueInfo.Id, Track);
 					InSession.AddScrollableTrack(Track);
 
@@ -519,7 +536,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 			ThreadProvider.EnumerateThreads([this, &InSession, &bTracksOrderChanged, &CpuTrackOrder, TimingProfilerProvider, LoadTimeProfilerProvider](const TraceServices::FThreadInfo& ThreadInfo)
 			{
 				// Check if this thread is part of a group?
-				bool bIsGroupVisible = bShowHideAllCpuTracks;
+				bool bIsGroupVisible = Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks);
 				const TCHAR* GroupName = ThreadInfo.GroupName;
 				if (!GroupName || *GroupName == 0)
 				{
@@ -531,12 +548,6 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				}
 				if (!ThreadGroups.Contains(GroupName))
 				{
-					if (!Settings->HasTimingViewCpuThreadVisibility(GroupName))
-					{
-						Settings->AddTimingViewCpuThreadVisibility(GroupName, bShowHideAllCpuTracks);
-					}
-					bIsGroupVisible = Settings->GetTimingViewCpuThreadVisibility(GroupName);
-
 					// Note: The GroupName pointer should be valid for the duration of the session.
 					ThreadGroups.Add(GroupName, { GroupName, 0, CpuTrackOrder });
 				}
@@ -544,7 +555,11 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				{
 					FThreadGroup& ThreadGroup = ThreadGroups[GroupName];
 					ThreadGroup.Order = CpuTrackOrder;
-					bIsGroupVisible = Settings->GetTimingViewCpuThreadVisibility(GroupName);
+				}
+
+				if (Settings->HasTimingViewCpuThreadGroupVisibility(GroupName))
+				{
+					bIsGroupVisible = Settings->IsTimingViewCpuThreadGroupVisible(GroupName);
 				}
 
 				// Check if there is an available Asset Loading track for this thread.
@@ -777,11 +792,11 @@ void FThreadTimingSharedState::CreateThreadGroupsMenu(FMenuBuilder& InOutMenuBui
 
 void FThreadTimingSharedState::SetAllVerseTracksToggle(bool bOnOff)
 {
-	bShowHideAllVerseTracks = bOnOff;
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllVerseTracks, bOnOff);
 
 	if (VerseSamplingTrack.IsValid())
 	{
-		VerseSamplingTrack->SetVisibilityFlag(bShowHideAllVerseTracks);
+		VerseSamplingTrack->SetVisibilityFlag(bOnOff);
 	}
 
 	if (TimingView)
@@ -794,17 +809,23 @@ void FThreadTimingSharedState::SetAllVerseTracksToggle(bool bOnOff)
 
 void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 {
-	bShowHideAllCpuTracks = bOnOff;
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks, bOnOff);
 
 	for (const auto& KV : CpuTracks)
 	{
 		FCpuTimingTrack& Track = *KV.Value;
-		Track.SetVisibilityFlag(bShowHideAllCpuTracks);
+		Track.SetVisibilityFlag(bOnOff);
 	}
 
 	for (auto& KV : ThreadGroups)
 	{
-		Settings->AddTimingViewCpuThreadVisibility(KV.Value.Name, bShowHideAllCpuTracks);
+		if (Settings->HasTimingViewCpuThreadGroupVisibility(KV.Value.Name))
+		{
+			if (Settings->IsTimingViewCpuThreadGroupVisible(KV.Value.Name) == bOnOff)
+			{
+				Settings->RemoveTimingViewCpuThreadGroup(KV.Value.Name);
+			}
+		}
 	}
 
 	if (TimingView)
@@ -817,20 +838,20 @@ void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 
 void FThreadTimingSharedState::SetAllGpuTracksToggle(bool bOnOff)
 {
-	bShowHideAllGpuTracks = bOnOff;
-
+	Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllGpuTracks, bOnOff);
+	
 	if (OldGpu1Track.IsValid())
 	{
-		OldGpu1Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+		OldGpu1Track->SetVisibilityFlag(bOnOff);
 	}
 	if (OldGpu2Track.IsValid())
 	{
-		OldGpu2Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+		OldGpu2Track->SetVisibilityFlag(bOnOff);
 	}
 	for (const auto& KV : GpuTracks)
 	{
 		FGpuQueueTimingTrack& Track = *KV.Value;
-		Track.SetVisibilityFlag(bShowHideAllGpuTracks);
+		Track.SetVisibilityFlag(bOnOff);
 	}
 
 	if (TimingView)
@@ -845,7 +866,9 @@ bool FThreadTimingSharedState::ToggleTrackVisibilityByGroup_IsChecked(const TCHA
 {
 	if (ThreadGroups.Contains(InGroupName))
 	{
-		return Settings->GetTimingViewCpuThreadVisibility(InGroupName);
+		return Settings->HasTimingViewCpuThreadGroupVisibility(InGroupName)
+		? Settings->IsTimingViewCpuThreadGroupVisible(InGroupName)
+		: Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks);
 	}
 	return false;
 }
@@ -856,15 +879,26 @@ void FThreadTimingSharedState::ToggleTrackVisibilityByGroup_Execute(const TCHAR*
 {
 	if (ThreadGroups.Contains(InGroupName))
 	{
-		bool bInvVisibility = !Settings->GetTimingViewCpuThreadVisibility(InGroupName);
-		Settings->AddTimingViewCpuThreadVisibility(InGroupName, bInvVisibility);
-
+		bool bNewVisibility = !Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowAllCpuTracks);
+		if (Settings->HasTimingViewCpuThreadGroupVisibility(InGroupName))
+		{
+			if (!Settings->IsTimingViewCpuThreadGroupVisible(InGroupName) == !bNewVisibility)
+			{
+				Settings->RemoveTimingViewCpuThreadGroup(InGroupName);
+				bNewVisibility = !bNewVisibility;
+			}
+		}
+		else
+		{
+			Settings->AddTimingViewCpuThreadGroupVisibility(InGroupName, bNewVisibility);
+		}
+		
 		for (const auto& KV : CpuTracks)
 		{
 			FCpuTimingTrack& Track = *KV.Value;
 			if (Track.GetGroupName() == InGroupName)
 			{
-				Track.SetVisibilityFlag(bInvVisibility);
+				Track.SetVisibilityFlag(bNewVisibility);
 			}
 		}
 
@@ -873,6 +907,14 @@ void FThreadTimingSharedState::ToggleTrackVisibilityByGroup_Execute(const TCHAR*
 			TimingView->HandleTrackVisibilityChanged();
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::ToggleOptionState(const TCHAR* CommandName)
+{
+	bool bInvVisibility = !Settings->IsTimingViewToggleOptionEnabled(CommandName);
+	Settings->AddTimingViewToggleOption(CommandName, bInvVisibility);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -989,9 +1031,9 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 
 void FThreadTimingSharedState::SetGpuWorkTracksVisibility(bool bOnOff)
 {
-	if (Settings->GetTimingViewShowGpuWorkTracks() != bOnOff)
+	if (Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkTracks) != bOnOff)
 	{
-		Settings->SetTimingViewShowGpuWorkTracks(bOnOff);
+		Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuWorkTracks, bOnOff);
 
 		if (bOnOff)
 		{
@@ -1099,9 +1141,9 @@ void FThreadTimingSharedState::RemoveGpuFencesChildTracks()
 
 void FThreadTimingSharedState::SetGpuFencesTracksVisibility(bool bOnOff)
 {
-	if (Settings->GetTimingViewShowGpuFencesTracks() != bOnOff)
+	if (Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks) != bOnOff)
 	{
-		Settings->SetTimingViewShowGpuFencesTracks(bOnOff);
+		Settings->AddTimingViewToggleOption(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks, bOnOff);
 
 		if (bOnOff)
 		{
@@ -1118,16 +1160,24 @@ void FThreadTimingSharedState::SetGpuFencesTracksVisibility(bool bOnOff)
 
 void FThreadTimingSharedState::Command_ShowGpuFencesRelations_Execute()
 {
-	bool NewValue = !Settings->GetTimingViewShowGpuFencesRelations();
-	Settings->SetTimingViewShowGpuFencesRelations(NewValue);
+	ToggleOptionState(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations);
+	bool bVisibility = Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesRelations);
 
-	if (NewValue == false && TimingView)
+	if (bVisibility == false && TimingView)
 	{
 		TimingView->EditCurrentRelations().RemoveAll([](TUniquePtr<ITimingEventRelation>& Item)
 			{
 				return Item->Is<FGpuFenceRelation>();
 			});
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::Command_ShowGpuFencesTracks_Execute()
+{
+	bool bInvVisibility = !Settings->IsTimingViewToggleOptionEnabled(FInsightsSettings::FTimingViewTrackSettings::Option_ShowGpuFencesTracks);
+	SetGpuFencesTracksVisibility(bInvVisibility);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

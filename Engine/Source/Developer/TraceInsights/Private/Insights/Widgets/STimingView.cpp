@@ -338,8 +338,6 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 void STimingView::HideAllDefaultTracks()
 {
 	FrameSharedState->HideAllFrameTracks();
-	ThreadTimingSharedState->HideAllGpuTracks();
-	ThreadTimingSharedState->HideAllCpuTracks();
 	LoadingSharedState->HideAllLoadingTracks();
 	FileActivitySharedState->HideAllIoTracks();
 }
