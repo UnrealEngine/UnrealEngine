@@ -500,6 +500,11 @@ public:
 
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
 	{
+		if (!bAllowDragDrop)
+		{
+			return FReply::Unhandled();
+		}
+
 		FReply Reply = SObjectWidget::OnDrop(MyGeometry, DragDropEvent);
 
 		if (OnRowAcceptDrop.IsBound() && !Reply.IsEventHandled())
@@ -731,6 +736,11 @@ public:
 		return Reply;
 	}
 	// ~SWidget interface
+
+	bool GetAllowDragDrop() const
+	{
+		return bAllowDragDrop;
+	}
 
 protected:
 	virtual void InitializeObjectRow()

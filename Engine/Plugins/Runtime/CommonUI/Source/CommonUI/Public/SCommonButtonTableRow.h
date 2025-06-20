@@ -88,12 +88,15 @@ protected:
 			CommonButton->OnHovered().AddSP(this, &SCommonButtonTableRow::HandleButtonHovered);
 			CommonButton->OnUnhovered().AddSP(this, &SCommonButtonTableRow::HandleButtonUnhovered);
 			CommonButton->OnIsSelectedChanged().AddSP(this, &SCommonButtonTableRow::HandleButtonSelectionChanged);
-			
-			CommonButton->OnCommonButtonDragDetected().BindSP(this, &SCommonButtonTableRow::OnDragDetected);
-			CommonButton->OnCommonButtonDragEnter().BindSP(this, &SCommonButtonTableRow::OnDragEnter);
-			CommonButton->OnCommonButtonDragLeave().BindSP(this, &SCommonButtonTableRow::OnDragLeave);
-			CommonButton->OnCommonButtonDragOver().BindSP(this, &SCommonButtonTableRow::OnDragOver);
-			CommonButton->OnCommonButtonDrop().BindSP(this, &SCommonButtonTableRow::OnDrop);
+
+			if (this->GetAllowDragDrop())
+			{
+				CommonButton->OnCommonButtonDragDetected().BindSP(this, &SCommonButtonTableRow::OnDragDetected);
+				CommonButton->OnCommonButtonDragEnter().BindSP(this, &SCommonButtonTableRow::OnDragEnter);
+				CommonButton->OnCommonButtonDragLeave().BindSP(this, &SCommonButtonTableRow::OnDragLeave);
+				CommonButton->OnCommonButtonDragOver().BindSP(this, &SCommonButtonTableRow::OnDragOver);
+				CommonButton->OnCommonButtonDrop().BindSP(this, &SCommonButtonTableRow::OnDrop);
+			}
 
 			if (this->IsItemSelectable())
 			{
