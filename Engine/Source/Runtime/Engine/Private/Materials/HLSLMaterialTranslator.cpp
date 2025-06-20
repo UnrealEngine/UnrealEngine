@@ -13019,6 +13019,11 @@ void FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateEvaluateSha
 	OutRequestedSharedLocalBasesCount = 0;
 	const FString ParameterSharedLocalBasesName = GetParametersSharedLocalBasesName(CompilationContextIndex);
 
+	if (CompilationContextIndex == SCC_FullySimplified)
+	{
+		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
+	}
+
 	for (int32 OpIt = 0; OpIt < SubstrateMaterialExpressionRegisteredOperators.Num(); ++OpIt)
 	{
 		const FSubstrateOperator& BSDFOperator = SubstrateMaterialExpressionRegisteredOperators[OpIt];
@@ -13057,11 +13062,6 @@ void FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateEvaluateSha
 
 		const uint8 FinalSharedLocalBasisIndex = FinalUsedSharedLocalBasesCount++;
 		UsedSharedLocalBasesInfo[FinalSharedLocalBasisIndex] = SubstrateSharedLocalBasesInfo.SharedData;
-
-		if (CompilationContextIndex == SCC_FullySimplified)
-		{
-			SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
-		}
 
 		// Write out normals
 		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\tParameters.%s.Normals[%u] = %s;\n"), *ParameterSharedLocalBasesName, FinalSharedLocalBasisIndex, *SubstrateSharedLocalBasesInfo.NormalCode);
