@@ -16,6 +16,7 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "DrawDebugHelpers.h"
 #include "NavigationSystem.h"
+#include "AI/Navigation/PathFollowingAgentInterface.h"
 #include "MoveLibrary/NavMovementUtils.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "VisualLogger/VisualLogger.h"
@@ -249,23 +250,33 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		}
 		
 		// Find the point on the NavMesh
-		bool bHasNavigationData = false;
+		bool bFoundPointOnNavMesh = false;
 
 		if (NavDataInterface.IsValid())
 		{
-			if (bSlideAlongNavMeshEdge && CachedNavLocation.HasNodeRef())
+			const IPathFollowingAgentInterface* PathFollowingAgent = NavMoverComponent->GetPathFollowingAgent();
+			const bool bIsOnNavLink = PathFollowingAgent && PathFollowingAgent->IsFollowingNavLink();
+			
+			if (bSlideAlongNavMeshEdge && !bIsOnNavLink)
 			{
+				FNavLocation StartingNavFloorLocation;
 				bool bHasValidCachedNavLocation = NavDataInterface->IsNodeRefValid(CachedNavLocation.NodeRef);
+
+				// If we don't have a valid CachedNavLocation lets try finding the NavFloor where we're currently at and use that otherwise we can just use our CachedNavLocation
 				if (!bHasValidCachedNavLocation)
 				{
-					bHasValidCachedNavLocation = FindNavFloor(TargetFeetLocation, OUT CachedNavLocation, NavDataInterface.Get());
+					bHasValidCachedNavLocation = FindNavFloor(StartingFeetLocation, OUT StartingNavFloorLocation, NavDataInterface.Get());
+				}
+				else
+				{
+					StartingNavFloorLocation = CachedNavLocation;
 				}
 
 				if (bHasValidCachedNavLocation)
 				{
-					bHasNavigationData = NavDataInterface->FindMoveAlongSurface(CachedNavLocation, TargetFeetLocation, OUT DestNavLocation);
+					bFoundPointOnNavMesh = NavDataInterface->FindMoveAlongSurface(StartingNavFloorLocation, TargetFeetLocation, OUT DestNavLocation);
 
-					if (bHasNavigationData)
+					if (bFoundPointOnNavMesh)
 					{
 						TargetFeetLocation = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(TargetFeetLocation, UpDirection);
 					}
@@ -273,11 +284,11 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 			}
 			else
 			{
-				bHasNavigationData = FindNavFloor(TargetFeetLocation, OUT DestNavLocation, NavDataInterface.Get());
+				bFoundPointOnNavMesh = FindNavFloor(TargetFeetLocation, OUT DestNavLocation, NavDataInterface.Get());
 			}
 		}
 
-		if (!bHasNavigationData)
+		if (!bFoundPointOnNavMesh)
 		{
 			// Can't find nav mesh at this location, so we need to do something else
 			switch (BehaviorOffNavMesh)

@@ -7,6 +7,7 @@
 #include "Components/ActorComponent.h"
 #include "MoverComponent.h"
 #include "GameFramework/NavMovementInterface.h"
+#include "UObject/WeakInterfacePtr.h"
 
 #include "NavMoverComponent.generated.h"
 
@@ -53,8 +54,7 @@ protected:
 private:
 	/** object implementing IPathFollowingAgentInterface. Is private to control access to it.
 	 *	@see SetPathFollowingAgent, GetPathFollowingAgent */
-	UPROPERTY()
-	TObjectPtr<UObject> PathFollowingComp;
+	TWeakInterfacePtr<IPathFollowingAgentInterface> PathFollowingComp;
 
 	/** Associated Movement component that will actually move the actor */ 
 	UPROPERTY()

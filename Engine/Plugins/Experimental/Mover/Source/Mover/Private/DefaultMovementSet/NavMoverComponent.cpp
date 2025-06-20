@@ -231,17 +231,17 @@ bool UNavMoverComponent::CanStopPathFollowing() const
 
 void UNavMoverComponent::SetPathFollowingAgent(IPathFollowingAgentInterface* InPathFollowingAgent)
 {
-	PathFollowingComp = Cast<UObject>(InPathFollowingAgent);
+	PathFollowingComp = InPathFollowingAgent;
 }
 
 IPathFollowingAgentInterface* UNavMoverComponent::GetPathFollowingAgent()
 {
-	return Cast<IPathFollowingAgentInterface>(PathFollowingComp);
+	return PathFollowingComp.Get();
 }
 
 const IPathFollowingAgentInterface* UNavMoverComponent::GetPathFollowingAgent() const
 {
-	return Cast<const IPathFollowingAgentInterface>(PathFollowingComp);
+	return PathFollowingComp.Get();
 }
 
 const FNavAgentProperties& UNavMoverComponent::GetNavAgentPropertiesRef() const
