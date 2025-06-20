@@ -1459,7 +1459,14 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 
 			if (!GuidCache->GetNetGUID(this).IsValid())
 			{
-				GuidCache->RegisterNetGUID_Server(NetGUID, this);
+				if (!bActorIsBeingDestroyed)
+				{
+					GuidCache->RegisterNetGUID_Server(NetGUID, this);
+				}
+				else
+				{
+					UE_LOG(LogActor, Verbose, TEXT("Borrowed object %s cannot be added to the NetGUID cache because it's being destroyed."), *GetName());
+				}
 			}
 			else
 			{
