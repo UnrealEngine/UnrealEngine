@@ -203,7 +203,7 @@ UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobStarte
 
 UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobFinished()
 {
-	return UE::AnimNext::Private::GOnCompileJobStarted;
+	return UE::AnimNext::Private::GOnCompileJobFinished;
 }
 
 #endif

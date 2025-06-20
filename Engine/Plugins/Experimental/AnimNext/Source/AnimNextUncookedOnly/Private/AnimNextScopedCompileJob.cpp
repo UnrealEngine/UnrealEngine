@@ -145,7 +145,7 @@ FScopedCompileJob::~FScopedCompileJob()
 
 				if (!EditorData->bSuspendCompilationNotifications)
 				{
-					UAnimNextRigVMAsset::OnCompileJobStarted().Broadcast(Asset);
+					UAnimNextRigVMAsset::OnCompileJobFinished().Broadcast(Asset);
 					EditorData->OnCompileJobFinished();
 				}
 			}
