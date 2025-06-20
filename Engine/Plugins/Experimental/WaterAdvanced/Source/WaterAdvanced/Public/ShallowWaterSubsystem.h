@@ -228,6 +228,8 @@ protected:
 	/*
 	 * WaterBody
 	 */
+	UE_API void SetSimParametersForWaterZone(AWaterZone* WaterZone);
+	UE_API bool TryGetOrWaitForWaterInfoTextureFromWaterBody(AWaterBody* CurrentWaterBody);
 	UE_API void TryGetOrWaitForWaterInfoTextureFromWaterBodies(TSet<AWaterBody*> CurrentWaterBodies);
 	UFUNCTION()
 	UE_API void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* WaterInfoTexture);
@@ -253,6 +255,7 @@ protected:
 	bool bTickCacheValid = false;
 	APawn* CachedCursorPawn = nullptr;
 	TArray<APawn*> CachedPawnsInRange;
+	TWeakObjectPtr<AWaterBody> BestWaterBody;
 
 private:
 	float LastTimeOverlappingAnyWaterBody = -FLT_MAX;
