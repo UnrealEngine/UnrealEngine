@@ -91,6 +91,80 @@ namespace UE::Dataflow
 
 	//////////////////////////////////////////////////////////////////////
 
+	void FContext::SetDataFromStructView(FContextCacheKey InKey, const FProperty* InProperty, const FConstStructView& StructView, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+	{
+		TUniquePtr<FContextCacheElementBase> DataStoreEntry = MakeUnique<FContextCacheElementUStruct>(InNodeGuid, InProperty, StructView, InNodeHash, InTimestamp);
+		SetDataImpl(InKey, MoveTemp(DataStoreEntry));
+	}
+
+	void FContext::SetDataFromStructArrayView(FContextCacheKey InKey, const FProperty* InProperty, const FConstStructArrayView& StructArrayView, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+	{
+		TUniquePtr<FContextCacheElementBase> DataStoreEntry = MakeUnique<FContextCacheElementUStructArray>(InNodeGuid, InProperty, StructArrayView, InNodeHash, InTimestamp);
+		SetDataImpl(InKey, MoveTemp(DataStoreEntry));
+	}
+
+	void FContext::SetDataReference(FContextCacheKey Key, const FProperty* Property, FContextCacheKey ReferenceKey, const FTimestamp& InTimestamp)
+	{
+		// find the reference key to get 
+		if (const TUniquePtr<FContextCacheElementBase>* CacheElement = GetDataImpl(ReferenceKey))
+		{
+			TUniquePtr<FContextCacheElementBase> CacheReferenceElement = (*CacheElement)->CreateReference(ReferenceKey);
+			CacheReferenceElement->SetTimestamp(InTimestamp);
+
+			SetDataImpl(Key, MoveTemp(CacheReferenceElement));
+		}
+		else
+		{
+			ensure(false); // could not find the original cache element 
+		}
+	}
+
+	// this is useful when there's a need to have to have cache entry but  the type is not known and there no connected output
+	// ( like reroute nodes with unconnected input for example ) 
+	// in that case posting an invalid reference, will allow the evaluatino to go through and the node reading it will get a default value instead
+	void FContext::SetNullData(FContextCacheKey InKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+	{
+		TUniquePtr<FContextCacheElementNull> CacheNullElement = MakeUnique<FContextCacheElementNull>(InNodeGuid, InProperty, InNodeHash, InTimestamp);
+		SetDataImpl(InKey, MoveTemp(CacheNullElement));
+	}
+
+	const void* FContext::GetUntypedData(FContextCacheKey Key, const FProperty* InProperty) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* Cache = GetDataImpl(Key))
+		{
+			return (*Cache)->GetUntypedData(*this, InProperty);
+		}
+		return nullptr;
+	}
+
+	bool FContext::HasData(FContextCacheKey Key, FTimestamp InTimestamp) const
+	{
+		FContextCacheKey IntKey = (FContextCacheKey)Key;
+		return HasDataImpl(Key, InTimestamp);
+	}
+
+	bool FContext::IsEmpty() const
+	{
+		return IsEmptyImpl();
+	}
+
+	void FContext::Serialize(FArchive& Ar)
+	{
+		FTimestamp Timestamp = FTimestamp::Invalid;
+		Ar << Timestamp;
+		Ar << DataStore;
+	}
+
+	const TUniquePtr<FContextCacheElementBase>* FContext::FindCacheElement(FContextCacheKey InKey) const
+	{
+		return GetDataImpl(InKey);
+	}
+
+	bool FContext::HasCacheElement(FContextCacheKey InKey, FTimestamp InTimestamp) const
+	{
+		return HasDataImpl(InKey, InTimestamp);
+	}
+
 	void FContext::SetThreaded(bool bValue)
 	{
 		if (bValue != IsThreaded())
