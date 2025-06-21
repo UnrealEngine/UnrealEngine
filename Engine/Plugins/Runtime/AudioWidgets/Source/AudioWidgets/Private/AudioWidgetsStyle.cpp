@@ -18,6 +18,13 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
+FOnNewTimeRulerStyle		FAudioOscilloscopePanelStyle::OnNewTimeRulerStyle;
+FOnNewValueGridOverlayStyle	FAudioOscilloscopePanelStyle::OnNewValueGridOverlayStyle;
+FOnNewWaveformViewerStyle	FAudioOscilloscopePanelStyle::OnNewWaveformViewerStyle;
+
+FOnNewValueGridOverlayStyle	FAudioVectorscopePanelStyle::OnNewValueGridOverlayStyle;
+FOnNewVectorViewerStyle		FAudioVectorscopePanelStyle::OnNewVectorViewerStyle;
+
 FName FAudioWidgetsStyle::StyleName("AudioWidgetsStyle");
 
 namespace AudioWidgetsStylePrivate

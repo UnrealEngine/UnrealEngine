@@ -21,7 +21,7 @@ struct FAudioVectorscopePanelStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-		FAudioVectorscopePanelStyle()
+	FAudioVectorscopePanelStyle()
 	{
 		ValueGridStyle = FSampledSequenceValueGridOverlayStyle()
 		.SetGridColor(FLinearColor(0.05f, 0.05f, 0.05f, 0.5f))
@@ -50,8 +50,8 @@ struct FAudioVectorscopePanelStyle : public FSlateWidgetStyle
 
 	inline static FName TypeName = FName("FAudioVectorscopePanelStyle");
 
-	UE_API inline static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
-	UE_API inline static FOnNewVectorViewerStyle     OnNewVectorViewerStyle;
+	UE_API static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
+	UE_API static FOnNewVectorViewerStyle     OnNewVectorViewerStyle;
 };
 
 #undef UE_API

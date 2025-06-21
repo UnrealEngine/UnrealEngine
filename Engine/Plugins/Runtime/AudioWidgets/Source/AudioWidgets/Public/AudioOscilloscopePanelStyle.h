@@ -81,9 +81,9 @@ struct FAudioOscilloscopePanelStyle : public FSlateWidgetStyle
 
 	inline static FName TypeName = FName("FAudioOscilloscopePanelStyle");
 
-	UE_API inline static FOnNewTimeRulerStyle        OnNewTimeRulerStyle;
-	UE_API inline static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
-	UE_API inline static FOnNewWaveformViewerStyle   OnNewWaveformViewerStyle;
+	UE_API static FOnNewTimeRulerStyle        OnNewTimeRulerStyle;
+	UE_API static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
+	UE_API static FOnNewWaveformViewerStyle   OnNewWaveformViewerStyle;
 };
 
 #undef UE_API
