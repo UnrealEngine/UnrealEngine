@@ -94,7 +94,7 @@ public:
 			{
 				if (Pass)
 				{
-					Pass->Cleanup();
+					Pass->WaitForTasksAndEmpty();
 				}
 			}
 
