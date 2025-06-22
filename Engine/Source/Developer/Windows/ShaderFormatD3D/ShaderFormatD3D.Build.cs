@@ -44,7 +44,7 @@ public class ShaderFormatD3D : ModuleRules
 			);
         }
 
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "AgilitySDK");
 
 		// DXC API headers
 		PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "External", "DirectXShaderCompiler", "include"));
