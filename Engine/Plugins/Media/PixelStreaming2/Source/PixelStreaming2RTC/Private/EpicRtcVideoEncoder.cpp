@@ -11,6 +11,7 @@
 #include "PixelCaptureOutputFrameI420.h"
 #include "PixelCaptureOutputFrameRHI.h"
 #include "PixelStreaming2PluginSettings.h"
+#include "PixelStreaming2Trace.h"
 #include "Stats.h"
 #include "UtilsString.h"
 #include "UtilsCodecs.h"
@@ -277,6 +278,8 @@ namespace UE::PixelStreaming2
 	template <std::derived_from<FVideoResource> TVideoResource>
 	EpicRtcMediaResult TEpicRtcVideoEncoder<TVideoResource>::Encode(const EpicRtcVideoFrame& VideoFrame, EpicRtcVideoFrameTypeArrayInterface* FrameTypes)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("TEpicRtcVideoEncoder::Encode", PixelStreaming2Channel);
+
 		// Capture the Callback to ensure it is not released in a different thread.
 		TRefCountPtr<EpicRtcVideoEncoderCallbackInterface> CallbackEncoded(VideoEncoderCallback);
 		if (!CallbackEncoded)
@@ -367,13 +370,18 @@ namespace UE::PixelStreaming2
 		const bool bKeyFrame = (FrameTypes && FrameTypes->Size() > 0 && (FrameTypes->Get()[0] == EpicRtcVideoFrameType::I));
 
 		// Encode
-		Encoder->SendFrame(VideoResource, VideoFrame._timestampUs, bKeyFrame);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("TVideoEncoder::SendFrame", PixelStreaming2Channel);
+			Encoder->SendFrame(VideoResource, VideoFrame._timestampUs, bKeyFrame);
+		}
 
 		UpdateFrameMetadataPostEncode(*AdaptedLayer);
 
 		FVideoPacket Packet;
 		while (Encoder->ReceivePacket(Packet))
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("TVideoEncoder::ReceivePacket", PixelStreaming2Channel);
+			
 			TRefCountPtr<FEpicRtcEncodedVideoBuffer> EncodedBuffer = new FEpicRtcEncodedVideoBuffer(Packet.DataPtr.Get(), Packet.DataSize);
 
 			EpicRtcEncodedVideoFrame EncodedFrame = {

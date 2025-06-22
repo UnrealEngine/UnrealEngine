@@ -4,6 +4,7 @@
 
 #include "IPixelStreaming2Stats.h"
 #include "PixelStreaming2PluginSettings.h"
+#include "PixelStreaming2Trace.h"
 #include "TickableTask.h"
 
 #include "epic_rtc/core/conference.h"
@@ -39,9 +40,14 @@ namespace UE::PixelStreaming2
 			if (EpicRtcConference)
 			{
 				// Tick conference normally. This handles things like data channel message
-				IPixelStreaming2Stats::Get().GraphValue(TEXT("ConferenceTickInterval"), DeltaMs, 1, 0.f, 1.f);
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FEpicRtcTickConferenceTask::Tick GraphValue", PixelStreaming2Channel);
+					IPixelStreaming2Stats::Get().GraphValue(TEXT("ConferenceTickInterval"), DeltaMs, 1, 0.f, 1.f);
+				}
+
 				while (EpicRtcConference->NeedsTick())
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("EpicRtcConferenceInterface::Tick", PixelStreaming2Channel);
 					EpicRtcConference->Tick();
 				}
 			}
