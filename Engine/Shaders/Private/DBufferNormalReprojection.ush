@@ -72,6 +72,8 @@ float4 GetDBufferReprojectedWorldNormal(float2 UV)
 	// When using Substrate with DBuffer pass, we can rely on TopLayerTexture to have been produced
 	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_USE_DBUFFER_PASS
 	float3 N = SubstrateUnpackTopLayerData(SubstrateStruct.TopLayerTexture.Load(int3(BaseCoord, 0))).WorldNormal;
+	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0 && SUBSTRATE_USE_DBUFFER_PASS
+	float3 N = GetGBufferDataUint(BaseCoord).WorldNormal;
 	#else
 	float DeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(int3(BaseCoord,0)).x;
 

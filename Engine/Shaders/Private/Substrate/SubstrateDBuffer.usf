@@ -24,7 +24,7 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Post Dbuffer application
-#if SHADER_DBUFFER
+#if defined(DBufferPassCS) || defined(DBufferPassPS)
 Texture2D<float4> DBufferATexture;
 Texture2D<float4> DBufferBTexture;
 Texture2D<float4> DBufferCTexture;
@@ -73,6 +73,31 @@ SamplerState DBufferCTextureSampler;
 
 #include "../DBufferDecalShared.ush"
 
+uint GetDBufferResponseMask(uint2 PixelCoord)
+{
+	// Early out of no decal has been written or if the pixel has no 'decal responseness'
+	const uint ResponseMask = SceneStencilTexture.Load(uint3(PixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
+	uint ValidDBufferTargetMask = GetDBufferTargetMask(PixelCoord);
+	if (!ValidDBufferTargetMask || (ResponseMask & SUBSTRATE_STENCIL_DBUFFER_MASK) == 0)
+	{
+		return 0;
+	}
+
+	// Load Dbuffer data only attributes for which the material has some 'responseness'
+	ValidDBufferTargetMask = ValidDBufferTargetMask & 
+	(
+		(((ResponseMask >> STENCIL_SUBSTRATE_RECEIVE_DBUFFER_DIFFUSE_BIT_ID)   & 0x1) << SUBSTRATE_DBUFFER_RESPONSE_BASECOLOR_BIT_OFFSET) |
+		(((ResponseMask >> STENCIL_SUBSTRATE_RECEIVE_DBUFFER_NORMAL_BIT_ID)    & 0x1) << SUBSTRATE_DBUFFER_RESPONSE_NORMAL_BIT_OFFSET)    |
+		(((ResponseMask >> STENCIL_SUBSTRATE_RECEIVE_DBUFFER_ROUGHNESS_BIT_ID) & 0x1) << SUBSTRATE_DBUFFER_RESPONSE_ROUGHNESS_BIT_OFFSET)
+	);
+
+	return ValidDBufferTargetMask;
+}
+
+#endif // defined(DBufferPassCS) || defined(DBufferPassPS)
+
+#ifdef DBufferPassCS
+
 int2 ViewResolution;
 uint MaxBytesPerPixel;
 uint FirstSliceStoringSubstrateSSSData;
@@ -89,7 +114,7 @@ Buffer<uint> TileIndirectBuffer;
 // * Refactor encoding to share code between Substrate export
 
 [numthreads(SUBSTRATE_TILE_SIZE, SUBSTRATE_TILE_SIZE, 1)]
-void MainCS(
+void DBufferPassCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID, 
 	uint LinearIndex : SV_GroupIndex, 
 	uint3 GroupId : SV_GroupID,
@@ -105,21 +130,12 @@ void MainCS(
 	}
 
 	// Early out of no decal has been written or if the pixel has no 'decal responseness'
-	const uint ResponseMask = SceneStencilTexture.Load(uint3(PixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
-	uint ValidDBufferTargetMask = GetDBufferTargetMask(PixelCoord);
+	const uint ValidDBufferTargetMask = GetDBufferResponseMask(PixelCoord);
 	BRANCH
-	if (!ValidDBufferTargetMask || (ResponseMask & SUBSTRATE_STENCIL_DBUFFER_MASK) == 0)
+	if (ValidDBufferTargetMask == 0)
 	{
 		return;
 	}
-
-	// Load Dbuffer data only attributes for which the material has some 'responseness'
-	ValidDBufferTargetMask = ValidDBufferTargetMask & 
-	(
-		(((ResponseMask >> STENCIL_SUBSTRATE_RECEIVE_DBUFFER_DIFFUSE_BIT_ID)   & 0x1) << SUBSTRATE_DBUFFER_RESPONSE_BASECOLOR_BIT_OFFSET) |
-		(((ResponseMask >> STENCIL_SUBSTRATE_RECEIVE_DBUFFER_NORMAL_BIT_ID)    & 0x1) << SUBSTRATE_DBUFFER_RESPONSE_NORMAL_BIT_OFFSET)    |
-		(((ResponseMask >> STENCIL_SUBSTRATE_RECEIVE_DBUFFER_ROUGHNESS_BIT_ID) & 0x1) << SUBSTRATE_DBUFFER_RESPONSE_ROUGHNESS_BIT_OFFSET)
-	);
 
 	const float2 BufferUV = SvPositionToBufferUV(float4(PixelCoord + 0.5f, 0, 0));
 	const FSubstrateDBuffer DBufferData = SubstrateGetDBufferData(BufferUV, ValidDBufferTargetMask);
@@ -342,4 +358,56 @@ void MainCS(
 		#endif // !SUBSTRATE_FASTPATH
 	}
 }
-#endif // SHADER_DBUFFER
+#endif // DBufferPassCS
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#ifdef DBufferPassPS
+
+// @param BufferUV - UV space in the DBuffer textures
+void DBufferPassPS(
+	float4 SVPos : SV_POSITION,
+	out float4 OutGBufferA : SV_Target0,
+	out float4 OutGBufferB : SV_Target1,
+	out float4 OutGBufferC : SV_Target2)
+{
+	const uint2 PixelCoord = SVPos.xy;
+	const bool bIsValid = all(PixelCoord < uint2(View.ViewSizeAndInvSize.xy));
+
+	if (!bIsValid)
+	{
+		return;
+	}
+
+	#if 1
+	uint ValidDBufferTargetMask = 0x07;
+	#else
+	// Early out of no decal has been written or if the pixel has no 'decal responseness'
+	const uint ValidDBufferTargetMask = GetDBufferResponseMask(PixelCoord);
+	BRANCH
+	if (ValidDBufferTargetMask == 0)
+	{
+		return;
+	}
+	#endif
+
+	const float2 BufferUV = SvPositionToBufferUV(float4(PixelCoord + 0.5f, 0, 0));
+
+	// Setup default values, which mean that no decals are present in DBuffer
+	float4 DBufferA = float4(0.0, 0.0, 0.0, 1.0);
+	float4 DBufferB = float4(128.0f / 255.0f, 128.f / 255.5f, 128.f / 255.5f, 1.0);
+	float4 DBufferC = float4(0.0, 0.0, 0.0, 1.0);
+	{
+		BRANCH
+		if (ValidDBufferTargetMask & 0x1) { DBufferA = Texture2DSampleLevel(OpaqueBasePassDBufferATexture, OpaqueBasePassDBufferATextureSampler, BufferUV, 0);	}
+		BRANCH
+		if (ValidDBufferTargetMask & 0x2) { DBufferB = Texture2DSampleLevel(OpaqueBasePassDBufferBTexture, OpaqueBasePassDBufferBTextureSampler, BufferUV, 0);	}
+		BRANCH
+		if (ValidDBufferTargetMask & 0x4) { DBufferC = Texture2DSampleLevel(OpaqueBasePassDBufferCTexture, OpaqueBasePassDBufferCTextureSampler, BufferUV, 0);	}
+	}
+
+	OutGBufferA = DBufferB;
+	OutGBufferB = DBufferC;
+	OutGBufferC = DBufferA;
+}
+#endif // DBufferPassPS
