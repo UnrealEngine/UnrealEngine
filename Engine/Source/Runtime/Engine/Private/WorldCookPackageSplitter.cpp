@@ -94,9 +94,26 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 
 	TArray<ICookPackageSplitter::FGeneratedPackage> PackagesToGenerate;
 	ForEachCookPackageSubSplitters(
-		[&PackagesToGenerate, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		[this, &PackagesToGenerate, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
-			PackagesToGenerate.Append(WorldCookPackageSplitter->GetGenerateList(OwnerPackage));
+			const TArray<ICookPackageSplitter::FGeneratedPackage> GenerateList = WorldCookPackageSplitter->GetGenerateList(OwnerPackage);
+			
+			PackagesToGenerate.Reserve(PackagesToGenerate.Num() + GenerateList.Num());
+			for (const ICookPackageSplitter::FGeneratedPackage& GeneratePackage : GenerateList)
+			{
+				ICookPackageSplitter::FGeneratedPackage LocalGeneratePackage(GeneratePackage);
+
+				if (LocalGeneratePackage.GeneratedRootPath.IsEmpty())
+				{
+					LocalGeneratePackage.GeneratedRootPath = OwnerPackage->GetName();
+				}
+
+				PackagesToGenerate.Add(LocalGeneratePackage);
+
+				const TPair<FName, FName> FullPackageName = { *LocalGeneratePackage.GeneratedRootPath, *LocalGeneratePackage.RelativePath };
+				check(!SplittersGenerateListMap.Contains(FullPackageName));
+				SplittersGenerateListMap.Add(FullPackageName, WorldCookPackageSplitter);
+			}
 		});
 
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
@@ -106,14 +123,10 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 
 bool FWorldCookPackageSplitter::PopulateGeneratedPackage(FPopulateContext& PopulateContext)
 {
-	bool bResult = false;
-	ForEachCookPackageSubSplitters(
-		[&bResult, &PopulateContext](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
-		{
-			bResult = WorldCookPackageSplitter->PopulateGeneratedPackage(PopulateContext);
-			return bResult;
-		});
-	return bResult;
+	const ICookPackageSplitter::FGeneratedPackageForPopulate* TargetGeneratedPackage = PopulateContext.GetTargetGeneratedPackage();
+	const TPair<FName, FName> FullPackageName = { *TargetGeneratedPackage->GeneratedRootPath, *TargetGeneratedPackage->RelativePath };
+	ISubSplitter* SubSplitter = SplittersGenerateListMap.FindChecked(FullPackageName);
+	return SubSplitter->PopulateGeneratedPackage(PopulateContext);
 }
 
 bool FWorldCookPackageSplitter::PopulateGeneratorPackage(FPopulateContext& PopulateContext)
@@ -143,6 +156,8 @@ void FWorldCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 			WorldCookPackageSplitter->Teardown(Status);
 		});
 
+	SplittersGenerateListMap.Empty();
+
 	for (const TPair<const FWorldCookPackageSplitter::FSubSplitterFactory*, ISubSplitter*>& CookPackageSubSplitterPair : CookPackageSubSplitters)
 	{
 		CookPackageSubSplitterPair.Key->ReleaseInstance(ReferencedWorld, CookPackageSubSplitterPair.Value);
@@ -158,5 +173,4 @@ void FWorldCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 
 	ReferencedWorld = nullptr;
 }
-
 #endif // WITH_EDITOR

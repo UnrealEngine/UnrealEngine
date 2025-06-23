@@ -75,6 +75,7 @@ protected:
 	//~ End of ICookPackageSplitter
 
 	TArray<TPair<const FWorldCookPackageSplitter::FSubSplitterFactory*, ISubSplitter*>> CookPackageSubSplitters;
+	TMap<TPair<FName, FName>, ISubSplitter*> SplittersGenerateListMap;
 
 	template<typename FuncType>
 	bool ForEachCookPackageSubSplitters(FuncType Func)
