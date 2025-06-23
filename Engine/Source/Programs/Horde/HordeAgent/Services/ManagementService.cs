@@ -57,6 +57,11 @@ internal class HealthCheckResponse(bool isHealthy, bool isConnected)
 	public bool IsConnected { get; set; } = isConnected;
 }
 
+internal class PoolsResponse(List<string> poolIds)
+{
+	public List<string> PoolIds { get; set; } = poolIds;
+}
+
 /// <summary>
 /// Handles agent's built-in HTTP server used for admin tasks and health check
 /// </summary>
@@ -104,6 +109,7 @@ internal class ManagementService : IHostedService, IDisposable
 				res.StatusCode = isHealthy ? 200 : 503;
 				return new HealthCheckResponse(isHealthy, workerService.IsConnected);
 			}),
+			["/pools"] = HandleJson<PoolsResponse>((_, res) => new PoolsResponse(workerService.PoolIds.ToList())),
 		};
 		
 		string SettingsEndpointToPrefix(string endpoint) => $"http://{endpoint}/";

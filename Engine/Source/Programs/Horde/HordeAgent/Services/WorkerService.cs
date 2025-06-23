@@ -29,6 +29,11 @@ namespace HordeAgent.Services
 		/// Whether agent is connected to Horde server
 		/// </summary>
 		public bool IsConnected { get; }
+		
+		/// <summary>
+		/// List of pool IDs this agent (session) currently is a member of
+		/// </summary>
+		public IReadOnlyList<string> PoolIds { get; }
 	}
 	
 	/// <summary>
@@ -41,7 +46,8 @@ namespace HordeAgent.Services
 		readonly StatusService _statusService;
 		readonly IServiceProvider _serviceProvider;
 		LeaseManager? _currentLeaseManager;
-
+		
+		/// <inheritdoc/>
 		public IReadOnlyList<string> PoolIds => _currentLeaseManager?.PoolIds ?? Array.Empty<string>();
 
 		static readonly TimeSpan[] s_sessionBackOffTime =

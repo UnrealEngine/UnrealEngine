@@ -35,6 +35,7 @@ public class WorkerServiceStub : IWorkerService
 	}
 	
 	public bool IsConnected { get; set; }
+	public IReadOnlyList<string> PoolIds { get; set; } = [];
 }
 
 /// <summary>

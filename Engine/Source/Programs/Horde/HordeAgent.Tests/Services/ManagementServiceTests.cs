@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text.Json;
@@ -60,6 +61,15 @@ public sealed class ManagementServiceTests
 			Assert.IsFalse(res!.IsHealthy);
 			Assert.IsFalse(res.IsConnected);
 		}
+	}
+	
+	[TestMethod]
+	public void HttpRequest_Pools_Async()
+	{
+		_workerServiceStub.PoolIds = ["foo", "bar"];
+		(PoolsResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<PoolsResponse>("http://localhost/pools");
+		Assert.AreEqual(200, httpRes.StatusCode);
+		CollectionAssert.AreEquivalent(new List<string> { "bar", "foo" }, res!.PoolIds);
 	}
 	
 	private (T?, IHttpListenerResponse) RequestAdmin<T>(string path)
