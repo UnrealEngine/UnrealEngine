@@ -537,6 +537,9 @@ private:
 		float LastTimeSeen;
 	};
 	TMap<uint32, FLargePageAreaItem> LargePageAreaItems;
+
+	TArray<FString> NPFDiagnosticMessages {};
+	TMap<uint32, uint8> NPFDiagnosticTimer {};
 #endif // UE_BUILD_SHIPPING
 
 	FShadowInvalidatingInstancesImplementation ShadowInvalidatingInstancesImplementation;

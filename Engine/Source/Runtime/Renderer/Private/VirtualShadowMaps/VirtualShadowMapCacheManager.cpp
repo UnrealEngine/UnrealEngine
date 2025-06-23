@@ -157,6 +157,17 @@ FAutoConsoleVariableRef CVarVSMAllowScreenOverflowMessages(
 	ECVF_RenderThreadSafe
 );
 
+extern TAutoConsoleVariable<int32> CVarVSMShowStats;
+
+static bool bDumpLightNaniteStats = false;
+static FAutoConsoleCommandWithArgsAndOutputDevice DumpLightNaniteStatsConsoleCommand(
+	TEXT("r.Shadow.Virtual.DumpLightNaniteStats"),
+	TEXT("Print per-vsm Nanite cluster counts as a performance profiling tool."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Output)
+		{
+			bDumpLightNaniteStats = true;
+		}));
+
 static const char *VirtualShadowMap_StatNames[] = 
 {
 	"REQUESTED_THIS_FRAME_PAGES",
@@ -885,6 +896,62 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 				LargePageAreaItems.Add(PersistentPrimitiveId, FLargePageAreaItem{ Overlap, RealTimeSeconds });
 			}
 		}
+
+		auto ParseNPFDiagnostic = [&](uint32 VSMId, uint32 LightId, uint32 ClusterCount)
+		{
+			if (ClusterCount > 0)
+			{
+				FString LightNameWithLevel;
+				if (LightId <= uint64(Scene.Lights.GetMaxIndex()))
+				{
+					FSceneRenderer::GetLightNameForDrawEvent(Scene.Lights[LightId].LightSceneInfo->Proxy, LightNameWithLevel);
+				}
+				NPFDiagnosticMessages.Add(FString::Printf(TEXT("%8d | %48s | %12d"), VSMId, *LightNameWithLevel, ClusterCount));
+				NPFDiagnosticTimer.FindOrAdd(VSMId) = 180;
+			}
+			else
+			{
+				uint8* FramesRemaining = NPFDiagnosticTimer.Find(VSMId);
+				if (FramesRemaining != nullptr)
+				{
+					NPFDiagnosticMessages.Add(FString(TEXT("")));
+					if ((*FramesRemaining)-- == 0)
+					{
+						NPFDiagnosticTimer.Remove(VSMId);
+					}
+				}
+			}
+		};
+
+		NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);
+		NPFDiagnosticMessages.Add(FString::Printf(TEXT("%8s | %48s | %12s"), TEXT("VSM Id"), TEXT("Light"), TEXT("# Clusters")));
+		TConstArrayView<uint32> NPFDiagsSinglePage = Message.ReadCount(FVirtualShadowMapArray::MaxNPFDiagnosticSlotsSinglePage * 2U);
+		for (int32 Index = 0; Index < NPFDiagsSinglePage.Num(); Index += 2)
+		{
+			uint32 VSMId = Index / 2;
+			uint32 LightId = NPFDiagsSinglePage[Index];
+			uint32 ClusterCount = NPFDiagsSinglePage[Index + 1];
+			ParseNPFDiagnostic(VSMId, LightId, ClusterCount);
+		}
+		TConstArrayView<uint32> NPFDiagsMultiPage = Message.ReadCount(FVirtualShadowMapArray::MaxNPFDiagnosticSlotsMultiPage * 2U);
+		for (int32 Index = 0; Index < NPFDiagsMultiPage.Num(); Index += 2)
+		{
+			uint32 VSMId = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + (Index / 2);
+			uint32 LightId = NPFDiagsMultiPage[Index];
+			uint32 ClusterCount = NPFDiagsMultiPage[Index + 1];
+			ParseNPFDiagnostic(VSMId, LightId, ClusterCount);
+		}
+		if (bDumpLightNaniteStats)
+		{
+			bDumpLightNaniteStats = false;
+			for (const FString& Str : NPFDiagnosticMessages)
+			{
+				if (!Str.IsEmpty())
+				{
+					UE_LOG(LogRenderer, Display, TEXT("%s"), *Str);
+				}
+			}
+		}
 	});
 #endif
 
@@ -925,6 +992,15 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 		else if (GVSMAccumulateStats < 0)
 		{
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Virtual Shadow Map Stats Accumulation Active. Set r.Shadow.Virtual.AccumulateStats to 0 to stop."))));
+		}
+
+		if (CVarVSMShowStats.GetValueOnRenderThread() > 1)
+		{
+			for (const FString& Message : NPFDiagnosticMessages)
+			{
+				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(Message));
+			}
+			NPFDiagnosticMessages.SetNum(0, EAllowShrinking::No);
 		}
 	});
 #endif

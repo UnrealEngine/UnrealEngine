@@ -39,6 +39,8 @@ struct FVirtualShadowMapProjectionShaderData
 	int SceneRendererPrimaryViewId;
 	int PersistentViewId;
 
+	int LightId;
+
 	// Derived data for convenience when passing the structure around
 	//int VirtualShadowMapId;
 	FVirtualShadowMapHandle VirtualShadowMapHandle;
@@ -103,6 +105,8 @@ FVirtualShadowMapProjectionShaderData DecodeVirtualShadowMapProjectionData(ByteA
 	
 	LoadAndIncrementOffset(Result.TexelDitherScale, ProjectionData, CurrentLoadOffset);
 	LoadAndIncrementOffset(Result.MinMipLevel, ProjectionData, CurrentLoadOffset);
+
+	LoadAndIncrementOffset(Result.LightId, ProjectionData, CurrentLoadOffset);
 	
 	// Computed data
 	Result.PreViewTranslation				= MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);

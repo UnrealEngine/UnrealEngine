@@ -4,6 +4,7 @@
 #include "../ShaderPrint.ush"
 #include "VirtualShadowMapPageAccessCommon.ush"
 #include "VirtualShadowMapStats.ush"
+#include "VirtualShadowMapProjectionStructs.ush"
 #include "../Nanite/NaniteDataDecode.ush"
 #include "../GPUMessaging.ush"
 #include "../Visualization.ush"
@@ -92,6 +93,8 @@ uint bThrottlingEnabled;
 
 StructuredBuffer<FNaniteStats> NaniteStats;
 
+ByteAddressBuffer PrevProjectionData;
+
 void SendStatusMessage()
 {
 	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 2U);
@@ -101,7 +104,8 @@ void SendStatusMessage()
 
 void SendStatsMessage()
 {
-	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, 2U + VSM_STAT_NUM + (MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U));
+	uint MessageSize = 2U + VSM_STAT_NUM + (MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U) + (MAX_NPF_DIAGNOSTIC_SLOTS_SINGLEPAGE + MAX_NPF_DIAGNOSTIC_SLOTS_MULTIPAGE) * 2U;
+	FGPUMessageWriter Mw = GPUMessageBegin(StatsMessageId, MessageSize);
 
 	uint ClustersHW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_HW_CLUSTERS];
 	uint ClustersSW = NanitePerformanceFeedback[VSM_NPF_HEADER_TOTAL_SW_CLUSTERS];
@@ -126,6 +130,34 @@ void SendStatsMessage()
 	for (uint Index = 0; Index < MAX_PAGE_AREA_DIAGNOSTIC_SLOTS * 2U; ++Index)
 	{
 		GPUMessageWriteItem(Mw, InStatsBuffer[VSM_STAT_NUM + Index]);
+	}
+
+
+	for (uint Index = 0; Index < MAX_NPF_DIAGNOSTIC_SLOTS_SINGLEPAGE; ++Index)
+	{
+		uint BufferIndex = Index;
+
+		uint CurClustersHW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * BufferIndex + VSM_NPF_ENTRY_HW_CLUSTERS];
+		uint CurClustersSW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * BufferIndex + VSM_NPF_ENTRY_SW_CLUSTERS];
+		uint CurClustersTotal = CurClustersHW + CurClustersSW;
+
+		FVirtualShadowMapProjectionShaderData ProjectionData = DecodeVirtualShadowMapProjectionData(PrevProjectionData, FVirtualShadowMapHandle::MakeFromId(BufferIndex));
+
+		GPUMessageWriteItem(Mw, ProjectionData.LightId);
+		GPUMessageWriteItem(Mw, CurClustersTotal);
+	}
+	for (uint Index = 0; Index < MAX_NPF_DIAGNOSTIC_SLOTS_MULTIPAGE; ++Index)
+	{
+		uint BufferIndex = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + Index;
+
+		uint CurClustersHW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * BufferIndex + VSM_NPF_ENTRY_HW_CLUSTERS];
+		uint CurClustersSW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * BufferIndex + VSM_NPF_ENTRY_SW_CLUSTERS];
+		uint CurClustersTotal = CurClustersHW + CurClustersSW;
+
+		FVirtualShadowMapProjectionShaderData ProjectionData = DecodeVirtualShadowMapProjectionData(PrevProjectionData, FVirtualShadowMapHandle::MakeFromId(BufferIndex));
+
+		GPUMessageWriteItem(Mw, ProjectionData.LightId);
+		GPUMessageWriteItem(Mw, CurClustersTotal);
 	}
 }
 

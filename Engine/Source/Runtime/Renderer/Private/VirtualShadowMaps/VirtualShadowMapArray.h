@@ -128,7 +128,11 @@ struct FVirtualShadowMapProjectionShaderData
 	float TexelDitherScale;
 	
 	uint32 MinMipLevel = 0u;
+
+	int32 LightId = -1;
+
 	// Note: Seems the FMatrix forces 16-byte alignment so pad as needed.
+	uint32 Padding[3];
 
 	static uint32 PackCullingViewId(int32 SceneRendererPrimaryViewId, const FPersistentViewId& PersistentViewId);
 };
@@ -482,6 +486,8 @@ public:
 	bool bHZBBuiltThisFrame = false;
 
 	static constexpr uint32 MaxPageAreaDiagnosticSlots = 32;
+	static constexpr uint32 MaxNPFDiagnosticSlotsSinglePage = 32;
+	static constexpr uint32 MaxNPFDiagnosticSlotsMultiPage = 96;
 
 	FRDGBufferRef StatsBufferRDG = nullptr;
 	FRDGBufferUAVRef StatsBufferUAV = nullptr;
@@ -543,4 +549,6 @@ private:
 	bool bCullBackfacingPixels = false;
 
 	FRDGTextureRef PageTableDummyRDG = nullptr;
+
+	FRDGBufferRef PrevProjectionData = nullptr;
 };

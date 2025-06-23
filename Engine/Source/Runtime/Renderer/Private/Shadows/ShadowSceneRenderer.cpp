@@ -484,6 +484,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 			ProjectionData.Flags				= Flags;
 			ProjectionData.MinMipLevel			= MinMipLevel;
 			ProjectionData.PackedCullingViewId	= PackedCullingViewId;
+			ProjectionData.LightId				= Proxy->GetLightSceneInfo()->GetPersistentIndex();
 		}
 	}
 
