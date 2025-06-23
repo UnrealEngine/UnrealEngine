@@ -39,6 +39,12 @@ public class Text3D : ModuleRules
 			PrivateDependencyModuleNames.Add("HarfBuzz");
 		}
 
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.Add("MeshMergeUtilities");
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+
 		// Needed to reference underlying FreeType info
 		// @todo: Move font vector handling to new module ("FontCore") - don't expose FT directly?
 		string EnginePath = Path.GetFullPath(Target.RelativeEnginePath);

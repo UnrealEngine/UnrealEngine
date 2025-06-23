@@ -5,9 +5,24 @@
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
 #include "Fonts/CompositeFont.h"
-#include "Logs/Text3DLogs.h"
 #include "Misc/Paths.h"
+#include "Text3DComponent.h"
 #include "Text3DModule.h"
+
+#if WITH_EDITOR
+#include "Components/StaticMeshComponent.h"
+#include "Dialogs/DlgPickPath.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "IMeshMergeUtilities.h"
+#include "Materials/Material.h"
+#include "MeshMergeModule.h"
+#include "MeshMerge/MeshMergingSettings.h"
+#include "Modules/ModuleManager.h"
+#include "Settings/Text3DProjectSettings.h"
+#include "UObject/Package.h"
+#endif
 
 #if WITH_FREETYPE
 THIRD_PARTY_INCLUDES_START
@@ -16,7 +31,9 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #endif
 
-bool UE::Text3D::Utilities::GetSanitizeFontName(const UFont* InFont, FString& OutFontName)
+#define LOCTEXT_NAMESPACE "Text3DUtilities"
+
+bool UE::Text3D::Utilities::Font::GetSanitizeFontName(const UFont* InFont, FString& OutFontName)
 {
 	if (GetFontName(InFont, OutFontName))
 	{
@@ -27,7 +44,7 @@ bool UE::Text3D::Utilities::GetSanitizeFontName(const UFont* InFont, FString& Ou
 	return false;
 }
 
-bool UE::Text3D::Utilities::GetFontName(const UFont* InFont, FString& OutFontName)
+bool UE::Text3D::Utilities::Font::GetFontName(const UFont* InFont, FString& OutFontName)
 {
 	if (!IsValid(InFont))
 	{
@@ -60,7 +77,7 @@ bool UE::Text3D::Utilities::GetFontName(const UFont* InFont, FString& OutFontNam
 	return !OutFontName.IsEmpty();
 }
 
-void UE::Text3D::Utilities::SanitizeFontName(FString& InOutFontName)
+void UE::Text3D::Utilities::Font::SanitizeFontName(FString& InOutFontName)
 {
 	// spaces would be also handled by code below, but spaces used to be removed
 	// so let's to this anyway in order to avoid any potential issues with new vs. old imported fonts
@@ -82,7 +99,7 @@ void UE::Text3D::Utilities::SanitizeFontName(FString& InOutFontName)
 	InOutFontName.RemoveSpacesInline();
 }
 
-bool UE::Text3D::Utilities::GetFontStyle(const UFont* InFont, EText3DFontStyleFlags& OutFontStyleFlags)
+bool UE::Text3D::Utilities::Font::GetFontStyle(const UFont* InFont, EText3DFontStyleFlags& OutFontStyleFlags)
 {
 #if WITH_FREETYPE
 	if (!IsValid(InFont))
@@ -156,7 +173,7 @@ bool UE::Text3D::Utilities::GetFontStyle(const UFont* InFont, EText3DFontStyleFl
 #endif
 }
 
-bool UE::Text3D::Utilities::GetFontStyle(const FText3DFontFamily& InFontFamily, EText3DFontStyleFlags& OutFontStyleFlags)
+bool UE::Text3D::Utilities::Font::GetFontStyle(const FText3DFontFamily& InFontFamily, EText3DFontStyleFlags& OutFontStyleFlags)
 {
 	OutFontStyleFlags = EText3DFontStyleFlags::None;
 
@@ -202,7 +219,7 @@ bool UE::Text3D::Utilities::GetFontStyle(const FText3DFontFamily& InFontFamily, 
 #endif
 }
 
-bool UE::Text3D::Utilities::GetFontFaces(const UFont* InFont, TArray<UFontFace*>& OutFontFaces)
+bool UE::Text3D::Utilities::Font::GetFontFaces(const UFont* InFont, TArray<UFontFace*>& OutFontFaces)
 {
 	OutFontFaces.Empty();
 	
@@ -221,3 +238,110 @@ bool UE::Text3D::Utilities::GetFontFaces(const UFont* InFont, TArray<UFontFace*>
 
 	return !OutFontFaces.IsEmpty();
 }
+
+#if WITH_EDITOR
+bool UE::Text3D::Utilities::Conversion::PickAssetPath(const FString& InDefaultPath, FString& OutPickedPath)
+{
+	TSharedPtr<SDlgPickPath> DialogWidget = SNew(SDlgPickPath)
+		.Title(LOCTEXT("PickAssetsLocation", "Choose Asset(s) Location"))
+		.DefaultPath(FText::FromString(InDefaultPath));
+
+	if (DialogWidget->ShowModal() != EAppReturnType::Ok)
+	{
+		OutPickedPath = TEXT("");
+		return false;
+	}
+
+	OutPickedPath = DialogWidget->GetPath().ToString() + TEXT("/");
+	return true;
+}
+
+AStaticMeshActor* UE::Text3D::Utilities::Conversion::ConvertToStaticMesh(const UText3DComponent* InComponent)
+{
+	AStaticMeshActor* NewActor = nullptr;
+
+	if (!IsValid(InComponent))
+	{
+		return NewActor;
+	}
+
+	UWorld* World = InComponent->GetWorld();
+	AActor* Owner = InComponent->GetOwner();
+
+	if (!IsValid(World)
+		|| !IsValid(Owner)
+		|| Owner->bIsEditorPreviewActor
+		)
+	{
+		return NewActor;
+	}
+
+	const UPackage* CurrentPackage = InComponent->GetPackage();
+	FString PackagePath;
+	if (!CurrentPackage || !PickAssetPath(CurrentPackage->GetLoadedPath().GetPackageName(), PackagePath))
+	{
+		return NewActor;
+	}
+
+	const FString AssetPath = PackagePath + Owner->GetActorNameOrLabel() + TEXT("_Merged_") + FString::FromInt(Owner->GetUniqueID());
+
+	TArray<UPrimitiveComponent*> PrimitiveComponents;
+	Owner->GetComponents(PrimitiveComponents);
+
+	if (PrimitiveComponents.IsEmpty())
+	{
+		return NewActor;
+	}
+
+	const IMeshMergeUtilities& MeshMergeUtilities = FModuleManager::Get().LoadModuleChecked<IMeshMergeModule>("MeshMergeUtilities").GetUtilities();
+	FMeshMergingSettings MergeSettings;
+	MergeSettings.bBakeVertexDataToMesh = false;
+	MergeSettings.bMergeMaterials = false;
+	MergeSettings.bMergeEquivalentMaterials = false;
+	MergeSettings.bUseVertexDataForBakingMaterial = false;
+	TArray<UObject*> OutObjects;
+	FVector OutLocation;
+	MeshMergeUtilities.MergeComponentsToStaticMesh(PrimitiveComponents, nullptr, MergeSettings, nullptr, nullptr, AssetPath, OutObjects, OutLocation, 1.f, false);
+
+	if (OutObjects.IsEmpty())
+	{
+		return NewActor;
+	}
+
+	UStaticMesh* Mesh = Cast<UStaticMesh>(OutObjects[0]);
+
+	if (!Mesh)
+	{
+		return NewActor;
+	}
+
+	const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get();
+	for (int32 Index = 0; Index < Mesh->GetStaticMaterials().Num(); Index++)
+	{
+		Mesh->SetMaterial(Index, Text3DSettings->GetDefaultMaterial());
+	}
+
+	// Spawn attached actor with same flags as this actor
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = Owner;
+	SpawnParameters.ObjectFlags = Owner->GetFlags();
+	SpawnParameters.bTemporaryEditorActor = false;
+
+	const FTransform& Transform = InComponent->GetComponentTransform();
+	NewActor = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Transform, SpawnParameters);
+
+	if (!NewActor)
+	{
+		return NewActor;
+	}
+
+	NewActor->SetMobility(EComponentMobility::Movable);
+
+	UStaticMeshComponent* StaticMeshComponent = NewActor->GetStaticMeshComponent();
+	StaticMeshComponent->SetStaticMesh(Mesh);
+
+	return NewActor;
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

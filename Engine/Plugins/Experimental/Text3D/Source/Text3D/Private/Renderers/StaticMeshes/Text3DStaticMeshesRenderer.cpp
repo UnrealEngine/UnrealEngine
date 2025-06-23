@@ -14,6 +14,13 @@
 #include "Logs/Text3DLogs.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
+#include "Utilities/Text3DUtilities.h"
+
+#if WITH_EDITOR
+#include "Misc/ScopedSlowTask.h"
+#endif
+
+#define LOCTEXT_NAMESPACE "Text3DStaticMeshesRenderer"
 
 void UText3DStaticMeshesRenderer::OnCreate()
 {
@@ -226,8 +233,9 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 				CharacterMeshes.Add(MeshComponent);
 			}
 
-			MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
-			MeshComponent->RegisterComponent();
+			MeshComponent->SetupAttachment(TextRoot);
+			Actor->AddInstanceComponent(MeshComponent);
+			Actor->AddOwnedComponent(MeshComponent);
 		}
 	}
 
@@ -258,3 +266,36 @@ const TArray<UStaticMeshComponent*>& UText3DStaticMeshesRenderer::GetGlyphMeshCo
 {
 	return CharacterMeshes;
 }
+
+#if WITH_EDITOR
+void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
+{
+	if (!IsValid(this))
+	{
+		return;
+	}
+
+	const UText3DComponent* Text3DComponent = GetText3DComponent();
+	if (!IsValid(Text3DComponent) || !IsValid(Text3DComponent->GetOwner()))
+	{
+		return;
+	}
+
+	const AActor* Owner = Text3DComponent->GetOwner();
+	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMesh", "Converting Text3D to static mesh"));
+	SlowTask.MakeDialog();
+
+	UE_LOG(LogText3D, Log, TEXT("%s : Request ConvertToStaticMesh..."), *Owner->GetActorNameOrLabel())
+
+	if (UE::Text3D::Utilities::Conversion::ConvertToStaticMesh(Text3DComponent))
+	{
+		UE_LOG(LogText3D, Log, TEXT("%s : ConvertToStaticMesh Completed"), *Owner->GetActorNameOrLabel())
+	}
+	else
+	{
+		UE_LOG(LogText3D, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *Owner->GetActorNameOrLabel())
+	}
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE 

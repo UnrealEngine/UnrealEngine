@@ -159,14 +159,14 @@ const FText3DEditorFont* UText3DEditorFontSubsystem::GetEditorFont(const FString
 const FText3DEditorFont* UText3DEditorFontSubsystem::GetSystemFont(const FString& InFontName) const
 {
 	FString SanitizedFontName = InFontName;
-	UE::Text3D::Utilities::SanitizeFontName(SanitizedFontName);
+	UE::Text3D::Utilities::Font::SanitizeFontName(SanitizedFontName);
 	return SystemFonts.Find(SanitizedFontName);
 }
 
 const FText3DEditorFont* UText3DEditorFontSubsystem::GetProjectFont(const FString& InFontName) const
 {
 	FString SanitizedFontName = InFontName;
-	UE::Text3D::Utilities::SanitizeFontName(SanitizedFontName);
+	UE::Text3D::Utilities::Font::SanitizeFontName(SanitizedFontName);
 	return ProjectFonts.Find(SanitizedFontName);
 }
 
@@ -178,7 +178,7 @@ const FText3DEditorFont* UText3DEditorFontSubsystem::FindEditorFont(const UFont*
 	}
 
 	FString SanitizedFontName;
-	if (!UE::Text3D::Utilities::GetSanitizeFontName(InFont, SanitizedFontName))
+	if (!UE::Text3D::Utilities::Font::GetSanitizeFontName(InFont, SanitizedFontName))
 	{
 		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve sanitized font name %s"), *InFont->GetName());
 		return nullptr;
@@ -365,7 +365,7 @@ bool UText3DEditorFontSubsystem::UnregisterProjectFont(const UFont* InFont)
 	}
 
 	FString FontName;
-	if (!UE::Text3D::Utilities::GetSanitizeFontName(InFont, FontName))
+	if (!UE::Text3D::Utilities::Font::GetSanitizeFontName(InFont, FontName))
 	{
 		return false;
 	}
@@ -391,7 +391,7 @@ bool UText3DEditorFontSubsystem::RegisterSystemFont(const FText3DFontFamily& InF
 	}
 
 	FString SanitizedFontFamilyName = InFontFamily.FontFamilyName;
-	UE::Text3D::Utilities::SanitizeFontName(SanitizedFontFamilyName);
+	UE::Text3D::Utilities::Font::SanitizeFontName(SanitizedFontFamilyName);
 
 	UFont* NewFont = NewObject<UFont>(this, *SanitizedFontFamilyName, RF_Public | RF_Standalone);
 	NewFont->ImportOptions.FontName = SanitizedFontFamilyName;
@@ -409,7 +409,7 @@ bool UText3DEditorFontSubsystem::RegisterSystemFont(const FText3DFontFamily& InF
 		}
 
 		FString SanitizedFontFaceName = FontFacePath.Key;
-		UE::Text3D::Utilities::SanitizeFontName(SanitizedFontFaceName);
+		UE::Text3D::Utilities::Font::SanitizeFontName(SanitizedFontFaceName);
 		const FString FontFaceAssetName = SanitizedFontFamilyName + "_" + SanitizedFontFaceName;
 
 		bool bCanceled = false;
@@ -432,10 +432,10 @@ bool UText3DEditorFontSubsystem::RegisterSystemFont(const FText3DFontFamily& InF
 	}
 	
 	TArray<UFontFace*> FontFaces;
-	UE::Text3D::Utilities::GetFontFaces(NewFont, FontFaces);
+	UE::Text3D::Utilities::Font::GetFontFaces(NewFont, FontFaces);
 
 	EText3DFontStyleFlags FontStyleFlags;
-	UE::Text3D::Utilities::GetFontStyle(NewFont, FontStyleFlags);
+	UE::Text3D::Utilities::Font::GetFontStyle(NewFont, FontStyleFlags);
 
 	FText3DEditorFont& RegisteredFont = SystemFonts.FindOrAdd(SanitizedFontFamilyName);
 	
@@ -515,21 +515,21 @@ bool UText3DEditorFontSubsystem::RegisterProjectFont(UFont* InFont)
 	}
 
 	FString SanitizedFontName;
-	if (!UE::Text3D::Utilities::GetSanitizeFontName(InFont, SanitizedFontName))
+	if (!UE::Text3D::Utilities::Font::GetSanitizeFontName(InFont, SanitizedFontName))
 	{
 		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve sanitized font name %s"), *InFont->GetName());
 		return false;
 	}
 
 	EText3DFontStyleFlags FontStyleFlags;
-	if (!UE::Text3D::Utilities::GetFontStyle(InFont, FontStyleFlags))
+	if (!UE::Text3D::Utilities::Font::GetFontStyle(InFont, FontStyleFlags))
 	{
 		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve font style for %s"), *InFont->GetName());
 		return false;
 	}
 
 	TArray<UFontFace*> FontFaces;
-	if (!UE::Text3D::Utilities::GetFontFaces(InFont, FontFaces))
+	if (!UE::Text3D::Utilities::Font::GetFontFaces(InFont, FontFaces))
 	{
 		UE_LOG(LogText3DEditor, Warning, TEXT("Could not retrieve font faces for %s"), *InFont->GetName());
 		return false;

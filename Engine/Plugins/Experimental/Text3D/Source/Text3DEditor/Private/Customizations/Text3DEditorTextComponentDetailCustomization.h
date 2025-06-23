@@ -2,11 +2,16 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "IDetailCustomization.h"
 #include "Templates/SharedPointerFwd.h"
+#include "UObject/WeakObjectPtr.h"
 
+class FReply;
 class IPropertyHandle;
 class IPropertyUtilities;
+class UFunction;
+class UObject;
 
 namespace UE::Text3DEditor::Customization
 {
@@ -22,5 +27,18 @@ namespace UE::Text3DEditor::Customization
 		//~ Begin IDetailCustomization
 		virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 		//~ End IDetailCustomization
+
+	protected:
+		struct FObjectFunction
+		{
+			TWeakObjectPtr<UObject> Owner;
+			TWeakObjectPtr<UFunction> Function;
+		};
+
+		/** Execute ufunction with that name on selected objects */
+		FReply OnFunctionButtonClicked(FName InFunctionName);
+
+		/** Function name to object ufunction mapping */
+		TMap<FName, TArray<FObjectFunction>> NamedObjectFunctions;
 	};
 }
