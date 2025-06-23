@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,6 +20,7 @@ public:
 	SLATE_BEGIN_ARGS(STemplateStringEditableTextBox)
 		: _Style(nullptr)
 		, _AllowMultiLine(false)
+		, _IsReadOnly(false)
 	{}
 		/** The styling of the textbox. */
 		SLATE_STYLE_ARGUMENT(FEditableTextBoxStyle, Style)
@@ -38,6 +39,9 @@ public:
 
 		/** Whether to allow multi-line text. */
 		SLATE_ATTRIBUTE(bool, AllowMultiLine)
+
+		/** Sets whether this text box can actually be modified interactively by the user */
+		SLATE_ATTRIBUTE(bool, IsReadOnly)
 
 		/** Allows custom validation. */
 		SLATE_EVENT(FOnVerifyTextChanged, OnValidateTokenizedText)
