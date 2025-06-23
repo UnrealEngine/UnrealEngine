@@ -134,7 +134,7 @@ void UScriptableToolsEditorMode::Tick(FEditorViewportClient* ViewportClient, flo
 {
 	Super::Tick(ViewportClient, DeltaTime);
 
-	if (Toolkit.IsValid())
+	if (Toolkit.IsValid() && FApp::HasFocus())
 	{
 		FScriptableToolsEditorModeToolkit* ModeToolkit = (FScriptableToolsEditorModeToolkit*)Toolkit.Get();
 		ModeToolkit->EnableShowRealtimeWarning(ViewportClient->IsRealtime() == false);

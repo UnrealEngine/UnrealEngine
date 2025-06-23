@@ -272,7 +272,7 @@ void UModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportClient, float
 {
 	Super::Tick(ViewportClient, DeltaTime);
 
-	if (Toolkit.IsValid())
+	if (Toolkit.IsValid() && FApp::HasFocus())
 	{
 		FModelingToolsEditorModeToolkit* ModelingToolkit = (FModelingToolsEditorModeToolkit*)Toolkit.Get();
 		ModelingToolkit->ShowRealtimeAndModeWarnings(ViewportClient->IsRealtime() == false);
