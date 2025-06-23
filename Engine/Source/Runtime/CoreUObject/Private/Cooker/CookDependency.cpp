@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Cooker/ConsoleVariableData.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -118,10 +119,15 @@ FCookDependency FCookDependency::Package(FName PackageName)
 	return Result;
 }
 
-FCookDependency FCookDependency::ConsoleVariable(FStringView VariableName)
+FCookDependency FCookDependency::ConsoleVariable(const FStringView& VariableName)
+{
+	return FCookDependency::ConsoleVariable(VariableName, nullptr, false);
+}
+
+FCookDependency FCookDependency::ConsoleVariable(const FStringView& VariableName, const ITargetPlatform* TargetPlatform, bool bFallbackToNonPlatform)
 {
 	FCookDependency Result(ECookDependency::ConsoleVariable);
-	Result.StringData = VariableName;
+	Result.ConsoleVariableData = MakeUnique<FConsoleVariableData>(VariableName, TargetPlatform, bFallbackToNonPlatform);
 	return Result;
 }
 
@@ -272,9 +278,11 @@ FCookDependency& FCookDependency::operator=(const FCookDependency& Other)
 	case ECookDependency::None:
 		break;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		StringData = Other.StringData;
+		break;
+	case ECookDependency::ConsoleVariable:
+		ConsoleVariableData.Reset(new FConsoleVariableData(*Other.ConsoleVariableData));
 		break;
 	case ECookDependency::Function:
 		FunctionData = Other.FunctionData;
@@ -317,9 +325,11 @@ FCookDependency& FCookDependency::operator=(FCookDependency&& Other)
 	case ECookDependency::None:
 		break;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		StringData = MoveTemp(Other.StringData);
+		break;
+	case ECookDependency::ConsoleVariable:
+		ConsoleVariableData = MoveTemp(Other.ConsoleVariableData);
 		break;
 	case ECookDependency::Function:
 		FunctionData = MoveTemp(Other.FunctionData);
@@ -356,9 +366,10 @@ FString FCookDependency::GetDebugIdentifier() const
 	case ECookDependency::None:
 		return FString();
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		return StringData;
+	case ECookDependency::ConsoleVariable:
+		return ConsoleVariableData.IsValid() ? FString(ConsoleVariableData->GetConsoleVariableName()) : FString();
 	case ECookDependency::Function:
 		return FunctionData.Name.ToString();
 	case ECookDependency::TransitiveBuild:
@@ -499,21 +510,29 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 		return;
 	case ECookDependency::ConsoleVariable:
 	{
-		IConsoleVariable* VariableInstance = IConsoleManager::Get().FindConsoleVariable(*StringData, false /* bTrackFrequentCalls */);
-		if (VariableInstance == nullptr)
+		if (!ConsoleVariableData.IsValid())
 		{
+			return;
+		}
+
+		FString Value;
+		bool bVariableFound = ConsoleVariableData->TryResolveValue(Value);
+
+		if (!bVariableFound)
+		{
+			FStringView ConsoleVariableName = ConsoleVariableData->GetConsoleVariableName();
 			Context.LogError(FString::Printf(
-				TEXT("FCookDependency::ConsoleVariable('%s') failed to UpdateHash: could not find console variable."),
-				*StringData));
+				TEXT("FCookDependency::ConsoleVariable('%.*s') failed to UpdateHash: could not find console variable."),
+				ConsoleVariableName.Len(), ConsoleVariableName.GetData()));
+
 			if (OutCurrentValue)
 			{
 				*OutCurrentValue = FBlake3Hash();
 			}
 			return;
 		}
-		FString VariableAsString = VariableInstance->GetString();
 
-		FBlake3Hash Hash = ConvertToHash(FUtf8String(VariableAsString));
+		FBlake3Hash Hash = ConvertToHash(FUtf8String(Value));
 		if (OutCurrentValue)
 		{
 			*OutCurrentValue = Hash;
@@ -649,9 +668,12 @@ void FCookDependency::Construct()
 	case ECookDependency::None:
 		break;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		new(&StringData) FString();
+		break;
+	case ECookDependency::ConsoleVariable:
+		// Set the union's bytes equal to a TUniquePtr with a null internal pointer
+		new(&ConsoleVariableData) TUniquePtr<FConsoleVariableData>(nullptr);
 		break;
 	case ECookDependency::Function:
 		new(&FunctionData) FFunctionData();
@@ -689,9 +711,11 @@ void FCookDependency::Destruct()
 	case ECookDependency::None:
 		break;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		StringData.~FString();
+		break;
+	case ECookDependency::ConsoleVariable:
+		ConsoleVariableData.~TUniquePtr<FConsoleVariableData>();
 		break;
 	case ECookDependency::Function:
 		FunctionData.~FFunctionData();
@@ -731,10 +755,20 @@ void FCookDependency::Save(FCbWriter& Writer) const
 	case ECookDependency::None:
 		break;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		Writer << StringData;
 		break;
+	case ECookDependency::ConsoleVariable:
+	{
+		bool bIsValid = ConsoleVariableData.IsValid();
+		Writer << bIsValid;
+
+		if (bIsValid)
+		{
+			Writer << *ConsoleVariableData;
+		}
+		break;
+	}
 	case ECookDependency::Function:
 		Writer << FunctionData.Name;
 		Writer.BeginArray();
@@ -859,12 +893,25 @@ bool FCookDependency::Load(FCbFieldView Value)
 
 	case ECookDependency::ConsoleVariable:
 	{
-		FString LocalConsoleVariableName;
-		if (!LoadFromCompactBinary(Field++, LocalConsoleVariableName))
+		bool bIsValid = false;
+		if (!LoadFromCompactBinary(Field++, bIsValid))
 		{
 			return false;
 		}
-		*this = FCookDependency::ConsoleVariable(LocalConsoleVariableName);
+
+		if (!bIsValid)
+		{
+			return false;
+		}
+
+		TUniquePtr<FConsoleVariableData> LocalConsoleVariableData = MakeUnique<FConsoleVariableData>();
+		if (!LoadFromCompactBinary(Field++, *LocalConsoleVariableData))
+		{
+			return false;
+		}
+
+		*this = FCookDependency(ECookDependency::ConsoleVariable);
+		ConsoleVariableData = MoveTemp(LocalConsoleVariableData);
 	}
 	break;
 
@@ -971,6 +1018,16 @@ bool FCookDependency::ARFilterLessThan(const FARFilter& A, const FARFilter& B)
 }
 
 bool FCookDependency::ARFilterEqual(const FARFilter& A, const FARFilter& B)
+{
+	return A == B;
+}
+
+bool FCookDependency::ConsoleVariableDataLessThan(const FConsoleVariableData& A, const FConsoleVariableData& B)
+{
+	return A < B;
+}
+
+bool FCookDependency::ConsoleVariableDataEqual(const FConsoleVariableData& A, const FConsoleVariableData& B)
 {
 	return A == B;
 }

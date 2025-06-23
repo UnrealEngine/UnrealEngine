@@ -8,6 +8,6 @@ namespace UE::Cook
 {
 
 // Change CookIncrementalVersion to a new guid when all packages in an incremental cook need to be invalidated
-FGuid CookIncrementalVersion(0x8EB02510, 0xA8414F57, 0x9D68A4A8, 0x2F8BC58E);
+FGuid CookIncrementalVersion(0x93DE0E19, 0x721143D5, 0x9487FF18, 0xEF03D6B1);
 
 }

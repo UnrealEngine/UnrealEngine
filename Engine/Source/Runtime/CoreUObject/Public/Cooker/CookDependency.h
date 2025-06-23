@@ -18,6 +18,7 @@ class FCbWriter;
 class UObject;
 namespace UE::ConfigAccessTracking { enum class ELoadType : uint8; }
 namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
+namespace UE::Cook { class FConsoleVariableData; }
 struct FARFilter;
 #endif
 
@@ -230,7 +231,8 @@ public:
 	 * Create a dependency on the value of a cvar. The cvar will be read and its value (as a string) will be hashed into the oplog data
 	 * If the cvar value is changed, the packages that depend on it will be invalidated
 	 */
-	COREUOBJECT_API static FCookDependency ConsoleVariable(FStringView VariableName);
+	COREUOBJECT_API static FCookDependency ConsoleVariable(const FStringView& VariableName);
+	COREUOBJECT_API static FCookDependency ConsoleVariable(const FStringView& VariableName, const ITargetPlatform* TargetPlatform, bool bFallbackToNonPlatform);
 
 	/** Create a dependency on the value of a config variable. */
 	COREUOBJECT_API static FCookDependency Config(UE::ConfigAccessTracking::FConfigAccessData AccessData);
@@ -349,6 +351,9 @@ private:
 	static COREUOBJECT_API bool ARFilterLessThan(const FARFilter& A, const FARFilter& B);
 	static COREUOBJECT_API bool ARFilterEqual(const FARFilter& A, const FARFilter& B);
 
+	COREUOBJECT_API static bool ConsoleVariableDataLessThan(const FConsoleVariableData& A, const FConsoleVariableData& B);
+	COREUOBJECT_API static bool ConsoleVariableDataEqual(const FConsoleVariableData& A, const FConsoleVariableData& B);
+
 	/** Public hidden friend for operator<< into an FCbWriter. */
 	friend FCbWriter& operator<<(FCbWriter& Writer, const FCookDependency& CookDependency)
 	{
@@ -382,6 +387,7 @@ private:
 		const UObject* ObjectPtr;
 		TUniquePtr<UE::ConfigAccessTracking::FConfigAccessData> ConfigAccessData;
 		TUniquePtr<FARFilter> ARFilter;
+		TUniquePtr<FConsoleVariableData> ConsoleVariableData;
 	};
 
 	/** 
@@ -563,9 +569,24 @@ inline bool FCookDependency::operator<(const FCookDependency& Other) const
 	case ECookDependency::None:
 		return false;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		return StringData.Compare(Other.StringData, ESearchCase::IgnoreCase) < 0;
+
+	case ECookDependency::ConsoleVariable:
+	{
+		if (ConsoleVariableData.IsValid() != Other.ConsoleVariableData.IsValid())
+		{
+			return !ConsoleVariableData.IsValid();
+		}
+
+		if (ConsoleVariableData.IsValid())
+		{
+			return ConsoleVariableDataLessThan(*ConsoleVariableData, *Other.ConsoleVariableData);
+		}
+
+		return false; // Both pointers are invalid
+	}
+
 	case ECookDependency::Function:
 	{
 		int32 Compare = FunctionData.Name.Compare(Other.FunctionData.Name);
@@ -639,9 +660,24 @@ inline bool FCookDependency::operator==(const FCookDependency& Other) const
 	case ECookDependency::None:
 		return true;
 	case ECookDependency::File:
-	case ECookDependency::ConsoleVariable:
 	case ECookDependency::NativeClass:
 		return StringData.Compare(Other.StringData, ESearchCase::IgnoreCase) == 0;
+
+	case ECookDependency::ConsoleVariable:
+	{
+		if (ConsoleVariableData.IsValid() != Other.ConsoleVariableData.IsValid())
+		{
+			return false;
+		}
+
+		if (!ConsoleVariableData.IsValid())
+		{
+			return true;
+		}
+
+		return ConsoleVariableDataEqual(*ConsoleVariableData, *Other.ConsoleVariableData);
+	}
+
 	case ECookDependency::Function:
 	{
 		if (FunctionData.Name.Compare(Other.FunctionData.Name) != 0)
