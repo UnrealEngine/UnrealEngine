@@ -120,7 +120,7 @@ private:
 	 * 
 	 * If false, lws_service will use a ServiceTimoutMs timeout, allowing lws to block and handle wake / sleep on activity internally itself.
 	 */
-#if UE_WEBSOCETS_PLATFORM_SUPPORT_EVENT_LOOP
+#if UE_WEBSOCKETS_PLATFORM_SUPPORT_EVENT_LOOP
 	bool bPollService = false;
 #else
 	bool bPollService = true;
