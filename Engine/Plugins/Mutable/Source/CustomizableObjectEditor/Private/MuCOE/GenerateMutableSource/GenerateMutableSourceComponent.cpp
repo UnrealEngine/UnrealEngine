@@ -236,7 +236,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			return nullptr;
 		}
 
-		if (!TypedComponentPassthroughMesh->SkeletalMesh.IsValid())
+		if (TypedComponentPassthroughMesh->SkeletalMesh.IsNull())
 		{
 			FString Msg = FString::Printf(TEXT("No mesh set for component node."));
 			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
