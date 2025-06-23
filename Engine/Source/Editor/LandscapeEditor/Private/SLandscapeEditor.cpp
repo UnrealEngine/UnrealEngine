@@ -655,11 +655,11 @@ FText SLandscapeEditor::GetErrorText() const
 		{
 			if (LandscapeEdMode->NewLandscapePreviewMode != ENewLandscapePreviewMode::None)
 			{
-				return LOCTEXT("IsFLError_create", "Can't create landscape with a feature level less than SM4!");
+				return LOCTEXT("IsFLError_create", "Can't create landscape with a feature level less than SM5!");
 			}
 			else
 			{
-				return LOCTEXT("IsFLError_edit", "Can't edit landscape with a feature level less than SM4!");
+				return LOCTEXT("IsFLError_edit", "Can't edit landscape with a feature level less than SM5!");
 			}
 		}
 		case ELandscapeEditingState::NoLandscape:

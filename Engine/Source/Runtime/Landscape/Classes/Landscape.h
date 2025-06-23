@@ -772,8 +772,6 @@ private:
 	FWaitingForResourcesNotificationHelper WaitingForTexturesNotificationHelper;
 	FWaitingForResourcesNotificationHelper WaitingForEditLayerResourcesNotificationHelper;
 
-	TSharedPtr<FLandscapeNotification> InvalidShadingModelNotification;
-
 	// Represent all the resolved paint layer, from all layers blended together (size of the landscape x material layer count)
 	class FLandscapeTexture2DArrayResource* CombinedLayersWeightmapAllMaterialLayersResource;
 	
@@ -788,6 +786,7 @@ private:
 
 	uint32 LastFlushedLayerUpdateFrame = 0;
 	uint32 LastPrepareTextureResourcesCalled = 0;
+	bool bHasWarnedAboutInvalidShadingModel = false;
 
 	// Counter to detect re-entrance
 	uint32 InLayerUpdateCount = 0;

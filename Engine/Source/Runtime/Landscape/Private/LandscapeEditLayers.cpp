@@ -11676,7 +11676,6 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		{
 			WaitingForTexturesNotificationHelper.Reset();
 			WaitingForEditLayerResourcesNotificationHelper.Reset();
-			InvalidShadingModelNotification.Reset();
 		}
 
 		// If nothing to do, let's do some garbage collecting on async readback tasks so that we slowly get rid of staging textures 
@@ -11786,27 +11785,6 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		}
 	}
 
-	// The Edit layers shaders only work on SM5 : cancel any update that might happen when SM5+ shading model is not active :
-	if (World->GetFeatureLevel() < ERHIFeatureLevel::SM5)
-	{
-		if (LandscapeNotificationManager)
-		{
-			if (!InvalidShadingModelNotification.IsValid())
-			{
-				InvalidShadingModelNotification = MakeShared<FLandscapeNotification>(this, ELandscapeNotificationType::ShadingModelInvalid);
-				static const FText NotificationText(LOCTEXT("InvalidShadingModel", "Cannot update landscape with a feature level less than SM5"));
-				InvalidShadingModelNotification->NotificationText = NotificationText;
-			}
-			LandscapeNotificationManager->RegisterNotification(InvalidShadingModelNotification);
-			bHideNotifications = false;
-		}
-		return;
-	}
-	else
-	{
-		InvalidShadingModelNotification.Reset();
-	}
-
 	bResourcesReady &= PrepareLayersTextureResources(bInWaitForStreaming);
 	if (!bResourcesReady && LandscapeNotificationManager)
 	{
@@ -11859,6 +11837,25 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		ResolveLayersHeightmapTexture(MapHelper, MapHelper.Heightmaps, bDoIntermediateRender, ComponentReadbackResults);
 		ResolveLayersWeightmapTexture(MapHelper, MapHelper.Weightmaps, bDoIntermediateRender, ComponentReadbackResults);
 		LayerContentUpdateModes |= UpdateAfterReadbackResolves(ComponentReadbackResults);
+	}
+
+	// The Edit layers shaders only work on SM5+ : log warning that any landscape updates will not happen when SM5+ shading model is not active :
+	if (World->GetFeatureLevel() >= ERHIFeatureLevel::SM5)
+	{
+		bHasWarnedAboutInvalidShadingModel = false;
+	}
+	else
+	{
+		// Log once when an update is requested, then early out so no updates are processed until a valid feature level is re-enabled
+		if (LayerContentUpdateModes != ELandscapeLayerUpdateMode::Update_None)
+		{
+			if (!bHasWarnedAboutInvalidShadingModel)
+			{
+				UE_LOG(LogLandscape, Warning, TEXT("Cannot update landscape with a feature level less than SM5"));
+				bHasWarnedAboutInvalidShadingModel = true;
+			}
+		}
+		return;
 	}
 
 	if (LayerContentUpdateModes == 0 && !bForceRender)
