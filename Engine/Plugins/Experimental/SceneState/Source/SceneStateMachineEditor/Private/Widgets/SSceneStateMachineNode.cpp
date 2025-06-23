@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSceneStateMachineNode.h"
+#include "IDocumentation.h"
 #include "SGraphPin.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SToolTip.h"
 
 namespace UE::SceneState::Editor
 {
@@ -24,6 +26,16 @@ void SStateMachineNode::AddPinWidgetToSlot(const TSharedRef<SGraphPin>& InPinWid
 
 void SStateMachineNode::UpdateGraphNode()
 {
+	if (!SWidget::GetToolTip().IsValid())
+	{
+		TSharedRef<SToolTip> DefaultToolTip = IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SGraphNode::GetNodeTooltip)
+			, /*OverrideContent*/nullptr
+			, GraphNode->GetDocumentationLink()
+			, GraphNode->GetDocumentationExcerptName());
+
+		SetToolTip(DefaultToolTip);
+	}
+
 	InputPins.Empty();
 	OutputPins.Empty();
 

@@ -41,7 +41,8 @@ void SStateMachineTaskNode::Construct(const FArguments& InArgs, USceneStateMachi
 
 	NodeTitle = SNew(SNodeTitle, GraphNode)
 		.StyleSet(&Style)
-		.Style(TEXT("Graph.TaskNode.Title"));
+		.Style(TEXT("Graph.TaskNode.Title"))
+		.ExtraLineStyle(TEXT("Graph.Node.NodeTitleExtraLines"));
 
 	InNode->OnPostEditTask().AddSP(NodeTitle.ToSharedRef(), &SNodeTitle::MarkDirty);
 

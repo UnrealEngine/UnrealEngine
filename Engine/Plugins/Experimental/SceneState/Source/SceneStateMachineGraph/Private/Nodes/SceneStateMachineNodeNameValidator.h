@@ -14,7 +14,7 @@ namespace UE::SceneState::Graph
 class FStateMachineNodeNameValidator : public INameValidatorInterface
 {
 public:
-	explicit FStateMachineNodeNameValidator(const USceneStateMachineNode* InNode);
+	explicit FStateMachineNodeNameValidator(const USceneStateMachineNode* InNodeToValidate);
 
 private:
 	//~ Begin INameValidatorInterface

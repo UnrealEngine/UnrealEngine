@@ -66,6 +66,10 @@ void FStateMachineEditorStyle::RegisterGraphStyles()
 		.SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f));
 
 	Set("Graph.TaskNode.Title", GraphTaskNodeTitle);
+
+	Set("Graph.Node.NodeTitleExtraLines", FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Graph.Node.NodeTitleExtraLines"))
+		.SetFontSize(FCoreStyle::SmallTextSize));
+
 	Set("Graph.TaskNode.TitleInlineEditableText", FInlineEditableTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("Graph.StateNode.NodeTitleInlineEditableText"))
 		.SetTextStyle(GraphTaskNodeTitle));
 }

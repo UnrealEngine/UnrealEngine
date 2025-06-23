@@ -53,11 +53,13 @@ public:
 
 	//~ Begin UEdGraphNode
 	virtual void AllocateDefaultPins() override;
+	virtual void OnRenameNode(const FString& InNodeName);
 	virtual FText GetNodeTitle(ENodeTitleType::Type InTitleType) const override;
 	virtual FText GetTooltipText() const override;
 	virtual bool CanDuplicateNode() const override;
 	virtual void PostPasteNode() override;
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
+	virtual TSharedPtr<INameValidatorInterface> MakeNameValidator() const override;
 	//~ End UEdGraphNode
 
 	//~ Begin UObject
@@ -108,5 +110,5 @@ private:
 
 	mutable TMulticastDelegate<void()> OnPostEditTaskDelegate;
 
-	mutable FText CachedNodeTitle;
+	mutable FText CachedTaskDisplayName;
 };

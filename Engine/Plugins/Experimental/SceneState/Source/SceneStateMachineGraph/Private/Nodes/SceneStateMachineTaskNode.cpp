@@ -15,10 +15,9 @@
 
 USceneStateMachineTaskNode::USceneStateMachineTaskNode()
 {
-	NodeName = TEXT("Task");
+	NodeName = NAME_None;
 	NodeType = UE::SceneState::Graph::EStateMachineNodeType::Task;
-
-	bCanRenameNode = false;
+	bCanRenameNode = true;
 
 	UE::SceneState::OnStructIdChanged.AddUObject(this, &USceneStateMachineTaskNode::OnStructIdChanged);
 }
@@ -92,31 +91,43 @@ void USceneStateMachineTaskNode::AllocateDefaultPins()
 	HidePins(MakeArrayView(&USceneStateMachineGraphSchema::PN_In, 1));
 }
 
+void USceneStateMachineTaskNode::OnRenameNode(const FString& InNodeName)
+{
+	Super::OnRenameNode(InNodeName);
+	CachedTaskDisplayName = FText::GetEmpty();
+	OnPostEditTaskDelegate.Broadcast();
+}
+
 FText USceneStateMachineTaskNode::GetNodeTitle(ENodeTitleType::Type InTitleType) const
 {
-	if (CachedNodeTitle.IsEmpty())
+	if (CachedTaskDisplayName.IsEmpty())
 	{
 		if (Task.IsValid())
 		{
 			const FSceneStateTaskDesc& TaskDesc = FSceneStateTaskDescRegistry::Get().GetTaskDesc(Task.GetScriptStruct());
-
-			const FSceneStateTaskDescContext Context = MakeContext();
-
-			FText Tooltip = TaskDesc.GetTooltip(Context);
-			if (!Tooltip.IsEmpty())
-			{
-				Tooltip = FText::Format(INVTEXT("\n{0}"), Tooltip);
-			}
-
-			CachedNodeTitle = FText::Format(LOCTEXT("NodeTitle", "{0}{1}"), TaskDesc.GetDisplayName(Context), Tooltip);
+			CachedTaskDisplayName = TaskDesc.GetDisplayName(MakeContext());
 		}
 		else
 		{
-			CachedNodeTitle = LOCTEXT("NodeTitle_InvalidTaskClass", "Invalid Task Class");
+			CachedTaskDisplayName = LOCTEXT("NodeTitle_InvalidTaskClass", "Invalid Task Class");
 		}
 	}
 
-	return CachedNodeTitle;
+	if (NodeName.IsNone())
+	{
+		return CachedTaskDisplayName;
+	}
+
+	const FText NodeNameText = FText::FromName(NodeName);
+
+	if (InTitleType == ENodeTitleType::FullTitle && !NodeNameText.EqualTo(CachedTaskDisplayName))
+	{
+		return FText::FormatNamed(LOCTEXT("NodeTitle_Full", "{NodeName}\n{TaskDisplayName}")
+			, TEXT("NodeName"), NodeNameText
+			, TEXT("TaskDisplayName"), CachedTaskDisplayName);
+	}
+
+	return NodeNameText;
 }
 
 FText USceneStateMachineTaskNode::GetTooltipText() const
@@ -142,6 +153,11 @@ UObject* USceneStateMachineTaskNode::GetJumpTargetForDoubleClick() const
 	return TaskDesc.GetJumpTarget(MakeContext());
 }
 
+TSharedPtr<INameValidatorInterface> USceneStateMachineTaskNode::MakeNameValidator() const
+{
+	return MakeShared<FDummyNameValidator>(EValidatorResult::Ok);
+}
+
 void USceneStateMachineTaskNode::PostLoad()
 {
 	Super::PostLoad();
@@ -160,7 +176,7 @@ void USceneStateMachineTaskNode::PostEditChangeProperty(FPropertyChangedEvent& I
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
-	CachedNodeTitle = FText::GetEmpty();
+	CachedTaskDisplayName = FText::GetEmpty();
 
 	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(USceneStateMachineTaskNode, Task))
 	{
