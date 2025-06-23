@@ -12,6 +12,7 @@ Buffer<uint4> RectUVBuffer;
 float DownsampleFactor;
 float2 InvViewSize;
 float2 InvTextureSize;
+float DepthIncrement;
 
 bool2 VertMax(uint VertexId)
 {
@@ -40,7 +41,9 @@ void RasterizeToRectsVS(
 	#endif
 	float2 VertexUV = select(VertMax(VertexId), RectUV.zw, RectUV.xy);
 
-	OutPosition = float4(float2(VertexCoord) * InvViewSize * float2(2.0f, -2.0f) + float2(-1.0, 1.0f), 0.0f, 1.0f);
+	float Z = InstanceId * DepthIncrement;
+
+	OutPosition = float4(float2(VertexCoord) * InvViewSize * float2(2.0f, -2.0f) + float2(-1.0, 1.0f), Z, 1.0f);
 	OutUV = VertexUV;
 	OutRectUV.x = VertMax(VertexId).x ? 1.0f : 0.0f;
 	OutRectUV.y = VertMax(VertexId).y ? 1.0f : 0.0f;
