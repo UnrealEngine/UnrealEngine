@@ -23,10 +23,8 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	check(StartLoopTime >= 0);
 	check(InOutWaveInfo.NumChannels > 0);
 
-	const int64 StartSampleOffset = InOutWaveInfo.StartFrameOffset;
-
 	int64 StartSample = FMath::RoundToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
-	StartSample = FMath::Max(0, StartSample - StartSampleOffset);
+	StartSample = FMath::Max(0, StartSample);
 
 	if (StartSample > InputAudio.Num())
 	{
@@ -38,7 +36,7 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	if (EndLoopTime > 0.f)
 	{
 		const int64 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
-		EndSample = FMath::Max(StartSample + 1, EndFrame - 1 - StartSampleOffset);
+		EndSample = FMath::Max(StartSample + 1, EndFrame - 1);
 
 		// EndLoopTime can be beyond the length of the file if there is a Trim
 		if (EndSample > InputAudio.Num() - 1)
@@ -114,17 +112,18 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 					check(SampleRate > 0.f);
 					check(EndLoopTime > 0.0);
 
-					const int64 StartLoopFramePos = StartLoopTime * SampleRate;
-					const int64 EndLoopFramePos = EndLoopTime * SampleRate;
+					const int64 StartLoopFramePos = (StartLoopTime * SampleRate);
+					const int64 EndLoopFramePos = (EndLoopTime * SampleRate);
 
 					if (CuePoint.FramePosition != StartLoopFramePos)
 					{
-						StartLoopTime = static_cast<float>(CuePoint.FramePosition) / SampleRate;
+						StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint.FramePosition - StartFrameOffset)) / SampleRate;
+						check(StartLoopTime >= 0);
 					}
 
 					if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
 					{
-						EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
+						EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength - StartFrameOffset) / SampleRate;
 					}
 				}
 

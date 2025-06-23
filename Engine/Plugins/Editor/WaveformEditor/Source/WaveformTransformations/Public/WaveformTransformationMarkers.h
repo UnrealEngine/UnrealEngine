@@ -102,7 +102,6 @@ public:
 
 	UE_API void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
 	UE_API void OverwriteTransformation() override;
-	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::Low; }
 
 	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification) const;
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;

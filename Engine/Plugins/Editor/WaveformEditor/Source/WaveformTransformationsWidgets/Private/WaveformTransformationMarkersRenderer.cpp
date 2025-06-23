@@ -852,8 +852,10 @@ void FWaveformTransformationMarkerRenderer::PreviewSelectedLoop()
 			check(CuePoint.FrameLength > 0);
 
 			// Set Loop preview handles
-			const float StartLoopPosInSeconds = static_cast<float>(CuePoint.FramePosition) / TransformationWaveInfo.SampleRate;
-			const float EndLoopPosInSeconds = static_cast<float>(LoopEndFramePosition) / TransformationWaveInfo.SampleRate;
+			const float StartLoopPosInSeconds = static_cast<float>(FMath::Max(0, CuePoint.FramePosition - StartFrameOffset)) / TransformationWaveInfo.SampleRate;
+			const float EndLoopPosInSeconds = static_cast<float>(LoopEndFramePosition - StartFrameOffset) / TransformationWaveInfo.SampleRate;
+
+			check(StartLoopPosInSeconds >= 0);
 
 			SetIsPreviewingLoopRegion(static_cast<double>(StartLoopPosInSeconds), static_cast<double>(EndLoopPosInSeconds), true);
 		}

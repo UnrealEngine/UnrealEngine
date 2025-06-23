@@ -49,6 +49,7 @@ class UWaveformTransformationNormalize : public UWaveformTransformationBase
 	
 public:
 	UE_API virtual Audio::FTransformationPtr CreateTransformation() const override;
+	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::Low; }
 };
 
 #undef UE_API

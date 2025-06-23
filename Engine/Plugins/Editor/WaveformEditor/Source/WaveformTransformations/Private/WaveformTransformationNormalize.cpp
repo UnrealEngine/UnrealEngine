@@ -140,6 +140,7 @@ FWaveTransformationNormalize::FWaveTransformationNormalize(float InTarget, float
 
 	const float TargetOffset = Target - PeakDecibelValue;
 	const float MakeupGain = FMath::Clamp(TargetOffset, -MaxGain, MaxGain);
+	InOutWaveInfo.StartFrameOffset = 0;
 
 	if (MakeupGain != 0.f)
 	{
