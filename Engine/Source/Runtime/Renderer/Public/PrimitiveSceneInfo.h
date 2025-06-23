@@ -643,6 +643,7 @@ public:
 
 #if RHI_RAYTRACING
 	bool bIsRelevantToPathTracing : 1;
+	bool bIsCachedRayTracingInstanceValid : 1;
 	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
 	bool bCachedRayTracingInstanceMaskAndFlagsDirty : 1;
 	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
@@ -689,9 +690,20 @@ public:
 		return RayTracingLODData[Index];
 	}
 
-	const FRayTracingGeometryInstance& GetCachedRayTracingInstance() const
+	UE_DEPRECATED(5.7, "Cached Ray Tracing Instances are stored directly in FRayTracingScene. Use GetBaseRayTracingInstanceIndex()/GetDecalRayTracingInstanceIndex() instead.")
+	const FRayTracingGeometryInstance GetCachedRayTracingInstance() const
 	{
-		return CachedRayTracingInstance;
+		return {};
+	}
+
+	const uint32 GetMainRayTracingInstanceIndex() const
+	{
+		return RayTracingInstanceIndexMain;
+	}
+
+	const uint32 GetDecalRayTracingInstanceIndex() const
+	{
+		return RayTracingInstanceIndexDecal;
 	}
 
 	void SetRayTracingLODData(TArray<FRayTracingLODData> LODData)
@@ -707,15 +719,16 @@ public:
 private:
 
 	// Allocate the RayTracing SBT ranges for all the setup LODs
-	void AllocateRayTracingSBT();
+	void AllocateRayTracingSBT(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
 
-	void CacheRayTracingShaderBindingData();
+	void CacheRayTracingShaderBindingData(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
+	void CacheRayTracingInstance(FRayTracingGeometryInstance Instance);
 
 	// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
 	TArray<FRayTracingLODData, TInlineAllocator<1>> RayTracingLODData;
 
-	// TODO: this should be placed in FRayTracingScene and we have a pointer/handle here. It's here for now for PoC
-	FRayTracingGeometryInstance CachedRayTracingInstance;
+	uint32 RayTracingInstanceIndexMain = UINT32_MAX;
+	uint32 RayTracingInstanceIndexDecal = UINT32_MAX;
 #endif // RHI_RAYTRACING
 
 private:
@@ -777,8 +790,7 @@ private:
 	/** Removes cached ray tracing representations for all meshes. */
 	void RemoveCachedRayTracingPrimitives();
 
-	/** Updates cached ray tracing instances. Utility closely mirrors CacheRayTracingPrimitives(..) */
-	static void UpdateCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, const ERayTracingPrimitiveFlags Flags);
+	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance);
 #endif
 
 public:

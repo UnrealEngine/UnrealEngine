@@ -177,25 +177,6 @@ static FAutoConsoleVariableSink CVarRefreshRayTracingInstancesSink(FConsoleComma
 
 namespace RayTracing
 {
-	static void AddRayTracingInstanceFlagOverrides(ERayTracingInstanceFlags& InOutFlags, bool bUsesLightingChannels)
-	{
-		if (bUsesLightingChannels)
-		{
-			// AHS is needed for lighting channels since the Raytracing API's work off an "inclusion" mask that's not compatible with lighting channels
-			InOutFlags &= ~ERayTracingInstanceFlags::ForceOpaque;
-		}
-
-		if (GRayTracingDebugForceOpaque)
-		{
-			InOutFlags |= ERayTracingInstanceFlags::ForceOpaque;
-		}
-
-		if (GRayTracingDebugDisableTriangleCull)
-		{
-			InOutFlags |= ERayTracingInstanceFlags::TriangleCullDisable;
-		}
-	}
-
 	// Configure ray tracing scene options based on currently enabled features and their needs
 	FSceneOptions::FSceneOptions(
 		const FScene& Scene,
@@ -234,10 +215,18 @@ namespace RayTracing
 		bLightingChannelsUsingAHS = MegaLights::IsEnabled(ViewFamily) && MegaLights::IsUsingLightingChannels();
 	}
 
+	struct FRelevantCachedPrimitive
+	{
+		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
+		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
+		int32 SBTAllocationUniqueId = INDEX_NONE;
+		uint32 MainRayTracingInstanceIndex = UINT32_MAX;
+		uint32 DecalRayTracingInstanceIndex = UINT32_MAX;
+	};
+
 	struct FRelevantPrimitive
 	{
 		const FRayTracingGeometry* RayTracingGeometry = nullptr;
-		const FRayTracingGeometryInstance* CachedRayTracingInstance = nullptr;
 		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
 		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
@@ -247,12 +236,6 @@ namespace RayTracing
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 
 		bool bUsesLightingChannels : 1 = false;
-
-		// Offsets relative to FRelevantPrimitiveContext offsets
-		int32 RelativeInstanceOffset = INDEX_NONE;
-		int32 RelativeDecalInstanceOffset = INDEX_NONE;
-		int32 RelativeFarFieldInstanceOffset = INDEX_NONE;
-		int32 ContextIndex = INDEX_NONE;
 
 		uint64 InstancingKey() const
 		{
@@ -269,14 +252,6 @@ namespace RayTracing
 			Key ^= CachedMeshCommandFlags.bAllSegmentsReverseCulling ? 0x1ull << 48 : 0x0;
 			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
 		}
-	};
-
-	struct FRelevantPrimitiveGatherContext
-	{
-		int32 InstanceOffset = -1;
-		int32 DecalInstanceOffset = -1;
-		int32 FarFieldInstanceOffset = -1;
-		int32 VisibleShaderBindingsOffset = -1;
 	};
 
 	struct FDynamicRayTracingPrimitive
@@ -345,9 +320,7 @@ namespace RayTracing
 		TArray<int32> DynamicPrimitivesIndices;
 
 		TArray<FRelevantPrimitive> StaticPrimitives;
-		TArray<FRelevantPrimitive> CachedStaticPrimitives;
-
-		TArray<FRelevantPrimitiveGatherContext> GatherContexts;
+		TArray<FRelevantCachedPrimitive> CachedStaticPrimitives;
 
 		FDynamicRayTracingInstancesContext DynamicRayTracingInstancesContext;
 
@@ -372,9 +345,6 @@ namespace RayTracing
 		// Used coarse mesh streaming handles during the last TLAS build
 		TArray<Nanite::CoarseMeshStreamingHandle> UsedCoarseMeshStreamingHandles; // TODO: Should be a set
 
-		int32 NumCachedStaticInstances = 0;
-		int32 NumCachedStaticDecalInstances = 0;
-		int32 NumCachedStaticFarFieldInstances = 0;
 		int32 NumCachedStaticVisibleShaderBindings = 0; // TODO: Could remove this but it's used to Reserve
 
 		bool bUsesLightingChannels = false;
@@ -415,8 +385,15 @@ namespace RayTracing
 			bAnyViewNeedsRayTracingInstanceDebugData |= IsRayTracingInstanceDebugDataEnabled(*View);
 		}
 
-		Scene.RayTracingScene.SetInstanceExtraDataBufferEnabled(bAnyViewNeedsInstanceExtraDataBuffer);
-		Scene.RayTracingScene.SetInstanceDebugDataEnabled(bAnyViewNeedsRayTracingInstanceDebugData);
+		if (Scene.RayTracingScene.SetInstanceExtraDataBufferEnabled(bAnyViewNeedsInstanceExtraDataBuffer))
+		{
+			bUpdateCachedRayTracingState = true;
+		}
+
+		if (Scene.RayTracingScene.SetInstanceDebugDataEnabled(bAnyViewNeedsRayTracingInstanceDebugData))
+		{
+			bUpdateCachedRayTracingState = true;
+		}
 
 		bool bAnyViewFamilyUsingRayTracingFeedback = false;
 
@@ -425,7 +402,10 @@ namespace RayTracing
 			bAnyViewFamilyUsingRayTracingFeedback |= IsRayTracingFeedbackEnabled(*ViewFamily);
 		}
 
-		Scene.RayTracingScene.SetTracingFeedbackEnabled(bAnyViewFamilyUsingRayTracingFeedback);
+		if (Scene.RayTracingScene.SetTracingFeedbackEnabled(bAnyViewFamilyUsingRayTracingFeedback))
+		{
+			bUpdateCachedRayTracingState = true;
+		}
 
 		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
 			|| bNaniteCoarseMeshStreamingModeChanged
@@ -889,14 +869,13 @@ namespace RayTracing
 						InstanceSceneDataOffset = ViewInstanceSceneDataOffset + Instance.Materials[0].Elements[0].DynamicPrimitiveInstanceSceneDataOffset;
 					}
 
-					const bool bUsesLightingChannels = SceneOptions.bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
-
 					FRayTracingGeometryInstance RayTracingInstance;
 					RayTracingInstance.GeometryRHI = Geometry->GetRHI();
 					checkf(RayTracingInstance.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
 					RayTracingInstance.DefaultUserData = InstanceSceneDataOffset;
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
 					RayTracingInstance.bApplyLocalBoundsTransform = Instance.bApplyLocalBoundsTransform;
+					RayTracingInstance.bUsesLightingChannels = PrimitiveRayTracingData.bUsesLightingChannels;
 					RayTracingInstance.Mask = SceneInfo->DynamicRayTracingInstanceCachedData.Mask;
 					if (SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque)
 					{
@@ -910,7 +889,6 @@ namespace RayTracing
 					{
 						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 					}
-					AddRayTracingInstanceFlagOverrides(RayTracingInstance.Flags, bUsesLightingChannels);
 
 					if (!Instance.GetPrimitiveInstanceIndices().IsEmpty())
 					{
@@ -973,19 +951,19 @@ namespace RayTracing
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 
 						ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-						RayTracingScene.AddInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, true, Geometry->GetGeometryHandle());
+						RayTracingScene.AddTransientInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, true, Geometry->GetGeometryHandle());
 					}
 
 					if (bNeedDecalInstance)
 					{
 						FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 						DecalRayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
-						RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true, Geometry->GetGeometryHandle());
+						RayTracingScene.AddTransientInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true, Geometry->GetGeometryHandle());
 					}
 
 					if (bNeedMainInstance || bNeedDecalInstance)
 					{
-						RayTracingScene.bUsesLightingChannels |= bUsesLightingChannels;
+						RayTracingScene.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
 					}
 
 					if (bParallelMeshBatchSetup)
@@ -1215,20 +1193,13 @@ namespace RayTracing
 
 		struct FRelevantStaticPrimitivesContext
 		{
-			FRelevantStaticPrimitivesContext(int32 InContextIndex) : ContextIndex(InContextIndex) {}
-
 			TChunkedArray<FRelevantPrimitive> StaticPrimitives;
-			TChunkedArray<FRelevantPrimitive> CachedStaticPrimitives;
+			TChunkedArray<FRelevantCachedPrimitive> CachedStaticPrimitives;
 			TChunkedArray<const FPrimitiveSceneInfo*> VisibleNaniteRayTracingPrimitives;
 
-			int32 NumCachedStaticInstances = 0;
-			int32 NumCachedStaticDecalInstances = 0;
-			int32 NumCachedStaticFarFieldInstances = 0;
 			int32 NumCachedStaticVisibleShaderBindings = 0;
 
 			bool bUsesLightingChannels = false;
-
-			int32 ContextIndex = INDEX_NONE;
 		};
 
 		TArray<FRelevantStaticPrimitivesContext> Contexts;
@@ -1236,9 +1207,9 @@ namespace RayTracing
 			TEXT("GatherRayTracingRelevantStaticPrimitives_Parallel"),
 			Contexts,
 			TaskData.StaticPrimitivesIndices.Num(),
-			[](int32 ContextIndex, int32 NumContexts) { return ContextIndex; },
+			/*MinBatchSize*/ 128,
 			[&Scene = TaskData.Scene, &View = TaskData.View, GlobalLODScale, ForcedLODLevel, &StaticPrimitivesIndices = TaskData.StaticPrimitivesIndices,
-			bUsingReferenceBasedResidency, bLightingChannelsUsingAHS = TaskData.SceneOptions.bLightingChannelsUsingAHS, bExcludeDecals](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
+			bUsingReferenceBasedResidency, bExcludeDecals](FRelevantStaticPrimitivesContext& Context, int32 ItemIndex)
 			{
 				const int32 PrimitiveIndex = StaticPrimitivesIndices[ItemIndex];
 
@@ -1276,10 +1247,9 @@ namespace RayTracing
 
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
 				{
-					const FRayTracingGeometryInstance& CachedRayTracingInstance = SceneInfo->GetCachedRayTracingInstance();
 					if (bUsingNaniteRayTracing)
 					{
-						if (CachedRayTracingInstance.GeometryRHI == nullptr)
+						if (!SceneInfo->bIsCachedRayTracingInstanceValid)
 						{
 							// Nanite ray tracing geometry not ready yet, doesn't include primitive in ray tracing scene
 							return;
@@ -1291,10 +1261,10 @@ namespace RayTracing
 						checkf(SceneInfo->IsCachedRayTracingGeometryValid(), TEXT("Cached ray tracing instance is expected to be valid. Was mesh LOD streamed but cached data was not invalidated?"));
 					}
 
-					checkf(CachedRayTracingInstance.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
+					checkf(SceneInfo->bIsCachedRayTracingInstanceValid, TEXT("Cached ray tracing instance must be valid."));
 
 					// For primitives with ERayTracingPrimitiveFlags::CacheInstances flag we only cache the instance/mesh commands of the current LOD
-					// (see FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(...) and CacheRayTracingPrimitive(...))
+					// (see FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(...) and CacheRayTracingMeshCommands(...))
 					check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::ComputeLOD));
 					LODIndex = 0;
 
@@ -1305,71 +1275,44 @@ namespace RayTracing
 						return;
 					}
 
+					const uint32 MainRayTracingInstanceIndex = SceneInfo->GetMainRayTracingInstanceIndex();
+					const uint32 DecalRayTracingInstanceIndex = SceneInfo->GetDecalRayTracingInstanceIndex();
+
+					check(MainRayTracingInstanceIndex == UINT32_MAX || !RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal);
+
+					if (MainRayTracingInstanceIndex == UINT32_MAX && DecalRayTracingInstanceIndex == UINT32_MAX)
+					{
+						return;
+					}
+
 					ensure(RTLODData.SBTAllocation);
 					if (RTLODData.SBTAllocation == nullptr)
 					{
 						return;
 					}
 
-					const bool bUsesLightingChannels = bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
-					Context.bUsesLightingChannels |= bUsesLightingChannels;
-
-					FRelevantPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantPrimitive();
-					RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
-					RelevantPrimitive->RayTracingGeometry = SceneInfo->GetCachedRayTracingGeometry();
-					RelevantPrimitive->SBTAllocationUniqueId = RTLODData.SBTAllocationUniqueId;
-					RelevantPrimitive->InstanceContributionToHitGroupIndexBase = RTLODData.InstanceContributionToHitGroupIndexBase;
-					RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTLODData.InstanceContributionToHitGroupIndexDecal;
-					RelevantPrimitive->CachedShaderBindingDataBase = RTLODData.CachedShaderBindingDataBase;
-					RelevantPrimitive->CachedShaderBindingDataDecal = RTLODData.CachedShaderBindingDataDecal;
-					RelevantPrimitive->bUsesLightingChannels = bUsesLightingChannels;
-
-					ensureMsgf(!PrimitiveRayTracingData.bCachedRaytracingDataDirty, TEXT("Cached ray tracing instances must be up-to-date at this point"));
-
-					RelevantPrimitive->CachedRayTracingInstance = &CachedRayTracingInstance;
-					RelevantPrimitive->CachedMeshCommandFlags.bAnySegmentsDecal = RTLODData.CachedMeshCommandFlags.bAnySegmentsDecal;
-					RelevantPrimitive->CachedMeshCommandFlags.bAllSegmentsDecal = RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal;
-
-					// CacheInstances expects to have one ray tracing mesh command per BLAS segment.
-					// If that's not the case in the future, other logic such as NumCachedStaticVisibleMeshCommands calculation needs to be updated.
-					if (!bUsingNaniteRayTracing)
-					{
-						checkf(RTLODData.NumCachedMeshCommands == RelevantPrimitive->RayTracingGeometry->Initializer.Segments.Num(),
-							TEXT("Expected to have one ray tracing mesh command per BLAS segment (primitive has %d cached mesh commands but BLAS has %d segments)."),
-							RTLODData.NumCachedMeshCommands, RelevantPrimitive->RayTracingGeometry->Initializer.Segments.Num());
-					}
-
-					const bool bNeedFarFieldInstance = EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField);
-
-					const bool bNeedMainInstance = !bNeedFarFieldInstance && !RelevantPrimitive->CachedMeshCommandFlags.bAllSegmentsDecal;
+					Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
 
 					// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances
 					// one containing non-decal segments and the other with decal segments
 					// masking of segments is done using "hidden" hitgroups
 					// TODO: Debug Visualization to highlight primitives using this?
-					const bool bNeedDecalInstance = !bNeedFarFieldInstance && RelevantPrimitive->CachedMeshCommandFlags.bAnySegmentsDecal && !bExcludeDecals;
-					checkf(bNeedMainInstance || bNeedDecalInstance || bNeedFarFieldInstance, TEXT("FRelevantPrimitive is expected to have a main instance, decal instance or both.")); // TODO
 
-					// For now store offsets relative to current context
-					// Will be patched later to be a global offset
-					RelevantPrimitive->RelativeInstanceOffset = Context.NumCachedStaticInstances;
-					RelevantPrimitive->RelativeDecalInstanceOffset = Context.NumCachedStaticDecalInstances;
-					RelevantPrimitive->RelativeFarFieldInstanceOffset = Context.NumCachedStaticFarFieldInstances;
-					RelevantPrimitive->ContextIndex = Context.ContextIndex;
+					FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
+					RelevantPrimitive->CachedShaderBindingDataBase = RTLODData.CachedShaderBindingDataBase;
+					RelevantPrimitive->CachedShaderBindingDataDecal = RTLODData.CachedShaderBindingDataDecal;
+					RelevantPrimitive->SBTAllocationUniqueId = RTLODData.SBTAllocationUniqueId;
+					RelevantPrimitive->MainRayTracingInstanceIndex = MainRayTracingInstanceIndex;
+					RelevantPrimitive->DecalRayTracingInstanceIndex = DecalRayTracingInstanceIndex;
 
-					if (bNeedMainInstance)
+					// CacheInstances expects to have one ray tracing mesh command per BLAS segment.
+					// If that's not the case in the future, other logic such as NumCachedStaticVisibleMeshCommands calculation needs to be updated.
+					if (!bUsingNaniteRayTracing)
 					{
-						++Context.NumCachedStaticInstances;
-					}
-
-					if (bNeedDecalInstance)
-					{
-						++Context.NumCachedStaticDecalInstances;
-					}
-
-					if (bNeedFarFieldInstance)
-					{
-						++Context.NumCachedStaticFarFieldInstances;
+						const FRayTracingGeometry* RayTracingGeometry = SceneInfo->GetCachedRayTracingGeometry();
+						checkf(RTLODData.NumCachedMeshCommands == RayTracingGeometry->Initializer.Segments.Num(),
+							TEXT("Expected to have one ray tracing mesh command per BLAS segment (primitive has %d cached mesh commands but BLAS has %d segments)."),
+							RTLODData.NumCachedMeshCommands, RayTracingGeometry->Initializer.Segments.Num());
 					}
 
 					Context.NumCachedStaticVisibleShaderBindings += RTLODData.SBTAllocationSegmentCount;
@@ -1421,8 +1364,7 @@ namespace RayTracing
 							ensure(RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal && !(RTLODData.CachedMeshCommandFlags.bAnySegmentsDecal && !bExcludeDecals));
 							return;
 						}
-						const bool bUsesLightingChannels = bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
-						Context.bUsesLightingChannels |= bUsesLightingChannels;
+						Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
 
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();
 						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
@@ -1433,7 +1375,7 @@ namespace RayTracing
 						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTLODData.InstanceContributionToHitGroupIndexDecal;
 						RelevantPrimitive->CachedShaderBindingDataBase = RTLODData.CachedShaderBindingDataBase;
 						RelevantPrimitive->CachedShaderBindingDataDecal = RTLODData.CachedShaderBindingDataDecal;
-						RelevantPrimitive->bUsesLightingChannels = bUsesLightingChannels;
+						RelevantPrimitive->bUsesLightingChannels = PrimitiveRayTracingData.bUsesLightingChannels;
 					}
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
@@ -1454,24 +1396,13 @@ namespace RayTracing
 			TaskData.StaticPrimitives.Reserve(NumStaticPrimitives);
 			TaskData.CachedStaticPrimitives.Reserve(NumCachedStaticPrimitives);
 
-			TaskData.GatherContexts.SetNum(Contexts.Num());
-
 			for (int32 ContextIndex = 0; ContextIndex < Contexts.Num(); ++ContextIndex)
 			{
 				FRelevantStaticPrimitivesContext& Context = Contexts[ContextIndex];
-				FRelevantPrimitiveGatherContext& GatherContext = TaskData.GatherContexts[ContextIndex];
 
 				Context.StaticPrimitives.CopyToLinearArray(TaskData.StaticPrimitives);
 				Context.CachedStaticPrimitives.CopyToLinearArray(TaskData.CachedStaticPrimitives);
 
-				GatherContext.InstanceOffset = TaskData.NumCachedStaticInstances;
-				GatherContext.DecalInstanceOffset = TaskData.NumCachedStaticDecalInstances;
-				GatherContext.FarFieldInstanceOffset = TaskData.NumCachedStaticFarFieldInstances;
-				GatherContext.VisibleShaderBindingsOffset = TaskData.NumCachedStaticVisibleShaderBindings;
-
-				TaskData.NumCachedStaticInstances += Context.NumCachedStaticInstances;
-				TaskData.NumCachedStaticDecalInstances += Context.NumCachedStaticDecalInstances;
-				TaskData.NumCachedStaticFarFieldInstances += Context.NumCachedStaticFarFieldInstances;
 				TaskData.NumCachedStaticVisibleShaderBindings += Context.NumCachedStaticVisibleShaderBindings;
 
 				TaskData.bUsesLightingChannels |= Context.bUsesLightingChannels;
@@ -1632,6 +1563,7 @@ namespace RayTracing
 				RayTracingInstance.InstanceSceneDataOffsets = InstanceBatch.InstanceSceneDataOffsets;
 				RayTracingInstance.UserData = InstanceBatch.InstanceSceneDataOffsets;
 				RayTracingInstance.NumTransforms = 1;
+				RayTracingInstance.bUsesLightingChannels = RelevantPrimitive.bUsesLightingChannels;
 
 				RayTracingInstance.Mask = RelevantPrimitive.CachedMeshCommandFlags.InstanceMask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
 
@@ -1648,14 +1580,13 @@ namespace RayTracing
 				{
 					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 				}
-				AddRayTracingInstanceFlagOverrides(RayTracingInstance.Flags, RelevantPrimitive.bUsesLightingChannels);
 
 				InstanceBatch.InstanceHandle = FRayTracingScene::INVALID_INSTANCE_HANDLE;
 
 				if (bNeedMainInstance)
 				{
 					RayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexBase;
-					InstanceBatch.InstanceHandle = RayTracingScene.AddInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
+					InstanceBatch.InstanceHandle = RayTracingScene.AddTransientInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 
 					VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataBase);
 				}
@@ -1665,7 +1596,7 @@ namespace RayTracing
 				{
 					FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexDecal;
-					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
+					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddTransientInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 
 					VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataDecal);
 				}
@@ -1673,116 +1604,46 @@ namespace RayTracing
 		}
 	}
 
-	void AddCachedStaticInstancesToRayTracingScene(
-		const FScene& Scene,
-		const RayTracing::FSceneOptions& SceneOptions,
-		TConstArrayView<FRelevantPrimitive> RelevantCachedStaticPrimitives,
-		TConstArrayView<FRelevantPrimitiveGatherContext> GatherContexts,
-		const int32 NumCachedStaticInstances,
-		const int32 NumCachedStaticDecalInstances,
-		const int32 NumCachedStaticFarFieldInstances,
+	void AddVisibleCachedInstances(
 		FRayTracingScene& RayTracingScene,
+		FRayTracingShaderBindingTable& RayTracingSBT,
+		TConstArrayView<FRelevantCachedPrimitive> RelevantCachedPrimitives,
 		TArray<FRayTracingShaderBindingData>& VisibleShaderBindingData)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddCachedStaticInstances);
+		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddVisibleCachedInstances);
 
-		const FRayTracingScene::FInstanceRange CachedStaticInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticInstances, ERayTracingSceneLayer::Base);
-		const FRayTracingScene::FInstanceRange CachedStaticDecalInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticDecalInstances, ERayTracingSceneLayer::Decals);
-		const FRayTracingScene::FInstanceRange CachedStaticFarFieldInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticFarFieldInstances, ERayTracingSceneLayer::FarField);
+		const bool bExcludeDecals = ShouldExcludeDecals();
 
+		TBitArray<> ProcessedSBTAllocations(false, RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
+		for (const FRelevantCachedPrimitive& RelevantPrimitive : RelevantCachedPrimitives)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddCachedStaticInstances_Bindings);
+			// Need to call MarkInstanceVisible from single threaded loop
+			// to avoid race conditions with multiple threads trying to change bits on the same word
 
-			const bool bExcludeDecals = ShouldExcludeDecals();
-
-			TBitArray<> ProcessedSBTAllocations(false, Scene.RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
-			for (const FRelevantPrimitive& RelevantPrimitive : RelevantCachedStaticPrimitives)
+			if (RelevantPrimitive.MainRayTracingInstanceIndex != UINT32_MAX)
 			{
-				FBitReference BitReference = ProcessedSBTAllocations[RelevantPrimitive.SBTAllocationUniqueId];
-				if (BitReference)
-				{
-					continue;
-				}
-				BitReference = true;
+				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.MainRayTracingInstanceIndex);
+			}
 
-				VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataBase);
+			if (RelevantPrimitive.DecalRayTracingInstanceIndex != UINT32_MAX && !bExcludeDecals)
+			{
+				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.DecalRayTracingInstanceIndex);
+			}
 
-				if (!bExcludeDecals)
-				{
-					VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataDecal);
-				}
+			FBitReference BitReference = ProcessedSBTAllocations[RelevantPrimitive.SBTAllocationUniqueId];
+			if (BitReference)
+			{
+				continue;
+			}
+			BitReference = true;
+
+			VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataBase);
+
+			if (!bExcludeDecals)
+			{
+				VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataDecal);
 			}
 		}
-
-		const int32 MinBatchSize = 128;
-		ParallelFor(
-			TEXT("RayTracingScene_AddCachedStaticInstances_ParallelFor"),
-			RelevantCachedStaticPrimitives.Num(),
-			MinBatchSize,
-			[&Scene, &RayTracingScene, &VisibleShaderBindingData, &RelevantCachedStaticPrimitives, &GatherContexts, CachedStaticInstanceRange, CachedStaticDecalInstanceRange, CachedStaticFarFieldInstanceRange](int32 Index)
-			{
-				const FRelevantPrimitive& RelevantPrimitive = RelevantCachedStaticPrimitives[Index];
-				const int32 PrimitiveIndex = RelevantPrimitive.PrimitiveIndex;
-				FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
-				ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
-
-				check(EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances));
-
-				const bool bUsingNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && SceneProxy->IsNaniteMesh();
-
-				if (bUsingNaniteRayTracing)
-				{
-					check(RelevantPrimitive.CachedRayTracingInstance->GeometryRHI != nullptr);
-				}
-
-				const bool bNeedFarFieldInstance = EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField);
-
-				const bool bNeedMainInstance = !bNeedFarFieldInstance && !RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsDecal;
-
-				// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances
-				// one containing non-decal segments and the other with decal segments
-				// masking of segments is done using "hidden" hitgroups
-				// TODO: Debug Visualization to highlight primitives using this?
-				const bool bNeedDecalInstance = !bNeedFarFieldInstance && RelevantPrimitive.CachedMeshCommandFlags.bAnySegmentsDecal && !RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsDecal && !ShouldExcludeDecals();
-
-				check(!ShouldExcludeDecals() || !RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsDecal);
-				check(RelevantPrimitive.CachedRayTracingInstance);
-
-				if (bNeedMainInstance)
-				{
-					const int32 InstanceIndexInRange = GatherContexts[RelevantPrimitive.ContextIndex].InstanceOffset + RelevantPrimitive.RelativeInstanceOffset;
-
-					FRayTracingGeometryInstance RayTracingInstance = *RelevantPrimitive.CachedRayTracingInstance;
-					RayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexBase;
-					AddRayTracingInstanceFlagOverrides(RayTracingInstance.Flags, RelevantPrimitive.bUsesLightingChannels);
-
-					const int32 GeometryHandle = RelevantPrimitive.RayTracingGeometry ? RelevantPrimitive.RayTracingGeometry->GetGeometryHandle() : INDEX_NONE;
-					RayTracingScene.SetInstance(CachedStaticInstanceRange, InstanceIndexInRange, MoveTemp(RayTracingInstance), SceneProxy, false, GeometryHandle);
-				}
-
-				if (bNeedDecalInstance)
-				{
-					const int32 DecalInstanceIndexInRange = GatherContexts[RelevantPrimitive.ContextIndex].DecalInstanceOffset + RelevantPrimitive.RelativeDecalInstanceOffset;
-
-					FRayTracingGeometryInstance DecalRayTracingInstance = *RelevantPrimitive.CachedRayTracingInstance;
-					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexDecal;
-					AddRayTracingInstanceFlagOverrides(DecalRayTracingInstance.Flags, RelevantPrimitive.bUsesLightingChannels);
-					
-					const int32 GeometryHandle = RelevantPrimitive.RayTracingGeometry ? RelevantPrimitive.RayTracingGeometry->GetGeometryHandle() : INDEX_NONE;
-					RayTracingScene.SetInstance(CachedStaticDecalInstanceRange, DecalInstanceIndexInRange, MoveTemp(DecalRayTracingInstance), SceneProxy, false, GeometryHandle);
-				}
-
-				if (bNeedFarFieldInstance)
-				{
-					const int32 FarFieldInstanceIndexInRange = GatherContexts[RelevantPrimitive.ContextIndex].FarFieldInstanceOffset + RelevantPrimitive.RelativeFarFieldInstanceOffset;
-
-					FRayTracingGeometryInstance FarFieldRayTracingInstance = *RelevantPrimitive.CachedRayTracingInstance;
-					FarFieldRayTracingInstance.InstanceContributionToHitGroupIndex = RelevantPrimitive.InstanceContributionToHitGroupIndexBase;
-					AddRayTracingInstanceFlagOverrides(FarFieldRayTracingInstance.Flags, RelevantPrimitive.bUsesLightingChannels);
-
-					RayTracingScene.SetInstance(CachedStaticFarFieldInstanceRange, FarFieldInstanceIndexInRange, MoveTemp(FarFieldRayTracingInstance), SceneProxy, false);
-				}
-			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 	}
 
 	void AddDynamicInstancesToRayTracingScene(
@@ -1903,9 +1764,11 @@ namespace RayTracing
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
+				Scene.RayTracingScene.LockCachedInstances();
+
 				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT, SharedBufferGenerationID);
 
-				RayTracingScene.bUsesLightingChannels |= TaskData.bUsesLightingChannels;
+				RayTracingScene.bUsesLightingChannels |= TaskData.bUsesLightingChannels && TaskData.SceneOptions.bLightingChannelsUsingAHS;
 
 				View.VisibleRayTracingShaderBindings.Reserve(TaskData.StaticPrimitives.Num() + TaskData.NumCachedStaticVisibleShaderBindings);
 
@@ -1916,27 +1779,24 @@ namespace RayTracing
 					RayTracingScene,
 					View.VisibleRayTracingShaderBindings);
 
-				AddCachedStaticInstancesToRayTracingScene(
-					Scene,
-					TaskData.SceneOptions,
+				AddVisibleCachedInstances(
+					Scene.RayTracingScene,
+					Scene.RayTracingSBT,
 					TaskData.CachedStaticPrimitives,
-					TaskData.GatherContexts,
-					TaskData.NumCachedStaticInstances,
-					TaskData.NumCachedStaticDecalInstances,
-					TaskData.NumCachedStaticFarFieldInstances,
-					RayTracingScene,
 					View.VisibleRayTracingShaderBindings);
+
+				Scene.RayTracingScene.UnlockCachedInstances();
 
 			}, TaskData.GatherRelevantStaticPrimitivesTask);
 
 		// Scene init task can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
 		View.RayTracingSceneInitTask = GraphBuilder.AddSetupTask(
-			[&RayTracingScene]
+			[&RayTracingScene, bLightingChannelsUsingAHS = TaskData.SceneOptions.bLightingChannelsUsingAHS]
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
 				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingSceneInitTask);
-				RayTracingScene.BuildInitializationData();
+				RayTracingScene.BuildInitializationData(bLightingChannelsUsingAHS, GRayTracingDebugForceOpaque != 0, GRayTracingDebugDisableTriangleCull != 0);
 			}, AddInstancesTask);
 
 		// Finalizing VisibleRayTracingShaderBindings can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)

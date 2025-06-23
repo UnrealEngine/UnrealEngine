@@ -61,10 +61,23 @@ public:
 			return Layer < ERayTracingSceneLayer::NUM && Index != UINT32_MAX;
 		}
 
+		// We currently need to store these handles in FPrimitiveSceneInfo but since that's a public header we can't use FRayTracingScene::FInstanceHandle directly.
+		// For now we provide a way to cast FInstanceHandle to uint32 and then FRayTracingScene methods also accept uint32 "PackedHandle".
+		// TODO: Consider moving this handle type to a public header to avoid this.
+		uint32 AsUint32() const
+		{
+			return Index | (int32(Layer) << 24);
+		}
+
 	private:
 		FInstanceHandle(ERayTracingSceneLayer InLayer, uint32 InIndex)
 			: Layer(InLayer)
 			, Index(InIndex)
+		{}
+
+		explicit FInstanceHandle(uint32 InPackedHandle)
+			: Layer(ERayTracingSceneLayer(InPackedHandle >> 24))
+			, Index(InPackedHandle & 0xFFFFFF)
 		{}
 
 		ERayTracingSceneLayer Layer;
@@ -75,34 +88,27 @@ public:
 
 	static const FInstanceHandle INVALID_INSTANCE_HANDLE;
 
-	struct FInstanceRange
-	{
-	private:
-		FInstanceRange(ERayTracingSceneLayer InLayer, uint32 InStartIndex, uint32 InNum)
-			: Layer(InLayer)
-			, StartIndex(InStartIndex)
-			, Num(InNum)
-		{}
-
-		ERayTracingSceneLayer Layer;
-		uint32 StartIndex;
-		uint32 Num;
-
-		friend class FRayTracingScene;
-	};
-
 	FRayTracingScene();
 	~FRayTracingScene();
 
-	FInstanceHandle AddInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FInstanceHandle AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	void FreeCachedInstance(FInstanceHandle Handle);
+	void FreeCachedInstance(uint32 PackedHandle);
 
-	FInstanceRange AllocateInstanceRangeUninitialized(uint32 NumInstances, ERayTracingSceneLayer Layer);
+	void UpdateCachedInstanceGeometry(FInstanceHandle Handle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex);
+	void UpdateCachedInstanceGeometry(uint32 Handle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex);
 
-	void SetInstance(FInstanceRange InstanceRange, uint32 InstanceIndexInRange, FRayTracingGeometryInstance Instance, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FRHIRayTracingGeometry* GetCachedInstanceGeometry(FInstanceHandle Handle) const;
+	FRHIRayTracingGeometry* GetCachedInstanceGeometry(uint32 PackedHandle) const;
 
-	// Allocates RayTracingSceneRHI and builds various metadata required to create the final scene.
-	// Note: Calling this method is optional as Create() will do it if necessary. However applications may call it on async tasks to improve performance.
-	void BuildInitializationData();
+	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+
+	void MarkInstanceVisible(FInstanceHandle Handle);
+	void MarkInstanceVisible(uint32 PackedHandle);
+
+	// Builds various metadata required to create the final scene.
+	// Must be done before calling Create(...).
+	void BuildInitializationData(bool bUseLightingChannels, bool bForceOpaque, bool bDisableTriangleCull);
 
 	// Allocates GPU memory to fit at least the current number of instances.
 	// Kicks off instance buffer build to parallel thread along with RDG pass.
@@ -112,10 +118,23 @@ public:
 
 	void PostRender(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 
-	// Resets the instance list and reserves memory for this frame.
+	// Reset transient state/resources
 	void Reset();
 
 	void EndFrame();
+
+	// Prevent cached instances being added/freed (via validation checks).
+	// Must be done before adding transient instances.
+	void LockCachedInstances()
+	{
+		bCachedInstancesLocked = true;
+	}
+
+	// Must be done after all transient instances are added.
+	void UnlockCachedInstances()
+	{
+		bCachedInstancesLocked = false;
+	}
 
 	bool SetInstanceExtraDataBufferEnabled(bool bEnabled);
 	bool SetTracingFeedbackEnabled(bool bEnabled);
@@ -185,6 +204,8 @@ private:
 
 	struct FLayer
 	{
+		uint32 GetCachedInstanceSectionSize();
+
 		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
@@ -209,11 +230,17 @@ private:
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
 
 		// Persistent storage for ray tracing instance descriptors.
-		// Cleared every frame without releasing memory to avoid large heap allocations.
-		// This must be filled before calling CreateRayTracingSceneWithGeometryInstances() and Create().
+		// The array is divided into two sections [Cached instances | Transient Instances]
+		// Transient instances are cleared every frame.
 		TArray<FRayTracingGeometryInstance> Instances;
 
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
+
+		TArray<int32> CachedInstancesFreeList;
+
+		uint32 NumCachedInstances = 0;
+
+		TBitArray<> VisibleInstances;
 
 		uint32 NumActiveInstances = 0;
 		uint32 MaxNumInstances = 0;
@@ -232,6 +259,9 @@ private:
 
 	bool bInitializationDataBuilt = false;
 	bool bUsedThisFrame = false;
+
+	// Adding/freeing cached instances is not allowed when this bool is set (used for validation)
+	bool bCachedInstancesLocked = false;
 
 	struct FFeedbackReadbackData
 	{

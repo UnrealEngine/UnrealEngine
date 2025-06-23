@@ -1640,7 +1640,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 	RayTracingSBT.ResetMissAndCallableShaders();
 
-	RayTracingScene.Reset(); // Resets the internal arrays, but does not release any resources.
+	RayTracingScene.Reset();
 	RayTracingScene.InitPreViewTranslation(ReferenceView.ViewMatrices);
 
 #endif

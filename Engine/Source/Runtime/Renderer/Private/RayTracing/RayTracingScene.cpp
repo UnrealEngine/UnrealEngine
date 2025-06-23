@@ -110,7 +110,7 @@ FRayTracingScene::~FRayTracingScene()
 	ReleaseReadbackBuffers();
 }
 
-void FRayTracingScene::BuildInitializationData()
+void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool bForceOpaque, bool bDisableTriangleCull)
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
@@ -118,7 +118,15 @@ void FRayTracingScene::BuildInitializationData()
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		Layer.InstanceBufferBuilder.Init(Layer.Instances, PreViewTranslation);
+		FRayTracingInstanceBufferBuilderInitializer Initializer;
+		Initializer.Instances = Layer.Instances;
+		Initializer.VisibleInstances = Layer.VisibleInstances;
+		Initializer.PreViewTranslation = PreViewTranslation;
+		Initializer.bUseLightingChannels = bUseLightingChannels;
+		Initializer.bForceOpaque = bForceOpaque;
+		Initializer.bDisableTriangleCull = bDisableTriangleCull;
+
+		Layer.InstanceBufferBuilder.Init(MoveTemp(Initializer));
 	}
 
 	bInitializationDataBuilt = true;
@@ -142,10 +150,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		? ERayTracingAccelerationStructureFlags::FastTrace
 		: ERayTracingAccelerationStructureFlags::FastBuild;
 
-	if (!bInitializationDataBuilt)
-	{
-		BuildInitializationData();
-	}
+	checkf(bInitializationDataBuilt, TEXT("BuildInitializationData(...) must be called before Create(...)."));
 
 	bUsedThisFrame = true;
 
@@ -772,8 +777,108 @@ uint32 FRayTracingScene::GetNumNativeInstances(ERayTracingSceneLayer InLayer) co
 	return Layer.InstanceBufferBuilder.GetMaxNumInstances();
 }
 
-FRayTracingScene::FInstanceHandle FRayTracingScene::AddInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, int32 GeometryHandle)
+FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, int32 InGeometryHandle)
 {
+	ensure(!bCachedInstancesLocked);
+
+	FLayer& Layer = Layers[uint8(InLayer)];
+
+	FRHIRayTracingGeometry* GeometryRHI = Instance.GeometryRHI;
+
+	uint32 InstanceIndex = UINT32_MAX;
+
+	if (Layer.CachedInstancesFreeList.IsEmpty())
+	{
+		InstanceIndex = Layer.Instances.Add(MoveTemp(Instance));
+		Layer.VisibleInstances.Add(false);
+	}
+	else
+	{
+		InstanceIndex = Layer.CachedInstancesFreeList.Pop(EAllowShrinking::No);
+		Layer.Instances[InstanceIndex] = MoveTemp(Instance);
+	}
+
+	++Layer.NumCachedInstances;
+
+	if (bTracingFeedbackEnabled)
+	{
+		int32& GeometryHandle = Layer.GeometryHandles.IsValidIndex(InstanceIndex) ? Layer.GeometryHandles[InstanceIndex] : Layer.GeometryHandles.AddDefaulted_GetRef();
+		GeometryHandle = InGeometryHandle;
+		check(Layer.Instances.Num() == Layer.GeometryHandles.Num());
+	}
+
+	if (bInstanceDebugDataEnabled)
+	{
+		FRayTracingInstanceDebugData& InstanceDebugData = Layer.InstancesDebugData.IsValidIndex(InstanceIndex) ? Layer.InstancesDebugData[InstanceIndex] : Layer.InstancesDebugData.AddDefaulted_GetRef();
+		InstanceDebugData.Flags = bDynamic ? 1 : 0;
+		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
+		InstanceDebugData.ProxyHash = Proxy ? Proxy->GetTypeHash() : 0;
+
+		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
+	}
+
+	return { InLayer, InstanceIndex };
+}
+
+void FRayTracingScene::FreeCachedInstance(FInstanceHandle Handle)
+{
+	ensure(!bCachedInstancesLocked);
+
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+
+	FLayer& Layer = Layers[uint8(Handle.Layer)];
+
+	Layer.Instances[Handle.Index] = {};
+	Layer.CachedInstancesFreeList.Push(Handle.Index);
+	--Layer.NumCachedInstances;
+}
+
+void FRayTracingScene::FreeCachedInstance(uint32 PackedHandle)
+{
+	if (PackedHandle == UINT32_MAX)
+	{
+		return;
+	}
+
+	FreeCachedInstance(FInstanceHandle(PackedHandle));
+}
+
+void FRayTracingScene::UpdateCachedInstanceGeometry(FInstanceHandle Handle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex)
+{
+	FLayer& Layer = Layers[uint8(Handle.Layer)];
+	Layer.Instances[Handle.Index].GeometryRHI = GeometryRHI;
+	Layer.Instances[Handle.Index].InstanceContributionToHitGroupIndex = InstanceContributionToHitGroupIndex;
+
+	if (bInstanceDebugDataEnabled)
+	{
+		FRayTracingInstanceDebugData& InstanceDebugData = Layer.InstancesDebugData[Handle.Index];
+		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
+	}
+}
+
+void FRayTracingScene::UpdateCachedInstanceGeometry(uint32 PackedHandle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex)
+{
+	UpdateCachedInstanceGeometry(FInstanceHandle(PackedHandle), GeometryRHI, InstanceContributionToHitGroupIndex);
+}
+
+FRHIRayTracingGeometry* FRayTracingScene::GetCachedInstanceGeometry(FInstanceHandle Handle) const
+{
+	const FLayer& Layer = Layers[uint8(Handle.Layer)];
+	return Layer.Instances[Handle.Index].GeometryRHI;
+}
+
+FRHIRayTracingGeometry* FRayTracingScene::GetCachedInstanceGeometry(uint32 PackedHandle) const
+{
+	return GetCachedInstanceGeometry(FInstanceHandle(PackedHandle));
+}
+
+FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, int32 GeometryHandle)
+{
+	ensure(bCachedInstancesLocked);
+
 	FLayer& Layer = Layers[uint8(InLayer)];
 
 	FRHIRayTracingGeometry* GeometryRHI = Instance.GeometryRHI;
@@ -791,73 +896,33 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddInstance(FRayTracingGeome
 		FRayTracingInstanceDebugData& InstanceDebugData = Layer.InstancesDebugData.AddDefaulted_GetRef();
 		InstanceDebugData.Flags = bDynamic ? 1 : 0;
 		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
-
-		if (Proxy)
-		{
-			InstanceDebugData.ProxyHash = Proxy->GetTypeHash();
-		}
+		InstanceDebugData.ProxyHash = Proxy ? Proxy->GetTypeHash() : 0;
 
 		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
 	}
+
+	Layer.VisibleInstances.Add(true);
 
 	return { InLayer, InstanceIndex };
 }
 
-FRayTracingScene::FInstanceRange FRayTracingScene::AllocateInstanceRangeUninitialized(uint32 NumInstances, ERayTracingSceneLayer InLayer)
+void FRayTracingScene::MarkInstanceVisible(FInstanceHandle Handle)
 {
-	FLayer& Layer = Layers[uint8(InLayer)];
+	FLayer& Layer = Layers[uint8(Handle.Layer)];
 
-	const uint32 OldNum = Layer.Instances.AddUninitialized(NumInstances);
+	check(Layer.Instances[Handle.Index].GeometryRHI != nullptr);
 
-	if (bTracingFeedbackEnabled)
-	{
-		Layer.GeometryHandles.AddUninitialized(NumInstances);
-		check(Layer.Instances.Num() == Layer.GeometryHandles.Num());
-	}
-
-	if (bInstanceDebugDataEnabled)
-	{
-		Layer.InstancesDebugData.AddUninitialized(NumInstances);
-
-		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
-	}
-
-	return { InLayer, OldNum, NumInstances };
+	Layer.VisibleInstances[Handle.Index] = true;
 }
 
-void FRayTracingScene::SetInstance(FInstanceRange InstanceRange, uint32 InstanceIndexInRange, FRayTracingGeometryInstance InInstance, const FPrimitiveSceneProxy* Proxy, bool bDynamic, int32 GeometryHandle)
+void FRayTracingScene::MarkInstanceVisible(uint32 Handle)
 {
-	checkf(InstanceIndexInRange < InstanceRange.Num, TEXT("InstanceIndexInRange (%d) is out of bounds for the range (%d)"), InstanceIndexInRange, InstanceRange.Num);
+	MarkInstanceVisible(FInstanceHandle(ERayTracingSceneLayer(Handle >> 24), Handle & 0xFFFFFF));
+}
 
-	FLayer& Layer = Layers[uint8(InstanceRange.Layer)];
-
-	const uint32 InstanceIndex = InstanceRange.StartIndex + InstanceIndexInRange;
-
-	FRHIRayTracingGeometry* GeometryRHI = InInstance.GeometryRHI;
-
-	FRayTracingGeometryInstance* Instance = &Layer.Instances[InstanceIndex];
-	new (Instance) FRayTracingGeometryInstance(MoveTemp(InInstance));
-
-	if (bTracingFeedbackEnabled)
-	{
-		Layer.GeometryHandles[InstanceIndex] = GeometryHandle;
-	}
-
-	if (bInstanceDebugDataEnabled)
-	{
-		FRayTracingInstanceDebugData InstanceDebugData;
-		InstanceDebugData.Flags = bDynamic ? 1 : 0;
-		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
-
-		if (Proxy)
-		{
-			InstanceDebugData.ProxyHash = Proxy->GetTypeHash();
-		}
-
-		Layer.InstancesDebugData[InstanceIndex] = InstanceDebugData;
-
-		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
-	}
+uint32 FRayTracingScene::FLayer::GetCachedInstanceSectionSize()
+{
+	return NumCachedInstances + CachedInstancesFreeList.Num();
 }
 
 void FRayTracingScene::Reset()
@@ -868,10 +933,15 @@ void FRayTracingScene::Reset()
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		Layer.InstanceBufferBuilder = {};
+		const uint32 CachedInstanceSectionSize = Layer.GetCachedInstanceSectionSize();
 
-		Layer.Instances.Reset();
-		Layer.InstancesDebugData.Reset();
+		Layer.Instances.SetNum(CachedInstanceSectionSize);
+		Layer.InstancesDebugData.SetNum(bInstanceDebugDataEnabled ? CachedInstanceSectionSize : 0);
+
+		Layer.VisibleInstances.Reset();
+		Layer.VisibleInstances.SetNum(CachedInstanceSectionSize, false);
+
+		Layer.InstanceBufferBuilder = {};
 
 		Layer.RayTracingSceneRHI = nullptr;
 		Layer.RayTracingSceneBufferRDG = nullptr;
@@ -883,9 +953,10 @@ void FRayTracingScene::Reset()
 		Layer.InstanceDebugBuffer = nullptr;
 
 		Layer.InstanceHitCountBuffer = nullptr;
+		Layer.InstanceHitCountBufferUAV = nullptr;
 		Layer.AccelerationStructureIndexBuffer = nullptr;
 		Layer.GeometryHandleBuffer = nullptr;
-		Layer.GeometryHandles.Reset();
+		Layer.GeometryHandles.SetNum(bTracingFeedbackEnabled ? CachedInstanceSectionSize : 0);
 	}
 
 	InstanceStatsBuffer = nullptr;
@@ -908,7 +979,9 @@ void FRayTracingScene::EndFrame()
 
 		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 		{
-			Layers[LayerIndex] = {};
+			FLayer& Layer = Layers[LayerIndex];
+
+			Layer.RayTracingScenePooledBuffer = nullptr;
 		}
 
 		GeometriesToBuild.Empty();
@@ -938,10 +1011,21 @@ bool FRayTracingScene::SetTracingFeedbackEnabled(bool bInEnabled)
 	{
 		const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
-		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		if (bTracingFeedbackEnabled)
 		{
-			FLayer& Layer = Layers[LayerIndex];
-			checkf(Layer.Instances.IsEmpty(), TEXT("Can't change bTracingFeedbackEnabled when there are already instances."));
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+			{
+				FLayer& Layer = Layers[LayerIndex];
+				Layer.GeometryHandles.SetNum(Layer.Instances.Num());
+			}
+		}
+		else
+		{
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+			{
+				FLayer& Layer = Layers[LayerIndex];
+				Layer.GeometryHandles.Empty();
+			}
 		}
 	}
 
@@ -958,10 +1042,21 @@ bool FRayTracingScene::SetInstanceDebugDataEnabled(bool bInEnabled)
 	{
 		const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
-		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+		if (bInstanceDebugDataEnabled)
 		{
-			FLayer& Layer = Layers[LayerIndex];
-			checkf(Layer.Instances.IsEmpty(), TEXT("Can't change bInstanceDebugDataEnabled when there are already instances."));
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+			{
+				FLayer& Layer = Layers[LayerIndex];
+				Layer.InstancesDebugData.SetNum(Layer.Instances.Num());
+			}
+		}
+		else
+		{
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+			{
+				FLayer& Layer = Layers[LayerIndex];
+				Layer.InstancesDebugData.Empty();
+			}
 		}
 	}
 

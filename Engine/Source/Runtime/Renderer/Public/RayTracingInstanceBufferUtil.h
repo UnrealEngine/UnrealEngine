@@ -100,11 +100,22 @@ RENDERER_API void BuildRayTracingInstanceBuffer(
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+struct FRayTracingInstanceBufferBuilderInitializer
+{
+	TConstArrayView<FRayTracingGeometryInstance> Instances;
+	TBitArray<> VisibleInstances;
+	FVector PreViewTranslation;
+	bool bUseLightingChannels = false;
+	bool bForceOpaque = false;
+	bool bDisableTriangleCull = false;
+};
+
 class FRayTracingInstanceBufferBuilder
 {
 public:
 
 	RENDERER_API void Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation);
+	RENDERER_API void Init(FRayTracingInstanceBufferBuilderInitializer Initializer);
 
 	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList);
 	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
@@ -133,7 +144,11 @@ public:
 private:
 
 	TConstArrayView<FRayTracingGeometryInstance> Instances;
+	TBitArray<> VisibleInstances;
 	FVector PreViewTranslation;
+	bool bUseLightingChannels = false;
+	bool bForceOpaque = false;
+	bool bDisableTriangleCull = false;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRayTracingSceneInitializationData Data;

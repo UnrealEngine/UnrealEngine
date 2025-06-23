@@ -4149,9 +4149,6 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 		{
 			PrimitiveRayTracingDatas[PrimitiveIndex].bCachedRaytracingDataDirty = true;
 		}
-
-		// Clear the recounted pointer as well since we don't need it anymore
-		SceneProxy->GetPrimitiveSceneInfo()->CachedRayTracingInstance.GeometryRHI = nullptr;
 	}
 }
 
