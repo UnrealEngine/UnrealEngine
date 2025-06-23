@@ -10,7 +10,9 @@ namespace UE::CaptureManager
 
 enum class ESampleRate
 {
-	SR_44100Hz = 0,
+	SR_8000Hz = 0,
+	SR_16000Hz,
+	SR_44100Hz,
 	SR_48000Hz,
 	SR_88200Hz,
 	SR_96000Hz,

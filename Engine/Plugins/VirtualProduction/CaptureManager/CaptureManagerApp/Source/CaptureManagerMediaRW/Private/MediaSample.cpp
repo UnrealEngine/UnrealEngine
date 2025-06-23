@@ -27,6 +27,10 @@ int32 ConvertSampleRate(ESampleRate InSampleRate)
 {
 	switch (InSampleRate)
 	{
+		case UE::CaptureManager::ESampleRate::SR_8000Hz:
+			return 8000;
+		case UE::CaptureManager::ESampleRate::SR_16000Hz:
+			return 16000;
 		case UE::CaptureManager::ESampleRate::SR_48000Hz:
 			return 48000;
 		case UE::CaptureManager::ESampleRate::SR_88200Hz:
@@ -45,6 +49,10 @@ ESampleRate ConvertSampleRate(int32 InSampleRate)
 {
 	switch (InSampleRate)
 	{
+		case 8000:
+			return UE::CaptureManager::ESampleRate::SR_8000Hz;
+		case 16000:
+			return UE::CaptureManager::ESampleRate::SR_16000Hz;
 		case 48000:
 			return UE::CaptureManager::ESampleRate::SR_48000Hz;
 		case 88200:
