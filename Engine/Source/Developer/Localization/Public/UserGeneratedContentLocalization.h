@@ -184,9 +184,23 @@ enum class EMergeLocalizationMode : uint8
 };
 
 /**
+ * Gets the name of the custom plugin field used to store the localization target name.
+ */
+LOCALIZATION_API FStringView GetLocalizationTargetNameFieldName();
+
+/**
  * Utility to get the name of the UGC localization target that would be used by the given plugin.
  */
 LOCALIZATION_API FString GetLocalizationTargetName(const TSharedRef<IPlugin>& Plugin);
+
+#if WITH_EDITOR
+
+/**
+ * Utility to set the name of the UGC localization target that will be used by the given plugin.
+ */
+LOCALIZATION_API bool SetLocalizationTargetName(const TSharedRef<IPlugin>& Plugin, const FString& LocalizationTargetName, bool bUseSourceControl, FText& OutFailReason);
+
+#endif // WITH_EDITOR
 
 /**
  * Utility to get the path of the UGC localization target directory that would be used by the given plugin.
@@ -199,9 +213,14 @@ LOCALIZATION_API FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin
 LOCALIZATION_API FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin>& Plugin, const FString& LocalizationTargetRootDirectoryOverride);
 
 /**
- * Utility to get the path of the UGC localization target that would be used by the given plugin name and directory.
+ * Utility to get the path of the UGC localization target that would be used by the given target name and directory.
  */
 LOCALIZATION_API FString GetLocalizationTargetDirectory(const FString& LocalizationTargetName, const FString& PluginContentDirectory);
+
+/**
+ * Utility to get the path of the UGC localization target that would be used by the given target name and directory, based on the given root directory override (@see FExportLocalizationOptions).
+ */
+LOCALIZATION_API FString GetLocalizationTargetDirectory(const FString& LocalizationTargetName, const FString& PluginContentDirectory, const FString& LocalizationTargetRootDirectoryOverride);
 
 /**
  * Utility to get the UGCLoc file for for the given UGC localization target name and directory.
