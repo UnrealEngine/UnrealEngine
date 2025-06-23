@@ -7,7 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LoudnessNRT)
 
-namespace
+namespace LoudnessNRTPrivate
 {
 	float InterpolateLoudness(TArrayView<const Audio::FLoudnessDatum> InLoudnessArray, const float InTimestamp)
 	{
@@ -15,7 +15,7 @@ namespace
 		int32 UpperIndex = INDEX_NONE;
 		float Alpha = 0.f;
 
-		GetInterpolationParametersAtTimestamp(InLoudnessArray, InTimestamp, LowerIndex, UpperIndex, Alpha);
+		Audio::GetInterpolationParametersAtTimestamp(InLoudnessArray, InTimestamp, LowerIndex, UpperIndex, Alpha);
 
 		if ((INDEX_NONE != LowerIndex) && (INDEX_NONE != UpperIndex))
 		{
@@ -46,7 +46,9 @@ TUniquePtr<Audio::IAnalyzerNRTSettings> ULoudnessNRTSettings::GetSettings(const 
 	Settings->AnalysisPeriod = AnalysisPeriod;
 	Settings->MinAnalysisFrequency = MinimumFrequency;
 	Settings->MaxAnalysisFrequency = MaximumFrequency;
-
+	Settings->WindowType = Audio::EWindowType::Blackman;
+	Settings->ScalingMethod = Audio::ELoudnessAnalyzerScalingMethod::BackCompatible;
+		
 	switch (CurveType)
 	{
 		case ELoudnessNRTCurveTypeEnum::A:
@@ -127,7 +129,7 @@ void ULoudnessNRT::GetChannelLoudnessAtTime(const float InSeconds, const int32 I
 
 		const TArray<Audio::FLoudnessDatum>& LoudnessArray = LoudnessResult->GetChannelLoudnessArray(InChannel);
 
-		OutLoudness = InterpolateLoudness(LoudnessArray, InSeconds);
+		OutLoudness = LoudnessNRTPrivate::InterpolateLoudness(LoudnessArray, InSeconds);
 	}
 }
 
@@ -155,7 +157,7 @@ void ULoudnessNRT::GetNormalizedChannelLoudnessAtTime(const float InSeconds, con
 
 		const TArray<Audio::FLoudnessDatum>& LoudnessArray = LoudnessResult->GetChannelLoudnessArray(InChannel);
 
-		OutLoudness = InterpolateLoudness(LoudnessArray, InSeconds);
+		OutLoudness = LoudnessNRTPrivate::InterpolateLoudness(LoudnessArray, InSeconds);
 
 		// Subtract offset
 		OutLoudness -= Settings->NoiseFloorDb;

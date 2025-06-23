@@ -18,11 +18,12 @@ namespace UnrealBuildTool.Rules
             PublicDependencyModuleNames.AddRange(
 				new string[] {
                     "Core",
+					"CoreUObject",
 					"SignalProcessing",
                 }
             );
 
-			PrivateIncludePathModuleNames.AddRange(
+			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"AudioMixerCore"
 				}

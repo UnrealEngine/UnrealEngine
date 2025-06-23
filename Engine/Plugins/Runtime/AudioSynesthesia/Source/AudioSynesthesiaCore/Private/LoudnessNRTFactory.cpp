@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LoudnessNRTFactory.h"
+
+#include "Algo/IsSorted.h"
+#include "AudioSynesthesiaCoreLog.h"
 #include "AudioSynesthesiaCustomVersion.h"
 #include "DSP/SlidingWindow.h"
 
@@ -22,7 +25,7 @@ namespace Audio
 	}
 
 	// Use for overall loudness storage
-	const int32 FLoudnessNRTResult::ChannelIndexOverall = INDEX_NONE;
+	const int32 FLoudnessNRTResult::ChannelIndexOverall = -1;
 
 
 	FLoudnessNRTResult::FLoudnessNRTResult()
@@ -30,7 +33,6 @@ namespace Audio
 	,	bIsSortedChronologically(false)
 	{
 	}
-
 
 	void FLoudnessNRTResult::Serialize(FArchive& Archive)
 	{
@@ -204,10 +206,11 @@ namespace Audio
 	void FLoudnessNRTWorker::AnalyzeWindow(TArrayView<const float> InWindow, FLoudnessNRTResult& OutResult)
 	{
 		TArray<float> ChannelPerceptualEnergy;
+		ChannelPerceptualEnergy.AddUninitialized(NumChannels);
 		float OverallPerceptualEnergy = 0.0f;
 
 		// Calculate perceptual energy
-		OverallPerceptualEnergy = Analyzer->CalculatePerceptualEnergy(InWindow, NumChannels, ChannelPerceptualEnergy);
+		OverallPerceptualEnergy = Analyzer->CalculatePerceptualEnergy(InWindow, NumChannels, TArrayView<float>(ChannelPerceptualEnergy));
 
 		// Convert to perceptual energy to loudness
 		TArray<float> ChannelLoudness;

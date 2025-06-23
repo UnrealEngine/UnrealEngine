@@ -5,10 +5,44 @@
 #include "AudioMixer.h"
 #include "DSP/DeinterleaveView.h"
 #include "DSP/FloatArrayMath.h"
+#include "GenericPlatform/GenericPlatformMath.h"
 
 namespace LoudnessAnalyzerPrivate
 {
 	static const float Log10Scale = 1.0f / FMath::Loge(10.f);
+
+	float GetChannelWeight(EAudioMixerChannel::Type InType) 
+	{
+		static_assert(static_cast<int32>(EAudioMixerChannel::ChannelTypeCount) == 19, "Possibly missing channel type");
+		switch (InType)
+		{
+			case EAudioMixerChannel::LowFrequency:
+				return 0.f; // LFE channels ignored
+				
+			case EAudioMixerChannel::BackLeft:
+			case EAudioMixerChannel::BackRight:
+			case EAudioMixerChannel::SideLeft:
+			case EAudioMixerChannel::SideRight:
+			// If elevation angle is less than 30 degrees and azimuth is between 60 and 120, set channel weight to sqrt(2)
+				return FMath::Sqrt(2.f);
+
+			case EAudioMixerChannel::FrontLeft:
+			case EAudioMixerChannel::FrontRight:
+			case EAudioMixerChannel::FrontCenter:
+			case EAudioMixerChannel::FrontLeftOfCenter:
+			case EAudioMixerChannel::FrontRightOfCenter:
+			case EAudioMixerChannel::BackCenter:
+			case EAudioMixerChannel::TopCenter:
+			case EAudioMixerChannel::TopFrontLeft:
+			case EAudioMixerChannel::TopFrontCenter:
+			case EAudioMixerChannel::TopFrontRight:
+			case EAudioMixerChannel::TopBackLeft:
+			case EAudioMixerChannel::TopBackCenter:
+			case EAudioMixerChannel::TopBackRight:
+			default:
+				return 1.f;
+		}
+	}
 }
 
 namespace Audio
@@ -341,13 +375,6 @@ namespace Audio
     FMultichannelLoudnessAnalyzer::FMultichannelLoudnessAnalyzer(float InSampleRate, const FLoudnessAnalyzerSettings& InSettings)
     :   Analyzer(InSampleRate, InSettings)
     {
-        // Initialize all channel weights to default to 1.0f
-        ChannelWeights.Init(1.0f, EAudioMixerChannel::ChannelTypeCount);
-
-        // If elevation angle is less than 30 degrees and azimuth is between 60 and 120, set channel weight to 1.5f. 
-        ChannelWeights[EAudioMixerChannel::BackLeft] = 1.5f;
-        ChannelWeights[EAudioMixerChannel::BackRight] = 1.5f;
-
         MonoBuffer.AddUninitialized(Analyzer.GetSettings().WindowSize);
     }
 
@@ -357,6 +384,17 @@ namespace Audio
 
         OutChannelEnergies.Reset(InNumChannels);
         OutChannelEnergies.AddUninitialized(InNumChannels);
+        return CalculatePerceptualEnergy(InView, InNumChannels, TArrayView<float>(OutChannelEnergies));
+    }
+
+    float FMultichannelLoudnessAnalyzer::CalculatePerceptualEnergy(TArrayView<const float> InView, const int32 InNumChannels, TArrayView<float> OutChannelEnergies)
+    {
+		check(InView.Num() == (InNumChannels * Analyzer.GetSettings().WindowSize));
+		check(OutChannelEnergies.Num() == InNumChannels);
+		if (ChannelWeights.Num() != InNumChannels)
+		{
+			InitializeChannelWeights(InNumChannels);
+		}
 
         // Deinterleave audio and send to mono loudness analyzer.
 		TAutoDeinterleaveView<float, FAudioBufferAlignedAllocator> DeinterleaveView(InView, MonoBuffer, InNumChannels);
@@ -377,6 +415,13 @@ namespace Audio
 
     float FMultichannelLoudnessAnalyzer::CalculateLoudness(TArrayView<const float> InView, const int32 InNumChannels, TArray<float>& OutChannelLoudness)
     {
+		OutChannelLoudness.Reset();
+		OutChannelLoudness.AddUninitialized(InNumChannels);
+		return CalculateLoudness(InView, InNumChannels, TArrayView<float>(OutChannelLoudness));
+    }
+
+    float FMultichannelLoudnessAnalyzer::CalculateLoudness(TArrayView<const float> InView, const int32 InNumChannels, TArrayView<float> OutChannelLoudness)
+    {
         // Convert perceptual energy to loudness 
         float Energy = CalculatePerceptualEnergy(InView, InNumChannels, OutChannelLoudness);
         for (float& Value : OutChannelLoudness)
@@ -385,6 +430,24 @@ namespace Audio
         }
         return FLoudnessAnalyzer::ConvertPerceptualEnergyToLoudness(Energy);
     }
+
+	void FMultichannelLoudnessAnalyzer::InitializeChannelWeights(int32 InNumChannels)
+	{
+		ChannelWeights.SetNum(InNumChannels);
+		for (int32 ChannelIdx = 0; ChannelIdx < InNumChannels; ChannelIdx++)
+		{
+			EAudioMixerChannel::Type ChannelType = EAudioMixerChannel::DefaultChannel;
+
+			if (ensure(IAudioMixerPlatformInterface::GetChannelTypeAtIndex(ChannelIdx, ChannelType)))
+			{
+				ChannelWeights[ChannelIdx] = LoudnessAnalyzerPrivate::GetChannelWeight(ChannelType);
+			}
+			else
+			{
+				ChannelWeights[ChannelIdx] = 1.f;
+			}
+		}
+	}
 
     const FLoudnessAnalyzerSettings& FMultichannelLoudnessAnalyzer::GetSettings() const
     {

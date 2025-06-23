@@ -75,10 +75,11 @@ namespace Audio
 	void FLoudnessWorker::AnalyzeWindow(TArrayView<const float> InWindow, FLoudnessResult& OutResult)
 	{
 		TArray<float> ChannelPerceptualEnergy;
+		ChannelPerceptualEnergy.AddZeroed(NumChannels);
 		float OverallPerceptualEnergy = 0.0f;
 
 		// Calculate perceptual energy
-		OverallPerceptualEnergy = Analyzer->CalculatePerceptualEnergy(InWindow, NumChannels, ChannelPerceptualEnergy);
+		OverallPerceptualEnergy = Analyzer->CalculatePerceptualEnergy(InWindow, NumChannels, TArrayView<float>(ChannelPerceptualEnergy));
 
 		// Convert to perceptual energy to loudness
 		TArray<float> ChannelLoudness;

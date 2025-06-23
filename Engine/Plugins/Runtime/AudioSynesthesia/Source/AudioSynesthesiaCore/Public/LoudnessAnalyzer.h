@@ -174,7 +174,22 @@ namespace Audio
 			 *
 			 * The overall perceptual energy is returned.
 			 */
+			UE_DEPRECATED(5.7, "Use method which accepts a TArrayView<float> for OutChannelEnergies")
             UE_API float CalculatePerceptualEnergy(TArrayView<const float> InSampleView, const int32 InNumChannels, TArray<float>& OutChannelEnergies); 
+
+			/** 
+			 * Calculate perceptual energy. 
+			 *
+			 * InSampleView		  InSampleView is expected to contain interleaved audio with 
+			 *                    (InSettings.FFTSize * InNumChannels) number of samples.
+			 *
+			 * InNumChannels      Number of input channels.
+			 *
+			 * OutChannelEnergies Will be populated with energies on a per channel basis.
+			 *
+			 * The overall perceptual energy is returned.
+			 */
+            UE_API float CalculatePerceptualEnergy(TArrayView<const float> InSampleView, const int32 InNumChannels, TArrayView<float> OutChannelEnergies); 
 
 			/** 
 			 * Calculate loudness
@@ -188,7 +203,22 @@ namespace Audio
 			 *
 			 * The overall loudness is returned.
 			 */
+			UE_DEPRECATED(5.7, "Use method which accepts a TArrayView<float> for OutChannelLoudness")
             UE_API float CalculateLoudness(TArrayView<const float> InSampleView, const int32 InNumChannels, TArray<float>& OutChannelLoudness);
+
+			/** 
+			 * Calculate loudness
+			 *
+			 * InSampleView		  InSampleView is expected to contain interleaved audio with 
+			 *                    (InSettings.FFTSize * InNumChannels) number of samples.
+			 *
+			 * InNumChannels      Number of input channels.
+			 *
+			 * OutChannelLoudness Will be populated with energies on a per channel basis.
+			 *
+			 * The overall loudness is returned.
+			 */
+            UE_API float CalculateLoudness(TArrayView<const float> InSampleView, const int32 InNumChannels, TArrayView<float> OutChannelLoudness);
 
 			/**
 			 * Return const reference to settings used inside this analyzer.
@@ -196,6 +226,7 @@ namespace Audio
             UE_API const FLoudnessAnalyzerSettings& GetSettings() const;
 
         private:
+			void InitializeChannelWeights(int32 InNumChannels);
 
             FAlignedFloatBuffer MonoBuffer;
             TArray<float> ChannelWeights;
