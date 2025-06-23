@@ -9,7 +9,7 @@
 
 class UCineAssembly;
 class UCineAssemblySchema;
-class SCineAssemblyEditWidget;
+class SCineAssemblyPropertyEditor;
 class SCineAssemblySchemaWindow;
 class UMoviePipelineExecutorJob;
 class ULevelSequence;
@@ -35,7 +35,7 @@ private:
 	/** Spawns a nomad tab for an Assembly asset to edit its properties */
 	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, UCineAssembly* Assembly);
 	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, FGuid AssemblyGuid);
-	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, TSharedPtr<SCineAssemblyEditWidget> Widget);
+	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, TSharedPtr<SCineAssemblyPropertyEditor> Widget);
 
 	/** Spawns a nomad tab for an Schema asset to edit its properties */
 	TSharedRef<SDockTab> SpawnSchemaTab(const FSpawnTabArgs& SpawnTabArgs, UCineAssemblySchema* Schema);
