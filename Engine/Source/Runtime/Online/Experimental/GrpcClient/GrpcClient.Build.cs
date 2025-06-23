@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64", "Mac", "Linux")]
+[SupportedPlatforms("Win64", "Mac", "Linux", "LinuxArm64")]
 public class GrpcClient : ModuleRules
 {
 	public GrpcClient(ReadOnlyTargetRules Target) : base(Target)

@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64", "Mac", "Linux")]
+[SupportedPlatforms("Win64", "Mac", "Linux", "LinuxArm64")]
 public class gRPC : ModuleRules
 {
 	protected readonly string Version = "1.72.0";
