@@ -1,26 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "TestCommon/CoreUtilities.h"
-#include "TestCommon/CoreUObjectUtilities.h"
+#include "TestCommon/Initialization.h"
 #include "Modules/ModuleManager.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
-	InitTaskGraph();
-	InitThreadPool(true);
-#if WITH_COREUOBJECT
-	InitCoreUObject();
-#endif
+	InitAll(true, true);
 
-	FModuleManager::LoadModulePtr<IModuleInterface>(TEXT("GlobalConfigurationData"));
+	FModuleManager::LoadModulePtr<IModuleInterface>(TEXT("GlobalConfigurationDataCore"));
 }
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
-#if WITH_COREUOBJECT
-	CleanupCoreUObject();
-#endif
-	CleanupThreadPool();
-	CleanupTaskGraph();
+	CleanupAll();
 }

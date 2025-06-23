@@ -19,7 +19,7 @@ public class GlobalConfigurationDataTests : TestModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
-				"GlobalConfigurationData"
+				"GlobalConfigurationDataCore"
 			});
 	}
 }

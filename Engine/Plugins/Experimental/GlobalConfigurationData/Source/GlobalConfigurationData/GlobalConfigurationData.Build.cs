@@ -13,11 +13,14 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
-					"Engine",
-					"Json",
-					"JsonUtilities",
+					"GlobalConfigurationDataCore"
 				}
 			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"Engine",
+				});
 		}
 	}
 }

@@ -21,6 +21,11 @@
 			"Name": "GlobalConfigurationData",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "GlobalConfigurationDataCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

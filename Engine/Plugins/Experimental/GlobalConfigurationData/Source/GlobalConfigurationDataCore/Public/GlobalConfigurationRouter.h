@@ -17,16 +17,16 @@ class FJsonValue;
 class IGlobalConfigurationRouter
 {
 public:
-	GLOBALCONFIGURATIONDATA_API IGlobalConfigurationRouter(FString&& InRouterName, int32 InPriority);
-	GLOBALCONFIGURATIONDATA_API virtual ~IGlobalConfigurationRouter();
+	GLOBALCONFIGURATIONDATACORE_API IGlobalConfigurationRouter(FString&& InRouterName, int32 InPriority);
+	GLOBALCONFIGURATIONDATACORE_API virtual ~IGlobalConfigurationRouter();
 
-	GLOBALCONFIGURATIONDATA_API static TSharedPtr<FJsonValue> TryGetData(const FString& EntryName);
+	GLOBALCONFIGURATIONDATACORE_API static TSharedPtr<FJsonValue> TryGetData(const FString& EntryName);
 	
 	// Map of Entry Name to a map of Value by Router Name
-	GLOBALCONFIGURATIONDATA_API static void GetAllRegisteredData(TMap<FString, TMap<FString, TSharedRef<FJsonValue>>>& DataOut);
+	GLOBALCONFIGURATIONDATACORE_API static void GetAllRegisteredData(TMap<FString, TMap<FString, TSharedRef<FJsonValue>>>& DataOut);
 
-	GLOBALCONFIGURATIONDATA_API static TSharedPtr<FJsonValue> TryParseString(const FStringView& String);
-	GLOBALCONFIGURATIONDATA_API static FString TryPrintString(TSharedPtr<FJsonValue> Value);
+	GLOBALCONFIGURATIONDATACORE_API static TSharedPtr<FJsonValue> TryParseString(const FStringView& String);
+	GLOBALCONFIGURATIONDATACORE_API static FString TryPrintString(TSharedPtr<FJsonValue> Value);
 
 protected:
 	virtual TSharedPtr<FJsonValue> TryGetDataFromRouter(const FString& EntryName) const = 0;

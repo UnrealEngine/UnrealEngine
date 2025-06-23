@@ -17,13 +17,13 @@ class UObject;
  */
 namespace UE::GlobalConfigurationData
 {
-	bool TryGetDataOfType(const FString& EntryName, const UStruct* Type, void* DataOut);
+	GLOBALCONFIGURATIONDATACORE_API bool TryGetDataOfType(const FString& EntryName, const UStruct* Type, void* DataOut);
 
-	bool TryGetData(const FString& EntryName, bool& bValueOut);
-	bool TryGetData(const FString& EntryName, int32& ValueOut);
-	bool TryGetData(const FString& EntryName, float& ValueOut);
-	bool TryGetData(const FString& EntryName, FString& ValueOut);
-	bool TryGetData(const FString& EntryName, FText& ValueOut);
+	GLOBALCONFIGURATIONDATACORE_API bool TryGetData(const FString& EntryName, bool& bValueOut);
+	GLOBALCONFIGURATIONDATACORE_API bool TryGetData(const FString& EntryName, int32& ValueOut);
+	GLOBALCONFIGURATIONDATACORE_API bool TryGetData(const FString& EntryName, float& ValueOut);
+	GLOBALCONFIGURATIONDATACORE_API bool TryGetData(const FString& EntryName, FString& ValueOut);
+	GLOBALCONFIGURATIONDATACORE_API bool TryGetData(const FString& EntryName, FText& ValueOut);
 
 	template<typename Type UE_REQUIRES(TModels_V<CStaticStructProvider, Type>)>
 	bool TryGetData(const FString& EntryName, Type& DataOut)
