@@ -20,7 +20,7 @@ enum class EDialogFactoryResult : size_t
 class FDialogFactory
 {
 public:
-	static EDialogFactoryResult ShowDialog(const FText& Title, const FText& Description, const TArray<FString>& AvailableButtons, const TSharedPtr<SWidget> AdditionalContent = nullptr);
+	static EDialogFactoryResult ShowDialog(const FText& Title, const FText& Description, const TArray<FString>& AvailableButtons, const TSharedPtr<SWidget> AdditionalContent = nullptr, TFunction<bool(size_t)> InIsBtnEnabled = nullptr);
 
 	/**
 	 * @brief Shows a dialog screen with the Cancel and Confirm buttons

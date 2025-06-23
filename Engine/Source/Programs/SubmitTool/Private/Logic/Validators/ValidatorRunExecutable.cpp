@@ -51,6 +51,7 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
 	FString FinalArgs{ FConfiguration::Substitute(TypedDefinition->ExecutableArguments) };
+	FinalArgs.ReplaceInline(TEXT("$(TaskName)"), *GetValidatorName());
 
 	TArray<FString> Files;
 

@@ -39,6 +39,7 @@ public:
 	virtual ~SValidatorsWidget();
 
 	void ReevaluateValidatorSection();
+	bool bDontShowDisablePopup = false;
 private:
 
 	TSharedRef<SWidget> BuildValidatorsView(bool bListPreSubmitOperations = false);

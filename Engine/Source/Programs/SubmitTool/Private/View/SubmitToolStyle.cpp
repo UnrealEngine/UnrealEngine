@@ -107,6 +107,8 @@ FSubmitToolStyle::FSubmitToolStyle() : FSlateStyleSet(StyleName)
 	Set("RichTextBlock.ItalicHighlight", FTextBlockStyle(NormalText)
 		.SetFont(DEFAULT_FONT("Italic", FCoreStyle::RegularTextSize))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f)));
+	Set("RichTextBlock.Red", FTextBlockStyle(NormalText)
+		.SetColorAndOpacity(FLinearColor(1.0f, 0.1f, 0.1f)));
 
 	Set("ValidatorStateWarning", FStyleColors::Warning.GetSpecifiedColor());
 	Set("ValidatorStateFail", FStyleColors::Error.GetSpecifiedColor());

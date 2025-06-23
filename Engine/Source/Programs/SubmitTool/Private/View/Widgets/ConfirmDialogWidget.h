@@ -16,6 +16,7 @@ public:
 		SLATE_ARGUMENT(FText, DescriptionText)
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, AdditionalContent)
 		SLATE_ARGUMENT(TArray<FString>, Buttons)
+		SLATE_ARGUMENT(TFunction<bool(size_t)>, IsBtnEnabled)
 		SLATE_EVENT(FOnResult, ResultCallback)
 	SLATE_END_ARGS()
 
@@ -23,6 +24,7 @@ public:
 
 private:
 	FOnResult ResultsCallback;
+	TFunction<bool(size_t)> IsBtnEnabled = nullptr;
 	
 	void ConstructButton(
 		const TSharedRef<SHorizontalBox> Container,

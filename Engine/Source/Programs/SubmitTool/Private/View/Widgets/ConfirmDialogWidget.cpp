@@ -11,7 +11,7 @@
 void SConfirmDialogWidget::Construct(const FArguments& InArgs)
 {
 	ResultsCallback = InArgs._ResultCallback;
-	
+	IsBtnEnabled = InArgs._IsBtnEnabled;
 	TSharedPtr<SHorizontalBox> ButtonBox;
 	
 	ChildSlot
@@ -55,7 +55,6 @@ void SConfirmDialogWidget::Construct(const FArguments& InArgs)
 		]
 	];
 
-	const FOnResult& ResultCallback = InArgs._ResultCallback;
 	
 	for(size_t i=0;i<InArgs._Buttons.Num();++i)
 	{
@@ -72,6 +71,7 @@ void SConfirmDialogWidget::ConstructButton(const TSharedRef<SHorizontalBox> Cont
 		[
 			SNew(SButton)
 			.Text(FText::FromString(ButtonText))
+			.IsEnabled_Lambda([Idx, this]{ return IsBtnEnabled == nullptr || IsBtnEnabled(Idx);})
 			.OnClicked_Lambda([this, Idx]()
 			{
 				ResultsCallback.ExecuteIfBound(Idx);

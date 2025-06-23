@@ -6,7 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 
 EDialogFactoryResult FDialogFactory::ShowDialog(const FText& Title, const FText& Description,
-	const TArray<FString>& AvailableButtons, const TSharedPtr<SWidget> AdditionalContent)
+	const TArray<FString>& AvailableButtons, const TSharedPtr<SWidget> AdditionalContent, TFunction<bool(size_t)> InIsBtnEnabled)
 {	
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 	.Title(Title)
@@ -27,7 +27,8 @@ EDialogFactoryResult FDialogFactory::ShowDialog(const FText& Title, const FText&
 		.DescriptionText(Description)
 		.Buttons(AvailableButtons)
 		.ResultCallback(ResultsCallback)
-		.AdditionalContent(AdditionalContent);
+		.AdditionalContent(AdditionalContent)
+		.IsBtnEnabled(InIsBtnEnabled);
 
 	Window->SetContent(ConfirmWidget.ToSharedRef());
 
