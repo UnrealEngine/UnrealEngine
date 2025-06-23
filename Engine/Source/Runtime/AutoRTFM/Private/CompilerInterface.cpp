@@ -87,15 +87,7 @@ extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_recor
 	}
 }
 
-// Mark autortfm_lookup_function() with UE_AUTORTFM_NOAUTORTFM and use
-// UE_AUTORTFM_MAP_OPEN_TO_SELF to map the closed function to the open.
-// We do this to prevent calls to autortfm_lookup_function() being wrapped
-// with calls to autortfm_pre_open() and autortfm_post_open(), which is
-// expensive for hot code like this.
-UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
-	UE_AUTORTFM_MAP_OPEN_TO_SELF(autortfm_lookup_function)
-);
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void* autortfm_lookup_function(void* OriginalFunction, const char* Where) noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN UE_AUTORTFM_API void* autortfm_lookup_function(void* OriginalFunction, const char* Where) noexcept
 {
 	return FunctionMapLookup(OriginalFunction, Where);
 }

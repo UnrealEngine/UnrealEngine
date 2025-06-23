@@ -726,12 +726,18 @@ AUTORTFM_INTERNAL void ProcessAllPendingOpenToClosedRegistrations()
 
 }  // anonymous namespace
 
+// Populated by the AutoRTFM compiler
+extern "C" autortfm_open_to_closed_table autortfm_external_mappings;
+
 // The AutoRTFM public API.
 
 extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexcept
 {
 	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
 	AUTORTFM_ENSURE_MSG(!FContext::Get(), "AutoRTFM initialized twice");
+
+	autortfm_register_open_to_closed_functions(&autortfm_external_mappings);
+
 	AUTORTFM_ASSERT(ExternAPI);
 	AUTORTFM_ASSERT(ExternAPI->Allocate);
 	AUTORTFM_ASSERT(ExternAPI->AllocateZeroed);

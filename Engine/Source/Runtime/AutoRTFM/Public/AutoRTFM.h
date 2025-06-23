@@ -1321,73 +1321,6 @@ namespace ForTheRuntime
 		return static_cast<ETransactionResult>(autortfm_cascading_rollback_transaction());
 	}
 
-	// A template helper that holds the mapping from the open function pointer
-	// OpenFn to the closed function pointer ClosedFn, both of the function type
-	// FnType.
-	template<typename FnType, FnType* OpenFn, FnType* ClosedFn>
-	class TOpenToClosedMapping
-	{
-	public:
-		// Returns true if the open function pointer is not null.
-		inline constexpr bool IsValid() const { return OpenFn != nullptr; }
-
-		// Returns the mapping as a autortfm_open_to_closed_mapping structure.
-		inline constexpr autortfm_open_to_closed_mapping Get() const
-		{
-			return {reinterpret_cast<void*>(OpenFn), reinterpret_cast<void*>(ClosedFn)};
-		}
-	};
-
-	// A helper that on construction, registers all the open to closed function
-	// mappings expressed as the variadic TOpenToClosedMapping template
-	// arguments. On destruction the mappings are unregistered.
-	// Used by UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
-	template <typename ... OpenToClosedMappings>
-	class TAutoRegisterOpenToClosedFunctions
-	{
-	public:
-		UE_AUTORTFM_NOAUTORTFM
-		inline TAutoRegisterOpenToClosedFunctions()
-		{
-			autortfm_register_open_to_closed_functions(GetTable());
-		}
-
-		UE_AUTORTFM_NOAUTORTFM
-		inline ~TAutoRegisterOpenToClosedFunctions()
-		{
-			autortfm_unregister_open_to_closed_functions(GetTable());
-		}
-
-	private:
-		struct FStaticData
-		{
-			FStaticData()
-			{
-				// Some functions may dynamically resolve to nullptr, which we want to filter out
-				// as this will be treated as a null-terminator.
-				size_t Count = 0;
-				auto AddMappingIfValid = [&](const auto& Mapping)
-				{
-					if (Mapping.IsValid())
-					{
-						Mappings[Count++] = Mapping.Get();
-					}
-				};
-				(AddMappingIfValid(OpenToClosedMappings{}), ...);
-				Mappings[Count++] = {nullptr, nullptr};
-			}
-			autortfm_open_to_closed_mapping Mappings[sizeof...(OpenToClosedMappings) + 1]{};
-			autortfm_open_to_closed_table Table{Mappings, /* Prev */ nullptr, /* Next */ nullptr};
-		};
-
-		UE_AUTORTFM_NOAUTORTFM
-		static autortfm_open_to_closed_table* GetTable()
-		{
-			static FStaticData StaticData;
-			return &StaticData.Table;
-		}
-	};
-
 	// Reserved for future.
 	UE_AUTORTFM_CRITICAL_INLINE void RecordOpenRead(void const*, size_t) {}
 
@@ -1523,25 +1456,5 @@ namespace AutoRTFM::Private
 #else
 #define UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(...)
 #endif
-
-// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
-// Maps the open function Open to the closed function Closed
-#define UE_AUTORTFM_MAP_OPEN_TO_CLOSED(Open, Closed) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<decltype(Open), Open, Closed>
-
-// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
-// Similar to AUTORTFM_MAP_OPEN_TO_CLOSED(), but takes an additional Signature 
-// parameter used to distinguish the overload that is to be registered.
-// Signature is in the form: ReturnType(ArgType1, ArgType2, ...)
-#define UE_AUTORTFM_MAP_OPEN_TO_CLOSED_OVERLOADED(Signature, Open, Closed) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<Signature, Open, Closed>
-
-// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
-// Maps the open function Open to itself as the closed function
-#define UE_AUTORTFM_MAP_OPEN_TO_SELF(Open) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<decltype(Open), Open, Open>
-
-// Used as an argument to UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
-// Similar to AUTORTFM_MAP_OPEN_TO_SELF(), but takes an additional Signature 
-// parameter used to distinguish the overload that is to be registered.
-// Signature is in the form: ReturnType(ArgType1, ArgType2, ...)
-#define UE_AUTORTFM_MAP_OPEN_TO_SELF_OVERLOADED(Signature, Open) ::AutoRTFM::ForTheRuntime::TOpenToClosedMapping<Signature, Open, Open>
 
 #endif // __cplusplus

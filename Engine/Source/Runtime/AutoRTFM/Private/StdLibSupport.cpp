@@ -2,6 +2,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "StdLibSupport.h"
 #include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "ContextInlines.h"
@@ -990,10 +991,17 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM_ZdaPvmSt11align_val_t(voi
 // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ AUTORTFM_PLATFORM_LINUX ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 #endif
 
-////////////////////////////////////////////////////////////////////////////////
-// Register all the open -> closed functions
-////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
+// Do not add new entries to this function as it will be removed once we're
+// confident that the AEM files entirely cover these mappings.
+void* LookupStdLibFunctionAndEnsureIfFound(void* Open)
+{
+#define UE_AUTORTFM_MAP_OPEN_TO_CLOSED(Open, Closed) std::make_pair(reinterpret_cast<void*>(Open), reinterpret_cast<void*>(Closed))
+#define UE_AUTORTFM_MAP_OPEN_TO_CLOSED_OVERLOADED(Signature, Open, Closed) UE_AUTORTFM_MAP_OPEN_TO_CLOSED(static_cast< std::add_pointer_t<Signature> >(Open), static_cast< std::add_pointer_t<Signature> >(Closed))
+#define UE_AUTORTFM_MAP_OPEN_TO_SELF(Open) UE_AUTORTFM_MAP_OPEN_TO_CLOSED(Open, Open)
+#define UE_AUTORTFM_MAP_OPEN_TO_SELF_OVERLOADED(Signature, Open) UE_AUTORTFM_MAP_OPEN_TO_CLOSED(static_cast< std::add_pointer_t<Signature> >(Open), static_cast< std::add_pointer_t<Signature> >(Open))
+
+	static std::unordered_map<void*, void*> Mappings {
+
 #if AUTORTFM_ASAN_ENABLED
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(__asan_addr_is_in_fake_stack),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(__asan_get_current_fake_stack),
@@ -1051,8 +1059,6 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(FlsSetValue, RTFM_FlsSetValue),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_Query_perf_frequency),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_Query_perf_counter),
-#else
-	UE_AUTORTFM_MAP_OPEN_TO_SELF(_ZNSt3__112__next_primeEm),
 #endif
 
 #if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_EXCEPTIONS_ENABLED
@@ -1327,7 +1333,18 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(wcscpy, RTFM_wcscpy),
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(wcsncpy, RTFM_wcsncpy),
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(atexit, RTFM_atexit)
-);
+
+	};
+
+	void* Closed = Mappings[Open];
+	AUTORTFM_ENSURE_MSG(!Closed,
+		"Closed function for '%s' found in LookupStdLibFunctionAndEnsureIfFound(), "
+		"but should have been declared in the external mapping files",
+		GetFunctionDescription(Open).c_str()
+	);
+	return Closed;
+}
+
 
 #ifdef _MSC_VER
 #pragma warning(pop)
