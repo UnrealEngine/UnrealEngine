@@ -3023,7 +3023,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		}
 	}
 
-	if (Configuration.bConstructInMemory)
+	if (CurrentFile.bSuccess && Configuration.bConstructInMemory)
 	{
 		// Now that we have the entire file ready, we write it in one big pass. This
 		// is synchronous to avoid complexity, but we do eat some performance since we
