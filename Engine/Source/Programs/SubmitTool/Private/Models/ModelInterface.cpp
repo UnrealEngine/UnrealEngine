@@ -9,10 +9,13 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Containers/Ticker.h"
 #include "Configuration/Configuration.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonWriter.h"
 #include "SourceControlOperations.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
+#include "Telemetry/TelemetryService.h"
 
 #include "Logic/Validators/CoreRedirectsValidator.h"
 #include "Logic/Validators/PreflightValidator.h"
@@ -939,6 +942,27 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 {
 	if (Result == ECommandResult::Succeeded)
 	{
+		FString DisabledTasks;
+		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&DisabledTasks, /*Indent=*/0);
+		JsonWriter->WriteArrayStart();
+
+		for (const TWeakPtr<const FValidatorBase>& Task : ValidationService->GetTasks())
+		{
+			if (!Task.Pin()->Definition->bIsDisabled)
+			{
+				JsonWriter->WriteObjectStart();
+				JsonWriter->WriteValue(TEXT("TaskId"), Task.Pin()->GetValidatorNameId().ToString());
+				JsonWriter->WriteObjectEnd();
+			}
+		}
+		JsonWriter->WriteArrayEnd();
+		JsonWriter->Close();
+
+		FTelemetryService::Get()->SubmitSucceeded(
+			MakeAnalyticsEventAttributeArray(
+				TEXT("DisabledTasks"), FJsonFragment(MoveTemp(DisabledTasks))
+			));
+
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
 		if(FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit)

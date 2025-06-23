@@ -40,11 +40,12 @@ void FSubmitToolStudioTelemetry::CustomEvent(const FString& InEventId, const TAr
 	FStudioTelemetry::Get().RecordEvent(InEventId, InAttribs);
 }
 
-void FSubmitToolStudioTelemetry::SubmitSucceeded() const
+void FSubmitToolStudioTelemetry::SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const
 {
 	FStudioTelemetry::Get().RecordEvent(
 		TEXT("SubmitTool.StandAlone.Submit.Succeeded"),
-		MakeAnalyticsEventAttributeArray(
+		AppendAnalyticsEventAttributeArray(
+			InAttribs,
 			TEXT("Version"), FAppVersion::GetVersion()
 		)
 	);

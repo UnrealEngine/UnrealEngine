@@ -73,7 +73,7 @@ void FStandAloneTelemetry::CustomEvent(const FString& InEventId, const TArray<FA
 	Provider->RecordEvent(InEventId, InAttribs);
 }
 
-void FStandAloneTelemetry::SubmitSucceeded() const
+void FStandAloneTelemetry::SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const
 {
 	if (this->Provider == nullptr)
 	{
@@ -82,7 +82,8 @@ void FStandAloneTelemetry::SubmitSucceeded() const
 
 	Provider->RecordEvent(
 		TEXT("SubmitTool.StandAlone.Submit.Succeeded"),
-		MakeAnalyticsEventAttributeArray(
+		AppendAnalyticsEventAttributeArray(
+			InAttribs,
 			TEXT("Version"), FAppVersion::GetVersion()
 		)
 	);
