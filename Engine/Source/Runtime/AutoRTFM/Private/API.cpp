@@ -906,23 +906,15 @@ extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_current_nest_throw() noexcept
 	return true;
 }
 
+// Note: Internal.aem maps this to autortfm_open_from_closed_explicit_validation when called in the closed
 extern "C" void autortfm_open_explicit_validation(autortfm_memory_validation_level ValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
-	if (autortfm_is_closed())
-	{
-		return autortfm_open_from_closed_explicit_validation(ValidationLevel, Work, Arg, ReturnAddress);
-	}
-
 	Work(Arg);
 }
 
+// Note: Internal.aem maps this to autortfm_open_from_closed when called in the closed
 extern "C" void autortfm_open(void (*Work)(void*), void* Arg, const void* ReturnAddress)
 {
-	if (autortfm_is_closed())
-	{
-		return autortfm_open_from_closed(Work, Arg, ReturnAddress);
-	}
-
 	Work(Arg);
 }
 

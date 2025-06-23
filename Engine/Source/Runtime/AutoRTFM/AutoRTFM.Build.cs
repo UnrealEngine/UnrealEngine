@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 			);
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 
+			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
 			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
 			
 			if (Target.Platform == UnrealTargetPlatform.Win64)
