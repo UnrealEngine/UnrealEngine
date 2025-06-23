@@ -272,9 +272,12 @@ void UNiagaraDataInterfaceVectorField::GetFeedback(UNiagaraSystem* InAsset, UNia
 		Scripts.Add(InAsset->GetSystemUpdateScript());
 		for (auto&& EmitterHandle : InAsset->GetEmitterHandles())
 		{
-			TArray<UNiagaraScript*> OutScripts;
-			EmitterHandle.GetEmitterData()->GetScripts(OutScripts, false);
-			Scripts.Append(OutScripts);
+			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+			{
+				TArray<UNiagaraScript*> OutScripts;
+				EmitterData->GetScripts(OutScripts, false);
+				Scripts.Append(OutScripts);
+			}
 		}
 
 		for (const auto Script : Scripts)
@@ -304,7 +307,7 @@ void UNiagaraDataInterfaceVectorField::GetFeedback(UNiagaraSystem* InAsset, UNia
 							(CachedDefaultDIs[Idx].DataInterface->Equals(this) || DIAliases.Contains(CachedDefaultDIs[Idx].Name)))
 						{
 							FVersionedNiagaraEmitter OuterEmitter = Script->GetOuterEmitter();
-							if (OuterEmitter.Emitter && (OuterEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim || Script->IsSystemScript(Script->Usage)))
+							if (OuterEmitter.Emitter && OuterEmitter.GetEmitterData() && (OuterEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim || Script->IsSystemScript(Script->Usage)))
 							{
 								bHasCPUFunctions = true;
 							}

@@ -2661,9 +2661,12 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 			TArray<UNiagaraScript*> Scripts;
 			Scripts.Add(Asset->GetSystemSpawnScript());
 			Scripts.Add(Asset->GetSystemUpdateScript());
-			for (auto&& EmitterHandle : Asset->GetEmitterHandles())
+			for (const FNiagaraEmitterHandle& EmitterHandle : Asset->GetEmitterHandles())
 			{
-				EmitterHandle.GetEmitterData()->GetScripts(Scripts, false);
+				if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+				{
+					EmitterData->GetScripts(Scripts, false);
+				}
 			}
 
 			// Now check if any script uses functions that require CPU access

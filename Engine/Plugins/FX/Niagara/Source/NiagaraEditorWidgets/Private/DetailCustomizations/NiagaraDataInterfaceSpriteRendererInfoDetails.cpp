@@ -186,7 +186,7 @@ FText FNiagaraDataInterfaceSpriteRendererInfoDetails::CreateRendererTextLabel(co
 	UNiagaraEmitter* Emitter = Properties->GetTypedOuter<UNiagaraEmitter>();
 	check(Emitter);
 
-	UNiagaraEmitterEditorData* EmitterEditorData = static_cast<UNiagaraEmitterEditorData*>(Properties->GetEmitterData()->GetEditorData());
+	UNiagaraEmitterEditorData* EmitterEditorData = Properties->GetEmitterData() ? static_cast<UNiagaraEmitterEditorData*>(Properties->GetEmitterData()->GetEditorData()) : nullptr;
 	if (EmitterEditorData == nullptr)
 	{
 		return LOCTEXT("NoneOption", "None");

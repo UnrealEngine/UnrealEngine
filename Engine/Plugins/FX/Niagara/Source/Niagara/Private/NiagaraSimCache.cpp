@@ -386,7 +386,14 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 	#if WITH_EDITORONLY_DATA
 		for ( const FNiagaraEmitterHandle& EmitterHandle : Helper.NiagaraSystem->GetEmitterHandles() )
 		{
-			EmitterHandle.GetInstance().GetEmitterData()->ForEachEnabledRenderer(
+			//-TODO:Stateless
+			FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetInstance().GetEmitterData();
+			if (EmitterData == nullptr)
+			{
+				continue;
+			}
+
+			EmitterData->ForEachEnabledRenderer(
 				[&](UNiagaraRendererProperties* RenderProperties)
 				{
 					for (FNiagaraVariableBase BoundAttribute : RenderProperties->GetBoundAttributes())

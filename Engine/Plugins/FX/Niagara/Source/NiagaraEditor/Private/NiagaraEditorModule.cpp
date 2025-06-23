@@ -527,11 +527,14 @@ void DumpRapidIterationParametersForScript(UNiagaraScript* Script, const FString
 
 void DumpRapidIterationParametersForEmitter(FVersionedNiagaraEmitter Emitter, const FString& EmitterName)
 {
-	TArray<UNiagaraScript*> Scripts;
-	Emitter.GetEmitterData()->GetScripts(Scripts, false);
-	for (UNiagaraScript* Script : Scripts)
+	if (FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData())
 	{
-		DumpRapidIterationParametersForScript(Script, EmitterName);
+		TArray<UNiagaraScript*> Scripts;
+		EmitterData->GetScripts(Scripts, false);
+		for (UNiagaraScript* Script : Scripts)
+		{
+			DumpRapidIterationParametersForScript(Script, EmitterName);
+		}
 	}
 }
 
@@ -776,11 +779,14 @@ void DumpCompileIdDataForEmitter(const FVersionedNiagaraEmitter& VersionedEmitte
 	MakeIndent(IndentLevel, Indent);
 	Dump.Append(FString::Printf(TEXT("%sEmitter: %s\n"), *Indent, *VersionedEmitter.Emitter->GetUniqueEmitterName()));
 
-	TArray<UNiagaraScript*> Scripts;
-	VersionedEmitter.GetEmitterData()->GetScripts(Scripts, false);
-	for (UNiagaraScript* Script : Scripts)
+	if (FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData())
 	{
-		DumpCompileIdDataForScript(Script, IndentLevel + 1, Dump);
+		TArray<UNiagaraScript*> Scripts;
+		EmitterData->GetScripts(Scripts, false);
+		for (UNiagaraScript* Script : Scripts)
+		{
+			DumpCompileIdDataForScript(Script, IndentLevel + 1, Dump);
+		}
 	}
 }
 

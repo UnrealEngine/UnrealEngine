@@ -262,14 +262,17 @@ bool FNiagaraEmitterHandle::NeedsRecompile() const
 {
 	if (GetIsEnabled())
 	{
-		TArray<UNiagaraScript*> Scripts;
-		VersionedInstance.GetEmitterData()->GetScripts(Scripts);
-
-		for (UNiagaraScript* Script : Scripts)
+		if (FVersionedNiagaraEmitterData* EmitterData = VersionedInstance.GetEmitterData())
 		{
-			if (Script->IsCompilable() && !Script->AreScriptAndSourceSynchronized())
+			TArray<UNiagaraScript*> Scripts;
+			EmitterData->GetScripts(Scripts);
+
+			for (UNiagaraScript* Script : Scripts)
 			{
-				return true;
+				if (Script->IsCompilable() && !Script->AreScriptAndSourceSynchronized())
+				{
+					return true;
+				}
 			}
 		}
 	}

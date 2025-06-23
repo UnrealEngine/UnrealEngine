@@ -2093,7 +2093,8 @@ TArray<UNiagaraComponent*> FNiagaraEditorUtilities::GetComponentsThatReferenceSy
 		{
 			for (const auto& EmitterHandle : ReferencedSystemViewModel.GetSystem().GetEmitterHandles())
 			{
-				if (Component->GetAsset()->UsesEmitter(EmitterHandle.GetEmitterData()->GetParent()))
+				FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
+				if (EmitterData && Component->GetAsset()->UsesEmitter(EmitterData->GetParent()))
 				{
 					ReferencingComponents.Add(Component);
 				}
@@ -2149,7 +2150,12 @@ const FGuid FNiagaraEditorUtilities::AddEmitterToSystem(UNiagaraSystem& InSystem
 	// We only want to use the default view state when actually adding an emitter to a system asset, not when opening up an emitter which adds said emitter to a transient system
 	if (SystemEditorData->GetOwningSystemIsPlaceholder() == false)
 	{
-		Cast<UNiagaraEmitterEditorData>(EmitterHandle.GetEmitterData()->GetEditorData())->SetShowSummaryView(InEmitterToAdd.GetEmitterData(EmitterVersion)->AddEmitterDefaultViewState == ENiagaraEmitterDefaultSummaryState::Summary ? true : false);
+		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
+		UNiagaraEmitterEditorData* EmitterEditorData = EmitterData ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr;
+		if (EmitterEditorData)
+		{
+			EmitterEditorData->SetShowSummaryView(InEmitterToAdd.GetEmitterData(EmitterVersion)->AddEmitterDefaultViewState == ENiagaraEmitterDefaultSummaryState::Summary ? true : false);
+		}
 	}
 	
 	FNiagaraStackGraphUtilities::RebuildEmitterNodes(InSystem);
@@ -2318,28 +2324,32 @@ TArray<FNiagaraVariable> FNiagaraEditorUtilities::GetReferencedUserParametersFro
 	}
 
 	// then we check for user parameter bindings on renderers
-	const TArray<UNiagaraRendererProperties*>& Renderers = EmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers();
-	for(UNiagaraRendererProperties* Renderer : Renderers)
+	//-TODO:Stateless
+	if (FVersionedNiagaraEmitterData* EmitterData = EmitterViewModel->GetEmitter().GetEmitterData())
 	{
-		for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+		const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
+		for(UNiagaraRendererProperties* Renderer : Renderers)
 		{
-			if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
+			for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
 			{
-				FNiagaraUserParameterBinding ParameterBinding;
-				(*It)->GetValue_InContainer(Renderer, &ParameterBinding);
-
-				if(ParameterBinding.Parameter.IsValid())
+				if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
 				{
-					FNiagaraParameterHandle ReferencedParameter(ParameterBinding.Parameter.GetName());
-					if(ReferencedParameter.IsUserHandle())
+					FNiagaraUserParameterBinding ParameterBinding;
+					(*It)->GetValue_InContainer(Renderer, &ParameterBinding);
+
+					if(ParameterBinding.Parameter.IsValid())
 					{
-						UserParameters.AddUnique(ParameterBinding.Parameter);
+						FNiagaraParameterHandle ReferencedParameter(ParameterBinding.Parameter.GetName());
+						if(ReferencedParameter.IsUserHandle())
+						{
+							UserParameters.AddUnique(ParameterBinding.Parameter);
+						}
 					}
 				}
 			}
 		}
 	}
-	
+
 	return UserParameters;
 }
 
@@ -2380,21 +2390,25 @@ TArray<FNiagaraUserParameterBinding*> FNiagaraEditorUtilities::GetUserParameterB
 	TArray<FNiagaraUserParameterBinding*> Bindings;
 
 	// First we gather the bindings on renderers of an emitter
-	const TArray<UNiagaraRendererProperties*>& Renderers = EmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers();
-	for(UNiagaraRendererProperties* Renderer : Renderers)
+	//-TODO:Stateless
+	if (FVersionedNiagaraEmitterData* EmitterData = EmitterViewModel->GetEmitter().GetEmitterData())
 	{
-		for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+		const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
+		for(UNiagaraRendererProperties* Renderer : Renderers)
 		{
-			if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
-			{				
-				FNiagaraUserParameterBinding* ParameterBinding = (FNiagaraUserParameterBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
+			for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+			{
+				if((*It)->Struct == StaticStruct<FNiagaraUserParameterBinding>())
+				{				
+					FNiagaraUserParameterBinding* ParameterBinding = (FNiagaraUserParameterBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
 				
-				if(ParameterBinding->Parameter.IsValid())
-				{
-					FNiagaraParameterHandle ReferencedParameter(ParameterBinding->Parameter.GetName());
-					if(ReferencedParameter.IsUserHandle() && ParameterBinding->Parameter == UserParameter)
+					if(ParameterBinding->Parameter.IsValid())
 					{
-						Bindings.Add(ParameterBinding);
+						FNiagaraParameterHandle ReferencedParameter(ParameterBinding->Parameter.GetName());
+						if(ReferencedParameter.IsUserHandle() && ParameterBinding->Parameter == UserParameter)
+						{
+							Bindings.Add(ParameterBinding);
+						}
 					}
 				}
 			}
@@ -2437,18 +2451,22 @@ TArray<TPair<FNiagaraVariableAttributeBinding*, ENiagaraRendererSourceDataMode>>
 {
 	TArray<TPair<FNiagaraVariableAttributeBinding*, ENiagaraRendererSourceDataMode>> AttributeBindings;
 	
-	const TArray<UNiagaraRendererProperties*>& Renderers = EmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers();
-	for(UNiagaraRendererProperties* Renderer : Renderers)
+	//-TODO:Stateless
+	if (FVersionedNiagaraEmitterData* EmitterData = EmitterViewModel->GetEmitter().GetEmitterData())
 	{
-		for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+		const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
+		for(UNiagaraRendererProperties* Renderer : Renderers)
 		{
-			if((*It)->Struct == StaticStruct<FNiagaraVariableAttributeBinding>())
-			{				
-				FNiagaraVariableAttributeBinding* ParameterBinding = (FNiagaraVariableAttributeBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
+			for(TFieldIterator<FStructProperty> It(Renderer->GetClass()); It; ++It)
+			{
+				if((*It)->Struct == StaticStruct<FNiagaraVariableAttributeBinding>())
+				{				
+					FNiagaraVariableAttributeBinding* ParameterBinding = (FNiagaraVariableAttributeBinding*) (*It)->ContainerPtrToValuePtr<void>(Renderer, 0);
 				
-				if(ParameterBinding->GetName().IsEqual(Parameter.GetName()))
-				{
-					AttributeBindings.Add({ParameterBinding, Renderer->GetCurrentSourceMode()});
+					if(ParameterBinding->GetName().IsEqual(Parameter.GetName()))
+					{
+						AttributeBindings.Add({ParameterBinding, Renderer->GetCurrentSourceMode()});
+					}
 				}
 			}
 		}
@@ -3640,7 +3658,14 @@ void FNiagaraEditorUtilities::SwitchParentEmitterVersion(TSharedRef<FNiagaraEmit
 {
 	// if we want to run the python upgrade script, we make a snapshot of the existing emitter viewmodel
 	UNiagaraPythonEmitter* OldPythonEmitter = NewObject<UNiagaraPythonEmitter>(GetTransientPackage());
-	FVersionedNiagaraEmitter Parent = EmitterViewModel->GetEmitter().GetEmitterData()->GetParent();
+	FVersionedNiagaraEmitterData* EmitterData = EmitterViewModel->GetEmitter().GetEmitterData();
+	ensureMsgf(EmitterData, TEXT("EmitterData missing when switching emitter version"));
+	if (EmitterData == nullptr)
+	{
+		return;
+	}
+
+	FVersionedNiagaraEmitter Parent = EmitterData->GetParent();
 	bool bRunPython = Parent.GetEmitterData() && Parent.Emitter->IsVersioningEnabled();
 	int32 ViewModelIndex = 0;
 	TSharedPtr<FNiagaraSystemViewModel> OldSystemViewModel;

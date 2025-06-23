@@ -157,9 +157,16 @@ bool UMovieSceneNiagaraEmitterSection::TryAddTimeRangeModule(UNiagaraNodeFunctio
 		OutErrorMessage = LOCTEXT("CanNotBeShared", "Only one module can use the time range mode.");
 		return false;
 	}
+	
+	const FVersionedNiagaraEmitterData* EmitterData = GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterData();
+	if (EmitterData == nullptr)
+	{
+		OutErrorMessage = LOCTEXT("EmiterNotSupport", "This emitter type is not supported for this operation.");
+		return false;
+	}
 
 	SectionTimingModule = &InModule;
-	UNiagaraScript* EmitterUpdateScript = GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterData()->GetScript(ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
+	UNiagaraScript* EmitterUpdateScript = EmitterData->GetScript(ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
 	UNiagaraScript* SystemUpdateScript = GetSystemViewModel().GetSystem().GetSystemUpdateScript();
 	TArray<UNiagaraScript*> BinderDependentScripts;
 	BinderDependentScripts.Add(SystemUpdateScript);
@@ -243,7 +250,14 @@ bool UMovieSceneNiagaraEmitterSection::TryAddKeyModule(UNiagaraNodeFunctionCall&
 
 bool UMovieSceneNiagaraEmitterSection::TrySetupModuleAndBinders(UNiagaraNodeFunctionCall& InModule, FModuleAndBinders& InOutModuleAndBinders, FText& OutErrorMessage)
 {
-	UNiagaraScript* EmitterUpdateScript = GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterData()->GetScript(ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
+	const FVersionedNiagaraEmitterData* EmitterData = GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterData();
+	if (EmitterData == nullptr)
+	{
+		OutErrorMessage = LOCTEXT("EmiterNotSupport", "This emitter type is not supported for this operation.");
+		return false;
+	}
+
+	UNiagaraScript* EmitterUpdateScript = EmitterData->GetScript(ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
 	UNiagaraScript* SystemUpdateScript = GetSystemViewModel().GetSystem().GetSystemUpdateScript();
 	TArray<UNiagaraScript*> BinderDependentScripts;
 	BinderDependentScripts.Add(SystemUpdateScript);
@@ -458,9 +472,10 @@ void UMovieSceneNiagaraEmitterSection::UpdateKeyModulesFromSection(FChannelAndMo
 	}
 
 	// Create new modules for new keys.
-	if (NewKeysIndices.Num() > 0)
+	const FVersionedNiagaraEmitterData* EmitterData = GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterData();
+	if (NewKeysIndices.Num() > 0 && EmitterData)
 	{
-		UNiagaraScript* EmitterUpdateScript = GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterData()->GetScript(ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
+		UNiagaraScript* EmitterUpdateScript = EmitterData->GetScript(ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
 		UNiagaraScript* SystemUpdateScript = GetSystemViewModel().GetSystem().GetSystemUpdateScript();
 		TArray<UNiagaraScript*> BinderDependentScripts;
 		BinderDependentScripts.Add(SystemUpdateScript);
