@@ -76,7 +76,7 @@
 #endif // UE_WITH_IRIS
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/RemoteExecutor.h"
 #endif
