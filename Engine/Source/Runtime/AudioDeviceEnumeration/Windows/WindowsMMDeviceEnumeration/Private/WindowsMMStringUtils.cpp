@@ -211,9 +211,12 @@ namespace Audio
 			FString Msg(FPlatformMisc::GetSystemErrorMessage(Buffer, UE_ARRAY_COUNT(Buffer), InResult));
 
 			// Anything to return? Otherwise "UNKNOWN"
-			return !Msg.IsEmpty() ?
-				Msg :
-				TEXT("UNKNOWN");
+			if (Msg.IsEmpty())
+			{
+				Msg = FString::Printf(TEXT("0x%x (UNKNOWN)"), InResult);
+			}
+
+			return Msg;
 		}
 		}
 	}

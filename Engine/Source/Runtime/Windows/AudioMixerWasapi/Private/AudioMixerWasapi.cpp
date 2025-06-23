@@ -51,8 +51,9 @@ namespace Audio
 	{
 		if (!bIsInitialized)
 		{
-			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::TeardownHardware failed...not initialized."), Warning);
-			return false;
+			// Don't return prematurely here because TeardownHardware can be called when initialization has failed
+			// and we want to clean up any state that exists.
+			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::TeardownHardware called when not fully initialized. Check for init errors earlier in the log."), Warning);
 		}
 
 		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
@@ -235,7 +236,7 @@ namespace Audio
 			// The ReadNextBufferCallback life cycle is tied to this object. It is ultimately bound to a delegate
 			// in the render stream object which will be unbound in TeardownHardware, prior to 'this' being deallocated.
 			TFunction<void()> ReadNextBufferCallback = [this]() { ReadNextBuffer(); };
-			if (!ensure(DeviceManager && DeviceManager->InitializeHardware(StreamParams, ReadNextBufferCallback)))
+			if (!ensure(DeviceManager.IsValid() && DeviceManager->InitializeHardware(StreamParams, ReadNextBufferCallback)))
 			{
 				AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::OpenAudioStream DeviceManager->InitializeHardware() failed"), Warning);
 				return false;
@@ -265,6 +266,7 @@ namespace Audio
 			AudioStreamInfo.DeviceInfo.NumChannels = 2;
 			AudioStreamInfo.DeviceInfo.SampleRate = OpenStreamParams.SampleRate;
 			AudioStreamInfo.DeviceInfo.Format = EAudioMixerStreamDataFormat::Float;
+			AudioStreamInfo.DeviceInfo.NumDirectOutChannels = 0;
 		}
 
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Open;

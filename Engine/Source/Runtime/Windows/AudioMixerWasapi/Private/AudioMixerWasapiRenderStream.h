@@ -49,7 +49,7 @@ namespace Audio
 	protected:
 		
 		/** COM pointer to the WASAPI audio client object. */
-		TComPtr<IAudioClient3> AudioClient;
+		TComPtr<IAudioClient> AudioClient;
 
 		/** COM pointer to the WASAPI render client object. */
 		TComPtr<IAudioRenderClient> RenderClient;
