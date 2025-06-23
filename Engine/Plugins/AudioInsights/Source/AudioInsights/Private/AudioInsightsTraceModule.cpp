@@ -322,9 +322,9 @@ namespace UE::Audio::Insights
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
 
-			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceAddress, TEXT(""), &Options);
-
 			bIsAudioInsightsTrace = true;
+
+			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceAddress, TEXT(""), &Options);
 		}
 #else
 		bAudioTraceChannelsEnabled = EnableAudioInsightsTraceChannels();
