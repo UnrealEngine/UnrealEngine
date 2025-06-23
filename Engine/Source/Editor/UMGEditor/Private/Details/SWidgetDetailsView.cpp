@@ -34,12 +34,7 @@
 #include "UMGEditorModule.h"
 #include "WidgetEditingProjectSettings.h"
 
-#include "Extensions/UIComponent.h"
-#include "Extensions/UIComponentContainer.h"
-#include "Kismet2/SClassPickerDialog.h"
-#include "SPositiveActionButton.h"
-#include "UIComponentUtils.h"
-#include "UIComponentWidgetBlueprintExtension.h"
+#include "SUIComponentView.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -191,21 +186,17 @@ void SWidgetDetailsView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetB
 				]
 				// Only if not the user widget
 				+ SVerticalBox::Slot()
-					.AutoHeight()
-					.HAlign(EHorizontalAlignment::HAlign_Left)
-					.Padding(4.0f, 0.0f)
-					[
-						CVarUMGExposeUIComponent->GetBool() ?
-						SNew(SPositiveActionButton)
-						.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-						.Text(LOCTEXT("AddNewRetargetOpLabel", "Add New Component"))
-						.ToolTipText(LOCTEXT("AddNewToolTip", "Add a new Component to this widget."))
-						.IsEnabled(this, &SWidgetDetailsView::IsWidgetNameFieldEnabled)
-						.OnClicked(this, &SWidgetDetailsView::OnAddComponentButtonClicked, InBlueprintEditor)
-						.Visibility(this, &SWidgetDetailsView::GetAddComponentAreaVisibility)
-						:
-						SNullWidget::NullWidget
-					]
+				.AutoHeight()
+				.HAlign(EHorizontalAlignment::HAlign_Fill)
+				.Padding(CVarUMGExposeUIComponent->GetBool() ? 4.0f : 0.0f, 0.0f)
+				[
+					CVarUMGExposeUIComponent->GetBool() ?
+					SNew(SUIComponentView, InBlueprintEditor)
+					.IsEnabled(this, &SWidgetDetailsView::IsWidgetNameFieldEnabled)
+					.Visibility(this, &SWidgetDetailsView::GetComponentAreaVisibility)
+					:
+					SNullWidget::NullWidget
+				]
 			]
 		]
 
@@ -438,7 +429,7 @@ EVisibility SWidgetDetailsView::GetCategoryAreaVisibility() const
 	return IsWidgetCDOSelected() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-EVisibility SWidgetDetailsView::GetAddComponentAreaVisibility() const
+EVisibility SWidgetDetailsView::GetComponentAreaVisibility() const
 {
 	if (IsWidgetCDOSelected() || SelectedObjects.Num() > 1)
 	{
@@ -657,23 +648,7 @@ void SWidgetDetailsView::HandleIsVariableChanged(ECheckBoxState CheckState)
 	}
 }
 
-FReply SWidgetDetailsView::OnAddComponentButtonClicked(TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor)
-{
-	UClass* ChosenClass = nullptr;
-	const FText TitleText = LOCTEXT("AddExtension", "Pick a component to add to the widget.");
-	const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(), ChosenClass, UUIComponent::StaticClass());
-	if (ChosenClass)
-	{
-		for(TWeakObjectPtr<UObject> SelectedObject : SelectedObjects)
-		{
-			if (const UWidget* SelectedWidget = Cast<UWidget>(SelectedObject.Get()))
-			{
-				FUIComponentUtils::AddComponent(InBlueprintEditor.ToSharedRef(), ChosenClass, SelectedWidget->GetFName());
-			}
-		}
-	}
-	return FReply::Handled();
-}
+
 
 void SWidgetDetailsView::NotifyPreChange(FEditPropertyChain* PropertyAboutToChange)
 {

@@ -30,6 +30,7 @@ public:
 	FName GetTargetName() const { return TargetName; }
 	void SetTargetName(FName NewName);
 	UUIComponent* GetComponent() const { return Component; }
+	bool IsValid() const { return !TargetName.IsNone() && Component != nullptr; }
 
 private:
 
@@ -56,6 +57,8 @@ public:
 	UE_API void RemoveComponent(FName TargetName, UUIComponent* Component);
 	UE_API void RemoveAllComponentsOfType(const UClass* ComponentClass, FName TargetName);
 	UE_API void RemoveAllComponentsFor(FName TargetName);
+
+	UE_API void MoveComponent(FName TargetName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter);
 
 	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName TargetName) const; 
 	

@@ -2346,7 +2346,8 @@ void SDesignerView::UpdatePreviewWidget(bool bForceUpdate)
 
 void SDesignerView::BroadcastDesignerChanged()
 {
-	UUserWidget* LatestPreviewWidget = BlueprintEditor.Pin()->GetPreview();
+	TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
+	UUserWidget* LatestPreviewWidget = WidgetBlueprintEditor->GetPreview();
 	ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
 	
 	if ( LatestPreviewWidget )
@@ -2370,6 +2371,7 @@ void SDesignerView::BroadcastDesignerChanged()
 		EventArgs.DpiScale = GetPreviewDPIScale();
 
 		LatestPreviewWidget->OnDesignerChanged(EventArgs);
+		WidgetBlueprintEditor->OnWidgetPreviewReady.Broadcast();
 	}
 }
 

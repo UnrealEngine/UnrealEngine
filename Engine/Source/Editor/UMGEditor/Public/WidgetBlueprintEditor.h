@@ -60,6 +60,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnSelectedAnimationChanged)
 
 	DECLARE_EVENT(FWidgetBlueprintEditor, FOnEnterWidgetDesigner)
+	
+	/** Called after the widget preview has fully recreated */
+	DECLARE_MULTICAST_DELEGATE(FOnWidgetPreviewReady)
 
 public:
 	UE_API FWidgetBlueprintEditor();
@@ -282,9 +285,12 @@ public:
 	/** Notification for when the preview widget has been updated */
 	FOnWidgetPreviewUpdated OnWidgetPreviewUpdated;
 
-	/** Notification for when the preview widget has been updated */
+	/** Notification for when animations have been updated */
 	FOnWidgetAnimationsUpdated OnWidgetAnimationsUpdated;
 
+	/** Notification for when the preview widget has been fully recreated */
+	FOnWidgetPreviewReady OnWidgetPreviewReady;
+	
 	/** Fires after the mode change to Designer*/
 	FOnEnterWidgetDesigner OnEnterWidgetDesigner;
 

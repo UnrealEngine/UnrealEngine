@@ -110,11 +110,21 @@ void UUIComponentUserWidgetExtension::CreateAndAddComponent(UUIComponent* Archet
 
 void UUIComponentUserWidgetExtension::RemoveComponent(const UClass* ComponentClass, FName OwnerName)
 {
-	if(ComponentContainer)
+	if (ComponentContainer)
 	{
 		ComponentContainer->RemoveAllComponentsOfType(ComponentClass, OwnerName);
 	}
 }
+
+
+void UUIComponentUserWidgetExtension::MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter)
+{
+	if (ComponentContainer)
+	{
+		ComponentContainer->MoveComponent(OwnerName, ComponentClass, RelativeToComponentClass, bMoveAfter);
+	}
+}
+
 #endif // WITH_EDITOR
 
 TArray<UUIComponent*> UUIComponentUserWidgetExtension::GetComponentsFor(UWidget* Target) const
