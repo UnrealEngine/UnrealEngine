@@ -2188,7 +2188,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestClientCanSkip
 	// We expect replication of ObjectA to have succeeded this time
 	{
 		UTestReplicatedIrisObject* ClientObjectA = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObjectA->NetRefHandle));
-		UE_NET_ASSERT_TRUE(ClientObjectA == nullptr);
+		UE_NET_ASSERT_TRUE(ClientObjectA != nullptr);
 	}
 }
 
