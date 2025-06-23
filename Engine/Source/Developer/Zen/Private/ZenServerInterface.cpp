@@ -1483,7 +1483,7 @@ static bool ShutDownZenServerProcessLockingDataDir(const FString& DataPath, doub
 				}
 				else
 				{
-					UE_LOG(LogZenServiceInstance, Warning, TEXT("Timed out waiting for shut down of zensever process using lock file '%s' with effective port %u"), *LockFilePath, EffectivePort);
+					UE_LOG(LogZenServiceInstance, Warning, TEXT("Timed out waiting for shut down of zenserver process using lock file '%s' with effective port %u"), *LockFilePath, EffectivePort);
 					break;
 				}
 			}
