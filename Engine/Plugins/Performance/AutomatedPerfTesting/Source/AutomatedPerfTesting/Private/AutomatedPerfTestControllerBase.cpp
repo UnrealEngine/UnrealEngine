@@ -235,7 +235,8 @@ bool UAutomatedPerfTestControllerBase::TryStopCSVProfiler()
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
-		if (CsvProfiler->IsCapturing())
+		const bool bSafeToStopCsvProfiler = CsvProfiler->IsCapturing() && !CsvProfiler->IsEndCapturePending();
+		if (bSafeToStopCsvProfiler)
 		{
 			const FGraphEventRef AutomatedPerfTestEndEvent = FGraphEvent::CreateGraphEvent();
 			CsvProfiler->EndCapture(AutomatedPerfTestEndEvent);
