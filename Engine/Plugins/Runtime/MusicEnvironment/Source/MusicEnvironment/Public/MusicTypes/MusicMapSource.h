@@ -58,6 +58,9 @@ public:
 
 	UFUNCTION()
 	virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const { return FMarkerProviderResults(); }
+
+	UFUNCTION()
+	virtual float GetSongLengthSeconds() const { return 0.0f; }
 };
 
 #undef UE_API // MUSICENVIRONMENT_API

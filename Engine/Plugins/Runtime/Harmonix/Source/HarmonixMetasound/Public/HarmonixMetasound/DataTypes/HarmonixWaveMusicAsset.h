@@ -30,6 +30,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Music")
 	TObjectPtr<USoundWave> WaveFile;
 
+	UE_API virtual float GetSongLengthSeconds() const override;
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif

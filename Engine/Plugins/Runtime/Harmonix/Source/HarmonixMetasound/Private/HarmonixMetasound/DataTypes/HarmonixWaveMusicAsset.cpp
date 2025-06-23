@@ -26,7 +26,7 @@ namespace HarmonixWaveMusicAsset
 	EMetaSoundOutputAudioFormat GetOutputFormatFromChannelCount(int32 NumChannels)
 	{
 		switch (NumChannels)
-		{
+		{ 
 			case 1: return EMetaSoundOutputAudioFormat::Mono;
 			case 2: return EMetaSoundOutputAudioFormat::Stereo;
 			case 4: return EMetaSoundOutputAudioFormat::Quad;
@@ -141,6 +141,11 @@ namespace HarmonixWaveMusicAsset
 		}
 		return true;
 	}
+}
+
+float UHarmonixWaveMusicAsset::GetSongLengthSeconds() const
+{
+	return WaveFile->GetDuration();
 }
 
 #if WITH_EDITOR
