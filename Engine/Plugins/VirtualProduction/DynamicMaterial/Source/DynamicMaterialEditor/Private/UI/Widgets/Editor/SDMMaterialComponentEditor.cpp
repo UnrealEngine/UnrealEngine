@@ -126,6 +126,11 @@ void SDMMaterialComponentEditor::OnComponentUpdated(UDMMaterialComponent* InComp
 				{
 					if (UDMMaterialComponent* OriginalComponent = GetOriginalComponent(InComponent))
 					{
+						if (GUndo)
+						{
+							OriginalComponent->Modify();
+						}
+
 						IDMParameterContainer::CopyParametersBetween(InComponent, OriginalComponent);
 						return;
 					}

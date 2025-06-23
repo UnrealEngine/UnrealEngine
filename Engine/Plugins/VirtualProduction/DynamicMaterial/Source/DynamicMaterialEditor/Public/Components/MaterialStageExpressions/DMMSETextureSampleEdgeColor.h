@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/DMMaterialStageExpression.h"
+#include "IDMParameterContainer.h"
 #include "DMMSETextureSampleEdgeColor.generated.h"
 
 UENUM(BlueprintType)
@@ -21,7 +22,7 @@ enum class EDMEdgeLocation : uint8
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = "Material Designer")
-class UDMMaterialStageExpressionTextureSampleEdgeColor : public UDMMaterialStageExpression
+class UDMMaterialStageExpressionTextureSampleEdgeColor : public UDMMaterialStageExpression, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -30,14 +31,25 @@ public:
 
 	//~ Begin UDMMaterialStageThroughput
 	DYNAMICMATERIALEDITOR_API virtual bool CanChangeInputType(int32 InInputIndex) const override;
-	DYNAMICMATERIALEDITOR_API virtual bool IsInputVisible(int32 InInputIndex) const override;
 	DYNAMICMATERIALEDITOR_API virtual void AddDefaultInput(int32 InInputIndex) const override;
 	//~ End UDMMaterialStageThroughput
+
+	//~ Begin UDMMaterialStageSource
+	DYNAMICMATERIALEDITOR_API virtual void AddExpressionProperties(const TArray<UMaterialExpression*>& InExpressions) const override;
+	//~ End UDMMaterialStageSource
+
+	//~ Begin UDMMaterialComponent
+	DYNAMICMATERIALEDITOR_API virtual void Update(UDMMaterialComponent* InSource, EDMUpdateType InUpdateType) override;
+	//~ End UDMMaterialComponent
 
 	//~ Begin UObject
 	DYNAMICMATERIALEDITOR_API virtual void PreEditChange(FEditPropertyChain& InPropertyAboutToChange) override;
 	DYNAMICMATERIALEDITOR_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 
 protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta=(AllowPrivateAccess = "true"))

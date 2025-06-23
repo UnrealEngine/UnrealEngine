@@ -113,13 +113,13 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(FDMComponentPrope
 					{
 						PropertyRow.NameOverride = FText::FromName(PropertyRow.ValueName);
 					}
+					else if (!InputConnectors[InputIdx].Name.IsEmpty())
+					{
+						PropertyRow.NameOverride = InputConnectors[InputIdx].Name;
+					}
 					else if (PropertyRow.PreviewHandle.PropertyHandle.IsValid())
 					{
 						PropertyRow.NameOverride = PropertyRow.PreviewHandle.PropertyHandle->GetPropertyDisplayName();
-					}
-					else
-					{
-						PropertyRow.NameOverride = InputConnectors[InputIdx].Name;
 					}
 				}
 			}
