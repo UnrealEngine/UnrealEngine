@@ -856,6 +856,11 @@ namespace UnrealBuildTool
 			if (bLTOEnabled && bThinLTOEnabled)
 			{
 				arguments.Remove("-Wl,--thinlto-jobs=all"); // unsupported
+
+				if (linkEnvironment.ThinLTOCacheDirectory != null)
+				{
+					arguments.RemoveAll(x => x.StartsWith("-Wl,--thinlto-cache", StringComparison.Ordinal));
+				}
 			}
 		}
 
