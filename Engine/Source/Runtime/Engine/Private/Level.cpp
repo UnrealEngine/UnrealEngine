@@ -2944,6 +2944,19 @@ bool ULevel::GetIsStreamingDisabledFromPackage(FName LevelPackage)
 	});
 }
 
+bool ULevel::GetIsLevelCookedFromAsset(const FAssetData& Asset)
+{
+	return !!(Asset.PackageFlags & PKG_Cooked);
+}
+
+bool ULevel::GetIsLevelCookedFromPackage(FName LevelPackage)
+{
+	return LevelAssetRegistryHelper::GetLevelInfoFromAssetRegistry(LevelPackage, [](const FAssetData& Asset)
+	{
+		return GetIsLevelCookedFromAsset(Asset);
+	});
+}
+
 bool ULevel::GetWorldExternalActorsReferencesFromPackage(FName LevelPackage, TArray<FGuid>& OutWorldExternalActorsReferences)
 {
 	return LevelAssetRegistryHelper::GetLevelInfoFromAssetRegistry(LevelPackage, [&OutWorldExternalActorsReferences](const FAssetData& Asset)
