@@ -1367,4 +1367,10 @@ void FPoseIndicesHistory::Update(const FSearchResult& SearchResult, float DeltaT
 	}
 }
 
+
+bool FPoseIndicesHistory::operator==(const FPoseIndicesHistory& Other) const
+{
+	return IndexToTime.OrderIndependentCompareEqual(Other.IndexToTime);
+}
+
 } // namespace UE::PoseSearch

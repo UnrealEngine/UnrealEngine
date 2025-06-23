@@ -46,6 +46,9 @@ static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfoVerbose(TEXT("a
 static float GVarAnimNodeMotionMatchingDrawInfoHeight = 50.f;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfoHeight(TEXT("a.AnimNode.MotionMatching.DebugDrawInfoHeight"), GVarAnimNodeMotionMatchingDrawInfoHeight, TEXT("Vertical offset for DebugDrawInfo"));
 
+static int32 GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch = 0;
+static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch(TEXT("a.AnimNode.MotionMatching.CompareUpdateMotionMatchingStateAgainstMotionMatch"), GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch, TEXT("Compare UpdateMotionMatchingState Against MotionMatch. 0:disabled 1:warn 2:debug restore MM state"));
+
 static int32 GVarAnimNodeMotionMatchingPlayRateEnabled = UE::Private::EPlayRateState::Enabled;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingPlayRateEnabled(
 	TEXT("a.AnimNode.MotionMatching.DebugPlayRateEnabled"), 
@@ -157,13 +160,77 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
-	FChooserEvaluationContext EvaluationContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
+	const float DeltaTime = Context.GetDeltaTime();
 
+#if ENABLE_ANIM_DEBUG
+	// debug code to validate UPoseSearchLibrary::MotionMatch against UPoseSearchLibrary::UpdateMotionMatchingState to deprecate the latter in the near future,
+	// and expose FSearchContext to be able to perform multiple searches with the same cached queries (to speed up MM interactions)
+	FMotionMatchingState MotionMatchingStateBackup;
+	FMotionMatchingState MotionMatchingStateCopy;
+	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch)
+	{
+		MotionMatchingStateBackup = MotionMatchingState;
+		MotionMatchingStateCopy = MotionMatchingState;
+
+		const FPoseSearchEvent PlayRateOverriddenEvent = EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate);
+		FSearchContext SearchContext(0.f, &MotionMatchingStateCopy.PoseIndicesHistory, PoseJumpThresholdTime, PlayRateOverriddenEvent);
+		FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(Context.AnimInstanceProxy->GetAnimInstanceObject()));
+		SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
+
+		// If we can't advance or enough time has elapsed since the last pose jump then search
+		const bool bCanAdvance = SearchContext.GetContinuingPoseSearchResult().PoseIdx != INDEX_NONE;
+		const bool bSearch = !bCanAdvance || (MotionMatchingStateCopy.ElapsedPoseSearchTime >= SearchThrottleTime);
+		FSearchResult SearchResult;
+		if (bSearch)
+		{
+			MotionMatchingStateCopy.ElapsedPoseSearchTime = 0.f;
+			
+			TArrayView<const UObject*> AssetsToSearch((const UObject**)FMemory_Alloca(DatabasesToSearch.Num() * sizeof(UObject*)), (int32)DatabasesToSearch.Num());
+			for (int32 DatabaseToSearchIndex = 0; DatabaseToSearchIndex < DatabasesToSearch.Num(); ++DatabaseToSearchIndex)
+			{
+				AssetsToSearch[DatabaseToSearchIndex] = DatabasesToSearch[DatabaseToSearchIndex].Get();
+			}
+
+			FPoseSearchContinuingProperties ContinuingProperties;
+			ContinuingProperties.InitFrom(MotionMatchingStateCopy.SearchResult, NextUpdateInterruptMode);
+			SearchResult = UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties);
+		}
+		else
+		{
+			MotionMatchingStateCopy.ElapsedPoseSearchTime += DeltaTime;
+
+			// if we didn't perform a search we carry on with the continuing pose search result
+			SearchResult = SearchContext.GetContinuingPoseSearchResult();
+			SearchResult.bIsContinuingPoseSearch = true;
+
+	#if UE_POSE_SEARCH_TRACE_ENABLED
+			// in case we skipped the search, we still have to track we would have requested to evaluate DatabasesToSearch and SearchResult.Database
+			for (const TObjectPtr<const UPoseSearchDatabase>& DatabaseToSearch : DatabasesToSearch)
+			{
+				SearchContext.Track(DatabaseToSearch.Get());
+			}
+
+			SearchContext.Track(SearchResult.Database.Get());
+	#endif // UE_POSE_SEARCH_TRACE_ENABLED
+		}
+
+		const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+		MotionMatchingStateCopy.SearchResult.InitFrom(SearchResult, WantedPlayRate);
+		MotionMatchingStateCopy.PoseIndicesHistory.Update(SearchResult, DeltaTime, PoseReselectHistory);
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MotionMatchingStateCopy.CurrentSearchResult = SearchResult;
+		MotionMatchingStateCopy.WantedPlayRate = WantedPlayRate;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif // ENABLE_ANIM_DEBUG
+
+	FChooserEvaluationContext EvaluationContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
 	UPoseSearchLibrary::UpdateMotionMatchingState(
 		&EvaluationContext,
 		PoseHistory,
 		DatabasesToSearch,
-		Context.GetDeltaTime(),
+		DeltaTime,
 		PoseJumpThresholdTime,
 		PoseReselectHistory,
 		bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
@@ -180,6 +247,52 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 #endif // ENABLE_ANIM_DEBUG
 		, EventToSearch
 	);
+
+#if ENABLE_ANIM_DEBUG
+	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch)
+	{
+		bool bUpdateMotionMatchingDiffersFromMotionMatch = false;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (MotionMatchingState.CurrentSearchResult != MotionMatchingStateCopy.CurrentSearchResult)
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("MotionMatchingState.CurrentSearchResult != MotionMatchingStateCopy.CurrentSearchResult"));
+			bUpdateMotionMatchingDiffersFromMotionMatch = true;
+		}
+
+		if (MotionMatchingState.SearchResult != MotionMatchingStateCopy.SearchResult)
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("MotionMatchingState.SearchResult != MotionMatchingStateCopy.SearchResult"));
+			bUpdateMotionMatchingDiffersFromMotionMatch = true;
+		}
+
+		if (MotionMatchingState.ElapsedPoseSearchTime != MotionMatchingStateCopy.ElapsedPoseSearchTime)
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("MotionMatchingState.ElapsedPoseSearchTime != MotionMatchingStateCopy.ElapsedPoseSearchTime"));
+			bUpdateMotionMatchingDiffersFromMotionMatch = true;
+		}
+
+		if (MotionMatchingState.WantedPlayRate != MotionMatchingStateCopy.WantedPlayRate)
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("MotionMatchingState.CurrentSearchResult != MotionMatchingStateCopy.CurrentSearchResult"));
+			bUpdateMotionMatchingDiffersFromMotionMatch = true;
+		}
+
+		if (MotionMatchingState.PoseIndicesHistory != MotionMatchingStateCopy.PoseIndicesHistory)
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("MotionMatchingState.PoseIndicesHistory != MotionMatchingStateCopy.PoseIndicesHistory"));
+			bUpdateMotionMatchingDiffersFromMotionMatch = true;
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch > 1 && bUpdateMotionMatchingDiffersFromMotionMatch)
+		{
+			MotionMatchingStateCopy = MotionMatchingStateBackup;
+			MotionMatchingState = MotionMatchingStateBackup;
+
+			// the idea is that now you can run MM searches again and analyze why they differs
+		}
+	}
+#endif // ENABLE_ANIM_DEBUG
 
 	const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
 

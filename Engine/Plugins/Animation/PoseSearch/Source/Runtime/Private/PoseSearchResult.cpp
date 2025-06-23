@@ -10,6 +10,44 @@
 namespace UE::PoseSearch
 {
 
+/////////////////////////////////////////////////////
+// FDatabasePoseIdx
+
+const FSearchIndexAsset* FDatabasePoseIdx::GetSearchIndexAsset(bool bMandatory) const
+{
+	if (bMandatory)
+	{
+		check(IsValid());
+	}
+	else if (!IsValid())
+	{
+		return nullptr;
+	}
+
+	return &Database->GetSearchIndex().GetAssetForPose(PoseIdx);
+}
+
+const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset() const
+{
+	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
+	{
+		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+	}
+	return nullptr;
+}
+
+const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset(const FRole& Role) const
+{
+	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
+	{
+		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Role);
+	}
+	return nullptr;
+}
+
+/////////////////////////////////////////////////////
+// FSearchResult
+
 bool FSearchResult::DebugValidate() const
 {
 	bool bIsValidated = true;
@@ -158,38 +196,6 @@ float FSearchResult::CalculateTimeToEvent() const
 	return TimeToEvent;
 }
 
-const FSearchIndexAsset* FSearchResult::GetSearchIndexAsset(bool bMandatory) const
-{
-	if (bMandatory)
-	{
-		check(IsValid());
-	}
-	else if (!IsValid())
-	{
-		return nullptr;
-	}
-
-	return &Database->GetSearchIndex().GetAssetForPose(PoseIdx);
-}
-
-const UAnimationAsset* FSearchResult::GetCurrentResultAnimationAsset() const
-{
-	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
-	{
-		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
-	}
-	return nullptr;
-}
-
-const UAnimationAsset* FSearchResult::GetCurrentResultAnimationAsset(const FRole& Role) const
-{
-	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
-	{
-		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Role);
-	}
-	return nullptr;
-}
-
 void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 {
 	PoseCost = FPoseSearchCost(BlueprintResult.SearchCost, 0.f, 0.f, 0.f);
@@ -257,4 +263,30 @@ UAnimationAsset* FPoseSearchBlueprintResult::GetAnimationAssetForRole()
 	}
 
 	return nullptr;
+}
+
+bool FPoseSearchBlueprintResult::operator==(const FPoseSearchBlueprintResult& Other) const
+{
+	return	
+#if WITH_EDITORONLY_DATA
+		SelectedAnimation_DEPRECATED == Other.SelectedAnimation_DEPRECATED &&
+#endif // WITH_EDITORONLY_DATA
+		SelectedAnim == Other.SelectedAnim &&
+		SelectedTime == Other.SelectedTime &&
+		bIsContinuingPoseSearch == Other.bIsContinuingPoseSearch &&
+		WantedPlayRate == Other.WantedPlayRate &&
+		bLoop == Other.bLoop &&
+		bIsMirrored == Other.bIsMirrored &&
+		BlendParameters == Other.BlendParameters &&
+		SelectedDatabase == Other.SelectedDatabase &&
+		SearchCost == Other.SearchCost &&
+		bIsInteraction == Other.bIsInteraction &&
+		Role == Other.Role &&
+		AnimContexts == Other.AnimContexts &&
+
+		// FTransform(s) don't have operator == so we need to do do some custom work here :/
+		ActorRootTransforms.Num() == Other.ActorRootTransforms.Num() &&
+		ActorRootBoneTransforms.Num() == Other.ActorRootBoneTransforms.Num() &&
+		FMemory::Memcmp(ActorRootTransforms.GetData(), Other.ActorRootTransforms.GetData(), sizeof(FTransform) * ActorRootTransforms.Num()) == 0 &&
+		FMemory::Memcmp(ActorRootBoneTransforms.GetData(), Other.ActorRootBoneTransforms.GetData(), sizeof(FTransform) * ActorRootBoneTransforms.Num()) == 0;
 }

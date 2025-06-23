@@ -17,13 +17,20 @@
 
 #define UE_API POSESEARCH_API
 
+struct FAnimationUpdateContext;
+struct FAnimNode_PoseSearchHistoryCollector_Base;
+
 namespace UE::PoseSearch
 {
 	struct FSearchContext;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	FRole GetCommonDefaultRole(const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases);
+	// Experimental, this feature might be removed without warning, not for production use
+	float CalculateWantedPlayRate(const FSearchResult& SearchResult, const FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch);
+
 } // namespace UE::PoseSearch
 
-struct FAnimationUpdateContext;
-struct FAnimNode_PoseSearchHistoryCollector_Base;
 
 UENUM(BlueprintType)
 enum class EPoseSearchInterruptMode : uint8
@@ -81,7 +88,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(Transient)
 	FPoseSearchBlueprintResult SearchResult;
 
-	// Time since the last pose jump
+	// Time since the last pose jump (real time in seconds, not a normalized time)
 	float ElapsedPoseSearchTime = 0.f;
 
 	UE_DEPRECATED(5.6, "Use SearchResult.WantedPlayRate instead")
@@ -119,25 +126,33 @@ struct FPoseSearchContinuingProperties
 	GENERATED_BODY()
 
 	// Currently playing animation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
 	TObjectPtr<const UObject> PlayingAsset = nullptr;
 
 	// Currently playing animation accumulated time
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
 	float PlayingAssetAccumulatedTime = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
 	bool bIsPlayingAssetMirrored = false;
 
 	// PlayingAsset associated BlendParameters (if PlayingAsset is a UBlendSpace)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=State)
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
 	bool bIsContinuingInteraction = false;
+
+	// database where the PlayingAsset was originally from
+	// (optional property, used to provide an additional database to search for the continuing pose associated to PlayingAsset)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category=State)
+	TObjectPtr<const UPoseSearchDatabase> PlayingAssetDatabase = nullptr;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	void InitFrom(const FPoseSearchBlueprintResult& SearchResult, EPoseSearchInterruptMode InInterruptMode);
 };
 
 UCLASS(MinimalAPI)
@@ -317,6 +332,12 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const float DesiredPermutationTimeOffset,
 		const FPoseSearchEvent& EventToSearch);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	static UE_API UE::PoseSearch::FSearchResult MotionMatch(
+		UE::PoseSearch::FSearchContext& SearchContext,
+		const TArrayView<const UObject*> AssetsToSearch,
+		const FPoseSearchContinuingProperties& ContinuingProperties);
 
 	static UE_API const FAnimNode_PoseSearchHistoryCollector_Base* FindPoseHistoryNode(
 		const FName PoseHistoryName,

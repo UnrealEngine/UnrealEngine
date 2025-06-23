@@ -720,12 +720,22 @@ FCachedQuery::FCachedQuery(const UPoseSearchSchema* InSchema)
 // FSearchContext
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, bool bInUseCachedChannelData)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 : FSearchContext(InDesiredPermutationTimeOffset, InPoseIndicesHistory, InCurrentResult, InPoseJumpThresholdTime, FPoseSearchEvent())
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 }
 
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
-	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
+	const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+: FSearchContext(InDesiredPermutationTimeOffset, InPoseIndicesHistory, FSearchResult(), InPoseJumpThresholdTime, FPoseSearchEvent())
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+{
+}
+
+FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
+	const FSearchResult& InContinuingPoseSearchResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
 : AnimContexts()
 , PoseHistories()
 , RoleToIndex()
@@ -733,11 +743,12 @@ FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPose
 , EventToSearch(InEventToSearch)
 , DesiredPermutationTimeOffset(InDesiredPermutationTimeOffset)
 , PoseIndicesHistory(InPoseIndicesHistory)
-, CurrentResult(InCurrentResult)
+, ContinuingPoseSearchResult(FSearchResult())
+, ContinuingPoseValuesDatabasePoseIdx(FDatabasePoseIdx())
 , PoseJumpThresholdTime(InPoseJumpThresholdTime)
 , bUseCachedChannelData(false)
 {
-	UpdateCurrentResultPoseVector();
+	UpdateContinuingPoseSearchResult(InContinuingPoseSearchResult, InContinuingPoseSearchResult);
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
 	BestPoseCandidatesMap.Reserve(16);
@@ -757,24 +768,56 @@ void FSearchContext::AddRole(const FRole& Role, FChooserEvaluationContext* AnimC
 
 void FSearchContext::UpdateCurrentResultPoseVector()
 {
-	if (CurrentResult.IsValid())
+	UpdateContinuingPoseValues();
+}
+
+void FSearchContext::UpdateContinuingPoseValues()
+{
+	if (ContinuingPoseValuesDatabasePoseIdx.IsValid())
 	{
-		const FSearchIndex& SearchIndex = CurrentResult.Database->GetSearchIndex();
+		const FSearchIndex& SearchIndex = ContinuingPoseValuesDatabasePoseIdx.Database->GetSearchIndex();
 		if (SearchIndex.IsValuesEmpty())
 		{
-			const int32 NumDimensions = CurrentResult.Database->Schema->SchemaCardinality;
-			CurrentResultPoseVectorData.SetNumUninitialized(NumDimensions, EAllowShrinking::No);
-			CurrentResultPoseVector = SearchIndex.GetReconstructedPoseValues(CurrentResult.PoseIdx, MakeArrayView(CurrentResultPoseVectorData).Slice(NumDimensions, NumDimensions));
+			const int32 NumDimensions = ContinuingPoseValuesDatabasePoseIdx.Database->Schema->SchemaCardinality;
+			ContinuingPoseValuesData.SetNumUninitialized(NumDimensions, EAllowShrinking::No);
+			ContinuingPoseValues = SearchIndex.GetReconstructedPoseValues(ContinuingPoseValuesDatabasePoseIdx.PoseIdx, MakeArrayView(ContinuingPoseValuesData).Slice(NumDimensions, NumDimensions));
 		}
 		else
 		{
-			CurrentResultPoseVector = SearchIndex.GetPoseValues(CurrentResult.PoseIdx);
+			ContinuingPoseValues = SearchIndex.GetPoseValues(ContinuingPoseValuesDatabasePoseIdx.PoseIdx);
 		}
 	}
 	else
 	{
-		CurrentResultPoseVector = TStackAlignedArray<float>();
+		ContinuingPoseValues = TStackAlignedArray<float>();
 	}
+}
+
+void FSearchContext::UpdateContinuingPoseSearchResult(const FSearchResult& InContinuingPoseSearchResult, const FDatabasePoseIdx& InContinuingPoseValuesDatabasePoseIdx)
+{
+#if DO_CHECK
+	// checking the validity of the continuing pose search values result, that has to be valid
+	// if the result used to gather continuing pose search properties is valid
+	if (InContinuingPoseSearchResult.IsValid())
+	{
+		check(InContinuingPoseValuesDatabasePoseIdx.IsValid());
+		check(InContinuingPoseSearchResult.Database->Schema == InContinuingPoseValuesDatabasePoseIdx.Database->Schema);
+	}
+#endif //DO_CHECK
+
+	const bool bNeedToUpdateContinuingPoseValues =
+		ContinuingPoseValuesDatabasePoseIdx.PoseIdx != InContinuingPoseValuesDatabasePoseIdx.PoseIdx ||
+		ContinuingPoseValuesDatabasePoseIdx.Database != InContinuingPoseValuesDatabasePoseIdx.Database;
+
+	ContinuingPoseSearchResult = InContinuingPoseSearchResult;
+	ContinuingPoseValuesDatabasePoseIdx = InContinuingPoseValuesDatabasePoseIdx;
+	
+	if (bNeedToUpdateContinuingPoseValues)
+	{
+		UpdateContinuingPoseValues();
+	}
+
+	check(!ContinuingPoseValuesDatabasePoseIdx.IsValid() || ContinuingPoseValues.Num() == ContinuingPoseValuesDatabasePoseIdx.Database->Schema->SchemaCardinality);
 }
 
 float FSearchContext::GetSampleCurveValue(float SampleTimeOffset, const FName& CurveName, const FRole& SampleRole)
@@ -1178,14 +1221,26 @@ TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* 
 
 bool FSearchContext::IsCurrentResultFromDatabase(const UPoseSearchDatabase* Database) const
 {
-	return CurrentResult.IsValid() && CurrentResult.Database == Database;
+	return IsContinuingPoseDatabase(Database);
+}
+
+bool FSearchContext::IsContinuingPoseDatabase(const UPoseSearchDatabase* Database) const
+{
+	return ContinuingPoseSearchResult.IsValid() && ContinuingPoseSearchResult.Database == Database;
 }
 
 bool FSearchContext::CanUseCurrentResult() const
 {
+	return CanUseContinuingPoseValues();
+}
+
+bool FSearchContext::CanUseContinuingPoseValues() const
+{
 	// CachedQueries.Last is the query we're building 
 	check(!CachedQueries.IsEmpty());
-	return CurrentResult.IsValid() && CurrentResult.Database->Schema == CachedQueries.Last().GetSchema();
+	const bool bCanUseContinuingPoseValues = ContinuingPoseSearchResult.IsValid() && ContinuingPoseSearchResult.Database->Schema == CachedQueries.Last().GetSchema();
+	check(!bCanUseContinuingPoseValues || ContinuingPoseValues.Num() == ContinuingPoseSearchResult.Database->Schema->SchemaCardinality);
+	return bCanUseContinuingPoseValues;
 }
 
 } // namespace UE::PoseSearch

@@ -115,13 +115,13 @@ void UPoseSearchFeatureChannel_Velocity::BuildQuery(UE::PoseSearch::FSearchConte
 		}
 	}
 
-	const bool bCanUseCurrentResult = SearchContext.CanUseCurrentResult();
-	const bool bSkip = InputQueryPose != EInputQueryPose::UseCharacterPose && bCanUseCurrentResult && SampleRole == OriginRole;
+	const bool bCanUseContinuingPoseValues = SearchContext.CanUseContinuingPoseValues();
+	const bool bSkip = InputQueryPose != EInputQueryPose::UseCharacterPose && bCanUseContinuingPoseValues && SampleRole == OriginRole;
 	if (bSkip || (!SearchContext.ArePoseHistoriesValid() && !bIsRootBone))
 	{
-		if (bCanUseCurrentResult)
+		if (bCanUseContinuingPoseValues)
 		{
-			FFeatureVectorHelper::Copy(SearchContext.EditFeatureVector(), ChannelDataOffset, ChannelCardinality, SearchContext.GetCurrentResultPoseVector());
+			FFeatureVectorHelper::Copy(SearchContext.EditFeatureVector(), ChannelDataOffset, ChannelCardinality, SearchContext.GetContinuingPoseValues());
 			return;
 		}
 

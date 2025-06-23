@@ -59,6 +59,7 @@ public:
 		ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAsset.AccumulatedTime;
 		ContinuingProperties.bIsPlayingAssetMirrored = PlayingAsset.bMirrored;
 		ContinuingProperties.PlayingAssetBlendParameters = PlayingAsset.BlendParameters;
+		// @todo: ContinuingProperties.PlayingAssetDatabase = ???;
 
 		FPoseSearchFutureProperties Future;
 		Future.Animation = FutureAsset.Asset;

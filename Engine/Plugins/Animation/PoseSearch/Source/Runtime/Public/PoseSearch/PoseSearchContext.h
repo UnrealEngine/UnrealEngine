@@ -150,10 +150,14 @@ struct FSearchContext
 	UE_API FSearchContext(float InDesiredPermutationTimeOffset = 0.f, const FPoseIndicesHistory* InPoseIndicesHistory = nullptr,
 		const FSearchResult& InCurrentResult = FSearchResult(), const FFloatInterval& InPoseJumpThresholdTime = FFloatInterval(0.f, 0.f), bool bInUseCachedChannelData = false);
 
+	UE_DEPRECATED(5.7, "Use other signaure instead")
 	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 		const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
 
-	// deleting copies and moves since members could reference other members (e.g.: CurrentResultPoseVector could point to CurrentResultPoseVectorData, so it'll require proper copies and movers implementations)
+	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
+		const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
+
+	// deleting copies and moves since members could reference other members (e.g.: ContinuingPoseValues could point to ContinuingPoseValuesData, so it'll require proper copies and movers implementations)
 	FSearchContext(const FSearchContext& Other) = delete;
 	FSearchContext(FSearchContext&& Other) = delete;
 	FSearchContext& operator=(const FSearchContext& Other) = delete;
@@ -188,13 +192,26 @@ struct FSearchContext
 	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
 
+	UE_DEPRECATED(5.7, "compare Database against GetContinuingPoseSearchResult().Database instead (the internal replacement IsContinuingPoseDatabase is not going to be dll exported)")
 	UE_API bool IsCurrentResultFromDatabase(const UPoseSearchDatabase* Database) const;
+	bool IsContinuingPoseDatabase(const UPoseSearchDatabase* Database) const;
+	
+	UE_DEPRECATED(5.7, "Use CanUseContinuingPoseValues instead")
 	UE_API bool CanUseCurrentResult() const;
+	UE_API bool CanUseContinuingPoseValues() const;
 
-	TConstArrayView<float> GetCurrentResultPoseVector() const { return CurrentResultPoseVector; }
+	UE_DEPRECATED(5.7, "Use GetContinuingPoseValues")
+	TConstArrayView<float> GetCurrentResultPoseVector() const { return ContinuingPoseValues; }
+	TConstArrayView<float> GetContinuingPoseValues() const { return ContinuingPoseValues; }
 
+	UE_DEPRECATED(5.7, "Use UpdateContinuingPoseSearchResult to update the continuing pose search result AND values - previously referenced as 'CurrentResultPoseVector' ")
 	UE_API void UpdateCurrentResultPoseVector();
-	const FSearchResult& GetCurrentResult() const { return CurrentResult; }
+	UE_API void UpdateContinuingPoseSearchResult(const FSearchResult& InContinuingPoseSearchResult, const FDatabasePoseIdx& InContinuingPoseValuesDatabasePoseIdx);
+	
+	UE_DEPRECATED(5.7, "Use GetContinuingPoseSearchResult")
+	const FSearchResult& GetCurrentResult() const { return ContinuingPoseSearchResult; }
+	const FSearchResult& GetContinuingPoseSearchResult() const { return ContinuingPoseSearchResult; }
+
 	const FFloatInterval& GetPoseJumpThresholdTime() const { return PoseJumpThresholdTime; }
 	const FPoseIndicesHistory* GetPoseIndicesHistory() const { return PoseIndicesHistory; }
 	
@@ -265,10 +282,11 @@ struct FSearchContext
 	void SetIsContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
 
 private:
-	UE_API float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
-	UE_API FVector GetSamplePositionInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FVector* SampleBonePositionWorldOverride = nullptr);
-	UE_API FQuat GetSampleRotationInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FQuat* SampleBoneRotationWorldOverride = nullptr);
-	UE_API FTransform GetWorldRootBoneTransformAtTime(float SampleTime, const FRole& SampleRole) const;
+	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
+	FVector GetSamplePositionInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FVector* SampleBonePositionWorldOverride = nullptr);
+	FQuat GetSampleRotationInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FQuat* SampleBoneRotationWorldOverride = nullptr);
+	FTransform GetWorldRootBoneTransformAtTime(float SampleTime, const FRole& SampleRole) const;
+	void UpdateContinuingPoseValues();
 	
 	TArray<FChooserEvaluationContext*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
@@ -280,13 +298,28 @@ private:
 
 	const float DesiredPermutationTimeOffset = 0.f;
 	const FPoseIndicesHistory* PoseIndicesHistory = nullptr;
-	const FSearchResult& CurrentResult;
+	
+	// search result used to extract the continuing pose properties, except for gathering the continuing pose values, where we use ContinuingPoseValuesDatabasePoseIdx.
+	// More details in ContinuingPoseValuesDatabasePoseIdx comments
+	FSearchResult ContinuingPoseSearchResult;
+
+	// database - pose index pair used to extract the continuing pose vector properties (values)
+	// the reason it can differ from the ContinuingPoseSearchResult (database - pose index pair) is because we build and cache a query only using a schema, 
+	// NOT a database (for performance reasons), BUT we want to be able to calculate the continuing pose from different databases sharing the same animation assets AND same schema,
+	// and evaluate the continuing pose feature data across both of them. When this happens, the query gets created using the FIRST database pose value that could slightly differs, 
+	// because of quantization of time, numerical errors, not common normalization sets, etc, BUT we still want to keep this logic consistent to the fact we created 
+	// the query and cached it for the common schema, NOT per database, so we need to "lie" to the system by providing a ContinuingPoseSearchResult to gather continuing 
+	// pose properties such as pose index, database etc, and rely on "ContinuingPoseValuesDatabasePoseIdx" to gather the continuing pose feature values vector (ContinuingPoseValues),
+	// used in the channels as cached version of the data that could have been caluclated from the pose history
+	FDatabasePoseIdx ContinuingPoseValuesDatabasePoseIdx;
+
 	const FFloatInterval PoseJumpThresholdTime;
 	bool bUseCachedChannelData = false;
 
-	TConstArrayView<float> CurrentResultPoseVector;
-
-	TStackAlignedArray<float> CurrentResultPoseVectorData;
+	// if ContinuingPoseValuesDatabasePoseIdx is valid, this array view references the continuing pose values (feature vector data) 
+	TConstArrayView<float> ContinuingPoseValues;
+	// buffer optionally used in case the continuing pose needed to be reconstructed. ContinuingPoseValues will reference it
+	TStackAlignedArray<float> ContinuingPoseValuesData;
 
 	// transforms cached in world space
 	TMap<uint32, FTransform, TInlineSetAllocator<64, TMemStackSetAllocator<>>> CachedTransforms;
@@ -324,12 +357,13 @@ public:
 
 	void Track(const UPoseSearchDatabase* Database, int32 PoseIdx = INDEX_NONE, EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None, const FPoseSearchCost& Cost = FPoseSearchCost())
 	{
-		check(Database);
-
-		FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
-		if (PoseIdx != INDEX_NONE)
+		if (Database)
 		{
-			BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
+			FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
+			if (PoseIdx != INDEX_NONE)
+			{
+				BestPoseCandidates.Add(PoseIdx, PoseCandidateFlags, Cost);
+			}
 		}
 	}
 

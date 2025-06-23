@@ -140,7 +140,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Settings|Experimental", meta = (PinHiddenByDefault))
 	float PlayRateMultiplier = 1.0f;
 	
-	UPROPERTY(EditAnywhere, Category = Settings, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bUseInertialBlend = false;
 
 	// Reset the motion matching selection state if it has become relevant to the graph after not being updated on previous frames.
