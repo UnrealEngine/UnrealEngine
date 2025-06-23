@@ -63,6 +63,7 @@ void SRigModuleAssetBrowser::RefreshView()
 	
 	// setup filtering
 	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigBlueprint::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.ClassPaths.Add(UControlRigBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 	AssetPickerConfig.InitialAssetViewType = EAssetViewType::Tile;
 	AssetPickerConfig.bAddFilterUI = true;
 	AssetPickerConfig.bShowPathInColumnView = true;
@@ -162,7 +163,8 @@ TSharedPtr<SWidget> SRigModuleAssetBrowser::OnGetAssetContextMenu(const TArray<F
 bool SRigModuleAssetBrowser::OnShouldFilterAsset(const struct FAssetData& AssetData)
 {
 	// is this an control rig blueprint asset?
-	if (!AssetData.IsInstanceOf(UControlRigBlueprint::StaticClass()))
+	if (!AssetData.IsInstanceOf(UControlRigBlueprint::StaticClass())
+		&& !AssetData.IsInstanceOf(UControlRigBlueprintGeneratedClass::StaticClass()))
 	{
 		return true;
 	}

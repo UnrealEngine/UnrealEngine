@@ -89,6 +89,13 @@ UClass* UControlRigBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject
 		Generated->PreviewSkeletalMesh = PreviewSkeletalMesh.ToSoftObjectPath();
 		Generated->bAllowMultipleInstances = bAllowMultipleInstances;
 		Generated->bExposesAnimatableControls = bExposesAnimatableControls;
+		Generated->ControlRigType = ControlRigType;
+		Generated->ItemTypeDisplayName = ItemTypeDisplayName;
+		Generated->RigModuleSettings = RigModuleSettings;
+		Generated->ModuleReferenceData = ModuleReferenceData;
+		Generated->CustomThumbnail = CustomThumbnail;
+		Generated->bSupportsInversion = bSupportsInversion;
+		Generated->bSupportsControls = bSupportsControls;
 	}
 	Hierarchy->CleanupInvalidCaches();
 	PropagateHierarchyFromBPToInstances();
@@ -955,10 +962,6 @@ void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		}
 		return true;
 	});
-	if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(GeneratedClass))
-	{
-		Generated->bExposesAnimatableControls = bExposesAnimatableControls;
-	}
 
 	if(IsControlRigModule())
 	{
@@ -998,6 +1001,20 @@ void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		ModuleReferenceData = GetModuleReferenceData();
 		IAssetRegistry::GetChecked().AssetTagsFinalized(*this);
+	}
+
+	if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(GeneratedClass))
+	{
+		Generated->PreviewSkeletalMesh = PreviewSkeletalMesh.ToSoftObjectPath();
+		Generated->bAllowMultipleInstances = bAllowMultipleInstances;
+		Generated->bExposesAnimatableControls = bExposesAnimatableControls;
+		Generated->ControlRigType = ControlRigType;
+		Generated->ItemTypeDisplayName = ItemTypeDisplayName;
+		Generated->RigModuleSettings = RigModuleSettings;
+		Generated->ModuleReferenceData = ModuleReferenceData;
+		Generated->CustomThumbnail = CustomThumbnail;
+		Generated->bSupportsInversion = bSupportsInversion;
+		Generated->bSupportsControls = bSupportsControls;
 	}
 }
 
@@ -1098,6 +1115,21 @@ TArray<FSoftObjectPath> UControlRigBlueprint::GetReferencesToRigModule(const FAs
 							FSoftObjectPath ModulePath = DependencyData.GetSoftObjectPath();
 							ModulePath.SetSubPathString(Module->GetModulePath().GetPath());
 							Result.Add(ModulePath);
+						}
+					}
+				}
+				else if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(DependencyData.GetAsset()))
+				{
+					if (Generated->ControlRigType == EControlRigType::ModularRig)
+					{
+						for (FModuleReferenceData& Module : Generated->ModuleReferenceData)
+						{
+							if (Module.ReferencedModule == InModuleAsset.GetClass())
+							{
+								FSoftObjectPath ModulePath = DependencyData.GetSoftObjectPath();
+								ModulePath.SetSubPathString(Module.ModulePath);
+								Result.Add(ModulePath);
+							}
 						}
 					}
 				}

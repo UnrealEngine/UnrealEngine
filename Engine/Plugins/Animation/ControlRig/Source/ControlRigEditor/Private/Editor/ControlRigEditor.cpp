@@ -6314,6 +6314,22 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 						}
 					}
 				}
+				else if(const UControlRigBlueprintGeneratedClass* DefaultRootModuleGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModulePath.TryLoad()))
+				{
+					if(DefaultRootModuleGeneratedClass == RootModule.Class)
+					{
+						if(const FRigConnectorElement* PrimaryConnector = RootModule.FindPrimaryConnector(RigBlueprint->Hierarchy))
+						{
+							if(const FRigBoneElement* RootBone = RigBlueprint->Hierarchy->GetBones()[0])
+							{
+								if(UModularRigController* ModularRigController = RigBlueprint->ModularRigModel.GetController())
+								{
+									(void)ModularRigController->ConnectConnectorToElement(PrimaryConnector->GetKey(), RootBone->GetKey(), false);
+								}
+							}
+						}
+					}
+				}
 			}
 		}
 	}

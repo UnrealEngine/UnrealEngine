@@ -314,6 +314,11 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 					}
 				}
 			}
+			else if(const UControlRigBlueprintGeneratedClass* DefaultRootModuleGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModulePath.TryLoad()))
+			{
+				static const FName RootName = TEXT("Root");
+				ControlRigBlueprint->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleGeneratedClass->GetClass(), NAME_None, false);
+			}
 		}
 		return ControlRigBlueprint;
 	}

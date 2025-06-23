@@ -8,6 +8,8 @@
 
 #define UE_API CONTROLRIG_API
 
+struct FRigModuleReference;
+
 USTRUCT(BlueprintType)
 struct FModularRigSettings
 {
@@ -118,6 +120,33 @@ struct FRigModuleDescription
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Module)
 	FRigModuleSettings Settings;
+};
+
+UENUM(BlueprintType)
+enum class EControlRigType : uint8
+{
+	IndependentRig = 0,
+	RigModule = 1,
+	ModularRig = 2,
+	MAX // Invalid
+};
+
+USTRUCT(BlueprintType)
+struct FModuleReferenceData
+{
+	GENERATED_BODY()
+
+public:
+	
+	FModuleReferenceData(){}
+
+	UE_API FModuleReferenceData(const FRigModuleReference* InModule);
+
+	UPROPERTY()
+	FString ModulePath;
+
+	UPROPERTY()
+	FSoftClassPath ReferencedModule;
 };
 
 #undef UE_API

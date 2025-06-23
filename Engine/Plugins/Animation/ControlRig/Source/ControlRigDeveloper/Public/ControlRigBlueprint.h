@@ -32,42 +32,6 @@ class USkeletalMesh;
 class UControlRigGraph;
 struct FEndLoadPackageContext;
 
-UENUM(BlueprintType)
-enum class EControlRigType : uint8
-{
-	IndependentRig = 0,
-	RigModule = 1,
-	ModularRig = 2,
-	MAX // Invalid
-};
-
-USTRUCT(BlueprintType)
-struct FModuleReferenceData
-{
-	GENERATED_BODY()
-
-public:
-	
-	FModuleReferenceData(){}
-
-	FModuleReferenceData(const FRigModuleReference* InModule)
-	{
-		if (InModule)
-		{
-			ModulePath = InModule->GetModulePath();
-			if (InModule->Class.IsValid())
-			{
-				ReferencedModule = InModule->Class.Get();
-			}
-		}
-	}
-
-	UPROPERTY()
-	FString ModulePath;
-
-	UPROPERTY()
-	FSoftClassPath ReferencedModule;
-};
 
 UCLASS(MinimalAPI, BlueprintType, meta=(IgnoreClassThumbnail))
 class UControlRigBlueprint : public URigVMBlueprint, public IInterface_PreviewMeshProvider, public IRigHierarchyProvider
