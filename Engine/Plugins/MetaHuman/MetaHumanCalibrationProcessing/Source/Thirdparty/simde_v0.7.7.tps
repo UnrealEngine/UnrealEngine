@@ -5,10 +5,10 @@
 <!-- Software Name: simde
     Download Link: https://github.com/simd-everywhere/simde/blob/master/COPYING
     Version: 0.7.7
-    Notes: The library consist of a source code that is compiled into the MHA Pulugin
+    Notes: The library consist of source code that is used in the MetaHumanCalibrationProcessing plugin
         -->
-<Location>Engine\Plugins\MetaHuman\MetaHumanCalibrationProcessing\Source\MetaHumanCalibrationLib</Location>
-<Function>This software is part of the MetaHuman Animator Plugin</Function>
+<Location>Engine\Source\ThirdParty\simde</Location>
+<Function>This software is used in the MetaHumanCalibrationProcessing Plugin</Function>
 <Eula>https://github.com/simd-everywhere/simde/blob/master/COPYING</Eula>
   <RedistributeTo>
     <EndUserGroup>Licensee</EndUserGroup>

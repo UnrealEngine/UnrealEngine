@@ -5,11 +5,10 @@
 <!-- Software Name: OpenCV
     Download Link: https://opencv.org/releases
     Version: 4.5.5
-    Notes: The library consist of a source code that is compiled into
-  the MHA Pulugin
+    Notes: The library consist of source code that is used in the MetaHumanCoreTech plugin
         -->
-<Location>Engine\Plugins\MetaHuman\MetaHumanCoreTechLib\Source\MetaHumanCoreTechLib</Location>
-<Function>This software is part of the MetaHuman Animator Plugin</Function>
+<Location>Engine\Plugins\Runtime\OpenCV\Source\ThirdParty\OpenCV</Location>
+<Function>This software is used in the MetaHumanCoreTech Plugin</Function>
 <Eula>https://github.com/opencv/opencv/blob/master/LICENSE</Eula>
   <RedistributeTo>
     <EndUserGroup>Licensee</EndUserGroup>
