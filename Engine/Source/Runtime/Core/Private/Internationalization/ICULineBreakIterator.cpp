@@ -211,4 +211,17 @@ TSharedRef<IBreakIterator> FBreakIterator::CreateLineBreakIterator()
 	return MakeShareable(new FICULineBreakIterator());
 }
 
+
+TSharedRef<IBreakIterator> FBreakIterator::GetLineBreakIterator()
+{
+	static thread_local TSharedPtr<IBreakIterator> CachedLineBreakIterator;
+	if (!CachedLineBreakIterator.IsValid())
+	{
+		CachedLineBreakIterator = MakeShareable(new FICULineBreakIterator());
+	}
+
+	check(CachedLineBreakIterator.IsValid());
+	return CachedLineBreakIterator.ToSharedRef();
+}
+
 #endif

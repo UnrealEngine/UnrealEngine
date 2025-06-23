@@ -28,4 +28,19 @@ struct FBreakIterator
 	 * This may produce odd results when used with languages which don't have a concept of cases for characters, however should be fine for parsing variable or asset names
 	 */
 	static CORE_API TSharedRef<IBreakIterator> CreateCamelCaseBreakIterator();
+
+	/**
+	 * Get a shared instance of a character boundary break iterator
+	 */
+	static CORE_API TSharedRef<IBreakIterator> GetCharacterBoundaryIterator();
+
+	/**
+	 * Get a shared instance of a work break iterator
+	 */
+	static CORE_API TSharedRef<IBreakIterator> GetWordBreakIterator();
+
+	/**
+	 * Get a new instance of a line break iterator 
+	 */
+	static CORE_API TSharedRef<IBreakIterator> GetLineBreakIterator();
 };

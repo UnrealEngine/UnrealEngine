@@ -95,4 +95,16 @@ TSharedRef<IBreakIterator> FBreakIterator::CreateCharacterBoundaryIterator()
 	return MakeShareable(new FLegacyCharacterBoundaryIterator());
 }
 
+TSharedRef<IBreakIterator> FBreakIterator::GetCharacterBoundaryIterator()
+{
+	static thread_local TSharedPtr<IBreakIterator> CachedCharacterBoundaryIterator;
+	if (!CachedCharacterBoundaryIterator.IsValid())
+	{
+		CachedCharacterBoundaryIterator = MakeShareable(new FLegacyCharacterBoundaryIterator());
+	}
+
+	check(CachedCharacterBoundaryIterator.IsValid());
+	return CachedCharacterBoundaryIterator.ToSharedRef();
+}
+
 #endif

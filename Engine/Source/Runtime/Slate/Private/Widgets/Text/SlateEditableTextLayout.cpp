@@ -94,7 +94,7 @@ FSlateEditableTextLayout::FSlateEditableTextLayout(ISlateEditableTextWidget& InO
 
 	SearchCase = ESearchCase::IgnoreCase;
 
-	GraphemeBreakIterator = FBreakIterator::CreateCharacterBoundaryIterator();
+	GraphemeBreakIterator = GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator();
 
 	BoundText = InInitialText;
 

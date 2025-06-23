@@ -108,6 +108,14 @@ FAutoConsoleVariableRef CVarNavigationDebugging(
 
 #endif
 
+bool GSlateUseSharedBreakIterator = false;
+static FAutoConsoleVariableRef CVarUseSharedBreakIterator(
+	TEXT("Slate.UseSharedBreakIterator"),
+	GSlateUseSharedBreakIterator,
+	TEXT("If true, reuse cached break iterators to reduce memory overhead")
+);
+
+
 FSlateWidgetStyle::FSlateWidgetStyle() = default;
 FSlateWidgetStyle::~FSlateWidgetStyle() = default;
 

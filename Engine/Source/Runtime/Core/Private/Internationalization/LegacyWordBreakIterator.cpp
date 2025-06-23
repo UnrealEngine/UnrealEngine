@@ -115,4 +115,17 @@ TSharedRef<IBreakIterator> FBreakIterator::CreateWordBreakIterator()
 	return MakeShareable(new FLegacyWordBreakIterator());
 }
 
+
+TSharedRef<IBreakIterator> FBreakIterator::GetWordBreakIterator()
+{
+	static thread_local TSharedPtr<IBreakIterator> CachedWordBreakIterator;
+	if (!CachedWordBreakIterator.IsValid())
+	{
+		CachedWordBreakIterator = MakeShareable(new FLegacyWordBreakIterator());
+	}
+
+	check(CachedWordBreakIterator.IsValid());
+	return CachedWordBreakIterator.ToSharedRef();
+}
+
 #endif

@@ -1156,7 +1156,7 @@ void FTextLayout::CreateLineWrappingCache(FLineModel& LineModel)
 	// If we've not yet been provided with a custom line break iterator, then just use the default one
 	if (!LineBreakIterator.IsValid())
 	{
-		LineBreakIterator = FBreakIterator::CreateLineBreakIterator();
+		LineBreakIterator = GSlateUseSharedBreakIterator  ? FBreakIterator::GetLineBreakIterator() : FBreakIterator::CreateLineBreakIterator();
 	}
 
 	LineBreakIterator->SetStringRef(&LineModel.Text.Get());
@@ -1221,8 +1221,8 @@ FTextLayout::FTextLayout()
 	, ViewSize( ForceInitToZero )
 	, ScrollOffset( ForceInitToZero )
 	, LineBreakIterator() // Initialized in FTextLayout::CreateWrappingCache if no custom iterator is provided
-	, GraphemeBreakIterator(FBreakIterator::CreateCharacterBoundaryIterator())
-	, WordBreakIterator(FBreakIterator::CreateWordBreakIterator())
+	, GraphemeBreakIterator(GSlateUseSharedBreakIterator  ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
+	, WordBreakIterator(GSlateUseSharedBreakIterator  ? FBreakIterator::GetWordBreakIterator() : FBreakIterator::CreateWordBreakIterator())
 	, TextBiDiDetection(TextBiDi::CreateTextBiDi())
 	, TextOverflowPolicyOverride()
 {

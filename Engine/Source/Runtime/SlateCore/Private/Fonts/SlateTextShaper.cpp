@@ -96,7 +96,7 @@ FSlateTextShaper::FSlateTextShaper(FFreeTypeCacheDirectory* InFTCacheDirectory, 
 	, FontRenderer(InFontRenderer)
 	, FontCache(InFontCache)
 	, TextBiDiDetection(TextBiDi::CreateTextBiDi())
-	, GraphemeBreakIterator(FBreakIterator::CreateCharacterBoundaryIterator())
+	, GraphemeBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
 #if WITH_HARFBUZZ
 	, HarfBuzzFontFactory(FTCacheDirectory)
 #endif // WITH_HARFBUZZ
