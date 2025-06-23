@@ -122,11 +122,15 @@ private:
 	FOnTickIdle OnTickIdleDelegate;
 	TUniquePtr<FMultiEndpointHttpClient> HttpClient;
 
+	FDelegateHandle OnRecreateHttpClientHandle;
+	UE::FMutex RecreateMutex;
+
 	TThreadSafeIntrusiveQueue<FHttpRequest> HttpRequests;
 
 	EThreadPriority ThreadPriority = EThreadPriority::TPri_Normal;
 
 	std::atomic_bool bStopRequested = false;
+	std::atomic_bool bRecreateHttpClient = false;
 	std::atomic_bool bHttpEnabled = true;
 
 	UE::FMutex AllocatorMutex;
