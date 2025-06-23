@@ -4,16 +4,18 @@ namespace UnrealBuildTool.Rules
 {
 	public class GameFeatures : ModuleRules
 	{
-        public GameFeatures(ReadOnlyTargetRules Target) : base(Target)
+		public GameFeatures(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bTreatAsEngineModule = true;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
-                {
-                    "Core",
-                    "CoreUObject",
+				{
+					"Core",
+					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
-                    "ModularGameplay",
+					"ModularGameplay",
 					"DataRegistry"
 				}
 			);

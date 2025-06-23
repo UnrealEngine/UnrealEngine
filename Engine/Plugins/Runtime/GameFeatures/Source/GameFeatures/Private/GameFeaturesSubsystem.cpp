@@ -1851,6 +1851,66 @@ void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(const FString& PluginURL, 
 	}
 }
 
+void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsReleased& CompleteDelegate)
+{
+	struct FReleaseContext
+	{
+		TMap<FString, UE::GameFeatures::FResult> Results;
+		FMultipleGameFeaturePluginsReleased CompleteDelegate;
+		int32 NumPluginsReleased = 0;
+		bool bDeferGCAfterUnload = false;
+		bool bPushedTagsBroadcast = false;
+
+		FReleaseContext()
+		{
+			if (!IsEngineExitRequested())
+			{
+				UGameplayTagsManager::Get().PushDeferOnGameplayTagTreeChangedBroadcast();
+				IPluginManager::Get().SuppressPluginUnloadGC();
+				bDeferGCAfterUnload = true;
+				bPushedTagsBroadcast = true;
+			}
+			else if(UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
+			{
+				TagsManager->PushDeferOnGameplayTagTreeChangedBroadcast();
+				bPushedTagsBroadcast = true;
+			}
+		}
+
+		~FReleaseContext()
+		{
+			if (bDeferGCAfterUnload)
+			{
+				IPluginManager::Get().ResumePluginUnloadGC();
+			}
+			if (bPushedTagsBroadcast)
+			{
+				UGameplayTagsManager::Get().PopDeferOnGameplayTagTreeChangedBroadcast();
+			}
+
+			CompleteDelegate.ExecuteIfBound(Results);
+		}
+	};
+	TSharedRef<FReleaseContext> LoadContext = MakeShared<FReleaseContext>();
+	LoadContext->CompleteDelegate = CompleteDelegate;
+
+	LoadContext->Results.Reserve(PluginURLs.Num());
+	for (const FString& PluginURL : PluginURLs)
+	{
+		LoadContext->Results.Add(PluginURL, MakeError("Pending"));
+	}
+
+	for (const FString& PluginURL : PluginURLs)
+	{
+		ReleaseGameFeaturePlugin(PluginURL, FGameFeaturePluginReleaseComplete::CreateLambda([LoadContext, PluginURL](const UE::GameFeatures::FResult& Result)
+		{
+			LoadContext->Results[PluginURL] = Result;
+			++LoadContext->NumPluginsReleased;
+			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Finished Releasing %i/%i GFPs"), LoadContext->NumPluginsReleased, LoadContext->Results.Num());
+		}));
+	}
+}
+
 void UGameFeaturesSubsystem::UninstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginUninstallComplete& CompleteDelegate /*= FGameFeaturePluginUninstallComplete()*/)
 {
 	UninstallGameFeaturePlugin(PluginURL, FGameFeatureProtocolOptions(), CompleteDelegate);
