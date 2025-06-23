@@ -3,6 +3,7 @@
 #include "SMetaHumanCharacterEditorBlendToolPanel.h"
 
 #include "Algo/RemoveIf.h"
+#include "Algo/Find.h"
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserItem.h"

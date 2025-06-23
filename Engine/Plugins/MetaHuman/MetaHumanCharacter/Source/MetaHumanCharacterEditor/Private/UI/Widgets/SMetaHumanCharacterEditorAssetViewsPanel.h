@@ -7,6 +7,7 @@
 #include "MetaHumanCharacter.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STileView.h"
+#include "Engine/TimerHandle.h"
 
 struct FAssetData;
 class FAssetThumbnailPool;
@@ -15,7 +16,6 @@ struct FMetaHumanObserverChanges;
 class FDeferredCleanupSlateBrush;
 struct FSlateBrush;
 class SSearchBox;
-struct FTimerHandle;
 class SVerticalBox;
 class UMetaHumanCharacter;
 

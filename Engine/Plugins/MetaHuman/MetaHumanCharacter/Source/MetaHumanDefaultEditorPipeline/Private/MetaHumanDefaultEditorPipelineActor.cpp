@@ -2,6 +2,7 @@
 
 #include "MetaHumanDefaultEditorPipelineActor.h"
 
+#include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanDefaultPipeline.h"
 #include "MetaHumanDefaultEditorPipelineLog.h"

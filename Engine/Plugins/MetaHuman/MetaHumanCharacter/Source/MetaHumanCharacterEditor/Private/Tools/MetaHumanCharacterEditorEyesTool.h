@@ -24,7 +24,7 @@ struct FMetaHumanCharacterEyePreset
 	FMetaHumanCharacterEyesSettings EyesSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Thumbnail")
-	TSoftObjectPtr<UTexture> Thumbnail;
+	TSoftObjectPtr<class UTexture> Thumbnail;
 };
 
 /**
