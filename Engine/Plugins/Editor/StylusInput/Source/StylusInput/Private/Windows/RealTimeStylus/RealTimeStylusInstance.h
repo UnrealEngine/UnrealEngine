@@ -45,8 +45,6 @@ namespace UE::StylusInput::Private::RealTimeStylus
 		virtual FText GetName() override;
 
 	private:
-		void Init(HWND OSWindowHandle);
-
 		void EnablePlugin(EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler);
 		void DisablePlugin(EEventHandlerThread EventHandlerThread);
 
