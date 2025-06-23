@@ -85,14 +85,6 @@ namespace Audio
 			return false;
 		}
 
-		// Verify that our assumption about the minimum/default buffer size is correct
-		const uint32 MinBufferSize = GetMinimumBufferSize(InParams.SampleRate);
-		if (!ensure(DefaultDevicePeriod == MinBufferSize))
-		{
-			UE_LOG(LogAudioMixerWasapi, Error, TEXT("FAudioMixerWasapiRenderStream::InitializeHardware() DefaultDevicePeriod = %d MinimumBufferSize = %d"), DefaultDevicePeriod, MinBufferSize);
-			return false;
-		}
-		
 		// Determine buffer size to use. 
 		uint32 BufferFramesToRequest = FMath::Max<uint32>(InParams.NumFrames, DefaultDevicePeriod);
 		
@@ -106,6 +98,8 @@ namespace Audio
 		}
 		REFERENCE_TIME DesiredBufferDuration = FWasapiAudioUtils::FramesToRefTime(BufferFramesToRequest, InParams.SampleRate);
 		
+		UE_LOG(LogAudioMixerWasapi, Log, TEXT("FAudioMixerWasapiRenderStream::InitializeHardware DefaultDevicePeriod: %d requesting buffer size: %d"), DefaultDevicePeriod, BufferFramesToRequest);
+
 		// For shared mode, this is required to be zero
 		constexpr REFERENCE_TIME Periodicity = 0;
 
@@ -144,7 +138,7 @@ namespace Audio
 
 		bIsInitialized = true;
 
-		UE_LOG(LogAudioMixerWasapi, Verbose, TEXT("FAudioMixerWasapiRenderStream::InitializeHardware succeeded with sample rate: %d, buffer period: %d"), InParams.SampleRate, InParams.NumFrames);
+		UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRenderStream::InitializeHardware succeeded with sample rate: %d, buffer period: %d"), InParams.SampleRate, InParams.NumFrames);
 
 		return true;
 	}

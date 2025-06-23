@@ -12,7 +12,8 @@ namespace Audio
 		if (FAudioMixerWasapiRenderStream::InitializeHardware(InParams))
 		{
 			NumPartialBuffersToWrite = 1;
-			const uint32 MinBufferSize = GetMinimumBufferSize(InParams.SampleRate);			
+			const uint32 MinBufferSize = GetDefaultDevicePeriod();
+
 			if (MinBufferSize > InParams.NumFrames)
 			{
 				NumPartialBuffersToWrite = FMath::DivideAndRoundUp(MinBufferSize, InParams.NumFrames);

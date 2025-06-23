@@ -44,10 +44,14 @@ namespace Audio
 		virtual void SubmitBuffer(const uint8* Buffer, const SIZE_T InNumFrames) { }
 		virtual void SubmitDirectOutBuffer(const int32 InChannelIndex, const FAlignedFloatBuffer& InBuffer) { }
 
+		UE_DEPRECATED(5.7, "GetMinimumBufferSize() is deprecated. Please use GetDefaultDevicePeriod() in the future.")
 		static uint32 GetMinimumBufferSize(const uint32 InSampleRate);
 
 	protected:
 		
+		/** Returns the default callback period for as reported by the device. */
+		uint32 GetDefaultDevicePeriod() const { return DefaultDevicePeriod; }
+
 		/** COM pointer to the WASAPI audio client object. */
 		TComPtr<IAudioClient> AudioClient;
 

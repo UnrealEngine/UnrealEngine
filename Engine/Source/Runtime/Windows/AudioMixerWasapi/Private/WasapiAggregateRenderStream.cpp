@@ -26,7 +26,7 @@ namespace Audio
 			InterleaveBuffers.Reset();
 			InterleaveBuffers.SetNum(InParams.HardwareDeviceInfo.NumChannels);
 
-			const uint32 MinBufferSize = GetMinimumBufferSize(InParams.SampleRate);			
+			const uint32 MinBufferSize = GetDefaultDevicePeriod();
 			WriteNumFrames = FMath::Max(MinBufferSize, InParams.NumFrames);
 
 			for (FAlignedFloatBuffer& Buffer : InterleaveBuffers)
