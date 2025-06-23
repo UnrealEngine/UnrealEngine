@@ -151,6 +151,21 @@ int32 IPlatformInputDeviceMapper::GetAllConnectedInputDevices(TArray<FInputDevic
 	return OutInputDevices.Num();
 }
 
+int32 IPlatformInputDeviceMapper::GetAllConnectedInputDevicesForUser(const FPlatformUserId UserId, TArray<FInputDeviceId>& OutInputDevices) const
+{
+	OutInputDevices.Reset();
+
+	for (TPair<FInputDeviceId, FPlatformInputDeviceState> MappedDevice : MappedInputDevices)
+	{
+		if (MappedDevice.Value.OwningPlatformUser == UserId && MappedDevice.Value.ConnectionState == EInputDeviceConnectionState::Connected)
+		{
+			OutInputDevices.AddUnique(MappedDevice.Key);
+		}
+	}
+
+	return OutInputDevices.Num();
+}
+
 int32 IPlatformInputDeviceMapper::GetAllActiveUsers(TArray<FPlatformUserId>& OutUsers) const
 {
 	OutUsers.Reset();

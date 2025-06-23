@@ -62,6 +62,15 @@ public:
 	APPLICATIONCORE_API virtual int32 GetAllConnectedInputDevices(TArray<FInputDeviceId>& OutInputDevices) const;
 
 	/**
+	 * Gather all currently connected input devices for specific user
+	 *
+	 * @param UserId				The Platform User to gather the input devices of.
+	 * @param OutInputDevices		Array of input device ID's that will be populated with the mapped devices.
+	 * @return						The number of mapped devices, INDEX_NONE if the user was not found.
+	 */
+	APPLICATIONCORE_API virtual int32 GetAllConnectedInputDevicesForUser(const FPlatformUserId UserId, TArray<FInputDeviceId>& OutInputDevices) const;
+
+	/**
 	 * Get all currently active platform ids, anyone who has a mapped input device
 	 *
 	 * @param OutUsers		Array that will be populated with the platform users.
