@@ -504,7 +504,6 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 				bAddedNewKnownNodes = true;
 			}
 
-			NodeInfo.ProtocolVersion = Header.ProtocolVersion;
 			NodeInfo.Endpoint = Segment.Sender;
 			NodeInfo.LastSegmentReceivedTime = CurrentTime;
 
@@ -626,6 +625,7 @@ bool FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& Out
 void FUdpMessageProcessor::ConsumeOutboundMessages()
 {
 	SCOPED_MESSAGING_TRACE(FUdpMessageProcessor_ConsumeOutputMessages);
+	
 	FOutboundMessage OutboundMessage;
 
 	if (DeferredOutboundMessage)
@@ -1220,8 +1220,12 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentForMessageId(FNodeInfo& No
 	{
 		FUdpMessageSegment::FDataChunk DataChunk = GetDataChunk(NodeInfo, Segmenter, MessageId);
 
-		// validate with are sending message in the proper protocol version
-		check(Header.ProtocolVersion == Segmenter->GetProtocolVersion());
+		if (Header.ProtocolVersion != Segmenter->GetProtocolVersion())
+		{
+			UE_LOG(LogUdpMessaging, Error, TEXT("FUdpMessageProcessor::UpdateSegmenters: Node %s initially asked for protocol version %d but changed to %d. Cannot deliver message %d"), *NodeInfo.Endpoint.ToString(), Segmenter->GetProtocolVersion(), Header.ProtocolVersion, MessageId);
+			NodeInfo.Segmenters.Remove(MessageId);
+			return SentInfo;
+		}
 
 		TSharedRef<FArrayWriter, ESPMode::ThreadSafe> Writer = MakeShared<FArrayWriter, ESPMode::ThreadSafe>();
 		{
