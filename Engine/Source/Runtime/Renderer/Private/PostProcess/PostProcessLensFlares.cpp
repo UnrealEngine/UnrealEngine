@@ -244,6 +244,7 @@ FScreenPassTexture AddLensFlaresPass(
 
 	// Lens flare blur pass. Rasterizes a bokeh quad for each pixel on the screen based on the intensity threshold.
 	// Decide between one draw call versus one compute and one draw
+	// TODO: The split into compute and draw is no longer necessary and can be removed. See UE-297792
 	if (CVarLensFlareBlurComputeShader.GetValueOnRenderThread() == 0)
 	{
 		const uint32 TileSizeInPixels = 1;
