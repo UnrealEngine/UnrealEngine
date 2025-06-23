@@ -69,7 +69,7 @@ public:
 		return Widget;
 	}
 
-	/** Gets the location where the widget will be appear */
+	/** Gets the location where the widget will appear */
 	EExtensionLayoutLocation GetLocation() const
 	{
 		return Location;

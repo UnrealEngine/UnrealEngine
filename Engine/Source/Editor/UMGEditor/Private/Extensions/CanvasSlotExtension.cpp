@@ -332,28 +332,38 @@ void FCanvasSlotExtension::Paint(const TSet< FWidgetReference >& Selection, cons
 
 FReply FCanvasSlotExtension::HandleAnchorBeginDrag(const FGeometry& Geometry, const FPointerEvent& Event, EAnchorWidget AnchorType)
 {
-	BeginTransaction(LOCTEXT("MoveAnchor", "Move Anchor"));
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && AnchorWidgets[(int32)AnchorType].IsValid())
+	{ 
+		BeginTransaction(LOCTEXT("MoveAnchor", "Move Anchor"));
 
-	bMovingAnchor = true;
-	MouseDownPosition = Event.GetScreenSpacePosition();
+		bMovingAnchor = true;
+		MouseDownPosition = Event.GetScreenSpacePosition();
 
-	UCanvasPanelSlot* PreviewCanvasSlot = Cast<UCanvasPanelSlot>(SelectionCache[0].GetPreview()->Slot);
-	BeginAnchors = PreviewCanvasSlot->GetLayout().Anchors;
+		UCanvasPanelSlot* PreviewCanvasSlot = Cast<UCanvasPanelSlot>(SelectionCache[0].GetPreview()->Slot);
+		BeginAnchors = PreviewCanvasSlot->GetLayout().Anchors;
 
-	Designer->PushDesignerMessage(LOCTEXT("CenterAnchorControls", "Hold [Ctrl] to update widget position"));
+		Designer->PushDesignerMessage(LOCTEXT("CenterAnchorControls", "Hold [Ctrl] to update widget position"));
 
-	return FReply::Handled().CaptureMouse(AnchorWidgets[(int32)AnchorType].ToSharedRef());
+		return FReply::Handled().CaptureMouse(AnchorWidgets[(int32)AnchorType].ToSharedRef());
+	}
+	
+	return FReply::Unhandled();
 }
 
 FReply FCanvasSlotExtension::HandleAnchorEndDrag(const FGeometry& Geometry, const FPointerEvent& Event, EAnchorWidget AnchorType)
 {
-	EndTransaction();
+	if (AnchorWidgets[(int32)AnchorType].IsValid() && AnchorWidgets[(int32)AnchorType]->HasMouseCapture() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		EndTransaction();
 
-	bMovingAnchor = false;
+		bMovingAnchor = false;
 
-	Designer->PopDesignerMessage();
+		Designer->PopDesignerMessage();
 
-	return FReply::Handled().ReleaseMouseCapture();
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	return FReply::Unhandled();
 }
 
 void FCanvasSlotExtension::ProximitySnapValue(float SnapFrequency, float SnapProximity, FVector2D::FReal& Value)
