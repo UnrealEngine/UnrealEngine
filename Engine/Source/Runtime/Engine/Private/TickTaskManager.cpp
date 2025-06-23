@@ -429,7 +429,7 @@ public:
 
 				if (Target->bRunTransactionally)
 				{
-					UE::RemoteExecutor::EnqueueTransactional(Target->CachedDiagnosticContext, ExecuteTickWork);
+					UE::RemoteExecutor::EnqueueWork(Target->CachedDiagnosticContext, true, ExecuteTickWork);
 				}
 				else
 				{
