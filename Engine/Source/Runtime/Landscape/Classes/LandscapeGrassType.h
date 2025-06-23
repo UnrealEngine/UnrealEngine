@@ -114,6 +114,10 @@ struct FGrassVariety
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Grass)
 	bool AlignToSurface;
 
+	/** When aligning to the surface when using grid mode, whether we should align to triangle normal (true) or a smooth grid-based normal (false).  Halton always uses triangle normal. */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Grass, meta = (EditCondition = "AlignToSurface && bUseGrid"))
+	bool bAlignToTriangleNormals;
+
 	/* Whether to use the landscape's lightmap when rendering the grass. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Grass)
 	bool bUseLandscapeLightmap;
