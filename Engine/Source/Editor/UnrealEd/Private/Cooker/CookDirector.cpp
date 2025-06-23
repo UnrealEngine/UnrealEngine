@@ -322,7 +322,6 @@ void FCookDirector::StartCook(const FBeginCookContext& InBeginContext)
 	// work the Director has to do during the first tick, for PumpRequests and AssignRequests.
 	FScopeLock CommunicationScopeLock(&CommunicationLock);
 	InitializeWorkers();
-	ActivateMachineResourceReduction();
 }
 
 void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FWorkerId>& OutAssignments,
