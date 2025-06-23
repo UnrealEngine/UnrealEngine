@@ -195,6 +195,14 @@ public:
 	virtual void SendPlayerMessage(uint8 Type, const FString& Descriptor) = 0;
 
 	/**
+	 * @brief Send a single player connected to this streamer a message
+	 * @param PlayerId The ID of the player to which to send the message
+	 * @param Type The message type to be sent to the player
+	 * @param Descriptor The contents of the message
+	 */
+	virtual void SendPlayerMessage(FPixelStreamingPlayerId PlayerId, uint8 Type, const FString& Descriptor) = 0;
+
+	/**
 	 * @brief Send a file to the browser where we are sending video.
 	 * @param ByteData	 	- The raw byte data of the file.
 	 * @param MimeType	 	- The files Mime type. Used for reconstruction on the front end.

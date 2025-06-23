@@ -68,6 +68,12 @@ namespace UE::PixelStreamingVCam
 		/** A map from string request IDs to promises to fulfill when the corresponding request is completed */
 		TMap<int32, TPromise<FVCamStringPromptResponse>> StringPromptPromises;
 
+		/** The ID of the player holding control of the transform. If empty, no player has requested control. */
+		TOptional<FString> TransformControlHolder;
+
+		/** Queue of connected players that have requested transform control, but not received it */
+		TArray<FString> TransformControlQueue;
+
 #if WITH_EDITOR
 		void OnEditStreamId(UVCamPixelStreamingSession& This) const;
 		void OnActorLabelChanged(AActor* Actor) const;
@@ -99,11 +105,26 @@ namespace UE::PixelStreamingVCam
 		/** Called when all pixel streaming connections to a streamer are closed */
 		void OnAllConnectionsClosed(FString StreamerId);
 
+		/** Called when the pixel streaming connections to a streamer is closed for a player */
+		void OnConnectionClosed(FString StreamerId, FString PlayerId, bool bWasQualityController);
+
 		/** Unregister any handlers for pixel streaming delegates */
 		void UnregisterPixelStreamingDelegates();
 
 		/** Sets MediaOutput to nullptr and unsubscribes from relevant delegates. */
 		void CleanupMediaOutput();
+
+		/** Change which player controls the transform to the one with the provided ID. */
+		void SetTransformControlHolder(const TOptional<FString>& NewPlayerId);
+
+		/** Send a message to a player indicating whether it has control of the transform. */
+		void SendTransformControlStatus(const FString& PlayerId, bool bHasControl);
+
+		/**
+		 * Return true if the player has control of the transform.
+		 * If the player doesn't currently have control, take control if nobody else has it (or if bForce is true).
+		 */
+		bool TryTakeTransformControl(const FString& PlayerId, bool bForce = false);
 	};
 }
 

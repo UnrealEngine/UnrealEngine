@@ -177,6 +177,7 @@ namespace UE::PixelStreamingVCam
 		if (UPixelStreamingDelegates* Delegates = UPixelStreamingDelegates::GetPixelStreamingDelegates())
 		{
 			Delegates->OnAllConnectionsClosedNative.AddRaw(this, &FVCamPixelStreamingSessionLogic::OnAllConnectionsClosed);
+			Delegates->OnClosedConnectionNative.AddRaw(this, &FVCamPixelStreamingSessionLogic::OnConnectionClosed);
 		}
 
 		FPixelStreamingVCamModule::Get().AddActiveSession(WeakThisUObjectPtr);
@@ -534,6 +535,13 @@ namespace UE::PixelStreamingVCam
 			{
 				NumARKitEvents++;
 
+				// Older app versions won't request transform control, so we try to take control here.
+				// This will only succeed if nobody else holds control, so the first (old) app to send a transform will get control.
+				if (!TryTakeTransformControl(PlayerId))
+				{
+					return;
+				}
+
 				if (!WeakThisUObjectPtr.IsValid() || !WeakThisUObjectPtr->EnableARKitTracking)
 				{
 					return;
@@ -605,6 +613,34 @@ namespace UE::PixelStreamingVCam
 				}
 			};
 
+			/*
+			 * ====================
+			 * Control request
+			 * ====================
+			 */
+			const IPixelStreamingInputHandler::CommandHandlerFn ControlRequestHandler = [this](FString PlayerId, FString Descriptor, FString ForceString)
+			{
+				if (PlayerId == TransformControlHolder)
+				{
+					// Player is already controlling
+					SendTransformControlStatus(PlayerId, true);
+					return;
+				}
+
+				const bool bForceControl = ForceString == TEXT("true");
+
+				if (bForceControl)
+				{
+					UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s forced control change"), *PlayerId);
+				}
+
+				if (!TryTakeTransformControl(PlayerId, bForceControl))
+				{
+					UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s requested control, but was denied"), *PlayerId);
+					SendTransformControlStatus(PlayerId, false);
+				}
+			};
+
 			// Register custom message protocols + handlers
 			FPixelStreamingInputProtocol::ToStreamerProtocol.Add("ARKitTransform", ARKitMessage);
 			FPixelStreamingInputProtocol::ToStreamerProtocol.Add("VCamStringPromptResponse", StringPromptMessage);
@@ -613,6 +649,7 @@ namespace UE::PixelStreamingVCam
 			{
 				InputHandler->RegisterMessageHandler("ARKitTransform", ARKitHandler);
 				InputHandler->RegisterMessageHandler("VCamStringPromptResponse", StringPromptHandler);
+				InputHandler->SetCommandHandler("VCamRequestTransformControl.Force", ControlRequestHandler);
 			}
 		}
 		else
@@ -726,11 +763,32 @@ namespace UE::PixelStreamingVCam
 		StringPromptPromises.Empty();
 	}
 
+	void FVCamPixelStreamingSessionLogic::OnConnectionClosed(FString StreamerId, FString PlayerId, bool bWasQualityController)
+	{
+		TransformControlQueue.Remove(PlayerId);
+
+		// If this player held control, release it
+		if (TransformControlHolder.IsSet() && PlayerId.Equals(TransformControlHolder.GetValue()))
+		{
+			if (TransformControlQueue.IsEmpty())
+			{
+				SetTransformControlHolder(TOptional<FString>());
+			}
+			else
+			{
+				// Pass control to the next player that requested it
+				const FString NewHolder = TransformControlQueue[0]; // Copy the ID since it will be removed from the queue
+				SetTransformControlHolder(NewHolder);
+			}
+		}
+	}
+
 	void FVCamPixelStreamingSessionLogic::UnregisterPixelStreamingDelegates()
 	{
 		if (UPixelStreamingDelegates* Delegates = UPixelStreamingDelegates::GetPixelStreamingDelegates())
 		{
 			Delegates->OnAllConnectionsClosedNative.RemoveAll(this);
+			Delegates->OnClosedConnectionNative.RemoveAll(this);
 		}
 	}
 
@@ -758,6 +816,74 @@ namespace UE::PixelStreamingVCam
 
 			MediaOutput = nullptr;
 		}
+	}
+	void FVCamPixelStreamingSessionLogic::SetTransformControlHolder(const TOptional<FString>& NewPlayerId)
+	{
+		const FString EmptyString;
+		if (NewPlayerId.Get(EmptyString).Equals(TransformControlHolder.Get(EmptyString)))
+		{
+			// No change, so bail out early
+			return;
+		}
+
+		TransformControlQueue.RemoveAll([&](const FString& QueuedPlayerId)
+		{
+			return QueuedPlayerId.Equals(NewPlayerId.GetValue());
+		});
+
+		// Notify affected players of control changes
+		if (TransformControlHolder.IsSet())
+		{
+			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s has released control"), *TransformControlHolder.GetValue());
+			SendTransformControlStatus(TransformControlHolder.GetValue(), false);
+		}
+
+		if (NewPlayerId.IsSet())
+		{
+			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s has taken control"), *NewPlayerId.GetValue());
+			SendTransformControlStatus(NewPlayerId.GetValue(), true);
+		}
+
+		TransformControlHolder = NewPlayerId;
+	}
+
+	void FVCamPixelStreamingSessionLogic::SendTransformControlStatus(const FString& PlayerId, bool bHasControl)
+	{
+		if (const TSharedPtr<IPixelStreamingStreamer> Streamer = MediaOutput->GetStreamer())
+		{
+			TSharedPtr<FJsonObject> CommandJson = MakeShareable(new FJsonObject);
+			CommandJson->SetStringField(TEXT("command"), TEXT("VCamGrantTransformControl"));
+			CommandJson->SetBoolField(TEXT("hasControl"), bHasControl);
+
+			FString Descriptor;
+			TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Descriptor);
+			FJsonSerializer::Serialize(CommandJson.ToSharedRef(), JsonWriter);
+
+			Streamer->SendPlayerMessage(
+				PlayerId,
+				FPixelStreamingInputProtocol::FromStreamerProtocol.Find("Command")->GetID(),
+				Descriptor
+			);
+		}
+	}
+
+	bool FVCamPixelStreamingSessionLogic::TryTakeTransformControl(const FString& PlayerId, bool bForce)
+	{
+		if (TransformControlHolder.IsSet() && TransformControlHolder.GetValue().Equals(PlayerId))
+		{
+			return true;
+		}
+
+		if (bForce || !TransformControlHolder.IsSet())
+		{
+			// Player gains control
+			SetTransformControlHolder(PlayerId);
+			return true;
+		}
+
+		// Player does not gain control, but joins the queue
+		TransformControlQueue.AddUnique(PlayerId);
+		return false;
 	}
 }
 

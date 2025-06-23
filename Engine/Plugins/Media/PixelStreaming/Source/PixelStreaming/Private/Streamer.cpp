@@ -265,6 +265,17 @@ namespace UE::PixelStreaming
 		});
 	}
 
+	void FStreamer::SendPlayerMessage(FPixelStreamingPlayerId PlayerId, uint8 Type, const FString& Descriptor)
+	{
+		if (FPlayerContext* PlayerContext = Players->Find(PlayerId))
+		{
+			if (PlayerContext->DataChannel)
+			{
+				PlayerContext->DataChannel->SendMessage(Type, Descriptor);
+			}
+		}
+	}
+
 	void FStreamer::SendFileData(const TArray64<uint8>& ByteData, FString& MimeType, FString& FileExtension)
 	{
 		// TODO this should be dispatched as an async task, but because we lock when we visit the data
