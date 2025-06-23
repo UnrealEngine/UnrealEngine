@@ -8,6 +8,8 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 
+#include "Elements/Framework/TypedElementQueryContext.h"
+
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/SEverythingPicker.h"
 
@@ -18,6 +20,8 @@ namespace UE::Editor::DataStorage::Picker
 {
 	void SObjectReferenceContextView::Construct(const FArguments& InArgs)
 	{
+		using namespace UE::Editor::DataStorage::Queries;
+
 		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 
 		ensure(Storage);
@@ -30,9 +34,12 @@ namespace UE::Editor::DataStorage::Picker
 				ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
 
 		// Node that filters out the ReferenceQueryResultsNode to generate all the top level nodes
-		constexpr bool bRowsShouldHaveColumn = false;
 		TSharedRef<QueryStack::IRowNode> TopLevelNode =
-			MakeShared<QueryStack::FRowFilterNode<FTableRowParentColumn>> (Storage, ReferenceQueryResultsNode.ToSharedPtr(), bRowsShouldHaveColumn);
+			MakeShared<QueryStack::FRowFilterNode>(Storage, ReferenceQueryResultsNode.ToSharedPtr(),
+				[](TQueryContext<SingleRowInfo>& Context)
+				{
+					return !Context.CurrentRowHasColumns<FTableRowParentColumn>();
+				});
 
 		// Using the Teds Outliner Purpose for matching customization for now
 		IUiProvider::FPurposeID PurposeId = IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID();
