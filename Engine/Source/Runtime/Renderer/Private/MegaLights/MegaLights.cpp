@@ -50,6 +50,14 @@ static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsLightIndexScalarizationThreshold(
+	TEXT("r.MegaLights.LightIndexScalarizationThreshold"),
+	1.0f,
+	TEXT("Scalarize light indices during ShadeLightSamples when wave unique light count doesn't exceed (threshold * NumSamplesPerPixel).\n")
+	TEXT("0 disables scalarization while any value >= wave size forces scalarization."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarMegaLightsMinSampleWeight(
 	TEXT("r.MegaLights.MinSampleWeight"),
 	0.001f,
@@ -230,6 +238,15 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLight(
 	TEXT("Whether to visualize selected light. Useful to find in in the level."),
 	ECVF_RenderThreadSafe
 );
+
+static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightLoopIterations(
+	TEXT("r.MegaLights.Debug.VisualizeLightLoopIterations"),
+	0,
+	TEXT("Whether to visualize light loop iterations.\n")
+	TEXT("0 - Disable\n")
+	TEXT("1 - Visualize ShadeLightSamplesCS light loop iterations\n")
+	TEXT("2 - Visualize GenerateLightSamplesCS light loop iterations"),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
 	TEXT("r.MegaLights.Debug.TileClassification"),
@@ -697,9 +714,23 @@ namespace MegaLights
 		}
 	}
 
+	int32 GetMaxUniqueLightsForScalarization(int32 NumSamplesPerPixel)
+	{
+		const float Threshold = FMath::Max(CVarMegaLightsLightIndexScalarizationThreshold.GetValueOnRenderThread(), 0.0f);
+		return FMath::CeilToInt(Threshold * NumSamplesPerPixel);
+	}
+
+	int32 GetVisualizeLightLoopIterationsMode()
+	{
+		return FMath::Clamp(CVarMegaLightsDebugVisualizeLightLoopIterations.GetValueOnRenderThread(), 0, 2);
+	}
+
 	int32 GetDebugMode(EMegaLightsInput InputType)
 	{
-		if (CVarMegaLightsVolumeDebug.GetValueOnRenderThread() != 0 || CVarMegaLightsTranslucencyVolumeDebug.GetValueOnRenderThread() != 0)
+		if (CVarMegaLightsVolumeDebug.GetValueOnRenderThread() != 0
+			|| CVarMegaLightsTranslucencyVolumeDebug.GetValueOnRenderThread() != 0
+			// Don't show debug texts when visualizing light loop iteration count
+			|| GetVisualizeLightLoopIterationsMode() != 0)
 		{
 			return 0;
 		}
@@ -1049,6 +1080,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER(uint32, GuideByHistoryMode)
+		SHADER_PARAMETER(int32, bVisualizeLightLoopIterations)
 		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
 		SHADER_PARAMETER(float, GuideByHistoryHiddenRatio)
 		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
@@ -1267,6 +1299,8 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
+		SHADER_PARAMETER(uint32, MaxUniqueLightsForScalarization)
+		SHADER_PARAMETER(int32, bVisualizeLightLoopIterations)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -1905,6 +1939,7 @@ static void InternalRenderMegaLights(
 		const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
 		const bool bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
 		const bool bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
+		const int32 VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
 
 		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 		const FIntVector NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
@@ -2138,7 +2173,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.VisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 			MegaLightsParameters.VisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
 
-			if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || CVarMegaLightsDebugTileClassification.GetValueOnRenderThread() != 0)
+			if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || CVarMegaLightsDebugTileClassification.GetValueOnRenderThread() != 0 || VisualizeLightLoopIterationsMode != 0)
 			{
 				const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 				const uint32 TileCount = TileCountXY.X * TileCountXY.Y;
@@ -2375,6 +2410,8 @@ static void InternalRenderMegaLights(
 					(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 			}
 
+			const bool bVisualizeLightLoopIterations = VisualizeLightLoopIterationsMode == 2;
+
 			for (const int32 TileType : ShadingTileTypes)
 			{
 
@@ -2400,6 +2437,7 @@ static void InternalRenderMegaLights(
 				PassParameters->VisibleLightHashHistory = VisibleLightHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightHashHistory) : nullptr;
 				PassParameters->VisibleLightMaskHashHistory = VisibleLightMaskHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightMaskHashHistory) : nullptr;
 				PassParameters->GuideByHistoryMode = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
+				PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 				PassParameters->AreaLightHiddenPDFWeight = CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread();
 				PassParameters->GuideByHistoryHiddenRatio = MegaLights::GetGuideByHistoryHiddenRatio();
 				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
@@ -2417,7 +2455,7 @@ static void InternalRenderMegaLights(
 				PermutationVector.Set<FGenerateLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FGenerateLightSamplesCS::FGuideByHistory>(VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr);
 				PermutationVector.Set<FGenerateLightSamplesCS::FInputType>(uint32(InputType));
-				PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebug);
+				PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebug || bVisualizeLightLoopIterations);
 				auto ComputeShader = View.ShaderMap->GetShader<FGenerateLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -2630,6 +2668,8 @@ static void InternalRenderMegaLights(
 					(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 			}
 
+			const bool bVisualizeLightLoopIterations = VisualizeLightLoopIterationsMode == 1;
+
 			for (const int32 TileType : ShadingTileTypes)
 			{
 				if (!View.bLightGridHasRectLights && IsRectLightTileType((MegaLights::ETileType)TileType))
@@ -2652,6 +2692,8 @@ static void InternalRenderMegaLights(
 				PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
+				PassParameters->MaxUniqueLightsForScalarization = MegaLights::GetMaxUniqueLightsForScalarization(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
+				PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
 
 				FShadeLightSamplesCS::FPermutationDomain PermutationVector;
@@ -2659,7 +2701,7 @@ static void InternalRenderMegaLights(
 				PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
 				PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
-				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
+				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug || bVisualizeLightLoopIterations);
 				auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(

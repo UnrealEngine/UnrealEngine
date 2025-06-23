@@ -56,6 +56,8 @@
 
 ADAPTIVE_LICM
 
+#define WAVE_LIGHT_HASH_SIZE 4
+
 RWTexture2D<float3> RWResolvedDiffuseLighting;
 RWTexture2D<float3> RWResolvedSpecularLighting;
 RWTexture2D<UNORM float> RWShadingConfidence;
@@ -76,9 +78,11 @@ Texture2D<uint> LightSamples;
 Texture2D<uint> HairTransmittanceMaskTexture;
 
 float MaxShadingWeight;
+uint MaxUniqueLightsForScalarization;
 uint UseShadingConfidence;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
+int bVisualizeLightLoopIterations;
 uint DebugLightId;
 
 float GetLightSampleWeightRatio(FLightSample LightSample)
@@ -151,6 +155,43 @@ float GetNormalWeight(float3 SceneWorldNormal, uint2 DownsampledScreenCoord)
 	return Pow2(NormalWeight);
 }
 
+bool ShouldScalarizeLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D])
+{
+#if NUM_SAMPLES_PER_PIXEL_1D <= 4
+	uint LightHashMap[WAVE_LIGHT_HASH_SIZE];
+	for (uint DwordIndex = 0; DwordIndex < WAVE_LIGHT_HASH_SIZE; ++DwordIndex)
+	{
+		LightHashMap[DwordIndex] = 0;
+	}
+
+	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
+	{
+		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
+		if (LightSample.bVisible)
+		{
+			uint BitIndex = PCGHash(LightSample.LocalLightIndex) % (WAVE_LIGHT_HASH_SIZE * 32u);
+			LightHashMap[BitIndex / 32u] |= (1u << (BitIndex % 32u));
+		}
+	}
+
+	uint NumUniqueLights = 0;
+	for (uint DwordIndex = 0; DwordIndex < WAVE_LIGHT_HASH_SIZE; ++DwordIndex)
+	{
+		LightHashMap[DwordIndex] = WaveActiveBitOr(LightHashMap[DwordIndex]);
+		NumUniqueLights += countbits(LightHashMap[DwordIndex]);
+	}
+
+	return NumUniqueLights <= MaxUniqueLightsForScalarization;
+#else
+	// Cost too much to build the mask at 16 samples/pixel
+	return true;
+#endif
+}
+
+#if DEBUG_MODE
+groupshared int SharedLightLoopIterationCount[2];
+#endif
+
 /**
  * Upsample light samples and apply all lights per pixel to affected tiles
  */
@@ -166,10 +207,16 @@ void ShadeLightSamplesCS(
 		uint2 TileCoord = UnpackTile(TileData[TileIndex + TILE_TYPE * TileDataStride]);
 		uint2 ScreenCoord = TileCoord * TILE_SIZE + GroupThreadId.xy + View.ViewRectMinAndSize.xy;
 		uint LocalLightHiMask = 0;
+		int LightLoopIterationCount = 0;
+
+		// Use a separate context for iteration count visualization so we don't display all the debug texts
+		FShaderPrintContext DebugContext_VisIterations = InitDebugContext(all(GroupThreadId.xy == 0), float2(0, 0));
+		DebugContext_VisIterations.bIsActive = DebugContext_VisIterations.bIsActive && bVisualizeLightLoopIterations != 0;
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
 			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.05));
+			DebugContext.bIsActive = DebugContext.bIsActive && !bVisualizeLightLoopIterations;
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
@@ -293,12 +340,25 @@ void ShadeLightSamplesCS(
 					#endif
 				}
 
+				bool bScalarizeLightIndex = ShouldScalarizeLightIndex(PackedLightSamples);
+
 				uint NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 				FindNextLocalLightIndex(PackedLightSamples, NextLocalLightIndex);
 
 				while (NextLocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
 				{
-					const uint LocalLightIndex = WaveActiveMin(NextLocalLightIndex);
+					++LightLoopIterationCount;
+
+					uint LocalLightIndex;
+					if (bScalarizeLightIndex)
+					{
+						LocalLightIndex = WaveActiveMin(NextLocalLightIndex);
+					}
+					else
+					{
+						LocalLightIndex = NextLocalLightIndex;
+					}
+
 					if (LocalLightIndex == NextLocalLightIndex)
 					{
 						NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
@@ -416,6 +476,60 @@ void ShadeLightSamplesCS(
 			RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
 			RWShadingConfidence[ScreenCoord] = UseShadingConfidence != 0 ? WeightRatioSum : 0.0f;
 		}
+
+	#if DEBUG_MODE
+		if (bVisualizeLightLoopIterations != 0)
+		{
+			LightLoopIterationCount = WaveActiveMax(LightLoopIterationCount);
+
+			if (WaveGetLaneCount() < THREADGROUP_SIZE * THREADGROUP_SIZE)
+			{
+				uint GroupThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
+
+				if (GroupThreadIndex % 32u == 0)
+				{
+					SharedLightLoopIterationCount[GroupThreadIndex / 32u] = LightLoopIterationCount;
+				}
+
+				GroupMemoryBarrierWithGroupSync();
+
+				LightLoopIterationCount = max(SharedLightLoopIterationCount[0], SharedLightLoopIterationCount[1]);
+			}
+		}
+
+		if (DebugContext_VisIterations.bIsActive)
+		{
+			float HueRed = LinearRGB_2_HSV(ColorRed.xyz).x;
+			float HueGreen = LinearRGB_2_HSV(ColorGreen.xyz).x;
+			float HueBlue = LinearRGB_2_HSV(ColorBlue.xyz).x;
+			float QuadHue;
+
+			if (LightLoopIterationCount <= 2 * NUM_SAMPLES_PER_PIXEL_1D)
+			{
+				// blue -> green
+				QuadHue = lerp(HueBlue, HueGreen, saturate(float(LightLoopIterationCount - NUM_SAMPLES_PER_PIXEL_1D) / NUM_SAMPLES_PER_PIXEL_1D));
+			}
+			else
+			{
+				// green -> red
+				QuadHue = lerp(HueGreen, HueRed, saturate(float(LightLoopIterationCount - 2 * NUM_SAMPLES_PER_PIXEL_1D) / NUM_SAMPLES_PER_PIXEL_1D));
+			}
+
+			float4 QuadColor = float4(HSV_2_LinearRGB(float3(QuadHue, 1, 1)), 0.5);
+
+			AddFilledQuadSS(
+				DebugContext_VisIterations,
+				((TileCoord + 0) * TILE_SIZE) / View.ViewResolutionFraction,
+				((TileCoord + 1) * TILE_SIZE) / View.ViewResolutionFraction,
+				QuadColor);
+
+			AddQuadSS(
+				DebugContext_VisIterations,
+				((TileCoord + 0) * TILE_SIZE) / View.ViewResolutionFraction,
+				((TileCoord + 1) * TILE_SIZE) / View.ViewResolutionFraction,
+				ColorWhite);
+		}
+	#endif // DEBUG_MODE
 	}
 }
 

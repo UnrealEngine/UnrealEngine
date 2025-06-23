@@ -132,6 +132,17 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 	return DebugContext;
 }
 
+FShaderPrintContext InitDebugContext(bool bActive, float2 StartPos)
+{
+	FShaderPrintContext DebugContext;
+#if DEBUG_MODE
+	DebugContext = InitShaderPrintContext(bActive, StartPos);
+#else
+	DebugContext = InitShaderPrintContext(false, StartPos);
+#endif
+	return DebugContext;
+}
+
 uint PackTile(uint2 TileCoord)
 {
 	return TileCoord.x | (TileCoord.y << 16);

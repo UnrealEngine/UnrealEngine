@@ -116,6 +116,7 @@ float MinSampleWeight;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
+int bVisualizeLightLoopIterations;
 int DebugMode;
 uint DebugVisualizeLight;
 uint DebugLightId;
@@ -294,6 +295,11 @@ void SampleDirectionalLight(
 		VisibleLightSampler, HiddenLightSampler, DebugContext);
 }
 
+#if DEBUG_MODE
+groupshared int SharedGridCellLightCount[2];
+groupshared int SharedLightLoopIterationCount[2];
+#endif
+
 /**
  * Run one thread per sample and generate new light samples for tracing
  */
@@ -311,12 +317,20 @@ void GenerateLightSamplesCS(
 		uint2 DownsampledTileCoord = UnpackTile(DownsampledTileData[DownsampledTileIndex + TILE_TYPE * DownsampledTileDataStride]);
 		uint2 DownsampledScreenCoord = DownsampledTileCoord * TILE_SIZE + GroupThreadId.xy + DownsampledViewMin;
 
+		int LightLoopIterationCount = 0;
+		int GridCellLightCount = 0;
+
 		const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
+
+		// Use a separate context for iteration count visualization so we don't display all the debug texts
+		FShaderPrintContext DebugContext_VisIterations = InitDebugContext(all(GroupThreadId.xy == 0), float2(0, 0));
+		DebugContext_VisIterations.bIsActive = DebugContext_VisIterations.bIsActive && bVisualizeLightLoopIterations != 0;
 
 		if (all(DownsampledScreenCoord < DownsampledViewMin + DownsampledViewSize))
 		{
 			uint2 ScreenCoord = DownsampledScreenCoordToScreenCoord(DownsampledScreenCoord);
 			FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.05));
+			DebugContext.bIsActive = DebugContext.bIsActive && !bVisualizeLightLoopIterations;
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
@@ -435,6 +449,8 @@ void GenerateLightSamplesCS(
 				const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 				const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);
 
+				GridCellLightCount = NumLightsInGridCell;
+
 				if (bScalarGridCell)
 				{
 					FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(ScalarGridIndex);
@@ -450,6 +466,7 @@ void GenerateLightSamplesCS(
 						}
 						
 						++GridLightIndex;
+						++LightLoopIterationCount;
 						SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, HiddenLightSampler, DebugContext);
 					}
 				}
@@ -463,6 +480,8 @@ void GenerateLightSamplesCS(
 						{
 							break;
 						}
+						
+						++LightLoopIterationCount;
 
 						uint LocalLightIndex = WaveActiveMin(VectorLocalLightIndex);
 						if (LocalLightIndex == VectorLocalLightIndex)
@@ -658,6 +677,67 @@ void GenerateLightSamplesCS(
 			RWDownsampledSceneDepth[DownsampledScreenCoord] = SceneDepth;
 			RWDownsampledSceneWorldNormal[DownsampledScreenCoord] = EncodeNormal(Material.WorldNormalForPositionBias);
 		}
+
+	#if DEBUG_MODE
+		if (bVisualizeLightLoopIterations != 0)
+		{
+			GridCellLightCount = WaveActiveMax(GridCellLightCount);
+			LightLoopIterationCount = WaveActiveMax(LightLoopIterationCount);
+
+			if (WaveGetLaneCount() < THREADGROUP_SIZE * THREADGROUP_SIZE)
+			{
+				uint GroupThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
+
+				if (GroupThreadIndex % 32u == 0)
+				{
+					SharedGridCellLightCount[GroupThreadIndex / 32u] = GridCellLightCount;
+					SharedLightLoopIterationCount[GroupThreadIndex / 32u] = LightLoopIterationCount;
+				}
+
+				GroupMemoryBarrierWithGroupSync();
+
+				GridCellLightCount = max(SharedGridCellLightCount[0], SharedGridCellLightCount[1]);
+				LightLoopIterationCount = max(SharedLightLoopIterationCount[0], SharedLightLoopIterationCount[1]);
+			}
+		}
+
+		if (DebugContext_VisIterations.bIsActive)
+		{
+			float HueRed = LinearRGB_2_HSV(ColorRed.xyz).x;
+			float HueGreen = LinearRGB_2_HSV(ColorGreen.xyz).x;
+			float HueBlue = LinearRGB_2_HSV(ColorBlue.xyz).x;
+			float QuadHue = HueBlue;
+
+			if (GridCellLightCount > 0)
+			{
+				if (2 * LightLoopIterationCount <= 3 * GridCellLightCount)
+				{
+					// blue -> green
+					QuadHue = lerp(HueBlue, HueGreen, saturate(float(LightLoopIterationCount - GridCellLightCount) * 2 / GridCellLightCount));
+				}
+				else
+				{
+					// green -> red
+					QuadHue = lerp(HueGreen, HueRed, saturate(float(2 * LightLoopIterationCount - 3 * GridCellLightCount) / GridCellLightCount));
+				}
+			}
+
+			float4 QuadColor = float4(HSV_2_LinearRGB(float3(QuadHue, 1, 1)), 0.5);
+			uint TileSize = uint(TILE_SIZE) << DownsampleFactorMultShift;
+
+			AddFilledQuadSS(
+				DebugContext_VisIterations,
+				((DownsampledTileCoord + 0) * TileSize) / View.ViewResolutionFraction,
+				((DownsampledTileCoord + 1) * TileSize) / View.ViewResolutionFraction,
+				QuadColor);
+
+			AddQuadSS(
+				DebugContext_VisIterations,
+				((DownsampledTileCoord + 0) * TileSize) / View.ViewResolutionFraction,
+				((DownsampledTileCoord + 1) * TileSize) / View.ViewResolutionFraction,
+				ColorWhite);
+		}
+	#endif // DEBUG_MODE
 	}
 }
 
