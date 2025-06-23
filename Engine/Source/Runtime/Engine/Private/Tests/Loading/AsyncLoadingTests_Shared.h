@@ -22,16 +22,18 @@ public:
 	TObjectPtr<UObject> HardReference;
 
 	// Those delegates allow to easily change behavior between tests
-	using FOnPostLoadDelegate = TDelegate<void(UAsyncLoadingTests_Shared*), FDefaultTSDelegateUserPolicy>;
+	// Avoid using thread-safe delegates since calling them currently is an exclusive lock and can cause deadlocks in the test when serialize is multithreaded.
+	// Registration to these delegates happens safely when the test begins before threads are involved.
+	using FOnPostLoadDelegate = TDelegate<void(UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
 	static FOnPostLoadDelegate OnPostLoad;
 
-	using FOnSerializeDelegate = TDelegate<void(FArchive& Ar, UAsyncLoadingTests_Shared*), FDefaultTSDelegateUserPolicy>;
+	using FOnSerializeDelegate = TDelegate<void(FArchive& Ar, UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
 	static FOnSerializeDelegate OnSerialize;
 
-	using FOnIsReadyForAsyncPostLoadDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FDefaultTSDelegateUserPolicy>;
+	using FOnIsReadyForAsyncPostLoadDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
 	static FOnIsReadyForAsyncPostLoadDelegate OnIsReadyForAsyncPostLoad;
 
-	using FOnIsPostLoadThreadSafeDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FDefaultTSDelegateUserPolicy>;
+	using FOnIsPostLoadThreadSafeDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
 	static FOnIsReadyForAsyncPostLoadDelegate OnIsPostLoadThreadSafe;
 
 	virtual void PostLoad() override
