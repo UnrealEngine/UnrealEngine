@@ -75,6 +75,8 @@ protected:
 	UFUNCTION()
 	CHAOSMOVER_API void HandleOwningPawnControllerChanged_Server(APawn* OwnerPawn, AController* OldController, AController* NewController);
 
+	TSubclassOf<UChaosMoverSimulation> SimulationClass;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UNetworkPhysicsComponent> NetworkPhysicsComponent;
 
