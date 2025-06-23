@@ -11,7 +11,7 @@
 #include "MuCOE/MutableUtils.h"
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -223,7 +223,7 @@ TSoftObjectPtr<UObject> UCustomizableObjectLayout::GetMesh() const
 {
 	if (UObject* Node = GetOuter())
 	{
-		if (const UCustomizableObjectNodeMesh* TypedNodeSkeletalMesh = Cast<UCustomizableObjectNodeMesh>(Node))
+		if (const ICustomizableObjectNodeMeshInterface* TypedNodeSkeletalMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
 		{
 			return TypedNodeSkeletalMesh->GetMesh();
 		}

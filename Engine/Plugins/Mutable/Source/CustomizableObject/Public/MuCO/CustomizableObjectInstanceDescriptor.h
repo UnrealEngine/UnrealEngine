@@ -17,6 +17,7 @@ class FArchive;
 class UCustomizableInstancePrivate;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
+class UMaterialInterface;
 class FDescriptorHash;
 class FMutableUpdateCandidate;
 struct FCustomizableObjectComponentIndex;
@@ -107,11 +108,17 @@ struct FCustomizableObjectInstanceDescriptor
 	/** Sets the texture value "TextureValue" of a texture parameter with index "TextureParamIndex". */
 	UE_API void SetTextureParameterSelectedOption(const FString& TextureParamName, UTexture* TextureValue, int32 RangeIndex);
 	
-	/** Gets the value of a skeletalMesh parameter with name "SkeletalMeshParamName". */
+	/** Gets the value of a Skeletal Mesh parameter with name "SkeletalMeshParamName". */
 	UE_API USkeletalMesh* GetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, int32 RangeIndex = -1) const;
 
 	/** Sets the skeletalMesh value "SkeletalMeshValue" of a skeletalMesh parameter with index "SkeletalMeshParamIndex". */
 	UE_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
+
+	/** Gets the value of a Material parameter with name "MaterialMeshParamName". */
+	UE_API UMaterialInterface* GetMaterialParameterSelectedOption(const FString& MaterialMeshParamName, int32 RangeIndex = -1) const;
+
+	/** Sets the material value "MaterialParamName" of a Material parameter with index "MaterialMeshParamName". */
+	UE_API void SetMaterialParameterSelectedOption(const FString& MaterialParamName, UMaterialInterface* MaterialValue, int32 RangeIndex = -1);
 	
 	/** Gets the value of a color parameter with name "ColorParamName". */
 	UE_API FLinearColor GetColorParameterSelectedOption(const FString& ColorParamName) const;
@@ -304,13 +311,16 @@ struct FCustomizableObjectInstanceDescriptor
 	
 	UPROPERTY()
 	TArray<FCustomizableObjectFloatParameterValue> FloatParameters;
-
+	
 	UPROPERTY()
 	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectSkeletalMeshParameterValue> SkeletalMeshParameters;
 
+	UPROPERTY()
+	TArray<FCustomizableObjectMaterialParameterValue> MaterialParameters;
+	
 	UPROPERTY()
 	TArray<FCustomizableObjectVectorParameterValue> VectorParameters;
 	

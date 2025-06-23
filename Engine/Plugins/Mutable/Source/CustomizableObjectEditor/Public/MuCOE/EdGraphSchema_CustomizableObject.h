@@ -28,7 +28,7 @@ public:
 	// Allowable PinType.PinCategory values
 	static UE_API const FName PC_Object;
 	static UE_API const FName PC_Component;
-	static UE_API const FName PC_Material;
+	static UE_API const FName PC_MeshSection;
 	static UE_API const FName PC_Modifier;
 	static UE_API const FName PC_Mesh;
 	static UE_API const FName PC_PassThroughMesh;
@@ -42,7 +42,7 @@ public:
 	static UE_API const FName PC_Bool;
 	static UE_API const FName PC_Enum;
 	static UE_API const FName PC_Stack;
-	static UE_API const FName PC_MaterialAsset;
+	static UE_API const FName PC_Material;
 	static UE_API const FName PC_Wildcard;
 	static UE_API const FName PC_PoseAsset;
 	static UE_API const FName PC_Transform;

@@ -2607,6 +2607,18 @@ void UCustomizableObjectInstance::SetSkeletalMeshParameterSelectedOption(const F
 }
 
 
+UMaterialInterface* UCustomizableObjectInstance::GetMaterialParameterSelectedOption(const FString& MaterialParamName, int32 RangeIndex)
+{
+	return Descriptor.GetMaterialParameterSelectedOption(MaterialParamName, RangeIndex);
+}
+
+
+void UCustomizableObjectInstance::SetMaterialParameterSelectedOption(const FString& MaterialParamName, UMaterialInterface* MaterialValue, int32 RangeIndex)
+{
+	Descriptor.SetMaterialParameterSelectedOption(MaterialParamName, MaterialValue, RangeIndex);
+}
+
+
 FLinearColor UCustomizableObjectInstance::GetColorParameterSelectedOption(const FString& ColorParamName) const
 {
 	return Descriptor.GetColorParameterSelectedOption(ColorParamName);

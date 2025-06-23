@@ -314,7 +314,7 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 
 		Result = ConstantValue;
 
-		if (Pin->PinType.PinCategory == Schema->PC_MaterialAsset)
+		if (Pin->PinType.PinCategory == Schema->PC_Material)
 		{
 			// Material pins have to skip the cache of nodes or they will return always the same column node
 			bCacheNode = false;
@@ -346,7 +346,7 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 				{
 					mu::Ptr<mu::NodeScalarTable> ScalarTableNode = new mu::NodeScalarTable();
 
-					if (Pin->PinType.PinCategory == Schema->PC_MaterialAsset)
+					if (Pin->PinType.PinCategory == Schema->PC_Material)
 					{
 						// Materials use the parameter id as column names
 						ColumnName = GenerationContext.CurrentMaterialTableParameterId;

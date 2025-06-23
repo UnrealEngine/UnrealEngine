@@ -26,7 +26,7 @@ void UCustomizableObjectNodeMaterialVariation::BackwardsCompatibleFixup(int32 Cu
 
 FName UCustomizableObjectNodeMaterialVariation::GetCategory() const
 {
-	return UEdGraphSchema_CustomizableObject::PC_Material;
+	return UEdGraphSchema_CustomizableObject::PC_MeshSection;
 }
 
 

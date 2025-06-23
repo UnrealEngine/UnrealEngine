@@ -469,7 +469,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (MeshParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(MeshParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(MeshParameterNode->GetParameterName());
 			}
 		}
 

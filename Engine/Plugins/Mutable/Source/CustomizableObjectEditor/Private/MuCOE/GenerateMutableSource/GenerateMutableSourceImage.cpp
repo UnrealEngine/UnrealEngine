@@ -14,7 +14,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
@@ -219,7 +219,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 		Result = ResizeNode;
 	}
 
-	else if (const UCustomizableObjectNodeMesh* TypedNodeMesh = Cast<UCustomizableObjectNodeMesh>(Node))
+	else if (const ICustomizableObjectNodeMeshInterface* TypedNodeMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
 	{
 		mu::Ptr<mu::NodeImageConstant> ImageNode = new mu::NodeImageConstant();
 		Result = ImageNode;
@@ -1021,7 +1021,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 
 			bool bSuccess = true;
 
-			if (Pin->PinType.PinCategory == Schema->PC_MaterialAsset)
+			if (Pin->PinType.PinCategory == Schema->PC_Material)
 			{
 				// Material pins have to skip the cache of nodes or they will return always the same column node
 				bCacheNode = false;
@@ -1044,7 +1044,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 
 				UTexture* DefaultTexture = TypedNodeTable->GetColumnDefaultAssetByType<UTexture>(Pin);
 
-				if (bSuccess && Pin->PinType.PinCategory != Schema->PC_MaterialAsset && !DefaultTexture)
+				if (bSuccess && Pin->PinType.PinCategory != Schema->PC_Material && !DefaultTexture)
 				{
 					FString Msg = FString::Printf(TEXT("Couldn't find a default value in the data table's struct for the column [%s]. The default value is null or not a supported Texture"), *ColumnName);
 					GenerationContext.Log(FText::FromString(Msg), Node);
@@ -1062,7 +1062,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 					{
 						mu::Ptr<mu::NodeImageTable> ImageTableNode = new mu::NodeImageTable();
 
-						if (Pin->PinType.PinCategory == Schema->PC_MaterialAsset)
+						if (Pin->PinType.PinCategory == Schema->PC_Material)
 						{
 							// Material parameters use the Data Table Column Name + Parameter id as mutable column Name to aboid duplicated names (i.e. two MI columns with the same parents but different values).
 							ColumnName = Property->GetDisplayNameText().ToString() + GenerationContext.CurrentMaterialTableParameterId;

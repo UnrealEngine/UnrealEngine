@@ -11,5 +11,5 @@ int32 UCustomizableObjectNodeMaterialBase::GetMeshSectionMaxLOD() const
 
 FLinearColor UCustomizableObjectNodeMaterialBase::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Material);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_MeshSection);
 }

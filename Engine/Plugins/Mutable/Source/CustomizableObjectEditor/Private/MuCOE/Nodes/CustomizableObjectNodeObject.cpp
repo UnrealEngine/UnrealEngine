@@ -150,7 +150,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			{
 				FString LODName = FString::Printf(TEXT("LOD %d"), NodeComponentLODIndex);
 
-				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*LODName), true);
+				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(*LODName), true);
 				NodeComponentMesh->GetLODPins().Add(Pin);
 			}
 						

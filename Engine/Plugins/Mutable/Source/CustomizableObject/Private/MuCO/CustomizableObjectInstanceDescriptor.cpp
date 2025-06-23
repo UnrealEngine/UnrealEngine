@@ -595,7 +595,8 @@ TSharedPtr<mu::FParameters> FCustomizableObjectInstanceDescriptor::GetParameters
 	TSharedPtr<mu::FParameters> MutableParameters = mu::FModel::NewParameters(CustomizableObject->GetPrivate()->GetModel(),
 		nullptr,
 		&ModelResources.TextureParameterDefaultValues,
-		&ModelResources.SkeletalMeshParameterDefaultValues);
+		&ModelResources.SkeletalMeshParameterDefaultValues,
+		&ModelResources.MaterialParameterDefaultValues);
  
 	const int32 ParamCount = MutableParameters->GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < ParamCount; ++ParamIndex)
@@ -896,7 +897,8 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 		CustomizableObject->GetPrivate()->GetModel(),
 		nullptr,
 		&ModelResources->TextureParameterDefaultValues,
-		&ModelResources->SkeletalMeshParameterDefaultValues);
+		&ModelResources->SkeletalMeshParameterDefaultValues,
+		&ModelResources->MaterialParameterDefaultValues);
  
 	int32 ParamCount = MutableParameters->GetCount();
 	for (int32 ParamIndex = 0; ParamIndex < ParamCount; ++ParamIndex)
@@ -1745,8 +1747,85 @@ void FCustomizableObjectInstanceDescriptor::SetSkeletalMeshParameterSelectedOpti
 		SkeletalMeshParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex] = SkeletalMeshValue;
 	}
 }
+
+
+UMaterialInterface* FCustomizableObjectInstanceDescriptor::GetMaterialParameterSelectedOption(const FString& MaterialParamName,	int32 RangeIndex) const
+{
+	if (!CustomizableObject)
+	{
+		CustomizableObjectNullErrorMessage();
+		return nullptr;
+	}
  
+	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(MaterialParamName);
+	const int32 ParameterIndexInInstance = FindTypedParameterIndex(MaterialParamName, EMutableParameterType::Material);
  
+	if (ParameterIndexInObject >= 0 && ParameterIndexInInstance >= 0)
+	{
+		// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
+		// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
+		bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
+		if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
+		{
+			return MaterialParameters[ParameterIndexInInstance].ParameterValue;
+		}
+		else
+		{
+			if (MaterialParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex))
+			{
+				return MaterialParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex];
+			}
+		}
+	}
+	
+	LogParameterNotFoundWarning(MaterialParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
+ 
+	return nullptr; 
+}
+
+
+void FCustomizableObjectInstanceDescriptor::SetMaterialParameterSelectedOption(const FString& MaterialParamName, UMaterialInterface* MaterialValue,	int32 RangeIndex)
+{
+	if (!CustomizableObject)
+	{
+		CustomizableObjectNullErrorMessage();
+		return;
+	}
+ 
+	RETURN_ON_UNCOMPILED_CO(CustomizableObject, TEXT("Error: Cannot set Material parameter "));
+	
+	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(MaterialParamName);
+	const int32 ParameterIndexInInstance = FindTypedParameterIndex(MaterialParamName, EMutableParameterType::Material);
+ 
+	if (ParameterIndexInObject < 0 || ParameterIndexInInstance < 0)
+	{
+		// Early out since we could not find the parameter to set.
+		LogParameterNotFoundWarning(MaterialParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
+		return;
+	}
+ 
+	// Due to optimizations a parameter may lose its multidimensionality (if it becomes constant). 
+	// In that case it means there is only one possible option so it is ok to set it as if wasn't multidimensional.
+	bool bIsMultidimensional = CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParameterIndexInObject);
+	if (!bIsMultidimensional || RangeIndex == INDEX_NONE)
+	{
+		MaterialParameters[ParameterIndexInInstance].ParameterValue = MaterialValue;
+	}
+	else
+	{
+		if (!MaterialParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex))
+		{
+			const int32 InsertionIndex = MaterialParameters[ParameterIndexInInstance].ParameterRangeValues.Num();
+			const int32 NumInsertedElements = RangeIndex + 1 - MaterialParameters[ParameterIndexInInstance].ParameterRangeValues.Num();
+			MaterialParameters[ParameterIndexInInstance].ParameterRangeValues.InsertDefaulted(InsertionIndex, NumInsertedElements);
+		}
+ 
+		check(MaterialParameters[ParameterIndexInInstance].ParameterRangeValues.IsValidIndex(RangeIndex));
+		MaterialParameters[ParameterIndexInInstance].ParameterRangeValues[RangeIndex] = MaterialValue;
+	}
+}
+
+
 FLinearColor FCustomizableObjectInstanceDescriptor::GetColorParameterSelectedOption(const FString& ColorParamName) const
 {
 	if (!CustomizableObject)

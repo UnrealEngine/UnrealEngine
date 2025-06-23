@@ -21,7 +21,7 @@ void UCustomizableObjectNodeComponentMeshAddTo::AllocateDefaultPins(UCustomizabl
 	{
 		FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
 
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, FName(*LODName), true);
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), true);
 		LODPins.Add(Pin);
 	}
 

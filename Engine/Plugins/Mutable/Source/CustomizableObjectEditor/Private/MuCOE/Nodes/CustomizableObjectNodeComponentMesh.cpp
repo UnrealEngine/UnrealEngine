@@ -63,7 +63,7 @@ void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObje
 	// Mesh Component Pins
 	const FString PinFriendlyName = TEXT("Overlay Material");
 	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-	UEdGraphPin* OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MaterialAsset, FName(*PinName));
+	UEdGraphPin* OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, FName(*PinName));
 	OverlayMaterialPin->PinFriendlyName = FText::FromString(PinFriendlyName);
 	OverlayMaterialPin->bDefaultValueIsIgnored = true;
 	OverlayMaterialPin->PinToolTip = "Pin for an Overlay Material from a Table Node";
@@ -74,7 +74,7 @@ void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObje
 	{
 		FString LODName = FString::Printf(TEXT("LOD %d"), LODIndex);
 
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, FName(*LODName), true);
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_MeshSection, FName(*LODName), true);
 		LODPins.Add(Pin);
 	}
 }

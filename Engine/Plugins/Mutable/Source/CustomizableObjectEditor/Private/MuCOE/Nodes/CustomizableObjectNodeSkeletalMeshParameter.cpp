@@ -15,15 +15,15 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+
 	USkeletalMesh* SkeletalMesh = ReferenceValue.LoadSynchronous();
 
 	if (!SkeletalMesh)
 	{
 		return;
 	}
-
-	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
-
+	
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 	if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel())
@@ -60,7 +60,6 @@ void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomiz
 			}
 		}
 	}
-
 }
 
 
@@ -96,6 +95,12 @@ void UCustomizableObjectNodeSkeletalMeshParameter::BackwardsCompatibleFixup(int3
 }
 
 
+FName UCustomizableObjectNodeSkeletalMeshParameter::GetCategory() const
+{
+	return UEdGraphSchema_CustomizableObject::PC_Mesh;
+}
+
+
 FText UCustomizableObjectNodeSkeletalMeshParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Skeletal_Mesh_Parameter", "Skeletal Mesh Parameter");
@@ -112,15 +117,6 @@ FLinearColor UCustomizableObjectNodeSkeletalMeshParameter::GetNodeTitleColor() c
 FText UCustomizableObjectNodeSkeletalMeshParameter::GetTooltipText() const
 {
 	return LOCTEXT("Mesh_Parameter_Tooltip", "Expose a runtime modifiable Mesh parameter from the Customizable Object.");
-}
-
-
-void UCustomizableObjectNodeSkeletalMeshParameter::OnRenameNode(const FString& NewName)
-{
-	if (!NewName.IsEmpty())
-	{
-		ParameterName = NewName;
-	}
 }
 
 

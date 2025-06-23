@@ -55,7 +55,7 @@ FText SCustomizableObjectNodeStaticStringPin::GetNodeStringValue() const
 	}
 	else if (const UCustomizableObjectNodeSkeletalMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
-		return FText::FromString(MeshParamNode->ParameterName);
+		return FText::FromString(MeshParamNode->GetParameterName());
 	}
 	else if (const UCustomizableObjectNodeObject* ObjectNode = Cast<UCustomizableObjectNodeObject>(Node))
 	{
@@ -103,10 +103,6 @@ void SCustomizableObjectNodeStaticStringPin::OnTextCommited(const FText& InValue
 	else if (UCustomizableObjectNodeComponentMeshAddTo* AddComponentNode = Cast<UCustomizableObjectNodeComponentMeshAddTo>(Node))
 	{
 		AddComponentNode->SetParentComponentName(FName(*InValue.ToString()));
-	}
-	else if (UCustomizableObjectNodeSkeletalMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
-	{
-		MeshParamNode->ParameterName = InValue.ToString();
 	}
 	else if (UCustomizableObjectNodeObject* ObjectNode = Cast<UCustomizableObjectNodeObject>(Node))
 	{

@@ -8,6 +8,7 @@
 
 class UTexture;
 class USkeletalMesh;
+class UMaterialInterface;
 
 
 UENUM(BlueprintType)
@@ -22,6 +23,7 @@ enum class EMutableParameterType : uint8
 	Texture			UMETA(DisplayName = "Texture"),
 	Transform		UMETA(DisplayName = "Transform"),
 	SkeletalMesh	UMETA(DisplayName = "SkeletalMesh"),
+	Material	UMETA(DisplayName = "Material"),
 };
 
 
@@ -196,16 +198,16 @@ struct FCustomizableObjectSkeletalMeshParameterValue
 {
 	GENERATED_USTRUCT_BODY()
 	
-	UPROPERTY(Category = CustomizableObjectTextureParameterValue, VisibleAnywhere)
+	UPROPERTY(Category = CustomizableObjectSkeletalMeshParameterValue, VisibleAnywhere)
 	FString ParameterName;
 
-	UPROPERTY(Category = CustomizableObjectTextureParameterValue, VisibleAnywhere)
+	UPROPERTY(Category = CustomizableObjectSkeletalMeshParameterValue, VisibleAnywhere)
 	TObjectPtr<USkeletalMesh> ParameterValue;
 
-	UPROPERTY(Category = CustomizableObjectTextureParameterValue, VisibleAnywhere)
+	UPROPERTY(Category = CustomizableObjectSkeletalMeshParameterValue, VisibleAnywhere)
 	FGuid Id;
 
-	UPROPERTY(Category = CustomizableObjectTextureParameterValue, VisibleAnywhere)
+	UPROPERTY(Category = CustomizableObjectSkeletalMeshParameterValue, VisibleAnywhere)
 	TArray<TObjectPtr<USkeletalMesh>> ParameterRangeValues;
 };
 
@@ -216,6 +218,39 @@ inline uint32 GetTypeHash(const FCustomizableObjectSkeletalMeshParameterValue& K
 	Hash = HashCombine(Hash, GetTypeHash(Key.ParameterValue));
 
 	for (const TObjectPtr<USkeletalMesh>& Value : Key.ParameterRangeValues)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Value.GetPathName()));
+	}
+
+	return Hash;
+}
+
+
+USTRUCT()
+struct FCustomizableObjectMaterialParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY(Category = CustomizableObjectMaterialParameterValue, VisibleAnywhere)
+	FString ParameterName;
+
+	UPROPERTY(Category = CustomizableObjectMaterialParameterValue, VisibleAnywhere)
+	TObjectPtr<UMaterialInterface> ParameterValue;
+
+	UPROPERTY(Category = CustomizableObjectMaterialParameterValue, VisibleAnywhere)
+	FGuid Id;
+
+	UPROPERTY(Category = CustomizableObjectMaterialParameterValue, VisibleAnywhere)
+	TArray<TObjectPtr<UMaterialInterface>> ParameterRangeValues;
+};
+
+
+inline uint32 GetTypeHash(const FCustomizableObjectMaterialParameterValue& Key)
+{
+	uint32 Hash = GetTypeHash(Key.ParameterName);
+	Hash = HashCombine(Hash, GetTypeHash(Key.ParameterValue));
+
+	for (const TObjectPtr<UMaterialInterface>& Value : Key.ParameterRangeValues)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Value.GetPathName()));
 	}

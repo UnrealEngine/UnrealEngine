@@ -94,7 +94,7 @@ void UCustomizableObjectNodeExposePin::BackwardsCompatibleFixup(int32 Customizab
 				Pin->PinName = TEXT("Component");
 				Pin->PinFriendlyName = LOCTEXT("Component_Pin_Category", "Component");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Material)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_MeshSection)
 			{
 				Pin->PinName = TEXT("Material");
 				Pin->PinFriendlyName = LOCTEXT("MeshSection_Pin_Category", "Mesh Section");
@@ -159,7 +159,7 @@ void UCustomizableObjectNodeExposePin::BackwardsCompatibleFixup(int32 Customizab
 				Pin->PinName = TEXT("Stack");
 				Pin->PinFriendlyName = LOCTEXT("Stack_Pin_Category", "Stack");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_MaterialAsset)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Material)
 			{
 				Pin->PinName = TEXT("Material");
 				Pin->PinFriendlyName = LOCTEXT("Material_Asset_Pin_Category", "Material");

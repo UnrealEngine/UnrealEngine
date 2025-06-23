@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameplayTagContainer.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByNameDefaultPin.h"
@@ -179,7 +179,7 @@ private:
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeSkeletalMesh : public UCustomizableObjectNodeMesh
+class UCustomizableObjectNodeSkeletalMesh : public UCustomizableObjectNode, public ICustomizableObjectNodeMeshInterface
 {
 public:
 	GENERATED_BODY()

@@ -98,7 +98,7 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::UpdateMorphList()
 	{
 		USkeletalMesh* SkeletalMesh = nullptr;
 
-		if (const UCustomizableObjectNodeMesh* MeshNode = Cast<UCustomizableObjectNodeMesh>(MeshNodePin->GetOwningNode()))
+		if (const ICustomizableObjectNodeMeshInterface* MeshNode = Cast<ICustomizableObjectNodeMeshInterface>(MeshNodePin->GetOwningNode()))
 		{
 			SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(MeshNode->GetMesh()));
 		}

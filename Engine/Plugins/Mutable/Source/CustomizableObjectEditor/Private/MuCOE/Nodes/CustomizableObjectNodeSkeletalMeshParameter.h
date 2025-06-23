@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
+#include "CustomizableObjectNodeParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 
 #include "CustomizableObjectNodeSkeletalMeshParameter.generated.h"
 
@@ -43,7 +44,7 @@ private:
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeSkeletalMeshParameter : public UCustomizableObjectNodeMesh
+class UCustomizableObjectNodeSkeletalMeshParameter : public UCustomizableObjectNodeParameter, public ICustomizableObjectNodeMeshInterface
 {
 public:
 	GENERATED_BODY()
@@ -55,17 +56,6 @@ public:
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
 	
-	UPROPERTY()
-	FString ParameterName = "Default Name";
-
-	UPROPERTY(EditAnywhere, Category = UI, meta = (DisplayName = "Parameter UI Metadata"))
-	FMutableParamUIMetadata ParamUIMetadata;
-
-	UPROPERTY()
-	FEdGraphPinReference NamePin;
-
-public:
-
 	// UObject interface.
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
@@ -73,7 +63,6 @@ public:
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FText GetTooltipText() const override;
-	UE_API virtual void OnRenameNode(const FString& NewName) override;
 	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
@@ -82,7 +71,10 @@ public:
 	UE_API virtual bool IsExperimental() const override;
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
-	// UCustomizableObjectNodeMesh interface
+	// UCustomizableObjectNodeParameter iterface
+	virtual FName GetCategory() const override;
+	
+	// ICustomizableObjectNodeMeshInterface interface
 	UE_API virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;
 	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& MeshPin) const override;
 	UE_API virtual TSoftObjectPtr<UObject> GetMesh() const override;
@@ -95,7 +87,6 @@ public:
 	UE_API FSkeletalMaterial* GetSkeletalMaterialFor(const int32 SectionIndex) const;
 	UE_API int32 GetSkeletalMaterialIndexFor(const UEdGraphPin& Pin) const;
 	UE_API int32 GetSkeletalMaterialIndexFor(const int32 SectionIndex) const;
-
 };
 
 #undef UE_API

@@ -1799,7 +1799,14 @@ UTexture* UCustomizableObject::GetTextureParameterDefaultValue(const FString& Pa
 	return Result ? *Result : nullptr;
 }
  
- 
+
+UMaterialInterface* UCustomizableObject::GetMaterialParameterDefaultValue(const FString& ParameterName) const
+{
+	const TObjectPtr<UMaterialInterface>* Result = GetPrivate()->GetModelResources()->MaterialParameterDefaultValues.Find(FName(ParameterName));
+	return Result ? *Result : nullptr;
+}
+
+
 USkeletalMesh* UCustomizableObject::GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const
 {
 	const TObjectPtr<USkeletalMesh>* Result = GetPrivate()->GetModelResources()->SkeletalMeshParameterDefaultValues.Find(FName(ParameterName));

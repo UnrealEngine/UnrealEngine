@@ -896,7 +896,7 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 	check(Schema);
 
 	// At some point we may want more default values types
-	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_MaterialAsset });
+	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_Material });
 	
 	// Only set the "None" value of Material and Color columns
 	if (ValidNonePinTypes.Contains(Pin->PinType.PinCategory))
@@ -1295,7 +1295,7 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 	//Ensure that we are generating a material column and not a Texture column
 	FString EncodedSwitchParameterName = "__MutableMaterialId";
 
-	if (Pin->PinType.PinCategory == Schema->PC_MaterialAsset && ColumnName.Contains(EncodedSwitchParameterName))
+	if (Pin->PinType.PinCategory == Schema->PC_Material && ColumnName.Contains(EncodedSwitchParameterName))
 	{
 		// Add a scalar column if it has not been added yet
 		if (ColumnId == INDEX_NONE)

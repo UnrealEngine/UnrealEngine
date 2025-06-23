@@ -1338,6 +1338,9 @@ public:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 	
 	UPROPERTY()
 	FString ReleaseVersion;

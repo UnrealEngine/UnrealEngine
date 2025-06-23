@@ -8,6 +8,9 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
+class UMaterialInterface;
+
+
 #define UE_API MUTABLERUNTIME_API
 
 
@@ -18,7 +21,6 @@ namespace mu
 	class FOutputArchive;
 	class FSystem;
     class FModelParametersGenerator;
-
 
     /** A Model represents a customisable object with any number of parameters.
     * When values are given to the parameters, specific Instances can be built, which hold the
@@ -70,7 +72,8 @@ namespace mu
         static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model,
         	const FParameters* OldParameters = nullptr,
         	const TMap<FName, TObjectPtr<UTexture>>* ImageDefaults = nullptr,
-        	const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults = nullptr);
+        	const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults = nullptr,
+        	const TMap<FName, TObjectPtr<UMaterialInterface>>* MaterialDefaults = nullptr);
 
 		/** Return true if the parameter is multi-dimensional */
 		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;

@@ -54,7 +54,7 @@ void FCustomizableObjectNodeMeshMorphDetails::CustomizeDetails( IDetailLayoutBui
 		if ( BaseSourcePin )
 		{
 			USkeletalMesh* SkeletalMesh = nullptr;
-			if ( const UCustomizableObjectNodeMesh* TypedNodeSkeletalMesh = Cast<UCustomizableObjectNodeMesh>(BaseSourcePin->GetOwningNode()) )
+			if (const ICustomizableObjectNodeMeshInterface* TypedNodeSkeletalMesh = Cast<ICustomizableObjectNodeMeshInterface>(BaseSourcePin->GetOwningNode()) )
 			{
 				SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(TypedNodeSkeletalMesh->GetMesh()));
 			}

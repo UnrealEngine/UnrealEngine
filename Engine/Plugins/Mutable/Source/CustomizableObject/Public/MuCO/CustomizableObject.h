@@ -412,13 +412,17 @@ public:
 	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterDefaultValue(const FString& ParameterName) const;
 	
 	/** Get the default value of a parameter of type Texture.
-	  * @param InParameterName The name of the Projector parameter to get the default value of. */
+	  * @param InParameterName The name of the Texture parameter to get the default value of. */
 	CUSTOMIZABLEOBJECT_API UTexture* GetTextureParameterDefaultValue(const FString& InParameterName) const;
 
 	/** Get the default value of a parameter of type Skeletal Mesh.
-	  * @param ParameterName The name of the Projector parameter to get the default value of. */
+	  * @param ParameterName The name of the Mesh parameter to get the default value of. */
 	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const;
 	
+	/** Get the default value of a parameter of type Material.
+	* @param ParameterName The name of the Material parameter to get the default value of. */
+	CUSTOMIZABLEOBJECT_API UMaterialInterface* GetMaterialParameterDefaultValue(const FString& ParameterName) const;
+
 	/** Return true if the parameter at the index provided is multidimensional.
 	  * @param InParameterName The name of the parameter to check.
 	  * @return True if the parameter is multidimensional and false if it is not. */

@@ -654,7 +654,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->ColumnDisplayName = PinName;
 						PinData->StructColumnId = PropertyID;
 
-						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_MaterialAsset, FName(*PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Material, FName(*PinName), PinData);
 					}
 
 					else if (Object->IsA(UPoseAsset::StaticClass()))
@@ -860,7 +860,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UMaterialInterface::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_MaterialAsset))
+					if (CheckPinUpdated(PinName, Schema->PC_Material))
 					{
 						bNeedsUpdate = true;
 					}
@@ -991,7 +991,7 @@ bool UCustomizableObjectNodeTable::IsPinRelevant(const UEdGraphPin* Pin) const
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	
 	return Pin->Direction == EGPD_Input &&
-		(Pin->PinType.PinCategory == Schema->PC_MaterialAsset ||
+		(Pin->PinType.PinCategory == Schema->PC_Material ||
 		Pin->PinType.PinCategory == Schema->PC_Image ||
 		Pin->PinType.PinCategory == Schema->PC_PassThroughImage ||
 		Pin->PinType.PinCategory == Schema->PC_Color ||

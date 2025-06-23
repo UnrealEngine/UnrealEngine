@@ -329,9 +329,9 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 	}
 	
 	{
-		const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Schema->PC_MaterialAsset).ToString();
+		const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Schema->PC_Material).ToString();
 		const FString PinName = FString(TEXT("Material_Input_Pin"));
-		UEdGraphPin* TableMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_MaterialAsset, FName(*PinName));
+		UEdGraphPin* TableMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*PinName));
 		TableMaterialPin->PinFriendlyName = FText::FromString(PinFriendlyName);
 		TableMaterialPin->bDefaultValueIsIgnored = true;
 		TableMaterialPin->PinToolTip = "Pin for a Material from a Table Node";
@@ -354,7 +354,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 	{
 		const FString PinFriendlyName = TEXT("Mesh Section");
 		const FString PinName = PinFriendlyName + FString(TEXT("_Output_Pin"));
-		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Material, FName(*PinName));
+		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName(*PinName));
 		OutputPin->PinFriendlyName = FText::FromString(PinFriendlyName);
 	}
 }
@@ -797,7 +797,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 		{
 			if (Pin)
 			{
-				if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_MaterialAsset && 
+				if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material && 
 					Pin->Direction == EGPD_Input && Pin->PinName.ToString().EndsWith(TEXT("_Input_Pin")) &&
 					Pin->PinName != FString(TEXT("Material_Input_Pin")))
 				{
@@ -901,7 +901,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMeshPin() const
 
 UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 {
-	const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(UEdGraphSchema_CustomizableObject::PC_MaterialAsset).ToString();
+	const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(UEdGraphSchema_CustomizableObject::PC_Material).ToString();
 	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
 
 	UEdGraphPin* Pin = FindPin(PinName);
@@ -1361,7 +1361,7 @@ bool UCustomizableObjectNodeMaterial::IsPinRelevant(const UEdGraphPin* Pin) cons
 	}
 	else if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
 	{	
-		return Pin->PinType.PinCategory == Schema->PC_Material;
+		return Pin->PinType.PinCategory == Schema->PC_MeshSection;
 	}
 	else
 	{

@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeMesh.generated.h"
+#include "CustomizableObjectNodeMeshInterface.generated.h"
 
 class UCustomizableObjectLayout;
 class UEdGraphPin;
@@ -12,8 +12,14 @@ class UObject;
 class UTexture2D;
 
 
-UCLASS(MinimalAPI, abstract)
-class UCustomizableObjectNodeMesh : public UCustomizableObjectNode // TODO Convert this to an UInterface (UE-282488)
+UINTERFACE(MinimalAPI)
+class UCustomizableObjectNodeMeshInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+
+class ICustomizableObjectNodeMeshInterface
 {
 public:
 	GENERATED_BODY()

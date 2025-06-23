@@ -41,12 +41,12 @@ void UCustomizableObjectNodeCopyMaterial::AllocateDefaultPins(UCustomizableObjec
 	Pin->PinFriendlyName = LOCTEXT("MeshPin", "Mesh");
 	Pin->bDefaultValueIsIgnored = true;
 
-	Pin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(CustomizableObjectNodeCopyMaterial::MeshSectionPinName));
+	Pin = CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(CustomizableObjectNodeCopyMaterial::MeshSectionPinName));
 	Pin->PinFriendlyName = LOCTEXT("BaseMeshSectionPin", "Base Mesh Section");;
 	Pin->bDefaultValueIsIgnored = true;
 
 	// Output pins
-	Pin = CustomCreatePin(EGPD_Output, Schema->PC_Material, FName(CustomizableObjectNodeCopyMaterial::OutputPinName));
+	Pin = CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName(CustomizableObjectNodeCopyMaterial::OutputPinName));
 	Pin->PinFriendlyName = LOCTEXT("MeshSectionPin", "Mesh Section");
 }
 
@@ -237,13 +237,13 @@ bool UCustomizableObjectNodeCopyMaterial::IsPinRelevant(const UEdGraphPin* Pin) 
 	if (Pin->Direction == EGPD_Output)
 	{
 		return (Node->IsA(UCustomizableObjectNodeMaterial::StaticClass()) && !Node->IsA(UCustomizableObjectNodeCopyMaterial::StaticClass())) ||
-			(Node->IsA(UCustomizableObjectNodeExternalPin::StaticClass()) && Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material) ||
+			(Node->IsA(UCustomizableObjectNodeExternalPin::StaticClass()) && Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_MeshSection) ||
 			Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Mesh;
 	}
 	else
 	{
 		return Node->IsA(UCustomizableObjectNodeObject::StaticClass()) ||
-			(Node->IsA(UCustomizableObjectNodeExposePin::StaticClass()) && Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material);
+			(Node->IsA(UCustomizableObjectNodeExposePin::StaticClass()) && Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_MeshSection);
 			
 	}
 }

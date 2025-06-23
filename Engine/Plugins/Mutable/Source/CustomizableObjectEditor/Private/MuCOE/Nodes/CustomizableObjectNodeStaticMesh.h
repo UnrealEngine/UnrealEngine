@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
 
 #include "CustomizableObjectNodeStaticMesh.generated.h"
@@ -116,7 +116,7 @@ struct FCustomizableObjectNodeStaticMeshLOD
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeStaticMesh : public UCustomizableObjectNodeMesh
+class UCustomizableObjectNodeStaticMesh : public UCustomizableObjectNode, public ICustomizableObjectNodeMeshInterface
 { 
 public:
 	GENERATED_BODY()

@@ -421,7 +421,8 @@ namespace mu
 	TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model,
 		const FParameters* OldParameters,
 		const TMap<FName, TObjectPtr<UTexture>>* ImageDefaults,
-		const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults)
+		const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults,
+		const TMap<FName, TObjectPtr<UMaterialInterface>>* MaterialDefaults)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
