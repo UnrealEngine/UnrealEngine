@@ -27,6 +27,9 @@ namespace UE::IoStore
 
 namespace HTTP { class FTicketStatus; }
 
+/** Utility function to join two FIoBuffers together and return the combined result as a new FIoBuffer */
+FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS);
+
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded);
 
 /** Returns if a Http status code is okay (2XX) or not */

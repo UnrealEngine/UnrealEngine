@@ -13,6 +13,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "OnDemandHttpClient.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/MemoryReader.h"
@@ -52,7 +53,9 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 		&OutServiceUrls,
 		&Event,
 		&Result,
-		Dest=FIoBuffer()
+		bIsChunkedTransfer = false,
+		Dest=FIoBuffer(),
+		Chunk = FIoBuffer()
 		] (const FTicketStatus& Status) mutable
 	{
 		if (Status.GetId() == FTicketStatus::EId::Error)
@@ -69,9 +72,16 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 
 		if (Status.GetId() == FTicketStatus::EId::Content)
 		{
+			if (bIsChunkedTransfer && Chunk.DataSize() != 0)
+			{
+				Dest = JoinIoBuffers(Dest, Chunk);
+				return;
+			}
+
 			bHasResponse = true;
 			Result = ParseResponse(Dest, OutServiceUrls);
 			Event.Trigger();
+
 			return;
 		}
 
@@ -82,7 +92,8 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 			return;
 		}
 
-		Response.SetDestination(&Dest);
+		bIsChunkedTransfer = Response.GetContentLength() == -1;
+		Response.SetDestination(bIsChunkedTransfer == false ? &Dest : &Chunk);
 	};
 
 	auto AnsiUrl = StringCast<ANSICHAR>(*DistributionUrl, DistributionUrl.Len());
@@ -93,7 +104,7 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 		Loop.SetFailTimeout(GDistributedEndpointTimeout * 1000);
 	}
 
-	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = false };
+	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = true };
 	FRequest Request = Loop.Get(AnsiUrl, &RequestParams);
 	Request.Header("Accept", "application/json");
 	Loop.Send(MoveTemp(Request), OnRequestStatus);
