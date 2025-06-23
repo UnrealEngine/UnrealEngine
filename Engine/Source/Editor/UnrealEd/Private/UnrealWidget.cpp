@@ -117,6 +117,11 @@ void FWidget::ConvertMouseToAxis_Translate(FVector2D DragDir, FVector& InOutDelt
 	const FVector2D EffectiveDelta = OutDrag.X * XAxisDir + OutDrag.Y * YAxisDir + OutDrag.Z * ZAxisDir;
 	InOutDelta                     = FVector(EffectiveDelta.X, -EffectiveDelta.Y, 0.0f);
 
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+	{
+		OutDrag.Y = -OutDrag.Y;
+	}
+
 	// Transform drag delta into world space
 	OutDrag = CustomCoordSystem.TransformPosition(OutDrag);
 }
@@ -464,7 +469,7 @@ void FWidget::ConvertMouseMovementToAxisMovement(FSceneView* InView, FEditorView
 	OutScale    = FVector::ZeroVector;
 
 	const int32 WidgetMode = InViewportClient->GetWidgetMode();
-
+	
 	// Get input delta as 2D vector, adjusted for inverted screen space Y axis
 	const FVector2D DragDir = FVector2D(InOutDelta.X, -InOutDelta.Y);
 
