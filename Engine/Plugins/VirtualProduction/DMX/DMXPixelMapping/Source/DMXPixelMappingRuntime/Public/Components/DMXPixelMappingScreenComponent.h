@@ -83,7 +83,7 @@ public:
 	TArray<FDMXOutputPortReference> OutputPortReferences;
 
 	/** Returns the output Ports of the renderer component */
-	FORCEINLINE TSet<FDMXOutputPortSharedRef> GetOutputPorts() const { return OutputPorts; }
+	TSet<FDMXOutputPortSharedRef> GetOutputPorts() const { return OutputPorts; }
 
 	/** Get range of the downsample pixel positions */
 	const TTuple<int32, int32> GetPixelDownsamplePositionRange() const { return PixelDownsamplePositionRange; }

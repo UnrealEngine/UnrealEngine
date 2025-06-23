@@ -203,16 +203,16 @@ public:
 	int32 UnitNumber = 0;
 	
 	/** Sets the Universe ID, in UE form (Index 0 is ID 1) */
-	FORCEINLINE void SetUniverseID(int32 UniverseID) { Addresses.Universe = UniverseID - 1; }
+	void SetUniverseID(int32 UniverseID) { Addresses.Universe = UniverseID - 1; }
 
 	/** Returns the Universe ID, in UE form (Index 0 is ID 1) */
-	FORCEINLINE int32 GetUniverseID() const { return Addresses.Universe + 1; }
+	int32 GetUniverseID() const { return Addresses.Universe + 1; }
 
 	/** Sets the Address of the MVR Fixture */
-	FORCEINLINE void SetStartingChannel(int32 Address) { Addresses.Address = Address; }
+	void SetStartingChannel(int32 Address) { Addresses.Address = Address; }
 
 	/** Returns the Address of the MVR Fixture */
-	FORCEINLINE int32 GetStartingChannel() const { return Addresses.Address; }
+	int32 GetStartingChannel() const { return Addresses.Address; }
 
 private:
 	/** The container for DMX Addresses for this fixture. */

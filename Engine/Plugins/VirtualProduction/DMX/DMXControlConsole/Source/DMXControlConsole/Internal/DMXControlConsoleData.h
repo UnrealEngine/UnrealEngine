@@ -122,7 +122,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	// Property Name getters
-	FORCEINLINE static FName GetDMXLibraryPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleData, SoftDMXLibraryPtr); }
+	static FName GetDMXLibraryPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleData, SoftDMXLibraryPtr); }
 
 	// ~ Begin FTickableGameObject interface
 	virtual void Tick(float InDeltaTime) override;

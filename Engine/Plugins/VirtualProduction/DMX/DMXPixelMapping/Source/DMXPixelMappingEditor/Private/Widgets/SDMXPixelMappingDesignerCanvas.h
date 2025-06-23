@@ -32,7 +32,7 @@ private:
 	};
 	struct FSortSlotsByZOrder
 	{
-		FORCEINLINE bool operator()(const FChildZOrder& A, const FChildZOrder& B) const
+		bool operator()(const FChildZOrder& A, const FChildZOrder& B) const
 		{
 			return A.ZOrder == B.ZOrder ? A.ChildIndex < B.ChildIndex : A.ZOrder < B.ZOrder;
 		}

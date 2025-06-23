@@ -43,15 +43,15 @@ public:
 	/** Returns a ptr to the function channel if it still exists, or nullptr if it turned invalid */
 	FDMXFixtureFunctionChannel* TryGetFunctionChannel(const UMovieSceneDMXLibrarySection* InMovieSceneDMXLibrarySection);
 
-	FORCEINLINE int32 GetLocalUniverseID() const { return LocalUniverseID; }
+	int32 GetLocalUniverseID() const { return LocalUniverseID; }
 
-	FORCEINLINE const TWeakObjectPtr<UDMXEntityFixturePatch> GetFixturePatch() const { return FixturePatch; }
+	const TWeakObjectPtr<UDMXEntityFixturePatch> GetFixturePatch() const { return FixturePatch; }
 
-	FORCEINLINE const FName& GetAttributeName() const { return AttributeName; }
+	const FName& GetAttributeName() const { return AttributeName; }
 
-	FORCEINLINE bool IsCellChannel() const { return bCellChannel; }
+	bool IsCellChannel() const { return bCellChannel; }
 
-	FORCEINLINE FIntPoint GetCellCoordinate() const { return CellCoordinate; }
+	FIntPoint GetCellCoordinate() const { return CellCoordinate; }
 
 private: 
 	/** Raw ptr to the fixture patch of the channel, not guaranteed to remain valid */

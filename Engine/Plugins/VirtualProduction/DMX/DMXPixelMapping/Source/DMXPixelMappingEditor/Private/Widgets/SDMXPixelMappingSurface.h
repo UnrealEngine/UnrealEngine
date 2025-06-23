@@ -52,7 +52,7 @@ public:
 	float GetZoomAmount() const;
 
 	/** Returns the toolkit used with this surface */
-	FORCEINLINE TSharedPtr<FDMXPixelMappingToolkit> GetToolkit() { return WeakToolkit.Pin(); }
+	TSharedPtr<FDMXPixelMappingToolkit> GetToolkit() { return WeakToolkit.Pin(); }
 
 	/** Zooms to fit content */
 	void ZoomToFit(bool bInstantZoom);

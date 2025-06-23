@@ -225,10 +225,10 @@ public:
 	TArray<TObjectPtr<UDMXPixelMappingBaseComponent>> Children;
 
 	/** Returns the parent. May be nullptr when the the component is creating or destroying */
-	FORCEINLINE UDMXPixelMappingBaseComponent* GetParent() const { return WeakParent.Get(); }
+	UDMXPixelMappingBaseComponent* GetParent() const { return WeakParent.Get(); }
 
 	/** Returns the parent. May be nullptr when the the component is creating or destroying */
-	FORCEINLINE bool HasValidParent() const { return WeakParent.IsValid(); }
+	bool HasValidParent() const { return WeakParent.IsValid(); }
 
 #if WITH_EDITOR
 	/** Set the components parent */

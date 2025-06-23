@@ -19,7 +19,7 @@ class SPopupErrorText;
 
 
 
-/** Inline editable text box for unique strings */
+/** editable text box for unique strings */
 template <typename NamedType>
 class SDMXNamedTypeRow
 	: public STableRow<TSharedPtr<NamedType>>

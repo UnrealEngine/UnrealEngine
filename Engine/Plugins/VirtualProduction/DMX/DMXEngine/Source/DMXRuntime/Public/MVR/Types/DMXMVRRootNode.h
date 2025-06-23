@@ -54,7 +54,7 @@ public:
 	bool RemoveParametricObjectNode(UDMXMVRParametricObjectNodeBase* ParametricObjectNode);
 
 	/** Returns the node that contains information about the mvr scene */
-	FORCEINLINE UDMXMVRSceneNode* GetSceneNode() const { return SceneNode; }
+	UDMXMVRSceneNode* GetSceneNode() const { return SceneNode; }
 
 private:
 	/** This node contains a collection of user data nodes defined and used by provider applications if required. */

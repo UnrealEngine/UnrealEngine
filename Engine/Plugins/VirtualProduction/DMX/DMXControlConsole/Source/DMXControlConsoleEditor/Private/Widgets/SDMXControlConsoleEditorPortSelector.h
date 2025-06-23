@@ -39,7 +39,7 @@ public:
 	/** Returns the Guid of the selected port */
 	FGuid GetSelectedPortGuid() const;
 
-	FORCEINLINE const TArray<FDMXOutputPortSharedRef>& GetSelectedOutputPorts() const { return SelectedOutputPorts; }
+	const TArray<FDMXOutputPortSharedRef>& GetSelectedOutputPorts() const { return SelectedOutputPorts; }
 
 private:
 	/** Updates the selected ports */

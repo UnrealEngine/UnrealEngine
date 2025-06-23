@@ -48,7 +48,7 @@ public:
 	bool RemoveParametricObjectNode(UDMXMVRParametricObjectNodeBase* ParametricObjectNode);
 
 	/** Returns a list of graphic objects that are part of the group. */
-	FORCEINLINE UDMXMVRChildListNode* GetChildListNode() const { return ChildListNode; }
+	UDMXMVRChildListNode* GetChildListNode() const { return ChildListNode; }
 
 	/**
 	 * The name of the GroupObject 

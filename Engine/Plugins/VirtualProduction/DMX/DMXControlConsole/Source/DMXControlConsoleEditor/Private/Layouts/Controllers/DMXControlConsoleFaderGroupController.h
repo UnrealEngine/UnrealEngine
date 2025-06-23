@@ -129,10 +129,10 @@ public:
 	FSimpleMulticastDelegate& GetOnFaderGroupControllerExpanded() { return OnFaderGroupControllerExpanded; }
 
 	// Property Name getters
-	FORCEINLINE static FName GetUserNamePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, UserName); }
-	FORCEINLINE static FName GetFaderGroupsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, FaderGroups); }
-	FORCEINLINE static FName GetElementControllersPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, ElementControllers); }
-	FORCEINLINE static FName GetEditorColorPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, EditorColor); }
+	static FName GetUserNamePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, UserName); }
+	static FName GetFaderGroupsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, FaderGroups); }
+	static FName GetElementControllersPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, ElementControllers); }
+	static FName GetEditorColorPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupController, EditorColor); }
 
 private:
 	/** Clears all the Fader Groups in this Controller */

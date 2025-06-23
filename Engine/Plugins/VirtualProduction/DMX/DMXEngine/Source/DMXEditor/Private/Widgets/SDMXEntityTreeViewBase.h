@@ -145,7 +145,7 @@ public:
 	UDMXLibrary* GetDMXLibrary() const;
 
 	/** Returns the root node of the tree */
-	FORCEINLINE const TSharedPtr<FDMXEntityTreeRootNode>& GetRootNode() const { return RootNode; }
+	const TSharedPtr<FDMXEntityTreeRootNode>& GetRootNode() const { return RootNode; }
 
 	/** Handler for when an entity from the list is dragged */
 	virtual FReply OnEntitiesDragged(TSharedPtr<FDMXEntityTreeNodeBase> InNodePtr, const FPointerEvent& MouseEvent);

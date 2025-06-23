@@ -32,7 +32,7 @@ public:
 #endif // WITH_EDITOR 
 
 	// Property Name getters
-	FORCEINLINE static FName GetIsLockedPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleControllerBase, bIsLocked); }
+	static FName GetIsLockedPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleControllerBase, bIsLocked); }
 
 protected:
 	/** If true, the value of the Controller can't be changed */

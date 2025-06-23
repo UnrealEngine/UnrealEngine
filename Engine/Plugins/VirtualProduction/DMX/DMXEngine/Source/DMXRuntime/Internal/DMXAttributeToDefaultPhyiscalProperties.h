@@ -31,15 +31,7 @@ namespace UE::DMX
 		};
 
 		/** A map to list all GDTF compliant Physical Units and their matching Physical Value default ranges. */
-		static inline const TMap<FName, FDefaultPhyicalProperties> AttributeNameToDefaultPhysicalProperitesMap
-		{ 
-			{ "Zoom", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, 1.0, 120.0) },
-
-			{ "Pan", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, -120.0, 120.0) },
-			{ "Tilt", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, -120.0, 120.0) },
-
-			{ "Angle", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, 0.0, 120.0) },
-		};
+		static const TMap<FName, FDefaultPhyicalProperties> AttributeNameToDefaultPhysicalProperitesMap;
 	};
 }
 

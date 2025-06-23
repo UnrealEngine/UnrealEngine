@@ -31,7 +31,7 @@ public:
 	 *
 	 * @return Returns singleton instance, loading the module on demand if needed
 	 */
-	static inline IDMXPixelMappingRendererModule& Get()
+	static IDMXPixelMappingRendererModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<IDMXPixelMappingRendererModule>(IDMXPixelMappingRendererModule::ModuleName);
 	}
@@ -41,7 +41,7 @@ public:
 	 *
 	 * @return True if the module is loaded and ready to use
 	 */
-	static inline bool IsAvailable()
+	static bool IsAvailable()
 	{
 		return FModuleManager::Get().IsModuleLoaded(IDMXPixelMappingRendererModule::ModuleName);
 	}

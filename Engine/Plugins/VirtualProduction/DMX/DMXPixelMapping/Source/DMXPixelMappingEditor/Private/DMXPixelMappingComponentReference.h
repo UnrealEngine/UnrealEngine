@@ -49,7 +49,7 @@ public:
 	/** @returns stored component pointer */
 	UDMXPixelMappingBaseComponent* GetComponent() const { return Component.Get(); }
 
-	friend FORCEINLINE uint32 GetTypeHash(const FDMXPixelMappingComponentReference& ComponentRef)
+	friend uint32 GetTypeHash(const FDMXPixelMappingComponentReference& ComponentRef)
 	{
 		return GetTypeHash(ComponentRef.GetComponent());
 	}

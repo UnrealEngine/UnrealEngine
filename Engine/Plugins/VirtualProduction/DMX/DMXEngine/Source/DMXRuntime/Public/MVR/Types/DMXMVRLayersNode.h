@@ -41,7 +41,7 @@ public:
 	void RemoveLayer(UDMXMVRLayerNode* LayerNodeToRemove);
 
 	/** Returns the Layers of this Node */
-	FORCEINLINE const TArray<UDMXMVRLayerNode*>& GetLayerNodes() const { return LayerNodes; };
+	const TArray<UDMXMVRLayerNode*>& GetLayerNodes() const { return LayerNodes; };
 
 private:
 	/** A[n array of] layer representation[s]. */

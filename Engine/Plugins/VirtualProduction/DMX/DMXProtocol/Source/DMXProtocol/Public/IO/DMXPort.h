@@ -78,19 +78,19 @@ public:
 	/** Converts a local Universe ID to an extern Universe ID */
 	int32 ConvertLocalToExternUniverseID(int32 LocalUniverseID) const;
 
-	FORCEINLINE const FString& GetPortName() const { return PortName; }
+	const FString& GetPortName() const { return PortName; }
 
-	FORCEINLINE const IDMXProtocolPtr& GetProtocol() const { return Protocol; }
+	const IDMXProtocolPtr& GetProtocol() const { return Protocol; }
 
-	FORCEINLINE bool IsAutoCompleteDeviceAddressEnabled() const { return bAutoCompleteDeviceAddressEnabled; }
+	bool IsAutoCompleteDeviceAddressEnabled() const { return bAutoCompleteDeviceAddressEnabled; }
 
-	FORCEINLINE const FString& GetAutoCompleteDeviceAddress() const { return AutoCompleteDeviceAddress; }
+	const FString& GetAutoCompleteDeviceAddress() const { return AutoCompleteDeviceAddress; }
 
-	FORCEINLINE const FString& GetDeviceAddress() const { return DeviceAddress; }
+	const FString& GetDeviceAddress() const { return DeviceAddress; }
 
-	FORCEINLINE EDMXCommunicationType GetCommunicationType() const { return CommunicationType; }
+	EDMXCommunicationType GetCommunicationType() const { return CommunicationType; }
 
-	FORCEINLINE int32 GetLocalUniverseStart() const { return LocalUniverseStart; }
+	int32 GetLocalUniverseStart() const { return LocalUniverseStart; }
 
 	int32 GetLocalUniverseEnd() const { return LocalUniverseStart + NumUniverses - 1; }
 

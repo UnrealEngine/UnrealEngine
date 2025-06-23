@@ -42,7 +42,7 @@ public:
 	TObjectPtr<UDMXMVRParametricObjectNodeBase>* FindParametricObjectNodeByUUID(const FGuid& InUUID) const;
 
 	/** Returns a list of graphic objects that are part of the layer. */
-	FORCEINLINE UDMXMVRChildListNode* GetChildListNode() const { return ChildListNode; }
+	UDMXMVRChildListNode* GetChildListNode() const { return ChildListNode; }
 
 	/** The unique identifier of the object. */
 	UPROPERTY()

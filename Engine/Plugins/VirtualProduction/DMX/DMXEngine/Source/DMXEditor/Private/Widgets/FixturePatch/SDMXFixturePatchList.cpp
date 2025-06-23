@@ -341,7 +341,7 @@ private:
 			}
 		}
 
-		FORCEINLINE const TSharedPtr<FDMXFixturePatchListItem>& GetItem() const { return Item; };
+		const TSharedPtr<FDMXFixturePatchListItem>& GetItem() const { return Item; };
 
 	private:
 		int32 Universe = -1;

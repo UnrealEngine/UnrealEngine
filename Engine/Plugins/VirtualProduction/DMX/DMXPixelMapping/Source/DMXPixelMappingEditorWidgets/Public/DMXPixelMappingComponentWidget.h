@@ -59,8 +59,8 @@ public:
 	/** Sets the visibility of the widget */
 	void SetVisibility(EVisibility Visibility);
 
-	FORCEINLINE const TSharedPtr<SDMXPixelMappingComponentBox>& GetComponentBox() const { return ComponentBox; }
-	FORCEINLINE const TSharedPtr<SDMXPixelMappingComponentLabel>& GetComponentLabel() const { return ComponentLabel; }
+	const TSharedPtr<SDMXPixelMappingComponentBox>& GetComponentBox() const { return ComponentBox; }
+	const TSharedPtr<SDMXPixelMappingComponentLabel>& GetComponentLabel() const { return ComponentLabel; }
 
 protected:
 	/** When added to a canvas, the canvas it was added to */

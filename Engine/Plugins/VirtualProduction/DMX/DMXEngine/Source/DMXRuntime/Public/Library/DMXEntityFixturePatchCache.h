@@ -32,10 +32,10 @@ public:
 	FDMXEntityFixturePatchCache(int32 InStartingChannel, const FDMXFixtureMode* InActiveModePtr, const FDMXFixtureMatrix* InFixtureMatrixPtr);
 
 	/** Returns true if the cache holds valid properties retrived from mode and matrix. Cached values may be empty if no signal was input yet. */
-	FORCEINLINE bool HasValidProperties() const { return bValid; }
+	bool HasValidProperties() const { return bValid; }
 
 	/** Returns true if there is the matrix properties are valid and can ever hold data */
-	FORCEINLINE bool IsFixtureMatrix() const { return bFixtureMatrix; }
+	bool IsFixtureMatrix() const { return bFixtureMatrix; }
 
 
 	////////////////////////////////////
@@ -93,25 +93,25 @@ public:
 	// Property getters
 
 	/** Returns the functions of the mode */
-	FORCEINLINE const TArray<FDMXFixtureFunction>& GetFunctions() const { return Mode.Functions; }
+	const TArray<FDMXFixtureFunction>& GetFunctions() const { return Mode.Functions; }
 
 	/** Returns the cell attributes of the fixture matrix */
-	FORCEINLINE const TArray<FDMXFixtureCellAttribute>& GetCellAttributes() const { return FixtureMatrix.CellAttributes; }
+	const TArray<FDMXFixtureCellAttribute>& GetCellAttributes() const { return FixtureMatrix.CellAttributes; }
 
 	/** Returns the absolute starting channel of the matrix attributes */
-	FORCEINLINE const int32 GetMatrixStartingChannelAbsolute() const { return DataIndex + MatrixOffset + 1; }
+	const int32 GetMatrixStartingChannelAbsolute() const { return DataIndex + MatrixOffset + 1; }
 
 	/** Returns the number of collumns in the matrix. Does not test if the cache is using the matrix. */
-	FORCEINLINE int32 GetMatrixNumXCells() const { return FixtureMatrix.XCells; }
+	int32 GetMatrixNumXCells() const { return FixtureMatrix.XCells; }
 
 	/** Returns the number of rows in the matrix. Does not test if the cache is using the matrix. */
-	FORCEINLINE int32 GetMatrixNumYCells() const { return FixtureMatrix.YCells; }
+	int32 GetMatrixNumYCells() const { return FixtureMatrix.YCells; }
 
 	/** Returns the data size of a single cell */
-	FORCEINLINE int32 GetCellSize() const { return CellDataSize; }
+	int32 GetCellSize() const { return CellDataSize; }
 
 	/** Returns the channel span */
-	FORCEINLINE int32 GetChannelSpan() const { return DataSize; }
+	int32 GetChannelSpan() const { return DataSize; }
 
 	/** Returns the attributes of the mode's function, without matrix attributes */
 	TArray<FDMXAttributeName> GetAttributeNames() const;

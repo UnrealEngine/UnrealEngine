@@ -39,7 +39,7 @@ public:
 	const FDMXAttributeName& GetAttributeName() const { return Attribute; }
 
 	// Property Name getters
-	FORCEINLINE static FName GetAttributePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFixturePatchCellAttributeFader, Attribute); }
+	static FName GetAttributePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFixturePatchCellAttributeFader, Attribute); }
 
 private:
 	/** Name of the attribute mapped to this Fader */

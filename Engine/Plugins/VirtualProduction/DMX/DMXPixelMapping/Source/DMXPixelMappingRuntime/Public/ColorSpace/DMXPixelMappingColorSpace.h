@@ -30,7 +30,7 @@ public:
 	void ResetToBlack();
 
 	/** Returns the Attribute Name to Value Map of the Color currently set */
-	FORCEINLINE const TMap<FDMXAttributeName, float>& GetAttributeNameToValueMap() { return AttributeNameToValueMap; }
+	const TMap<FDMXAttributeName, float>& GetAttributeNameToValueMap() { return AttributeNameToValueMap; }
 
 #if WITH_EDITOR
 	/** Returns a delegate broadcast when a property changed. Useful to handle attribute name changes. */

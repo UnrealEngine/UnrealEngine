@@ -54,7 +54,7 @@ struct DMXRUNTIME_API FDMXFixtureFunction
 	void PostSerialize(const FArchive& Ar);
 
 	/** Returns the number of channels the function spans, according to its data type */
-	FORCEINLINE uint8 GetNumChannels() const { return static_cast<uint8>(DataType) + 1; }
+	uint8 GetNumChannels() const { return static_cast<uint8>(DataType) + 1; }
 
 	/** Returns the last channel of the Function */
 	int32 GetLastChannel() const;
@@ -85,10 +85,10 @@ struct DMXRUNTIME_API FDMXFixtureFunction
 	void UpdatePhysicalDefaultValue();
 
 	// Property Name getters
-	FORCEINLINE static FName GetPhysicalDefaultValuePropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalDefaultValue); }
-	FORCEINLINE static FName GetPhysicalUnitPropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalUnit); }
-	FORCEINLINE static FName GetPhysicalFromPropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalFrom); }
-	FORCEINLINE static FName GetPhysicalToPropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalTo); }
+	static FName GetPhysicalDefaultValuePropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalDefaultValue); }
+	static FName GetPhysicalUnitPropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalUnit); }
+	static FName GetPhysicalFromPropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalFrom); }
+	static FName GetPhysicalToPropertyName() { return GET_MEMBER_NAME_CHECKED(FDMXFixtureFunction, PhysicalTo); }
 #endif // WITH_EDITOR
 
 	/**

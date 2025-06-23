@@ -49,13 +49,13 @@ public:
 	FVector2D GraphSpaceDragOffset;
 
 	/** Returns the Group Item dragdrop helper. Only valid if only group items are dragged */
-	FORCEINLINE const TSharedPtr<FDMXPixelMappingGroupChildDragDropHelper>& GetGroupChildDragDropHelper() const { return GroupChildDragDropHelper; }
+	const TSharedPtr<FDMXPixelMappingGroupChildDragDropHelper>& GetGroupChildDragDropHelper() const { return GroupChildDragDropHelper; }
 
 	/** Returns the dragged component references */
-	FORCEINLINE const TArray<TWeakObjectPtr<UDMXPixelMappingBaseComponent>>& GetDraggedComponents() const { return DraggedComponents; }
+	const TArray<TWeakObjectPtr<UDMXPixelMappingBaseComponent>>& GetDraggedComponents() const { return DraggedComponents; }
 
 	/** Returns the dragged component references */
-	FORCEINLINE const TArray<TSharedPtr<FDMXPixelMappingComponentTemplate>>& GetTemplates() const { return Templates; }
+	const TArray<TSharedPtr<FDMXPixelMappingComponentTemplate>>& GetTemplates() const { return Templates; }
 	
 	/** Utiltity that returns the grid snapped position from a desired position. */
 	FVector2D ComputeGridSnapPosition(const FVector2D& DesiredPosition) const;

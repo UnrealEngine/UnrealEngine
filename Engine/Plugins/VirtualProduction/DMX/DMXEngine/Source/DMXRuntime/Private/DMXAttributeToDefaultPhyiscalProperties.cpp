@@ -22,6 +22,16 @@ namespace UE::DMX
 			InOutFunction.SetPhysicalValueRange(AttributeNameToDefaultPhysicalProperitesPtr->PhysicalFrom, AttributeNameToDefaultPhysicalProperitesPtr->PhysicalTo);
 		}
 	}
+
+	const TMap<FName, FDMXAttributeToDefaultPhyiscalProperties::FDefaultPhyicalProperties> FDMXAttributeToDefaultPhyiscalProperties::AttributeNameToDefaultPhysicalProperitesMap
+	{
+		{ "Zoom", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, 1.0, 120.0) },
+
+		{ "Pan", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, -120.0, 120.0) },
+		{ "Tilt", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, -120.0, 120.0) },
+
+		{ "Angle", FDefaultPhyicalProperties(EDMXGDTFPhysicalUnit::Angle, 0.0, 120.0) },
+	};
 }
 
 #endif // WITH_EDITOR

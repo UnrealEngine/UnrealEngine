@@ -82,18 +82,18 @@ public:
 	/** Upgrades this config to the latest engine version */
 	void Upgrade();
 
-	FORCEINLINE const FString& GetPortName() const { return PortName; }
-	FORCEINLINE const FName& GetProtocolName() const { return ProtocolName; }
-	FORCEINLINE EDMXCommunicationType GetCommunicationType() const { return CommunicationType; }
-	FORCEINLINE bool IsAutoCompleteDeviceAddressEnabled() const { return bAutoCompleteDeviceAddressEnabled; }
-	FORCEINLINE FString GetAutoCompleteDeviceAddress() const { return AutoCompleteDeviceAddress; }
+	const FString& GetPortName() const { return PortName; }
+	const FName& GetProtocolName() const { return ProtocolName; }
+	EDMXCommunicationType GetCommunicationType() const { return CommunicationType; }
+	bool IsAutoCompleteDeviceAddressEnabled() const { return bAutoCompleteDeviceAddressEnabled; }
+	FString GetAutoCompleteDeviceAddress() const { return AutoCompleteDeviceAddress; }
 	FString GetDeviceAddress() const;
-	FORCEINLINE int32 GetLocalUniverseStart() const { return LocalUniverseStart; }
-	FORCEINLINE int32 GetNumUniverses() const { return NumUniverses; }
-	FORCEINLINE int32 GetExternUniverseStart() const { return ExternUniverseStart; }
-	FORCEINLINE const FGuid& GetPortGuid() const { return PortGuid; }
-	FORCEINLINE const EDMXPortPriorityStrategy GetPortPriorityStrategy() const { return PriorityStrategy; }
-	FORCEINLINE const int32 GetPriority() const { return Priority; }
+	int32 GetLocalUniverseStart() const { return LocalUniverseStart; }
+	int32 GetNumUniverses() const { return NumUniverses; }
+	int32 GetExternUniverseStart() const { return ExternUniverseStart; }
+	const FGuid& GetPortGuid() const { return PortGuid; }
+	const EDMXPortPriorityStrategy GetPortPriorityStrategy() const { return PriorityStrategy; }
+	const int32 GetPriority() const { return Priority; }
 
 #if WITH_EDITOR
 	static FName GetPortNamePropertyNameChecked() { return GET_MEMBER_NAME_CHECKED(FDMXInputPortConfig, PortName); }

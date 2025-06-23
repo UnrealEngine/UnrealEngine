@@ -94,7 +94,7 @@ public:
 	bool GameThreadGetDMXSignalFromRemoteUniverse(FDMXSignalSharedPtr& OutDMXSignal, int32 RemoteUniverseID, bool bEvenIfNotLoopbackToEngine = false);
 
 	/** Returns true if receive DMX is disabled */
-	FORCEINLINE bool IsReceiveDMXEnabled() const { return bReceiveDMXEnabled; }
+	bool IsReceiveDMXEnabled() const { return bReceiveDMXEnabled; }
 
 	/** 
 	 * Injects a dmx signal into the game thread. 

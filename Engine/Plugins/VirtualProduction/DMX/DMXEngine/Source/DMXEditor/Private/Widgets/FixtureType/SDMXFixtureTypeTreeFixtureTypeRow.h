@@ -42,7 +42,7 @@ public:
 	/** Constructs this widget */
 	void Construct(const FArguments& InArgs, TSharedPtr<FDMXEntityTreeEntityNode> InEntityNode, TSharedPtr<STableViewBase> InOwnerTableView, TWeakPtr<SDMXFixtureTypeTree> InFixtureTypeTree);
 
-	/** Starts renaming the widget (enters editing mode on its Inline Editable Text Block) */
+	/** Starts renaming the widget (enters editing mode on its Editable Text Block) */
 	void EnterRenameMode();
 
 protected:

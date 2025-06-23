@@ -59,7 +59,7 @@ struct FDMXInputPortReference
 	}
 
 	/** Returns true if the port is enabled. Always true unless constructed with bIsAlwaysEnabled = false */
-	FORCEINLINE bool IsEnabledFlagSet() const { return bEnabledFlag; }
+	bool IsEnabledFlagSet() const { return bEnabledFlag; }
 
 	friend FArchive& operator<<(FArchive& Ar, FDMXInputPortReference& InputPortReference)
 	{
@@ -68,12 +68,12 @@ struct FDMXInputPortReference
 		return Ar;
 	}
 
-	FORCEINLINE bool operator==(const FDMXInputPortReference& Other) const
+	bool operator==(const FDMXInputPortReference& Other) const
 	{
 		return PortGuid == Other.PortGuid;
 	}
 
-	FORCEINLINE bool operator!=(const FDMXInputPortReference& Other) const
+	bool operator!=(const FDMXInputPortReference& Other) const
 	{
 		return !(*this == Other);
 	}

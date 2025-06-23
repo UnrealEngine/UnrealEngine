@@ -82,10 +82,10 @@ public:
 #endif
 
 	/** Returns the DMX Library of this MVR Scene Actor */
-	FORCEINLINE UDMXLibrary* GetDMXLibrary() const { return DMXLibrary; }
+	UDMXLibrary* GetDMXLibrary() const { return DMXLibrary; }
 
 	/** Returns the MVR UUID To Related Actor Map */
-	FORCEINLINE const TArray<TSoftObjectPtr<AActor>>& GetRelatedActors() const { return RelatedActors; };
+	const TArray<TSoftObjectPtr<AActor>>& GetRelatedActors() const { return RelatedActors; };
 
 #if WITH_EDITORONLY_DATA
 	/** If checked, respawns Fixture Actors deleted from the MVR Scene */

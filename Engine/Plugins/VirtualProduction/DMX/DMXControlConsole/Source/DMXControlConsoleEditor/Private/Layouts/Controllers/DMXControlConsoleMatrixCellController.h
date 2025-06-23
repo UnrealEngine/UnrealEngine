@@ -55,7 +55,7 @@ public:
 	TArray<UDMXControlConsoleCellAttributeController*> GetAllCellAttributeControllersFromElement(const TScriptInterface<IDMXControlConsoleFaderGroupElement>& InElement) const;
 
 	// Property Name getters
-	FORCEINLINE static FName GetCellAttributeControllersPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleMatrixCellController, CellAttributeControllers); }
+	static FName GetCellAttributeControllersPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleMatrixCellController, CellAttributeControllers); }
 
 private:
 	/** Generates a Cell Attribute Controller for each Fader of the given Element */

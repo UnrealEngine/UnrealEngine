@@ -20,7 +20,7 @@ class DMXRUNTIME_API UDMXGDTFAssetImportData
 
 public:
 	/** Returns the imported file path and name */
-	FORCEINLINE const FString& GetFilePathAndName() const { return FilePathAndName; };
+	const FString& GetFilePathAndName() const { return FilePathAndName; };
 
 #if WITH_EDITOR
 	/** Creates new asset GDTF Asset Import Data from the File. Returns the GDTF Asset Import Data or nullptr if not a valid GDTF File */
@@ -28,7 +28,7 @@ public:
 #endif // WITH_EDITOR 
 
 	/** Returns the source data the asset was generated from */
-	FORCEINLINE const TArray64<uint8>& GetRawSourceData() const { return RawSourceData.ByteArray; }
+	const TArray64<uint8>& GetRawSourceData() const { return RawSourceData.ByteArray; }
 
 protected:
 	//~ Begin UObject interface

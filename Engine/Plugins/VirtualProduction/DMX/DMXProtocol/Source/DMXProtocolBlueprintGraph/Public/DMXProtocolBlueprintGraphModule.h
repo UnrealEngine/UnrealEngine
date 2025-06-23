@@ -22,12 +22,12 @@ public:
 
 	//~ End IModuleInterface implementation
 
-	static inline FDMXProtocolBlueprintGraphModule& Get()
+	static FDMXProtocolBlueprintGraphModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked< FDMXProtocolBlueprintGraphModule >("DMXProtocolBlueprintGraphModule");
 	}
 
-	static inline bool IsAvailable()
+	static bool IsAvailable()
 	{
 		return FModuleManager::Get().IsModuleLoaded( "IDMXProtocolBlueprintGraphModule" );
 	}

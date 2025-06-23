@@ -33,7 +33,7 @@ public:
 	void CreateXmlNodeInParent(FXmlNode& ParentNode) const;
 
 	/** Returns the node that defines a list of layers inside the scene. The layer is a container of graphical objects defining a local coordinate system. */
-	FORCEINLINE UDMXMVRLayersNode* GetLayersNode() const { return LayersNode; }
+	UDMXMVRLayersNode* GetLayersNode() const { return LayersNode; }
 
 private:
 	/** This node defines a list of layers inside the scene. The layer is a container of graphical objects defining a local coordinate system. */

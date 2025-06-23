@@ -32,28 +32,28 @@ struct FDMXOutputPortCommunicationDeterminator
 	{}
 
 	/** Set the variable from the port config in project settings */
-	FORCEINLINE void SetLoopbackToEngine(bool bInLoopbackToEngine) { bLoopbackToEngine = bInLoopbackToEngine; }
+	void SetLoopbackToEngine(bool bInLoopbackToEngine) { bLoopbackToEngine = bInLoopbackToEngine; }
 
 	/** Sets if receive is enabled */
-	FORCEINLINE void SetReceiveEnabled(bool bInReceiveEnabled) { bReceiveEnabled = bInReceiveEnabled; }
+	void SetReceiveEnabled(bool bInReceiveEnabled) { bReceiveEnabled = bInReceiveEnabled; }
 
 	/** Sets if send is enabled */
-	FORCEINLINE void SetSendEnabled(bool bInSendEnabled) { bSendEnabled = bInSendEnabled; }
+	void SetSendEnabled(bool bInSendEnabled) { bSendEnabled = bInSendEnabled; }
 
 	/** Sets if there is a valid sender obj */
-	FORCEINLINE void SetHasValidSender(bool bInHasValidSender) { bHasValidSender = bInHasValidSender; }
+	void SetHasValidSender(bool bInHasValidSender) { bHasValidSender = bInHasValidSender; }
 
 	/** Determinates if loopback to engine is needed (may be true even is loopback to engine is not enabled) */
-	FORCEINLINE bool NeedsLoopbackToEngine() const { return bLoopbackToEngine || !bReceiveEnabled || !bSendEnabled; }
+	bool NeedsLoopbackToEngine() const { return bLoopbackToEngine || !bReceiveEnabled || !bSendEnabled; }
 
 	/** Determinates if dmx needs to be sent (may be false even if send is enabled) */
-	FORCEINLINE bool NeedsSendDMX() const { return bSendEnabled && bHasValidSender; }
+	bool NeedsSendDMX() const { return bSendEnabled && bHasValidSender; }
 
 	/** Determinates if send dmx is enabled */
-	FORCEINLINE bool IsSendDMXEnabled() const { return bSendEnabled; }
+	bool IsSendDMXEnabled() const { return bSendEnabled; }
 
 	/** Returns true if loopback to engine is enabled (only true if loopback to engine is set enabled) */
-	FORCEINLINE bool IsLoopbackToEngineEnabled() const { return bLoopbackToEngine; }
+	bool IsLoopbackToEngineEnabled() const { return bLoopbackToEngine; }
 
 private:
 	TAtomic<bool> bLoopbackToEngine;
@@ -153,7 +153,7 @@ public:
 	uint8 GetTimeToLive() const { return TimeToLive; }
 
 	/** Returns the output port's delay in seconds */
-	FORCEINLINE double GetDelaySeconds() const { return DelaySeconds; }
+	double GetDelaySeconds() const { return DelaySeconds; }
 
 public:
 	//~ Begin DMXPort Interface 

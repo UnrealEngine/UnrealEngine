@@ -62,8 +62,8 @@ public:
 	/** Sets the Port Guid to select specified port, if the Guid is valid, else selects the first port if a port is available */
 	void SetMonitoredPortGuid(const FGuid& PortGuid);
 
-	FORCEINLINE const TArray<FDMXInputPortSharedRef>& GetSelectedInputPorts() const { return SelectedInputPorts; }
-	FORCEINLINE const TArray<FDMXOutputPortSharedRef>& GetSelectedOutputPorts() const { return SelectedOutputPorts; }
+	const TArray<FDMXInputPortSharedRef>& GetSelectedInputPorts() const { return SelectedInputPorts; }
+	const TArray<FDMXOutputPortSharedRef>& GetSelectedOutputPorts() const { return SelectedOutputPorts; }
 
 private:
 	/** Updates the monitored ports */

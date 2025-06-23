@@ -14,12 +14,12 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	static inline FDMXFixturesModule& Get()
+	static FDMXFixturesModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked< FDMXFixturesModule >("DMXFixtures");
 	}
 
-	static inline bool IsAvailable()
+	static bool IsAvailable()
 	{
 		return FModuleManager::Get().IsModuleLoaded("DMXFixtures");
 	}

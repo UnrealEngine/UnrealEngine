@@ -45,7 +45,7 @@ public:
 	int32 GetIndex(const UDMXControlConsoleFaderGroupController* FaderGroupController) const;
 
 	// Property Name getters
-	FORCEINLINE static FName GetFaderGroupControllersPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleEditorGlobalLayoutRow, FaderGroupControllers); }
+	static FName GetFaderGroupControllersPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleEditorGlobalLayoutRow, FaderGroupControllers); }
 
 private:
 	/** Reference to the Fader Group Controllers array */

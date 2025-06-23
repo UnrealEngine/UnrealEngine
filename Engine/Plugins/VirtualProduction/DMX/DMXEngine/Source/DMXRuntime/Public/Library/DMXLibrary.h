@@ -230,10 +230,10 @@ public:
 	 * May not always represent the state of the library. 
 	 * Use WriteGeneralSceneDescription to update it to get an exact version.
 	 */
-	FORCEINLINE UDMXMVRGeneralSceneDescription* GetLazyGeneralSceneDescription() const { return GeneralSceneDescription; }
+	UDMXMVRGeneralSceneDescription* GetLazyGeneralSceneDescription() const { return GeneralSceneDescription; }
 
 	/** Returns the Entity that was last added to the Library */
-	FORCEINLINE TWeakObjectPtr<UDMXEntity> GetLastAddedEntity() const { return LastAddedEntity; }
+	TWeakObjectPtr<UDMXEntity> GetLastAddedEntity() const { return LastAddedEntity; }
 
 #if WITH_EDITOR
 	static FName GetPortReferencesPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXLibrary, PortReferences); }

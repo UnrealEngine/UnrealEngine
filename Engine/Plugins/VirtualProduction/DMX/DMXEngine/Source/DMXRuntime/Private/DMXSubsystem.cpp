@@ -601,7 +601,7 @@ TArray<TSoftObjectPtr<UDMXLibrary>> UDMXSubsystem::GetDMXLibraries() const
 	return DMXLibraries;
 }
 
-FORCEINLINE EDMXFixtureSignalFormat SignalFormatFromBytesNum(uint32 InBytesNum)
+EDMXFixtureSignalFormat SignalFormatFromBytesNum(uint32 InBytesNum)
 {
 	switch (InBytesNum)
 	{

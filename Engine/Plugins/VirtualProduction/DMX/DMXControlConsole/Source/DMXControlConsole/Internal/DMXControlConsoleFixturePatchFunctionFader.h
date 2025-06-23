@@ -39,7 +39,7 @@ public:
 	double GetPhysicalValue() const;
 
 	// Property Name getters
-	FORCEINLINE static FName GetAttributePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFixturePatchFunctionFader, Attribute); }
+	static FName GetAttributePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFixturePatchFunctionFader, Attribute); }
 	
 private:
 	/** The Attribute of the Function this Fader is based on */

@@ -56,7 +56,7 @@ public:
 	int32 GetNumAssignedInputPorts() const { return AssignedInputPorts.Num(); }
 
 	/** Returns the input ports assigned to the receiver */
-	FORCEINLINE const TSet<TSharedPtr<FDMXInputPort, ESPMode::ThreadSafe>>& GetAssignedInputPorts() const { return AssignedInputPorts; }
+	const TSet<TSharedPtr<FDMXInputPort, ESPMode::ThreadSafe>>& GetAssignedInputPorts() const { return AssignedInputPorts; }
 
 private:
 	/** The input ports the receiver uses */

@@ -56,7 +56,7 @@ public:
 	int32 GetNumAssignedInputPorts() const { return AssignedInputPorts.Num(); }
 
 	/** Returns the input ports assigned to the receiver */
-	FORCEINLINE const TSet<TSharedPtr<FDMXInputPort, ESPMode::ThreadSafe>>& GetAssignedInputPorts() const { return AssignedInputPorts; }
+	const TSet<TSharedPtr<FDMXInputPort, ESPMode::ThreadSafe>>& GetAssignedInputPorts() const { return AssignedInputPorts; }
 
 	/** Returns the IP address of a universe */
 	UE_DEPRECATED(5.0, "Deprecated in favor of the more generic FDMXProtocolSACNUtils::GetIPForUniverseID")

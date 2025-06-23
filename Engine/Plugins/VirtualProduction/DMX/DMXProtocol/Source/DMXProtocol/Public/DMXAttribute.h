@@ -32,11 +32,11 @@ struct DMXPROTOCOL_API FDMXAttribute
 	FString Keywords;
 
 	/** Comparison operator */
-	FORCEINLINE bool operator==(const FDMXAttribute& Other) const
+	inline bool operator==(const FDMXAttribute& Other) const
 	{
 		return Name.IsEqual(Other.Name) && Keywords.Equals(Other.Keywords);
 	}
-	FORCEINLINE bool operator!=(const FDMXAttribute& Other) const { return !(*this == Other); }
+	inline bool operator!=(const FDMXAttribute& Other) const { return !(*this == Other); }
 
 	TArray<FString> GetKeywords() const;
 
@@ -45,7 +45,7 @@ struct DMXPROTOCOL_API FDMXAttribute
 };
 
 /** Unique hash from a DMX Attribute */
-FORCEINLINE uint32 GetTypeHash(const FDMXAttribute& Attribute)
+inline uint32 GetTypeHash(const FDMXAttribute& Attribute)
 {
 	return GetTypeHash(Attribute.Name);
 }

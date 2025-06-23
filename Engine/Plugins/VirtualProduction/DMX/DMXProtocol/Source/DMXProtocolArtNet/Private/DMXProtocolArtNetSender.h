@@ -76,7 +76,7 @@ public:
 	int32 GetNumAssignedOutputPorts() const { return AssignedOutputPorts.Num(); }
 
 	/** Returns the output ports assigned to the sender */
-	FORCEINLINE const TSet<TSharedPtr<FDMXOutputPort, ESPMode::ThreadSafe>>& GetAssignedOutputPorts() const { return AssignedOutputPorts; }
+	const TSet<TSharedPtr<FDMXOutputPort, ESPMode::ThreadSafe>>& GetAssignedOutputPorts() const { return AssignedOutputPorts; }
 
 private:
 	/** Helper to create a broadcast internet address. */

@@ -99,17 +99,17 @@ struct FDMXCachedFunctionChannelInfo
 	/** Returns the function channel, or nullptr if it got moved or deleted */
 	const FDMXFixtureFunctionChannel* TryGetFunctionChannel(const TArray<FDMXFixturePatchChannel>& FixturePatchChannels) const;
 
-	FORCEINLINE bool NeedsInitialization() const { return bNeedsInitialization; }
+	bool NeedsInitialization() const { return bNeedsInitialization; }
 
-	FORCEINLINE bool NeedsEvaluation() const { return bNeedsEvaluation; }
+	bool NeedsEvaluation() const { return bNeedsEvaluation; }
 
-	FORCEINLINE int32 GetUniverseID() const { return UniverseID; }
+	int32 GetUniverseID() const { return UniverseID; }
 
-	FORCEINLINE int32 GetStartingChannel() const { return StartingChannel; }
+	int32 GetStartingChannel() const { return StartingChannel; }
 
-	FORCEINLINE EDMXFixtureSignalFormat GetSignalFormat() const { return SignalFormat; }
+	EDMXFixtureSignalFormat GetSignalFormat() const { return SignalFormat; }
 
-	FORCEINLINE bool ShouldUseLSBMode() const { return bLSBMode; }
+	bool ShouldUseLSBMode() const { return bLSBMode; }
 
 private:
 	/**

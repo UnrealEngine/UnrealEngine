@@ -107,13 +107,13 @@ public:
 	//~ End UObject interface
 
 	// Property Name getters
-	FORCEINLINE static FName GetUserNamePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, UserName); }
-	FORCEINLINE static FName GetValuePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, Value); }
-	FORCEINLINE static FName GetMinValuePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, MinValue); }
-	FORCEINLINE static FName GetMaxValuePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, MaxValue); }
-	FORCEINLINE static FName GetElementsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, Elements); }
-	FORCEINLINE static FName GetFloatOscillatorClassPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, FloatOscillatorClass); }
-	FORCEINLINE static FName GetFloatOscillatorPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, FloatOscillator); }
+	static FName GetUserNamePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, UserName); }
+	static FName GetValuePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, Value); }
+	static FName GetMinValuePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, MinValue); }
+	static FName GetMaxValuePropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, MaxValue); }
+	static FName GetElementsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, Elements); }
+	static FName GetFloatOscillatorClassPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, FloatOscillatorClass); }
+	static FName GetFloatOscillatorPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleElementController, FloatOscillator); }
 
 protected:
 	//~ Begin FTickableGameObject interface

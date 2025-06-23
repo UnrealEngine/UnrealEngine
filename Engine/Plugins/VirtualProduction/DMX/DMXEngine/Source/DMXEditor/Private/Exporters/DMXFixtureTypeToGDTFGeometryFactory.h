@@ -37,7 +37,7 @@ namespace UE::DMX::GDTF
 					bWithTilt == Other.bWithTilt;
 			}
 
-			friend FORCEINLINE uint32 GetTypeHash(const FDMXUniqueModeGeometry& UniqueMatrixDefinition)
+			friend uint32 GetTypeHash(const FDMXUniqueModeGeometry& UniqueMatrixDefinition)
 			{
 				return UniqueMatrixDefinition.TotalNumChannels |
 					static_cast<uint32>(UniqueMatrixDefinition.bWithPan) << 31 |

@@ -84,7 +84,7 @@ public:
 	TSharedPtr<FXmlFile> CreateXmlFile() const;
 
 	/** Returns MVR Asset Import Data for this asset */
-	FORCEINLINE UDMXMVRAssetImportData* GetMVRAssetImportData() const { return MVRAssetImportData; }
+	UDMXMVRAssetImportData* GetMVRAssetImportData() const { return MVRAssetImportData; }
 
 private:
 	/** 	

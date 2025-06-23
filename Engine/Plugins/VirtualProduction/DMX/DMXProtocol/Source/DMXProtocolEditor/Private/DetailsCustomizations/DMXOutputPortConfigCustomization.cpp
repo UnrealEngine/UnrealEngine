@@ -290,8 +290,8 @@ void FDMXOutputPortConfigCustomization::GenerateDeviceAddressRow(IDetailProperty
 
 void FDMXOutputPortConfigCustomization::GenerateAutoCompleteDeviceAddressRow(IDetailPropertyRow& PropertyRow)
 {
-	// Mimic a Inline Edit Condition Toggle - Doing it directly via Meta Specifiers is not possible. -
-	// The Inline Edit Condition Toggle property wouldn't get properly serialized when being a Config property.
+	// Mimic a Edit Condition Toggle - Doing it directly via Meta Specifiers is not possible. -
+	// The Edit Condition Toggle property wouldn't get properly serialized when being a Config property.
 	const TSharedRef<SWidget> AutoCompleteDeviceAddressEnableldPropertyValueWidget = AutoCompleteDeviceAddressEnabledHandle->CreatePropertyValueWidget();
 
 	const TSharedRef<SWidget> AutoCompleteDeviceAddressPropertyNameWidget = AutoCompleteDeviceAddressHandle->CreatePropertyNameWidget();
@@ -311,7 +311,7 @@ void FDMXOutputPortConfigCustomization::GenerateAutoCompleteDeviceAddressRow(IDe
 		[
 			SNew(SHorizontalBox)
 
-		// Edit Inline Condition Toggle Checkbox
+		// Edit Condition Toggle Checkbox
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Fill)

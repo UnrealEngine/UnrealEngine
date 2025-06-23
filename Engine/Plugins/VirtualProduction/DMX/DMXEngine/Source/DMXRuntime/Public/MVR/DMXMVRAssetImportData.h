@@ -21,14 +21,14 @@ class DMXRUNTIME_API UDMXMVRAssetImportData
 
 public:
 	/** Returns the imported file path and name */
-	FORCEINLINE const FString& GetFilePathAndName() const { return FilePathAndName; };
+	const FString& GetFilePathAndName() const { return FilePathAndName; };
 
 #if WITH_EDITOR
 	/** Sets the source file and initializes members from it */
 	void SetSourceFile(const FString& InFilePathAndName);
 
 	/** Returns the raw source file as byte array, as it was imported */
-	FORCEINLINE const TArray64<uint8>& GetRawSourceData() const { return RawSourceData.ByteArray; }
+	const TArray64<uint8>& GetRawSourceData() const { return RawSourceData.ByteArray; }
 #endif // WITH_EDITOR 
 
 protected:

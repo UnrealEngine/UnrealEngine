@@ -55,7 +55,7 @@ public:
 	//~ End UObject interface
 
 	// Property Name getters
-	FORCEINLINE static FName GetFaderGroupsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupRow, FaderGroups); }
+	static FName GetFaderGroupsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupRow, FaderGroups); }
 
 private:
 	/** Fader Groups array of this Fader Group Row */
