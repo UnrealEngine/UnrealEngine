@@ -195,6 +195,10 @@ public:
 	/** Delegate handling pasting an optionally tagged text snippet */
 	virtual TSharedPtr<FOnPasteFromText> OnPasteFromText() const override { return PasteFromTextDelegate; }
 
+	/** Delegate handling copying a property handle to text. The default property handle impl for copying will be used if the delegate is not bound
+	 * or returns false for a property */
+	virtual TSharedPtr<FOnCopyToText> OnCopyToText() const override { return CopyToTextDelegate; }
+
 	/** FDetailTreeNode interface */
 	virtual TSharedPtr<IDetailsView> GetNodeDetailsViewSharedPtr() const override { return GetDetailsViewSharedPtr(); }
 	virtual TSharedPtr<IDetailsViewPrivate> GetDetailsViewSharedPtr() const override;
@@ -441,6 +445,8 @@ private:
 	TWeakPtr<FDetailLayoutBuilderImpl> DetailLayoutBuilder;
 	/** Delegate handling pasting an optionally tagged text snippet */
 	TSharedPtr<FOnPasteFromText> PasteFromTextDelegate;
+	/** Delegate handling copying a property to text. The default property handle copy will be used if not provided */
+	TSharedPtr<FOnCopyToText> CopyToTextDelegate;
 	
 	/** The category identifier */
 	FName CategoryName;

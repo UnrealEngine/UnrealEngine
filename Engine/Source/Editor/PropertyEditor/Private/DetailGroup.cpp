@@ -16,6 +16,7 @@ FDetailGroup::FDetailGroup( const FName InGroupName, TSharedRef<FDetailCategoryI
 	, bResetEnabled( false )
 	, DisplayMode( EDetailGroupDisplayMode::Group )
 	, PasteFromTextDelegate(MakeShared<FOnPasteFromText>())
+	, CopyToTextDelegate(MakeShared<FOnCopyToText>())
 {
 }
 

@@ -306,7 +306,32 @@ void FComponentTransformDetails::OnCopy( ETransformField::Type TransformField )
 	CacheDetails();
 
 	FString CopyStr;
-	switch (TransformField)
+
+	CopyToText(CopyStr, TransformField);
+
+	if( !CopyStr.IsEmpty() )
+	{
+		FPlatformApplicationMisc::ClipboardCopy( *CopyStr );
+	}
+}
+
+void FComponentTransformDetails::OnCopyToText(TSharedPtr<IPropertyHandle> PropertyHandle, FString& Text, const TOptional<FGuid>& InOperationId,
+	ETransformField::Type InTransformField)
+{
+	const FString PropertyPath = UE::PropertyEditor::GetPropertyPath(PropertyHandle);
+
+	// ensure that if tag is specified, that it matches the subscriber
+	if (!PropertyPath.Equals(UE::DetailsCustomizations::Internal::TransformFieldToPropertyNameString[InTransformField]))
+	{
+		return;
+	}
+
+	CopyToText(Text, InTransformField);
+}
+
+void FComponentTransformDetails::CopyToText(FString& CopyStr, ETransformField::Type InTransformField)
+{
+	switch (InTransformField)
 	{
 	case ETransformField::Location:
 		CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), GetLocationX().GetValue(), GetLocationY().GetValue(), GetLocationZ().GetValue());
@@ -321,10 +346,6 @@ void FComponentTransformDetails::OnCopy( ETransformField::Type TransformField )
 		break;
 	}
 
-	if( !CopyStr.IsEmpty() )
-	{
-		FPlatformApplicationMisc::ClipboardCopy( *CopyStr );
-	}
 }
 
 void FComponentTransformDetails::OnPaste( ETransformField::Type TransformField )
@@ -462,6 +483,7 @@ void FComponentTransformDetails::GenerateChildContent( IDetailChildrenBuilder& C
 		}
 
 		ParentCategory.OnPasteFromText()->AddSP(this, &FComponentTransformDetails::OnPasteFromText, ETransformField::Location);
+		ParentCategory.OnCopyToText()->AddSP(this, &FComponentTransformDetails::OnCopyToText, ETransformField::Location);
 
 		FindOrCreatePropertyHandle(USceneComponent::GetAbsoluteLocationPropertyName(), ChildrenBuilder);
 
@@ -525,6 +547,7 @@ void FComponentTransformDetails::GenerateChildContent( IDetailChildrenBuilder& C
 		}
 
 		ParentCategory.OnPasteFromText()->AddSP(this, &FComponentTransformDetails::OnPasteFromText, ETransformField::Rotation);
+		ParentCategory.OnCopyToText()->AddSP(this, &FComponentTransformDetails::OnCopyToText, ETransformField::Rotation);
 
 		FindOrCreatePropertyHandle(USceneComponent::GetAbsoluteRotationPropertyName(), ChildrenBuilder);
 
@@ -583,7 +606,8 @@ void FComponentTransformDetails::GenerateChildContent( IDetailChildrenBuilder& C
 	if(!bHideScaleField)
 	{
 		ParentCategory.OnPasteFromText()->AddSP(this, &FComponentTransformDetails::OnPasteFromText, ETransformField::Scale);
-		
+		ParentCategory.OnCopyToText()->AddSP(this, &FComponentTransformDetails::OnCopyToText, ETransformField::Scale);
+
 		FindOrCreatePropertyHandle(USceneComponent::GetAbsoluteScalePropertyName(), ChildrenBuilder);
 
 		TSharedPtr<IPropertyHandle> PropertyHandle = FindOrCreatePropertyHandle(USceneComponent::GetRelativeScale3DPropertyName(), ChildrenBuilder);

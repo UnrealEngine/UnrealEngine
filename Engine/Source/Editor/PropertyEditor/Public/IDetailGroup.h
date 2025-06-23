@@ -121,4 +121,8 @@ public:
 
 	/** Return an optional PasteFromText delegate */
 	virtual TSharedPtr<FOnPasteFromText> OnPasteFromText() const { return nullptr; }
+	
+	/** Return an optional CopyToText delegate */
+	virtual TSharedPtr<FOnCopyToText> OnCopyToText() const { return nullptr; }
+
 };

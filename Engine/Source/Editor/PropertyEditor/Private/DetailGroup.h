@@ -103,6 +103,12 @@ public:
 	 */
 	virtual TSharedPtr<FOnPasteFromText> OnPasteFromText() const override { return PasteFromTextDelegate; }
 
+	/**
+	* Return an optional PasteFromText delegate
+	*/
+	virtual TSharedPtr<FOnCopyToText> OnCopyToText() const override { return CopyToTextDelegate; }
+
+
 private:
 	/**
 	 * Called when the name of the group is clicked to expand the group
@@ -147,4 +153,7 @@ private:
 	FDetailGroupReset OnDetailGroupReset;
 	/** Delegate handling pasting an optionally tagged text snippet */
 	TSharedPtr<FOnPasteFromText> PasteFromTextDelegate;
+	/** Optional Delegate handling copying to a text snippet */
+	TSharedPtr<FOnCopyToText> CopyToTextDelegate;
+
 };

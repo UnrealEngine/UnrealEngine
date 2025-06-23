@@ -229,6 +229,9 @@ public:
 	/** Optional PasteFromText delegate for this category */
 	virtual TSharedPtr<FOnPasteFromText> OnPasteFromText() const { return nullptr; }
 
+	/** Optional CopyToText delegate for this category */
+	virtual TSharedPtr<FOnCopyToText> OnCopyToText() const { return nullptr; }
+
 	/**
 	 * If true, this Category should have no UProperty data associated with it, and will be shown as an empty stub
 	 * with no expansion arrow

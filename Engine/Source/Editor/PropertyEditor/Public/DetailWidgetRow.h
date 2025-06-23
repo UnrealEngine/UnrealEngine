@@ -310,6 +310,12 @@ public:
 	{
 		return OnPasteFromTextDelegate.IsValid() && OnPasteFromTextDelegate.Pin()->IsBoundToObject(this);
 	}
+	
+	/** @return true if a custom copy text is bound on this row */
+	bool IsCopyToTextBound() const
+	{
+		return OnCopyToTextDelegate.IsValid() && OnCopyToTextDelegate.Pin()->IsBoundToObject(this);
+	}
 
 	/**
 	* Sets a tag which can be used to identify this row 
@@ -398,6 +404,8 @@ public:
 	FUIAction PasteMenuAction;	
 	/** Delegate for pasting (optionally tagged) text on this row */
 	TWeakPtr<FOnPasteFromText> OnPasteFromTextDelegate;
+	/** Optional Delegate for copying text on this row (default property handle copy used if unbound) */
+	TWeakPtr<FOnCopyToText> OnCopyToTextDelegate;
 
 	struct FCustomMenuData
 	{

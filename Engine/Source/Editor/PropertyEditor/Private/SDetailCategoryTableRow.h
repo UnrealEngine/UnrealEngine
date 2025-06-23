@@ -34,6 +34,7 @@ public:
 		* empty stub with no expansion arrow */
 		SLATE_ARGUMENT(bool, IsEmpty)
 		SLATE_ARGUMENT(TSharedPtr<FOnPasteFromText>, PasteFromText)
+		SLATE_ARGUMENT(TSharedPtr<FOnCopyToText>, CopyToText)
 		SLATE_ARGUMENT(TArray<TWeakObjectPtr<UObject>>*, Objects)
 	SLATE_END_ARGS()
 
@@ -99,6 +100,9 @@ private:
 
 	/** Delegate handling pasting an optionally tagged text snippet */
 	TSharedPtr<FOnPasteFromText> OnPasteFromTextDelegate;
+
+	/** Delegate handling pasting an optionally tagged text snippet */
+	TSharedPtr<FOnCopyToText> OnCopyToTextDelegate;
 
 	/** Animation curve for displaying pulse */
 	FCurveSequence PulseAnimation;

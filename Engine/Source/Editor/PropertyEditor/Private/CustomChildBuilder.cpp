@@ -39,6 +39,11 @@ FDetailWidgetRow& FCustomChildrenBuilder::AddCustomRow( const FText& SearchStrin
 	{
 		NewRow->OnPasteFromTextDelegate = PasteFromTextDelegate;
 	}
+
+	if (const TSharedPtr<FOnCopyToText> CopyToTextDelegate = GetParentCategory().OnCopyToText())
+	{
+		NewRow->OnCopyToTextDelegate = CopyToTextDelegate;
+	}
 	
 	NewCustomization.WidgetDecl = NewRow;
 

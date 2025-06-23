@@ -209,6 +209,7 @@ FDetailCategoryImpl::FDetailCategoryImpl(FName InCategoryName, TSharedRef<FDetai
 	: HeaderContentWidget(nullptr)
 	, DetailLayoutBuilder(InDetailLayout)
 	, PasteFromTextDelegate(MakeShared<FOnPasteFromText>())
+	, CopyToTextDelegate(MakeShared<FOnCopyToText>())
 	, CategoryName(InCategoryName)
 	, SortOrder(0)
 	, bRestoreExpansionState(!ContainsOnlyAdvanced())
@@ -928,6 +929,7 @@ TSharedRef<ITableRow> FDetailCategoryImpl::GenerateWidgetForTableView(const TSha
 	TSharedRef<SDetailCategoryTableRow> RowWidget =
 		SNew(SDetailCategoryTableRow, AsShared(), OwnerTable)
 		.PasteFromText(OnPasteFromText())
+		.CopyToText(OnCopyToText())
 		.Objects(&Objects)
 		.IsEmpty( bIsEmpty )
 		.InnerCategory(ParentLayout.IsValid() ? ParentLayout->IsLayoutForExternalRoot() : false)

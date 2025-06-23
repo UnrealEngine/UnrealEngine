@@ -994,6 +994,7 @@ void FDetailPropertyRow::SetWidgetRowProperties(FDetailWidgetRow& Row) const
 		Row.CopyMenuAction = CustomPropertyWidget->CopyMenuAction;
 		Row.PasteMenuAction = CustomPropertyWidget->PasteMenuAction;
 		Row.CustomMenuItems = CustomPropertyWidget->CustomMenuItems;
+		Row.OnCopyToTextDelegate = CustomPropertyWidget->OnCopyToTextDelegate;
         Row.OnPasteFromTextDelegate = CustomPropertyWidget->OnPasteFromTextDelegate;
 		Row.FilterTextString = CustomPropertyWidget->FilterTextString;
 

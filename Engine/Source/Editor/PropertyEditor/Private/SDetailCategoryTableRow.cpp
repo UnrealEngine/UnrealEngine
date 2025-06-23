@@ -52,6 +52,10 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 	{
 		OnPasteFromTextDelegate = InArgs._PasteFromText;
 	}
+	if (InArgs._CopyToText.IsValid())
+	{
+		OnCopyToTextDelegate = InArgs._CopyToText;
+	}
 	
 	PasteAction.ExecuteAction = FExecuteAction::CreateSP(this, &SDetailCategoryTableRow::OnPasteCategory);
 	PasteAction.CanExecuteAction = FCanExecuteAction::CreateSP(this, &SDetailCategoryTableRow::CanPasteCategory);
@@ -372,7 +376,9 @@ void SDetailCategoryTableRow::OnCopyCategory()
 		
 		TMap<FString, FString> PropertyValues;
 		PropertyValues.Reserve(CategoryProperties.Num());
-		
+
+		const FGuid OperationGuid = FGuid::NewGuid();			
+
 		for (TSharedPtr<IPropertyHandle> PropertyHandle : CategoryProperties)
 		{
 			if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
@@ -380,7 +386,18 @@ void SDetailCategoryTableRow::OnCopyCategory()
 				FString PropertyPath = UE::PropertyEditor::GetPropertyPath(PropertyHandle);
 				
 				FString PropertyValueStr;
-				if (PropertyHandle->GetValueAsFormattedString(PropertyValueStr, PPF_Copy) == FPropertyAccess::Success)
+
+				// First check if there is some custom copy paste that handles this property
+				if (OnCopyToTextDelegate.IsValid())
+				{
+					OnCopyToTextDelegate->Broadcast(PropertyHandle, PropertyValueStr, OperationGuid);
+				}
+
+				if (!PropertyValueStr.IsEmpty())
+				{
+					PropertyValues.Add(PropertyPath, PropertyValueStr);
+				}
+				else if (PropertyHandle->GetValueAsFormattedString(PropertyValueStr, PPF_Copy) == FPropertyAccess::Success)
 				{
 					PropertyValues.Add(PropertyPath, PropertyValueStr);
 				}

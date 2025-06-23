@@ -187,6 +187,11 @@ private:
 	 * Copies the specified transform field to the clipboard
 	 */
 	void OnCopy( ETransformField::Type TransformField );
+	
+	void OnCopyToText(TSharedPtr<IPropertyHandle> PropertyHandle, FString& Text, const TOptional<FGuid>& InOperationId, ETransformField::Type InTransformField);
+
+	void CopyToText(FString& Text, ETransformField::Type InTransformField);
+
 
 	/**
 	 * Pastes the specified transform field from the clipboard

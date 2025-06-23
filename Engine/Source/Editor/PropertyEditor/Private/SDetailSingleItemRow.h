@@ -172,6 +172,9 @@ private:
 	/** Delegate handling pasting an optionally tagged text snippet */
 	TSharedPtr<FOnPasteFromText> OnPasteFromTextDelegate;
 
+	/** Delegate handling copying to a text snippet */
+	TSharedPtr<FOnCopyToText> OnCopyToTextDelegate;
+
 	/** Animation curve for displaying pulse */
 	FCurveSequence PulseAnimation;
 };

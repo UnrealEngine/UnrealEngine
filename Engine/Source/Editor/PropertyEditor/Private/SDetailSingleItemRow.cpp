@@ -369,6 +369,23 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					}
 				}
 
+				if (WidgetRow.IsCopyToTextBound())
+				{
+					OnCopyToTextDelegate = WidgetRow.OnCopyToTextDelegate.Pin();					
+				}
+				else if (Category.IsValid())
+				{
+					OnCopyToTextDelegate = Category->OnCopyToText();
+				}
+				// If still not set, but this is a group, initialize
+				else if (Group.IsValid())
+				{
+					if (TSharedPtr<FOnCopyToText> GroupOnCopyToTextDelegate = Group->OnCopyToText())
+					{
+						OnCopyToTextDelegate = GroupOnCopyToTextDelegate;
+					}
+				}
+				
 				if (WidgetRow.IsPasteFromTextBound())
 				{
 					OnPasteFromTextDelegate = WidgetRow.OnPasteFromTextDelegate.Pin();					
@@ -386,6 +403,8 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					}
 				}
 
+				// Note: We currently only animate the row on paste but if there is other custom behavior in OnPasteFromText we should
+				// also bind to OnCopyToText to match it
 				if (OnPasteFromTextDelegate.IsValid())
 				{
 					OnPasteFromTextDelegate->AddSP(this, &SDetailSingleItemRow::OnPasteFromText);
@@ -969,6 +988,8 @@ void SDetailSingleItemRow::OnCopyGroup()
 		
 		TMap<FString, FString> PropertyValues;
 		PropertyValues.Reserve(GroupProperties.Num());
+
+		const FGuid OperationGuid = FGuid::NewGuid();			
 		
 		for (TSharedPtr<IPropertyHandle> PropertyHandle : GroupProperties)
 		{
@@ -977,7 +998,18 @@ void SDetailSingleItemRow::OnCopyGroup()
 				FString PropertyPath = UE::PropertyEditor::GetPropertyPath(PropertyHandle);
 				
 				FString PropertyValueStr;
-				if (PropertyHandle->GetValueAsFormattedString(PropertyValueStr, PPF_Copy) == FPropertyAccess::Success)
+
+				// First check if there is some custom copy paste that handles this property
+				if (OnCopyToTextDelegate.IsValid())
+				{
+					OnCopyToTextDelegate->Broadcast(PropertyHandle, PropertyValueStr, OperationGuid);
+				}
+				
+				if (!PropertyValueStr.IsEmpty())
+				{
+					PropertyValues.Add(PropertyPath, PropertyValueStr);
+				}
+				else if (PropertyHandle->GetValueAsFormattedString(PropertyValueStr, PPF_Copy) == FPropertyAccess::Success)
 				{
 					PropertyValues.Add(PropertyPath, PropertyValueStr);
 				}
