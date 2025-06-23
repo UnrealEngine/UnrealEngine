@@ -649,9 +649,10 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 		const float OutputSizeAspectRatio = FullOutputSize.X / (float)FullOutputSize.Y;
 		const float CameraAspectRatio = InCameraInfo.bAllowCameraAspectRatio ? CameraCache.AspectRatio : OutputSizeAspectRatio;
 	
+		// Note: We use RoundToInt to match the unscaled/constrained view rectangle calculated in FViewport::CalculateViewExtents
 		const FIntPoint ConstrainedFullSize = CameraAspectRatio > OutputSizeAspectRatio ?
-			FIntPoint(FullOutputSize.X, FMath::CeilToInt((double)FullOutputSize.X / (double)CameraAspectRatio)) :
-			FIntPoint(FMath::CeilToInt(CameraAspectRatio * FullOutputSize.Y), FullOutputSize.Y);
+			FIntPoint(FullOutputSize.X, FMath::RoundToInt((double)FullOutputSize.X / (double)CameraAspectRatio)) :
+			FIntPoint(FMath::RoundToInt(CameraAspectRatio * FullOutputSize.Y), FullOutputSize.Y);
 	
 		const FIntPoint TileViewMin = InSampleState.OverlappedOffset;
 		const FIntPoint TileViewMax = TileViewMin + InSampleState.BackbufferResolution;
