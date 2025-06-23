@@ -201,7 +201,7 @@
 // the ordering types are aliases of std:: ordering types, use the feature macro
 // ABSL_USES_STD_ORDERING.
 
-#define ABSL_OPTION_USE_STD_ORDERING 0
+#define ABSL_OPTION_USE_STD_ORDERING 1
 
 // ABSL_OPTION_USE_INLINE_NAMESPACE
 // ABSL_OPTION_INLINE_NAMESPACE_NAME

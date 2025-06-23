@@ -76,7 +76,7 @@ namespace internal {
 
 // Swaps two non-overlapping blocks of memory of size `N`
 template <size_t N>
-PROTOBUF_ALWAYS_INLINE void memswap(char* PROTOBUF_RESTRICT a, char* PROTOBUF_RESTRICT b) {
+inline void memswap(char* PROTOBUF_RESTRICT a, char* PROTOBUF_RESTRICT b) {
   // `PROTOBUF_RESTRICT` tells compiler that blocks do not overlapping which
   // allows it to generate optimized code for swap_ranges.
   std::swap_ranges(a, a + N, b);
