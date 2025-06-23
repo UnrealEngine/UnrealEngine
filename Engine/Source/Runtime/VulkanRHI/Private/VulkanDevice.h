@@ -58,12 +58,12 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTCalibratedTimestamps : 1;
 			uint64 HasEXTDescriptorBuffer : 1;
 			uint64 HasEXTDeviceFault : 1;
-			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTMeshShader : 1;
 			uint64 HasEXTToolingInfo : 1;
 			uint64 HasEXTImageCompressionControl : 1;
 			uint64 HasEXTMutableDescriptorType : 1;
 			uint64 HasKHRMaintenance7 : 1;
+			uint64 HasEXTShaderObject : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -100,6 +100,10 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasKHRDynamicRendering : 1;
 			uint64 HasEXTSubgroupSizeControl : 1;
 			uint64 HasEXTPipelineCreationCacheControl : 1;
+			uint64 HasEXTExtendedDynamicStates : 1;  // (includes all three extensions)
+
+			// Promoted to 1.4
+			uint64 HasEXTLoadStoreOpNone : 1;
 		};
 		uint64 Packed;
 	};

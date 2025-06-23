@@ -241,7 +241,32 @@
 	EnumMacro(PFN_vkGetImageSubresourceLayout2KHR, vkGetImageSubresourceLayout2KHR) \
 	EnumMacro(PFN_vkGetSemaphoreCounterValue, vkGetSemaphoreCounterValueKHR) \
 	EnumMacro(PFN_vkWaitSemaphores, vkWaitSemaphoresKHR) \
-	EnumMacro(PFN_vkSignalSemaphore, vkSignalSemaphoreKHR)
+	EnumMacro(PFN_vkSignalSemaphore, vkSignalSemaphoreKHR) \
+	EnumMacro(PFN_vkCreateShadersEXT, vkCreateShadersEXT) \
+	EnumMacro(PFN_vkDestroyShaderEXT, vkDestroyShaderEXT) \
+	EnumMacro(PFN_vkGetShaderBinaryDataEXT, vkGetShaderBinaryDataEXT) \
+	EnumMacro(PFN_vkCmdBindShadersEXT, vkCmdBindShadersEXT) \
+	EnumMacro(PFN_vkCmdBindVertexBuffers2EXT, vkCmdBindVertexBuffers2EXT) \
+	EnumMacro(PFN_vkCmdSetCullModeEXT, vkCmdSetCullModeEXT) \
+	EnumMacro(PFN_vkCmdSetColorBlendEnableEXT, vkCmdSetColorBlendEnableEXT) \
+	EnumMacro(PFN_vkCmdSetColorBlendEquationEXT, vkCmdSetColorBlendEquationEXT) \
+	EnumMacro(PFN_vkCmdSetColorWriteMaskEXT, vkCmdSetColorWriteMaskEXT) \
+	EnumMacro(PFN_vkCmdSetFrontFaceEXT, vkCmdSetFrontFaceEXT) \
+	EnumMacro(PFN_vkCmdSetPolygonModeEXT, vkCmdSetPolygonModeEXT) \
+	EnumMacro(PFN_vkCmdSetPrimitiveTopologyEXT, vkCmdSetPrimitiveTopologyEXT) \
+	EnumMacro(PFN_vkCmdSetRasterizationSamplesEXT, vkCmdSetRasterizationSamplesEXT) \
+	EnumMacro(PFN_vkCmdSetScissorWithCountEXT, vkCmdSetScissorWithCountEXT) \
+	EnumMacro(PFN_vkCmdSetStencilOpEXT, vkCmdSetStencilOpEXT) \
+	EnumMacro(PFN_vkCmdSetStencilTestEnableEXT, vkCmdSetStencilTestEnableEXT) \
+	EnumMacro(PFN_vkCmdSetVertexInputEXT, vkCmdSetVertexInputEXT) \
+	EnumMacro(PFN_vkCmdSetViewportWithCountEXT, vkCmdSetViewportWithCountEXT) \
+	EnumMacro(PFN_vkCmdSetDepthBiasEnableEXT, vkCmdSetDepthBiasEnableEXT) \
+	EnumMacro(PFN_vkCmdSetDepthBoundsTestEnableEXT, vkCmdSetDepthBoundsTestEnableEXT) \
+	EnumMacro(PFN_vkCmdSetDepthClampEnableEXT, vkCmdSetDepthClampEnableEXT) \
+	EnumMacro(PFN_vkCmdSetDepthCompareOpEXT, vkCmdSetDepthCompareOpEXT) \
+	EnumMacro(PFN_vkCmdSetDepthTestEnableEXT, vkCmdSetDepthTestEnableEXT) \
+	EnumMacro(PFN_vkCmdSetDepthWriteEnableEXT, vkCmdSetDepthWriteEnableEXT) \
+	EnumMacro(PFN_vkCmdSetRasterizerDiscardEnableEXT, vkCmdSetRasterizerDiscardEnableEXT)
 
 
 
