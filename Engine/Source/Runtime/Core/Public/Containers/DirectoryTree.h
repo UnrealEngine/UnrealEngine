@@ -475,6 +475,12 @@ ValueType& TDirectoryTree<ValueType>::FindOrAdd(FStringView Path, bool* bOutExis
 	{
 		++NumPaths;
 	}
+
+	if (bOutExisted)
+	{
+		*bOutExisted = bExisted;
+	}
+
 	return Result;
 }
 
