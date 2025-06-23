@@ -31,11 +31,14 @@ bool FChaosVDFRigidParticleControlFlags::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
-	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SolverIterationsDataSupportInChaosVisualDebugger)
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SolverIterationsDataSupportInChaosVisualDebugger
+		&& Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PerParticleIterationCountMovedToDynamicMisc)
 	{
-		Ar << PositionSolverIterationCount;
-		Ar << VelocitySolverIterationCount;
-		Ar << ProjectionSolverIterationCount;
+		// Three uint8 (PositionSolverIterations, VelocitySolverIterations, ProjectionSolverIterations) were moved to FChaosVDParticleDynamicMisc.
+		uint8 DummyInt;
+		Ar << DummyInt;
+		Ar << DummyInt;
+		Ar << DummyInt;
 	}
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::GyroscopicTorquesSupportInChaosVisualDebugger)
@@ -146,6 +149,13 @@ bool FChaosVDParticleDynamicMisc::Serialize(FArchive& Ar)
 	Ar << bDisabled;
 
 	MControlFlags.Serialize(Ar);
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::PerParticleIterationCountMovedToDynamicMisc)
+	{
+		Ar << PositionSolverIterationCount;
+		Ar << VelocitySolverIterationCount;
+		Ar << ProjectionSolverIterationCount;
+	}
 
 	return true;
 }

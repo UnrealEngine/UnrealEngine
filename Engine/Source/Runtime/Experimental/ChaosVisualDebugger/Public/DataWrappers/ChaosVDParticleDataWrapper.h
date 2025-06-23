@@ -87,10 +87,7 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 		  GravityGroupIndex(0),
 		  bMACDEnabled(false), 
 		  bPartialIslandSleepAllowed(true),
-		  bGyroscopicTorqueEnabled(false),
-		  PositionSolverIterationCount(8),
-		  VelocitySolverIterationCount(1),
-		  ProjectionSolverIterationCount(1)
+		  bGyroscopicTorqueEnabled(false)
 	{
 	}
 
@@ -122,6 +119,7 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 		Other.SetMACDEnabled(bMACDEnabled);
 		Other.SetPartialIslandSleepAllowed(bPartialIslandSleepAllowed);
 		Other.SetGyroscopicTorqueEnabled(bGyroscopicTorqueEnabled);
+		
 	}
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Control Flags")
@@ -140,12 +138,6 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 	bool bPartialIslandSleepAllowed;
 	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
 	bool bGyroscopicTorqueEnabled;
-	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
-	uint8 PositionSolverIterationCount;
-	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
-	uint8 VelocitySolverIterationCount;
-	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
-	uint8 ProjectionSolverIterationCount;
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDFRigidParticleControlFlags)
@@ -410,7 +402,7 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 	GENERATED_BODY()
 
 	FChaosVDParticleDynamicMisc(): MLinearEtherDrag(0), MAngularEtherDrag(0), MMaxLinearSpeedSq(0), MMaxAngularSpeedSq(0), MInitialOverlapDepenetrationVelocity(0), MSleepThresholdMultiplier(1),
-	                               MCollisionGroup(0), MObjectState(), MSleepType(), bDisabled(false)
+	                               MCollisionGroup(0), MObjectState(), MSleepType(), bDisabled(false), PositionSolverIterationCount(INDEX_NONE), VelocitySolverIterationCount(INDEX_NONE), ProjectionSolverIterationCount(INDEX_NONE)
 	{
 	}
 
@@ -435,6 +427,10 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 		bDisabled = Other.Disabled();
 
 		bHasValidData = true;
+
+		PositionSolverIterationCount = static_cast<int8>(Other.IterationSettings().GetNumPositionIterations());
+		VelocitySolverIterationCount = static_cast<int8>(Other.IterationSettings().GetNumVelocityIterations());
+		ProjectionSolverIterationCount = static_cast<int8>(Other.IterationSettings().GetNumProjectionIterations());
 	}
 	
 	template <typename OtherType, typename ControlFlagsType, typename SleepStateType>
@@ -456,6 +452,10 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 		Other.SetControlFlags(ControlFlags);
 		
 		Other.SetDisabled(bDisabled);
+
+		Other.SetPositionSolverIterations((uint32)PositionSolverIterationCount);
+		Other.SetVelocitySolverIterations((uint32)VelocitySolverIterationCount);
+		Other.SetProjectionSolverIterations((uint32)ProjectionSolverIterationCount);
 	}
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Dynamic Misc")
@@ -493,6 +493,15 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Dynamic Misc")
 	bool bDisabled;
+
+	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
+	int8 PositionSolverIterationCount;
+
+	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
+	int8 VelocitySolverIterationCount;
+
+	UPROPERTY(VisibleAnywhere, Category = "Particle Control Flags")
+	int8 ProjectionSolverIterationCount;
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleDynamicMisc)

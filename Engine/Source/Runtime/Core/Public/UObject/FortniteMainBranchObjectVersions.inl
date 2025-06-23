@@ -655,5 +655,7 @@ FORTNITE_MAIN_VERSION(LensComponentDefaultToDistortionSVE, 213)
 // Animation default blend option changed from Linear to HermiteCubic (aka SmoothStep, ease in / ease out)
 FORTNITE_MAIN_VERSION(ChangeDefaultAlphaBlendType, 214)
 
+// Moved Position/Velocity/Projection Iteration Counts from FChaosVDFRigidParticleControlFlags to FChaosVDParticleDynamicMisc
+FORTNITE_MAIN_VERSION(PerParticleIterationCountMovedToDynamicMisc, 215)
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
