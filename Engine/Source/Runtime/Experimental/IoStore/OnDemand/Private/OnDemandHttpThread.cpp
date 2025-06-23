@@ -99,6 +99,14 @@ static FAutoConsoleVariableRef CVar_GIasHttpRecvBufKiB(
 	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 
+int32 GIasHttpSendBufKiB = -1;
+static FAutoConsoleVariableRef CVar_GIasHttpSendBufKiB(
+	TEXT("ias.HttpSendBufKiB"),
+	GIasHttpSendBufKiB,
+	TEXT("Send buffer size"),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
+);
+
 int32 GIasHttpRetryCount = -1;
 static FAutoConsoleVariableRef CVar_IasHttpRetryCount(
 	TEXT("ias.HttpRetryCount"),
@@ -524,6 +532,7 @@ bool FOnDemandHttpThread::TryCreateHttpClient()
 		{
 			.MaxConnectionCount = GIasHttpConnectionCount,
 			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
+			.SendBufferSize = GIasHttpSendBufKiB >= 0 ? GIasHttpSendBufKiB << 10 : -1,
 			.MaxRetryCount = GIasHttpRetryCount,
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.Redirects = EHttpRedirects::Disabled,

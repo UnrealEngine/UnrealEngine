@@ -56,6 +56,7 @@ struct FMultiEndpointHttpClientConfig
 {
 	int32						MaxConnectionCount = 4;
 	int32						ReceiveBufferSize = -1;
+	int32						SendBufferSize = -1;
 	int32						MaxRetryCount = -1;	// Positive: The number of times to retry a failed request
 													// Zero: Failed requests will not be retried
 													// Negative: A failed request will retry once per provided host url

@@ -447,10 +447,17 @@ TUniquePtr<HTTP::FConnectionPool> FMultiEndpointHttpClient::CreateConnection(FAn
 {
 	HTTP::FConnectionPool::FParams Params;
 	ensure(Params.SetHostFromUrl(HostUrl) >= 0);
+	
 	if (Config.ReceiveBufferSize >= 0)
 	{
 		Params.RecvBufSize = Config.ReceiveBufferSize;
 	}
+
+	if (Config.SendBufferSize >= 0)
+	{
+		Params.SendBufSize = Config.SendBufferSize;
+	}
+
 	Params.ConnectionCount = uint16(Config.MaxConnectionCount);
 
 	return MakeUnique<HTTP::FConnectionPool>(Params);
