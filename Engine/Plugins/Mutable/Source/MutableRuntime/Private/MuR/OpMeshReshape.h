@@ -15,6 +15,7 @@
 #include "Spatial/MeshAABBTree3.h"
 #include "Distance/DistPoint3Triangle3.h"
 #include "LineTypes.h"
+
 #include "MuR/OpMeshSmoothing.h"
 #include "MuR/OpMeshComputeNormals.h"
 
@@ -49,19 +50,25 @@ namespace mu
 	// Methods to actually deform a point
 	inline void GetDeform( const FShapeMeshDescriptorApply& Shape, const FReshapeVertexBindingData& Binding, FVector3f& NewPosition, FVector3f& NewNormalPosition)
 	{
-		const UE::Geometry::FIndex3i& Triangle = Shape.Triangles[Binding.Triangle];
+		const UE::Geometry::FIndex3i& Triangle = Shape.Triangles[Binding.GetTriangleIndex()];
 	
 		FVector3f VA = Shape.Positions[Triangle.A] + Shape.Normals[Triangle.A]*Binding.D.X;
 		FVector3f VB = Shape.Positions[Triangle.B] + Shape.Normals[Triangle.B]*Binding.D.Y;
 		FVector3f VC = Shape.Positions[Triangle.C] + Shape.Normals[Triangle.C]*Binding.D.Z;
 
-		NewPosition = VA*Binding.S + VB*Binding.T + VC*(1.0f - Binding.S - Binding.T);
+		NewPosition = 
+				VA*Binding.PositionBaryCoords.X + 
+				VB*Binding.PositionBaryCoords.Y + 
+				VC*(1.0f - Binding.PositionBaryCoords.X - Binding.PositionBaryCoords.Y);
 	
-		FVector3f NVA = Shape.Positions[Triangle.A] + Shape.Normals[Triangle.A]*Binding.NormalD.X;
-		FVector3f NVB = Shape.Positions[Triangle.B] + Shape.Normals[Triangle.B]*Binding.NormalD.Y;
-		FVector3f NVC = Shape.Positions[Triangle.C] + Shape.Normals[Triangle.C]*Binding.NormalD.Z;
+		FVector3f NVA = Shape.Positions[Triangle.A] + Shape.Normals[Triangle.A]*Binding.Vertex.NormalD.X;
+		FVector3f NVB = Shape.Positions[Triangle.B] + Shape.Normals[Triangle.B]*Binding.Vertex.NormalD.Y;
+		FVector3f NVC = Shape.Positions[Triangle.C] + Shape.Normals[Triangle.C]*Binding.Vertex.NormalD.Z;
 
-		NewNormalPosition = (NVA*Binding.NS + NVB*Binding.NT + NVC*(1.0f - Binding.NS - Binding.NT));
+		NewNormalPosition = 
+				NVA*Binding.Vertex.NormalBaryCoords.X + 
+				NVB*Binding.Vertex.NormalBaryCoords.Y + 
+				NVC*(1.0f - Binding.Vertex.NormalBaryCoords.X - Binding.Vertex.NormalBaryCoords.Y);
 	}
 
 	inline void GetDeform( const FShapeMeshDescriptorApply& Shape, const FReshapePointBindingData& Binding, FVector3f& NewPosition)
@@ -74,7 +81,6 @@ namespace mu
 
 		NewPosition = VA*Binding.S + VB*Binding.T + VC*(1.0f - Binding.S - Binding.T);
 	}
-
 
     //---------------------------------------------------------------------------------------------
     //! Physics Bodies Reshape 
@@ -394,7 +400,10 @@ namespace mu
 #if DO_CHECK
 		// checking if the Base shape has more triangles than the target shape
 		const bool bTriangleOutOfScopeFound = Algo::AnyOf(BindingData, 
-			[NumShapeTriangles = Shape.Triangles.Num()](const FReshapeVertexBindingData& B) { return B.Triangle >= NumShapeTriangles; });
+		[NumShapeTriangles = (uint32)Shape.Triangles.Num()](const FReshapeVertexBindingData& B) 
+		{ 
+			return (B.GetTriangleIndex() >= NumShapeTriangles) && (B.IsValidBinding()); 
+		});
 
 		if (bTriangleOutOfScopeFound)
 		{
@@ -412,7 +421,7 @@ namespace mu
 		{
 			const FReshapeVertexBindingData& Binding = BindingData[VertexIndex];
 
-			const bool bModified = (Binding.Triangle >= 0) & (Binding.Triangle < ShapeTriangleCount);
+			const bool bModified = Binding.IsValidBinding() & (Binding.GetTriangleIndex() < (uint32)ShapeTriangleCount);
 			if (bModified)
 			{
 				FVector3f NewPosition;
@@ -420,25 +429,50 @@ namespace mu
 				
 				GetDeform(Shape, Binding, NewPosition, NewNormalPosition);
 
-				const FVector3f& OldPosition = Positions[VertexIndex];
-  
-				if ((OldPosition - Binding.AttachmentPoint).IsNearlyZero())
-				{
-					Positions[VertexIndex] += (NewPosition - OldPosition) * Binding.Weight;
+				FVector3f OldPosition = (PositionIter + VertexIndex).GetAsVec3f();
+ 
+                FVector3f Position;
+				FQuat4f ClusterQuat; // Only used for cluster binding.
+                if (!Binding.IsClusterBinding())
+                {
+					Position = OldPosition + (NewPosition - OldPosition) * Binding.Weight;
 				}
-				else
-				{
-					Positions[VertexIndex] += (NewPosition - Binding.AttachmentPoint) * Binding.Weight;
-				}
+                else
+                {
+					const UE::Geometry::FIndex3i& Triangle = Shape.Triangles[Binding.GetTriangleIndex()];
+	
+					const FVector3f& VA = Shape.Positions[Triangle.A];
+					const FVector3f& VB = Shape.Positions[Triangle.B];
+					const FVector3f& VC = Shape.Positions[Triangle.C];
+
+					FVector3f TriangleNormal = FPlane4f(VA, VB, VC).GetNormal();
+
+					ClusterQuat = FQuat4f::FindBetweenNormals(Binding.Cluster.AttachmentNormal, TriangleNormal);
+					ClusterQuat = FQuat4f::FastLerp(FQuat4f::Identity, ClusterQuat, Binding.Weight).GetNormalized();
+
+					Position = (ClusterQuat.RotateVector(OldPosition - Binding.Cluster.AttachmentPoint)) + Binding.Cluster.AttachmentPoint;
+					Position = Position + (NewPosition - Binding.Cluster.AttachmentPoint) * Binding.Weight;
+                }
+				
+				(PositionIter + VertexIndex).SetFromVec3f(Position);
 
 				if (bComputeNormal)
 				{
-					const FVector3f OldNormal = (NormalIter + VertexIndex).GetAsVec3f();
-					const FVector3f OldNormalPosition = OldPosition + OldNormal;
-					
-					FVector3f NormalDisplacement = (NewNormalPosition - OldNormalPosition) * Binding.Weight;
+					FVector3f Normal;
 
-					FVector3f Normal = ((OldNormalPosition + NormalDisplacement) - NewPosition).GetSafeNormal();
+					const FVector3f OldNormal = (NormalIter + VertexIndex).GetAsVec3f();
+
+					if (!Binding.IsClusterBinding())
+					{
+						const FVector3f OldNormalPosition = OldPosition + OldNormal;
+						FVector3f NormalDisplacement = (NewNormalPosition - OldNormalPosition) * Binding.Weight;
+						Normal = ((OldNormalPosition + NormalDisplacement) - NewPosition).GetSafeNormal();
+					}
+					else
+					{
+						Normal = ClusterQuat.RotateVector(OldNormal);	
+					}
+
 					FVector3f Tangent = TangentIter.ptr() ? (TangentIter + VertexIndex).GetAsVec3f() : FVector3f::XAxisVector;
 					FVector3f BiNormal = BiNormalIter.ptr() ? (BiNormalIter + VertexIndex).GetAsVec3f() : FVector3f::YAxisVector;
 				
@@ -873,7 +907,7 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ReshapeVertices);
 				// \TODO: More checks
-				check(BarycentricDataChannel == 0);
+				check(BarycentricDataChannel == 1);
 				check(VB.GetElementSize(BarycentricDataBuffer) == (int)sizeof(FReshapeVertexBindingData));
 
 				TArrayView<const FReshapeVertexBindingData> VerticesBindingData(
