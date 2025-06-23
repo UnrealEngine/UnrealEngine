@@ -5,6 +5,9 @@
 #include "CoreTypes.h"
 #include "Concepts/CharType.h"
 #include "Concepts/CompatibleCharType.h"
+#include "Concepts/CompatibleStringViewable.h"
+#include "Concepts/NotCVRefTo.h"
+#include "Concepts/StringViewable.h"
 #include "Containers/StringFwd.h" // IWYU pragma: export
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
@@ -52,14 +55,6 @@ namespace UE::Core::Private
 		return Count;
 	}
 } // UE::Core::Private
-
-template <typename CharPtrOrRangeType>
-	requires (!std::is_pointer_v<CharPtrOrRangeType> || TIsCharType_V<std::remove_pointer_t<CharPtrOrRangeType>>)
-[[nodiscard]] constexpr inline auto MakeStringView(const CharPtrOrRangeType& CharPtrOrRange UE_LIFETIMEBOUND) -> decltype(TStringView(CharPtrOrRange));
-
-template <UE::CCharType CharType>
-[[nodiscard]] constexpr inline auto MakeStringView(const CharType* CharPtr UE_LIFETIMEBOUND, int32 Size) -> decltype(TStringView(CharPtr, Size));
-
 
 /**
  * A string view is a non-owning view of a range of characters.
@@ -149,18 +144,9 @@ public:
 	}
 
 	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
-	template <
-		typename CharRangeType
-		UE_REQUIRES(
-			TAnd<
-				TIsContiguousContainer<CharRangeType>,
-				TIsCharType<TElementType_T<CharRangeType>>,
-				TIsCharEncodingCompatibleWith<TElementType_T<CharRangeType>, CharType>
-			>::Value &&
-			!std::is_array_v<std::remove_reference_t<CharRangeType>> &&
-			!std::is_same_v<CharRangeType, ViewType>
-		)
-	>
+	template <UE::CNotCVRefTo<CharType> CharRangeType>
+		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
+		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
 	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
 		: DataPtr((const CharType*)UE::Core::Private::StringViewGetData(InRange))
 		, Size(IntCastChecked<int32>(GetNum(InRange)))
@@ -310,17 +296,26 @@ public:
 	// Comparison
 
 	/**
+	 * Check whether this view is equivalent to another view.
+	 *
+	 * @param OtherView    A string view that is comparable with the character type of this view.
+	 * @param SearchCase   Whether the comparison should ignore case.
+	 * @return 0 is equal, negative if this view is less, positive if this view is greater.
+	 */
+	template <UE::CCharType OtherCharType>
+	[[nodiscard]] bool Equals(TStringView<OtherCharType> OtherView, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const
+	{
+		return Len() == OtherView.Len() && Compare(OtherView, SearchCase) == 0;
+	}
+
+	/**
 	 * Check whether this view is equivalent to a character range.
 	 *
 	 * @param Other        A character range that is comparable with the character type of this view.
 	 * @param SearchCase Whether the comparison should ignore case.
 	 */
-	template <typename OtherRangeType, decltype(MakeStringView(DeclVal<OtherRangeType>()))* = nullptr>
-	[[nodiscard]] inline bool Equals(OtherRangeType&& Other, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const
-	{
-		const auto OtherView = MakeStringView(Forward<OtherRangeType>(Other));
-		return Len() == OtherView.Len() && Compare(OtherView, SearchCase) == 0;
-	}
+	template <UE::CStringViewable OtherRangeType>
+	[[nodiscard]] bool Equals(const OtherRangeType& Other, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const;
 
 	/**
 	 * Check whether this view is equivalent to a string view.
@@ -341,11 +336,8 @@ public:
 	 * @param SearchCase Whether the comparison should ignore case.
 	 * @return 0 is equal, negative if this view is less, positive if this view is greater.
 	 */
-	template <typename OtherRangeType, decltype(MakeStringView(DeclVal<OtherRangeType>()))* = nullptr>
-	[[nodiscard]] inline int32 Compare(OtherRangeType&& Other, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const
-	{
-		return Compare(MakeStringView(Forward<OtherRangeType>(Other)), SearchCase);
-	}
+	template <UE::CStringViewable OtherRangeType>
+	[[nodiscard]] int32 Compare(const OtherRangeType& Other, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const;
 
 	/**
 	 * Compare this view with a string view.
@@ -789,4 +781,18 @@ template <UE::CCharType CharType>
 [[nodiscard]] inline bool TStringView<CharType>::PrivateLess(TStringView Lhs, TStringView Rhs)
 {
 	return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) < 0;
+}
+
+template <UE::CCharType CharType>
+template <UE::CStringViewable OtherRangeType>
+[[nodiscard]] inline bool TStringView<CharType>::Equals(const OtherRangeType& Other, ESearchCase::Type SearchCase) const
+{
+	return Equals(MakeStringView(Other), SearchCase);
+}
+
+template <UE::CCharType CharType>
+template <UE::CStringViewable OtherRangeType>
+[[nodiscard]] inline int32 TStringView<CharType>::Compare(const OtherRangeType& Other, ESearchCase::Type SearchCase) const
+{
+	return Compare(MakeStringView(Other), SearchCase);
 }

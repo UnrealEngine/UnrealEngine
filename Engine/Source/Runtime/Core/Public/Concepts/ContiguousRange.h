@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "Concepts/Integral.h"
-#include "Concepts/Pointer.h"
-#include "Templates/UnrealTemplate.h"
+#include "Traits/IsContiguousContainer.h"
+#include <type_traits>
 
 namespace UE
 {
@@ -13,9 +12,6 @@ namespace UE
 	 */
 	template <typename T>
 	concept CContiguousRange =
-		requires (const T& Range)
-		{
-			{ GetData(Range) } -> CPointer;
-			{ GetNum(Range) } -> CIntegral;
-		};
+		!std::is_reference_v<T> && // TIsContiguousContainer wrongly identifies references to containers as containers
+		TIsContiguousContainer_V<T>;
 }
