@@ -166,7 +166,8 @@
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
 				"Win64"
-			]
+			],
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		},
 		{
 			"Name": "ParametricSurfaceExtension",
