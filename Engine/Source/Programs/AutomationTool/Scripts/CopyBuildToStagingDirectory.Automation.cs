@@ -4504,6 +4504,10 @@ namespace AutomationScripts
 
 					InternalUtils.SafeCreateDirectory(Path.GetDirectoryName(ReleaseVersionPath));
 					InternalUtils.SafeCopyFile(OutputLocation.FullName, ReleaseVersionPath);
+					if (InternalUtils.SafeFileExists(Path.ChangeExtension(OutputLocation.FullName, ".sig")))
+					{
+						InternalUtils.SafeCopyFile(Path.ChangeExtension(OutputLocation.FullName, ".sig"), Path.ChangeExtension(ReleaseVersionPath, ".sig"));
+					}
 					if (bShouldCreateIoStoreContainerFiles)
 					{
 						InternalUtils.SafeCopyFile(Path.ChangeExtension(OutputLocation.FullName, ".utoc"), Path.ChangeExtension(ReleaseVersionPath, ".utoc"));
@@ -4644,6 +4648,7 @@ namespace AutomationScripts
 						{
 							HashSet<string> IncludedExtensions = new HashSet<string>();
 							IncludedExtensions.Add(OutputFilenameExtension);
+							IncludedExtensions.Add(".sig");
 							if (bShouldCreateIoStoreContainerFiles)
 							{
 								IncludedExtensions.Add(".ucas");
