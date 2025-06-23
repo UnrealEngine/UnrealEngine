@@ -55,7 +55,10 @@ namespace MegaLights
 	bool UseFarField(const FSceneViewFamily& ViewFamily);
 
 	bool UseVolume();
+
 	bool UseTranslucencyVolume();
+	bool IsTranslucencyVolumeSpatialFilterEnabled();
+	bool IsTranslucencyVolumeTemporalFilterEnabled();
 
 	uint32 GetSampleMargin();
 

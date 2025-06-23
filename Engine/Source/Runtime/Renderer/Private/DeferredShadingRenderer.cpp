@@ -3668,6 +3668,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			AddSparseVolumeTextureViewerRenderPass(GraphBuilder, *this, SceneTextures);
 		}
 
+		RenderTranslucencyVolumeVisualization(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures);
+
 		// Resolve the scene color for post processing.
 		AddResolveSceneColorPass(GraphBuilder, Views, SceneTextures.Color);
 

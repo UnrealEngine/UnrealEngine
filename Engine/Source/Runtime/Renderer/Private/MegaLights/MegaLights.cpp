@@ -427,6 +427,20 @@ static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeLightFunction
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeSpatial(
+	TEXT("r.MegaLights.TranslucencyVolume.Spatial"),
+	1,
+	TEXT("Whether to run a spatial filter when updating the translucency volume."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeTemporal(
+	TEXT("r.MegaLights.TranslucencyVolume.Temporal"),
+	1,
+	TEXT("Whether to use temporal accumulation when updating the translucency volume."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeGuideByHistory(
 	TEXT("r.MegaLights.TranslucencyVolume.GuideByHistory"),
 	1,
@@ -566,6 +580,16 @@ namespace MegaLights
 	bool UseTranslucencyVolume()
 	{
 		return CVarMegaLightsTranslucencyVolume.GetValueOnRenderThread() != 0;
+	}
+
+	bool IsTranslucencyVolumeSpatialFilterEnabled()
+	{
+		return CVarMegaLightsTranslucencyVolumeSpatial.GetValueOnRenderThread() != 0;
+	}
+
+	bool IsTranslucencyVolumeTemporalFilterEnabled()
+	{
+		return CVarMegaLightsTranslucencyVolumeTemporal.GetValueOnRenderThread() != 0;
 	}
 
 	bool IsUsingLightFunctions(const FSceneViewFamily& ViewFamily)
