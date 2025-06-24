@@ -2,7 +2,7 @@
 
 #include "SwarmInterface.h"
 
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 
 // To avoid compile problems with C++/CLI in VS11
 #pragma warning(disable:4538)
@@ -31,7 +31,7 @@ EXTERN_C IMAGE_DOS_HEADER __ImageBase;
 
 #include "Windows/HideWindowsPlatformTypes.h"
 
-#endif // PLATFORM_WINDOWS
+#endif // PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 
 
 namespace NSwarm
@@ -527,7 +527,7 @@ int32 FSwarmInterfaceImpl::Log( TVerbosityLevel Verbosity, TLogColour TextColour
 
 bool FSwarmInterfaceImpl::InitSwarmInterfaceManaged(const TCHAR* SwarmInterfaceDLLPath)
 {
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 	ICLRMetaHost *MetaHost = NULL;
 	ICLRRuntimeHost* RuntimeHost = NULL;
 
@@ -580,7 +580,7 @@ bool FSwarmInterfaceImpl::InitSwarmInterfaceManaged(const TCHAR* SwarmInterfaceD
 		ensureMsgf(false, TEXT("Error creating Swarm instance bridge."));
 		return false;
 	}
-#endif // PLATFORM_WINDOWS
+#endif // PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 
 	return true;
 }

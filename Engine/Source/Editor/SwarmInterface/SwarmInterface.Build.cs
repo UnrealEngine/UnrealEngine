@@ -14,14 +14,16 @@ public class SwarmInterface : ModuleRules
 			}
 		);
 
+		bool bHasSwarm = false;
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PrivateIncludePathModuleNames.Add("MessagingCommon");
 			// the modules below are only needed for the UMB usability check
 			PublicDependencyModuleNames.Add("Sockets");
 			PublicDependencyModuleNames.Add("Networking");
+			bHasSwarm = true;
 		}
-		else if (Target.Platform == UnrealTargetPlatform.Win64)
+		else if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 		{
 			string NetFxSdkDir = Target.WindowsPlatform.NetFxSdkDir;
 			if (NetFxSdkDir == null)
@@ -35,15 +37,19 @@ public class SwarmInterface : ModuleRules
 
 			PrivateIncludePaths.Add(Path.Combine(NetFxSdkDir, "include", "um"));
 			PublicSystemLibraryPaths.Add(Path.Combine(NetFxSdkDir, "lib", "um", ArchFolder));
+			bHasSwarm = true;
 		}
 
-		// Copy the AgentInterface DLL to the same output directory as the editor DLL.
-		RuntimeDependencies.Add("$(BinaryOutputDir)/AgentInterface.dll", "$(EngineDir)/Binaries/DotNET/AgentInterface.dll", StagedFileType.NonUFS);
-
-		// Also copy the PDB, if it exists
-		if(File.Exists(Path.Combine(EngineDirectory, "Binaries", "DotNET", "AgentInterface.pdb")))
+		if (bHasSwarm)
 		{
-			RuntimeDependencies.Add("$(BinaryOutputDir)/AgentInterface.pdb", "$(EngineDir)/Binaries/DotNET/AgentInterface.pdb", StagedFileType.DebugNonUFS);
+			// Copy the AgentInterface DLL to the same output directory as the editor DLL.
+			RuntimeDependencies.Add("$(BinaryOutputDir)/AgentInterface.dll", "$(EngineDir)/Binaries/DotNET/AgentInterface.dll", StagedFileType.NonUFS);
+
+			// Also copy the PDB, if it exists
+			if(File.Exists(Path.Combine(EngineDirectory, "Binaries", "DotNET", "AgentInterface.pdb")))
+			{
+				RuntimeDependencies.Add("$(BinaryOutputDir)/AgentInterface.pdb", "$(EngineDir)/Binaries/DotNET/AgentInterface.pdb", StagedFileType.DebugNonUFS);
+			}
 		}
 	}
 }

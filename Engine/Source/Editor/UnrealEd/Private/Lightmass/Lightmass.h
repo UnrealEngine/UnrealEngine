@@ -15,12 +15,12 @@
 #include "Lightmass/LightmassImportanceVolume.h"
 #include "Components/LightmassPortalComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 #include "Windows/AllowWindowsPlatformTypes.h"
 #endif
 	#include "SwarmInterface.h"
 	#include "Lightmass/LightmassRender.h"
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
