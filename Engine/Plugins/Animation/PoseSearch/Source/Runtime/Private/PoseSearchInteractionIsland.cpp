@@ -997,17 +997,16 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 
 	FMemMark Mark(FMemStack::Get());
 
-	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
-	TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 	TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
+	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
 
 	// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded enviroment without locks
 	PoseSearchResults.SetNum(SearchContexts.Num());
 
 	for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
 	{
-		FInteractionSearchContext& SearchContext = SearchContexts[SearchIndex];
-		const UPoseSearchDatabase* Database = SearchContext.Database.Get();
+		FInteractionSearchContext& InteractionSearchContext = SearchContexts[SearchIndex];
+		const UPoseSearchDatabase* Database = InteractionSearchContext.Database.Get();
 		if (!Database)
 		{
 			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid context database"));
@@ -1020,38 +1019,34 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 			return false;
 		}
 
-		const int32 NumRoles = SearchContext.Num();
-		
-		AnimContexts.Reset();
-		PoseHistories.Reset();
+		const int32 NumRoles = InteractionSearchContext.Num();
+		Contexts.SetNum(NumRoles);
 
+		FSearchContext SearchContext(0.f, nullptr, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
 		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 		{
-			const UObject* SearchContextAnimContext = SearchContext.GetAnimContext(RoleIndex);
+			const UObject* SearchContextAnimContext = InteractionSearchContext.GetAnimContext(RoleIndex);
 			if (!SearchContextAnimContext)
 			{
 				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null anim context"));
 				return false;
 			}
 
-			AnimContexts.Add(SearchContextAnimContext);
+			Contexts[RoleIndex].AddObjectParam(const_cast<UObject*>(SearchContextAnimContext));
 
-			const UE::PoseSearch::IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(RoleIndex);
+			const UE::PoseSearch::IPoseHistory* PoseHistory = InteractionSearchContext.GetPoseHistory(RoleIndex);
 			if (!PoseHistory)
 			{
 				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null PoseHistory"));
 				return false;
 			}
-
-			PoseHistories.Add(PoseHistory);
+			
+			SearchContext.AddRole(InteractionSearchContext.GetRoles()[RoleIndex], &Contexts[RoleIndex], PoseHistory);
 		}
 
 		const UObject* AssetsToSearch[] = { Database };
-		FPoseSearchFutureProperties PoseSearchFutureProperties;
-
 		// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-		PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.GetRoles(), PoseHistories,
-			AssetsToSearch, SearchContext.GetContinuingProperties(), PoseSearchFutureProperties, FPoseSearchEvent());
+		PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, InteractionSearchContext.GetContinuingProperties());
 	}
 		
 	InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);

@@ -27,6 +27,7 @@ struct FDatabasePoseIdx
 	// database associated to this search result. Poses are derived data stored in Database->GetSearchIndex()
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
 
+	FDatabasePoseIdx() = default;
 	bool IsValid() const { return PoseIdx != INDEX_NONE && Database != nullptr; }
 	bool operator==(const FDatabasePoseIdx& Other) const { return PoseIdx == Other.PoseIdx && Database == Other.Database; }
 
@@ -59,6 +60,8 @@ struct FSearchResult : FDatabasePoseIdx
 	FPoseSearchCost BruteForcePoseCost;
 	int32 BestPosePos = 0;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
+
+	FSearchResult() = default;
 
 	// Experimental, this feature might be removed without warning, not for production use
 	// Attempts to set the internal state to match the provided asset time including updating the internal DbPoseIdx. 

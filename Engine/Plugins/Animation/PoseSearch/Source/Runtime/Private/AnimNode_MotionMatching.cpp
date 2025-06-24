@@ -47,7 +47,7 @@ static float GVarAnimNodeMotionMatchingDrawInfoHeight = 50.f;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfoHeight(TEXT("a.AnimNode.MotionMatching.DebugDrawInfoHeight"), GVarAnimNodeMotionMatchingDrawInfoHeight, TEXT("Vertical offset for DebugDrawInfo"));
 
 static int32 GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch = 0;
-static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch(TEXT("a.AnimNode.MotionMatching.CompareUpdateMotionMatchingStateAgainstMotionMatch"), GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch, TEXT("Compare UpdateMotionMatchingState Against MotionMatch. 0:disabled 1:warn 2:debug restore MM state"));
+static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch(TEXT("a.AnimNode.MotionMatching.CompareUpdateMotionMatchingStateAgainstMotionMatch"), GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch, TEXT("Compare UpdateMotionMatchingState Against MotionMatch. 0:disabled 1:enabled 2:compare 3:debug restore MM state"));
 
 static int32 GVarAnimNodeMotionMatchingPlayRateEnabled = UE::Private::EPlayRateState::Enabled;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingPlayRateEnabled(
@@ -167,7 +167,9 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	// and expose FSearchContext to be able to perform multiple searches with the same cached queries (to speed up MM interactions)
 	FMotionMatchingState MotionMatchingStateBackup;
 	FMotionMatchingState MotionMatchingStateCopy;
-	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch)
+
+	// Compare UpdateMotionMatchingState Against MotionMatch. 0:disabled 1:enabled 2:compare 3:debug restore MM state
+	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch >= 1)
 	{
 		MotionMatchingStateBackup = MotionMatchingState;
 		MotionMatchingStateCopy = MotionMatchingState;
@@ -223,33 +225,42 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		MotionMatchingStateCopy.WantedPlayRate = WantedPlayRate;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+	
+	// Compare UpdateMotionMatchingState Against MotionMatch. 0:disabled 1:enabled 2:compare 3:debug restore MM state
+	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch == 1)
+	{
+		MotionMatchingState = MotionMatchingStateCopy;
+	}
+	else
 #endif // ENABLE_ANIM_DEBUG
-
-	FChooserEvaluationContext EvaluationContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
-	UPoseSearchLibrary::UpdateMotionMatchingState(
-		&EvaluationContext,
-		PoseHistory,
-		DatabasesToSearch,
-		DeltaTime,
-		PoseJumpThresholdTime,
-		PoseReselectHistory,
-		bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
-		PoseSearchPlayRate,
-		MotionMatchingState,
-		NextUpdateInterruptMode,
-		bShouldUseCachedChannelData
+	{
+		FChooserEvaluationContext EvaluationContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
+		UPoseSearchLibrary::UpdateMotionMatchingState(
+			&EvaluationContext,
+			PoseHistory,
+			DatabasesToSearch,
+			DeltaTime,
+			PoseJumpThresholdTime,
+			PoseReselectHistory,
+			bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
+			PoseSearchPlayRate,
+			MotionMatchingState,
+			NextUpdateInterruptMode,
+			bShouldUseCachedChannelData
 #if ENABLE_ANIM_DEBUG
-		, GVarAnimNodeMotionMatchingDrawQuery
-		, GVarAnimNodeMotionMatchingDrawCurResult
+			, GVarAnimNodeMotionMatchingDrawQuery
+			, GVarAnimNodeMotionMatchingDrawCurResult
 #else // ENABLE_ANIM_DEBUG
-		, false
-		, false
+			, false
+			, false
 #endif // ENABLE_ANIM_DEBUG
-		, EventToSearch
-	);
+			, EventToSearch
+		);
+	}
 
 #if ENABLE_ANIM_DEBUG
-	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch)
+	// Compare UpdateMotionMatchingState Against MotionMatch. 0:disabled 1:enabled 2:compare 3:debug restore MM state
+	if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch >= 2)
 	{
 		bool bUpdateMotionMatchingDiffersFromMotionMatch = false;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -284,7 +295,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch > 1 && bUpdateMotionMatchingDiffersFromMotionMatch)
+		if (GVarAnimNodeMotionMatchingCompareUpdateMotionMatchingStateAgainstMotionMatch == 3 && bUpdateMotionMatchingDiffersFromMotionMatch)
 		{
 			MotionMatchingStateCopy = MotionMatchingStateBackup;
 			MotionMatchingState = MotionMatchingStateBackup;
