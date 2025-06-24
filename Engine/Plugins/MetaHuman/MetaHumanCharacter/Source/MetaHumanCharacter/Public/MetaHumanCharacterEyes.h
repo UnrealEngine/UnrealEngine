@@ -79,6 +79,30 @@ struct FMetaHumanCharacterEyeIrisProperties
 
 	UPROPERTY(EditAnywhere, Category = "Iris", meta = (HideAlphaChannel))
 	FLinearColor GlobalTint = FLinearColor::White;
+
+	bool operator==(const FMetaHumanCharacterEyeIrisProperties& InOther) const
+	{
+		return IrisPattern == InOther.IrisPattern &&
+			IrisRotation == InOther.IrisRotation &&
+			PrimaryColorU == InOther.PrimaryColorU &&
+			PrimaryColorV == InOther.PrimaryColorV &&
+			SecondaryColorU == InOther.SecondaryColorU &&
+			SecondaryColorV == InOther.SecondaryColorV &&
+			ColorBlend == InOther.ColorBlend &&
+			ColorBlendSoftness == InOther.ColorBlendSoftness &&
+			BlendMethod == InOther.BlendMethod &&
+			ShadowDetails == InOther.ShadowDetails &&
+			LimbalRingColor == InOther.LimbalRingColor &&
+			LimbalRingSize == InOther.LimbalRingSize &&
+			LimbalRingSoftness == InOther.LimbalRingSoftness &&
+			GlobalSaturation == InOther.GlobalSaturation &&
+			GlobalTint == InOther.GlobalTint;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyeIrisProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 USTRUCT()
@@ -91,6 +115,17 @@ struct FMetaHumanCharacterEyePupilProperties
 
 	UPROPERTY(EditAnywhere, Category = "Pupil")
 	float Feather = 0.8f;
+
+	bool operator==(const FMetaHumanCharacterEyePupilProperties& InOther) const
+	{
+		return Dilation == InOther.Dilation &&
+			Feather == InOther.Feather;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyePupilProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 USTRUCT()
@@ -121,6 +156,23 @@ struct FMetaHumanCharacterEyeScleraProperties
 
 	UPROPERTY(EditAnywhere, Category = "Sclera")
 	float VascularityCoverage = 0.2f;
+
+	bool operator==(const FMetaHumanCharacterEyeScleraProperties& InOther) const
+	{
+		return Rotation == InOther.Rotation &&
+			bUseCustomTint == InOther.bUseCustomTint &&
+			(bUseCustomTint? Tint == InOther.Tint : true) &&
+			TransmissionSpread == InOther.TransmissionSpread &&
+			TransmissionColor == InOther.TransmissionColor &&
+			VascularityIntensity == InOther.VascularityIntensity &&
+			VascularityCoverage == InOther.VascularityCoverage;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyeScleraProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
+
 };
 
 USTRUCT()
@@ -136,6 +188,18 @@ struct FMetaHumanCharacterEyeCorneaProperties
 
 	UPROPERTY(EditAnywhere, Category = "Cornea", meta = (HideAlphaChannel))
 	FLinearColor LimbusColor = FLinearColor::White;
+
+	bool operator==(const FMetaHumanCharacterEyeCorneaProperties& InOther) const
+	{
+		return Size == InOther.Size &&
+			LimbusSoftness == InOther.LimbusSoftness &&
+			LimbusColor == InOther.LimbusColor;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyeCorneaProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 USTRUCT()
@@ -154,6 +218,19 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyeProperties
 
 	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeScleraProperties Sclera;
+
+	bool operator==(const FMetaHumanCharacterEyeProperties& InOther) const
+	{
+		return Iris == InOther.Iris &&
+			Pupil == InOther.Pupil &&
+			Cornea == InOther.Cornea &&
+			Sclera == InOther.Sclera;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyeProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 USTRUCT()
@@ -166,6 +243,17 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
 
 	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeProperties EyeRight;
+
+	bool operator==(const FMetaHumanCharacterEyesSettings& InOther) const
+	{
+		return EyeLeft == InOther.EyeLeft &&
+			EyeRight == InOther.EyeRight;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyesSettings& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 UENUM()

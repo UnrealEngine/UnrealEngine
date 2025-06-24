@@ -25,6 +25,20 @@ struct FMetaHumanCharacterFoundationMakeupProperties
 
 	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
 	float Concealer = 0.57f;
+
+	bool operator==(const FMetaHumanCharacterFoundationMakeupProperties& InOther) const
+	{
+		return bApplyFoundation == InOther.bApplyFoundation &&
+			Color == InOther.Color &&
+			Intensity == InOther.Intensity &&
+			Roughness == InOther.Roughness &&
+			Concealer == InOther.Concealer;
+	}
+
+	bool operator!=(const FMetaHumanCharacterFoundationMakeupProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 UENUM()
@@ -66,6 +80,21 @@ struct FMetaHumanCharacterEyeMakeupProperties
 
 	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	float Metalness = 0.0f;
+
+	bool operator==(const FMetaHumanCharacterEyeMakeupProperties& InOther) const
+	{
+		return Type == InOther.Type &&
+			PrimaryColor == InOther.PrimaryColor &&
+			SecondaryColor == InOther.SecondaryColor &&
+			Roughness == InOther.Roughness &&
+			Opacity == InOther.Opacity && 
+			Metalness == InOther.Metalness;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyeMakeupProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 UENUM()
@@ -97,6 +126,19 @@ struct FMetaHumanCharacterBlushMakeupProperties
 
 	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
 	float Roughness = 0.6f;
+
+	bool operator==(const FMetaHumanCharacterBlushMakeupProperties& InOther) const
+	{
+		return Type == InOther.Type &&
+			Color == InOther.Color &&
+			Intensity == InOther.Intensity &&
+			Roughness == InOther.Roughness;
+	}
+
+	bool operator!=(const FMetaHumanCharacterBlushMakeupProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 UENUM()
@@ -130,6 +172,20 @@ struct FMetaHumanCharacterLipsMakeupProperties
 
 	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
 	float Metalness = 1.0f;
+
+	bool operator==(const FMetaHumanCharacterLipsMakeupProperties& InOther) const
+	{
+		return Type == InOther.Type &&
+			Color == InOther.Color &&
+			Roughness == InOther.Roughness &&
+			Opacity == InOther.Opacity &&
+			Metalness == InOther.Metalness;
+	}
+
+	bool operator!=(const FMetaHumanCharacterLipsMakeupProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };
 
 USTRUCT()
@@ -150,4 +206,17 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Lips", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterLipsMakeupProperties Lips;
+
+	bool operator==(const FMetaHumanCharacterMakeupSettings& InOther) const
+	{
+		return Foundation == InOther.Foundation &&
+			Eyes == InOther.Eyes &&
+			Blush == InOther.Blush &&
+			Lips == InOther.Lips ;
+	}
+
+	bool operator!=(const FMetaHumanCharacterMakeupSettings& InOther) const
+	{
+		return !(*this == InOther);
+	}
 };

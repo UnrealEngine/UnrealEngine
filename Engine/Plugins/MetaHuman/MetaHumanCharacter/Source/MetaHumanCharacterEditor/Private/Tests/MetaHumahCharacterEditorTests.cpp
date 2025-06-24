@@ -62,6 +62,202 @@ struct FScopedTestWorld
 	UWorld* World = nullptr;
 };
 
+namespace SynthethicDataGenerator 
+{
+	FMetaHumanCharacterEyelashesProperties GenerateEyelashesPropertiesData()
+	{
+		FMetaHumanCharacterEyelashesProperties GeneratedEyelashesProperties;
+
+		GeneratedEyelashesProperties.Type = static_cast<EMetaHumanCharacterEyelashesType>(FMath::RandRange(0, static_cast<uint8>(EMetaHumanCharacterEyelashesType::Count) - 1));
+		GeneratedEyelashesProperties.DyeColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		GeneratedEyelashesProperties.Melanin = FMath::FRandRange(0.f,1.f);
+		GeneratedEyelashesProperties.Redness = FMath::FRandRange(0.f, 1.f);
+		GeneratedEyelashesProperties.Roughness = FMath::FRandRange(0.f, 1.f);
+		GeneratedEyelashesProperties.SaltAndPepper = FMath::FRandRange(0.f, 1.f);
+		GeneratedEyelashesProperties.Lightness = FMath::FRandRange(0.f, 1.f);
+		
+		GeneratedEyelashesProperties.bEnableGrooms = FMath::RandBool();
+
+		return GeneratedEyelashesProperties;
+
+	}
+
+	FMetaHumanCharacterTeethProperties GenerateTeethPropertiesData()
+	{
+		FMetaHumanCharacterTeethProperties GeneratedTeethProperties;
+
+		GeneratedTeethProperties.ToothLength = FMath::FRandRange(-1.f, 1.f);
+		GeneratedTeethProperties.ToothSpacing = FMath::FRandRange(-1.f, 1.f);
+		GeneratedTeethProperties.UpperShift = FMath::FRandRange(-1.f, 1.f);
+		GeneratedTeethProperties.LowerShift = FMath::FRandRange(-1.f, 1.f);
+		GeneratedTeethProperties.Overbite = FMath::FRandRange(-1.f, 1.f);
+		GeneratedTeethProperties.Overjet = FMath::FRandRange(-1.f, 1.f);
+		GeneratedTeethProperties.WornDown = FMath::FRandRange(0.f, 1.f);
+		GeneratedTeethProperties.Polycanine = FMath::FRandRange(0.f, 1.f);
+		GeneratedTeethProperties.RecedingGums = FMath::FRandRange(0.f, 1.f);
+		GeneratedTeethProperties.Narrowness = FMath::FRandRange(0.f, 1.f);
+		GeneratedTeethProperties.Variation = FMath::FRandRange(0.f, 1.f);
+		GeneratedTeethProperties.JawOpen = FMath::FRandRange(0.f, 1.f);
+
+		GeneratedTeethProperties.TeethColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		GeneratedTeethProperties.GumColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		GeneratedTeethProperties.PlaqueColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		GeneratedTeethProperties.PlaqueAmount = FMath::FRandRange(0.f, 1.f);
+
+		GeneratedTeethProperties.EnableShowTeethExpression = FMath::RandBool();
+
+		return GeneratedTeethProperties;
+	}
+
+	FMetaHumanCharacterMakeupSettings GenerateMakeupPropertiesData() 
+	{
+		FMetaHumanCharacterMakeupSettings MakeupProperties;
+
+		// Foundation
+		MakeupProperties.Foundation.bApplyFoundation = FMath::RandBool();
+		MakeupProperties.Foundation.Color = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		MakeupProperties.Foundation.Intensity = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Foundation.Roughness = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Foundation.Concealer = FMath::FRandRange(0.f, 1.f);
+
+		//Eye
+		MakeupProperties.Eyes.Type = static_cast<EMetaHumanCharacterEyeMakeupType>(FMath::RandRange(0, static_cast<uint8>(EMetaHumanCharacterEyeMakeupType::Count) - 1));
+		MakeupProperties.Eyes.PrimaryColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		MakeupProperties.Eyes.SecondaryColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		MakeupProperties.Eyes.Roughness = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Eyes.Opacity = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Eyes.Metalness = FMath::FRandRange(0.f, 1.f);
+
+		//Blush
+		MakeupProperties.Blush.Type = static_cast<EMetaHumanCharacterBlushMakeupType>(FMath::RandRange(0, static_cast<uint8>(EMetaHumanCharacterBlushMakeupType::Count) - 1));
+		MakeupProperties.Blush.Color = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+		MakeupProperties.Blush.Intensity = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Blush.Roughness = FMath::FRandRange(0.f, 1.f);
+
+		//Lips
+		MakeupProperties.Lips.Type = static_cast<EMetaHumanCharacterLipsMakeupType>(FMath::RandRange(0, static_cast<uint8>(EMetaHumanCharacterLipsMakeupType::Count) - 1));
+		MakeupProperties.Lips.Color = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		MakeupProperties.Lips.Roughness = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Lips.Opacity = FMath::FRandRange(0.f, 1.f);
+		MakeupProperties.Lips.Metalness = FMath::FRandRange(0.f, 1.f);
+
+		return MakeupProperties;
+	}
+
+	FMetaHumanCharacterEyeProperties GenerateEyesSettings()
+	{
+		FMetaHumanCharacterEyeProperties EyeProperties;
+
+		//Iris
+		EyeProperties.Iris.IrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(FMath::RandRange(0, static_cast<uint8>(EMetaHumanCharacterEyesIrisPattern::Count) - 1));
+		EyeProperties.Iris.IrisRotation = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.PrimaryColorU = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.PrimaryColorV = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.SecondaryColorU = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.SecondaryColorV = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.ColorBlend = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.BlendMethod = static_cast<EMetaHumanCharacterEyesBlendMethod>(FMath::RandRange(0.f,1.f));
+		EyeProperties.Iris.ShadowDetails = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.LimbalRingSize = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.LimbalRingSoftness = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Iris.LimbalRingColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+		EyeProperties.Iris.GlobalSaturation = FMath::FRandRange(0.f, 10.f);
+		EyeProperties.Iris.GlobalTint = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		//Pupils
+		EyeProperties.Pupil.Dilation = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Pupil.Feather = FMath::FRandRange(0.f, 1.f);
+
+		//Cornea
+		EyeProperties.Cornea.Size = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Cornea.LimbusSoftness = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Cornea.LimbusColor = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+
+		//Sclera
+		EyeProperties.Sclera.Rotation = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Sclera.bUseCustomTint = FMath::RandBool();
+		EyeProperties.Sclera.Tint = FLinearColor(
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand(),
+			FMath::FRand()
+		);
+		EyeProperties.Sclera.TransmissionSpread = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Sclera.VascularityIntensity = FMath::FRandRange(0.f, 1.f);
+		EyeProperties.Sclera.VascularityCoverage = FMath::FRandRange(0.f, 1.f);
+		
+		return EyeProperties;
+	}
+}
+
 static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* FaceMaterial, const UMetaHumanCharacter* Character, EFaceTextureType TextureType)
 {
 	check(FaceMaterial);
@@ -199,9 +395,10 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorPropertiesTest, "MetaHuman.Creator.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorSkinPropertiesTest, "MetaHuman.Creator.Properties.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FMetaHumanCharacterEditorPropertiesTest::RunTest(const FString& InParams)
+
+bool FMetaHumanCharacterEditorSkinPropertiesTest::RunTest(const FString& InParams)
 {
 	// Makes sure FMetaHumanCharacterAccentRegions has the correct property names
 	// Properties names should match the values in the EMetaHumanCharacterAccentRegion
@@ -238,6 +435,253 @@ bool FMetaHumanCharacterEditorPropertiesTest::RunTest(const FString& InParams)
 		UTEST_NOT_NULL(PropertyTestName, FrecklesParamProperty);
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorMakeupPropertiesTest, "MetaHuman.Creator.Properties.Makeup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterEditorMakeupPropertiesTest::RunTest(const FString& InParams)
+{
+	// Foundation
+	const FStructProperty* FoundationPropety = FindFProperty<FStructProperty>(FMetaHumanCharacterMakeupSettings::StaticStruct(), "Foundation");
+	UTEST_NOT_NULL("FMetaHumanCharacterMakeupSettings has Foundation property", FoundationPropety);
+	UTEST_SAME_PTR("Foundation makeup property is of type FMetaHumanCharacterAccentRegionProperties", FoundationPropety->Struct.Get(), FMetaHumanCharacterFoundationMakeupProperties::StaticStruct());
+
+	bool bHasMetaData = FoundationPropety->HasMetaData("ShowOnlyInnerProperties");
+	UTEST_TRUE("Foundation property has ShowOnlyInnerProperties metadata", bHasMetaData);
+
+	//Eyes
+	const FStructProperty* EyesPropety = FindFProperty<FStructProperty>(FMetaHumanCharacterMakeupSettings::StaticStruct(), "Eyes");
+	UTEST_NOT_NULL("FMetaHumanCharacterMakeupSettings has Eyes property", EyesPropety);
+	UTEST_SAME_PTR("Eyes makeup property is of type FMetaHumanCharacterEyeMakeupProperties", EyesPropety->Struct.Get(), FMetaHumanCharacterEyeMakeupProperties::StaticStruct());
+
+	bHasMetaData = EyesPropety->HasMetaData("ShowOnlyInnerProperties");
+	UTEST_TRUE("Eyes property has ShowOnlyInnerProperties metadata", bHasMetaData);
+
+	for (EMetaHumanCharacterEyeMakeupType EyeType : TEnumRange<EMetaHumanCharacterEyeMakeupType>())
+	{
+		if (EyeType == EMetaHumanCharacterEyeMakeupType::None)
+		{
+			continue;
+		}
+
+		const FString EyeMaskTypeName = StaticEnum<EMetaHumanCharacterEyeMakeupType>()->GetAuthoredNameStringByValue(static_cast<int64>(EyeType));
+		const FString EyeMaskTexturePath = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/EyeMakeup/T_EyeMakeup_{0}.T_EyeMakeup_{0}'"), { EyeMaskTypeName });
+
+		UObject* EyeTextureAsset = StaticLoadObject(UObject::StaticClass(), nullptr, *EyeMaskTexturePath);
+		const FString EyeTextureExistanceTestName = FString::Format(TEXT("Texture for Eye Type '{0}' loaded succesfully."), { EyeMaskTypeName });
+		
+		UTEST_NOT_NULL(EyeTextureExistanceTestName, EyeTextureAsset);
+
+		if (EyeTextureAsset)
+		{
+			bool bIsTexture = EyeTextureAsset->IsA(UTexture2D::StaticClass());
+			const FString EyeTextureValidAssetTypeTestName = FString::Format(TEXT("Eye Type '{0}' asset is a texture."), { EyeMaskTypeName });
+			UTEST_TRUE(EyeTextureValidAssetTypeTestName, bIsTexture);
+		}
+	}
+
+	//Blush
+	const FStructProperty* BlushPropety = FindFProperty<FStructProperty>(FMetaHumanCharacterMakeupSettings::StaticStruct(), "Blush");
+	UTEST_NOT_NULL("FMetaHumanCharacterMakeupSettings has Blush property", BlushPropety);
+	UTEST_SAME_PTR("Blush makeup property is of type FMetaHumanCharacterBlushMakeupProperties", BlushPropety->Struct.Get(), FMetaHumanCharacterBlushMakeupProperties::StaticStruct());
+
+	bHasMetaData = BlushPropety->HasMetaData("ShowOnlyInnerProperties");
+	UTEST_TRUE("Blush property has ShowOnlyInnerProperties metadata", bHasMetaData);
+
+	for (EMetaHumanCharacterBlushMakeupType BlushType : TEnumRange<EMetaHumanCharacterBlushMakeupType>())
+	{
+		if(BlushType == EMetaHumanCharacterBlushMakeupType::None)
+		{
+			continue;	
+		}
+
+		const FString BlushMaskTypeName = StaticEnum<EMetaHumanCharacterBlushMakeupType>()->GetAuthoredNameStringByValue(static_cast<int64>(BlushType));
+		const FString BlushMaskTexureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/BlushMakeup/T_BlushMakeup_{0}.T_BlushMakeup_{0}'"), { BlushMaskTypeName });
+
+		UObject* BlushTextureAsset = StaticLoadObject(UObject::StaticClass(), nullptr, *BlushMaskTexureName);
+		const FString BlushTextureExistanceTestName = FString::Format(TEXT("Texture for Blush Type '{0}' loaded succesfully."), { BlushMaskTypeName });
+
+		UTEST_NOT_NULL(BlushTextureExistanceTestName, BlushTextureAsset);
+
+		if (BlushTextureAsset)
+		{
+			bool bIsTexture = BlushTextureAsset->IsA(UTexture2D::StaticClass());
+			const FString BlushTextureValidAssetTypeTestName = FString::Format(TEXT("Blush Type '{0}' asset is a texture."), { BlushMaskTypeName });
+			UTEST_TRUE(BlushTextureValidAssetTypeTestName, bIsTexture);
+		}
+	}
+
+	//Lips
+	const FStructProperty* LipsPropety = FindFProperty<FStructProperty>(FMetaHumanCharacterMakeupSettings::StaticStruct(), "Lips");
+	UTEST_NOT_NULL("FMetaHumanCharacterMakeupSettings has Lips property", LipsPropety);
+	UTEST_SAME_PTR("Lips makeup property is of type FMetaHumanCharacterLipsMakeupProperties", LipsPropety->Struct.Get(), FMetaHumanCharacterLipsMakeupProperties::StaticStruct());
+
+	bHasMetaData = LipsPropety->HasMetaData("ShowOnlyInnerProperties");
+	UTEST_TRUE("Lips property has ShowOnlyInnerProperties metadata", bHasMetaData);
+
+	for (EMetaHumanCharacterLipsMakeupType LipsType : TEnumRange<EMetaHumanCharacterLipsMakeupType>())
+	{
+		if(LipsType == EMetaHumanCharacterLipsMakeupType::None)
+		{
+			continue;
+		}
+
+		const FString LipsMaskTypeName = StaticEnum<EMetaHumanCharacterLipsMakeupType>()->GetAuthoredNameStringByValue(static_cast<int64>(LipsType));
+		const FString LipsMaskTextureName = FString::Format(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/ArtistDelights/LipsMakeup/T_LipsMakeup_{0}.T_LipsMakeup_{0}'"), { LipsMaskTypeName });
+
+		UObject* LipsTextureAsset = StaticLoadObject(UObject::StaticClass(), nullptr, *LipsMaskTextureName);
+		const FString LipsTextureExistanceTestName = FString::Format(TEXT("Texture for Lips Type '{0}' loaded succesfully."), { LipsMaskTypeName });
+
+		UTEST_NOT_NULL(LipsTextureExistanceTestName, LipsTextureAsset);
+
+		if (LipsTextureAsset)
+		{
+			bool bIsTexture = LipsTextureAsset->IsA(UTexture2D::StaticClass());
+			const FString LipsTextureValidAssetTypeTestName = FString::Format(TEXT("Lips Type '{0}' asset is a texture."), { LipsMaskTypeName });
+			UTEST_TRUE(LipsTextureValidAssetTypeTestName, bIsTexture);
+		}
+	}
+
+	// Committing MakeupProperties to Character Test
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	UTEST_FALSE_EXPR(Character->IsCharacterValid());
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
+
+	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	ON_SCOPE_EXIT
+	{
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+	};
+
+	FMetaHumanCharacterMakeupSettings SettingsToApply = SynthethicDataGenerator::GenerateMakeupPropertiesData();
+	
+	MetaHumanCharacterSubsystem->CommitMakeupSettings(Character, SettingsToApply);
+
+	UTEST_TRUE("Makeup Properties are changed when commiting new values to Character", SettingsToApply == Character->MakeupSettings);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorViewportPropertiesTest, "MetaHuman.Creator.Properties.Viewport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterEditorViewportPropertiesTest::RunTest(const FString& InParams)
+{
+	// Levels
+	const FEnumProperty* EnvironmentProperty = FindFProperty<FEnumProperty>(FMetaHumanCharacterViewportSettings::StaticStruct(), "CharacterEnvironment");
+	UTEST_NOT_NULL("FMetaHumanCharacterViewportSettings has Environment property", EnvironmentProperty);
+	UTEST_SAME_PTR("Environment property is of type EMetaHumanCharacterEnvironment", EnvironmentProperty->GetEnum(), StaticEnum<EMetaHumanCharacterEnvironment>());
+
+	for (EMetaHumanCharacterEnvironment Environment : TEnumRange<EMetaHumanCharacterEnvironment>())
+	{
+		const FString EnvironmentTypeName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<int64>(Environment));
+		const FString EnvironmentLevelName = FString::Format(TEXT("/Script/Engine.Level'/" UE_PLUGIN_NAME "/LightingEnvironments/{0}.{0}'"), { EnvironmentTypeName });
+
+		UObject* EnvironmentLevelAsset = StaticLoadObject(UObject::StaticClass(), nullptr, *EnvironmentLevelName);
+		const FString EnvironmentExistanceTestName = FString::Format(TEXT("Environment '{0}' loaded succesfully."), { EnvironmentTypeName });
+
+		UTEST_NOT_NULL(EnvironmentExistanceTestName, EnvironmentLevelAsset);
+
+		if (EnvironmentLevelAsset)
+		{
+			bool bIsLevel = EnvironmentLevelAsset->IsA(UWorld::StaticClass());
+			const FString EnvironmentValidAssetTypeTestName = FString::Format(TEXT("Environment '{0}' asset is a world."), { EnvironmentTypeName });
+			UTEST_TRUE(EnvironmentValidAssetTypeTestName, bIsLevel);
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorEyesPropertiesTest, "MetaHuman.Creator.Properties.Eyes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterEditorEyesPropertiesTest::RunTest(const FString& InParams)
+{
+	// Apply/Commit Eye settings i CommitSkinSettings for eyes sclera
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	UTEST_FALSE_EXPR(Character->IsCharacterValid());
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
+
+	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	ON_SCOPE_EXIT
+	{
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+	};
+
+	FMetaHumanCharacterEyesSettings EyeSettings;
+	EyeSettings.EyeLeft = SynthethicDataGenerator::GenerateEyesSettings();
+	EyeSettings.EyeRight = SynthethicDataGenerator::GenerateEyesSettings();
+
+	MetaHumanCharacterSubsystem->CommitEyesSettings(Character, EyeSettings);
+
+	UTEST_TRUE("Eyes are changed when commiting new values to Character", EyeSettings == Character->EyesSettings);
+
+	// Sclera Test
+	FMetaHumanCharacterEyesSettings DefaultEyesSettings; 
+	FMetaHumanCharacterSkinSettings SkinSettingsWithSkinUChanged;
+
+	MetaHumanCharacterSubsystem->CommitEyesSettings(Character, DefaultEyesSettings);
+
+	UTEST_TRUE("Eyes are changed when commiting default values to Character", DefaultEyesSettings == Character->EyesSettings);
+
+	float SkinUValue = 0.5f;
+	while(SkinUValue == 0.5f)
+	{
+		SkinUValue = FMath::RandRange(0.f, 1.f);
+	}
+
+	SkinSettingsWithSkinUChanged.Skin.U = SkinUValue;
+	Character->EyesSettings.EyeLeft.Sclera.bUseCustomTint = true;
+	Character->EyesSettings.EyeRight.Sclera.bUseCustomTint = true;
+
+	MetaHumanCharacterSubsystem->CommitSkinSettings(Character, SkinSettingsWithSkinUChanged);
+
+	UTEST_TRUE("Eyes sclera settings gets changed after applying different skin tone", Character->EyesSettings != DefaultEyesSettings);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTeethEyelashesPropertiesTest, "MetaHuman.Creator.Properties.Teeth&Eyelashes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterEditorTeethEyelashesPropertiesTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	UTEST_FALSE_EXPR(Character->IsCharacterValid());
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
+
+	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	ON_SCOPE_EXIT
+	{
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+	};
+
+	FMetaHumanCharacterHeadModelSettings SettingsToApply;
+	// Do multiple iterations?
+	do
+	{
+		SettingsToApply.Eyelashes = SynthethicDataGenerator::GenerateEyelashesPropertiesData();
+		SettingsToApply.Teeth = SynthethicDataGenerator::GenerateTeethPropertiesData();
+	} while(SettingsToApply.Eyelashes == Character->HeadModelSettings.Eyelashes || SettingsToApply.Teeth == Character->HeadModelSettings.Teeth);
+
+	MetaHumanCharacterSubsystem->CommitHeadModelSettings(Character, SettingsToApply);
+
+	UTEST_TRUE("Eyelashes and teeth are changed when commiting new values to Character", SettingsToApply.Eyelashes == Character->HeadModelSettings.Eyelashes && SettingsToApply.Teeth == Character->HeadModelSettings.Teeth);
+	
 	return true;
 }
 
