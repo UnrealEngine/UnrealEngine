@@ -2329,23 +2329,9 @@ class FInterpreter
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
 
-		// NOTE: (yiliang.siew) We handle both the case where the native operand may be wrapped or not.
-		// It would be wrapped if we tried to load a field during construction. (i.e. in a `block` of a constructor.)
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
-		{
-			ObjectOperand = Wrapper->WrappedObject();
-			V_DIE_UNLESS(ObjectOperand.IsUObject() || ObjectOperand.IsCellOfType<VNativeStruct>());
-			if (VValue Placeholder = Wrapper->LoadFieldPlaceholder(Context, FieldName))
-			{
-				DEF(Op.Dest, Placeholder);
-				return {FOpResult::Return};
-			}
-		}
-
-		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object) // Handles both `VValueObject`s and `VNativeStruct`s.
+		if (ObjectOperand.IsCell())
 		{
 			VCell& Cell = ObjectOperand.AsCell();
-
 			if constexpr (
 				std::is_same_v<OpType, FOpLoadFieldICOffset>
 				|| std::is_same_v<OpType, FOpLoadFieldICConstant>
@@ -2377,48 +2363,64 @@ class FInterpreter
 				}
 			}
 
-			FCacheCase CacheCase;
-			FOpResult FieldResult = Object->LoadField(Context, FieldName, &CacheCase);
-			if (!FieldResult.IsReturn())
+			// NOTE: (yiliang.siew) We handle both the case where the native operand may be wrapped or not.
+			// It would be wrapped if we tried to load a field during construction. (i.e. in a `block` of a constructor.)
+			if (VNativeConstructorWrapper* Wrapper = Cell.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
 			{
-				V_DIE_UNLESS(FieldResult.IsError());
-				return {FOpResult::Error};
-			}
-
-			if constexpr (std::is_same_v<OpType, FOpLoadField>)
-			{
-				if (CacheCase)
+				ObjectOperand = Wrapper->WrappedObject();
+				V_DIE_UNLESS(ObjectOperand.IsUObject() || ObjectOperand.IsCellOfType<VNativeStruct>());
+				if (VValue Placeholder = Wrapper->LoadFieldPlaceholder(Context, FieldName))
 				{
-					Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
-					EOpcode NewOpcode;
-					switch (CacheCase.Kind)
-					{
-						case FCacheCase::EKind::Offset:
-							Op.ICPayload = CacheCase.U.Offset;
-							NewOpcode = EOpcode::LoadFieldICOffset;
-							break;
-						case FCacheCase::EKind::ConstantValue:
-							Op.ICPayload = CacheCase.U.Value.Encode();
-							NewOpcode = EOpcode::LoadFieldICConstant;
-							break;
-						case FCacheCase::EKind::ConstantFunction:
-							Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
-							NewOpcode = EOpcode::LoadFieldICFunction;
-							break;
-						case FCacheCase::EKind::ConstantNativeFunction:
-							Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
-							NewOpcode = EOpcode::LoadFieldICNativeFunction;
-							break;
-						default:
-							VERSE_UNREACHABLE();
-					}
-					StoreStoreFence();
-					Op.Opcode = NewOpcode;
+					DEF(Op.Dest, Placeholder);
+					return {FOpResult::Return};
 				}
 			}
 
-			DEF(Op.Dest, FieldResult.Value);
-			return {FOpResult::Return};
+			if (VObject* Object = Cell.DynamicCast<VObject>(); Object) // Handles both `VValueObject`s and `VNativeStruct`s.
+			{
+				FCacheCase CacheCase;
+				FOpResult FieldResult = Object->LoadField(Context, FieldName, &CacheCase);
+				if (!FieldResult.IsReturn())
+				{
+					V_DIE_UNLESS(FieldResult.IsError());
+					return {FOpResult::Error};
+				}
+
+				if constexpr (std::is_same_v<OpType, FOpLoadField>)
+				{
+					if (CacheCase)
+					{
+						Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
+						EOpcode NewOpcode;
+						switch (CacheCase.Kind)
+						{
+							case FCacheCase::EKind::Offset:
+								Op.ICPayload = CacheCase.U.Offset;
+								NewOpcode = EOpcode::LoadFieldICOffset;
+								break;
+							case FCacheCase::EKind::ConstantValue:
+								Op.ICPayload = CacheCase.U.Value.Encode();
+								NewOpcode = EOpcode::LoadFieldICConstant;
+								break;
+							case FCacheCase::EKind::ConstantFunction:
+								Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
+								NewOpcode = EOpcode::LoadFieldICFunction;
+								break;
+							case FCacheCase::EKind::ConstantNativeFunction:
+								Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
+								NewOpcode = EOpcode::LoadFieldICNativeFunction;
+								break;
+							default:
+								VERSE_UNREACHABLE();
+						}
+						StoreStoreFence();
+						Op.Opcode = NewOpcode;
+					}
+				}
+
+				DEF(Op.Dest, FieldResult.Value);
+				return {FOpResult::Return};
+			}
 		}
 
 		if (UObject* UEObject = ObjectOperand.ExtractUObject())
