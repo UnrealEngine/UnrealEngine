@@ -948,7 +948,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 
 		for (const TWeakPtr<const FValidatorBase>& Task : ValidationService->GetTasks())
 		{
-			if (!Task.Pin()->Definition->bIsDisabled)
+			if (Task.Pin()->Definition->bIsDisabled)
 			{
 				JsonWriter->WriteObjectStart();
 				JsonWriter->WriteValue(TEXT("TaskId"), Task.Pin()->GetValidatorNameId().ToString());
