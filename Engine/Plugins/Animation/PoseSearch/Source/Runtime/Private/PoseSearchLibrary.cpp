@@ -92,7 +92,7 @@ namespace UE::PoseSearch
 				return *FoundSearchResult;
 			}
 
-			static const FSearchResult DefaultSearchResult;
+			static FSearchResult DefaultSearchResult;
 			return DefaultSearchResult;
 		}
 	};
