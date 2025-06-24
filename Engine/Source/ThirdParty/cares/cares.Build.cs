@@ -27,7 +27,8 @@ public class cares : ModuleRules
 		}
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), "Release", "cares.lib"));
+			string ConfigName = Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release";
+			PublicAdditionalLibraries.Add(Path.Combine(VersionPath, "lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), ConfigName, "cares.lib"));
 		}
 
 		PublicDefinitions.Add("WITH_CARES");

@@ -8,7 +8,18 @@ using UnrealBuildTool;
 [SupportedPlatforms("Win64", "Mac", "Linux", "LinuxArm64")]
 public class gRPC : ModuleRules
 {
-	protected readonly string Version = "1.72.0";
+	protected string Version
+	{
+		get
+		{
+			// TODO(jamal.fanaian): build update for mac
+			if (Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				return "1.72.0";
+			}
+			return "1.72.1";
+		}
+	}
 
 	protected string LibraryPath
 	{
@@ -24,7 +35,8 @@ public class gRPC : ModuleRules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				return Path.Combine("lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), "Release");
+				string ConfigName = Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release";
+				return Path.Combine("lib", "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), ConfigName);
 			}
 			else
 			{
