@@ -355,6 +355,16 @@ void UModelingToolsEditorMode::Enter()
 			StaticCastSharedRef<FModelingToolsEditorModeToolkit>(Toolkit.ToSharedRef()));
 	}
 
+	// Ensure the ModeManager has initialized a focused viewport client otherwise the tool manager will not Tick.
+	FEditorModeTools& ModeManager = GLevelEditorModeTools();
+	if (ModeManager.GetFocusedViewportClient() == nullptr && GEditor)
+	{
+		if (FViewport* ActiveViewport = GEditor->GetActiveViewport())
+		{
+			ModeManager.ReceivedFocus(static_cast<FEditorViewportClient*>(ActiveViewport->GetClient()), ActiveViewport);
+		}
+	}
+
 	// set up SelectionManager and register known factory types
 	SelectionManager = NewObject<UGeometrySelectionManager>(GetToolManager());
 	SelectionManager->Initialize(GetInteractiveToolsContext(), GetToolManager()->GetContextTransactionsAPI());

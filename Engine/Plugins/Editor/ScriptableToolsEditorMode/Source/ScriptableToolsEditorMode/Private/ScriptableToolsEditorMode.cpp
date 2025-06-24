@@ -181,6 +181,16 @@ void UScriptableToolsEditorMode::Enter()
 	// enable realtime viewport override
 	ConfigureRealTimeViewportsOverride(true);
 
+	// Ensure the ModeManager has initialized a focused viewport client otherwise the tool manager will not Tick.
+	FEditorModeTools& ModeManager = GLevelEditorModeTools();
+	if (ModeManager.GetFocusedViewportClient() == nullptr && GEditor)
+	{
+		if (FViewport* ActiveViewport = GEditor->GetActiveViewport())
+		{
+			ModeManager.ReceivedFocus(static_cast<FEditorViewportClient*>(ActiveViewport->GetClient()), ActiveViewport);
+		}
+	}
+
 	ScriptableTools = NewObject<UScriptableToolSet>(this);
 
 	UScriptableToolsModeCustomizationSettings* ModeSettings = GetMutableDefault<UScriptableToolsModeCustomizationSettings>();
