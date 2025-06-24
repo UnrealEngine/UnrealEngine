@@ -2336,7 +2336,7 @@ void FPropertyValueImpl::DuplicateChild( TSharedPtr<FPropertyNode> ChildNodeToDu
 		}
 		
 		FScriptArrayHelper ArrayHelper(ArrayProperty, Addr);
-		FPropertyNode::DuplicateArrayEntry(NodeProperty, ArrayHelper, Index);
+		FPropertyNode::DuplicateArrayEntry(Obj, NodeProperty, ArrayHelper, Index);
 		
 		FPropertyChangedEvent ChangeEvent(ParentNode->GetProperty(), EPropertyChangeType::Duplicate, MakeArrayView(TopLevelObjects));
 		ChangeEvent.SetArrayIndexPerObject(ArrayIndicesPerObject);

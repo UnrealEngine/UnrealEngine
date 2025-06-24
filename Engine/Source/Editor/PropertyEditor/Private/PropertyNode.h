@@ -744,7 +744,7 @@ public:
 	/**
 	 * Helper function to centralize logic for duplcating an array entry and ensuring that instanced object references are correctly handled
 	 */
-	static void DuplicateArrayEntry(FProperty* NodeProperty, FScriptArrayHelper& ArrayHelper, int32 Index);
+	static void DuplicateArrayEntry(UObject* ModifiedObject, FProperty* NodeProperty, FScriptArrayHelper& ArrayHelper, int32 Index);
 
 	/**
 	 * Gather the list of all instances that will be affected by a container property change
