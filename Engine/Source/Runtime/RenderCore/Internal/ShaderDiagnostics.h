@@ -8,7 +8,7 @@
 
 struct FShaderDiagnosticInfo
 {
-	TArray<FShaderCommonCompileJob*> ErrorJobs;
+	TArray<FShaderCompileJob*> ErrorJobs;
 	TArray<FString> UniqueErrors;
 	TArray<FString> UniqueWarnings;
 	TArray<EShaderPlatform> ErrorPlatforms;
