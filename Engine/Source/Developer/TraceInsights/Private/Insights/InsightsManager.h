@@ -199,7 +199,7 @@ public:
 
 	/**
 	 * Creates a new analysis session instance and loads the latest available trace that is live.
-	 * Replaces the current analysis session.  On failure, if InRetryTime is > 0, will retry connecting every frame for RetryTime seconds 
+	 * Replaces the current analysis session. On failure, if InRetryTime is > 0, will retry connecting every frame for RetryTime seconds
 	 * @param InRetryTime - On failure, how many seconds to retry connecting during FInsightsManager::Tick
 	 */
 	void LoadLastLiveSession(float InRetryTime = 1.0f);
@@ -231,7 +231,7 @@ public:
 	/**
 	 * Creates a new analysis session instance and opens a listening port to await connections.
 	 * @param InStreamName User facing name of stream
-	 * @return Port number to connect to 
+	 * @return Port number to connect to
 	 * @return Port used for listening to incoming connections. 0 if failed to open port.
 	 */
 	uint16 ListenForDirectTrace(const TCHAR* InStreamName = nullptr);
@@ -242,7 +242,6 @@ public:
 	 * @param InStreamName User facing name of stream
 	 */
 	void StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName = nullptr);
-
 
 	bool OnDragOver(const FDragDropEvent& DragDropEvent);
 	bool OnDrop(const FDragDropEvent& DragDropEvent);
@@ -378,7 +377,7 @@ private:
 
 	bool bIsAnalysisComplete = false;
 	bool bSessionAnalysisCompletedAutoQuit = false;
-	
+
 	bool bIsSymbolResolvingComplete = false;
 	bool bWaitForSymbolResolver = false;
 

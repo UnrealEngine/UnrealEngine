@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Delegates/DelegateCombinations.h"
+
+// TraceInsights
 #include "Insights/IUnrealInsightsModule.h"
 
 namespace Insights
