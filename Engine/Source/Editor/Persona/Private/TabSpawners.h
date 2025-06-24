@@ -363,6 +363,8 @@ struct FAdvancedPreviewSceneTabSummoner : public FWorkflowTabFactory
 {
 public:
  	FAdvancedPreviewSceneTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);
+	FAdvancedPreviewSceneTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const FPersonaAdvancedPreviewSceneTabSettings& InDetailCustomizationSettings);
+	
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override;
 
@@ -375,6 +377,7 @@ private:
 
 private:
 	TWeakPtr<class IPersonaPreviewScene> PreviewScene;
+	FPersonaAdvancedPreviewSceneTabSettings DetailCustomizationSettings;
 };
 
 /////////////////////////////////////////////////////

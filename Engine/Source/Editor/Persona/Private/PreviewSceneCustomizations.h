@@ -10,6 +10,7 @@
 #include "IEditableSkeleton.h"
 #include "IPersonaToolkit.h"
 #include "AnimationEditorPreviewScene.h"
+#include "PersonaModule.h"
 
 #ifndef CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR  // TODO: Decide whether to keep the detail view cloth selector after nvcloth has been removed
 	#define CHAOS_SIMULATION_DETAIL_VIEW_FACTORY_SELECTOR 1
@@ -42,6 +43,7 @@ class FPreviewSceneDescriptionCustomization : public IDetailCustomization
 {
 public:
 	FPreviewSceneDescriptionCustomization(const FString& InSkeletonName, const TSharedRef<class IPersonaToolkit>& InPersonaToolkit);
+	FPreviewSceneDescriptionCustomization(const FString& InSkeletonName, const TSharedRef<class IPersonaToolkit>& InPersonaToolkit, const FPersonaAdvancedPreviewSceneTabSettings& InDetailCustomizationSettings);
 
 	~FPreviewSceneDescriptionCustomization();
 
@@ -130,6 +132,8 @@ private:
 	IDetailLayoutBuilder* MyDetailLayout;
 
 	TWeakObjectPtr<UDataAsset>	DataAssetToDisplay;
+
+	FPersonaAdvancedPreviewSceneTabSettings DetailCustomizationSettings;
 
 	/**
 	* Called to get the visibility of the replace button

@@ -13,7 +13,7 @@
 namespace UE::MLDeformer
 {
 	FName FMLDeformerApplicationMode::ModeName("MLDeformerAssetEditMode");
-
+	
 	FMLDeformerApplicationMode::FMLDeformerApplicationMode(
 		TSharedRef<FWorkflowCentricApplication> InHostingApp,
 		TSharedRef<IPersonaPreviewScene> InPreviewScene)
@@ -32,10 +32,18 @@ namespace UE::MLDeformer
 		ViewportArgs.ContextName = TEXT("MLDeformerEditor.Viewport");
 		ViewportArgs.OnViewportCreated = FOnViewportCreated::CreateSP(MLDeformerEditor, &FMLDeformerEditorToolkit::HandleViewportCreated);
 
+		// Hide certain property categories inside the advanced preview scene settings tab.
+		FPersonaAdvancedPreviewSceneTabSettings AdvancedPreviewSceneTabSettings;
+		AdvancedPreviewSceneTabSettings.bHideAdditionalMeshesCategory = true;
+		AdvancedPreviewSceneTabSettings.bHideAnimationCategory = true;
+		AdvancedPreviewSceneTabSettings.bHideMeshCategory = true;
+		AdvancedPreviewSceneTabSettings.bHidePhysicsCategory = true;
+		AdvancedPreviewSceneTabSettings.bHideAnimationBlueprintCategory = true;
+
 		// Register Persona tabs.
 		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 		TabFactories.RegisterFactory(PersonaModule.CreatePersonaViewportTabFactory(InHostingApp, ViewportArgs));
-		TabFactories.RegisterFactory(PersonaModule.CreateAdvancedPreviewSceneTabFactory(InHostingApp, InPreviewScene));
+		TabFactories.RegisterFactory(PersonaModule.CreateAdvancedPreviewSceneTabFactory(InHostingApp, InPreviewScene, AdvancedPreviewSceneTabSettings));
 		TabFactories.RegisterFactory(PersonaModule.CreatePersonaToolboxTabFactory(MLDeformerEditor));
 		TabFactories.RegisterFactory(PersonaModule.CreateDetailsTabFactory(InHostingApp, FOnDetailsCreated::CreateSP(&MLDeformerEditor.Get(), &FMLDeformerEditorToolkit::HandleDetailsCreated)));
 

@@ -62,6 +62,12 @@ FPreviewSceneDescriptionCustomization::FPreviewSceneDescriptionCustomization(con
 	}
 }
 
+FPreviewSceneDescriptionCustomization::FPreviewSceneDescriptionCustomization(const FString& InSkeletonName, const TSharedRef<class IPersonaToolkit>& InPersonaToolkit, const FPersonaAdvancedPreviewSceneTabSettings& InDetailCustomizationSettings)
+	: FPreviewSceneDescriptionCustomization(InSkeletonName, InPersonaToolkit)
+{
+	DetailCustomizationSettings = InDetailCustomizationSettings;
+}
+
 FPreviewSceneDescriptionCustomization::~FPreviewSceneDescriptionCustomization()
 {
 	if (FactoryToUse)
@@ -498,6 +504,31 @@ void FPreviewSceneDescriptionCustomization::CustomizeDetails(IDetailLayoutBuilde
 				PropertyRow->ShouldAutoExpand(true);
 			}
 		}
+	}
+
+	if (DetailCustomizationSettings.bHideMeshCategory)
+	{
+		DetailBuilder.HideCategory("Mesh");
+	}
+
+	if (DetailCustomizationSettings.bHideAdditionalMeshesCategory)
+	{
+		DetailBuilder.HideCategory("Additional Meshes");
+	}
+
+	if (DetailCustomizationSettings.bHideAnimationCategory)
+	{
+		DetailBuilder.HideCategory("Animation");
+	}
+
+	if (DetailCustomizationSettings.bHidePhysicsCategory)
+	{
+		DetailBuilder.HideCategory("Physics");
+	}
+
+	if (DetailCustomizationSettings.bHideAnimationBlueprintCategory)
+	{
+		DetailBuilder.HideCategory("Animation Blueprint");
 	}
 }
 

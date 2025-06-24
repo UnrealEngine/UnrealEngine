@@ -315,6 +315,19 @@ struct FPersonaViewportArgs
 };
 
 /**
+ * Some settings for the detail customization inside the advanced preview scene settings tab.
+ * This allows you to hide specific categories.
+ */
+struct FPersonaAdvancedPreviewSceneTabSettings
+{
+	bool bHideAnimationCategory = false;
+	bool bHideAnimationBlueprintCategory = false;
+	bool bHideMeshCategory = false;
+	bool bHidePhysicsCategory = false;
+	bool bHideAdditionalMeshesCategory = false;
+};
+
+/**
  * Persona module manages the lifetime of all instances of Persona editors.
  */
 class FPersonaModule : public IModuleInterface,
@@ -377,6 +390,7 @@ public:
 
 	/** Create a tab factory used to configure preview scene settings */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAdvancedPreviewSceneTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene) const;
+	virtual TSharedRef<FWorkflowTabFactory> CreateAdvancedPreviewSceneTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, const FPersonaAdvancedPreviewSceneTabSettings& DetailCustomizationSettings) const;
 
 	/** Create a tab factory for the animation asset browser */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAnimationAssetBrowserTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaToolkit>& InPersonaToolkit, FOnOpenNewAsset InOnOpenNewAsset, FOnAnimationSequenceBrowserCreated InOnAnimationSequenceBrowserCreated, bool bInShowHistory) const;
