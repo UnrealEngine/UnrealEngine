@@ -2308,9 +2308,12 @@ namespace uba
 				logger.SetColor(m_recvColor).Info(L"  Recv: %lsit/s", BytesToText(m_stats.recvBytesPerSecond*8).str);
 				logger.SetColor(m_sendColor).Info(L"  Send: %lsit/s", BytesToText(m_stats.sendBytesPerSecond*8).str);
 			}
+			logger.SetColor(m_textColor);
+
 			if (m_stats.ping)
 				logger.Info(L"  Ping: %ls", TimeToText(m_stats.ping, false, m_traceView.frequency).str);
-
+			if (m_stats.connectionCount)
+				logger.Info(L"  Conn: %u", u32(m_stats.connectionCount));
 
 			for (auto& pair : m_stats.drives)
 				logger.SetColor(m_driveColor).Info(L"  %c: %u%% R:%s/s W:%s/s", pair.first, pair.second.busyPercent, BytesToText(pair.second.readPerSecond).str, BytesToText(pair.second.writePerSecond).str);
@@ -3107,6 +3110,7 @@ namespace uba
 								outResult.stats.memAvail = session.memAvail[i];
 								outResult.stats.cpuLoad = session.cpuLoad[i];
 								outResult.stats.memTotal = session.memTotal;
+								outResult.stats.connectionCount = session.connectionCount[i];
 								outResult.statsSelected = true;
 
 								for (auto& pair : session.drives)

@@ -203,7 +203,6 @@ namespace uba
 		void EnsureDirectoryTableMemory(u64 neededSize);
 		void GetSystemInfo(StringBufferBase& out);
 		bool GetMemoryInfo(u64& outAvailable, u64& outTotal);
-		void WriteSummary(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
 		float UpdateCpuLoad();
 
 		bool HasVfs(RootsHandle handle) const;

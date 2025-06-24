@@ -193,6 +193,7 @@ namespace uba
 				return {};
 			}
 		}
+		SetLastError(0);
 		return { shmFd, lockFd, uid };
 #endif
 	}

@@ -274,8 +274,7 @@ namespace uba
 
 		if (m_trace.IsWriting())
 		{
-			StackBinaryWriter<SendMaxSize> writer;
-			WriteSummary(writer, [&](Logger& logger)
+			m_trace.WriteSessionSummary([&](Logger& logger)
 				{
 					PrintSummary(logger);
 					m_storage.PrintSummary(logger);
@@ -283,7 +282,6 @@ namespace uba
 					KernelStats::GetGlobal().Print(logger, true);
 					PrintContentionSummary(logger);
 				});
-			m_trace.SessionSummary(0, writer.GetData(), writer.GetPosition());
 		}
 
 		for (auto s : m_clientSessions)

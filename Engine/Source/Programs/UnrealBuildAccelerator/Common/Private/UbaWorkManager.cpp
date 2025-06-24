@@ -26,6 +26,10 @@ namespace uba
 			return t->TrackWorkEnd(id);
 	}
 
+	void WorkManager::SetWorkTracker(WorkTracker* workTracker)
+	{
+		m_workTracker = workTracker;
+	}
 
 	struct WorkManagerImpl::Worker
 	{

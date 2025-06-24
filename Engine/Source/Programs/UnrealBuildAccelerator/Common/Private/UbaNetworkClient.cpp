@@ -95,9 +95,16 @@ namespace uba
 
 			~RecvContext()
 			{
+				Wait();
+			}
+
+			bool Wait()
+			{
 				if (error)
 					backend.Shutdown(backendConnection);
-				exitScopeEvent.IsSet(~0u);
+				else
+					backend.SetRecvTimeout(backendConnection, client.m_receiveTimeoutSeconds*1000, nullptr, nullptr);
+				return exitScopeEvent.IsSet(~0u) && error == 0;
 			}
 
 			NetworkClient& client;
@@ -108,7 +115,7 @@ namespace uba
 			Atomic<u8> error;
 		};
 
-		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, nullptr);
+		backend.SetRecvTimeout(backendConnection, 10*1000, nullptr, nullptr); // 10 seconds timeout during adding connection. RecvContext set it to right time in ctor
 
 		RecvContext rc(*this, backend, backendConnection);
 
@@ -239,7 +246,7 @@ namespace uba
 		m_isConnected.Set();
 		lock.Leave();
 
-		return true;
+		return rc.Wait();
 	}
 
 	constexpr u32 SendHeaderSize = 6;

@@ -44,7 +44,7 @@ namespace uba
 		void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0);
 		void TrackWorkEnd(u32 id);
 
-		void SetWorkTracker(WorkTracker* workTracker) { m_workTracker = workTracker; }
+		void SetWorkTracker(WorkTracker* workTracker);
 		WorkTracker* GetWorkTracker() { return m_workTracker; }
 
 		template<u32 BatchSize = 1, typename TContainer, typename TFunc>
@@ -85,8 +85,8 @@ namespace uba
 	struct TrackWorkScope
 	{
 		TrackWorkScope() : tracker(nullptr), id(0) {}
-		TrackWorkScope(WorkTracker& t, const StringView& desc, const Color& color = ColorWork) : tracker(&t), id(t.TrackWorkStart(desc, color)) {}
-		void AddHint(const StringView& hint, u64 startTime = 0) { if (tracker) tracker->TrackWorkHint(id, hint, startTime); }
+		TrackWorkScope(WorkTracker& t, StringView desc, const Color& color = ColorWork) : tracker(&t), id(t.TrackWorkStart(desc, color)) {}
+		void AddHint(StringView hint, u64 startTime = 0) { if (tracker) tracker->TrackWorkHint(id, hint, startTime); }
 		~TrackWorkScope() { if (tracker) tracker->TrackWorkEnd(id); }
 		WorkTracker* tracker;
 		u32 id;
@@ -94,10 +94,10 @@ namespace uba
 
 	struct TrackHintScope
 	{
-		TrackHintScope(TrackWorkScope& t, const StringView& h) : tws(t), hint(h), startTime(GetTime()) {}
+		TrackHintScope(TrackWorkScope& t, StringView h) : tws(t), hint(h), startTime(GetTime()) {}
 		~TrackHintScope() { tws.AddHint(hint, startTime); }
 		TrackWorkScope& tws;
-		const StringView& hint;
+		StringView hint;
 		u64 startTime;
 	};
 

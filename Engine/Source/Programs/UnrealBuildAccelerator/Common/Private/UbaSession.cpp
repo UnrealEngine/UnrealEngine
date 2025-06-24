@@ -3880,32 +3880,6 @@ namespace uba
 		return true;
 	}
 
-	void Session::WriteSummary(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc)
-	{
-		struct SummaryLogWriter : public LogWriter
-		{
-			SummaryLogWriter(BinaryWriter& w) : writer(w) {}
-			virtual void BeginScope() override {}
-			virtual void EndScope() override {}
-			virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen) override
-			{
-				writer.WriteString(str, strLen);
-				++count;
-			}
-
-			BinaryWriter& writer;
-			u32 count = 0;
-		};
-		u32* lineCount = (u32*)writer.AllocWrite(4);
-
-		SummaryLogWriter logWriter(writer);
-		LoggerWithWriter logger(logWriter, TC(""));
-
-		summaryFunc(logger);
-
-		*lineCount = logWriter.count;
-	}
-
 	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime)
 	{
 		outTotalTime = 0;

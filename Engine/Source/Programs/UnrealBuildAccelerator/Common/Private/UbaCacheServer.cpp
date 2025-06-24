@@ -719,13 +719,10 @@ namespace uba
 		}
 		auto endTrace = MakeGuard([&]()
 			{
+				if (!forceAllSteps)
+					return;
 				m_server.SetWorkTracker(nullptr);
-				StackBinaryWriter<1024> writer;
-				ProcessStats().Write(writer);
-				SessionStats().Write(writer);
-				StorageStats().Write(writer);
-				KernelStats().Write(writer);
-				trace.ProcessExited(0, 0, writer.GetData(), writer.GetPosition(), {});
+				trace.ProcessExited(0, 0);
 				StringBuffer<> traceFile(m_rootDir);
 				traceFile.Append(TCV("UbaCacheServer.uba"));
 				trace.StopWrite(traceFile.data);

@@ -89,6 +89,7 @@ namespace uba
 		void ProcessAdded(u32 sessionId, u32 processId, const StringView& description, const StringView& breadcrumbs);
 		void ProcessEnvironmentUpdated(u32 processId, const StringView& reason, const u8* data, u64 dataSize, const StringView& breadcrumbs);
 		void ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines);
+		void ProcessExited(u32 processId, u32 exitCode);
 		void ProcessReturned(u32 processId, const StringView& reason);
 		void ProcessAddBreadcrumbs(u32 processId, const StringView& breadcrumbs, bool deleteOld);
 		void ProxyCreated(u32 clientId, const tchar* proxyName);
@@ -121,6 +122,9 @@ namespace uba
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;
 		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) final override;
 		virtual void TrackWorkEnd(u32 id) final override;
+
+		void WriteSessionSummary(const Function<void(Logger& logger)>& summaryFunc);
+		static void WriteSummaryText(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
 
 	private:
 		struct WriterScope;

@@ -12,6 +12,7 @@
 #include "UbaPlatform.h"
 #include "UbaProtocol.h"
 #include "UbaStorageServer.h"
+#include "UbaTrace.h"
 #include "UbaVersion.h"
 
 #if PLATFORM_WINDOWS
@@ -65,6 +66,7 @@ namespace uba
 		logger.Info(TC("  -nosignalhandler        Will not hook up signal handler"));
 		logger.Info(TC("  -maxworkers=<number>    Max number of workers used by cache server. Defaults to \"%u\""), DefaultWorkerCount);
 		logger.Info(TC("  -reportinterval=<sec>   How often the service should report status. Defaults to \"%s\""), TimeToText(MsToTime(DefaultReportIntervalSeconds*1000)).str);
+		logger.Info(TC("  -trace                  Create a trace file that is written out when cache service exits"));
 #if PLATFORM_LINUX
 		logger.Info(TC("  -fork                   Will handle segfaults and restart"));
 #elif PLATFORM_WINDOWS
@@ -129,6 +131,7 @@ namespace uba
 		bool signalHandlerEnabled = true;
 		bool shouldCrash = false;
 		bool requiresCrypto = false;
+		bool writeTrace = false;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		u32 maxWorkerCount = DefaultWorkerCount;
 		u32 reportIntervalSeconds = DefaultReportIntervalSeconds;
@@ -224,6 +227,10 @@ namespace uba
 			else if (name.Equals(TCV("-crash")))
 			{
 				shouldCrash = true;
+			}
+			else if (name.Equals(TCV("-trace")))
+			{
+				writeTrace = true;
 			}
 			else if (name.Equals(TCV("-nosignalhandler")))
 			{
@@ -496,6 +503,48 @@ namespace uba
 		storageInfo.writeReceivedCasFilesToDisk = true;
 		storageInfo.allowDeleteVerified = true;
 		StorageServer storageServer(storageInfo);
+
+		Trace trace(logger.m_writer);
+		Thread traceThread;
+		Event traceLoop;
+
+		if (writeTrace)
+		{
+			u64 traceReserveSize = 128ull*1024*1024;
+			trace.StartWrite(nullptr, traceReserveSize);
+			trace.SessionAdded(0, 0, TCV("CacheServer"), {});
+			trace.ProcessAdded(0, 0, TCV("Running"), {});
+			networkServer.SetWorkTracker(&trace);
+			traceLoop.Create(true);
+			traceThread.Start([&]()
+				{
+					while (!traceLoop.IsSet(500))
+					{
+						trace.SessionUpdate(0, networkServer.GetConnectionCount(), networkServer.GetTotalSentBytes(), networkServer.GetTotalRecvBytes(), 0, 0, 0, 0);
+					}
+					return 0;
+				}, TC("UbaCaTrc"));
+		}
+		auto endTrace = MakeGuard([&]()
+			{
+				if (!writeTrace)
+					return;
+				traceLoop.Set();
+				traceThread.Wait();
+				networkServer.SetWorkTracker(nullptr);
+				trace.ProcessExited(0, 0);
+				trace.WriteSessionSummary([&](Logger& logger)
+					{
+						storageServer.PrintSummary(logger);
+						networkServer.PrintSummary(logger);
+						KernelStats::GetGlobal().Print(logger, true);
+						PrintContentionSummary(logger);
+					});
+				StringBuffer<> traceFile(g_rootDir.data);
+				traceFile.EnsureEndsWithSlash().Append(TCV("UbaCacheServer.uba"));
+				trace.StopWrite(traceFile.data);
+			});
+
 
 		bool wasTerminated = false;
 		if (!storageServer.LoadCasTable(true, true, &wasTerminated))

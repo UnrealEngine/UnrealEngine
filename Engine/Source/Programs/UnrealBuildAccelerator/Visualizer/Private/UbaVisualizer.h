@@ -103,6 +103,7 @@ namespace uba
 			u64 recvBytes = 0;
 			u64 sendBytes = 0;
 			u64 procActive = 0;
+			u16 connectionCount = 0;
 			float cpuLoad = 0;
 			struct Drive
 			{

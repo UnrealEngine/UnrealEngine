@@ -3,6 +3,7 @@
 #include "UbaTrace.h"
 #include "UbaFileAccessor.h"
 #include "UbaProcessHandle.h"
+#include "UbaStats.h"
 
 #if PLATFORM_WINDOWS
 #include <tlhelp32.h>
@@ -170,6 +171,39 @@ namespace uba
 		WorkEnd(id);
 	}
 
+	void Trace::WriteSessionSummary(const Function<void(Logger& logger)>& summaryFunc)
+	{
+		StackBinaryWriter<256*1024> writer;
+		WriteSummaryText(writer, summaryFunc);
+		SessionSummary(0, writer.GetData(), writer.GetPosition());
+	}
+
+	void Trace::WriteSummaryText(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc)
+	{
+		struct SummaryLogWriter : public LogWriter
+		{
+			SummaryLogWriter(BinaryWriter& w) : writer(w) {}
+			virtual void BeginScope() override {}
+			virtual void EndScope() override {}
+			virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen) override
+			{
+				writer.WriteString(str, strLen);
+				++count;
+			}
+
+			BinaryWriter& writer;
+			u32 count = 0;
+		};
+		u32* lineCount = (u32*)writer.AllocWrite(4);
+
+		SummaryLogWriter logWriter(writer);
+		LoggerWithWriter logger(logWriter, TC(""));
+
+		summaryFunc(logger);
+
+		*lineCount = logWriter.count;
+	}
+
 	void Trace::FreeMemory()
 	{
 		if (m_memoryBegin)
@@ -318,6 +352,16 @@ namespace uba
 			writer.WriteString(line.text);
 		}
 		writer.WriteByte(255);
+	}
+
+	void Trace::ProcessExited(u32 processId, u32 exitCode)
+	{
+		StackBinaryWriter<1024> writer;
+		ProcessStats().Write(writer);
+		SessionStats().Write(writer);
+		StorageStats().Write(writer);
+		KernelStats().Write(writer);
+		ProcessExited(processId, exitCode, writer.GetData(), writer.GetPosition(), {});
 	}
 
 	void Trace::ProcessReturned(u32 processId, const StringView& reason)

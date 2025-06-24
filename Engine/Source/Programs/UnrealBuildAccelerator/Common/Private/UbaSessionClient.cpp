@@ -1767,7 +1767,7 @@ namespace uba
 
 		writer.WriteU32(m_sessionId);
 
-		WriteSummary(writer, [&](Logger& logger)
+		Trace::WriteSummaryText(writer, [&](Logger& logger)
 			{
 				PrintSummary(logger);
 				m_storage.PrintSummary(logger);
@@ -2197,8 +2197,7 @@ namespace uba
 			// Can't disable this, it can cause race conditions
 			//m_client.SetWorkTracker(nullptr);
 
-			StackBinaryWriter<SendMaxSize> writer;
-			WriteSummary(writer, [&](Logger& logger)
+			m_trace.WriteSessionSummary([&](Logger& logger)
 				{
 					PrintSummary(logger);
 					m_storage.PrintSummary(logger);
@@ -2206,7 +2205,6 @@ namespace uba
 					KernelStats::GetGlobal().Print(logger, true);
 					PrintContentionSummary(logger);
 				});
-			m_trace.SessionSummary(0, writer.GetData(), writer.GetPosition());
 
 			StringBuffer<> ubaFile(m_sessionLogDir);
 			ubaFile.Append(TCV("Trace.uba"));
