@@ -3616,7 +3616,11 @@ namespace UnrealBuildTool
 
 			bool CanPluginBeMerged(UEBuildPlugin plugin)
 			{
-				if (Rules.MergeOnlyGameFeatures)
+				if (Rules.MergePluginsExcluded.Contains(plugin.Name))
+				{
+					return false;
+				}
+				else if (Rules.MergeOnlyGameFeatures)
 				{
 					DirectoryReference gameFeaturesDir = DirectoryReference.Combine(ProjectDirectory, "Plugins", "GameFeatures");
 					return plugin.File.IsUnderDirectory(gameFeaturesDir);
@@ -3868,8 +3872,7 @@ namespace UnrealBuildTool
 				GetModulesDependenciesRecursively(allLeftoverModules.OfType<UEBuildModuleCPP>(), ref allLeftoverDependencies);
 
 				Dictionary<string, IEnumerable<ModuleRules>> moduleGroups = new();
-				Dictionary<string, IEnumerable<string>> pluginUsageMap = new();
-				Dictionary<string, IEnumerable<string>> rootPluginUsageMap = new();
+				Dictionary<string, Dictionary<string, List<string>>> rootPluginUsageMap = new();
 				if (Rules.bReportModuleMergingData)
 				{ 
 					// prepare the merged modules group data for validation by the game
@@ -3882,29 +3885,34 @@ namespace UnrealBuildTool
 							List<string> userNames = new();
 							UEBuildPlugin plugin = pluginCandidates.First();
 
-							if (globalPluginUserMap.ContainsKey(plugin))
+							void FindRootUsers(UEBuildPlugin plugin, ref Dictionary<string, List<string>> roots, List<string> path)
 							{
-								pluginUsageMap.Add(module.Name, globalPluginUserMap[plugin].Select(x => x.Name));
-							}
+								List<string> newPath = new(path);
+								newPath.Add(plugin.Name);
 
-							void FindRootUsers(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> roots)
-							{
 								if (globalPluginUserMap.ContainsKey(plugin))
 								{
 									foreach (UEBuildPlugin user in globalPluginUserMap[plugin])
 									{
-										FindRootUsers(user, ref roots);
+										FindRootUsers(user, ref roots, newPath);
 									}
 								}
-								else if (!roots.Contains(plugin))
+								else
 								{
-									roots.Add(plugin);
+									if (!roots.ContainsKey(plugin.Name))
+									{
+										roots.Add(plugin.Name, newPath);
+									}
+									else if (path.Count() < roots[plugin.Name].Count())
+									{
+										roots[plugin.Name] = newPath;
+									}
 								}
 							}
 
-							HashSet<UEBuildPlugin> roots = new();
-							FindRootUsers(plugin, ref roots);
-							rootPluginUsageMap.Add(module.Name, roots.Select(x => x.Name));
+							Dictionary<string, List<string>> roots = new();
+							FindRootUsers(plugin, ref roots, new());
+							rootPluginUsageMap.Add(module.Name, roots);
 						}
 					}
 				}
@@ -3926,7 +3934,7 @@ namespace UnrealBuildTool
 
 				if (Rules.bReportModuleMergingData)
 				{
-					Rules.ReportMergedModules(moduleGroups, pluginUsageMap, rootPluginUsageMap);
+					Rules.ReportMergedModules(moduleGroups, rootPluginUsageMap);
 				}
 			}
 

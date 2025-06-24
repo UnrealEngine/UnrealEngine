@@ -668,8 +668,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Report merged modules structure to the target so that the game may use this information.
 		/// </summary>
-		public virtual void ReportMergedModules(Dictionary<string, IEnumerable<ModuleRules>> ModuleGroups, Dictionary<string, IEnumerable<string>> PluginUsage, Dictionary<string, IEnumerable<string>> RootPluginUsage)
-			=> Inner.ReportMergedModules(ModuleGroups, PluginUsage, RootPluginUsage);
+		public virtual void ReportMergedModules(Dictionary<string, IEnumerable<ModuleRules>> ModuleGroups, Dictionary<string, Dictionary<string, List<string>>> RootPluginUsage)
+			=> Inner.ReportMergedModules(ModuleGroups, RootPluginUsage);
 
 		/// <summary>
 		/// Determines if the automation tests should be compiled based on the current configuration and optional forced settings.

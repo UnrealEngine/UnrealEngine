@@ -2822,7 +2822,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Validate that the merged modules setup is appropriate
 		/// </summary>
-		public virtual void ReportMergedModules(Dictionary<string, IEnumerable<ModuleRules>> ModuleGroups, Dictionary<string, IEnumerable<string>> PluginUsage, Dictionary<string, IEnumerable<string>> RootPluginUsage) { }
+		public virtual void ReportMergedModules(Dictionary<string, IEnumerable<ModuleRules>> ModuleGroups, Dictionary<string, Dictionary<string, List<string>>> RootPluginUsage) { }
 
 		/// <summary>
 		/// Checks if a property has been set with the RequiresUniqueBuildEnvironmentAttribute, and is different from it's base
