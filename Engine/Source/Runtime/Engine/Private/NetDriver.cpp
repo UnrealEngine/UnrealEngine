@@ -1588,7 +1588,7 @@ void UNetDriver::PostTickFlush()
 	{
 		TGuardValue<bool> GuardInNetTick(bInTick, true);
 #if UE_WITH_IRIS
-		if (ReplicationSystem && (ServerConnection != nullptr || IsServer()))
+		if (ReplicationSystem && (ServerConnection != nullptr || ClientConnections.Num() > 0))
 		{
 			ReplicationSystem->PostSendUpdate();
 		}
