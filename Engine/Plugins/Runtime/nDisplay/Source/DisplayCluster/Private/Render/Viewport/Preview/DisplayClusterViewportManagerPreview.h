@@ -95,6 +95,9 @@ protected:
 	/** Render preview frustums. */
 	void RenderPreviewFrustums();
 
+	/** Render ViewFamily with viewport.	*/
+	bool RenderViewportPreview(FViewport* InViewport, FCanvas* InSceneCanvas);
+
 public:
 	// Configuration of the current cluster node
 	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> Configuration;
@@ -114,7 +117,4 @@ private:
 
 	// This render frame created for a cluster node
 	TUniquePtr<FDisplayClusterRenderFrame> PreviewRenderFrame;
-
-	// View families for each viewport for the current cluster node.
-	TArray<TSharedRef<FSceneViewFamilyContext>> ViewportsViewFamily;
 };

@@ -59,7 +59,6 @@ FString FDisplayClusterViewportManagerPreview::GetClusterNodeId(bool& bOutNextLo
 void FDisplayClusterViewportManagerPreview::ResetEntireClusterPreviewRendering()
 {
 	PreviewRenderFrame.Reset();
-	ViewportsViewFamily.Empty();
 	bEntireClusterRendered = false;
 }
 
