@@ -104,6 +104,7 @@ registerIcons({
       "Repeat": IconContents.REPEAT,
       "FlowReview": IconContents.FLOW_REVIEW,
       "FastForward": IconContents.FAST_FORWARD,
+      "FilterList": IconContents.FILTER_LIST,
       "Play": IconContents.PLAY,
       "Maximize" : IconContents.MAXIMIZE,
       "Star": IconContents.STAR,
