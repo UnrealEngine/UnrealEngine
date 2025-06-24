@@ -58,22 +58,28 @@ public class ImageWrapper : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "UElibJPG");
 		}
 
+		bool bEnableEXR = false;
 		bool bUseMinimalEXR = bEnableMinimalEXR;
-		// Add openEXR lib for windows builds.
-		if ((Target.Platform.IsInGroup(UnrealPlatformGroup.Windows)) ||
-			(Target.Platform == UnrealTargetPlatform.Mac) ||
-			(Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture == UnrealArch.X64))
+
+		if (Target.Type != TargetType.Server)
 		{
-			PublicDefinitions.Add("WITH_UNREALEXR=1");
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "Imath");
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "UEOpenExr");
-			bUseMinimalEXR = false;
-		}
-		else
-		{
-			PublicDefinitions.Add("WITH_UNREALEXR=0");
+			// Add openEXR lib for desktop builds.
+			if ((Target.Platform.IsInGroup(UnrealPlatformGroup.Windows)) ||
+				(Target.Platform == UnrealTargetPlatform.Mac) ||
+				(Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture == UnrealArch.X64))
+			{
+				bEnableEXR = true;
+				bUseMinimalEXR = false;
+			}
 		}
 
+		if (bEnableEXR)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "Imath");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "UEOpenExr");
+		}
+
+		PublicDefinitions.Add("WITH_UNREALEXR=" + (bEnableEXR ? "1" : "0"));
 		PublicDefinitions.Add("WITH_UNREALEXR_MINIMAL=" + (bUseMinimalEXR ? "1" : "0"));
 
 		// Enable exceptions to allow error handling
