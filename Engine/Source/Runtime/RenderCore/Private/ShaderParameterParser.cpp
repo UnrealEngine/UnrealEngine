@@ -1121,9 +1121,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 	// Generate the root cbuffer content.
 	if (RootParametersStructure && bNeedToMoveToRootConstantBuffer)
 	{
-		FStringBuilderBase ConstantBufferCode;
-
-		ConstantBufferCode << PlatformConfiguration.StableConstantBufferType << TEXT(" ") << FShaderParametersMetadata::kRootUniformBufferBindingName << PlatformConfiguration.GetStableConstantBufferRegisterString(ShaderFrequency) << TEXT("\n{\n");
+		FStringBuilderBase ConstantBufferMembers;
 
 		IterateShaderParameterMembers(
 			*RootParametersStructure,
@@ -1143,7 +1141,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 				{
 					const FStringView Prefix = GetBindlessParameterPrefix(ParsedParameter->ConstantBufferParameterType);
 
-					ConstantBufferCode.Appendf(
+					ConstantBufferMembers.Appendf(
 						TEXT("uint %.*s%.*s : packoffset(c%d%s);\n"),
 						SVARG(Prefix),
 						SVARG(ParsedParameter->ParsedName),
@@ -1155,7 +1153,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 				{
 					if (!ParsedParameter->ParsedArraySize.IsEmpty())
 					{
-						ConstantBufferCode.Appendf(
+						ConstantBufferMembers.Appendf(
 							TEXT("%.*s %s[%.*s] : packoffset(c%d%s);\n"),
 							SVARG(ParsedParameter->ParsedType),
 							ShaderBindingName,
@@ -1166,7 +1164,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 					}
 					else
 					{
-						ConstantBufferCode.Appendf(
+						ConstantBufferMembers.Appendf(
 							TEXT("%.*s %s : packoffset(c%d%s);\n"),
 							SVARG(ParsedParameter->ParsedType),
 							ShaderBindingName,
@@ -1179,16 +1177,23 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 			}
 		});
 
-		ConstantBufferCode << TEXT("}\n\n");
+		if (ConstantBufferMembers.Len() > 0)
+		{
+			FStringBuilderBase ConstantBufferCode;
 
-		FString NewShaderCode = (
-			MakeInjectedShaderCodeBlock(TEXT("MoveShaderParametersToRootConstantBuffer"), *ConstantBufferCode) +
-			PreprocessedShaderSource);
+			ConstantBufferCode << PlatformConfiguration.StableConstantBufferType << TEXT(" ") << FShaderParametersMetadata::kRootUniformBufferBindingName << PlatformConfiguration.GetStableConstantBufferRegisterString(ShaderFrequency) << TEXT("\n{\n");
+			ConstantBufferCode << ConstantBufferMembers;
+			ConstantBufferCode << TEXT("}\n\n");
 
-		PreprocessedShaderSource = MoveTemp(NewShaderCode);
+			FString NewShaderCode = (
+				MakeInjectedShaderCodeBlock(TEXT("MoveShaderParametersToRootConstantBuffer"), *ConstantBufferCode) +
+				PreprocessedShaderSource);
 
-		bMovedLoosedParametersToRootConstantBuffer = true;
-		bModifiedShader = true;
+			PreprocessedShaderSource = MoveTemp(NewShaderCode);
+
+			bMovedLoosedParametersToRootConstantBuffer = true;
+			bModifiedShader = true;
+		}
 	} // if (CompilerInput.RootParametersStructure && bNeedToMoveToRootConstantBuffer)
 
 	return bSuccess;
