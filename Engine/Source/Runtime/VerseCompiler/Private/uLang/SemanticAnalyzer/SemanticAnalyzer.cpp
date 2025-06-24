@@ -16129,7 +16129,7 @@ private:
                 LoopErrorMessage);
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
-        RequireEffects(MacroCall, EffectSets::Transacts & ~EffectSets::Dictates | EffectSets::NoRollback, ExprCtx.AllowedEffects, EffectErrorMessage);
+        RequireEffects(MacroCall, EffectSets::Transacts & ~EffectSets::Dictates, ExprCtx.AllowedEffects, EffectErrorMessage);
         const TArray<TSRef<CExpressionBase>>& DomainExprs = MacroCall.Clauses()[0].Exprs();
         const TArray<TSRef<CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
         TSRef<T> NewExpr = TSRef<T>::New(DomainExprs.Num(), RangeExprs.Num());
@@ -16307,15 +16307,12 @@ private:
 
             const int32_t NumValues = MacroCallAst.Clauses()[0].Exprs().Num();
 
-            if (!ExprCtx.AllowedEffects[EEffect::no_rollback])
+            SEffectSet RequiredEffects = EffectSets::Transacts & ~EffectSets::Dictates;
+            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
             {
-                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
-                    "spawn cannot be used when rollback is needed.");
+                RequiredEffects |= EffectSets::NoRollback;
             }
-            else
-            {
-                RequireEffects(MacroCallAst, EffectSets::Transacts & ~EffectSets::Dictates, ExprCtx.AllowedEffects, "'spawn' macro");
-            }
+            RequireEffects(MacroCallAst, RequiredEffects, ExprCtx.AllowedEffects, "'spawn' macro");
 
             // Allow the transacts/no_rollback effects in the body.
             SEffectSet BodyAllowedEffects = EffectSets::Transacts | EffectSets::NoRollback;
@@ -17523,10 +17520,6 @@ private:
                 // <varies> implies <allocates> now, so we don't need to version the use of <allocates> here to cover
                 //  Verse version V0 -> V1
                 SEffectSet RequiredEffects = EEffect::allocates;
-                if (DataDefinition->IsLive())
-                {
-                    RequiredEffects |= EffectSets::NoRollback;
-                }
                 RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "mutable data definition");
                 if (_Context._Scope->GetKind() == CScope::EKind::Class)
                 {
@@ -19009,10 +19002,6 @@ private:
             }
 
             SEffectSet RequiredEffects = EffectSets::Transacts;
-            if (bIsLive)
-            {
-                RequiredEffects |= EffectSets::NoRollback;
-            }
             if (IsPredictsVarLhs(Assignment))
             {
                 RequiredEffects &= ~EffectSets::Dictates;

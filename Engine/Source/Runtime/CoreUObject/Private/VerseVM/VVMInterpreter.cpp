@@ -1019,10 +1019,8 @@ class FInterpreter
 	}
 
 	template <typename ReturnSlotType>
-	void Suspend(VFailureContext& FailureContext, VTask& SuspendingTask, ReturnSlotType ResumeSlot)
+	void Suspend(VTask& SuspendingTask, ReturnSlotType ResumeSlot)
 	{
-		V_DIE_UNLESS(&FailureContext == OutermostFailureContext);
-
 		SuspendingTask.Suspend(Context);
 		SuspendingTask.ResumeSlot.Set(Context, ResumeSlot);
 	}
@@ -1031,8 +1029,6 @@ class FInterpreter
 	// the outermost frame of this Interpreter instance.
 	bool YieldIfNeeded(FOp* NextPC)
 	{
-		V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
-
 		while (true)
 		{
 			if (Task->bRunning)
@@ -3248,13 +3244,13 @@ class FInterpreter
 	NextPC = State.PC;              \
 	NEXT_OP(false, true)
 
-#define YIELD()                                            \
-	Suspend(*FailureContext(), *Task, MakeReturnSlot(Op)); \
-	if (!YieldIfNeeded(NextPC))                            \
-	{                                                      \
-		return FOpResult::Yield;                           \
-	}                                                      \
-	NextPC = State.PC;                                     \
+#define YIELD()                         \
+	Suspend(*Task, MakeReturnSlot(Op)); \
+	if (!YieldIfNeeded(NextPC))         \
+	{                                   \
+		return FOpResult::Yield;        \
+	}                                   \
+	NextPC = State.PC;                  \
 	NEXT_OP(false, false)
 
 #define RUNTIME_ERROR(Value) return FOpResult::Error
@@ -3524,8 +3520,6 @@ class FInterpreter
 
 				BEGIN_OP_CASE(BeginTask)
 				{
-					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
-
 					VTask* Parent = Op.bAttached ? Task : nullptr;
 					Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
 
@@ -3536,7 +3530,6 @@ class FInterpreter
 				BEGIN_OP_CASE(EndTask)
 				{
 					V_DIE_UNLESS(Task->bRunning);
-					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 
 					if (Task->Phase == VTask::EPhase::CancelRequested)
 					{
@@ -3674,7 +3667,6 @@ class FInterpreter
 
 				BEGIN_OP_CASE(BeginAwait)
 				{
-					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 					V_DIE_IF(bAwaitInitializing);
 					V_DIE_IF(AwaitPC);
 					bAwaitInitializing = true;
@@ -3697,7 +3689,6 @@ class FInterpreter
 
 				BEGIN_OP_CASE(EndAwait)
 				{
-					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 					V_DIE_UNLESS(AwaitPC);
 					bAwaitInitializing = false;
 					AwaitPC = nullptr;
@@ -3706,7 +3697,6 @@ class FInterpreter
 
 				BEGIN_OP_CASE(Yield)
 				{
-					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
 					NextPC = Op.ResumeOffset.GetLabeledPC();
 					YIELD();
 				}
@@ -3925,13 +3915,13 @@ class FInterpreter
 	}                                                                 \
 	break
 
-#define YIELD()                                                                                \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext);                         \
-	if constexpr (bPrintTrace)                                                                 \
-	{                                                                                          \
-		EndTraceWithCaptures(Op, false, false);                                                \
-	}                                                                                          \
-	Suspend(*BytecodeSuspension.FailureContext, *BytecodeSuspension.Task, MakeReturnSlot(Op)); \
+#define YIELD()                                                        \
+	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
+	if constexpr (bPrintTrace)                                         \
+	{                                                                  \
+		EndTraceWithCaptures(Op, false, false);                        \
+	}                                                                  \
+	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));             \
 	break
 
 	SuspensionInterpreterLoop:
