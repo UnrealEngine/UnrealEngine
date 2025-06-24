@@ -1449,11 +1449,8 @@ void FScene::RemoveGeometryInstanceFromComponent(ULandscapeComponent* InComponen
 		[ElementId, &RenderState = RenderState](FRHICommandListImmediate&) mutable
 	{
 		FLandscapeRenderState& LandscapeRenderState = RenderState.LandscapeRenderStates.Elements[ElementId];
-
-		if (LandscapeRenderState.SharedBuffers->Release() == 0)
-		{
-			FLandscapeComponentSceneProxy::SharedBuffersMap.Remove(LandscapeRenderState.SharedBuffersKey);
-		}
+		LandscapeRenderState.SharedBuffers->Release();
+		LandscapeRenderState.SharedBuffers = nullptr;
 
 		LandscapeRenderState.LandscapeUniformShaderParameters->ReleaseResource();
 
