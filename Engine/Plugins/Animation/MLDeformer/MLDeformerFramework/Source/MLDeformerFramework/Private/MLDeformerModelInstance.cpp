@@ -22,7 +22,7 @@ DEFINE_STAT(STAT_MLDeformerInference);
 
 namespace UE::MLDeformer
 {
-	static TAutoConsoleVariable<bool> CVarMLDeformerDebugDrawInputPoses(
+	TAutoConsoleVariable<bool> CVarMLDeformerDebugDrawInputPoses(
 		TEXT("MLDeformer.DebugDrawInputPoses"),
 		false,
 		TEXT("Draw the input pose for each active ML Deformer.")

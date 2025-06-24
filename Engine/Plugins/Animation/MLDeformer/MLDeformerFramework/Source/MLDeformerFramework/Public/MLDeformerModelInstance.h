@@ -17,6 +17,12 @@ class UMLDeformerComponent;
 
 DECLARE_STATS_GROUP(TEXT("MLDeformer"), STATGROUP_MLDeformer, STATCAT_Advanced);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("ML Deformer Inference"), STAT_MLDeformerInference, STATGROUP_MLDeformer, );
+
+namespace UE::MLDeformer
+{
+	extern UE_API TAutoConsoleVariable<bool> CVarMLDeformerDebugDrawInputPoses;
+}
+
 /**
  * An instance of the ML Deformer model.
  * The ML Deformer model contains shared data, while this instance contains data unique to the actor it is being applied to.

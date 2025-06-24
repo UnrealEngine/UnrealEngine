@@ -105,6 +105,13 @@ void UNearestNeighborModelInstance::Tick(float DeltaTime, float ModelWeight)
 		// calculate the network outputs and possibly use them, depending on how the model works.
 		Execute(ModelWeight);
 		RunNearestNeighborModel(DeltaTime, ModelWeight);
+
+		const bool bDrawDebugInputPoses = UE::MLDeformer::CVarMLDeformerDebugDrawInputPoses->GetBool();
+		if (bDrawDebugInputPoses)
+		{
+			DrawDebugInputPoses();
+		}
+		
 		bExecuteCalled = true;
 	}
 	else
