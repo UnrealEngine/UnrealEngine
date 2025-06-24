@@ -243,7 +243,7 @@ void UDataTable::HandleDataTableChanged(FName ChangedRowName)
 			//Avoid iterating on the full table when a specific row was modified. 
 			if (ChangedRowName != NAME_None)
 			{
-				FTableRowBase* CurRow = reinterpret_cast<FTableRowBase*>(RowMap[ChangedRowName]);
+				FTableRowBase* CurRow = reinterpret_cast<FTableRowBase*>(FindRowUnchecked(ChangedRowName));
 				
 				if (CurRow)
 				{
