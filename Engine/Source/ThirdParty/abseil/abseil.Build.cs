@@ -129,7 +129,7 @@ public class abseil : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			string ConfigName = Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release";
-			string Prefix = Path.Combine(LibraryPath, "Win64", Target.WindowsPlatform.Architecture.ToString().ToLowerInvariant(), ConfigName);
+			string Prefix = Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir.ToLowerInvariant(), ConfigName);
 			foreach (string Lib in Libs)
 			{
 				PublicAdditionalLibraries.Add(Path.Combine(Prefix, Lib + ".lib"));
