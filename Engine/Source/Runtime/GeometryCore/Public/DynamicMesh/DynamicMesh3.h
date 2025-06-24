@@ -121,6 +121,10 @@ public:
 	using FPokeTriangleInfo = DynamicMeshInfo::FPokeTriangleInfo;
 	using FVertexSplitInfo  = DynamicMeshInfo::FVertexSplitInfo;
 
+	// Inline-allocator array types optionally used for mesh queries, to reduce heap allocations
+	using FLocalIntArray = TArray<int32, TInlineAllocator<8>>;
+	using FLocalBoolArray = TArray<bool, TInlineAllocator<8>>;
+
 	struct FEdge
 	{
 		FIndex2i Vert;
@@ -1094,8 +1098,10 @@ public:
 	 * @param vID Vertex ID
 	 * @param EdgeListOut boundary edge IDs are appended to this list
 	 * @return count of number of elements of e that were filled
+	 * Note: ArrayType must by TArray<int> or FLocalIntArray
 	 */
-	GEOMETRYCORE_API int GetAllVtxBoundaryEdges(int VertexID, TArray<int>& EdgeListOut) const;
+	template<typename ArrayType = FLocalIntArray>
+	GEOMETRYCORE_API int GetAllVtxBoundaryEdges(int VertexID, ArrayType& EdgeListOut) const;
 
 	/**
 	 * return # of triangles attached to vID, or -1 if invalid vertex
@@ -1104,8 +1110,11 @@ public:
 
 	/**
 	 * Get triangle one-ring at vertex.
+	 * Note: ArrayType must by TArray<int> or FLocalIntArray
 	 */
-	GEOMETRYCORE_API EMeshResult GetVtxTriangles(int VertexID, TArray<int>& TrianglesOut) const;
+	template<typename ArrayType = FLocalIntArray>
+	GEOMETRYCORE_API EMeshResult GetVtxTriangles(int VertexID, ArrayType& TrianglesOut) const;
+	
 
 	/**
 	 * @return Triangle ID for a single triangle connected to VertexID, or InvalidID if VertexID does not exist or has no attached triangles
@@ -1118,9 +1127,11 @@ public:
 	* @param TrianglesOut All triangles connected to the vertex, in contiguous order; if there are multiple contiguous groups they are packed one after another
 	* @param ContiguousGroupLengths Lengths of contiguous groups packed into TrianglesOut (if not a bowtie, this will just be a length-one array w/ {TrianglesOut.Num()})
 	* @param GroupIsLoop Indicates whether each contiguous group is a loop (first triangle connected to last) or not
+	* Note: ArrayTypes must by TArray<int>/<bool> or FLocalIntArray/FLocalBoolArry
 	*/
-	GEOMETRYCORE_API EMeshResult GetVtxContiguousTriangles(int VertexID, TArray<int>& TrianglesOut, TArray<int>& ContiguousGroupLengths,
-	                                      TArray<bool>& GroupIsLoop) const;
+	template<typename IntArrayType = FLocalIntArray, typename BoolArrayType = FLocalBoolArray>
+	GEOMETRYCORE_API EMeshResult GetVtxContiguousTriangles(int VertexID, IntArrayType& TrianglesOut, IntArrayType& ContiguousGroupLengths,
+	                                      BoolArrayType& GroupIsLoop) const;
 
 	/** Returns true if the two triangles connected to edge have different group IDs */
 	GEOMETRYCORE_API bool IsGroupBoundaryEdge(int EdgeID) const;
@@ -1134,8 +1145,9 @@ public:
 	/** Returns up to 4 group IDs at vertex. Returns false if > 4 encountered */
 	GEOMETRYCORE_API bool GetVertexGroups(int VertexID, FIndex4i& GroupsOut) const;
 
-	/** Returns all group IDs at vertex */
-	GEOMETRYCORE_API bool GetAllVertexGroups(int VertexID, TArray<int>& GroupsOut) const;
+	/** Returns all group IDs at vertex. ArrayType must by TArray<int> or FLocalIntArray */
+	template<typename ArrayType = FLocalIntArray>
+	GEOMETRYCORE_API bool GetAllVertexGroups(int VertexID, ArrayType& GroupsOut) const;
 
 	/** returns true if vID is a "bowtie" vertex, ie multiple disjoint triangle sets in one-ring */
 	GEOMETRYCORE_API bool IsBowtieVertex(int VertexID) const;
@@ -1770,7 +1782,8 @@ protected:
 		VertexEdgeLists.AllocateAt(VertexID);
 	}
 
-	void GetVertexEdgesList(int VertexID, TArray<int>& EdgesOut) const
+	template<typename ArrayType = FLocalIntArray>
+	void GetVertexEdgesList(int VertexID, ArrayType& EdgesOut) const
 	{
 		for (int eid : VertexEdgeLists.Values(VertexID))
 		{

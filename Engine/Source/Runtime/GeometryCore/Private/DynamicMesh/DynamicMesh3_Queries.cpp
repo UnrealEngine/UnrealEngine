@@ -50,8 +50,8 @@ int FDynamicMesh3::GetVtxBoundaryEdges(int vID, int& e0, int& e1) const
 	return 0;
 }
 
-
-int FDynamicMesh3::GetAllVtxBoundaryEdges(int vID, TArray<int>& EdgeListOut) const
+template<typename ArrayType>
+int FDynamicMesh3::GetAllVtxBoundaryEdges(int vID, ArrayType& EdgeListOut) const
 {
 	if (VertexRefCounts.IsValid(vID))
 	{
@@ -69,6 +69,8 @@ int FDynamicMesh3::GetAllVtxBoundaryEdges(int vID, TArray<int>& EdgeListOut) con
 	return 0;
 }
 
+template GEOMETRYCORE_API int FDynamicMesh3::GetAllVtxBoundaryEdges<TArray<int32>>(int vID, TArray<int32>& EdgeListOut) const;
+template GEOMETRYCORE_API int FDynamicMesh3::GetAllVtxBoundaryEdges<FDynamicMesh3::FLocalIntArray>(int vID, FDynamicMesh3::FLocalIntArray& EdgeListOut) const;
 
 
 void FDynamicMesh3::GetVtxNbrhood(int eID, int vID, int& vOther, int& oppV1, int& oppV2, int& t1, int& t2) const
@@ -129,8 +131,8 @@ int FDynamicMesh3::GetVtxSingleTriangle(int VertexID) const
 	return FDynamicMesh3::InvalidID;
 }
 
-
-EMeshResult FDynamicMesh3::GetVtxTriangles(int vID, TArray<int>& TrianglesOut) const
+template<typename ArrayType>
+EMeshResult FDynamicMesh3::GetVtxTriangles(int vID, ArrayType& TrianglesOut) const
 {
 	if (!IsVertex(vID))
 	{
@@ -168,9 +170,11 @@ EMeshResult FDynamicMesh3::GetVtxTriangles(int vID, TArray<int>& TrianglesOut) c
 	return EMeshResult::Ok;
 }
 
+template GEOMETRYCORE_API EMeshResult FDynamicMesh3::GetVtxTriangles<TArray<int32>>(int vID, TArray<int32>& TrianglesOut) const;
+template GEOMETRYCORE_API EMeshResult FDynamicMesh3::GetVtxTriangles<FDynamicMesh3::FLocalIntArray>(int vID, FDynamicMesh3::FLocalIntArray& TrianglesOut) const;
 
-
-EMeshResult FDynamicMesh3::GetVtxContiguousTriangles(int VertexID, TArray<int>& TrianglesOut, TArray<int>& SpanLengths, TArray<bool>& IsLoop) const
+template<typename IntArray, typename BoolArray>
+EMeshResult FDynamicMesh3::GetVtxContiguousTriangles(int VertexID, IntArray& TrianglesOut, IntArray& SpanLengths, BoolArray& IsLoop) const
 {
 	TrianglesOut.Reset();
 	SpanLengths.Reset();
@@ -190,7 +194,7 @@ EMeshResult FDynamicMesh3::GetVtxContiguousTriangles(int VertexID, TArray<int>& 
 	// The number of StartEdgeIDs for a vertex is NumBoundaryEdges + NumRingsWithoutBoundary
 	// This is only higher than 2 at non-manifold (e.g., "bowtie") vertices, and
 	// it should be very rare for it to exceed this inline allocation of 8
-	TArray<int, TInlineAllocator<8>> StartEdgeIDs;
+	FLocalIntArray StartEdgeIDs;
 	// initial starting edge candidates == boundary edges
 	for (int EID : VertexEdgeLists.Values(VertexID))
 	{
@@ -282,6 +286,11 @@ EMeshResult FDynamicMesh3::GetVtxContiguousTriangles(int VertexID, TArray<int>& 
 
 	return ensure(SpanLengths.Num() == IsLoop.Num()) ? EMeshResult::Ok : EMeshResult::Failed_InvalidNeighbourhood;
 }
+
+template GEOMETRYCORE_API EMeshResult FDynamicMesh3::GetVtxContiguousTriangles<TArray<int32>, TArray<bool>>
+	(int VertexID, TArray<int32>& TrianglesOut, TArray<int32>& SpanLengths, TArray<bool>& IsLoop) const;
+template GEOMETRYCORE_API EMeshResult FDynamicMesh3::GetVtxContiguousTriangles<FDynamicMesh3::FLocalIntArray, FDynamicMesh3::FLocalBoolArray>
+	(int VertexID, FDynamicMesh3::FLocalIntArray& TrianglesOut, FDynamicMesh3::FLocalIntArray& SpanLengths, FDynamicMesh3::FLocalBoolArray& IsLoop) const;
 
 bool FDynamicMesh3::IsBoundaryVertex(int vID) const
 {
@@ -459,8 +468,8 @@ bool FDynamicMesh3::GetVertexGroups(int vID, FIndex4i& groups) const
 }
 
 
-
-bool FDynamicMesh3::GetAllVertexGroups(int vID, TArray<int>& GroupsOut) const
+template<typename ArrayType>
+bool FDynamicMesh3::GetAllVertexGroups(int vID, ArrayType& GroupsOut) const
 {
 	if (!HasTriangleGroups()) return false;
 
@@ -481,6 +490,8 @@ bool FDynamicMesh3::GetAllVertexGroups(int vID, TArray<int>& GroupsOut) const
 	return true;
 }
 
+template GEOMETRYCORE_API bool FDynamicMesh3::GetAllVertexGroups<TArray<int32>>(int vID, TArray<int32>& GroupsOut) const;
+template GEOMETRYCORE_API bool FDynamicMesh3::GetAllVertexGroups<FDynamicMesh3::FLocalIntArray>(int vID, FDynamicMesh3::FLocalIntArray& GroupsOut) const;
 
 
 
@@ -489,7 +500,6 @@ bool FDynamicMesh3::GetAllVertexGroups(int vID, TArray<int>& GroupsOut) const
  */
 bool FDynamicMesh3::IsBowtieVertex(int vID) const
 {
-	checkSlow(VertexRefCounts.IsValid(vID));
 	if (VertexRefCounts.IsValid(vID) == false)
 	{
 		return false;
