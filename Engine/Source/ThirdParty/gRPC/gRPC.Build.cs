@@ -35,7 +35,7 @@ public class gRPC : ModuleRules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				string ConfigName = Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release";
+				string ConfigName = "Release";
 				return Path.Combine("lib", "Win64", Target.Architecture.WindowsLibDir, ConfigName);
 			}
 			else
