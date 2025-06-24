@@ -279,7 +279,7 @@ uint64 FObjectTrace::AllocateInstanceId()
 	UE_AUTORTFM_OPEN
 	{
 		NewID = FPlatformAtomics::InterlockedIncrement(&CurrentId);
-	}
+	};
 
 	return NewID;
 }
