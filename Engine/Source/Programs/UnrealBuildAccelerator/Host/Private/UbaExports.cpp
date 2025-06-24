@@ -821,12 +821,6 @@ extern "C"
 			return nullptr;
 		}
 
-		session->RegisterNetworkTrafficProvider([networkClient](u64& outSent, u64& outReceive)
-			{
-				outSent = networkClient->GetTotalSentBytes();
-				outReceive = networkClient->GetTotalRecvBytes();
-			});
-
 		CacheClientCreateInfo info{writer, storage, *networkClient, *session};
 		info.Apply(GetConfig());
 		if (hint && *hint)
@@ -849,6 +843,12 @@ extern "C"
 			return false;
 		while (--desired)
 			networkClient.Connect(*networkClient.backend, host, u16(port));
+
+		((SessionServer&)cacheClient->GetSession()).RegisterNetworkTrafficProvider(u64(cacheClient), [nc = &networkClient](u64& outSent, u64& outReceive)
+			{
+				outSent = nc->GetTotalSentBytes();
+				outReceive = nc->GetTotalRecvBytes();
+			});
 
 		cacheClient->GetStorage().LoadCasTable();
 		return true;
@@ -935,7 +935,7 @@ extern "C"
 		using namespace uba;
 
 		auto& session = (SessionServer&)cacheClient->GetSession();
-		session.RegisterNetworkTrafficProvider({});
+		session.UnregisterNetworkTrafficProvider(u64(cacheClient));
 
 
 		auto& networkClient = (NetworkClientWithBackend&)cacheClient->GetClient();

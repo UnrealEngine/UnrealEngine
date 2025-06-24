@@ -74,7 +74,8 @@ namespace uba
 
 		// Additional network traffic provider. Can be used to add more network stats to trace
 		using NetworkTrafficProvider = Function<void(u64& outSent, u64& outReceive)>;
-		void RegisterNetworkTrafficProvider(const NetworkTrafficProvider& provider);
+		void RegisterNetworkTrafficProvider(u64 key, const NetworkTrafficProvider& provider);
+		void UnregisterNetworkTrafficProvider(u64 key);
 
 		// Register mappings for cross architecture helpers (helpers with different architecture will use the mapping)
 		void RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
@@ -194,7 +195,8 @@ namespace uba
 		struct ApplicationData { Futex lock; Vector<u8> bytes; };
 		UnorderedMap<StringKey, ApplicationData> m_applicationData;
 
-		NetworkTrafficProvider m_provider;
+		struct NetworkTrafficProviderRec { u64 key; NetworkTrafficProvider provider; };
+		Vector<NetworkTrafficProviderRec> m_providers;
 
 		ReaderWriterLock m_crossArchitectureMappingsLock;
 		struct CrossArchitectureMapping { TString from; TString to; };

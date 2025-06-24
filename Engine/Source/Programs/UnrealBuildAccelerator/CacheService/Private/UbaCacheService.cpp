@@ -135,6 +135,9 @@ namespace uba
 		TString configFile;
 		u32 iocpWorkerCount = 0;
 
+		u8 permanentCrypto[16];
+		bool hasPermanentCrypto = false;
+
 		#if PLATFORM_LINUX
 		bool forkProcess = false;
 		#endif
@@ -208,6 +211,15 @@ namespace uba
 			else if (name.Equals(TCV("-fullmaintenance")))
 			{
 				fullMaintenance = true;
+			}
+			else if (name.Equals(TCV("-crypto")))
+			{
+				if (value.count != 32)
+					return PrintHelp(TC("Invalid number of characters in crypto string. Should be 32"));
+				((u64*)permanentCrypto)[0] = StringToValue(value.data, 16);
+				((u64*)permanentCrypto)[1] = StringToValue(value.data + 16, 16);
+				hasPermanentCrypto = true;
+				requiresCrypto = true;
 			}
 			else if (name.Equals(TCV("-crash")))
 			{
@@ -504,6 +516,13 @@ namespace uba
 		if (maintenanceEnabled)
 			if (!cacheServer.RunMaintenance(true, allowSave, ShouldExit))
 				return false;
+
+
+		if (hasPermanentCrypto)
+		{
+			logger.Info(TC("Adding permanent crypto. crypto now required"));
+			networkServer.RegisterCryptoKey(permanentCrypto, ~0llu, 0);
+		}
 
 		HttpServer httpServer(logWriter, networkBackend);
 

@@ -617,10 +617,22 @@ namespace uba
 		return m_server;
 	}
 
-	void SessionServer::RegisterNetworkTrafficProvider(const NetworkTrafficProvider& provider)
+	void SessionServer::RegisterNetworkTrafficProvider(u64 key, const NetworkTrafficProvider& provider)
 	{
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
-		m_provider = provider;
+		m_providers.emplace_back(key, provider);
+	}
+
+	void SessionServer::UnregisterNetworkTrafficProvider(u64 key)
+	{
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+		for (auto i=m_providers.begin();i!=m_providers.end();++i)
+		{
+			if (i->key != key)
+				continue;
+			m_providers.erase(i);
+			break;
+		}
 	}
 
 	void SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
@@ -2359,11 +2371,11 @@ namespace uba
 				m_trace.SessionUpdate(sessionIndex, stats.connectionCount, stats.send, stats.recv, s.lastPing, s.memAvail, s.memTotal, s.cpuLoad);
 			++sessionIndex;
 		}
-		if (m_provider)
+		for (auto& rec : m_providers)
 		{
 			u64 send;
 			u64 recv;
-			m_provider(send, recv);
+			rec.provider(send, recv);
 			serverSend += send;
 			serverRecv += recv;
 		}
