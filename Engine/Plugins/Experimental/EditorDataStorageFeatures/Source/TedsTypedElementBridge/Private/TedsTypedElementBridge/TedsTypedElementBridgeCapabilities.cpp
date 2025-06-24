@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Compatibility/TedsTypedElementBridge.h"
-#include "Compatibility/TedsTypedElementBridgeQueries.h"
+#include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
+#include "TedsTypedElementBridge/TedsTypedElementBridgeQueries.h"
 
 #include "HAL/IConsoleManager.h"
 

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Compatibility/TedsTypedElementBridgeQueries.h"
+#include "TedsTypedElementBridge/TedsTypedElementBridgeQueries.h"
 
-#include "Compatibility/TedsTypedElementBridge.h"
-#include "Compatibility/Columns/TypedElement.h"
+#include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
+#include "TedsTypedElementBridge/TedsTypedElementBridgeColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
