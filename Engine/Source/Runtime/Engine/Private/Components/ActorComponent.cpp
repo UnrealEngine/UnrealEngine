@@ -717,7 +717,7 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 	{
 		const EObjectMigrationSendType SendType = MigrationContext.GetObjectMigrationSendType(this);
 
-		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan);
+		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan) && UE::RemoteObject::Handle::IsOwned(this);
 		if (bKeepOwnership)
 		{
 			checkfSlow(!RemoteObjects_LoanedStates.GetAnnotationMap().Find(this), TEXT("%hs: Expected no existing Loaned State for %s (it should have been consumed when received, or not loaned out twice in a row)"), __func__, *GetName());
