@@ -1125,7 +1125,7 @@ bool UE::Geometry::FDynamicMeshUVEditor::MakeIsland(const TSet<int32>& TidsToMak
 		//  to make CreateSeamsAtEdges and RemoveSeamsAtEdges output changed tids instead.
 		for (int32 Vid : TouchedVids)
 		{
-			TArray<int32> Tids;
+			FDynamicMesh3::FLocalIntArray Tids;
 			Mesh->GetVtxTriangles(Vid, Tids);
 			ChangedTrianglesOut->Append(Tids);
 		}

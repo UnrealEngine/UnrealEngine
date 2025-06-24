@@ -1376,7 +1376,7 @@ bool FDynamicMesh3::CheckValidity(FValidityOptions ValidityOptions, EValidityChe
 			CheckOrFailF(IsEdge(edge));
 		}
 
-		TArray<int> vTris;
+		FDynamicMesh3::FLocalIntArray vTris;
 		GetVtxTriangles(vID, vTris);
 		//System.Console.WriteLine(string.Format("{0} {1} {2}", vID, vTris.Count, GetVtxEdges(vID).Count));
 		if (ValidityOptions.bAllowNonManifoldVertices)

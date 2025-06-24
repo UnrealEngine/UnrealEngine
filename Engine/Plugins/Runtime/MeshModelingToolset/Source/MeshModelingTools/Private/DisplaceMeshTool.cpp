@@ -252,7 +252,7 @@ namespace DisplaceMeshToolLocals{
 				if (UVOverlay->IsSeamVertex(VID)) 
 				{
 					// If the vertex is on a UV seam edge then average out offsets for all elements sharing the vertex
-					TArray<int> TrianglesOut;
+					FDynamicMesh3::FLocalIntArray TrianglesOut;
 					Mesh.GetVtxTriangles(VID, TrianglesOut);
 
 					for (const int TID : TrianglesOut) 

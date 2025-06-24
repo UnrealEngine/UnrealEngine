@@ -640,7 +640,7 @@ EMeshResult FDynamicMesh3::RemoveVertex(int vID, bool bPreserveManifold)
 	}
 
 	// Remove incident triangles
-	TArray<int> tris;
+	FDynamicMesh3::FLocalIntArray tris;
 	GetVtxTriangles(vID, tris);
 	for (int tID : tris)
 	{
@@ -2056,7 +2056,7 @@ EMeshResult UE::Geometry::FDynamicMesh3::MergeEdges(int eKeep, int eDiscard, dou
 			continue;
 		}
 
-		TArray<int> edges_v;
+		FDynamicMesh3::FLocalIntArray edges_v;
 		GetVertexEdgesList(v1, edges_v);
 		int Nedges = (int)edges_v.Num();
 		int FoundNum = 0;

@@ -58,7 +58,7 @@ namespace UVSplitActionLocals
 		TSet<int32> TidSet;
 		for (int32 UnwrapVid : UVEditResult.NewUVElements)
 		{
-			TArray<int32> VertTids;
+			FDynamicMesh3::FLocalIntArray VertTids;
 			Target->AppliedCanonical->GetVtxTriangles(Target->UnwrapVidToAppliedVid(UnwrapVid), VertTids);
 			TidSet.Append(VertTids);
 		}
@@ -132,7 +132,7 @@ namespace UVSplitActionLocals
 		TSet<int32> TidSet;
 		for (int32 UnwrapVid : NewUVElements)
 		{
-			TArray<int32> VertTids;
+			FDynamicMesh3::FLocalIntArray VertTids;
 			Target->AppliedCanonical->GetVtxTriangles(Target->UnwrapVidToAppliedVid(UnwrapVid), VertTids);
 			TidSet.Append(VertTids);
 		}
@@ -218,7 +218,7 @@ namespace UVSplitActionLocals
 		TSet<int32> TidSet;
 		for (int32 UnwrapVid : UVEditResult.NewUVElements)
 		{
-			TArray<int32> VertTids;
+			FDynamicMesh3::FLocalIntArray VertTids;
 			Target->AppliedCanonical->GetVtxTriangles(Target->UnwrapVidToAppliedVid(UnwrapVid), VertTids);
 			TidSet.Append(VertTids);
 		}

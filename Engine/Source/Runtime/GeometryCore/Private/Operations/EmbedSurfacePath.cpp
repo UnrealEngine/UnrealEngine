@@ -912,7 +912,7 @@ bool UE::Geometry::EmbedProjectedPaths(FDynamicMesh3* Mesh, const TArrayView<con
 			{
 				return false;
 			}
-			TArray<int> TrianglesOut;
+			FDynamicMesh3::FLocalIntArray TrianglesOut;
 			Mesh->GetVtxTriangles(OutPathVertices.Last(), TrianglesOut);
 
 			check(TrianglesOut.Num());

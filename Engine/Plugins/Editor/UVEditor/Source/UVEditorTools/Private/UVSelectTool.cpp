@@ -455,7 +455,7 @@ void UUVSelectTool::ReinitializeFromSelection(bool bForceRecomputeCachedSelectio
 			VidSet.SetNumUninitialized(Selection.SelectedIDs.Num());
 			
 			int32 VIndex = 0;
-			TArray<int> Tids;
+			FDynamicMesh3::FLocalIntArray Tids;
 			for (const int32 Vid : Selection.SelectedIDs)
 			{
 				VidSet[VIndex++] = Vid;

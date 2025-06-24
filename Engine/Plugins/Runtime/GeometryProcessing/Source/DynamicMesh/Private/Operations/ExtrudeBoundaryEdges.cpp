@@ -233,7 +233,7 @@ namespace ExtrudeBoundaryEdgesLocals
 	}
 
 	int32 FindSharpestAngleMatchEdge(const FDynamicMesh3& Mesh, int32 EidToMatch, int32 Vid, 
-		const FVector3d& VertexNormal, const TArray<int32> CandidateEids)
+		const FVector3d& VertexNormal, const FDynamicMesh3::FLocalIntArray& CandidateEids)
 	{
 		// The approach here is pretty much the same as in FMeshBoundaryLoops::FindLeftTurnEdge, except that
 		//  we're actually looking for the right turn edge (better if you're concerned with following a hole/boundary
@@ -579,8 +579,8 @@ bool FExtrudeBoundaryEdges::GetInputEdgePairings(
 	{
 		UnambiguousVidToEdgePairings.Remove(AmbiguousVid);
 
-		TArray<int32> IncomingEids;
-		TArray<int32> OutgoingEids;
+		FDynamicMesh3::FLocalIntArray IncomingEids;
+		FDynamicMesh3::FLocalIntArray OutgoingEids;
 		for (int32 Eid : Mesh.VtxEdgesItr(AmbiguousVid))
 		{
 			if (!Mesh.IsBoundaryEdge(Eid) || !SelectedEids.Contains(Eid))
@@ -634,7 +634,7 @@ bool FExtrudeBoundaryEdges::GetInputEdgePairings(
 			}
 
 			FVector3d VertexNormal = CalculateVertexNormal(VertData.SourceVid);
-			TArray<int32> NeighborhoodEids;
+			FDynamicMesh3::FLocalIntArray NeighborhoodEids;
 			Mesh.GetAllVtxBoundaryEdges(VertData.SourceVid, NeighborhoodEids);
 
 			if (VertData.SourceEidPair.A == IndexConstants::InvalidID 

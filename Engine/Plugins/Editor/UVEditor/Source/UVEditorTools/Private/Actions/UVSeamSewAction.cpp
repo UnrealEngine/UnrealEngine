@@ -126,7 +126,7 @@ bool UUVSeamSewAction::ExecuteAction()
 				FIndex2i Vids = MeshToSew.GetEdgeV(EidPair[PairIndex]);
 				for (int VidIndex = 0; VidIndex < 2; ++VidIndex)
 				{
-					TArray<int32> Tids;
+					FDynamicMesh3::FLocalIntArray Tids;
 					MeshToSew.GetVtxTriangles(Vids[VidIndex], Tids);
 					ChangedTidSet.Append(Tids);
 				}

@@ -903,7 +903,7 @@ void UUVEditorSeamTool::ApplySeam(const TArray<int32>& AppliedVidsIn)
 		// Don't actually need to update VidSet because no element values changed or were created, only connectivity.
 		for (int32 Vid : AppliedVidsIn)
 		{
-			TArray<int32> VertTids;
+			FDynamicMesh3::FLocalIntArray VertTids;
 			ClickedTarget->AppliedCanonical->GetVtxTriangles(Vid, VertTids);
 			TidSet.Append(VertTids);
 		}
@@ -915,7 +915,7 @@ void UUVEditorSeamTool::ApplySeam(const TArray<int32>& AppliedVidsIn)
 
 		for (int32 UnwrapVid : UVEditResult.NewUVElements)
 		{
-			TArray<int32> VertTids;
+			FDynamicMesh3::FLocalIntArray VertTids;
 			ClickedTarget->AppliedCanonical->GetVtxTriangles(ClickedTarget->UnwrapVidToAppliedVid(UnwrapVid), VertTids);
 			TidSet.Append(VertTids);
 		}

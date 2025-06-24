@@ -487,9 +487,9 @@ IntrinsicCorrespondenceUtils::FSignpost::FSignpost(const FDynamicMesh3& SrcMesh)
 			constexpr int32 PlusTwoModThree[3] = { 2, 0, 1 }; // PlusTwoModThree[i] = (i + 2)%3
 
 			// initialize by computing the angles
-			TArray<int32> Triangles;
-			TArray<int32> ContiguousGroupLengths;
-			TArray<bool> GroupIsLoop;
+			FDynamicMesh3::FLocalIntArray Triangles;
+			FDynamicMesh3::FLocalIntArray ContiguousGroupLengths;
+			FDynamicMesh3::FLocalBoolArray GroupIsLoop;
 
 			{
 

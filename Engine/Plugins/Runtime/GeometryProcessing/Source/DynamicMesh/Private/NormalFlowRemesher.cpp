@@ -295,7 +295,7 @@ void FNormalFlowRemesher::TrackedFaceProjectionPass(double& MaxDistanceMoved, bo
 		TempWeightBuffer[VertexIndex] = 0.0;
 		TempPosBuffer[VertexIndex] = { 0.0, 0.0, 0.0 };
 
-		TArray<int> IncidentTriangles;
+		FDynamicMesh3::FLocalIntArray IncidentTriangles;
 		Mesh->GetVtxTriangles(VertexIndex, IncidentTriangles);
 
 		for (int TriID : IncidentTriangles)
