@@ -187,8 +187,9 @@ SUIComponentView::~SUIComponentView()
 {
 	if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditorPin = BlueprintEditor.Pin())
 	{
-		WidgetBlueprintEditorPin->OnSelectedWidgetsChanged.RemoveAll(this);		
-		WidgetBlueprintEditorPin->OnWidgetPreviewUpdated.RemoveAll(this);
+		WidgetBlueprintEditorPin->OnWidgetPreviewReady.RemoveAll(this);		
+		WidgetBlueprintEditorPin->OnSelectedWidgetsChanged.RemoveAll(this);
+		WidgetBlueprintEditorPin->GetOnWidgetBlueprintTransaction().RemoveAll(this);
 	}
 }
 
@@ -383,7 +384,10 @@ void SUIComponentView::UpdateComponentList()
 			}
 		}		
 	}
-	ComponentListView->RequestListRefresh();
+	if (ComponentListView.IsValid())
+	{
+		ComponentListView->RequestListRefresh();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE 
