@@ -759,9 +759,30 @@ FTransform FChaosEngineInterface::GetComTransformLocal_AssumesLocked(const FPhys
 	return FTransform();
 }
 
+void FChaosEngineInterface::SetComTransformLocal_AssumesLocked(const FPhysicsActorHandle& InActorReference, const FTransform& InTransform)
+{
+	if(ensure(FChaosEngineInterface::IsValid(InActorReference)))
+	{
+		InActorReference->GetGameThreadAPI().SetRotationOfMass(InTransform.GetRotation());
+		InActorReference->GetGameThreadAPI().SetCenterOfMass(InTransform.GetTranslation());
+	}
+}
+
 FVector FChaosEngineInterface::GetLocalInertiaTensor_AssumesLocked(const FPhysicsActorHandle& InActorReference)
 {
-	return FVector(InActorReference->GetGameThreadAPI().I());
+	if(ensure(FChaosEngineInterface::IsValid(InActorReference)))
+	{
+		return FVector(InActorReference->GetGameThreadAPI().I());
+	}
+	return FVector::ZeroVector;
+}
+
+void FChaosEngineInterface::SetLocalInertiaTensor_AssumesLocked(const FPhysicsActorHandle& InActorReference, const FVector& InInertiaTensor)
+{
+	if(ensure(FChaosEngineInterface::IsValid(InActorReference)))
+	{
+		InActorReference->GetGameThreadAPI().SetI(InInertiaTensor);
+	}
 }
 
 FBox FChaosEngineInterface::GetBounds_AssumesLocked(const FPhysicsActorHandle& InActorReference)
