@@ -883,7 +883,7 @@ void FMeshProcessorDataflowNodeBase::ApplyParametersToBlueprintInstance(UE::Data
 #if WITH_EDITOR
 	if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
 	{
-		if (Blueprint->GeneratedClass != nullptr && MeshProcessorInstance)
+		if (Blueprint->GeneratedClass != nullptr && MeshProcessorInstance && PropertyBag.GetPropertyBagStruct())
 		{
 			TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
 			for (const FPropertyBagPropertyDesc& Desc : Descs)
