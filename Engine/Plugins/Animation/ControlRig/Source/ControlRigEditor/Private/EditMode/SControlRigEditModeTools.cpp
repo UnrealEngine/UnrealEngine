@@ -56,11 +56,8 @@ void SControlRigEditModeTools::Cleanup()
 		{
 			SettingsDetailsView->SetKeyframeHandler(nullptr);
 		}
-		if (RigOptionsDetailsView)
-		{
-			RigOptionsDetailsView->SetKeyframeHandler(nullptr);
-		}
 	}
+	
 	for (TPair<FDelegateHandle, TWeakObjectPtr<UControlRig>>& Handles : HandlesToClear)
 	{
 		if (Handles.Value.IsValid())
@@ -72,6 +69,7 @@ void SControlRigEditModeTools::Cleanup()
 			Handles.Key.Reset();
 		}
 	}
+	
 	HandlesToClear.Reset();
 }
 
@@ -100,15 +98,6 @@ void SControlRigEditModeTools::SetControlRigs(const TArrayView<TWeakObjectPtr<UC
 			HandlesToClear.Add(Handles);
 		}
 	}
-
-	//mz todo handle multiple rigs
-	TArray<TWeakObjectPtr<>> Objects;
-	if (ControlRigs.Num() > 0)
-	{
-		UControlRig* Rig = ControlRigs[0].Get();
-		Objects.Add(Rig);
-	}
-	RigOptionsDetailsView->SetObjects(Objects);
 
 	UpdateOverridesDetailsView();
 
@@ -209,10 +198,6 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 	ControlVector2DDetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SControlRigEditModeTools::IsReadOnlyPropertyOnDetailCustomization));
 	ControlVector2DDetailsView->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FControlRigEditModeGenericDetails::MakeInstance, ModeTools));
 #endif
-
-	RigOptionsDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
-	RigOptionsDetailsView->SetKeyframeHandler(SharedThis(this));
-	RigOptionsDetailsView->OnFinishedChangingProperties().AddSP(this, &SControlRigEditModeTools::OnRigOptionFinishedChange);
 
 	OverridesDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 	OverridesDetailsView->OnFinishedChangingProperties().AddSP(this, &SControlRigEditModeTools::OnOverrideOptionFinishedChange);
@@ -500,21 +485,6 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 				})
 			]
 			
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SAssignNew(RigOptionExpander, SExpandableArea)
-				.InitiallyCollapsed(false)
-				.Visibility(this, &SControlRigEditModeTools::GetRigOptionExpanderVisibility)
-				.AreaTitle(LOCTEXT("RigOption_Header", "Rig Options"))
-				.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"))
-				.BorderBackgroundColor(FLinearColor(.6f, .6f, .6f))
-				.BodyContent()
-				[
-					RigOptionsDetailsView.ToSharedRef()
-				]
-			]
-
 			+SVerticalBox::Slot()
 			.AutoHeight()
 			[
@@ -1252,32 +1222,6 @@ FReply SControlRigEditModeTools::HandleAddConstraintClicked()
 		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 	
 	return FReply::Handled();
-}
-
-EVisibility SControlRigEditModeTools::GetRigOptionExpanderVisibility() const
-{
-	for (const TWeakObjectPtr<UControlRig>& ControlRig : ControlRigs)
-	{
-		if (ControlRig.IsValid())
-		{
-			if (Cast<UFKControlRig>(ControlRig))
-			{
-				return EVisibility::Visible;
-			}
-		}
-	}
-	return EVisibility::Collapsed;
-}
-
-void SControlRigEditModeTools::OnRigOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent)
-{
-	TArray<TWeakObjectPtr<UControlRig>> ControlRigsCopy = ControlRigs;
-	SetControlRigs(ControlRigsCopy);
-
-	if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(ModeTools->GetActiveMode(FControlRigEditMode::ModeName)))
-	{
-		EditMode->SetObjects_Internal();
-	}
 }
 
 void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarBuilder)

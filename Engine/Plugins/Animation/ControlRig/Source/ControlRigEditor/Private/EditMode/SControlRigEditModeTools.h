@@ -83,12 +83,6 @@ private:
 	TSharedPtr<IDetailsView> ControlEnumDetailsView;
 	TSharedPtr<IDetailsView> ControlVector2DDetailsView;
 	TSharedPtr<IDetailsView> ControlVectorDetailsView;
-#endif
-	/** Expander to interact with the options of the rig  */
-	TSharedPtr<SExpandableArea> RigOptionExpander;
-	TSharedPtr<IDetailsView> RigOptionsDetailsView;
-#if USE_LOCAL_DETAILS
-	/** Hierarchy picker for controls*/
 	TSharedPtr<SRigHierarchyTreeView> HierarchyTreeView;
 #endif
 
@@ -123,10 +117,6 @@ private:
 	void Compensate(TOptional<FFrameNumber> OptionalKeyTime, bool bSetPreviousTick);
 	bool ReadyForBakeOrCompensation() const;
 	FReply HandleAddConstraintClicked();
-
-	EVisibility GetRigOptionExpanderVisibility() const;
-
-	void OnRigOptionFinishedChange(const FPropertyChangedEvent& PropertyChangedEvent);
 	
 	/** constraint type to show selection*/
 	void OnSelectShowConstraints(int32 Index);
