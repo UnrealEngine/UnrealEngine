@@ -6044,6 +6044,16 @@ void USkeletalMesh::ReleaseSkinWeightProfileResources()
 	}
 }
 
+TArray<FString> USkeletalMesh::K2_GetAllSkinWeightProfileNames() const
+{
+	TArray<FString> Names;
+	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
+	{
+		Names.Add(SkinWeightProfile.Name.ToString());
+	}
+	return Names;
+}
+
 FSkeletalMeshLODInfo& USkeletalMesh::AddLODInfo()
 {
 	const int32 NewIndex = AddLODInfo({});
