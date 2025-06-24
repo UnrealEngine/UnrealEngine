@@ -3080,7 +3080,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 						{
 							// in this case both the external operand and the operand within the function have a register offset.
 							// they need to be combined.
-							const FRigVMPropertyPathDescription& Description = WorkData.PropertyPathDescriptions.FindOrAdd(Operand->GetMemoryType())[Operand->GetRegisterOffset()];
+							const FRigVMPropertyPathDescription& Description = WorkData.PropertyPathDescriptions.FindOrAdd(InterfaceOperand.GetMemoryType())[InterfaceOperand.GetRegisterOffset()];
 							const FString CombinedSegmentPath = URigVMPin::JoinPinPath(Description.SegmentPath, DescriptionFromFunction.SegmentPath);
 							Operand->RegisterOffset = IntCastChecked<uint16>(WorkData.FindOrAddPropertyPath(*Operand, Description.HeadCPPType, CombinedSegmentPath));
 						}

@@ -3042,7 +3042,11 @@ void URigVM::CacheSingleMemoryHandle(FRigVMExtendedExecuteContext& Context, cons
 	{
 		check(Memory->GetPropertyPaths().IsValidIndex(InArg.GetRegisterOffset()));
 		PropertyPath = &Memory->GetPropertyPaths()[InArg.GetRegisterOffset()];
-		check(!PropertyPath->IsEmpty());
+		if (PropertyPath->IsEmpty())
+		{
+			UE_LOG(LogRigVM, Error, TEXT("VM '%s' uses an invalid property path."), *GetPathName());
+			PropertyPath = nullptr;
+		}
 	}
 
 	// if you are hitting this it's likely that the VM was created outside of a valid
