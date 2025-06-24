@@ -236,6 +236,14 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	float ButtonContentMaxWidth = 64.0f;
 	FToolBarStyle& SetButtonContentMaxWidth(float InButtonContentMaxWidth) { ButtonContentMaxWidth = InButtonContentMaxWidth; return *this; }
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	float ButtonTextMinWidth = 0.0f;
+	FToolBarStyle& SetButtonTextMinWidth(float InButtonTextMinWidth) { ButtonTextMinWidth = InButtonTextMinWidth; return *this; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	float ButtonTextMaxWidth = FLT_MAX;
+	FToolBarStyle& SetButtonTextMaxWidth(float InButtonTextMaxWidth) { ButtonTextMaxWidth = InButtonTextMaxWidth; return *this; }
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	float ButtonContentFillWidth = 1.0f;
 	FToolBarStyle& SetButtonContentFillWidth(float InButtonContentFillWidth) { ButtonContentFillWidth = InButtonContentFillWidth; return *this; }

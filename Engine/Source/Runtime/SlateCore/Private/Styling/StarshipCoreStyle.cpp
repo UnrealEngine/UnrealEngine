@@ -2407,6 +2407,13 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 			SlimToolbarStyle.SetShowLabels(true);
 
 			Style->Set("CalloutToolbar", SlimToolbarStyle);
+
+			FToolBarStyle SlimToolbarStyleWidth100 = SlimToolbarStyle;
+			SlimToolbarStyleWidth100.SetButtonTextMaxWidth(100);
+			SlimToolbarStyleWidth100.SetButtonTextMinWidth(100);
+
+			Style->Set("CalloutToolbar-Width100", SlimToolbarStyleWidth100);
+
 		}
 
 	}

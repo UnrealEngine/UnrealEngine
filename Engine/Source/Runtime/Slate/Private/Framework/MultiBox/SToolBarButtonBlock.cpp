@@ -317,6 +317,8 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 		.AutoWidth()
 		.Padding(ToolBarStyle.LabelPadding)
 		.VAlign(VAlign_Center))
+		.MaxWidth(ToolBarStyle.ButtonTextMaxWidth)
+		.MinWidth(ToolBarStyle.ButtonTextMinWidth)
 		[ TextBlock ];
 	}
 	else
