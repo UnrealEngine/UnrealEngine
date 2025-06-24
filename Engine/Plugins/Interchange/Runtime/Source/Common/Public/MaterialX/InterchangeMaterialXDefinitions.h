@@ -811,6 +811,7 @@ MATERIALX_NAMESPACE_BEGIN
 		// PBR
 		// BSDF
 		static constexpr const char* BurleyDiffuseBSDF= "burley_diffuse_bsdf";
+		static constexpr const char* ChiangHairBSDF = "chiang_hair_bsdf";
 		static constexpr const char* ConductorBSDF = "conductor_bsdf";
 		static constexpr const char* DielectricBSDF = "dielectric_bsdf";
 		static constexpr const char* GeneralizedSchlickBSDF= "generalized_schlick_bsdf";

@@ -237,6 +237,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::SheenBSDF,						FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Sheen}},
 		{mx::Category::SubsurfaceBSDF ,					FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Subsurface}},
 		{mx::Category::TranslucentBSDF,					FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Translucent}},
+		{mx::Category::ChiangHairBSDF,					FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::ChiangHair}},
 		// EDF Nodes
 		{mx::Category::ConicalEDF,						FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Conical}},
 		{mx::Category::MeasuredEDF,						FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Measured}},
