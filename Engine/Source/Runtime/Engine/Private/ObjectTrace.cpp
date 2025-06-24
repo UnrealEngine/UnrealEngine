@@ -274,9 +274,15 @@ void FObjectTrace::Reset()
 uint64 FObjectTrace::AllocateInstanceId()
 {
 	static int64 volatile CurrentId = 1;
-	return FPlatformAtomics::InterlockedIncrement(&CurrentId);
-}
 
+	int64 NewID = 0;
+	UE_AUTORTFM_OPEN
+	{
+		NewID = FPlatformAtomics::InterlockedIncrement(&CurrentId);
+	}
+
+	return NewID;
+}
 
 uint64 FObjectTrace::GetObjectId(const UObject* InObject)
 {
