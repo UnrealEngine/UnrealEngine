@@ -24,7 +24,13 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
+#include "MetaHumanCharacterInstance.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
+#include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
@@ -1033,5 +1039,91 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 	return bSuccess;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanInitializeFromPresetTest, "MetaHuman.Creator.InitializeFromPreset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
+bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	UTEST_FALSE_EXPR(Character->IsCharacterValid());
+	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
+
+	UTEST_NOT_NULL_EXPR(GEditor);
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
+
+	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	ON_SCOPE_EXIT
+	{
+		// Ensure the subsystem cleans up any resources in the case
+		// In particular for handling lifetime issues with the titan texture synthesis static array of allocations
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+	};
+
+	UMetaHumanCharacter* PresetCharacter = LoadObject<UMetaHumanCharacter>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Optional/Presets/Ada.Ada"));
+
+	UTEST_NOT_NULL("Optional preset", PresetCharacter);
+
+	MetaHumanCharacterSubsystem->InitializeFromPreset(Character, PresetCharacter);
+
+	UTEST_EQUAL("Global delta", Character->FaceEvaluationSettings.GlobalDelta, PresetCharacter->FaceEvaluationSettings.GlobalDelta);
+	UTEST_EQUAL("High Frequency delta", Character->FaceEvaluationSettings.HighFrequencyDelta, PresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
+	UTEST_EQUAL("Face texture index", Character->SkinSettings.Skin.FaceTextureIndex, PresetCharacter->SkinSettings.Skin.FaceTextureIndex);
+	UTEST_EQUAL("Head scale", Character->FaceEvaluationSettings.HeadScale, PresetCharacter->FaceEvaluationSettings.HeadScale);
+
+	//UTEST_EQUAL("Face texture info", Character->SynthesizedFaceTexturesInfo.Num(), PresetCharacter->SynthesizedFaceTexturesInfo.Num());
+	UTEST_EQUAL("Body texture info", Character->HighResBodyTexturesInfo.Num(), PresetCharacter->HighResBodyTexturesInfo.Num());
+
+	UTEST_EQUAL("Preview material type", Character->PreviewMaterialType, PresetCharacter->PreviewMaterialType);
+	UTEST_EQUAL("Skin properties", Character->SkinSettings.Skin, PresetCharacter->SkinSettings.Skin);
+	UTEST_EQUAL("Eyelashes properties", Character->HeadModelSettings.Eyelashes, PresetCharacter->HeadModelSettings.Eyelashes);
+	UTEST_EQUAL("Teeth properties", Character->HeadModelSettings.Teeth, PresetCharacter->HeadModelSettings.Teeth);	
+
+	TNotNull<UMetaHumanCollection*> PresetCollection = PresetCharacter->GetMutableInternalCollection();
+	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = PresetCollection->GetItems();
+
+	TNotNull<UMetaHumanCollection*> TargetCollection = Character->GetMutableInternalCollection();
+	const TArray<FMetaHumanCharacterPaletteItem>& TargetItems = TargetCollection->GetItems();
+
+	UTEST_EQUAL("Mutable collection items", TargetItems.Num(), PresetItems.Num());
+
+	TNotNull<UMetaHumanCharacterInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
+	TNotNull<const UMetaHumanCharacterInstance*> PresetInstance = PresetCollection->GetMutableDefaultInstance();
+	for (int32 ItemIndex = 0; ItemIndex < PresetItems.Num(); ItemIndex++)
+	{
+		const FMetaHumanCharacterPaletteItem& PresetItem = PresetItems[ItemIndex];
+		if (PresetItem.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character
+			|| PresetItem.SlotName == NAME_None
+			|| !PresetItem.WardrobeItem)
+		{
+			continue;
+		}
+		FMetaHumanPaletteItemKey PaletteItemKey = PresetItem.GetItemKey();
+		const FMetaHumanPipelineSlotSelection SlotSelectionItem(PresetItem.SlotName, PaletteItemKey);
+		if (PresetInstance->ContainsSlotSelection(SlotSelectionItem))
+		{
+			UTEST_TRUE("Resulting character does not have a required slot selection", TargetInstance->ContainsSlotSelection(SlotSelectionItem));
+			const FMetaHumanCharacterPaletteItem& TargetItem = TargetItems[ItemIndex];
+			UTEST_EQUAL_EXPR(TargetItem.DisplayName, PresetItem.DisplayName);
+			UTEST_EQUAL_EXPR(TargetItem.SlotName, PresetItem.SlotName);
+			UTEST_EQUAL_EXPR(TargetItem.Variation, PresetItem.Variation);
+			// TODO: Compare wardrobe items.
+			if (PresetItem.WardrobeItem->IsExternal())
+			{
+				UTEST_EQUAL("Wardrobe items are not the same", TargetItem.WardrobeItem, PresetItem.WardrobeItem);
+			}
+		}
+	}
+
+	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& InstanceParams = TargetInstance->GetOverriddenInstanceParameters();
+	for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Pair : PresetInstance->GetOverriddenInstanceParameters())
+	{
+		UTEST_TRUE("Override parameter path", InstanceParams.Contains(Pair.Key));
+		UTEST_TRUE("Override parameter property bag", InstanceParams[Pair.Key].Identical(&InstanceParams[Pair.Key], 0));
+	}
+
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS
