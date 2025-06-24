@@ -48,7 +48,7 @@ public class oneAPILevelZero : ModuleRules
 		List<string> PlatformDllNames = new List<string>();
 
 
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.Architecture.bIsX64)
 		{
 			string LibRoot = Path.Combine(oneAPILevelZeroLibPath, "Win64");
 			LibRoot = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT

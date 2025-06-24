@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_VENDOR_INTEL
 #include "Intel.h"
 #include "RHI.h"
 #include "MultiGPU.h"
@@ -385,3 +386,4 @@ bool ShutdownDriver(FIntelDriver & Driver)
 }
 
 };
+#endif //WITH_VENDOR_INTEL

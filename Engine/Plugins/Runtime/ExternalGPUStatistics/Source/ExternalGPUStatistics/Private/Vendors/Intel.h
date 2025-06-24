@@ -2,6 +2,7 @@
 
 #pragma once
 
+#if WITH_VENDOR_INTEL
 #include "CoreMinimal.h"
 THIRD_PARTY_INCLUDES_START
 #include "ze_api.h"
@@ -60,3 +61,4 @@ bool ShutdownMetricStreamer(FIntelMetricsStreamer & MetricsStreamer);
 bool ShutdownDriver(FIntelDriver & Driver);
 
 };
+#endif // WITH_VENDOR_INTEL

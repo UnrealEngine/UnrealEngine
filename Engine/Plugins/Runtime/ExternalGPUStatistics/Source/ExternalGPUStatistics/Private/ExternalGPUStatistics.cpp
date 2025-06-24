@@ -11,9 +11,13 @@
 #include "Templates/Atomic.h"
 #include "Misc/App.h"
 #include "Misc/ScopeLock.h"
-#include "GpuClocker.h"
 #include "TimerManager.h"
+#if WITH_VENDOR_NVIDIA
+#include "GpuClocker.h"
+#endif
+#if WITH_VENDOR_INTEL
 #include "Vendors/Intel.h"
+#endif
 
 namespace
 {
@@ -48,11 +52,13 @@ static double NumSecondsElapsed = 0;
 FDelegateHandle DelayedStartHandle;
 bool bAttemptedDelayedInit;
 
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_NVIDIA
 //NVIDIA
 static FGpuClocker Clocker;
+#endif
 
 // Intel
+#if WITH_VENDOR_INTEL
 TArray<UE::GPUStats::Intel::FIntelDriver> IntelDrivers;
 TArray<UE::GPUStats::Intel::FIntelDevice> IntelDevices;
 
@@ -60,7 +66,7 @@ TArray<UE::GPUStats::Intel::FIntelDevice> IntelDevices;
 // These two are one to one, the only reason they are separated is the Intel API uses a list of zet_metric_group_handle_t to activate the metrics group
 TArray<TArray<zet_metric_group_handle_t>> IntelMetrics;
 TArray<TArray<UE::GPUStats::Intel::FIntelMetricsStreamer>> IntelMetricsStreamers;
-#endif
+#endif // WITH_VENDOR_INTEL
 
 FCriticalSection MTQueryStatisticsCriticalSection;
 TAtomic<bool> GIsASyncUpdating(false);
@@ -72,7 +78,7 @@ bool bIsPerProcessDataExpectedToWork = false;
 
 bool ShutdownIntel()
 {
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_INTEL
 	if (IntelDevices.Num() > 0)
 	{
 		for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; GPUIndex++)
@@ -117,7 +123,7 @@ bool QueryGlobalGPUStatistics(uint32 GPUIndex, float& OutCurrentGPUUtilization, 
 	
 	if (IsRHIDeviceNVIDIA())
 	{
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_NVIDIA
 		uint32 MaxClock;
 		Result = Clocker.GetGpuMaxClock(GPUIndex, MaxClock);
 		if (!Result)
@@ -153,7 +159,7 @@ bool QueryGlobalGPUStatistics(uint32 GPUIndex, float& OutCurrentGPUUtilization, 
 	}
 	if (IsRHIDeviceIntel())
 	{
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_INTEL
 		Result = UE::GPUStats::Intel::CalculateMetrics(IntelDevices[GPUIndex], IntelMetrics[GPUIndex], IntelMetricsStreamers[GPUIndex], OutFrequencyScaling, OutCurrentGPUUtilization, OutCurrentGPUMemoryUsage);
 #endif
 	}
@@ -168,7 +174,7 @@ bool QueryCurrentProcessGPUStatistics(uint32 GPUIndex, float& OutCurrentProcessU
 	int32 PID = FPlatformProcess::GetCurrentProcessId();
 	if (IsRHIDeviceNVIDIA())
 	{
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_NVIDIA
 		uint32 CurrentProcessUtilization;
 		uint32 CurrentProcessMemoryWrites;
 		// The NVIDIA API sampling may not always get the latest data
@@ -383,7 +389,7 @@ void InitGetGPUUsage()
 	}
 	else if (IsRHIDeviceIntel())
 	{
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_INTEL
 		using namespace UE::GPUStats::Intel;
 
 		// Get all of our drivers
@@ -447,7 +453,7 @@ void InitGetGPUUsage()
 				return;
 			}
 		}
-#endif // PLATFORM_WINDOWS || PLATFORM_LINUX
+#endif // WITH_VENDOR_INTEL
 	}
 	else
 	{
@@ -497,7 +503,7 @@ void ShutdownGetGPUUsage()
 	
 	if (IsRHIDeviceIntel())
 	{
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if WITH_VENDOR_INTEL
 		ShutdownIntel();
 #endif
 	}

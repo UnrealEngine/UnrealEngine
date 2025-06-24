@@ -21,10 +21,34 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"RenderCore",
 					"RHI",
-					"NVML",
-					"oneAPILevelZero"
 				}
 			);
+
+
+			bool bWithNVIDIA = (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.Architecture.bIsX64) || 
+								Target.IsInPlatformGroup(UnrealPlatformGroup.Unix);
+			if (bWithNVIDIA)
+			{
+				PrivateDependencyModuleNames.Add("NVML");
+				PrivateDefinitions.Add("WITH_VENDOR_NVIDIA=1");
+			}
+			else
+			{
+				PrivateDefinitions.Add("WITH_VENDOR_NVIDIA=0");
+			}
+
+
+			bool bWithIntel = (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.Architecture.bIsX64) || 
+								Target.IsInPlatformGroup(UnrealPlatformGroup.Unix);
+			if (bWithIntel)
+			{
+				PrivateDependencyModuleNames.Add("oneAPILevelZero");
+				PrivateDefinitions.Add("WITH_VENDOR_INTEL=1");
+			}
+			else
+			{
+				PrivateDefinitions.Add("WITH_VENDOR_INTEL=0");
+			}
 
 			ShortName = "ExtGPUStats";
 		}
