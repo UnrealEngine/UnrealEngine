@@ -1026,7 +1026,7 @@ void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
-			BuildFeatureLevelWidget()
+			BuildShaderPlatformWidget()
 		];
 		// clang-format on
 }

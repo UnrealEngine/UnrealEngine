@@ -597,7 +597,7 @@ void SDisplayClusterConfiguratorSCSEditorViewport::PopulateViewportOverlays(TSha
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
-			BuildFeatureLevelWidget()
+			BuildShaderPlatformWidget()
 		];
 }
 

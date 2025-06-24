@@ -122,7 +122,7 @@ void SAnimationEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Ove
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
-			BuildFeatureLevelWidget()
+			BuildShaderPlatformWidget()
 		];
 
 	if (TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab = TabBodyPtr.Pin())

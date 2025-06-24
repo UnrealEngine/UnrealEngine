@@ -97,17 +97,16 @@ namespace PreviewModeFunctionality
 	{
 #define LOCTEXT_NAMESPACE "LevelEditorToolBar"
 		EShaderPlatform PreviewShaderPlatform = GEditor->PreviewPlatform.GetShaderPlatform();
-
-		EShaderPlatform MaxRHIFeatureLevelPlatform = GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel);
-
+		FText FriendlyNamePreviewOff = FDataDrivenShaderPlatformInfo::GetFriendlyName(GMaxRHIShaderPlatform);
+		FText FriendlyNamePreviewOn = GEditor->PreviewPlatform.GetFriendlyName();
 		{
-			const FText& RenderingAsPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? GEditor->PreviewPlatform.GetFriendlyName() : FDataDrivenShaderPlatformInfo::GetFriendlyName(MaxRHIFeatureLevelPlatform);
-			const FText& SwitchToPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FDataDrivenShaderPlatformInfo::GetFriendlyName(MaxRHIFeatureLevelPlatform) :GEditor->PreviewPlatform.GetFriendlyName();
-			if (PreviewShaderPlatform == MaxRHIFeatureLevelPlatform)
+			const FText& RenderingAsPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FriendlyNamePreviewOn : FriendlyNamePreviewOff;
+			const FText& SwitchToPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FriendlyNamePreviewOff : FriendlyNamePreviewOn;
+			if (PreviewShaderPlatform == GMaxRHIShaderPlatform)
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAs", "Viewing {0}."), RenderingAsPlatformName);
 			}
-			else if (GWorld->GetFeatureLevel() == GMaxRHIFeatureLevel)
+			else if (GEditor->IsFeatureLevelPreviewActive())
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAsSwitchTo", "Viewing {0}. Click to preview {1}."), RenderingAsPlatformName, SwitchToPlatformName);
 			}

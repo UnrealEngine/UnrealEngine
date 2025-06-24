@@ -19,6 +19,7 @@ namespace
 	TArray<FName> SortedPlatformNames;
 	TArray<const FDataDrivenPlatformInfo*> SortedPlatformInfos;
 #if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
+	TMap<FName, TArray<FPreviewPlatformMenuItem>> ShaderPlatformNameToMenuItem;
 	TArray<struct FPreviewPlatformMenuItem> PreviewPlatformMenuItems;
 	TSet<FName> PlatformsHiddenFromUI;
 #endif
@@ -265,7 +266,6 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 			if (Section.Key.StartsWith(TEXT("PreviewPlatform ")))
 			{
 				const FString& SectionName = Section.Key;
-				FName PreviewPlatformName = *(SectionName.Mid(16) + TEXT("_Preview"));
 
 				// Early-out if enabled / disabled cvar is specified and not set (or the other way around)
 				auto ShouldEarlyOut = [&](const FName& KeyName, bool bValueToEarlyOut) -> bool
@@ -299,6 +299,10 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 				
 				FPreviewPlatformMenuItem Item;
 				Item.PlatformName = PlatformName;
+				Item.ShaderPlatformToPreview = *GetSectionString(Section.Value, FName("ShaderPlatform"));
+				checkf(Item.ShaderPlatformToPreview != NAME_None, TEXT("DataDrivenPlatformInfo section [PreviewPlatform %s] must specify a ShaderPlatformToPreview"), *SectionName);
+
+				FName PreviewPlatformName = FName(Item.ShaderPlatformToPreview.ToString() + TEXT("_Preview"));
 				Item.PreviewShaderPlatformName = GetSectionString(Section.Value, FName("PreviewShaderPlatform"), PreviewPlatformName);
 				Item.ShaderFormat = *GetSectionString(Section.Value, FName("ShaderFormat"));
 				checkf(Item.ShaderFormat != NAME_None, TEXT("DataDrivenPlatformInfo section [PreviewPlatform %s] must specify a ShaderFormat"), *SectionName);
@@ -306,10 +310,10 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 				Item.ActiveIconName = *GetSectionString(Section.Value, FName("ActiveIconName"));
 				Item.InactiveIconPath = GetSectionString(Section.Value, FName("InactiveIconPath"));
 				Item.InactiveIconName = *GetSectionString(Section.Value, FName("InactiveIconName"));
-				Item.ShaderPlatformToPreview = *GetSectionString(Section.Value, FName("ShaderPlatform"));
+				
 				Item.PreviewFeatureLevelName = *GetSectionString(Section.Value, FName("PreviewFeatureLevel"));
 
-				checkf(Item.ShaderPlatformToPreview != NAME_None, TEXT("DataDrivenPlatformInfo section [PreviewPlatform %s] must specify a ShaderPlatformToPreview"), *SectionName);
+				
 				FTextStringHelper::ReadFromBuffer(*GetSectionString(Section.Value, FName("MenuTooltip")), Item.MenuTooltip);
 				FTextStringHelper::ReadFromBuffer(*GetSectionString(Section.Value, FName("IconText")), Item.IconText);
 
@@ -338,6 +342,7 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 						Item.OptionalFriendlyNameOverride = FText::FromString(Item.DeviceProfileName.ToString());
 					}
 									
+					ShaderPlatformNameToMenuItem.FindOrAdd(Item.ShaderPlatformToPreview).Add(Item);
 					PreviewPlatformMenuItems.Add(Item);
 				}
 			}
@@ -665,6 +670,11 @@ bool FDataDrivenPlatformInfoRegistry::HasCompiledSupportForPlatform(FName Platfo
 const TArray<struct FPreviewPlatformMenuItem>& FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems()
 {
 	return PreviewPlatformMenuItems;
+}
+
+const TArray<struct FPreviewPlatformMenuItem>* FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(FName ShaderPlatformName)
+{
+	return ShaderPlatformNameToMenuItem.Find(ShaderPlatformName);
 }
 
 bool FDataDrivenPlatformInfoRegistry::IsPlatformHiddenFromUI(FName PlatformName)

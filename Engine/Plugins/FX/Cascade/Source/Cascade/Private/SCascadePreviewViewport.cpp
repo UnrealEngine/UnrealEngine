@@ -134,7 +134,7 @@ void SCascadePreviewViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Over
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
-			BuildFeatureLevelWidget()
+			BuildShaderPlatformWidget()
 		];
 }
 

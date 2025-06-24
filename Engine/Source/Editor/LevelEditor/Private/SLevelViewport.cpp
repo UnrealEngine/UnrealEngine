@@ -425,7 +425,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 	auto GetCombinedVisibility = [this]()
 	{
 		if (GetCurrentScreenPercentageVisibility() == EVisibility::Collapsed &&
-			GetCurrentFeatureLevelPreviewTextVisibility() == EVisibility::Collapsed &&
+			GetCurrentShaderPlatformPreviewTextVisibility() == EVisibility::Collapsed &&
 			GetSelectedActorsCurrentLevelTextVisibility() == EVisibility::Collapsed &&
 			!IsActorEditorContextVisible())
 		{
@@ -480,7 +480,7 @@ void SLevelViewport::ConstructViewportOverlayContent()
 				.AutoHeight()
 				.Padding(2.0f, 1.0f, 2.0f, 1.0f)
 				[
-					BuildFeatureLevelWidget()
+					BuildShaderPlatformWidget()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()

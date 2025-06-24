@@ -286,7 +286,7 @@ void SSCSEditorViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Ove
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
-			BuildFeatureLevelWidget()
+			BuildShaderPlatformWidget()
 		];
 }
 

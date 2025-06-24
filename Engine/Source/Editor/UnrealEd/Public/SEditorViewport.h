@@ -123,26 +123,32 @@ public:
 	void MarkLegacyToolbarChildAsAutomaticallyUpgradable(const TSharedRef<SWidget>& ExpectedChild);
 
 ///////////////////////////////////////////////////////////////////////////////
-// begin feature level control functions block
+// begin shader platform control functions block
 ///////////////////////////////////////////////////////////////////////////////
 private:
-	/** Called to get the feature level preview text */
+	/** Called to get the shader platform preview text */
+	UE_DEPRECATED(5.7, "GetCurrentFeatureLevelPreviewText is deprecated, please use GetCurrentShaderPlatformPreviewText")
 	UNREALED_API FText GetCurrentFeatureLevelPreviewText(bool bDrawOnlyLabel) const;
+	UNREALED_API FText GetCurrentShaderPlatformPreviewText(bool bDrawOnlyLabel) const;
 
 	/** Helper function that, for some FeatureLevel argument, will retrieve the required shader platform */
 	UNREALED_API EShaderPlatform GetShaderPlatformHelper(const ERHIFeatureLevel::Type InFeatureLevel) const;
 
 protected:
-	/** @return The visibility of the current feature level preview text display */
+	/** @return The visibility of the current shader platform preview text display */
+	UE_DEPRECATED(5.7, "GetCurrentFeatureLevelPreviewTextVisibility is deprecated, please use GetCurrentShaderPlatformPreviewTextVisibility")
 	UNREALED_API EVisibility GetCurrentFeatureLevelPreviewTextVisibility() const;
+	UNREALED_API EVisibility GetCurrentShaderPlatformPreviewTextVisibility() const;
 
 	/** @return true if realtime can be toggled (it cannot be toggled directly if there is an override in place) */
 	UNREALED_API bool CanToggleRealtime() const;
 
-	/** call this function to build a 'text' widget that can display the present feature level */
+	/** call this function to build a 'text' widget that can display the current Shader Platform */
+	UE_DEPRECATED(5.7, "BuildFeatureLevelWidget is deprecated, please use BuildShaderPlatformWidget")
 	UNREALED_API TSharedRef<SWidget> BuildFeatureLevelWidget() const;
+	UNREALED_API TSharedRef<SWidget> BuildShaderPlatformWidget() const;
 ///////////////////////////////////////////////////////////////////////////////
-// end feature level control functions block
+// end shader platform control functions block
 ///////////////////////////////////////////////////////////////////////////////
 
 	/** Called by the fixed EV100 slider to get the fixed EV100 value */

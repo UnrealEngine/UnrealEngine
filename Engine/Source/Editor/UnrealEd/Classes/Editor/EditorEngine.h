@@ -3208,6 +3208,9 @@ public:
 	/** Return the current active shader platform in the editor*/
 	UNREALED_API EShaderPlatform GetActiveShaderPlatform() const;
 
+	/** Return the current active shader platform friendly name in the editor*/
+	UNREALED_API FText GetActiveShaderPlatformFriendlyName() const;
+
 	/**
 	 * Return the active feature level. This will be the chosen Settings->Preview Rendering Level if the Preview Mode button
 	 * is highlighted or SM5 if the Preview Mode button has been clicked and isn't highlighted.
@@ -3225,9 +3228,14 @@ public:
 
 protected:
 
-	/** Function pair used to save and restore the global feature level */
+	/** Function pair used to save and restore the global Shader Platform */
+	UE_DEPRECATED(5.7, "LoadEditorFeatureLevel is deprecated, please use LoadEditorShaderPlatformPreview")
 	UNREALED_API void LoadEditorFeatureLevel();
+	UE_DEPRECATED(5.7, "SaveEditorFeatureLevel is deprecated, please use LoadEditorShaderPlatformPreview")
 	UNREALED_API void SaveEditorFeatureLevel();
+
+	UNREALED_API void LoadEditorShaderPlatformPreview();
+	UNREALED_API void SaveEditorShaderPlatformPreview();
 
 	/** Utility function that can determine whether some input world is using materials who's shaders are emulated in the editor */
 	UNREALED_API bool IsEditorShaderPlatformEmulated(UWorld* World);

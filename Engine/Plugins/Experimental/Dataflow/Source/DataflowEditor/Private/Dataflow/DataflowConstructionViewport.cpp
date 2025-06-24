@@ -271,7 +271,7 @@ void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay
 		.HAlign(HAlign_Right)
 		.Padding(5.0f)
 		[
-			BuildFeatureLevelWidget()
+			BuildShaderPlatformWidget()
 		];
 }
 

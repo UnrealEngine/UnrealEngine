@@ -1167,16 +1167,22 @@ EShaderPlatform SEditorViewport::GetShaderPlatformHelper(const ERHIFeatureLevel:
 	return ShaderPlatform;
 }
 
+// Deprecated in 5.7
 TSharedRef<SWidget> SEditorViewport::BuildFeatureLevelWidget() const
 {
+	return BuildShaderPlatformWidget();
+}
+
+TSharedRef<SWidget> SEditorViewport::BuildShaderPlatformWidget() const
+{
 	TSharedRef<SWidget> BoxWidget = SNew(SHorizontalBox)
-		.Visibility(this, &SEditorViewport::GetCurrentFeatureLevelPreviewTextVisibility)
+		.Visibility(this, &SEditorViewport::GetCurrentShaderPlatformPreviewTextVisibility)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.Padding(2.0f, 1.0f, 2.0f, 1.0f)
 		[
 			SNew(STextBlock)
-			.Text(this, &SEditorViewport::GetCurrentFeatureLevelPreviewText, true)
+			.Text(this, &SEditorViewport::GetCurrentShaderPlatformPreviewText, true)
 			.ShadowOffset(FVector2D(1, 1))
 		]
 		+ SHorizontalBox::Slot()
@@ -1184,14 +1190,20 @@ TSharedRef<SWidget> SEditorViewport::BuildFeatureLevelWidget() const
 		.Padding(4.0f, 1.0f, 2.0f, 1.0f)
 		[
 			SNew(STextBlock)
-			.Text(this, &SEditorViewport::GetCurrentFeatureLevelPreviewText, false)
+			.Text(this, &SEditorViewport::GetCurrentShaderPlatformPreviewText, false)
 			.ShadowOffset(FVector2D(1, 1))
 		];
 
 	return BoxWidget;
 }
 
+// Deprecated in 5.7
 EVisibility SEditorViewport::GetCurrentFeatureLevelPreviewTextVisibility() const
+{
+	return GetCurrentShaderPlatformPreviewTextVisibility();
+}
+
+EVisibility SEditorViewport::GetCurrentShaderPlatformPreviewTextVisibility() const
 {
 	if (Client->GetWorld() && !GLevelEditorModeTools().IsViewportUIHidden())
 	{
@@ -1203,7 +1215,13 @@ EVisibility SEditorViewport::GetCurrentFeatureLevelPreviewTextVisibility() const
 	}
 }
 
+// Deprecated in 5.7
 FText SEditorViewport::GetCurrentFeatureLevelPreviewText(bool bDrawOnlyLabel) const
+{
+	return GetCurrentShaderPlatformPreviewText(bDrawOnlyLabel);
+}
+
+FText SEditorViewport::GetCurrentShaderPlatformPreviewText(bool bDrawOnlyLabel) const
 {
 	FText LabelName;
 
@@ -1213,13 +1231,8 @@ FText SEditorViewport::GetCurrentFeatureLevelPreviewText(bool bDrawOnlyLabel) co
 	}
 	else
 	{
-		UWorld* World = Client->GetWorld();
-		if (World != nullptr)
-		{
-			ERHIFeatureLevel::Type TargetFeatureLevel = World->GetFeatureLevel();
-			const FText& PlatformText = GEditor->PreviewPlatform.GetFriendlyName();
-			LabelName = FText::Format(LOCTEXT("WorldFeatureLevel", "{0}"), PlatformText);
-		}
+		const FText& PlatformText = GEditor->PreviewPlatform.GetFriendlyName();
+		LabelName = FText::Format(LOCTEXT("WorldFeatureLevel", "{0}"), PlatformText);
 	}
 
 	return LabelName;

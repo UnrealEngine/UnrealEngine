@@ -469,9 +469,7 @@ void FPreviewPlatformInfo::InternalSetFriendlyName()
 {
 	if (PreviewShaderPlatformFriendlyName.IsEmpty())
 	{
-		EShaderPlatform PreviewShaderPlatform = GetShaderPlatform();
-		EShaderPlatform MaxRHIFeatureLevelPlatform = GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel);
-		PreviewShaderPlatformFriendlyName = FDataDrivenShaderPlatformInfo::GetFriendlyName(bPreviewFeatureLevelActive ? PreviewShaderPlatform : MaxRHIFeatureLevelPlatform);
+		PreviewShaderPlatformFriendlyName = FDataDrivenShaderPlatformInfo::GetFriendlyName(GetShaderPlatform(), DeviceProfileName);
 	}
 }
 
@@ -1312,7 +1310,7 @@ void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 	GEditor = this;
 	InitEditor(InEngineLoop);
 
-	LoadEditorFeatureLevel();
+	LoadEditorShaderPlatformPreview();
 
 
 	// Init transactioning.
@@ -6394,7 +6392,7 @@ void UEditorEngine::OnEffectivePreviewShaderPlatformChange()
 	}
 }
 
-static void SaveFeatureLevelAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
+static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
 
@@ -6439,7 +6437,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 	PreviewPlatform = NewPreviewPlatform;
 
 	// Initially set preview as disabled in case it fails
-	SaveFeatureLevelAsDisabled(PreviewPlatform);
+	SaveShaderPlatformAsDisabled(PreviewPlatform);
 
 	// If we changed the preview platform, we need to update the material quality settings
 	if (bChangedPreviewShaderPlatform)
@@ -6531,7 +6529,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 
 	if (bSaveSettings)
 	{
-		SaveEditorFeatureLevel();
+		SaveEditorShaderPlatformPreview();
 	}
 }
 
@@ -6590,7 +6588,7 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 
 	GEditor->RedrawAllViewports();
 	
-	SaveEditorFeatureLevel();
+	SaveEditorShaderPlatformPreview();
 }
 
 bool UEditorEngine::IsFeatureLevelPreviewEnabled() const
@@ -6605,13 +6603,26 @@ bool UEditorEngine::IsFeatureLevelPreviewActive() const
 
 EShaderPlatform UEditorEngine::GetActiveShaderPlatform() const
 {
-	EShaderPlatform ActiveShaderPlatform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
 	if (PreviewPlatform.bPreviewFeatureLevelActive)
 	{
-		ActiveShaderPlatform = GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel];
+		return GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel];
 	}
+	else
+	{
+		return GMaxRHIShaderPlatform;
+	}
+}
 
-	return ActiveShaderPlatform;
+FText UEditorEngine::GetActiveShaderPlatformFriendlyName() const
+{
+	if (PreviewPlatform.bPreviewFeatureLevelActive)
+	{
+		return PreviewPlatform.GetFriendlyName();
+	}
+	else
+	{
+		return FDataDrivenShaderPlatformInfo::GetFriendlyName(GMaxRHIShaderPlatform);
+	}
 }
 
 ERHIFeatureLevel::Type UEditorEngine::GetActiveFeatureLevelPreviewType() const
@@ -6619,7 +6630,13 @@ ERHIFeatureLevel::Type UEditorEngine::GetActiveFeatureLevelPreviewType() const
 	return PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.PreviewFeatureLevel : GMaxRHIFeatureLevel;
 }
 
+// Deprecated in 5.7
 void UEditorEngine::LoadEditorFeatureLevel()
+{
+	LoadEditorShaderPlatformPreview();
+}
+
+void UEditorEngine::LoadEditorShaderPlatformPreview()
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
 
@@ -6648,7 +6665,7 @@ void UEditorEngine::LoadEditorFeatureLevel()
 	}
 }
 
-void UEditorEngine::SaveEditorFeatureLevel()
+void UEditorEngine::SaveEditorShaderPlatformPreview()
 {
 	auto* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();
 	Settings->PreviewFeatureLevel = (int32)PreviewPlatform.PreviewFeatureLevel;

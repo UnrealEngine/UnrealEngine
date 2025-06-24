@@ -876,7 +876,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	RHI_API static void UpdatePreviewPlatforms();
-	RHI_API static FText GetFriendlyName(const FStaticShaderPlatform Platform);
+	RHI_API static FText GetFriendlyName(const FStaticShaderPlatform Platform, FName DeviceProfileName = NAME_None);
 	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform);
 	RHI_API static const bool CanUseForMaterialValidation(const FStaticShaderPlatform Platform);
 

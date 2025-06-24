@@ -355,6 +355,11 @@ struct FDataDrivenPlatformInfoRegistry
 	 * Retrieve the full list of all known preview platforms from all DDPIs
 	*/
 	static CORE_API const TArray<struct FPreviewPlatformMenuItem>& GetAllPreviewPlatformMenuItems();
+	
+	/**
+	 * Retrieve the PreviewPlatform MenuItems for ShaderPlatformName
+	*/
+	static CORE_API const TArray<struct FPreviewPlatformMenuItem>* GetMenuItemForShaderPlatformName(FName ShaderPlatformName);
 
 	/** Option to hide a platform from the user interface at runtime */
 	static CORE_API bool IsPlatformHiddenFromUI(FName PlatformName);
