@@ -946,7 +946,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 			{
 				FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.Submit.ValidatorDisabled"),
 					MakeAnalyticsEventAttributeArray(
-						TEXT("TaskId"), Task.Pin()->GetValidatorNameId().ToString()
+						TEXT("TaskId"), Task.Pin()->GetValidatorName()
 					)
 				);
 			}
