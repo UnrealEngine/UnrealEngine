@@ -2705,7 +2705,7 @@ void UAnimNextRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FRefer
 
 void UAnimNextRigVMAssetEditorData::AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry)
 {
-	InsertEntryInternal(InEntry, FMath::Max(Entries.Num() - 1, 0));	
+	InsertEntryInternal(InEntry, Entries.Num());	
 }
 
 void UAnimNextRigVMAssetEditorData::InsertEntryInternal(UAnimNextRigVMAssetEntry* InEntry, int32 InsertionIndex)
