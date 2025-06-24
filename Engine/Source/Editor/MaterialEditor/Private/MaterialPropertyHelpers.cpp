@@ -15,6 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MaterialEditor/DEditorFontParameterValue.h"
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
+#include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
 #include "MaterialEditor/DEditorScalarParameterValue.h"
 #include "MaterialEditor/DEditorStaticComponentMaskParameterValue.h"
@@ -558,15 +559,15 @@ bool FMaterialPropertyHelpers::ShouldCreatePropertyRowForParameter(UDEditorParam
 		// No widget for layers
 		return false;
 	}
-	else if (UDEditorVectorParameterValue* VectorParam = Cast<UDEditorVectorParameterValue>(Parameter))
+	else if (UDEditorParameterCollectionParameterValue* ParamCollectionParam = Cast<UDEditorParameterCollectionParameterValue>(Parameter))
 	{
-		// No widget for CPD
-		return !VectorParam->bUseCustomPrimitiveData;
+		// No widget for MPCs, special override category in MI
+		return false;
 	}
-	else if (UDEditorScalarParameterValue* ScalarParam = Cast<UDEditorScalarParameterValue>(Parameter))
+	else if (FMaterialPropertyHelpers::UsesCustomPrimitiveData(Parameter))
 	{
 		// No widget for CPD
-		return !ScalarParam->bUseCustomPrimitiveData;
+		return false;
 	}
 
 	return true;
