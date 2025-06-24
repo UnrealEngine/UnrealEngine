@@ -46,7 +46,13 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 
 FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)
 {
-	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
+	{
+		// Native field with VRestValue type: any, comparable, persistable, type, function
+		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
+		V_RETURN(NativeValue->Get(Context));
+	}
+	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
 		UEnum* UeEnum = EnumProperty->GetEnum();
 		if (UeEnum == StaticEnum<EVerseTrue>())
@@ -90,8 +96,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
-		const TSubclassOf<UObject>* NativeValue = TypeProperty->ContainerPtrToValuePtr<TSubclassOf<UObject>>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		// VerseVM does not use FClassProperty- fall through to legacy conversion.
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
@@ -329,7 +334,21 @@ FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, Pr
 template <bool bTransactional, typename BaseType>
 FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value)
 {
-	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
+	{
+		// Native field with VRestValue type: any, comparable, persistable, type, function
+		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
+		if constexpr (bTransactional)
+		{
+			NativeValue->SetTransactionally(Context, Value);
+		}
+		else
+		{
+			NativeValue->Set(Context, Value);
+		}
+		return {FOpResult::Return};
+	}
+	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
 		UEnum* UeEnum = EnumProperty->GetEnum();
 		if (UeEnum == StaticEnum<EVerseTrue>())
@@ -371,7 +390,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
-		return SetImpl<bTransactional, BaseType, TSubclassOf<UObject>>(Context, Base, Container, TypeProperty, Value);
+		// VerseVM does not use FClassProperty- fall through to legacy conversion.
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{

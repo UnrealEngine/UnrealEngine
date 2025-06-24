@@ -4,7 +4,12 @@
 
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#if WITH_VERSE_BPVM
 #include "UObject/ObjectPtr.h"
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMWriteBarrier.h"
+#endif
 
 namespace Verse
 {
@@ -12,6 +17,7 @@ class FNativeType;
 struct FNativeConverter;
 template <typename NativeType, typename>
 struct TToVValue;
+struct VType;
 } // namespace Verse
 
 template <>
@@ -28,26 +34,25 @@ enum class EDefaultConstructNativeType
 	UnsafeDoNotUse
 }; // So we can construct FNativeTypes
 
-class FNativeTypeBase
+#if WITH_VERSE_BPVM
+// Opaque wrapper around VM-specific type representation
+class FNativeType
 {
 public:
-	FNativeTypeBase() = delete;
-	FNativeTypeBase(EDefaultConstructNativeType) {}
+	FNativeType() = delete;
+	FNativeType(EDefaultConstructNativeType) {}
 
-	FNativeTypeBase(UClass* InType)
+	FNativeType(UClass* InType)
 		: Type(InType)
 	{
 	}
 
 	bool IsNullUnsafeDoNotUse() const { return !Type; }
-	bool IsEqualUnsafeDoNotUse(const FNativeTypeBase& Other) const { return Type == Other.Type; }
+	bool IsEqualUnsafeDoNotUse(const FNativeType& Other) const { return Type == Other.Type; }
 	UClass* AsUEClassNullableUnsafeDoNotUse() const { return Type; }
+	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return AsUEClassChecked(); }
 
 protected:
-	friend struct Verse::FNativeConverter;
-	template <typename NativeType, typename>
-	friend struct Verse::TToVValue;
-
 	UClass* AsUEClassChecked() const
 	{
 		check(Type);
@@ -59,19 +64,89 @@ protected:
 		return Obj->IsA(Type);
 	}
 
-	// Do not change, we map this to a `FClassProperty` so it must be bitwise compatible
+private:
+	// This class is used via FClassProperty, so must be a thin wrapper around this pointer.
 	TObjectPtr<UClass> Type;
 };
-
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 // Opaque wrapper around VM-specific type representation
-class FNativeType : public FNativeTypeBase
+class FNativeType
 {
 public:
-	using FNativeTypeBase::FNativeTypeBase;
+	FNativeType() = delete;
+	FNativeType(EDefaultConstructNativeType) {}
 
-	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return FNativeTypeBase::AsUEClassChecked(); }
-	bool IsTypeOfUnsafeDoNotUse(UObject* Obj) const { return FNativeTypeBase::IsTypeOf(Obj); }
+	FNativeType(UClass* InType)
+	{
+		AutoRTFM::Open([&] {
+			FAllocationContext Context = FAllocationContextPromise{};
+
+			VType* VerseType = nullptr;
+			if (!InType)
+			{
+				VerseType = &Verse::GlobalFalse();
+			}
+			else if (UVerseClass* VerseClass = Cast<UVerseClass>(InType))
+			{
+				VerseType = VerseClass->Class.Get();
+			}
+			else
+			{
+				VerseType = Verse::GlobalProgram->LookupImport(Context, InType);
+				V_DIE_UNLESS(VerseType);
+			}
+
+			Type.Set(Context, VerseType);
+		});
+	}
+
+	bool IsNullUnsafeDoNotUse() const { return !Type; }
+	bool IsEqualUnsafeDoNotUse(const FNativeType& Other) const { return Type == Other.Type; }
+
+	UClass* AsUEClassNullableUnsafeDoNotUse() const
+	{
+		UClass* Result = nullptr;
+		AutoRTFM::Open([&] {
+			FRunningContext Context = FRunningContextPromise{};
+			Context.EnterVM([&] {
+				if (Type)
+				{
+					if (VClass* Class = Type->DynamicCast<VClass>())
+					{
+						Result = Class->GetOrCreateUEType<UClass>(Context);
+					}
+				}
+			});
+		});
+		return Result;
+	}
+
+	UClass* AsUEClassCheckedUnsafeDoNotUse() const { return AsUEClassChecked(); }
+
+protected:
+	UClass* AsUEClassChecked() const
+	{
+		UClass* Result = AsUEClassNullableUnsafeDoNotUse();
+		check(Result);
+		return Result;
+	}
+
+	bool IsTypeOf(UObject* Obj) const
+	{
+		return Obj->IsA(AsUEClassNullableUnsafeDoNotUse());
+	}
+
+private:
+	friend class ::FVRestValueProperty;
+	friend struct Verse::FNativeConverter;
+	template <typename NativeType, typename>
+	friend struct Verse::TToVValue;
+
+	// This class is used via FVRestValueProperty, so must be a thin wrapper around this pointer.
+	TWriteBarrier<VType> Type;
 };
+#endif
 
 template <class T, class BaseType = FNativeType>
 class TNativeSubtype : public BaseType
@@ -107,7 +182,7 @@ public:
 	}
 
 private:
-	void CheckValid() const { check(FNativeTypeBase::AsUEClassChecked()->IsChildOf(T::StaticClass())); }
+	void CheckValid() const { check(AsUEClassChecked()->IsChildOf(T::StaticClass())); }
 };
 
 // Support for castable types

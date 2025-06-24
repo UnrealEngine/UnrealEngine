@@ -69,6 +69,7 @@ struct VShape : VCell
 		// TODO: (yiliang.siew) Should these initialize to `VRestValue`s? Otherwise `Def` won't work correctly.
 		static VEntry Property(FProperty* InProperty = nullptr) { return {InProperty, EFieldType::FProperty}; }
 		static VEntry PropertyVar(FProperty* InProperty = nullptr) { return {InProperty, EFieldType::FPropertyVar}; }
+		static VEntry VerseProperty(FProperty* InProperty = nullptr) { return {InProperty, EFieldType::FVerseProperty}; }
 		static VEntry Constant(FAccessContext Context, VValue InConstant) { return {Context, InConstant}; }
 
 		bool operator==(const VEntry& Other) const;

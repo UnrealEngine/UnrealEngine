@@ -62,7 +62,6 @@ private:
 		, UProperty(InProperty)
 		, Type(EType::FProperty)
 	{
-		V_DIE_IF(InProperty->IsA<FVRestValueProperty>());
 		SetIsDeeplyMutable();
 	}
 };

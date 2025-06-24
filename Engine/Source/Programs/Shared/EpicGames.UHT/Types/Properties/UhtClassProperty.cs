@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -124,9 +125,31 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
-			string paramsGenFlags = CppForm == UhtObjectCppForm.TObjectPtrClass
-				? "UECodeGen_Private::EPropertyGenFlags::Class | UECodeGen_Private::EPropertyGenFlags::ObjectPtr"
-				: "UECodeGen_Private::EPropertyGenFlags::Class";
+			string paramsGenFlags = CppForm switch
+			{
+				UhtObjectCppForm.NativeClass or
+				UhtObjectCppForm.TSoftClassPtr or
+				UhtObjectCppForm.TSubclassOf
+					=> "UECodeGen_Private::EPropertyGenFlags::Class",
+
+				UhtObjectCppForm.TObjectPtrClass
+					=> "UECodeGen_Private::EPropertyGenFlags::Class | UECodeGen_Private::EPropertyGenFlags::ObjectPtr",
+
+				UhtObjectCppForm.VerseType or
+				UhtObjectCppForm.VerseSubtype or
+				UhtObjectCppForm.VerseCastableType or
+				UhtObjectCppForm.VerseCastableSubtype or
+				UhtObjectCppForm.VerseConcreteType or
+				UhtObjectCppForm.VerseConcreteSubtype
+					=> "UECodeGen_Private::EPropertyGenFlags::VerseType",
+
+				UhtObjectCppForm.NativeObject or
+				UhtObjectCppForm.TObjectPtrObject or
+				UhtObjectCppForm.TSoftObjectPtr or
+				UhtObjectCppForm.TInterfaceInstance or
+				_
+					=> throw new NotImplementedException(),
+			};
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FClassPropertyParams", paramsGenFlags);
 			AppendMemberDefRef(builder, context, Class, false);
 			AppendMemberDefRef(builder, context, MetaClass, false);

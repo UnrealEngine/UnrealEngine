@@ -53,6 +53,14 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_
 {
 }
 
+FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop)
+	: Super(InOwner, Prop)
+#if WITH_EDITORONLY_DATA
+	, NativeProperty(nullptr)
+#endif
+{
+}
+
 #if WITH_EDITORONLY_DATA
 
 FVRestValueProperty::~FVRestValueProperty()
@@ -66,6 +74,13 @@ FVRestValueProperty::~FVRestValueProperty()
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
 {
+	if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
+	{
+		UObject* Object = TypeProperty->GetObjectPtrPropertyValue_InContainer(Container);
+		Verse::FNativeType NativeType(CastChecked<UClass>(Object));
+		return *NativeType.Type;
+	}
+
 	// Special processing of VerseRational legacy BPVM representation for rationals
 	static const FName NAME_VerseRational{ "VerseRational" };
 	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))

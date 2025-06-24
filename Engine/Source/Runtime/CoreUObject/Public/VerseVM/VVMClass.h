@@ -262,7 +262,7 @@ private:
 
 	VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
-		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
+		TFunction<FProperty*(VArchetype::VEntry&, int32, bool)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);

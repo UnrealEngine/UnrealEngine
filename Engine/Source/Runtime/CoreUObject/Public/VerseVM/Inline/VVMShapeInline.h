@@ -38,7 +38,7 @@ inline VShape::VEntry::VEntry()
 
 inline VShape::VEntry::VEntry(FProperty* InProperty, EFieldType InType)
 	: UProperty(InProperty)
-	, Type(InProperty->IsA<FVRestValueProperty>() ? EFieldType::FVerseProperty : InType) {}
+	, Type(InType) {}
 
 inline VShape::VEntry::VEntry(FAccessContext Context, VValue InConstant)
 	: Value(Context, InConstant)

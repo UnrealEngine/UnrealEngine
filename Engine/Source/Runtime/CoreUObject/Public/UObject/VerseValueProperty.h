@@ -67,6 +67,11 @@ public:
 	{
 	}
 
+	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop)
+		: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
+	{
+	}
+
 #if WITH_EDITORONLY_DATA
 	explicit TFVersePropertyBase(UField* InField)
 		: Super(InField)
@@ -151,6 +156,7 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop);
 
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual ~FVRestValueProperty();

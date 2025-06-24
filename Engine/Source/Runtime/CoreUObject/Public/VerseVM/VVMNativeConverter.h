@@ -108,34 +108,6 @@ struct TToVValue<TNonNullPtr<ObjectType>>
 	}
 };
 
-// Marshal type objects through a raw pointer.
-template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*>)>
-struct TToVValue<NativeType>
-{
-	// We're using TSubclassOf<UObject> here to avoid confusion with UObject pointers during template selection
-	TOptional<TSubclassOf<UObject>> Value;
-
-	void Emplace() { Value.Emplace(); }
-
-	TToVValue& operator=(NativeType Other)
-	{
-		Value = Other.AsUEClassNullableUnsafeDoNotUse();
-		return *this;
-	}
-	TToVValue& operator=(TOptional<NativeType> Other)
-	{
-		if (Other.IsSet())
-		{
-			Value = Other.GetValue().AsUEClassNullableUnsafeDoNotUse();
-		}
-		else
-		{
-			Value.Reset();
-		}
-		return *this;
-	}
-};
-
 // Same for TInterfaceInstance
 template <typename InterfaceProxyType>
 struct TToVValue<TInterfaceInstance<InterfaceProxyType>>;
@@ -166,11 +138,11 @@ struct TFromVValue<NativeType, typename TEnableIf<TIsNativeStruct<NativeType>::V
 	const NativeType& GetValue() { return *Value; }
 };
 
-template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*>)>
+template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeType*>)>
 struct TFromVValue<NativeType>
 {
-	UClass* Value;
-	UClass* GetValue() { return Value; }
+	NativeType Value{EDefaultConstructNativeType::UnsafeDoNotUse};
+	NativeType GetValue() { return Value; }
 };
 
 // This class defines canonical conversion functions between two runtime value representations:
@@ -268,28 +240,10 @@ struct FNativeConverter
 		return VArray::New(Context, {ToVValue(Context, Tuple.template Get<Indices>())...});
 	}
 
-	static VValue ToVValue(FAllocationContext Context, TSubclassOf<UObject> Class)
-	{
-		if (!Class)
-		{
-			return GlobalFalse();
-		}
-
-		// If it's a UVerseClass, we can easily map back to a VClass
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class.Get()))
-		{
-			return *VerseClass->Class;
-		}
-
-		// It must be an imported type at this point, try looking it up in the global program
-		VNamedType* ImportedType = GlobalProgram->LookupImport(Context, Class.Get());
-		V_DIE_UNLESS(ImportedType);
-		return *ImportedType;
-	}
-	template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*>)>
+	template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeType*>)>
 	static VValue ToVValue(FAllocationContext Context, const NativeType& Type)
 	{
-		return ToVValue(Context, TSubclassOf<UObject>(Type.AsUEClassNullableUnsafeDoNotUse()));
+		return *Type.Type;
 	}
 
 	template <class ElementType>
@@ -464,17 +418,18 @@ struct FNativeConverter
 		return Result;
 	}
 
-	template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*> || std::is_same_v<NativeType, TSubclassOf<UObject>>)>
+	template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeType*>)>
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<NativeType>& OutNative)
 	{
 		V_REQUIRE_CONCRETE(Value);
-		VClass* Class = Value.DynamicCast<VClass>();
-		if (!Class)
+		VType* Type = Value.DynamicCast<VType>();
+		if (!Type)
 		{
 			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_GeneratedNativeInternal, FText::FromString("Attempted to assign an incompatible type to a native function parameter or native field."));
 			return {FOpResult::Error};
 		}
-		OutNative.Value = Class->GetOrCreateUEType<UClass>(Context);
+
+		OutNative.Value.Type.Set(Context, Type);
 		return {FOpResult::Return};
 	}
 

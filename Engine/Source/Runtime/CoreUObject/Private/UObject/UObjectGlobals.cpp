@@ -6380,6 +6380,9 @@ namespace UECodeGen_Private
 			break;
 
 			case EPropertyGenFlags::Class:
+#if WITH_VERSE_BPVM
+			case EPropertyGenFlags::VerseType:
+#endif
 			{
 				NewProp = NewFProperty<FClassProperty, FClassPropertyParams>(Outer, *PropBase);
 				if (EnumHasAllFlags(PropBase->Flags, EPropertyGenFlags::ObjectPtr))
@@ -6510,6 +6513,14 @@ namespace UECodeGen_Private
 			case EPropertyGenFlags::VerseCell:
 			{
 				NewProp = NewFProperty<FVCellProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+			}
+			break;
+#endif
+
+#if !WITH_VERSE_BPVM
+			case EPropertyGenFlags::VerseType:
+			{
+				NewProp = NewFProperty<FVRestValueProperty, FClassPropertyParams>(Outer, *PropBase);
 			}
 			break;
 #endif

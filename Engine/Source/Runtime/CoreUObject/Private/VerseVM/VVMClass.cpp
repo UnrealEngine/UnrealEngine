@@ -494,7 +494,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 
 VShape* VClass::CreateShapeForUStruct(
 	Verse::FAllocationContext Context,
-	TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
+	TFunction<FProperty*(VArchetype::VEntry&, int32, bool)>&& CreateProperty,
 	TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
@@ -527,15 +527,26 @@ VShape* VClass::CreateShapeForUStruct(
 				{
 					VValue FieldType = Entry.Type.Follow();
 					V_DIE_IF(FieldType.IsUninitialized() || FieldType.IsPlaceholder());
-					FProperty* FieldProperty = CreateProperty(Entry, Index);
+					bool bHasAttributes = AttributeIndices
+									   && 1 + Index + 1 < AttributeIndices->Num()
+									   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+					FProperty* FieldProperty = CreateProperty(Entry, Index, bHasAttributes);
 					V_DIE_UNLESS(FieldProperty != nullptr);
-					if (FieldType.IsCellOfType<VPointerType>())
+					if (Entry.IsNative() || bHasAttributes)
 					{
-						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::PropertyVar(FieldProperty));
+						if (FieldType.IsCellOfType<VPointerType>())
+						{
+							ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::PropertyVar(FieldProperty));
+						}
+						else
+						{
+							ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Property(FieldProperty));
+						}
 					}
 					else
 					{
-						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Property(FieldProperty));
+						V_DIE_UNLESS(FieldProperty->IsA<FVRestValueProperty>());
+						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::VerseProperty(FieldProperty));
 					}
 				}
 			}
@@ -553,7 +564,7 @@ VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
 
-	auto CreateProperty = [this, Struct](VArchetype::VEntry& Entry, int32) {
+	auto CreateProperty = [this, Struct](VArchetype::VEntry& Entry, int32, bool) {
 		FString Name = Entry.Name.Get()->AsString();
 		FStringView PropName = Verse::Names::RemoveQualifier(Name);
 		FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
@@ -882,10 +893,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	VShape* Shape = nullptr;
 	{
 		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
-		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder](VArchetype::VEntry& Entry, int32 Index) {
-			bool bHasAttributes = AttributeIndices
-							   && 1 + Index + 1 < AttributeIndices->Num()
-							   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder](VArchetype::VEntry& Entry, int32 Index, bool bHasAttributes) {
 			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
 			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 
