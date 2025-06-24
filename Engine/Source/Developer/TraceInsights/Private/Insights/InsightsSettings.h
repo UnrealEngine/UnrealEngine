@@ -7,122 +7,204 @@
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 
+namespace UE::Insights
+{
+
+class FTimingViewSettings
+{
+public:
+	struct FToggleOption
+	{
+		const TCHAR* Name = nullptr;
+		bool bDefaultValue = false;
+		mutable bool bValue = false;
+	};
+
+	typedef TMap<const TCHAR*, FToggleOption, FDefaultSetAllocator, TStringPointerMapKeyFuncs_DEPRECATED<const TCHAR*, FToggleOption>> FToggleOptionsMap;
+
+	FTimingViewSettings()
+	{
+		RegisterDefaultToggleOptions();
+	}
+
+	FTimingViewSettings(const FName& InName)
+		: TimingViewName(InName)
+	{
+		RegisterDefaultToggleOptions();
+	}
+
+	~FTimingViewSettings()
+	{
+	}
+
+	void Reset()
+	{
+		ResetToggleOptions();
+		ResetCpuThreadGroups();
+	}
+
+	const FName& GetName() const
+	{
+		return TimingViewName;
+	}
+
+	//////////////////////////////////////////////////
+	// Toggle Options
+
+	const FToggleOptionsMap& GetToggleOptions() const
+	{
+		return ToggleOptions;
+	}
+	FToggleOptionsMap& GetToggleOptions()
+	{
+		return ToggleOptions;
+	}
+
+	void EnumerateToggleOptions(TFunctionRef<void(const FToggleOption& Option)> Callback) const
+	{
+		for (const auto& KV : ToggleOptions)
+		{
+			Callback(KV.Value);
+		}
+	}
+	void EnumerateToggleOptions(TFunctionRef<void(FToggleOption& Option)> Callback)
+	{
+		for (auto& KV : ToggleOptions)
+		{
+			Callback(KV.Value);
+		}
+	}
+
+	bool IsToggleOptionRegistered(const TCHAR* Key) const
+	{
+		return ToggleOptions.Contains(Key);
+	}
+	void RegisterToggleOptions(const TCHAR* Name, bool bDefaultValue = false)
+	{
+		ToggleOptions.Add(Name, FToggleOption{ Name, bDefaultValue, bDefaultValue });
+	}
+
+	bool GetDefaultToggleOptionValue(const TCHAR* Key) const
+	{
+		const FToggleOption* Found = ToggleOptions.Find(Key);
+		return Found && Found->bDefaultValue;
+	}
+	bool IsToggleOptionEnabled(const TCHAR* Key) const
+	{
+		const FToggleOption* Found = ToggleOptions.Find(Key);
+		return Found && Found->bValue;
+	}
+	void SetToggleOption(const TCHAR* Key, bool bValue)
+	{
+		const FToggleOption* Found = ToggleOptions.Find(Key);
+		if (Found)
+		{
+			Found->bValue = bValue;
+		}
+	}
+	void ResetToggleOptions()
+	{
+		for (auto& KV : ToggleOptions)
+		{
+			KV.Value.bValue = KV.Value.bDefaultValue;
+		}
+	}
+
+	//////////////////////////////////////////////////
+	// CPU Thread Groups
+
+	void EnumerateCpuThreadGroups(TFunctionRef<void(const FString& Name, bool bIsVisible)> Callback) const
+	{
+		for (const auto& KV : CpuThreadGroups)
+		{
+			Callback(KV.Key, KV.Value);
+		}
+	}
+
+	bool IsCpuThreadGroupVisible(const TCHAR* GroupName) const
+	{
+		const bool* Found = CpuThreadGroups.Find(FString(GroupName));
+		return Found && *Found;
+	}
+	bool HasCpuThreadGroup(const TCHAR* GroupName) const
+	{
+		return CpuThreadGroups.Contains(FString(GroupName));
+	}
+	void AddCpuThreadGroup(const TCHAR* GroupName, bool bIsVisible)
+	{
+		CpuThreadGroups.Add(FString(GroupName), bIsVisible);
+	}
+	void RemoveCpuThreadGroup(const TCHAR* GroupName)
+	{
+		CpuThreadGroups.Remove(FString(GroupName));
+	}
+	void ResetCpuThreadGroups()
+	{
+		CpuThreadGroups.Reset();
+	}
+
+	//////////////////////////////////////////////////
+
+private:
+	void RegisterDefaultToggleOptions()
+	{
+		RegisterToggleOptions(Option_ShowAllGpuTracks, true);
+		RegisterToggleOptions(Option_ShowGpuWorkTracks, true);
+		RegisterToggleOptions(Option_ShowGpuWorkOverlays, true);
+		RegisterToggleOptions(Option_ShowGpuWorkExtendedLines, true);
+		RegisterToggleOptions(Option_ShowGpuFencesRelations, true);
+		RegisterToggleOptions(Option_ShowGpuFencesTracks, true);
+		RegisterToggleOptions(Option_ShowGpuFencesExtendedLines, true);
+
+		RegisterToggleOptions(Option_ShowAllVerseTracks, true);
+
+		RegisterToggleOptions(Option_ShowAllCpuTracks, true);
+	}
+
+public:
+	/** Toggle all or no GPU-related Tracks in the Timing View. */
+	static constexpr const TCHAR* Option_ShowAllGpuTracks = TEXT("ShowAllGpuTracks");
+	/** Visibility of the GPU Work header tracks. */
+	static constexpr const TCHAR* Option_ShowGpuWorkTracks = TEXT("ShowGpuWorkTracks");
+	/** Extends the visualization of GPU work events over the GPU timing tracks. */
+	static constexpr const TCHAR* Option_ShowGpuWorkOverlays = TEXT("ShowGpuWorkOverlays");
+	/** Extended vertical lines at the edges of each GPU work event. */
+	static constexpr const TCHAR* Option_ShowGpuWorkExtendedLines = TEXT("ShowGpuWorkExtendedLines");
+	/** Relations between Signal and Wait fences will be displayed when selecting a Timing Event in a GPU Queue Track. */
+	static constexpr const TCHAR* Option_ShowGpuFencesRelations = TEXT("ShowGpuFencesRelations");
+	/** Visibility of the GPU Fences child tracks. */
+	static constexpr const TCHAR* Option_ShowGpuFencesTracks = TEXT("ShowGpuFencesTracks");
+	/** Extended vertical lines at the location of GPU fences. */
+	static constexpr const TCHAR* Option_ShowGpuFencesExtendedLines = TEXT("ShowGpuFencesExtendedLines");
+
+	/** Toggle all or no Verse Tracks in the Timing View. */
+	static constexpr const TCHAR* Option_ShowAllVerseTracks = TEXT("ShowAllVerseTracks");
+
+	/** Toggle all or no CPU Tracks in the Timing View. */
+	static constexpr const TCHAR* Option_ShowAllCpuTracks = TEXT("ShowAllCpuTracks");
+
+private:
+	// The unique name of the Timing View settings.
+	// When settings are saved it will use a section named [Insights.(TimingViewName).TimingView].
+	FName TimingViewName;
+
+	/** Enabled state for the toggle options. */
+	/** Key - The Option_ for true/false toggle commands. */
+	/** Value - The enabled state. */
+	FToggleOptionsMap ToggleOptions;
+
+	/** Visibility state for the CPU Thread Groups. */
+	/** GroupName - The name of the CPU Thread Group. */
+	/** bIsVisible - The visibility state. */
+	TMap<FString, bool> CpuThreadGroups;
+};
+
+} // namespace UE::Insights
+
 /** Contains all settings for the Unreal Insights, accessible through the main manager. */
 class FInsightsSettings
 {
 	friend class SInsightsSettings;
-
-public:
-	struct FTimingViewTrackSettings
-	{
-		bool FindKey(const TCHAR* Key, const TMap<FString*, bool>& Map) const
-		{
-			FString KeyToCheck = FString(Key);
-			for (const auto& KV : Map)
-			{
-				if (KV.Key && KeyToCheck == *KV.Key)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
-		bool GetValueByKey(const TCHAR* Key, const TMap<FString*, bool>& Map) const
-		{
-			FString KeyToCheck = FString(Key);
-			for (const auto& KV : Map)
-			{
-				if (KV.Key && KeyToCheck == *KV.Key)
-				{
-					return KV.Value;
-				}
-			}
-			return false;
-		}
-
-		void RemoveKey(const TCHAR* Key, TMap<FString*, bool>& Map)
-		{
-			FString KeyToCheck = FString(Key);
-			for (auto It = Map.CreateIterator(); It; ++It)
-			{
-				FString* Ptr = It.Key();
-				if (Ptr && KeyToCheck == *Ptr)
-				{
-					delete Ptr;
-					It.RemoveCurrent();
-					return;
-				}
-			}
-		}
-
-		void RemoveAllKeys(TMap<FString*, bool>& Map)
-		{
-			for (auto It = Map.CreateIterator(); It; ++It)
-			{
-				FString* Ptr = It.Key();
-				if (Ptr)
-				{
-					delete Ptr;
-					It.RemoveCurrent();
-				}
-			}
-			Map.Reset();
-		}
-
-		////////////////////////////////////////////////////////////////////////////////////////////////////
-
-		/** Toggle all or no Gpu-related Tracks in the Timing View. */
-		static constexpr const TCHAR* Option_ShowAllGpuTracks = TEXT("ShowAllGpuTracks");
-		/** Toggle all or no Cpu Tracks in the Timing View. */
-		static constexpr const TCHAR* Option_ShowAllCpuTracks = TEXT("ShowAllCpuTracks");
-		/** Toggle all or no Verse Tracks in the Timing View. */
-		static constexpr const TCHAR* Option_ShowAllVerseTracks = TEXT("ShowAllVerseTracks");
-		/** GPU work header tracks. */
-		static constexpr const TCHAR* Option_ShowGpuWorkTracks = TEXT("ShowGpuWorkTracks");
-		/** Extends the visualization of GPU work events over the GPU timing tracks. */
-		static constexpr const TCHAR* Option_ShowGpuWorkOverlays = TEXT("ShowGpuWorkOverlays");
-		/** Extended vertical lines at the edges of each GPU work event. */
-		static constexpr const TCHAR* Option_ShowGpuWorkExtendedLines = TEXT("ShowGpuWorkExtendedLines");
-		/** GPU fences child track. */
-		static constexpr const TCHAR* Option_ShowGpuFencesTracks = TEXT("ShowGpuFencesTracks");
-		/** Relations between Signal and Wait fences will be displayed when selecting a Timing Event in a Gpu Queue Track. */
-		static constexpr const TCHAR* Option_ShowGpuFencesRelations = TEXT("ShowGpuFencesRelations");
-		/** Extended vertical lines at the location of gpu fences. */
-		static constexpr const TCHAR* Option_ShowGpuFencesExtendedLines = TEXT("ShowGpuFencesExtendedLines");
-
-		////////////////////////////////////////////////////////////////////////////////////////////////////
-
-		TMap<FString*, bool>& GetToggleOptions() { return ToggleOptions; }
-		bool IsToggleOptionEnabled(const TCHAR* Key) const { return GetValueByKey(Key, ToggleOptions); }
-		bool HasToggleOption(const TCHAR* Key) const { return FindKey(Key, ToggleOptions); }
-		void AddToggleOption(const TCHAR* Key, bool InValue) { RemoveKey(Key, ToggleOptions); ToggleOptions.Add(new FString(Key), InValue); }
-		
-		TMap<FString*, bool>& GetCpuThreadGroups() { return ShowCpuThreadGroups; }
-		bool IsCpuThreadGroupVisible(const TCHAR* Key) const { return GetValueByKey(Key, ShowCpuThreadGroups);}
-		bool HasCpuThreadGroupVisibility(const TCHAR* Key) const { return FindKey(Key, ShowCpuThreadGroups); }
-		void AddCpuThreadGroupVisibility(const TCHAR* Key, bool InValue) { RemoveKey(Key, ShowCpuThreadGroups); ShowCpuThreadGroups.Add(new FString(Key), InValue); }
-		void RemoveCpuThreadGroup(const TCHAR* Key) { RemoveKey(Key, ShowCpuThreadGroups); }
-
-		void ResetAll() { RemoveAllKeys(ToggleOptions); RemoveAllKeys(ShowCpuThreadGroups); }
-
-		FTimingViewTrackSettings() = default;
-
-		~FTimingViewTrackSettings()
-		{
-			ResetAll();
-		}
-
-	private:
-		/** Holds the members which control parent true/false states for options. */
-		/** Key - The Option_ for true/false toggle commands. */
-		/** Value - The enabled state. */
-		TMap<FString*, bool> ToggleOptions;
-		/** Shows/hides each Cpu Thread Group track. */
-		/** Key - The Name of the Cpu thread group. */
-		/** Value - The visibility state. */
-		TMap<FString*, bool> ShowCpuThreadGroups;
-	};
 
 public:
 	FInsightsSettings(bool bInIsDefault = false);
@@ -156,25 +238,75 @@ public:
 	#define SET_AND_SAVE(Option, Value) { if (Option != Value) { Option = Value; SaveToConfig(); } }
 
 	//////////////////////////////////////////////////
-	// [Insights.(AllProfilers).TimingView]
+	// [Insights.(TimingViewName).TimingView]
 
-	FTimingViewTrackSettings& GetProfilerTimingViewTrackSettings(const FName& ProfilerId) {if (ProfilerTimingViewTrackSettings.Contains(ProfilerId)) { return *ProfilerTimingViewTrackSettings.Find(ProfilerId); } return TimingViewTrackSettingsDefaultObject; }
-	const FTimingViewTrackSettings& GetProfilerTimingViewTrackSettings(const FName& ProfilerId) const { if (ProfilerTimingViewTrackSettings.Contains(ProfilerId)) { return *ProfilerTimingViewTrackSettings.Find(ProfilerId); } return TimingViewTrackSettingsDefaultObject; }
+	UE::Insights::FTimingViewSettings& GetOrCreateTimingViewSettings(const FName& TimingViewName)
+	{
+		UE::Insights::FTimingViewSettings** Found = AllTimingViewSettings.Find(TimingViewName);
+		if (Found)
+		{
+			return **Found;
+		}
+		UE::Insights::FTimingViewSettings* NewTimingViewSettings = new UE::Insights::FTimingViewSettings(TimingViewName);
+		AllTimingViewSettings.Add(TimingViewName, NewTimingViewSettings);
+		return *NewTimingViewSettings;
+	}
 
-	void CreateIfNotExistProfilerTimingViewTrackSettings(const FName& ProfilerId) { if (!ProfilerTimingViewTrackSettings.Find(ProfilerId)) { ProfilerTimingViewTrackSettings.Add(ProfilerId); } }
-	void ResetAllProfilerTimingViewTrackSettings(const FName& ProfilerId) { GetProfilerTimingViewTrackSettings(ProfilerId).ResetAll(); SaveToConfig(); }
+	UE::Insights::FTimingViewSettings& GetTimingViewSettings(const FName& TimingViewName)
+	{
+		UE::Insights::FTimingViewSettings** Found = AllTimingViewSettings.Find(TimingViewName);
+		if (Found)
+		{
+			return **Found;
+		}
+		return DefaultTimingViewSettings;
+	}
+	const UE::Insights::FTimingViewSettings& GetTimingViewSettings(const FName& TimingViewName) const
+	{
+		UE::Insights::FTimingViewSettings*const* Found = AllTimingViewSettings.Find(TimingViewName);
+		if (Found)
+		{
+			return **Found;
+		}
+		return DefaultTimingViewSettings;
+	}
 
-	bool IsTimingViewToggleOptionEnabled(const TCHAR* Key, const FName& ProfilerId) const { return GetProfilerTimingViewTrackSettings(ProfilerId).IsToggleOptionEnabled(Key); }
-	bool HasTimingViewToggleOption(const TCHAR* Key, const FName& ProfilerId) const { return GetProfilerTimingViewTrackSettings(ProfilerId).HasToggleOption(Key); }
-	void AddTimingViewToggleOption(const TCHAR* Key, bool InValue, const FName& ProfilerId) { GetProfilerTimingViewTrackSettings(ProfilerId).AddToggleOption(Key, InValue); }
-	void AddAndSaveTimingViewToggleOption(const TCHAR* Key, bool InValue, const FName& ProfilerId) { AddTimingViewToggleOption(Key, InValue, ProfilerId); SaveToConfig(); }
-	
-	bool IsTimingViewCpuThreadGroupVisible(const TCHAR* Key, const FName& ProfilerId) const { return GetProfilerTimingViewTrackSettings(ProfilerId).IsCpuThreadGroupVisible(Key); }
-	bool HasTimingViewCpuThreadGroupVisibility(const TCHAR* Key, const FName& ProfilerId) const { return GetProfilerTimingViewTrackSettings(ProfilerId).HasCpuThreadGroupVisibility(Key); }
-	void AddTimingViewCpuThreadGroupVisibility(const TCHAR* Key, bool InValue, const FName& ProfilerId) { GetProfilerTimingViewTrackSettings(ProfilerId).AddCpuThreadGroupVisibility(Key, InValue); }
-	void AddAndSaveTimingViewCpuThreadGroupVisibility(const TCHAR* Key, bool InValue, const FName& ProfilerId) { AddTimingViewCpuThreadGroupVisibility(Key, InValue, ProfilerId); SaveToConfig(); }
-	void RemoveAndSaveTimingViewCpuThreadGroup(const TCHAR* Key, const FName& ProfilerId) { GetProfilerTimingViewTrackSettings(ProfilerId).RemoveCpuThreadGroup(Key); SaveToConfig(); }
-	
+	void ResetTimingViewSettings(const FName& TimingViewName)
+	{
+		GetTimingViewSettings(TimingViewName).Reset();
+		SaveToConfig();
+	}
+
+	void SetAndSaveTimingViewToggleOption(const FName& TimingViewName, const TCHAR* Key, bool bNewValue)
+	{
+		UE::Insights::FTimingViewSettings& TimingViewSettings = GetTimingViewSettings(TimingViewName);
+		bool bOldValue = TimingViewSettings.IsToggleOptionEnabled(Key);
+		if (bNewValue != bOldValue)
+		{
+			TimingViewSettings.SetToggleOption(Key, bNewValue);
+			SaveToConfig();
+		}
+	}
+
+	void AddAndSaveTimingViewCpuThreadGroup(const FName& TimingViewName, const TCHAR* GroupName, bool bIsVisible)
+	{
+		UE::Insights::FTimingViewSettings& TimingViewSettings = GetTimingViewSettings(TimingViewName);
+		TimingViewSettings.AddCpuThreadGroup(GroupName, bIsVisible);
+		SaveToConfig();
+	}
+	void RemoveAndSaveTimingViewCpuThreadGroup(const FName& TimingViewName, const TCHAR* GroupName)
+	{
+		UE::Insights::FTimingViewSettings& TimingViewSettings = GetTimingViewSettings(TimingViewName);
+		TimingViewSettings.RemoveCpuThreadGroup(GroupName);
+		SaveToConfig();
+	}
+	void ResetAndSaveTimingViewCpuThreadGroups(const FName& TimingViewName)
+	{
+		UE::Insights::FTimingViewSettings& TimingViewSettings = GetTimingViewSettings(TimingViewName);
+		TimingViewSettings.ResetCpuThreadGroups();
+		SaveToConfig();
+	}
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
 
@@ -369,13 +501,13 @@ private:
 	FString SettingsIni;
 
 	//////////////////////////////////////////////////
-	// [Insights.(AllProfilers).TimingView]
+	// [Insights.(TimingViewName).TimingView]
 
-	/** Per profiler timing view track settings. */
-	TMap<FName, FTimingViewTrackSettings> ProfilerTimingViewTrackSettings;
+	/** Settings for each registered Timing View instance. */
+	TMap<FName, UE::Insights::FTimingViewSettings*> AllTimingViewSettings;
 
-	/** Per profiler default object. */
-	inline static FTimingViewTrackSettings TimingViewTrackSettingsDefaultObject = {};
+	/** The default settings for a Timing View. */
+	inline static UE::Insights::FTimingViewSettings DefaultTimingViewSettings = { };
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler]
