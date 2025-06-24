@@ -274,7 +274,7 @@ namespace UnrealBuildTool
 					}
 
 					// Add PCH source file dependencies for clang or clang-cl
-					if (a.bIsGCCCompiler)
+					if (a.bIsClangCompiler)
 					{
 						// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
 						List<Dictionary<string, object>>? ExplicitInputFiles = Job["explicit_input_files"] as List<Dictionary<string, object>>;

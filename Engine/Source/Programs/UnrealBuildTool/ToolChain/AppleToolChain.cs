@@ -721,7 +721,7 @@ namespace UnrealBuildTool
 				CompileAction.CommandDescription += $" [{ReadableArch}]";
 			}
 			CompileAction.StatusDescription = string.Join(" ", InputFiles.Select(x => x.Name));
-			CompileAction.bIsGCCCompiler = true;
+			CompileAction.bIsClangCompiler = true;
 			CompileAction.bCanExecuteRemotely = true;
 			CompileAction.bCanExecuteInUBA = false;
 
@@ -768,7 +768,7 @@ namespace UnrealBuildTool
 				}
 
 				HeaderAction.WorkingDirectory = CompileAction.WorkingDirectory;
-				HeaderAction.bIsGCCCompiler = CompileAction.bIsGCCCompiler;
+				HeaderAction.bIsClangCompiler = CompileAction.bIsClangCompiler;
 				HeaderAction.bCanExecuteRemotely = CompileAction.bCanExecuteRemotely;
 				HeaderAction.bCanExecuteInUBA = CompileAction.bCanExecuteInUBA;
 			}

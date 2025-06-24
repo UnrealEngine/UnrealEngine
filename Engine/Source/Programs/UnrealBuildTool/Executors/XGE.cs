@@ -529,7 +529,7 @@ namespace UnrealBuildTool
 						ToolElement.SetAttribute("VCCompiler", "true");
 					}
 				}
-				if (Action.bIsGCCCompiler)
+				if (Action.bIsClangCompiler)
 				{
 					ToolElement.SetAttribute("AutoReserveMemory", "*.gch");
 				}

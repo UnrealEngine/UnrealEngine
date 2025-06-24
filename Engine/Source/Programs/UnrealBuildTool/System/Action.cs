@@ -161,9 +161,9 @@ namespace UnrealBuildTool
 		bool bCanExecuteInUBACrossArchitecture { get; }
 
 		/// <summary>
-		/// True if this action is using the GCC compiler.  Some build systems may be able to optimize for this case.
+		/// True if this action is using the Clang compiler.  Some build systems may be able to optimize for this case.
 		/// </summary>
-		bool bIsGCCCompiler { get; }
+		bool bIsClangCompiler { get; }
 
 		/// <summary>
 		/// True if the action executor should delete output files on an error.
@@ -320,9 +320,9 @@ namespace UnrealBuildTool
 		public bool bCanExecuteInUBACrossArchitecture { get; set; } = true;
 
 		/// <summary>
-		/// True if this action is using the GCC compiler.  Some build systems may be able to optimize for this case.
+		/// True if this action is using the Clang compiler.  Some build systems may be able to optimize for this case.
 		/// </summary>
-		public bool bIsGCCCompiler { get; set; } = false;
+		public bool bIsClangCompiler { get; set; } = false;
 
 		/// <summary>
 		/// True if the action executor should delete output files on an error.
@@ -397,7 +397,7 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithXGE = InOther.bCanExecuteRemotelyWithXGE;
 			bCanExecuteInUBA = InOther.bCanExecuteInUBA;
 			bCanExecuteInUBACrossArchitecture = InOther.bCanExecuteInUBACrossArchitecture;
-			bIsGCCCompiler = InOther.bIsGCCCompiler;
+			bIsClangCompiler = InOther.bIsClangCompiler;
 			bDeleteProducedItemsOnError = InOther.bDeleteProducedItemsOnError;
 			bForceWarningsAsError = InOther.bForceWarningsAsError;
 			bShouldOutputStatusDescription = InOther.bShouldOutputStatusDescription;
@@ -424,7 +424,7 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithXGE = Reader.ReadBool();
 			bCanExecuteInUBA = Reader.ReadBool();
 			bCanExecuteInUBACrossArchitecture = Reader.ReadBool();
-			bIsGCCCompiler = Reader.ReadBool();
+			bIsClangCompiler = Reader.ReadBool();
 			bDeleteProducedItemsOnError = Reader.ReadBool();
 			bForceWarningsAsError = Reader.ReadBool();
 			bShouldOutputStatusDescription = Reader.ReadBool();
@@ -459,7 +459,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bCanExecuteRemotelyWithXGE);
 			Writer.WriteBool(bCanExecuteInUBA);
 			Writer.WriteBool(bCanExecuteInUBACrossArchitecture);
-			Writer.WriteBool(bIsGCCCompiler);
+			Writer.WriteBool(bIsClangCompiler);
 			Writer.WriteBool(bDeleteProducedItemsOnError);
 			Writer.WriteBool(bForceWarningsAsError);
 			Writer.WriteBool(bShouldOutputStatusDescription);
@@ -544,9 +544,9 @@ namespace UnrealBuildTool
 				Action.bCanExecuteInUBACrossArchitecture = bCanExecuteInUBACrossArchitecture;
 			}
 
-			if (Object.TryGetBoolField("bIsGCCCompiler", out bool bIsGCCCompiler))
+			if (Object.TryGetBoolField("bIsClangCompiler", out bool bIsClangCompiler))
 			{
-				Action.bIsGCCCompiler = bIsGCCCompiler;
+				Action.bIsClangCompiler = bIsClangCompiler;
 			}
 
 			if (Object.TryGetBoolField("bDeleteProducedItemsOnError", out bool bDeleteProducedItemsOnError))
@@ -671,7 +671,7 @@ namespace UnrealBuildTool
 			Writer.WriteValue("bCanExecuteRemotelyWithXGE", Action.bCanExecuteRemotelyWithXGE);
 			Writer.WriteValue("bCanExecuteInUBA", Action.bCanExecuteInUBA);
 			Writer.WriteValue("bCanExecuteInUBACrossArchitecture", Action.bCanExecuteInUBACrossArchitecture);
-			Writer.WriteValue("bIsGCCCompiler", Action.bIsGCCCompiler);
+			Writer.WriteValue("bIsClangCompiler", Action.bIsClangCompiler);
 			Writer.WriteValue("bDeleteProducedItemsOnError", Action.bDeleteProducedItemsOnError);
 			Writer.WriteValue("bForceWarningsAsError", Action.bForceWarningsAsError);			
 			Writer.WriteValue("bShouldOutputStatusDescription", Action.bShouldOutputStatusDescription);
@@ -795,7 +795,7 @@ namespace UnrealBuildTool
 		public bool bCanExecuteRemotelyWithXGE => Inner.bCanExecuteRemotelyWithXGE;
 		public bool bCanExecuteInUBA => Inner.bCanExecuteInUBA;
 		public bool bCanExecuteInUBACrossArchitecture => Inner.bCanExecuteInUBACrossArchitecture;
-		public bool bIsGCCCompiler => Inner.bIsGCCCompiler;
+		public bool bIsClangCompiler => Inner.bIsClangCompiler;
 		public bool bDeleteProducedItemsOnError => Inner.bDeleteProducedItemsOnError;
 		public bool bForceWarningsAsError => Inner.bForceWarningsAsError;
 		public bool bShouldOutputStatusDescription => Inner.bShouldOutputStatusDescription;

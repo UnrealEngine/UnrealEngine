@@ -120,11 +120,6 @@ namespace UnrealBuildTool
 		public FileItem? PchThroughHeaderFile { get; set; }
 
 		/// <summary>
-		/// Response file for the compiler
-		/// </summary>
-		public FileItem? VfsOverlayFile { get; set; }
-
-		/// <summary>
 		/// List of additional response paths
 		/// </summary>
 		public List<FileItem> AdditionalResponseFiles { get; } = [];
@@ -248,11 +243,11 @@ namespace UnrealBuildTool
 				return $"Compile [{Architecture}]";
 			}
 		}
-		bool IExternalAction.bIsGCCCompiler => false;
+		bool IExternalAction.bIsClangCompiler => false;
 		bool IExternalAction.bDeleteProducedItemsOnError => CompilerType.IsClang() && bIsAnalyzing && bWarningsAsErrors;
 		bool IExternalAction.bForceWarningsAsError => CompilerType.IsClang() && bIsAnalyzing && bWarningsAsErrors;
 		bool IExternalAction.bProducesImportLibrary => false;
-		string IExternalAction.StatusDescription => (SourceFile == null) ? "Compiling" : SourceFile.Location.GetFileName();
+		string IExternalAction.StatusDescription => SourceFile?.Location.GetFileName() ?? "Compiling";
 		bool IExternalAction.bShouldOutputStatusDescription => CompilerType.IsClang();
 
 		/// <inheritdoc/>
@@ -271,10 +266,6 @@ namespace UnrealBuildTool
 				if (UsingPchFile != null)
 				{
 					yield return UsingPchFile;
-				}
-				if (VfsOverlayFile != null)
-				{
-					yield return VfsOverlayFile;
 				}
 				foreach (FileItem additionalResponseFile in AdditionalResponseFiles)
 				{
@@ -396,7 +387,6 @@ namespace UnrealBuildTool
 			CreatePchFile = inAction.CreatePchFile;
 			UsingPchFile = inAction.UsingPchFile;
 			PchThroughHeaderFile = inAction.PchThroughHeaderFile;
-			VfsOverlayFile = inAction.VfsOverlayFile;
 			AdditionalResponseFiles = [.. inAction.AdditionalResponseFiles];
 			IncludePaths = [.. inAction.IncludePaths];
 			SystemIncludePaths = [.. inAction.SystemIncludePaths];
@@ -444,7 +434,6 @@ namespace UnrealBuildTool
 			CreatePchFile = reader.ReadFileItem();
 			UsingPchFile = reader.ReadFileItem();
 			PchThroughHeaderFile = reader.ReadFileItem();
-			VfsOverlayFile = reader.ReadFileItem();
 			AdditionalResponseFiles = reader.ReadList(reader.ReadFileItem)!;
 			IncludePaths = reader.ReadList(reader.ReadCompactDirectoryReference)!;
 			SystemIncludePaths = reader.ReadList(reader.ReadCompactDirectoryReference)!;
@@ -491,7 +480,6 @@ namespace UnrealBuildTool
 			writer.WriteFileItem(CreatePchFile);
 			writer.WriteFileItem(UsingPchFile);
 			writer.WriteFileItem(PchThroughHeaderFile);
-			writer.WriteFileItem(VfsOverlayFile);
 			writer.WriteList(AdditionalResponseFiles, writer.WriteFileItem);
 			writer.WriteList(IncludePaths, writer.WriteCompactDirectoryReference);
 			writer.WriteList(SystemIncludePaths, writer.WriteCompactDirectoryReference);

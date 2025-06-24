@@ -1399,7 +1399,7 @@ namespace UnrealBuildTool
 				CompileAction.CommandDescription += $" [{ReadableArch}]";
 			}
 			CompileAction.StatusDescription = Path.GetFileName(SourceFile.AbsolutePath);
-			CompileAction.bIsGCCCompiler = true;
+			CompileAction.bIsClangCompiler = true;
 
 			// Don't farm out creation of pre-compiled headers as it is the critical path task.
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
@@ -1435,7 +1435,7 @@ namespace UnrealBuildTool
 				PrepassAction.PrerequisiteItems.Remove(CompilerResponseFileItem);
 				PrepassAction.CommandDescription = "Preprocess Depends";
 				PrepassAction.StatusDescription = CompileAction.StatusDescription;
-				PrepassAction.bIsGCCCompiler = true;
+				PrepassAction.bIsClangCompiler = true;
 				PrepassAction.bCanExecuteRemotely = false;
 				PrepassAction.bShouldOutputStatusDescription = true;
 				PrepassAction.CommandPath = CompileAction.CommandPath;
