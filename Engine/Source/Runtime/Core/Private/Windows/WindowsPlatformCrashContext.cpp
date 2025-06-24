@@ -120,6 +120,13 @@ namespace {
 	 * @return Success or failure
 	 */
 
+	static TAutoConsoleVariable<bool> CVarMinidumpIncludeReferencedMemory(
+		TEXT("WindowsPlatformCrashContext.MinidumpIncludeReferencedMemory"),
+		true,
+		TEXT("Include referenced memory in minidumps for non-continuable errors (enable the MiniDumpWithIndirectlyReferencedMemory flag).\n"),
+		ECVF_Default
+	);
+
 	 // #CrashReport: 2014-10-08 Move to FWindowsPlatformCrashContext
 	bool WriteMinidump(HANDLE Process, DWORD ThreadId, FWindowsPlatformCrashContext& InContext, const TCHAR* Path, LPEXCEPTION_POINTERS ExceptionInfo)
 	{
@@ -162,6 +169,14 @@ namespace {
 		if (bShouldBeFullCrashDump)
 		{
 			MinidumpType = (MINIDUMP_TYPE)(MiniDumpWithFullMemory | MiniDumpWithFullMemoryInfo | MiniDumpWithHandleData | MiniDumpWithThreadInfo );
+		}
+		else
+		{
+			const bool bIncludeReferencedMemory = CVarMinidumpIncludeReferencedMemory.GetValueOnAnyThread() && !FGenericCrashContext::IsTypeContinuable(InContext.GetType());
+			if (bIncludeReferencedMemory)
+			{
+				MinidumpType = (MINIDUMP_TYPE)(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory);
+			}
 		}
 
 		const BOOL Result = MiniDumpWriteDump(Process, GetProcessId(Process), FileHandle, MinidumpType, ExceptionInfo ? &DumpExceptionInfo : NULL, &CrashContextStreamInformation, NULL);
