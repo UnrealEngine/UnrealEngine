@@ -90,9 +90,22 @@ public:
 		}
 	}
 
-	virtual void RegisterNets(FKismetFunctionContext& Context, UEdGraphNode* Node) override
+	virtual void RegisterNets(FKismetFunctionContext& Context, UEdGraphNode* InNode) override
 	{
-		FKCHandler_MakeStruct::RegisterNets(Context, Node);
+		UK2Node_SetFieldsInStruct* Node = CastChecked<UK2Node_SetFieldsInStruct>(InNode);
+		if (nullptr == Node->StructType)
+		{
+			CompilerContext.MessageLog.Error(*LOCTEXT("MakeStruct_UnknownStructure_Error", "Unknown structure to break for @@").ToString(), Node);
+			return;
+		}
+	
+		if (!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(Node->StructType, Node->IsIntermediateNode()))
+		{
+			CompilerContext.MessageLog.Error(*LOCTEXT("MakeStruct_Error", "The structure @@ is not declared as BlueprintType - consider USTRUCT(BlueprintType) in C++ or resaving the asset").ToString(), Node);
+			return;
+		}
+
+		FKCHandler_MakeStruct::RegisterNetsImpl(Context, Node);
 
 		if (UEdGraphPin* ReturnPin = Node->FindPin(SetFieldsInStructHelper::StructOutPinName()))
 		{

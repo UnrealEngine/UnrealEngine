@@ -68,13 +68,17 @@ void FKCHandler_MakeStruct::RegisterNets(FKismetFunctionContext& Context, UEdGra
 		CompilerContext.MessageLog.Error(*LOCTEXT("MakeStruct_UnknownStructure_Error", "Unknown structure to break for @@").ToString(), Node);
 		return;
 	}
-
+	
 	if (!UK2Node_MakeStruct::CanBeMade(Node->StructType, Node->IsIntermediateNode()))
 	{
 		CompilerContext.MessageLog.Error(*LOCTEXT("MakeStruct_Error", "The structure @@ is not a BlueprintType. ").ToString(), Node);
 		return;
 	}
-
+	return RegisterNetsImpl(Context, Node);
+}
+	
+void FKCHandler_MakeStruct::RegisterNetsImpl(FKismetFunctionContext& Context, UK2Node_MakeStruct* Node)
+{
 	FNodeHandlingFunctor::RegisterNets(Context, Node);
 
 	UEdGraphPin* OutputPin = FindStructPinChecked(Node);
