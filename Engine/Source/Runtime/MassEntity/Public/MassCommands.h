@@ -99,9 +99,24 @@ struct FMassBatchedCommand
 		, DebugName(DebugName)
 	{}
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
-	virtual ~FMassBatchedCommand() { Reset(); }
+	virtual ~FMassBatchedCommand()
+	{
+		Reset();
+	}
 
-	virtual void Execute(FMassEntityManager& EntityManager) const = 0;
+	UE_DEPRECATED(5.7, "Mass Commands: CONST Execute function is deprecated in 5.7 and will be removed by 5.9. Use Run instead.")
+	virtual void Execute(FMassEntityManager& EntityManager) const
+	{
+		ensureMsgf(false, TEXT("FMassBatchedCommand::Execute is DEPRECATED, override Run function instead."));
+	}
+
+	virtual void Run(FMassEntityManager& EntityManager)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Execute(EntityManager);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	virtual void Reset()
 	{
 		bHasWork = false;
@@ -202,7 +217,7 @@ struct FMassCommandDestroyEntities : public FMassBatchedEntityCommand
 	}
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandDestroyEntities_Execute);
 
@@ -225,7 +240,7 @@ struct FMassCommandAddFragmentsInternal : public FMassBatchedEntityCommand
 	{}
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragments_Execute);
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
@@ -248,7 +263,7 @@ struct FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
 	{}
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandRemoveFragments_Execute);
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
@@ -278,7 +293,7 @@ struct FMassCommandChangeTags : public FMassBatchedEntityCommand
 	{}
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandChangeTags_Execute);
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
@@ -381,7 +396,7 @@ protected:
 		return Super::GetAllocatedSize() + Fragments.GetAllocatedSize() + FragmentsAffected.GetAllocatedSize();
 	}
 
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragmentInstances_Execute);
 
@@ -414,7 +429,7 @@ struct FMassCommandAddElement : public FMassBatchedEntityCommand
 	{}
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
 		EntityManager.AddElementToEntities(TargetEntities, ElementType);
@@ -444,7 +459,7 @@ struct FMassCommandBuildEntity : public FMassCommandAddFragmentInstances<TOthers
 
 protected:
 
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandBuildEntity_Execute);
 
@@ -507,7 +522,7 @@ protected:
 		return TotalSize;
 	}
 
-	virtual void Execute(FMassEntityManager& EntityManager) const 
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandBuildEntityWithSharedFragments_Execute);
 
@@ -604,7 +619,7 @@ protected:
 		return DeferredFunctions.GetAllocatedSize();
 	}
 
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassDeferredCommand_Execute);
 

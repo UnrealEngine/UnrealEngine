@@ -33,7 +33,7 @@ namespace UE::Mass::Command
 		}
 
 	protected:
-		virtual void Execute(FMassEntityManager& EntityManager) const override
+		virtual void Run(FMassEntityManager& EntityManager) override
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandGroupEntities_Execute);
 			for (auto Group : Groups)

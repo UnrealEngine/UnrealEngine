@@ -10,7 +10,8 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "MassEntityUtils.h"
 #include "MassCommands.h"
-
+// required for UE::Mass::Deprecation
+#include <type_traits>
 
 struct FMassEntityManager;
 
@@ -21,9 +22,33 @@ struct FMassEntityManager;
 checkf(IsFlushing() == false, TEXT("Trying to push commands is not supported while the given buffer is being flushed")); \
 checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("Commands can be pushed only in the same thread where the command buffer was created."))
 
+// The following is a temporary construct to help users update their code after FMassBatchedCommand::Execute deprecation
+// @todo remove by 5.9
+namespace UE::Mass::Deprecation
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	template <typename TCommand>
+	constexpr bool IsExecuteOverridden()
+	{
+	    using TResolved = decltype(&TCommand::Execute);
+	    using TBase = decltype(&FMassBatchedCommand::Execute);
+	    return !std::is_same_v<TResolved, TBase>;
+	}
+
+	template <typename TCommand>
+	requires std::is_base_of_v<FMassBatchedCommand, TCommand>
+	struct TOverridesExecute : std::bool_constant<IsExecuteOverridden<TCommand>()>
+	{
+	};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+#define ASSERT_EXECUTE_DEPRECATION(CommandType) \
+		static_assert(!UE::Mass::Deprecation::TOverridesExecute<CommandType>::value, "Mass Commands: CONST Execute function is deprecated in 5.7 and will be removed by 5.9. Use Run instead.");
+
+
 struct FMassCommandBuffer
 {
-public:
 	MASSENTITY_API FMassCommandBuffer();
 	MASSENTITY_API ~FMassCommandBuffer();
 
@@ -235,6 +260,8 @@ private:
 	template<typename T>
 	T& CreateOrAddCommand()
 	{
+		ASSERT_EXECUTE_DEPRECATION(T);
+
 		static_assert(!UE::Mass::Command::TCommandTraits<T>::RequiresUniqueHandling, "This command type needs to be added via PushUniqueCommand");
 		const int32 Index = FMassBatchedCommand::GetCommandIndex<T>();
 

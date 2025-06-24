@@ -59,12 +59,12 @@ protected:
 		return Super::GetAllocatedSize() + ManagersToResave.GetAllocatedSize();
 	}
 
-	virtual void Execute(FMassEntityManager& EntityManager) const override
+	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragmentInstancesAndResaveIAPersistence_Execute);
 
 		// Add / update fragments
-		Super::Execute(EntityManager);
+		Super::Run(EntityManager);
 
 		// Resave Instanced Actor persistence for now-updated fragments
 		for (const TObjectPtr<AInstancedActorsManager>& ManagerToResave : ManagersToResave)

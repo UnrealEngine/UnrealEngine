@@ -207,7 +207,7 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 		FCsvProfiler::RecordCustomStat(**Name, CSV_CATEGORY_INDEX(MassEntitiesCounters), Command->GetNumOperationsStat(), ECsvCustomStatOp::Accumulate);
 #endif // CSV_PROFILER_STATS
 
-		Command->Execute(EntityManager);
+		Command->Run(EntityManager);
 		Command->Reset();
 	}
 
