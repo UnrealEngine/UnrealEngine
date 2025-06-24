@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassEntityQuery.h"
 #include "MassProcessor.h"
 #include "InstancedActorsTypes.h"
 #include "StructUtils/SharedStruct.h"
