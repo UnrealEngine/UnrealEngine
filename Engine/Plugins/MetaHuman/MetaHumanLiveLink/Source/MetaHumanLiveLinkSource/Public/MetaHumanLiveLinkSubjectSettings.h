@@ -20,6 +20,8 @@ public:
 
 	UMetaHumanLiveLinkSubjectSettings();
 
+	virtual void PostLoad() override;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif //WITH_EDITOR
@@ -55,16 +57,32 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls|Smoothing", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	TObjectPtr<UMetaHumanRealtimeSmoothingParams> Parameters;
 
+	// Head Pose (translation and orientation)
+
 	// Head translation
-	UPROPERTY(EditAnywhere, Category = "Controls|Head Translation", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Controls|Head Pose", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	FVector NeutralHeadTranslation = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, Category = "Controls|Head Translation", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
-	int32 CaptureNeutralHeadTranslationCountdown = -1;
+	// Head orientation
+	UPROPERTY(EditAnywhere, Category = "Controls|Head Pose", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
+	FRotator NeutralHeadOrientation = FRotator::ZeroRotator;
+
+	UPROPERTY()
+	FTransform NeutralHeadPoseInverse = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, Category = "Controls|Head Pose", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
+	int32 CaptureNeutralHeadPoseCountdown = -1;
 
 	virtual void CaptureNeutrals();
 	virtual void CaptureNeutralFrame();
-	virtual void CaptureNeutralHeadTranslation();
+	virtual void CaptureNeutralHeadPose();
+
+	UE_DEPRECATED(5.7, "CaptureNeutralHeadTranslation() is deprecated. Use CaptureNeutralHeadPose() instead.")
+	virtual void CaptureNeutralHeadTranslation() { CaptureNeutralHeadPose(); }
+
+	UE_DEPRECATED(5.7, "CaptureNeutralHeadTranslationCountdown is deprecated. Use CaptureNeutralHeadPoseCountdown instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CaptureNeutralHeadTranslationCountdown is deprecated. Use CaptureNeutralHeadPoseCountdown instead."))
+	int32 CaptureNeutralHeadTranslationCountdown = -1;
 
 	bool PreProcess(const FLiveLinkBaseStaticData& InStaticData, FLiveLinkBaseFrameData& InOutFrameData);
 
@@ -75,3 +93,14 @@ private:
 	TSharedPtr<FMetaHumanRealtimeSmoothing> Smoothing;
 	double LastTime = 0;
 };
+
+
+
+UENUM(meta = (Bitmask, BitmaskEnum))
+enum class EMetaHumanLiveLinkHeadPoseMode : uint8
+{
+	None = 0,
+	CameraRelativeTranslation = 1 << 0,
+	Orientation = 1 << 1,
+};
+ENUM_CLASS_FLAGS(EMetaHumanLiveLinkHeadPoseMode);

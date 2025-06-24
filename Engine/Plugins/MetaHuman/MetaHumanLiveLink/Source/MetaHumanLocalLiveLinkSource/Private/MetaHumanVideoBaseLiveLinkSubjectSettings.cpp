@@ -57,10 +57,10 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct F
 }
 #endif
 
-void UMetaHumanVideoBaseLiveLinkSubjectSettings::CaptureNeutralHeadTranslation()
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::CaptureNeutralHeadPose()
 {
 	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
 	VideoSubject->MarkNeutralFrame();
 
-	Super::CaptureNeutralHeadTranslation();
+	Super::CaptureNeutralHeadPose();
 }

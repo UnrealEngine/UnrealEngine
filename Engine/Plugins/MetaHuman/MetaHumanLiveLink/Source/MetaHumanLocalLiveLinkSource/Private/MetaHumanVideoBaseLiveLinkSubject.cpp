@@ -133,11 +133,6 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 
 	Animation = InPipelineData->MoveData<FFrameAnimationData>(RealtimeMonoSolver->Name + TEXT(".Animation Out"));
 
-	if (!bHeadOrientation)
-	{
-		Animation.Pose.SetRotation(FRotator(0, 90, 0).Quaternion());
-	}
-
 	bIsNeutralFrame = InPipelineData->GetData<bool>(NeutralFrame->Name + TEXT(".Neutral Frame Out"));
 	if (bIsNeutralFrame)
 	{
@@ -151,7 +146,17 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 		}
 	}
 
-	HeadPoseMode = bHeadTranslation ? 1 : 0;
+	HeadPoseMode = EMetaHumanLiveLinkHeadPoseMode::None;
+
+	if (bHeadTranslation)
+	{
+		HeadPoseMode |= EMetaHumanLiveLinkHeadPoseMode::CameraRelativeTranslation;
+	}
+
+	if (bHeadOrientation)
+	{
+		HeadPoseMode |= EMetaHumanLiveLinkHeadPoseMode::Orientation;
+	}
 
 	HeadControlSwitch = (bHeadOrientation || bHeadTranslation) ? 1 : 0;
 

@@ -39,6 +39,8 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 	IDetailPropertyRow* CaptureNeutralsRow = InDetailBuilder.EditDefaultProperty(CaptureNeutralsProperty);
 	check(CaptureNeutralsRow);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	CaptureNeutralsRow->CustomWidget()
 		.NameContent()
 		[
@@ -48,10 +50,10 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 		[
 			SNew(SButton)
 			.TextStyle(&ButtonTextStyle)
-			.ToolTipText(LOCTEXT("CaptureNeutralsTooltip", "Capture a frame with both a neutral facial expression and neutral head position"))
+			.ToolTipText(LOCTEXT("CaptureNeutralsTooltip", "Capture a frame with both a neutral facial expression and neutral head pose"))
 			.Text_Lambda([Settings]()
 			{
-				int32 MaxFrameCountdown = FMath::Max(Settings->CaptureNeutralFrameCountdown, Settings->CaptureNeutralHeadTranslationCountdown);
+				int32 MaxFrameCountdown = FMath::Max(Settings->CaptureNeutralFrameCountdown, FMath::Max(Settings->CaptureNeutralHeadPoseCountdown, Settings->CaptureNeutralHeadTranslationCountdown));
 
 				if (MaxFrameCountdown == -1)
 				{
@@ -101,11 +103,11 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 			})
 		];
 
-	TSharedRef<IPropertyHandle> CaptureNeutralHeadTranslationProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLiveLinkSubjectSettings, CaptureNeutralHeadTranslationCountdown));
-	IDetailPropertyRow* CaptureNeutralHeadTranslationRow = InDetailBuilder.EditDefaultProperty(CaptureNeutralHeadTranslationProperty);
-	check(CaptureNeutralHeadTranslationRow);
+	TSharedRef<IPropertyHandle> CaptureNeutralHeadPoseProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLiveLinkSubjectSettings, CaptureNeutralHeadPoseCountdown));
+	IDetailPropertyRow* CaptureNeutralHeadPoseRow = InDetailBuilder.EditDefaultProperty(CaptureNeutralHeadPoseProperty);
+	check(CaptureNeutralHeadPoseRow);
 
-	CaptureNeutralHeadTranslationRow->CustomWidget()
+	CaptureNeutralHeadPoseRow->CustomWidget()
 		.NameContent()
 		[
 			SNew(STextBlock)
@@ -114,24 +116,26 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 		[
 			SNew(SButton)
 			.TextStyle(&ButtonTextStyle)
-			.ToolTipText(LOCTEXT("CaptureNeutralHeadTranslationTooltip", "Capture a frame where the head is located in a neutral position"))
+			.ToolTipText(LOCTEXT("CaptureNeutralHeadPoseTooltip", "Capture a frame where the head is positioned in a neutral pose"))
 			.Text_Lambda([Settings]()
 			{
-				if (Settings->CaptureNeutralHeadTranslationCountdown == -1)
+				if (Settings->CaptureNeutralHeadPoseCountdown == -1 && Settings->CaptureNeutralHeadTranslationCountdown == -1)
 				{ 
-					return LOCTEXT("CaptureNeutralHeadTranslation", "Capture Neutral");
+					return LOCTEXT("CaptureNeutralHeadPose", "Capture Neutral");
 				}
 				else
 				{
-					return FText::FromString(FString::Printf(TEXT("Hold neutral pose %i"), Settings->CaptureNeutralHeadTranslationCountdown));
+					return FText::FromString(FString::Printf(TEXT("Hold neutral pose %i"), FMath::Max(Settings->CaptureNeutralHeadPoseCountdown, Settings->CaptureNeutralHeadTranslationCountdown)));
 				}
 			})
 			.OnClicked_Lambda([Settings]()
 			{
-				Settings->CaptureNeutralHeadTranslation();
+				Settings->CaptureNeutralHeadPose();
 				return FReply::Handled();
 			})
 		];
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE

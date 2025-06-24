@@ -391,38 +391,29 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	// 4 - Y
 	// 5 - Z
 
-	if (bHeadOrientation)
-	{
-		FrameData.PropertyValues.Add(HeadPose[0]); // Roll
-		FrameData.PropertyValues.Add(HeadPose[1]); // Pitch
-		FrameData.PropertyValues.Add(HeadPose[2]); // Yaw
-	}
-	else
-	{
-		FrameData.PropertyValues.Add(0); // Roll
-		FrameData.PropertyValues.Add(0); // Pitch
-		FrameData.PropertyValues.Add(0); // Yaw
-	}
+	FrameData.PropertyValues.Add(HeadPose[0]); // Roll
+	FrameData.PropertyValues.Add(HeadPose[1]); // Pitch
+	FrameData.PropertyValues.Add(HeadPose[2]); // Yaw
 
-	int32 HeadPoseMode = 0;
+	FrameData.PropertyValues.Add(HeadPose[3]); // X 
+	FrameData.PropertyValues.Add(HeadPose[4]); // Y
+	FrameData.PropertyValues.Add(HeadPose[5]); // Z
+
+	EMetaHumanLiveLinkHeadPoseMode HeadPoseMode = EMetaHumanLiveLinkHeadPoseMode::None;
 	if (bHeadTranslation)
 	{
-		HeadPoseMode = 1;
-		FrameData.PropertyValues.Add(HeadPose[3]); // X 
-		FrameData.PropertyValues.Add(HeadPose[4]); // Y
-		FrameData.PropertyValues.Add(HeadPose[5]); // Z
+		HeadPoseMode |= EMetaHumanLiveLinkHeadPoseMode::CameraRelativeTranslation;
 	}
-	else
+
+	if (bHeadOrientation)
 	{
-		FrameData.PropertyValues.Add(0); // X
-		FrameData.PropertyValues.Add(0); // Y
-		FrameData.PropertyValues.Add(0); // Z
+		HeadPoseMode |= EMetaHumanLiveLinkHeadPoseMode::Orientation;
 	}
 	
 	FrameData.PropertyValues.Add(RemoteSubject->AnimationVersion); // MHFDSVersion
 	FrameData.PropertyValues.Add(1); // DisableFaceOverride
 
-	// Provide the head pose mode value as expected by the head translation preprocessor.
+	// Provide the head pose mode value as expected by the preprocessor.
 	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
 
 	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FLiveLinkBaseStaticData>(), FrameData);

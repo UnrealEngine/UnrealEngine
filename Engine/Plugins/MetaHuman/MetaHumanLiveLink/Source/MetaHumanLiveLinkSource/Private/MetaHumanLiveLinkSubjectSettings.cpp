@@ -3,6 +3,12 @@
 #include "MetaHumanLiveLinkSubjectSettings.h"
 
 #include "UObject/Package.h"
+#include "Async/Async.h"
+#include "Modules/ModuleManager.h"
+
+#if WITH_EDITOR
+#include "PropertyEditorModule.h"
+#endif
 
 
 
@@ -14,6 +20,16 @@ UMetaHumanLiveLinkSubjectSettings::UMetaHumanLiveLinkSubjectSettings()
 	// Smoothing
 	static constexpr const TCHAR* SmoothingPath = TEXT("/MetaHumanCoreTech/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
 	Parameters = LoadObject<UMetaHumanRealtimeSmoothingParams>(GetTransientPackage(), SmoothingPath);
+}
+
+void UMetaHumanLiveLinkSubjectSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	if (NeutralHeadTranslation != FVector::ZeroVector) // back-compatibility with presets before neutral head orientation support
+	{
+		NeutralHeadPoseInverse = FTransform(NeutralHeadOrientation, NeutralHeadTranslation).Inverse();
+	}
 }
 
 #if WITH_EDITOR
@@ -47,6 +63,14 @@ void UMetaHumanLiveLinkSubjectSettings::PostEditChangeChainProperty(struct FProp
 		{
 			Smoothing.Reset();
 		}
+	}
+
+	// Neutral head pose
+	if (Property->GetFName() == "NeutralHeadTranslation" || Property->GetFName() == "NeutralHeadOrientation" || 
+		Property->GetFName() == "X" || Property->GetFName() == "Y" || Property->GetFName() == "Z" ||
+		Property->GetFName() == "Roll" || Property->GetFName() == "Pitch" || Property->GetFName() == "Yaw")
+	{
+		NeutralHeadPoseInverse = FTransform(NeutralHeadOrientation, NeutralHeadTranslation).Inverse();
 	}
 }
 #endif
@@ -96,10 +120,13 @@ bool UMetaHumanLiveLinkSubjectSettings::PreProcess(const FLiveLinkBaseStaticData
 		CaptureNeutralFrameCountdown--;
 	}
 
-	// Head translation
+	// Head translation and orientation
 	const int32 HeadXIndex = InStaticData.PropertyNames.Find("HeadTranslationX");
 	const int32 HeadYIndex = InStaticData.PropertyNames.Find("HeadTranslationY");
 	const int32 HeadZIndex = InStaticData.PropertyNames.Find("HeadTranslationZ");
+	const int32 HeadRollIndex = InStaticData.PropertyNames.Find("HeadRoll");
+	const int32 HeadPitchIndex = InStaticData.PropertyNames.Find("HeadPitch");
+	const int32 HeadYawIndex = InStaticData.PropertyNames.Find("HeadYaw");
 
 	if (!ensureMsgf(HeadXIndex != INDEX_NONE, TEXT("Can not find HeadTranslationX property")))
 	{
@@ -116,11 +143,45 @@ bool UMetaHumanLiveLinkSubjectSettings::PreProcess(const FLiveLinkBaseStaticData
 		return false;
 	}
 
-	const FVector HeadTranslation = FVector(FrameData[HeadXIndex], FrameData[HeadYIndex], FrameData[HeadZIndex]);
+	if (!ensureMsgf(HeadRollIndex != INDEX_NONE, TEXT("Can not find HeadRoll property")))
+	{
+		return false;
+	}
 
-	if (CaptureNeutralHeadTranslationCountdown == 0)
+	if (!ensureMsgf(HeadPitchIndex != INDEX_NONE, TEXT("Can not find HeadPitch property")))
+	{
+		return false;
+	}
+
+	if (!ensureMsgf(HeadYawIndex != INDEX_NONE, TEXT("Can not find HeadYaw property")))
+	{
+		return false;
+	}
+
+	FVector HeadTranslation = FVector(FrameData[HeadXIndex], FrameData[HeadYIndex], FrameData[HeadZIndex]);
+	FRotator HeadOrientation = FRotator(FrameData[HeadPitchIndex], FrameData[HeadYawIndex], FrameData[HeadRollIndex]);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	if (CaptureNeutralHeadPoseCountdown == 0 || CaptureNeutralHeadTranslationCountdown == 0)
 	{
 		NeutralHeadTranslation = HeadTranslation;
+		NeutralHeadOrientation = HeadOrientation;
+
+		NeutralHeadPoseInverse = FTransform(NeutralHeadOrientation, NeutralHeadTranslation).Inverse();
+
+#if WITH_EDITOR
+		// Refresh properties page
+		AsyncTask(ENamedThreads::GameThread, []() {
+			FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+			PropertyEditorModule.NotifyCustomizationModuleChanged();
+		});
+#endif
+	}
+
+	if (CaptureNeutralHeadPoseCountdown != -1)
+	{
+		CaptureNeutralHeadPoseCountdown--;
 	}
 
 	if (CaptureNeutralHeadTranslationCountdown != -1)
@@ -128,22 +189,52 @@ bool UMetaHumanLiveLinkSubjectSettings::PreProcess(const FLiveLinkBaseStaticData
 		CaptureNeutralHeadTranslationCountdown--;
 	}
 
+	if (CaptureNeutralHeadPoseCountdown == -1 && CaptureNeutralHeadTranslationCountdown == -1)
+	{
+		const FTransform CalibratedHeadPose = FTransform(HeadOrientation, HeadTranslation) * NeutralHeadPoseInverse;
+
+		HeadTranslation = CalibratedHeadPose.GetTranslation();
+		HeadOrientation = CalibratedHeadPose.Rotator();
+	}
+
+	if (NeutralHeadTranslation == FVector::ZeroVector)
+	{
+		HeadTranslation = FVector::ZeroVector; // Without a neutral head position, head translation is not useable
+	}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	EMetaHumanLiveLinkHeadPoseMode HeadPoseMode = EMetaHumanLiveLinkHeadPoseMode::None;
+
 	if (InOutFrameData.MetaData.StringMetaData.Contains("HeadPoseMode"))
 	{
-		const int32 HeadPoseMode = FCString::Atoi(*InOutFrameData.MetaData.StringMetaData["HeadPoseMode"]);
+		HeadPoseMode = (EMetaHumanLiveLinkHeadPoseMode) FCString::Atoi(*InOutFrameData.MetaData.StringMetaData["HeadPoseMode"]);
+	}
 
-		if (HeadPoseMode == 1 && CaptureNeutralHeadTranslationCountdown == -1 && !NeutralHeadTranslation.IsZero()) // Camera relative head translation, convert into body relative if translation has finished smoothing
-		{
-			FrameData[HeadXIndex] = HeadTranslation.X - NeutralHeadTranslation.X;
-			FrameData[HeadYIndex] = HeadTranslation.Y - NeutralHeadTranslation.Y;
-			FrameData[HeadZIndex] = HeadTranslation.Z - NeutralHeadTranslation.Z;
-		}
-		else
-		{
-			FrameData[HeadXIndex] = 0;
-			FrameData[HeadYIndex] = 0;
-			FrameData[HeadZIndex] = 0;
-		}
+	if ((HeadPoseMode & EMetaHumanLiveLinkHeadPoseMode::CameraRelativeTranslation) != EMetaHumanLiveLinkHeadPoseMode::None)
+	{
+		FrameData[HeadXIndex] = HeadTranslation.X;
+		FrameData[HeadYIndex] = HeadTranslation.Y;
+		FrameData[HeadZIndex] = HeadTranslation.Z;
+	}
+	else
+	{
+		FrameData[HeadXIndex] = 0;
+		FrameData[HeadYIndex] = 0;
+		FrameData[HeadZIndex] = 0;
+	}
+
+	if ((HeadPoseMode & EMetaHumanLiveLinkHeadPoseMode::Orientation) != EMetaHumanLiveLinkHeadPoseMode::None)
+	{
+		FrameData[HeadRollIndex] = HeadOrientation.Roll;
+		FrameData[HeadPitchIndex] = HeadOrientation.Pitch;
+		FrameData[HeadYawIndex] = HeadOrientation.Yaw;
+	}
+	else
+	{
+		FrameData[HeadRollIndex] = 0;
+		FrameData[HeadPitchIndex] = 0;
+		FrameData[HeadYawIndex] = 0;
 	}
 
 	return bOK;
@@ -152,7 +243,7 @@ bool UMetaHumanLiveLinkSubjectSettings::PreProcess(const FLiveLinkBaseStaticData
 void UMetaHumanLiveLinkSubjectSettings::CaptureNeutrals()
 {
 	CaptureNeutralFrame();
-	CaptureNeutralHeadTranslation();
+	CaptureNeutralHeadPose();
 }
 
 void UMetaHumanLiveLinkSubjectSettings::CaptureNeutralFrame()
@@ -169,10 +260,10 @@ void UMetaHumanLiveLinkSubjectSettings::CaptureNeutralFrame()
 	CaptureNeutralFrameCountdown = 5;
 }
 
-void UMetaHumanLiveLinkSubjectSettings::CaptureNeutralHeadTranslation()
+void UMetaHumanLiveLinkSubjectSettings::CaptureNeutralHeadPose()
 {
 	// See comment above. Larger number used here to first capture neutral, then wait until
-	// that is smoothed before capturing head translation.
+	// that is smoothed before capturing head pose.
 
-	CaptureNeutralHeadTranslationCountdown = 10;
+	CaptureNeutralHeadPoseCountdown = 10;
 }

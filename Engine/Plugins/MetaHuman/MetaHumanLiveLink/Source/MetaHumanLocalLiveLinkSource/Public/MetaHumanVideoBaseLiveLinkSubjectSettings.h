@@ -59,7 +59,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	double FocalLength = -1;
 
-	virtual void CaptureNeutralHeadTranslation() override;
+	virtual void CaptureNeutralHeadPose() override;
 
 	/* A confidence value produced by the processing between 0 (poor) and 1 (good). */
 	UPROPERTY(Transient)
