@@ -12,6 +12,7 @@
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Chaos/PhysicsObject.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "NetworkPhysicsComponent.generated.h"
 
@@ -26,7 +27,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostProcessInputsInternal, const int32);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInjectInputsExternal, const int32 /* PhysicsStep */, const int32 /* NumSteps */);
 
 /** Templated data history, holding a data buffer */
-template<typename DataType>
+template<typename DataType, bool bLegacyData = false>
 struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 {
 	using Super = Chaos::TDataRewindHistory<DataType>;
@@ -57,11 +58,14 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 	virtual void ValidateDataInHistory(const void* ActorComponent) override
 	{
-		const UActorComponent* NetworkComponent = static_cast<const UActorComponent*>(ActorComponent);
-		for (int32 FrameIndex = 0; FrameIndex < Super::NumFrames; ++FrameIndex)
+		if constexpr (bLegacyData)
 		{
-			DataType& FrameData = Super::DataHistory[FrameIndex];
-			FrameData.ValidateData(NetworkComponent);
+			const UActorComponent* NetworkComponent = static_cast<const UActorComponent*>(ActorComponent);
+			for (int32 FrameIndex = 0; FrameIndex < Super::NumFrames; ++FrameIndex)
+			{
+				DataType& FrameData = Super::DataHistory[FrameIndex];
+				FrameData.ValidateData(NetworkComponent);
+			}
 		}
 	}
 
@@ -127,15 +131,18 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 	virtual void ApplyDataRange(const int32 FromFrame, const int32 ToFrame, void* ActorComponent, const bool bOnlyImportant = false) override
 	{
-		UActorComponent* NetworkComponent = static_cast<UActorComponent*>(ActorComponent);
-
-		for (int32 ApplyFrame = FromFrame; ApplyFrame <= ToFrame; ++ApplyFrame)
+		if constexpr (bLegacyData)
 		{
-			const int32 ApplyIndex = Super::GetFrameIndex(ApplyFrame);
-			DataType& FrameData = Super::DataHistory[ApplyIndex];
-			if (ApplyFrame == FrameData.LocalFrame && (!bOnlyImportant || FrameData.bImportant))
+			UActorComponent* NetworkComponent = static_cast<UActorComponent*>(ActorComponent);
+
+			for (int32 ApplyFrame = FromFrame; ApplyFrame <= ToFrame; ++ApplyFrame)
 			{
-				FrameData.ApplyData(NetworkComponent);
+				const int32 ApplyIndex = Super::GetFrameIndex(ApplyFrame);
+				DataType& FrameData = Super::DataHistory[ApplyIndex];
+				if (ApplyFrame == FrameData.LocalFrame && (!bOnlyImportant || FrameData.bImportant))
+				{
+					FrameData.ApplyData(NetworkComponent);
+				}
 			}
 		}
 	}
@@ -265,7 +272,8 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 		// Allow received data to get recorded if it's for a newer frame than already stored at the history index or if the data stored is not marked as received (i.e. it's locally predicted)
 		Super::LoadData(ReceivedData.LocalFrame);
-		return (Super::DataHistory[Super::CurrentIndex].LocalFrame < ReceivedData.LocalFrame || (!Super::DataHistory[Super::CurrentIndex].bReceivedData && Super::DataHistory[Super::CurrentIndex].LocalFrame == ReceivedData.LocalFrame));
+		DataType& Data = Super::DataHistory[Super::CurrentIndex];
+		return (Data.LocalFrame < ReceivedData.LocalFrame || (!Data.bReceivedData && Data.LocalFrame == ReceivedData.LocalFrame));
 	}
 
 	/** Compares new received data with local predicted data and returns true if they differ enough to trigger a resimulation  */
@@ -326,7 +334,10 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			// Set the internal delta serialization source (between data entries in the collection)
 			if (I > 0)
 			{
-				Data.SetDeltaSourceData(&Super::DataHistory[I - 1]);
+				if constexpr (bLegacyData)
+				{
+					Data.SetDeltaSourceData(&Super::DataHistory[I - 1]);
+				}
 			}
 		}
 
@@ -335,8 +346,11 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			NetSerializeData(Data, Ar, InPackageMap);
 
 			// Clear delta source and strong pointer to implementation component after serialization
-			Data.ClearImplementationComponent();
-			Data.ClearDeltaSourceData();
+			if constexpr (bLegacyData)
+			{
+				Data.ClearImplementationComponent();
+				Data.ClearDeltaSourceData();
+			}
 		}
 
 		Super::Initialize();
@@ -668,11 +682,181 @@ public:
 };
 
 
+/** START Iris Compliant Data */
+
+USTRUCT()
+struct FNetworkPhysicsBase
+{
+	GENERATED_BODY()
+
+	virtual ~FNetworkPhysicsBase() { }
+
+	UPROPERTY()
+	int32 ServerFrame = 0;
+
+	mutable int32 LocalFrame = 0; // TEMP: Mutable because we need to set this after receiving it via RPC where it's const
+
+	/** Define how to interpolate between two data points if we have a gap between known data.
+	* @param MinData is data from a previous frame.
+	* @param MaxData is data from a future frame.
+	* @param LerpAlpha is the 0.0 - 1.0 value of where *this* data is between MinData and MaxData calculated as so: float LerpAlpha = (LocalFrame - MinData.LocalFrame) / (MaxData.LocalFrame - MinData.LocalFrame)
+ 	* EXAMPLE: We have input data for frame 1 and 4 and we need to interpolate data for frame 2 and 3 based on frame 1 as MinData and frame 4 as MaxData, for frame 2 LerpAlpha will be 0.33 and for frame 3 LerpAlpha will be 0.66
+	*/
+	virtual void InterpolateData(const FNetworkPhysicsBase& MinData, const FNetworkPhysicsBase& MaxData, float LerpAlpha) {}
+
+	/** Define how to merge data together
+	* @param FromData is data from a previous frame that is getting merged into the current data.
+	* EXAMPLE: Simulated proxies might receive two inputs at the same time after having used the same input twice, to not miss any important inputs we need to take both inputs into account
+	* and to not get behind in simulation we need to apply them both at the same simulation tick meaning we merge the two new inputs to one input.
+	*/
+	virtual void MergeData(const FNetworkPhysicsBase& FromData) {}
+
+	/** Use to decay desired data during resimulation if data is forward predicted.
+	* @param DecayAmount = Total amount of decay as a multiplier. 10% decay = 0.1.
+	* NOTE: Decay is not accumulated, the data will be in its original state each time DecayData is called. DecayAmount will increase each time the input is predicted (reused).
+	* EXAMPLE: Use to decay steering inputs to make resimulation not predict too much with a high steering value. Use DecayAmount of 0.1 to turn a steering value of 0.5 into 0.45 for example.
+	*/
+	virtual void DecayData(float DecayAmount) {}
+
+	/** Define how to compare client and server data for the same frame, returning false means the data differ enough to trigger a resimulation.
+	* @param PredictedData is data predicted on the client to compare with the current data received from the server.
+	* NOTE: To use this function, CVars np2.Resim.CompareStateToTriggerRewind and/or np2.Resim.CompareInputToTriggerRewind needs to be set to true
+	* or the equivalent settings overridden on the actor via UNetworkPhysicsSettingsComponent.
+	*/
+	virtual bool CompareData(const FNetworkPhysicsBase& PredictedData) const { return true; }
+
+	/** Return string with custom debug data */
+	virtual const FString DebugData() { return FString(" - DebugData() not implemented - "); } // TODO, Deprecate non-const version
+	virtual const FString DebugData() const { return FString(" - DebugData() not implemented - "); }
+
+	// If this data was altered so that it doesn't correspond the produced source data (from merging, interpolating or extrapolating)
+	bool bDataAltered = false;
+
+	// If this data was received over the network or locally predicted
+	bool bReceivedData = false;
+
+	// If this data is marked as important (replicated reliably)
+	bool bImportant = false;
+
+	void PrepareFrame(int32 CurrentFrame, bool bIsServer, int32 ClientFrameOffset)
+	{
+		LocalFrame = CurrentFrame;
+		ServerFrame = bIsServer ? CurrentFrame : CurrentFrame + ClientFrameOffset;
+		bDataAltered = false;
+		bReceivedData = false;
+		bImportant = false;
+	}
+
+	/** Temporary virtual function for backwards compatibility with FNetworkPhysicsData.Use the InterpolateData function that passes the LerpAlpha instead */
+	UE_DEPRECATED(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
+	virtual void DoInterpolateData(const FNetworkPhysicsBase& MinData, const FNetworkPhysicsBase& MaxData)
+	{
+		const float LerpAlpha = static_cast<float>(LocalFrame - MinData.LocalFrame) / static_cast<float>(MaxData.LocalFrame - MinData.LocalFrame);
+		InterpolateData(MinData, MaxData, LerpAlpha);
+	}
+};
+
+USTRUCT()
+struct FNetworkPhysicsDataCollection
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TInstancedStruct<FNetworkPhysicsBase>> DataArray;
+
+	// TEMP, handle this via FNetworkPhysicsBaseNetSerializer (but without offset, just set LocalFrame = ServerFrame)
+	void UpdateLocalFrameFromServerFrame(const int32 ClientFrameOffset) const
+	{
+		for (const TInstancedStruct<FNetworkPhysicsBase>& DataInstance : DataArray)
+		{
+			const FNetworkPhysicsBase& Data = DataInstance.Get();
+			Data.LocalFrame = Data.ServerFrame - ClientFrameOffset;
+		}
+	}
+
+	void DebugCollection(const FString& DebugText) const
+	{
+		UE_LOG(LogChaos, Log, TEXT("%s"), *DebugText);
+		UE_LOG(LogChaos, Log, TEXT("	NumFrames in data collection: %d"), DataArray.Num());
+
+		if (DataArray.Num() >= 0)
+		{
+			for (int32 FrameIndex = 0; FrameIndex < DataArray.Num(); ++FrameIndex)
+			{
+				const TInstancedStruct<FNetworkPhysicsBase>& DataInstance = DataArray[FrameIndex];
+				const FNetworkPhysicsBase* Data = DataInstance.GetPtr<FNetworkPhysicsBase>();
+
+				if (Data)
+				{
+					UE_LOG(LogChaos, Log, TEXT("		Index: %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || bReceivedData = %d || bImportant = %d  ||  Data: %s")
+						, FrameIndex
+						, Data->LocalFrame
+						, Data->ServerFrame
+						, Data->bDataAltered
+						, Data->bReceivedData
+						, Data->bImportant
+						, *Data->DebugData());
+				}
+				else
+				{
+					UE_LOG(LogChaos, Log, TEXT("		No data in collection"));
+				}
+			}
+		}
+	}
+
+};
+
+// Physics Thread Input and State Interface API
+class INetworkPhysicsInputStateImplementationBase
+{
+public:
+	virtual void BuildInput(FNetworkPhysicsBase& Input) const = 0;
+	virtual void ValidateInput(FNetworkPhysicsBase& Input) const = 0;
+	virtual void ApplyInput(const FNetworkPhysicsBase& Input) = 0;
+
+	virtual void BuildState(FNetworkPhysicsBase& State) const = 0;
+	virtual void ApplyState(const FNetworkPhysicsBase& State) = 0;
+};
+
+template<typename InputType, typename StateType>
+class TNetworkPhysicsInputStateImplementation : public INetworkPhysicsInputStateImplementationBase
+{
+	// Wrapper for non-templated base
+	void BuildInput(FNetworkPhysicsBase& Input) const override { BuildInput_Internal(static_cast<InputType&>(Input)); }
+	void ValidateInput(FNetworkPhysicsBase& Input) const override { ValidateInput_Internal(static_cast<InputType&>(Input)); }
+	void ApplyInput(const FNetworkPhysicsBase& Input) override { ApplyInput_Internal(static_cast<const InputType&>(Input)); }
+
+	void BuildState(FNetworkPhysicsBase& State) const override { BuildState_Internal(static_cast<StateType&>(State)); }
+	void ApplyState(const FNetworkPhysicsBase& State) override { ApplyState_Internal(static_cast<const StateType&>(State)); }
+
+public:
+	/** Populate the input struct with current input data */
+	virtual void BuildInput_Internal(InputType& Input) const = 0;
+
+	/** Validate data received on the server from clients
+	* EXAMPLE: Validate incoming inputs from clients on the server and correct any invalid input commands.
+	* NOTE: Changes to the data in this callback will be sent from server to clients. */
+	virtual void ValidateInput_Internal(InputType& Input) const = 0;
+
+	/** Apply input struct to implementation */
+	virtual void ApplyInput_Internal(const InputType& Input) = 0;
+
+	/** Populate the state struct with current state data */
+	virtual void BuildState_Internal(StateType& State) const = 0;
+
+	/** Apply state struct to implementation */
+	virtual void ApplyState_Internal(const StateType& State) = 0;
+};
+
+/** END Iris Compliant Data */
+
+
 /**
  * Base network physics data that will be used by physics
  */
 USTRUCT()
-struct FNetworkPhysicsData
+struct FNetworkPhysicsData : public FNetworkPhysicsBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -685,29 +869,12 @@ struct FNetworkPhysicsData
 	FNetworkPhysicsData& operator=(FNetworkPhysicsData&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Server frame at which this data has been generated 
-	UPROPERTY()
-	int32 ServerFrame = INDEX_NONE;
-
-	// Local frame at which this data has been generated (not replicated, calculated from ServerFrame - FrameOffset )
-	UPROPERTY()
-	int32 LocalFrame = INDEX_NONE;
-
 #if WITH_EDITORONLY_DATA
 	// InputFrame is no longer replicated or used. Use bDataAltered to check if an input has been altered
 	UE_DEPRECATED(5.6, "InputFrame is no longer replicated or used. Use bDataAltered to check if an input has been altered.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InputFrame is no longer replicated or populated. Use bDataAltered to check if an input has been altered"))
 	int32 InputFrame_DEPRECATED = INDEX_NONE;
 #endif
-
-	// If this data was altered so that it doesn't correspond the produced source data (from merging, interpolating or extrapolating)
-	bool bDataAltered = false;
-
-	// If this data was received over the network or locally predicted
-	bool bReceivedData = false;
-
-	// If this data is marked as important (replicated reliably)
-	bool bImportant = false;
 
 	/** Thread safe pointer to the UActorComponent that implements the derived type of this data
 	* Note: This pointer can be accessed on both Game Thread and Physics Thread but you still need to ensure the read and write calls inside the UActorComponent are thread safe. */
@@ -790,15 +957,6 @@ struct FNetworkPhysicsData
 		}
 	}
 
-	void PrepareFrame(int32 CurrentFrame, bool bIsServer, int32 ClientFrameOffset)
-	{
-		LocalFrame = CurrentFrame;
-		ServerFrame = bIsServer ? CurrentFrame : CurrentFrame + ClientFrameOffset;
-		bDataAltered = false;
-		bReceivedData = false;
-		bImportant = false;
-	}
-
 	/** Set if this data is important(replicated reliably) or unimportant(replicated unreliably)
 	* NOTE: Default is to handle all inputs as unimportant, while one time events can be marked as important. */
 	void SetImportant(bool bIsImportant)
@@ -824,7 +982,7 @@ struct FNetworkPhysicsData
 	* NOTE: Decay is not accumulated, the data will be in its original state each time DecayData is called. DecayAmount will increase each time the input is predicted (reused).
 	* EXAMPLE: Use to decay steering inputs to make resimulation not predict too much with a high steering value. Use DecayAmount of 0.1 to turn a steering value of 0.5 into 0.45 for example.
 	*/ 
-	virtual void DecayData(float DecayAmount) { }
+	virtual void DecayData(float DecayAmount) override { }
 	
 	/** Define how to merge data together
 	* @param FromData is data from a previous frame that is getting merged into the current data.
@@ -854,7 +1012,12 @@ struct FNetworkPhysicsData
 		return ServerFrame == Other.ServerFrame && LocalFrame == Other.LocalFrame;
 	}
 
-	friend UNetworkPhysicsComponent;
+	// Base API Wrapper
+	UE_DEPRECATED(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
+	void DoInterpolateData(const FNetworkPhysicsBase& MinData, const FNetworkPhysicsBase& MaxData) override { this->InterpolateData(static_cast<const FNetworkPhysicsData&>(MinData), static_cast<const FNetworkPhysicsData&>(MaxData)); }
+	void MergeData(const FNetworkPhysicsBase& FromData) override { this->MergeData(static_cast<const FNetworkPhysicsData&>(FromData)); }
+	bool CompareData(const FNetworkPhysicsBase& PredictedData) const override { return const_cast<FNetworkPhysicsData*>(this)->CompareData(static_cast<const FNetworkPhysicsData&>(PredictedData)); }
+	using FNetworkPhysicsBase::InterpolateData; // Silence warning for FNetworkPhysicsData::InterpolateData not overriding a function in FNetworkPhysicsBase, which is intended
 };
 
 /** Base for helper, to create data and data history */
@@ -863,24 +1026,152 @@ struct FNetworkPhysicsDataHelper
 	virtual ~FNetworkPhysicsDataHelper() = default;
 	
 	virtual TUniquePtr<FNetworkPhysicsDataHelper> Clone() const = 0;
-	virtual TUniquePtr<FNetworkPhysicsData> CreateUniqueData() const = 0;
-	virtual void CopyData(FNetworkPhysicsData* To, FNetworkPhysicsData* From) = 0;
+	virtual TUniquePtr<FNetworkPhysicsBase> CreateUniqueData() const = 0;
 	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const = 0;
+	virtual bool IsUsingLegacyData() = 0;
+
+	/** Copy data from the networked data collection to the rewind history */
+	virtual void CopyData(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) = 0;
+	
+	/** Copy data from the rewind history to the networked data collection */
+	virtual void CopyData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
+	
+	/** Copy data from the rewind history to the networked data collection and only copy data that is newer than the already existing data in the data collection */
+	virtual void CopyIncrementalData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
+	
+	/** Copy data from the rewind history to the networked data collection and only copy data that has been altered since it was created (i.e. the client created an input that the server later altered) */
+	virtual bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
+	
+	/** Call the ValidateData callback on the implementation interface for data in the provided rewind history */
+	virtual void ValidateDataInHistory(Chaos::FBaseRewindHistory* History, INetworkPhysicsInputStateImplementationBase& Interface) = 0;
+
+/* // Importance is not implemented into the new network flow (yet?)
+	virtual void ApplyDataRange(const Chaos::FBaseRewindHistory* History, const int32 FromFrame, const int32 ToFrame, INetworkPhysicsInputStateImplementationBase& Interface) = 0;
+*/
 };
 
 /** Helper for the creation of state / input data and history with correct derived type */
-template<typename DataType>
+template<typename DataType, bool bLegacyData = false>
 struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 {
-	virtual ~TNetworkPhysicsDataHelper() = default;
+	~TNetworkPhysicsDataHelper() = default;
+	TUniquePtr<FNetworkPhysicsDataHelper> Clone() const override { return MakeUnique<TNetworkPhysicsDataHelper>(*this); }
+	TUniquePtr<FNetworkPhysicsBase> CreateUniqueData() const override { return MakeUnique<DataType>(); }
+	TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const override { return MakeUnique<TNetRewindHistory<DataType, bLegacyData>>(Size); }
+	bool IsUsingLegacyData() { return bLegacyData; }
 
-	virtual TUniquePtr<FNetworkPhysicsDataHelper> Clone() const { return MakeUnique<TNetworkPhysicsDataHelper>(*this); }
-	virtual TUniquePtr<FNetworkPhysicsData> CreateUniqueData() const { return MakeUnique<DataType>(); }
-	virtual void CopyData(FNetworkPhysicsData* To, FNetworkPhysicsData* From)
+	/** Copy data from the networked data collection to the rewind history */
+	void CopyData(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) override
 	{
-		*static_cast<DataType*>(To) = *static_cast<DataType*>(From);
-	};
-	virtual TUniquePtr<Chaos::FBaseRewindHistory> CreateUniqueRewindHistory(const int32 Size) const { return MakeUnique<TNetRewindHistory<DataType>>(Size); }
+		Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<Chaos::TDataRewindHistory<DataType>*>(To);
+
+		for (const TInstancedStruct<FNetworkPhysicsBase>& DataInstance : From.DataArray)
+		{
+			const DataType& Data = DataInstance.Get<DataType>();
+			NetHistory->RecordData(Data.LocalFrame, &Data);
+		}
+	}
+
+	/** Copy data from the rewind history to the networked data collection */
+	void CopyData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) override
+	{
+		if (ensure(To.DataArray.Num() > 0) == false)
+		{
+			return;
+		}
+		
+		const Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<const Chaos::TDataRewindHistory<DataType>*>(From);
+		const TArray<DataType>& HistoryArray = NetHistory->GetDataHistoryConst();
+		for (int32 FromIdx = 0; FromIdx < NetHistory->GetHistorySize(); FromIdx++)
+		{
+			const int32 ToIdx = FromIdx % To.DataArray.Num();
+			To.DataArray[ToIdx] = TInstancedStruct<DataType>::Make(HistoryArray[FromIdx]);
+		}
+	}
+
+	/** Copy data from the rewind history to the networked data collection and only copy data that is newer than the already existing data in the data collection */
+	void CopyIncrementalData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) override
+	{
+		if (ensure(To.DataArray.Num() > 0) == false)
+		{
+			return;
+		}
+		const Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<const Chaos::TDataRewindHistory<DataType>*>(From);
+
+		const TArray<DataType>& HistoryArray = NetHistory->GetDataHistoryConst();
+		for (int32 FromIdx = 0; FromIdx < NetHistory->GetHistorySize(); FromIdx++)
+		{
+			const DataType& FromData = HistoryArray[FromIdx];
+
+			const int32 ToIdx = FromIdx % To.DataArray.Num();
+			const FNetworkPhysicsBase* ToData = To.DataArray[ToIdx].GetPtr<FNetworkPhysicsBase>();
+
+			// Only copy the data if it's newer than the already cached data
+			if (!ToData || ToData->LocalFrame < FromData.LocalFrame)
+			{
+				To.DataArray[ToIdx] = TInstancedStruct<DataType>::Make(FromData);
+			}
+		}
+	}
+
+	/** Copy data from the rewind history to the networked data collection and only copy data that has been altered since it was created (i.e. the client created an input that the server later altered) */
+	bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) override
+	{
+		bool bHasCopiedData = false;
+		if (ensure(To.DataArray.Num() > 0) == false)
+		{
+			return bHasCopiedData;
+		}
+		
+		const Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<const Chaos::TDataRewindHistory<DataType>*>(From);
+
+		const TArray<DataType>& HistoryArray = NetHistory->GetDataHistoryConst();
+		for (int32 FromIdx = 0; FromIdx < NetHistory->GetHistorySize(); FromIdx++)
+		{
+			const DataType& FromData = HistoryArray[FromIdx];
+
+			// Only copy the data that has been altered
+			if (FromData.bDataAltered)
+			{
+				const int32 ToIdx = FromIdx % To.DataArray.Num();
+				To.DataArray[ToIdx] = TInstancedStruct<DataType>::Make(FromData);
+				bHasCopiedData = true;
+			}
+		}
+
+		return bHasCopiedData;
+	}
+
+	/** Call the ValidateData callback on the implementation interface for data in the provided rewind history */
+	void ValidateDataInHistory(Chaos::FBaseRewindHistory* History, INetworkPhysicsInputStateImplementationBase& Interface) override
+	{
+		Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<Chaos::TDataRewindHistory<DataType>*>(History);
+		TArray<DataType>& HistoryArray = NetHistory->GetDataHistory();
+
+		for (int32 FromIdx = 0; FromIdx < NetHistory->GetHistorySize(); FromIdx++)
+		{
+			FNetworkPhysicsBase& Data = HistoryArray[FromIdx];
+			Interface.ValidateInput(Data);
+		}
+	}
+
+/* // Important is not implemented into the new network flow (yet?)
+	void ApplyDataRange(const Chaos::FBaseRewindHistory* History, const int32 FromFrame, const int32 ToFrame, INetworkPhysicsInputStateImplementationBase& Interface) override
+	{
+		const Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<const Chaos::TDataRewindHistory<DataType>*>(History);
+		const TArray<DataType>& HistoryArray = NetHistory->GetDataHistoryConst();
+
+		for (int32 ApplyFrame = FromFrame; ApplyFrame <= ToFrame; ++ApplyFrame)
+		{
+			const int32 ApplyIndex = NetHistory->GetFrameIndex(ApplyFrame);
+			const DataType& Data = HistoryArray[ApplyIndex];
+			if (ApplyFrame == Data.LocalFrame)
+			{
+				Interface.ApplyInput(Data);
+			}
+		}
+	}
+*/
 };
 
 /**
@@ -964,11 +1255,11 @@ public:
 	/** Check if this is controlled locally through relayed inputs from autonomous proxy. It's recommended to use IsLocallyControlled() when checking if this is locally controlled. */
 	const bool GetIsRelayingLocalInputs() const { return bIsRelayingLocalInputs; }
 
-	/** Override the initial value set by CVar np2.Resim.CompareStateToTriggerRewind on initialize -- When true, cache the clients FNetworkPhysicsData state in rewind history for autonomous proxies and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData. 
+	/** Override the initial value set by CVar np2.Resim.CompareStateToTriggerRewind on initialize -- When true, cache the clients FNetworkPhysicsBase state in rewind history for autonomous proxies and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData. 
 	* @param bInIncludeSimProxies overrides value set by CVar np2.Resim.CompareStateToTriggerRewind.IncludeSimProxies on initialize -- When true CompareStateToTriggerRewind is also done for simulated proxies. */
 	ENGINE_API void SetCompareStateToTriggerRewind(const bool bInCompareStateToTriggerRewind, const bool bInIncludeSimProxies = false);
 
-	/** Override the initial value set by CVar np2.Resim.CompareInputToTriggerRewind on initialize -- When true, compare autonomous proxies predicted FNetworkPhysicsData inputs with incoming server inputs to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData.*/
+	/** Override the initial value set by CVar np2.Resim.CompareInputToTriggerRewind on initialize -- When true, compare autonomous proxies predicted FNetworkPhysicsBase inputs with incoming server inputs to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData.*/
 	ENGINE_API void SetCompareInputToTriggerRewind(const bool bInCompareInputToTriggerRewind);
 
 	/** Get FAsyncNetworkPhysicsComponent on the Physics Thread */
@@ -1053,6 +1344,37 @@ protected:
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedStates)
 	FNetworkPhysicsRewindDataStateProxy ReplicatedStates;
 
+
+	/** Iris Replication */
+	// Server RPC to receive inputs from client
+	UFUNCTION(Server, unreliable)
+	ENGINE_API void ServerReceiveInputCollection(const FNetworkPhysicsDataCollection& ClientInputCollection);
+
+	// repnotify for inputs on owner client
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedInputCollection();
+
+	// repnotify for inputs on remote clients
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedRemoteInputCollection();
+
+	// repnotify for the states on the client
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedStateCollection();
+
+	// replicated physics inputs for owner client
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedInputCollection)
+	FNetworkPhysicsDataCollection ReplicatedInputCollection;
+
+	// replicated physics inputs for remote clients
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedRemoteInputCollection)
+	FNetworkPhysicsDataCollection ReplicatedRemoteInputCollection;
+
+	// replicated physics states 
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedStateCollection)
+	FNetworkPhysicsDataCollection ReplicatedStateCollection;
+
+
 private:
 	/** Send network data from marshaled data */
 	void NetworkMarshaledData();
@@ -1130,6 +1452,10 @@ public:
 	template<class InputsType>
 	void CreateInputHistory(UActorComponent* HistoryComponent);
 
+	/** Register state and input to be networked and cached in history along with the interface implementation to interact with the input and state */
+	template<typename Input, typename State>
+	void CreateDataHistory(TNetworkPhysicsInputStateImplementation<Input, State>* Implementation);
+
 private:
 
 	friend FNetworkPhysicsCallback;
@@ -1140,6 +1466,10 @@ private:
 	friend struct FNetworkPhysicsRewindDataImportantStateProxy;
 	friend struct FNetworkPhysicsRewindDataDeltaSourceInputProxy;
 	friend struct FNetworkPhysicsRewindDataDeltaSourceStateProxy;
+
+	INetworkPhysicsInputStateImplementationBase* ImplementationInterface = nullptr;
+
+	bool bIsUsingLegacyData = false;
 
 	// Network Physics Component data internal to the physics thread
 	FAsyncNetworkPhysicsComponent* NetworkPhysicsComponent_Internal;
@@ -1156,11 +1486,11 @@ private:
 	// Helper for the creation of state data and history with correct derived type
 	TUniquePtr<FNetworkPhysicsDataHelper> StateHelper;
 
-	// Local temporary input data
-	TUniquePtr<FNetworkPhysicsData> InputDataDefault;
+	// Local default input data in legacy type
+	TUniquePtr<FNetworkPhysicsData> InputDataDefault_Legacy;
 
-	// Local temporary state data
-	TUniquePtr<FNetworkPhysicsData> StateDataDefault;
+	// Local default state data in legacy type
+	TUniquePtr<FNetworkPhysicsData> StateDataDefault_Legacy;
 
 	// The number of inputs the owning client should send to the server with each RPC, replicated from the server. This is dynamically scaled based on when there are holes in the inputs buffer if np2.Resim.DynamicInputScaling.Enabled is enabled
 	UPROPERTY( Replicated )
@@ -1201,7 +1531,7 @@ private:
 	// If we are currently relaying inputs and will stop after next network send.
 	bool bStopRelayingLocalInputsDeferred = false;
 
-	// Compare state / input to trigger rewind via FNetworkPhysicsData::CompareData
+	// Compare state / input to trigger rewind via FNetworkPhysicsBase::CompareData
 	bool bCompareStateToTriggerRewind = false;
 	bool bCompareStateToTriggerRewindIncludeSimProxies = false; // Include simulated proxies when bCompareStateToTriggerRewind is enabled
 	bool bCompareInputToTriggerRewind = false;
@@ -1211,31 +1541,7 @@ private:
 	bool bEnableReliableFlow = false;
 	bool bValidateDataOnGameThread = false;
 
-
 	/** ----- Deprecated API ----- */
-public:
-	// Replicate input data 
-	UE_DEPRECATED(5.5, "Deprecated, inputs are sent from PT marshaled data and can't be manually triggered on GT.")
-		void SendInputData() {}
-
-	// Replicate state data
-	UE_DEPRECATED(5.5, "Deprecated, states are sent from PT marshaled data and can't be manually triggered on GT.")
-		void SendStateData() {}
-
-	// Enable RewindData history caching and return the history size
-	UE_DEPRECATED(5.5, "Deprecated, don't setup rewind data from GameThread")
-		int32 SetupRewindData() { return 0; }
-
-	UE_DEPRECATED(5.5, "Deprecated, use GetStateHistory_Internal() or GetStateHistory_External() instead")
-		TSharedPtr<Chaos::FBaseRewindHistory>& GetStateHistory() { return GetStateHistory_Internal(); }
-
-	UE_DEPRECATED(5.5, "Deprecated, use GetInputHistory_Internal() or GetInputHistory_External() instead")
-		TSharedPtr<Chaos::FBaseRewindHistory>& GetInputHistory() { return GetInputHistory_Internal(); }
-
-	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
-	UE_DEPRECATED(5.5, "Deprecated, use FAsyncNetworkPhysicsComponent::GetCurrentInputDecay instead.")
-		ENGINE_API const float GetCurrentInputDecay(FNetworkPhysicsData* PhysicsData);
-
 private:
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Deprecated, use InputsToNetwork_Owner instead")
@@ -1245,20 +1551,35 @@ private:
 #endif
 };
 
+template<typename Input, typename State>
+void UNetworkPhysicsComponent::CreateDataHistory(TNetworkPhysicsInputStateImplementation<Input, State>* Implementation)
+{
+	bIsUsingLegacyData = false;
+
+	ImplementationInterface = Implementation;
+
+	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<Input, /*bLegacyData*/ false>>();
+	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<State, /*bLegacyData*/ false>>();
+
+	CreateAsyncDataHistory();
+}
+
 template<typename PhysicsTraits>
 inline void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* HistoryComponent)
 {
-	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType>>();
-	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType>>();
+	bIsUsingLegacyData = true;
+
+	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType, /*bLegacyData*/ true>>();
+	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType, /*bLegacyData*/ true>>();
 	
-	InputDataDefault = InputHelper->CreateUniqueData();
-	StateDataDefault = StateHelper->CreateUniqueData();
+	InputDataDefault_Legacy = MakeUnique<typename PhysicsTraits::InputsType>();
+	StateDataDefault_Legacy = MakeUnique<typename PhysicsTraits::StatesType>();
 
 	// Initialize delta source arrays
 	for (int32 I = 0; I < DeltaSourceBufferSize; I++)
 	{
-		DeltaSourceInputs.Add(InputHelper->CreateUniqueData());
-		DeltaSourceStates.Add(StateHelper->CreateUniqueData());
+		DeltaSourceInputs.Add(MakeUnique<typename PhysicsTraits::InputsType>());
+		DeltaSourceStates.Add(MakeUnique<typename PhysicsTraits::StatesType>());
 	}
 
 	ReplicatedInputs.History = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_OwnerDefault);
@@ -1290,14 +1611,16 @@ inline void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* History
 template<class InputsType>
 inline void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* HistoryComponent)
 {
-	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType>>();
+	bIsUsingLegacyData = true;
+
+	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType, /*bLegacyData*/ true>>();
 	
-	InputDataDefault = InputHelper->CreateUniqueData();
+	InputDataDefault_Legacy = MakeUnique<InputsType>();
 
 	// Initialize delta source array
 	for (int32 I = 0; I < DeltaSourceBufferSize; I++)
 	{
-		DeltaSourceInputs.Add(InputHelper->CreateUniqueData());
+		DeltaSourceInputs.Add(MakeUnique<InputsType>());
 	}
 
 	ReplicatedInputs.History = InputHelper->CreateUniqueRewindHistory(InputsToNetwork_OwnerDefault);
@@ -1329,6 +1652,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<uint16> InputsToNetwork_Owner;
 	TOptional<EPhysicsReplicationMode> PhysicsReplicationMode;
 	TOptional<TWeakObjectPtr<UActorComponent>> ActorComponent;
+	TOptional<INetworkPhysicsInputStateImplementationBase*> ImplementationInterface;
 	TOptional<Chaos::FConstPhysicsObjectHandle> PhysicsObject;
 	TOptional<FString> ActorName;
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> InputHelper;
@@ -1355,6 +1679,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		InputsToNetwork_Owner.Reset();
 		PhysicsReplicationMode.Reset();
 		ActorComponent.Reset();
+		ImplementationInterface.Reset();
 		PhysicsObject.Reset();
 		ActorName.Reset();
 		InputHelper.Reset();
@@ -1482,7 +1807,7 @@ private:
 	void TriggerResimulation(int32 ResimFrame);
 
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
-	const float GetCurrentInputDecay(const FNetworkPhysicsData* PhysicsData);
+	const float GetCurrentInputDecay(const FNetworkPhysicsBase* PhysicsData);
 
 	/** Populate input data in AsyncOutput to send over the network */
 	void SendInputData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);
@@ -1500,6 +1825,7 @@ private:
 	int32 NetworkPhysicsTickOffset;
 	EPhysicsReplicationMode PhysicsReplicationMode;
 	FString ActorName;
+	bool bIsUsingLegacyData;
 
 	int32 LastInputSendFrame = INDEX_NONE;
 	int32 LastStateSendFrame = INDEX_NONE;
@@ -1512,8 +1838,17 @@ private:
 	// Actor component that will be used to fill the histories
 	TWeakObjectPtr<UActorComponent> ActorComponent;
 
+	// Implementation of input / state interface
+	INetworkPhysicsInputStateImplementationBase* ImplementationInterface;
+
 	// Root components physics object
 	Chaos::FConstPhysicsObjectHandle PhysicsObject;
+
+	// Helper for the creation of input data and history with correct derived type
+	TUniquePtr<FNetworkPhysicsDataHelper> InputHelper;
+
+	// Helper for the creation of state data and history with correct derived type
+	TUniquePtr<FNetworkPhysicsDataHelper> StateHelper;
 
 	// States history uses to rewind simulation 
 	TSharedPtr<Chaos::FBaseRewindHistory> StateHistory;
@@ -1522,13 +1857,13 @@ private:
 	TSharedPtr<Chaos::FBaseRewindHistory> InputHistory;
 
 	// Local temporary inputs data used by pre/post process inputs functions
-	TUniquePtr<FNetworkPhysicsData> InputData;
+	TUniquePtr<FNetworkPhysicsBase> InputData;
 	
 	// Local temporary inputs data used by ConsumeAsyncInput
-	TUniquePtr<FNetworkPhysicsData> LatestInputReceiveData;
+	TUniquePtr<FNetworkPhysicsBase> LatestInputReceiveData;
 
 	// Local temporary states data used by pre/post process inputs functions
-	TUniquePtr<FNetworkPhysicsData> StateData;
+	TUniquePtr<FNetworkPhysicsBase> StateData;
 
 	// Send last N number of inputs each replication call
 	uint16 InputsToNetwork_OwnerDefault = 3; // Default value for owning client

@@ -234,16 +234,18 @@ public :
 				DataType& ExtractedData = *static_cast<DataType*>(HistoryData);
 				ExtractedData = DataHistory[MinFrameIndex];
 
-				ExtractedData.InterpolateData(DataHistory[MinFrameIndex], DataHistory[MaxFrameIndex]);
-
 				const int32 DeltaFrame = FMath::Abs(ExtractFrame - DataHistory[MinFrameIndex].LocalFrame);
 
-				// Don't update LocalFrame here so that it can be used to check if this data was grabbed from the correct frame or not
-				ExtractedData.ServerFrame = DataHistory[MinFrameIndex].ServerFrame + DeltaFrame;
+				ExtractedData.LocalFrame = ExtractFrame;
+				ExtractedData.ServerFrame += DeltaFrame;
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				ExtractedData.DoInterpolateData(DataHistory[MinFrameIndex], DataHistory[MaxFrameIndex]);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Interpolating data between frame %d and %d - > [%d]"), DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, static_cast<DataType*>(HistoryData)->ServerFrame);
+				UE_LOG(LogChaos, Log, TEXT("		Interpolating data between frame %d and %d - > [%d]"), DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, ExtractedData.LocalFrame);
 #endif
 				return true;
 			}
@@ -254,7 +256,7 @@ public :
 
 				const int32 DeltaFrame = FMath::Abs(ExtractFrame - DataHistory[MinFrameIndex].LocalFrame);
 
-				// Don't update LocalFrame here so that it can be used to check how many frames ahead of the last entry we are currently
+				ExtractedData.LocalFrame = ExtractFrame;
 				ExtractedData.ServerFrame = DataHistory[MinFrameIndex].ServerFrame + DeltaFrame;
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
@@ -354,6 +356,7 @@ public :
 	}
 
 	TArray<DataType>& GetDataHistory() { return DataHistory; }
+	const TArray<DataType>& GetDataHistoryConst() const { return DataHistory; }
 
 	/** Return the most up to date frame entry in history */
 	virtual const int32 GetLatestFrame() const override
@@ -401,7 +404,7 @@ public :
 
 	FORCEINLINE const uint32 GetFrameIndex(const int32 Frame) const
 	{
-		return FMath::Abs(Frame % NumFrames);
+		return NumFrames == 0 ? 0 : FMath::Abs(Frame % NumFrames);
 	}
 
 	FORCEINLINE virtual void ResetFast()

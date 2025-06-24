@@ -338,9 +338,10 @@ int32 FNetworkPhysicsCallback::TriggerRewindIfNeeded_Internal(int32 LatestStepCo
 
 	if (RewindData)
 	{
+		int32 TargetStateComparisonFrame = INDEX_NONE;
 		if (!PhysicsReplicationCVars::ResimulationCVars::bApplyPredictiveInterpolationWhenBehindServer)
 		{
-			const int32 TargetStateComparisonFrame = RewindData->CompareTargetsToLastFrame();
+			TargetStateComparisonFrame = RewindData->CompareTargetsToLastFrame();
 			ResimFrame = (ResimFrame == INDEX_NONE) ? TargetStateComparisonFrame : (TargetStateComparisonFrame == INDEX_NONE) ? ResimFrame : FMath::Min(TargetStateComparisonFrame, ResimFrame);
 		}
 
@@ -574,6 +575,7 @@ void UNetworkPhysicsComponent::UninitializeComponent()
 		{
 			AsyncInput->ActorComponent = nullptr;
 			AsyncInput->PhysicsObject = nullptr;
+			AsyncInput->ImplementationInterface = nullptr;
 		}
 	}
 
@@ -623,12 +625,19 @@ void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimePrope
 	ReplicatedParamsAll.RepNotifyCondition = REPNOTIFY_Always;
 	ReplicatedParamsAll.bIsPushBased = true;
 
+	DOREPLIFETIME_CONDITION(UNetworkPhysicsComponent, InputsToNetwork_Owner, COND_OwnerOnly);
+
+	// Legacy
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, ReplicatedParamsAll);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, ReplicatedParamsAll);
-	DOREPLIFETIME_CONDITION(UNetworkPhysicsComponent, InputsToNetwork_Owner, COND_OwnerOnly);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedInputs, ReplicatedParamsOwner);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, ReplicatedParamsRemote);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedStates, ReplicatedParamsAll);
+
+	// Iris
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedInputCollection, ReplicatedParamsOwner);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, ReplicatedParamsRemote);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedStateCollection, ReplicatedParamsAll);
 }
 
 // Called every Game Thread frame
@@ -642,78 +651,85 @@ void UNetworkPhysicsComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 void UNetworkPhysicsComponent::NetworkMarshaledData()
 {
+	if (!NetworkPhysicsComponent_Internal)
+	{
+		return;
+	}
+
 	UWorld* World = GetWorld();
 	if (!World)
 	{
 		return;
 	}
 
-
-	if (NetworkPhysicsComponent_Internal)
+	const bool bIsServer = HasServerWorld();
+	if (!bIsServer && !IsNetworkPhysicsTickOffsetAssigned())
 	{
-		const bool bIsServer = HasServerWorld();
-		if (!bIsServer && !IsNetworkPhysicsTickOffsetAssigned())
+		// Don't replicate data to the server until networked physics is setup with a synchronized physics tick offset
+		return;
+	}
+
+	const bool bShouldSyncDeltaSourceInput = bIsServer && PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && World->GetRealTimeSeconds() > TimeToSyncDeltaSourceInput;
+	const bool bShouldSyncDeltaSourceState = bIsServer && PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && World->GetRealTimeSeconds() > TimeToSyncDeltaSourceState;
+	bool bHasSyncedDeltaSourceInput = false;
+	bool bHasSyncedDeltaSourceState = false;
+
+	// Replicate source data for input delta serialization
+	auto DeltaSourceInputSyncHelper = [&](const TUniquePtr<Chaos::FBaseRewindHistory>& InputData)
+	{
+		if (bShouldSyncDeltaSourceInput && !bHasSyncedDeltaSourceInput && IsValidNextDeltaSourceInput(InputData->GetLatestFrame()))
 		{
-			// Don't replicate data to the server until networked physics is setup with a synchronized physics tick offset
-			return;
+			ReplicatedDeltaSourceInput.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+			if (InputData->CopyAllData(*ReplicatedDeltaSourceInput.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true))
+			{
+				MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, this);
+				bHasSyncedDeltaSourceInput = true;
+				TimeToSyncDeltaSourceInput = World->GetRealTimeSeconds() + PhysicsReplicationCVars::ResimulationCVars::TimeToSyncStatefulDeltaSource;
+				AddDeltaSourceInput();
+			}
+		}
+	};
+
+	// Replicate source data for state delta serialization
+	auto DeltaSourceStateSyncHelper = [&](const TUniquePtr<Chaos::FBaseRewindHistory>& StateData)
+	{
+		if (bShouldSyncDeltaSourceState && !bHasSyncedDeltaSourceState && IsValidNextDeltaSourceState(StateData->GetLatestFrame()))
+		{
+			ReplicatedDeltaSourceState.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+			if (StateData->CopyAllData(*ReplicatedDeltaSourceState.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true))
+			{
+				MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, this);
+				bHasSyncedDeltaSourceState = true;
+				TimeToSyncDeltaSourceState = World->GetRealTimeSeconds() + PhysicsReplicationCVars::ResimulationCVars::TimeToSyncStatefulDeltaSource;
+				AddDeltaSourceState();
+			}
+		}
+	};
+
+	while (Chaos::TSimCallbackOutputHandle<FAsyncNetworkPhysicsComponentOutput> AsyncOutput = NetworkPhysicsComponent_Internal->PopFutureOutputData_External())
+	{
+		if (AsyncOutput->InputsToNetwork_Owner.IsSet())
+		{
+			// Only marshaled from PT to GT on the server, InputsToNetwork_Owner is a replicated property towards the owner
+			InputsToNetwork_Owner = *AsyncOutput->InputsToNetwork_Owner;
 		}
 
-		const bool bShouldSyncDeltaSourceInput = bIsServer && PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && World->GetRealTimeSeconds() > TimeToSyncDeltaSourceInput;
-		const bool bShouldSyncDeltaSourceState = bIsServer && PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && World->GetRealTimeSeconds() > TimeToSyncDeltaSourceState;
-		bool bHasSyncedDeltaSourceInput = false;
-		bool bHasSyncedDeltaSourceState = false;
-
-		// Replicate source data for input delta serialization
-		auto DeltaSourceInputSyncHelper = [&](const TUniquePtr<Chaos::FBaseRewindHistory>& InputData)
+		// Unimportant / Unreliable
+		if (bEnableUnreliableFlow
+			&& AsyncOutput->InputData
+			&& AsyncOutput->InputData->HasDataInHistory())
 		{
-			if (bShouldSyncDeltaSourceInput && !bHasSyncedDeltaSourceInput && IsValidNextDeltaSourceInput(InputData->GetLatestFrame()))
+			if (bIsServer)
 			{
-				ReplicatedDeltaSourceInput.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
-				if (InputData->CopyAllData(*ReplicatedDeltaSourceInput.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true))
-				{
-					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, this);
-					bHasSyncedDeltaSourceInput = true;
-					TimeToSyncDeltaSourceInput = World->GetRealTimeSeconds() + PhysicsReplicationCVars::ResimulationCVars::TimeToSyncStatefulDeltaSource;
-					AddDeltaSourceInput();
-				}
-			}
-		};
-
-		// Replicate source data for state delta serialization
-		auto DeltaSourceStateSyncHelper = [&](const TUniquePtr<Chaos::FBaseRewindHistory>& StateData)
-		{
-			if (bShouldSyncDeltaSourceState && !bHasSyncedDeltaSourceState && IsValidNextDeltaSourceState(StateData->GetLatestFrame()))
-			{
-				ReplicatedDeltaSourceState.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
-				if (StateData->CopyAllData(*ReplicatedDeltaSourceState.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true))
-				{
-					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, this);
-					bHasSyncedDeltaSourceState = true;
-					TimeToSyncDeltaSourceState = World->GetRealTimeSeconds() + PhysicsReplicationCVars::ResimulationCVars::TimeToSyncStatefulDeltaSource;
-					AddDeltaSourceState();
-				}
-			}
-		};
-
-		while (Chaos::TSimCallbackOutputHandle<FAsyncNetworkPhysicsComponentOutput> AsyncOutput = NetworkPhysicsComponent_Internal->PopFutureOutputData_External())
-		{
-			if (AsyncOutput->InputsToNetwork_Owner.IsSet())
-			{
-				// Only marshaled from PT to GT on the server, InputsToNetwork_Owner is a replicated property towards the owner
-				InputsToNetwork_Owner = *AsyncOutput->InputsToNetwork_Owner;
-			}
-
-			// Unimportant / Unreliable
-			if (bEnableUnreliableFlow
-				&& AsyncOutput->InputData
-				&& AsyncOutput->InputData->HasDataInHistory())
-			{
-				if (bIsServer)
+				if (bIsUsingLegacyData)
 				{
 					// Replicate source data for delta serialization
 					DeltaSourceInputSyncHelper(AsyncOutput->InputData);
+				}
 
-					if (IsLocallyControlled())
+				if (IsLocallyControlled())
+				{
+					if (bIsUsingLegacyData)
 					{
 						// Send inputs to remote clients after getting marshaled from PT if server is the one controlling the component
 						ReplicatedRemoteInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
@@ -722,7 +738,17 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 							MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedRemoteInputs, this);
 						}
 					}
+					else
+					{
+						// Send inputs to remote clients after getting marshaled from PT if server is the one controlling the component
+						ReplicatedRemoteInputCollection.DataArray.SetNum(InputsToNetwork_Simulated, EAllowShrinking::Yes);
+						InputHelper->CopyIncrementalData(AsyncOutput->InputData.Get(), ReplicatedRemoteInputCollection);
+						MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, this);
+					}
+				}
 
+				if (bIsUsingLegacyData)
+				{
 					// Only replicate data to owning client if bDataAltered is true i.e. the input has been altered by the server
 					ReplicatedInputs.History->ResizeDataHistory(AsyncOutput->InputData->CountAlteredData(/*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false), EAllowShrinking::Yes);
 					ReplicatedInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
@@ -733,28 +759,50 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedInputs, this);
 					}
 				}
-				else if (IsLocallyControlled()) // Client-side
+				else
+				{
+					// Server sends inputs through property replication to owning client
+					ReplicatedInputCollection.DataArray.SetNum(AsyncOutput->InputData->CountAlteredData(/*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false), EAllowShrinking::Yes);
+					if (ReplicatedInputCollection.DataArray.Num() > 0)
+					{
+						InputHelper->CopyAlteredData(AsyncOutput->InputData.Get(), ReplicatedInputCollection);
+					}
+					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedInputCollection, this);
+				}
+			}
+			else if (IsLocallyControlled()) // Client-side
+			{
+				if (bIsUsingLegacyData)
 				{
 					ReplicatedInputs.History->ResizeDataHistory(AsyncOutput->InputData->GetHistorySize(), EAllowShrinking::Yes);
-
 					if (AsyncOutput->InputData->CopyAllData(*ReplicatedInputs.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false))
 					{
 						// Clients send inputs through an RPC to the server
 						ServerReceiveInputData(ReplicatedInputs);
 					}
 				}
-			}
-
-			// Important / Reliable
-			if (bEnableReliableFlow)
-			{
-				for (const TUniquePtr<Chaos::FBaseRewindHistory>& InputImportant : AsyncOutput->InputDataImportant)
+				else
 				{
-					if (!InputImportant || !InputImportant->HasDataInHistory())
-					{
-						continue;
-					}
+					// Clients send inputs through an RPC to the server
+					ReplicatedInputCollection.DataArray.SetNum(AsyncOutput->InputData->GetHistorySize(), EAllowShrinking::Yes);
+					InputHelper->CopyData(AsyncOutput->InputData.Get(), ReplicatedInputCollection);
+					ServerReceiveInputCollection(ReplicatedInputCollection);
+				}
+			}
+		}
 
+		// Important / Reliable
+		if (bEnableReliableFlow)
+		{
+			for (const TUniquePtr<Chaos::FBaseRewindHistory>& InputImportant : AsyncOutput->InputDataImportant)
+			{
+				if (!InputImportant || !InputImportant->HasDataInHistory())
+				{
+					continue;
+				}
+
+				if (bIsUsingLegacyData)
+				{
 					// Replicate source data for delta serialization
 					DeltaSourceInputSyncHelper(InputImportant);
 
@@ -771,14 +819,21 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						}
 					}
 				}
+				else
+				{
+					// TODO
+				}
 			}
+		}
 
-			if (bIsServer)
+		if (bIsServer)
+		{
+			// Unimportant / Unreliable
+			if (bEnableUnreliableFlow
+				&& AsyncOutput->StateData
+				&& AsyncOutput->StateData->HasDataInHistory())
 			{
-				// Unimportant / Unreliable
-				if (bEnableUnreliableFlow
-					&& AsyncOutput->StateData
-					&& AsyncOutput->StateData->HasDataInHistory())
+				if (bIsUsingLegacyData)
 				{
 					// Replicate source data for delta serialization
 					DeltaSourceStateSyncHelper(AsyncOutput->StateData);
@@ -789,17 +844,26 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedStates, this);
 					}
 				}
-
-				// Important / Reliable
-				if (bEnableReliableFlow)
+				else
 				{
-					for (const TUniquePtr<Chaos::FBaseRewindHistory>& StateImportant : AsyncOutput->StateDataImportant)
-					{
-						if (!StateImportant || !StateImportant->HasDataInHistory())
-						{
-							continue;
-						}
+					ReplicatedStateCollection.DataArray.SetNum(StatesToNetwork, EAllowShrinking::Yes);
+					StateHelper->CopyData(AsyncOutput->StateData.Get(), ReplicatedStateCollection);
+					MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedStateCollection, this);
+				}
+			}
 
+			// Important / Reliable
+			if (bEnableReliableFlow)
+			{
+				for (const TUniquePtr<Chaos::FBaseRewindHistory>& StateImportant : AsyncOutput->StateDataImportant)
+				{
+					if (!StateImportant || !StateImportant->HasDataInHistory())
+					{
+						continue;
+					}
+
+					if (bIsUsingLegacyData)
+					{
 						// Replicate source data for delta serialization
 						DeltaSourceStateSyncHelper(StateImportant);
 
@@ -809,14 +873,18 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 							MulticastReceiveImportantStateData(ReplicatedImportantState);
 						}
 					}
+					else
+					{
+						// TODO
+					}
 				}
 			}
+		}
 
-			if (bStopRelayingLocalInputsDeferred)
-			{
-				bIsRelayingLocalInputs = false;
-				bStopRelayingLocalInputsDeferred = false;
-			}
+		if (bStopRelayingLocalInputsDeferred)
+		{
+			bIsRelayingLocalInputs = false;
+			bStopRelayingLocalInputsDeferred = false;
 		}
 	}
 }
@@ -833,12 +901,14 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedDeltaSourceInput()
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	AddDeltaSourceInput();
 }
 
 void UNetworkPhysicsComponent::ServerReceiveDeltaSourceInputFrame_Implementation(const int32 Frame)
 {
+	ensure(bIsUsingLegacyData);
 	for (int32 I = 0; I < DeltaSourceInputs.Num(); I++)
 	{
 		TUniquePtr<FNetworkPhysicsData>& Data = DeltaSourceInputs[I];
@@ -911,12 +981,14 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedDeltaSourceState()
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	AddDeltaSourceState();
 }
 
 void UNetworkPhysicsComponent::ServerReceiveDeltaSourceStateFrame_Implementation(const int32 Frame)
 {
+	ensure(bIsUsingLegacyData);
 	for (int32 I = 0; I < DeltaSourceStates.Num(); I++)
 	{
 		TUniquePtr<FNetworkPhysicsData>& Data = DeltaSourceStates[I];
@@ -987,7 +1059,7 @@ FNetworkPhysicsData* UNetworkPhysicsComponent::GetDeltaSourceInput(const int32 V
 	}
 	else if (Value == -2) // Default
 	{
-		DataPtr = &InputDataDefault;
+		DataPtr = &InputDataDefault_Legacy;
 	}
 	else if(bValueIsIndexElseFrame)
 	{
@@ -1020,7 +1092,7 @@ FNetworkPhysicsData* UNetworkPhysicsComponent::GetDeltaSourceState(const int32 V
 	}
 	else if (Value == -2) // Default
 	{
-		DataPtr = &StateDataDefault;
+		DataPtr = &StateDataDefault_Legacy;
 	}
 	else if (bValueIsIndexElseFrame)
 	{
@@ -1058,6 +1130,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStates()
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1086,6 +1159,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputs()
 	{
 		return ;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1114,6 +1188,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputs()
 	{
 		return ;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1140,6 +1215,7 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1178,6 +1254,7 @@ void UNetworkPhysicsComponent::ServerReceiveImportantInputData_Implementation(co
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1215,6 +1292,7 @@ void UNetworkPhysicsComponent::MulticastReceiveImportantInputData_Implementation
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1246,6 +1324,7 @@ void UNetworkPhysicsComponent::MulticastReceiveImportantStateData_Implementation
 	{
 		return;
 	}
+	ensure(bIsUsingLegacyData);
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
@@ -1257,40 +1336,117 @@ void UNetworkPhysicsComponent::MulticastReceiveImportantStateData_Implementation
 	}
 }
 
-/** DEPRECATED UE 5.5 */
-const float UNetworkPhysicsComponent::GetCurrentInputDecay(FNetworkPhysicsData* PhysicsData)
+// Server RPC to receive inputs from client
+void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const FNetworkPhysicsDataCollection& ClientInputCollection)
 {
-	if (!PhysicsData)
+	ensure(bIsUsingLegacyData == false);
+
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ClientInputCollection.DataArray.Num())
 	{
-		return 0.0f;
+		return;
 	}
 
-	FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
-	if (!PhysScene)
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
-		return 0.0f;
+		// Temporarily populate the LocalFrame value with ServerFrame in the inputs to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
+		ClientInputCollection.UpdateLocalFrameFromServerFrame(0);
+
+		if (!AsyncInput->InputData)
+		{
+			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ClientInputCollection.DataArray.Num());
+		}
+
+		AsyncInput->InputData->ResetFast();
+		AsyncInput->InputData->ResizeDataHistory(ClientInputCollection.DataArray.Num(), EAllowShrinking::No);
+		AsyncInput->InputData->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
+
+		InputHelper->CopyData(ClientInputCollection, AsyncInput->InputData.Get());
+
+		// Send received inputs to remote clients
+		ReplicatedRemoteInputCollection.DataArray.SetNum(InputsToNetwork_Simulated);
+		InputHelper->CopyIncrementalData(AsyncInput->InputData.Get(), ReplicatedRemoteInputCollection);
+		MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, this);
 	}
-
-	Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver();
-	if (!Solver)
-	{
-		return 0.0f;
-	}
-
-	Chaos::FRewindData* RewindData = Solver->GetRewindData();
-	if (!RewindData)
-	{
-		return 0.0f;
-	}
-	
-	const float NumPredictedInputs = RewindData->CurrentFrame() - PhysicsData->LocalFrame; // Number of frames we have used the same PhysicsData for during resim
-	const float MaxPredictedInputs = RewindData->GetLatestFrame() - 1 - PhysicsData->LocalFrame; // Max number of frames PhysicsData registered frame until end of resim
-
-	// Linear decay
-	const float PredictionAlpha = MaxPredictedInputs > 0 ? (NumPredictedInputs / MaxPredictedInputs) : 0.0f;
-
-	return PredictionAlpha;
 }
+
+// repnotify for inputs on owner client
+void UNetworkPhysicsComponent::OnRep_SetReplicatedInputCollection()
+{
+	ensure(bIsUsingLegacyData == false);
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedInputCollection.DataArray.Num())
+	{
+		return;
+	}
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		// Temporarily populate the LocalFrame value with ServerFrame in the inputs to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
+		ReplicatedInputCollection.UpdateLocalFrameFromServerFrame(0);
+
+		if (!AsyncInput->InputData)
+		{
+			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedInputCollection.DataArray.Num());
+		}
+
+		AsyncInput->InputData->ResetFast();
+		AsyncInput->InputData->ResizeDataHistory(ReplicatedInputCollection.DataArray.Num(), EAllowShrinking::No);
+
+		InputHelper->CopyData(ReplicatedInputCollection, AsyncInput->InputData.Get());
+	}
+}
+
+// repnotify for inputs on remote clients
+void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputCollection()
+{
+	ensure(bIsUsingLegacyData == false);
+	if (!NetworkPhysicsComponent_Internal || !InputHelper || !ReplicatedRemoteInputCollection.DataArray.Num())
+	{
+		return;
+	}
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		// Temporarily populate the LocalFrame value with ServerFrame in the inputs to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
+		ReplicatedRemoteInputCollection.UpdateLocalFrameFromServerFrame(0);
+
+		if (!AsyncInput->InputData)
+		{
+			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedRemoteInputCollection.DataArray.Num());
+		}
+
+		AsyncInput->InputData->ResetFast();
+		AsyncInput->InputData->ResizeDataHistory(ReplicatedRemoteInputCollection.DataArray.Num(), EAllowShrinking::No);
+
+		InputHelper->CopyData(ReplicatedRemoteInputCollection, AsyncInput->InputData.Get());
+	}
+}
+
+// repnotify for the states on the client
+void UNetworkPhysicsComponent::OnRep_SetReplicatedStateCollection()
+{
+	ensure(bIsUsingLegacyData == false);
+	if (!NetworkPhysicsComponent_Internal || !StateHelper || !ReplicatedStateCollection.DataArray.Num())
+	{
+		return;
+	}
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		// Temporarily populate the LocalFrame value with ServerFrame in the states to have a value to use when marshaling the inputs from GT to PT, the correct LocalFrame value will be set on PT when calling History->ReceiveNewData
+		ReplicatedStateCollection.UpdateLocalFrameFromServerFrame(0);
+
+		if (!AsyncInput->StateData)
+		{
+			AsyncInput->StateData = StateHelper->CreateUniqueRewindHistory(ReplicatedStateCollection.DataArray.Num());
+		}
+
+		AsyncInput->StateData->ResetFast();
+		AsyncInput->StateData->ResizeDataHistory(ReplicatedStateCollection.DataArray.Num(), EAllowShrinking::No);
+
+		StateHelper->CopyData(ReplicatedStateCollection, AsyncInput->StateData.Get());
+	}
+}
+
 
 bool UNetworkPhysicsComponent::HasServerWorld() const
 {
@@ -1437,7 +1593,11 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 				
 				if (ActorComponent.IsValid())
 				{
-					AsyncInput->ActorComponent = ActorComponent.Get();
+					AsyncInput->ActorComponent = ActorComponent;
+				}
+				if (ImplementationInterface)
+				{
+					AsyncInput->ImplementationInterface = ImplementationInterface;
 				}
 			}
 		}
@@ -1450,7 +1610,14 @@ void UNetworkPhysicsComponent::CreateAsyncDataHistory()
 	{
 		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 		{
-			AsyncInput->ActorComponent = ActorComponent.Get();
+			if (ActorComponent.IsValid())
+			{
+				AsyncInput->ActorComponent = ActorComponent;
+			}
+			if (ImplementationInterface)
+			{
+				AsyncInput->ImplementationInterface = ImplementationInterface;
+			}
 
 			if (InputHelper)
 			{
@@ -1521,8 +1688,10 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 	, NetRole(ENetRole::ROLE_Authority)
 	, NetworkPhysicsTickOffset(0)
 	, PhysicsReplicationMode(EPhysicsReplicationMode::Default)
+	, bIsUsingLegacyData(false)
 	, SettingsComponent(nullptr)
 	, ActorComponent(nullptr)
+	, ImplementationInterface(nullptr)
 	, PhysicsObject(nullptr)
 	, bCompareStateToTriggerRewind(false)
 	, bCompareStateToTriggerRewindIncludeSimProxies(false)
@@ -1623,6 +1792,10 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			{
 				ActorComponent = *AsyncInput->ActorComponent;
 			}
+			if (AsyncInput->ImplementationInterface.IsSet())
+			{
+				ImplementationInterface = *AsyncInput->ImplementationInterface;
+			}
 			if (AsyncInput->PhysicsObject.IsSet())
 			{
 				if (PhysicsObject == nullptr || PhysicsObject != *AsyncInput->PhysicsObject)
@@ -1655,26 +1828,32 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			{
 				bCompareInputToTriggerRewind = *AsyncInput->bCompareInputToTriggerRewind;
 			}
-			if (AsyncInput->InputHelper.IsSet())
-			{
-				// Setup rewind data if not already done, and get history size
-				const int32 NumFrames = SetupRewindData();
-
-				// Create input history and local data properties
-				InputData = (*AsyncInput->InputHelper)->CreateUniqueData();
-				LatestInputReceiveData = (*AsyncInput->InputHelper)->CreateUniqueData();
-				InputHistory = MakeShareable((*AsyncInput->InputHelper)->CreateUniqueRewindHistory(NumFrames).Release());
-				RegisterDataHistoryInRewindData();
-			}
 			if (AsyncInput->StateHelper.IsSet())
 			{
 				// Setup rewind data if not already done, and get history size
 				const int32 NumFrames = SetupRewindData();
 
+				StateHelper = (*AsyncInput->StateHelper)->Clone();
+
 				// Create state history and local property
-				StateData = (*AsyncInput->StateHelper)->CreateUniqueData();
-				StateHistory = MakeShareable((*AsyncInput->StateHelper)->CreateUniqueRewindHistory(NumFrames).Release());
+				StateData = StateHelper->CreateUniqueData();
+				StateHistory = MakeShareable(StateHelper->CreateUniqueRewindHistory(NumFrames).Release());
 				RegisterDataHistoryInRewindData();
+				bIsUsingLegacyData = StateHelper->IsUsingLegacyData();
+			}
+			if (AsyncInput->InputHelper.IsSet())
+			{
+				// Setup rewind data if not already done, and get history size
+				const int32 NumFrames = SetupRewindData();
+
+				InputHelper = (*AsyncInput->InputHelper)->Clone();
+
+				// Create input history and local data properties
+				InputData = InputHelper->CreateUniqueData();
+				LatestInputReceiveData = InputHelper->CreateUniqueData();
+				InputHistory = MakeShareable(InputHelper->CreateUniqueRewindHistory(NumFrames).Release());
+				RegisterDataHistoryInRewindData();
+				bIsUsingLegacyData = InputHelper->IsUsingLegacyData();
 			}
 		}
 
@@ -1711,7 +1890,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			{
 				/* Extract latest received input from client on the server, to be used if input buffer runs empty
 				* TODO, improve flow to not require this before ReceiveHelper */
-				FNetworkPhysicsData* PhysicsData = nullptr;
+				FNetworkPhysicsBase* PhysicsData = nullptr;
 				if (bIsServer && LatestInputReceiveData)
 				{
 					PhysicsData = LatestInputReceiveData.Get();
@@ -1728,9 +1907,22 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				}
 
 				// Validate data in the received inputs on the server
-				if (!ComponentSettings.GetValidateDataOnGameThread() && bIsServer && ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
+				if (!ComponentSettings.GetValidateDataOnGameThread() && bIsServer)
 				{
-					AsyncInput->InputData->ValidateDataInHistory(ActorComponent.Get());
+					if (bIsUsingLegacyData)
+					{
+						if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+						{
+							AsyncInput->InputData->ValidateDataInHistory(ActorComponent.Get());
+						}
+					}
+					else
+					{
+						if (InputHelper && ensure(ImplementationInterface))
+						{
+							InputHelper->ValidateDataInHistory(AsyncInput->InputData.Get(), *ImplementationInterface);
+						}
+					}
 				}
 				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, bCompareInput);
 
@@ -1823,18 +2015,31 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 	}
 #endif
 
-	if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
 	{
 		// Apply replicated state on clients if we are resimulating or on simulated proxies if setting is enabled
 		const bool bApplySimProxyState = ComponentSettings.GetApplySimProxyStateAtRuntime() && !bIsServer && !IsLocallyControlled();
 		if ((bApplySimProxyState || bIsSolverResim) && StateHistory && StateData)
 		{
-			FNetworkPhysicsData* PhysicsData = StateData.Get();
+			FNetworkPhysicsBase* PhysicsData = StateData.Get();
 			PhysicsData->LocalFrame = PhysicsStep;
 			const bool bExactFrame = PhysicsReplicationCVars::ResimulationCVars::bAllowRewindToClosestState ? !bIsSolverReset : true;
 			if (StateHistory->ExtractData(PhysicsStep, bIsSolverReset, PhysicsData, (bExactFrame && bIsSolverResim)) && PhysicsData->bReceivedData)
 			{
-				PhysicsData->ApplyData(ActorComponent.Get());
+				if (bIsUsingLegacyData)
+				{
+					if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+					{
+						FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
+						LegacyData->ApplyData(ActorComponent.Get());
+					}
+				}
+				else
+				{
+					if (ensure(ImplementationInterface))
+					{
+						ImplementationInterface->ApplyState(*PhysicsData);
+					}
+				}
 #if DEBUG_NETWORK_PHYSICS
 				UE_LOG(LogChaos, Log, TEXT("			Applying extracted state from history | bExactFrame = %d | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | Data: %s")
 					, bExactFrame, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
@@ -1854,7 +2059,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		const bool bApplyServerInput = bIsServer && !IsLocallyControlled();
 		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData)
 		{
-			FNetworkPhysicsData* PhysicsData = InputData.Get();
+			FNetworkPhysicsBase* PhysicsData = InputData.Get();
 			int32 NextExpectedLocalFrame = PhysicsData->LocalFrame + 1;
 
 			// There are important inputs earlier than upcoming input to apply
@@ -1865,8 +2070,23 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 #if DEBUG_NETWORK_PHYSICS
 					UE_LOG(LogChaos, Log, TEXT("		Non-Determinism: Reapplying multiple data due to receiving an important data that was previously missed. FromFrame: %d | ToFrame: %d | IsLocallyControlled = %d"), NewImportantInputFrame, (NextExpectedLocalFrame - 1), IsLocallyControlled());
 #endif
-					// Apply all inputs in range
-					InputHistory->ApplyDataRange(NewImportantInputFrame, NextExpectedLocalFrame - 1, ActorComponent.Get(), /*bOnlyImportant*/false);
+					if (bIsUsingLegacyData)
+					{
+						if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+						{
+							// Apply all inputs in range
+							InputHistory->ApplyDataRange(NewImportantInputFrame, NextExpectedLocalFrame - 1, ActorComponent.Get(), /*bOnlyImportant*/false);
+						}
+					}
+/* // Importance is not implemented into the new network flow (yet?)
+					else
+					{
+						if (InputHelper && ensure(ImplementationInterface))
+						{
+							InputHelper->ApplyDataRange(InputHistory.Get(), NewImportantInputFrame, NextExpectedLocalFrame - 1, *ImplementationInterface);
+						}
+					}
+*/
 				}
 				else
 				{
@@ -1880,6 +2100,24 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 
 			if (InputHistory->ExtractData(PhysicsStep, bIsSolverReset, PhysicsData, /*bExactFrame*/(ComponentSettings.GetAllowInputExtrapolation() == false)))
 			{
+				// Check if the extracted data was altered and if we have a hole in the buffer
+				if (bIsServer && PhysicsData->bDataAltered)
+				{
+					// Check if the buffer is empty
+					if (PhysicsStep <= InputHistory->GetLatestFrame())
+					{
+						// A missing input was detected and buffer is not empty, inform the owning client to send more inputs in each RPC to not get a gaps in the buffer
+						// NOTE: We don't send more extra inputs when the buffer runs empty since that case is corrected via time dilation, not sending extra inputs
+						MissingInputCount++;
+					}
+#if DEBUG_NETWORK_PHYSICS
+					else
+					{
+						UE_LOG(LogChaos, Log, TEXT("		Non-Determinism: Input buffer Empty, input for frame %d was extrapolated"), PhysicsStep);
+					}
+#endif
+				}
+
 				// Calculate input decay if we are resimulating and we don't have up to date inputs
 				if (bIsSolverResim)
 				{
@@ -1903,7 +2141,21 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 						{
 							if (InputHistory->ExtractData(NextExpectedLocalFrame, bIsSolverReset, PhysicsData, true) && NextExpectedLocalFrame < LastFrame)
 							{
-								PhysicsData->ApplyData(ActorComponent.Get());
+								if (bIsUsingLegacyData)
+								{
+									if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+									{
+										FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
+										LegacyData->ApplyData(ActorComponent.Get());
+									}
+								}
+								else
+								{
+									if (ensure(ImplementationInterface))
+									{
+										ImplementationInterface->ApplyInput(*PhysicsData);
+									}
+								}
 							}
 						}
 					}
@@ -1917,33 +2169,29 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 					}
 				}
 
-				// If the extracted input data was altered (extrapolated, interpolated) on the server, record it into the history for it to get replicated to clients
+				// If the extracted input data was altered (merged, extrapolated, interpolated) on the server, record it into the history for it to get replicated to clients
 				if (bIsServer && PhysicsData->bDataAltered)
 				{
-					// Check that buffer is not empty
-					if (PhysicsStep <= InputHistory->GetLatestFrame())
-					{
-						if (PhysicsData->LocalFrame < PhysicsStep) 
-						{
-							// A missing input was detected and buffer is not empty, inform the owning client to send more inputs in each RPC to not get a gaps in the buffer
-							// NOTE: We don't send more extra inputs when the buffer runs empty since that case is corrected via time dilation, not sending extra inputs
-							MissingInputCount++;
-						}
-					}
-#if DEBUG_NETWORK_PHYSICS
-					else
-					{
-						UE_LOG(LogChaos, Log, TEXT("		Non-Determinism: Input buffer Empty, input for frame %d was extrapolated from frame: %d"), PhysicsStep, PhysicsData->LocalFrame);
-					}
-#endif
-
 					PhysicsData->bReceivedData = true; // Mark the input data as received so that it doesn't get overwritten by incoming client inputs
 					PhysicsData->bImportant = false;
-					PhysicsData->LocalFrame = PhysicsStep;
 					InputHistory->RecordData(PhysicsStep, PhysicsData);
 				}
 
-				PhysicsData->ApplyData(ActorComponent.Get());
+				if (bIsUsingLegacyData)
+				{
+					if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+					{
+						FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
+						LegacyData->ApplyData(ActorComponent.Get());
+					}
+				}
+				else
+				{
+					if (ensure(ImplementationInterface))
+					{
+						ImplementationInterface->ApplyInput(*PhysicsData);
+					}
+				}
 
 #if DEBUG_NETWORK_PHYSICS
 				{
@@ -1984,53 +2232,80 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 	}
 #endif
 
-	if (ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false)
+	// Cache current input if we are locally controlled
+	const bool bShouldCacheInputHistory = IsLocallyControlled() && !bIsSolverResim;
+	if (bShouldCacheInputHistory && (InputData != nullptr))
 	{
-		// Cache current input if we are locally controlled
-		const bool bShouldCacheInputHistory = IsLocallyControlled() && !bIsSolverResim;
-		if (bShouldCacheInputHistory && (InputData != nullptr))
+		// Prepare to gather input data
+		FNetworkPhysicsBase* PhysicsData = InputData.Get();
+		PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
+
+		if (bIsUsingLegacyData)
 		{
-			// Prepare to gather input data
-			FNetworkPhysicsData* PhysicsData = InputData.Get();
-			PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
-
-			// Gather input data from implementation
-			PhysicsData->BuildData(ActorComponent.Get());
-
-			// Record input in history
-			InputHistory->RecordData(PhysicsStep, PhysicsData);
-
-#if DEBUG_NETWORK_PHYSICS
+			if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
 			{
-				UE_LOG(LogChaos, Log, TEXT("		Recording input into history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | Input: %s ")
-					, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
+				// Gather input data from implementation
+				FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
+				LegacyData->BuildData(ActorComponent.Get());
 			}
-#endif
+		}
+		else
+		{
+			if (ensure(ImplementationInterface))
+			{
+				// Gather input data from implementation
+				ImplementationInterface->BuildInput(*PhysicsData);
+			}
 		}
 
-		// Cache current state if this is the server or we are comparing predicted states clients
-		const bool bShouldCacheStateHistory = bIsServer
-			|| (ComponentSettings.GetCompareStateToTriggerRewind(bCompareStateToTriggerRewind) && (IsLocallyControlled() || ComponentSettings.GetCompareStateToTriggerRewindIncludeSimProxies(bCompareStateToTriggerRewindIncludeSimProxies)));
-
-		if (StateHistory && StateData && bShouldCacheStateHistory)
-		{
-			// Prepare to gather state data
-			FNetworkPhysicsData* PhysicsData = StateData.Get();
-			PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
-
-			// Gather input data from implementation
-			PhysicsData->BuildData(ActorComponent.Get());
-
-			// Record input in history
-			StateHistory->RecordData(PhysicsStep, PhysicsData);
+		// Record input in history
+		InputHistory->RecordData(PhysicsStep, PhysicsData);
 
 #if DEBUG_NETWORK_PHYSICS
-			{
-				UE_LOG(LogChaos, Log, TEXT("		Recording state into history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | State: %s ")
-					, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
-			}
-#endif
+		{
+			UE_LOG(LogChaos, Log, TEXT("		Recording input into history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | Input: %s ")
+				, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
 		}
+#endif
+	}
+
+	// Cache current state if this is the server or we are comparing predicted states clients
+	const bool bShouldCacheStateHistory = bIsServer
+		|| (ComponentSettings.GetCompareStateToTriggerRewind(bCompareStateToTriggerRewind) && (IsLocallyControlled() || ComponentSettings.GetCompareStateToTriggerRewindIncludeSimProxies(bCompareStateToTriggerRewindIncludeSimProxies)));
+
+	if (StateHistory && StateData && bShouldCacheStateHistory)
+	{
+		// Prepare to gather state data
+		FNetworkPhysicsBase* PhysicsData = StateData.Get();
+		PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
+
+		if (bIsUsingLegacyData)
+		{
+			if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))
+			{
+				// Gather state data from implementation
+				FNetworkPhysicsData* LegacyData = static_cast<FNetworkPhysicsData*>(PhysicsData);
+				LegacyData->BuildData(ActorComponent.Get());
+			}
+		}
+		else
+		{
+			if (ensure(ImplementationInterface))
+			{
+				// Gather state data from implementation
+				ImplementationInterface->BuildState(*PhysicsData);
+			}
+		}
+
+		// Record state in history
+		StateHistory->RecordData(PhysicsStep, PhysicsData);
+
+#if DEBUG_NETWORK_PHYSICS
+		{
+			UE_LOG(LogChaos, Log, TEXT("		Recording state into history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | State: %s ")
+				, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
+		}
+#endif
 	}
 
 	// Marshal inputs and states from PT to GT for networking
@@ -2208,7 +2483,7 @@ void FAsyncNetworkPhysicsComponent::TriggerResimulation(int32 ResimFrame)
 	}
 }
 
-const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPhysicsData* PhysicsData)
+const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPhysicsBase* PhysicsData)
 {
 	if (!PhysicsData)
 	{
