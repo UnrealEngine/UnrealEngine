@@ -231,9 +231,11 @@ SUndoHistory::~SUndoHistory()
 
 void SUndoHistory::OnUndoBufferChanged()
 {
-	ReloadUndoList();
-
-	SelectLastTransaction();
+	if (!IsEngineExitRequested())
+	{
+		ReloadUndoList();
+		SelectLastTransaction();
+	}
 }
 
 
