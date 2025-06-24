@@ -853,7 +853,8 @@ class FInterpreter
 				ParentFailure,
 				ParentTask,
 				NextEffectToken,
-				StartPC, EndPC);
+				StartPC, EndPC,
+				AwaitPC);
 			FOpResult::EKind Result = Interpreter.Execute();
 			if (Result == FOpResult::Error)
 			{
@@ -1581,16 +1582,16 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult VarGetImpl(OpType& Op)
+	FOpResult VarGetImpl(OpType& Op, VTask& CurrentTask, FOp* CurrentAwaitPC)
 	{
 		VValue Var = GetOperand(Op.Var);
 		REQUIRE_CONCRETE(Var);
 		VValue Result;
 		if (VVar* VarPtr = Var.DynamicCast<VVar>())
 		{
-			if (AwaitPC)
+			if (CurrentAwaitPC)
 			{
-				VarPtr->AddAwaitTask(Context, *Task, *AwaitPC);
+				VarPtr->AddAwaitTask(Context, CurrentTask, *CurrentAwaitPC);
 			}
 			Result = VarPtr->Get(Context);
 		}
@@ -1606,7 +1607,8 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
-	FOpResult VarSetImpl(bool bIsLive, VVar& Var, VValue Value)
+	template <typename GetFailureContextType>
+	FOpResult VarSetImpl(bool bIsLive, VVar& Var, VValue Value, GetFailureContextType GetFailureContext, VTask& CurrentTask)
 	{
 		if (VTask* LiveTask = Var.GetLiveTask(); LiveTask && LiveTask != Task)
 		{
@@ -1627,11 +1629,11 @@ class FInterpreter
 		}
 		if (bIsLive)
 		{
-			Var.SetLiveTask(Context, Task);
+			Var.SetLiveTask(Context, &CurrentTask);
 		}
 		Var.Set(Context, Value);
 		bool bAwaitRuntimeError = Var.AnyAwaitTask([&](VTask& AwaitTask) {
-			switch (Resume(Context, GlobalFalse(), FailureContext(), AwaitTask, AwaitTask.ResumePC))
+			switch (Resume(Context, GlobalFalse(), GetFailureContext(), AwaitTask, AwaitTask.ResumePC))
 			{
 				case FOpResult::Return:
 				case FOpResult::Block:
@@ -1652,15 +1654,15 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType>
-	FOpResult VarSetImpl(OpType& Op)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult VarSetImpl(OpType& Op, GetFailureContextType&& GetFailureContext, VTask& CurrentTask)
 	{
 		VValue Var = GetOperand(Op.Var);
 		VValue Value = GetOperand(Op.Value);
 		REQUIRE_CONCRETE(Var);
 		if (VVar* VarPtr = Var.DynamicCast<VVar>())
 		{
-			return VarSetImpl(false, *VarPtr, Value);
+			return VarSetImpl(false, *VarPtr, Value, ::Forward<GetFailureContextType>(GetFailureContext), CurrentTask);
 		}
 		else if (VNativeRef* Ref = Var.DynamicCast<VNativeRef>())
 		{
@@ -1673,14 +1675,14 @@ class FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType>
-	FOpResult VarSetLiveImpl(OpType& Op)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult VarSetLiveImpl(OpType& Op, GetFailureContextType&& GetFailureContext, VTask& CurrentTask)
 	{
 		VValue VarValue = GetOperand(Op.Var);
 		VValue Value = GetOperand(Op.Value);
 		REQUIRE_CONCRETE(VarValue);
 		VVar& Var = VarValue.StaticCast<VVar>();
-		return VarSetImpl(true, Var, Value);
+		return VarSetImpl(true, Var, Value, ::Forward<GetFailureContextType>(GetFailureContext), CurrentTask);
 	}
 
 	template <typename OpType>
@@ -1716,7 +1718,7 @@ class FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult CallImpl(OpType& Op, VValue Callee, VTask* TaskContext, VValue IncomingEffectToken)
+	FOpResult CallImpl(OpType& Op, VValue Callee, VTask* CurrentTask, VValue IncomingEffectToken, FOp* CurrentAwaitPC)
 	{
 		// Handles FOpCall for all non-VFunction calls
 		check(!Callee.IsPlaceholder());
@@ -1765,8 +1767,8 @@ class FInterpreter
 				NativeFunction,
 				State.PC,
 				State.Frame,
-				TaskContext,
-				AwaitPC,
+				CurrentTask,
+				CurrentAwaitPC,
 				[&] {
 					Context.CheckForHandshake([&] {
 						if (FSamplingProfiler* Sampler = GetRunningSamplingProfiler())
@@ -3188,13 +3190,13 @@ class FInterpreter
 // We REQUIRE_CONCRETE on the effect token first because it obviates the need to capture
 // the incoming effect token. If the incoming effect token is a placeholder, we will
 // suspend, and we'll only resume after it becomes concrete.
-#define OP_IMPL_THREAD_EFFECTS(OpName)                         \
+#define OP_IMPL_THREAD_EFFECTS(OpName, ...)                    \
 	BEGIN_OP_CASE(OpName)                                      \
 	{                                                          \
 		VValue IncomingEffectToken = EffectToken.Get(Context); \
 		BumpEffectEpoch();                                     \
 		REQUIRE_CONCRETE(IncomingEffectToken);                 \
-		OP_IMPL_HELPER(OpName##Impl)                           \
+		OP_IMPL_HELPER(OpName##Impl, ##__VA_ARGS__)            \
 		DEF(EffectToken, VValue::EffectDoneMarker());          \
 	}                                                          \
 	END_OP_CASE()
@@ -3221,10 +3223,17 @@ class FInterpreter
 	NEXT_OP(false, false); \
 	}
 
-#define ENQUEUE_SUSPENSION(Value)                                                                                                                       \
-	VBytecodeSuspension& Suspension = VBytecodeSuspension::New(Context, *FailureContext(), *Task, *State.Frame->Procedure, State.PC, MakeCaptures(Op)); \
-	Value.EnqueueSuspension(Context, Suspension);                                                                                                       \
-	++FailureContext()->SuspensionCount;                                                                                                                \
+#define ENQUEUE_SUSPENSION(Value)                               \
+	VBytecodeSuspension& Suspension = VBytecodeSuspension::New( \
+		Context,                                                \
+		*FailureContext(),                                      \
+		*Task,                                                  \
+		AwaitPC,                                                \
+		*State.Frame->Procedure,                                \
+		State.PC,                                               \
+		MakeCaptures(Op));                                      \
+	Value.EnqueueSuspension(Context, Suspension);               \
+	++FailureContext()->SuspensionCount;                        \
 	NEXT_OP(true, false)
 
 #define FAIL()                      \
@@ -3289,6 +3298,10 @@ class FInterpreter
 				State.PC = NextPC;
 			};
 
+			auto GetFailureContext = [&] {
+				return FailureContext();
+			};
+
 			Context.CheckForHandshake([&] {
 				HandleHandshakeSlowpath();
 			});
@@ -3315,9 +3328,9 @@ class FInterpreter
 				OP(Melt)
 				OP_IMPL_THREAD_EFFECTS(Freeze)
 
-				OP_IMPL_THREAD_EFFECTS(VarGet)
-				OP_IMPL_THREAD_EFFECTS(VarSet)
-				OP_IMPL_THREAD_EFFECTS(VarSetLive)
+				OP_IMPL_THREAD_EFFECTS(VarGet, *Task, AwaitPC)
+				OP_IMPL_THREAD_EFFECTS(VarSet, GetFailureContext, *Task)
+				OP_IMPL_THREAD_EFFECTS(VarSetLive, GetFailureContext, *Task)
 				OP_IMPL_THREAD_EFFECTS(SetField)
 				OP(CreateField)
 				OP(UnwrapNativeConstructorWrapper)
@@ -3750,7 +3763,7 @@ class FInterpreter
 					}
 					else
 					{
-						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
+						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context), AwaitPC);
 					}
 				}
 				END_OP_CASE()
@@ -3794,7 +3807,7 @@ class FInterpreter
 					else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
 					{
 						// `Self` binding is handled internally within `CallImpl`.
-						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
+						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context), AwaitPC);
 					}
 					else
 					{
@@ -3867,10 +3880,10 @@ class FInterpreter
 
 		// Macro definitions to be used in the suspension interpreter loop.
 
-#define OP_IMPL_THREAD_EFFECTS(OpName)                   \
+#define OP_IMPL_THREAD_EFFECTS(OpName, ...)              \
 	BEGIN_OP_CASE(OpName)                                \
 	{                                                    \
-		OP_IMPL_HELPER(OpName##Impl)                     \
+		OP_IMPL_HELPER(OpName##Impl, ##__VA_ARGS__)      \
 		DEF(Op.EffectToken, VValue::EffectDoneMarker()); \
 	}                                                    \
 	END_OP_CASE()
@@ -3949,6 +3962,10 @@ class FInterpreter
 				{
 					VBytecodeSuspension& BytecodeSuspension = CurrentSuspension->StaticCast<VBytecodeSuspension>();
 
+					auto GetFailureContext = [&] {
+						return BytecodeSuspension.FailureContext.Get();
+					};
+
 					switch (BytecodeSuspension.Opcode)
 					{
 						OP(Add)
@@ -3971,9 +3988,9 @@ class FInterpreter
 						OP(Melt)
 						OP_IMPL_THREAD_EFFECTS(Freeze)
 
-						OP_IMPL_THREAD_EFFECTS(VarGet)
-						OP_IMPL_THREAD_EFFECTS(VarSet)
-						OP_IMPL_THREAD_EFFECTS(VarSetLive)
+						OP_IMPL_THREAD_EFFECTS(VarGet, *BytecodeSuspension.Task, BytecodeSuspension.AwaitPC)
+						OP_IMPL_THREAD_EFFECTS(VarSet, GetFailureContext, *BytecodeSuspension.Task)
+						OP_IMPL_THREAD_EFFECTS(VarSetLive, GetFailureContext, *BytecodeSuspension.Task)
 						OP_IMPL_THREAD_EFFECTS(SetField)
 						OP(CreateField)
 						OP(UnwrapNativeConstructorWrapper)
@@ -4037,13 +4054,13 @@ class FInterpreter
 									});
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
 								VFailureContext& FailureContext = *BytecodeSuspension.FailureContext;
-								VTask& TaskContext = *BytecodeSuspension.Task;
 								FInterpreter Interpreter(
 									Context,
 									FExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame),
 									&FailureContext,
-									Task,
-									GetOperand(Op.EffectToken));
+									BytecodeSuspension.Task.Get(),
+									GetOperand(Op.EffectToken),
+									BytecodeSuspension.AwaitPC);
 								FOpResult::EKind Result = Interpreter.Execute();
 								if (Result == FOpResult::Error)
 								{
@@ -4053,7 +4070,12 @@ class FInterpreter
 							}
 							else
 							{
-								FOpResult Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
+								FOpResult Result = CallImpl(
+									Op,
+									Callee,
+									BytecodeSuspension.Task.Get(),
+									GetOperand(Op.EffectToken),
+									BytecodeSuspension.AwaitPC);
 								switch (Result.Kind)
 								{
 									case FOpResult::Return:
@@ -4129,7 +4151,12 @@ class FInterpreter
 							else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
 							{
 								// `Self` binding is handled internally within `CallImpl`.
-								FOpResult Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
+								FOpResult Result = CallImpl(
+									Op,
+									Callee,
+									BytecodeSuspension.Task.Get(),
+									GetOperand(Op.EffectToken),
+									BytecodeSuspension.AwaitPC);
 								switch (Result.Kind)
 								{
 									case FOpResult::Return:
