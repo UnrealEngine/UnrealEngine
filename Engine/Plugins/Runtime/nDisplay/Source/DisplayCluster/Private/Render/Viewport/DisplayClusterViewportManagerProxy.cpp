@@ -400,6 +400,16 @@ void FDisplayClusterViewportManagerProxy::UpdateFrameResources_RenderThread(FRHI
 		if (ViewportProxyIt.IsValid() && ViewportProxyIt->GetRenderSettings_RenderThread().bVisible)
 		{
 			ViewportProxyIt->PostResolveViewport_RenderThread(RHICmdList);
+
+			// It's possible that some viewports don't need to request scene rendering, but get their final textures
+			// from another viewports. In such cases, no rendering callbacks like PostRenderViewFamily get called,
+			// therefore we can't media-capture such viewports from normal pipeline. To allow them to be captured,
+			// we explicitly trigger another callback for all viewports that are overridden.
+			const bool bOverridden = ViewportProxyIt->GetRenderSettings_RenderThread().IsViewportOverridden();
+			if (bOverridden)
+			{
+				IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostResolveOverridden_RenderThread().Broadcast(RHICmdList, ViewportProxyIt.Get());
+			}
 		}
 	}
 

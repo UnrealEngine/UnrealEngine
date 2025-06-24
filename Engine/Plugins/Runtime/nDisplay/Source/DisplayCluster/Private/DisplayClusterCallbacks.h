@@ -139,7 +139,12 @@ public:
 
 	virtual FDisplayClusterProcessLatency_RenderThread& OnDisplayClusterProcessLatency_RenderThread() override
 	{
-		return FDisplayClusterProcessLatencyEvent;
+		return DisplayClusterProcessLatencyEvent;
+	}
+
+	virtual FDisplayClusterPostResolveOverridden_RenderThread& OnDisplayClusterPostResolveOverridden_RenderThread() override
+	{
+		return DisplayClusterPostResolveOverriddenEvent;
 	}
 
 	virtual FDisplayClusterPostFrameRender_RenderThread& OnDisplayClusterPostFrameRender_RenderThread() override
@@ -159,7 +164,7 @@ public:
 
 	virtual FDisplayClusterPreProcessIcvfx_RenderThread& OnDisplayClusterPreProcessIcvfx_RenderThread() override
 	{
-		return FDisplayClusterPreProcessIcvfxEvent;
+		return DisplayClusterPreProcessIcvfxEvent;
 	}
 
 	virtual FDisplayClusterUpdateViewportMediaState& OnDisplayClusterUpdateViewportMediaState() override
@@ -196,9 +201,10 @@ private:
 	FDisplayClusterPostCrossGpuTransfer_RenderThread DisplayClusterPostCrossGpuTransferEvent;
 	FDisplayClusterPassthroughMediaCapture_RenderThread DisplayClusterPassthroughMediaCaptureEvent;
 	FDisplayClusterPassthroughMediaInput_RenderThread   DisplayClusterPassthroughMediaInputEvent;
-	FDisplayClusterProcessLatency_RenderThread       FDisplayClusterProcessLatencyEvent;
+	FDisplayClusterProcessLatency_RenderThread       DisplayClusterProcessLatencyEvent;
+	FDisplayClusterPostResolveOverridden_RenderThread DisplayClusterPostResolveOverriddenEvent;
 	FDisplayClusterPostFrameRender_RenderThread      DisplayClusterPostFrameRenderEvent;
 	FDisplayClusterPostBackbufferUpdate_RenderThread DisplayClusterPostBackbufferUpdateEvent;
 	FDisplayClusterPostBackbufferUpdated_RenderThread DisplayClusterPostBackbufferUpdatedEvent;
-	FDisplayClusterPreProcessIcvfx_RenderThread      FDisplayClusterPreProcessIcvfxEvent;
+	FDisplayClusterPreProcessIcvfx_RenderThread      DisplayClusterPreProcessIcvfxEvent;
 };

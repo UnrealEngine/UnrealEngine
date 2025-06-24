@@ -51,6 +51,9 @@ bool FDisplayClusterMediaCaptureViewportBase::StartCapture()
 	// Passthrough media capture
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPassthroughMediaCapture_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnPassthroughMediaCapture_RenderThread);
 
+	// PostResolveOverridden capture
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostResolveOverridden_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnPostResolveOverridden_RenderThread);
+
 	// Start capture
 	const bool bStarted = FDisplayClusterMediaCaptureBase::StartCapture();
 
@@ -64,6 +67,7 @@ void FDisplayClusterMediaCaptureViewportBase::StopCapture()
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostTonemapPass_RenderThread().RemoveAll(this);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().RemoveAll(this);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPassthroughMediaCapture_RenderThread().RemoveAll(this);
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostResolveOverridden_RenderThread().RemoveAll(this);
 
 	// Stop capturing
 	FDisplayClusterMediaCaptureBase::StopCapture();
@@ -282,6 +286,42 @@ void FDisplayClusterMediaCaptureViewportBase::OnPassthroughMediaCapture_RenderTh
 					GraphBuilder.Execute();
 				}
 			}
+		}
+	}
+}
+
+void FDisplayClusterMediaCaptureViewportBase::OnPostResolveOverridden_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* ViewportProxy)
+{
+	checkSlow(ViewportProxy);
+
+	if (!ViewportProxy)
+	{
+		return;
+	}
+
+	const FString CallbackViewportId = ViewportProxy->GetId();
+	const FString RequestedViewportId = GetViewportId();
+	if (!CallbackViewportId.Equals(RequestedViewportId, ESearchCase::IgnoreCase))
+	{
+		return;
+	}
+
+	TArray<FRHITexture*> Textures;
+	TArray<FIntRect>     Regions;
+
+	// Get RHI texture and pass it to the media capture pipeline
+	if (ViewportProxy->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::AfterWarpBlendTargetableResource, Textures, Regions))
+	{
+		if (Textures.Num() > 0 && Regions.Num() > 0 && Textures[0])
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+
+			FRDGTextureRef SrcTextureRef = RegisterExternalTexture(GraphBuilder, Textures[0], TEXT("DCMediaOutViewportTex"));
+
+			FMediaOutputTextureInfo TextureInfo{ SrcTextureRef, Regions[0] };
+			ExportMediaData_RenderThread(GraphBuilder, TextureInfo);
+
+			GraphBuilder.Execute();
 		}
 	}
 }

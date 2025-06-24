@@ -79,6 +79,9 @@ private:
 	/** PassthroughMediaCapture callback handler is used to capture in the passthrough scenarios */
 	void OnPassthroughMediaCapture_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportManagerProxy* ViewportManagerProxy);
 
+	/** PostResolveOverridden callback for the viewports that grab textures from somewhere and don't emit PostRender events */
+	void OnPostResolveOverridden_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* ViewportProxy);
+
 private:
 
 	/** Returns size of the viewport bound to this media */
