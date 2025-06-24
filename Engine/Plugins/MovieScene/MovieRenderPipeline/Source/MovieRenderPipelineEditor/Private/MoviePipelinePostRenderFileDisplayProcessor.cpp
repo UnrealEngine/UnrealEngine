@@ -4,9 +4,13 @@
 
 #include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Internationalization/Regex.h"
+#include "Misc/PackageName.h"
 #include "MovieGraphImageSequenceOutputNode.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
+#include "PackageHelperFunctions.h"
+#include "Settings/EditorLoadingSavingSettings.h"
+#include "UObject/Package.h"
 
 FMoviePipelinePostRenderFileDisplayProcessor::FMoviePipelinePostRenderFileDisplayProcessor(const FMovieGraphPostRenderSettings& InPostRenderSettings)
 	: PostRenderSettings(InPostRenderSettings)
@@ -54,7 +58,36 @@ void FMoviePipelinePostRenderFileDisplayProcessor::OpenFiles() const
 	if (!FinalListOfFilesToOpen.IsEmpty() && FinalPlayOptions)
 	{
 		LaunchFilesWithSettings(FinalListOfFilesToOpen, FinalPlayOptions, TTuple<FString, FString>(StartFrame, EndFrame));
+
+		// Persist the last set of pipeline output data so it can be played back later (even in another editor session). The raw output data is
+		// saved here, rather than the final list of files, because the user may subsequently change their playback settings, which could generate a
+		// different set of files to play back.
+		PersistOutputData(PipelineOutputData);
 	}
+}
+
+void FMoviePipelinePostRenderFileDisplayProcessor::OpenPreviousFiles(const FMovieGraphPostRenderSettings& InPostRenderSettings)
+{
+	if (!CanOpenPreviousFiles())
+	{
+		return;
+	}
+
+	FMoviePipelinePostRenderFileDisplayProcessor NewProcessor(InPostRenderSettings);
+
+	for (const FMoviePipelineOutputData& OutputData : GetPersistedOutputData()->OutputData)
+	{
+		NewProcessor.AddFiles(OutputData);
+	}
+
+	NewProcessor.OpenFiles();
+}
+
+bool FMoviePipelinePostRenderFileDisplayProcessor::CanOpenPreviousFiles()
+{
+	const UMoviePipelineOutputDataContainer* PersistedData = GetPersistedOutputData();
+
+	return PersistedData && !PersistedData->OutputData.IsEmpty();
 }
 
 FMoviePipelinePostRenderFileDisplayProcessor::FFilesToOpen FMoviePipelinePostRenderFileDisplayProcessor::FindFilesToOpen(FMoviePipelineOutputData& InPipelineOutputData) const
@@ -612,4 +645,64 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GetStartAndEndFrames(const FS
 			}
 		}
 	}
+}
+
+void FMoviePipelinePostRenderFileDisplayProcessor::PersistOutputData(const TArray<FMoviePipelineOutputData>& InOutputData)
+{
+	// The output data is saved to a uasset rather than using the ini configuration system. The ini configuration system isn't flexible enough
+	// to store all of the types of data in FMoviePipelineOutputData. Additionally, the output data has the potential to contain hundreds/thousands of
+	// files, and an ini is not an appropriate storage location for that volume of data.
+	
+	static const FString PackageFileName = FPackageName::LongPackageNameToFilename(*PersistedOutputDataPackagePath, FPackageName::GetAssetPackageExtension());
+
+	// Get a pointer to the existing (or empty) persisted data in the target package (which will be saved to disk).
+	UMoviePipelineOutputDataContainer* PersistedData = GetPersistedOutputData();
+	if (!PersistedData)
+	{
+		return;
+	}
+
+	// Ensure the persisted data has the correct flags set so it actually gets saved to disk
+	PersistedData->OutputData = InOutputData;
+	PersistedData->SetFlags(RF_Public | RF_Standalone);
+
+	bool bSuccess = false;
+
+	// Save the settings out to disk. Turn off the behavior that auto-adds new files to source control.
+	{
+		UEditorLoadingSavingSettings* SaveSettings = GetMutableDefault<UEditorLoadingSavingSettings>();
+		const uint32 bSCCAutoAddNewFiles = SaveSettings->bSCCAutoAddNewFiles;
+		SaveSettings->bSCCAutoAddNewFiles = 0;
+
+		bSuccess = SavePackageHelper(PersistedData->GetPackage(), *PackageFileName);
+
+		SaveSettings->bSCCAutoAddNewFiles = bSCCAutoAddNewFiles;
+	}
+
+	if (!bSuccess)
+	{
+		// SavePackageHelper() will emit warnings if the save was unsuccessful, but log a separate warning for movie pipeline in case warnings are
+		// being specifically filtered for LogMovieRenderPipeline.
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to save post-render play data. Could not save to destination file [%s]."), *PackageFileName);
+	}
+}
+
+UMoviePipelineOutputDataContainer* FMoviePipelinePostRenderFileDisplayProcessor::GetPersistedOutputData()
+{
+	UMoviePipelineOutputDataContainer* OutputData = nullptr;
+
+	if (const UPackage* OutputDataPackage = LoadPackage(nullptr, *PersistedOutputDataPackagePath, LOAD_None))
+	{
+		OutputData = Cast<UMoviePipelineOutputDataContainer>(FindObjectWithOuter(OutputDataPackage, UMoviePipelineOutputDataContainer::StaticClass()));
+	}
+
+	// The output data asset may not exist on disk yet, or (rarely) the object may be from a future version (eg, if the user went back to a
+	// previous build). Both of these situations require a new output data asset to be created.
+	if (!OutputData)
+	{
+		UPackage* NewOutputDataPackage = CreatePackage(*PersistedOutputDataPackagePath);
+		OutputData = NewObject<UMoviePipelineOutputDataContainer>(NewOutputDataPackage);
+	}
+
+	return OutputData;
 }

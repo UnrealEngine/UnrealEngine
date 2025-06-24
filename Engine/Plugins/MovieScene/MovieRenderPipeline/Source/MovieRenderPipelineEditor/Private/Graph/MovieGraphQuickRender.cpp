@@ -228,12 +228,12 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 
 void UMovieGraphQuickRenderSubsystem::PlayLastRender()
 {
-	OpenPostRenderFileDisplayProcessor(PreviousRenderOutputData);
+	FMoviePipelinePostRenderFileDisplayProcessor::OpenPreviousFiles(GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings);
 }
 
 bool UMovieGraphQuickRenderSubsystem::CanPlayLastRender()
 {
-	return !PreviousRenderOutputData.GraphData.IsEmpty();
+	return FMoviePipelinePostRenderFileDisplayProcessor::CanOpenPreviousFiles();
 }
 
 void UMovieGraphQuickRenderSubsystem::OpenOutputDirectory(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings)
@@ -1352,8 +1352,6 @@ void UMovieGraphQuickRenderSubsystem::HandleJobFinished(const UMovieGraphQuickRe
 	{
 		OpenOutputDirectory(InQuickRenderSettings);
 	}
-
-	PreviousRenderOutputData = InGeneratedOutputData;
 }
 
 bool UMovieGraphQuickRenderSubsystem::IsViewportLookFlagActive(const EMovieGraphQuickRenderViewportLookFlags ViewportLookFlag) const

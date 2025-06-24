@@ -215,9 +215,6 @@ private:
 
 	/** Any data that needed to be cached prior to starting PIE. */
 	FCachedPrePieData CachedPrePieData;
-
-	/** Cache of the output data from the last render. */
-	FMoviePipelineOutputData PreviousRenderOutputData;
 };
 
 #undef UE_API
