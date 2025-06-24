@@ -139,6 +139,37 @@ private:
 		return bAssetsAvailableCached.GetValue() ? EVisibility::Visible : EVisibility::Hidden;
 	}
 
+	TArray<FAssetViewCustomColumn> GetCustomColumns() const
+	{
+		TArray<FAssetViewCustomColumn> ReturnValue;
+		auto ColumnStringReturningLambda = [](const FAssetData& AssetData, const FName& ColumnName) -> FString
+		{
+			int32 AssetVersion;
+			const bool bHasMetaTag = AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(ULiveLinkRecording, SavedRecordingVersion), AssetVersion);
+			if (!bHasMetaTag || AssetVersion < UE::LiveLinkHub::Private::RecordingVersions::Latest)
+			{
+				return TEXT("Outdated");
+			}
+			
+			return TEXT("Latest");
+		};
+	
+		FAssetViewCustomColumn Column;
+		Column.ColumnName = GET_MEMBER_NAME_CHECKED(ULiveLinkRecording, SavedRecordingVersion);
+		Column.DataType = UObject::FAssetRegistryTag::TT_Alphabetical;
+		Column.DisplayName = LOCTEXT("VersionName", "Version");
+		Column.OnGetColumnData = FOnGetCustomAssetColumnData::CreateLambda(ColumnStringReturningLambda);
+		Column.OnGetColumnDisplayText =
+			FOnGetCustomAssetColumnDisplayText::CreateLambda(
+				[ColumnStringReturningLambda](const FAssetData& AssetData, const FName& ColumnName)
+			{
+				return FText::FromString(ColumnStringReturningLambda(AssetData, ColumnName));
+			});
+		
+		ReturnValue.Add(Column);
+		return ReturnValue;
+	}
+	
 	/** Creates the asset picker widget for selecting a recording. */
 	TSharedRef<SWidget> CreateRecordingPicker(TOptional<FAssetData> AssetData = {})
 	{
@@ -148,6 +179,7 @@ private:
 		
 		FAssetPickerConfig AssetPickerConfig;
 		{
+			AssetPickerConfig.CustomColumns = GetCustomColumns();
 			AssetPickerConfig.SelectionMode = ESelectionMode::Single;
 			AssetPickerConfig.InitialAssetViewType = EAssetViewType::Column;
 			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
@@ -208,8 +240,10 @@ private:
 			return nullptr;
 		}
 
-		TWeakObjectPtr<UObject> SelectedAsset = SelectedAssets[0].GetAsset();
-		if (!SelectedAsset.IsValid())
+		const FAssetData& SelectedAsset = SelectedAssets[0];
+		
+		TWeakObjectPtr<UObject> SelectedAssetObject = SelectedAssets[0].GetAsset();
+		if (!SelectedAssetObject.IsValid())
 		{
 			return nullptr;
 		}
@@ -223,9 +257,9 @@ private:
 				LOCTEXT("RenameRecordingTooltip", "Rename the recording"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Rename"),
 				FUIAction(
-					FExecuteAction::CreateLambda([SelectedAsset, this] ()
+					FExecuteAction::CreateLambda([SelectedAssetObject, this] ()
 					{
-						if (SelectedAsset.IsValid())
+						if (SelectedAssetObject.IsValid())
 						{
 							const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 							ContentBrowserModule.Get().ExecuteRename(AssetPicker);
@@ -240,18 +274,18 @@ private:
 				LOCTEXT("DuplicateRecordingTooltip", "Duplicate the recording"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Duplicate"),
 				FUIAction(
-					FExecuteAction::CreateLambda([this, SelectedAsset] ()
+					FExecuteAction::CreateLambda([this, SelectedAssetObject] ()
 					{
-						if (SelectedAsset.IsValid())
+						if (SelectedAssetObject.IsValid())
 						{
 							IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 							
 							FString TargetName;
 							FString TargetPackageName;
-							IAssetTools::Get().CreateUniqueAssetName(SelectedAsset->GetOutermost()->GetName(), TEXT("_Copy"), TargetPackageName, TargetName);
+							IAssetTools::Get().CreateUniqueAssetName(SelectedAssetObject->GetOutermost()->GetName(), TEXT("_Copy"), TargetPackageName, TargetName);
 
 							// Duplicate the asset.
-							UObject* NewAsset = AssetTools.DuplicateAsset(TargetName, FPackageName::GetLongPackagePath(TargetPackageName), SelectedAsset.Get());
+							UObject* NewAsset = AssetTools.DuplicateAsset(TargetName, FPackageName::GetLongPackagePath(TargetPackageName), SelectedAssetObject.Get());
 							FSavePackageArgs SavePackageArgs;
 							SavePackageArgs.TopLevelFlags = RF_Public | RF_Standalone;
 							SavePackageArgs.Error = GLog;
@@ -263,9 +297,9 @@ private:
 							// Unload the source recording data, as the bulk data would have been fully loaded to duplicate.
 							const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
 							const TStrongObjectPtr<ULiveLinkRecording> PlaybackRecording = LiveLinkHubModule.GetPlaybackController()->GetRecording();
-							if (PlaybackRecording.Get() != SelectedAsset)
+							if (PlaybackRecording.Get() != SelectedAssetObject)
 							{
-								CastChecked<ULiveLinkUAssetRecording>(SelectedAsset)->UnloadRecordingData();
+								CastChecked<ULiveLinkUAssetRecording>(SelectedAssetObject)->UnloadRecordingData();
 							}
 
 							// There is no inherent way to update the selection of the asset picker, so instead we'll recreate one that is already selecting the new asset.
@@ -295,11 +329,11 @@ private:
 				LOCTEXT("OpenFileLocationTooltip", "Open the folder containing this file"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen"),
 				FUIAction(
-					FExecuteAction::CreateLambda([SelectedAsset] ()
+					FExecuteAction::CreateLambda([SelectedAssetObject] ()
 					{
-						if (SelectedAsset.IsValid())
+						if (SelectedAssetObject.IsValid())
 						{
-							const FString PackageName = SelectedAsset->GetPathName();
+							const FString PackageName = SelectedAssetObject->GetPathName();
 							const FString AssetFilePath = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 							const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(AssetFilePath);
 							const FString AssetDirectory = FPaths::GetPath(AbsoluteFilePath);
@@ -307,7 +341,29 @@ private:
 							FPlatformProcess::ExploreFolder(*AssetDirectory);
 						}
 					}),
-					FCanExecuteAction::CreateLambda([SelectedAsset] () { return SelectedAsset.IsValid(); })
+					FCanExecuteAction::CreateLambda([SelectedAssetObject] () { return SelectedAssetObject.IsValid(); })
+				)
+			);
+		}
+
+		int32 SavedRecordingVersion = 0;
+		const bool bHasRecordingValue = SelectedAsset.GetTagValue(GET_MEMBER_NAME_CHECKED(ULiveLinkRecording, SavedRecordingVersion), SavedRecordingVersion);
+		if (!bHasRecordingValue || SavedRecordingVersion < UE::LiveLinkHub::Private::RecordingVersions::Latest)
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("UpgradeRecording", "Upgrade Recording"),
+				LOCTEXT("UpgradeRecordingTooltip", "Loads the entire recording into memory, converts it to the latest version, and saves to a new file."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
+				FUIAction(
+					FExecuteAction::CreateLambda([SelectedAssetObject] ()
+					{
+						if (SelectedAssetObject.IsValid())
+						{
+							const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+							LiveLinkHubModule.GetLiveLinkHub()->UpgradeAndSaveRecording(CastChecked<ULiveLinkUAssetRecording>(SelectedAssetObject.Get()));
+						}
+					}),
+					FCanExecuteAction::CreateLambda([SelectedAssetObject] () { return SelectedAssetObject.IsValid(); })
 				)
 			);
 		}

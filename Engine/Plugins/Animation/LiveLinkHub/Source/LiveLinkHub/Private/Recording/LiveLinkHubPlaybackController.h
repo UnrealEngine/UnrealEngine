@@ -14,15 +14,14 @@
 
 #include <atomic>
 
+#include "LiveLinkRecording.h"
 #include "LiveLinkRecordingRangeHelpers.h"
 
 enum class ELiveLinkHubPlaybackState : uint8;
 class ILiveLinkClient;
 struct FLiveLinkRecordingData;
 class FRunnableThread;
-class ULiveLinkRecording;
 class ULiveLinkPreset;
-class ULiveLinkRecording;
 class SWidget;
 class FLiveLinkHubAtomicQualifiedFrameTime;
 
@@ -64,7 +63,8 @@ public:
 	 * @param EjectCompletionCallback Callback after ejection occurs.
 	 * @param InRecording The specific recording to eject and unload. If null, the RecordingToPlay is used. 
 	 */
-	void EjectAndUnload(TFunction<void()> EjectCompletionCallback = nullptr, const ULiveLinkRecording* InRecording = nullptr, bool bClosePlaybackTab = true);
+	void EjectAndUnload(const TFunction<void()>& EjectCompletionCallback = nullptr,
+		const ULiveLinkRecording* InRecording = nullptr, bool bClosePlaybackTab = true);
 
 	/**
 	 * Completely unload a recording package.
@@ -111,7 +111,7 @@ public:
 	/** If the controller is ready for commands. */
 	bool IsReady() const
 	{
-		return bIsReady;
+		return bIsReady && GetRecording() && !GetRecording()->IsLoadingEntireRecording();
 	}
 	
 	/** If a recording is loaded into the controller. */
@@ -157,6 +157,12 @@ public:
 	FTSSimpleMulticastDelegate& OnPlaybackFinished()
 	{
 		return PlaybackFinishedDelegate;
+	}
+
+	/** Delegate called when recording playback is ready. */
+	FTSSimpleMulticastDelegate& OnPlaybackReady()
+	{
+		return PlaybackReadyDelegate;
 	}
 	
 	/** Create the playback thread. */
@@ -231,6 +237,8 @@ private:
 	TStrongObjectPtr<ULiveLinkRecording> RecordingToPlay;
 	/** Delegate called when a recording playback is finished (if it's not looping). */
 	FTSSimpleMulticastDelegate PlaybackFinishedDelegate;
+	/** Delegate called when recording playback is ready. */
+	FTSSimpleMulticastDelegate PlaybackReadyDelegate;
 	/** Preset used to rollback the hub to its previous state after playing a recording. */
 	TStrongObjectPtr<ULiveLinkPreset> RollbackPreset;
 	/** Atomic bool keeping track of whether we should loop the playback. */

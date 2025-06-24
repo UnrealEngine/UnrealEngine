@@ -34,6 +34,12 @@ public:
 	/** Retrieve the generalized framerate of this recording. */
 	virtual FFrameRate GetGlobalFrameRate() const { return FFrameRate(); }
 
+	/** Load the entire recording into memory. */
+	virtual void LoadEntireRecording() { };
+
+	/** If the entire recording is in the process of being loaded into memory. */
+	virtual bool IsLoadingEntireRecording() const { return false; }
+
 	/** LiveLink Preset used to save the initial state of the sources and subjects at the time of recording. */
 	UPROPERTY(Instanced)
 	TObjectPtr<ULiveLinkPreset> RecordingPreset = nullptr;
@@ -45,4 +51,8 @@ public:
 	/** The framerate of the recording. */
 	UPROPERTY()
 	FFrameRate FrameRate;
+
+	/** The saved version of this recording. */
+	UPROPERTY(AssetRegistrySearchable)
+	int32 SavedRecordingVersion;
 };

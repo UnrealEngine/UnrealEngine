@@ -97,6 +97,30 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 	return SNew(SLiveLinkHubPlaybackWidget)
 		.Visibility_Lambda([this]() { return IsInPlayback() ? EVisibility::Visible : EVisibility::Collapsed; })
 		.IsPlaybackEnabled_Raw(this, &FLiveLinkHubPlaybackController::IsReady)
+		.IsUpgrading_Lambda([this]()
+		{
+			if (const ULiveLinkUAssetRecording* Recording = Cast<ULiveLinkUAssetRecording>(GetRecording().Get()))
+			{
+				return Recording->IsUpgrading() && Recording->IsLoadingEntireRecording();
+			}
+			return false;
+		})
+		.OnGetUpgradePercent_Lambda([this]()
+		{
+			if (const ULiveLinkUAssetRecording* Recording = Cast<ULiveLinkUAssetRecording>(GetRecording().Get()))
+			{
+				using namespace UE::LiveLinkHub::RangeHelpers::Private;
+				const TRangeArray<int32> BufferedFrames = GetBufferedFrameRanges();
+				const float Length = GetRangeLength(BufferedFrames);
+				const float MaxLength = RecordingToPlay->GetMaxFrames();
+				// Wait for initial load otherwise the value can jump since we do a partial load, then unload first.
+				if (MaxLength > 0.f && Recording->HasPerformedInitialLoad())
+				{
+					return (Length / MaxLength) * 100.f;
+				}
+			}
+			return 0.f;
+		})
 		.OnPlayForward_Raw(this, &FLiveLinkHubPlaybackController::BeginPlayback, false)
 		.OnPlayReverse_Raw(this, &FLiveLinkHubPlaybackController::BeginPlayback, true)
 		.OnFirstFrame_Lambda([this]()
@@ -228,11 +252,23 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 					LiveLinkClient.RemoveAllSources();
 					LiveLinkClient.Tick();
 				}
-		
+
 				RecordingToPlay->RecordingPreset->ApplyToClientLatent([this](bool)
 				{
 					bIsReady = true;
 					SyncToFrame(FQualifiedFrameTime()); // Needed to establish connection with client
+					
+					// We should already be on the game thread, but we want to execute OnPlaybackReady delegate on the next tick
+					// since we're still operating within a callback of ApplyToClient. If a caller performs an action
+					// that prompts another ApplyToClientCall while inside one, we can hit an exception.
+					FSimpleDelegateGraphTask::CreateAndDispatchWhenReady(
+						FSimpleDelegateGraphTask::FDelegate::CreateLambda([this]()
+						{
+							OnPlaybackReady().Broadcast();
+						}),
+						TStatId(),
+						nullptr,
+						ENamedThreads::GameThread);
 				});
 			}
 		};
@@ -246,6 +282,11 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 		{
 			PreparePlaybackCallback();
 		}
+	}
+	else
+	{
+		// Already loaded and ready.
+		OnPlaybackReady().Broadcast();
 	}
 }
 
@@ -366,7 +407,8 @@ void FLiveLinkHubPlaybackController::Eject(TFunction<void()> CompletionCallback)
 	}
 }
 
-void FLiveLinkHubPlaybackController::EjectAndUnload(TFunction<void()> EjectCompletionCallback, const ULiveLinkRecording* InRecording, bool bClosePlaybackTab)
+void FLiveLinkHubPlaybackController::EjectAndUnload(const TFunction<void()>& EjectCompletionCallback,
+	const ULiveLinkRecording* InRecording, bool bClosePlaybackTab)
 {
 	const ULiveLinkRecording* Recording = InRecording ? InRecording : RecordingToPlay.Get();
 	UPackage* Package = Recording ? Recording->GetPackage() : nullptr;

@@ -26,6 +26,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnSetDoubleRange, const TRange<double>&)
 	DECLARE_DELEGATE_RetVal(TRange<double>, FOnGetDoubleRange)
 	DECLARE_DELEGATE_RetVal(UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32>, FOnGetIntArrayRange)
+	DECLARE_DELEGATE_RetVal(float, FOnGetFloat)
 	
 	DECLARE_DELEGATE(FOnButtonPressed);
 	
@@ -50,6 +51,10 @@ public:
 	SLATE_EVENT(FOnSetChecked, OnSetLooping)
 	/** Get if the playback widget should be enabled.*/
 	SLATE_EVENT(FOnGetChecked, IsPlaybackEnabled)
+	/** If the recording is upgrading. */
+	SLATE_EVENT(FOnGetChecked, IsUpgrading)
+	/** Get the upgrade percent. */
+	SLATE_EVENT(FOnGetFloat, OnGetUpgradePercent)
 	/** Is the recording paused? */
 	SLATE_EVENT(FOnGetChecked, IsPaused)
 	/** Is the recording playing in reverse? */
@@ -106,8 +111,6 @@ private:
 	/** Sets the current playhead time. */
 	void SetCurrentTime(double InTime);
 
-	/** When the playhead time is committed by a user change. */
-	void OnCurrentTimeCommitted(double InTime, ETextCommit::Type InTextCommit);
 	/** The current playhead time. */
 	double GetCurrentTime() const;
 	/** The total length of the recording. */
@@ -115,15 +118,11 @@ private:
 
 	/** Retrieve the selection start time. */
 	double GetSelectionStartTime() const;
-	/** When the selection start time is committed by a user change. */
-	void OnSelectionStartTimeCommitted(double InTime, ETextCommit::Type InTextCommit);
 	/** Set the selection start time. */
 	void SetSelectionStartTime(double InTime);
 
 	/** Retrieve the selection end time. */
 	double GetSelectionEndTime() const;
-	/** When the selection end time is committed by a user change. */
-	void OnSelectionEndTimeCommitted(double InTime, ETextCommit::Type InTextCommit);
 	/** Set the selection end time. */
 	void SetSelectionEndTime(double InTime);
 
@@ -176,10 +175,18 @@ private:
 	/** Create the dropdown box for playback settings. */
 	TSharedRef<SWidget> MakePlaybackSettingsDropdown();
 
+	/** The widget used for displaying upgrade notifications. */
+	TSharedRef<SWidget> MakeUpgradingWidget();
+
+	/** Get the text displayed in the upgrade notification. */
+	FText GetUpgradeText() const;
+
+	/** The percent the upgrade has finished. */
+	float GetUpgradePercent() const;
+
 	/** Returns whether the playback widgets should be enabled or not by calling the IsPlaybackEnabledDelegate delegate. */
 	bool IsPlaybackEnabled() const;
 private:
-	TWeakPtr<FLiveLinkHubPlaybackController> PlaybackController;
 	/** Delegate for pressing play forward. */
 	FOnButtonPressed OnPlayForwardDelegate;
 	
@@ -204,6 +211,12 @@ private:
 	/** Delegate checking if the recording playback is enabled */
 	FOnGetChecked IsPlaybackEnabledDelegate;
 
+	/** Delegate if recording is upgrading. */
+	FOnGetChecked IsUpgradingDelegate;
+
+	/** Delegate for upgrade percent. */
+	FOnGetFloat OnGetUpgradePercentDelegate;
+	
 	/** Delegate for checking if the recording playback is paused. */
 	FOnGetChecked OnGetPausedDelegate;
 	

@@ -9,6 +9,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SSimpleTimeSlider.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -50,6 +51,9 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 
 	IsPlaybackEnabledDelegate = InArgs._IsPlaybackEnabled;
 
+	IsUpgradingDelegate = InArgs._IsUpgrading;
+	OnGetUpgradePercentDelegate = InArgs._OnGetUpgradePercent;
+
 	OnGetFrameRate = InArgs._GetFrameRate;
 
 	OnGetFrameBufferRanges = InArgs._GetBufferRanges;
@@ -66,244 +70,257 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 	NumberInterface->DisplayFormatChanged();
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(16.f, 8.f)
+		SNew(SOverlay)
+		+SOverlay::Slot()
 		[
-			SNew(SLiveLinkHubTimeSlider)
-			.IsEnabled(IsPlaybackEnabled)
-			.BaseArgs(SSimpleTimeSlider::FArguments()
-			.ClampRangeHighlightSize(0.35f)
-			.ClampRangeHighlightColor(FLinearColor::Gray.CopyWithNewOpacity(0.5f))
-			.ScrubPosition_Lambda([this]()
-			{
-				// TimeSlider needs actual time in seconds, not the frame time.
-				const double Seconds = GetCurrentTime() / GetFrameRate().Numerator;
-				return Seconds;
-			})
-			.ViewRange(this, &SLiveLinkHubPlaybackWidget::GetViewRange)
-			.OnViewRangeChanged(this, &SLiveLinkHubPlaybackWidget::SetViewRange)
-			.ClampRange(this, &SLiveLinkHubPlaybackWidget::GetClampRange)
-			.OnScrubPositionChanged_Lambda(
-				[this](double NewScrubTime, bool bIsScrubbing)
-						{
-							if (bIsScrubbing)
-							{
-								//  Convert time in seconds to frame time as double.
-								SetCurrentTime(NewScrubTime * GetFrameRate().Numerator);
-							}
-						})
-			)
-			.BufferRange(this, &SLiveLinkHubPlaybackWidget::GetBufferRanges)
-		]
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(8.f, 8.f)
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(16.f, 8.f)
 			[
-				SNew(SButton)
+				// Box is just so we can wrap the playback control to disable it. We don't want to disable
+				// the entire vertical box because we want the eject option to remain available.
+				SNew(SBox)
 				.IsEnabled(IsPlaybackEnabled)
-				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnFirstFramePressed)
-				.ToolTipText(LOCTEXT("ToFront", "To Front"))
-				.ContentPadding(0.0f)
 				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(FAppStyle::Get().GetBrush("Animation.Backward_End"))
+					SNew(SLiveLinkHubTimeSlider)
+					.IsEnabled(IsPlaybackEnabled)
+					.BaseArgs(SSimpleTimeSlider::FArguments()
+					.ClampRangeHighlightSize(0.35f)
+					.ClampRangeHighlightColor(FLinearColor::Gray.CopyWithNewOpacity(0.5f))
+					.ScrubPosition_Lambda([this]()
+					{
+						// TimeSlider needs actual time in seconds, not the frame time.
+						const double Seconds = GetCurrentTime() / GetFrameRate().Numerator;
+						return Seconds;
+					})
+					.ViewRange(this, &SLiveLinkHubPlaybackWidget::GetViewRange)
+					.OnViewRangeChanged(this, &SLiveLinkHubPlaybackWidget::SetViewRange)
+					.ClampRange(this, &SLiveLinkHubPlaybackWidget::GetClampRange)
+					.OnScrubPositionChanged_Lambda(
+						[this](double NewScrubTime, bool bIsScrubbing)
+								{
+									if (bIsScrubbing)
+									{
+										//  Convert time in seconds to frame time as double.
+										SetCurrentTime(NewScrubTime * GetFrameRate().Numerator);
+									}
+								})
+					)
+					.BufferRange(this, &SLiveLinkHubPlaybackWidget::GetBufferRanges)
 				]
 			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(8.f, 8.f)
 			[
-				SNew(SButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPreviousFramePressed)
-				.ToolTipText(LOCTEXT("ToPrevious", "To Previous"))
-				.ContentPadding(0.0f)
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
 				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(FAppStyle::Get().GetBrush("Animation.Backward_Step"))
-				]
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPlayReversePressed)
-				.ToolTipText_Lambda([this]()
-				{
-					return IsPaused() || !IsPlayingInReverse() ? LOCTEXT("ReverseButton", "Reverse") : LOCTEXT("PauseButton", "Pause");
-				})
-				.ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
-				.ContentPadding(0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(this, &SLiveLinkHubPlaybackWidget::GetPlayReverseIcon)
-				]
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPlayForwardPressed)
-				.ToolTipText_Lambda([this]()
-				{
-					return IsPaused() || IsPlayingInReverse() ? LOCTEXT("PlayButton", "Play") : LOCTEXT("PauseButton", "Pause");
-				})
-				.ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
-				.ContentPadding(0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(this, &SLiveLinkHubPlaybackWidget::GetPlayForwardIcon)
-				]
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnNextFramePressed)
-				.ToolTipText(LOCTEXT("ToNext", "To Next"))
-				.ContentPadding(0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(FAppStyle::Get().GetBrush("Animation.Forward_Step"))
-				]
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnLastFramePressed)
-				.ToolTipText(LOCTEXT("ToEnd", "To End"))
-				.ContentPadding(0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(FAppStyle::Get().GetBrush("Animation.Forward_End"))
-				]
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnLoopPressed)
-				.ToolTipText_Raw(this, &SLiveLinkHubPlaybackWidget::GetLoopTooltip)
-				.ContentPadding(0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.Image(this, &SLiveLinkHubPlaybackWidget::GetLoopIcon)
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(12.0, 0.0, 0.0, 0.0))
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
-				.ContentPadding(FMargin(2.0f))
-				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed)
-				.ToolTipText(LOCTEXT("EjectButtonToolTip", "Exit Playback"))
-				[
-					SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("LevelViewport.EjectActorPilot.Small"))
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnFirstFramePressed)
+					.ToolTipText(LOCTEXT("ToFront", "To Front"))
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
 						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(FAppStyle::Get().GetBrush("Animation.Backward_End"))
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPreviousFramePressed)
+					.ToolTipText(LOCTEXT("ToPrevious", "To Previous"))
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(FAppStyle::Get().GetBrush("Animation.Backward_Step"))
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPlayReversePressed)
+					.ToolTipText_Lambda([this]()
+					{
+						return IsPaused() || !IsPlayingInReverse() ? LOCTEXT("ReverseButton", "Reverse") : LOCTEXT("PauseButton", "Pause");
+					})
+					.ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(this, &SLiveLinkHubPlaybackWidget::GetPlayReverseIcon)
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnPlayForwardPressed)
+					.ToolTipText_Lambda([this]()
+					{
+						return IsPaused() || IsPlayingInReverse() ? LOCTEXT("PlayButton", "Play") : LOCTEXT("PauseButton", "Pause");
+					})
+					.ButtonStyle( FAppStyle::Get(), "Animation.PlayControlsButton" )
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(this, &SLiveLinkHubPlaybackWidget::GetPlayForwardIcon)
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnNextFramePressed)
+					.ToolTipText(LOCTEXT("ToNext", "To Next"))
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(FAppStyle::Get().GetBrush("Animation.Forward_Step"))
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnLastFramePressed)
+					.ToolTipText(LOCTEXT("ToEnd", "To End"))
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(FAppStyle::Get().GetBrush("Animation.Forward_End"))
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnLoopPressed)
+					.ToolTipText_Raw(this, &SLiveLinkHubPlaybackWidget::GetLoopTooltip)
+					.ContentPadding(0.0f)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Image(this, &SLiveLinkHubPlaybackWidget::GetLoopIcon)
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(FMargin(12.0, 0.0, 0.0, 0.0))
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+					.ContentPadding(FMargin(2.0f))
+					.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed)
+					.ToolTipText(LOCTEXT("EjectButtonToolTip", "Exit Playback"))
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("LevelViewport.EjectActorPilot.Small"))
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					]
+				]
+				+SHorizontalBox::Slot()
+				.Padding(12.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SSpinBox<double>)
+					.IsEnabled(IsPlaybackEnabled)
+					.Value(this, &SLiveLinkHubPlaybackWidget::GetSelectionStartTime)
+					.ToolTipText(LOCTEXT("SelectionStartTime", "Selection start time"))
+					.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetSelectionStartTime)
+					.MinValue(TOptional<double>())
+					.MaxValue(TOptional<double>())
+					.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
+					.TypeInterface(NumberInterface)
+					.ClearKeyboardFocusOnCommit(true)
+					.Delta(this, &SLiveLinkHubPlaybackWidget::GetSpinboxDelta)
+					.LinearDeltaSensitivity(25)
+				]
+				+SHorizontalBox::Slot()
+				.Padding(4.f, 0.f)
+				[
+					SNew(SSpinBox<double>)
+					.IsEnabled(IsPlaybackEnabled)
+					.Value(this, &SLiveLinkHubPlaybackWidget::GetCurrentTime)
+					.ToolTipText(LOCTEXT("CurrentTime", "Current playback time"))
+					.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetCurrentTime)
+					.MinValue(TOptional<double>())
+					.MaxValue(TOptional<double>())
+					.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
+					.TypeInterface(NumberInterface)
+					.ClearKeyboardFocusOnCommit(true)
+					.Delta(this, &SLiveLinkHubPlaybackWidget::GetSpinboxDelta)
+					.LinearDeltaSensitivity(25)
+				]
+				+SHorizontalBox::Slot()
+				.Padding(4.f, 0.f)
+				[
+					SNew(SSpinBox<double>)
+					.IsEnabled(IsPlaybackEnabled)
+					.Value(this, &SLiveLinkHubPlaybackWidget::GetSelectionEndTime)
+					.ToolTipText(LOCTEXT("SelectionEndTime", "Selection end time"))
+					.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetSelectionEndTime)
+					.MinValue(TOptional<double>())
+					.MaxValue(TOptional<double>())
+					.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
+					.TypeInterface(NumberInterface)
+					.ClearKeyboardFocusOnCommit(true)
+					.Delta(this, &SLiveLinkHubPlaybackWidget::GetSpinboxDelta)
+					.LinearDeltaSensitivity(25)
+				]
+				+SHorizontalBox::Slot()
+				.Padding(4.f, 0.f)
+				[
+					SNew(SSpinBox<double>)
+					.IsEnabled(IsPlaybackEnabled)
+					.Value(this, &SLiveLinkHubPlaybackWidget::GetTotalLength)
+					.IsEnabled(false)
+					.ToolTipText(LOCTEXT("RecordingLength", "Recording length"))
+					.MinValue(TOptional<double>())
+					.MaxValue(TOptional<double>())
+					.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
+					.TypeInterface(NumberInterface)
+				]
+				+SHorizontalBox::Slot()
+				.Padding(4.f, 0.f)
+				.AutoWidth()
+				[
+					SNew(SComboButton)
+					.IsEnabled(IsPlaybackEnabled)
+					.HasDownArrow(true)
+					.OnGetMenuContent(this, &SLiveLinkHubPlaybackWidget::MakePlaybackSettingsDropdown)
+					.ForegroundColor(FSlateColor::UseStyle())
+					.ToolTipText(LOCTEXT("PlaybackSettings_Tooltip", "Change playback settings."))
+					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 				]
 			]
-			+SHorizontalBox::Slot()
-			.Padding(12.f, 0.f, 0.f, 0.f)
-			[
-				SNew(SSpinBox<double>)
-				.IsEnabled(IsPlaybackEnabled)
-				.Value(this, &SLiveLinkHubPlaybackWidget::GetSelectionStartTime)
-				.ToolTipText(LOCTEXT("SelectionStartTime", "Selection start time"))
-				.OnValueCommitted(this, &SLiveLinkHubPlaybackWidget::OnSelectionStartTimeCommitted)
-				.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetSelectionStartTime)
-				.MinValue(TOptional<double>())
-				.MaxValue(TOptional<double>())
-				.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-				.TypeInterface(NumberInterface)
-				.ClearKeyboardFocusOnCommit(true)
-				.Delta(this, &SLiveLinkHubPlaybackWidget::GetSpinboxDelta)
-				.LinearDeltaSensitivity(25)
-			]
-			+SHorizontalBox::Slot()
-			.Padding(4.f, 0.f)
-			[
-				SNew(SSpinBox<double>)
-				.IsEnabled(IsPlaybackEnabled)
-				.Value(this, &SLiveLinkHubPlaybackWidget::GetCurrentTime)
-				.ToolTipText(LOCTEXT("CurrentTime", "Current playback time"))
-				.OnValueCommitted(this, &SLiveLinkHubPlaybackWidget::OnCurrentTimeCommitted)
-				.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetCurrentTime)
-				.MinValue(TOptional<double>())
-				.MaxValue(TOptional<double>())
-				.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-				.TypeInterface(NumberInterface)
-				.ClearKeyboardFocusOnCommit(true)
-				.Delta(this, &SLiveLinkHubPlaybackWidget::GetSpinboxDelta)
-				.LinearDeltaSensitivity(25)
-			]
-			+SHorizontalBox::Slot()
-			.Padding(4.f, 0.f)
-			[
-				SNew(SSpinBox<double>)
-				.IsEnabled(IsPlaybackEnabled)
-				.Value(this, &SLiveLinkHubPlaybackWidget::GetSelectionEndTime)
-				.ToolTipText(LOCTEXT("SelectionEndTime", "Selection end time"))
-				.OnValueCommitted(this, &SLiveLinkHubPlaybackWidget::OnSelectionEndTimeCommitted)
-				.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetSelectionEndTime)
-				.MinValue(TOptional<double>())
-				.MaxValue(TOptional<double>())
-				.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-				.TypeInterface(NumberInterface)
-				.ClearKeyboardFocusOnCommit(true)
-				.Delta(this, &SLiveLinkHubPlaybackWidget::GetSpinboxDelta)
-				.LinearDeltaSensitivity(25)
-			]
-			+SHorizontalBox::Slot()
-			.Padding(4.f, 0.f)
-			[
-				SNew(SSpinBox<double>)
-				.IsEnabled(IsPlaybackEnabled)
-				.Value(this, &SLiveLinkHubPlaybackWidget::GetTotalLength)
-				.IsEnabled(false)
-				.ToolTipText(LOCTEXT("RecordingLength", "Recording length"))
-				.MinValue(TOptional<double>())
-				.MaxValue(TOptional<double>())
-				.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-				.TypeInterface(NumberInterface)
-			]
-			+SHorizontalBox::Slot()
-			.Padding(4.f, 0.f)
-			.AutoWidth()
-			[
-				SNew(SComboButton)
-				.IsEnabled(IsPlaybackEnabled)
-				.HasDownArrow(true)
-				.OnGetMenuContent(this, &SLiveLinkHubPlaybackWidget::MakePlaybackSettingsDropdown)
-				.ForegroundColor(FSlateColor::UseStyle())
-				.ToolTipText(LOCTEXT("PlaybackSettings_Tooltip", "Change playback settings."))
-				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
-			]
+		]
+		+SOverlay::Slot()
+		.VAlign(VAlign_Fill)
+		.HAlign(HAlign_Fill)
+		[
+			MakeUpgradingWidget()
 		]
 	];
 }
@@ -366,11 +383,6 @@ void SLiveLinkHubPlaybackWidget::SetCurrentTime(double InTime)
 	OnSetCurrentTimeDelegate.Execute(FrameTime);
 }
 
-void SLiveLinkHubPlaybackWidget::OnCurrentTimeCommitted(double InTime, ETextCommit::Type InTextCommit)
-{
-	SetCurrentTime(InTime);
-}
-
 double SLiveLinkHubPlaybackWidget::GetCurrentTime() const
 {
 	check(OnGetCurrentTimeDelegate.IsBound());
@@ -393,11 +405,6 @@ double SLiveLinkHubPlaybackWidget::GetSelectionStartTime() const
 	return FrameTime.Time.AsDecimal();
 }
 
-void SLiveLinkHubPlaybackWidget::OnSelectionStartTimeCommitted(double InTime, ETextCommit::Type InTextCommit)
-{
-	SetSelectionStartTime(InTime);
-}
-
 void SLiveLinkHubPlaybackWidget::SetSelectionStartTime(double InTime)
 {
 	check(OnSetSelectionStartTimeDelegate.IsBound());
@@ -411,11 +418,6 @@ double SLiveLinkHubPlaybackWidget::GetSelectionEndTime() const
 	const FQualifiedFrameTime FrameTime = OnGetSelectionEndTimeDelegate.Execute();
 
 	return FrameTime.Time.AsDecimal();
-}
-
-void SLiveLinkHubPlaybackWidget::OnSelectionEndTimeCommitted(double InTime, ETextCommit::Type InTextCommit)
-{
-	SetSelectionEndTime(InTime);
 }
 
 void SLiveLinkHubPlaybackWidget::SetSelectionEndTime(double InTime)
@@ -587,6 +589,77 @@ TSharedRef<SWidget> SLiveLinkHubPlaybackWidget::MakePlaybackSettingsDropdown()
 	MenuBuilder.EndSection();
 	
 	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SLiveLinkHubPlaybackWidget::MakeUpgradingWidget()
+{
+	return
+		SNew(SBorder)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+		.Visibility_Lambda([this]()
+		{
+			if (IsUpgradingDelegate.IsBound() && IsUpgradingDelegate.Execute())
+			{
+				return EVisibility::Visible;
+			}
+
+			return EVisibility::Collapsed;
+		})
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(6.f, 0.f)
+				.AutoWidth()
+				[
+					SNew(SCircularThrobber)
+					.Radius(6.f)
+				]
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock)
+					.Text(this, &SLiveLinkHubPlaybackWidget::GetUpgradeText)
+					.Font(FAppStyle::GetFontStyle("BoldFont"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Center)
+			.Padding(0.f, 8.f)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
+				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed)
+				.Text(LOCTEXT("CancelUpgradeText", "Cancel"))
+				.ToolTipText(LOCTEXT("UpgradeCancelToolTip", "Cancel upgrade and eject the recording."))
+			]
+		];
+}
+
+FText SLiveLinkHubPlaybackWidget::GetUpgradeText() const
+{
+	FNumberFormattingOptions NumberFormatOptions;
+	NumberFormatOptions.MaximumFractionalDigits = 0;
+	
+	const float UpgradePercent = GetUpgradePercent();
+	FText Text = FText::Format(LOCTEXT("UpgradeText", "Upgrading recording... {0}%"),
+		FText::AsNumber(UpgradePercent, &NumberFormatOptions));
+	return Text;
+}
+
+float SLiveLinkHubPlaybackWidget::GetUpgradePercent() const
+{
+	check(OnGetUpgradePercentDelegate.IsBound());
+	return OnGetUpgradePercentDelegate.Execute();
 }
 
 bool SLiveLinkHubPlaybackWidget::IsPlaybackEnabled() const

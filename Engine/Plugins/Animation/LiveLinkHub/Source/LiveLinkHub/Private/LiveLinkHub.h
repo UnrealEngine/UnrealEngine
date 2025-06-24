@@ -19,11 +19,12 @@ class FLiveLinkHubRecordingController;
 class FLiveLinkHubRecordingListController;
 class FLiveLinkHubSubjectController;
 class FLiveLinkHubWindowController;
-struct FLiveLinkSubjectKey;
 class FLiveLinkHubProvider;
 class ILiveLinkHubSessionManager;
 class SWindow;
 class ULiveLinkRole;
+class ULiveLinkUAssetRecording;
+struct FLiveLinkSubjectKey;
 
 DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnTopologyModeChanged, ELiveLinkTopologyMode /*NewMode*/);
 
@@ -97,6 +98,9 @@ public:
 	/** Delegate called when the topology mode changed. */
 	FOnTopologyModeChanged& OnTopologyModeChanged() { return TopologyModeChangedDelegate; }
 
+	/** Save an existing recording as a new file. */
+	void UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording);
+	
 	//~ FAssetEditorToolkit interface
 	virtual void MapToolkitCommands() override;
 	virtual void OnClose() override;
@@ -104,6 +108,9 @@ public:
 private:
 	/** Complete the initialization after core engine systems have been initialized. */
 	void InitializePostEngineInit();
+
+	/** When the engine is about to exit. */
+	void OnEnginePreExit();
 
 	//~ LiveLink Client delegates
 	void OnStaticDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, TSubclassOf<ULiveLinkRole> InRole, const FLiveLinkStaticDataStruct& InStaticDataStruct) const;
@@ -127,7 +134,7 @@ private:
 	
 	/** Save the config to the current file. */
 	void SaveConfig();
-
+	
 	/** Open an existing config. */
 	void OpenConfig();
 
@@ -142,6 +149,9 @@ private:
 
 	/** Delegate called when a LiveLinkHubSubjectSettings modifies an outbound name. We need to notify connected clients of this change. */
 	void OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& SubjectKey, const FString& PreviousOutboundName, const FString& NewOutboundName) const;
+
+	/** Callback when playback is ready because we are performing an upgrade. */
+	void OnPlaybackReadyForUpgrade();
 	
 private:
 	/** Implements the logic to manage the clients tabs. */

@@ -6,6 +6,7 @@
 #include "Templates/PimplPtr.h"
 
 class ILiveLinkRecorder;
+class ULiveLinkUAssetRecording;
 struct FInstancedStruct;
 struct FLiveLinkRecordingBaseDataContainer;
 class SWidget;
@@ -38,6 +39,12 @@ public:
 
 	/** Record frame data in the current recording. */
 	void RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData);
+
+	/** Record from an existing recording. */
+	void RecordFromExistingAndSave(const ULiveLinkUAssetRecording* InRecording, const FString& InFilePath);
+
+	/** Open a save as window and retrieve a file path. */
+	bool OpenSaveAsPrompt(FString& OutName, const FString& InInitialName) const;
 private:
 	/** Recorder used to serialize livelink data into a given format. */
 	TSharedPtr<ILiveLinkRecorder> RecorderImplementation;

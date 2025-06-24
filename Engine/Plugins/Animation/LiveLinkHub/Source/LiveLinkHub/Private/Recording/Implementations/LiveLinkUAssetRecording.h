@@ -6,6 +6,7 @@
 #include "Data/LiveLinkHubBulkData.h"
 #include "LiveLinkFrameData.h"
 #include "LiveLinkTypes.h"
+#include "Recording/LiveLinkHubRecordingVersions.h"
 #include "Recording/LiveLinkRecording.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
@@ -13,13 +14,6 @@
 #include "LiveLinkUAssetRecording.generated.h"
 
 struct FLiveLinkPlaybackTracks;
-
-namespace UE::LiveLinkHub::Private::RecordingVersions
-{
-	constexpr int32 InitialVersion = 1;
-	/** Account for varying frame sizes and offsets. */
-	constexpr int32 DynamicFrameSizes = 2;
-}
 
 /**
  * Asset containing all animation data stored as bulk data. This is loaded async in chunks dependent on the playhead position.
@@ -45,6 +39,8 @@ public:
 	virtual int32 GetMaxFrames() const override { return RecordingMaxFrames; }
 	virtual double GetLastTimestamp() const override { return RecordingLastTimestamp; }
 	virtual FFrameRate GetGlobalFrameRate() const override;
+	virtual void LoadEntireRecording() override;
+	virtual bool IsLoadingEntireRecording() const override { return bIsPerformingFullLoad;}
 	
 	/** Save recording data to disk. */
 	void SaveRecordingData();
@@ -52,6 +48,9 @@ public:
 	/** Load recording data from disk. */
 	void LoadRecordingData(int32 InInitialFrame, int32 InNumFramesToLoad);
 
+	/** Load the entire recording and notify this is for an upgrade. */
+	void LoadEntireRecordingForUpgrade();
+	
 	/** Free memory and close file reader. */
 	void UnloadRecordingData();
 
@@ -67,14 +66,28 @@ public:
 	/** Checks if a specific frame range is buffered. */
 	bool IsFrameRangeBuffered(const TRange<int32>& InRange) const;
 
+	/** If the recording is currently upgrading. */
+	bool IsUpgrading() const { return bIsUpgrading; }
+	
 	/** Copy the asset's loaded recording data to a format suitable for playback in live link. */
 	void CopyRecordingData(FLiveLinkPlaybackTracks& InOutLiveLinkPlaybackTracks) const;
 
 	/** Initial setup of new recording data. */
 	void InitializeNewRecordingData(FLiveLinkUAssetRecordingData&& InRecordingData, double InRecordingLengthSeconds);
 
+	/** If the recording has performed its initial load. */
+	bool HasPerformedInitialLoad() const { return bPerformedInitialLoad; }
+	
 	/** Calculate the framerate. */
 	static FFrameRate CalculateFrameRate(const int32 InMaxFrames, const double InTime);
+
+	DECLARE_DELEGATE(FOnRecordingInitialLoad);
+	/** Delegate fired when the recording has performed an initial load. */
+	FOnRecordingInitialLoad& GetOnRecordingInitialLoad() { return OnRecordingInitialLoadEvent; }
+	
+	DECLARE_DELEGATE(FOnRecordingFullyLoaded);
+	/** Delegate fired when a recording has fully loaded. */
+	FOnRecordingFullyLoaded& GetOnRecordingFullyLoaded() { return OnRecordingFullyLoadedEvent; }
 	
 private:
 	/** Serialize the number of frames (array size) of the BaseDataContainer to the archive. */
@@ -108,8 +121,10 @@ private:
 	 * @param OutTimestamp The deserialized timestamp.
 	 * @param InMemory [Optional] If we are reading from memory rather than bulk data directly.
 	 */
-	bool LoadFrameFromDisk(const int32 InFrame, const UE::LiveLinkHub::FrameData::Private::FFrameMetaData& InFrameData,
-		TSharedPtr<FInstancedStruct>& OutFrame, double& OutTimestamp, const TSharedPtr<FLiveLinkHubBulkData::FScopedBulkDataMemoryReader>& InMemory = nullptr);
+	bool LoadFrameFromDisk(const int32 InFrame,
+		const UE::LiveLinkHub::FrameData::Private::FFrameMetaData& InFrameData,
+		TSharedPtr<FInstancedStruct>& OutFrame, double& OutTimestamp,
+		const TSharedPtr<FLiveLinkHubBulkData::FScopedBulkDataMemoryReader>& InMemory = nullptr);
 
 	/** Only load the timestamp from disk. */
 	bool LoadTimestampFromDisk(const int32 InFrame, const UE::LiveLinkHub::FrameData::Private::FFrameMetaData& InFrameData, double& OutTimestamp);
@@ -149,7 +164,6 @@ private:
 
 	/** Called after garbage collection. */
 	void OnPostGarbageCollect();
-	
 public:
 	/** Recorded static and frame data. */
 	UPROPERTY()
@@ -223,6 +237,9 @@ private:
 	/** If we are currently saving recording frame data to disk. */
 	std::atomic<bool> bIsSavingRecordingData = false;
 
+	/** If we are currently loading all data from disk. */
+	std::atomic<bool> bIsPerformingFullLoad = false;
+
 	/** The maximum frame disk size across frame data. */
 	std::atomic<int32> MaxFrameDiskSize = 0;
 
@@ -249,9 +266,18 @@ private:
 
 	/** If the recording is fully loaded into memory. */
 	bool bIsFullyLoaded = false;
+
+	/** Upgrade in progress. */
+	bool bIsUpgrading = false;
+
+	/** Called on the main thread when the recording has performed an initial load. */
+	FOnRecordingFullyLoaded OnRecordingInitialLoadEvent;
+	
+	/** Called on the main thread when the recording has fully loaded. */
+	FOnRecordingFullyLoaded OnRecordingFullyLoadedEvent;
 	
 	/** The current version of the recording. */
-	const int32 RecordingVersion = UE::LiveLinkHub::Private::RecordingVersions::DynamicFrameSizes;
+	const int32 CurrentRecordingVersion = UE::LiveLinkHub::Private::RecordingVersions::Latest;
 
 	/** The version being currently loaded. */
 	int32 RecordingVersionBeingLoaded = 0;

@@ -27,6 +27,29 @@ namespace UE::LiveLinkHub::RangeHelpers::Private
 		return UpperBound - LowerBound + 1;
 	}
 
+	/** Gets the length of the range array. Does not account for inclusive ranges. */
+	template<typename T>
+	T GetRangeLength(const TRangeArray<T>& InRangeArray)
+	{
+		T MinLowerBound = TNumericLimits<T>::Max();
+		T MaxUpperBound = TNumericLimits<T>::Min();
+		for (const TRange<T>& InRange : InRangeArray)
+		{
+			const T LowerBound = InRange.GetLowerBoundValue();
+			const T UpperBound = InRange.GetUpperBoundValue();
+			if (LowerBound < MinLowerBound)
+			{
+				MinLowerBound = LowerBound;
+			}
+			if (UpperBound > MaxUpperBound)
+			{
+				MaxUpperBound = UpperBound;
+			}
+		}
+
+		return MaxUpperBound - MinLowerBound + 1;
+	}
+	
 	/** Makes an inclusive range. */
 	template<typename T>
 	TRange<T> MakeInclusiveRange(const T InStart, const T InEnd)
@@ -44,6 +67,6 @@ namespace UE::LiveLinkHub::RangeHelpers::Private
 		const FFrameTime ToStart = FromStart.ConvertTo(InToFrameRate);
 		const FFrameTime ToEnd = FromEnd.ConvertTo(InToFrameRate);
 
-		return TRange<T>(ToStart.GetFrame().Value, ToEnd.GetFrame().Value);
+		return MakeInclusiveRange(ToStart.GetFrame().Value, ToEnd.GetFrame().Value);
 	}
 }

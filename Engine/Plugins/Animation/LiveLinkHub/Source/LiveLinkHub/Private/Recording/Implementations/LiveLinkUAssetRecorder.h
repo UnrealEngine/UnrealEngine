@@ -25,15 +25,17 @@ public:
 	virtual void RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData) override;
 	virtual bool IsRecording() const override;
 	virtual bool CanRecord(FText* OutErrorMessage) const override;
+	virtual void SaveFromExistingRecording(const ULiveLinkRecording* InRecording, const FString& InFilePath) override;
+	virtual bool GetSavePresetPackageName(FString& OutName, const FString& InDefaultName = FString(), bool bAlwaysOpenSaveAsDialog = false) const override;
 	//~ End ILiveLinkRecorder
 
 private:
 	/** Prompt the user for a destination path for the recording. */
-	bool OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName);
-	/** Creates a unique asset name and prompts the user for the recording name. */
-	bool GetSavePresetPackageName(FString& OutName);
+	bool OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName) const;
 	/** Create a recording package and save it. */
-	void SaveRecording();
+	void SaveRecording(FLiveLinkUAssetRecordingData&& InRecordingData, double InRecordingLength,
+		bool bIncrementTake, const TObjectPtr<ULiveLinkPreset>& InPreset = nullptr, const FFrameRate* InFrameRate = nullptr,
+		const FString& InFilePath = FString());
 	/** Record data to a ULiveLinkRecording object. */
 	void RecordBaseData(FLiveLinkRecordingBaseDataContainer& StaticDataContainer, TSharedPtr<FInstancedStruct>&& DataToRecord);
 	/** Record initial data for all livelink subjects. (Useful when static data was sent before the recording started). */

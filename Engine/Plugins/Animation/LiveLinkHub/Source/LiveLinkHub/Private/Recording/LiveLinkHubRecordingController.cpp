@@ -73,4 +73,15 @@ void FLiveLinkHubRecordingController::RecordFrameData(const FLiveLinkSubjectKey&
 	RecorderImplementation->RecordFrameData(SubjectKey, FrameData);
 }
 
+void FLiveLinkHubRecordingController::RecordFromExistingAndSave(const ULiveLinkUAssetRecording* InRecording, const FString& InFilePath)
+{
+	RecorderImplementation->SaveFromExistingRecording(InRecording, InFilePath);
+}
+
+bool FLiveLinkHubRecordingController::OpenSaveAsPrompt(FString& OutName, const FString& InInitialName) const
+{
+	constexpr bool bOpenSaveAs = true;
+	return RecorderImplementation->GetSavePresetPackageName(OutName, InInitialName, bOpenSaveAs);
+}
+
 #undef LOCTEXT_NAMESPACE

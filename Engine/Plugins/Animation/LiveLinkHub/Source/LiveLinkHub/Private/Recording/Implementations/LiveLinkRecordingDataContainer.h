@@ -27,14 +27,20 @@ struct FLiveLinkRecordingBaseDataContainer
 	/** The current start frame for RecordedData. */
 	int32 RecordedDataStartFrame = 0;
 
+	/** Offset which was applied locally during frame rate conversions to find the correct timestamp. */
+	int32 LocalFrameOffset = 0;
+
 	/** If this container contains no data. */
 	bool IsEmpty() const;
 
 	/** Empty all data. */
 	void ClearData();
 
-	/** Retrieve the total buffered frames. */
-	TRange<int32> GetBufferedFrames() const;
+	/**
+	 * Retrieve the total buffered frames.
+	 * @param bIncludeOffset If the local frame time-to-frame index offset used should be added to the ranges.
+	 */
+	TRange<int32> GetBufferedFrames(bool bIncludeOffset = false) const;
 
 	/**
 	 * Retrieve a loaded frame.

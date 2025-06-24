@@ -11,15 +11,15 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
 #include "HAL/PlatformProcess.h"
-#include "ISettingsModule.h"
 #include "ILiveLinkHubMessagingModule.h"
 #include "ILiveLinkModule.h"
+#include "ISettingsModule.h"
 #include "LiveLinkEditorSettings.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubCommands.h"
 #include "LiveLinkHubCreatorAppMode.h"
-#include "LiveLinkHubModule.h"
 #include "LiveLinkHubMessageBusSourceSettings.h"
+#include "LiveLinkHubModule.h"
 #include "LiveLinkHubSubjectSettings.h"
 #include "LiveLinkHubTicker.h"
 #include "LiveLinkProviderImpl.h"
@@ -150,6 +150,7 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 	MessagingModule->SetHostTopologyMode(GetTopologyMode());
 
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHub::InitializePostEngineInit);
+	FCoreDelegates::OnPreExit.AddRaw(this, &FLiveLinkHub::OnEnginePreExit);
 }
 
 void FLiveLinkHub::InitializePostEngineInit()
@@ -219,6 +220,17 @@ void FLiveLinkHub::InitializePostEngineInit()
 	}
 }
 
+void FLiveLinkHub::OnEnginePreExit()
+{
+	if (PlaybackController)
+	{
+		if (ULiveLinkUAssetRecording* Recording = Cast<ULiveLinkUAssetRecording>(PlaybackController->GetRecording().Get()))
+		{
+			Recording->UnloadRecordingData();
+		}
+	}
+}
+
 FLiveLinkHub::~FLiveLinkHub()
 {
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
@@ -234,6 +246,8 @@ FLiveLinkHub::~FLiveLinkHub()
 	LiveLinkHubClient->OnStaticDataReceived_AnyThread().RemoveAll(this);
 
 	IModularFeatures::Get().UnregisterModularFeature(ILiveLinkClient::ModularFeatureName, LiveLinkHubClient.Get());
+
+	FCoreDelegates::OnPreExit.RemoveAll(this);
 }
 
 bool FLiveLinkHub::IsInPlayback() const
@@ -361,6 +375,12 @@ bool FLiveLinkHub::CanSetTopologyMode() const
 	return !OverrideTopologyMode.IsSet();
 }
 
+void FLiveLinkHub::UpgradeAndSaveRecording(ULiveLinkUAssetRecording* InRecording)
+{
+	GetPlaybackController()->OnPlaybackReady().AddSP(this, &FLiveLinkHub::OnPlaybackReadyForUpgrade);
+	GetPlaybackController()->PreparePlayback(InRecording);
+}
+
 void FLiveLinkHub::MapToolkitCommands()
 {
 	const FLiveLinkHubCommands& Commands = FLiveLinkHubCommands::Get();
@@ -466,7 +486,6 @@ void FLiveLinkHub::OpenAboutMenu()
 	FSlateApplication::Get().AddWindow(AboutWindow.ToSharedRef());
 }
 
-
 void FLiveLinkHub::OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
 {
 	if (Type == ILiveLinkHubApplicationModeFactory::ModularFeatureName)
@@ -500,6 +519,37 @@ void FLiveLinkHub::OnSubjectOutboundNameModified(const FLiveLinkSubjectKey& Subj
 
 	// Then clear the old static data entry in the provider.
 	LiveLinkProvider->RemoveSubject(*PreviousOutboundName);
+}
+
+void FLiveLinkHub::OnPlaybackReadyForUpgrade()
+{
+	if (GetPlaybackController() && GetPlaybackController()->GetRecording().IsValid())
+	{
+		GetPlaybackController()->OnPlaybackReady().RemoveAll(this);
+
+		// Get the save path before starting the long task.
+		const FString DefaultName = GetPlaybackController()->GetRecording()->GetName() + TEXT("_copy");
+		FString RecordingPath;
+		if (!GetRecordingController()->OpenSaveAsPrompt(RecordingPath, DefaultName))
+		{
+			GetPlaybackController()->EjectAndUnload();
+			return;
+		}
+		
+		ULiveLinkUAssetRecording* CurrentRecording = CastChecked<ULiveLinkUAssetRecording>(GetPlaybackController()->GetRecording().Get());
+		
+		TWeakObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingWeakPtr(CurrentRecording);
+		CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath]()
+		{
+			const TStrongObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingPin = CurrentRecordingWeakPtr.Pin();
+			if (CurrentRecordingPin.IsValid() && GetRecordingController())
+			{
+				GetRecordingController()->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath);
+			}
+		});
+
+		CurrentRecording->LoadEntireRecordingForUpgrade();
+	}
 }
 
 void FLiveLinkHub::RegisterLiveLinkHubSettings()

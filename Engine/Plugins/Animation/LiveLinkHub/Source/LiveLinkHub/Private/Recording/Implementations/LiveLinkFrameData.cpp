@@ -47,12 +47,12 @@ namespace UE::LiveLinkHub::FrameData::Private
 		TrimCache();
 	}
 
-	RangeHelpers::Private::TRangeArray<int32> FFrameBufferCache::GetCacheBufferRanges() const
+	RangeHelpers::Private::TRangeArray<int32> FFrameBufferCache::GetCacheBufferRanges(bool bIncludeOffset) const
 	{
 		RangeHelpers::Private::TRangeArray<int32> Results;
 		for (const FLiveLinkRecordingBaseDataContainer& Container : FrameData)
 		{
-			Results.Add(Container.GetBufferedFrames());
+			Results.Add(Container.GetBufferedFrames(bIncludeOffset));
 		}
 
 		return Results;

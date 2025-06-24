@@ -85,7 +85,8 @@ void FLiveLinkUAssetRecorder::StopRecording()
 
 		TimeRecordingEnded = FPlatformTime::Seconds();
 
-		SaveRecording();
+		const double RecordingLength = TimeRecordingEnded - TimeRecordingStarted;
+		SaveRecording(MoveTemp(*CurrentRecording), RecordingLength, false);
 		CurrentRecording.Reset();
 	}
 }
@@ -142,65 +143,15 @@ bool FLiveLinkUAssetRecorder::CanRecord(FText* OutErrorMessage) const
 	return true;
 }
 
-void FLiveLinkUAssetRecorder::RecordBaseData(FLiveLinkRecordingBaseDataContainer& StaticDataContainer, TSharedPtr<FInstancedStruct>&& DataToRecord)
+void FLiveLinkUAssetRecorder::SaveFromExistingRecording(const ULiveLinkRecording* InRecording, const FString& InFilePath)
 {
-	const double TimeNowInSeconds = FPlatformTime::Seconds();
-	StaticDataContainer.RecordedData.Add(MoveTemp(DataToRecord));
-	StaticDataContainer.Timestamps.Add(TimeNowInSeconds - TimeRecordingStarted);
+	FLiveLinkUAssetRecordingData InRecordingData = CastChecked<ULiveLinkUAssetRecording>(InRecording)->RecordingData;
+	SaveRecording(MoveTemp(InRecordingData), InRecording->LengthInSeconds, /*bIncrementTake*/ false,
+		InRecording->RecordingPreset, &InRecording->FrameRate, InFilePath);
+	CurrentRecording.Reset();
 }
 
-void FLiveLinkUAssetRecorder::RecordStaticData(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> Role, const FLiveLinkStaticDataStruct& StaticData)
-{
-	if (bIsRecording && CurrentRecording)
-	{
-		FLiveLinkRecordingStaticDataContainer& StaticDataContainer = CurrentRecording->StaticData.FindOrAdd(SubjectKey);
-		TSharedPtr<FInstancedStruct> NewData = MakeShared<FInstancedStruct>();
-		NewData->InitializeAs(StaticData.GetStruct(), (uint8*)StaticData.GetBaseData());
-		StaticDataContainer.Role = Role;
-
-		RecordBaseData(StaticDataContainer, MoveTemp(NewData));
-	}
-}
-
-void FLiveLinkUAssetRecorder::RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData)
-{
-	if (bIsRecording && CurrentRecording)
-	{
-		FLiveLinkRecordingBaseDataContainer& FrameDataContainer = CurrentRecording->FrameData.FindOrAdd(SubjectKey);
-		TSharedPtr<FInstancedStruct> NewData = MakeShared<FInstancedStruct>();
-		NewData->InitializeAs(FrameData.GetStruct(), (uint8*)FrameData.GetBaseData());
-
-		RecordBaseData(FrameDataContainer, MoveTemp(NewData));
-	}
-}
-
-bool FLiveLinkUAssetRecorder::OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName)
-{
-	TSharedRef<SWindow> RootWindow = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub()->GetRootWindow();
-
-	FSaveAssetDialogConfig SaveAssetDialogConfig;
-	{
-		SaveAssetDialogConfig.DefaultPath = InDefaultPath;
-		SaveAssetDialogConfig.DefaultAssetName = InNewNameSuggestion;
-		SaveAssetDialogConfig.AssetClassNames.Add(ULiveLinkRecording::StaticClass()->GetClassPathName());
-		SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
-		SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveLiveLinkRecordingDialogTitle", "Save Live Link Recording");
-		SaveAssetDialogConfig.WindowOverride = RootWindow;
-	}
-
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
-
-	if (!SaveObjectPath.IsEmpty())
-	{
-		OutPackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
-		return true;
-	}
-
-	return false;
-}
-
-bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
+bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const FString& InDefaultName, bool bAlwaysOpenSaveAsDialog) const
 {
 	const FDateTime Today = FDateTime::Now();
 
@@ -214,9 +165,10 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 	FNamingTokenResultData TemplateData = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenString(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate,
 		Filter);
 
-	FString DefaultName;
+	FString DefaultName = InDefaultName;
 	FString DefaultFolder;
 	// Split folder path and file name.
+	if (DefaultName.IsEmpty())
 	{
 		FString FormattedString = TemplateData.EvaluatedText.ToString();
 		int32 LastSlashIndex;
@@ -264,7 +216,7 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 	FString UserPackageName;
 	FString NewPackageName;
 
-	bool bPromptSaveAs = GetDefault<ULiveLinkHubSettings>()->bPromptSaveAsOnRecord;
+	bool bPromptSaveAs = bAlwaysOpenSaveAsDialog || GetDefault<ULiveLinkHubSettings>()->bPromptSaveAsOnRecord;
 	// this isnt valid, check if file valid with the asset registry
 	if (bPromptSaveAs || FPaths::FileExists(AbsoluteFolderPath / UniqueAssetName + TEXT(".uasset")))
 	{
@@ -298,10 +250,70 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 	return true;
 }
 
-void FLiveLinkUAssetRecorder::SaveRecording()
+void FLiveLinkUAssetRecorder::RecordBaseData(FLiveLinkRecordingBaseDataContainer& StaticDataContainer, TSharedPtr<FInstancedStruct>&& DataToRecord)
 {
-	FString PackageName;
-	if (!GetSavePresetPackageName(PackageName))
+	const double TimeNowInSeconds = FPlatformTime::Seconds();
+	StaticDataContainer.RecordedData.Add(MoveTemp(DataToRecord));
+	StaticDataContainer.Timestamps.Add(TimeNowInSeconds - TimeRecordingStarted);
+}
+
+void FLiveLinkUAssetRecorder::RecordStaticData(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> Role, const FLiveLinkStaticDataStruct& StaticData)
+{
+	if (bIsRecording && CurrentRecording)
+	{
+		FLiveLinkRecordingStaticDataContainer& StaticDataContainer = CurrentRecording->StaticData.FindOrAdd(SubjectKey);
+		TSharedPtr<FInstancedStruct> NewData = MakeShared<FInstancedStruct>();
+		NewData->InitializeAs(StaticData.GetStruct(), (uint8*)StaticData.GetBaseData());
+		StaticDataContainer.Role = Role;
+
+		RecordBaseData(StaticDataContainer, MoveTemp(NewData));
+	}
+}
+
+void FLiveLinkUAssetRecorder::RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData)
+{
+	if (bIsRecording && CurrentRecording)
+	{
+		FLiveLinkRecordingBaseDataContainer& FrameDataContainer = CurrentRecording->FrameData.FindOrAdd(SubjectKey);
+		TSharedPtr<FInstancedStruct> NewData = MakeShared<FInstancedStruct>();
+		NewData->InitializeAs(FrameData.GetStruct(), (uint8*)FrameData.GetBaseData());
+
+		RecordBaseData(FrameDataContainer, MoveTemp(NewData));
+	}
+}
+
+bool FLiveLinkUAssetRecorder::OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName) const
+{
+	TSharedRef<SWindow> RootWindow = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub()->GetRootWindow();
+
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	{
+		SaveAssetDialogConfig.DefaultPath = InDefaultPath;
+		SaveAssetDialogConfig.DefaultAssetName = InNewNameSuggestion;
+		SaveAssetDialogConfig.AssetClassNames.Add(ULiveLinkRecording::StaticClass()->GetClassPathName());
+		SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+		SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveLiveLinkRecordingDialogTitle", "Save Live Link Recording");
+		SaveAssetDialogConfig.WindowOverride = RootWindow;
+	}
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
+	if (!SaveObjectPath.IsEmpty())
+	{
+		OutPackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
+		return true;
+	}
+
+	return false;
+}
+
+void FLiveLinkUAssetRecorder::SaveRecording(FLiveLinkUAssetRecordingData&& InRecordingData,
+	double InRecordingLength, bool bIncrementTake, const TObjectPtr<ULiveLinkPreset>& InPreset,
+	const FFrameRate* InFrameRate, const FString& InFilePath)
+{
+	FString PackageName = InFilePath;
+	if (PackageName.IsEmpty() && !GetSavePresetPackageName(PackageName))
 	{
 		return;
 	}
@@ -312,8 +324,18 @@ void FLiveLinkUAssetRecorder::SaveRecording()
 
 	if (TObjectPtr<ULiveLinkUAssetRecording> NewRecording = NewObject<ULiveLinkUAssetRecording>(NewPackage, *NewAssetName, RF_Public | RF_Standalone))
 	{
-		const double RecordingLength = TimeRecordingEnded - TimeRecordingStarted;
-		NewRecording->InitializeNewRecordingData(MoveTemp(*CurrentRecording), RecordingLength);
+		NewRecording->InitializeNewRecordingData(MoveTemp(InRecordingData), InRecordingLength);
+		// If preset or frame rate provided make sure to set them after initializing new data.
+		if (InPreset)
+		{
+			// Copy the provided preset to our preset. This allows full source names to be preserved if we're saving data from another recording,
+			// such as during an upgrade.
+			UEngine::CopyPropertiesForUnrelatedObjects(InPreset, NewRecording->RecordingPreset);	
+		}
+		if (InFrameRate)
+		{
+			NewRecording->FrameRate = *InFrameRate;
+		}
 
 		NewRecording->MarkPackageDirty();
 
@@ -329,8 +351,11 @@ void FLiveLinkUAssetRecorder::SaveRecording()
 	}
 
 	// Increment take on successful recording.
-	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
-	SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
+	if (bIncrementTake)
+	{
+		ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+		SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
+	}
 }
 
 void FLiveLinkUAssetRecorder::RecordInitialStaticData()

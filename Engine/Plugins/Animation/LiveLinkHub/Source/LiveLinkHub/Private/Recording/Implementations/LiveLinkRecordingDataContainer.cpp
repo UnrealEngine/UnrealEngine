@@ -17,14 +17,20 @@ void FLiveLinkRecordingBaseDataContainer::ClearData()
 	RecordedDataStartFrame = 0;
 }
 
-TRange<int32> FLiveLinkRecordingBaseDataContainer::GetBufferedFrames() const
+TRange<int32> FLiveLinkRecordingBaseDataContainer::GetBufferedFrames(bool bIncludeOffset) const
 {
 	if (Timestamps.Num() == 0)
 	{
 		return TRange<int32>::Empty();
 	}
-	const int32 EndFrame = FMath::Max(0, RecordedDataStartFrame + Timestamps.Num() - 1);
-	return UE::LiveLinkHub::RangeHelpers::Private::MakeInclusiveRange(RecordedDataStartFrame, EndFrame);
+	int32 StartFrame = RecordedDataStartFrame;
+	int32 EndFrame = FMath::Max(0, RecordedDataStartFrame + Timestamps.Num() - 1);
+	if (bIncludeOffset)
+	{
+		StartFrame += LocalFrameOffset;
+		EndFrame += LocalFrameOffset;
+	}
+	return UE::LiveLinkHub::RangeHelpers::Private::MakeInclusiveRange(StartFrame, EndFrame);
 }
 
 TSharedPtr<FInstancedStruct> FLiveLinkRecordingBaseDataContainer::TryGetFrame(const int32 InFrame) const

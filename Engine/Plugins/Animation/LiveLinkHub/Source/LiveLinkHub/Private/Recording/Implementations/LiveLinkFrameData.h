@@ -20,8 +20,11 @@ namespace UE::LiveLinkHub::FrameData::Private
 		/** Remove data from the cache that is no longer needed. */
 		void CleanCache(const TRange<int32>& InActiveRange);
 
-		/** Return all ranges contained within the cache. */
-		RangeHelpers::Private::TRangeArray<int32> GetCacheBufferRanges() const;
+		/**
+		 * Return all ranges contained within the cache.
+		 * @param bIncludeOffset If the local frame time-to-frame index offset used should be added to the ranges.
+		 */
+		RangeHelpers::Private::TRangeArray<int32> GetCacheBufferRanges(bool bIncludeOffset = false) const;
 
 		/** Look through the cache for a loaded frame. */
 		TSharedPtr<FInstancedStruct> TryGetCachedFrame(const int32 InFrame, double& OutTimestamp);
@@ -103,6 +106,8 @@ namespace UE::LiveLinkHub::FrameData::Private
 		int32 MaxFrames = 0;
 		/** Frame offsets and sizes. [FrameOffsetBytes, FrameSizeBytes] */
 		TArray<TTuple<int64, int32>> FrameDiskSizes;
+		/** All timestamps for the track, whether the frame is loaded or not. */
+		TArray<double> Timestamps;
 		/** Whether the frame size is consistent throughout this animation. */
 		bool bHasConsistentFrameSize = false;
 		/** The last timestamp for this frame data. */
@@ -114,6 +119,81 @@ namespace UE::LiveLinkHub::FrameData::Private
 		/** Current iteration data while buffering. */
 		FFrameBufferIterationData BufferIterationData;
 
+		/**
+		 * Find the closest frame matching the given timestamp.
+		 * @param InTimestamp The timestamp of the frame.
+		 * @param InIndexHint A hint to where the index might be, allowing quicker search times.
+		 */
+		int32 FindFrameFromTimestamp(const double InTimestamp, const int32 InIndexHint) const
+		{
+			const int32 Num = Timestamps.Num();
+			if (Num == 0)
+			{
+				ensure(false);
+				return INDEX_NONE;
+			}
+
+			// Check ranges.
+			if (InTimestamp <= Timestamps[0])
+			{
+				return 0;
+			}
+			if (InTimestamp >= Timestamps[Num - 1])
+			{
+				return Num - 1;
+			}
+
+			const int32 Hint = FMath::Clamp(InIndexHint, 0, Num - 1);
+			
+			// Are we already hitting the target?
+			const double HintTime = Timestamps[Hint];
+			const bool bIsLast = (Hint == Num - 1);
+			if (HintTime <= InTimestamp &&
+				(bIsLast || Timestamps[Hint + 1] > InTimestamp))
+			{
+				return Hint;
+			}
+
+			int32 Low, High;
+			int32 Best = 0;
+			if (HintTime < InTimestamp)
+			{
+				// Search to the right.
+				Low  = Hint + 1;
+				High = Num - 1;
+				Best = Hint;
+			}
+			else
+			{
+				// Search to the left.
+				Low  = 0;
+				High = Hint - 1;
+				Best = 0;
+			}
+
+			while (Low <= High)
+			{
+				const int32 Mid = (Low + High) / 2;
+				const double MidTime = Timestamps[Mid];
+
+				if (MidTime == InTimestamp)
+				{
+					return Mid;
+				}
+				if (MidTime < InTimestamp)
+				{
+					Best = Mid;
+					Low  = Mid + 1; // Go right.
+				}
+				else
+				{
+					High = Mid - 1; // Go left.
+				}
+			}
+
+			return Best;
+		}
+		
 		/** The size in bytes of an animation frame. */
 		int32 GetFrameDiskSize(const int32 InFrameIdx) const
 		{
