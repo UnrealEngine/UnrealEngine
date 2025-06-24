@@ -20,6 +20,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "UObject/Package.h"
+#include "Variables/AnimNextVariableItemMenuContext.h"
 #include "Variables/SVariablesView.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -87,29 +88,49 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 			.Padding(2.0f, 0.0f)
 			.AutoWidth()
 			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.OnClicked_Lambda([WeakLabel]()
-				{
-					if (TSharedPtr<SVariablesOutlinerAssetLabel> SharedThis = WeakLabel.Pin())
-					{
-						if (TSharedPtr<FVariablesOutlinerAssetItem> TreeItem = SharedThis->TreeItem.Pin())
-						{
-							if (TSharedPtr<ISceneOutliner> Outliner = SharedThis->WeakSceneOutliner.Pin())
-							{
-								FVariablesOutlinerMode::AddNewVariable(TreeItem->SoftAsset.Get());							
-							}
-						}
-					}
-
-					return FReply::Handled();
-				})
+				SNew(SBox)
 				.Visibility(this, &SVariablesOutlinerAssetLabel::GetAddVariableButtonVisibility)
-				.ContentPadding(FMargin(1, 0))
 				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
+					SNew(SComboButton)
+					.ContentPadding(FMargin(0, 0))
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.HasDownArrow(false)
+					.ButtonContent()
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.PlusCircle"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					.OnGetMenuContent_Lambda([WeakOutliner = SceneOutliner.AsShared().ToWeakPtr(), WeakItem = InTreeItem.AsShared().ToWeakPtr()]() -> TSharedRef<SWidget>
+					{
+						TSharedPtr<SVariablesOutliner> SharedOutliner = StaticCastSharedPtr<SVariablesOutliner>(WeakOutliner.Pin());
+						ensure(SharedOutliner.IsValid());
+
+						if (const FVariablesOutlinerMode* VariablesMode = static_cast<const FVariablesOutlinerMode*>(SharedOutliner->GetMode()))
+						{
+							FToolMenuContext Context;
+							UAnimNextVariableItemMenuContext* MenuContext = NewObject<UAnimNextVariableItemMenuContext>();
+							MenuContext->WeakOutliner = SharedOutliner;	
+
+							TSharedPtr<FVariablesOutlinerAssetItem> SharedAssetItem = StaticCastSharedPtr<FVariablesOutlinerAssetItem>(WeakItem.Pin());
+							if (SharedAssetItem.IsValid())
+							{
+								if (UAnimNextRigVMAsset* Asset = SharedAssetItem->SoftAsset.Get())
+								{
+									if (UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
+									{
+										MenuContext->WeakEditorDatas.Add(EditorData);
+									}
+								}
+							}
+
+							Context.AddObject(MenuContext);
+							static const FName MenuName("VariablesOutliner.AddVariablesMenu");
+							return UToolMenus::Get()->GenerateWidget(MenuName, Context);
+						}
+
+						return SNullWidget::NullWidget;
+					})
 				]
 			]
 			+SHorizontalBox::Slot()

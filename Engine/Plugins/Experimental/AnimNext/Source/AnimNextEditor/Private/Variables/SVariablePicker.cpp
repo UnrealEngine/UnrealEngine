@@ -4,7 +4,6 @@
 
 #include "UncookedOnlyUtils.h"
 #include "Param/ParamType.h"
-#include "SAddVariablesDialog.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"

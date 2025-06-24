@@ -10,12 +10,10 @@
 #include "SceneOutlinerPublicTypes.h"
 #include "SceneOutlinerSourceControlColumn.h"
 #include "ScopedTransaction.h"
-#include "SPositiveActionButton.h"
 #include "SSceneOutliner.h"
 #include "Outliner/VariablesOutlinerColumns.h"
 #include "Outliner/VariablesOutlinerMode.h"
 #include "Outliner/VariablesOutlinerEntryItem.h"
-#include "Variables/SAddVariablesDialog.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
 #include "WorkspaceAssetRegistryInfo.h"
@@ -28,133 +26,6 @@ namespace UE::AnimNext::Editor
 {
 
 const FLazyName VariablesTabName("VariablesTab");
-
-void SVariablesOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions)
-{
-	AddVariablesButton = SNew(SPositiveActionButton)
-			.OnClicked(this, &SVariablesOutliner::HandleAddVariablesClicked)
-			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-			.Text(LOCTEXT("AddVariablesButton", "Add"))
-			.ToolTipText(LOCTEXT("AddVariablesButtonTooltip", "Adds variables to assets.\nIf multiple assets are selected, then variables will be added to each.\nIf no assets are selected and there are multiple assets, variables will be added to all assets."));
-
-	SSceneOutliner::Construct(InArgs, InitOptions);
-}
-
-void SVariablesOutliner::CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar)
-{
-	Toolbar->AddSlot()
-	.VAlign(VAlign_Center)
-	.AutoWidth()
-	.Padding(4.f, 0.f, 0.f, 0.f)
-	[
-		AddVariablesButton.ToSharedRef()
-	];
-}
-
-FReply SVariablesOutliner::HandleAddVariablesClicked()
-{
-	TArray<UAnimNextRigVMAssetEditorData*> AssetsToAddTo;
-	if(Assets.Num() == 1)
-	{
-		UAnimNextRigVMAsset* Asset = Assets[0].Get();
-		if(Asset == nullptr)
-		{
-			FReply::Unhandled();
-		}
-
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
-		if(EditorData == nullptr)
-		{
-			FReply::Unhandled();
-		}
-
-		AssetsToAddTo.Add(EditorData);
-	}
-	else
-	{
-		// Add to multiple selected
-		TArray<FSceneOutlinerTreeItemPtr> SelectedItems = GetSelectedItems();
-		for(const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
-		{
-			const FVariablesOutlinerAssetItem* AssetItem = Item->CastTo<FVariablesOutlinerAssetItem>();
-			if (AssetItem == nullptr)
-			{
-				continue;
-			}
-
-			UAnimNextRigVMAsset* Asset = AssetItem->SoftAsset.Get();
-			if(Asset == nullptr)
-			{
-				continue;
-			}
-
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
-			if(EditorData == nullptr)
-			{
-				continue;
-			}
-			
-			AssetsToAddTo.Add(EditorData);
-		}
-
-		// No selected asset items, so add to all asset items
-		if(AssetsToAddTo.Num() == 0)
-		{
-			for(const TSoftObjectPtr<UAnimNextRigVMAsset>& SoftAsset : Assets)
-			{
-				UAnimNextRigVMAsset* Asset = SoftAsset.Get();
-				if(Asset == nullptr)
-				{
-					continue;
-				}
-
-				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
-				if(EditorData == nullptr)
-				{
-					continue;
-				}
-
-				AssetsToAddTo.Add(EditorData);
-			}
-		}
-	}
-
-	if(AssetsToAddTo.Num() == 0)
-	{
-		return FReply::Unhandled();
-	}
-
-	TSharedRef<SAddVariablesDialog> AddVariablesDialog =
-		SNew(SAddVariablesDialog, AssetsToAddTo);
-
-	TArray<FVariableToAdd> VariablesToAdd;
-	TArray<FSharedVariablesToAdd> AllSharedVariablesToAdd;
-	if(AddVariablesDialog->ShowModal(VariablesToAdd, AllSharedVariablesToAdd))
-	{
-		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddVariablesFormat", "Add {0}|plural(one=variable, other=variables)"), (AllSharedVariablesToAdd.Num() + VariablesToAdd.Num()) * AssetsToAddTo.Num()));
-		for(UAnimNextRigVMAssetEditorData* EditorData : AssetsToAddTo)
-		{
-			for (const FVariableToAdd& VariableToAdd : VariablesToAdd)
-			{
-				EditorData->AddVariable(VariableToAdd.Name, VariableToAdd.Type);
-			}
-
-			for (const FSharedVariablesToAdd& SharedVariablesToAdd : AllSharedVariablesToAdd)
-			{
-				if (SharedVariablesToAdd.SharedVariables.IsType<UAnimNextSharedVariables*>())
-				{
-					EditorData->AddSharedVariables(SharedVariablesToAdd.SharedVariables.Get<UAnimNextSharedVariables*>());
-				}
-				else
-				{
-					EditorData->AddSharedVariablesStruct(SharedVariablesToAdd.SharedVariables.Get<const UScriptStruct*>());
-				}
-			}
-		}
-	}
-
-	return FReply::Handled();
-}
 
 void SVariablesOutliner::RegisterAssetDelegates(const UAnimNextRigVMAsset* InAsset)
 {	

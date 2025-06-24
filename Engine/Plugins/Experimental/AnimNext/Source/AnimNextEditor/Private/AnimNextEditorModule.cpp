@@ -32,7 +32,6 @@
 #include "Param/ObjectCastLocatorEditor.h"
 #include "Param/ObjectFunctionLocatorEditor.h"
 #include "Param/ObjectPropertyLocatorEditor.h"
-#include "Variables/SAddVariablesDialog.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNextEditorContext.h"
 #include "AssetCompilationHandler.h"

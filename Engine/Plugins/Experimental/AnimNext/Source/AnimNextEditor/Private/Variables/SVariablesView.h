@@ -34,14 +34,7 @@ extern const FLazyName VariablesTabName;
 class SVariablesOutliner : public SSceneOutliner
 {
 public:
-	void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
-
-	virtual void CustomAddToToolbar(TSharedPtr<SHorizontalBox> Toolbar) override;
-
-	FReply HandleAddVariablesClicked();
-
 	void SetExport(const FWorkspaceOutlinerItemExport& InExport);
-
 	void OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
 
 	void SetHighlightedItem(FSceneOutlinerTreeItemPtr Item) const;
@@ -61,8 +54,6 @@ private:
 	friend class FVariablesOutlinerHierarchy;
 
 	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> Assets;
-	TSharedPtr<SPositiveActionButton> AddVariablesButton;
-
 	FWorkspaceOutlinerItemExport Export;
 };
 

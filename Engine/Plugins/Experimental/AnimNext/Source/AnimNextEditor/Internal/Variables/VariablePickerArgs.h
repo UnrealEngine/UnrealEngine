@@ -4,7 +4,6 @@
 
 #include "AnimNextExports.h"
 #include "Delegates/Delegate.h"
-#include "Variables/SAddVariablesDialog.h"
 
 struct FAnimNextVariableReference;
 struct FAnimNextSoftVariableReference;
@@ -12,6 +11,16 @@ struct FAnimNextParamType;
 
 namespace UE::AnimNext::Editor
 {
+
+// Result of a filter operation via FOnFilterVariableType
+enum class EFilterVariableResult : int32
+{
+	Include,
+	Exclude
+};
+
+// Delegate called to filter variables by type for display to the user
+using FOnFilterVariableType = TDelegate<EFilterVariableResult(const FAnimNextParamType& /*InType*/)>;
 
 // Delegate called when a variable has been picked. Graph argument is invalid when an unbound variable is chosen.
 using FOnVariablePicked = TDelegate<void(const FAnimNextSoftVariableReference& /*InSoftVariableReference*/, const FAnimNextParamType& /*InType*/)>;

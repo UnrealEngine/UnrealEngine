@@ -45,10 +45,10 @@ public:
 	virtual bool CanSupportDragAndDrop() const override { return true; }
 	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
 	
-	static void AddNewVariable(UAnimNextRigVMAsset* InAsset);
-
 	void SetHighlightedItem(FSceneOutlinerTreeItemID InID) const;
 	void ClearHighlightedItem(FSceneOutlinerTreeItemID InID) const;
+
+	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);
 protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides
@@ -78,10 +78,6 @@ protected:
 	void FindReferences(ESearchScope InSearchScope) const;
 	bool CanFindReferences() const;
 	bool IsFindReferencesVisible(ESearchScope InSearchScope) const;
-
-	bool CanAddVariable() const;
-	void AddNewVariable() const;
-	void AddNewVariables() const;
 
 	void SaveAsset() const;
 	bool CanSaveAsset() const;
