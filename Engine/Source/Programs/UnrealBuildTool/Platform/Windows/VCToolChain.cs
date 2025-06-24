@@ -65,6 +65,7 @@ namespace UnrealBuildTool
 			&& !(Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.CompilerVersion < new VersionNumber(14, 44, 34918))
 			&& !(Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
 			&& !(Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame)
+			&& !(Target.Architecture == UnrealArch.Arm64ec)
 			&& !(Target.WindowsPlatform.bEnableAddressSanitizer)
 			&& !(Target.bSupportEditAndContinue);
 
@@ -98,6 +99,10 @@ namespace UnrealBuildTool
 				if (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame)
 				{
 					Lines.Add($" * Target.{nameof(Target.Configuration)} '{Target.Configuration}' is Debug or DebugGame. Development, Test, or Shipping configuration is recommended when Dynamic Debugging is requested");
+				}
+				if (Target.Architecture == UnrealArch.Arm64ec)
+				{
+					Lines.Add($" * Target.{nameof(Target.Architecture)} '{Target.Architecture}' does not currently support Dynamic Debugging.");
 				}
 				if (Target.WindowsPlatform.bEnableAddressSanitizer)
 				{
