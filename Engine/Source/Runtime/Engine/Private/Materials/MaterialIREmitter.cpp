@@ -482,7 +482,7 @@ bool FEmitter::ToConstantBool(FValueRef Value)
         Errorf(Value, TEXT("Expected a constant bool value, got a non-constant value instead."));
         return false;
     }
-	if (Constant->Type != FType::MakeBool())
+	if (Constant->Type != FType::MakeBoolScalar())
     {
         Errorf(Value, TEXT("Expected a constant bool value, got a '%s' instead."), *Constant->Type.GetSpelling());
         return false;
@@ -703,7 +703,7 @@ FValueRef FEmitter::ConstantFloat4(UE::Math::TVector4<TFloat> InValue)
 
 FValueRef FEmitter::ConstantDouble(TDouble InX)
 {
-	FConstant Scalar = MakePrototype<FConstant>(FType::MakeDouble());
+	FConstant Scalar = MakePrototype<FConstant>(FType::MakeDoubleScalar());
 	Scalar.Double = InX;
 	return EmitPrototype(*this, Scalar);
 }
@@ -711,8 +711,7 @@ FValueRef FEmitter::ConstantDouble(TDouble InX)
 /*--------------------- Other non-instruction values emission ---------------------*/
 
 FValueRef FEmitter::Poison()
-{
- 	if (CVarMaterialIRDebugBreakOnPoison.GetValueOnGameThread())
+{ 	if (CVarMaterialIRDebugBreakOnPoison.GetValueOnGameThread())
  	{
  		UE_DEBUG_BREAK();
  	}
@@ -787,8 +786,8 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 			}
 
 			FType Type = Metadata.Value.Type == EMaterialParameterType::Enumeration
-				? FType::MakeInt()
-				: FType::MakeFloat();
+				? FType::MakeIntScalar()
+				: FType::MakeFloatScalar();
 
 			FUniformParameter Prototype = MakePrototype<FUniformParameter>(Type);
 			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
@@ -808,7 +807,7 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 			}
 
 			EScalarKind ScalarKind = Metadata.Value.Type == EMaterialParameterType::Vector ? EScalarKind::Float : EScalarKind::Double;
-			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakePrimitive(ScalarKind, 4));
+			FUniformParameter Prototype = MakePrototype<FUniformParameter>(FType::MakeVector(ScalarKind, 4));
 			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			return EmitPrototype(*this, Prototype);
 		}
@@ -881,7 +880,7 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 
 FValueRef FEmitter::SceneTexture(ESceneTextureId SceneTextureId)
 {
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
 	Proto.TextureKind = EScreenTexture::SceneTexture;
 	Proto.Id = SceneTextureId;
 	return EmitPrototype(*this, Proto);
@@ -889,7 +888,7 @@ FValueRef FEmitter::SceneTexture(ESceneTextureId SceneTextureId)
 
 FValueRef FEmitter::UserSceneTexture(FName UserSceneTexture)
 {
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
 	Proto.TextureKind = EScreenTexture::UserSceneTexture;
 	Proto.Id = PPI_UserSceneTexture0;				// Actual ID determined later during MIR lowering
 	Proto.UserSceneTexture = UserSceneTexture;
@@ -898,7 +897,7 @@ FValueRef FEmitter::UserSceneTexture(FName UserSceneTexture)
 
 FValueRef FEmitter::DBufferTexture(EDBufferTextureId DBufferId)
 {
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
 	Proto.TextureKind = EScreenTexture::DBufferTexture;
 	Proto.DBufferId = DBufferId;
 	return EmitPrototype(*this, Proto);
@@ -907,7 +906,7 @@ FValueRef FEmitter::DBufferTexture(EDBufferTextureId DBufferId)
 FValueRef FEmitter::ScreenTexture(EScreenTexture TextureKind)
 {
 	check(TextureKind != EScreenTexture::SceneTexture && TextureKind != EScreenTexture::UserSceneTexture && TextureKind != EScreenTexture::DBufferTexture);
-	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeInt(1));
+	FScreenTexture Proto = MakePrototype<FScreenTexture>(MIR::FType::MakeIntScalar());
 	Proto.TextureKind = TextureKind;
 	Proto.Id = PPI_SceneColor;					// Ignored
 	return EmitPrototype(*this, Proto);
@@ -1748,17 +1747,17 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	// Given input float3, generates LWC3 type with the given tile value and zero offset.  Caller must pass in float3.
 	if (Op == UO_LWCTile)
 	{
-		if (!A->Type.GetPrimitive().IsFloat() || !A->Type.GetPrimitive().IsVector() || A->Type.GetPrimitive().NumComponents() != 3)
+		if (!A->Type.GetPrimitive().IsFloat() || !A->Type.GetPrimitive().IsRowVector() || A->Type.GetPrimitive().NumComponents() != 3)
 		{
 			Emitter.Errorf(A, TEXT("Argument of LWCTile operator expected to be a 3D float vector."));
 			return FType::MakePoison();
 		}
-		return FType::MakeDouble(3);
+		return FType::MakeDoubleVector(3);
 	}
 
 	// For Clamp, we do a special case and demote the first LWC argument if the second and third arguments (min / max) are non-LWC.
 	// We want to do this before fetching FirstArgumentPrimitiveType.
-	if (Op == TO_Clamp && A->Type.GetPrimitive().IsLWC() && !B->Type.IsLWC() && !C->Type.IsLWC())
+	if (Op == TO_Clamp && A->Type.GetPrimitive().IsDouble() && !B->Type.IsDouble() && !C->Type.IsDouble())
 	{
 		A = Emitter.CastToFloatKind(A);
 	}
@@ -1768,7 +1767,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 
 	// Handle automatic cast to float for operators that don't support LWC inputs
 	FType FirstArgumentType = A->Type;
-	if (FirstArgumentType.GetPrimitive().IsLWC() && !(Signature->ParameterTypes[0] & OPTF_LWCInput))
+	if (FirstArgumentType.GetPrimitive().IsDouble() && !(Signature->ParameterTypes[0] & OPTF_LWCInput))
 	{
 		FirstArgumentType = A->Type.GetPrimitive().ToScalarKind(EScalarKind::Float);
 	}
@@ -1803,7 +1802,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			Arguments[i] = Emitter.Cast(Arguments[i], FirstArgumentType);
 			bValid &= Arguments[i].IsValid();
 		}
-		else if (ArgType.GetPrimitive().IsLWC() && !(Filter & OPTF_LWCInput))
+		else if (ArgType.GetPrimitive().IsDouble() && !(Filter & OPTF_LWCInput))
 		{
 			// Handle automatic cast to float for operators that don't support LWC inputs
 			ArgType = ArgType.GetPrimitive().ToScalarKind(EScalarKind::Float);
@@ -1841,7 +1840,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 
 		if (Filter & OPTF_CheckIsVector3)
 		{
-			if (!ArgType.GetPrimitive().IsVector() || ArgType.GetPrimitive().NumComponents() != 3)
+			if (!ArgType.GetPrimitive().IsRowVector() || ArgType.GetPrimitive().NumComponents() != 3)
 			{
 				Emitter.Errorf(Arguments[i], TEXT("Expected a 3D vector."));
 				bValid = false;
@@ -1938,7 +1937,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 				check(ArgumentsCommonType && ArgumentsCommonType.AsPrimitive());
 
 				// Lerp doesn't accept LWC for its third input, so we need to check if LWC is allowed per input when casting to the common type.
-				if (ArgumentsCommonType.GetPrimitive().IsLWC() && !(Filter & OPTF_LWCInput))
+				if (ArgumentsCommonType.GetPrimitive().IsDouble() && !(Filter & OPTF_LWCInput))
 				{
 					Arguments[i] = Emitter.Cast(Arguments[i], ArgumentsCommonType.GetPrimitive().ToScalarKind(EScalarKind::Float));
 				}
@@ -1950,7 +1949,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 				bValid &= !Arguments[i]->IsPoison();
 			}
 			// Fmod doesn't accept LWC for its second input, so we need to potentially cast that to non-LWC.
-			else if (Arguments[i]->Type.GetPrimitive().IsLWC() && !(Filter & OPTF_LWCInput))
+			else if (Arguments[i]->Type.GetPrimitive().IsDouble() && !(Filter & OPTF_LWCInput))
 			{
 				Arguments[i] = Emitter.CastToFloatKind(Arguments[i]);
 			}
@@ -1980,7 +1979,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 
 		case ORT_FirstArgumentType:
 			// Some operators accept LWC as input, but always output non-LWC (examples: modulo, sign, sine, cosine, saturate, frac). Anything that may output LWC should use ORT_FirstArgumentTypeLWC.
-			return FirstArgumentPrimitiveType.IsLWC() ? FirstArgumentPrimitiveType.ToScalarKind(EScalarKind::Float) : FirstArgumentType;
+			return FirstArgumentPrimitiveType.IsDouble() ? FirstArgumentPrimitiveType.ToScalarKind(EScalarKind::Float) : FirstArgumentType;
 
 		case ORT_FirstArgumentTypeLWC:
 			return FirstArgumentType;
@@ -2174,7 +2173,7 @@ static FValue* TryFoldOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValu
 				float Result = FMath::Sqrt(ConstantDotFloat(AComponents, AComponents, ANumComponents));
 				return Emitter.ConstantFloat(Result);
 			}
-			else if (ResultType.GetPrimitive().IsLWC())
+			else if (ResultType.GetPrimitive().IsDouble())
 			{
 				double Result = FMath::Sqrt(ConstantDotDouble(AComponents, AComponents, ANumComponents));
 				return Emitter.ConstantDouble(Result);
@@ -2196,7 +2195,7 @@ static FValue* TryFoldOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValu
 					float Result = ConstantDotFloat(AComponents, BComponents, ANumComponents);
 					return Emitter.ConstantFloat(Result);
 				}
-				else if (ResultType.GetPrimitive().IsLWC())
+				else if (ResultType.GetPrimitive().IsDouble())
 				{
 					double Result = ConstantDotDouble(AComponents, BComponents, ANumComponents);
 					return Emitter.ConstantDouble(Result);
@@ -2216,7 +2215,7 @@ static FValue* TryFoldOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValu
 					FVector3f Result = AVector.Cross(BVector);
 					return Emitter.ConstantFloat3(Result);
 				}
-				else if (ResultType.GetPrimitive().IsLWC())
+				else if (ResultType.GetPrimitive().IsDouble())
 				{
 					UE_MIR_TODO();
 				}
@@ -2308,7 +2307,7 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	}
 
 	// Condition must be of type bool
-	Condition = Cast(Condition, FType::MakeBool());
+	Condition = Cast(Condition, FType::MakeBoolScalar());
 	if (!Condition)
 	{
 		return Poison();
@@ -2415,11 +2414,12 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	
 	// For brevity
 	FPrimitive PrimitiveType = Value->Type.GetPrimitive();
+	int NumComponents = PrimitiveType.NumComponents();
 
 	// Make sure each component in the mask fits the number of components in Value.
 	for (EVectorComponent Component : Mask)
 	{
-		if ((int32)Component >= PrimitiveType.NumRows)
+		if ((int32)Component >= NumComponents)
 		{
 			Errorf(Value, TEXT("Value of type '%s' has no component '%s'."), *Value->Type.GetSpelling(), VectorComponentToString(Component));
 			return Value.ToPoison();
@@ -2428,7 +2428,7 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 
 	// If the requested number of components is the same as Value and the order in which the components
 	// are specified in the mask is sequential (e.g. x, y, z) then this is a no op, simply return Value as is.
-	if (Mask.NumComponents == PrimitiveType.NumComponents())
+	if (Mask.NumComponents == NumComponents)
 	{
 		bool InOrder = true;
 		for (int32 i = 0; i < Mask.NumComponents; ++i)
@@ -2439,7 +2439,6 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 				break;
 			}
 		}
-
 		if (InOrder)
 		{
 			return Value;
@@ -2454,12 +2453,10 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 
 	// Make the result vector type.
 	FType ResultType = FType::MakeVector(PrimitiveType.ScalarKind, Mask.NumComponents);
-	FComposite* Result = MakeCompositePrototype(*this, ResultType, ResultType.GetPrimitive().NumComponents());
-	TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
-
+	FComposite* Result = MakeCompositePrototype(*this, ResultType, Mask.NumComponents);
 	for (int32 i = 0; i < Mask.NumComponents; ++i)
 	{
-		ResultComponents[i] = Subscript(Value, (int32)Mask.Components[i]);
+		Result->GetMutableComponents()[i] = Subscript(Value, (int32)Mask.Components[i]);
 	}
 
 	return Value.To(EmitPrototype(*this, *Result));
@@ -2524,12 +2521,12 @@ static FValue* CastConstant(FEmitter& Emitter, FConstant* Constant, EScalarKind 
 	UE_MIR_UNREACHABLE();
 }
 
-static FValue* CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType TargetType)
+static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType TargetType)
 {
 	if (!Value->Type.AsPrimitive())
 	{
 		Emitter.Errorf(Value, TEXT("Cannot construct a '%s' from non primitive type '%s'."), *Value->Type.GetSpelling(), *TargetType.GetSpelling());
-		return FPoison::Get();
+		return Value.ToPoison();
 	}
 
 	FPrimitive ValuePrimitiveType = Value->Type.GetPrimitive();
@@ -2588,7 +2585,7 @@ static FValue* CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType TargetT
 	// Construct a vector from another vector. If constructed vector is larger, initialize
 	// remaining components to zero. If it's smaller, truncate initializer vector and only use
 	// the necessary components.
-	if (TargetPrimitiveType.IsVector() && ValuePrimitiveType.IsVector())
+	if (TargetPrimitiveType.IsRowVector() && ValuePrimitiveType.IsRowVector())
 	{
 		// #todo-massimo.tristano Use swizzle when scalartypes are the same, and target num components is less than initializer's.
 
@@ -2622,7 +2619,7 @@ static FValue* CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType TargetT
 	}
 	
 	// The two primitive types are identical matrices that differ only by their scalar type.
-	if (TargetPrimitiveType.NumRows    == ValuePrimitiveType.NumRows &&
+	if (TargetPrimitiveType.NumRows == ValuePrimitiveType.NumRows &&
 		TargetPrimitiveType.NumColumns == ValuePrimitiveType.NumColumns)
 	{
 		check(TargetPrimitiveType.IsMatrix());
@@ -2644,7 +2641,7 @@ static FValue* CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType TargetT
 	}
 
 	// Initializer value cannot be used to construct this primitive type.
-	return Emitter.Poison();
+	return Value.ToPoison();
 }
 
 FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
@@ -2661,12 +2658,13 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 		return Value;
 	}
 	
-	FValue* Result;
+	FValueRef Result = FPoison::Get();
 	if (TargetType.AsPrimitive())
 	{
 		Result = CastToPrimitive(*this, Value, TargetType);
 	}
-	else
+
+	if (Result->IsPoison())
 	{
 		// No other legal conversions applicable. Report error if we haven't converted the value.
 		Errorf(Value, TEXT("Cannot construct a '%s' from a '%s'."), *TargetType.GetSpelling(), *Value->Type.GetSpelling());
@@ -2681,6 +2679,14 @@ FValueRef FEmitter::CastToScalar(FValueRef Value)
 	Value = CheckIsPrimitive(Value);
 	return Value.IsValid()
 		? Cast(Value, FType::MakeScalar(Value->Type.GetPrimitive().ScalarKind))
+		: Value;
+}
+
+FValueRef FEmitter::CastToVector(FValueRef Value, int32 NumColumns)
+{
+	Value = CheckIsPrimitive(Value);
+	return Value.IsValid()
+		? Cast(Value, FType::MakeVector(Value->Type.GetPrimitive().ScalarKind, NumColumns))
 		: Value;
 }
 
@@ -2707,19 +2713,19 @@ FValueRef FEmitter::CastToFloatKind(FValueRef Value)
 	return CastToScalarKind(Value, EScalarKind::Float);
 }
 
-FValueRef FEmitter::CastToBool(FValueRef Value, int NumRows)
+FValueRef FEmitter::CastToBool(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Bool, NumRows));
+	return Cast(Value, FType::MakeVector(EScalarKind::Bool, NumColumns));
 }
 
-FValueRef FEmitter::CastToInt(FValueRef Value, int NumRows)
+FValueRef FEmitter::CastToInt(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Int, NumRows));
+	return Cast(Value, FType::MakeVector(EScalarKind::Int, NumColumns));
 }
 
-FValueRef FEmitter::CastToFloat(FValueRef Value, int NumRows)
+FValueRef FEmitter::CastToFloat(FValueRef Value, int NumColumns)
 {
-	return Cast(Value, FType::MakeVector(EScalarKind::Float, NumRows));
+	return Cast(Value, FType::MakeVector(EScalarKind::Float, NumColumns));
 }
 
 FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage)
@@ -2755,7 +2761,7 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 		return Poison();
 	}
 
-	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloat(4));
+	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureObject = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.Mode = GatherMode;
@@ -2777,7 +2783,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		return Poison();
 	}
 
-	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloat(4));
+	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypeHw.TextureObject = Texture;
 	PrototypeHw.TexCoord = TexCoord;
 	PrototypeHw.Mode = ETextureReadMode::MipAuto;
@@ -2819,7 +2825,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 		return Poison();
 	}
 
-	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloat(4));
+	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureObject = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.MipValue = MipLevel;
@@ -2852,7 +2858,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 		MipBias = Operator(BO_Add, MipBias, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
 	}
 
-	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloat(4));
+	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypeHw.TextureObject = Texture;
 	PrototypeHw.TexCoord = TexCoord;
 	PrototypeHw.MipValue = MipBias;
@@ -2886,7 +2892,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		return Poison();
 	}
 
-	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloat(4));
+	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureObject = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.TexCoordDdx = TexCoordDdx;
@@ -3377,23 +3383,23 @@ FType FEmitter::TryGetCommonType(FType A, FType B)
 		return FType::MakePoison();
 	}
 	
-	// If both A and B are matrices, their dimensions must match (equality check above didn't trigger).
-	if (PrimitiveA->IsMatrix() || PrimitiveB->IsMatrix())
+	// Can't cast a vector to a matrix.
+	if ((PrimitiveA->IsRowVector() && PrimitiveB->IsMatrix()) || (PrimitiveA->IsMatrix() && PrimitiveB->IsRowVector()))
 	{
 		return FType::MakePoison();
 	}
-
-	// Neither A nor B are matrices, but single scalar or vector. Return the largest.
-	check(PrimitiveA->NumColumns == 1 && PrimitiveB->NumColumns == 1);
+	
+	// Return the primitive type with the maximum number of rows and columns between the two types.
 	EScalarKind ScalarKind = FMath::Max(PrimitiveA->ScalarKind, PrimitiveB->ScalarKind);
 	int32 NumRows = FMath::Max(PrimitiveA->NumRows, PrimitiveB->NumRows);
-	return FType::MakePrimitive(ScalarKind, NumRows, 1);
+	int32 NumColumns = FMath::Max(PrimitiveA->NumColumns, PrimitiveB->NumColumns);
+	return FType::MakePrimitive(ScalarKind, NumRows, NumColumns);
 }
 
 void FEmitter::Initialize()
 {
 	// Create and reference the true/false constants.
-	FConstant Temp = MakePrototype<FConstant>(FType::MakeBool());
+	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
 
 	Temp.Boolean = true;
 	TrueConstant = EmitPrototype(*this, Temp);

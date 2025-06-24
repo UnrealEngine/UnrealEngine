@@ -368,7 +368,7 @@ struct FDebugDumpIRState
 			{
 				Out.Appendf(TEXT("%.5ff"), Constant->Float);
 			}
-			else if (Constant->Type.IsLWC())
+			else if (Constant->Type.IsDouble())
 			{
 				Out.Appendf(TEXT("%.8f"), Constant->Double);
 			}

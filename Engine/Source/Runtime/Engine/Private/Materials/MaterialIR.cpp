@@ -448,14 +448,14 @@ FType GetExternalInputType(EExternalInput Id)
 {
 	if (IsExternalInputTexCoordOrPartialDerivative(Id))
 	{
-		return FType::MakeFloat(2);
+		return FType::MakeFloatVector(2);
 	}
 	
 	switch (Id)
 	{
 		case EExternalInput::ViewMaterialTextureMipBias:
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply:
-			 return FType::MakeFloat();
+			 return FType::MakeFloatScalar();
 
 		case EExternalInput::ActorPosition_Absolute:
 		case EExternalInput::ObjectPosition_Absolute:
@@ -465,7 +465,7 @@ FType GetExternalInputType(EExternalInput Id)
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
 		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
 		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
-			return FType::MakeDouble(3);
+			return FType::MakeDoubleVector(3);
 
 		case EExternalInput::ActorPosition_CameraRelative:
 		case EExternalInput::ObjectPosition_CameraRelative:
@@ -475,7 +475,7 @@ FType GetExternalInputType(EExternalInput Id)
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddx:
 		case EExternalInput::WorldPosition_CameraRelative_Ddy:
 		case EExternalInput::WorldPosition_CameraRelativeNoOffsets_Ddy:
-			return FType::MakeFloat(3);
+			return FType::MakeFloatVector(3);
 
 		default: UE_MIR_UNREACHABLE();
 	}

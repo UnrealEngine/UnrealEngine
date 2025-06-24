@@ -396,7 +396,7 @@ void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Em)
 void UMaterialExpressionDoubleVectorParameter::Build(MIR::FEmitter& Em)
 {
 	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
-	Em.Output(0, Em.Cast(Value, MIR::FType::MakeDouble(3)));
+	Em.Output(0, Em.Cast(Value, MIR::FType::MakeDoubleVector(3)));
 	Em.Output(1, Em.Subscript(Value, 0));
 	Em.Output(2, Em.Subscript(Value, 1));
 	Em.Output(3, Em.Subscript(Value, 2));
@@ -499,7 +499,7 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 	MIR::FPrimitive AType = AVal->Type.GetPrimitive();
 	MIR::FPrimitive BType = BVal ? BVal->Type.GetPrimitive() : MIR::FPrimitive{};
 
-	int Dimensions = AType.NumRows + (BVal ? BType.NumRows : 0);
+	int Dimensions = AType.NumColumns + (BVal ? BType.NumColumns : 0);
 	if (Dimensions > 4)
 	{
 		Em.Errorf(TEXT("The resulting vector would have %d component (it can have at most 4)."), Dimensions);
@@ -509,20 +509,20 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 	check(Dimensions >= 2 && Dimensions <= 4);
 
 	// Construct the output vector type.
-	MIR::EScalarKind ResultKind = (AType.IsLWC() || (BVal && BType.IsLWC())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
+	MIR::EScalarKind ResultKind = (AType.IsDouble() || (BVal && BType.IsDouble())) ? MIR::EScalarKind::Double : MIR::EScalarKind::Float;
 	MIR::FType ResultType = MIR::FType::MakeVector(ResultKind, Dimensions);
 
 	// Set up each output vector component.  These need CastToScalarKind in case we are appending LWC and non-LWC.
 	FValueRef Components[4] = { nullptr, nullptr, nullptr, nullptr };
 	int ComponentIndex = 0;
-	for (int i = 0; i < AType.NumRows; ++i, ++ComponentIndex)
+	for (int i = 0; i < AType.NumColumns; ++i, ++ComponentIndex)
 	{
 		Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(AVal, i), ResultKind);
 	}
 
 	if (BVal)
 	{
-		for (int i = 0; i < BType.NumRows; ++i, ++ComponentIndex)
+		for (int i = 0; i < BType.NumColumns; ++i, ++ComponentIndex)
 		{
 			Components[ComponentIndex] = Em.CastToScalarKind(Em.Subscript(BVal, i), ResultKind);
 		}
@@ -972,7 +972,7 @@ static FValueRef SceneTextureExpressionTexCoords(MIR::FEmitter& Em, FValueRef Sc
 	if (DefaultOffset)
 	{
 		TexCoords = Em.InputDefaultFloat2(&Coordinates, { (float)DefaultOffset->X, (float)DefaultOffset->Y });
-		TexCoords = Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("CalcScreenUVFromOffsetFraction(GetScreenPosition(Parameters), $0)"), { TexCoords });
+		TexCoords = Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TEXTVIEW("CalcScreenUVFromOffsetFraction(GetScreenPosition(Parameters), $0)"), { TexCoords });
 	}
 	else
 	{
@@ -980,8 +980,8 @@ static FValueRef SceneTextureExpressionTexCoords(MIR::FEmitter& Em, FValueRef Sc
 		if (TexCoords)
 		{
 			// Convert raw TexCoords expression to Float2, then convert from viewport to scene texture space
-			TexCoords = Em.Cast(TexCoords, MIR::FType::MakeFloat(2));
-			TexCoords = Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("ClampSceneTextureUV(ViewportUVToSceneTextureUV($0, $1), $1)"), { TexCoords, SceneTextureInput });
+			TexCoords = Em.Cast(TexCoords, MIR::FType::MakeFloatVector(2));
+			TexCoords = Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TEXTVIEW("ClampSceneTextureUV(ViewportUVToSceneTextureUV($0, $1), $1)"), { TexCoords, SceneTextureInput });
 		}
 		else
 		{
@@ -989,7 +989,7 @@ static FValueRef SceneTextureExpressionTexCoords(MIR::FEmitter& Em, FValueRef Sc
 				TEXTVIEW("ClampSceneTextureUV(GetDefaultSceneTextureUV(Parameters, $0), $0)") :
 				TEXTVIEW("GetDefaultSceneTextureUV(Parameters, $0)");
 
-			TexCoords = Em.InlineHLSL(MIR::FType::MakeFloat(2), TexCoordsCode, { SceneTextureInput });
+			TexCoords = Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TexCoordsCode, { SceneTextureInput });
 		}
 	}
 	return TexCoords;
@@ -1003,9 +1003,9 @@ static void SceneTextureExpressionBuild(MIR::FEmitter& Em, FValueRef SceneTextur
 		TEXTVIEW("SceneTextureLookup(Parameters, $0, $1, true)") :
 		TEXTVIEW("SceneTextureLookup(Parameters, $0, $1, false)");
 
-	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(4), SceneTextureLookupCode, { TexCoords, SceneTextureInput }));
-	Em.Output(1, Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("GetSceneTextureViewSize($0).xy"), { SceneTextureInput }));
-	Em.Output(2, Em.InlineHLSL(MIR::FType::MakeFloat(2), TEXTVIEW("GetSceneTextureViewSize($0).zw"), { SceneTextureInput }));
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), SceneTextureLookupCode, { TexCoords, SceneTextureInput }));
+	Em.Output(1, Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TEXTVIEW("GetSceneTextureViewSize($0).xy"), { SceneTextureInput }));
+	Em.Output(2, Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TEXTVIEW("GetSceneTextureViewSize($0).zw"), { SceneTextureInput }));
 }
 
 void UMaterialExpressionSceneTexture::Build(MIR::FEmitter& Em)
@@ -1025,7 +1025,7 @@ void UMaterialExpressionSceneColor::Build(MIR::FEmitter& Em)
 
 	// We need a dependency on ScreenTexture as a second argument, so the value analyzer can see it, even though it's technically not used in the code.
 	FValueRef ScreenTexture = Em.ScreenTexture(MIR::EScreenTexture::SceneColor);
-	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(4), TEXTVIEW("DecodeSceneColorAndAlpharForMaterialNode($0)"), { TexCoords, ScreenTexture }));;
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("DecodeSceneColorAndAlpharForMaterialNode($0)"), { TexCoords, ScreenTexture }));;
 }
 
 void UMaterialExpressionSceneDepth::Build(MIR::FEmitter& Em)
@@ -1034,7 +1034,7 @@ void UMaterialExpressionSceneDepth::Build(MIR::FEmitter& Em)
 
 	// We need a dependency on ScreenTexture as a second argument, so the value analyzer can see it, even though it's technically not used in the code.
 	FValueRef ScreenTexture = Em.ScreenTexture(MIR::EScreenTexture::SceneDepth);
-	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(1), TEXTVIEW("CalcSceneDepth($0)"), { TexCoords, ScreenTexture }));;
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("CalcSceneDepth($0)"), { TexCoords, ScreenTexture }));;
 }
 
 void UMaterialExpressionSceneDepthWithoutWater::Build(MIR::FEmitter& Em)
@@ -1043,7 +1043,7 @@ void UMaterialExpressionSceneDepthWithoutWater::Build(MIR::FEmitter& Em)
 
 	// We need a dependency on ScreenTexture as a third argument, so the value analyzer can see it, even though it's technically not used in the code.
 	FValueRef ScreenTexture = Em.ScreenTexture(MIR::EScreenTexture::SceneDepthWithoutWater);
-	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(1), TEXTVIEW("MaterialExpressionSceneDepthWithoutWater($0, $1)"), { TexCoords, Em.ConstantFloat(FallbackDepth), ScreenTexture }));;
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MaterialExpressionSceneDepthWithoutWater($0, $1)"), { TexCoords, Em.ConstantFloat(FallbackDepth), ScreenTexture }));;
 }
 
 void UMaterialExpressionDBufferTexture::Build(MIR::FEmitter& Em)
@@ -1051,7 +1051,7 @@ void UMaterialExpressionDBufferTexture::Build(MIR::FEmitter& Em)
 	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), Coordinates);
 
 	FValueRef ScreenTexture = Em.DBufferTexture(DBufferTextureId);
-	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloat(4), TEXTVIEW("MaterialExpressionDBufferTextureLookup(Parameters, $0, $1)"), { TexCoords, ScreenTexture }));;
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("MaterialExpressionDBufferTextureLookup(Parameters, $0, $1)"), { TexCoords, ScreenTexture }));;
 }
 
 void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Em)
@@ -1568,7 +1568,7 @@ static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProper
 
 	// CastToNonLWCIfDisabled
 	TOptional<MIR::FPrimitive> PrimitiveType = HLSLCodeType.AsPrimitive();
-	if (PrimitiveType && PrimitiveType->IsLWC() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
+	if (PrimitiveType && PrimitiveType->IsDouble() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
 		Result = Em.CastToFloatKind(Result);
 	}
@@ -1610,7 +1610,7 @@ void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Em)
 {
-	FValueRef Output = Em.InlineHLSL(MIR::FType::MakeFloat(3), TEXTVIEW("Parameters.WorldNormal"), {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
+	FValueRef Output = Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("Parameters.WorldNormal"), {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
 	Em.Output(0, Output);
 }
 
@@ -2096,7 +2096,7 @@ void UMaterialExpressionBlend::Build(MIR::FEmitter& Em)
 
 static FValueRef EmitParameterCollectionVectorInlineHLSL(MIR::FEmitter& Em, MIR::FValueRef CollectionValue, int32 ParameterIndex)
 {
-	return Em.InlineHLSL(MIR::FType::MakeFloat(4), TEXTVIEW("MaterialCollection$0.Vectors[$1]"), { CollectionValue, Em.ConstantInt(ParameterIndex) });
+	return Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("MaterialCollection$0.Vectors[$1]"), { CollectionValue, Em.ConstantInt(ParameterIndex) });
 }
 
 static bool GetExpressionCollectionParameter(MIR::FEmitter& Em, UMaterialParameterCollection* Collection, FName ParameterName, const FGuid& ParameterId, int32& OutParamIndex, int32& OutComponentIndex)
@@ -2149,16 +2149,13 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 		return;
 	}
 
-	FValueRef Value = Em.TryInput(&Input);
-	if (!Value)
-	{
-		Em.Error(TEXT("CollectionTransform missing input"));
-		return;
-	}
+	FValueRef Value = Em.CheckIsPrimitive(Em.Input(&Input));
+	
+	UE_MIR_CHECKPOINT(Em);
 
-	if (!Value->Type.IsAnyFloat() || Value->Type.GetPrimitive().NumRows < 3 || Value->Type.GetPrimitive().NumColumns != 1)
+	if (!Value->Type.IsAnyFloat() || Value->Type.GetPrimitive().NumRows != 1 || Value->Type.GetPrimitive().NumColumns < 3)
 	{
-		Em.Error(TEXT("CollectionTransform requires float vector input"));
+		Em.Error(TEXT("CollectionTransform requires float3 vector input"));
 		return;
 	}
 
@@ -2184,7 +2181,6 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 	else
 	{
 		check(TransformType == EParameterCollectionTransformType::LocalToWorld || TransformType == EParameterCollectionTransformType::WorldToLocal);
-
 		if (ParameterIndex + 5 > Collection->GetTotalVectorStorage())
 		{
 			Em.Errorf(TEXT("CollectionTransform parameter %s requires 5 vectors for LWC Matrix"), *ParameterName.ToString());
@@ -2207,7 +2203,7 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 	if (TransformType == EParameterCollectionTransformType::Vector)
 	{
 		// Treat input as a direction vector (w = 0)
-		Value = Em.Cast(Value, MIR::FType::MakeFloat(3));
+		Value = Em.Cast(Value, MIR::FType::MakeFloatVector(3));
 
 		Result =        Em.Multiply(Em.Subscript(Value, 0), Em.Swizzle(CollectionParameters[0], MIR::FSwizzleMask::XYZ()));
 		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 1), Em.Swizzle(CollectionParameters[1], MIR::FSwizzleMask::XYZ())), Result);
@@ -2235,7 +2231,7 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 		Value = Em.CastToFloatKind(Value);
 
 		// If a 3-element vector is provided as input, we want to generate a 3-element vector as output.  Swizzle the collection parameters to achieve this.
-		if (Value->Type.GetPrimitive().NumRows == 3)
+		if (Value->Type.GetPrimitive().NumColumns == 3)
 		{
 			for (int32 i = 0; i < 4; i++)
 			{
@@ -2247,7 +2243,7 @@ void UMaterialExpressionCollectionTransform::Build(MIR::FEmitter& Em)
 		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 1), CollectionParameters[1]), Result);
 		Result = Em.Add(Em.Multiply(Em.Subscript(Value, 2), CollectionParameters[2]), Result);
 
-		if (Value->Type.GetPrimitive().NumRows == 3)
+		if (Value->Type.GetPrimitive().NumColumns == 3)
 		{
 			// Treat input as a translation vector (w = 1)
 			Result = Em.Add(CollectionParameters[3], Result);

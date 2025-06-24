@@ -60,25 +60,25 @@ FType FType::FromShaderType(const UE::Shader::FType& InShaderType)
 		case UE::Shader::EValueType::Float2:
 		case UE::Shader::EValueType::Float3:
 		case UE::Shader::EValueType::Float4:
-			return FType::MakeVector(EScalarKind::Float, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Float1 + 1);
+			return FType::MakeFloatVector((int)InShaderType.ValueType - (int)UE::Shader::EValueType::Float1 + 1);
 
 		case UE::Shader::EValueType::Int1:
 		case UE::Shader::EValueType::Int2:
 		case UE::Shader::EValueType::Int3:
 		case UE::Shader::EValueType::Int4:
-			return FType::MakeVector(EScalarKind::Int, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Int1 + 1);
+			return FType::MakeIntVector((int)InShaderType.ValueType - (int)UE::Shader::EValueType::Int1 + 1);
 
 		case UE::Shader::EValueType::Bool1:
 		case UE::Shader::EValueType::Bool2:
 		case UE::Shader::EValueType::Bool3:
 		case UE::Shader::EValueType::Bool4:
-			return FType::MakeVector(EScalarKind::Bool, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Bool1 + 1);
+			return FType::MakeBoolVector((int)InShaderType.ValueType - (int)UE::Shader::EValueType::Bool1 + 1);
 
 		case UE::Shader::EValueType::Double1:
 		case UE::Shader::EValueType::Double2:
 		case UE::Shader::EValueType::Double3:
 		case UE::Shader::EValueType::Double4:
-			return FType::MakeVector(EScalarKind::Double, (int)InShaderType.ValueType - (int)UE::Shader::EValueType::Double1 + 1);
+			return FType::MakeDoubleVector((int)InShaderType.ValueType - (int)UE::Shader::EValueType::Double1 + 1);
 
 		default:
 			UE_MIR_UNREACHABLE();
@@ -89,50 +89,24 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 {
 	switch (Type)
 	{
-		case MCT_VoidStatement:
-			return FType::MakeVoid();
-
-		case MCT_Float1:
-			return FType::MakeVector(EScalarKind::Float, 1);
-		case MCT_Float2:
-			return FType::MakeVector(EScalarKind::Float, 2);
-		case MCT_Float3:
-			return FType::MakeVector(EScalarKind::Float, 3);
-		case MCT_Float4:
-			return FType::MakeVector(EScalarKind::Float, 4);
-
-		case MCT_Float:
-			return FType::MakeVector(EScalarKind::Float, 4);
-
-		case MCT_Texture2D:
-			return FType::MakeTexture2D();
-
-		case MCT_StaticBool:
-			return FType::MakeVector(EScalarKind::Bool, 1);
-
-		case MCT_UInt1:
-			return FType::MakeVector(EScalarKind::Int, 1);
-		case MCT_UInt2:
-			return FType::MakeVector(EScalarKind::Int, 2);
-		case MCT_UInt3:
-			return FType::MakeVector(EScalarKind::Int, 3);
-		case MCT_UInt4:
-			return FType::MakeVector(EScalarKind::Int, 4);
-
-		case MCT_Bool:
-			return FType::MakeVector(EScalarKind::Bool, 1);
-
-		case MCT_LWCScalar:
-			return FType::MakeVector(EScalarKind::Double, 1);
-		case MCT_LWCVector2:
-			return FType::MakeVector(EScalarKind::Double, 2);
-		case MCT_LWCVector3:
-			return FType::MakeVector(EScalarKind::Double, 3);
-		case MCT_LWCVector4:
-			return FType::MakeVector(EScalarKind::Double, 4);
-
-		default:
-			UE_MIR_UNREACHABLE();
+		case MCT_VoidStatement: return FType::MakeVoid();
+		case MCT_Float1: return FType::MakeFloatScalar();
+		case MCT_Float2: return FType::MakeFloatVector(2);
+		case MCT_Float3: return FType::MakeFloatVector(3);
+		case MCT_Float4: return FType::MakeFloatVector(4);
+		case MCT_Float: return FType::MakeFloatVector(4);
+		case MCT_Texture2D: return FType::MakeTexture2D();
+		case MCT_StaticBool: return FType::MakeBoolScalar();
+		case MCT_UInt1: return FType::MakeIntScalar();
+		case MCT_UInt2: return FType::MakeIntVector(2);
+		case MCT_UInt3: return FType::MakeIntVector(3);
+		case MCT_UInt4: return FType::MakeIntVector(4);
+		case MCT_Bool: return FType::MakeBoolScalar();
+		case MCT_LWCScalar: return FType::MakeDoubleScalar();
+		case MCT_LWCVector2: return FType::MakeDoubleVector(2);
+		case MCT_LWCVector3: return FType::MakeDoubleVector(3);
+		case MCT_LWCVector4: return FType::MakeDoubleVector(4);
+		default: UE_MIR_UNREACHABLE();
 	}
 }
 
@@ -140,16 +114,16 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 {
 	switch (Type)
 	{
-		case EMaterialParameterType::Scalar: return FType::MakeFloat();
-		case EMaterialParameterType::Vector: return FType::MakeFloat(4);
-		case EMaterialParameterType::DoubleVector: UE_MIR_TODO();
+		case EMaterialParameterType::Scalar: return FType::MakeFloatScalar();
+		case EMaterialParameterType::Vector: return FType::MakeFloatVector(4);
+		case EMaterialParameterType::DoubleVector: return FType::MakeDoubleVector(4);
 		case EMaterialParameterType::Texture: return FType::MakeTexture2D();
 		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
 		case EMaterialParameterType::RuntimeVirtualTexture: UE_MIR_TODO();
 		case EMaterialParameterType::SparseVolumeTexture: UE_MIR_TODO();
-		case EMaterialParameterType::StaticSwitch: return FType::MakeBool();
+		case EMaterialParameterType::StaticSwitch: return FType::MakeBoolScalar();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -166,50 +140,19 @@ FType FType::MakeVoid()
 	return Type;
 }
 
-FType FType::MakeBool(int NumRows, int NumColumns)
-{
-	return MakePrimitive(EScalarKind::Bool, NumRows, NumColumns);
-}
-
-FType FType::MakeInt(int NumRows, int NumColumns)
-{
-	return MakePrimitive(EScalarKind::Int, NumRows, NumColumns);
-}
-
-FType FType::MakeFloat(int NumRows, int NumColumns)
-{
-	return MakePrimitive(EScalarKind::Float, NumRows, NumColumns);
-}
-
-FType FType::MakeDouble(int NumRows, int NumColumns)
-{
-	return MakePrimitive(EScalarKind::Double, NumRows, NumColumns);
-}
-
-FType FType::MakeScalar(EScalarKind InScalarKind)
-{
-	return MakePrimitive(InScalarKind, 1, 1);
-}
-
-FType FType::MakeVector(EScalarKind InScalarKind, int NumRows)
-{
-	return MakePrimitive(InScalarKind, NumRows, 1);
-}
-
-FType FType::MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsLWCInverseMatrix)
+FType FType::MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsDoubleInverseMatrix)
 {
 	check(NumRows >= 1 && NumRows <= 4);
 	check(NumColumns >= 1 && NumColumns <= 4);
-
-	// LWC inverse matrix flag only supported for EScalarKind::LWC and 4x4 dimensions.
-	check(!bIsLWCInverseMatrix || (InScalarKind == EScalarKind::Double && NumRows == 4 && NumColumns == 4));
+	check(!bIsDoubleInverseMatrix || (InScalarKind == EScalarKind::Double && NumRows == 4 && NumColumns == 4));
 	
 	FType Type{};
 	Type.Kind = ETypeKind::Primitive;
 	Type.Primitive.ScalarKind = InScalarKind;
 	Type.Primitive.NumRows = NumRows;
 	Type.Primitive.NumColumns = NumColumns;
-	Type.Primitive.bIsLWCInverseMatrix = bIsLWCInverseMatrix;
+	Type.Primitive.bIsLWCInverseMatrix = bIsDoubleInverseMatrix;
+
 	return Type;
 }
 
@@ -263,9 +206,9 @@ FString FType::GetSpelling() const
 				{
 					Spelling.Append(TEXT("FWSScalar"));
 				}
-				else if (Primitive.IsVector())
+				else if (Primitive.IsRowVector())
 				{
-					Spelling.Appendf(TEXT("FWSVector%d"), Primitive.NumRows);
+					Spelling.Appendf(TEXT("FWSVector%d"), Primitive.NumColumns);
 				}
 				else if (Primitive.bIsLWCInverseMatrix)
 				{
@@ -282,9 +225,9 @@ FString FType::GetSpelling() const
 		{
 			// append nothing
 		}
-		else if (Primitive.IsVector())
+		else if (Primitive.IsRowVector())
 		{
-			Spelling.Appendf(TEXT("%d"), Primitive.NumRows);
+			Spelling.Appendf(TEXT("%d"), Primitive.NumColumns);
 		}
 		else
 		{
@@ -310,9 +253,9 @@ FType FPrimitive::ToScalar() const
 	return FType::MakeScalar(ScalarKind);
 }
 
-FType FPrimitive::ToVector(int InNumRows) const
+FType FPrimitive::ToVector(int InNumColumns) const
 {
-	return FType::MakeVector(ScalarKind, InNumRows);
+	return FType::MakeVector(ScalarKind, InNumColumns);
 }
 
 UE::Shader::EValueType FType::ToValueType() const
@@ -342,14 +285,14 @@ UE::Shader::EValueType FType::ToValueType() const
 			return EValueType::Any;
 		}
 
-		check(Primitive.NumColumns == 1 && Primitive.NumRows <= 4);
+		check(Primitive.NumRows < 4 && Primitive.NumColumns <= 4);
 
 		switch (Primitive.ScalarKind)
 		{
-			case EScalarKind::Bool: return (EValueType)((int)EValueType::Bool1 + Primitive.NumRows - 1);
-			case EScalarKind::Int: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumRows - 1);
-			case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumRows - 1);
-			case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumRows - 1);
+			case EScalarKind::Bool: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
+			case EScalarKind::Int: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
+			case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumColumns - 1);
+			case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumColumns - 1);
 			default: UE_MIR_UNREACHABLE();
 		}
 	}

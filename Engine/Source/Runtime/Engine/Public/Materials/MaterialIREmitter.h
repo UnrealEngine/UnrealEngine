@@ -404,6 +404,9 @@ public:
 	// Casts the given primitive value to a scalar. If this is a vector, it will convert to its first component.
 	FValueRef CastToScalar(FValueRef Value);
 
+	// Casts the given primitive value to a row vector of specified columns.
+	FValueRef CastToVector(FValueRef Value, int32 NumColumns);
+
 	// Casts the given primitive value to a given scalar kind, maintaining the same
 	// number of rows and columns.
 	FValueRef CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind);
@@ -413,9 +416,9 @@ public:
 
 	// These functions cast the given value to the a primitive scalar or column vector type of given rows.
 	// If the value is missing ore could not be cast to the relative primitive type, they repors an error and return poison.
-	FValueRef CastToBool(FValueRef Value, int NumRows);
-	FValueRef CastToInt(FValueRef Value, int NumRows);
-	FValueRef CastToFloat(FValueRef Value, int NumRows);
+	FValueRef CastToBool(FValueRef Value, int NumColumns);
+	FValueRef CastToInt(FValueRef Value, int NumColumns);
+	FValueRef CastToFloat(FValueRef Value, int NumColumns);
 	
 	// Extracts the component with given index from the given argument value.
 	// The argument value must be a scalar or a vector primitive type, otherwise it reports an error and returns poison.

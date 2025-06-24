@@ -5,6 +5,7 @@
 #include "Shader/ShaderTypes.h"
 #include "MaterialValueType.h"
 #include "Materials/MaterialParameters.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 
 #if WITH_EDITOR
 
@@ -71,7 +72,7 @@ struct FPrimitive
 	bool IsScalar() const { return NumComponents() == 1; }
 	
 	// Returns whether this primitive type is a column vector (rows > 1, columns = 1).
-	bool IsVector() const { return NumRows > 1 && NumColumns == 1; }
+	bool IsRowVector() const { return NumRows == 1 && NumColumns > 1; }
 	
 	// Returns whether this primitive type is a matrix (rows > 1, columns > 1).
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }
@@ -89,7 +90,7 @@ struct FPrimitive
 	bool IsFloat() const { return ScalarKind == EScalarKind::Float; }
 
 	// Returns whether this is an LWC primitive type (of any dimension).
-	bool IsLWC() const { return ScalarKind == EScalarKind::Double; }
+	bool IsDouble() const { return ScalarKind == EScalarKind::Double; }
 	
 	// Returns whether this is any floating point primitive type (e.g. float, LWC).
 	bool IsAnyFloat() const { return ScalarKindIsAnyFloat(ScalarKind); }
@@ -104,7 +105,7 @@ struct FPrimitive
 	FType ToScalar() const;
 	
 	// Returns a vector FType with the given number of rows and this primitive's scalar kind.
-	FType ToVector(int NumRows) const;
+	FType ToVector(int NumColumns) const;
 
 	bool operator==(const FPrimitive& Other) const = default;
 	bool operator!=(const FPrimitive& Other) const = default;
@@ -130,28 +131,40 @@ struct FType
 	// Returns the void type, which represents the absence of a value.
 	static FType MakeVoid();
 
-	// Returns a boolean type with the specified dimensions (scalar, vector, or matrix).
-	static FType MakeBool(int NumRows = 1, int NumColumns = 1);
-	
-	// Returns an integer type with the specified dimensions (scalar, vector, or matrix).
-	static FType MakeInt(int NumRows = 1, int NumColumns = 1);
-	
-	// Returns a float type with the specified dimensions (scalar, vector, or matrix).
-	static FType MakeFloat(int NumRows = 1, int NumColumns = 1);
-
-	// Returns an double precision type with the specified dimensions (scalar, vector, or matrix).
-	static FType MakeDouble(int NumRows = 1, int NumColumns = 1);
-
 	// Returns a scalar type of the given scalar kind.
-	static FType MakeScalar(EScalarKind InScalarKind);
+	static FType MakeScalar(EScalarKind InScalarKind) { return MakePrimitive(InScalarKind, 1, 1); }
 
-	// Returns a vector type of the given scalar kind and number of rows.
-	static FType MakeVector(EScalarKind InScalarKind, int NumRows);
+	// Returns a scalar type representing a boolean value.
+	static FType MakeBoolScalar() { return MakeScalar(EScalarKind::Bool); }
+
+	// Returns a scalar type representing a integer value.
+	static FType MakeIntScalar() { return MakeScalar(EScalarKind::Int); }
+
+	// Returns a scalar type representing a single precision floating point value.
+	static FType MakeFloatScalar() { return MakeScalar(EScalarKind::Float); }
+
+	// Returns a scalar type representing a double precision floating point value.
+	static FType MakeDoubleScalar() { return MakeScalar(EScalarKind::Double); }
+
+	// Returns a row-major vector type of the given scalar kind and number of columns.
+	static FType MakeVector(EScalarKind InScalarKind, int NumColumns) { return MakePrimitive(InScalarKind, 1, NumColumns); }
+
+	// Returns a row-major vector type of boolean values with the specified number of columns.
+	static FType MakeBoolVector(int NumColumns) { return MakeVector(EScalarKind::Bool, NumColumns); }
+
+	// Returns a row-major vector type of integer values with the specified number of columns.
+	static FType MakeIntVector(int NumColumns) { return MakeVector(EScalarKind::Int, NumColumns); }
+
+	// Returns a row-major vector type of single precision floating point values with the specified number of columns.
+	static FType MakeFloatVector(int NumColumns) { return MakeVector(EScalarKind::Float, NumColumns); }
+
+	// Returns a row-major vector type of double precision floating point values with the specified number of columns.
+	static FType MakeDoubleVector(int NumColumns) { return MakeVector(EScalarKind::Double, NumColumns); }
 
 	// Returns a primitive type with the given kind and dimensions.
-	// LWC inverse matrix flag is only supported for EScalarKind::LWC and 4x4 dimensions.
-	static FType MakePrimitive(EScalarKind InScalarKind, int NumRows = 1, int NumColumns = 1, bool bIsLWCInverseMatrix = false);
-	
+	// Double inverse matrix flag is only supported for EScalarKind::Double and 4x4 dimensions.
+	static FType MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsDoubleInverseMatrix = false);
+
 	// Returns the aggregate type associated with the given material aggregate definition.
 	static FType MakeAggregate(const UMaterialAggregate* Aggregate);
 
@@ -195,7 +208,7 @@ struct FType
 	bool IsFloat() const { return Is(ETypeKind::Primitive) && Primitive.IsFloat(); }
 
 	// Returns true if the given type is a primitive with an LWC scalar kind.
-	bool IsLWC() const { return IsPrimitive() && Primitive.IsLWC(); }
+	bool IsDouble() const { return IsPrimitive() && Primitive.IsDouble(); }
 
 	// Returns true if the given type is a primitive with any float-based scalar kind (e.g. float, LWC).
 	bool IsAnyFloat() const { return Is(ETypeKind::Primitive) && Primitive.IsAnyFloat(); }
@@ -207,10 +220,13 @@ struct FType
 	bool IsBoolScalar() const { return Is(ETypeKind::Primitive) && Primitive.IsBoolScalar(); }
 
 	// Returns true if the given type is a vector primitive.
-	bool IsVector() const { return Is(ETypeKind::Primitive) && Primitive.IsVector(); }
+	bool IsVector() const { return Is(ETypeKind::Primitive) && Primitive.IsRowVector(); }
 
 	// Returns whether this type is a Material Parameter Collection object.
 	bool IsParameterCollection() const { return Kind == ETypeKind::ParameterCollection; }
+
+	// Returns true if the given type is a matrix primitive.
+	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
 	// Returns whether this type is a Texture2D object.
 	bool IsTexture2D() const { return Kind == ETypeKind::Texture2D; }
@@ -225,22 +241,13 @@ struct FType
 	FPrimitive GetPrimitive() const { check(Is(ETypeKind::Primitive)); return Primitive; }
 	
 	// If this is a primitive type, returns its primitive info. Otherwise, returns None.
-	TOptional<FPrimitive> AsPrimitive() const
-	{
-		return IsPrimitive() ? Primitive : TOptional<FPrimitive>{};
-	}
+	TOptional<FPrimitive> AsPrimitive() const { return IsPrimitive() ? Primitive : TOptional<FPrimitive>{}; }
 
 	// If this is a scalar type, returns its primitive info. Otherwise, returns None.
-	TOptional<FPrimitive> AsScalar() const
-	{
-		return IsScalar() ? Primitive : TOptional<FPrimitive>{};
-	}
+	TOptional<FPrimitive> AsScalar() const { return IsScalar() ? Primitive : TOptional<FPrimitive>{}; }
 
 	// If this is a vector type, returns its primitive info. Otherwise, returns None.
-	TOptional<FPrimitive> AsVector() const
-	{
-		return IsVector() ? Primitive : TOptional<FPrimitive>{};
-	}
+	TOptional<FPrimitive> AsVector() const { return IsVector() ? Primitive : TOptional<FPrimitive>{}; }
 
 	// If this is an aggregate type, returns a pointer to the UMaterialAggregate definition. Otherwise, returns nullptr.
 	const UMaterialAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }

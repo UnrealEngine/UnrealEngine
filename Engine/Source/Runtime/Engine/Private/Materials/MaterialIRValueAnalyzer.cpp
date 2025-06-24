@@ -542,7 +542,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	if (UsedNumComponents >= 4)
 	{
 		check(UsedNumComponents == 4); 
-		const uint32 SizeInBytes = PrimitiveType.IsLWC() ? 32 : 16;
+		const uint32 SizeInBytes = PrimitiveType.IsDouble() ? 32 : 16;
 		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(SizeInBytes) / 4;
 	}
 
