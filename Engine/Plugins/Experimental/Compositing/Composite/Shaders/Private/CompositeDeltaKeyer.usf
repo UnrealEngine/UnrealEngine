@@ -190,10 +190,13 @@ void MainCS(
 		}
 
 		// Re-insert luminance to prevent any darkening caused by despill
-		Despilled += Luminance(Color.rgb - Despilled);
+		Despilled += Luminance(max(0.0f, Color.rgb - Despilled));
 
 		Color.rgb = lerp(Color.rgb, Despilled, DespillStrength);
 	}
+
+	// Return premultiplied alpha for AlphaComposite material blend mode
+	Color.rgb *= Color.a;
 	
 	uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
 	RWOutputTexture[PixelPos] = Color;

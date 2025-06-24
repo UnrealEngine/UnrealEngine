@@ -17,7 +17,7 @@ UCompositeMeshComponent::UCompositeMeshComponent(const FObjectInitializer& Objec
 		ConstructorHelpers::FObjectFinder<UMaterial> DefaultMaterial;
 		FConstructorStatics()
 			: BackgroundCube(TEXT("/Engine/EngineMeshes/BackgroundCube.BackgroundCube"))
-			, DefaultMaterial(TEXT("/Composite/Materials/M_Composite_KeyedProjection.M_Composite_KeyedProjection"))
+			, DefaultMaterial(TEXT("/Composite/Materials/M_CompositeMesh_Lit_Masked.M_CompositeMesh_Lit_Masked"))
 		{
 		}
 	};
