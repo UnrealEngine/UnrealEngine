@@ -54,6 +54,9 @@ public:
 private:
 	void LoadDependencies();
 
+	void StartDispatcherThread();
+	void StopAndWaitForDispatcherThread();
+
 	bool bSupported;
 	bool bModuleInitialized;
 	bool bControllerInitialized;
@@ -66,5 +69,5 @@ private:
 	TAtomic<int32> NextTaskID;
 	TAtomic<int32> MaxNumLocalWorkers = -1;
 
-	TSharedPtr<FUbaJobProcessor> JobDispatcherThread;
+	TUniquePtr<FUbaJobProcessor> JobDispatcherThread;
 };
