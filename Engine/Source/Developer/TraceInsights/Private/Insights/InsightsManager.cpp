@@ -836,10 +836,10 @@ void FInsightsManager::LoadTraceFile(const FString& InTraceFilename, bool InAuto
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint16 FInsightsManager::ListenForDirectTrace()
+uint16 FInsightsManager::ListenForDirectTrace(const TCHAR* InStreamName)
 {
 	constexpr uint32 TraceId = 0; 
-	FString TraceName(TEXT("DirectTrace"));
+	FString TraceName = InStreamName ? InStreamName : TEXT("DirectStream");
 	TUniquePtr<UE::Trace::FDirectSocketStream> TraceData = MakeUnique<UE::Trace::FDirectSocketStream>();
 	const uint16 Port = TraceData->StartListening();
 	
@@ -856,6 +856,24 @@ uint16 FInsightsManager::ListenForDirectTrace()
 	}
 
 	return Port;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+void FInsightsManager::StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName)
+{
+	ResetSession(false);
+
+	constexpr uint32 TraceId = 0; 
+	FString TraceName = InStreamName ? InStreamName : TEXT("CustomStream");
+	Session = AnalysisService->StartAnalysis(TraceId, *TraceName, MoveTemp(InStream));
+
+	if (Session)
+	{
+		CurrentTraceId = TraceId;
+		CurrentTraceFilename = TraceName;
+		bIsSessionInfoSet = false;
+		OnSessionChanged();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

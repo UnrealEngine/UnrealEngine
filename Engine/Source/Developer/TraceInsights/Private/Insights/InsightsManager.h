@@ -228,8 +228,21 @@ public:
 	 */
 	void LoadTraceFile(const FString& TraceFilename, bool InAutoQuit = false, bool InWaitForSymbolResolver = false);
 
+	/**
+	 * Creates a new analysis session instance and opens a listening port to await connections.
+	 * @param InStreamName User facing name of stream
+	 * @return Port number to connect to 
+	 * @return Port used for listening to incoming connections. 0 if failed to open port.
+	 */
+	uint16 ListenForDirectTrace(const TCHAR* InStreamName = nullptr);
 
-	uint16 ListenForDirectTrace();
+	/**
+	 * Creates a new analysis session instance from a provided data stream. Replaces the current analysis session.
+	 * @param InStream Stream to read from
+	 * @param InStreamName User facing name of stream
+	 */
+	void StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName = nullptr);
+
 
 	bool OnDragOver(const FDragDropEvent& DragDropEvent);
 	bool OnDrop(const FDragDropEvent& DragDropEvent);

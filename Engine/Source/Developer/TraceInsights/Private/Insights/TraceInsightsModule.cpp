@@ -495,9 +495,16 @@ void FTraceInsightsModule::StartAnalysisForTraceFile(const TCHAR* InTraceFile, b
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace()
+uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace(const TCHAR* InStreamName)
 {
-	return FInsightsManager::Get()->ListenForDirectTrace();
+	return FInsightsManager::Get()->ListenForDirectTrace(InStreamName);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName)
+{
+	FInsightsManager::Get()->StartAnalysisWithStream(MoveTemp(InStream), InStreamName);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

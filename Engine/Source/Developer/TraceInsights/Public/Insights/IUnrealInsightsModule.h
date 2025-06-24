@@ -11,6 +11,7 @@
 #include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Trace/DataStream.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API TRACEINSIGHTS_API
@@ -281,9 +282,19 @@ public:
 	 * Starts analysis for a direct connection from the tracing application (might be self). Notice that
 	 * analysis doesn't actually start until a connection has been made.
 	 * 
+	 * @param InStreamName User facing display name for this stream
 	 * @return Port used for listening to incoming connections. 0 if failed to open port.
 	 */
-	virtual uint16 StartAnalysisWithDirectTrace() = 0;
+	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr) = 0;
+
+
+	/**
+	 * Start analysis given a data stream.
+	 *
+	 * @param InStream Stream to read from
+	 * @param InStreamName User facing display name for this stream
+	 */
+	virtual void StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName = nullptr) = 0;
 
 	//////////////////////////////////////////////////
 
