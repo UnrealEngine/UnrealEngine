@@ -1,55 +1,54 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include <functional>
 #include <type_traits>
+#include "DataStorage/CommonTypes.h"
+#include "DataStorage/Handles.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Elements/Framework/TypedElementQueryCapabilityForwarder.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
+#include "Elements/Framework/TypedElementQueryFunctionArguments.h"
 
 namespace UE::Editor::DataStorage::Queries
 {
 	namespace Private
 	{
 		template<typename T> concept FunctorType = requires{ &T::operator(); };
-		template<typename T> concept ContextType = std::is_base_of_v<FQueryContext, T>;
-	
+		
 		template<typename T>
 		struct TFunctionInfoImpl
 		{
+			using ArgumentInfo = TArgumentInfo<>;
+
 			static constexpr bool bIsValidQueryFunction = false;
-			using ContextType = void;
 			using ReturnType = void;
-			static constexpr int32 CapabilityCount = 0;
-			inline static const TConstArrayView<FName> Capabilities;
 		};
 
-		template<typename Return, ContextType Context, typename... Args>
-		struct TFunctionInfoImpl<Return (*)(Context&, Args...)>
+		template<typename Return, typename... Args>
+		struct TFunctionInfoImpl<Return(*)(Args...)>
 		{
+			using ArgumentInfo = TArgumentInfo<Args...>;
+
 			static constexpr bool bIsValidQueryFunction = true;
-			using ContextType = Context;
-			using ReturnType = Return;
-			static constexpr int32 CapabilityCount = IContextContract::CountSupportedCapabilities<typename Context::Capabilities>();
-			inline static const TConstArrayView<FName> Capabilities = IContextContract::SupportedCapabilitiesList<typename Context::Capabilities>();
+			using ReturnType = Return;			
 		};
 
-		template<typename Class, typename Return, ContextType Context, typename... Args>
-		struct TFunctionInfoImpl<Return(Class::*)(Context&, Args...)>
+		template<typename Class, typename Return, typename... Args>
+		struct TFunctionInfoImpl<Return(Class::*)(Args...)>
 		{
+			using ArgumentInfo = TArgumentInfo<Args...>;
+
 			static constexpr bool bIsValidQueryFunction = true;
-			using ContextType = Context;
 			using ReturnType = Return;
-			static constexpr int32 CapabilityCount = IContextContract::CountSupportedCapabilities<typename Context::Capabilities>();
-			inline static const TConstArrayView<FName> Capabilities = IContextContract::SupportedCapabilitiesList<typename Context::Capabilities>();
 		};
 
-		template<typename Class, typename Return, ContextType Context, typename... Args>
-		struct TFunctionInfoImpl<Return(Class::*)(Context&, Args...) const>
+		template<typename Class, typename Return, typename... Args>
+		struct TFunctionInfoImpl<Return(Class::*)(Args...) const>
 		{
+			using ArgumentInfo = TArgumentInfo<Args...>;
+
 			static constexpr bool bIsValidQueryFunction = true;
-			using ContextType = Context;
 			using ReturnType = Return;
-			static constexpr int32 CapabilityCount = IContextContract::CountSupportedCapabilities<typename Context::Capabilities>();
-			inline static const TConstArrayView<FName> Capabilities = IContextContract::SupportedCapabilitiesList<typename Context::Capabilities>();
 		};
 
 		template<bool IsFunctor, typename FunctionType>
@@ -68,13 +67,49 @@ namespace UE::Editor::DataStorage::Queries
 		};
 		
 		template<typename FunctionType>
-		using TFunctionInfo = TFunctionInfoSelection<FunctorType<FunctionType>, FunctionType>::Type;
+		struct TFunctionInfo
+		{
+			using Base = TFunctionInfoSelection<FunctorType<FunctionType>, FunctionType>::Type;
+			
+			static constexpr bool bIsValidQueryFunction = Base::bIsValidQueryFunction;
+			using ReturnType = typename Base::ReturnType;
+
+			using ArgumentInfo = typename Base::ArgumentInfo;
+			using ContextType = typename ArgumentInfo::ContextType;
+		};
+	}
+
+	template<typename ReturnType>
+	ReturnType TQueryFunction<ReturnType>::Call(IContextContract& Contract, IQueryFunctionResponse& Response)
+	{
+		const void** ConstColumnsData = static_cast<const void**>(alloca(sizeof(void*) * ConstColumnTypes.Num()));
+		void** MutableColumnsData = static_cast<void**>(alloca(sizeof(void*) * MutableColumnTypes.Num()));
+
+		Response.GetConstColumns(TArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()), ConstColumnTypes);
+		Response.GetMutableColumns(TArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()), MutableColumnTypes);
+
+		if constexpr (std::is_same_v<ReturnType, void>)
+		{
+			Function(
+				Contract,
+				TConstArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()),
+				TConstArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()));
+		}
+		else
+		{
+			return Function(
+				Contract,
+				TConstArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()),
+				TConstArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()));
+		}
 	}
 
 	template<typename ReturnType, typename FunctionType>
 	TQueryFunction<ReturnType> BuildQueryFunction(FunctionType&& Function)
 	{
 		using FunctionInfo = Private::TFunctionInfo<FunctionType>;
+		using ArgumentInfo = typename FunctionInfo::ArgumentInfo;
+		using ContextType = typename FunctionInfo::ContextType;
 
 		static_assert(FunctionInfo::bIsValidQueryFunction, "The provided function is not compatible with a query callback. "
 			"Likely errors are missing a query context or having incompatible arguments.");
@@ -82,18 +117,33 @@ namespace UE::Editor::DataStorage::Queries
 			"The result of the provided function is not compatible with the query function that's being constructed.");
 
 		TQueryFunction<ReturnType> Result;
-		Result.Capabilities = FunctionInfo::Capabilities;
+		if constexpr (!std::is_same_v<void, ContextType>)
+		{
+			Result.Capabilities = IContextContract::SupportedCapabilitiesList<typename ContextType::Capabilities>();
+		}
+		Result.ConstColumnTypes = ArgumentInfo::ListConstColumns();
+		Result.MutableColumnTypes = ArgumentInfo::ListMutableColumns();
 		Result.Function =
-			[Callback = Forward<FunctionType>(Function)](IContextContract& Contract)
+			[Callback = Forward<FunctionType>(Function)]
+			(IContextContract& Contract, TConstArrayView<const void*> ConstColumns, TConstArrayView<void*> MutableColumns)
 			{
-				typename FunctionInfo::ContextType Context(Contract);
+				using ArgumentList = typename ArgumentInfo::ArgumentList;
+
+				ArgumentList Arguments;
+				if constexpr (!std::is_same_v<void, ContextType>)
+				{
+					ArgumentInfo::SetContext(Arguments, Contract);
+				}
+				ArgumentInfo::SetConstColumns(Arguments, ConstColumns);
+				ArgumentInfo::SetMutableColumns(Arguments, MutableColumns);
+
 				if constexpr (std::is_same_v<ReturnType, void>)
 				{
-					Callback(Context);
+					Arguments.ApplyBefore(Callback);
 				}
 				else
 				{
-					return Callback(Context);
+					return Arguments.ApplyBefore(Callback);
 				}
 			};
 		return Result;

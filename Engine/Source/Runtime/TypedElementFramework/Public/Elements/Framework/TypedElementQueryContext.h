@@ -28,6 +28,7 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		using Capabilities = TCapabilityStore<CapabilityTypes...>;
 
+		TQueryContext() = default;
 		TQueryContext(IContextContract& Contract);
 	};
 	

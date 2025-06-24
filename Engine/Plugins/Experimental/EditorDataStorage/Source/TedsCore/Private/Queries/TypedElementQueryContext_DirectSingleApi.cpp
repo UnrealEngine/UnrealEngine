@@ -26,4 +26,24 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		CurrentRow = Row;
 	}
+
+	void FQueryContext_DirectSingleApi::GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		const void** ColumnsDataIt = ColumnsData.GetData();
+		const UEditorDataStorage& ConstDataStorage = DataStorage;
+		for (const UScriptStruct* ColumnType : ColumnTypes)
+		{
+			*ColumnsDataIt++ = DataStorage.GetColumnData(CurrentRow, ColumnType);
+		}
+	}
+
+	void FQueryContext_DirectSingleApi::GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		void** ColumnsDataIt = ColumnsData.GetData();
+		for (const UScriptStruct* ColumnType : ColumnTypes)
+		{
+			*ColumnsDataIt++ = DataStorage.GetColumnData(CurrentRow, ColumnType);
+		}
+	}
+
 } // namespace UE::Editor::DataStorage::Queries

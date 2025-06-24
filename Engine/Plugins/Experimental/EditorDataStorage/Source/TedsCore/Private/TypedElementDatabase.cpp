@@ -590,7 +590,8 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 		for (RowHandle Row : Input)
 		{
 			Context.GetContextImplementation().SetCurrentRow(Row);
-			if (Filter.Function(Context))
+			
+			if (Filter.Call(Context, Context.GetContextImplementation()))
 			{
 				Result.Add(Row);
 			}

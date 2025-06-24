@@ -33,41 +33,43 @@ namespace UE::Editor::DataStorage::Queries::Private
 	template<> 
 	struct TForwarder<> : FQueryContext
 	{
-		explicit TForwarder(IContextContract& Contract) : Contract(Contract) {}
+		TForwarder() = default;
+		explicit TForwarder(IContextContract& Contract) : Contract(&Contract) {}
 	
 	protected:
-		IContextContract& Contract;
+		IContextContract* Contract = nullptr;
 	};
 
 #define ArgTypeName(Type, Name) Type Name
 #define ArgName(Type, Name) Name
 
 #define Function0(Capability, Return, Function) Return Function() \
-	{ return this->Contract. Function (); }
+	{ return this->Contract-> Function (); }
 #define Function1(Capability, Return, Function, Arg1) Return Function(ArgTypeName Arg1 ) \
-	{ return this->Contract. Function (ArgName Arg1 ); }
+	{ return this->Contract-> Function (ArgName Arg1 ); }
 #define Function2(Capability, Return, Function, Arg1, Arg2) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 ) \
-	{ return this->Contract. Function (ArgName Arg1 , ArgName Arg2 ); }
+	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 ); }
 #define Function3(Capability, Return, Function, Arg1, Arg2, Arg3) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) \
-	{ return this->Contract. Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3); }
+	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3); }
 #define Function4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) \
-	{ return this->Contract. Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3 , ArgName Arg4); }
+	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3 , ArgName Arg4); }
 
 #define ConstFunction0(Capability, Return, Function) Return Function() const \
-	{ return this->Contract. Function (); }
+	{ return this->Contract-> Function (); }
 #define ConstFunction1(Capability, Return, Function, Arg1) Return Function(ArgTypeName Arg1 ) const \
-	{ return this->Contract. Function (ArgName Arg1 ); }
+	{ return this->Contract-> Function (ArgName Arg1 ); }
 #define ConstFunction2(Capability, Return, Function, Arg1, Arg2) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 ) const \
-	{ return this->Contract. Function (ArgName Arg1 , ArgName Arg2 ); }
+	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 ); }
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) const \
-	{ return this->Contract. Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3); }
+	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3); }
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) const \
-	{ return this->Contract. Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3 , ArgName Arg4); }
+	{ return this->Contract-> Function (ArgName Arg1 , ArgName Arg2 , ArgName Arg3 , ArgName Arg4); }
 
 #define CapabilityStart(Capability) \
 	template<typename... Capabilities> \
 	struct TForwarder< Capability , Capabilities...> : TForwarder<Capabilities...> \
 	{ \
+		TForwarder() = default; \
 		explicit TForwarder(IContextContract& Contract) : TForwarder<Capabilities...>(Contract) {}
 
 #define CapabilityEnd(Capability) \
