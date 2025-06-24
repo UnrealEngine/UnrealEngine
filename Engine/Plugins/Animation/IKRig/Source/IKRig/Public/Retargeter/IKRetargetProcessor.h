@@ -328,41 +328,6 @@ enum class ERetargetOpsToSearch : uint8
 	AssetOps
 };
 
-/** the system to do a straight copy of bone transform with matching names (does not do any retargeting!) */
-struct FBasePoseCopier
-{
-	void CopyPoseFromSource(
-		const FName InRootBoneToCopy,
-		const FRetargetSkeleton& InSourceSkeleton,
-		const FTargetSkeleton& InTargetSkeleton,
-		TArray<FTransform>& InOutSourcePose,
-		TArray<FTransform>& OutTargetGlobalPose,
-		TArray<FTransform>& OutTargetInputLocalPose,
-		FIKRigLogger& Log);
-
-private:
-
-	void Initialize(
-		const FName InRootBoneToCopy,
-		const FRetargetSkeleton& InSourceSkeleton,
-		const FTargetSkeleton& InTargetSkeleton,
-		FIKRigLogger& Log);
-	
-	// mapping from source bones to target bone indices
-	// NOTE: this map will only contain bones with the same name in both skeletons that are below the RootBoneToCopy (if specified)
-	TMap<int32, int32> SourceToTargetBoneIndexMap;
-
-	// children of bones that are copied that need manually updated
-	TArray<int32> ChildrenToUpdate;
-
-	// the bone to start copying from (includes all children recursive)
-	FName RootBoneToCopy = NAME_None;
-
-	// the skeletal meshes that were used to build the bone mapping
-	const USkeletalMesh* SourceSkeletalMesh = nullptr;
-	const USkeletalMesh* TargetSkeletalMesh = nullptr;
-};
-
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
  * To use:
  * 1. Initialize a processor with a Source/Target skeletal mesh and a UIKRetargeter asset.
@@ -502,11 +467,6 @@ public:
 	/** Get name of the pelvis bone for either the source or target skeleton. */
 	UE_API FName GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget, ERetargetOpsToSearch InOpsToSearch) const;
 
-	/** Determine if we should be directly copying in the source pose into the target
-	 * @param OutCopyBasePoseRoot: will contain the name of the bone to copy from if one was specified, otherwise Name_None
-	 * @return true if a CopyBasePoseOp is present and set to enable copying*/
-	UE_API bool ShouldCopyBasePose(FName& OutCopyBasePoseRoot) const;
-
 	/** Get the scale factor for the source pose (comes from presence of SourceScaleOp)*/
 	UE_API double GetSourceScaleFactor() const;
 
@@ -574,9 +534,6 @@ private:
 
 	/** Storage for all bone chain data used by Ops and editor tools */
 	FRetargeterBoneChains AllBoneChains;
-
-	/** The system to do a straight copy of source-to-target bone transforms based on name */
-	FBasePoseCopier BasePoseCopier;
 
 	/** The collection of operations to run to transfer animation from source to target. */
 	TArray<FInstancedStruct> OpStack;

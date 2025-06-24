@@ -1078,135 +1078,6 @@ void FRetargeterBoneChains::Reset()
 	TargetBoneChains.Reset();
 }
 
-void FBasePoseCopier::CopyPoseFromSource(
-	const FName InRootBoneToCopy,
-	const FRetargetSkeleton& InSourceSkeleton,
-	const FTargetSkeleton& InTargetSkeleton,
-	TArray<FTransform>& InOutSourcePose,
-	TArray<FTransform>& OutTargetGlobalPose,
-	TArray<FTransform>& OutTargetInputLocalPose,
-	FIKRigLogger& Log)
-{
-	// check if we need to rebuild the cached bone mapping
-	// cache is invalid if: map is empty, source/target skel mesh swapped or root bone swapped
-	if (SourceToTargetBoneIndexMap.IsEmpty() ||
-		SourceSkeletalMesh != InSourceSkeleton.SkeletalMesh ||
-		TargetSkeletalMesh != InTargetSkeleton.SkeletalMesh ||
-		RootBoneToCopy != InRootBoneToCopy)
-	{
-		Initialize(InRootBoneToCopy, InSourceSkeleton, InTargetSkeleton, Log);
-	}
-	
-	// copy source bones directly to the target (no retargeting)
-	for (const TPair<int32, int32>& Pair : SourceToTargetBoneIndexMap)
-	{
-		const int32 SourceIndex = Pair.Value;
-		const int32 TargetIndex = Pair.Key;
-
-		// copy the pose in local space (this matches CopyPoseFromMesh behavior)
-		const int32 TargetParentIndex = InTargetSkeleton.GetParentIndex(TargetIndex);
-		const FTransform TargetParentGlobal = TargetParentIndex != INDEX_NONE ? OutTargetGlobalPose[TargetParentIndex] : FTransform::Identity;
-		const int32 SourceParentIndex = InSourceSkeleton.GetParentIndex(SourceIndex);
-		const FTransform SourceParentGlobal = SourceParentIndex != INDEX_NONE ? InOutSourcePose[SourceParentIndex] : FTransform::Identity;
-		const FTransform& SourceGlobal = InOutSourcePose[SourceIndex];
-		const FTransform& SourceLocal = SourceGlobal.GetRelativeTransform(SourceParentGlobal);
-
-		// convert to global space and store
-		OutTargetGlobalPose[TargetIndex] = SourceLocal * TargetParentGlobal;
-	}
-
-	// update children of RootBoneToCopy that were not in the source
-	for (int32 TargetChildIndex : ChildrenToUpdate)
-	{
-		const int32 ParentIndex = InTargetSkeleton.GetParentIndex(TargetChildIndex);
-		const FTransform ParentGlobalTransform = ParentIndex != INDEX_NONE ? OutTargetGlobalPose[ParentIndex] : FTransform::Identity;
-		const FTransform ChildLocalTransform = InTargetSkeleton.InputLocalPose[TargetChildIndex];
-		OutTargetGlobalPose[TargetChildIndex] = ChildLocalTransform * ParentGlobalTransform;
-	}
-	
-	// update input local pose to reflect the newly copied pose
-	// (this local pose is used when updating intermediate bones in subsequent retargeting steps)
-	const int32 TargetRootBoneToCopyIndex = RootBoneToCopy == NAME_None ? InTargetSkeleton.BoneNames.Num() : InTargetSkeleton.FindBoneIndexByName(RootBoneToCopy);
-	const int32 ParentOfCopyRootIndex = InTargetSkeleton.GetParentIndex(TargetRootBoneToCopyIndex);
-	InTargetSkeleton.UpdateLocalTransformsBelowBone(ParentOfCopyRootIndex, OutTargetInputLocalPose, InTargetSkeleton.OutputGlobalPose);
-}
-
-void FBasePoseCopier::Initialize(
-	const FName InRootBoneToCopy,
-	const FRetargetSkeleton& InSourceSkeleton,
-	const FTargetSkeleton& InTargetSkeleton,
-	FIKRigLogger& Log)
-{
-	// store the root bone we initialized with
-	RootBoneToCopy = InRootBoneToCopy;
-
-	// store the skeletal meshes we initialized with
-	SourceSkeletalMesh = InSourceSkeleton.SkeletalMesh;
-	TargetSkeletalMesh = InTargetSkeleton.SkeletalMesh;
-
-	// find the roots to copy from
-	const int32 SourceRootBoneToCopyIndex = RootBoneToCopy == NAME_None ? 0 : InSourceSkeleton.FindBoneIndexByName(RootBoneToCopy);
-	const int32 TargetRootBoneToCopyIndex = RootBoneToCopy == NAME_None ? 0 : InTargetSkeleton.FindBoneIndexByName(RootBoneToCopy);
-
-	// warn if user specified a root bone but it wasn't found
-	if (RootBoneToCopy != NAME_None)
-	{
-		if (SourceRootBoneToCopyIndex == INDEX_NONE)
-		{
-			Log.LogWarning( FText::Format(
-				LOCTEXT("MissingSourceRootToCopyFrom", "The root bone to copy from, {0} was not found in the source mesh {1}"),
-				FText::FromName(RootBoneToCopy), FText::FromString(InSourceSkeleton.SkeletalMesh->GetName())));
-		}
-
-		if (TargetRootBoneToCopyIndex == INDEX_NONE)
-		{
-			Log.LogWarning( FText::Format(
-				LOCTEXT("MissingTargetRootToCopyFrom", "The root bone to copy from, {0} was not found in the target mesh {1}"),
-				FText::FromName(RootBoneToCopy), FText::FromString(InSourceSkeleton.SkeletalMesh->GetName())));
-		}
-	}
-
-	// update the mapping from source-to-target bones (by name)
-	SourceToTargetBoneIndexMap.Reset();
-	for (int32 SourceBoneIndex=0; SourceBoneIndex<InSourceSkeleton.BoneNames.Num(); ++SourceBoneIndex)
-	{
-		// filter out bones above the RootBoneToCopy
-		if (SourceRootBoneToCopyIndex != INDEX_NONE &&
-			SourceBoneIndex != SourceRootBoneToCopyIndex &&
-			!InSourceSkeleton.IsParentOf(SourceRootBoneToCopyIndex, SourceBoneIndex))
-		{
-			continue;
-		}
-	
-		// filter out bones not in the target skeleton
-		const int32 TargetBoneIndex = InTargetSkeleton.FindBoneIndexByName(InSourceSkeleton.BoneNames[SourceBoneIndex]);
-		if (TargetBoneIndex == INDEX_NONE)
-		{
-			continue;
-		}
-	
-		// store map of source/target bones in common
-		SourceToTargetBoneIndexMap.Emplace(TargetBoneIndex, SourceBoneIndex);
-	}
-
-	// cache list of children that need updated
-	ChildrenToUpdate.Reset();
-	const int32 LastBranchIndex = InTargetSkeleton.GetCachedEndOfBranchIndex(TargetRootBoneToCopyIndex);
-	const bool bIsLeafBone = LastBranchIndex == INDEX_NONE;
-	if (!bIsLeafBone)
-	{
-		for (int32 ChildBoneIndex = TargetRootBoneToCopyIndex + 1; ChildBoneIndex <= LastBranchIndex; ChildBoneIndex++)
-		{
-			if (SourceToTargetBoneIndexMap.Contains(ChildBoneIndex))
-			{
-				continue;
-			}
-
-			ChildrenToUpdate.Add(ChildBoneIndex);
-		}
-	}
-}
-
 void FIKRetargetProcessor::Initialize(
 		const USkeletalMesh* SourceSkeletalMesh,
 		const USkeletalMesh* TargetSkeletalMesh,
@@ -1463,21 +1334,6 @@ void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalP
 	// start from the retarget pose
 	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	TargetSkeleton.InputLocalPose = TargetSkeleton.RetargetPoses.GetLocalRetargetPose();
-
-	// partially override with input pose
-	FName CopyBasePoseRootBoneName;
-	if (ShouldCopyBasePose(CopyBasePoseRootBoneName))
-	{
-		// do a straight copy of bone transforms from the source (no retargeting!)
-		BasePoseCopier.CopyPoseFromSource(
-			CopyBasePoseRootBoneName,
-			SourceSkeleton,
-			TargetSkeleton,
-			InSourceGlobalPose,
-			TargetSkeleton.OutputGlobalPose,
-			TargetSkeleton.InputLocalPose,
-			Log);
-	}
 }
 
 void FIKRetargetProcessor::RunRetargetOps(
@@ -1959,23 +1815,6 @@ FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget
 	}
 
 	return NAME_None;
-}
-
-bool FIKRetargetProcessor::ShouldCopyBasePose(FName& OutCopyBasePoseRoot) const
-{
-	// first try get it from the processor
-	const FIKRetargetCopyBasePoseOp* CopyBasePoseOp = GetFirstRetargetOpOfType<FIKRetargetCopyBasePoseOp>(ERetargetOpsToSearch::ProcessorOps);
-	// if the processor doesn't have the op, check the asset
-	CopyBasePoseOp = CopyBasePoseOp ? CopyBasePoseOp : GetFirstRetargetOpOfType<FIKRetargetCopyBasePoseOp>(ERetargetOpsToSearch::AssetOps);
-	if (CopyBasePoseOp && CopyBasePoseOp->IsEnabled())
-	{
-		OutCopyBasePoseRoot = CopyBasePoseOp->Settings.CopyBasePoseRoot;
-		return CopyBasePoseOp->Settings.bCopyBasePose;
-	}
-
-	// off by default
-	OutCopyBasePoseRoot = NAME_None;
-	return false;
 }
 
 double FIKRetargetProcessor::GetSourceScaleFactor() const

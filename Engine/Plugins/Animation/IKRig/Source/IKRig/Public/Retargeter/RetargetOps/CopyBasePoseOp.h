@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "Animation/BoneReference.h"
 
 #include "CopyBasePoseOp.generated.h"
 
@@ -19,13 +20,34 @@ struct FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases)
 	bool bCopyBasePose = true;
 
-	/** Filters the bones to copy when using "Copy Base Pose". If specified, will only copy all children of the specified bone (inclusive).*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases, meta = (EditCondition = "bCopyBasePose"))
-	FName CopyBasePoseRoot = NAME_None;
+	/** Filters the bones to copy when using "Copy Base Pose". If specified, will only copy all children of the specified bone (inclusive). */
+	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, EditCondition = "bCopyBasePose"))
+	FBoneReference CopyFromStart;
+
+	/** Bones added to this list (and their children) will not have their pose copied. They will be left at the reference pose.*/
+	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, EditCondition = "bCopyBasePose"))
+	TArray<FBoneReference> BonesToExclude;
 
 	UE_API virtual const UClass* GetControllerType() const override;
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
+	/** Custom serialization to handle conversion from deprecated CopyBasePoseRoot to CopyFromRoot */
+	void PostSerialize(const FArchive& Ar);
+
+private:
+	/** converted on PoseSerialize */
+	UPROPERTY(meta = (DeprecatedProperty))
+	FName CopyBasePoseRoot_DEPRECATED = NAME_None;
+};
+
+// Custom serialization to load deprecated settings
+template<> struct TStructOpsTypeTraits<FIKRetargetCopyBasePoseOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetCopyBasePoseOpSettings>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Copy Base Pose"))
@@ -47,7 +69,7 @@ struct FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
-		TArray<FTransform>& OutTargetGlobalPose) override {};
+		TArray<FTransform>& OutTargetGlobalPose) override;
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
@@ -59,6 +81,14 @@ struct FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 
 	UPROPERTY()
 	FIKRetargetCopyBasePoseOpSettings Settings;
+
+private:
+	// mapping from source bones to target bone indices
+	// NOTE: this map will only contain bones with the same name in both skeletons that are below the RootBoneToCopy (if specified)
+	TMap<int32, int32> SourceToTargetBoneIndexMap;
+
+	// children of bones that are copied that need manually updated
+	TArray<int32> ChildrenToUpdate;
 };
 
 /* The blueprint/python API for editing a Copy Base Pose Op */
@@ -77,6 +107,22 @@ public:
 	 * @param InSettings a FIKRetargetCopyBasePoseOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetCopyBasePoseOpSettings InSettings);
+
+	/* Set the name of the bone to use as the "Copy From Root" in the op */
+	UFUNCTION(BlueprintCallable, Category = CopyFromRoot)
+	UE_API void SetCopyFromRootBone(const FName InBoneName) const;
+
+	/* Get the name of the bone to use as the "Copy From Root" in the op */
+	UFUNCTION(BlueprintCallable, Category = CopyFromRoot)
+	UE_API FName GetCopyFromRootBone(const FName InBoneName) const;
+
+	/* Add a bone to the "BonesToExclude" array */
+	UFUNCTION(BlueprintCallable, Category = ExcludedBones)
+	UE_API void AddBoneToExclude(const FName InBoneName) const;
+
+	/* Reset the array of Bones to Exclude */
+	UFUNCTION(BlueprintCallable, Category = ExcludedBones)
+	UE_API void ResetBonesToExclude() const;
 };
 
 #undef LOCTEXT_NAMESPACE

@@ -35,6 +35,9 @@ struct FIKRigObjectVersion
 		// ops control their own chain mapping (no more global chain map on retarget asset)
 		OpsOwnChainMapping,
 
+		// copy base pose op converted to use FBoneReference 
+		CopyBasePoseConvertedToBoneReference,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

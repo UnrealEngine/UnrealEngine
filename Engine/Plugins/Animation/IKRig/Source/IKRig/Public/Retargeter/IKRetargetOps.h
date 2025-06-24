@@ -72,8 +72,8 @@ public:
 	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
 	mutable const USkeleton* SourceSkeletonAsset;
 	mutable const USkeleton* TargetSkeletonAsset;
-	/** allow settings to provide a skeleton for any given FBoneReference widget */
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return nullptr; };
+	/** allow settings to provide a skeleton for any given FBoneReference widget. Defaults to the target skeleton. */
+	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return const_cast<USkeleton*>(TargetSkeletonAsset); };
 #endif
 };
 
