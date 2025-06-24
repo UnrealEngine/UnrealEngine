@@ -24,6 +24,12 @@
 #define UE_LOG_INCLUDE_SOURCE_LOCATION 1
 #endif
 
+#if UE_LOG_INCLUDE_SOURCE_LOCATION || LOGTRACE_ENABLED
+#define UE_PRIVATE_LOG_USE_STATIC_RECORD 1
+#else
+#define UE_PRIVATE_LOG_USE_STATIC_RECORD 0
+#endif
+
 /*----------------------------------------------------------------------------
 	Logging
 ----------------------------------------------------------------------------*/
@@ -125,7 +131,6 @@ struct FStaticBasicLogRecord
 	const TCHAR* Format = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) const ANSICHAR* File = nullptr;
 	UE_IF(UE_LOG_INCLUDE_SOURCE_LOCATION,, inline static constexpr) int32 Line = 0;
-	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
 #if LOGTRACE_ENABLED
 	FStaticBasicLogDynamicData& DynamicData;
 #endif
@@ -135,24 +140,37 @@ struct FStaticBasicLogRecord
 		const TCHAR* InFormat,
 		const ANSICHAR* InFile,
 		int32 InLine,
-		ELogVerbosity::Type InVerbosity,
 		FStaticBasicLogDynamicData* InDynamicData)
 		: Format(InFormat)
 	#if UE_LOG_INCLUDE_SOURCE_LOCATION
 		, File(InFile)
 		, Line(InLine)
 	#endif
-		, Verbosity(InVerbosity)
 	#if LOGTRACE_ENABLED
 		, DynamicData(*InDynamicData)
 	#endif
 	{
 	}
+
+#if !UE_PRIVATE_LOG_USE_STATIC_RECORD
+	// Delete the address-of operator because it is unsafe to pass pointers to records
+	// when they do not have static storage duration.
+	FStaticBasicLogRecord* operator&() const = delete;
+#endif
 };
 
-CORE_API void BasicLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...);
-CORE_API void BasicFatalLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...);
-CORE_API void BasicFatalLogWithProgramCounter(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, void* ProgramCounter, ...);
+// Pass FStaticBasicLogRecord by value when the record is not static, because in that
+// configuration it is simply a wrapper for the format string pointer.
+#if UE_PRIVATE_LOG_USE_STATIC_RECORD
+using FStaticBasicLogRecordParam = const FStaticBasicLogRecord&;
+#else
+using FStaticBasicLogRecordParam = FStaticBasicLogRecord;
+#endif
+
+template <ELogVerbosity::Type Verbosity>
+CORE_API void BasicLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+CORE_API void BasicFatalLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+CORE_API void BasicFatalLogWithProgramCounter(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 
 } // UE::Logging::Private
 
@@ -287,13 +305,13 @@ CORE_API void BasicFatalLogWithProgramCounter(const FLogCategoryBase& Category, 
 		static_assert(TIsArrayOrRefOfTypeByPredicate<decltype(Format), TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 		UE_VALIDATE_FORMAT_STRING(Format, ##__VA_ARGS__); \
 		UE_IF(LOGTRACE_ENABLED, static ::UE::Logging::Private::FStaticBasicLogDynamicData LOG_Dynamic, ); \
-		static constexpr ::UE::Logging::Private::FStaticBasicLogRecord LOG_Static(Format, __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
+		UE_IF(UE_PRIVATE_LOG_USE_STATIC_RECORD, static,) constexpr ::UE::Logging::Private::FStaticBasicLogRecord LOG_Static(Format, __builtin_FILE(), __builtin_LINE(), UE_IF(LOGTRACE_ENABLED, &LOG_Dynamic, nullptr)); \
 		static_assert((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) < ::ELogVerbosity::NumVerbosity && ::ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
 		if constexpr ((::ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
 		{ \
 			Condition \
 			{ \
-				::UE::Logging::Private::BasicFatalLog(Category, &LOG_Static, ##__VA_ARGS__); \
+				::UE::Logging::Private::BasicFatalLog(LOG_Static, &Category, ##__VA_ARGS__); \
 				CA_ASSUME(false); \
 			} \
 		} \
@@ -305,7 +323,7 @@ CORE_API void BasicFatalLogWithProgramCounter(const FLogCategoryBase& Category, 
 				{ \
 					Condition \
 					{ \
-						::UE::Logging::Private::BasicLog(Category, &LOG_Static, ##__VA_ARGS__); \
+						::UE::Logging::Private::BasicLog<ELogVerbosity::Type(::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask)>(LOG_Static, &Category, ##__VA_ARGS__); \
 					} \
 				} \
 			} \

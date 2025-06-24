@@ -233,23 +233,6 @@ bool IsSeverityActive(autortfm_log_severity Severity)
 	}
 }
 
-ELogVerbosity::Type SeverityToVerbosity(autortfm_log_severity Severity)
-{
-	switch (Severity)
-	{
-		case autortfm_log_verbose:
-			return ELogVerbosity::Verbose;
-		case autortfm_log_info:
-			return ELogVerbosity::Display;
-		case autortfm_log_warn:
-			return ELogVerbosity::Warning;
-		case autortfm_log_error:
-			return ELogVerbosity::Error;
-		case autortfm_log_fatal:
-			return ELogVerbosity::Fatal;
-	}
-}
-
 UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* Format, va_list Args)
 {
@@ -288,21 +271,26 @@ void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_
 		/* Format */ TEXT("%s"),
 		/* File */ File,
 		/* Line */ Line,
-		/* Verbosity */ SeverityToVerbosity(Severity),
 		/* DynamicData */ &DynamicData
 	);
 
 	switch (Severity)
 	{
 		case autortfm_log_verbose:
+			UE::Logging::Private::BasicLog<ELogVerbosity::Verbose>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			break;
 		case autortfm_log_info:
+			UE::Logging::Private::BasicLog<ELogVerbosity::Display>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			break;
 		case autortfm_log_warn:
+			UE::Logging::Private::BasicLog<ELogVerbosity::Warning>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			break;
 		case autortfm_log_error:
-			UE::Logging::Private::BasicLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
 			break;
 		case autortfm_log_fatal:
 			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicFatalLogWithProgramCounter(LogAutoRTFM, &Record, ProgramCounter, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, FmtToTChar(Format, Args).Get());
 			break;
 	}
 #endif
@@ -322,22 +310,30 @@ void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severi
 		/* Format */ TEXT("%s"),
 		/* File */ "",
 		/* Line */ 0,
-		/* Verbosity */ SeverityToVerbosity(Severity),
 		/* DynamicData */ &DynamicData
 	);
 
 	switch (Severity)
 	{
 		case autortfm_log_verbose:
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Verbose);
+			UE::Logging::Private::BasicLog<ELogVerbosity::Verbose>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			break;
 		case autortfm_log_info:
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Display);
+			UE::Logging::Private::BasicLog<ELogVerbosity::Display>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			break;
 		case autortfm_log_warn:
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Warning);
+			UE::Logging::Private::BasicLog<ELogVerbosity::Warning>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			break;
 		case autortfm_log_error:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), Record.Verbosity);
-			UE::Logging::Private::BasicLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
+			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
 			break;
 		case autortfm_log_fatal:
 			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicFatalLogWithProgramCounter(LogAutoRTFM, &Record, ProgramCounter, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, FmtToTChar(Format, Args).Get());
 			break;
 	}
 #endif

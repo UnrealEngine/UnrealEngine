@@ -1209,11 +1209,11 @@ FLogTemplateFieldIterator& FLogTemplateFieldIterator::operator++()
 
 #if LOGTRACE_ENABLED
 template <typename StaticLogRecordType>
-FORCENOINLINE static void EnsureLogMessageSpec(const FLogCategoryBase& Category, const StaticLogRecordType& Log)
+FORCENOINLINE static void EnsureLogMessageSpec(const FLogCategoryBase& Category, const StaticLogRecordType& Log, ELogVerbosity::Type Verbosity)
 {
 	if (!Log.DynamicData.bInitializedTrace.load(std::memory_order_acquire))
 	{
-		FLogTrace::OutputLogMessageSpec(&Log, &Category, Log.Verbosity, Log.File, Log.Line, TEXT("%s"));
+		FLogTrace::OutputLogMessageSpec(&Log, &Category, Verbosity, Log.File, Log.Line, TEXT("%s"));
 		Log.DynamicData.bInitializedTrace.store(true, std::memory_order_release);
 	}
 }
@@ -1455,7 +1455,7 @@ inline static FLogRecord CreateLogRecord(const FLogCategoryBase& Category, const
 #if LOGTRACE_ENABLED
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
 	{
-		EnsureLogMessageSpec(Category, Log);
+		EnsureLogMessageSpec(Category, Log, Log.Verbosity);
 	}
 #endif
 
@@ -1637,31 +1637,31 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(const FStaticBasicLogRec
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-static void BasicLogV(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, va_list Args)
+static void BasicLogV(FStaticBasicLogRecordParam Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
 {
 #if !NO_LOGGING
 #if LOGTRACE_ENABLED
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
 	{
-		EnsureLogMessageSpec(Category, *Log);
+		EnsureLogMessageSpec(Category, Log, Verbosity);
 	}
 #endif
 
 	if (GConvertBasicLogToLogRecord)
 	{
-		FCbObject Fields = SerializeBasicLogMessage(*Log, Args);
+		FCbObject Fields = SerializeBasicLogMessage(Log, Args);
 
 		FLogRecord Record;
 		Record.SetFormat(GStaticBasicLogFormat);
 		Record.SetTemplate(GetStaticBasicLogTemplate());
 		Record.SetFields(MoveTemp(Fields));
-		Record.SetFile(Log->File);
-		Record.SetLine(Log->Line);
+		Record.SetFile(Log.File);
+		Record.SetLine(Log.Line);
 		Record.SetCategory(Category.GetCategoryName());
-		Record.SetVerbosity(Log->Verbosity);
+		Record.SetVerbosity(Verbosity);
 		Record.SetTime(FLogTime::Now());
 
-		DispatchStaticLogRecord(*Log, Record);
+		DispatchStaticLogRecord(Log, Record);
 	}
 	else
 	{
@@ -1670,52 +1670,61 @@ static void BasicLogV(const FLogCategoryBase& Category, const FStaticBasicLogRec
 		{
 			va_list Args2;
 			va_copy(Args2, Args);
-			BasicLogToTrace(Log, Log->Format, Args2);
+			BasicLogToTrace(&Log, Log.Format, Args2);
 			va_end(Args2);
 		}
 	#endif
-		FMsg::LogV(Log->File, Log->Line, Category.GetCategoryName(), Log->Verbosity, Log->Format, Args);
+		FMsg::LogV(Log.File, Log.Line, Category.GetCategoryName(), Verbosity, Log.Format, Args);
 	}
 #endif
 }
 
-void BasicLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...)
+template <ELogVerbosity::Type Verbosity>
+FORCENOINLINE void BasicLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...)
 {
 #if !NO_LOGGING
 	va_list Args;
-	va_start(Args, Log);
-	BasicLogV(Category, Log, Args);
+	va_start(Args, Category);
+	BasicLogV(Log, *Category, Verbosity, Args);
 	va_end(Args);
 #endif
 }
 
+template CORE_API void BasicLog<ELogVerbosity::NoLogging>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Error>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Warning>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Display>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Log>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::Verbose>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...);
+
 UE_AUTORTFM_ALWAYS_OPEN
-static void BasicFatalLogV(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, void* ProgramCounter, va_list Args)
+static void BasicFatalLogV(FStaticBasicLogRecordParam Log, void* ProgramCounter, va_list Args)
 {
 #if !NO_LOGGING
-	StaticFailDebugV(TEXT("Fatal error:"), Log->File, Log->Line, ProgramCounter, Log->Format, Args);
+	StaticFailDebugV(TEXT("Fatal error:"), Log.File, Log.Line, ProgramCounter, Log.Format, Args);
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	FDebug::ProcessFatalError(ProgramCounter);
 #endif
 }
 
-void BasicFatalLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...)
+FORCENOINLINE void BasicFatalLog(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, ...)
 {
 #if !NO_LOGGING
 	va_list Args;
-	va_start(Args, Log);
-	BasicFatalLogV(Category, Log, PLATFORM_RETURN_ADDRESS(), Args);
+	va_start(Args, Category);
+	BasicFatalLogV(Log, PLATFORM_RETURN_ADDRESS(), Args);
 	va_end(Args);
 #endif
 }
 
-void BasicFatalLogWithProgramCounter(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, void* ProgramCounter, ...)
+FORCENOINLINE void BasicFatalLogWithProgramCounter(FStaticBasicLogRecordParam Log, const FLogCategoryBase* Category, void* ProgramCounter, ...)
 {
 #if !NO_LOGGING
 	va_list Args;
 	va_start(Args, ProgramCounter);
-	BasicFatalLogV(Category, Log, ProgramCounter, Args);
+	BasicFatalLogV(Log, ProgramCounter, Args);
 	va_end(Args);
 #endif
 }
