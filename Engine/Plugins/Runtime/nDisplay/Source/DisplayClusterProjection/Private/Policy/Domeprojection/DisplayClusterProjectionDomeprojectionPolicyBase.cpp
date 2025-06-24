@@ -45,7 +45,7 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::HandleStartScene(IDispla
 
 	// Read domeprojection config data from nDisplay config file
 	FString File;
-	if (!ReadConfigData(InViewport, File, OriginCompId, DomeprojectionChannel))
+	if (!ReadConfigData(InViewport, File, OriginCompId, DomeprojectionChannel, GeometryScale))
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
@@ -100,32 +100,30 @@ void FDisplayClusterProjectionDomeprojectionPolicyBase::HandleEndScene(IDisplayC
 	ReleaseOriginComponent();
 }
 
+void FDisplayClusterProjectionDomeprojectionPolicyBase::ApplyClippingPlanesOverrides(const IDisplayClusterViewport* InViewport, float& InOutNCP, float& InOutFCP) const
+{
+	// Disable NearClippingPlane for DomeProjection.
+	if (!GDisplayClusterProjectionDomeprojectionPolicyEnableNearClippingPlane)
+	{
+		InOutNCP = 1;
+		
+		// Infinite FCP
+		InOutFCP = InOutNCP;
+	}
+}
 
 bool FDisplayClusterProjectionDomeprojectionPolicyBase::CalculateView(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FVector& InOutViewLocation, FRotator& InOutViewRotation, const FVector& ViewOffset, const float WorldToMeters, const float InNCP, const float InFCP)
 {
 	check(IsInGameThread());
 
-	if (!ViewAdapter.IsValid())
+	if (!InViewport || !InViewport->GetContexts().IsValidIndex(InContextNum) || !ViewAdapter.IsValid())
 	{
 		return false;
 	}
 
-	const float NCP = GDisplayClusterProjectionDomeprojectionPolicyEnableNearClippingPlane ? InNCP : 1;
-	const float FCP = GDisplayClusterProjectionDomeprojectionPolicyEnableNearClippingPlane ? InFCP : 1;
-
-	// Get origin component
-	const USceneComponent* const OriginComp = GetOriginComponent();
-	check(OriginComp);
-
-	// Get world-origin matrix
-	const FTransform& World2LocalTransform = (OriginComp != nullptr ? OriginComp->GetComponentTransform() : FTransform::Identity);
-
-	// Calculate view location in origin space
-	FVector OriginSpaceViewLocation = World2LocalTransform.InverseTransformPosition(InOutViewLocation);
-
 	// Forward data to the RHI dependend Domeprojection implementation
-	FRotator OriginSpaceViewRotation = FRotator::ZeroRotator;
-	if (!ViewAdapter->CalculateView(InViewport, InContextNum, DomeprojectionChannel, OriginSpaceViewLocation, OriginSpaceViewRotation, ViewOffset, WorldToMeters, NCP, FCP))
+	InOutViewRotation = FRotator::ZeroRotator;
+	if (!ViewAdapter->CalculateView(InViewport, InContextNum, DomeprojectionChannel, InOutViewLocation, InOutViewRotation, ViewOffset, WorldToMeters, InNCP, InFCP))
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
@@ -134,12 +132,6 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::CalculateView(IDisplayCl
 
 		return false;
 	}
-
-	// Convert rotation back from origin to world space
-	InOutViewRotation = World2LocalTransform.TransformRotation(OriginSpaceViewRotation.Quaternion()).Rotator();
-
-	// Convert location back from origin to world space
-	InOutViewLocation = World2LocalTransform.TransformPosition(OriginSpaceViewLocation);
 
 	return true;
 }
@@ -180,7 +172,7 @@ void FDisplayClusterProjectionDomeprojectionPolicyBase::ApplyWarpBlend_RenderThr
 //////////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterProjectionDomeprojectionPolicy
 //////////////////////////////////////////////////////////////////////////////////////////////
-bool FDisplayClusterProjectionDomeprojectionPolicyBase::ReadConfigData(IDisplayClusterViewport* InViewport, FString& OutFile, FString& OutOrigin, uint32& OutChannel)
+bool FDisplayClusterProjectionDomeprojectionPolicyBase::ReadConfigData(IDisplayClusterViewport* InViewport, FString& OutFile, FString& OutOrigin, uint32& OutChannel, float& OutGeometryScale)
 {
 	check(InViewport);
 
@@ -227,6 +219,16 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::ReadConfigData(IDisplayC
 		{
 			UE_LOG(LogDisplayClusterProjectionDomeprojection, Log, TEXT("Viewport <%s>: No <%s> parameter found for projection %s"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Origin, *OutOrigin);
 		}
+	}
+
+	// UnitsToMeter (optional)
+	if(DisplayClusterHelpers::map::ExtractValueFromString(GetParameters(), DisplayClusterProjectionStrings::cfg::domeprojection::UnitsToMeter, OutGeometryScale))
+	{
+		UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%f'"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::UnitsToMeter, OutGeometryScale);
+	}
+	else
+	{
+		//@TODO: add LOG when this parameter is added to the domeprojection configuration user interface
 	}
 
 	return true;

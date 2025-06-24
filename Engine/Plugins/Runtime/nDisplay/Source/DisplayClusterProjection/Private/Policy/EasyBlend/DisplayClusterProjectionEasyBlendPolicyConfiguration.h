@@ -35,6 +35,9 @@ public:
 	// EasyBlend unit scale
 	float GeometryScale = 1.f;
 
+	// Origin's location in geometry units.
+	FVector OriginOffset = FVector::ZeroVector;
+
 	// Allow to use preview mesh
 	bool bIsPreviewMeshEnabled = false;
 

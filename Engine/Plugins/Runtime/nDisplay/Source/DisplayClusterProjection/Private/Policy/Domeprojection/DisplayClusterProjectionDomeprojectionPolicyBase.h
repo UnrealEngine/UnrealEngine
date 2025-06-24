@@ -35,6 +35,21 @@ public:
 	{
 		return true;
 	}
+
+	virtual float GetGeometryToMeters(const IDisplayClusterViewport* InViewport, const float InWorldToMeters) const override
+	{
+		return GeometryScale;
+	}
+
+	virtual void ApplyClippingPlanesOverrides(const IDisplayClusterViewport* InViewport, float& InOutNCP, float& InOutFCP) const override;
+
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override
+	{
+		return EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature
+			| EDisplayClusterProjectionPolicyFlags::UseEyeTracking
+			| EDisplayClusterProjectionPolicyFlags::UseLocalSpace;
+	}
+
 	//~End IDisplayClusterProjectionPolicy
 
 protected:
@@ -43,11 +58,15 @@ protected:
 
 private:
 	// Parse Domeprojection related data from the nDisplay config file
-	bool ReadConfigData(IDisplayClusterViewport* InViewport, FString& OutFile, FString& OutOrigin, uint32& OutChannel);
+	bool ReadConfigData(IDisplayClusterViewport* InViewport, FString& OutFile, FString& OutOrigin, uint32& OutChannel, float& OutGeometryScale);
 
 private:
 	FString OriginCompId;
 	uint32 DomeprojectionChannel = 0;
+
+	// Dome geometry units. Default it is in mm.
+	//@TODO: add this parameter to the domeprojection configuration UI
+	float GeometryScale = 1000.f;
 
 	// RHI depended view adapter (different RHI require different DLL/API etc.)
 	TUniquePtr<FDisplayClusterProjectionDomeprojectionViewAdapterBase> ViewAdapter;

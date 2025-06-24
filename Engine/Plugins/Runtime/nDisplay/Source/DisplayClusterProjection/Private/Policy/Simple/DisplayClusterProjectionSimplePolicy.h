@@ -18,9 +18,8 @@ public:
 	FDisplayClusterProjectionSimplePolicy(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy);
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProjectionPolicy
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~BEGIN  IDisplayClusterProjectionPolicy
+	
 	virtual const FString& GetType() const override;
 
 	virtual bool HandleStartScene(IDisplayClusterViewport* InViewport) override;
@@ -35,6 +34,12 @@ public:
 	}
 
 	virtual UMeshComponent* GetOrCreatePreviewMeshComponent(IDisplayClusterViewport* InViewport, bool& bOutIsRootActorComponent) override;
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override
+	{
+		return EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature
+			| EDisplayClusterProjectionPolicyFlags::UseEyeTracking;
+	}
+	//~~END IDisplayClusterProjectionPolicy
 
 protected:
 	bool InitializeMeshData(IDisplayClusterViewport* InViewport);

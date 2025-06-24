@@ -605,11 +605,17 @@ void FDisplayClusterConfiguratorProjectionCustomization::CreateEasyBlendPolicy(U
 		TArray<FString>{"pol*", "ol*"}));
 
 	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoComponentCombo>(
-		"Origin",
+		"Origin Component",
 		DisplayClusterProjectionStrings::cfg::easyblend::Origin,
 		Blueprint,
 		ConfigurationViewports,
 		TArray<TSubclassOf<UActorComponent>>{ USceneComponent::StaticClass() }));
+
+	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoVector>(
+		"Origin Location",
+		DisplayClusterProjectionStrings::cfg::easyblend::OriginOffset,
+		Blueprint,
+		ConfigurationViewports));
 
 	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoNumber<float>>(
 		"Scale",

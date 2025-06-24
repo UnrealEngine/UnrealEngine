@@ -49,6 +49,8 @@ public:
 	virtual bool ShouldUseSourceTextureWithMips(const IDisplayClusterViewport* InViewport) const override;
 	virtual bool ShouldUseAdditionalTargetableResource(const IDisplayClusterViewport* InViewport) const override;
 
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override;
+
 	virtual void UpdateProxyData(IDisplayClusterViewport* InViewport) override;
 
 	virtual bool CalculateView(

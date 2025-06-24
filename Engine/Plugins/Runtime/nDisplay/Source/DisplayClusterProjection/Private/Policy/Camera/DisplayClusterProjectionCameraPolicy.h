@@ -42,6 +42,9 @@ public:
 		// Disable the use of PP settings from the ViewPoint component.
 		return false;
 	}
+
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override;
+
 	//~ End IDisplayClusterProjectionPolicy
 
 public:

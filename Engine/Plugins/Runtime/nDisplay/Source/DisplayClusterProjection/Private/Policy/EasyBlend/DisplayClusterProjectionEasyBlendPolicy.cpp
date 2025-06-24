@@ -260,20 +260,9 @@ bool FDisplayClusterProjectionEasyBlendPolicy::CalculateView(IDisplayClusterView
 	
 	FDisplayClusterProjectionEasyBlendPolicyViewInfo& InOutViewInfo = PolicyViewInfo[InContextNum];
 
-	const float WorldScale = WorldToMeters / 100.f;
-	const float EasyBlendScale = EasyBlendConfiguration.GeometryScale / 100.f;
-
-
-	// Get origin component
-	const USceneComponent* const OriginComp = GetOriginComponent();
-	check(OriginComp);
-
-	// Get world-origin matrix
-	const FTransform& World2LocalTransform = (OriginComp != nullptr ? OriginComp->GetComponentTransform() : FTransform::Identity);
-
 	// Calculate view location in origin space
-	const FVector InViewLocation = World2LocalTransform.InverseTransformPosition(InOutViewLocation) * EasyBlendScale;
-	const FRotator InViewRotation = FRotator::ZeroRotator;
+	const FVector InViewLocation = InOutViewLocation;
+	const FRotator InViewRotation = InOutViewRotation;
 
 	// Convert to EasyBlend coordinate system
 	InOutViewInfo.ViewLocation = FVector(
@@ -305,11 +294,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::CalculateView(IDisplayClusterView
 	);
 
 	// Convert rotation back from origin to world space
-	InOutViewRotation = World2LocalTransform.TransformRotation(OutViewRotation.Quaternion()).Rotator();
-
-	// Save clipping planes:
-	ZNear = NCP;
-	ZFar = FCP;
+	InOutViewRotation = OutViewRotation;
 
 	return true;
 }
@@ -318,10 +303,17 @@ bool FDisplayClusterProjectionEasyBlendPolicy::GetProjectionMatrix(IDisplayClust
 {
 	check(IsInGameThread());
 
-	if (!InViewport || !PolicyViewData.IsValid() || !PolicyViewInfo.IsValidIndex(InContextNum))
+	if (!PolicyViewData.IsValid() || !PolicyViewInfo.IsValidIndex(InContextNum))
 	{
 		return false;
 	}
+
+	if (!InViewport || InViewport->GetContexts().IsValidIndex(InContextNum))
+	{
+		return false;
+	}
+
+	const FDisplayClusterViewport_Context& InContext = InViewport->GetContexts()[InContextNum];
 
 	InViewport->CalculateProjectionMatrix(
 		InContextNum,
@@ -329,7 +321,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::GetProjectionMatrix(IDisplayClust
 		PolicyViewInfo[InContextNum].FrustumAngles.Y,
 		PolicyViewInfo[InContextNum].FrustumAngles.Z,
 		PolicyViewInfo[InContextNum].FrustumAngles.W,
-		ZNear, ZFar, true
+		InContext.ProjectionData.ZNear, InContext.ProjectionData.ZFar, true
 	);
 
 	OutPrjMatrix = InViewport->GetContexts()[InContextNum].ProjectionMatrix;

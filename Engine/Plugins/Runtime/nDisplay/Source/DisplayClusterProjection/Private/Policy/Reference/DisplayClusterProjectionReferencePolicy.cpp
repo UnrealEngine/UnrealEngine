@@ -98,6 +98,20 @@ bool FDisplayClusterProjectionReferencePolicy::ShouldUseAdditionalTargetableReso
 	return false;
 }
 
+EDisplayClusterProjectionPolicyFlags FDisplayClusterProjectionReferencePolicy::GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const
+{
+	if (IDisplayClusterViewport* SourceViewport = GetSourceViewport(InViewport))
+	{
+		// Only ICVFX requires composition.
+		if (SourceViewport->GetProjectionPolicy().IsValid() && SourceViewport->GetProjectionPolicy()->ShouldSupportICVFX(SourceViewport))
+		{
+			return SourceViewport->GetProjectionPolicy()->GetProjectionPolicyFlags(SourceViewport, InContextNum);
+		}
+	}
+
+	return EDisplayClusterProjectionPolicyFlags::None;
+}
+
 bool FDisplayClusterProjectionReferencePolicy::IsWarpBlendSupported(const IDisplayClusterViewport* InViewport) const
 {
 	if (IDisplayClusterViewport* SourceViewport = GetSourceViewport(InViewport))

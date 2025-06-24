@@ -57,6 +57,13 @@ public:
 		return true;
 	}
 
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override
+	{
+		return EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature
+			| EDisplayClusterProjectionPolicyFlags::UseEyeTracking
+			| EDisplayClusterProjectionPolicyFlags::UseLocalSpace;
+	}
+
 	virtual void UpdateProxyData(IDisplayClusterViewport* InViewport) override;
 
 	virtual void SetWarpPolicy(IDisplayClusterWarpPolicy* InWarpPolicy) override;

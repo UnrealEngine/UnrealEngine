@@ -792,7 +792,7 @@ FPolicyParameterInfo4x4Matrix::FPolicyParameterInfo4x4Matrix(const FString& InDi
 			check(ConfigurationViewport != nullptr);
 
 			FString* ParameterValue = ConfigurationViewport->ProjectionPolicy.Parameters.Find(GetParameterKey());
-			check(ParameterValue)
+			check(ParameterValue);
 
 			const FText TextValue = FText::FromString(*ParameterValue);
 			const FMatrix Matrix = DisplayClusterTypesConverter::template FromString<FMatrix>(TextValue.ToString());
@@ -950,7 +950,7 @@ FPolicyParameterInfoRotator::FPolicyParameterInfoRotator(const FString& InDispla
 			check(ConfigurationViewport != nullptr);
 
 			FString* ParameterValue = ConfigurationViewport->ProjectionPolicy.Parameters.Find(GetParameterKey());
-			check(ParameterValue)
+			check(ParameterValue);
 
 			const FText TextValue = FText::FromString(*ParameterValue);
 			const FRotator Rotation = DisplayClusterTypesConverter::template FromString<FRotator>(TextValue.ToString());
@@ -979,7 +979,7 @@ void FPolicyParameterInfoRotator::CreateCustomRowWidget(IDetailChildrenBuilder& 
 	[
 		SNew(STextBlock)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text(LOCTEXT("RotationLabel", "Rotation"))
+		.Text(GetParameterDisplayName())
 		.ToolTipText(this, &FPolicyParameterInfo::GetParameterTooltip)
 	]
 	.ValueContent()
@@ -1017,6 +1017,95 @@ void FPolicyParameterInfoRotator::FormatTextAndUpdateParameter()
 
 	const FString RotationString = DisplayClusterTypesConverter::template ToString(Rotation);
 	UpdateCustomParameterValueText(RotationString);
+}
+
+
+const FString FPolicyParameterInfoVector::BaseVectorString = DisplayClusterTypesConverter::template ToString<FVector>(FVector::ZeroVector);
+
+FPolicyParameterInfoVector::FPolicyParameterInfoVector(const FString& InDisplayName, const FString& InKey,
+	UDisplayClusterBlueprint* InBlueprint,
+	const TArray<TWeakObjectPtr<UDisplayClusterConfigurationViewport>>& InConfigurationViewports) :
+	FPolicyParameterInfoFloatReference(InDisplayName, InKey, InBlueprint, InConfigurationViewports, &BaseVectorString),
+	CachedVectorX(MakeShared<TOptional<float>>()),
+	CachedVectorY(MakeShared<TOptional<float>>()),
+	CachedVectorZ(MakeShared<TOptional<float>>())
+{
+
+	if (!DoParametersMatchForAllViewports())
+	{
+		for (const TWeakObjectPtr<UDisplayClusterConfigurationViewport>& Viewport : ConfigurationViewports)
+		{
+			UDisplayClusterConfigurationViewport* ConfigurationViewport = Viewport.Get();
+			check(ConfigurationViewport != nullptr);
+
+			FString* ParameterValue = ConfigurationViewport->ProjectionPolicy.Parameters.Find(GetParameterKey());
+			check(ParameterValue);
+
+			const FText TextValue = FText::FromString(*ParameterValue);
+			const FVector Location = DisplayClusterTypesConverter::template FromString<FVector>(TextValue.ToString());
+
+			ResetOrSetCachedValue(CachedVectorX, Location.X);
+			ResetOrSetCachedValue(CachedVectorY, Location.Y);
+			ResetOrSetCachedValue(CachedVectorZ, Location.Z);
+		}
+	}
+	else
+	{
+		const FText TextValue = GetOrAddCustomParameterValueText();
+		const FVector Location = DisplayClusterTypesConverter::template FromString<FVector>(TextValue.ToString());
+
+		*CachedVectorX = Location.X;
+		*CachedVectorY = Location.Y;
+		*CachedVectorZ = Location.Z;
+	}
+}
+
+void FPolicyParameterInfoVector::CreateCustomRowWidget(IDetailChildrenBuilder& InDetailWidgetRow)
+{
+	InDetailWidgetRow.AddCustomRow(GetParameterDisplayName())
+		.Visibility(MakeAttributeRaw(this, &FPolicyParameterInfoVector::IsParameterVisible))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(GetParameterDisplayName())
+				.ToolTipText(this, &FPolicyParameterInfo::GetParameterTooltip)
+		]
+		.ValueContent()
+		.MinDesiredWidth(375.0f)
+		.MaxDesiredWidth(375.0f)
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
+				[
+					MakeFloatInputWidget(CachedVectorX, LOCTEXT("LocationX", "X"), true, FLinearColor::White, SNumericEntryBox<float>::RedLabelBackgroundColor)
+				]
+			+ SHorizontalBox::Slot()
+				.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
+				[
+					MakeFloatInputWidget(CachedVectorY, LOCTEXT("LocationY", "Y"), true, FLinearColor::White, SNumericEntryBox<float>::GreenLabelBackgroundColor)
+				]
+			+ SHorizontalBox::Slot()
+				.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
+				[
+					MakeFloatInputWidget(CachedVectorZ, LOCTEXT("LocationZ", "Z"), true, FLinearColor::White, SNumericEntryBox<float>::BlueLabelBackgroundColor)
+				]
+		];
+}
+
+void FPolicyParameterInfoVector::FormatTextAndUpdateParameter()
+{
+	const bool bAllValuesSet = CachedVectorX->IsSet() && CachedVectorY->IsSet() && CachedVectorZ->IsSet();
+	if (!bAllValuesSet)
+	{
+		return;
+	}
+
+	const FVector Location(*CachedVectorX.Get(), *CachedVectorY.Get(), *CachedVectorZ.Get());
+
+	const FString LocationString = DisplayClusterTypesConverter::template ToString(Location);
+	UpdateCustomParameterValueText(LocationString);
 }
 
 const FString FPolicyParameterInfoFrustumAngle::BaseFrustumPlanesString = FString("l=-30, r=30, t=30, b=-30");

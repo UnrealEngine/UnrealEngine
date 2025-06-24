@@ -35,6 +35,24 @@ public:
 
 	virtual void ApplyWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy) override;
 
+	virtual float GetGeometryToMeters(const IDisplayClusterViewport* InViewport, const float InWorldToMeters) const override
+	{
+		// Return how many geometry units in 1 meter
+		return EasyBlendConfiguration.GeometryScale;
+	}
+
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override
+	{
+		return EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature
+			| EDisplayClusterProjectionPolicyFlags::UseEyeTracking
+			| EDisplayClusterProjectionPolicyFlags::UseLocalSpace;
+	}
+
+	virtual FVector GetOriginLocationOffsetInGeometryUnits(const IDisplayClusterViewport* InViewport) const override
+	{
+		return EasyBlendConfiguration.OriginOffset;
+	}
+
 	// Request additional targetable resources for easyblend external warpblend
 	virtual bool ShouldUseAdditionalTargetableResource(const IDisplayClusterViewport* InViewport) const override
 	{
@@ -70,8 +88,4 @@ private:
 
 	// Viewport RHI
 	FRHIViewport* RHIViewportProxy = nullptr;
-
-	// Store clipping planes
-	float ZNear;
-	float ZFar;
 };

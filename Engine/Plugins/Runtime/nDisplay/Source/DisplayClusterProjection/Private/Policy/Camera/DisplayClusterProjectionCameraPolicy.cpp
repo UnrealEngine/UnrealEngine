@@ -83,6 +83,17 @@ UCameraComponent* FDisplayClusterProjectionCameraPolicy::GetCameraComponent() co
 	return nullptr;
 }
 
+EDisplayClusterProjectionPolicyFlags FDisplayClusterProjectionCameraPolicy::GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const
+{
+	if (InViewport && EnumHasAnyFlags(InViewport->GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera))
+	{
+		// The ICVFX camera is always in the DCRA area and can follow the camera.
+		return EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature;
+	}
+
+	return EDisplayClusterProjectionPolicyFlags::None;
+}
+
 bool FDisplayClusterProjectionCameraPolicy::CalculateView(IDisplayClusterViewport* InViewport, const uint32 InContextNum, FVector& InOutViewLocation, FRotator& InOutViewRotation, const FVector& ViewOffset, const float WorldToMeters, const float NCP, const float FCP)
 {
 	check(IsInGameThread());
@@ -111,27 +122,19 @@ bool FDisplayClusterProjectionCameraPolicy::GetProjectionMatrix(IDisplayClusterV
 		UE_LOG(LogDisplayClusterProjectionCamera, Warning, TEXT("CameraFOV clamped: '%f' -> '%f'. (FieldOfView='%f', FOVMultiplier='%f'"), ScaledCameraFOVDegrees, ClampedCameraFOVDegrees, CameraFOVDegrees, CameraSettings.FOVMultiplier);
 	}
 
+	// Support inner camera custom frustum
+	const float HalfFOVH = ZNear * FMath::Tan(FMath::DegreesToRadians(0.5 * ClampedCameraFOVDegrees));
+	const float HalfFOVV = HalfFOVH / CameraAspectRatio;
+
 	if (InViewport)
 	{
-		// Support inner camera custom frustum
-		const float HalfFOVH = ZNear * FMath::Tan(FMath::DegreesToRadians(0.5 * ClampedCameraFOVDegrees));
-		const float HalfFOVV = HalfFOVH / CameraAspectRatio;
-
 		InViewport->CalculateProjectionMatrix(InContextNum, -HalfFOVH, HalfFOVH, HalfFOVV, -HalfFOVV, ZNear, ZFar, false);
 		OutPrjMatrix = InViewport->GetContexts()[InContextNum].ProjectionMatrix;
 	}
 	else
 	{
-		const float HalfFOV = 0.5 * FMath::DegreesToRadians(ClampedCameraFOVDegrees);
-
-		OutPrjMatrix = FReversedZPerspectiveMatrix(
-			HalfFOV,
-			HalfFOV,
-			/* XAxisMultiplier = */ 1.0,
-			/* YAxisMultiplier = */ CameraAspectRatio,
-			GNearClippingPlane,
-			GNearClippingPlane
-		);
+		// FReversedZPerspectiveMatrix() can't be used because it returns the wrong matrix when ZNear==ZFar (nDisplay encoding for infinite far clipping plane).
+		OutPrjMatrix = IDisplayClusterViewport::MakeProjectionMatrix(-HalfFOVH, HalfFOVH, HalfFOVV, -HalfFOVV, ZNear, ZFar);
 	}
 
 	if (!CameraSettings.OffCenterProjectionOffset.IsZero())

@@ -224,7 +224,7 @@ bool FDisplayClusterProjectionMPCDIPolicy::CalculateView(IDisplayClusterViewport
 {
 	check(IsInGameThread());
 
-	if (!InViewport)
+	if (!InViewport || InViewport->GetContexts().IsValidIndex(InContextNum))
 	{
 		return false;
 	}
@@ -239,29 +239,20 @@ bool FDisplayClusterProjectionMPCDIPolicy::CalculateView(IDisplayClusterViewport
 		return false;
 	}
 
-	// Override viewpoint
-	// MPCDI always expects the location of the viewpoint component (eye location from the real world)
-	FVector ViewOffset = FVector::ZeroVector;
-	if (!InViewport->GetViewPointCameraEye(InContextNum, InOutViewLocation, InOutViewRotation, ViewOffset))
-	{
-		return false;
-	}
-
 	// World scale multiplier
 	const float WorldScale = WorldToMeters / 100.f;
-
-	// Get view location in local space
-	const USceneComponent* const OriginComp = GetOriginComponent();
 
 	// Initialize frustum
 	TSharedPtr<FDisplayClusterWarpEye, ESPMode::ThreadSafe> WarpEye = MakeShared<FDisplayClusterWarpEye, ESPMode::ThreadSafe>(InViewport->ToSharedPtr(), InContextNum);
 
-	WarpEye->World2LocalTransform = (OriginComp ? OriginComp->GetComponentTransform() : FTransform::Identity);
+	const FDisplayClusterViewport_Context& InContext = InViewport->GetContexts()[InContextNum];
+
+	WarpEye->World2LocalTransform = InContext.OriginToWorld;
 
 	// Get our base camera location and view offset in local space (MPCDI space)
-	WarpEye->ViewPoint.Location  = WarpEye->World2LocalTransform.InverseTransformPosition(InOutViewLocation - ViewOffset);
-	WarpEye->ViewPoint.EyeOffset = WarpEye->World2LocalTransform.InverseTransformPosition(InOutViewLocation) - WarpEye->ViewPoint.Location;
-	WarpEye->ViewPoint.Rotation  = WarpEye->World2LocalTransform.InverseTransformRotation(InOutViewRotation.Quaternion()).Rotator();
+	WarpEye->ViewPoint.Location  = InOutViewLocation - InViewOffset;
+	WarpEye->ViewPoint.EyeOffset = InViewOffset;
+	WarpEye->ViewPoint.Rotation  = InOutViewRotation;
 
 	WarpEye->WorldScale = WorldScale;
 
@@ -284,8 +275,8 @@ bool FDisplayClusterProjectionMPCDIPolicy::CalculateView(IDisplayClusterViewport
 	WarpBlendContexts[InContextNum].Origin2WorldTransform = WarpEye->World2LocalTransform;
 
 	// Transform viewpoint back to world space
-	InOutViewRotation = WarpEye->World2LocalTransform.TransformRotation(WarpBlendContexts[InContextNum].Rotation.Quaternion()).Rotator();
-	InOutViewLocation = WarpEye->World2LocalTransform.TransformPosition(WarpBlendContexts[InContextNum].Location);
+	InOutViewRotation = WarpBlendContexts[InContextNum].Rotation;
+	InOutViewLocation = WarpBlendContexts[InContextNum].Location;
 
 	WarpBlendContexts[InContextNum].bIsValid = true;
 

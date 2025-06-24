@@ -21,6 +21,8 @@ namespace DisplayClusterProjectionStrings
 			static constexpr const TCHAR* File   = TEXT("file");
 			static constexpr const TCHAR* Origin = TEXT("origin");
 			static constexpr const TCHAR* Scale  = TEXT("scale");
+
+			static constexpr const TCHAR* OriginOffset = TEXT("origin_loc");
 		}
 
 		namespace VIOSO
@@ -164,6 +166,7 @@ namespace DisplayClusterProjectionStrings
 			static constexpr const TCHAR* File    = TEXT("file");
 			static constexpr const TCHAR* Channel = TEXT("channel");
 			static constexpr const TCHAR* Origin  = TEXT("origin");
+			static constexpr const TCHAR* UnitsToMeter = TEXT("scale");
 		}
 	}
 

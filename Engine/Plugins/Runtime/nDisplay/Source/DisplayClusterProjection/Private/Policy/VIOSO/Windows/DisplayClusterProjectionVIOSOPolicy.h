@@ -44,6 +44,18 @@ public:
 	virtual bool HasPreviewMesh(IDisplayClusterViewport* InViewport) override;
 	virtual class UMeshComponent* GetOrCreatePreviewMeshComponent(IDisplayClusterViewport* InViewport, bool& bOutIsRootActorComponent) override;
 
+	virtual float GetGeometryToMeters(const IDisplayClusterViewport* InViewport, const float InWorldToMeters) const override
+	{
+		return ViosoConfigData.UnitsInMeter;
+	}
+
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const override
+	{
+		return EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature
+			| EDisplayClusterProjectionPolicyFlags::UseEyeTracking
+			| EDisplayClusterProjectionPolicyFlags::UseLocalSpace;
+	}
+
 	//~~END IDisplayClusterProjectionPolicy
 
 protected:

@@ -550,6 +550,33 @@ private:
 };
 
 /**
+ * Policy info for vector.
+ */
+class FPolicyParameterInfoVector final : public FPolicyParameterInfoFloatReference
+{
+public:
+	FPolicyParameterInfoVector(
+		const FString& InDisplayName,
+		const FString& InKey,
+		UDisplayClusterBlueprint* InBlueprint,
+		const TArray<TWeakObjectPtr<UDisplayClusterConfigurationViewport>>& InConfigurationViewports);
+
+	// FPolicyParameterInfo
+	virtual void CreateCustomRowWidget(IDetailChildrenBuilder& InDetailWidgetRow) override;
+	// ~FPolicyParameterInfo
+
+private:
+	virtual void FormatTextAndUpdateParameter() override;
+
+private:
+	mutable TSharedRef<TOptional<float>> CachedVectorX;
+	mutable TSharedRef<TOptional<float>> CachedVectorY;
+	mutable TSharedRef<TOptional<float>> CachedVectorZ;
+
+	static const FString BaseVectorString;
+};
+
+/**
  * Policy info for frustum angle.
  */
 class FPolicyParameterInfoFrustumAngle final : public FPolicyParameterInfoFloatReference
