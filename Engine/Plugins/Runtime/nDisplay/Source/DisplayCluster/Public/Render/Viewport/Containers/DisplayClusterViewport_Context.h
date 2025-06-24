@@ -21,6 +21,13 @@ public:
 	{ }
 
 public:
+	// True if this ViewData have a valid data.
+	bool bValidData : 1 = 0;
+
+	// Is this data have been calculated.
+	bool bCalculated : 1 = 0;
+
+public:
 	// Index of context (eye #)
 	const uint32            ContextNum;
 
@@ -28,18 +35,46 @@ public:
 	EStereoscopicPass StereoscopicPass;
 	int32             StereoViewIndex;
 
-	// Special flags for this context
-	EDisplayClusterViewportContextState ContextState = EDisplayClusterViewportContextState::None;
+	struct FCachedViewData
+	{
+		/**
+		* Here's the order of data transformation:
+		*
+		* IStereoRenderingDevice
+		* -> {CameraOrigin,CameraRotation}
+		*    IDisplayClusterViewport::CalculateViewData()
+		*      []->{EyeLocation, EyeRotation}
+		* 		   IDisplayClusterProjectionPolicy::CalculateView()
+		*      []-> {ViewLocation, ViewRotation}
+		* <- {ViewLocation, ViewRotation}
+		* IStereoRenderingDevice
+		*/
 
-	// ViewPoint: Camera location and orientation
-	FVector  ViewLocation = FVector::ZeroVector;
-	FRotator ViewRotation = FRotator::ZeroRotator;
+		// Camera location in the world space
+		// This value receives nDisplay from IStereoRenderingDevice
+		FVector CameraOrigin = FVector::ZeroVector;
 
-	// Projection Matrix
-	FMatrix ProjectionMatrix = FMatrix::Identity;
+		// Camera rotation in the world space
+		// This value receives nDisplay from IStereoRenderingDevice
+		FRotator CameraRotation = FRotator::ZeroRotator;
 
-	// Overscan Projection Matrix (internal use)
-	FMatrix OverscanProjectionMatrix = FMatrix::Identity;
+		// The eye location  in the world space
+		// This value is used as an argument to IDisplayClusterProjectionPolicy::CalculateView()
+		FVector EyeOrigin = FVector::ZeroVector;
+
+		// The eye rotation in the world space
+		// This value is used as an argument to IDisplayClusterProjectionPolicy::CalculateView()
+		FRotator EyeRotation = FRotator::ZeroRotator;
+
+		// Render view location used in world space
+		FVector  RenderLocation = FVector::ZeroVector;
+
+		// Render view rotation used in world space
+		FRotator RenderRotation = FRotator::ZeroRotator;
+	};
+
+	// View data for this context
+	FCachedViewData ViewData;
 
 	/** Cached projection data */
 	struct FCachedProjectionData
@@ -55,15 +90,40 @@ public:
 		// Projection angles for Overscan [Left, Right, Top, Bottom]
 		FVector4 OverscanProjectionAngles;
 
-		// Projection planes
+		// Clipping planes
 		double ZNear = 0.f;
 		double ZFar = 0.f;
 	};
-	
+
 	// Cached projection values
 	// This values updated from function FDisplayClusterViewport::CalculateProjectionMatrix()
 	FCachedProjectionData ProjectionData;
 
+	// UE scale: how many UE Units in one meter
+	float WorldToMeters = 100.f;
+
+	// Geometry scale: how many Geometry Units in one meter
+	float GeometryToMeters = 100.f;
+
+	// Origin component to world transform
+	// This component is defined in the projection policy
+	FTransform OriginToWorld = FTransform::Identity;
+
+	// RootActor to world transform
+	FTransform RootActorToWorld = FTransform::Identity;
+
+	// View location used in world space
+	FVector  ViewLocation = FVector::ZeroVector;
+
+	// View rotation used in world space
+	FRotator ViewRotation = FRotator::ZeroRotator;
+
+	// Projection Matrix
+	FMatrix ProjectionMatrix = FMatrix::Identity;
+
+	// Overscan Projection Matrix (internal use)
+	FMatrix OverscanProjectionMatrix = FMatrix::Identity;
+	
 	/** Additional data for the Depth of Field (DoF). */
 	struct FDepthOfFieldSettings
 	{
@@ -75,15 +135,12 @@ public:
 
 	} DepthOfField;
 
-	// World scale
-	float WorldToMeters = 100.f;
-
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;
 
 	// Enables nDisplay's native implementation of cross-GPU transfer.
 	// This disables cross-GPU transfer by default for nDisplay viewports in FSceneViewFamily structure.
-	bool bOverrideCrossGPUTransfer = false;
+	bool bOverrideCrossGPUTransfer : 1 = 0;
 
 	// Location and size on a render target texture
 	FIntRect RenderTargetRect;
@@ -104,7 +161,7 @@ public:
 	int32 NumMips = 1;
 
 	// Disable render for this viewport (Overlay)
-	bool bDisableRender = false;
+	bool bDisableRender : 1 = 0;
 
 	/**
 	* Viewport context data for rendering thread

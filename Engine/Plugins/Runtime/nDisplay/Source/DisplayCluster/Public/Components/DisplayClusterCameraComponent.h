@@ -80,7 +80,7 @@ public:
 	 * @param InOutViewInfo - ViewInfo data
 	 * @param OutCustomNearClippingPlane - Custom NCP, or a value less than zero if not defined.
 	 */
-	virtual void GetDesiredView(IDisplayClusterViewportConfiguration& InViewportConfiguration, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane = nullptr);
+	virtual void GetDesiredView(const IDisplayClusterViewportConfiguration& InViewportConfiguration, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane = nullptr) const;
 
 	/** Returns the position of the observer's eyes in the Stage. */
 	virtual void GetEyePosition(const IDisplayClusterViewportConfiguration& InViewportConfiguration, FVector& OutViewLocation, FRotator& OutViewRotation);
@@ -141,6 +141,12 @@ public:
 
 	/** Returns true if the given viewpoint position should be used as a camera position. */
 	virtual bool IsViewPointOverrideCameraPosition() const;
+
+	/** Returns true if the eye position (ViewPoint) inside the DCRa can be overriden. */
+	virtual bool CanOverrideEyePosition() const;
+
+	/** Returns true if ViewPoint should use the camera position instead of the DCRA position when transforming. */
+	virtual bool ShouldFollowCameraLocation() const;
 
 protected:
 	/** Get view from the referenced camera. */
@@ -308,6 +314,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera Settings", meta = (DisplayName = "Follow ICVFX Camera", EditCondition = "TargetCameraType==EDisplayClusterTargetCameraType::ICVFXCameraComponent", EditConditionHides))
 	uint8 bUseICVFXCameraComponentTracking: 1 = 1;
+
+	/** Use camera position for rendering instead of RootActor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera Settings", meta = (DisplayName = "Follow Camera", EditCondition = "TargetCameraType!=EDisplayClusterTargetCameraType::ICVFXCameraComponent && TargetCameraType!=EDisplayClusterTargetCameraType::None", EditConditionHides))
+	uint8 bFollowCameraPosition : 1 = 0;
 
 	/** Use a specific actor camera instead of a game camera. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera Settings", meta = (DisplayName = "Camera Actor", EditCondition = "TargetCameraType==EDisplayClusterTargetCameraType::ExternalCineCameraActor", EditConditionHides))

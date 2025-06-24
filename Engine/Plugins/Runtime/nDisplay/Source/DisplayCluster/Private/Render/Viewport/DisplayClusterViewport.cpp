@@ -531,8 +531,9 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 			ContextIt.bDisableRender = true;
 			ContextIt.FrameTargetRect = FDisplayClusterViewportHelpers::GetValidViewportRect(DesiredFrameTargetRect, GetId(), TEXT("Context Frame"));
 
-			// Reset context state, and invalidate caches from previous frame.
-			ContextIt.ContextState = EDisplayClusterViewportContextState::None;
+			// Force context to be recalculated.
+			ContextIt.bCalculated = false;
+			ContextIt.bValidData = false;
 		}
 
 		// Release only part of the resources, leaving resources that can be used by other viewports (viewport override feature)

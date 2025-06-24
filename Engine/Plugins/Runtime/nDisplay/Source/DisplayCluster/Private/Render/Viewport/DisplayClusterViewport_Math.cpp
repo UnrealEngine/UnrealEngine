@@ -24,23 +24,16 @@
 namespace UE::DisplayCluster::Viewport::Math
 {
 	/**
-	 * Calculates the ViewOffset for the eye from the view location and changes the value of the view location to the eye position.
-	 * 
-	 * @param PassOffsetSwap - Distance to the eye from the midpoint between the eyes.
-	 * @param InOutViewLocation - (in, out) view location
-	 * @param InViewRotation (in) - rotation of the view (from this rotator we get the direction to the eye)
-	 * 
+	 * Calculates the ViewOffset for the eye from the view location
+	 *
+	 * @param InViewRotation - (in) rotation of the view (from this rotator we get the direction to the eye)
+	 * @param PassOffsetSwap - (in) Distance to the eye from the midpoint between the eyes.
+	 *
 	 * @return - the distance to the eye from the original ViewLocation
 	 */
-	static inline FVector ImplGetViewOffset(const double PassOffsetSwap, FVector& InOutViewLocation, const FRotator& InViewRotation)
+	static inline FVector GetStereoEyeOffset(const FRotator& InViewRotation, const float StereoEyeOffsetDistance)
 	{
-		// Apply computed offset to the view location
-		const FQuat EyeQuat = InViewRotation.Quaternion();
-		FVector ViewOffset = EyeQuat.RotateVector(FVector(0.0f, PassOffsetSwap, 0.0f));
-		
-		InOutViewLocation += ViewOffset;
-
-		return ViewOffset;
+		return  InViewRotation.Quaternion().RotateVector(FVector(0.0f, StereoEyeOffsetDistance, 0.0f));
 	}
 
 	/** check frustum. */
@@ -59,24 +52,26 @@ namespace UE::DisplayCluster::Viewport::Math
 		}
 	}
 };
+
 ///////////////////////////////////////////////////////////////////////////////////////
 //          FDisplayClusterViewport
 ///////////////////////////////////////////////////////////////////////////////////////
 FVector2D FDisplayClusterViewport::GetClippingPlanes() const
 {
-	const float NCP = GNearClippingPlane;
-	const float FCP = NCP; // nDisplay does not use the far plane of the clipping
+	float NCP = (CustomNearClippingPlane >= 0)
+		? CustomNearClippingPlane
+		: GNearClippingPlane;
 
-	// Supports custom near clipping plane
-	float ZNear = NCP;
-	float ZFar = FCP;
-	if (CustomNearClippingPlane >= 0)
+	// nDisplay does not use the far plane of the clipping
+	float FCP = NCP;
+
+	// Projection policies can change the clipping planes (domeprojection).
+	if (ProjectionPolicy)
 	{
-		ZNear = CustomNearClippingPlane;
-		ZFar = (NCP == FCP) ? ZNear : ZFar;
+		ProjectionPolicy->ApplyClippingPlanesOverrides(this, NCP, FCP);
 	}
 
-	return FVector2D(ZNear, ZFar);
+	return FVector2D(NCP, FCP);
 }
 
 bool FDisplayClusterViewport::GetViewPointCameraEye(const uint32 InContextNum, FVector& OutViewLocation, FRotator& OutViewRotation, FVector& OutViewOffset)
@@ -90,106 +85,183 @@ bool FDisplayClusterViewport::GetViewPointCameraEye(const uint32 InContextNum, F
 		SceneCameraComponent->GetEyePosition(GetConfiguration(), OutViewLocation, OutViewRotation);
 
 		// Calculate stereo ViewOffset:
-		OutViewOffset = ImplGetViewOffset(GetStereoEyeOffsetDistance(InContextNum), OutViewLocation, OutViewRotation);
+		OutViewOffset = GetStereoEyeOffset(OutViewRotation, GetStereoEyeOffsetDistance(InContextNum));
+
+		// Add stereo eye offset to the output view location.
+		OutViewLocation += OutViewOffset;
 
 		return true;
 	}
 
 	return false;
 }
-
 bool FDisplayClusterViewport::CalculateView(const uint32 InContextNum, FVector& InOutViewLocation, FRotator& InOutViewRotation, const float WorldToMeters)
 {
-	using namespace UE::DisplayCluster::Viewport::Math;
-
 	if (Contexts.IsValidIndex(InContextNum))
 	{
-		if (!EnumHasAnyFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::InvalidViewPoint))
+		// The function can be called several times per frame.
+		// Each time it must return the same values. For optimization purposes, after the first call this function
+		// stores the result in the context variables 'ViewLocation' and 'ViewRotation'.
+		// Finally, raises this flag for subsequent calls in the current frame.
+
+		// Calculate once per frame.
+		if (!Contexts[InContextNum].bCalculated)
 		{
-			// The function can be called several times per frame.
-			// Each time it must return the same values. For optimization purposes, after the first call this function
-			// stores the result in the context variables 'ViewLocation' and 'ViewRotation'.
-			// Finally, raises this flag for subsequent calls in the current frame.
+			CalculateViewData(InContextNum, InOutViewLocation, InOutViewRotation, WorldToMeters);
+		}
 
-			if (EnumHasAnyFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::HasCalculatedViewPoint))
-			{
-				// Use calculated values
-				// Since this function can be called several times from LocalPlayer.cpp, the cached values are used on repeated calls.
-				// This should give a performance boost for 'mesh', 'mpcdi' projections with a large number of vertices in the geometry or large warp texture size.
-				InOutViewLocation = Contexts[InContextNum].ViewLocation;
-				InOutViewRotation = Contexts[InContextNum].ViewRotation;
+		if (Contexts[InContextNum].bValidData)
+		{
+			// Use calculated values
+			// Since this function can be called several times from LocalPlayer.cpp, the cached values are used on repeated calls.
+			// This should give a performance boost for 'mesh', 'mpcdi' projections with a large number of vertices in the geometry or large warp texture size.
+			InOutViewLocation = Contexts[InContextNum].ViewData.RenderLocation;
+			InOutViewRotation = Contexts[InContextNum].ViewData.RenderRotation;
 
-				return true;
-			}
-
-			// Calculate stereo ViewOffset:
-			const FVector ViewOffset = ImplGetViewOffset(GetStereoEyeOffsetDistance(InContextNum), InOutViewLocation, InOutViewRotation);
-			const FVector2D ClipingPlanes = GetClippingPlanes();
-			if (ProjectionPolicy.IsValid() && ProjectionPolicy->CalculateView(this, InContextNum, InOutViewLocation, InOutViewRotation, ViewOffset, WorldToMeters, ClipingPlanes.X, ClipingPlanes.Y))
-			{
-				Contexts[InContextNum].WorldToMeters = WorldToMeters;
-
-				// Save the calculated values and update the state of the context
-				Contexts[InContextNum].ViewLocation = InOutViewLocation;
-				Contexts[InContextNum].ViewRotation = InOutViewRotation;
-				EnumAddFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::HasCalculatedViewPoint);
-
-				return true;
-			}
-
-			// ProjectionPolicy->CalculateView() returns false, this view is invalid
-			EnumAddFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::InvalidViewPoint);
+			return true;
 		}
 	}
 
 	return false;
 }
 
+bool FDisplayClusterViewport::CalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters)
+{
+	using namespace UE::DisplayCluster::Viewport::Math;
+
+	if (!PreCalculateViewData(InContextNum, InViewLocation, InViewRotation, WorldToMeters))
+	{
+		return false;
+	}
+
+	FDisplayClusterViewport_Context& OutContext = Contexts[InContextNum];
+
+	// Gets the projection policy flags that control the logic below:
+	const EDisplayClusterProjectionPolicyFlags ProjectionPolicyFlags = ProjectionPolicy->GetProjectionPolicyFlags(this, InContextNum);
+
+	// Evaluate View
+	FVector ViewLocation(InViewLocation);
+	FRotator ViewRotation(InViewRotation);
+
+	// Store Camera in world space
+	OutContext.ViewData.CameraOrigin = ViewLocation;
+	OutContext.ViewData.CameraRotation = ViewRotation;
+
+	// Uses the eye position (ViewPoint) instead of the camera
+	if (EnumHasAnyFlags(ProjectionPolicyFlags, EDisplayClusterProjectionPolicyFlags::UseEyeTracking))
+	{
+		// Here we use the ViewPoint component as the eye position
+		if (UDisplayClusterCameraComponent* SceneCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene))
+		{
+			// Get eye position from the ViewPoint component.
+			SceneCameraComponent->GetEyePosition(GetConfiguration(), ViewLocation, ViewRotation);
+		}
+	}
+
+	// Store Eye in world space
+	OutContext.ViewData.EyeOrigin = ViewLocation;
+	OutContext.ViewData.EyeRotation = ViewRotation;
+
+	// Stereo offset distance
+	const float StereoEyeOffsetDistance = GetStereoEyeOffsetDistance(InContextNum);
+	FVector ViewOffset = GetStereoEyeOffset(ViewRotation, StereoEyeOffsetDistance);
+
+	// Projection policy expects view location with stereo offset.
+	ViewLocation += ViewOffset;
+
+	// Convert eye to local space and to Geometry units
+	if (EnumHasAnyFlags(ProjectionPolicyFlags, EDisplayClusterProjectionPolicyFlags::UseLocalSpace))
+	{
+		ViewRotation = OutContext.OriginToWorld.InverseTransformRotation(ViewRotation.Quaternion()).Rotator();
+
+		// Scale units from Geometry to UE World
+		const float ScaleWorldToGeometry = OutContext.GeometryToMeters / OutContext.WorldToMeters;
+
+		ViewLocation = OutContext.OriginToWorld.InverseTransformPosition(ViewLocation) * ScaleWorldToGeometry;
+		ViewOffset = OutContext.OriginToWorld.InverseTransformPosition(ViewOffset) * ScaleWorldToGeometry;
+	}
+
+	// Calculate View
+	if (!ProjectionPolicy->CalculateView(this, InContextNum, ViewLocation, ViewRotation, ViewOffset, WorldToMeters, OutContext.ProjectionData.ZNear, OutContext.ProjectionData.ZFar))
+	{
+		// CalculateView() failed.
+		return false;
+	}
+
+	// Convert eye to world space and units
+	if (EnumHasAnyFlags(ProjectionPolicyFlags, EDisplayClusterProjectionPolicyFlags::UseLocalSpace))
+	{
+		ViewRotation = OutContext.OriginToWorld.TransformRotation(ViewRotation.Quaternion()).Rotator();
+
+		// Scale units from Geometry to UE World
+		const float ScaleGeometryToWorld = OutContext.WorldToMeters / OutContext.GeometryToMeters;
+
+		ViewLocation = OutContext.OriginToWorld.TransformPosition(ViewLocation * ScaleGeometryToWorld);
+	}
+
+	// Save view: DCRA related view
+	OutContext.ViewLocation = ViewLocation;
+	OutContext.ViewRotation = ViewRotation;
+
+	// Follow camera feature:
+	// At this point, let's change the values for rendering only.
+	if (EnumHasAnyFlags(ProjectionPolicyFlags, EDisplayClusterProjectionPolicyFlags::EnableFollowCameraFeature))
+	{
+		const UDisplayClusterCameraComponent* ConfigurationCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Configuration);
+		const UDisplayClusterCameraComponent* SceneCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene);
+		if (SceneCameraComponent && ConfigurationCameraComponent && ConfigurationCameraComponent->ShouldFollowCameraLocation())
+		{
+			FMinimalViewInfo CameraViewInfo;
+			SceneCameraComponent->GetDesiredView(*Configuration, CameraViewInfo);
+
+			const FTransform CameraToWorld(CameraViewInfo.Rotation, CameraViewInfo.Location);
+
+			// Follow camera position: use camera position as a DCRA position without moving of an actor.
+			// World -> [DCRA local space = CAMERA local space] -> World
+			const FVector RootActorSpaceLocation = OutContext.RootActorToWorld.InverseTransformPosition(ViewLocation);
+			const FVector NewViewLocation = CameraToWorld.TransformPosition(RootActorSpaceLocation);
+
+			const FQuat    RootActorSpaceRotation = OutContext.RootActorToWorld.InverseTransformRotation(ViewRotation.Quaternion());
+			const FRotator NewViewRotation = CameraToWorld.TransformRotation(RootActorSpaceRotation).Rotator();
+
+			// Update calculated values and update the state of the context
+			ViewLocation = NewViewLocation;
+			ViewRotation = NewViewRotation;
+		}
+	}
+
+	// save render view
+	OutContext.ViewData.RenderLocation = ViewLocation;
+	OutContext.ViewData.RenderRotation = ViewRotation;
+
+	// Calculate Projection matrix
+	FMatrix ProjectionMatrix;
+	if (!ProjectionPolicy->GetProjectionMatrix(this, InContextNum, ProjectionMatrix))
+	{
+		// GetProjectionMatrix() failed.
+		return false;
+	}
+
+	OutContext.ProjectionMatrix = ProjectionMatrix;
+
+	// Set this context data as valid.
+	OutContext.bValidData = true;
+
+	return true;
+}
+
 bool FDisplayClusterViewport::GetProjectionMatrix(const uint32 InContextNum, FMatrix& OutPrjMatrix)
 {
 	if (Contexts.IsValidIndex(InContextNum))
 	{
-		if (!EnumHasAnyFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::InvalidProjectionMatrix))
+		if (Contexts[InContextNum].bValidData)
 		{
-			// The function can also be called several times per frame.
-			// stores the result in the context variables 'ProjectionMatrix' and 'OverscanProjectionMatrix'.
-			// Finally, raises this flag for subsequent calls in the current frame.
+			// Use calculated values
+			OutPrjMatrix = Contexts[InContextNum].ProjectionData.bUseOverscan
+				? Contexts[InContextNum].OverscanProjectionMatrix
+				: Contexts[InContextNum].ProjectionMatrix;
 
-			if (EnumHasAnyFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::HasCalculatedProjectionMatrix))
-			{
-				// use already calculated values
-				if (EnumHasAnyFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::HasCalculatedOverscanProjectionMatrix))
-				{
-					// use overscan proj matrix for rendering
-					OutPrjMatrix = Contexts[InContextNum].OverscanProjectionMatrix;
-				}
-				else
-				{
-					OutPrjMatrix = Contexts[InContextNum].ProjectionMatrix;
-				}
-
-				return true;
-			}
-			else if (ProjectionPolicy.IsValid() && ProjectionPolicy->GetProjectionMatrix(this, InContextNum, OutPrjMatrix))
-			{
-				// Save the calculated values and update the state of the context
-				Contexts[InContextNum].ProjectionMatrix = OutPrjMatrix;
-				EnumAddFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::HasCalculatedProjectionMatrix);
-
-				if (OverscanRuntimeSettings.bIsEnabled)
-				{
-					// use overscan proj matrix for rendering
-					OutPrjMatrix = Contexts[InContextNum].OverscanProjectionMatrix;
-					EnumAddFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::HasCalculatedOverscanProjectionMatrix);
-				}
-
-				return true;
-			}
-			else
-			{
-				// ProjectionPolicy->GetProjectionMatrix() returns false, this projection matrix is invalid
-				EnumAddFlags(Contexts[InContextNum].ContextState, EDisplayClusterViewportContextState::InvalidProjectionMatrix);
-			}
+			return true;
 		}
 	}
 
@@ -262,10 +334,15 @@ void FDisplayClusterViewport::CalculateProjectionMatrix(const uint32 InContextNu
 
 	// Update cached projection data:
 	FDisplayClusterViewport_Context::FCachedProjectionData& CachedProjectionData = Contexts[InContextNum].ProjectionData;
+	CachedProjectionData.bValid = true;
+
+	// Store projection angles
 	CachedProjectionData.ProjectionAngles = FVector4(l, r, t, b);
+
+	// Update clipping planes
 	CachedProjectionData.ZNear = n;
 	CachedProjectionData.ZFar = f;
-	CachedProjectionData.bValid = true;
+
 
 	if (FDisplayClusterViewport_OverscanRuntimeSettings::UpdateProjectionAngles(OverscanRuntimeSettings, Contexts[InContextNum].RenderTargetRect.Size(), l, r, t, b))
 	{

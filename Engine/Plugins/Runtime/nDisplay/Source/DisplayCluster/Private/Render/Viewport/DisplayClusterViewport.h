@@ -128,6 +128,8 @@ public:
 	virtual bool    CalculateView(const uint32 InContextNum, FVector& InOutViewLocation, FRotator& InOutViewRotation, const float WorldToMeters) override;
 	virtual bool    GetProjectionMatrix(const uint32 InContextNum, FMatrix& OutPrjMatrix)  override;
 
+	virtual bool CalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters) override;
+
 	virtual bool SetupViewPoint(const uint32 InContextNum, FMinimalViewInfo& InOutViewInfo) override;
 	virtual float GetStereoEyeOffsetDistance(const uint32 InContextNum) override;
 	virtual class UDisplayClusterCameraComponent* GetViewPointCameraComponent(const EDisplayClusterRootActorType InRootActorType) const override;
@@ -451,6 +453,17 @@ private:
 	* @param OutExtensions - (out) Extension that can be used by this viewport context
 	*/
 	void ImplGatherActiveExtensions(const int32 ViewIndex, FViewport* InViewport, TArray<FSceneViewExtensionRef>& OutExtensions) const;
+
+	/** Initialize View data
+	 *
+	 * @param InContextNum      - (in) viewport eye context index
+	 * @param InOutViewLocation - (in) View location
+	 * @param InOutViewRotation - (in) View rotator
+	 * @param WorldToMeters     - UE world scale
+	 *
+	 * @return true on success
+	*/
+	bool PreCalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters);
 
 public:
 	// Configuration of the current cluster node

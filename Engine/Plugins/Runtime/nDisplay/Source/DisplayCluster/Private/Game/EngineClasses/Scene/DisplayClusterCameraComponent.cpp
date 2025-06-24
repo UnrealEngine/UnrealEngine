@@ -133,12 +133,29 @@ UCameraComponent* UDisplayClusterCameraComponent::GetTargetCameraComponent(const
 	return CfgCameraComponent.GetExternalCineCameraActorComponent();
 }
 
+bool UDisplayClusterCameraComponent::CanOverrideEyePosition() const
+{
+	// ICVFX camera can be used as a ViewPoint
+	if (IsICVFXCameraBeingUsed())
+	{
+		return bUseICVFXCameraComponentTracking;
+	}
+
+	return false;
+}
+
 bool UDisplayClusterCameraComponent::IsViewPointOverrideCameraPosition() const
 {
 	// If the ICFX camera component is used, it can override the viewpoint position.
 	if (IsICVFXCameraBeingUsed())
 	{
 		return !bUseICVFXCameraComponentTracking;
+	}
+
+	// Use external camera for render
+	if (ShouldFollowCameraLocation())
+	{
+		return false;
 	}
 
 	// By default, ViewPoint is always used as the camera.
@@ -162,45 +179,31 @@ bool UDisplayClusterCameraComponent::GetTargetCameraDesiredViewInternal(const ID
 		OutCustomNearClippingPlane = nullptr;
 	}
 
+	bool bViewInfoChanged = false;
+
 	// 1. Active engine camera
 	if (CfgCameraComponent.IsActiveEngineCameraBeingUsed())
 	{
-		// Get PostProcess from the Game camera.
-		if (IDisplayClusterViewport::GetPlayerCameraView(InViewportConfiguration.GetCurrentWorld(), bUseCameraPostprocess, InOutViewInfo))
-		{
-			if (IsViewPointOverrideCameraPosition())
-			{
-				// Use this component as a camera
-				InOutViewInfo.Location = GetComponentLocation();
-				InOutViewInfo.Rotation = GetComponentRotation();
-			}
-
-			return true;
-		}
+		// Get ViewInfo from the Game camera.
+		bViewInfoChanged = IDisplayClusterViewport::GetPlayerCameraView(InViewportConfiguration.GetCurrentWorld(), bUseCameraPostprocess, InOutViewInfo);
 	}
-	else
+	else if (UCameraComponent* SceneCameraComponent = GetTargetCameraComponent(InViewportConfiguration))
 	{
-		if (UCameraComponent* SceneCameraComponent = GetTargetCameraComponent(InViewportConfiguration))
-		{
-			if (IDisplayClusterViewport::GetCameraComponentView(SceneCameraComponent, InViewportConfiguration.GetRootActorWorldDeltaSeconds(), bUseCameraPostprocess, InOutViewInfo, OutCustomNearClippingPlane))
-			{
-				if (IsViewPointOverrideCameraPosition())
-				{
-					// Use this component as a camera
-					InOutViewInfo.Location = GetComponentLocation();
-					InOutViewInfo.Rotation = GetComponentRotation();
-				}
-
-				return true;
-			}
-		}
+		// Get ViewInfo from the camera component
+		bViewInfoChanged = IDisplayClusterViewport::GetCameraComponentView(SceneCameraComponent, InViewportConfiguration.GetRootActorWorldDeltaSeconds(), bUseCameraPostprocess, InOutViewInfo, OutCustomNearClippingPlane);
 	}
 
-	// The target camera is not found, so we can't use the custom camera view.
-	return false;
+	if (IsViewPointOverrideCameraPosition())
+	{
+		// ViewPoint override camera position
+		InOutViewInfo.Location = GetComponentLocation();
+		InOutViewInfo.Rotation = GetComponentRotation();
+	}
+
+	return bViewInfoChanged;
 }
 
-void UDisplayClusterCameraComponent::GetDesiredView(IDisplayClusterViewportConfiguration& InViewportConfiguration, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane)
+void UDisplayClusterCameraComponent::GetDesiredView(const IDisplayClusterViewportConfiguration& InViewportConfiguration, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane) const
 {
 	if (GetTargetCameraDesiredViewInternal(InViewportConfiguration, InOutViewInfo, OutCustomNearClippingPlane))
 	{
@@ -224,19 +227,23 @@ void UDisplayClusterCameraComponent::GetDesiredView(IDisplayClusterViewportConfi
 
 void UDisplayClusterCameraComponent::GetEyePosition(const IDisplayClusterViewportConfiguration& InViewportConfiguration, FVector& OutViewLocation, FRotator& OutViewRotation)
 {
-	FMinimalViewInfo ViewInfo;
-	if (GetTargetCameraDesiredViewInternal(InViewportConfiguration, ViewInfo))
+	// Use camera position as a ViewPoint
+	if (CanOverrideEyePosition())
 	{
-		OutViewLocation = ViewInfo.Location;
-		OutViewRotation = ViewInfo.Rotation;
+		FMinimalViewInfo ViewInfo;
+		if (GetTargetCameraDesiredViewInternal(InViewportConfiguration, ViewInfo))
+		{
+			OutViewLocation = ViewInfo.Location;
+			OutViewRotation = ViewInfo.Rotation;
+
+			return;
+		}
 	}
-	else
-	{
-		// By default this component is used as ViewPoint
-		// Use this component as a camera
-		OutViewLocation = GetComponentLocation();
-		OutViewRotation = GetComponentRotation();
-	}
+
+	// By default this component is used as ViewPoint
+	// Use this component as a camera
+	OutViewLocation = GetComponentLocation();
+	OutViewRotation = GetComponentRotation();
 }
 
 #if WITH_EDITOR
@@ -340,6 +347,24 @@ bool UDisplayClusterCameraComponent::IsICVFXCameraBeingUsed() const
 bool UDisplayClusterCameraComponent::IsExternalCameraBeingUsed() const
 {
 	return TargetCameraType == EDisplayClusterTargetCameraType::ExternalCineCameraActor && !IsICVFXCameraBeingUsed() && ExternalCineCameraActor.IsValid();
+}
+
+bool UDisplayClusterCameraComponent::ShouldFollowCameraLocation() const
+{
+	if (bFollowCameraPosition)
+	{
+		if (IsExternalCameraBeingUsed())
+		{
+			return true;
+		}
+
+		if (IsActiveEngineCameraBeingUsed())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 EDisplayClusterViewportCameraPostProcessFlags UDisplayClusterCameraComponent::GetCameraPostProcessFlags() const

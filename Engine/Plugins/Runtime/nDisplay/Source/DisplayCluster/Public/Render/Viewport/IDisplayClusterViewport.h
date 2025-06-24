@@ -104,6 +104,21 @@ public:
 	 */
 	virtual bool GetProjectionMatrix(const uint32 InContextNum, FMatrix& OutPrjMatrix) = 0;
 
+	/** Calculate View data
+	 * Updates data within the FDisplayClusterViewport_Context.
+	 * This function calls IDisplayClusterProjectionPolicy::CalculateView() and IDisplayClusterProjectionPolicy::GetProjectionMatrix().
+	 * 
+	 * Note: Called once per frame from IDisplayClusterViewport::CalculateView().
+	 *
+	 * @param InContextNum      - (in) viewport eye context index
+	 * @param InOutViewLocation - (in) View location
+	 * @param InOutViewRotation - (in) View rotator
+	 * @param WorldToMeters     - UE world scale
+	 *
+	 * @return true on success
+	*/
+	virtual bool CalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters) = 0;
+
 	/** Setup viewpoint for this viewport
 	 *
 	 * @param InOutViewInfo - [in\out] viewinfo

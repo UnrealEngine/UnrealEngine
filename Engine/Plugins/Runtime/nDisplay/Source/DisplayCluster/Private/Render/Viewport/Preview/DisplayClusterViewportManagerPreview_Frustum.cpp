@@ -98,7 +98,7 @@ void FDisplayClusterViewportManagerPreview::RenderFrustumPreviewForViewport(IDis
 
 	// Preview rendered only in mono
 	const TArray<FDisplayClusterViewport_Context>& Contexts = InViewport->GetContexts();
-	if (!(Contexts.Num() == 1 && EnumHasAllFlags(Contexts[0].ContextState, EDisplayClusterViewportContextState::HasCalculatedProjectionMatrix | EDisplayClusterViewportContextState::HasCalculatedViewPoint)))
+	if (!(Contexts.Num() == 1 && Contexts[0].bValidData))
 	{
 		return;
 	}

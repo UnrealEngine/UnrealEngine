@@ -14,6 +14,67 @@ class USceneComponent;
 struct FDisplayClusterConfigurationProjection;
 struct FMinimalViewInfo;
 
+
+/**
+ * The type of media usage for the viewport.
+ */
+enum class EDisplayClusterProjectionPolicyFlags : uint8
+{
+	// No flags
+	None = 0,
+
+	/** This projection policy use eye tracking (ViewPoint).
+	* 
+	* This means that the InOutViewLocation and InOutViewRotation arguments in CalculateView()
+	* will contain the position of the viewpoint in world space, not the camera.
+	*
+	* Camera position is the value passed from IStereoRenderingDevice.
+	* This value is usually based on the active engine camera,
+	* which can be overridden in ISceneViewExtension::SetupViewPoint().
+	* (see FDisplayClusterViewportManagerViewPointExtension::SetupViewPoint())
+	* 
+	* Most nDisplay projection policies (simple, mesh, easyblend, etc.) ignore this camera position
+	* and use their own values or DCRA components to compute the view.
+	* In this case, this flag replaces the IDisplayClusterProjectionPolicy::CalculateView() input arguments with the position of the
+	* of the DCRA ViewPoint component instead of the camera position.
+	* And the projection policy may not implement this logic.
+	* (see IDisplayClusterViewport::GetViewPointCameraEye())
+	*
+	* Note:
+	* On the nDisplay side, the camera position can already be overridden using the ViewPoint position for some cases:
+	* UDisplayClusterCameraComponent::GetDesiredView()
+	*  -> GetTargetCameraDesiredViewInternal()
+	*  -> IsViewPointOverrideCameraPosition()
+	*/
+	UseEyeTracking = 1 << 0,
+
+	/** Projection policies can use local space and custom geometric units.
+	* 
+	* Therefore, InOutViewLocation and InOutViewRotation must be converted from world space
+	* to the projection policy space and back again.
+	* 
+	* The projection policy space is formed from the Origin component and scaling units.
+	* see GetOriginComponent(), GetGeometryToMeters(), GetOriginLocationOffsetInGeometryUnits().
+	*
+	* This conversion will look like this:
+	*   World -> ProjectionPolicy
+	*     ScaleWorldToGeometry = GeometryToMeters / WorldToMeters
+	*     PrjPolicyLocation = OriginToWorld.InverseTransformPosition(WorldSpaceLocation) * ScaleWorldToGeometry
+	*     PrjPolicyRotation = OriginToWorld.InverseTransformRotation(WorldSpaceRotation)
+	* and vice versa.
+	*/
+	UseLocalSpace = 1 << 1,
+
+	/** This projection policy supports "Follow Camera" feature.
+	* To support this feature, the projection policy must return an output ViewLocation in the DCRA zone.
+	* 
+	* Usually these values are calculated based on objects such as these:
+	* ViewPoint component, ICVFXCamera component, CineCamera actor referenced by ICVFXCamera, etc.
+	*/
+	EnableFollowCameraFeature = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EDisplayClusterProjectionPolicyFlags);
+
 /**
  * nDisplay projection policy
  */
@@ -34,15 +95,6 @@ public:
 	virtual const FString& GetType() const = 0;
 
 	/**
-	* Return projection policy type
-	*/
-	UE_DEPRECATED(5.1, "This function has been deprecated. Please use 'GetType'.")
-	virtual const FString GetTypeId() const
-	{
-		return GetType();
-	}
-
-	/**
 	* Return projection policy configuration
 	*/
 	virtual const TMap<FString, FString>& GetParameters() const = 0;
@@ -55,6 +107,35 @@ public:
 	virtual USceneComponent* const GetOriginComponent() const
 	{
 		return nullptr;
+	}
+
+	/**
+	* If the projection policy uses a custom scale internally, this function returns that value.
+	* The value means how many geometry units are in one meter.
+	* 
+	* @param InViewport      - (in) a owner viewport
+	* @param InWorldToMeters - (in) UE world units per meter
+	*/
+	virtual float GetGeometryToMeters(const IDisplayClusterViewport* InViewport, const float InWorldToMeters) const
+	{
+		// UE world units are used by default.
+		return InWorldToMeters;
+	}
+
+	/** Returns Origin's location in geometry units.
+	* 
+	* The Origin component must be configured in UE units, but the calibration tools use their own units.
+	* Therefore, the user must perform calculations to correctly set the location of the Origin component within the UE.
+	* Typically, this approach leads to mistakes in the DCRA setup.
+	* To avoid this, the projection policy can receive the Origin Location parameter in geometric units.
+	* This function returns the value of this parameter.
+	* 
+	* @param InViewport - (in) a owner viewport
+	*/
+	virtual FVector GetOriginLocationOffsetInGeometryUnits(const IDisplayClusterViewport* InViewport) const
+	{
+		// A zero vector means it is not used.
+		return FVector::ZeroVector;
 	}
 
 	/**
@@ -195,6 +276,27 @@ public:
 	*/
 	virtual void UpdatePostProcessSettings(IDisplayClusterViewport* InViewport)
 	{ }
+
+	/**
+	* Projection policy can modify the clipping planes.
+	* 
+	* @param InViewport - (in) a owner viewport
+	* @param InOutNCP   - (in, out) Near clipping plane
+	* @param InOutFCP   - (in, out) Far clipping plane
+	*/
+	virtual void ApplyClippingPlanesOverrides(const IDisplayClusterViewport* InViewport, float& InOutNCP, float& InOutFCP) const
+	{ }
+
+	/**
+	* Return Projection policy flags
+	*
+	* @param InViewport   - (in) a owner viewport
+	* @param InContextNum - Index of view that is being processed for this viewport
+	*/
+	virtual EDisplayClusterProjectionPolicyFlags GetProjectionPolicyFlags(const IDisplayClusterViewport* InViewport, const uint32 InContextNum) const
+	{
+		return EDisplayClusterProjectionPolicyFlags::None;
+	}
 
 	/** Calculate view projection data
 	* 

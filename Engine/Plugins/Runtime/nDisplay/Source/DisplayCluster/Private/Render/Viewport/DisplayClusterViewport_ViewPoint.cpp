@@ -27,7 +27,6 @@ namespace UE::DisplayCluster::Viewport::ViewPoint
 		COUNT
 	};
 };
-using namespace UE::DisplayCluster::Viewport::ViewPoint;
 
 ///////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterViewport
@@ -209,8 +208,59 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 	return false;
 }
 
+bool FDisplayClusterViewport::PreCalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters)
+{
+	using namespace UE::DisplayCluster::Viewport::ViewPoint;
+
+	check(Contexts.IsValidIndex(InContextNum));
+
+	FDisplayClusterViewport_Context& OutContext = Contexts[InContextNum];
+
+	// Mark the data as computed to make sure we only compute once per frame.
+	OutContext.bValidData = false;
+	OutContext.bCalculated = true;
+
+	// RootActor2World transform
+	if (const ADisplayClusterRootActor* SceneRootActor = GetConfiguration().GetRootActor(EDisplayClusterRootActorType::Scene))
+	{
+		OutContext.RootActorToWorld = SceneRootActor->GetTransform();
+	}
+	else
+	{
+		// Exit: missed required actor.
+		return false;
+	}
+
+	// Origin2World transform
+	if (USceneComponent* const OriginComponent = ProjectionPolicy->GetOriginComponent())
+	{
+		// Get Origin component transform
+		OutContext.OriginToWorld = OriginComponent->GetComponentTransform();
+	}
+
+	// Geometry units
+	OutContext.WorldToMeters = WorldToMeters;
+	OutContext.GeometryToMeters = ProjectionPolicy->GetGeometryToMeters(this, WorldToMeters);
+
+	// Clipping planes
+	const FVector2D ClipingPlanes = GetClippingPlanes();
+	OutContext.ProjectionData.ZNear = ClipingPlanes.X;
+	OutContext.ProjectionData.ZFar  = ClipingPlanes.Y;
+
+	// Scale units from Geometry to UE World
+	const float ScaleGeometryToWorld = OutContext.WorldToMeters / OutContext.GeometryToMeters;
+
+	// Also add origin location offset
+	const FVector OriginLocationOffsetInGeometryUnits = ProjectionPolicy->GetOriginLocationOffsetInGeometryUnits(this);
+	OutContext.OriginToWorld.AddToTranslation(OriginLocationOffsetInGeometryUnits * ScaleGeometryToWorld);
+
+	return true;
+}
+
 float FDisplayClusterViewport::GetStereoEyeOffsetDistance(const uint32 InContextNum)
 {
+	using namespace UE::DisplayCluster::Viewport::ViewPoint;
+
 	float StereoEyeOffsetDistance = 0.f;
 
 	if (UDisplayClusterCameraComponent* ConfigurationCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Configuration))
