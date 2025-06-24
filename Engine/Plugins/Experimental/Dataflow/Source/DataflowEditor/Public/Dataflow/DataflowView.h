@@ -75,10 +75,15 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FDataflowNodeView"); }
 
+public:
+	UE::Dataflow::FTimestamp GetNodeLastModifiedTimeStamp(UDataflowEdNode* InNode) const;
+	UE::Dataflow::FTimestamp GetNodeLastModifiedTimeStamp(FDataflowNode* InNode) const;
+
 private:
 	TObjectPtr<UDataflowBaseContent> EditorContent = nullptr;
 
 	TObjectPtr<UDataflowEdNode> SelectedNode = nullptr;
+	UE::Dataflow::FTimestamp LastRefreshTimestamp = UE::Dataflow::FTimestamp::Invalid;
 
 	bool bIsPinnedDown = false;
 

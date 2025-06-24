@@ -27,7 +27,7 @@ bool FDataflowNodeView::SelectedNodeHaveSupportedOutputTypes(UDataflowEdNode* In
 {
 	SetSupportedOutputTypes();
 
-	if (InNode->IsBound())
+	if (InNode && InNode->IsBound())
 	{
 		if (TSharedPtr<FDataflowNode> DataflowNode = InNode->DataflowGraph->FindBaseNode(InNode->DataflowNodeGuid))
 		{
@@ -59,27 +59,56 @@ void FDataflowNodeView::OnSimulationViewSelectionChanged(const TArray<UPrimitive
 	SimulationViewSelectionChanged(SelectedComponents, SelectedElements);
 }
 
+UE::Dataflow::FTimestamp  FDataflowNodeView::GetNodeLastModifiedTimeStamp(UDataflowEdNode* InNode) const
+{
+	if (InNode)
+	{
+		return GetNodeLastModifiedTimeStamp(InNode->GetDataflowNode().Get());
+	}
+	return UE::Dataflow::FTimestamp::Invalid;
+}
+UE::Dataflow::FTimestamp  FDataflowNodeView::GetNodeLastModifiedTimeStamp(FDataflowNode* InNode) const
+{
+	if (InNode)
+	{
+		return InNode->GetTimestamp();
+	}
+	return UE::Dataflow::FTimestamp::Invalid;
+}
+
 void FDataflowNodeView::OnSelectedNodeChanged(UDataflowEdNode* InNode)
 {
 	if (!bIsPinnedDown)
 	{
-		SelectedNode = nullptr;
-
-		if (InNode)  // nullptr is valid
+		UDataflowEdNode* ValidNodeToSelect = nullptr;
+		if (SelectedNodeHaveSupportedOutputTypes(InNode))
 		{
-			if (SelectedNodeHaveSupportedOutputTypes(InNode))
-			{
-				SelectedNode = InNode;
-			}
+			ValidNodeToSelect = InNode;
 		}
 
-		UpdateViewData();
+		const UE::Dataflow::FTimestamp NodeTimestamp = GetNodeLastModifiedTimeStamp(ValidNodeToSelect);
+		const bool bIsMoreRecentThanRefresh = (LastRefreshTimestamp < NodeTimestamp);
+		const bool bIsDifferentNode = (ValidNodeToSelect != SelectedNode);
+		
+		if (bIsDifferentNode)
+		{
+			SelectedNode = ValidNodeToSelect;
+		}
+
+		if (bIsMoreRecentThanRefresh || bIsDifferentNode)
+		{
+			LastRefreshTimestamp = NodeTimestamp;
+			UpdateViewData();
+		}
 	}
 }
 
 void FDataflowNodeView::RefreshView()
 {
-	if (!bIsRefreshLocked && SelectedNode)
+	const UE::Dataflow::FTimestamp NodeTimestamp = GetNodeLastModifiedTimeStamp(SelectedNode);
+	const bool bIsMoreRecentThanRefresh = (LastRefreshTimestamp < NodeTimestamp);
+
+	if (!bIsRefreshLocked && SelectedNode && bIsMoreRecentThanRefresh)
 	{
 		UpdateViewData();
 	}
