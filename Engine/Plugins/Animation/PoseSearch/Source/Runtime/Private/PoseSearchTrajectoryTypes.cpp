@@ -218,7 +218,7 @@ FArchive& operator<<(FArchive& Ar, FPoseSearchQueryTrajectorySample& TrajectoryS
 
 FPoseSearchQueryTrajectory::FPoseSearchQueryTrajectory(const FTransformTrajectory& InTrajectory)
 {
-	Samples.Reset(InTrajectory.Samples.Num());
+	Samples.SetNum(InTrajectory.Samples.Num(), EAllowShrinking::No);
 		
 	for (int i = 0; i < InTrajectory.Samples.Num(); ++i)
 	{

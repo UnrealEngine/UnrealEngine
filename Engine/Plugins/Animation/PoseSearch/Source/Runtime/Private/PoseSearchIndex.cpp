@@ -897,7 +897,7 @@ TConstArrayView<float> FSearchIndex::GetPoseValuesSafe(int32 PoseIdx, TArray<flo
 	if (IsValuesEmpty())
 	{
 		const int32 NumDimensions = GetNumDimensions();
-		BufferUsedForReconstruction.Reset(NumDimensions);
+		BufferUsedForReconstruction.SetNum(NumDimensions, EAllowShrinking::No);
 		return GetReconstructedPoseValues(PoseIdx, BufferUsedForReconstruction);
 	}
 		
