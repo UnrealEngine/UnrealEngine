@@ -24,7 +24,7 @@ FAnimNextGraphInstance::FAnimNextGraphInstance()
 
 FAnimNextGraphInstance::~FAnimNextGraphInstance()
 {
-	TRACE_CHILD_ELEMENT_LIFETIME_END(GetModuleInstance() ? GetModuleInstance()->GetObject() : nullptr, GetUniqueId());
+	TRACE_INSTANCE_LIFETIME_END(ModuleInstance ? ModuleInstance->GetObject() : nullptr, GetUniqueId());
 	Release();
 }
 

@@ -60,11 +60,10 @@ void FAnimNextModuleTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::F
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimNextModuleTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& ObjectId) const
 {
-	return MakeShared<FAnimNextModuleTrack>(ObjectId.GetMainId(), ObjectId.GetChildElementId());
+	return MakeShared<FAnimNextModuleTrack>(ObjectId.GetMainId());
 }
 
-FAnimNextModuleTrack::FAnimNextModuleTrack(uint64 InObjectId, uint64 InInstanceId) :
-   	ObjectId(InObjectId),
+FAnimNextModuleTrack::FAnimNextModuleTrack(uint64 InInstanceId) :
 	InstanceId(InInstanceId)
 {
    	Initialize();
@@ -130,11 +129,6 @@ bool FAnimNextModuleTrack::UpdateInternal()
 			Initialize();
 		}
 
-		if (InstanceId == 0)
-		{
-			AnimNextProvider->GetModuleId(ObjectId, InstanceId);
-		}
-		
 		if(InstanceId != 0)
 		{
 			if (const FDataInterfaceData* Data = AnimNextProvider->GetDataInterfaceData(InstanceId))
@@ -237,20 +231,7 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 	
 bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& ObjectId) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextModuleTrack::HasDebugInfoInternal);
-
-	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-    
-		const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
-    
-		uint64 ModuleId;
-		return AnimNextProvider->GetModuleId(ObjectId.GetMainId(), ModuleId) != 0;
-	}
-
-	return false;
+	return true;
 }
 
 

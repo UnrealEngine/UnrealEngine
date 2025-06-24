@@ -2,15 +2,12 @@
 
 #include "UAFAssetInstance.h"
 
+#include "ObjectTrace.h"
 #include "Logging/StructuredLog.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/VariableOverrides.h"
 #include "Variables/VariableOverridesCollection.h"
 #include "UAFAssetInstanceComponent.h"
-
-#if ANIMNEXT_TRACE_ENABLED
-volatile int64 FUAFAssetInstance::NextUniqueId = 1;
-#endif
 
 void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides)
 {
@@ -34,7 +31,7 @@ void FUAFAssetInstance::ReleaseComponents()
 FUAFAssetInstance::FUAFAssetInstance()
 {
 #if ANIMNEXT_TRACE_ENABLED
-	UniqueId = FPlatformAtomics::InterlockedIncrement(&NextUniqueId);
+	UniqueId = FObjectTrace::AllocateInstanceId();
 #endif
 }
 

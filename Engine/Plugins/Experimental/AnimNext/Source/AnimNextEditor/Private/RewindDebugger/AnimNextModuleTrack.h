@@ -34,7 +34,7 @@ namespace UE::AnimNextEditor
 class FAnimNextModuleTrack : public RewindDebugger::FRewindDebuggerTrack
 {
 public:
-	FAnimNextModuleTrack(uint64 InObjectId, uint64 InstanceId);
+	FAnimNextModuleTrack(uint64 InstanceId);
 	virtual ~FAnimNextModuleTrack();
 	
 	TSharedPtr<SEventTimelineView::FTimelineEventData> GetExistenceRange() const { return ExistenceRange; }
@@ -59,7 +59,7 @@ private:
 	
 	virtual uint64 GetObjectIdInternal() const override
 	{
-		return ObjectId;
+		return InstanceId;
 	}
 	
 	virtual FText GetDisplayNameInternal() const override;
@@ -70,8 +70,7 @@ private:
 
 	TSharedPtr<IDetailsView> DetailsView;
 	FSlateIcon Icon;
-	uint64 ObjectId;
-	uint64 InstanceId = 0; 
+	uint64 InstanceId; 
 	double PreviousScrubTime = -1.0;
 	TWeakObjectPtr<UPropertyBagDetailsObject> DetailsObjectWeakPtr;
 	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
@@ -93,11 +92,6 @@ private:
 	virtual FName GetNameInternal() const override
 	{
 		return "AnimNextModule";
-	}
-	
-	virtual bool IsChildElementSupportedInternal() const override
-	{
-		return true;
 	}
 	
 	virtual bool IsCreatingPrimaryChildTrackInternal() const override

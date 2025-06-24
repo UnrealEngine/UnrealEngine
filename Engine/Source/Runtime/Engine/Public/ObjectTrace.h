@@ -61,12 +61,18 @@ struct FObjectTrace
 
 	/** Helper function to output an object */
 	ENGINE_API static void OutputObject(const UObject* InObject);
-
+	
+	/** Helper function to output an "object instance" which is not an actual UObject */
+	ENGINE_API static void OutputInstance(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName = FString());
+	
 	/** Helper function to output an object transform */
 	ENGINE_API static void OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType);
 
 	/** Helper function to output object creation event */
 	ENGINE_API static void OutputObjectLifetimeBegin(const UObject* InObject);
+	
+	/** Helper function to output object destruction event */
+	ENGINE_API static void OutputInstanceLifetimeEnd(const UObject* InOuterObject, uint64 InInstanceId);
 
 	/** Helper function to output object destruction event */
 	ENGINE_API static void OutputObjectLifetimeEnd(const UObject* InObject);
@@ -80,6 +86,9 @@ struct FObjectTrace
 	/** Helper function to output controller attach event */
 	ENGINE_API static void OutputPawnPossess(const UObject* InController, const UObject* InPawn);
 
+	/** Helper function to allocate a new object Id */
+	ENGINE_API static uint64 AllocateInstanceId();
+	
 	/** Helper function to get an object ID from a UObject */
 	ENGINE_API static uint64 GetObjectId(const UObject* InObject);
 
@@ -127,6 +136,9 @@ struct FObjectTrace
 #define TRACE_OBJECT(Object) \
 	FObjectTrace::OutputObject(Object);
 
+#define TRACE_INSTANCE(OuterObject, InstanceId, OuterId, Type, Name) \
+	FObjectTrace::OutputInstance(OuterObject, InstanceId, OuterId, Type, Name);
+
 #define TRACE_VIEW(Player, View) \
 	FObjectTrace::OutputView(Player, View);
 
@@ -143,6 +155,9 @@ struct FObjectTrace
 
 #define TRACE_OBJECT_LIFETIME_END(Object) \
 	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeEnd(Object); }
+
+#define TRACE_INSTANCE_LIFETIME_END(OuterObject, InstanceId) \
+	if (CAN_TRACE_OBJECT(OuterObject)) { FObjectTrace::OutputInstanceLifetimeEnd(OuterObject, InstanceId); }
 
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
 	if (CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) { FObjectTrace::OutputPawnPossess(Controller, Pawn); }
@@ -224,6 +239,7 @@ struct FObjectTrace
 
 #define TRACE_CLASS(...)
 #define TRACE_OBJECT(...)
+#define TRACE_INSTANCE(...)
 #define TRACE_OBJECT_TRANSFORM(...)
 #define TRACE_OBJECT_EVENT(...)
 #define TRACE_WORLD(...)
@@ -231,6 +247,7 @@ struct FObjectTrace
 #define TRACE_VIEW(...)
 #define TRACE_OBJECT_LIFETIME_BEGIN(...)
 #define TRACE_OBJECT_LIFETIME_END(...)
+#define TRACE_INSTANCE_LIFETIME_END(...)
 #define TRACE_CHILD_ELEMENT(...)
 #define TRACE_CHILD_ELEMENT_WITH_OUTER(...)
 #define TRACE_CHILD_ELEMENT_LIFETIME_BEGIN(...)

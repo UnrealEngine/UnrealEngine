@@ -271,6 +271,13 @@ void FObjectTrace::Reset()
 	};
 }
 
+uint64 FObjectTrace::AllocateInstanceId()
+{
+	static int64 volatile CurrentId = 1;
+	return FPlatformAtomics::InterlockedIncrement(&CurrentId);
+}
+
+
 uint64 FObjectTrace::GetObjectId(const UObject* InObject)
 {
 	// An object ID uses a combination of its own and its outer's index
@@ -279,12 +286,10 @@ uint64 FObjectTrace::GetObjectId(const UObject* InObject)
 
 	auto GetObjectIdInner = [](const UObject* InObjectInner)
 	{
-		static uint64 CurrentId = 1;
-
 		FObjectIdAnnotation Annotation = GObjectIdAnnotations.GetAnnotation(InObjectInner);
 		if (Annotation.Id == 0)
 		{
-			Annotation.Id = CurrentId++;
+			Annotation.Id = AllocateInstanceId();
 			GObjectIdAnnotations.AddAnnotation(InObjectInner, MoveTemp(Annotation));
 		}
 
@@ -453,39 +458,37 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 		<< View.AspectRatio(AspectRatio);
 }
 
-void FObjectTrace::OutputObject(const UObject* InObject)
+void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName)
 {
-	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InOuterObject))
 	{
 		return;
 	}
-
-	const uint64 ObjectId = GetObjectId(InObject);
-	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ObjectId}))
+	
+	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{InInstanceId}))
 	{
 		return;
 	}
-
-	OutputObject(InObject->GetOuter());
 
 	// Trace the object's class first
-	TRACE_CLASS(InObject->GetClass());
-
-	TCHAR ObjectName[FName::StringBufferSize];
-	const uint32 ObjectNameLength = InObject->GetFName().ToString(ObjectName);
-	const FString ObjectPathName = InObject->GetPathName();
+	TRACE_CLASS(InType);
 
 	UE_TRACE_LOG(Object, Object, ObjectChannel)
-		<< Object.Id(ObjectId)
-		<< Object.ClassId(GetObjectId(InObject->GetClass()))
-		<< Object.OuterId(GetObjectId(InObject->GetOuter()))
-		<< Object.Name(ObjectName, ObjectNameLength)
-		<< Object.Path(*ObjectPathName, ObjectPathName.Len());
-
+		<< Object.Id(InInstanceId)
+		<< Object.ClassId(GetObjectId(InType))
+		<< Object.OuterId(InOuterId)
+		<< Object.Name(*InName, InName.Len())
+		<< Object.Path(*InPathName, InPathName.Len());
+		
 	UE_TRACE_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
 		<< ObjectLifetimeBegin2.Cycle(FPlatformTime::Cycles64())
-		<< ObjectLifetimeBegin2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
-		<< ObjectLifetimeBegin2.Id(ObjectId);
+		<< ObjectLifetimeBegin2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InOuterObject->GetWorld()))
+		<< ObjectLifetimeBegin2.Id(InInstanceId);
+}
+
+void FObjectTrace::OutputObject(const UObject* InObject)
+{
+	OutputInstance(InObject, GetObjectId(InObject), GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName());
 }
 
 void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType)
@@ -525,19 +528,23 @@ void FObjectTrace::OutputObjectLifetimeBegin(const UObject* InObject)
 	TRACE_OBJECT(InObject);
 }
 
-void FObjectTrace::OutputObjectLifetimeEnd(const UObject* InObject)
+void FObjectTrace::OutputInstanceLifetimeEnd(const UObject* InOuterObject, uint64 InInstanceId)
 {
-	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InOuterObject))
 	{
 		return;
 	}
 
-	TRACE_OBJECT(InObject);
-
 	UE_TRACE_LOG(Object, ObjectLifetimeEnd2, ObjectChannel)
 		<< ObjectLifetimeEnd2.Cycle(FPlatformTime::Cycles64())
-		<< ObjectLifetimeEnd2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
-		<< ObjectLifetimeEnd2.Id(GetObjectId(InObject));
+		<< ObjectLifetimeEnd2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InOuterObject->GetWorld()))
+		<< ObjectLifetimeEnd2.Id(InInstanceId);
+}
+
+void FObjectTrace::OutputObjectLifetimeEnd(const UObject* InObject)
+{
+	TRACE_OBJECT(InObject);
+	OutputInstanceLifetimeEnd(InObject, GetObjectId(InObject));
 }
 
 void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject* InPawn)
