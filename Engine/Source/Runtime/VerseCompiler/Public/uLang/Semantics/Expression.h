@@ -2784,6 +2784,7 @@ public:
     const TArray<TSRef<CExpressionBase>>& Members() const { return _Members; }
     void SetMembers(TArray<TSRef<CExpressionBase>>&& Members) { _Members = Move(Members); }
     void AppendMember(TSRef<CExpressionBase>&& Member) { _Members.Add(Move(Member)); }
+    void PrependMember(TSRef<CExpressionBase>&& Member) { _Members.Insert(Move(Member), 0); }
     void SetMember(TSRef<CExpressionBase>&& Member, int32_t Index) { _Members[Index] = Move(Member); }
 
     void VisitMembers(SAstVisitor& Visitor) const { Visitor.VisitArray("Members", _Members); }

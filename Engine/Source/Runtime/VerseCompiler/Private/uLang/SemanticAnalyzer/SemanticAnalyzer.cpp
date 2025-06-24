@@ -4951,7 +4951,7 @@ private:
             }
         }
 
-        ClassAst->AppendMember(ClassBlockClause.AsRef());
+        ClassAst->PrependMember(ClassBlockClause.AsRef());
         _Program->_PredictsClasses.Insert(Class);
     }
 
