@@ -195,7 +195,8 @@ void UAbilityTask_ApplyRootMotionJumpForce::GetLifetimeReplicatedProps(TArray< F
 
 void UAbilityTask_ApplyRootMotionJumpForce::PreDestroyFromReplication()
 {
-	Finish();
+	bIsFinished = true;
+	EndTask();
 }
 
 void UAbilityTask_ApplyRootMotionJumpForce::OnDestroy(bool AbilityIsEnding)
