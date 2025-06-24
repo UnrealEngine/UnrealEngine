@@ -29,7 +29,9 @@ namespace UnrealBuildTool.Rules
 					"NeuralMorphModel",
 					"PropertyEditor",
 					"ToolWidgets",
-					"DeveloperSettings"
+					"DeveloperSettings",
+					"Json",
+					"ApplicationCore"
 				}
 			);
 

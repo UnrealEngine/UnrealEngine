@@ -35,6 +35,8 @@ namespace UE::NeuralMorphModel
 		TSharedPtr<FUICommandInfo> DeleteSelectedItems;
 		TSharedPtr<FUICommandInfo> ClearGroups;
 		TSharedPtr<FUICommandInfo> AddCurveToGroup;
+		TSharedPtr<FUICommandInfo> CopyCurveGroups;
+		TSharedPtr<FUICommandInfo> PasteCurveGroups;
 	};
 
 
@@ -81,7 +83,7 @@ namespace UE::NeuralMorphModel
 
 		UE_API void Construct(const FArguments& InArgs);
 		UE_API void BindCommands(TSharedPtr<FUICommandList> CommandList);
-		UE_API void Refresh();
+		UE_API void Refresh(bool bBroadcastPropertyChanged=false);
 
 		UE_API FText GetSectionTitle() const;
 		UE_API int32 GetNumSelectedGroups() const;
@@ -92,7 +94,7 @@ namespace UE::NeuralMorphModel
 		UE_API void HandleGetChildrenForTree(TSharedPtr<FNeuralMorphCurveGroupsTreeElement> InItem, TArray<TSharedPtr<FNeuralMorphCurveGroupsTreeElement>>& OutChildren);	
 		UE_API void OnSelectionChanged(TSharedPtr<FNeuralMorphCurveGroupsTreeElement> Selection, ESelectInfo::Type SelectInfo);
 		UE_API const TArray<TSharedPtr<FNeuralMorphCurveGroupsTreeElement>>& GetRootElements() const;
-		UE_API FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+		UE_API virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 		UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FNeuralMorphCurveGroupsTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 		UE_API TSharedPtr<SWidget> CreateContextMenuWidget() const;
 
@@ -101,6 +103,9 @@ namespace UE::NeuralMorphModel
 		UE_API bool BroadcastModelPropertyChanged(const FName PropertyName);
 		UE_API TSharedPtr<SWidget> CreateContextWidget() const;
 
+		UE_API void OnCopyCurveGroups() const;
+		UE_API void OnPasteCurveGroups();
+		
 		UE_API void OnCreateCurveGroup();
 		UE_API void OnDeleteSelectedItems();
 		UE_API void OnClearCurveGroups();

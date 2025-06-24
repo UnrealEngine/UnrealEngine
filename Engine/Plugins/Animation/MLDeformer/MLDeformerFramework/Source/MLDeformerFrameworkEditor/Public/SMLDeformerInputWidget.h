@@ -13,6 +13,7 @@
 class SWidget;
 class FMenuBuilder;
 class SVerticalBox;
+class FJsonObject;
 
 namespace UE::MLDeformer
 {
@@ -70,6 +71,10 @@ namespace UE::MLDeformer
 		// Registers the commands that are being executed by the different widgets.
 		static UE_API void RegisterCommands();
 		static UE_API void UnregisterCommands();
+
+		static UE_API TSharedPtr<FJsonObject> GetJsonObject(const FString& JsonString);
+		static UE_API bool ExtractStringFromJson(const TSharedPtr<FJsonObject>& JsonObject, const FString& Key, FString& OutString);
+		static UE_API bool HasValidClipBoardData(const FString& DataTypeId, TSharedPtr<FJsonObject>& OutJsonObject);
 
 	protected:
 		UE_API void AddSectionSeparator();

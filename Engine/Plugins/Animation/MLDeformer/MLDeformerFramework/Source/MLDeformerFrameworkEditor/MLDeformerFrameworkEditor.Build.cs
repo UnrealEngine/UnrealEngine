@@ -52,9 +52,10 @@ namespace UnrealBuildTool.Rules
 					"TimeManagement",
 					"RenderCore",
 					"RHI",
+					"Json",
 					"AssetDefinition",
 					"SkeletalMeshDescription",
-
+					"ApplicationCore",
 					"EditorInteractiveToolsFramework",
 					"InteractiveToolsFramework",
 					"MeshModelingTools",

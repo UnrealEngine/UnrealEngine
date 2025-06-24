@@ -403,7 +403,7 @@ namespace UE::NeuralMorphModel
 
 	FName FNeuralMorphEditorModel::GenerateUniqueBoneGroupName() const
 	{
-		UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
+		const UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
 		FName GeneratedName;
 		bool bUniqueNameFound = false;
 		int32 Counter = 0;
@@ -432,7 +432,7 @@ namespace UE::NeuralMorphModel
 
 	FName FNeuralMorphEditorModel::GenerateUniqueCurveGroupName() const
 	{
-		UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
+		const UNeuralMorphModel* NeuralMorphModel = GetNeuralMorphModel();
 		FName GeneratedName;
 		bool bUniqueNameFound = false;
 		int32 Counter = 0;
@@ -441,9 +441,9 @@ namespace UE::NeuralMorphModel
 			GeneratedName = FName(FString::Format(TEXT("Curve Group #{0}"), {Counter++}));
 
 			bool bHasGroupWithSameName = false;
-			for (const FNeuralMorphBoneGroup& BoneGroup : NeuralMorphModel->GetBoneGroups())
+			for (const FNeuralMorphCurveGroup& CurveGroup : NeuralMorphModel->GetCurveGroups())
 			{
-				if (BoneGroup.GroupName == GeneratedName)
+				if (CurveGroup.GroupName == GeneratedName)
 				{
 					bHasGroupWithSameName = true;
 					break;

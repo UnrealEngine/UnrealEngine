@@ -618,15 +618,22 @@ namespace UE::NeuralMorphModel
 		BoneGroupsCommandList = MakeShared<FUICommandList>();
 
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
-		SAssignNew(BoneGroupsWidget, SNeuralMorphBoneGroupsWidget)
-			.EditorModel(NeuralEditorModel)
-			.InputWidget(SharedThis(this));
+
+		const TSharedPtr<SWidget> MainWidget =
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.MinHeight(75.0f)
+			[
+				SAssignNew(BoneGroupsWidget, SNeuralMorphBoneGroupsWidget)
+					.EditorModel(NeuralEditorModel)
+					.InputWidget(SharedThis(this))
+			];
 
 		FSectionInfo SectionInfo;
 		SectionInfo.SectionTitle = TAttribute<FText>::CreateSP(BoneGroupsWidget.Get(), &SNeuralMorphBoneGroupsWidget::GetSectionTitle);
 		SectionInfo.PlusButtonPressed = FOnClicked::CreateSP(this, &SNeuralMorphInputWidget::ShowBoneGroupsManageContextMenu);
 		SectionInfo.PlusButtonTooltip = LOCTEXT("BonesGroupsPlusButtonTooltip", "Manage bone groups.");
-		AddSection(BoneGroupsWidget, SectionInfo);
+		AddSection(MainWidget, SectionInfo);
 
 		BoneGroupsWidget->BindCommands(BoneGroupsCommandList);
 	}
@@ -666,15 +673,22 @@ namespace UE::NeuralMorphModel
 		CurveGroupsCommandList = MakeShared<FUICommandList>();
 
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
-		SAssignNew(CurveGroupsWidget, SNeuralMorphCurveGroupsWidget)
-			.EditorModel(NeuralEditorModel)
-			.InputWidget(SharedThis(this));
+
+		const TSharedPtr<SWidget> MainWidget =
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.MinHeight(75.0f)
+			[
+				SAssignNew(CurveGroupsWidget, SNeuralMorphCurveGroupsWidget)
+					.EditorModel(NeuralEditorModel)
+					.InputWidget(SharedThis(this))
+			];
 
 		FSectionInfo SectionInfo;
 		SectionInfo.SectionTitle = TAttribute<FText>::CreateSP(CurveGroupsWidget.Get(), &SNeuralMorphCurveGroupsWidget::GetSectionTitle);
 		SectionInfo.PlusButtonPressed = FOnClicked::CreateSP(this, &SNeuralMorphInputWidget::ShowCurveGroupsManageContextMenu);
 		SectionInfo.PlusButtonTooltip = LOCTEXT("CurveGroupsPlusButtonTooltip", "Manage curve groups.");
-		AddSection(CurveGroupsWidget, SectionInfo);
+		AddSection(MainWidget, SectionInfo);
 
 		CurveGroupsWidget->BindCommands(CurveGroupsCommandList);
 	}
@@ -839,13 +853,20 @@ namespace UE::NeuralMorphModel
 			check(InputBoneIndex != INDEX_NONE);
 			NeuralEditorModel->GenerateBoneMaskInfo(InputBoneIndex, HierarchyDepth);
 		}
+		if (BoneGroupsWidget.IsValid())
+		{
+			BoneGroupsWidget->Refresh(true);
+		}
 		NeuralEditorModel->RebuildEditorMaskInfo();
 	}
 
 	void SNeuralMorphInputWidget::OnAddInputCurves(const TArray<FName>& Names)
 	{
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
-		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();
+		if (CurveGroupsWidget.IsValid())
+		{
+			CurveGroupsWidget->Refresh(true);
+		}
 		NeuralEditorModel->RebuildEditorMaskInfo();
 	}
 

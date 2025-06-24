@@ -34,6 +34,8 @@ namespace UE::MLDeformer
 		TSharedPtr<FUICommandInfo> DeleteInputBones;
 		TSharedPtr<FUICommandInfo> ClearInputBones;
 		TSharedPtr<FUICommandInfo> AddAnimatedBones;
+		TSharedPtr<FUICommandInfo> CopyInputBones;
+		TSharedPtr<FUICommandInfo> PasteInputBones;
 	};
 
 
@@ -121,6 +123,8 @@ namespace UE::MLDeformer
 		UE_API void OnDeleteInputBones();
 		UE_API void OnClearInputBones();
 		UE_API void OnAddAnimatedBones();
+		UE_API void OnCopyInputBones() const;
+		UE_API void OnPasteInputBones();
 
 	private:
 		TSharedPtr<SMLDeformerInputBoneTreeWidget> TreeWidget;

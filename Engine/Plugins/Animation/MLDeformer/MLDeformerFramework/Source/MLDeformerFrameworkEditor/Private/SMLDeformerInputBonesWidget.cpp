@@ -12,6 +12,10 @@
 #include "SMLDeformerBonePickerDialog.h"
 #include "Engine/SkeletalMesh.h"
 #include "ScopedTransaction.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonWriter.h"
+#include "Serialization/JsonSerializer.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerInputBonesWidget"
 
@@ -55,9 +59,18 @@ namespace UE::MLDeformer
 		FMenuBuilder Menu(true, InputBonesWidget->GetInputWidget()->GetBonesCommandList());
 		Menu.BeginSection("BoneActions", LOCTEXT("BoneActionsHeading", "Bone Actions"));
 		{
+			Menu.AddMenuEntry(Actions.AddInputBones);
+			Menu.AddMenuEntry(Actions.AddAnimatedBones);
+			
 			if (!GetSelectedItems().IsEmpty())
 			{
+				Menu.AddSeparator();
 				Menu.AddMenuEntry(Actions.DeleteInputBones);
+			}
+
+			if (!GetRootElements().IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.ClearInputBones);
 			}
 		}
 		Menu.EndSection();
@@ -65,6 +78,21 @@ namespace UE::MLDeformer
 		const FMLDeformerEditorModel* EditorModel = InputBonesWidget->EditorModel;
 		InputBonesWidget->GetInputWidget()->AddInputBonesMenuItems(Menu);
 
+		Menu.BeginSection("CopyPasteActions", LOCTEXT("CopyPasteActionsHeading", "Copy/Paste Actions"));
+		{
+			if (!RootElements.IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.CopyInputBones);
+			}
+
+			TSharedPtr<FJsonObject> JsonObject;
+			if (InputBonesWidget->GetInputWidget()->HasValidClipBoardData(TEXT("InputBones"), JsonObject))
+			{
+				Menu.AddMenuEntry(Actions.PasteInputBones);
+			}
+		}
+		Menu.EndSection();
+		
 		return Menu.MakeWidget();
 	}
 
@@ -285,6 +313,7 @@ namespace UE::MLDeformer
 					})
 			]
 			+SVerticalBox::Slot()
+			.MinHeight(75.0f)
 			[
 				SAssignNew(TreeWidget, SMLDeformerInputBoneTreeWidget)
 				.InputBonesWidget(SharedThis(this))
@@ -307,6 +336,74 @@ namespace UE::MLDeformer
 		CommandList->MapAction(Commands.DeleteInputBones, FExecuteAction::CreateSP(this, &SMLDeformerInputBonesWidget::OnDeleteInputBones));
 		CommandList->MapAction(Commands.ClearInputBones, FExecuteAction::CreateSP(this, &SMLDeformerInputBonesWidget::OnClearInputBones));
 		CommandList->MapAction(Commands.AddAnimatedBones, FExecuteAction::CreateSP(this, &SMLDeformerInputBonesWidget::OnAddAnimatedBones));
+		CommandList->MapAction(Commands.CopyInputBones, FExecuteAction::CreateSP(this, &SMLDeformerInputBonesWidget::OnCopyInputBones));
+		CommandList->MapAction(Commands.PasteInputBones, FExecuteAction::CreateSP(this, &SMLDeformerInputBonesWidget::OnPasteInputBones));
+	}
+
+	void SMLDeformerInputBonesWidget::OnCopyInputBones() const
+	{
+		const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetStringField(TEXT("DataId"), TEXT("InputBones"));
+
+		// Build the names array.
+		TArray<TSharedPtr<FJsonValue>> JsonNameArray;
+		for (const FName Name : EditorModel->GetEditorInputInfo()->GetBoneNames())
+		{
+			if (Name.IsValid() && !Name.IsNone())
+			{
+				JsonNameArray.Add(MakeShared<FJsonValueString>(Name.ToString()));
+			}
+		}		
+		JsonObject->SetArrayField(TEXT("Names"), JsonNameArray);
+
+		// Convert the JSON to a string and copy it to the clipboard.
+		FString OutputString;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+		if (!FJsonSerializer::Serialize(JsonObject, Writer))
+		{
+			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Bones widget."));
+			return;
+		}
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
+	}
+
+	void SMLDeformerInputBonesWidget::OnPasteInputBones()
+	{
+		FString Text;
+		FPlatformApplicationMisc::ClipboardPaste(Text);
+
+		TSharedPtr<FJsonObject> JsonObject;
+		if (GetInputWidget()->HasValidClipBoardData(TEXT("InputBones"), JsonObject) && JsonObject.IsValid())
+		{
+			TArray<FString> Names;
+			if (!JsonObject->TryGetStringArrayField(TEXT("Names"), Names))
+			{
+				UE_LOG(LogMLDeformer, Error, TEXT("Failed to get bone names during paste operation."));
+			}
+				
+			FScopedTransaction Transaction(TEXT("SMLDeformerInputBonesWidget"), LOCTEXT("PasteInputBonesText", "Paste Input Bones"), EditorModel->GetModel());
+			EditorModel->GetModel()->Modify();
+		
+			TArray<FName> AddedBones;
+			TArray<FBoneReference>& CurrentBoneNames = EditorModel->GetModel()->GetBoneIncludeList();
+			for (const FString& BoneNameString : Names)
+			{
+				if (!BoneNameString.IsEmpty())
+				{
+					const FName BoneName(BoneNameString);
+					CurrentBoneNames.AddUnique(BoneName);
+					AddedBones.Add(BoneName);
+				}
+			}
+			
+			EditorModel->UpdateEditorInputInfo();
+			Refresh();
+
+			// Trigger the input widgets events.
+			// This is done AFTER the RefreshTree call, because that updates the editor input info.
+			// Some handler code might depend on that to be updated first.
+			GetInputWidget()->OnAddInputBones(AddedBones);
+		}
 	}
 
 	void SMLDeformerInputBonesWidget::OnAddInputBones()
@@ -366,6 +463,7 @@ namespace UE::MLDeformer
 		FScopedTransaction Transaction(LOCTEXT("ClearInputBonesText", "Clear Input Bones"));
 		Model->Modify();
 		Model->GetBoneIncludeList().Empty();
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree();
 		TreeWidget->ClearSelection();
 		InputWidget->OnClearInputBones();
@@ -393,6 +491,7 @@ namespace UE::MLDeformer
 			BoneNamesToRemove.Add(Item->Name);
 		}
 
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree();
 		TreeWidget->ClearSelection();
 
@@ -408,6 +507,7 @@ namespace UE::MLDeformer
 
 		EditorModel->AddAnimatedBonesToBonesIncludeList();
 		EditorModel->SetResamplingInputOutputsNeeded(true);
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree();
 		InputWidget->OnAddAnimatedBones();
 	}
@@ -469,6 +569,8 @@ namespace UE::MLDeformer
 		UI_COMMAND(DeleteInputBones, "Delete Selected", "Deletes the selected input bones.", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete));
 		UI_COMMAND(ClearInputBones, "Clear List", "Clears the entire list of input bones.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(AddAnimatedBones, "Add All Animated Bones", "Add all animated bones to the list.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(CopyInputBones, "Copy Input Bones List", "Copies all bones, so that you can paste them into another model's input bones list.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+		UI_COMMAND(PasteInputBones, "Paste Input Bones List", "Pastes a previously copied bone list. This will add bones to the existing list, not replace it fully.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	}
 
 	FText SMLDeformerInputBonesWidget::GetSectionTitle() const

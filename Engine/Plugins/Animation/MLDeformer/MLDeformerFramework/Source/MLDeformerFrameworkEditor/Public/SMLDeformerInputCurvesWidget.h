@@ -34,6 +34,8 @@ namespace UE::MLDeformer
 		TSharedPtr<FUICommandInfo> DeleteInputCurves;
 		TSharedPtr<FUICommandInfo> ClearInputCurves;
 		TSharedPtr<FUICommandInfo> AddAnimatedCurves;
+		TSharedPtr<FUICommandInfo> CopyInputCurves;
+		TSharedPtr<FUICommandInfo> PasteInputCurves;	
 	};
 
 
@@ -112,6 +114,9 @@ namespace UE::MLDeformer
 		UE_API void RefreshList(bool bBroadCastPropertyChanged=true);
 		UE_API bool BroadcastModelPropertyChanged(const FName PropertyName);
 
+		UE_API void OnCopyInputCurves() const;
+		UE_API void OnPasteInputCurves();
+	
 		UE_API void OnAddInputCurves();
 		UE_API void OnDeleteInputCurves();
 		UE_API void OnClearInputCurves();

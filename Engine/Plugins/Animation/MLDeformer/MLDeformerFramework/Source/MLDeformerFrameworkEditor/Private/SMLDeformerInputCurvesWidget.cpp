@@ -14,6 +14,11 @@
 #include "Animation/Skeleton.h"
 #include "ScopedTransaction.h"
 #include "Animation/AnimCurveMetadata.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonWriter.h"
+#include "Serialization/JsonSerializer.h"
+#include "HAL/PlatformApplicationMisc.h"
+
 
 #define LOCTEXT_NAMESPACE "MLDeformerInputCurvesWidget"
 
@@ -51,9 +56,18 @@ namespace UE::MLDeformer
 		FMenuBuilder Menu(true, InputCurvesWidget->GetInputWidget()->GetCurvesCommandList());
 		Menu.BeginSection("CurveActions", LOCTEXT("CurveActionsHeading", "Curve Actions"));
 		{
+			Menu.AddMenuEntry(Actions.AddInputCurves);
+			Menu.AddMenuEntry(Actions.AddAnimatedCurves);
+			
 			if (!GetSelectedItems().IsEmpty())
 			{
+				Menu.AddSeparator();
 				Menu.AddMenuEntry(Actions.DeleteInputCurves);
+			}
+
+			if (!GetElements().IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.ClearInputCurves);
 			}
 		}
 		Menu.EndSection();
@@ -61,6 +75,22 @@ namespace UE::MLDeformer
 		const FMLDeformerEditorModel* EditorModel = InputCurvesWidget->EditorModel;
 		InputCurvesWidget->GetInputWidget()->AddInputCurvesMenuItems(Menu);
 
+		Menu.BeginSection("CopyPasteActions", LOCTEXT("CopyPasteActionsHeading", "Copy/Paste Actions"));
+		{
+			if (!Elements.IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.CopyInputCurves);
+			}
+
+			TSharedPtr<FJsonObject> JsonObject;
+			if (InputCurvesWidget->GetInputWidget()->HasValidClipBoardData(TEXT("InputCurves"), JsonObject))
+			{
+				Menu.AddMenuEntry(Actions.PasteInputCurves);
+			}
+		}
+		Menu.EndSection();
+
+		
 		return Menu.MakeWidget();
 	}
 
@@ -208,6 +238,7 @@ namespace UE::MLDeformer
 					})
 			]
 			+SVerticalBox::Slot()
+			.MinHeight(75.0f)
 			[
 				SAssignNew(ListWidget, SMLDeformerInputCurveListWidget)
 				.InputCurvesWidget(SharedThis(this))
@@ -230,6 +261,75 @@ namespace UE::MLDeformer
 		CommandList->MapAction(Commands.DeleteInputCurves, FExecuteAction::CreateSP(this, &SMLDeformerInputCurvesWidget::OnDeleteInputCurves));
 		CommandList->MapAction(Commands.ClearInputCurves, FExecuteAction::CreateSP(this, &SMLDeformerInputCurvesWidget::OnClearInputCurves));
 		CommandList->MapAction(Commands.AddAnimatedCurves, FExecuteAction::CreateSP(this, &SMLDeformerInputCurvesWidget::OnAddAnimatedCurves));
+		CommandList->MapAction(Commands.CopyInputCurves, FExecuteAction::CreateSP(this, &SMLDeformerInputCurvesWidget::OnCopyInputCurves));
+		CommandList->MapAction(Commands.PasteInputCurves, FExecuteAction::CreateSP(this, &SMLDeformerInputCurvesWidget::OnPasteInputCurves));
+	}
+
+
+	void SMLDeformerInputCurvesWidget::OnCopyInputCurves() const
+	{
+		const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetStringField(TEXT("DataId"), TEXT("InputCurves"));
+
+		// Build the names array.
+		TArray<TSharedPtr<FJsonValue>> JsonNameArray;
+		for (const FName Name : EditorModel->GetEditorInputInfo()->GetCurveNames())
+		{
+			if (Name.IsValid() && !Name.IsNone())
+			{
+				JsonNameArray.Add(MakeShared<FJsonValueString>(Name.ToString()));
+			}
+		}		
+		JsonObject->SetArrayField(TEXT("Names"), JsonNameArray);
+
+		// Convert the JSON to a string and copy it to the clipboard.
+		FString OutputString;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+		if (!FJsonSerializer::Serialize(JsonObject, Writer))
+		{
+			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Curves widget."));
+			return;
+		}
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
+	}
+
+	void SMLDeformerInputCurvesWidget::OnPasteInputCurves()
+	{
+		FString Text;
+		FPlatformApplicationMisc::ClipboardPaste(Text);
+
+		TSharedPtr<FJsonObject> JsonObject;
+		if (GetInputWidget()->HasValidClipBoardData(TEXT("InputCurves"), JsonObject) && JsonObject.IsValid())
+		{
+			TArray<FString> Names;
+			if (!JsonObject->TryGetStringArrayField(TEXT("Names"), Names))
+			{
+				UE_LOG(LogMLDeformer, Error, TEXT("Failed to get curve names during paste operation."));
+			}
+				
+			FScopedTransaction Transaction(TEXT("SMLDeformerInputCurvesWidget"), LOCTEXT("PasteInputCurvesText", "Paste Input Curves"), EditorModel->GetModel());
+			EditorModel->GetModel()->Modify();
+		
+			TArray<FName> AddedCurves;
+			TArray<FMLDeformerCurveReference>& CurrentCurveNames = EditorModel->GetModel()->GetCurveIncludeList();
+			for (const FString& CurveNameString : Names)
+			{
+				if (!CurveNameString.IsEmpty())
+				{
+					const FName CurveName(CurveNameString);
+					CurrentCurveNames.AddUnique(CurveName);
+					AddedCurves.Add(CurveName);
+				}
+			}
+		
+			EditorModel->UpdateEditorInputInfo();
+			Refresh();
+
+			// Trigger the input widgets events.
+			// This is done AFTER the RefreshTree call, because that updates the editor input info.
+			// Some handler code might depend on that to be updated first.
+			GetInputWidget()->OnAddInputCurves(AddedCurves);
+		}
 	}
 
 	void SMLDeformerInputCurvesWidget::OnAddInputCurves()
@@ -297,6 +397,7 @@ namespace UE::MLDeformer
 		Model->Modify();
 
 		Model->GetCurveIncludeList().Empty();
+		EditorModel->UpdateEditorInputInfo();
 		RefreshList();
 		ListWidget->ClearSelection();
 		InputWidget->OnClearInputCurves();
@@ -324,6 +425,7 @@ namespace UE::MLDeformer
 			CurvesToRemove.Add(Item->Name);
 		}
 
+		EditorModel->UpdateEditorInputInfo();
 		RefreshList();
 		ListWidget->ClearSelection();
 
@@ -339,6 +441,7 @@ namespace UE::MLDeformer
 
 		EditorModel->AddAnimatedCurvesToCurvesIncludeList();
 		EditorModel->SetResamplingInputOutputsNeeded(true);
+		EditorModel->UpdateEditorInputInfo();
 		RefreshList();
 		InputWidget->OnAddAnimatedCurves();
 	}
@@ -398,6 +501,8 @@ namespace UE::MLDeformer
 		UI_COMMAND(DeleteInputCurves, "Delete Selected", "Deletes the selected input curves.", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete));
 		UI_COMMAND(ClearInputCurves, "Clear List", "Clears the entire list of input curves.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(AddAnimatedCurves, "Add All Animated Curves", "Add all animated curves to the list.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(CopyInputCurves, "Copy Input Curves List", "Copies all curves, so that you can paste them into another model's input curves list.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+		UI_COMMAND(PasteInputCurves, "Paste Input Curves List", "Pastes a previously copied curves list. This will add curves to the existing list, not replace it fully.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	}
 
 	FText SMLDeformerInputCurvesWidget::GetSectionTitle() const

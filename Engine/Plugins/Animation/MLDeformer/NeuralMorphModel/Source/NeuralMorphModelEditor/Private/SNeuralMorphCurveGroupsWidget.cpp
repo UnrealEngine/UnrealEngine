@@ -10,6 +10,10 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Engine/SkeletalMesh.h"
 #include "ScopedTransaction.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonWriter.h"
+#include "Serialization/JsonSerializer.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 
 #define LOCTEXT_NAMESPACE "NeuralMorphCurveGroupsWidget"
@@ -27,10 +31,12 @@ namespace UE::NeuralMorphModel
 
 	void FNeuralMorphCurveGroupsCommands::RegisterCommands()
 	{
-		UI_COMMAND(CreateGroup, "Create New Group", "Create a new bone group.", EUserInterfaceActionType::Button, FInputChord(EKeys::Insert));
-		UI_COMMAND(DeleteSelectedItems, "Delete Selected Items", "Deletes the selected bones and/or groups.", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete));
-		UI_COMMAND(ClearGroups, "Clear All Groups", "Clears the entire list of bone groups.", EUserInterfaceActionType::Button, FInputChord());
-		UI_COMMAND(AddCurveToGroup, "Add Curves To Group", "Add new bones to the group.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(CreateGroup, "Create New Group", "Create a new curve group.", EUserInterfaceActionType::Button, FInputChord(EKeys::Insert));
+		UI_COMMAND(DeleteSelectedItems, "Delete Selected Items", "Deletes the selected curves and/or groups.", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete));
+		UI_COMMAND(ClearGroups, "Clear All Groups", "Clears the entire list of curve groups.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(AddCurveToGroup, "Add Curves To Group", "Add new curves to the group.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(CopyCurveGroups, "Copy Input Curve Groups List", "Copies all curve groups, so that you can paste them into another model's input curve groups list.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+		UI_COMMAND(PasteCurveGroups, "Paste Input Curve Groups List", "Pastes a previously copied curve group list. This will add curve groups to the existing list, not replace it fully.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	}
 
 	void SNeuralMorphCurveGroupsWidget::BindCommands(TSharedPtr<FUICommandList> CommandList)
@@ -40,6 +46,8 @@ namespace UE::NeuralMorphModel
 		CommandList->MapAction(GroupCommands.DeleteSelectedItems, FExecuteAction::CreateSP(this, &SNeuralMorphCurveGroupsWidget::OnDeleteSelectedItems));
 		CommandList->MapAction(GroupCommands.ClearGroups, FExecuteAction::CreateSP(this, &SNeuralMorphCurveGroupsWidget::OnClearCurveGroups));
 		CommandList->MapAction(GroupCommands.AddCurveToGroup, FExecuteAction::CreateSP(this, &SNeuralMorphCurveGroupsWidget::OnAddCurveToGroup));
+		CommandList->MapAction(GroupCommands.CopyCurveGroups, FExecuteAction::CreateSP(this, &SNeuralMorphCurveGroupsWidget::OnCopyCurveGroups));
+		CommandList->MapAction(GroupCommands.PasteCurveGroups, FExecuteAction::CreateSP(this, &SNeuralMorphCurveGroupsWidget::OnPasteCurveGroups));
 	}
 
 	void SNeuralMorphCurveGroupsWidget::Construct(const FArguments& InArgs)
@@ -71,6 +79,117 @@ namespace UE::NeuralMorphModel
 		}
 	}
 
+	void SNeuralMorphCurveGroupsWidget::OnCopyCurveGroups() const
+	{
+		const UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+		if (NeuralMorphModel->GetCurveGroups().IsEmpty())
+		{
+			return;
+		}
+
+		const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetStringField(TEXT("DataId"), TEXT("CurveGroups"));
+
+		// Create each curve group.
+		TArray<TSharedPtr<FJsonValue>> CurveGroupsArray;
+		for (const FNeuralMorphCurveGroup& CurveGroup : NeuralMorphModel->GetCurveGroups())
+		{
+			TSharedRef<FJsonObject> JsonCurveroup = MakeShared<FJsonObject>();
+			JsonCurveroup->SetStringField(TEXT("GroupName"), CurveGroup.GroupName.ToString());
+    
+			TArray<TSharedPtr<FJsonValue>> CurveNames;
+			for (const FMLDeformerCurveReference& CurveName : CurveGroup.CurveNames)
+			{
+				if (CurveName.CurveName.IsValid() && !CurveName.CurveName.IsNone())
+				{
+					CurveNames.Add(MakeShared<FJsonValueString>(CurveName.CurveName.ToString()));
+				}
+			}
+	
+			JsonCurveroup->SetArrayField(TEXT("CurveNames"), CurveNames);
+			CurveGroupsArray.Add(MakeShared<FJsonValueObject>(JsonCurveroup));
+		}
+
+		JsonObject->SetArrayField(TEXT("CurveGroups"), CurveGroupsArray);
+
+		// Convert the JSON to a string and copy it to the clipboard.
+		FString OutputString;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+		if (!FJsonSerializer::Serialize(JsonObject, Writer))
+		{
+			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Curve Groups widget."));
+			return;
+		}
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
+	}
+
+	void SNeuralMorphCurveGroupsWidget::OnPasteCurveGroups()
+	{
+		FString Text;
+		FPlatformApplicationMisc::ClipboardPaste(Text);
+
+		TSharedPtr<FJsonObject> JsonObject;
+		if (GetInputWidget()->HasValidClipBoardData(TEXT("CurveGroups"), JsonObject) && JsonObject.IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* CurveGroupsArray;	
+			if (JsonObject->TryGetArrayField(TEXT("CurveGroups"), CurveGroupsArray))
+			{
+				UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+				FScopedTransaction Transaction(TEXT("SNeuralMorphCurveGroupsWidget"), LOCTEXT("PasteCurveGroupText", "Paste Curve Groups"), NeuralMorphModel);
+				NeuralMorphModel->Modify();
+	
+				for (const TSharedPtr<FJsonValue>& GroupValue : *CurveGroupsArray)
+				{
+					TSharedPtr<FJsonObject> GroupObject = GroupValue->AsObject();
+					if (!GroupObject.IsValid())
+					{
+						UE_LOG(LogNeuralMorphModel, Error, TEXT("Skipping invalid group object when pasting curve groups."));
+						continue;
+					}
+
+					FString GroupNameString;
+					if (!GroupObject->TryGetStringField(TEXT("GroupName"), GroupNameString))
+					{
+						UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read curve group name when pasting curve groups."));
+						continue;
+					}
+					
+					const TArray<TSharedPtr<FJsonValue>>* CurveArray;
+					if (!GroupObject->TryGetArrayField(TEXT("CurveNames"), CurveArray))
+					{
+						UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read curve group curve names array when pasting curve groups."));
+						continue;
+					}
+
+					// Check if the copied group name is unique or if we have to generate a new one.
+					bool bIsUniqueName = true;
+					for (const FNeuralMorphCurveGroup& Group : NeuralMorphModel->CurveGroups)
+					{
+						if (Group.GroupName == GroupNameString)
+						{
+							bIsUniqueName = false;
+							break;
+						}
+					}
+					
+					const FName GroupName = bIsUniqueName ? FName(GroupNameString) : EditorModel->GenerateUniqueCurveGroupName();
+					FNeuralMorphCurveGroup& CurveGroup = NeuralMorphModel->CurveGroups.AddDefaulted_GetRef();
+					CurveGroup.GroupName = GroupName;
+
+					// Add the curves to the newly created group.
+					for (const TSharedPtr<FJsonValue>& CurveNameValue : *CurveArray)
+					{
+						const FString CurveName = CurveNameValue->AsString();
+						CurveGroup.CurveNames.AddUnique(FName(CurveName));
+					}
+				}
+			}
+			
+			RefreshTree(true);
+			EditorModel->RebuildEditorMaskInfo();
+		}
+	}
+	
 	TSharedPtr<SWidget> SNeuralMorphCurveGroupsWidget::CreateContextMenuWidget() const
 	{
 		const FNeuralMorphCurveGroupsCommands& Actions = FNeuralMorphCurveGroupsCommands::Get();
@@ -81,6 +200,8 @@ namespace UE::NeuralMorphModel
 		const TArray<TSharedPtr<FNeuralMorphCurveGroupsTreeElement>> CurSelectedItems = GetSelectedItems();
 
 		Menu.BeginSection("CurveGroupActions", LOCTEXT("CurveGroupActionsHeading", "Curve Group Actions"));
+			Menu.AddMenuEntry(Actions.CreateGroup);
+		
 			if (CurSelectedItems.Num() == 1 && CurSelectedItems[0]->IsGroup())
 			{
 				Menu.AddMenuEntry(Actions.AddCurveToGroup);
@@ -90,6 +211,26 @@ namespace UE::NeuralMorphModel
 			{			
 				Menu.AddMenuEntry(Actions.DeleteSelectedItems);
 			}
+
+			if (!GetRootElements().IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.ClearGroups);
+			}
+		Menu.EndSection();
+
+		Menu.BeginSection("CopyPasteActions", LOCTEXT("CopyPasteActionsHeading", "Copy/Paste Actions"));
+		{
+			if (!RootElements.IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.CopyCurveGroups);
+			}
+
+			TSharedPtr<FJsonObject> JsonObject;
+			if (InputWidget->HasValidClipBoardData(TEXT("CurveGroups"), JsonObject))
+			{
+				Menu.AddMenuEntry(Actions.PasteCurveGroups);
+			}
+		}
 		Menu.EndSection();
 
 		return Menu.MakeWidget();
@@ -134,6 +275,7 @@ namespace UE::NeuralMorphModel
 			CurveGroup.CurveNames.Add(CurveName);
 		}
 
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
 	}
@@ -146,7 +288,7 @@ namespace UE::NeuralMorphModel
 		TArray<TSharedPtr<FNeuralMorphCurveGroupsTreeElement>> SelectedGroups;
 		TArray<TSharedPtr<FNeuralMorphCurveGroupsTreeElement>> SelectedCurves;
 
-		// Check if the selection contains bones and/or groups.
+		// Check if the selection contains curves and/or groups.
 		for (const TSharedPtr<FNeuralMorphCurveGroupsTreeElement>& SelectedItem : CurSelectedItems)
 		{
 			if (SelectedItem->IsGroup())
@@ -165,7 +307,7 @@ namespace UE::NeuralMorphModel
 		FScopedTransaction Transaction(TEXT("SNeuralMorphCurveGroupsWidget"), LOCTEXT("RemoveCurveGroupItemsText", "Remove Curve Group Items"), NeuralMorphModel);
 		NeuralMorphModel->Modify();
 
-		// Remove all selected bones.
+		// Remove all selected curves.
 		if (!SelectedCurves.IsEmpty())
 		{
 			for (const TSharedPtr<FNeuralMorphCurveGroupsTreeElement>& CurveItem : SelectedCurves)
@@ -203,6 +345,7 @@ namespace UE::NeuralMorphModel
 			}
 		}
 
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
 	}
@@ -215,6 +358,7 @@ namespace UE::NeuralMorphModel
 		NeuralMorphModel->Modify();
 
 		NeuralMorphModel->CurveGroups.Empty();
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
 	}
@@ -268,6 +412,7 @@ namespace UE::NeuralMorphModel
 				CurveGroup.CurveNames.Add(CurveName);
 			}
 
+			EditorModel->UpdateEditorInputInfo();
 			RefreshTree(true);
 			EditorModel->RebuildEditorMaskInfo();
 		}
@@ -454,9 +599,9 @@ namespace UE::NeuralMorphModel
 		return SectionTitle;
 	}
 
-	void SNeuralMorphCurveGroupsWidget::Refresh()
+	void SNeuralMorphCurveGroupsWidget::Refresh(bool bBroadcastPropertyChanged)
 	{ 
-		RefreshTree(false);
+		RefreshTree(bBroadcastPropertyChanged);
 	}
 	
 	TSharedPtr<UE::MLDeformer::SMLDeformerInputWidget> SNeuralMorphCurveGroupsWidget::GetInputWidget() const

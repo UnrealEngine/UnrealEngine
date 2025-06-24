@@ -10,6 +10,10 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Engine/SkeletalMesh.h"
 #include "ScopedTransaction.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonWriter.h"
+#include "Serialization/JsonSerializer.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #define LOCTEXT_NAMESPACE "NeuralMorphBoneGroupsWidget"
 
@@ -30,6 +34,8 @@ namespace UE::NeuralMorphModel
 		UI_COMMAND(DeleteSelectedItems, "Delete Selected Items", "Deletes the selected bones and/or groups.", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete));
 		UI_COMMAND(ClearGroups, "Clear All Groups", "Clears the entire list of bone groups.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(AddBoneToGroup, "Add Bones To Group", "Add new bones to the group.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(CopyBoneGroups, "Copy Input Bone Groups List", "Copies all bone groups, so that you can paste them into another model's input bone groups list.", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+		UI_COMMAND(PasteBoneGroups, "Paste Input Bones Groups List", "Pastes a previously copied bone group list. This will add bone groups to the existing list, not replace it fully.", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
 	}
 
 	void SNeuralMorphBoneGroupsWidget::BindCommands(TSharedPtr<FUICommandList> CommandList)
@@ -39,6 +45,8 @@ namespace UE::NeuralMorphModel
 		CommandList->MapAction(GroupCommands.DeleteSelectedItems, FExecuteAction::CreateSP(this, &SNeuralMorphBoneGroupsWidget::OnDeleteSelectedItems));
 		CommandList->MapAction(GroupCommands.ClearGroups, FExecuteAction::CreateSP(this, &SNeuralMorphBoneGroupsWidget::OnClearBoneGroups));
 		CommandList->MapAction(GroupCommands.AddBoneToGroup, FExecuteAction::CreateSP(this, &SNeuralMorphBoneGroupsWidget::OnAddBoneToGroup));
+		CommandList->MapAction(GroupCommands.CopyBoneGroups, FExecuteAction::CreateSP(this, &SNeuralMorphBoneGroupsWidget::OnCopyBoneGroups));
+		CommandList->MapAction(GroupCommands.PasteBoneGroups, FExecuteAction::CreateSP(this, &SNeuralMorphBoneGroupsWidget::OnPasteBoneGroups));
 	}
 
 	void SNeuralMorphBoneGroupsWidget::Construct(const FArguments& InArgs)
@@ -80,6 +88,8 @@ namespace UE::NeuralMorphModel
 		const TArray<TSharedPtr<FNeuralMorphBoneGroupsTreeElement>> CurSelectedItems = GetSelectedItems();
 		Menu.BeginSection("BoneGroupActions", LOCTEXT("BoneGroupActionsHeading", "Bone Group Actions"));
 		{
+			Menu.AddMenuEntry(Actions.CreateGroup);
+			
 			if (CurSelectedItems.Num() == 1 && CurSelectedItems[0]->IsGroup())
 			{
 				Menu.AddMenuEntry(Actions.AddBoneToGroup);
@@ -88,6 +98,11 @@ namespace UE::NeuralMorphModel
 			if (!CurSelectedItems.IsEmpty())
 			{			
 				Menu.AddMenuEntry(Actions.DeleteSelectedItems);
+			}
+
+			if (!GetRootElements().IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.ClearGroups);
 			}
 		}
 		Menu.EndSection();
@@ -99,8 +114,135 @@ namespace UE::NeuralMorphModel
 			NeuralInputWidget->AddInputBoneGroupsMenuItems(Menu);
 		}
 
+		Menu.BeginSection("CopyPasteActions", LOCTEXT("CopyPasteActionsHeading", "Copy/Paste Actions"));
+		{
+			if (!RootElements.IsEmpty())
+			{
+				Menu.AddMenuEntry(Actions.CopyBoneGroups);
+			}
+
+			TSharedPtr<FJsonObject> JsonObject;
+			if (InputWidget->HasValidClipBoardData(TEXT("BoneGroups"), JsonObject))
+			{
+				Menu.AddMenuEntry(Actions.PasteBoneGroups);
+			}
+		}
+		Menu.EndSection();
+		
 		return Menu.MakeWidget();
 	}
+
+	void SNeuralMorphBoneGroupsWidget::OnCopyBoneGroups() const
+	{
+		const UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+		if (NeuralMorphModel->GetBoneGroups().IsEmpty())
+		{
+			return;
+		}
+
+		const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetStringField(TEXT("DataId"), TEXT("BoneGroups"));
+
+		// Create each bone group.
+		TArray<TSharedPtr<FJsonValue>> BoneGroupsArray;
+		for (const FNeuralMorphBoneGroup& BoneGroup : NeuralMorphModel->GetBoneGroups())
+		{
+			TSharedRef<FJsonObject> JsonBoneGroup = MakeShared<FJsonObject>();
+			JsonBoneGroup->SetStringField(TEXT("GroupName"), BoneGroup.GroupName.ToString());
+    
+			TArray<TSharedPtr<FJsonValue>> BoneNames;
+			for (const FBoneReference& BoneName : BoneGroup.BoneNames)
+			{
+				if (BoneName.BoneName.IsValid() && !BoneName.BoneName.IsNone())
+				{
+					BoneNames.Add(MakeShared<FJsonValueString>(BoneName.BoneName.ToString()));
+				}
+			}
+	
+			JsonBoneGroup->SetArrayField(TEXT("BoneNames"), BoneNames);
+			BoneGroupsArray.Add(MakeShared<FJsonValueObject>(JsonBoneGroup));
+		}
+
+		JsonObject->SetArrayField(TEXT("BoneGroups"), BoneGroupsArray);
+
+		// Convert the JSON to a string and copy it to the clipboard.
+		FString OutputString;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+		if (!FJsonSerializer::Serialize(JsonObject, Writer))
+		{
+			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Bone Groups widget."));
+			return;
+		}
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
+	}
+
+	void SNeuralMorphBoneGroupsWidget::OnPasteBoneGroups()
+	{
+		FString Text;
+		FPlatformApplicationMisc::ClipboardPaste(Text);
+
+		TSharedPtr<FJsonObject> JsonObject;
+		if (GetInputWidget()->HasValidClipBoardData(TEXT("BoneGroups"), JsonObject) && JsonObject.IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* BoneGroupsArray;	
+			if (JsonObject->TryGetArrayField(TEXT("BoneGroups"), BoneGroupsArray))
+			{
+				UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+				FScopedTransaction Transaction(TEXT("SNeuralMorphBoneGroupsWidget"), LOCTEXT("PasteBoneGroupText", "Paste Bone Groups"), NeuralMorphModel);
+				NeuralMorphModel->Modify();
+	
+				for (const TSharedPtr<FJsonValue>& GroupValue : *BoneGroupsArray)
+				{
+					TSharedPtr<FJsonObject> GroupObject = GroupValue->AsObject();
+					if (!GroupObject.IsValid())
+					{
+						UE_LOG(LogNeuralMorphModel, Error, TEXT("Skipping invalid group object when pasting bone groups."));
+						continue;
+					}
+
+					FString GroupNameString;
+					if (!GroupObject->TryGetStringField(TEXT("GroupName"), GroupNameString))
+					{
+						UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read bone group name when pasting bone groups."));
+						continue;
+					}
+					
+					const TArray<TSharedPtr<FJsonValue>>* BoneArray;
+					if (!GroupObject->TryGetArrayField(TEXT("BoneNames"), BoneArray))
+					{
+						UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read bone group bone names array when pasting bone groups."));
+						continue;
+					}
+
+					// Check if the copied group name is unique or if we have to generate a new one.
+					bool bIsUniqueName = true;
+					for (const FNeuralMorphBoneGroup& Group : NeuralMorphModel->BoneGroups)
+					{
+						if (Group.GroupName == GroupNameString)
+						{
+							bIsUniqueName = false;
+							break;
+						}
+					}
+					
+					const FName GroupName = bIsUniqueName ? FName(GroupNameString) : EditorModel->GenerateUniqueBoneGroupName();
+					FNeuralMorphBoneGroup& BoneGroup = NeuralMorphModel->BoneGroups.AddDefaulted_GetRef();
+					BoneGroup.GroupName = GroupName;
+
+					// Add the bones to the newly created group.
+					for (const TSharedPtr<FJsonValue>& BoneValue : *BoneArray)
+					{
+						const FString BoneName = BoneValue->AsString();
+						BoneGroup.BoneNames.AddUnique(FName(BoneName));
+					}
+				}
+			}
+			
+			RefreshTree(true);
+			EditorModel->RebuildEditorMaskInfo();
+		}
+	}
+	
 
 	void SNeuralMorphBoneGroupsWidget::OnCreateBoneGroup()
 	{
@@ -144,6 +286,7 @@ namespace UE::NeuralMorphModel
 			BoneGroup.BoneNames.AddUnique(BoneName);
 		}
 
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
 	}
@@ -220,6 +363,7 @@ namespace UE::NeuralMorphModel
 			}
 		}
 
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
 	}
@@ -232,6 +376,7 @@ namespace UE::NeuralMorphModel
 
 		NeuralMorphModel->BoneGroups.Empty();
 		NeuralMorphModel->BoneGroupMaskInfoMap.Empty();
+		EditorModel->UpdateEditorInputInfo();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
 	}
@@ -290,6 +435,7 @@ namespace UE::NeuralMorphModel
 			const int32 HierarchyDepth = StaticCastSharedPtr<SNeuralMorphInputWidget>(InputWidget)->GetHierarchyDepth();
 			EditorModel->GenerateBoneGroupMaskInfo(GroupIndex, HierarchyDepth);
 
+			EditorModel->UpdateEditorInputInfo();
 			RefreshTree(true);
 			EditorModel->RebuildEditorMaskInfo();
 		}
@@ -472,9 +618,9 @@ namespace UE::NeuralMorphModel
 	}
 
 
-	void SNeuralMorphBoneGroupsWidget::Refresh()
+	void SNeuralMorphBoneGroupsWidget::Refresh(bool bBroadcastPropertyChanged)
 	{
-		RefreshTree(false);
+		RefreshTree(bBroadcastPropertyChanged);
 	}
 
 	FText SNeuralMorphBoneGroupsWidget::GetSectionTitle() const
