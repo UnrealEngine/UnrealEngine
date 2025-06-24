@@ -14513,6 +14513,11 @@ URigVMLibraryNode* URigVMController::AddFunctionToLibrary(const FName& InFunctio
 
 	if (URigVMFunctionLibrary* Library = Cast<URigVMFunctionLibrary>(Graph))
 	{
+		if (bSetupUndoRedo)
+		{
+			Library->Modify();
+		}
+
 		FRigVMVariant Variant;
 		if (FRigVMGraphFunctionStore* FunctionStore = GetGraphFunctionStore())
 		{
