@@ -68,7 +68,7 @@ namespace UnrealBuildTool
 		/// <returns>List of instruction set targets passed to ISPC compiler</returns>
 		public virtual List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch)
 		{
-			List<string> ISPCTargets = new List<string>();
+			List<string> ISPCTargets = [];
 
 			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows) ||
 				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) ||
@@ -76,7 +76,7 @@ namespace UnrealBuildTool
 			{
 				if (Arch.bIsX64 || Arch == UnrealArch.Arm64ec)
 				{
-					ISPCTargets.AddRange(new string[] { "avx512skx-i32x8", "avx2", "avx", "sse4" });
+					ISPCTargets.AddRange(["avx512skx-i32x8", "avx2", "avx", "sse4"]);
 				}
 				else
 				{
@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		static readonly Dictionary<string, string> s_ISPCCompilerVersions = new Dictionary<string, string>();
+		static readonly Dictionary<string, string> s_ISPCCompilerVersions = [];
 
 		/// <summary>
 		/// Returns the version of the ISPC compiler for the specified platform. If GetISPCHostCompilerPath() doesn't return a valid path
@@ -284,7 +284,7 @@ namespace UnrealBuildTool
 			return String.Empty;
 		}
 
-		private string EscapeDefinitionForISPC(string Definition)
+		private static string EscapeDefinitionForISPC(string Definition)
 		{
 			// See: https://github.com/ispc/ispc/blob/4ee767560cd752eaf464c124eb7ef1b0fd37f1df/src/main.cpp#L264 for ispc's argument parsing code, which does the following (and does not support escaping):
 			// Argument      Parses as 
@@ -329,7 +329,7 @@ namespace UnrealBuildTool
 				else
 				{
 					// Treat all special chars in the value string as needing explicit extra quoting. Thoroughly clumsy.
-					StringBuilder Requoted = new StringBuilder();
+					StringBuilder Requoted = new();
 					foreach (char c in UnquotedValue)
 					{
 						if (c == '"')
@@ -479,7 +479,7 @@ namespace UnrealBuildTool
 
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new CPPOutput();
+			CPPOutput Result = new();
 
 			if (!CompileEnvironment.bCompileISPC)
 			{
@@ -490,7 +490,7 @@ namespace UnrealBuildTool
 
 			List<string> CompileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
 
-			List<string> GlobalArguments = new List<string>();
+			List<string> GlobalArguments = [];
 
 			// Build target string. No comma on last
 			string TargetString = String.Join(',', CompileTargets);
@@ -568,10 +568,11 @@ namespace UnrealBuildTool
 				// TODO: Remove, might work
 				CompileAction.bCanExecuteRemotelyWithSNDBS = false;
 
-				List<string> Arguments = new List<string>();
-
-				// Add the ISPC obj file as a prerequisite of the action.
-				Arguments.Add($"\"{NormalizeCommandLinePath(ISPCFile, RootPaths)}\"");
+				List<string> Arguments =
+				[
+					// Add the ISPC obj file as a prerequisite of the action.
+					$"\"{NormalizeCommandLinePath(ISPCFile, RootPaths)}\"",
+				];
 
 				// Add the ISPC h file to the produced item list.
 				FileItem ISPCIncludeHeaderFile = FileItem.GetItemByFileReference(
@@ -649,7 +650,7 @@ namespace UnrealBuildTool
 
 		protected override CPPOutput CompileISPCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new CPPOutput();
+			CPPOutput Result = new();
 
 			if (!CompileEnvironment.bCompileISPC)
 			{
@@ -660,7 +661,7 @@ namespace UnrealBuildTool
 
 			List<string> CompileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
 
-			List<string> GlobalArguments = new List<string>();
+			List<string> GlobalArguments = [];
 
 			// Build target string. No comma on last
 			string TargetString = "";
@@ -693,7 +694,7 @@ namespace UnrealBuildTool
 
 			bool bByteCodeOutput = (PlatformObjectFileFormat == "llvm");
 
-			List<string> CommonArgs = new List<string>();
+			List<string> CommonArgs = [];
 			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
 			{
 				if (CompileEnvironment.Platform == UnrealTargetPlatform.Mac)
@@ -778,12 +779,13 @@ namespace UnrealBuildTool
 				CompileAction.ArtifactMode = ArtifactMode.Enabled;
 				CompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
-				List<string> Arguments = new List<string>();
+				List<string> Arguments =
+				[
+					// Add the ISPC file to be compiled.
+					$"\"{NormalizeCommandLinePath(ISPCFile, RootPaths)}\"",
+				];
 
-				// Add the ISPC file to be compiled.
-				Arguments.Add($"\"{NormalizeCommandLinePath(ISPCFile, RootPaths)}\"");
-
-				List<FileItem> CompiledISPCObjFiles = new List<FileItem>();
+				List<FileItem> CompiledISPCObjFiles = [];
 
 				string FileName = Path.GetFileName(ISPCFile.AbsolutePath);
 
@@ -880,7 +882,7 @@ namespace UnrealBuildTool
 					string? ByteCodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
 					if (ByteCodeCompilerPath != null)
 					{
-						List<FileItem> FinalObjectFiles = new List<FileItem>();
+						List<FileItem> FinalObjectFiles = [];
 						foreach (FileItem CompiledBytecodeObjFile in CompiledISPCObjFiles)
 						{
 							string FileNameWithoutExtension = Path.GetFileNameWithoutExtension(CompiledBytecodeObjFile.AbsolutePath);
@@ -893,11 +895,13 @@ namespace UnrealBuildTool
 
 							Action PostCompileAction = Graph.CreateAction(ActionType.Compile);
 
-							List<string> PostCompileArgs = new List<string>();
-							PostCompileArgs.Add($"\"{NormalizeCommandLinePath(CompiledBytecodeObjFile, RootPaths)}\"");
-							PostCompileArgs.Add("-c");
-							PostCompileArgs.AddRange(CommonArgs);
-							PostCompileArgs.Add($"-o \"{NormalizeCommandLinePath(FinalCompiledISPCObjFile, RootPaths)}\"");
+							List<string> PostCompileArgs =
+							[
+								$"\"{NormalizeCommandLinePath(CompiledBytecodeObjFile, RootPaths)}\"",
+								"-c",
+								.. CommonArgs,
+								$"-o \"{NormalizeCommandLinePath(FinalCompiledISPCObjFile, RootPaths)}\"",
+							];
 
 							if (bMergeModules)
 							{

@@ -122,9 +122,8 @@ namespace UnrealBuildTool
 					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch)));
 
 					CppCompileEnvironment ArchEnvironment = new(CompileEnvironment, Arch);
-					if (ArchEnvironment.UserIncludePaths.Contains(OutputDir))
+					if (ArchEnvironment.UserIncludePaths.Remove(OutputDir))
 					{
-						ArchEnvironment.UserIncludePaths.Remove(OutputDir);
 						ArchEnvironment.UserIncludePaths.Add(ArchOutputDir);
 					}
 					CPPOutput ArchResult = CompileCPPFiles(ArchEnvironment, InputFiles, ArchOutputDir, ModuleName, Graph);
@@ -141,7 +140,7 @@ namespace UnrealBuildTool
 
 		public virtual CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result = new CPPOutput();
+			CPPOutput Result = new();
 			return Result;
 		}
 
@@ -149,13 +148,11 @@ namespace UnrealBuildTool
 
 		public CPPOutput CompileAllISPCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result;
-
 			UnrealArchitectureConfig ArchConfig = UnrealArchitectureConfig.ForPlatform(CompileEnvironment.Platform);
 			// compile architectures separately if needed
 			if (ArchConfig.Mode == UnrealArchitectureMode.SingleTargetCompileSeparately || ArchConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately)
 			{
-				Result = new CPPOutput();
+				CPPOutput Result = new();
 				foreach (UnrealArch Arch in CompileEnvironment.Architectures.Architectures)
 				{
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(CompileEnvironment.Architectures);
@@ -165,26 +162,21 @@ namespace UnrealBuildTool
 					CPPOutput ArchResult = CompileISPCFiles(ArchEnvironment, InputFiles, ArchOutputDir, Graph);
 					Result.Merge(ArchResult, Arch);
 				}
-			}
-			else
-			{
-				Result = CompileISPCFiles(CompileEnvironment, InputFiles, OutputDir, Graph);
+				return Result;
 			}
 
-			return Result;
+			return CompileISPCFiles(CompileEnvironment, InputFiles, OutputDir, Graph);
 		}
 
 		protected abstract CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph);
 
 		public CPPOutput GenerateAllISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
-			CPPOutput Result;
-
 			UnrealArchitectureConfig ArchConfig = UnrealArchitectureConfig.ForPlatform(CompileEnvironment.Platform);
 			// compile architectures separately if needed
 			if (ArchConfig.Mode == UnrealArchitectureMode.SingleTargetCompileSeparately || ArchConfig.Mode == UnrealArchitectureMode.SingleTargetLinkSeparately)
 			{
-				Result = new CPPOutput();
+				CPPOutput Result = new();
 				foreach (UnrealArch Arch in CompileEnvironment.Architectures.Architectures)
 				{
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(CompileEnvironment.Architectures);
@@ -195,12 +187,8 @@ namespace UnrealBuildTool
 					Result.Merge(ArchResult, Arch);
 				}
 			}
-			else
-			{
-				Result = GenerateISPCHeaders(CompileEnvironment, InputFiles, OutputDir, Graph);
-			}
-
-			return Result;
+			
+			return GenerateISPCHeaders(CompileEnvironment, InputFiles, OutputDir, Graph);
 		}
 
 		public virtual void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph)
@@ -216,14 +204,13 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public virtual FileItem[] LinkImportLibrary(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
 		{
-			// by default doing nothing
-			return Array.Empty<FileItem>();
+			return [];
 		}
 
 		public abstract FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph);
 		public virtual FileItem[] LinkAllFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
-			List<FileItem> Result = new();
+			List<FileItem> Result = [];
 
 			// compile architectures separately if needed
 			UnrealArchitectureConfig ArchConfig = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform);
@@ -231,14 +218,14 @@ namespace UnrealBuildTool
 			{
 				foreach (UnrealArch Arch in LinkEnvironment.Architectures.Architectures)
 				{
-					LinkEnvironment ArchEnvironment = new LinkEnvironment(LinkEnvironment, Arch);
+					LinkEnvironment ArchEnvironment = new(LinkEnvironment, Arch);
 
 					// determine the output location of intermediates (so, if OutputDir had the arch name in it, like Intermediate/x86+arm64, we would replace it with either emptry string
 					// or a single arch name
 					//string ArchReplacement = Arch == ArchitectureWithoutMarkup() ? "" : ArchConfig.GetFolderNameForArchitecture(Arch);
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(LinkEnvironment.Architectures);
 
-					ArchEnvironment.OutputFilePaths = LinkEnvironment.OutputFilePaths.Select(x => new FileReference(x.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch)))).ToList();
+					ArchEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference(x.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch))))];
 
 					FileItem? LinkFile = LinkFiles(ArchEnvironment, bBuildImportLibraryOnly, Graph);
 					if (LinkFile != null)
@@ -255,22 +242,22 @@ namespace UnrealBuildTool
 					Result.Add(LinkFile);
 				}
 			}
-			return Result.ToArray();
+			return [.. Result];
 		}
 
 		public virtual IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			return Array.Empty<string>();
+			return [];
 		}
 
 		public virtual IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			return Array.Empty<string>();
+			return [];
 		}
 
 		public virtual IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
-			return Array.Empty<string>();
+			return [];
 		}
 
 		public virtual CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
@@ -283,7 +270,7 @@ namespace UnrealBuildTool
 		}
 
 		// Construct a relative path for the intermediate response file
-		private FileReference GetResponseFileName(FileReference Location) => Location.ChangeExtension($"{Location.GetExtension()}{ResponseExt}");
+		private static FileReference GetResponseFileName(FileReference Location) => Location.ChangeExtension($"{Location.GetExtension()}{ResponseExt}");
 
 		/// <summary>
 		/// Get the name of the response file for the current compile environment and output file
@@ -291,7 +278,7 @@ namespace UnrealBuildTool
 		/// <param name="CompileEnvironment"></param>
 		/// <param name="OutputFile"></param>
 		/// <returns></returns>
-		public FileReference GetResponseFileName(CppCompileEnvironment CompileEnvironment, FileItem OutputFile) => GetResponseFileName(OutputFile.Location);
+		public static FileReference GetResponseFileName(CppCompileEnvironment CompileEnvironment, FileItem OutputFile) => GetResponseFileName(OutputFile.Location);
 
 		/// <summary>
 		/// Get the name of the response file for the current linker environment and output file
@@ -299,7 +286,7 @@ namespace UnrealBuildTool
 		/// <param name="LinkEnvironment"></param>
 		/// <param name="OutputFile"></param>
 		/// <returns></returns>
-		public FileReference GetResponseFileName(LinkEnvironment LinkEnvironment, FileItem OutputFile)
+		public static FileReference GetResponseFileName(LinkEnvironment LinkEnvironment, FileItem OutputFile)
 		{
 			// Construct a relative path for the intermediate response file
 			return GetResponseFileName(FileReference.Combine(LinkEnvironment.IntermediateDirectory ?? OutputFile.Directory.Location, OutputFile.Location.GetFileName()));
@@ -307,7 +294,7 @@ namespace UnrealBuildTool
 
 		public virtual ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment ExecutableLinkEnvironment, IActionGraphBuilder Graph)
 		{
-			return new List<FileItem>();
+			return [];
 		}
 
 		public virtual ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, IEnumerable<FileItem> Executables, LinkEnvironment ExecutableLinkEnvironment, IActionGraphBuilder Graph)
@@ -390,7 +377,7 @@ namespace UnrealBuildTool
 
 		public virtual IEnumerable<string> GetExtraLinkFileAdditionalSymbols(UEBuildBinaryType binaryType)
 		{
-			return Enumerable.Empty<string>();
+			return [];
 		}
 
 		/// <summary>
@@ -400,7 +387,7 @@ namespace UnrealBuildTool
 		/// <param name="ToolArg">Argument that will be passed to the tool</param>
 		/// <param name="Expression">null, or a Regular expression to capture in the output</param>
 		/// <returns></returns>
-		protected string? RunToolAndCaptureOutput(FileReference Command, string ToolArg, string? Expression = null)
+		protected static string? RunToolAndCaptureOutput(FileReference Command, string ToolArg, string? Expression = null)
 		{
 			string ProcessOutput = Utils.RunLocalProcessAndReturnStdOut(Command.FullName, ToolArg, null);
 
@@ -424,9 +411,7 @@ namespace UnrealBuildTool
 		{
 			string? ProcessOutput = RunToolAndCaptureOutput(Command, VersionArg, VersionExpression);
 
-			Version? ToolVersion;
-
-			if (Version.TryParse(ProcessOutput, out ToolVersion))
+			if (Version.TryParse(ProcessOutput, out Version? ToolVersion))
 			{
 				return ToolVersion;
 			}

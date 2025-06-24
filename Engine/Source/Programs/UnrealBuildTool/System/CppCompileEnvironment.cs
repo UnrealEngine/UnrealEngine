@@ -6,7 +6,6 @@ using System.IO.Enumeration;
 using EpicGames.Core;
 using UnrealBuildBase;
 using System;
-using System.Diagnostics.CodeAnalysis;
 
 namespace UnrealBuildTool
 {
@@ -189,11 +188,11 @@ namespace UnrealBuildTool
 	/// </summary>
 	class CPPOutput
 	{
-		public List<FileItem> ObjectFiles = new List<FileItem>();
-		public List<FileItem> CompiledModuleInterfaces = new List<FileItem>();
-		public List<FileItem> GeneratedHeaderFiles = new List<FileItem>();
+		public List<FileItem> ObjectFiles = [];
+		public List<FileItem> CompiledModuleInterfaces = [];
+		public List<FileItem> GeneratedHeaderFiles = [];
 		public FileItem? PrecompiledHeaderFile = null;
-		public Dictionary<UnrealArch, FileItem> PerArchPrecompiledHeaderFiles = new();
+		public Dictionary<UnrealArch, FileItem> PerArchPrecompiledHeaderFiles = [];
 
 		public void Merge(CPPOutput Other, UnrealArch Architecture)
 		{
@@ -340,7 +339,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// AutoRTFM external open -> closed mapping files
 		/// </summary>
-		public HashSet<FileItem> AutoRTFMExternalMappingFiles = new();
+		public HashSet<FileItem> AutoRTFMExternalMappingFiles = [];
 
 		/// <summary>
 		/// Whether we should run an extra LLVM verification pass after the AutoRTFM compiler pass.
@@ -427,27 +426,27 @@ namespace UnrealBuildTool
 		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 		/// </summary>
-		public HashSet<FileReference> StaticAnalyzerRulesets = new HashSet<FileReference>();
+		public HashSet<FileReference> StaticAnalyzerRulesets = [];
 
 		/// <summary>
 		/// The static analyzer checkers that should be enabled rather than the defaults. This is only supported for Clang.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerCheckers = new HashSet<string>();
+		public HashSet<string> StaticAnalyzerCheckers = [];
 
 		/// <summary>
 		/// The static analyzer default checkers that should be disabled. Unused if StaticAnalyzerCheckers is populated. This is only supported for Clang.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerDisabledCheckers = new HashSet<string>();
+		public HashSet<string> StaticAnalyzerDisabledCheckers = [];
 
 		/// <summary>
 		/// The static analyzer non-default checkers that should be enabled. Unused if StaticAnalyzerCheckers is populated. This is only supported for Clang.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerAdditionalCheckers = new HashSet<string>();
+		public HashSet<string> StaticAnalyzerAdditionalCheckers = [];
 
 		/// <summary>
 		/// The PVS Studio analysis warnings that should be disabled.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerPVSDisabledErrors = new();
+		public HashSet<string> StaticAnalyzerPVSDisabledErrors = [];
 
 		/// <summary>
 		/// True if compiler optimizations should be enabled. This setting is distinct from the configuration (see CPPTargetConfiguration).
@@ -622,22 +621,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of header files to force include
 		/// </summary>
-		public List<FileItem> ForceIncludeFiles = new List<FileItem>();
+		public List<FileItem> ForceIncludeFiles = [];
 
 		/// <summary>
 		/// List of files that need to be up to date before compile can proceed
 		/// </summary>
-		public List<FileItem> AdditionalPrerequisites = new List<FileItem>();
+		public List<FileItem> AdditionalPrerequisites = [];
 
 		/// <summary>
 		/// A dictionary of the source file items and the inlined gen.cpp files contained in it
 		/// </summary>
-		public Dictionary<FileItem, List<FileItem>> FileInlineGenCPPMap = new();
+		public Dictionary<FileItem, List<FileItem>> FileInlineGenCPPMap = [];
 		
 		/// <summary>
 		/// Non-default naming conventions that generated CPP files can have (this uses a filter to check the file name for matches) 
 		/// </summary>
-		public List<string> ExtraGeneratedCPPFileTypes = new List<string>();
+		public List<string> ExtraGeneratedCPPFileTypes = [];
 
 		/// <summary>
 		/// FileItems with colliding names. (Which means they would overwrite each other in intermediate folder
@@ -647,12 +646,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The C++ preprocessor definitions to use.
 		/// </summary>
-		public List<string> Definitions = new List<string>();
+		public List<string> Definitions = [];
 
 		/// <summary>
 		/// Additional response files that will be used by main response file
 		/// </summary>
-		public List<FileItem> AdditionalResponseFiles = new();
+		public List<FileItem> AdditionalResponseFiles = [];
 
 		/// <summary>
 		/// Whether the compile environment has a response file in AdditionalResponseFiles that contains global compiler arguments.
@@ -667,7 +666,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A list of additional frameworks whose include paths are needed.
 		/// </summary>
-		public List<UEBuildFramework> AdditionalFrameworks = new List<UEBuildFramework>();
+		public List<UEBuildFramework> AdditionalFrameworks = [];
 
 		/// <summary>
 		/// A dictionary of PCH files for multiple architectures
@@ -797,7 +796,7 @@ namespace UnrealBuildTool
 		/// File to use as an LLVM FPass Plugin:
 		///    'clang -fpass-plugin=[FPassPlugin]' 
 		/// </summary>
-		public List<string> FPassPlugins = new();
+		public List<string> FPassPlugins = [];
 
 		/// <summary>
 		/// Default constructor.
@@ -809,12 +808,12 @@ namespace UnrealBuildTool
 			this.Architectures = Architectures;
 			this.MetadataCache = MetadataCache;
 			RootPaths = new();
-			SharedPCHs = new List<PrecompiledHeaderTemplate>();
-			UserIncludePaths = new HashSet<DirectoryReference>();
-			SystemIncludePaths = new HashSet<DirectoryReference>();
-			SharedUserIncludePaths = new HashSet<DirectoryReference>();
-			SharedSystemIncludePaths = new HashSet<DirectoryReference>();
-			ModuleInterfacePaths = new HashSet<DirectoryReference>();
+			SharedPCHs = [];
+			UserIncludePaths = [];
+			SystemIncludePaths = [];
+			SharedUserIncludePaths = [];
+			SharedSystemIncludePaths = [];
+			ModuleInterfacePaths = [];
 			CppCompileWarnings = new CppCompileWarnings();
 		}
 
@@ -851,17 +850,17 @@ namespace UnrealBuildTool
 			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Other.CppCompileWarnings);
 			bWarningsAsErrors = Other.bWarningsAsErrors;
 			bDisableStaticAnalysis = Other.bDisableStaticAnalysis;
-			StaticAnalyzerCheckers = new HashSet<string>(Other.StaticAnalyzerCheckers);
-			StaticAnalyzerDisabledCheckers = new HashSet<string>(Other.StaticAnalyzerDisabledCheckers);
-			StaticAnalyzerAdditionalCheckers = new HashSet<string>(Other.StaticAnalyzerAdditionalCheckers);
-			StaticAnalyzerPVSDisabledErrors = new HashSet<string>(Other.StaticAnalyzerPVSDisabledErrors);
+			StaticAnalyzerCheckers = [.. Other.StaticAnalyzerCheckers];
+			StaticAnalyzerDisabledCheckers = [.. Other.StaticAnalyzerDisabledCheckers];
+			StaticAnalyzerAdditionalCheckers = [.. Other.StaticAnalyzerAdditionalCheckers];
+			StaticAnalyzerPVSDisabledErrors = [.. Other.StaticAnalyzerPVSDisabledErrors];
 			bStaticAnalyzerExtensions = Other.bStaticAnalyzerExtensions;
-			StaticAnalyzerRulesets = new HashSet<FileReference>(Other.StaticAnalyzerRulesets);
+			StaticAnalyzerRulesets = [.. Other.StaticAnalyzerRulesets];
 			bOptimizeCode = Other.bOptimizeCode;
 			bUseAutoRTFMCompiler = Other.bUseAutoRTFMCompiler;
 			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
 			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
-			AutoRTFMExternalMappingFiles = new HashSet<FileItem>(Other.AutoRTFMExternalMappingFiles);
+			AutoRTFMExternalMappingFiles = [.. Other.AutoRTFMExternalMappingFiles];
 			bAutoRTFMVerify = Other.bAutoRTFMVerify;
 			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
 			bCodeCoverage = Other.bCodeCoverage;
@@ -891,17 +890,17 @@ namespace UnrealBuildTool
 			bAllowRemotelyCompiledPCHs = Other.bAllowRemotelyCompiledPCHs;
 			bHasSharedResponseFile = Other.bHasSharedResponseFile;
 			bUseHeaderUnitsForPch = Other.bUseHeaderUnitsForPch;
-			UserIncludePaths = new HashSet<DirectoryReference>(Other.UserIncludePaths);
-			SystemIncludePaths = new HashSet<DirectoryReference>(Other.SystemIncludePaths);
-			SharedUserIncludePaths = new HashSet<DirectoryReference>(Other.SharedUserIncludePaths);
-			SharedSystemIncludePaths = new HashSet<DirectoryReference>(Other.SharedSystemIncludePaths);
-			ModuleInterfacePaths = new HashSet<DirectoryReference>(Other.ModuleInterfacePaths);
+			UserIncludePaths = [.. Other.UserIncludePaths];
+			SystemIncludePaths = [.. Other.SystemIncludePaths];
+			SharedUserIncludePaths = [.. Other.SharedUserIncludePaths];
+			SharedSystemIncludePaths = [.. Other.SharedSystemIncludePaths];
+			ModuleInterfacePaths = [.. Other.ModuleInterfacePaths];
 			bCheckSystemHeadersForModification = Other.bCheckSystemHeadersForModification;
 			ForceIncludeFiles.AddRange(Other.ForceIncludeFiles);
 			AdditionalPrerequisites.AddRange(Other.AdditionalPrerequisites);
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
-			FileInlineGenCPPMap = new Dictionary<FileItem, List<FileItem>>(Other.FileInlineGenCPPMap);
+			FileInlineGenCPPMap = new(Other.FileInlineGenCPPMap);
 			Definitions.AddRange(Other.Definitions);
 			AdditionalResponseFiles.AddRange(Other.AdditionalResponseFiles);
 			AdditionalArguments = Other.AdditionalArguments;

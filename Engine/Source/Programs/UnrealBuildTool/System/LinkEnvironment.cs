@@ -61,74 +61,67 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The file path for the executable file that is output by the linker.
 		/// </summary>
-		public List<FileReference> OutputFilePaths = new List<FileReference>();
+		public List<FileReference> OutputFilePaths = [];
 
 		/// <summary>
 		/// Returns the OutputFilePath is there is only one entry in OutputFilePaths
 		/// </summary>
-		public FileReference OutputFilePath
-		{
-			get
-			{
-				if (OutputFilePaths.Count != 1)
-				{
-					throw new BuildException("Attempted to use LinkEnvironmentConfiguration.OutputFilePath property, but there are multiple (or no) OutputFilePaths. You need to handle multiple in the code that called this (size = {0})", OutputFilePaths.Count);
-				}
-				return OutputFilePaths[0];
-			}
-		}
+		public FileReference OutputFilePath =>
+			OutputFilePaths.Count != 1
+				? throw new BuildException("Attempted to use LinkEnvironmentConfiguration.OutputFilePath property, but there are multiple (or no) OutputFilePaths. You need to handle multiple in the code that called this (size = {0})", OutputFilePaths.Count)
+				: OutputFilePaths[0];
 
 		/// <summary>
 		/// List of libraries to link in
 		/// </summary>
-		public List<FileReference> Libraries = new List<FileReference>();
+		public List<FileReference> Libraries = [];
 
 		/// <summary>
 		/// A list of additional libraries to link in (using the list of library search paths)
 		/// </summary>
-		public List<string> SystemLibraries = new List<string>();
+		public List<string> SystemLibraries = [];
 
 		/// <summary>
 		/// A list of the paths used to find libraries.
 		/// </summary>
-		public List<DirectoryReference> SystemLibraryPaths = new List<DirectoryReference>();
+		public List<DirectoryReference> SystemLibraryPaths = [];
 
 		/// <summary>
 		/// A list of libraries to exclude from linking.
 		/// </summary>
-		public List<string> ExcludedLibraries = new List<string>();
+		public List<string> ExcludedLibraries = [];
 
 		/// <summary>
 		/// Paths to add as search paths for runtime libraries
 		/// </summary>
-		public List<string> RuntimeLibraryPaths = new List<string>();
+		public List<string> RuntimeLibraryPaths = [];
 
 		/// <summary>
 		/// A list of additional frameworks to link in.
 		/// </summary>
-		public List<UEBuildFramework> AdditionalFrameworks = new List<UEBuildFramework>();
+		public List<UEBuildFramework> AdditionalFrameworks = [];
 
 		/// <summary>
 		/// The iOS/Mac frameworks to link in
 		/// </summary>
-		public List<string> Frameworks = new List<string>();
-		public List<string> WeakFrameworks = new List<string>();
+		public List<string> Frameworks = [];
+		public List<string> WeakFrameworks = [];
 
 		/// <summary>
 		/// iOS/Mac resources that should be copied to the app bundle
 		/// </summary>
-		public List<UEBuildBundleResource> AdditionalBundleResources = new List<UEBuildBundleResource>();
+		public List<UEBuildBundleResource> AdditionalBundleResources = [];
 
 		/// <summary>
 		/// A list of the dynamically linked libraries that shouldn't be loaded until they are first called
 		/// into.
 		/// </summary>
-		public List<string> DelayLoadDLLs = new List<string>();
+		public List<string> DelayLoadDLLs = [];
 
 		/// <summary>
 		/// Per-architecture lists of dependencies for linking to ignore (useful when building for multiple architectures, and a lib only is needed for one architecture), it's up to the Toolchain to use this
 		/// </summary>
-		public Dictionary<string, HashSet<UnrealArch>> DependenciesToSkipPerArchitecture = new();
+		public Dictionary<string, HashSet<UnrealArch>> DependenciesToSkipPerArchitecture = [];
 
 		/// <summary>
 		/// Additional arguments to pass to the linker.
@@ -334,27 +327,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A list of the object files to be linked.
 		/// </summary>
-		public List<FileItem> InputFiles = new List<FileItem>();
+		public List<FileItem> InputFiles = [];
 
 		/// <summary>
 		/// The default resource file to link in to every binary if a custom one is not provided
 		/// </summary>
-		public List<FileItem> DefaultResourceFiles = new List<FileItem>();
+		public List<FileItem> DefaultResourceFiles = [];
 
 		/// <summary>
 		/// Resource files which should be compiled into every binary
 		/// </summary>
-		public List<FileItem> CommonResourceFiles = new List<FileItem>();
+		public List<FileItem> CommonResourceFiles = [];
 
 		/// <summary>
 		/// List of functions that should be exported from this module
 		/// </summary>
-		public List<string> IncludeFunctions = new List<string>();
+		public List<string> IncludeFunctions = [];
 
 		/// <summary>
 		/// Debugger visualizer files to build into debug info for this binary. 
 		/// </summary>
-		public List<FileItem> DebuggerVisualizerFiles = new List<FileItem>();
+		public List<FileItem> DebuggerVisualizerFiles = [];
 
 		/// <summary>
 		/// Provides a Module Definition File (.def) to the linker to describe various attributes of a DLL.
@@ -365,12 +358,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// All the additional properties from the modules linked into this binary
 		/// </summary>
-		public List<ReceiptProperty> AdditionalProperties = new List<ReceiptProperty>();
+		public List<ReceiptProperty> AdditionalProperties = [];
 
 		/// <summary>
 		/// List of all of the runtime dependencies.
 		/// </summary>
-		public List<ModuleRules.RuntimeDependency> RuntimeDependencies = new List<ModuleRules.RuntimeDependency>();
+		public List<ModuleRules.RuntimeDependency> RuntimeDependencies = [];
 
 		/// <summary>
 		/// Default constructor.
