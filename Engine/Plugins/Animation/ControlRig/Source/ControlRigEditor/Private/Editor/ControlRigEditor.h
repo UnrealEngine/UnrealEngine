@@ -178,6 +178,7 @@ protected:
 	
 	virtual void OnCloseSuper() = 0;
 
+	friend class SModularRigEventQueueView;
 };
 
 class FControlRigBaseEditor : public IControlRigBaseEditor

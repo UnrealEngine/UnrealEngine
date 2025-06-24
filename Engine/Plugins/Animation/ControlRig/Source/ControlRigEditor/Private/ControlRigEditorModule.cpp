@@ -41,6 +41,7 @@
 #include <Editor/ControlRigEditorCommands.h>
 #include "ControlRigHierarchyCommands.h"
 #include "ControlRigModularRigCommands.h"
+#include "Editor/ModularRigEventQueueCommands.h"
 #include "Animation/AnimSequence.h"
 #include "Editor/ControlRigEditorEditMode.h"
 #include "ControlRigElementDetails.h"
@@ -122,6 +123,7 @@ void FControlRigEditorModule::StartupModule()
 	FControlRigEditorCommands::Register();
 	FControlRigHierarchyCommands::Register();
 	FControlRigModularRigCommands::Register();
+	FModularRigEventQueueCommands::Register();
 	FControlRigEditorStyle::Get();
 
 	EdGraphPanelPinFactory = MakeShared<FControlRigGraphPanelPinFactory>();

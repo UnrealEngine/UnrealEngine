@@ -3,6 +3,7 @@
 #pragma once
 #include "ControlRig.h"
 #include "ModularRigModel.h"
+#include "Misc/ScopeRWLock.h"
 #include "ModularRig.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -111,13 +112,15 @@ struct FRigModuleExecutionElement
 		, ModuleInstance(nullptr)
 		, EventName(NAME_None)
 		, bExecuted(false)
+		, DurationInMicroSeconds(0.0)
 	{}
 
-	FRigModuleExecutionElement(FRigModuleInstance* InModule, FName InEvent)
+	FRigModuleExecutionElement(FRigModuleInstance* InModule, FName InEvent, double InDurationMicroSeconds = 0.0)
 		: ModuleName(InModule->Name)
 		, ModuleInstance(InModule)
 		, EventName(InEvent)
 		, bExecuted(false)
+		, DurationInMicroSeconds(InDurationMicroSeconds)
 	{}
 
 	UPROPERTY()
@@ -129,6 +132,22 @@ struct FRigModuleExecutionElement
 
 	UPROPERTY()
 	bool bExecuted;
+
+	UPROPERTY()
+	double DurationInMicroSeconds;
+
+	UE_API friend uint32 GetTypeHash(const FRigModuleExecutionElement& InElement);
+};
+
+USTRUCT(BlueprintType)
+struct FRigModuleExecutionQueue
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FRigModuleExecutionElement> Elements;
+
+	UE_API friend uint32 GetTypeHash(const FRigModuleExecutionQueue& InQueue);
 };
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
@@ -180,6 +199,10 @@ public:
 	int32 ExecutionQueueFront = 0;
 	UE_API void ExecuteQueue();
 	UE_API void ResetExecutionQueue();
+
+#if WITH_EDITOR
+	UE_API FRigModuleExecutionQueue GetLastExecutionQueue() const;
+#endif
 
 	// BEGIN UObject
 	UE_API virtual void BeginDestroy() override;
@@ -327,6 +350,10 @@ private:
 	static UE_API void DiscardModuleRig(UControlRig* InControlRig);
 
 	TMap<FName, UControlRig*> PreviousModuleRigs;
+
+	TArray<FRigModuleExecutionElement> LastExecutedElements;
+	FRigModuleExecutionQueue LastExecutionQueue;
+	mutable FRWLock LastExecutionQueueLock;
 
 	friend struct FRigModuleInstance;
 };

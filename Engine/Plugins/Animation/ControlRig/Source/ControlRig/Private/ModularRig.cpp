@@ -250,6 +250,24 @@ bool FRigModuleInstance::HasChildModule(const FName& InModuleName, bool bRecursi
 	return false;
 }
 
+uint32 GetTypeHash(const FRigModuleExecutionElement& InElement)
+{
+	uint32 Hash = GetTypeHash(InElement.EventName);
+	Hash = HashCombine(Hash, GetTypeHash(InElement.ModuleName));
+	Hash = HashCombine(Hash, GetTypeHash(InElement.bExecuted));
+	return Hash;
+}
+
+uint32 GetTypeHash(const FRigModuleExecutionQueue& InQueue)
+{
+	uint32 Hash = 0;
+	for (const FRigModuleExecutionElement& Element : InQueue.Elements)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Element));
+	}
+	return Hash;
+}
+
 void UModularRig::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -529,6 +547,10 @@ const FModularRigSettings& UModularRig::GetModularRigSettings() const
 
 void UModularRig::ExecuteQueue()
 {
+#if WITH_EDITOR
+	LastExecutedElements.Reset();
+#endif
+	
 	FRigVMExtendedExecuteContext& Context = GetRigVMExtendedExecuteContext();
 	FControlRigExecuteContext& PublicContext = Context.GetPublicDataSafe<FControlRigExecuteContext>();
 	URigHierarchy* Hierarchy = GetHierarchy();
@@ -545,6 +567,14 @@ void UModularRig::ExecuteQueue()
 		FRigModuleExecutionElement& ExecutionElement = ExecutionQueue[ExecutionQueueFront];
 		if (FRigModuleInstance* ModuleInstance = ExecutionElement.ModuleInstance)
 		{
+#if WITH_EDITOR
+			LastExecutedElements.Add(ExecutionElement);
+			LastExecutedElements.Last().bExecuted = false;
+			LastExecutedElements.Last().DurationInMicroSeconds = 0;
+
+			const uint64 StartCycles = FPlatformTime::Cycles64();
+#endif
+			
 			if (UControlRig* ModuleRig = ModuleInstance->GetRig())
 			{
 				// Let the module know of the spawn index the hierarchy is currently going through
@@ -662,6 +692,12 @@ void UModularRig::ExecuteQueue()
 				ModuleRig->Execute_Internal(ExecutionElement.EventName);
 				ExecutionElement.bExecuted = true;
 
+#if WITH_EDITOR
+				const uint64 Cycles = FPlatformTime::Cycles64() - StartCycles;
+				LastExecutedElements.Last().bExecuted = true;
+				LastExecutedElements.Last().DurationInMicroSeconds = static_cast<double>(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+#endif
+
 				// Copy result of Connection event to the ModularRig's unit context
 				if (ExecutionElement.EventName == FRigUnit_ConnectorExecution::EventName)
 				{
@@ -677,13 +713,36 @@ void UModularRig::ExecuteQueue()
 	{
 		Module->PostConstructionSpawnStartIndex = Hierarchy->GetNextSpawnIndex();
 	}
+
+#if WITH_EDITOR
+	// copy the elements over while applying a lock
+	{
+		FWriteScopeLock WriteLock(LastExecutionQueueLock);
+		LastExecutionQueue.Elements = LastExecutedElements;
+		LastExecutedElements.Reset();
+	}
+#endif
 }
 
 void UModularRig::ResetExecutionQueue()
 {
 	ExecutionQueue.Reset();
 	ExecutionQueueFront = 0;
+#if WITH_EDITOR
+	LastExecutedElements.Reset();
+#endif
 }
+
+#if WITH_EDITOR
+
+FRigModuleExecutionQueue UModularRig::GetLastExecutionQueue() const
+{
+	FReadScopeLock ReadLock(LastExecutionQueueLock);
+	// this performs a copy
+	return LastExecutionQueue;
+}
+
+#endif
 
 void UModularRig::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
@@ -1196,7 +1255,10 @@ FName UModularRig::GetParentModuleName(const FName& InModuleName) const
 
 void UModularRig::ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction)
 {
-	TArray<FRigModuleInstance*> ModuleInstances = RootModules;
+	TArray<FRigModuleInstance*> ModuleInstances;
+	ModuleInstances.Reserve(Modules.Num());
+	ModuleInstances.Append(RootModules);
+	
 	for (int32 ModuleIndex = 0; ModuleIndex < ModuleInstances.Num(); ++ModuleIndex)
 	{
 		if (!PerModuleFunction(ModuleInstances[ModuleIndex]))
