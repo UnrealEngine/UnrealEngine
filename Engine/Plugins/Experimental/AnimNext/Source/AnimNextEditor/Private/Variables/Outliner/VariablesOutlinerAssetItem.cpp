@@ -17,6 +17,7 @@
 #include "UncookedOnlyUtils.h"
 #include "VariablesOutlinerDragDrop.h"
 #include "VariablesOutlinerMode.h"
+#include "WorkspaceDragDropOperation.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "UObject/Package.h"
@@ -377,8 +378,48 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Moving {0} to {1}"), VariableNameText, AssetNameText);
 							FScopedTransaction Transaction(FormattedMessage);
 							UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, Asset, true, true);
+
+							return FReply::Handled();
 						}
 					}
+				}
+			}
+		}
+
+		TSharedPtr<FWorkspaceDragDropOp> WorkspaceDragDrop  = DragDropEvent.GetOperationAs<FWorkspaceDragDropOp>();
+		if (WorkspaceDragDrop.IsValid())
+		{
+			if (UAnimNextRigVMAsset* Asset = TreeItem.Pin()->SoftAsset.Get())
+			{
+				const FText AssetNameText = FText::FromName(Asset->GetFName());
+
+				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+				TArray<const UAnimNextSharedVariables*> SharedVariableAssetsToAdd;				
+				for (const FAssetData& AssetData : WorkspaceDragDrop->AssetDatas)
+				{					
+					const UClass* AssetClass = AssetData.GetClass(EResolveClass::Yes);
+					if (AssetClass && AssetClass->IsChildOf<UAnimNextSharedVariables>())
+					{						
+						if (!EditorData->FindEntry(AssetData.AssetName))
+						{
+							if (const UAnimNextSharedVariables* SharedVariables = Cast<UAnimNextSharedVariables>(AssetData.GetAsset()))
+							{
+								SharedVariableAssetsToAdd.Add(SharedVariables);
+							}
+						}
+					}
+				}
+
+				if (SharedVariableAssetsToAdd.Num())
+				{
+					const FText FormattedMessage = FText::Format(LOCTEXT("AddSharedVariablesToAssetTransaction", "Adding Shared Variables to {0}"), AssetNameText);
+					FScopedTransaction Transaction(FormattedMessage);
+					for (const UAnimNextSharedVariables* SharedVariables : SharedVariableAssetsToAdd)
+					{
+						EditorData->AddSharedVariables(SharedVariables);
+					}
+
+					return FReply::Handled();
 				}
 			}
 		}
@@ -415,6 +456,77 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 							GraphDropOp->SetSimpleFeedbackMessage(ErrorSymbol, FSlateColor(GetForegroundColor()), FormattedMessage);		
 						}
 					}
+				}
+			}
+		}
+
+		TSharedPtr<FWorkspaceDragDropOp> WorkspaceDragDrop  = DragDropEvent.GetOperationAs<FWorkspaceDragDropOp>();
+		if (WorkspaceDragDrop.IsValid())
+		{
+			if (const UAnimNextRigVMAsset* Asset = TreeItem.Pin()->SoftAsset.Get())
+			{
+				const FText AssetNameText = FText::FromName(Asset->GetFName());
+
+				TArray<FName> SharedVariableAssetNamesToAdd;
+				TArray<FName> PreexistingSharedVariableAssetNames;
+				
+				for (const FAssetData& AssetData : WorkspaceDragDrop->AssetDatas)
+				{					
+					const UClass* AssetClass = AssetData.GetClass(EResolveClass::Yes);
+					if (AssetClass && AssetClass->IsChildOf<UAnimNextSharedVariables>())
+					{						
+						const UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData>(Asset);
+						if (!EditorData->FindEntry(AssetData.AssetName))
+						{
+							SharedVariableAssetNamesToAdd.Add(AssetData.AssetName);
+						}
+						else
+						{
+
+							PreexistingSharedVariableAssetNames.Add(AssetData.AssetName);
+						}
+					}
+				}
+
+				const bool bAddingSharedVariables = SharedVariableAssetNamesToAdd.Num() > 0;
+				const bool bPreexistingSharedVariables = PreexistingSharedVariableAssetNames.Num() > 0;
+
+				if (bPreexistingSharedVariables && !bAddingSharedVariables)
+				{
+					const bool bMultipleAssets = PreexistingSharedVariableAssetNames.Num() > 1;
+					
+					const FSlateBrush* ErrorSymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+					const FText SingleFormattedMessage = FText::Format(LOCTEXT("ExistingSharedVariablesInAsset", "{0} already references {1}"), AssetNameText, FText::FromName(PreexistingSharedVariableAssetNames[0]));
+					const FText MultiFormattedMessage = FText::Format(LOCTEXT("ExistingSharedVariablesInAsset", "{0} already references assets"), AssetNameText);
+
+					WorkspaceDragDrop->SetToolTip(bMultipleAssets ? MultiFormattedMessage : SingleFormattedMessage, ErrorSymbol);
+				}
+				else if (bAddingSharedVariables)
+				{
+					if (SharedVariableAssetNamesToAdd.Num() > 1)
+					{
+						FString SharedVariablesNameListString;
+						for (const FName& AssetName : SharedVariableAssetNamesToAdd)
+						{
+							if (!SharedVariablesNameListString.IsEmpty())
+							{
+								SharedVariablesNameListString.Append(TEXT(", "));
+							}
+
+							SharedVariablesNameListString.Appendf(TEXT("%s"), *AssetName.ToString());
+						}
+						
+						const FText SharedVariablesNameListText = FText::FromString(SharedVariablesNameListString);
+						const FText MultiFormattedMessage = FText::Format(LOCTEXT("AddMultipleSharedVariablesToAsset", "Add {0} to {1}"), SharedVariablesNameListText, AssetNameText);
+
+						WorkspaceDragDrop->SetToolTip(MultiFormattedMessage, FSlateIconFinder::FindIconBrushForClass(UAnimNextSharedVariables::StaticClass()));
+					}
+					else
+					{
+						const FText SharedVariablesNameText = FText::FromName(SharedVariableAssetNamesToAdd[0]);
+						const FText SingleFormattedMessage = FText::Format(LOCTEXT("AddSharedVariablesToAsset", "Add {0} to {1}"), SharedVariablesNameText, AssetNameText);
+						WorkspaceDragDrop->SetToolTip(SingleFormattedMessage, FSlateIconFinder::FindIconBrushForClass(UAnimNextSharedVariables::StaticClass()));
+					}				
 				}
 			}
 		}

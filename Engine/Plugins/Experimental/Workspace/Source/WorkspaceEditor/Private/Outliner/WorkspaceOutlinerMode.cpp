@@ -14,6 +14,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
+#include "WorkspaceDragDropOperation.h"
 #include "WorkspaceEditorCommands.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Algo/ForEach.h"
@@ -374,6 +375,51 @@ void FWorkspaceOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutC
 		FExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::Rename),
 		FCanExecuteAction::CreateRaw(this, &FWorkspaceOutlinerMode::CanRename)
 	);
+}
+
+TSharedPtr<FDragDropOperation> FWorkspaceOutlinerMode::CreateDragDropOperation(const FPointerEvent& MouseEvent,
+	const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const
+{
+ 	if(InTreeItems.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	TArray<FSoftObjectPath> AssetPaths;
+	for (const FSceneOutlinerTreeItemPtr& Item : InTreeItems)
+	{
+		if (const FWorkspaceOutlinerTreeItem* WorkspaceItem = Item->CastTo<FWorkspaceOutlinerTreeItem>())
+		{
+			// Root level entries only (asset) 
+			if (WorkspaceItem->Export.GetParentIdentifier() == NAME_None)
+			{
+				const FSoftObjectPath AssetPath = WorkspaceItem->Export.GetFirstAssetPath();
+				if (AssetPath.IsValid())
+				{
+					AssetPaths.AddUnique(AssetPath);
+				}
+			}
+		}
+	}
+
+	if (AssetPaths.Num())
+	{
+		const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		FARFilter Filter;	
+		Filter.SoftObjectPaths = MoveTemp(AssetPaths);
+		
+		TArray<FAssetData> AssetDataList;
+		AssetRegistry.GetAssets(Filter, AssetDataList);
+
+
+		TSharedPtr<FWorkspaceDragDropOp> DragDropOp = MakeShared<FWorkspaceDragDropOp>();
+		DragDropOp->Init(AssetDataList);
+		DragDropOp->Construct();
+		
+		return DragDropOp;
+	}
+ 
+	return nullptr;
 }
 
 TUniquePtr<ISceneOutlinerHierarchy> FWorkspaceOutlinerMode::CreateHierarchy()

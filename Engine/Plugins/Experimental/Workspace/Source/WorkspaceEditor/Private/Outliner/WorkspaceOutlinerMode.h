@@ -28,6 +28,7 @@ namespace UE::Workspace
 		virtual bool CanRename() const override;
 		virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 		virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
+		virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
 	protected:
 		virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;		
 		// End ISceneOutlinerMode overrides
