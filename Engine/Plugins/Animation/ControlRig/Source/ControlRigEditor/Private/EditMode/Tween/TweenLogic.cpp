@@ -6,9 +6,6 @@
 #include "ControlRigTweenModels.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Math/Abstraction/TweenModelArray.h"
-#include "Math/Models/EditorTweenModel.h"
-#include "Misc/SequencerUtils.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::ControlRigEditor
@@ -19,7 +16,7 @@ FTweenLogic::FTweenLogic(const TAttribute<TWeakPtr<ISequencer>>& InSequencerAttr
 	, Controllers(CommandList, TweenModels, TEXT("ControlRigTween"))
 {}
 
-TSharedRef<SWidget> FTweenLogic::MakeWidget() const
+FTweenLogicWidgets FTweenLogic::MakeWidget() const
 {
 	// Visually move the slider widget when the user uses the U+LMB button command to indirectly move the mouse
 	TAttribute<TOptional<float>> OverrideSliderPosition =
@@ -30,7 +27,9 @@ TSharedRef<SWidget> FTweenLogic::MakeWidget() const
 	
 	FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None);
 	ToolBarBuilder.SetStyle(&FAppStyle::Get(), TEXT("ControlRigTweenToolbar"));
-	Controllers.ToolbarController.AddToToolbar(ToolBarBuilder, { MoveTemp(OverrideSliderPosition) });
-	return ToolBarBuilder.MakeWidget();
+	const TweeningUtilsEditor::FTweenToolbarController::FAddToToolbarResult ToolbarWidgets = Controllers.ToolbarController.AddToToolbar(
+		ToolBarBuilder, { MoveTemp(OverrideSliderPosition) }
+		);
+	return FTweenLogicWidgets(ToolBarBuilder.MakeWidget(), ToolbarWidgets.TweenSlider);
 }
 }

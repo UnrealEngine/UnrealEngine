@@ -77,12 +77,19 @@ static float AsymmetricToSymmetric(float InValue) { return InValue * 2.0 - 1.0; 
 /** Converts [-1,1] to [0,1] */
 static float SymmetricToAsymmetric(float InValue) { return (InValue + 1) / 2.0; }
 	
-static float GetSliderPosition(const FTweenWidgetArgs& InWidgetArgs, float InFallback)
+static float ReconcileSliderPositionOverride(const FTweenWidgetArgs& InWidgetArgs, float InFallback, FTweenSliderDrawArgs& InArgs)
 {
 	const bool bHasOverride = InWidgetArgs.OverrideSliderPositionAttr.IsBound() || InWidgetArgs.OverrideSliderPositionAttr.IsSet();
-	const TOptional<float> OverrideValue = bHasOverride
-		? InWidgetArgs.OverrideSliderPositionAttr.Get() : TOptional<float>();
-	return OverrideValue ? SymmetricToAsymmetric(*OverrideValue) : InFallback;
+	const TOptional<float> OverrideValue = bHasOverride ? InWidgetArgs.OverrideSliderPositionAttr.Get() : TOptional<float>();
+	if (OverrideValue.IsSet())
+	{
+		// While overriding the slider value, something external is driving it... we want to draw its indicators as if it was being driven by mouse.
+		InArgs.bDrawButtonPressed = true;
+		InArgs.bIsDragging = true;
+		InArgs.HoverState.bIsSliderHovered = true;
+		return SymmetricToAsymmetric(*OverrideValue);
+	}
+	return InFallback;
 }
 
 	
@@ -293,21 +300,21 @@ int32 STweenSlider::OnPaint(
 	) const
 {
 	const bool bIsMouseButtonDown = IsMouseDown();
-	const bool bIsDragging = IsDragging();
 	FTweenWidgetArgs& WidgetArgs = Pimpl->WidgetArgs;
 	FTweenSliderHoverState& HoverState = Pimpl->HoverState;
 	
 	TArray<float> NormalizedPositions;
 	FTweenSliderDrawArgs DrawArgs;
 	
-	DrawArgs.bDrawButtonPressed = bIsDragging
+	DrawArgs.bIsDragging = IsDragging();
+	DrawArgs.bDrawButtonPressed = DrawArgs.bIsDragging
 		|| (bIsMouseButtonDown && HoverState.bIsSliderHovered)
 		|| (bIsMouseButtonDown && HoverState.HoveredPointIndex);
-	DrawArgs.bIsDragging = bIsDragging;
 	DrawArgs.HoverState = HoverState;
 	
 	const float SliderPosition = DrawArgs.bDrawButtonPressed
-		? Pimpl->AnimatedCurrentSliderPosition : GetSliderPosition(WidgetArgs, Pimpl->AnimatedCurrentSliderPosition);
+		? Pimpl->AnimatedCurrentSliderPosition : ReconcileSliderPositionOverride(WidgetArgs, Pimpl->AnimatedCurrentSliderPosition, DrawArgs);
+	
 	GetBarGeometry(InAllottedGeometry, WidgetArgs, DrawArgs.BarArea);
 	GetSliderButtonGeometry(
 		SliderPosition, InAllottedGeometry, WidgetArgs, DrawArgs.SliderArea, DrawArgs.IconArea
@@ -316,10 +323,10 @@ int32 STweenSlider::OnPaint(
 		InAllottedGeometry, WidgetArgs, HoverState, bIsMouseButtonDown, DrawArgs.Points, DrawArgs.PointTypes, NormalizedPositions
 		);
 	
-	if (bIsDragging)
+	if (DrawArgs.bIsDragging)
 	{
-		GetPassedPointStates(NormalizedPositions, Pimpl->AnimatedCurrentSliderPosition, DrawArgs.PassedPoints);
-		GetDragValueIndicationGeometry(InAllottedGeometry, WidgetArgs, Pimpl->AnimatedCurrentSliderPosition, DrawArgs.DragValueIndication);
+		GetPassedPointStates(NormalizedPositions, SliderPosition, DrawArgs.PassedPoints);
+		GetDragValueIndicationGeometry(InAllottedGeometry, WidgetArgs, SliderPosition, DrawArgs.DragValueIndication);
 	}
 	
 	return DrawTweenSlider(DrawArgs, WidgetArgs, OutDrawElements, InLayerId, InWidgetStyle);

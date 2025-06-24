@@ -44,13 +44,14 @@ FCycleFunctionController::~FCycleFunctionController()
 	CommandList->UnmapAction(CycleCommand);
 }
 
-void FCycleFunctionController::CycleToNextFunction()
+void FCycleFunctionController::CycleToNextFunction() const
 {
 	const int32 Index = TweenModelContainer->IndexOf(*CurrentTweenModelAttr.Get());
 	if (ensure(TweenModelContainer->IsValidIndex(Index)))
 	{
 		const int32 NextIndex = TweenModelContainer->IsValidIndex(Index + 1) ? Index + 1 : 0;
 		HandleTweenChangeDelegate.Execute(*TweenModelContainer->GetModel(NextIndex));
+		OnFunctionCycleCommandInvokedDelegate.Broadcast();
 	}
 }
 }

@@ -46,6 +46,10 @@ public:
 		const TSharedRef<FUICommandList>& InCommandList
 		); 
 	UE_API virtual ~FCycleFunctionController();
+
+	DECLARE_MULTICAST_DELEGATE(FOnFunctionCycled);
+	/** Invoked when CycleCommand is invoked. */
+	FOnFunctionCycled& OnFunctionCycleCommandInvoked() { return OnFunctionCycleCommandInvokedDelegate; }
 	
 private:
 	
@@ -60,9 +64,12 @@ private:
 	const TSharedRef<FUICommandList> CommandList;
 	/** Invokes CycleToNextFunction. */
 	const TSharedPtr<FUICommandInfo> CycleCommand;
+
+	/** Invoked when CycleCommand is invoked. */
+	FOnFunctionCycled OnFunctionCycleCommandInvokedDelegate;
 	
 	/** Sets the next tween function. */
-	UE_API void CycleToNextFunction();
+	UE_API void CycleToNextFunction() const;
 };
 }
 

@@ -7715,9 +7715,12 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweenName);
 			Set("CurveEditorTweenToolbar", CurveEditorToolbar);
 			
+			FLinearColor ViewportOverlayColor = FStyleColors::Input.GetSpecifiedColor();
+			ViewportOverlayColor.A = 0.75f;
+			Set("ControlRig.OverlayBrush", new FSlateRoundedBoxBrush(ViewportOverlayColor, 8.0f, FStyleColors::Dropdown, 0.0f));
 			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweenName);
 			CurveEditorToolbar.SetAllowWrapButton(false);
-			CurveEditorToolbar.SetBackground(*GetBrush("EditorViewport.OverlayBrush"));
+			CurveEditorToolbar.SetBackground(*GetBrush("ControlRig.OverlayBrush"));
 			Set("ControlRigTweenToolbar", CurveEditorToolbar);
 		}
 

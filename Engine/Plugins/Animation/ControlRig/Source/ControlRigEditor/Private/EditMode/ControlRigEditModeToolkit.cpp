@@ -5,6 +5,7 @@
 */
 #include "EditMode/ControlRigEditModeToolkit.h"
 
+#include "ControlRigEditModeCommands.h"
 #include "AnimDetails/Views/SAnimDetailsView.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "EditorModes.h"
@@ -26,7 +27,6 @@
 #include "SLevelViewport.h"
 #include "Sequencer/AnimLayers/SAnimLayers.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
-#include "Tween/SControlRigTweenWidget.h"
 #include "Tools/MotionTrailOptions.h"
 
 class SAnimDetailsView;
@@ -156,14 +156,7 @@ void FControlRigEditModeToolkit::TryInvokeToolkitUI(const FName InName)
 	}
 	else if (InName == TweenOverlayName)
 	{
-		if(TweenWidgetParent)
-		{ 
-			RemoveAndDestroyTweenOverlay();
-		}
-		else
-		{
-			CreateAndShowTweenOverlay();
-		}
+		TweenOverlayManager->ToggleVisibility();
 	}
 }
 
@@ -171,7 +164,7 @@ bool FControlRigEditModeToolkit::IsToolkitUIActive(const FName InName) const
 {
 	if (InName == TweenOverlayName)
 	{
-		return TweenWidgetParent.IsValid();
+		return TweenOverlayManager->IsShowingWidget();
 	}
 
 	TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
@@ -244,105 +237,6 @@ TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& Args, FControlRigEditM
 		[
 			SAssignNew(FControlRigEditModeToolkit::Details, UE::ControlRigEditor::SAnimDetailsView)
 		];
-}
-
-
-void FControlRigEditModeToolkit::CreateAndShowTweenOverlay()
-{
-	FVector2D NewTweenWidgetLocation = GetDefault<UControlRigEditModeSettings>()->LastInViewportTweenWidgetLocation;
-
-	if (NewTweenWidgetLocation.IsZero())
-	{
-		const FVector2f ActiveViewportSize = GetToolkitHost()->GetActiveViewportWidgetSize();
-		NewTweenWidgetLocation.X = ActiveViewportSize.X / 2.0f;
-		NewTweenWidgetLocation.Y = FMath::Max(ActiveViewportSize.Y - 100.0f, 0);
-	}
-	
-	UpdateTweenWidgetLocation(NewTweenWidgetLocation);
-
-	SAssignNew(TweenWidgetParent, SHorizontalBox)
-
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		.VAlign(VAlign_Top)
-		.HAlign(HAlign_Left)
-		.Padding(TAttribute<FMargin>(this, &FControlRigEditModeToolkit::GetTweenWidgetPadding))
-		[
-			SAssignNew(TweenWidget, UE::ControlRigEditor::SControlRigTweenWidget)
-			.InOwningToolkit(SharedThis(this))
-			.InOwningEditMode(SharedThis(&EditMode))
-		];
-
-	TryShowTweenOverlay();
-}
-
-void FControlRigEditModeToolkit::TryShowTweenOverlay()
-{
-	if (TweenWidgetParent)
-	{
-		GetToolkitHost()->AddViewportOverlayWidget(TweenWidgetParent.ToSharedRef());
-	}
-}
-
-void FControlRigEditModeToolkit::RemoveAndDestroyTweenOverlay()
-{
-	TryRemoveTweenOverlay();
-	if (TweenWidgetParent)
-	{
-		TweenWidgetParent.Reset();
-		TweenWidget.Reset();
-	}
-}
-
-void FControlRigEditModeToolkit::TryRemoveTweenOverlay()
-{
-	if (IsHosted() && TweenWidgetParent)
-	{
-		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
-		{
-			if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetFirstLevelEditor())
-			{
-				for (TSharedPtr<SLevelViewport> LevelViewport : LevelEditor->GetViewports())
-				{
-					if (LevelViewport.IsValid())
-					{
-						if (TweenWidgetParent)
-						{
-							LevelViewport->RemoveOverlayWidget(TweenWidgetParent.ToSharedRef());
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-void FControlRigEditModeToolkit::UpdateTweenWidgetLocation(const FVector2D InLocation)
-{
-	const FVector2f ActiveViewportSize = GetToolkitHost()->GetActiveViewportWidgetSize();
-	FVector2D ScreenPos = InLocation;
-
-	const float EdgeFactor = 0.97f;
-	const float MinX = ActiveViewportSize.X * (1 - EdgeFactor);
-	const float MinY = ActiveViewportSize.Y * (1 - EdgeFactor);
-	const float MaxX = ActiveViewportSize.X * EdgeFactor;
-	const float MaxY = ActiveViewportSize.Y * EdgeFactor;
-	const bool bOutside = ScreenPos.X < MinX || ScreenPos.X > MaxX || ScreenPos.Y < MinY || ScreenPos.Y > MaxY;
-	if (bOutside)
-	{
-		// reset the location if it was placed out of bounds
-		ScreenPos.X = ActiveViewportSize.X / 2.0f;
-		ScreenPos.Y = FMath::Max(ActiveViewportSize.Y - 100.0f, 0.f);
-	}
-	InViewportTweenWidgetLocation = ScreenPos;
-	UControlRigEditModeSettings* ControlRigEditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
-	ControlRigEditModeSettings->LastInViewportTweenWidgetLocation = ScreenPos;
-	ControlRigEditModeSettings->SaveConfig();
-}
-
-FMargin FControlRigEditModeToolkit::GetTweenWidgetPadding() const
-{
-	return FMargin(InViewportTweenWidgetLocation.X, InViewportTweenWidgetLocation.Y, 0, 0);
 }
 
 void FControlRigEditModeToolkit::RequestModeUITabs()
@@ -421,10 +315,13 @@ void FControlRigEditModeToolkit::InvokeUI()
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::TopRightTabID);
 		// doesn't work as expected todo ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::TopLeftTabID);
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::BottomRightTabID);
+
+		TweenOverlayManager = MakeUnique<UE::ControlRigEditor::FTweenOverlayManager>(GetToolkitHost(), GetToolkitCommands(), SharedThis(&EditMode));
 		if (bTweenOpen)
 		{
-			CreateAndShowTweenOverlay();
+			TweenOverlayManager->ShowWidget();
 		}
+		
 		if (bAnimLayerTabOpen)
 		{
 			TryInvokeToolkitUI(AnimLayerTabName);
@@ -464,7 +361,6 @@ void FControlRigEditModeToolkit::InvokeUI()
 void FControlRigEditModeToolkit::ShutdownUI()
 {
 	FModeToolkit::ShutdownUI();
-
 	UnregisterAndRemoveFloatingTabs();
 }
 
@@ -472,15 +368,12 @@ void FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs()
 {
 	if (FSlateApplication::IsInitialized())
 	{
-		if (TweenWidgetParent)
+		if (TweenOverlayManager)
 		{
-			bTweenOpen = true;
+			bTweenOpen = TweenOverlayManager->IsShowingWidget();
+			TweenOverlayManager.Reset();
 		}
-		else
-		{
-			bTweenOpen = false;
-		}
-		RemoveAndDestroyTweenOverlay();
+		
 		if (ModeUILayer.IsValid())
 		{
 			TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();

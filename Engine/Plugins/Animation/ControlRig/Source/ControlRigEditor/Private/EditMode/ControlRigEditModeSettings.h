@@ -3,15 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "Misc/Flyout/FlyoutSavedState.h"
+#include "Overlay/DragBoxPosition.h"
 #include "UObject/Object.h"
-#include "UObject/LazyObjectPtr.h"
 #include "ControlRigEditModeSettings.generated.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FGizmoScaleSet, float /* GizmoScale */);
 
 /** Settings object used to show useful information in the details panel */
-UCLASS(config=EditorPerProjectUserSettings, MinimalAPI)
-class UControlRigEditModeSettings : public UObject
+UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(DisplayName="Control Rig Edit Mode"))
+class UControlRigEditModeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -29,8 +31,12 @@ class UControlRigEditModeSettings : public UObject
 		, bLocalTransformsInEachLocalSpace(true)
 		, GizmoScale(1.0f)
 	{
-		LastInViewportTweenWidgetLocation = FVector2D(EForceInit::ForceInitToZero);
 		DrivenControlColor = FLinearColor::White * FLinearColor(FVector::OneVector * 0.8f);
+		LastTweenOverlayState = FToolWidget_FlyoutSavedState
+		{
+			FToolWidget_DragBoxPosition(FVector2f(20.f, 30.f), HAlign_Right, VAlign_Bottom),
+			false
+		};
 	}
 
 	// UObject interface
@@ -94,7 +100,18 @@ public:
 	float GizmoScale;
 
 	UPROPERTY(config)
-	FVector2D LastInViewportTweenWidgetLocation;
+	FToolWidget_FlyoutSavedState LastTweenOverlayState;
+
+	/** The tint to apply when the tween overlay is out of focus. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")
+	FLinearColor TweenOutOfFocusTint = FLinearColor(1.f, 1.f, 1.f, .35f);
+
+	/**
+	 * If enabled, the DragAnimSliderTool hotkey should position the widget at the mouse cursor if the widget was visible when you pressed it.
+	 * If disabled, the DragAnimSliderTool hotkey will leave the widget where you placed it if the widget was visible when you pressed it.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Tween")
+	bool bIndirectSliderMovementShouldSnapSliderToMouse = false;
 
 	/** Delegate broadcasted whenever GizmoScale is modified */
 	FGizmoScaleSet GizmoScaleDelegate;

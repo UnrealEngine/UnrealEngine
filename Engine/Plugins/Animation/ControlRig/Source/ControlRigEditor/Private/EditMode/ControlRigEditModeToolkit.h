@@ -11,6 +11,7 @@
 #include "EditMode/SControlRigEditModeTools.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "Tween/ControlRigTweenModel.h"
+#include "Tween/TweenOverlayManager.h"
 
 class SAnimDetailsView;
 class SControlRigOutliner;
@@ -22,6 +23,7 @@ namespace UE::ControlRigEditor
 
 class FControlRigEditModeToolkit : public FModeToolkit
 {
+	using Super = FModeToolkit;
 public:
 	friend UE::ControlRigEditor::SControlRigTweenWidget;
 
@@ -40,11 +42,7 @@ public:
 	virtual TSharedPtr<class SWidget> GetInlineContent() const override { return ModeTools; }
 	virtual bool ProcessCommandBindings(const FKeyEvent& InKeyEvent) const override
 	{
-		if (EditMode.GetCommandBindings() && EditMode.GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
-		{
-			return true;
-		}
-		return false;
+		return EditMode.GetCommandBindings() && EditMode.GetCommandBindings()->ProcessCommandBindings(InKeyEvent);
 	}
 	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost) override;
 
@@ -77,15 +75,6 @@ public:
 
 protected:
 
-	void CreateAndShowTweenOverlay();
-	void TryShowTweenOverlay();
-	void RemoveAndDestroyTweenOverlay();
-	void TryRemoveTweenOverlay();
-
-	void UpdateTweenWidgetLocation(const FVector2D InLocation);
-
-	FMargin GetTweenWidgetPadding() const;
-
 	/* FModeToolkit Interface */
 	virtual void RequestModeUITabs() override;
 	virtual void InvokeUI() override;
@@ -99,14 +88,13 @@ protected:
 	static bool bPoseTabOpen;
 	static bool bSnapperTabOpen;
 	static bool bTweenOpen;
+	
 private:
 	
 	/** The edit mode we are bound to */
 	FControlRigEditMode& EditMode;
-	TSharedPtr<SWidget> TweenWidgetParent;
-	TSharedPtr<UE::ControlRigEditor::SControlRigTweenWidget> TweenWidget;
+	TUniquePtr<UE::ControlRigEditor::FTweenOverlayManager> TweenOverlayManager;
 
-	FVector2D InViewportTweenWidgetLocation;
 	/** The tools widget */
 	TSharedPtr<SControlRigEditModeTools> ModeTools;
 };

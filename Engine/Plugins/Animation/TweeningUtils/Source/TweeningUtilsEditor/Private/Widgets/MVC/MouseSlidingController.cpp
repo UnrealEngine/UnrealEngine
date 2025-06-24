@@ -127,16 +127,31 @@ FMouseSlidingController::FMouseSlidingController(
 {
 	check(InMaxSlideWidthAttr.IsSet() || InMaxSlideWidthAttr.IsBound());
 	check(DragSliderCommand);
-	
-	CommandList->MapAction(
-		DragSliderCommand, FExecuteAction::CreateRaw(this, &FMouseSlidingController::StartListeningForMouseEvents)
-		);
+	BindCommand();
 }
 
 FMouseSlidingController::~FMouseSlidingController()
 {
-	CommandList->UnmapAction(DragSliderCommand);
 	SlidingState.Reset();
+	UnbindCommand();
+}
+
+void FMouseSlidingController::BindCommand()
+{
+	if (!CommandList->IsActionMapped(DragSliderCommand))
+	{
+		CommandList->MapAction(
+			DragSliderCommand, FExecuteAction::CreateRaw(this, &FMouseSlidingController::StartListeningForMouseEvents)
+		);
+	}
+}
+
+void FMouseSlidingController::UnbindCommand() const
+{
+	if (CommandList->IsActionMapped(DragSliderCommand))
+	{
+		CommandList->UnmapAction(DragSliderCommand);
+	}
 }
 
 FMouseSlidingController::FSlidingState::FSlidingState(FMouseSlidingController& InOwner)
@@ -163,7 +178,6 @@ void FMouseSlidingController::StartListeningForMouseEvents()
 	if (!SlidingState)
 	{
 		SlidingState.Emplace(*this);
-		OnStartSlidingDelegate.Broadcast();
 	}
 }
 

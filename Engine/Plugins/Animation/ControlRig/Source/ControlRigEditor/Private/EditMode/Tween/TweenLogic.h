@@ -14,6 +14,16 @@ namespace UE::ControlRigEditor
 {
 class FControlRigTweenModels;
 
+struct FTweenLogicWidgets
+{
+	TSharedPtr<SWidget> RootWidget;
+	TSharedPtr<TweeningUtilsEditor::STweenSlider> TweenSlider;
+
+	explicit FTweenLogicWidgets(TSharedPtr<SWidget> InRootWidget, TSharedPtr<TweeningUtilsEditor::STweenSlider> InTweenSlider)
+		: RootWidget(MoveTemp(InRootWidget)), TweenSlider(MoveTemp(InTweenSlider))
+	{}
+};
+
 /** Creates the tweening model specific to ControlRig and provides an interface for interacting with it. */
 class FTweenLogic
 {
@@ -22,7 +32,9 @@ public:
 	explicit FTweenLogic(const TAttribute<TWeakPtr<ISequencer>>& InSequencerAttr, const TSharedRef<FControlRigEditMode>& InOwningEditMode);
 
 	/** Constructs the content for the viewport tweening widget. */
-	TSharedRef<SWidget> MakeWidget() const;
+	FTweenLogicWidgets MakeWidget() const;
+
+	TweeningUtilsEditor::FTweenControllers& GetControllers() { return Controllers; }
 	
 private:
 
@@ -33,6 +45,6 @@ private:
 	const TSharedRef<FControlRigTweenModels> TweenModels;
 
 	/** Common functionality that should be shared consistent with other editor modules, such as Curve Editor. */
-	const TweeningUtilsEditor::FTweenControllers Controllers;
+	TweeningUtilsEditor::FTweenControllers Controllers;
 };
 }

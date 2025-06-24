@@ -273,7 +273,9 @@ static void DrawBar(
 	const FTweenSliderStyle* Style = InWidgetArgs.Style;
 	
 	const FSlateBrush* BarBrush = &Style->BarBrush;
-	const FLinearColor FinalBackgroundColor = InWidgetArgs.ColorAndOpacity.Get().GetColor(InWidgetStyle) * BarBrush->TintColor.GetColor(InWidgetStyle);
+	const FLinearColor FinalBackgroundColor = InWidgetArgs.ColorAndOpacity.Get().GetColor(InWidgetStyle)
+		* BarBrush->TintColor.GetColor(InWidgetStyle)
+		* InWidgetStyle.GetColorAndOpacityTint();
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId, InDrawArgs.BarArea.ToPaintGeometry(), BarBrush, ESlateDrawEffect::None, FinalBackgroundColor
 		);
@@ -296,7 +298,8 @@ static void DrawDragValueIndication(
 	const FLinearColor BarColor =
 		InWidgetArgs.ColorAndOpacity.Get().GetColor(InWidgetStyle)
 		* InWidgetArgs.SliderColor.Get()
-		* Style->PassedValueBackground.TintColor.GetColor(InWidgetStyle);
+		* Style->PassedValueBackground.TintColor.GetColor(InWidgetStyle)
+		* InWidgetStyle.GetColorAndOpacityTint();
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId, InDrawArgs.DragValueIndication.ToPaintGeometry(), &Style->PassedValueBackground, ESlateDrawEffect::None, BarColor
 		);
@@ -350,7 +353,8 @@ static void DrawBarPoints(
 		
 		const FLinearColor PointColor = UseSliderColor == EUseSliderColor::Yes
 			? ColorAndOpacity * SliderColor * Brush->TintColor.GetColor(InWidgetStyle)
-			: ColorAndOpacity * Brush->TintColor.GetColor(InWidgetStyle);
+			: ColorAndOpacity * Brush->TintColor.GetColor(InWidgetStyle)
+			* InWidgetStyle.GetColorAndOpacityTint();
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId, PointGeometry.ToPaintGeometry(), Brush, ESlateDrawEffect::None, PointColor
 		);
@@ -377,14 +381,20 @@ static void DrawButton(
 		: InDrawArgs.HoverState.bIsSliderHovered ? Style->HoveredIconTint : Style->NormalIconTint;
 	
 	const FLinearColor ColorAndOpacity = InWidgetArgs.ColorAndOpacity.Get().GetColor(InWidgetStyle);
-	const FLinearColor ButtonTint = ColorAndOpacity * InWidgetArgs.SliderColor.Get() * SliderButtonBrush->TintColor.GetColor(InWidgetStyle);
+	const FLinearColor ButtonTint = ColorAndOpacity
+		* InWidgetArgs.SliderColor.Get()
+		* SliderButtonBrush->TintColor.GetColor(InWidgetStyle) 
+		* InWidgetStyle.GetColorAndOpacityTint();;
 	
 	FSlateDrawElement::MakeBox(
 		OutDrawElements, LayerId, InDrawArgs.SliderArea.ToPaintGeometry(), SliderButtonBrush, ESlateDrawEffect::None, ButtonTint
 		);
 	if (SliderIconBrush)
 	{
-		const FLinearColor IconTint = ColorAndOpacity * BaseIconTint.GetColor(InWidgetStyle) * SliderIconBrush->TintColor.GetColor(InWidgetStyle);
+		const FLinearColor IconTint = ColorAndOpacity
+			* BaseIconTint.GetColor(InWidgetStyle)
+			* SliderIconBrush->TintColor.GetColor(InWidgetStyle)
+			* InWidgetStyle.GetColorAndOpacityTint();
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, LayerId + 1, InDrawArgs.IconArea.ToPaintGeometry(), SliderIconBrush, ESlateDrawEffect::None, IconTint
 		);

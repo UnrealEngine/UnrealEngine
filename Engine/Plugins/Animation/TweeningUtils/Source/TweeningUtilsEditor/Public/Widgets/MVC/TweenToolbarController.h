@@ -22,8 +22,9 @@ template<typename OptionalType> struct TOptional;
 
 namespace UE::TweeningUtilsEditor
 {
-class ITweenModelContainer;
 class FTweenModel;
+class ITweenModelContainer;
+class STweenSlider;
 	
 /**
  * Binds together a STweenView and FTweenModel in the context of adding the controls to a toolbar widget.
@@ -65,13 +66,18 @@ public:
 		/** Affects how the overshoot button is resized. */
 		FMenuEntryResizeParams OvershootResizeParams;
 	};
+	struct FAddToToolbarResult
+	{
+		/** The tween slider widget that was added to the toolbar. */
+		TSharedPtr<STweenSlider> TweenSlider;
+	};
 	/**
 	 * Extends the toolbar. Safe to call multiple times (although typically you'll call this exactly once).
 	 * 
 	 * @param ToolbarBuilder The toolbar to add the widgets to
 	 * @param InArgs Optional additional args to control how the widget should be constructed.
 	 */
-	UE_API void AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
+	UE_API FAddToToolbarResult AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
 
 	/** Sets the currently selected tween model. Asserts that the tween model is contained in TweenModels. */
 	UE_API void SetSelectedTweenModel(FTweenModel& InTweenModel);
@@ -84,6 +90,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const FTweenModel&);
 	/** Invoked when the tween function is changed by this controller. */
 	FOnTweenFunctionChanged& OnTweenFunctionChanged() { return OnTweenFunctionChangedDelegate; }
+	/** Invoked when the overshoot mode is changed by this controller. */
+	DECLARE_MULTICAST_DELEGATE(FOnOvershootModeToggled);
+	FOnOvershootModeToggled& OnOvershootModeCommandInvoked() { return OnOvershootModeCommandInvokedDelegate; }
 
 private:
 
@@ -99,6 +108,8 @@ private:
 
 	/** Invoked when the tween function is changed by this controller. */
 	FOnTweenFunctionChanged OnTweenFunctionChangedDelegate;
+	/** Invoked when the overshoot mode is changed by this controller. */
+	FOnOvershootModeToggled OnOvershootModeCommandInvokedDelegate;
 
 	/** Creates the drop-down list for selecting the tween mode. */
 	UE_API TSharedRef<SWidget> MakeTweenModeMenu() const;

@@ -26,7 +26,7 @@ void STweenView::Construct(const FArguments& InArgs)
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center) 
 		[
-			SNew(STweenSlider)
+			SAssignNew(TweenSlider, STweenSlider)
 			.SliderIcon(InArgs._SliderIcon)
 			.SliderColor(InArgs._SliderColor)
 			.OverrideSliderPosition(InArgs._OverrideSliderPosition)

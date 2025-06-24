@@ -12,6 +12,7 @@ template<typename OptionalType> struct TOptional;
 namespace UE::TweeningUtilsEditor
 {
 class FTweenModel;
+class STweenSlider;
 enum class ETweenScaleMode : uint8;
 	
 /**
@@ -36,8 +37,13 @@ public:
 
 	UE_API void Construct(const FArguments& InArgs);
 
+	const TSharedPtr<STweenSlider>& GetTweenSlider() const { return TweenSlider; }
+
 private:
 
+	/** The embedded tween slider this widget is wrapping. */
+	TSharedPtr<STweenSlider> TweenSlider;
+	
 	/** The model that these controls are driving */
 	TAttribute<FTweenModel*> TweenModelAttr;
 	

@@ -1276,7 +1276,7 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 		),		
 		NAME_None,
 		LOCTEXT("Tweens", "Tweens"),
-		LOCTEXT("TweensTooltip", "Create Tweens"),
+		LOCTEXT("TweensTooltip", "Create Tweens.\n\nDefault bindings:\nU - While hidden, temporarily bring widget to your cursor\nU+LMB - While visible, indirectly move the slider\nAlt+U - Toggle visibility\nShift+U - Cycle function\nCtrl+U - Toggle Overshoot Mode"),
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TweenTool")),
 		EUserInterfaceActionType::ToggleButton
 	);

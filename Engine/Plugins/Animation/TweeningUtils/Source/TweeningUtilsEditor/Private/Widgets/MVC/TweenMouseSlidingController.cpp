@@ -7,6 +7,7 @@
 #include "Misc/Attribute.h"
 #include "TweeningUtilsCommands.h"
 #include "TweeningUtilsStyle.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/TweenSliderStyle.h"
 
 namespace UE::TweeningUtilsEditor
@@ -40,7 +41,22 @@ FTweenMouseSlidingController::FTweenMouseSlidingController(
 
 FTweenMouseSlidingController::FTweenMouseSlidingController(TAttribute<FTweenModel*> InTweenModelAttr, const TSharedRef<FUICommandList>& InCommandList)
 	: FTweenMouseSlidingController(
-		FTweeningUtilsStyle::Get().GetWidgetStyle<FTweenSliderStyle>("TweenSlider").BarDimensions.X,
+		[]
+		{
+			// This FTweenMouseSlidingController constructor overload is for convenience and assumes default values... API user can still use the
+			// other overload if their icon size is different.
+			constexpr float DefaultIconWidth = 20.f;
+			
+			const FTweenSliderStyle TweenStyle = FTweeningUtilsStyle::Get().GetWidgetStyle<FTweenSliderStyle>("TweenSlider");
+			const float ButtonSize = TweenStyle.IconPadding.Left + DefaultIconWidth + TweenStyle.IconPadding.Right;
+			// The bar is padded with half the button width on each side. So the total size is the bar plus the button brush size.
+			const float WidgetWidth = TweenStyle.BarDimensions.X + ButtonSize;
+
+			// The widget draw size needs to be multiplied by DPI to obtain the size the widget would have on screen.
+			const TSharedPtr<SWindow> TopLevelWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
+			const float ScaleDPI = TopLevelWindow ? TopLevelWindow->GetDPIScaleFactor() : 1.f;
+			return WidgetWidth * ScaleDPI;
+		}(),
 		MoveTemp(InTweenModelAttr),
 		InCommandList,
 		FTweeningUtilsCommands::Get().DragAnimSliderTool

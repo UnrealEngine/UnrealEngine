@@ -101,8 +101,10 @@ FTweenToolbarController::~FTweenToolbarController()
 	}
 }
 
-void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMakeWidgetArgs InArgs) const
+FTweenToolbarController::FAddToToolbarResult FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMakeWidgetArgs InArgs) const
 {
+	FAddToToolbarResult Result;
+	
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Visible);
 	ToolBarBuilder.AddComboButton(
 	   FUIAction(),
@@ -113,21 +115,22 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMak
 	   false, NAME_None, {}, {}, {}, EUserInterfaceActionType::Button, InArgs.FunctionSelectResizeParams
 	   );
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-		
-	ToolBarBuilder.AddWidget(
-		SNew(STweenView)
+
+	const TSharedRef<STweenView> View = SNew(STweenView)
 		.TweenModel(MakeSelectedTweenModelAttr())
 		.SliderIcon(TAttribute<const FSlateBrush*>::CreateRaw(this, &FTweenToolbarController::GetIconForSlider))
 		.SliderColor(TAttribute<FLinearColor>::CreateRaw(this, &FTweenToolbarController::GetColorForSlider))
-		.OverrideSliderPosition(MoveTemp(InArgs.OverrideSliderPositionAttr)),
-		{}, NAME_None, true, {}, {}, InArgs.SliderResizeParams
-		);
+		.OverrideSliderPosition(MoveTemp(InArgs.OverrideSliderPositionAttr));
+	ToolBarBuilder.AddWidget(View, {}, NAME_None, true, {}, {}, InArgs.SliderResizeParams);
+	Result.TweenSlider = View->GetTweenSlider();
 	
 	ToolBarBuilder.AddToolBarButton(FTweeningUtilsCommands::Get().ToggleOvershootMode,
 		NAME_None, TAttribute<FText>(), TAttribute<FText>(),
 		TAttribute<FSlateIcon>::CreateRaw(this, &FTweenToolbarController::GetOvershootModeIcon),
 		NAME_None, {}, {}, {}, InArgs.OvershootResizeParams
 		);
+
+	return Result;
 }
 
 void FTweenToolbarController::SetSelectedTweenModel(FTweenModel& InTweenModel)
@@ -184,6 +187,8 @@ void FTweenToolbarController::ToggleOvershootMode() const
 			InTweenModel.GetScaleMode() == ETweenScaleMode::Normalized ? ETweenScaleMode::Overshoot : ETweenScaleMode::Normalized
 			);
 	});
+
+	OnOvershootModeCommandInvokedDelegate.Broadcast();
 }
 
 bool FTweenToolbarController::IsOvershootModeEnabled() const
