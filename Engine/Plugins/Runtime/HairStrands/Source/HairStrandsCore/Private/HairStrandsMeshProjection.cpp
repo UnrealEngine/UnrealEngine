@@ -272,9 +272,16 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 	SectionDatas.Init(Default, TotalSectionCount); 
 	for (uint32 MeshSectionIndex : UniqueMeshSectionIndices)
 	{
-		check(MeshLODData.Sections.IsValidIndex(MeshSectionIndex));
+		// MeshLODData.Sections can contains only a sparse set of sections (vs. all sections). 
+		// Thus, the section's index needs to be remapped
+		const int32 RemappedSectionIndex = MeshLODData.Sections.FindLastByPredicate(
+			[MeshSectionIndex](const FCachedGeometry::Section& In) 
+			{ 
+				return In.SectionIndex == MeshSectionIndex; 
+			});
+		check(RemappedSectionIndex != INDEX_NONE);
 
-		const FCachedGeometry::Section& MeshSectionData = MeshLODData.Sections[MeshSectionIndex];
+		const FCachedGeometry::Section& MeshSectionData = MeshLODData.Sections[RemappedSectionIndex];
 		const uint32 SectionIndex = MeshSectionData.SectionIndex;
 		SectionDatas[SectionIndex].TotalIndexCount	= MeshSectionData.TotalIndexCount;
 		SectionDatas[SectionIndex].TotalVertexCount	= MeshSectionData.TotalVertexCount;
