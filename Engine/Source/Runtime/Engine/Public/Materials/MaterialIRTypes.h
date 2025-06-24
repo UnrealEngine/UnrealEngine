@@ -5,7 +5,6 @@
 #include "Shader/ShaderTypes.h"
 #include "MaterialValueType.h"
 #include "Materials/MaterialParameters.h"
-#include "Materials/MaterialExternalCodeRegistry.h"
 
 #if WITH_EDITOR
 
