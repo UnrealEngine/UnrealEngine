@@ -113,11 +113,6 @@ public:
 		FMeshDrawSingleShaderBindings& ShaderBindings) const;
 
 private:
-	/** If true, cached uniform expressions are allowed. */
-	static RENDERER_API int32 bAllowCachedUniformExpressions;
-	/** Console variable ref to toggle cached uniform expressions. */
-	static RENDERER_API FAutoConsoleVariableRef CVarAllowCachedUniformExpressions;
-
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING || !WITH_EDITOR)
 	RENDERER_API void VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* MaterialRenderProxy, const FMaterial& Material, const FUniformExpressionCache* UniformExpressionCache) const;
 #endif

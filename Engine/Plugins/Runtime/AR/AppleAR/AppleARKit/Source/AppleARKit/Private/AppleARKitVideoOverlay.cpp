@@ -350,6 +350,12 @@ void FAppleARKitVideoOverlay::RenderVideoOverlayWithMaterial(FRHICommandList& RH
 	const FMaterial& CameraMaterial = MaterialProxy->GetMaterialWithFallback(FeatureLevel, MaterialProxy);
 	const FMaterialShaderMap* const MaterialShaderMap = CameraMaterial.GetRenderingThreadShaderMap();
 
+	// If there are pending MI parameter updates, ensure these get processed
+	if (MaterialProxy->UniformExpressionCache[FeatureLevel].CachedUniformExpressionShaderMap == nullptr)
+	{
+		FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(RHICmdList);
+	}
+	
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
@@ -391,7 +397,7 @@ void FAppleARKitVideoOverlay::RenderVideoOverlayWithMaterial(FRHICommandList& RH
 	}
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
+	
 	if (bIsMobileRenderer)
 	{
 		TShaderRef<FARKitCameraOverlayMobileVS> VertexShaderPtr(static_cast<FARKitCameraOverlayMobileVS*>(VertexShader.GetShader()), *MaterialShaderMap);
