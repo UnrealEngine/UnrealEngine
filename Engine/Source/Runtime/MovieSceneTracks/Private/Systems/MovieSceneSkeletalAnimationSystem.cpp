@@ -283,7 +283,7 @@ void FBoneTransformFinalizeData::Register(USkeletalMeshComponent* InSkeleletalMe
 		MeshRelativeRootMotionTransform = InMeshRelativeRootMotionTransform;
 		InitialActorTransform = InInitialActorTransform;
 		// Also store the inverse relative rotation between SkeletalMeshComponent and the Actor if it's not the root component
-		if (SkeletalMeshComponent && SkeletalMeshComponent != SkeletalMeshComponent->GetOwner()->GetRootComponent())
+		if (SkeletalMeshComponent.IsValid() && SkeletalMeshComponent.Get() != SkeletalMeshComponent->GetOwner()->GetRootComponent())
 		{
 			InverseMeshToActorRotation = SkeletalMeshComponent->GetOwner()->GetRootComponent()->GetComponentTransform().GetRelativeTransformReverse(SkeletalMeshComponent->GetComponentTransform()).GetRotation();
 		}
@@ -316,7 +316,7 @@ void FBoneTransformFinalizeData::Register(USkeletalMeshComponent* InSkeleletalMe
 
 void FBoneTransformFinalizeData::Unregister()
 {
-	if (SkeletalMeshComponent)
+	if (SkeletalMeshComponent.IsValid())
 	{
 		SkeletalMeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(OnBoneTransformsFinalizedHandle);
 	}
@@ -341,7 +341,7 @@ void FBoneTransformFinalizeData::BoneTransformFinalized()
 	}
 #endif
 
-	if (SkeletalMeshComponent && SwapRootBone != ESwapRootBone::SwapRootBone_None)
+	if (SkeletalMeshComponent.IsValid() && SwapRootBone != ESwapRootBone::SwapRootBone_None)
 	{
 		FTransform RelativeTransform = MeshRelativeRootMotionTransform;
 
@@ -376,7 +376,7 @@ void FBoneTransformFinalizeData::BoneTransformFinalized()
 void FSkeletalAnimationSystemData::ResetSkeletalAnimations()
 {
 	//clear out the delegates
-	for (TTuple<USkeletalMeshComponent*, FBoundObjectActiveSkeletalAnimations>& Pair : SkeletalAnimations)
+	for (TTuple<TWeakObjectPtr<USkeletalMeshComponent>, FBoundObjectActiveSkeletalAnimations>& Pair : SkeletalAnimations)
 	{
 		Pair.Value.BoneTransformFinalizeData.Unregister();
 	}
@@ -583,9 +583,12 @@ public:
 	}
 	void Run() const
 	{
-		for (const TTuple<USkeletalMeshComponent*, FBoundObjectActiveSkeletalAnimations>& Pair : SystemData->SkeletalAnimations)
+		for (const TTuple<TWeakObjectPtr<USkeletalMeshComponent>, FBoundObjectActiveSkeletalAnimations>& Pair : SystemData->SkeletalAnimations)
 		{
-			EvaluateSkeletalAnimations(Pair.Key, Pair.Value);
+			if (Pair.Key.IsValid())
+			{
+				EvaluateSkeletalAnimations(Pair.Key.Get(), Pair.Value);
+			}
 		}
 	}
 

@@ -39,7 +39,7 @@ struct FActiveSkeletalAnimation
 struct FBoneTransformFinalizeData
 {
 	FBoneTransformFinalizeData();
-	USkeletalMeshComponent* SkeletalMeshComponent;
+	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 	ESwapRootBone SwapRootBone;
 	FTransform MeshRelativeRootMotionTransform;
 	TOptional<FTransform> InitialActorTransform;
@@ -84,7 +84,7 @@ struct FSkeletalAnimationSystemData
 	void ResetSkeletalAnimations();
 
 	/** Map of active skeletal animations for each bound object */
-	TMap<USkeletalMeshComponent*, FBoundObjectActiveSkeletalAnimations> SkeletalAnimations;
+	TMap<TWeakObjectPtr<USkeletalMeshComponent>, FBoundObjectActiveSkeletalAnimations> SkeletalAnimations;
 
 	/** Map of persistent montage data */
 	TMap<FObjectKey, TMap<FObjectKey, FMontagePlayerPerSectionData>> MontageData;
