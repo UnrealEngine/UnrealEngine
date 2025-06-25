@@ -538,7 +538,7 @@ UCurveTable* UDialogueSoundWaveProxy::GetCurveData() const
 
 UDialogueWave::UDialogueWave(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, LocalizationGUID(FGuid::NewGuid())
+	, LocalizationGUID(IsTemplate() ? FGuid() : FGuid::NewGuid())
 {
 #if WITH_EDITORONLY_DATA
 	{ static const FAutoRegisterLocalizationDataGatheringCallback AutomaticRegistrationOfLocalizationGatherer(UDialogueWave::StaticClass(), &GatherDialogueWaveForLocalization); }

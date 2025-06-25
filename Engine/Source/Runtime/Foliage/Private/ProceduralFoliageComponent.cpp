@@ -27,7 +27,10 @@ UProceduralFoliageComponent::UProceduralFoliageComponent(const FObjectInitialize
 : Super(ObjectInitializer)
 {
 	TileOverlap = 0.f;
-	ProceduralGuid = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		ProceduralGuid = FGuid::NewGuid();
+	}
 #if WITH_EDITORONLY_DATA
 	bAllowLandscape = true;
 	bAllowBSP = true;

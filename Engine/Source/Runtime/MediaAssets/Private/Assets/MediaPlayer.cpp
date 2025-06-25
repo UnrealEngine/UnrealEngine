@@ -57,7 +57,7 @@ UMediaPlayer::UMediaPlayer(const FObjectInitializer& ObjectInitializer)
 	, HorizontalFieldOfView(90.0f)
 	, VerticalFieldOfView(60.0f)
 	, ViewRotation(FRotator::ZeroRotator)
-	, PlayerGuid(FGuid::NewGuid())
+	, PlayerGuid(IsTemplate() ? FGuid() : FGuid::NewGuid())
 	, PlayOnNext(false)
 	, RegisteredWithMediaModule(false)
 #if WITH_EDITORONLY_DATA

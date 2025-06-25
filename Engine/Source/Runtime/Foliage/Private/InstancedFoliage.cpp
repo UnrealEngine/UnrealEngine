@@ -657,7 +657,10 @@ UFoliageType::UFoliageType(const FObjectInitializer& ObjectInitializer)
 	Curve->AddKey(0.f, 0.f);
 	Curve->AddKey(1.f, 1.f);
 
-	UpdateGuid = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		UpdateGuid = FGuid::NewGuid();
+	}
 #if WITH_EDITORONLY_DATA
 	HiddenEditorViews = 0;
 #endif

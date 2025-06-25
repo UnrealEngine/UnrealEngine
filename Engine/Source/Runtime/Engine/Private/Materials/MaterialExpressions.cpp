@@ -937,9 +937,12 @@ void UMaterialExpression::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	UpdateParameterGuid(false, false);
+	if (!IsTemplate())
+	{
+		UpdateParameterGuid(false, false);
 	
-	UpdateMaterialExpressionGuid(false, false);
+		UpdateMaterialExpressionGuid(false, false);
+	}
 }
 
 void UMaterialExpression::PostLoad()
@@ -13429,7 +13432,10 @@ void UMaterialFunctionInterface::PostInitProperties()
 	Super::PostInitProperties();
 
 	// Initialize StateId to something unique, in case this is a new function
-	StateId = FGuid::NewGuid();
+	if (!IsTemplate())
+	{
+		StateId = FGuid::NewGuid();
+	}
 }
 
 void UMaterialFunctionInterface::PostDuplicate(bool bDuplicateForPIE)

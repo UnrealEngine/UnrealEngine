@@ -142,7 +142,10 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	, DataflowInstance(this)
 	, GeometryCollection(new FGeometryCollection())
 {
-	PersistentGuid = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		PersistentGuid = FGuid::NewGuid();
+	}
 	InvalidateCollection();
 #if WITH_EDITOR
 	SimulationDataGuid = StateGuid;
@@ -1706,7 +1709,10 @@ void UGeometryCollection::ReleaseResources()
 
 void UGeometryCollection::InvalidateCollection()
 {
-	StateGuid = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		StateGuid = FGuid::NewGuid();
+	}
 	UpdateRootIndex();
 	CacheBreadthFirstTransformIndices();
 }

@@ -68,9 +68,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UStateTreeState::UStateTreeState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, ID(FGuid::NewGuid())
 {
-	Parameters.ID = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		ID = FGuid::NewGuid();
+		Parameters.ID = FGuid::NewGuid();
+	}
 }
 
 UStateTreeState::~UStateTreeState()

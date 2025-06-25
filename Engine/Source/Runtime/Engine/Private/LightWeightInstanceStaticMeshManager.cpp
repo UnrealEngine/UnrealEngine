@@ -296,9 +296,12 @@ void ALightWeightInstanceStaticMeshManager::SetInstancedStaticMeshParams()
 	// Allows per-instance selection in the editor
 	ISMComponent->bHasPerInstanceHitProxies = true;
 
-	while(ISMComponent->InstancingRandomSeed == 0)
+	if(!IsTemplate())
 	{
-		ISMComponent->InstancingRandomSeed = FMath::Rand();
+		while(ISMComponent->InstancingRandomSeed == 0)
+		{
+			ISMComponent->InstancingRandomSeed = FMath::Rand();
+		}
 	}
 } 
 

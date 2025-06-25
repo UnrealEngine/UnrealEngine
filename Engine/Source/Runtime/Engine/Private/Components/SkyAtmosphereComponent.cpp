@@ -138,7 +138,10 @@ USkyAtmosphereComponent::USkyAtmosphereComponent(const FObjectInitializer& Objec
 
 	memset(OverrideAtmosphericLight, 0, sizeof(OverrideAtmosphericLight));
 
-	ValidateStaticLightingGUIDs();
+	if(!IsTemplate())
+	{
+		ValidateStaticLightingGUIDs();
+	}
 }
 
 USkyAtmosphereComponent::~USkyAtmosphereComponent()

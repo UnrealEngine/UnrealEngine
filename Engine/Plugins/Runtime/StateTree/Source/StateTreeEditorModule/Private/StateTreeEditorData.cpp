@@ -84,7 +84,10 @@ void UStateTreeEditorData::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	RootParametersGuid = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		RootParametersGuid = FGuid::NewGuid();
+	}
 
 #if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))

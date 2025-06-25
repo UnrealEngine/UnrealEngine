@@ -9,7 +9,7 @@
 
 UDialogueVoice::UDialogueVoice(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, LocalizationGUID( FGuid::NewGuid() )
+	, LocalizationGUID( IsTemplate() ? FGuid() : FGuid::NewGuid() )
 {
 }
 
