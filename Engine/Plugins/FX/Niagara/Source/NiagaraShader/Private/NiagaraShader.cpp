@@ -1284,6 +1284,11 @@ void FNiagaraDataInterfaceParamRef::WriteFrozenParameters(FMemoryImageWriter& Wr
 	InParameters.WriteMemoryImageWithDerivedType(Writer, Base->GetShaderStorageType());
 }
 
+bool FNiagaraDataInterfaceGPUParamInfo::IsExternalParameter() const
+{
+	return DataInterfaceHLSLSymbol.StartsWith(TEXT("User_")) || DataInterfaceHLSLSymbol.StartsWith(TEXT("NPC_"));
+}
+
 bool FNiagaraDataInterfaceGPUParamInfo::IsUserParameter() const
 {
 	return DataInterfaceHLSLSymbol.StartsWith(TEXT("User_"));

@@ -233,6 +233,13 @@ struct FNiagaraDataInterfaceGPUParamInfo
 	UPROPERTY()
 	TArray<FNiagaraDataInterfaceGeneratedFunction> GeneratedFunctions;
 
+	/**
+	Check to see if this is an external parameter or not.
+	An external parameter is defined as one that is not contained within the Niagara system, i.e. a user or parameter collection parameter.
+	*/
+	NIAGARASHADER_API bool IsExternalParameter() const;
+
+	UE_DEPRECATED(5.7, "Please use IsExternalParameter as IsUserParameter does not cover NPCs and can result in incorrect behavior")
 	NIAGARASHADER_API bool IsUserParameter() const;
 
 	NIAGARASHADER_API bool Serialize(FArchive& Ar);

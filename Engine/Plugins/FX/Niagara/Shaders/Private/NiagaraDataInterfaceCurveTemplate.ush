@@ -17,7 +17,7 @@ void GetCurveLUTIndices_{ParameterName}(float Time, out uint IndexA, out uint In
 
 float SampleCurveLUT_{ParameterName}(uint index)
 {
-#if {UseStaticBuffer} == 1
+#if {UseUniqueBuffer} == 1
 	return {ParameterName}_CurveLUT[index];
 #else
 	return StaticInputFloat[{ParameterName}_LUTOffset + index];

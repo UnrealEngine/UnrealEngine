@@ -452,7 +452,7 @@ bool UNiagaraDataInterfaceCurveBase::Equals(const UNiagaraDataInterface* Other) 
 void UNiagaraDataInterfaceCurveBase::CacheStaticBuffers(struct FNiagaraSystemStaticBuffers& StaticBuffers, const FNiagaraVariable& ResolvedVariable, bool bUsedByCPU, bool bUsedByGPU)
 {
 	LUTOffset = INDEX_NONE;
-	if (bUsedByGPU && ResolvedVariable.IsInNameSpace(FNiagaraConstants::UserNamespaceString) == false)
+	if (bUsedByGPU && !ResolvedVariable.IsInExternalNamespace())
 	{
 		LUTOffset = StaticBuffers.AddGpuData(ShaderLUT);
 	}
@@ -500,7 +500,7 @@ void UNiagaraDataInterfaceCurveBase::GetParameterDefinitionHLSL(const FNiagaraDa
 	const TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{TEXT("ParameterName"),				ParamInfo.DataInterfaceHLSLSymbol},
-		{TEXT("UseStaticBuffer"),			ParamInfo.IsUserParameter() ? TEXT("1") : TEXT("0")},
+		{TEXT("UseUniqueBuffer"),			ParamInfo.IsExternalParameter() ? TEXT("1") : TEXT("0")},
 		{TEXT("NumElements"),				FString::FromInt(NumElements)},
 		{TEXT("CurveSampleFunctionName"),	GetCurveSampleFunctionName().ToString()},
 	};

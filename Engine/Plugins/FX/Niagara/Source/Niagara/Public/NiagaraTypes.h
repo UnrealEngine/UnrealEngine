@@ -1395,6 +1395,12 @@ struct FNiagaraVariableBase
 		return IsInNameSpace(NamespaceString.ToView());
 	}
 #endif
+	
+	/**
+	Check to see if this is an external variable or not.
+	An external variable is defined as one that is not contained within the Niagara system, i.e. a user or parameter collection parameter.
+	*/
+	bool IsInExternalNamespace() const;
 
 	bool Serialize(FArchive& Ar);
 #if WITH_EDITORONLY_DATA

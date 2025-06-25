@@ -2,6 +2,7 @@
 
 #include "NiagaraTypes.h"
 
+#include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraEmitter.h"
 #include "Misc/StringBuilder.h"
@@ -55,6 +56,21 @@ bool FNiagaraVariableBase::ReplaceRootNamespace(const FStringView& ExpectedNames
 		NewNameString.Append(NameStringView.Mid(ExpectedNamespace.Len()));
 		Name = FName(FStringView(NewNameString));
 		return true;
+	}
+	return false;
+}
+
+bool FNiagaraVariableBase::IsInExternalNamespace() const
+{
+	const FNameBuilder NameString(Name);
+	const FStringView NameStringView(NameString);
+
+	for (const FString& Namespace : { FNiagaraConstants::UserNamespaceString, FNiagaraConstants::ParameterCollectionNamespaceString })
+	{
+		if ((NameStringView.Len() > Namespace.Len() + 1) && (NameStringView[Namespace.Len()] == '.') && NameStringView.StartsWith(Namespace))
+		{
+			return true;
+		}
 	}
 	return false;
 }
