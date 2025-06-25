@@ -7,8 +7,8 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "Framework/Docking/TabManager.h"
 
-// TraceAnalysis
-#include "Trace/StoreService.h"
+// TraceInsightsCore
+#include "InsightsCore/Common/MiscUtils.h"
 
 namespace Insights
 {
@@ -34,6 +34,10 @@ namespace UE::Insights
 class FTraceInsightsModule : public IUnrealInsightsModule
 {
 public:
+	FTraceInsightsModule()
+		: VersionWidgetVM(MakeShared<FVersionWidget>())
+	{
+	}
 	virtual ~FTraceInsightsModule()
 	{
 	}
@@ -116,6 +120,8 @@ private:
 	static FString UnrealInsightsLayoutIni;
 
 	TArray<TSharedRef<IInsightsComponent>> Components;
+
+	TSharedRef<FVersionWidget> VersionWidgetVM;
 };
 
 } // namespace UE::Insights

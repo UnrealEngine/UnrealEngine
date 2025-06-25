@@ -222,7 +222,25 @@ void FTraceInsightsFrontendModule::CreateFrontendWindow(const FCreateFrontendWin
 	// Restore application layout.
 	const EOutputCanBeNullptr OutputCanBeNullptr = EOutputCanBeNullptr::Never;
 	TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(PersistentLayout.ToSharedRef(), RootWindow, bEmbedTitleAreaContent, OutputCanBeNullptr);
-	RootWindow->SetContent(Content.ToSharedRef());
+
+	RootWindow->SetContent(
+		SNew(SOverlay)
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			Content.ToSharedRef()
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Top)
+		.Padding(0.0f, 15.0f, 4.0f, 0.0f)
+		[
+			VersionWidgetVM->CreateWidget()
+		]
+	);
 	//RootWindow->GetOnWindowClosedEvent().AddRaw(this, &FTraceInsightsFrontendModule::OnWindowClosedEvent);
 
 	//////////////////////////////////////////////////

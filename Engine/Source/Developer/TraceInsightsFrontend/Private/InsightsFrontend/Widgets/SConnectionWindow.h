@@ -43,7 +43,6 @@ private:
 private:
 	TSharedPtr<UE::Trace::FStoreConnection> TraceStoreConnection;
 
-	TSharedPtr<SVerticalBox> MainContentPanel;
 	TSharedPtr<SEditableTextBox> TraceRecorderAddressTextBox;
 	TSharedPtr<SEditableTextBox> RunningInstanceAddressTextBox;
 	TSharedPtr<SEditableTextBox> ChannelsTextBox;

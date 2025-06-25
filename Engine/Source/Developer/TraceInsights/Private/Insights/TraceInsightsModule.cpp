@@ -262,7 +262,7 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 {
 	RegisterTabSpawners();
 
-#if !WITH_EDITOR
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
 
 	//////////////////////////////////////////////////
 	// Create the main window.
@@ -318,7 +318,24 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 	const EOutputCanBeNullptr OutputCanBeNullptr = EOutputCanBeNullptr::Never;
 	TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(PersistentLayout.ToSharedRef(), RootWindow, bEmbedTitleAreaContent, OutputCanBeNullptr);
 
-	RootWindow->SetContent(Content.ToSharedRef());
+	RootWindow->SetContent(
+		SNew(SOverlay)
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			Content.ToSharedRef()
+		]
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Top)
+		.Padding(0.0f, 15.0f, 4.0f, 0.0f)
+		[
+			VersionWidgetVM->CreateWidget()
+		]
+	);
 	RootWindow->GetOnWindowClosedEvent().AddRaw(this, &FTraceInsightsModule::OnWindowClosedEvent);
 
 	//////////////////////////////////////////////////

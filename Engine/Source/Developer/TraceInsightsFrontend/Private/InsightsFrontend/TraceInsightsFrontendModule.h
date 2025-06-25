@@ -2,8 +2,13 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #include "Containers/Ticker.h"
 #include "Framework/Docking/TabManager.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Common/MiscUtils.h"
 
 // TraceInsightsFrontend
 #include "InsightsFrontend/InsightsFrontendSettings.h"
@@ -21,6 +26,10 @@ class SConnectionWindow;
 class FTraceInsightsFrontendModule : public ITraceInsightsFrontendModule
 {
 public:
+	FTraceInsightsFrontendModule()
+		: VersionWidgetVM(MakeShared<FVersionWidget>())
+	{
+	}
 	virtual ~FTraceInsightsFrontendModule()
 	{
 	}
@@ -94,6 +103,8 @@ private:
 
 	/** Handle to the registered OnTick. */
 	FTSTicker::FDelegateHandle OnTickHandle;
+
+	TSharedRef<FVersionWidget> VersionWidgetVM;
 };
 
 } // UE::Insights

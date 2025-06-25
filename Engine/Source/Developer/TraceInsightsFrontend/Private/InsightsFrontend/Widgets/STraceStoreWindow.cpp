@@ -46,7 +46,6 @@
 #include "InsightsCore/Common/MiscUtils.h"
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/TableImporter.h"
-#include "InsightsCore/Version.h"
 
 // TraceInsightsFrontend
 #include "InsightsFrontend/Common/InsightsFrontendStyle.h"
@@ -118,18 +117,6 @@ void STraceStoreWindow::Construct(const FArguments& InArgs, TSharedRef<UE::Trace
 	ChildSlot
 	[
 		SNew(SOverlay)
-
-		// Version
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Top)
-		.Padding(0.0f, -16.0f, 4.0f, 0.0f)
-		[
-			SNew(STextBlock)
-			.Clipping(EWidgetClipping::ClipToBoundsWithoutIntersecting)
-			.Text(FText::FromString(TEXT(UNREAL_INSIGHTS_VERSION_STRING_EX)))
-			.ColorAndOpacity(FLinearColor(0.15f, 0.15f, 0.15f, 1.0f))
-		]
 
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
