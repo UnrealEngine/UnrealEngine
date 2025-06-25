@@ -387,25 +387,33 @@ void SDataflowEdNode::UpdateErrorInfo()
 
 FReply SDataflowEdNode::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (InMouseEvent.GetModifierKeys().IsControlDown())
+	TSharedPtr<FDataflowNode> Node;
+	if (GraphNode)
 	{
-		if (GraphNode)
+		if (UDataflowEdNode* DataflowNode = Cast<UDataflowEdNode>(GraphNode))
 		{
-			if (UDataflowEdNode* DataflowNode = Cast<UDataflowEdNode>(GraphNode))
+			if (TSharedPtr<UE::Dataflow::FGraph> Graph = DataflowNode->GetDataflowGraph())
 			{
-				if (TSharedPtr<UE::Dataflow::FGraph> Graph = DataflowNode->GetDataflowGraph())
-				{
-					if (TSharedPtr<FDataflowNode> Node = Graph->FindBaseNode(DataflowNode->GetDataflowNodeGuid()))
-					{
-						if (FSourceCodeNavigation::CanNavigateToStruct(Node->TypedScriptStruct()))
-						{
-							FSourceCodeNavigation::NavigateToStruct(Node->TypedScriptStruct());
-						}
-					}
-				}
+				Node = Graph->FindBaseNode(DataflowNode->GetDataflowNodeGuid());
 			}
 		}
 	}
+
+	if (Node)
+	{
+		if (InMouseEvent.GetModifierKeys().IsControlDown())
+		{
+			if (FSourceCodeNavigation::CanNavigateToStruct(Node->TypedScriptStruct()))
+			{
+				FSourceCodeNavigation::NavigateToStruct(Node->TypedScriptStruct());
+			}
+		}
+		else
+		{
+			Node->OnDoubleClicked();
+		}
+	}
+	
 	return Super::OnMouseButtonDoubleClick(InMyGeometry, InMouseEvent);
 }
 

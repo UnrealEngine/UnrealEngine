@@ -44,7 +44,8 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
-					"DataflowEditor",
+						"DataflowEditor",
+						"UnrealEd",
 					}
 					);
 			}

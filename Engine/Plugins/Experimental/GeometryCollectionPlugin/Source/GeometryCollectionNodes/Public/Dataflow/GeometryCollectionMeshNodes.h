@@ -120,6 +120,10 @@ private:
 		return true;
 	}
 
+#if WITH_EDITOR
+	virtual void OnDoubleClicked() const override;
+#endif
+
 	// Handling for the selected blueprint being changed under the node (e.g., recompiled)
 	FDelegateHandle BlueprintChangeDelegateHandle;
 	void TeardownBlueprintEvent();

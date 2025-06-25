@@ -39,6 +39,11 @@
 #include "DynamicMesh/MeshTransforms.h"
 #include "UDynamicMesh.h"
 
+#if WITH_EDITOR
+#include "Editor.h"		// For GEditor
+#include "Subsystems/AssetEditorSubsystem.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMeshNodes)
 
 DEFINE_LOG_CATEGORY_STATIC(LogGeometryCollectionMeshNodes, Warning, All);
@@ -934,6 +939,20 @@ void FMeshProcessorDataflowNodeBase::ApplyParametersToBlueprintInstance(UE::Data
 	UE_LOG(LogGeometryCollectionMeshNodes, Error, TEXT("FMeshProcessorDataflowNodeBase - trying to execute a mesh processing node ( running a Geometry script ) in a non-editor build - connected input parameters won't be passed to the script"));
 #endif
 }
+
+#if WITH_EDITOR
+void FMeshProcessorDataflowNodeBase::OnDoubleClicked() const
+{
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
+		{
+			AssetEditorSubsystem->OpenEditorForAssets({ Blueprint });
+		}
+	}
+}
+#endif
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////
 

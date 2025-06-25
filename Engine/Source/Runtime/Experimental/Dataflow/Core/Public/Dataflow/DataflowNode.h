@@ -150,6 +150,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void DebugDraw(UE::Dataflow::FContext& Context,
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const {}
+
+	virtual void OnDoubleClicked() const {};
 #endif
 
 	//
