@@ -186,7 +186,11 @@ namespace HarmonixMetasound
 		static const FVertexInterface& GetVertexInterface()
 		{
 
+#if WITH_EDITOR
 #define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_METADATA_ADVANCED_DISPLAY(NAME, INDEX) METASOUND_GET_PARAM_NAME_WITH_INDEX(NAME, INDEX), FDataVertexMetadata { NAME##Tooltip, FText::Format(NAME##DisplayName, INDEX), true }
+#else
+#define METASOUND_GET_PARAM_NAME_WITH_INDEX_AND_METADATA_ADVANCED_DISPLAY(NAME, INDEX) METASOUND_GET_PARAM_NAME_WITH_INDEX(NAME, INDEX), FDataVertexMetadata { FText::GetEmpty(), FText::GetEmpty(), true }
+#endif
 
 			auto InitVertexInterface = []() -> FVertexInterface
 			{

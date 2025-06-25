@@ -64,9 +64,7 @@
 	static const FText NAME##DisplayName = LOCTEXT(#NAME "DisplayName", NAME_TEXT);
 #else 
 #define DEFINE_METASOUND_PARAM(NAME, NAME_TEXT, TOOLTIP_TEXT) \
-	const FLazyName NAME##Name = TEXT(NAME_TEXT); \
-	static const FText NAME##Tooltip = FText::GetEmpty(); \
-	static const FText NAME##DisplayName = FText::GetEmpty();
+	const FLazyName NAME##Name = TEXT(NAME_TEXT);
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -76,19 +74,26 @@
 	static const FText NAME##DisplayName = LOCTEXT(#NAME "DisplayName", NAME_TEXT); 
 #else 
 #define METASOUND_PARAM(NAME, NAME_TEXT, TOOLTIP_TEXT) \
-	static const FLazyName NAME##Name = TEXT(NAME_TEXT); \
-	static const FText NAME##Tooltip = FText::GetEmpty(); \
-	static const FText NAME##DisplayName = FText::GetEmpty();
+	static const FLazyName NAME##Name = TEXT(NAME_TEXT);
 #endif // WITH_EDITOR
 
 #define METASOUND_GET_PARAM_NAME(NAME) NAME##Name
+
+#if WITH_EDITOR
 #define METASOUND_GET_PARAM_TT(NAME) NAME##Tooltip
 #define METASOUND_GET_PARAM_NAME_AND_TT(NAME) NAME##Name, NAME##Tooltip
 #define METASOUND_GET_PARAM_METADATA(NAME) FDataVertexMetadata { NAME##Tooltip, NAME##DisplayName }
+#define METASOUND_GET_PARAM_METADATA_ADVANCED(NAME) FDataVertexMetadata { NAME##Tooltip, NAME##DisplayName, true }
 #define METASOUND_GET_PARAM_DISPLAYNAME(NAME) NAME##DisplayName
+#else
+#define METASOUND_GET_PARAM_TT(NAME) FText::GetEmpty()
+#define METASOUND_GET_PARAM_NAME_AND_TT(NAME) NAME##Name, FText::GetEmpty()
+#define METASOUND_GET_PARAM_METADATA(NAME) FDataVertexMetadata { FText::GetEmpty(), FText::GetEmpty() }
+#define METASOUND_GET_PARAM_METADATA_ADVANCED(NAME) FDataVertexMetadata { FText::GetEmpty(), FText::GetEmpty(), true }
+#define METASOUND_GET_PARAM_DISPLAYNAME(NAME) FText::GetEmpty()
+#endif // WITH_EDITOR
 #define METASOUND_GET_PARAM_NAME_AND_METADATA(NAME) METASOUND_GET_PARAM_NAME(NAME), METASOUND_GET_PARAM_METADATA(NAME)
 
-#define METASOUND_GET_PARAM_METADATA_ADVANCED(NAME) FDataVertexMetadata { NAME##Tooltip, NAME##DisplayName, true }
 #define METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(NAME) METASOUND_GET_PARAM_NAME(NAME), METASOUND_GET_PARAM_METADATA_ADVANCED(NAME)
 
 #define METASOUND_GET_PARAM_NAME_WITH_INDEX(NAME, INDEX) *FString::Format(*static_cast<FName>(NAME##Name).ToString(), {INDEX})

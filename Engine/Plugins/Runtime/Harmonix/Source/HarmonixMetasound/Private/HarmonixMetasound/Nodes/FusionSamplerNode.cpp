@@ -450,8 +450,7 @@ namespace HarmonixMetasound
 			FFusionSamplerOperatorBase::GetInputVertexInterface(),
 			FOutputVertexInterface(
 				TOutputDataVertex<FAudioBuffer>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::AudioMono)),
-				TOutputDataVertex<FFusionSyncLink>(FusionSamplerNodePinNames::RenderSyncName,
-					{ FusionSamplerNodePinNames::RenderSyncTooltip, FusionSamplerNodePinNames::RenderSyncDisplayName, true })
+				TOutputDataVertex<FFusionSyncLink>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(FusionSamplerNodePinNames::RenderSync))
 			)
 		);
 		return Interface;
@@ -491,8 +490,7 @@ namespace HarmonixMetasound
 			FOutputVertexInterface(
 				TOutputDataVertex<FAudioBuffer>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::AudioLeft)),
 				TOutputDataVertex<FAudioBuffer>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::AudioRight)),
-				TOutputDataVertex<FFusionSyncLink>(FusionSamplerNodePinNames::RenderSyncName,
-					{ FusionSamplerNodePinNames::RenderSyncTooltip, FusionSamplerNodePinNames::RenderSyncDisplayName, true })
+				TOutputDataVertex<FFusionSyncLink>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(FusionSamplerNodePinNames::RenderSync))
 			)
 		);
 		return Interface;
