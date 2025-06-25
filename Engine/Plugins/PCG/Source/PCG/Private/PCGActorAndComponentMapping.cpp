@@ -234,7 +234,7 @@ UWorld* FPCGActorAndComponentMapping::GetWorld() const
 	return PCGSubsystem->GetWorld();
 }
 
-TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToRegisteredLocalComponents(UPCGComponent* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponent*)>& InFunc) const
+TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToRegisteredLocalComponents(UPCGComponent* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::DispatchToRegisteredLocalComponents);
 	if (!ensure(OriginalComponent))
@@ -256,10 +256,11 @@ TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToRegisteredLocalCompon
 	return DispatchToLocalComponents(OriginalComponent, *PartitionActorsPtr, InFunc);
 }
 
-TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToLocalComponents(UPCGComponent* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponent*)>& InFunc) const
+TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToLocalComponents(UPCGComponent* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const
 {
 	TArray<FPCGTaskId> TaskIds;
-	for (APCGPartitionActor* PartitionActor : PartitionActors)
+
+	auto DispatchLambda = [this, OriginalComponent, &InFunc, &TaskIds](const TObjectPtr<APCGPartitionActor>& PartitionActor)
 	{
 		if (PartitionActor)
 		{
@@ -268,7 +269,17 @@ TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToLocalComponents(UPCGC
 				// Add check to avoid infinite loop
 				if (ensure(!LocalComponent->IsPartitioned()))
 				{
-					FPCGTaskId LocalTask = InFunc(LocalComponent);
+					FPCGTaskId LocalTask = InvalidPCGTaskId;
+#if WITH_EDITOR
+					if (bChainedDispatchToLocalComponents && TaskIds.Num() > 0)
+					{
+						LocalTask = InFunc(LocalComponent, { TaskIds.Last() });
+					}
+					else
+#endif // WITH_EDITOR
+					{
+						LocalTask = InFunc(LocalComponent, { });
+					}
 
 					if (LocalTask != InvalidPCGTaskId)
 					{
@@ -277,6 +288,23 @@ TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToLocalComponents(UPCGC
 				}
 			}
 		}
+	};
+
+#if WITH_EDITOR
+	if (bChainedDispatchToLocalComponents)
+	{
+		TArray<TObjectPtr<APCGPartitionActor>> SortedPartitionActors = PartitionActors.Array();
+		SortedPartitionActors.Remove(nullptr);
+		SortedPartitionActors.Sort([](const APCGPartitionActor& ActorA, const APCGPartitionActor& ActorB)
+		{
+			return ActorA.GetPathName() < ActorB.GetPathName();
+		});
+		Algo::ForEach(SortedPartitionActors, DispatchLambda);
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		Algo::ForEach(PartitionActors, DispatchLambda);
 	}
 
 	return TaskIds;

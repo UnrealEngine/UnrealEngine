@@ -20,6 +20,11 @@
 
 //#define PCG_DATA_USAGE_LOGGING
 
+static TAutoConsoleVariable<bool> CVarPCGFullDataCrcInCommandlets(
+	TEXT("pcg.FullDataCrcInCommandlets"),
+	false,
+	TEXT("Always compute full data Crcs in Commandlets (to improve reusability)."));
+
 UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -31,8 +36,12 @@ UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 
 FPCGCrc UPCGData::GetOrComputeCrc(bool bFullDataCrc) const
 {
+#if WITH_EDITOR
+	const bool bComputeFullDataCrc = (bFullDataCrc || (CVarPCGFullDataCrcInCommandlets.GetValueOnAnyThread() && IsRunningCommandlet())) && SupportsFullDataCrc();
+#else
 	const bool bComputeFullDataCrc = bFullDataCrc && SupportsFullDataCrc();
-	
+#endif
+
 	// If we already valid Crc and it is a full data crc or we aren't being requested one, return the current Crc
 	if (Crc.IsValid() && (bIsFullDataCrc || !bComputeFullDataCrc))
 	{

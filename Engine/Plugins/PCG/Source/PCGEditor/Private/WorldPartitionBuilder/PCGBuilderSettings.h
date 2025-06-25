@@ -61,4 +61,12 @@ public:
 	/** Call generate on each component and wait until completion and any async processes before generating the next. */
 	UPROPERTY(EditAnywhere, Category = Advanced, meta = (DisplayName = "One Component at a Time"))
 	bool bOneComponentAtATime = false;
+
+	/** Experimental feature that will try and revert PCG Component Actors which haven't changed from their previous generation. */
+	UPROPERTY(EditAnywhere, Category = Experimental)
+	bool bRevertUnchangedActors = false;
+
+	/** Outputs that can change on every generation but do not have an impact on final result should be listed here so they can be ignored when comparing results for revert. */
+	UPROPERTY(EditAnywhere, Category = Experimental, meta= (EditCondition=bRevertUnchangedActors, EditConditionHides))
+	TArray<FString> OutputsToIgnoreForRevert;
 };

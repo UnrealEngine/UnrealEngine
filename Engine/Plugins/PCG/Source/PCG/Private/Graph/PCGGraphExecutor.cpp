@@ -24,6 +24,7 @@
 #include "Algo/ForEach.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Actor.h"
+#include "Misc/Crc.h"
 #include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
 
@@ -2244,7 +2245,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 			}
 
 			const bool bAllowMultipleData = Input.DownstreamPin.IsSet() ? Input.DownstreamPin.GetValue().bAllowMultipleData : true;
-			const uint32 InputPinLabelCrc = Input.DownstreamPin.IsSet() ? GetTypeHash(Input.DownstreamPin.GetValue().Label) : DefaultHashForNoOutputPin;
+			const uint32 InputPinLabelCrc = Input.DownstreamPin.IsSet() ? FCrc::StrCrc32(*Input.DownstreamPin.GetValue().Label.ToString()) : DefaultHashForNoOutputPin;
 
 			// Enforce single data - if already have input for this pin, don't add more. Early check before other side effects below.
 			if (Input.DownstreamPin.IsSet() && !bAllowMultipleData && Task.TaskInput.GetInputCountByPin(Input.DownstreamPin.GetValue().Label) > 0)

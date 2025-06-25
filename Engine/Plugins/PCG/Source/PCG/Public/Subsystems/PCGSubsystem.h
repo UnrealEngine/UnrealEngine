@@ -360,6 +360,8 @@ private:
 
 	UE_API void CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);
 	UE_API void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
+
+	UE_API void SetChainedDispatchToLocalComponents(bool bInChainedDispatch);
 #endif // WITH_EDITOR
 	
 private:

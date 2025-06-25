@@ -144,10 +144,10 @@ private:
 	void UnregisterNonPartitionedPCGComponent(UPCGComponent* InComponent);
 
 	/* Call the InFunc function to all local component registered to the original component. Return the list of all the tasks scheduled. Thread safe*/
-	TArray<FPCGTaskId> DispatchToRegisteredLocalComponents(UPCGComponent* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponent*)>& InFunc) const;
+	TArray<FPCGTaskId> DispatchToRegisteredLocalComponents(UPCGComponent* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const;
 
 	/* Call the InFunc function to all local component from the set of partition actors. Return the list of all the tasks scheduled. */
-	TArray<FPCGTaskId> DispatchToLocalComponents(UPCGComponent* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponent*)>& InFunc) const;
+	TArray<FPCGTaskId> DispatchToLocalComponents(UPCGComponent* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const;
 
 	/** Call the InFunc function to all partitioned components which bounds intersect 'InBounds'. */
 	void ForAllIntersectingPartitionedComponents(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(UPCGComponent*)> InFunc) const;
@@ -229,6 +229,9 @@ private:
 
 	/** Build initial records for existing partition actors */
 	void BuildPartitionActorRecords();
+
+	/** Used by the PCG Builder to force dispatched local components to be dependency chained together so that they do not run at the same time for determinism */
+	void SetChainedDispatchToLocalComponents(bool bInChainedDispatch) { bChainedDispatchToLocalComponents = bInChainedDispatch; }
 #endif // WITH_EDITOR
 
 private:
@@ -291,5 +294,8 @@ private:
 	TMap<FPCGGridCellDescriptor, FGuid> PartitionActorRecords;
 	// Previously generated PCG Partition Actors to ignore (will prevent them from getting registered and mark them for deletion)
 	TSet<FGuid> InvalidPartitionActors;
+
+	// If dispatch needs to run the local comopnents one after the other through dependency chain for determinism
+	bool bChainedDispatchToLocalComponents = false;
 #endif // WITH_EDITOR
 };

@@ -6,6 +6,7 @@
 #include "PCGComponent.h"
 #include "PCGEditorSettings.h"
 #include "PCGGraph.h"
+#include "PCGManagedResource.h"
 #include "PCGSubsystem.h"
 #include "SPCGBuilderDialog.h"
 
@@ -26,6 +27,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "Misc/OutputDevice.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/ArchiveCrc32.h"
 #include "UObject/Linker.h"
 #include "UObject/UObjectIterator.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
@@ -35,7 +37,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogPCGWorldPartitionBuilder, All, All);
+DEFINE_LOG_CATEGORY_STATIC(LogPCGWorldPartitionBuilder, Verbose, All);
 
 #define LOCTEXT_NAMESPACE "PCGWorldPartitionBuilder"
 
@@ -95,6 +97,17 @@ struct FPCGWorldPartitionBuilder
 	/** Allows to temporarly disable the clearing of results */
 	static void SetDisableClearResults(UPCGSubsystem* InSubsystem, bool bInDisableClearResults);
 
+	static void GetRevertableActorsFromComponents(TArray<TWeakObjectPtr<UPCGComponent>> InComponentsToGenerate, const FPCGWorldPartitionBuilderArgs& InArgs, TMap<TSoftObjectPtr<AActor>, FPCGCrc>& OutRevertableActors);
+	static void GetRevertablePartitionActors(UWorld* InWorld, const FPCGWorldPartitionBuilderArgs& InArgs, TMap<TSoftObjectPtr<AActor>, FPCGCrc>& OutRevertableActors);
+	static void GetRevertableActorsFromDirtyPackages(TArray<UPackage*> InDirtyPackages, const FPCGWorldPartitionBuilderArgs& InArgs, TMap<TSoftObjectPtr<AActor>, FPCGCrc>& OutRevertableActors);
+	static void RevertUnchangedActors(TArray<UPackage*>& InOutDirtyPackages, const FPCGWorldPartitionBuilderArgs& InArgs, const TMap<TSoftObjectPtr<AActor>, FPCGCrc>& InRevertableActors, TSet<TSoftObjectPtr<AActor>>& InOutRevertedActors);
+	static bool IsActorRevertable(AActor* InActor, const FPCGWorldPartitionBuilderArgs& InArgs, FPCGCrc& OutCrc);
+	static void LogRevertedActors(const TSet<TSoftObjectPtr<AActor>>& InRevertedActors);
+
+	static void GetModifiedAndNewActorsFromDirtyPackages(const TArray<UPackage*>& InDirtyPackages, TArray<AActor*>& OutModifiedActors, TArray<AActor*>& OutNewActors);
+	static void LogModifiedAndNewActorsFromDirtyPackages(const TArray<UPackage*>& InDirtyPackages);
+
+	static void SetChainedDispatchToLocalComponents(UWorld* InWorld, bool bInChainedDispatch);
 private:
 	static void CollectSubGridComponentsToGenerateInternal(UPCGSubsystem* InPCGSubsystem, int32 InGridSizeIndex, const PCGHiGenGrid::FSizeArray& InGridSizes, UPCGComponent* InOriginalComponent, APCGPartitionActor* InPartitionActor, TArray<UPCGComponent*>& OutAdditionalComponentsToGenerate, TMap<UPCGComponent*, UPCGComponent*>& OutDependencies);
 
@@ -269,7 +282,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 			BuilderArgs.bGenerateEditingModeNormalComponents = BuilderSettings->EditingModes.Contains(EPCGEditorDirtyMode::Normal);
 			BuilderArgs.bGenerateEditingModePreviewComponents = BuilderSettings->EditingModes.Contains(EPCGEditorDirtyMode::Preview);
 			BuilderArgs.bIgnoreGenerationErrors = BuilderSettings->bIgnoreGenerationErrors;
-			BuilderArgs.bOneComponentAtATime = BuilderSettings->bOneComponentAtATime;
+			BuilderArgs.bOneComponentAtATime = BuilderSettings->bOneComponentAtATime || BuilderSettings->bRevertUnchangedActors;
 			BuilderArgs.IncludeActorIDs = BuilderSettings->FilterByActorNames;
 			BuilderArgs.IncludeGraphs = BuilderSettings->Graphs;
 			BuilderArgs.bIterativeCellLoading = BuilderSettings->bIterativeCellLoading;
@@ -278,6 +291,8 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 			BuilderArgs.bLoadActivatedRuntimeDataLayers = BuilderSettings->bLoadActivatedRuntimeDataLayers;
 			BuilderArgs.IncludedDataLayers = BuilderSettings->IncludedDataLayers;
 			BuilderArgs.ExcludedDataLayers = BuilderSettings->ExcludedDataLayers;
+			BuilderArgs.bRevertUnchangedActors = BuilderSettings->bRevertUnchangedActors;
+			BuilderArgs.OutputsToIgnoreForRevert = BuilderSettings->OutputsToIgnoreForRevert;
 
 			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Loaded PCGBuilderSettings '%s'"), *SettingsPath.ToString());
 			bUsingBuilderSettings = true;
@@ -422,6 +437,15 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		DataLayersToString.IsEmpty() ? TEXT("None") : *FString::Join(DataLayersToString, TEXT(",")),
 		FromDefault);
 
+	// Log Revert parameters
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bRevertUnchangedActors '%d' (%s)"),
+		BuilderArgs.bRevertUnchangedActors ? 1 : 0,
+		FromDefault);
+
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("OutputsToIgnoreForRevert '%s' (%s)"),
+		BuilderArgs.OutputsToIgnoreForRevert.IsEmpty() ? TEXT("None") : *FString::Join(BuilderArgs.OutputsToIgnoreForRevert, TEXT(",")),
+		FromDefault);
+
 	OutArgs = BuilderArgs;
 	return true;
 }
@@ -536,6 +560,11 @@ bool UPCGWorldPartitionBuilder::PreRun(UWorld* World, FPackageSourceControlHelpe
 		return false;
 	}
 
+	FPCGWorldPartitionBuilder::SetChainedDispatchToLocalComponents(World, Args.bRevertUnchangedActors);
+
+	RevertableActors.Empty();
+	RevertedActors.Empty();
+
 	// Reset Allow list
 	AllowedAssetPackages.Empty();
 
@@ -603,7 +632,12 @@ bool UPCGWorldPartitionBuilder::RunEntireWorld(UWorld* World, FPackageSourceCont
 
 	// 2. Clear the dirty flag on any packages that dirtied themselves while loading. We're not interested in saving these.
 	FPCGWorldPartitionBuilder::ResetPackageDirtyFlags();
-		
+
+	// Before we run any generation, gather the revertable actors from the components we want to generate and the loaded pcg partition actors.
+	// This will give us the pre generation Actorr to CRC mapping to compare against when generation completes.
+	FPCGWorldPartitionBuilder::GetRevertableActorsFromComponents(ComponentsToGenerate, Args, RevertableActors);
+	FPCGWorldPartitionBuilder::GetRevertablePartitionActors(World, Args, RevertableActors);
+
 	// Create missing Partition Actors
 	FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(World, /*bDisable=*/false);
 	FPCGWorldPartitionBuilder::CreatePartitionedActors(World, Args, PartitionedComponents);
@@ -633,6 +667,9 @@ bool UPCGWorldPartitionBuilder::RunEntireWorld(UWorld* World, FPackageSourceCont
 		
 		DirtyPackages = FPCGWorldPartitionBuilder::GetDirtyPackages(AllowedAssetPackages);
 	}
+	
+	// 5. Revert unchanged actors
+	FPCGWorldPartitionBuilder::RevertUnchangedActors(DirtyPackages, Args, RevertableActors, RevertedActors);
 
 	if (!bGeneratedAnyComponent)
 	{
@@ -690,6 +727,15 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 			else
 			{
 				PackagesToSave.Add(DirtyPackage);
+
+				if (DirtyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+				{
+					++NumNewPackages;
+				}
+				else
+				{
+					++NumModifiedPackages;
+				}
 			}
 
 			// Remove from here if package was still part of the loaded DirtyPackages
@@ -697,8 +743,11 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 		}
 	}
 
-	// Log final changes after combining packages (there may have been duplicates in the two deleted package lists).
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PostRun: Final package changes: %d modified, %d deleted."), DirtyPackages.Num(), DeletedActorPackages.Num() + PackagesToDelete.Num());
+	// Log New/Modified Actors
+	FPCGWorldPartitionBuilder::LogModifiedAndNewActorsFromDirtyPackages(DirtyPackages);
+
+	// Set final counts
+	NumDeletedPackages = DeletedActorPackages.Num() + PackagesToDelete.Num();
 
 	if (!SavePackages(PackagesToSave, PackageHelper))
 	{
@@ -745,6 +794,9 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 
 	// Reset Dirty flags so we can save only packages that will get modified after this line
 	FPCGWorldPartitionBuilder::ResetPackageDirtyFlags();
+
+	// Gather already loaded revertable Partition actors (before any modification occurs)
+	FPCGWorldPartitionBuilder::GetRevertablePartitionActors(InWorld, Args, RevertableActors);
 
 	// Create missing PAs and Update mappings
 	FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(InWorld, /*bDisable=*/false);
@@ -822,9 +874,12 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 		return true;
 	};
 
-	// Collect Components to Generate a first time, this will allow us to call FPCGWorldPartitionBuilder::UpdatePartitionedActors on ParttionActors with all their overlapp
+	// Collect Components to Generate a first time, this will allow us to call FPCGWorldPartitionBuilder::UpdatePartitionedActors on ParttionActors with all their overlaps
 	FPCGWorldPartitionBuilder::CollectComponentsToGenerate(InWorld, Args, GenerateComponentFilter, ComponentsToGenerate);
-		
+
+	// Gather revertable actors from the components to generate (this should be non-partitioned components as we already called GetRevertablePartitionActors at the beginning of this function)
+	FPCGWorldPartitionBuilder::GetRevertableActorsFromComponents(ComponentsToGenerate, Args, RevertableActors);
+
 	// Make sure Partitioned (Unbounded) components are Generated first
 	ComponentsToGenerate.Sort([](const TWeakObjectPtr<UPCGComponent>& WeakComponentA, const TWeakObjectPtr<UPCGComponent>& WeakComponentB)
 	{
@@ -845,6 +900,9 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 	// Do a Bounds expansion to make sure we are generating PCG Components on areas covering their owning actor bounds (which might be a bigger area then the currently loaded cell)
 	TUniquePtr<IWorldPartitionActorLoaderInterface::ILoaderAdapter> LoaderAdapter = FPCGWorldPartitionBuilder::ExpandLoadedBoundsIfNeeded(InWorld, InCellInfo.Bounds, ExpandedBounds, TEXT("Expanded Bounds"));
 	
+	// Gather newly loaded Partition actors before they get updated
+	FPCGWorldPartitionBuilder::GetRevertablePartitionActors(InWorld, Args, RevertableActors);
+
 	if (LoaderAdapter)
 	{
 		// Update Mappings for new loaded PAs from Expanded Bounds
@@ -901,8 +959,10 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 
 bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelper& PackageHelper, const bool bInRunSuccess)
 {
+	FPCGWorldPartitionBuilder::LogRevertedActors(RevertedActors);
+
 	// Log final changes after combining packages (there may have been duplicates in the two deleted package lists).
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PostRun: Final package changes: %d new, %d modified, %d deleted."), NewPackageNames.Num(), ModifiedPackageNames.Num(), DeletedPackageNames.Num());
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PostRun: Final package changes: %d new, %d modified, %d deleted, %d unchanged."), NumNewPackages, NumModifiedPackages , NumDeletedPackages, RevertedActors.Num());
 
 	FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(World, /*bDisable=*/false);
 
@@ -991,6 +1051,9 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 	uint32 CellModifiedPackageCount = 0;
 	uint32 CellDeletedPackageCount = 0;
 
+	// Revert unchanged actors
+	FPCGWorldPartitionBuilder::RevertUnchangedActors(DirtyPackages, Args, RevertableActors, RevertedActors);
+
 	for (int i = DirtyPackages.Num() - 1; i >= 0; --i)
 	{
 		if (UPackage* DirtyPackage = DirtyPackages[i])
@@ -1023,6 +1086,14 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 		}
 	}
 
+	// Update stats
+	NumNewPackages += CellNewPackageCount;
+	NumModifiedPackages += CellModifiedPackageCount;
+	NumDeletedPackages += CellDeletedPackageCount;
+
+	// Log New/Modified Actors
+	FPCGWorldPartitionBuilder::LogModifiedAndNewActorsFromDirtyPackages(DirtyPackages);
+
 	// Delete loaded packages
 	if (PackagesToDelete.Num() > 0 && !PackageHelper.Delete(PackagesToDelete))
 	{
@@ -1041,7 +1112,7 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 		return false;
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Cell package changes: %d new, %d modified, %d deleted."), CellNewPackageCount, CellModifiedPackageCount, CellDeletedPackageCount);
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Cell package changes: %d modified, %d new, %d deleted."), CellNewPackageCount, CellModifiedPackageCount, CellDeletedPackageCount);
 	return true;
 }
 
@@ -1090,15 +1161,24 @@ bool FPCGWorldPartitionBuilder::GenerateComponents(
 		// Important: the list of component created sorted by dependency so that we can rely on the order of scheduling here
 		const FPCGDisableClearResults DisableClearResults(InWorld);
 
-		for (TWeakObjectPtr<UPCGComponent> ComponentWeakPtr : Components)
-		{
-			UPCGComponent* Component = ComponentWeakPtr.Get();
-			if (!Component)
+		TArray<UPCGComponent*> ValidComponents;
+		Algo::TransformIf(Components, ValidComponents,
+			[](const TWeakObjectPtr<UPCGComponent>& InWeakComponent)
 			{
-				UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Lost a PCG component weak pointer, component will not be generated."));
-				continue;
-			}
+				return InWeakComponent.IsValid();
+			},
+			[](const TWeakObjectPtr<UPCGComponent>& InWeakComponent)
+			{
+				return InWeakComponent.Get();
+			});
 
+		ValidComponents.Sort([](const UPCGComponent& ComponentA, const UPCGComponent& ComponentB)
+		{
+			return ComponentA.GetPathName() < ComponentB.GetPathName();
+		});
+
+		for (UPCGComponent* Component : ValidComponents)
+		{
 			FPCGTaskId TaskIdDependency = InvalidPCGTaskId;
 			if (const UPCGComponent* const* TaskDependency = InTaskDependencies.Find(Component))
 			{
@@ -1350,6 +1430,220 @@ void FPCGWorldPartitionBuilder::SetDisableClearResults(UPCGSubsystem* InSubsyste
 	{
 		InSubsystem->SetDisableClearResults(bInDisableClearResults);
 	}
+}
+
+bool FPCGWorldPartitionBuilder::IsActorRevertable(AActor* InActor, const FPCGWorldPartitionBuilderArgs& InArgs, FPCGCrc& OutCrc)
+{
+	if (!InArgs.bRevertUnchangedActors)
+	{
+		return false;
+	}
+
+	if (!InActor->IsPackageExternal())
+	{
+		return false;
+	}
+
+	UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : begin"), *InActor->GetActorLabel());
+
+	const bool bLocalComponents = InActor->IsA<APCGPartitionActor>();
+	bool bCanRevertActor = true;
+	TArray<const UPCGComponent*> PCGComponents;
+	InActor->ForEachComponent(/*bIncludeFromChildActors=*/false, [bLocalComponents, &bCanRevertActor, &PCGComponents](const UActorComponent* InComponent)
+	{
+		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InComponent);
+		if (PCGComponent && (PCGComponent->IsLocalComponent() == bLocalComponents))
+		{
+			PCGComponents.Add(PCGComponent);
+		}
+		else if (!InComponent->IsDefaultSubobject())
+		{
+			bCanRevertActor = false;
+			UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : Can't revert actor because of non default component '%s'"), *InComponent->GetOwner()->GetActorLabel(), *InComponent->GetName());
+		}
+	});
+
+	if (!bCanRevertActor)
+	{
+		UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : end"), *InActor->GetActorLabel());
+		return false;
+	}
+
+	// Start from a random prime.
+	FPCGCrc Crc(1000003);
+
+	for (const UPCGComponent* PCGComponent : PCGComponents)
+	{
+		FArchiveCrc32 Ar;
+		bool bComponentGenerated = PCGComponent->bGenerated;
+		Ar << bComponentGenerated;
+		if (bComponentGenerated)
+		{
+			FBox ComponentLastGeneratedBounds = PCGComponent->LastGeneratedBounds;
+			Ar << ComponentLastGeneratedBounds;
+		}
+
+		Crc.Combine(Ar.GetCrc());
+
+		PCGComponent->ForEachConstManagedResource([&Crc, &bCanRevertActor, InActor](const UPCGManagedResource* ManagedResource)
+		{
+			FPCGCrc ResourceCrc = ManagedResource->GetCrc();
+			if (!ResourceCrc.IsValid())
+			{
+				bCanRevertActor = false;
+				UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' Can't revert actor because of invalid crc for resource : '%s'"), *InActor->GetActorLabel(), *ManagedResource->GetName());
+			}
+			else
+			{
+				Crc.Combine(ManagedResource->GetCrc());
+				UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : resource '%s' : crc '%d'"), *InActor->GetActorLabel(), *ManagedResource->GetName(), ResourceCrc.GetValue());
+			}
+		});
+
+		for (const FPCGTaggedData& Output : PCGComponent->GetGeneratedGraphOutput().TaggedData)
+		{
+			if (InArgs.OutputsToIgnoreForRevert.Contains(Output.Pin.ToString()))
+			{
+				UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : output pin ignored: '%s'"), *InActor->GetActorLabel(), *Output.Pin.ToString());
+				continue;
+			}
+
+			FPCGCrc OutputCrc = Output.ComputeCrc(/*bFullDataCrc=*/true);
+			UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : output pin: '%s' : crc '%d'"), *InActor->GetActorLabel() , *Output.Pin.ToString(), OutputCrc.GetValue());
+			Crc.Combine(OutputCrc);
+		}
+	}
+		
+	if (!bCanRevertActor)
+	{
+		UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : end"), *InActor->GetActorLabel());
+		return false;
+	}
+
+	OutCrc = Crc;
+	UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : crc : '%d' : end"), *InActor->GetActorLabel(), OutCrc.GetValue());
+	return true;
+}
+
+void FPCGWorldPartitionBuilder::GetRevertableActorsFromComponents(TArray<TWeakObjectPtr<UPCGComponent>> InComponentsToGenerate, const FPCGWorldPartitionBuilderArgs& InArgs, TMap<TSoftObjectPtr<AActor>, FPCGCrc>& OutRevertableActors)
+{
+	for (TWeakObjectPtr<UPCGComponent> Component : InComponentsToGenerate)
+	{
+		AActor* Owner = Component.IsValid() ? Component->GetOwner() : nullptr;
+		if (Owner)
+		{
+			FPCGCrc Crc;
+			if (!OutRevertableActors.Contains(Owner) && FPCGWorldPartitionBuilder::IsActorRevertable(Owner, InArgs, Crc))
+			{
+				OutRevertableActors.Add(Owner, Crc);
+			}
+		}
+	}
+}
+
+void FPCGWorldPartitionBuilder::GetRevertablePartitionActors(UWorld* InWorld, const FPCGWorldPartitionBuilderArgs& InArgs, TMap<TSoftObjectPtr<AActor>, FPCGCrc>& OutRevertableActors)
+{
+	for (TActorIterator<APCGPartitionActor> It(InWorld); It; ++It)
+	{
+		FPCGCrc Crc;
+		if (!OutRevertableActors.Contains(*It) && FPCGWorldPartitionBuilder::IsActorRevertable(*It, InArgs, Crc))
+		{
+			OutRevertableActors.Add(*It, Crc);
+		}
+	}
+}
+
+void FPCGWorldPartitionBuilder::GetRevertableActorsFromDirtyPackages(TArray<UPackage*> InDirtyPackages, const FPCGWorldPartitionBuilderArgs& InArgs, TMap<TSoftObjectPtr<AActor>, FPCGCrc>& OutRevertableActors)
+{
+	for (UPackage* DirtyPackage : InDirtyPackages)
+	{
+		if (AActor* Actor = AActor::FindActorInPackage(DirtyPackage))
+		{
+			FPCGCrc Crc;
+			if (!OutRevertableActors.Contains(Actor) && FPCGWorldPartitionBuilder::IsActorRevertable(Actor, InArgs, Crc))
+			{
+				OutRevertableActors.Add(Actor, Crc);
+			}
+		}
+	}
+}
+
+void FPCGWorldPartitionBuilder::RevertUnchangedActors(TArray<UPackage*>& InOutDirtyPackages, const FPCGWorldPartitionBuilderArgs& InArgs, const TMap<TSoftObjectPtr<AActor>, FPCGCrc>& InRevertableActors, TSet<TSoftObjectPtr<AActor>>& InOutRevertedActors)
+{
+	TMap<TSoftObjectPtr<AActor>, FPCGCrc> DirtyRevertableActors;
+	FPCGWorldPartitionBuilder::GetRevertableActorsFromDirtyPackages(InOutDirtyPackages, InArgs, DirtyRevertableActors);
+
+	for (const auto& KVP : DirtyRevertableActors)
+	{
+		// Actor found in revertable actors and crc matches
+		if (const FPCGCrc* PreCrc = InRevertableActors.Find(KVP.Key); PreCrc && *PreCrc == KVP.Value)
+		{
+			if (InOutDirtyPackages.Remove(KVP.Key->GetPackage()))
+			{
+				InOutRevertedActors.Add(KVP.Key);
+			}
+		} 
+		else
+		{
+			// actor not found and or crc doesn't match. This can happen if actor is processed more than once in a per cell situation, one cell might not change the actor but the next one does.
+			InOutRevertedActors.Remove(KVP.Key);
+		}
+	}
+}
+
+void FPCGWorldPartitionBuilder::GetModifiedAndNewActorsFromDirtyPackages(const TArray<UPackage*>& InDirtyPackages, TArray<AActor*>& OutModifiedActors, TArray<AActor*>& OutNewActors)
+{
+	for (UPackage* DirtyPackage : InDirtyPackages)
+	{
+		if (AActor* Actor = AActor::FindActorInPackage(DirtyPackage))
+		{
+			if (DirtyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+			{
+				OutNewActors.Add(Actor);
+			}
+			else
+			{
+				OutModifiedActors.Add(Actor);
+			}
+		}
+	}
+}
+
+void FPCGWorldPartitionBuilder::LogRevertedActors(const TSet<TSoftObjectPtr<AActor>>& InRevertedActors)
+{
+	// Log actor changes
+	for (TSoftObjectPtr<AActor> RevertedActorPtr : InRevertedActors)
+	{
+		if (AActor* RevertedActor = RevertedActorPtr.Get())
+		{
+			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Unchanged actor '%s' (name '%s' - package '%s')"), *RevertedActor->GetActorLabel(), *RevertedActor->GetName(), *RevertedActor->GetPackage()->GetName());
+		}
+	}
+}
+
+void FPCGWorldPartitionBuilder::LogModifiedAndNewActorsFromDirtyPackages(const TArray<UPackage*>& InDirtyPackages)
+{
+	TArray<AActor*> ModifiedActors;
+	TArray<AActor*> NewActors;
+	FPCGWorldPartitionBuilder::GetModifiedAndNewActorsFromDirtyPackages(InDirtyPackages, ModifiedActors, NewActors);
+
+	// Log actor changes
+	for (AActor* ModifiedActor : ModifiedActors)
+	{
+		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Modified actor '%s' (name '%s' - package '%s')"), *ModifiedActor->GetActorLabel(), *ModifiedActor->GetName(), *ModifiedActor->GetPackage()->GetName());
+	}
+
+	for (AActor* NewActor : NewActors)
+	{
+		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Added actor '%s' (name '%s' - package '%s')"), *NewActor->GetActorLabel(), *NewActor->GetName(), *NewActor->GetPackage()->GetName());
+	}
+}
+
+void FPCGWorldPartitionBuilder::SetChainedDispatchToLocalComponents(UWorld* InWorld, bool bInChainedDispatch)
+{
+	UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(InWorld);
+	check(PCGSubsystem);
+	PCGSubsystem->SetChainedDispatchToLocalComponents(bInChainedDispatch);
 }
 
 TArray<UPackage*> FPCGWorldPartitionBuilder::GetDirtyPackages(const TSet<FString>& AllowedAssetPackages)
