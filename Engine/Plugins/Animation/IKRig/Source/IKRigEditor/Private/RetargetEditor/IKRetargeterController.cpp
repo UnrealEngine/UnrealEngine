@@ -366,6 +366,22 @@ void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 	Op->OnAddedToStack(GetAsset(), ParentOp);
 }
 
+void UIKRetargeterController::AssignIKRigToAllOps(const ERetargetSourceOrTarget InSourceOrTarget, const UIKRigDefinition* InIKRig) const
+{
+	FScopedTransaction Transaction(LOCTEXT("RunOpInitialSetup_Label", "Run Op Initial Setup"));
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
+	Asset->Modify();
+
+	// assign ik rig in reverse order so parent ops consume it before children
+	for (int32 OpIndex = Asset->RetargetOps.Num() - 1; OpIndex >= 0; --OpIndex)
+	{
+		FInstancedStruct& OpStruct = Asset->RetargetOps[OpIndex];
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(GetParentOpByName(Op.GetName()));
+		Op.OnAssignIKRig(InSourceOrTarget, InIKRig, ParentOp);
+	}
+}
+
 FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpByIndex(const int32 InOpIndex) const
 {
 	check(Asset)

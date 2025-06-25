@@ -146,15 +146,6 @@ void FIKRetargetEditor::BindCommands()
 			return EditorController->IsObjectInDetailsView(Asset);	
 		}));
 
-	// add default ops to the stack
-	ToolkitCommands->MapAction(
-		Commands.AddDefaultOps,
-		FExecuteAction::CreateLambda([this]()
-		{
-			EditorController->AssetController->AddDefaultOps();
-		}),
-		FCanExecuteAction(), FIsActionChecked());
-
 	//
 	// Edit pose commands
 	//
@@ -300,13 +291,6 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
-
-		ToolbarBuilder.AddToolBarButton(
-		FIKRetargetCommands::Get().AddDefaultOps,
-		NAME_None,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.PostSettings"));
 	}
 	ToolbarBuilder.EndSection();
 }

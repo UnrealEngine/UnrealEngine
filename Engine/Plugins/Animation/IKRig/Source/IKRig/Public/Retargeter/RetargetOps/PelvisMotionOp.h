@@ -141,6 +141,8 @@ struct FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 
 	IKRIG_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
+	IKRIG_API virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) override;
+
 	IKRIG_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
 	IKRIG_API virtual const UScriptStruct* GetSettingsType() const override;

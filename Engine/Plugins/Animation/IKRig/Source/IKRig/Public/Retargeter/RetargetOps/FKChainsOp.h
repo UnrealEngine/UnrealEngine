@@ -259,6 +259,8 @@ struct FIKRetargetFKChainsOp : public FIKRetargetOpBase
 		FIKRigLogger& Log) override;
 
 	IKRIG_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+
+	IKRIG_API virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) override;
 	
 	IKRIG_API virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
 

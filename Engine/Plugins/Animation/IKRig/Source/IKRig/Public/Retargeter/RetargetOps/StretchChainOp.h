@@ -101,6 +101,8 @@ struct FIKRetargetStretchChainOp : public FIKRetargetOpBase
 
 	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
+	UE_API virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) override;
+
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;

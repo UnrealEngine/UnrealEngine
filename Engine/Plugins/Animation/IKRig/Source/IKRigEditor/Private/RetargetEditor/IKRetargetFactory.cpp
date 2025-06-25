@@ -5,6 +5,7 @@
 #include "AssetTypeCategories.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
+#include "RetargetEditor/IKRetargeterController.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetFactory)
 
@@ -26,7 +27,10 @@ UObject* UIKRetargetFactory::FactoryCreateNew(
 	UObject* Context,
 	FFeedbackContext* Warn)
 {
-	return NewObject<UIKRetargeter>(InParent, Class, Name, Flags);
+	UIKRetargeter* NewRetargeter = NewObject<UIKRetargeter>(InParent, Class, Name, Flags);
+	UIKRetargeterController* Controller = UIKRetargeterController::GetController(NewRetargeter);
+	Controller->AddDefaultOps();
+	return NewRetargeter;
 }
 
 bool UIKRetargetFactory::ShouldShowInNewMenu() const

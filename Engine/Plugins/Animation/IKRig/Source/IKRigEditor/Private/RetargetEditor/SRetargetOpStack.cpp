@@ -827,12 +827,13 @@ void SRetargetOpStack::Construct(
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.VAlign(VAlign_Top)
+				.HAlign(HAlign_Left)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.HAlign(HAlign_Left)
-					.FillWidth(1.f)
+			
 					.Padding(6.0f, 4.0f)
 					[
 						SNew(SPositiveActionButton)
@@ -842,6 +843,23 @@ void SRetargetOpStack::Construct(
 						.OnGetMenuContent_Lambda([this]()
 						{
 							return ListView->CreateAddNewOpMenu();	
+						})
+					]
+
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Left)
+				
+					.Padding(6.0f, 4.0f)
+					[
+						SNew(SPositiveActionButton)
+						.Icon(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.PostSettingsSmall"))
+						.Text(LOCTEXT("AddDefaultOpsLabel", "Add Default Ops"))
+						.ToolTipText(LOCTEXT("AddDefaultToolTip", "Add Pelvis Motion, IK/FK Chains and Root Motion Ops. Runs auto-setup on each op."))
+						.OnClicked_Lambda([this]()
+						{
+							EditorController.Pin()->AssetController->AddDefaultOps();
+							return FReply::Handled();
 						})
 					]
 				]

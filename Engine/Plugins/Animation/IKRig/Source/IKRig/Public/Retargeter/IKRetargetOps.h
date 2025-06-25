@@ -16,6 +16,7 @@ struct FInstancedStruct;
 class USkeleton;
 struct FPoseContext;
 struct FRetargetChainMapping;
+enum class ERetargetSourceOrTarget : uint8;
 
 #if WITH_EDITOR
 class FPrimitiveDrawInterface;
@@ -118,6 +119,12 @@ public:
 	
 	/** (optional) override to automate initial setup after being added to the stack */
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) {};
+
+	/** (optional) override to react after user assigns a new IK Rig to all ops
+	 * @param SourceOrTarget: whether the source or target IK Rig was changed
+	 * @param InIKRig: the IK rig asset to assign to this op
+	 * @param InParentOp: the parent for this op (may be null if unparented) */
+	virtual void OnAssignIKRig(const ERetargetSourceOrTarget SourceOrTarget, const UIKRigDefinition* InIKRig, const FIKRetargetOpBase* InParentOp) {};
 	
 	/** get if this op is enabled */
 	bool IsEnabled() const { return bIsEnabled; };

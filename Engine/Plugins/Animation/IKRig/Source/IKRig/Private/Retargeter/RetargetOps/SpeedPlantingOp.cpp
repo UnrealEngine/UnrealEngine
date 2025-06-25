@@ -152,6 +152,14 @@ void FIKRetargetSpeedPlantingOp::OnAddedToStack(const UIKRetargeter* InRetargetA
 	RegenerateChainSettings(InParentOp);
 }
 
+void FIKRetargetSpeedPlantingOp::OnAssignIKRig(
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* InIKRig,
+	const FIKRetargetOpBase* InParentOp)
+{
+	RegenerateChainSettings(InParentOp);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetSpeedPlantingOp::GetSettings()
 {
 	return &Settings;

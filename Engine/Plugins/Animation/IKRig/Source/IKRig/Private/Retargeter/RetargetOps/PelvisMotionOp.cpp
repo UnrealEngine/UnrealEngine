@@ -123,6 +123,15 @@ void FIKRetargetPelvisMotionOp::OnAddedToStack(const UIKRetargeter* InRetargetAs
 	}
 }
 
+void FIKRetargetPelvisMotionOp::OnAssignIKRig(
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* InIKRig,
+	const FIKRetargetOpBase* InParentOp)
+{
+	FName& PelvisNameSetting = SourceOrTarget == ERetargetSourceOrTarget::Source ? Settings.SourcePelvisBone.BoneName : Settings.TargetPelvisBone.BoneName;
+	PelvisNameSetting = InIKRig->GetPelvis();
+}
+
 bool FIKRetargetPelvisMotionOp::InitializeSource(
 	const FName SourcePelvisBoneName,
 	const FRetargetSkeleton& SourceSkeleton,

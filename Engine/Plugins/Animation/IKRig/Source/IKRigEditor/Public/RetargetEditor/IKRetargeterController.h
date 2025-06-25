@@ -156,6 +156,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API void RunOpInitialSetup(const int32 InOpIndex) const;
 
+	/** Force all ops to use the assigned IK Rig and update their chain mappings.
+	 * NOTE: some ops may not reference an IK Rig at all; the exact behavior is op-dependent
+	 * @param InSourceOrTarget whether to assign the provided IK Rig as a source or target IK Rig
+	 * @param InIKRig the IK Rig asset to assign */
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	UE_API void AssignIKRigToAllOps(const ERetargetSourceOrTarget InSourceOrTarget, const UIKRigDefinition* InIKRig) const;
+
 	// Tell each op to reset any settings associated with this chain
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API void ResetChainSettingsInAllOps(const FName InTargetChainName) const;

@@ -289,6 +289,26 @@ void FIKRetargetEditorController::ReinitializeRetargeterNoUIRefresh() const
 
 void FIKRetargetEditorController::HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget)
 {
+	const FText SourceOrTargetText = SourceOrTarget == ERetargetSourceOrTarget::Source ? FText::FromString("Source") : FText::FromString("Target");
+
+	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(FText(LOCTEXT("AssignIKRigTitle", "Assign IK Rig to All Ops?")))
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text(FText::Format(LOCTEXT("AssignToAllOpsLabel", "Assign new {0} IK Rig to all Ops?"), SourceOrTargetText))
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("AssignLabel", "Assign")),
+			SCustomDialog::FButton(LOCTEXT("NoLabel", "No"))
+	});
+
+	if (Dialog->ShowModal() == 0)
+	{
+		const UIKRigDefinition* IKRig = AssetController->GetIKRig(SourceOrTarget);
+		AssetController->AssignIKRigToAllOps(SourceOrTarget, IKRig);
+	}
+
 	BindToIKRigAssets();
 	RefreshAllViews();
 }

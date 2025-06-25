@@ -361,6 +361,14 @@ void FIKRetargetIKChainsOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset,
 	RegenerateChainSettings(InParentOp);
 }
 
+void FIKRetargetIKChainsOp::OnAssignIKRig(
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* InIKRig,
+	const FIKRetargetOpBase* InParentOp)
+{
+	RegenerateChainSettings(InParentOp);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetIKChainsOp::GetSettings()
 {
 	return &Settings;

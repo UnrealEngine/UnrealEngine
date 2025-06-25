@@ -115,6 +115,20 @@ void FIKRetargetRunIKRigOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset,
 	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
 }
 
+void FIKRetargetRunIKRigOp::OnAssignIKRig(
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* InIKRig,
+	const FIKRetargetOpBase* InParentOp)
+{
+	const bool bAssignedTarget = SourceOrTarget == ERetargetSourceOrTarget::Target;
+	Settings.IKRigAsset = bAssignedTarget ? InIKRig : ChainMapping.GetIKRig(ERetargetSourceOrTarget::Target);
+
+	// re-initialize the chain mapping
+	ChainMapping.ReinitializeWithIKRigs(ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source), Settings.IKRigAsset);
+	static bool bForceRemap = false; // don't force mapping, keeps existing mappings
+	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetRunIKRigOp::GetSettings()
 {
 	return &Settings;

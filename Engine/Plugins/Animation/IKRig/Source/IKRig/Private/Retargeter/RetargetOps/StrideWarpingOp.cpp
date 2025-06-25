@@ -345,6 +345,14 @@ void FIKRetargetStrideWarpingOp::OnAddedToStack(const UIKRetargeter* InRetargetA
 	RegenerateChainSettings(InParentOp);
 }
 
+void FIKRetargetStrideWarpingOp::OnAssignIKRig(
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* InIKRig,
+	const FIKRetargetOpBase* InParentOp)
+{
+	RegenerateChainSettings(InParentOp);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetStrideWarpingOp::GetSettings()
 {
 	return &Settings;
