@@ -945,7 +945,7 @@ private:
 
 		UE::FMutex Mutex;
 		TArray<FAsyncSetupOp, FRDGArrayAllocator> Ops;
-		UE::Tasks::FPipe Pipe{ TEXT("FRDGBuilder::AsyncSetupQueue") };
+		UE::Tasks::FTask LastTask;
 		bool bEnabled = false;
 
 	} AsyncSetupQueue;
