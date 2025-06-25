@@ -89,6 +89,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.Append(HeaderCopyright);
 				builder.Append(RequiredCPPIncludes);
+				builder.Append(PragmaPushMinsizeFunctions).Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 				builder.Append("void EmptyLinkFunctionForGeneratedCode").Append(Module.ShortName).Append("_init() {}\r\n");
 
@@ -151,6 +152,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append($"0x{bodiesHash:X8}, 0x{declarationsHash:X8}").Append("));\r\n");
 				}
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");
+				builder.Append(PragmaPopMinsizeFunctions).Append("\r\n");
 
 				if (SaveExportedHeaders)
 				{

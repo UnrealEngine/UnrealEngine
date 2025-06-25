@@ -21,6 +21,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		public static string EnableDeprecationWarnings = "PRAGMA_ENABLE_DEPRECATION_WARNINGS";
 		public static string DisableDeprecationWarnings = "PRAGMA_DISABLE_DEPRECATION_WARNINGS";
+		public static string PragmaPushMinsizeFunctions = "PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS";
+		public static string PragmaPopMinsizeFunctions = "PRAGMA_POP_ATTRIBUTE_MINSIZE_FUNCTIONS";
 
 		public readonly UhtCodeGenerator CodeGenerator;
 		public readonly UhtModule Module;
