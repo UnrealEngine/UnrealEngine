@@ -27,25 +27,20 @@ public:
 
 	void RenderSkeletons(class FRDGBuilder& GraphBuilder, const class FSceneView& View, const struct FScreenPassRenderTarget& Output);
 
+	static void Init()
+	{
+		Instance = FSceneViewExtensions::NewExtension<FSkinnedMeshDebugViewExtension>();
+	}
+
 private:
 	inline static TSharedPtr<FSkinnedMeshDebugViewExtension, ESPMode::ThreadSafe> Instance;
-
-	struct FStaticConstructor
-	{
-		FStaticConstructor()
-		{
-			FCoreDelegates::OnPostEngineInit.AddLambda([]()
-			{ 
-				Instance = FSceneViewExtensions::NewExtension<FSkinnedMeshDebugViewExtension>();
-			});
-			FCoreDelegates::OnEnginePreExit.AddLambda([]()
-			{ 
-				Instance = nullptr;
-			});
-		}
-	};
-
-	static inline FStaticConstructor StaticConstructor;
 };
 
 #endif
+
+static void InitSkinnedMeshDebugViewExtension()
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	FSkinnedMeshDebugViewExtension::Init();
+#endif
+}

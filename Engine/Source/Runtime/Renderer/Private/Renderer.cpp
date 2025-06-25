@@ -51,6 +51,8 @@
 #include "PathTracing.h"
 #include "LightFunctionAtlas.h"
 #include "SceneRenderBuilder.h"
+#include "MeshEdgesRendering.h"
+#include "Skinning/SkinnedMeshDebugView.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 
@@ -117,6 +119,15 @@ void FRendererModule::StartupModule()
 		});
 	}
 #endif
+
+	if (FApp::CanEverRender() && !FApp::IsUnattended())
+	{
+		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		{
+			InitMeshEdgesViewExtension();
+			InitSkinnedMeshDebugViewExtension();
+		});
+	}
 }
 
 void FRendererModule::ShutdownModule()

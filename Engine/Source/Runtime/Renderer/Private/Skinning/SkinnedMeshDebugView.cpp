@@ -87,6 +87,10 @@ IMPLEMENT_GLOBAL_SHADER(FSkinnedMeshDrawLinePS, "/Engine/Private/Skinning/Skinne
 FSkinnedMeshDebugViewExtension::FSkinnedMeshDebugViewExtension(const FAutoRegister& AutoRegister)
 : FSceneViewExtensionBase(AutoRegister)
 {
+	FCoreDelegates::OnEnginePreExit.AddLambda([]()
+		{
+			Instance = nullptr;
+		});
 }
 
 void FSkinnedMeshDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)

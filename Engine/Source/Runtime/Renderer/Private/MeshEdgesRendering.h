@@ -9,6 +9,8 @@ class FViewInfo;
 struct FCompositePrimitiveInputs;
 struct FScreenPassRenderTarget;
 
+void InitMeshEdgesViewExtension();
+
 void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 						const FViewInfo& View,
 						FScreenPassRenderTarget& EditorPrimitivesColor,
