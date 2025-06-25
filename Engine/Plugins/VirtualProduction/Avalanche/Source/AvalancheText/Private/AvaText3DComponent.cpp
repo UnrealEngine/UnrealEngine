@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "Text3DComponentVersion.h"
 
 #if WITH_EDITOR
@@ -40,6 +41,11 @@ void UAvaText3DComponent::Serialize(FArchive& InArchive)
 		{
 #if WITH_EDITORONLY_DATA
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+			if (const UText3DProjectSettings* TextSettings = UText3DProjectSettings::Get())
+			{
+				SetFont(TextSettings->GetFallbackFont());
+			}
 
 #if WITH_EDITOR
 			SetFontByName(MotionDesignFont_DEPRECATED.GetFontNameAsString());

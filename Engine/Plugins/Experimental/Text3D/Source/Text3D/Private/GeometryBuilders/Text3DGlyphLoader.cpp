@@ -432,7 +432,7 @@ TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outli
 
 bool FText3DGlyphLoader::IsInside(const TSharedPtr<const FPolygon2f> ContourA, const TSharedPtr<const FPolygon2f> ContourB) const
 {
-	return ContourB->Contains(*ContourA) || ContourB->Bounds().Contains(ContourA->Bounds());
+	return ContourB->Contains(*ContourA);
 }
 
 void FText3DGlyphLoader::Insert(const TText3DGlyphContourNodeShared NodeA, const TText3DGlyphContourNodeShared NodeB) const
