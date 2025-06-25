@@ -71,27 +71,43 @@ void SStateTreeDebuggerView::StopRecording()
 {
 	if (CanStopRecording())
 	{
+		// Calling StopTraces on the module will notify all regsitered views through OnTracesStateChanged delegate.
 		IStateTreeModule& StateTreeModule = FModuleManager::GetModuleChecked<IStateTreeModule>("StateTreeModule");
 		StateTreeModule.StopTraces();
-
-		bRecording = false;
-
-		// Update max duration from current recording until track data gets reset
-		check(Debugger);
-		MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, ExtrapolatedRecordedWorldTime);
-
-		// Mark all tracks from the stopped session as stale to have different look.
-		for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugTrack : InstanceOwnerTracks)
-		{
-			if (FStateTreeDebuggerBaseTrack* StateTreeTrack = static_cast<FStateTreeDebuggerBaseTrack*>(DebugTrack.Get()))
-			{
-				StateTreeTrack->MarkAsStale(ExtrapolatedRecordedWorldTime);
-			}
-		}
-
-		// Reset the extrapolated time for next runs
-		ExtrapolatedRecordedWorldTime = 0;
 	}
+}
+
+void SStateTreeDebuggerView::HandleTracesStateChanged(const EStateTreeTraceStatus TraceStatus)
+{
+	if (TraceStatus == EStateTreeTraceStatus::TracesStarted)
+	{
+		bRecording = true;
+	}
+	else
+	{
+		HandleTracesStopped();
+	}
+}
+
+void SStateTreeDebuggerView::HandleTracesStopped()
+{
+	bRecording = false;
+
+	// Update max duration from current recording until track data gets reset
+	check(Debugger);
+	MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, ExtrapolatedRecordedWorldTime);
+
+	// Mark all tracks from the stopped session as stale to have different look.
+	for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugTrack : InstanceOwnerTracks)
+	{
+		if (FStateTreeDebuggerBaseTrack* StateTreeTrack = static_cast<FStateTreeDebuggerBaseTrack*>(DebugTrack.Get()))
+		{
+			StateTreeTrack->MarkAsStale(ExtrapolatedRecordedWorldTime);
+		}
+	}
+
+	// Reset the extrapolated time for next runs
+	ExtrapolatedRecordedWorldTime = 0;
 }
 
 bool SStateTreeDebuggerView::CanResumeDebuggerAnalysis() const
@@ -191,10 +207,7 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 
 	const IStateTreeModule& StateTreeModule = FModuleManager::GetModuleChecked<IStateTreeModule>("StateTreeModule");
 	bRecording = StateTreeModule.IsTracing();
-	UE::StateTree::Delegates::OnTracingStateChanged.AddSPLambda(this, [&bRecording=bRecording](const EStateTreeTraceStatus TraceStatus)
-		{
-			bRecording = TraceStatus == EStateTreeTraceStatus::TracesStarted;
-		});
+	UE::StateTree::Delegates::OnTracingStateChanged.AddSP(this, &SStateTreeDebuggerView::HandleTracesStateChanged);
 
 	// Registers a delegate to be notified when the associated StateTree asset get successfully recompiled
 	// to clear any previous recorded data that could mismatch new compiled tree data version.

@@ -145,6 +145,7 @@ void FStateTreeDebugger::StopSessionAnalysis()
 	bSessionAnalysisActive = false;
 	bSessionAnalysisPaused = false;
 	HitBreakpoint.Reset();
+	LastProcessedRecordedWorldTime = 0;
 }
 
 void FStateTreeDebugger::SyncToCurrentSessionDuration()
@@ -869,6 +870,8 @@ UE::StateTreeDebugger::FInstanceEventCollection* FStateTreeDebugger::GetMutableE
 	{
 		if (EventCollection.InstanceId == InstanceId)
 		{
+			// Note that returning the pointer to the EventCollection element here is fine.
+			// Using a TDereferencingIterator on a TIndirectArray returns us the actual collection instance.
 			return &EventCollection;
 		}
 	}

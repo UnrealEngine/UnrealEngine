@@ -88,12 +88,9 @@ void FScrubState::SetEventCollection(const FInstanceEventCollection* InEventColl
 {
 	EventCollection = InEventCollection;
 
-	if (EventCollection)
-	{
-		// Force refresh of internal indices with current time applied on the new event collection.
-		constexpr bool bForceRefresh = true;
-		SetScrubTime(ScrubTime, bForceRefresh);
-	}
+	// Force refresh of internal indices with current time applied on the new event collection.
+	constexpr bool bForceRefresh = true;
+	SetScrubTime(ScrubTime, bForceRefresh);
 }
 
 void FScrubState::SetFrameSpanIndex(const int32 NewFrameSpanIndex)

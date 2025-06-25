@@ -100,6 +100,9 @@ private:
 
 	void StopRecording();
 
+	void HandleTracesStateChanged(EStateTreeTraceStatus TraceStatus);
+	void HandleTracesStopped();
+
 	bool CanResumeDebuggerAnalysis() const;
 	void ResumeDebuggerAnalysis() const;
 
