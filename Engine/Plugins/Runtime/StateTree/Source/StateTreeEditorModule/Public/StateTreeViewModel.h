@@ -4,10 +4,13 @@
 
 #include "UObject/WeakObjectPtr.h"
 #include "EditorUndoClient.h"
+#include "PropertyHandle.h"
+#include "StateTreeEditorNode.h"
 #include "StateTreeViewModel.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
 
+struct FStateTreeTransition;
 class FMenuBuilder;
 class UStateTree;
 class UStateTreeEditorData;
@@ -124,10 +127,15 @@ public:
 
 	// Debugging
 #if WITH_STATETREE_TRACE_DEBUGGER
+	UE_API bool HasBreakpoint(FGuid ID, EStateTreeBreakpointType Type);
+	UE_API bool CanProcessBreakpoints() const;
 	UE_API bool CanAddStateBreakpoint(EStateTreeBreakpointType Type) const;
 	UE_API bool CanRemoveStateBreakpoint(EStateTreeBreakpointType Type) const;
 	UE_API ECheckBoxState GetStateBreakpointCheckState(EStateTreeBreakpointType Type) const;
 	UE_API void HandleEnableStateBreakpoint(EStateTreeBreakpointType Type);
+	UE_API void ToggleStateBreakpoints(TConstArrayView<TWeakObjectPtr<>> States, EStateTreeBreakpointType Type);
+	UE_API void ToggleTaskBreakpoint(FGuid ID, EStateTreeBreakpointType Type);
+	UE_API void ToggleTransitionBreakpoint(TConstArrayView<TNotNull<const FStateTreeTransition*>> Transitions, ECheckBoxState ToggledState);
 
 	UE_API UStateTreeState* FindStateAssociatedToBreakpoint(FStateTreeDebuggerBreakpoint Breakpoint) const;
 
@@ -188,7 +196,7 @@ public:
 	{
 		return OnBringNodeToFocus;
 	}
-	 
+
 protected:
 	UE_API void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
 

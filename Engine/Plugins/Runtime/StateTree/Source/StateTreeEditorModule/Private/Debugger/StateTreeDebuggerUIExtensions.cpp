@@ -12,6 +12,7 @@
 #include "StateTreeEditorNode.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeTaskBase.h"
+#include "StateTreeViewModel.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
@@ -93,57 +94,35 @@ bool HasStateBreakpoint(const TArray<TWeakObjectPtr<>>& StatesBeingCustomized, c
 	return false;
 }
 
-void OnStateBreakpointToggled(const TArray<TWeakObjectPtr<>>& States, UStateTreeEditorData* EditorData, const EStateTreeBreakpointType Type)
+void OnStateBreakpointToggled(const TArray<TWeakObjectPtr<>>& States, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel, const EStateTreeBreakpointType Type)
 {
 #if WITH_STATETREE_TRACE_DEBUGGER
-	if (EditorData == nullptr || States.IsEmpty())
+	if (StateTreeViewModel != nullptr)
 	{
-		return;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("ToggleStateBreakpoint", "Toggle State Breakpoint"));
-	EditorData->Modify(/*bAlwaysMarkDirty*/false);
-
-	for (const TWeakObjectPtr<>& WeakStateObject : States)
-	{
-		if (const UStateTreeState* State = static_cast<const UStateTreeState*>(WeakStateObject.Get()))
-		{
-			const bool bRemoved = EditorData->RemoveBreakpoint(State->ID, Type);
-			if (bRemoved == false)
-			{
-				EditorData->AddBreakpoint(State->ID, Type);
-			}
-		}
+		StateTreeViewModel->ToggleStateBreakpoints(States, Type);
 	}
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 }
 
-bool HasTaskBreakpoint(TSharedPtr<IPropertyHandle> StructProperty, const UStateTreeEditorData* EditorData, const EStateTreeBreakpointType Type)
+bool HasTaskBreakpoint(TSharedPtr<IPropertyHandle> StructProperty, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel, const EStateTreeBreakpointType Type)
 {
 #if WITH_STATETREE_TRACE_DEBUGGER
 	const FStateTreeEditorNode* Node = EditorNodeUtils::GetCommonNode(StructProperty);
-	if (EditorData != nullptr && Node != nullptr)
+	if (StateTreeViewModel != nullptr && Node != nullptr)
 	{
-		return EditorData->HasBreakpoint(Node->ID, Type);
+		return StateTreeViewModel->HasBreakpoint(Node->ID, Type);
 	}
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 	return false;
 }
 
-void OnTaskBreakpointToggled(TSharedPtr<IPropertyHandle> StructProperty, UStateTreeEditorData* EditorData, const EStateTreeBreakpointType Type)
+void OnTaskBreakpointToggled(TSharedPtr<IPropertyHandle> StructProperty, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel, const EStateTreeBreakpointType Type)
 {
 #if WITH_STATETREE_TRACE_DEBUGGER
 	const FStateTreeEditorNode* Node = EditorNodeUtils::GetMutableCommonNode(StructProperty);
-	if (EditorData != nullptr && Node != nullptr)
+	if (StateTreeViewModel != nullptr && Node != nullptr)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("ToggleTaskBreakpoint", "Toggle Task Breakpoint"));
-		EditorData->Modify(/*bAlwaysMarkDirty*/false);
-		
-		const bool bRemoved = EditorData->RemoveBreakpoint(Node->ID, Type);
-		if (bRemoved == false)
-		{
-			EditorData->AddBreakpoint(Node->ID, Type);
-		}
+		StateTreeViewModel->ToggleTaskBreakpoint(Node->ID, Type);
 	}
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 }
@@ -197,10 +176,10 @@ ECheckBoxState GetTransitionBreakpointCheckState(const TSharedPtr<IPropertyHandl
 			if (TreeState->Transitions.IsValidIndex(IndexInArray))
 			{
 				return EditorData.HasBreakpoint(TreeState->Transitions[IndexInArray].ID, EStateTreeBreakpointType::OnTransition)
-					? ECheckBoxState::Checked : ECheckBoxState::Unchecked;	
+					? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 
-			return  ECheckBoxState::Unchecked;
+			return ECheckBoxState::Unchecked;
 		});
 #else
 	return  ECheckBoxState::Unchecked;
@@ -265,30 +244,27 @@ void OnTransitionEnableToggled(const TSharedPtr<IPropertyHandle>& StructProperty
 	}
 }
 
-void OnTransitionBreakpointToggled(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, UStateTreeEditorData* EditorData)
-{	
+void OnTransitionBreakpointToggled(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
+{
 #if WITH_STATETREE_TRACE_DEBUGGER
 	if (StructPropertyHandle.IsValid() == false
 		|| StructPropertyHandle->IsValidHandle() == false
-		|| EditorData == nullptr)
+		|| StateTreeViewModel == nullptr)
 	{
 		return;
 	}
-	
+
 	// Determine desired toggled state. Undermined will switch all to checked (i.e. Enable breakpoint)
-	const ECheckBoxState CommonState = GetTransitionBreakpointCheckState(StructPropertyHandle, EditorData);
-	const ECheckBoxState ToggledState = (CommonState == ECheckBoxState::Checked) ? ECheckBoxState::Unchecked : ECheckBoxState::Checked; 
-	
+	const ECheckBoxState CommonState = GetTransitionBreakpointCheckState(StructPropertyHandle, StateTreeViewModel->GetStateTreeEditorData());
+	const ECheckBoxState ToggledState = (CommonState == ECheckBoxState::Checked) ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
 	const IPropertyHandle& PropertyHandle = *(StructPropertyHandle.Get());
 
 	TArray<UObject*> OuterObjects;
+	TArray<TNotNull<const FStateTreeTransition*>> Transitions;
 	PropertyHandle.GetOuterObjects(OuterObjects);
 
 	if (OuterObjects.Num() > 0)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("TransitionBreakpointToggled", "Transition Breakpoint Toggled"));
-		EditorData->Modify(/*bAlwaysMarkDirty*/false);
-		
 		for (const UObject* OuterObject : OuterObjects)
 		{
 			if (const UStateTreeState* TreeState = Cast<UStateTreeState>(OuterObject))
@@ -297,21 +273,14 @@ void OnTransitionBreakpointToggled(const TSharedPtr<IPropertyHandle>& StructProp
 
 				if (TreeState->Transitions.IsValidIndex(IndexInArray))
 				{
-					const FStateTreeTransition& Transition = TreeState->Transitions[IndexInArray];
-					const bool bHasBreakpoint = EditorData->HasBreakpoint(Transition.ID, EStateTreeBreakpointType::OnTransition);
-					EditorData->HasBreakpoint(Transition.ID, EStateTreeBreakpointType::OnTransition);
-					if (ToggledState == ECheckBoxState::Checked && bHasBreakpoint == false)
-					{
-						EditorData->AddBreakpoint(Transition.ID, EStateTreeBreakpointType::OnTransition);	
-					}
-					else if (ToggledState == ECheckBoxState::Unchecked && bHasBreakpoint)
-					{
-						EditorData->RemoveBreakpoint(Transition.ID, EStateTreeBreakpointType::OnTransition);
-					}		
+					Transitions.Push(&TreeState->Transitions[IndexInArray]);
 				}
 			}
 		}
 	}
+
+	StateTreeViewModel->ToggleTransitionBreakpoint(Transitions, ToggledState);
+
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 }
 
@@ -319,7 +288,7 @@ TArray<TWeakObjectPtr<UObject>> GetWeakOuterObjects(const TSharedPtr<IPropertyHa
 {
 	TArray<UObject*> OuterObjects;
 	PropertyHandle->GetOuterObjects(OuterObjects);
-	
+
 	TArray<TWeakObjectPtr<UObject>> WeakOuterObjects;
 	for (UObject* Object : OuterObjects)
 	{
@@ -328,14 +297,14 @@ TArray<TWeakObjectPtr<UObject>> GetWeakOuterObjects(const TSharedPtr<IPropertyHa
 	return WeakOuterObjects;
 }
 
-TSharedRef<SWidget> CreateStateWidget(TSharedPtr<IPropertyHandle> StateEnabledProperty, UStateTreeEditorData* TreeData)
+TSharedRef<SWidget> CreateStateWidget(TSharedPtr<IPropertyHandle> StateEnabledProperty, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
 {
-	TWeakObjectPtr<UStateTreeEditorData> WeakTreeData = TreeData;
+	TWeakObjectPtr<const UStateTreeEditorData> WeakTreeData = StateTreeViewModel != nullptr ? StateTreeViewModel->GetStateTreeEditorData() : nullptr;
 	TArray<TWeakObjectPtr<UObject>> StatesBeingCustomized = GetWeakOuterObjects(StateEnabledProperty);
 
 	const TSharedRef<SHorizontalBox> HeaderContentWidget = SNew(SHorizontalBox)
 		.Clipping(EWidgetClipping::OnDemand)
-		
+
 		// Disabled Label
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -359,7 +328,7 @@ TSharedRef<SWidget> CreateStateWidget(TSharedPtr<IPropertyHandle> StateEnabledPr
 				.ToolTipText(LOCTEXT("DisabledStateTooltip", "This state has been disabled."))
 			]
 		]
-		
+
 		// Break on enter Label
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -409,11 +378,11 @@ TSharedRef<SWidget> CreateStateWidget(TSharedPtr<IPropertyHandle> StateEnabledPr
 	return HeaderContentWidget;
 }
 
-void AppendStateMenuItems(FMenuBuilder& InMenuBuilder, TSharedPtr<IPropertyHandle> StateEnabledProperty, UStateTreeEditorData* TreeData)
+void AppendStateMenuItems(FMenuBuilder& InMenuBuilder, TSharedPtr<IPropertyHandle> StateEnabledProperty, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
 {
-	TWeakObjectPtr<UStateTreeEditorData> WeakTreeData = TreeData;
+	TWeakObjectPtr WeakTreeData = StateTreeViewModel != nullptr ? StateTreeViewModel->GetStateTreeEditorData() : nullptr;
 	TArray<TWeakObjectPtr<UObject>> StatesBeingCustomized = GetWeakOuterObjects(StateEnabledProperty);
-	
+
 	InMenuBuilder.BeginSection(FName("Options"), LOCTEXT("StateOptions", "State Debug Options"));
 	InMenuBuilder.AddMenuEntry
 	(
@@ -449,15 +418,18 @@ void AppendStateMenuItems(FMenuBuilder& InMenuBuilder, TSharedPtr<IPropertyHandl
 	InMenuBuilder.AddMenuEntry
 	(
 		LOCTEXT("ToggleOnEnterStateBreakpoint", "Break on Enter"),
-		LOCTEXT("ToggleOnEnterStateBreakpoint_ToolTip", "Enables or disables breakpoint when entering selected state(s)."),
+		LOCTEXT("ToggleOnEnterStateBreakpoint_ToolTip", "Enables or disables breakpoint when entering selected state(s). (Debugger Window required)"),
 		FSlateIcon(),
 		FUIAction
 		(
-			FExecuteAction::CreateLambda([StatesBeingCustomized, WeakTreeData]
+			FExecuteAction::CreateLambda([StatesBeingCustomized, StateTreeViewModel]
 				{
-					OnStateBreakpointToggled(StatesBeingCustomized, WeakTreeData.Get(), EStateTreeBreakpointType::OnEnter);
+					OnStateBreakpointToggled(StatesBeingCustomized, StateTreeViewModel, EStateTreeBreakpointType::OnEnter);
 				}),
-			FCanExecuteAction(),
+			FCanExecuteAction::CreateLambda([StateTreeViewModel]
+				{
+					return StateTreeViewModel != nullptr && StateTreeViewModel->CanProcessBreakpoints();
+				}),
 			FGetActionCheckState::CreateLambda([StatesBeingCustomized, WeakTreeData]
 				{
 					return HasStateBreakpoint(StatesBeingCustomized, WeakTreeData.Get(), EStateTreeBreakpointType::OnEnter) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -469,15 +441,19 @@ void AppendStateMenuItems(FMenuBuilder& InMenuBuilder, TSharedPtr<IPropertyHandl
 	InMenuBuilder.AddMenuEntry
 	(
 		LOCTEXT("ToggleOnExitStateBreakpoint", "Break on Exit"),
-		LOCTEXT("ToggleOnExitStateBreakpoint_ToolTip", "Enables or disables breakpoint when exiting selected state(s)."),
+		LOCTEXT("ToggleOnExitStateBreakpoint_ToolTip", "Enables or disables breakpoint when exiting selected state(s). (Debugger Window required)"),
 		FSlateIcon(),
 		FUIAction
 		(
-			FExecuteAction::CreateLambda([StatesBeingCustomized, WeakTreeData]
+			FExecuteAction::CreateLambda([StatesBeingCustomized, StateTreeViewModel]
 				{
-					OnStateBreakpointToggled(StatesBeingCustomized, WeakTreeData.Get(), EStateTreeBreakpointType::OnExit);
+					OnStateBreakpointToggled(StatesBeingCustomized, StateTreeViewModel, EStateTreeBreakpointType::OnExit);
 				}),
-			FCanExecuteAction(),
+			FCanExecuteAction::CreateLambda([StateTreeViewModel]
+				{
+					return StateTreeViewModel != nullptr && (StateTreeViewModel->CanAddStateBreakpoint(EStateTreeBreakpointType::OnExit)
+							|| StateTreeViewModel->CanRemoveStateBreakpoint(EStateTreeBreakpointType::OnExit));
+				}),
 			FGetActionCheckState::CreateLambda([StatesBeingCustomized, WeakTreeData]
 				{
 					return HasStateBreakpoint(StatesBeingCustomized, WeakTreeData.Get(), EStateTreeBreakpointType::OnExit) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -487,15 +463,13 @@ void AppendStateMenuItems(FMenuBuilder& InMenuBuilder, TSharedPtr<IPropertyHandl
 		EUserInterfaceActionType::Check
 	);
 	InMenuBuilder.EndSection();
-	
+
 }
 
-TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, UStateTreeEditorData* TreeData)
+TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
 {
 	using namespace EditorNodeUtils;
 
-	TWeakObjectPtr<UStateTreeEditorData> WeakTreeData = TreeData;
-	
 	bool bIsTask = false;
 	bool bIsCondition = false;
 	if (const FStructProperty* TmpStructProperty = CastField<FStructProperty>(StructPropertyHandle->GetProperty()))
@@ -516,7 +490,7 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 		}
 	}
 
-	// In case there is no common Editor node or not associated to a condition or a task we don't need to add any widget.	
+	// In case there is no common Editor node or not associated to a condition or a task we don't need to add any widget.
 	if (bIsCondition == false && bIsTask == false)
 	{
 		return SNullWidget::NullWidget;
@@ -563,9 +537,9 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 				SNew(SBorder)
 				.Padding(FMargin(6.0f, 2.0f))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
-				.Visibility_Lambda([StructPropertyHandle, WeakTreeData]
+				.Visibility_Lambda([StructPropertyHandle, StateTreeViewModel]
 					{
-						return HasTaskBreakpoint(StructPropertyHandle, WeakTreeData.Get(), EStateTreeBreakpointType::OnEnter) ? EVisibility::Visible : EVisibility::Collapsed;
+						return HasTaskBreakpoint(StructPropertyHandle, StateTreeViewModel, EStateTreeBreakpointType::OnEnter) ? EVisibility::Visible : EVisibility::Collapsed;
 					})
 				[
 					SNew(STextBlock)
@@ -586,9 +560,9 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 				SNew(SBorder)
 				.Padding(FMargin(6.0f, 2.0f))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
-				.Visibility_Lambda([StructPropertyHandle, WeakTreeData]
+				.Visibility_Lambda([StructPropertyHandle, StateTreeViewModel]
 					{
-						return HasTaskBreakpoint(StructPropertyHandle, WeakTreeData.Get(), EStateTreeBreakpointType::OnExit) ? EVisibility::Visible : EVisibility::Collapsed;
+						return HasTaskBreakpoint(StructPropertyHandle, StateTreeViewModel, EStateTreeBreakpointType::OnExit) ? EVisibility::Visible : EVisibility::Collapsed;
 					})
 				[
 					SNew(STextBlock)
@@ -648,12 +622,10 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 		];
 }
 
-void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPropertyHandle>& StructPropertyHandle, UStateTreeEditorData* TreeData)
+void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPropertyHandle>& StructPropertyHandle, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
 {
 	using namespace EditorNodeUtils;
 
-	TWeakObjectPtr<UStateTreeEditorData> WeakTreeData = TreeData;
-	
 	bool bIsTask = false;
 	bool bIsCondition = false;
 	if (const FStructProperty* TmpStructProperty = CastField<FStructProperty>(StructPropertyHandle->GetProperty()))
@@ -674,7 +646,7 @@ void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 		}
 	}
 
-	// In case there is no common Editor node or not associated to a condition or a task we don't need to add any widget.	
+	// In case there is no common Editor node or not associated to a condition or a task we don't need to add any widget.
 	if (bIsCondition == false && bIsTask == false)
 	{
 		return;
@@ -704,15 +676,21 @@ void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 		InMenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ToggleOnEnterTaskBreakpoint", "Break on Enter"),
-			LOCTEXT("ToggleOnEnterTaskBreakpoint_ToolTip", "Enables or disables breakpoint when entering selected task(s)."),
+			LOCTEXT("ToggleOnEnterTaskBreakpoint_ToolTip", "Enables or disables breakpoint when entering selected task(s). (Debugger Window required)"),
 			FSlateIcon(),
 			FUIAction
 			(
-				FExecuteAction::CreateLambda([StructPropertyHandle, WeakTreeData] { OnTaskBreakpointToggled(StructPropertyHandle, WeakTreeData.Get(), EStateTreeBreakpointType::OnEnter); }),
-				FCanExecuteAction(),
-				FGetActionCheckState::CreateLambda([StructPropertyHandle, WeakTreeData]
+				FExecuteAction::CreateLambda([StructPropertyHandle, StateTreeViewModel]
 					{
-						return HasTaskBreakpoint(StructPropertyHandle, WeakTreeData.Get(), EStateTreeBreakpointType::OnEnter) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						OnTaskBreakpointToggled(StructPropertyHandle, StateTreeViewModel, EStateTreeBreakpointType::OnEnter);
+					}),
+				FCanExecuteAction::CreateLambda([StateTreeViewModel]
+					{
+						return StateTreeViewModel != nullptr && StateTreeViewModel->CanProcessBreakpoints();
+					}),
+				FGetActionCheckState::CreateLambda([StructPropertyHandle, StateTreeViewModel]
+					{
+						return HasTaskBreakpoint(StructPropertyHandle, StateTreeViewModel, EStateTreeBreakpointType::OnEnter) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 			),
 			NAME_None,
@@ -721,15 +699,21 @@ void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 		InMenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ToggleOnExitTaskBreakpoint", "Break on Exit"),
-			LOCTEXT("ToggleOnExitTaskBreakpoint_ToolTip", "Enables or disables breakpoint when exiting selected task(s)."),
+			LOCTEXT("ToggleOnExitTaskBreakpoint_ToolTip", "Enables or disables breakpoint when exiting selected task(s). (Debugger Window required)"),
 			FSlateIcon(),
 			FUIAction
 			(
-				FExecuteAction::CreateLambda([StructPropertyHandle, WeakTreeData] { OnTaskBreakpointToggled(StructPropertyHandle, WeakTreeData.Get(), EStateTreeBreakpointType::OnExit); }),
-				FCanExecuteAction(),
-				FGetActionCheckState::CreateLambda([StructPropertyHandle, WeakTreeData]
+				FExecuteAction::CreateLambda([StructPropertyHandle, StateTreeViewModel]
 					{
-						return HasTaskBreakpoint(StructPropertyHandle, WeakTreeData.Get(), EStateTreeBreakpointType::OnExit) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						OnTaskBreakpointToggled(StructPropertyHandle, StateTreeViewModel, EStateTreeBreakpointType::OnExit);
+					}),
+				FCanExecuteAction::CreateLambda([StateTreeViewModel]
+					{
+						return StateTreeViewModel != nullptr && StateTreeViewModel->CanProcessBreakpoints();
+					}),
+				FGetActionCheckState::CreateLambda([StructPropertyHandle, StateTreeViewModel]
+					{
+						return HasTaskBreakpoint(StructPropertyHandle, StateTreeViewModel, EStateTreeBreakpointType::OnExit) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 			),
 			NAME_None,
@@ -821,11 +805,11 @@ bool IsEditorNodeEnabled(const TSharedPtr<IPropertyHandle>& StructPropertyHandle
 	return true;
 }
 
-TSharedRef<SWidget> CreateTransitionWidget(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, UStateTreeEditorData* TreeData)
+TSharedRef<SWidget> CreateTransitionWidget(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
 {
 	using namespace EditorNodeUtils;
 
-	TWeakObjectPtr<UStateTreeEditorData> WeakTreeData = TreeData;
+	TWeakObjectPtr WeakTreeData = StateTreeViewModel != nullptr ? StateTreeViewModel->GetStateTreeEditorData() : nullptr;
 
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -893,11 +877,11 @@ TSharedRef<SWidget> CreateTransitionWidget(const TSharedPtr<IPropertyHandle>& St
 		];
 }
 
-void AppendTransitionMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPropertyHandle>& StructPropertyHandle, UStateTreeEditorData* TreeData)
+void AppendTransitionMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPropertyHandle>& StructPropertyHandle, const TSharedPtr<FStateTreeViewModel>& StateTreeViewModel)
 {
 	using namespace EditorNodeUtils;
 
-	TWeakObjectPtr<UStateTreeEditorData> WeakTreeData = TreeData;
+	TWeakObjectPtr WeakTreeData = StateTreeViewModel != nullptr ? StateTreeViewModel->GetStateTreeEditorData() : nullptr;
 
 	InMenuBuilder.BeginSection(FName("Options"), LOCTEXT("TransitionOptions", "Transition Debug Options"));
 	InMenuBuilder.AddMenuEntry
@@ -918,12 +902,18 @@ void AppendTransitionMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 	InMenuBuilder.AddMenuEntry
 	(
 		LOCTEXT("ToggleTransitionBreakpoint", "Break on transition"),
-		LOCTEXT("ToggleTransitionBreakpoint_ToolTip", "Enables or disables breakpoint when executing the transition(s)."),
+		LOCTEXT("ToggleTransitionBreakpoint_ToolTip", "Enables or disables breakpoint when executing the transition(s). (Debugger Window required)"),
 		FSlateIcon(),
 		FUIAction
 		(
-			FExecuteAction::CreateLambda([StructPropertyHandle, WeakTreeData] { OnTransitionBreakpointToggled(StructPropertyHandle, WeakTreeData.Get()); }),
-			FCanExecuteAction(),
+			FExecuteAction::CreateLambda([StructPropertyHandle, StateTreeViewModel]
+			{
+				OnTransitionBreakpointToggled(StructPropertyHandle, StateTreeViewModel);
+			}),
+			FCanExecuteAction::CreateLambda([StateTreeViewModel]
+				{
+					return StateTreeViewModel != nullptr && StateTreeViewModel->CanProcessBreakpoints();
+				}),
 			FGetActionCheckState::CreateLambda([StructPropertyHandle, WeakTreeData]
 				{
 					return GetTransitionBreakpointCheckState(StructPropertyHandle, WeakTreeData.Get());

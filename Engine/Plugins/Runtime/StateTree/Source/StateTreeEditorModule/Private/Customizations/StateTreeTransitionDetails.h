@@ -5,6 +5,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "Input/Reply.h"
 
+class FStateTreeViewModel;
 class IPropertyHandle;
 class IPropertyUtilities;
 class IDetailChildrenBuilder;
@@ -48,7 +49,8 @@ private:
 	void OnDeleteTransition() const;
 	void OnDeleteAllTransitions() const;
 	void OnDuplicateTransition() const;
-	
+
+	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 	TSharedPtr<IPropertyHandle> TriggerProperty;
 	TSharedPtr<IPropertyHandle> PriorityProperty;
 	TSharedPtr<IPropertyHandle> RequiredEventProperty;
@@ -59,8 +61,8 @@ private:
 	TSharedPtr<IPropertyHandle> DelayRandomVarianceProperty;
 	TSharedPtr<IPropertyHandle> ConditionsProperty;
 	TSharedPtr<IPropertyHandle> IDProperty;
-	
-	TSharedPtr<SBorder> RowBorder; 
+
+	TSharedPtr<SBorder> RowBorder;
 
 	TSharedPtr<IPropertyUtilities> PropUtils;
 	TSharedPtr<IPropertyHandle> StructProperty;

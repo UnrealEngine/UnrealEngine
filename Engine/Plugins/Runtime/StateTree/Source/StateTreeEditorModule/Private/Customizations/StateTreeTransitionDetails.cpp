@@ -4,28 +4,29 @@
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
 #include "ScopedTransaction.h"
+#include "StateTreeBindingExtension.h"
 #include "StateTreeDescriptionHelpers.h"
+#include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreePropertyHelpers.h"
+#include "StateTreeScopedEditorDataFixer.h"
 #include "StateTreeTypes.h"
+#include "TextStyleDecorator.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SButton.h"
-#include "TextStyleDecorator.h"
-#include "Framework/Application/SlateApplication.h"
-#include "StateTreeBindingExtension.h"
-#include "StateTreeScopedEditorDataFixer.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -52,6 +53,11 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 				break;
 			}
 		}
+	}
+
+	if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = EditorData != nullptr ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
+	{
+		StateTreeViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(EditorData->GetOuterUStateTree());
 	}
 
 	TriggerProperty = StructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Trigger));
@@ -120,9 +126,9 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 					.AutoWidth()
 					.VAlign(VAlign_Center)
 					[
-						UE::StateTreeEditor::DebuggerExtensions::CreateTransitionWidget(StructPropertyHandle, EditorData)
+						UE::StateTreeEditor::DebuggerExtensions::CreateTransitionWidget(StructPropertyHandle, StateTreeViewModel)
 					]
-					
+
 					// Options
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -147,7 +153,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeTransitionDetails::OnCopyTransition)))
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeTransitionDetails::OnPasteTransition)));
 }
- 
+
 void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
 	check(TriggerProperty);
@@ -174,11 +180,11 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 	{
 		StructBuilder.AddProperty(IDProperty.ToSharedRef());
 	}
-	
+
 	// Trigger
 	StructBuilder.AddProperty(TriggerProperty.ToSharedRef());
 
-	// Show event only when the trigger is set to Event. 
+	// Show event only when the trigger is set to Event.
 	StructBuilder.AddProperty(RequiredEventProperty.ToSharedRef())
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateLambda([WeakSelf]()
 		{
@@ -288,7 +294,7 @@ FReply FStateTreeTransitionDetails::OnRowMouseUp(const FGeometry& MyGeometry, co
 
 		return FReply::Handled();
 	}
-	
+
 	return FReply::Unhandled();
 }
 
@@ -351,7 +357,7 @@ TSharedRef<SWidget> FStateTreeTransitionDetails::GenerateOptionsMenu()
 	MenuBuilder.EndSection();
 
 	// Append debugger items.
-	UE::StateTreeEditor::DebuggerExtensions::AppendTransitionMenuItems(MenuBuilder, StructProperty, GetEditorData());
+	UE::StateTreeEditor::DebuggerExtensions::AppendTransitionMenuItems(MenuBuilder, StructProperty, StateTreeViewModel);
 
 	return MenuBuilder.MakeWidget();
 }
@@ -484,7 +490,7 @@ void FStateTreeTransitionDetails::OnCopyTransition() const
 	if (StructProperty->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
 	{
 		FPlatformApplicationMisc::ClipboardCopy(*Value);
-	} 
+	}
 }
 
 UStateTreeEditorData* FStateTreeTransitionDetails::GetEditorData() const

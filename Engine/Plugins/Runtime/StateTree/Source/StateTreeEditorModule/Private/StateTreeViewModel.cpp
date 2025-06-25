@@ -440,9 +440,89 @@ void FStateTreeViewModel::HandleIdentifierChanged(const UStateTree& StateTree) c
 }
 
 #if WITH_STATETREE_TRACE_DEBUGGER
+
+void FStateTreeViewModel::ToggleStateBreakpoints(TConstArrayView<TWeakObjectPtr<>> States, EStateTreeBreakpointType Type)
+{
+	UStateTreeEditorData* EditorData = TreeDataWeak.Get();
+	if (EditorData == nullptr || States.IsEmpty())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ToggleStateBreakpoint", "Toggle State Breakpoint"));
+	EditorData->Modify(/*bAlwaysMarkDirty*/false);
+
+	for (const TWeakObjectPtr<>& WeakStateObject : States)
+	{
+		if (const UStateTreeState* State = static_cast<const UStateTreeState*>(WeakStateObject.Get()))
+		{
+			const bool bRemoved = EditorData->RemoveBreakpoint(State->ID, Type);
+			if (bRemoved == false)
+			{
+				EditorData->AddBreakpoint(State->ID, Type);
+			}
+		}
+	}
+}
+
+void FStateTreeViewModel::ToggleTaskBreakpoint(const FGuid ID, const EStateTreeBreakpointType Type)
+{
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		const FScopedTransaction Transaction(LOCTEXT("ToggleTaskBreakpoint", "Toggle Task Breakpoint"));
+		EditorData->Modify(/*bAlwaysMarkDirty*/false);
+
+		const bool bRemoved = EditorData->RemoveBreakpoint(ID, Type);
+		if (bRemoved == false)
+		{
+			EditorData->AddBreakpoint(ID, Type);
+		}
+	}
+}
+
+void FStateTreeViewModel::ToggleTransitionBreakpoint(const TConstArrayView<TNotNull<const FStateTreeTransition*>> Transitions, const ECheckBoxState ToggledState)
+{
+	UStateTreeEditorData* EditorData = TreeDataWeak.Get();
+	if (EditorData == nullptr)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("TransitionBreakpointToggled", "Transition Breakpoint Toggled"));
+	EditorData->Modify(/*bAlwaysMarkDirty*/false);
+
+	for (const FStateTreeTransition* Transition : Transitions)
+	{
+		const bool bHasBreakpoint = EditorData->HasBreakpoint(Transition->ID, EStateTreeBreakpointType::OnTransition);
+		if (ToggledState == ECheckBoxState::Checked && bHasBreakpoint == false)
+		{
+			EditorData->AddBreakpoint(Transition->ID, EStateTreeBreakpointType::OnTransition);
+		}
+		else if (ToggledState == ECheckBoxState::Unchecked && bHasBreakpoint)
+		{
+			EditorData->RemoveBreakpoint(Transition->ID, EStateTreeBreakpointType::OnTransition);
+		}
+	}
+}
+
+bool FStateTreeViewModel::HasBreakpoint(const FGuid ID, const EStateTreeBreakpointType Type)
+{
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		return TreeData->HasBreakpoint(ID, Type);
+	}
+
+	return false;
+}
+
+bool FStateTreeViewModel::CanProcessBreakpoints() const
+{
+	return Debugger.Get().CanProcessBreakpoints();
+}
+
 bool FStateTreeViewModel::CanAddStateBreakpoint(const EStateTreeBreakpointType Type) const
 {
-	if (!Debugger.Get().CanProcessBreakpoints())
+	if (!CanProcessBreakpoints())
 	{
 		return false;
 	}

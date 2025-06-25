@@ -71,7 +71,7 @@ void SStateTreeDebuggerView::StopRecording()
 {
 	if (CanStopRecording())
 	{
-		// Calling StopTraces on the module will notify all regsitered views through OnTracesStateChanged delegate.
+		// Calling StopTraces on the module will notify all registered views through OnTracesStateChanged delegate.
 		IStateTreeModule& StateTreeModule = FModuleManager::GetModuleChecked<IStateTreeModule>("StateTreeModule");
 		StateTreeModule.StopTraces();
 	}
