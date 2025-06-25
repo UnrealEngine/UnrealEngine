@@ -509,7 +509,6 @@ void FDefaultInstallBundleManager::TickGetContentState()
 
 			FInstallBundleCombinedContentState State;
 			State.FreeSpace = 0;
-			State.BackgroundDownloadContentSize = FInstallBundleContentSize{}; // it's optional for individual sources, but we always have a value
 			
 			for (const TPair<FInstallBundleSourceType, FInstallBundleCombinedContentState>& SourcePair : Request->BundleSourceContentStates)
 			{
@@ -546,7 +545,6 @@ void FDefaultInstallBundleManager::TickGetContentState()
 				}
 
 				State.ContentSize += SourceState.ContentSize;
-				State.BackgroundDownloadContentSize.GetValue() += SourceState.BackgroundDownloadContentSize.Get(SourceState.ContentSize);
 				State.FreeSpace = State.FreeSpace ? FMath::Min(State.FreeSpace, SourceState.FreeSpace) : SourceState.FreeSpace;
 			}
 

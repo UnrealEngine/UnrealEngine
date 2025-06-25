@@ -173,18 +173,20 @@ struct FInstallBundleCombinedContentState
 	TMap<FInstallBundleSourceType, FString> CurrentVersion;
 	
 #if !UE_BUILD_SHIPPING
-	UE_DEPRECATED(5.6, "Please switch to using ContentSize and BackgroundDownloadContentSize")
+	UE_DEPRECATED(5.6, "Please switch to using ContentSize")
 	uint64 DownloadSize = 0;
 	UE_DEPRECATED(5.6, "Please switch to using ContentSize")
 	uint64 InstallSize = 0;
 	UE_DEPRECATED(5.6, "Please switch to using ContentSize")
 	uint64 InstallOverheadSize = 0;
-	UE_DEPRECATED(5.6, "Please switch to using BackgroundDownloadContentSize")
+	UE_DEPRECATED(5.6, "Please switch to using ContentSize")
 	uint64 MaxDiskSpaceRequired = 0;
 #endif
 	
 	uint64 FreeSpace = 0;
 	FInstallBundleContentSize ContentSize;
+
+	UE_DEPRECATED(5.7, "Please switch to using ContentSize")
 	TOptional<FInstallBundleContentSize> BackgroundDownloadContentSize;
 
 	INSTALLBUNDLEMANAGER_API bool GetAllBundlesHaveState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;	
@@ -239,14 +241,14 @@ enum class EInstallBundleRequestFlags : uint32
 {
 	None = 0,
 	CheckForCellularDataUsage = (1 << 0),
-	UseBackgroundDownloads = (1 << 1),
+	UseBackgroundDownloads UE_DEPRECATED(5.7, "UseBackgroundDownloads is no longer supported, done automatically") = (1 << 1),
 	SendNotificationIfDownloadCompletesInBackground = (1 << 2),
 	ForceNoPatching UE_DEPRECATED(5.7, "ForceNoPatching is no longer supported, use uninstall") = (1 << 3),
 	TrackPersistentBundleStats = (1 << 4),
 	SkipMount = (1 << 5),
 	AsyncMount = (1 << 6),
 	UpdateBundleReports = (1 << 7), // will update the BundleReport for the involved bundles (see InstallBundleManagerReporting.h and IInstallBundleManager::ReportingDelegate)
-	Defaults = UseBackgroundDownloads,
+	Defaults = None,
 };
 ENUM_CLASS_FLAGS(EInstallBundleRequestFlags)
 
