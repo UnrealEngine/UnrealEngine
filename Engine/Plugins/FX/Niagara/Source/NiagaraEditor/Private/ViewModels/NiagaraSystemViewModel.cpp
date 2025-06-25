@@ -1523,27 +1523,26 @@ TArray<UNiagaraGraph*> FNiagaraSystemViewModel::GetAllGraphs()
 		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
 		{
 			FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
-			//-TODO:Stateless: Do we need stateless support here?
 			FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
-			if (EmitterData == nullptr)
+			if (EmitterData && EmitterData->GraphSource)
 			{
-				continue;
-			}
-			UNiagaraGraph* Graph = Cast<UNiagaraScriptSource>(EmitterData->GraphSource)->NodeGraph;
-			if (Graph)
-			{
-				OutGraphs.Add(Graph);
+				if (UNiagaraGraph* Graph = Cast<UNiagaraScriptSource>(EmitterData->GraphSource)->NodeGraph)
+				{
+					OutGraphs.Add(Graph);
+				}
 			}
 		}
 	}
 	else
 	{
 		FNiagaraEmitterHandle* EmitterHandle = GetEmitterHandleViewModels()[0]->GetEmitterHandle();
-		//-TODO:Stateless: Do we need stateless support here?
 		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
-		if (EmitterData != nullptr)
+		if (EmitterData && EmitterData->GraphSource)
 		{
-			OutGraphs.Add(Cast<UNiagaraScriptSource>(EmitterData->GraphSource)->NodeGraph);
+			if (UNiagaraGraph* Graph = Cast<UNiagaraScriptSource>(EmitterData->GraphSource)->NodeGraph)
+			{
+				OutGraphs.Add(Graph);
+			}
 		}
 	}
 
