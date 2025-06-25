@@ -16,7 +16,7 @@
 
 UE_TRACE_CHANNEL(ObjectChannel)
 
-UE_TRACE_EVENT_BEGIN(Object, Class)
+UE_TRACE_EVENT_BEGIN(Object, Type)
 	UE_TRACE_EVENT_FIELD(uint64, Id)
 	UE_TRACE_EVENT_FIELD(uint64, SuperId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
@@ -412,30 +412,30 @@ uint16 FObjectTrace::GetObjectWorldTickCounter(const UObject* InObject)
 	return 0;
 }
 
-void FObjectTrace::OutputClass(const UStruct* InClass)
+void FObjectTrace::OutputType(const UStruct* InType)
 {
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InClass == nullptr)
+	if (!bChannelEnabled || InType == nullptr)
 	{
 		return;
 	}
-	const uint64 ObjectId = GetObjectId(InClass);
+	const uint64 ObjectId = GetObjectId(InType);
 	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ObjectId}))
 	{
 		return;
 	}
 
-	OutputClass(InClass->GetSuperStruct());
+	OutputType(InType->GetSuperStruct());
 
-	const FString ClassPathName = InClass->GetPathName();
-	TCHAR ClassName[FName::StringBufferSize];
-	const uint32 ClassNameLength = InClass->GetFName().ToString(ClassName);
+	const FString TypePathName = InType->GetPathName();
+	TCHAR TypeName[FName::StringBufferSize];
+	const uint32 TypeNameLength = InType->GetFName().ToString(TypeName);
 
-	UE_TRACE_LOG(Object, Class, ObjectChannel)
-		<< Class.Id(ObjectId)
-		<< Class.SuperId(GetObjectId(InClass->GetSuperStruct()))
-		<< Class.Name(ClassName, ClassNameLength)
-		<< Class.Path(*ClassPathName, ClassPathName.Len());
+	UE_TRACE_LOG(Object, Type, ObjectChannel)
+		<< Type.Id(ObjectId)
+		<< Type.SuperId(GetObjectId(InType->GetSuperStruct()))
+		<< Type.Name(TypeName, TypeNameLength)
+		<< Type.Path(*TypePathName, TypePathName.Len());
 }
 
 void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
@@ -477,7 +477,7 @@ void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanc
 	}
 
 	// Trace the object's class first
-	TRACE_CLASS(InType);
+	TRACE_TYPE(InType);
 
 	UE_TRACE_LOG(Object, Object, ObjectChannel)
 		<< Object.Id(InInstanceId)
@@ -628,7 +628,7 @@ void FObjectTrace::OutputChildElement(const UObject* InObject, const uint64 InCh
 		Name += FString::Printf(TEXT(" : [0x%llX]"), InChildElementId);
 	}
 	
-	TRACE_CLASS(InStructType);
+	TRACE_TYPE(InStructType);
 
 	UE_TRACE_LOG(Object, ChildElement, ObjectChannel)
 		<< ChildElement.Id(ObjectId)

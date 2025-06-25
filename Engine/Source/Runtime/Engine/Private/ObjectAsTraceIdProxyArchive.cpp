@@ -33,7 +33,7 @@ void FObjectAsTraceIdProxyArchive::Write(const UObject* Obj)
 		// first ensure the object has been traced 
 		if (const UClass* Class = Cast<UClass>(Obj))
 		{
-			TRACE_CLASS(Class);
+			TRACE_TYPE(Class);
 		}
 		TRACE_OBJECT(Obj);
 		// then serialize the Object as a Trace Object id;

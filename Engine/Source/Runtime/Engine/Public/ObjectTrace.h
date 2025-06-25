@@ -56,8 +56,15 @@ struct FObjectTrace
 	/** Reset Caches so a new trace can be started*/
 	ENGINE_API static void Reset();
 
-	/** Helper function to output an object */
-	ENGINE_API static void OutputClass(const UStruct* InClass);
+	/** Helper function to output an type (class or struct) */
+	ENGINE_API static void OutputType(const UStruct* InType);
+	
+	/** Helper function to output a class */
+	UE_DEPRECATED(5.7, "OutputClass is now deprecated, use OutputType")
+	ENGINE_API static void OutputClass(const UClass* InClass)
+	{
+		OutputType(InClass);
+	};
 
 	/** Helper function to output an object */
 	ENGINE_API static void OutputObject(const UObject* InObject);
@@ -130,8 +137,11 @@ struct FObjectTrace
 	ENGINE_API static void OutputChildElementEvent(const UObject* InObject, uint64 InChildElementId, const TCHAR* InEvent);
 };
 
+#define TRACE_TYPE(Type) \
+	FObjectTrace::OutputType(Type);
+
 #define TRACE_CLASS(Class) \
-	FObjectTrace::OutputClass(Class);
+	FObjectTrace::OutputType(Class);
 
 #define TRACE_OBJECT(Object) \
 	FObjectTrace::OutputObject(Object);
@@ -238,6 +248,7 @@ struct FObjectTrace
 };
 
 #define TRACE_CLASS(...)
+#define TRACE_TYPE(...)
 #define TRACE_OBJECT(...)
 #define TRACE_INSTANCE(...)
 #define TRACE_OBJECT_TRANSFORM(...)

@@ -86,7 +86,7 @@ void FSourceFilterTrace::OutputClass(const TSubclassOf<UDataSourceFilter> InClas
 	}
 
 	UClass* Class = InClass.Get();
-	TRACE_CLASS(Class);
+	TRACE_TYPE(Class);
 
 	DataSourceFilterClasses.Add(Class->GetName(), Class);
 

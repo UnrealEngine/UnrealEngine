@@ -20,7 +20,7 @@ private:
 	enum : uint16
 	{
 		RouteId_World,
-		RouteId_Class,
+		RouteId_Type,
 		RouteId_Object,
 		RouteId_ObjectTransform,
 		RouteId_ObjectEvent,

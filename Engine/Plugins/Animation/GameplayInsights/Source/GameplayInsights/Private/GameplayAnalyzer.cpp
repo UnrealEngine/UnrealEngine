@@ -18,7 +18,8 @@ void FGameplayAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	auto& Builder = Context.InterfaceBuilder;
 
 	Builder.RouteEvent(RouteId_RecordingInfo, "Object", "RecordingInfo");
-	Builder.RouteEvent(RouteId_Class, "Object", "Class");
+	Builder.RouteEvent(RouteId_Type, "Object", "Class");
+	Builder.RouteEvent(RouteId_Type, "Object", "Type");
 	Builder.RouteEvent(RouteId_Object, "Object", "Object");
 	Builder.RouteEvent(RouteId_ObjectTransform, "Object", "ObjectTransform");
 	Builder.RouteEvent(RouteId_ObjectEvent, "Object", "ObjectEvent");
@@ -70,24 +71,24 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		GameplayProvider.AppendRecordingInfo(WorldId, Context.EventTime.AsSeconds(Cycle), RecordingIndex, FrameIndex, ElapsedTime);
 		break;
 	}
-	case RouteId_Class:
+	case RouteId_Type:
 	{
-		FString ClassName, ClassPathName;
-		if (EventData.GetString("Name", ClassName))
+		FString TypeName, TypePathName;
+		if (EventData.GetString("Name", TypeName))
 		{
-			EventData.GetString("Path", ClassPathName);
+			EventData.GetString("Path", TypePathName);
 		}
 		else
 		{
-			const TCHAR* ClassNameAndPathName = reinterpret_cast<const TCHAR*>(EventData.GetAttachment());
-			ClassName = ClassNameAndPathName;
-			int32 ClassNameStringLength = EventData.GetValue<int32>("ClassNameStringLength");
-			ClassPathName = ClassNameAndPathName + ClassNameStringLength;
+			const TCHAR* TypeNameAndPathName = reinterpret_cast<const TCHAR*>(EventData.GetAttachment());
+			TypeName = TypeNameAndPathName;
+			int32 TypeNameStringLength = EventData.GetValue<int32>("TypeNameStringLength");
+			TypePathName = TypeNameAndPathName + TypeNameStringLength;
 		}
 
 		uint64 Id = EventData.GetValue<uint64>("Id");
 		uint64 SuperId = EventData.GetValue<uint64>("SuperId");
-		GameplayProvider.AppendClass(Id, SuperId, *ClassName, *ClassPathName);
+		GameplayProvider.AppendClass(Id, SuperId, *TypeName, *TypePathName);
 		break;
 	}
 	case RouteId_Object:
