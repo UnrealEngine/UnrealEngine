@@ -6,5 +6,6 @@
 
 namespace UE::DataLink
 {
+	const FLazyName InputDefault(TEXT("Input"));
 	const FLazyName OutputDefault(TEXT("Output"));
 }
