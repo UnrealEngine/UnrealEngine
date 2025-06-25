@@ -43,19 +43,30 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 			if (Failed(RealTimeStylus->SetDesiredPacketDescription(DesiredPackets.Num(), DesiredPackets.GetData()), LOG_PREAMBLE))
 			{
-				LogError(LOG_PREAMBLE, "Could not set desired packet description!");
+				LogError(LOG_PREAMBLE, "Could not set desired RealTimeStylus packet description!");
+				bWasInitializedSuccessfully = false;
 			}
 
 			if (Failed(RealTimeStylus->put_HWND(reinterpret_cast<HANDLE_PTR>(OSWindowHandle)), LOG_PREAMBLE))
 			{
-				LogError(LOG_PREAMBLE, "Could not set window handle!");
+				LogError(LOG_PREAMBLE, "Could not set RealTimeStylus window handle!");
+				bWasInitializedSuccessfully = false;
 			}
 
 			if (Failed(RealTimeStylus->put_Enabled(::Windows::TRUE), LOG_PREAMBLE))
 			{
-				LogError(LOG_PREAMBLE, "Could not enable real time stylus input!");
+				LogError(LOG_PREAMBLE, "Could not enable RealTimeStylus interface!");
+				bWasInitializedSuccessfully = false;
 			}
+		}
+		else
+		{
+			LogError(LOG_PREAMBLE, "Stylus input via the RealTimeStylus interface is not available!");
+			bWasInitializedSuccessfully = false;
+		}
 
+		if (bWasInitializedSuccessfully)
+		{
 			LogVerbose(LOG_PREAMBLE, "Successfully initialized RealTimeStylus COM object.");
 		}
 	}
@@ -198,6 +209,11 @@ namespace UE::StylusInput::Private::RealTimeStylus
 	FText FRealTimeStylusInstance::GetName()
 	{
 		return FText::Format(LOCTEXT("RealTimeStylus", "RealTimeStylus #{0}"), ID);
+	}
+
+	bool FRealTimeStylusInstance::WasInitializedSuccessfully()
+	{
+		return bWasInitializedSuccessfully;
 	}
 
 	void FRealTimeStylusInstance::SetupWindowContext(const HWND HWindow)

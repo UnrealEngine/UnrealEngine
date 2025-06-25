@@ -111,6 +111,12 @@ namespace UE::StylusInput
 		 * @returns Name of this instance.
 		 */
 		virtual FText GetName() = 0;
+
+		/**
+		 * 
+		 * @returns true if this instance was initialized successfully and able to provide stylus input events.
+		 */
+		virtual bool WasInitializedSuccessfully() = 0;
 	};
 
 	/**

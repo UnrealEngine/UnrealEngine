@@ -52,7 +52,16 @@ namespace UE::StylusInput
 					return nullptr;
 				}
 
-				return Interface ? Interface->CreateInstance(Window) : nullptr;
+				IStylusInputInstance* Instance = Interface ? Interface->CreateInstance(Window) : nullptr;
+
+				if (Instance && !Instance->WasInitializedSuccessfully())
+				{
+					UE_LOG(LogStylusInput, Error, TEXT("Platform interface instance was not initialized successfully."));
+					Interface->ReleaseInstance(Instance);
+					Instance = nullptr;
+				}
+
+				return Instance;
 			}
 
 			bool ReleaseInstance(IStylusInputInstance* Instance) const

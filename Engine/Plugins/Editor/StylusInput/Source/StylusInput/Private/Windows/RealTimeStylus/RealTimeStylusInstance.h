@@ -44,6 +44,8 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 		virtual FText GetName() override;
 
+		virtual bool WasInitializedSuccessfully() override;
+
 	private:
 		void EnablePlugin(EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler);
 		void DisablePlugin(EEventHandlerThread EventHandlerThread);
@@ -64,6 +66,8 @@ namespace UE::StylusInput::Private::RealTimeStylus
 
 		FTabletContextThreadSafeContainer TabletContexts;
 		FStylusInfoThreadSafeContainer StylusInfos;
+
+		bool bWasInitializedSuccessfully = true;
 	};
 }
 

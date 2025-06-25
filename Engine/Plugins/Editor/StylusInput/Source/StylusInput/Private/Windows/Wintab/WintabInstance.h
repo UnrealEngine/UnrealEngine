@@ -40,6 +40,8 @@ namespace UE::StylusInput::Private::Wintab
 
 		virtual FText GetName() override;
 
+		virtual bool WasInitializedSuccessfully() override;
+
 	private:
 		const FTabletContext* GetTabletContextInternal(uint32 TabletContextID) const;
 		uint32 GetStylusID(uint32 TabletContextID, uint32 CursorIndex);

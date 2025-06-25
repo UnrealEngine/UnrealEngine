@@ -647,6 +647,11 @@ namespace UE::StylusInput::Private::Wintab
 		return FText::Format(LOCTEXT("Wintab", "Wintab #{0}"), ID);
 	}
 
+	bool FWintabInstance::WasInitializedSuccessfully()
+	{
+		return true;
+	}
+
 	const FTabletContext* FWintabInstance::GetTabletContextInternal(const uint32 TabletContextID) const
 	{
 		return TabletContexts.Get(TabletContextID).Get();
