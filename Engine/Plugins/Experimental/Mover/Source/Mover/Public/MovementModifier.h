@@ -113,7 +113,7 @@ struct FMovementModifierBase
 
 	// The simulation time this move first ticked (< 0 means it hasn't started yet)
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = Mover)
-	float StartSimTimeMs;
+	double StartSimTimeMs;
 	
 	/** Fired when this modifier is activated. */
 	virtual void OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) {}
@@ -136,7 +136,7 @@ struct FMovementModifierBase
 	UE_API void EndModifier(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	/** Runtime query whether this modifier is finished and can be destroyed. The default implementation is based on DurationMs. */
-	UE_API virtual bool IsFinished(float CurrentSimTimeMs) const;
+	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const;
 	
 
 	// Begin Async API

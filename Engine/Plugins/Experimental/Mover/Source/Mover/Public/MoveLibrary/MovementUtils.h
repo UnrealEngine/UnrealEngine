@@ -47,7 +47,7 @@ struct FTrajectorySampleInfo
 
 	// Time stamp of this sample, in server simulation time
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	float SimTimeMs = 0.0f;
+	double SimTimeMs = 0.0f;
 };
 
 // Input parameters for compute velocity function

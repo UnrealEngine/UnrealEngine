@@ -93,7 +93,7 @@ struct FLayeredMoveBase
 
 	// The simulation time this move first ticked (< 0 means it hasn't started yet)
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = Mover)
-	float StartSimTimeMs;
+	double StartSimTimeMs;
 
 	// Settings related to velocity applied to the actor after a layered move has finished
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -242,7 +242,7 @@ struct FLayeredMoveGroup
 
 protected:
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs, bool bIsAsync);
+	UE_API void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs, bool bIsAsync);
 
 	// Helper function for gathering any residual velocity settings from layered moves that just ended
 	UE_API void GatherResidualVelocitySettings(const TSharedPtr<FLayeredMoveBase>& Move, bool& bResidualVelocityOverriden, bool& bClampVelocityOverriden);

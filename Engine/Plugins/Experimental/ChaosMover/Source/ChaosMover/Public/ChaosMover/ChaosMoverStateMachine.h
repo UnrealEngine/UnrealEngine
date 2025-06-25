@@ -110,6 +110,6 @@ namespace UE::ChaosMover
 		bool HasAnyInstantEffectsQueued() const;
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
 	
-		float InternalSimTimeMs = 0.0f;
+		double InternalSimTimeMs = 0.0;
 	};
 }

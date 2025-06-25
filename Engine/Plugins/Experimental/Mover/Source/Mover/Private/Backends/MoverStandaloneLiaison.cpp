@@ -87,7 +87,7 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 
 }
 
-float UMoverStandaloneLiaisonComponent::GetCurrentSimTimeMs()
+double UMoverStandaloneLiaisonComponent::GetCurrentSimTimeMs()
 {
 	return CurrentSimTimeMs;
 }

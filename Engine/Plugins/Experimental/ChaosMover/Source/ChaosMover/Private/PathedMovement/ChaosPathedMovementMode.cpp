@@ -314,7 +314,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 #endif
 }
 
-void UChaosPathedMovementMode::OnPlaybackStarting(float BaseSimTimeMs)
+void UChaosPathedMovementMode::OnPlaybackStarting(double BaseSimTimeMs)
 {
 	// Add a pathed movement started event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
@@ -330,7 +330,7 @@ void UChaosPathedMovementMode::OnPlaybackStarting(float BaseSimTimeMs)
 	}
 }
 
-void UChaosPathedMovementMode::OnPlaybackStopping(float BaseSimTimeMs, bool bReachedEndOfPlayback)
+void UChaosPathedMovementMode::OnPlaybackStopping(double BaseSimTimeMs, bool bReachedEndOfPlayback)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
@@ -347,7 +347,7 @@ void UChaosPathedMovementMode::OnPlaybackStopping(float BaseSimTimeMs, bool bRea
 	}
 }
 
-void UChaosPathedMovementMode::OnPlaybackBounced(float BaseSimTimeMs)
+void UChaosPathedMovementMode::OnPlaybackBounced(double BaseSimTimeMs)
 {
 	// Add a pathed movement bounced event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
@@ -363,7 +363,7 @@ void UChaosPathedMovementMode::OnPlaybackBounced(float BaseSimTimeMs)
 	}
 }
 
-void UChaosPathedMovementMode::OnInReverseChanging(float BaseSimTimeMs, bool bNewInReverse)
+void UChaosPathedMovementMode::OnInReverseChanging(double BaseSimTimeMs, bool bNewInReverse)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
@@ -379,7 +379,7 @@ void UChaosPathedMovementMode::OnInReverseChanging(float BaseSimTimeMs, bool bNe
 	}
 }
 
-void UChaosPathedMovementMode::OnLoopingChanging(float BaseSimTimeMs, bool bNewLooping)
+void UChaosPathedMovementMode::OnLoopingChanging(double BaseSimTimeMs, bool bNewLooping)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)
@@ -395,7 +395,7 @@ void UChaosPathedMovementMode::OnLoopingChanging(float BaseSimTimeMs, bool bNewL
 	}
 }
 
-void UChaosPathedMovementMode::OnOneWayChanging(float BaseSimTimeMs, bool bNewOneWay)
+void UChaosPathedMovementMode::OnOneWayChanging(double BaseSimTimeMs, bool bNewOneWay)
 {
 	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
 	if (Simulation)

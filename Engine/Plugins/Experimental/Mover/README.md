@@ -198,3 +198,5 @@ Additionally, when the simulation runs at a lower rate than rendering, the resul
 **Sim Blackboard Is Not Yet Rollback-Friendly:** When rollbacks occur, the blackboard's contents are simply invalidated. Although the blackboard is useful for avoiding repeating computations from a prior frame, movement logic cannot always rely on it having a valid entry and should have a fallback.
 
 **Multiple Modifiers of the Same Type:** Currently Mover expects there to be only one modifier of a given type active at a time. This can be worked around by overriding the Matches function and use more criteria than just the type, as long as that criteria is reflected by data included in the NetSerialize function.
+
+**Absolute Timestamps in Blackboard (prior to 5.7):** Timestamps were originally kept as single-precision floats, and later updated to double-precision. FMoverTimeStep::BaseSimTimeMs is an example. If you had been storing any timestamps in a Mover blackboard, be aware that inconsistent use of float and double as the element type can lead to reading bad data. If you 'Set' a blackboard item using a double, you need to 'Get' it as a double as well.

@@ -40,12 +40,12 @@ public:
 	// IMoverBackendLiaisonInterface
 	CHAOSMOVER_API virtual bool IsAsync() const override;
 	// Unused IMoverBackendLiaisonInterface API
-	CHAOSMOVER_API virtual float GetCurrentSimTimeMs();
+	CHAOSMOVER_API virtual double GetCurrentSimTimeMs();
 	CHAOSMOVER_API virtual int32 GetCurrentSimFrame();
 
 	CHAOSMOVER_API virtual void ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
 	CHAOSMOVER_API virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
-	CHAOSMOVER_API virtual void FinalizeFrame(float ResultsTimeInMs);
+	CHAOSMOVER_API virtual void FinalizeFrame(double ResultsTimeInMs);
 
 	UChaosMoverSimulation* GetSimulation();
 	const UChaosMoverSimulation* GetSimulation() const;

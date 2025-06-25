@@ -191,7 +191,7 @@ public:
 	UE_API UMoverNetworkPhysicsLiaisonComponentBase();
 
 	// IMoverBackendLiaisonInterface
-	UE_API virtual float GetCurrentSimTimeMs() override;
+	UE_API virtual double GetCurrentSimTimeMs() override;
 	UE_API virtual int32 GetCurrentSimFrame() override;
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const override;

@@ -87,7 +87,7 @@ namespace UE::ChaosMover
 
 	void FAsyncCallback::GeCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const
 	{
-		OutMoverTimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0f;
+		OutMoverTimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0;
 		OutMoverTimeStep.StepMs = GetDeltaTime_Internal() * 1000.0f;
 		if (AsyncInput && AsyncInput->PhysicsSolver)
 		{

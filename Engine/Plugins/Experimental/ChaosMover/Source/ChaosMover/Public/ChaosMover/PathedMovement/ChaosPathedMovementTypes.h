@@ -215,7 +215,7 @@ struct FPathedMovementStartedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementStartedEventData(float InEventTimeMs)
+	FPathedMovementStartedEventData(double InEventTimeMs)
 		: FMoverSimulationEventData(InEventTimeMs)
 	{
 	}
@@ -232,7 +232,7 @@ struct FPathedMovementStoppedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementStoppedEventData(float InEventTimeMs, bool InbReachedEndOfPlayback)
+	FPathedMovementStoppedEventData(double InEventTimeMs, bool InbReachedEndOfPlayback)
 		: FMoverSimulationEventData(InEventTimeMs)
 		, bReachedEndOfPlayback(InbReachedEndOfPlayback)
 	{
@@ -252,7 +252,7 @@ struct FPathedMovementBouncedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementBouncedEventData(float InEventTimeMs)
+	FPathedMovementBouncedEventData(double InEventTimeMs)
 		: FMoverSimulationEventData(InEventTimeMs)
 	{
 	}
@@ -269,7 +269,7 @@ struct FPathedMovementInReverseChangedEventData : public FMoverSimulationEventDa
 {
 	GENERATED_BODY()
 
-	FPathedMovementInReverseChangedEventData(float InEventTimeMs, bool InbNewInReverse)
+	FPathedMovementInReverseChangedEventData(double InEventTimeMs, bool InbNewInReverse)
 		: FMoverSimulationEventData(InEventTimeMs)
 		, bNewInReverse(InbNewInReverse)
 	{
@@ -289,7 +289,7 @@ struct FPathedMovementLoopingChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementLoopingChangedEventData(float InEventTimeMs, bool InbNewLooping)
+	FPathedMovementLoopingChangedEventData(double InEventTimeMs, bool InbNewLooping)
 		: FMoverSimulationEventData(InEventTimeMs)
 		, bNewLooping(InbNewLooping)
 	{
@@ -309,7 +309,7 @@ struct FPathedMovementOneWayChangedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FPathedMovementOneWayChangedEventData(float InEventTimeMs, bool InbNewOneWay)
+	FPathedMovementOneWayChangedEventData(double InEventTimeMs, bool InbNewOneWay)
 		: FMoverSimulationEventData(InEventTimeMs)
 		, bNewOneWay(InbNewOneWay)
 	{

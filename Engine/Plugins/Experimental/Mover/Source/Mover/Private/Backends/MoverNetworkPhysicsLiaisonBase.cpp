@@ -221,14 +221,14 @@ UMoverNetworkPhysicsLiaisonComponentBase::UMoverNetworkPhysicsLiaisonComponentBa
 //////////////////////////////////////////////////////////////////////////
 //  UMoverNetworkPhysicsLiaisonComponentBase IMoverBackendLiaisonInterface
 
-float UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentSimTimeMs()
+double UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentSimTimeMs()
 {
 	// Note: this is implicitly an _External function
 	if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
-		return bUsingAsyncPhysics ? Solver->GetAsyncDeltaTime() * GetCurrentSimFrame() * 1000.0f : Solver->GetSolverTime() * 1000.0f;
+		return bUsingAsyncPhysics ? Solver->GetAsyncDeltaTime() * GetCurrentSimFrame() * 1000.0 : Solver->GetSolverTime() * 1000.0;
 	}
-	return 0.0f;
+	return 0.0;
 }
 
 int32 UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentSimFrame()
@@ -448,7 +448,7 @@ FMoverTimeStep UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentAsyncMoverTim
 	{
 		TimeStep.ServerFrame = Solver->GetCurrentFrame() + GetNetworkPhysicsTickOffset_Internal();
 		TimeStep.StepMs = Solver->GetAsyncDeltaTime() * 1000.0f;
-		TimeStep.BaseSimTimeMs = TimeStep.ServerFrame * TimeStep.StepMs;
+		TimeStep.BaseSimTimeMs = (double)TimeStep.StepMs * TimeStep.ServerFrame;
 		TimeStep.bIsResimulating = Solver->GetEvolution()->IsResimming();
 	}
 
@@ -466,7 +466,7 @@ FMoverTimeStep UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentAsyncMoverTim
 		const int32 Offset = GetNetworkPhysicsTickOffset_External();
 		TimeStep.ServerFrame = Solver->GetCurrentFrame() + Offset;
 		TimeStep.StepMs = Solver->GetAsyncDeltaTime() * 1000.0f;
-		TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0f + Offset * TimeStep.StepMs;
+		TimeStep.BaseSimTimeMs = (Solver->GetPhysicsResultsTime_External() * 1000.0) + ((double)TimeStep.StepMs * Offset);
 		TimeStep.bIsResimulating = Solver->GetEvolution()->IsResimming();
 	}
 
@@ -482,7 +482,7 @@ FMoverTimeStep UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentMoverTimeStep
 	{
 		TimeStep.ServerFrame = Solver->GetCurrentFrame();
 		TimeStep.StepMs = DeltaSeconds * 1000.0f;
-		TimeStep.BaseSimTimeMs = Solver->GetSolverTime() * 1000.0f;
+		TimeStep.BaseSimTimeMs = Solver->GetSolverTime() * 1000.0;
 		TimeStep.bIsResimulating = Solver->GetEvolution()->IsResimming();
 	}
 

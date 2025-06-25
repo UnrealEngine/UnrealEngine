@@ -26,7 +26,7 @@ class IMoverBackendLiaisonInterface
 	GENERATED_BODY()
 
 public:
-	virtual float GetCurrentSimTimeMs() = 0;
+	virtual double GetCurrentSimTimeMs() = 0;
 	virtual int32 GetCurrentSimFrame() = 0;
 
 	// Whether this backend will simulate movement asynchronously

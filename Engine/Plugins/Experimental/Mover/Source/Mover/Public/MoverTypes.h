@@ -4,7 +4,6 @@
 
 #include "Misc/StringBuilder.h"
 #include "Engine/HitResult.h"
-#include "NetworkPredictionTickState.h"
 #include "MoverLog.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "NativeGameplayTags.h"
@@ -88,23 +87,6 @@ struct FMoverTimeStep
 {
 	GENERATED_BODY()
 	
-	FMoverTimeStep() 
-	{ 
-		bIsResimulating=false; 
-	}
-	
-	FMoverTimeStep(const FNetSimTimeStep& InNetSimTimeStep, bool InIsResimulating)
-		: ServerFrame(InNetSimTimeStep.Frame)
-		, BaseSimTimeMs(InNetSimTimeStep.TotalSimulationTime)
-		, StepMs(InNetSimTimeStep.StepMS)
-		, bIsResimulating(InIsResimulating)
-	{
-	}
-
-	FMoverTimeStep(const FNetSimTimeStep& InNetSimTimeStep)
-		: FMoverTimeStep(InNetSimTimeStep, false)
-	{
-	}
 
 	// The server simulation frame this timestep is associated with
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
@@ -112,14 +94,14 @@ struct FMoverTimeStep
 
 	// Starting simulation time (in server simulation timespace)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
-	float BaseSimTimeMs=-1.f;
+	double BaseSimTimeMs=-1.0;
 
 	// The delta time step for this tick
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Mover)
-	float StepMs=1.f;
+	float StepMs=1.0;
 
 	// Indicates whether this time step is re-simulating based on prior inputs, such as during a correction
-	uint8 bIsResimulating : 1;
+	uint8 bIsResimulating : 1 = 0;
 
 };
 

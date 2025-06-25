@@ -50,7 +50,7 @@ protected:
 	int32 JumpsInAirRemaining;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Jumping")
-	float TimeOfLastJumpMS;
+	double TimeOfLastJumpMS;
 
 	UE_API bool PerformJump(const FMoverDefaultSyncState* SyncState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, FProposedMove& OutProposedMove);
 };

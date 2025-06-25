@@ -421,7 +421,7 @@ struct FMoverSimulationEventData
 
 	using FEventProcessedCallbackPtr = std::function<void(const FMoverSimulationEventData& Data)>;
 
-	FMoverSimulationEventData(float InEventTimeMs, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+	FMoverSimulationEventData(double InEventTimeMs, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
 		: EventProcessedCallback(InEventProcessedCallback)
 		, EventTimeMs(InEventTimeMs)
 	{
@@ -463,7 +463,7 @@ private:
 	FEventProcessedCallbackPtr EventProcessedCallback = nullptr;
 
 public:
-	float EventTimeMs = 0.0f;
+	double EventTimeMs = 0.0;
 };
 
 USTRUCT()
@@ -493,7 +493,7 @@ namespace UE::Mover
 	struct FSimulationOutputData
 	{
 		MOVER_API void Reset();
-		MOVER_API void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, float SimTimeMs);
+		MOVER_API void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs);
 
 		FMoverSyncState SyncState;
 		FMoverInputCmdContext LastUsedInputCmd;
@@ -517,7 +517,7 @@ namespace UE::Mover
 		MOVER_API const FSimulationOutputData& GetLatest() const;
 
 		/** This will create an interpolated output and extract events from the stored data with time stamps up until the input time */
-		MOVER_API void CreateInterpolatedResult(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData);
+		MOVER_API void CreateInterpolatedResult(double AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData);
 
 		MOVER_API void Clear();
 

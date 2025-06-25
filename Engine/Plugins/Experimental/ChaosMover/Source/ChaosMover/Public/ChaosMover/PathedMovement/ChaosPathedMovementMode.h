@@ -65,12 +65,12 @@ public:
 	float GetOneWayTripDuration() const { return OneWayPlaybackDuration; }
 	
 protected:
-	void OnPlaybackStarting(float BaseSimTimeMs);
-	void OnPlaybackStopping(float BaseSimTimeMs, bool bReachedEndOfPlayback);
-	void OnPlaybackBounced(float BaseSimTimeMs);
-	void OnInReverseChanging(float BaseSimTimeMs, bool bNewInReverse);
-	void OnLoopingChanging(float BaseSimTimeMs, bool bNewLooping);
-	void OnOneWayChanging(float BaseSimTimeMs, bool bNewOneWay);
+	void OnPlaybackStarting(double BaseSimTimeMs);
+	void OnPlaybackStopping(double BaseSimTimeMs, bool bReachedEndOfPlayback);
+	void OnPlaybackBounced(double BaseSimTimeMs);
+	void OnInReverseChanging(double BaseSimTimeMs, bool bNewInReverse);
+	void OnLoopingChanging(double BaseSimTimeMs, bool bNewLooping);
+	void OnOneWayChanging(double BaseSimTimeMs, bool bNewOneWay);
 
 	void SetDefaultJointConstraintProperties();
 	

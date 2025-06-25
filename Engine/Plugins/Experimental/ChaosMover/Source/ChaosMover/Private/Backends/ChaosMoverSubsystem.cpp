@@ -115,7 +115,7 @@ void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 			{
 				AsyncInput->PhysicsSolver = Solver;
 
-				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0f;
+				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
 				TimeStep.ServerFrame = Solver->GetCurrentFrame() + NetPhysicsTickOffset;
 
 				if (Solver->IsUsingAsyncResults())
@@ -160,12 +160,12 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 		Chaos::PhysicsParallelFor(AsyncOutput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
 	}
 
-	float ResultsTimeInMs = 0.0f;
+	double ResultsTimeInMs = 0.0;
 	if (Scene)
 	{
 		if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 		{
-			ResultsTimeInMs = Solver->GetPhysicsResultsTime_External() * 1000.0f;
+			ResultsTimeInMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
 		}
 	}
 

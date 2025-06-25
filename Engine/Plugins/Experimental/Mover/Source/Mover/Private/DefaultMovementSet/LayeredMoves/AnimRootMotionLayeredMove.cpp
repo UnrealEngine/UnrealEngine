@@ -60,8 +60,8 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 	//     - detecting if the montage instance is interrupted and attempting to interrupt and scheduling this move to end at the same sim time
 	
 	// Note that Montage 'position' equates to seconds when PlayRate is 1
-	const float SecondsSinceMontageStarted = (TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.f;
-	const float ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * PlayRate;
+	const double SecondsSinceMontageStarted = (TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.0;
+	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * PlayRate;
 
 	const float ExtractionStartPosition = StartingMontagePosition + ScaledSecondsSinceMontageStarted;
 	const float ExtractionEndPosition   = ExtractionStartPosition + (DeltaSeconds * PlayRate);

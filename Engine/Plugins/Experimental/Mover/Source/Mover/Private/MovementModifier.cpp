@@ -49,7 +49,7 @@ void FMovementModifierBase::EndModifier_Async(const FMovementModifierParams_Asyn
 	OnEnd_Async(Params);
 }
 
-bool FMovementModifierBase::IsFinished(float CurrentSimTimeMs) const
+bool FMovementModifierBase::IsFinished(double CurrentSimTimeMs) const
 {
 	const bool bHasStarted = (StartSimTimeMs >= 0.f);
 	const bool bTimeExpired = bHasStarted && (DurationMs > 0.f) && (StartSimTimeMs + DurationMs <= CurrentSimTimeMs);

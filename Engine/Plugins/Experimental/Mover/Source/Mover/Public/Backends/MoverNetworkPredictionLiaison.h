@@ -7,6 +7,7 @@
 #include "Backends/MoverBackendLiaison.h"
 #include "NetworkPredictionComponent.h"
 #include "NetworkPredictionSimulation.h"
+#include "NetworkPredictionTickState.h"
 #include "MovementMode.h"
 #include "MoverTypes.h"
 
@@ -50,7 +51,7 @@ public:
 	// End NP Driver interface
 
 	// IMoverBackendLiaisonInterface
-	UE_API virtual float GetCurrentSimTimeMs() override;
+	UE_API virtual double GetCurrentSimTimeMs() override;
 	UE_API virtual int32 GetCurrentSimFrame() override;
 	UE_API virtual bool ReadPendingSyncState(OUT FMoverSyncState& OutSyncState) override;
 	UE_API virtual bool WritePendingSyncState(const FMoverSyncState& SyncStateToWrite) override;

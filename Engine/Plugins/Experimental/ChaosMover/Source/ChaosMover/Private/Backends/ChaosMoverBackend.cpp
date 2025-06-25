@@ -317,7 +317,7 @@ void UChaosMoverBackendComponent::InitSimulation()
 	FMoverTimeStep TimeStep;
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
-		TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0f;
+		TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
 		TimeStep.ServerFrame = Solver->GetCurrentFrame();
 		TimeStep.StepMs = Solver->GetAsyncDeltaTime() * 1000.0f;
 	}
@@ -375,9 +375,9 @@ void UChaosMoverBackendComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	Super::EndPlay(EndPlayReason);
 }
 
-float UChaosMoverBackendComponent::GetCurrentSimTimeMs()
+double UChaosMoverBackendComponent::GetCurrentSimTimeMs()
 {
-	return 0.0f;
+	return 0.0;
 }
 
 int32 UChaosMoverBackendComponent::GetCurrentSimFrame()
@@ -476,7 +476,7 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 	SimOutputRecord.Add(TimeStep, OutputData);
 }
 
-void UChaosMoverBackendComponent::FinalizeFrame(float ResultsTimeInMs)
+void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 {
 	Chaos::EnsureIsInGameThreadContext();
 

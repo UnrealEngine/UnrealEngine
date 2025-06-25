@@ -18,7 +18,7 @@ namespace UE::Mover
 		Events.Empty();
 	}
 
-	void FSimulationOutputData::Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, float SimTimeMs)
+	void FSimulationOutputData::Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs)
 	{
 		SyncState.Interpolate(&From.SyncState, &To.SyncState, Alpha);
 		LastUsedInputCmd.Interpolate(&From.LastUsedInputCmd, &To.LastUsedInputCmd, Alpha);
@@ -66,11 +66,11 @@ namespace UE::Mover
 		return Data[CurrentIndex].SimOutputData;
 	}
 
-	void FSimulationOutputRecord::CreateInterpolatedResult(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData)
+	void FSimulationOutputRecord::CreateInterpolatedResult(double AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData)
 	{
 		const uint8 PrevIndex = (CurrentIndex + 1) % 2;
-		const float PrevTimeMs = Data[PrevIndex].TimeStep.BaseSimTimeMs;
-		const float CurrTimeMs = Data[CurrentIndex].TimeStep.BaseSimTimeMs;
+		const double PrevTimeMs = Data[PrevIndex].TimeStep.BaseSimTimeMs;
+		const double CurrTimeMs = Data[CurrentIndex].TimeStep.BaseSimTimeMs;
 
 		if (FMath::IsNearlyEqual(PrevTimeMs, CurrTimeMs) || (AtBaseTimeMs >= CurrTimeMs))
 		{

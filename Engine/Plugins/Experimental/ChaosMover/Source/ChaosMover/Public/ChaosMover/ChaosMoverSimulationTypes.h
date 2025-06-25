@@ -226,7 +226,7 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FStanceModifiedEventData(float InEventTimeMs, EStanceMode InOldStance, EStanceMode InNewStance, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+	FStanceModifiedEventData(double InEventTimeMs, EStanceMode InOldStance, EStanceMode InNewStance, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
 		: FMoverSimulationEventData(InEventTimeMs, InEventProcessedCallback)
 		, OldStance(InOldStance)
 		, NewStance(InNewStance)

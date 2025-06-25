@@ -135,8 +135,8 @@ void FLayeredMoveGroup::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move)
 
 TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard)
 {
-	const float SimStartTimeMs		= TimeStep.BaseSimTimeMs;
-	const float SimTimeAfterTickMs	= SimStartTimeMs + TimeStep.StepMs;
+	const double SimStartTimeMs		= TimeStep.BaseSimTimeMs;
+	const double SimTimeAfterTickMs	= SimStartTimeMs + TimeStep.StepMs;
 
 	FlushMoveArrays(MoverComp, SimBlackboard, SimStartTimeMs, /*bIsAsync =*/ false);
 
@@ -145,8 +145,8 @@ TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(cons
 
 TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
 {
-	const float SimStartTimeMs		= TimeStep.BaseSimTimeMs;
-	const float SimTimeAfterTickMs	= SimStartTimeMs + TimeStep.StepMs;
+	const double SimStartTimeMs		= TimeStep.BaseSimTimeMs;
+	const double SimTimeAfterTickMs	= SimStartTimeMs + TimeStep.StepMs;
 
 	FlushMoveArrays(nullptr, SimBlackboard, SimStartTimeMs, /*bIsAsync =*/ true);
 
@@ -362,7 +362,7 @@ const FLayeredMoveBase* FLayeredMoveGroup::FindQueuedMove(const UScriptStruct* L
 	return nullptr;
 }
 
-void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs, bool bIsAsync)
+void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs, bool bIsAsync)
 {
 	if (bIsAsync)
 	{

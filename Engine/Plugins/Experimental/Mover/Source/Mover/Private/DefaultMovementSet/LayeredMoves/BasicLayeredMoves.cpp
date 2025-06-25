@@ -46,7 +46,7 @@ bool FLayeredMove_LinearVelocity::GenerateMove(const FMoverTickStartData& SimSta
 
 	if (MagnitudeOverTime && DurationMs > 0)
 	{
-		const float TimeValue = DurationMs > 0.f ? FMath::Clamp((TimeStep.BaseSimTimeMs - StartSimTimeMs) / DurationMs, 0.f, 1.f) : TimeStep.BaseSimTimeMs;
+		const double TimeValue = FMath::Clamp((TimeStep.BaseSimTimeMs - StartSimTimeMs) / DurationMs, 0.0, 1.0);
 		const float TimeFactor = MagnitudeOverTime->GetFloatValue(TimeValue);
 		VelocityThisFrame *= TimeFactor;
 	}
@@ -525,9 +525,9 @@ bool FLayeredMove_RadialImpulse::GenerateMove(const FMoverTickStartData& StartSt
 				AdditiveMagnitudeFactor -= (1.f - DistanceFactor);
 			}
 
-			if (MagnitudeOverTime)
+			if (MagnitudeOverTime && DurationMs > 0)
 			{
-				const float TimeValue = DurationMs > 0.f ? FMath::Clamp(TimeStep.BaseSimTimeMs / DurationMs, 0.f, 1.f) : TimeStep.BaseSimTimeMs;
+				const double TimeValue = FMath::Clamp((TimeStep.BaseSimTimeMs - StartSimTimeMs) / DurationMs, 0.0, 1.0);
 				const float TimeFactor = MagnitudeOverTime->GetFloatValue(TimeValue);
 				AdditiveMagnitudeFactor -= (1.f - TimeFactor);
 			}

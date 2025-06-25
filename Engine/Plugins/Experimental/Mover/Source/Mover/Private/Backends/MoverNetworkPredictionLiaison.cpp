@@ -103,14 +103,20 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 		StartData.SyncState.SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
 	}
 	
-	MoverComp->SimulationTick(FMoverTimeStep(TimeStep), StartData, OUT EndData);
+	FMoverTimeStep MoverTimeStep;
+
+	MoverTimeStep.ServerFrame	= TimeStep.Frame;
+	MoverTimeStep.BaseSimTimeMs = TimeStep.TotalSimulationTime;
+	MoverTimeStep.StepMs		= TimeStep.StepMS;
+
+	MoverComp->SimulationTick(MoverTimeStep, StartData, OUT EndData);
 
 	*SimOutput.Sync = EndData.SyncState;
     *SimOutput.Aux.Get() = EndData.AuxState;
 }
 
 
-float UMoverNetworkPredictionLiaisonComponent::GetCurrentSimTimeMs()
+double UMoverNetworkPredictionLiaisonComponent::GetCurrentSimTimeMs()
 {
 	return NetworkPredictionProxy.GetTotalSimTimeMS();
 }

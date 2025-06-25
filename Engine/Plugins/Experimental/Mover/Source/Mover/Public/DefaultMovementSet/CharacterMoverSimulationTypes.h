@@ -12,7 +12,7 @@ struct FLandedEventData : public FMoverSimulationEventData
 {
 	GENERATED_BODY()
 
-	FLandedEventData(float InEventTimeMs, const FHitResult& InHitResult, const FName InNewModeName)
+	FLandedEventData(double InEventTimeMs, const FHitResult& InHitResult, const FName InNewModeName)
 		: FMoverSimulationEventData(InEventTimeMs)
 		, HitResult(InHitResult)
 		, NewModeName(InNewModeName)

@@ -137,9 +137,9 @@ void UMoverDebugComponent::InitHistoryTracking()
 
 void UMoverDebugComponent::UpdateHistoryTrackingForFrame(const FMoverTimeStep& TimeStep, const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
-	const float CurrentSimTimeMs = TimeStep.BaseSimTimeMs;
-	const float MaxTimeBetweenSamplesMs = (1000.0f / HistorySamplesPerSecond);
-	const float MinSimTimeOfSampleMs = CurrentSimTimeMs - (HistoryTrackingSeconds * 1000.f);
+	const double CurrentSimTimeMs = TimeStep.BaseSimTimeMs;
+	const double MaxTimeBetweenSamplesMs = (1000.0 / HistorySamplesPerSecond);
+	const double MinSimTimeOfSampleMs = CurrentSimTimeMs - (HistoryTrackingSeconds * 1000.0);
 
 	// Check if it's time to kick any samples out
 	HistorySamples.RemoveAll([&](const FTrajectorySampleInfo& Sample)
@@ -181,7 +181,7 @@ void UMoverDebugComponent::UpdateHistoryTrackingForFrame(const FMoverTimeStep& T
 
 void UMoverDebugComponent::OnHistoryTrackingRollback(const FMoverTimeStep& NewTimeStep, const FMoverTimeStep& InvalidatedTimeStep)
 {
-	const float CurrentSimTimeMs = NewTimeStep.BaseSimTimeMs;
+	const double CurrentSimTimeMs = NewTimeStep.BaseSimTimeMs;
 
 	// Remove any samples that are newer than the current sim time. This implies they've been rolled back.
 	HistorySamples.RemoveAll([&](const FTrajectorySampleInfo& Sample)
