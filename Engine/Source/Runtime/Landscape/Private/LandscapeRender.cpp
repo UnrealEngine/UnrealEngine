@@ -4420,12 +4420,9 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 		}
 	}
 
-	// Heightmap has not been accounted for by GetUsedTextures on the material :
+	// Heightmap has usually not been accounted for by GetUsedTextures on the material (unless referenced directly by name, but that's borderline a hack) :
 	if (HeightmapTexture)
 	{
-		// Heightmap should not have been accounted for already:
-		check(OutStreamingRenderAssets.FindByPredicate([this](const FStreamingRenderAssetPrimitiveInfo& StreamingWeightmap) { return StreamingWeightmap.RenderAsset == HeightmapTexture; }) == nullptr);
-
 		FStreamingRenderAssetPrimitiveInfo& StreamingHeightmap = *new(OutStreamingRenderAssets)FStreamingRenderAssetPrimitiveInfo;
 		StreamingHeightmap.Bounds = BoundingSphere;
 
