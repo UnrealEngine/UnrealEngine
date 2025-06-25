@@ -33,6 +33,9 @@ struct ISequencerKeyEditor
 	virtual FTrackInstancePropertyBindings* GetPropertyBindings() const = 0;
 	virtual FString GetMetaData(const FName& Key) const = 0;
 	virtual bool GetEditingKeySelection() const = 0;
+	virtual FFrameTime GetCurrentTime() const = 0;
+	virtual void BeginEditing(FFrameTime) = 0;
+	virtual void EndEditing() = 0;
 };
 
 template<typename ChannelType, typename ValueType>
@@ -246,7 +249,11 @@ struct TSequencerKeyEditor
 				{
 					// When auto setting track defaults are disabled, add a key even when it's empty so that the changed
 					// value is saved and is propagated to the property.
-					AddKeyToChannel(Channel, CurrentTime, InValue, Interpolation);
+					if (!ValueExistsAtTime(Channel, CurrentTime, InValue))
+					{
+						AddKeyToChannel(Channel, CurrentTime, InValue, Interpolation);
+					}
+					
 					bHasAnyKeys = Channel->GetNumKeys() != 0;
 				}
 
@@ -329,6 +336,11 @@ struct TSequencerKeyEditor
 
 	FFrameTime GetCurrentTime() const
 	{
+		if (EditingTime.IsSet())
+		{
+			return EditingTime.GetValue();
+		}
+
 		ISequencer* Sequencer = GetSequencer();
 		if (Sequencer)
 		{
@@ -337,6 +349,16 @@ struct TSequencerKeyEditor
 			return bApplyInUnwarpedLocalSpace ? Sequencer->GetUnwarpedLocalTime().Time : Sequencer->GetLocalTime().Time;
 		}
 		return 0;
+	}
+
+	void BeginEditing(FFrameTime InEditingTime)
+	{
+		EditingTime = InEditingTime;
+	}
+
+	void EndEditing()
+	{
+		EditingTime.Reset();
 	}
 
 private:
@@ -350,6 +372,11 @@ private:
 	TFunction<TOptional<ValueType>(UObject&, FTrackInstancePropertyBindings*)> OnGetExternalValue;
 	TSharedPtr<INumericTypeInterface<ValueType>> NumericTypeInterface;
 	bool bApplyInUnwarpedLocalSpace = false;
+
+	// The time at which to edit the key value. This can be enforced when receiving focus on the spin box 
+	// so that when focus is lost and the value is commited, the value is committed at the editing time 
+	// rather than the Sequencer time which could have changed.
+	TOptional<FFrameTime> EditingTime;
 };
 
 
@@ -401,6 +428,18 @@ struct TSequencerKeyEditorWrapper : ISequencerKeyEditor<ValueType>
 	bool GetEditingKeySelection() const override
 	{
 		return Impl.GetEditingKeySelection();
+	}
+	FFrameTime GetCurrentTime() const override
+	{
+		return Impl.GetCurrentTime();
+	}
+	void BeginEditing(FFrameTime InFrameTime) override
+	{
+		Impl.BeginEditing(InFrameTime);
+	}
+	void EndEditing() override
+	{
+		Impl.EndEditing();
 	}
 
 private:

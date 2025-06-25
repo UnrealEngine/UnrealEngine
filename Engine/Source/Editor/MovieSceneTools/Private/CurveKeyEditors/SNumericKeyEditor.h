@@ -26,6 +26,21 @@ struct SNonThrottledSpinBox : SSpinBox<T>
 		}
 		return Reply;
 	}
+
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
+	{
+		KeyEditor->BeginEditing(KeyEditor->GetCurrentTime());
+		return SSpinBox<T>::OnFocusReceived(MyGeometry, InFocusEvent);
+	}
+
+	void SetKeyEditor(TSharedPtr<ISequencerKeyEditor<T>> InKeyEditor)
+	{
+		KeyEditor = InKeyEditor;
+	}
+
+private:
+
+	TSharedPtr<ISequencerKeyEditor<T>> KeyEditor;
 };
 
 /**
@@ -78,7 +93,7 @@ public:
 
 		ChildSlot
 		[
-			SNew(SNonThrottledSpinBox<NumericType>)
+			SAssignNew(SpinBox, SNonThrottledSpinBox<NumericType>)
 			.Style(&FAppStyle::GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
 			.Font(FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.RegularFont"))
 			.MinValue(NumericPropertyParams.MinValue)
@@ -97,6 +112,8 @@ public:
 			.OnBeginSliderMovement(this, &SNumericKeyEditorWidget::OnBeginSliderMovement)
 			.OnEndSliderMovement(this, &SNumericKeyEditorWidget::OnEndSliderMovement)
 		];
+
+		SpinBox->SetKeyEditor(KeyEditor);
 	}
 
 private:
@@ -141,16 +158,19 @@ private:
 
 	void OnValueCommitted(NumericType Value, ETextCommit::Type CommitInfo)
 	{
-		if (CommitInfo == ETextCommit::OnEnter)
+		if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 		{
 			const FScopedTransaction Transaction( LOCTEXT("SetNumericKey", "Set Key Value") );
 			KeyEditor->SetValueWithNotify(Value, EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
 		}
+
+		KeyEditor->EndEditing();
 	}
 
 private:
 
 	TSharedPtr<ISequencerKeyEditor<NumericType>> KeyEditor;
+	TSharedPtr<SNonThrottledSpinBox<NumericType>> SpinBox;
 	bool bSliding = false;
 };
 
