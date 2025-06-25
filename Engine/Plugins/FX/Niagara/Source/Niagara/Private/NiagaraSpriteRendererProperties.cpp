@@ -179,7 +179,7 @@ void UNiagaraSpriteRendererProperties::PostLoad()
 	PostLoadBindings(SourceMode);
 
 	// Fix up these bindings from their loaded source bindings
-	SetPreviousBindings(FVersionedNiagaraEmitter(), SourceMode);
+	SetPreviousBindings(FVersionedNiagaraEmitterBase(), SourceMode);
 
 	if (MaterialParameterBindings_DEPRECATED.Num() > 0)
 	{
@@ -311,10 +311,10 @@ void UNiagaraSpriteRendererProperties::InitBindings()
 		CustomSortingBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_AGE);
 	}
 
-	SetPreviousBindings(FVersionedNiagaraEmitter(), SourceMode);
+	SetPreviousBindings(FVersionedNiagaraEmitterBase(), SourceMode);
 }
 
-void UNiagaraSpriteRendererProperties::SetPreviousBindings(const FVersionedNiagaraEmitter& SrcEmitter, ENiagaraRendererSourceDataMode InSourceMode)
+void UNiagaraSpriteRendererProperties::SetPreviousBindings(const FVersionedNiagaraEmitterBase& SrcEmitter, ENiagaraRendererSourceDataMode InSourceMode)
 {
 	PrevPositionBinding.SetAsPreviousValue(PositionBinding, SrcEmitter, InSourceMode);
 	PrevVelocityBinding.SetAsPreviousValue(VelocityBinding, SrcEmitter, InSourceMode);
@@ -448,7 +448,7 @@ void UNiagaraSpriteRendererProperties::UpdateSourceModeDerivates(ENiagaraRendere
 {
 	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
 	
-	UNiagaraEmitter* SrcEmitter = GetTypedOuter<UNiagaraEmitter>();
+	UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>();
 	if (SrcEmitter)
 	{
 		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
@@ -456,7 +456,7 @@ void UNiagaraSpriteRendererProperties::UpdateSourceModeDerivates(ENiagaraRendere
 			MaterialParamBinding.CacheValues(SrcEmitter);
 		}
 
-		SetPreviousBindings(FVersionedNiagaraEmitter(), InSourceMode);
+		SetPreviousBindings(FVersionedNiagaraEmitterBase(), InSourceMode);
 	}
 }
 
@@ -530,7 +530,7 @@ void UNiagaraSpriteRendererProperties::PostEditChangeProperty(struct FPropertyCh
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-void UNiagaraSpriteRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraSpriteRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
@@ -538,7 +538,7 @@ void UNiagaraSpriteRendererProperties::RenameVariable(const FNiagaraVariableBase
 #endif
 }
 
-void UNiagaraSpriteRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraSpriteRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA

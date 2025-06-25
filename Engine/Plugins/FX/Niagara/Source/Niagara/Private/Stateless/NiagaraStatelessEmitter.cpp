@@ -208,7 +208,49 @@ void UNiagaraStatelessEmitter::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		CacheParameterCollectionReferences();
 	}
 }
+#endif //WITH_EDITOR
 
+bool UNiagaraStatelessEmitter::CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const
+{
+	return false;
+}
+
+bool UNiagaraStatelessEmitter::CanObtainEmitterAttribute(const FNiagaraVariableBase& InVarWithUniqueNameNamespace, FNiagaraTypeDefinition& OutBoundType) const
+{
+	return false;
+}
+
+#if WITH_EDITOR
+void UNiagaraStatelessEmitter::HandleVariableRenamed(const FNiagaraVariable& InOldVariable, const FNiagaraVariable& InNewVariable, bool bUpdateContexts, FGuid EmitterVersion)
+{
+	for (UNiagaraRendererProperties* Renderer : RendererProperties)
+	{
+		Renderer->Modify(false);
+		Renderer->RenameVariable(InOldVariable, InNewVariable, FVersionedNiagaraEmitterBase(this, EmitterVersion));
+	}
+
+	//if (bUpdateContexts)
+	//{
+	//	FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitter(this, EmitterVersion), true);
+	//}
+}
+
+void UNiagaraStatelessEmitter::HandleVariableRemoved(const FNiagaraVariable& InOldVariable, bool bUpdateContexts, FGuid EmitterVersion)
+{
+	for (UNiagaraRendererProperties* Renderer : RendererProperties)
+	{
+		Renderer->Modify(false);
+		Renderer->RemoveVariable(InOldVariable, FVersionedNiagaraEmitterBase(this, EmitterVersion));
+	}
+
+	//if (bUpdateContexts)
+	//{
+	//	FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitter(this, EmitterVersion), true);
+	//}
+}
+#endif
+
+#if WITH_EDITOR
 void UNiagaraStatelessEmitter::PostTemplateChanged()
 {
 	// No template nothing to do
@@ -634,33 +676,6 @@ void UNiagaraStatelessEmitter::ResolveScalabilitySettings()
 			}
 		}
 	}	
-}
-
-bool UNiagaraStatelessEmitter::SetUniqueEmitterName(const FString& InName)
-{
-	if (InName != UniqueEmitterName)
-	{
-		Modify();
-		FString OldName = UniqueEmitterName;
-		UniqueEmitterName = InName;
-
-		if (GetName() != InName)
-		{
-			// Also rename the underlying uobject to keep things consistent.
-			FName UniqueObjectName = MakeUniqueObjectName(GetOuter(), StaticClass(), *InName);
-			Rename(*UniqueObjectName.ToString(), GetOuter());
-		}
-
-//#if WITH_EDITORONLY_DATA
-//		for (FVersionedNiagaraEmitterData& EmitterData : VersionData)
-//		{
-//			EmitterData.SyncEmitterAlias(OldName, *this);
-//		}
-//#endif
-		return true;
-	}
-
-	return false;
 }
 
 NiagaraStateless::FCommonShaderParameters* UNiagaraStatelessEmitter::AllocateShaderParameters(const FNiagaraStatelessSpaceTransforms& SpaceTransforms, const FNiagaraParameterStore& RendererBindings) const

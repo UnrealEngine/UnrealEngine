@@ -41,7 +41,7 @@ namespace NiagaraNaniteRendererPropertiesLocal
 		Props->RendererVisibilityTagBinding	= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 		Props->MeshIndexBinding				= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_MESH_INDEX);
 		
-		FVersionedNiagaraEmitter OwnerEmitter = Props->GetOuterEmitter();
+		FVersionedNiagaraEmitterBase OwnerEmitter = Props->GetOuterEmitterBase();
 		Props->UpdatePreviousBindings(OwnerEmitter);
 	}
 }
@@ -299,7 +299,7 @@ void UNiagaraNaniteRendererProperties::UpdateSourceModeDerivates(ENiagaraRendere
 {
 	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
 
-	FVersionedNiagaraEmitter OwnerEmitter = GetOuterEmitter();
+	FVersionedNiagaraEmitterBase OwnerEmitter = GetOuterEmitterBase();
 	UpdatePreviousBindings(OwnerEmitter);
 
 	for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
@@ -445,7 +445,7 @@ TArray<FNiagaraVariable> UNiagaraNaniteRendererProperties::GetBoundAttributes() 
 	return BoundAttributes;
 }
 
-void UNiagaraNaniteRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraNaniteRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
@@ -459,7 +459,7 @@ void UNiagaraNaniteRendererProperties::RenameVariable(const FNiagaraVariableBase
 #endif
 }
 
-void UNiagaraNaniteRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraNaniteRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
@@ -522,7 +522,7 @@ void UNiagaraNaniteRendererProperties::GetMeshUsedMaterials(const FNiagaraNanite
 	}
 }
 
-void UNiagaraNaniteRendererProperties::UpdatePreviousBindings(const FVersionedNiagaraEmitter& Emitter)
+void UNiagaraNaniteRendererProperties::UpdatePreviousBindings(const FVersionedNiagaraEmitterBase& Emitter)
 {
 	//-TODO: Clean this up, failure comes from PostInitProperties
 	if (!HasAnyFlags(RF_NeedPostLoad) && (Emitter.Emitter && !Emitter.Emitter->HasAnyFlags(RF_NeedLoad)))

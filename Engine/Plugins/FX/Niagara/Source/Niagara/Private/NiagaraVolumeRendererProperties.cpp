@@ -262,7 +262,7 @@ void UNiagaraVolumeRendererProperties::UpdateSourceModeDerivates(ENiagaraRendere
 {
 	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
 
-	if ( UNiagaraEmitter* SrcEmitter = GetTypedOuter<UNiagaraEmitter>() )
+	if (UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>() )
 	{
 		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 		{
@@ -354,7 +354,7 @@ TArray<FNiagaraVariable> UNiagaraVolumeRendererProperties::GetBoundAttributes() 
 	return BoundAttributes;
 }
 
-void UNiagaraVolumeRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraVolumeRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
@@ -362,7 +362,7 @@ void UNiagaraVolumeRendererProperties::RenameVariable(const FNiagaraVariableBase
 #endif
 }
 
-void UNiagaraVolumeRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraVolumeRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA

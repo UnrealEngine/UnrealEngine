@@ -96,9 +96,8 @@ public:
 		// We refresh the renderer widgets when renderers changed.
 		// The OnRenderersChanged delegate will cause the renderer items to be created that are used for widget creation,
 		// Due to delegate bind order, the item creation happens after the refresh. To solve this, we just wait a frame. 
-		UNiagaraEmitter* NiagaraEmitter = EmitterTrack->GetEmitterHandleViewModel()->GetEmitterViewModel()->GetEmitter().Emitter;
+		UNiagaraEmitterBase* NiagaraEmitter = EmitterTrack->GetEmitterHandleViewModel()->GetEmitterHandle()->GetEmitterBase();
 		WeakNiagaraEmitter = NiagaraEmitter;
-		//-TODO:Stateless: Add support for stateless
 		if (NiagaraEmitter)
 		{
 			NiagaraEmitter->OnRenderersChanged().AddSP(this, &SEmitterTrackWidget::RefreshRenderers);
@@ -125,7 +124,7 @@ public:
 
 	~SEmitterTrackWidget()
 	{
-		if ( UNiagaraEmitter* NiagaraEmitter = WeakNiagaraEmitter.Get() )
+		if ( UNiagaraEmitterBase* NiagaraEmitter = WeakNiagaraEmitter.Get() )
 		{
 			NiagaraEmitter->OnRenderersChanged().RemoveAll(this);
 		}
@@ -265,7 +264,7 @@ private:
 
 private:
 	TWeakObjectPtr<UMovieSceneNiagaraEmitterTrack> EmitterTrack;
-	TWeakObjectPtr<UNiagaraEmitter> WeakNiagaraEmitter;
+	TWeakObjectPtr<UNiagaraEmitterBase> WeakNiagaraEmitter;
 	mutable TOptional<FText> TrackErrorIconToolTip;
 	TSharedPtr<SHorizontalBox> RenderersBox;
 	bool bShouldRefreshRenderers = false;

@@ -205,28 +205,29 @@ TArray<FNiagaraVariableBase> FNiagaraStackAssetAction_VarBind::FindVariables(UNi
 	return Bindings;
 }
 
+bool FNiagaraVariableAttributeBindingCustomization::IsValid() const
+{
+	return TargetVariableBinding && WeakVersionedEmitter.IsValid();
+}
+
+FText FNiagaraVariableAttributeBindingCustomization::GetMissingText() const
+{
+	return LOCTEXT("Missing", "Missing");
+}
 
 FName FNiagaraVariableAttributeBindingCustomization::GetVariableName() const
 {
-	if (OwningVersionedEmitter.Emitter && TargetVariableBinding)
-	{
-		return (TargetVariableBinding->GetName());
-	}
-	return FName();
+	return IsValid() ? TargetVariableBinding->GetName() : NAME_None;
 }
 
 FText FNiagaraVariableAttributeBindingCustomization::GetCurrentText() const
 {
-	if (OwningVersionedEmitter.Emitter && TargetVariableBinding)
-	{
-		return FText::FromName(TargetVariableBinding->GetName());
-	}
-	return FText::FromString(TEXT("Missing"));
+	return IsValid() ? FText::FromName(TargetVariableBinding->GetName()) : GetMissingText();
 }
 
 FText FNiagaraVariableAttributeBindingCustomization::GetTooltipText() const
 {
-	if (OwningVersionedEmitter.Emitter && TargetVariableBinding)
+	if (IsValid())
 	{
 		FText TooltipDesc = FText::Format(LOCTEXT("AttributeBindingTooltip", "Use the variable \"{0}\" if it exists."), FText::FromName(TargetVariableBinding->GetName()));
 
@@ -238,7 +239,7 @@ FText FNiagaraVariableAttributeBindingCustomization::GetTooltipText() const
 
 		return TooltipDesc;
 	}
-	return FText::FromString(TEXT("Missing"));
+	return GetMissingText();
 }
 
 TSharedRef<SWidget> FNiagaraVariableAttributeBindingCustomization::OnGetMenuContent() const
@@ -270,23 +271,32 @@ TSharedRef<SWidget> FNiagaraVariableAttributeBindingCustomization::OnGetMenuCont
 	return Widget.ToSharedRef(); 
 }
 
-TArray<FName> FNiagaraVariableAttributeBindingCustomization::GetNames(const FVersionedNiagaraEmitter& InEmitter) const
+TArray<FName> FNiagaraVariableAttributeBindingCustomization::GetNames() const
 {
 	TArray<FName> Names;
 	if (!PropertyHandle.IsValid() || !PropertyHandle->GetProperty() || !TargetVariableBinding)
 	{
 		return Names;
 	}
-	
-	TArray<UNiagaraGraph*> GraphsToTraverse;
-	if (FVersionedNiagaraEmitterData* OwningEmitterData = OwningVersionedEmitter.GetEmitterData())
+
+	const FVersionedNiagaraEmitterBase VersionedEmitter = WeakVersionedEmitter.ResolveWeakPtr();
+	if (VersionedEmitter.IsValid() == false)
 	{
-		GraphsToTraverse.Add(Cast<UNiagaraScriptSource>(OwningEmitterData->GraphSource)->NodeGraph);
+		return Names;
+	}
+
+	TArray<UNiagaraGraph*> GraphsToTraverse;
+	if ( UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(VersionedEmitter.Emitter) )
+	{
+		if (FVersionedNiagaraEmitterData* OwningEmitterData = NiagaraEmitter->GetEmitterData(VersionedEmitter.Version))
+		{
+			GraphsToTraverse.Add(Cast<UNiagaraScriptSource>(OwningEmitterData->GraphSource)->NodeGraph);
+		}
 	}
 
 	TSet<FNiagaraVariableBase> Vars;
 
-	if(UNiagaraSystem* System = OwningVersionedEmitter.Emitter->GetTypedOuter<UNiagaraSystem>())
+	if(UNiagaraSystem* System = VersionedEmitter.Emitter->GetTypedOuter<UNiagaraSystem>())
 	{
     	GraphsToTraverse.Add(Cast<UNiagaraScriptSource>(System->GetSystemUpdateScript()->GetLatestSource())->NodeGraph);
 	
@@ -329,6 +339,9 @@ TArray<FName> FNiagaraVariableAttributeBindingCustomization::GetNames(const FVer
 	}
 
 	bool bAllowStatic = true;
+	UNiagaraRendererProperties* RendererProperties = WeakRendererProperties.Get();
+	UNiagaraSimulationStageBase* SimulationStage = WeakSimulationStage.Get();
+
 	for (const FNiagaraVariableBase& Var : Vars)
 	{
 		if (!bAllowStatic && Var.GetType() != TargetVariableBinding->GetType() )
@@ -340,9 +353,12 @@ TArray<FName> FNiagaraVariableAttributeBindingCustomization::GetNames(const FVer
 			continue;
 		}
 
-		if ( RenderProps && RenderProps->IsSupportedVariableForBinding(Var, *PropertyHandle->GetProperty()->GetName()) )
+		if (RendererProperties)
 		{
-			Names.AddUnique(Var.GetName());
+			if (RendererProperties->IsSupportedVariableForBinding(Var, *PropertyHandle->GetProperty()->GetName()))
+			{
+				Names.AddUnique(Var.GetName());
+			}
 		}
 		else if ( SimulationStage )
 		{
@@ -373,7 +389,7 @@ TArray<FName> FNiagaraVariableAttributeBindingCustomization::GetNames(const FVer
 
 void FNiagaraVariableAttributeBindingCustomization::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 {
-	TArray<FName> EventNames = GetNames(OwningVersionedEmitter);
+	TArray<FName> EventNames = GetNames();
 	for (FName EventName : EventNames)
 	{
 		FText CategoryName = FText();
@@ -422,6 +438,11 @@ void FNiagaraVariableAttributeBindingCustomization::OnActionSelected(const TArra
 
 void FNiagaraVariableAttributeBindingCustomization::ChangeSource(FName InVarName)
 {
+	if (!IsValid())
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(FText::Format(LOCTEXT("ChangeVariableSource", " Change Variable Source to \"{0}\" "), FText::FromName(InVarName)));
 	TArray<UObject*> Objects;
 	PropertyHandle->GetOuterObjects(Objects);
@@ -429,12 +450,13 @@ void FNiagaraVariableAttributeBindingCustomization::ChangeSource(FName InVarName
 	{
 		Obj->Modify();
 	}
-	check(OwningVersionedEmitter.Emitter);
-	check(RenderProps || SimulationStage);
+
+	const FVersionedNiagaraEmitterBase VersionedEmitter(WeakVersionedEmitter);
+	const UNiagaraRendererProperties* RendererProperties = WeakRendererProperties.Get();
+	const ENiagaraRendererSourceDataMode BindingSourceMode = RendererProperties ? RendererProperties->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
 
 	PropertyHandle->NotifyPreChange();
-	const ENiagaraRendererSourceDataMode BindingSourceMode = RenderProps ? RenderProps->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
-	TargetVariableBinding->SetValue(InVarName, OwningVersionedEmitter, BindingSourceMode);
+	TargetVariableBinding->SetValue(InVarName, VersionedEmitter, BindingSourceMode);
 	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 	PropertyHandle->NotifyFinishedChangingProperties();
 }
@@ -446,17 +468,23 @@ void FNiagaraVariableAttributeBindingCustomization::ResetToDefault()
 
 EVisibility FNiagaraVariableAttributeBindingCustomization::IsResetToDefaultsVisible() const
 {
-	check(OwningVersionedEmitter.Emitter);
-	check(RenderProps || SimulationStage);
-	check(TargetVariableBinding);
-	check(DefaultVariableBinding);
+	if (!IsValid())
+	{
+		return EVisibility::Hidden;
+	}
 
-	const ENiagaraRendererSourceDataMode BindingSourceMode = RenderProps ? RenderProps->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
+	const UNiagaraRendererProperties* RendererProperties = WeakRendererProperties.Get();
+	const ENiagaraRendererSourceDataMode BindingSourceMode = RendererProperties ? RendererProperties->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
 	return TargetVariableBinding->MatchesDefault(*DefaultVariableBinding, BindingSourceMode) ? EVisibility::Hidden : EVisibility::Visible;
 }
 
 FReply FNiagaraVariableAttributeBindingCustomization::OnResetToDefaultsClicked()
 {
+	if (!IsValid())
+	{
+		return FReply::Handled();
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("ResetBindingParam", "Reset binding"));
 	TArray<UObject*> Objects;
 	PropertyHandle->GetOuterObjects(Objects);
@@ -464,14 +492,13 @@ FReply FNiagaraVariableAttributeBindingCustomization::OnResetToDefaultsClicked()
 	{
 		Obj->Modify();
 	}
-	check(OwningVersionedEmitter.Emitter);
-	check(RenderProps || SimulationStage);
-	check(TargetVariableBinding);
-	check(DefaultVariableBinding);
+
+	const FVersionedNiagaraEmitterBase VersionedEmitter(WeakVersionedEmitter);
+	const UNiagaraRendererProperties* RendererProperties = WeakRendererProperties.Get();
+	const ENiagaraRendererSourceDataMode BindingSourceMode = RendererProperties ? RendererProperties->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
 
 	PropertyHandle->NotifyPreChange();
-	const ENiagaraRendererSourceDataMode BindingSourceMode = RenderProps ? RenderProps->GetCurrentSourceMode() : ENiagaraRendererSourceDataMode::Emitter;
-	TargetVariableBinding->ResetToDefault(*DefaultVariableBinding, OwningVersionedEmitter, BindingSourceMode);
+	TargetVariableBinding->ResetToDefault(*DefaultVariableBinding, VersionedEmitter, BindingSourceMode);
 	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 	PropertyHandle->NotifyFinishedChangingProperties();
 	return FReply::Handled();
@@ -479,52 +506,44 @@ FReply FNiagaraVariableAttributeBindingCustomization::OnResetToDefaultsClicked()
 
 void FNiagaraVariableAttributeBindingCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	RenderProps = nullptr;
-	SimulationStage = nullptr;
-	OwningVersionedEmitter = FVersionedNiagaraEmitter();
 	PropertyHandle = InPropertyHandle;
 	TArray<UObject*> Objects;
 	PropertyHandle->GetOuterObjects(Objects);
 	bool bAddDefault = true;
 
 	InPropertyHandle->SetOnPropertyResetToDefault(FSimpleDelegate::CreateLambda([this]() { ResetToDefault(); }));
-	//InPropertyHandle->ExecuteCustomResetToDefault
-
-	/*FResetToDefaultOverride ResetOverride = FResetToDefaultOverride::Create(
-		FIsResetToDefaultVisible::CreateSP(this, &FMotionControllerDetails::IsSourceValueModified),
-		FResetToDefaultHandler::CreateSP(this, &FMotionControllerDetails::OnResetSourceValue)
-	);
-
-	PropertyRow.OverrideResetToDefault(ResetOverride); */
 	InPropertyHandle->MarkResetToDefaultCustomized(true);
 	
 	if (Objects.Num() == 1)
 	{
-		RenderProps = Cast<UNiagaraRendererProperties>(Objects[0]);
-		if(RenderProps)
+		FVersionedNiagaraEmitterBase VersionedEmitter;
+		if ( UNiagaraRendererProperties* RenderProperties = Cast<UNiagaraRendererProperties>(Objects[0]) )
 		{
-			OwningVersionedEmitter = RenderProps->GetOuterEmitter();
+			WeakRendererProperties = RenderProperties;
+			VersionedEmitter = RenderProperties->GetOuterEmitterBase();
+		}
+		else if (UNiagaraSimulationStageBase* SimulationStage = Cast<UNiagaraSimulationStageBase>(Objects[0]))
+		{
+			WeakSimulationStage = SimulationStage;
+			VersionedEmitter = SimulationStage->GetOuterEmitterBase();
 		}
 
-		SimulationStage = Cast<UNiagaraSimulationStageBase>(Objects[0]);
-		if(SimulationStage)
+		WeakVersionedEmitter = FVersionedNiagaraEmitterBaseWeakPtr(VersionedEmitter);
+
+		if (UNiagaraEmitterBase* EmitterBase = VersionedEmitter.Emitter)
 		{
-			OwningVersionedEmitter = SimulationStage->GetOuterEmitter();
-		}
-		
-		if (OwningVersionedEmitter.Emitter)
-		{
-			UNiagaraSystem* System = OwningVersionedEmitter.Emitter->GetTypedOuter<UNiagaraSystem>();
+			UNiagaraSystem* System = EmitterBase->GetTypedOuter<UNiagaraSystem>();
 			TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(System);
 			
-			if(SystemViewModel.IsValid())
+			if ( SystemViewModel.IsValid() )
 			{
 				// the owning emitter we retrieve might have the wrong version guid after changing emitter versions, as the sim stage & render props 'OuterEmitterVersion' can be overwritten during merge.
 				// so we rely on matching names to find the correct handle guid instead of using the version guid
+				const FName EmitterBaseFName(EmitterBase->GetUniqueEmitterName());
 				const TArray<TSharedRef<FNiagaraEmitterHandleViewModel>>& EmitterHandleViewModels = SystemViewModel->GetEmitterHandleViewModels();
-				for(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : EmitterHandleViewModels)
+				for ( TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : EmitterHandleViewModels )
 				{
-					if(EmitterHandleViewModel->GetName().IsEqual(FName(OwningVersionedEmitter.Emitter->GetUniqueEmitterName())))
+					if ( EmitterHandleViewModel->GetName().IsEqual(EmitterBaseFName) )
 					{
 						EmitterHandleGuid = EmitterHandleViewModel->GetId();
 					}
@@ -557,14 +576,9 @@ void FNiagaraVariableAttributeBindingCustomization::CustomizeHeader(TSharedRef<I
 						.ToolTipText(this, &FNiagaraVariableAttributeBindingCustomization::GetTooltipText)
 						.ButtonContent()
 						[
-							/*SNew(STextBlock)
-							.Text(this, &FNiagaraVariableAttributeBindingCustomization::GetCurrentText)
-							.Font(IDetailLayoutBuilder::GetDetailFont())*/
 							SNew(SNiagaraParameterName)
 							.ParameterName(this, &FNiagaraVariableAttributeBindingCustomization::GetVariableName)
 							.IsReadOnly(true)
-							//SNew(STextBlock)
-							//.Text(InCreateData->Action->GetMenuDescription())
 						]
 					]
 					+ SHorizontalBox::Slot()

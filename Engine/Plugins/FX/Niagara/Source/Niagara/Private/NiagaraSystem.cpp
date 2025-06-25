@@ -446,10 +446,10 @@ void UNiagaraSystem::HandleVariableRenamed(const FNiagaraVariable& InOldVariable
 
 	for (const FNiagaraEmitterHandle& Handle : GetEmitterHandles())
 	{
-		FVersionedNiagaraEmitter VersionedEmitter = Handle.GetInstance();
-		if (VersionedEmitter.Emitter)
+		if (UNiagaraEmitterBase* Emitter = Handle.GetEmitterBase())
 		{
-			VersionedEmitter.Emitter->HandleVariableRenamed(InOldVariable, InNewVariable, false, VersionedEmitter.Version);
+			FVersionedNiagaraEmitter VersionedEmitter = Handle.GetInstance();
+			Emitter->HandleVariableRenamed(InOldVariable, InNewVariable, false, VersionedEmitter.Version);
 		}
 	}
 
@@ -482,10 +482,10 @@ void UNiagaraSystem::HandleVariableRemoved(const FNiagaraVariable& InOldVariable
 	}
 	for (const FNiagaraEmitterHandle& Handle : GetEmitterHandles())
 	{
-		FVersionedNiagaraEmitter VersionedEmitter = Handle.GetInstance();
-		if (VersionedEmitter.Emitter)
+		if (UNiagaraEmitterBase* Emitter = Handle.GetEmitterBase())
 		{
-			VersionedEmitter.Emitter->HandleVariableRemoved(InOldVariable, false, VersionedEmitter.Version);
+			FVersionedNiagaraEmitter VersionedEmitter = Handle.GetInstance();
+			Emitter->HandleVariableRemoved(InOldVariable, false, VersionedEmitter.Version);
 		}
 	}
 	if (bUpdateContexts)
@@ -976,7 +976,7 @@ void UNiagaraSystem::ReportAnalyticsData(bool bIsCooking)
 	}
 }
 
-bool UNiagaraSystem::UsesEmitter(UNiagaraEmitter* Emitter) const
+bool UNiagaraSystem::UsesEmitter(UNiagaraEmitterBase* Emitter) const
 {
 	if (!Emitter)
 	{
@@ -993,6 +993,22 @@ bool UNiagaraSystem::UsesEmitter(UNiagaraEmitter* Emitter) const
 }
 
 bool UNiagaraSystem::UsesEmitter(const FVersionedNiagaraEmitter& VersionedEmitter) const
+{
+	if (!VersionedEmitter.Emitter)
+	{
+		return false;
+	}
+	for (const FNiagaraEmitterHandle& EmitterHandle : GetEmitterHandles())
+	{
+		if (EmitterHandle.UsesEmitter(VersionedEmitter))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UNiagaraSystem::UsesEmitter(const FVersionedNiagaraEmitterBase& VersionedEmitter) const
 {
 	if (!VersionedEmitter.Emitter)
 	{

@@ -373,6 +373,15 @@ FVersionedNiagaraEmitter UNiagaraSimulationStageBase::GetOuterEmitter() const
 	return FVersionedNiagaraEmitter();
 }
 
+FVersionedNiagaraEmitterBase UNiagaraSimulationStageBase::GetOuterEmitterBase() const
+{
+	if (UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>())
+	{
+		return FVersionedNiagaraEmitterBase(SrcEmitter, OuterEmitterVersion);
+	}
+	return FVersionedNiagaraEmitterBase();
+}
+
 FName UNiagaraSimulationStageGeneric::GetStackContextReplacementName() const 
 {
 	switch (IterationSource)

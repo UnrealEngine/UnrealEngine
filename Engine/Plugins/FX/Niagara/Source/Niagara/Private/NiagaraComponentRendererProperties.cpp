@@ -267,7 +267,7 @@ void UNiagaraComponentRendererProperties::PostLoad()
 
 void UNiagaraComponentRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
 {
-	FVersionedNiagaraEmitter SrcEmitter = GetOuterEmitter();
+	FVersionedNiagaraEmitterBase SrcEmitter = GetOuterEmitterBase();
 	if (SrcEmitter.Emitter)
 	{
 		EnabledBinding.CacheValues(SrcEmitter, InSourceMode);

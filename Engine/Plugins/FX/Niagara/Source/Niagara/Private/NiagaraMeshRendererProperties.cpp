@@ -613,10 +613,10 @@ void UNiagaraMeshRendererProperties::InitBindings()
 		Meshes.AddDefaulted();
 	}
 
-	SetPreviousBindings(FVersionedNiagaraEmitter(), SourceMode);
+	SetPreviousBindings(FVersionedNiagaraEmitterBase(), SourceMode);
 }
 
-void UNiagaraMeshRendererProperties::SetPreviousBindings(const FVersionedNiagaraEmitter& SrcEmitter, ENiagaraRendererSourceDataMode InSourceMode)
+void UNiagaraMeshRendererProperties::SetPreviousBindings(const FVersionedNiagaraEmitterBase& SrcEmitter, ENiagaraRendererSourceDataMode InSourceMode)
 {
 	PrevPositionBinding.SetAsPreviousValue(PositionBinding, SrcEmitter, InSourceMode);
 	PrevScaleBinding.SetAsPreviousValue(ScaleBinding, SrcEmitter, InSourceMode);
@@ -629,7 +629,7 @@ void UNiagaraMeshRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererS
 {
 	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
 
-	FVersionedNiagaraEmitter SrcEmitter = GetOuterEmitter();
+	FVersionedNiagaraEmitterBase SrcEmitter = GetOuterEmitterBase();
 	if (SrcEmitter.Emitter)
 	{
 	#if WITH_EDITORONLY_DATA
@@ -1075,7 +1075,7 @@ void UNiagaraMeshRendererProperties::PostLoad()
 	PostLoadBindings(SourceMode);
 	
 	// Fix up these bindings from their loaded source bindings
-	SetPreviousBindings(FVersionedNiagaraEmitter(), SourceMode);
+	SetPreviousBindings(FVersionedNiagaraEmitterBase(), SourceMode);
 
 	for ( const FNiagaraMeshMaterialOverride& OverrideMaterial : OverrideMaterials )
 	{
@@ -1385,7 +1385,7 @@ void UNiagaraMeshRendererProperties::PostEditChangeProperty(FPropertyChangedEven
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-void UNiagaraMeshRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraMeshRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
@@ -1400,7 +1400,7 @@ void UNiagaraMeshRendererProperties::RenameVariable(const FNiagaraVariableBase& 
 #endif
 }
 
-void UNiagaraMeshRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraMeshRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA

@@ -4,6 +4,7 @@
 
 #include "NiagaraStatelessCommon.h"
 #include "NiagaraStatelessSpawnInfo.h"
+#include "NiagaraEmitterBase.h"
 #include "NiagaraDataSet.h"
 #include "NiagaraEffectType.h"
 #include "NiagaraRendererProperties.h"
@@ -11,8 +12,6 @@
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
 
 #include "NiagaraStatelessEmitter.generated.h"
-
-//-TODO:Stateless: Merge this into UNiagaraEmitterBase perhaps?
 
 class UNiagaraParameterCollection;
 struct FNiagaraStatelessEmitterData;
@@ -30,7 +29,7 @@ using FNiagaraStatelessEmitterDataPtr = TSharedPtr<const FNiagaraStatelessEmitte
 * Generates runtime data to be consumed by the game
 */
 UCLASS(MinimalAPI, EditInlineNew)
-class UNiagaraStatelessEmitter : public UObject//, public INiagaraParameterDefinitionsSubscriber, public FNiagaraVersionedObject
+class UNiagaraStatelessEmitter : public UNiagaraEmitterBase
 {
 	GENERATED_BODY()
 
@@ -48,6 +47,15 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~End UObject Interface
+
+	//~Begin UNiagaraEmitterBase Interface
+	virtual bool CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const override;
+	virtual bool CanObtainEmitterAttribute(const FNiagaraVariableBase& InVarWithUniqueNameNamespace, FNiagaraTypeDefinition& OutBoundType) const override;
+#if WITH_EDITOR
+	virtual void HandleVariableRenamed(const FNiagaraVariable& InOldVariable, const FNiagaraVariable& InNewVariable, bool bUpdateContexts, FGuid EmitterVersion) override;
+	virtual void HandleVariableRemoved(const FNiagaraVariable& InOldVariable, bool bUpdateContexts, FGuid EmitterVersion) override;
+#endif
+	//~End UNiagaraEmitterBase Interface
 
 #if WITH_EDITOR
 	FOnTemplateChanged& GetOnTemplateChanged() { return OnTemplateChanged; }
@@ -102,9 +110,6 @@ public:
 		}
 	}
 
-	const FString& GetUniqueEmitterName() const { return UniqueEmitterName; }
-	NIAGARA_API bool SetUniqueEmitterName(const FString& InName);
-
 	FNiagaraStatelessEmitterDataPtr GetEmitterData() const { return StatelessEmitterData; }
 	NiagaraStateless::FCommonShaderParameters* AllocateShaderParameters(const FNiagaraStatelessSpaceTransforms& SpaceTransforms, const FNiagaraParameterStore& RendererBindings) const;
 
@@ -116,8 +121,6 @@ public:
 	NIAGARA_API void AddRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
 	NIAGARA_API void RemoveRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
 	NIAGARA_API void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, FGuid EmitterVersion);
-
-	FSimpleMulticastDelegate& OnRenderersChanged() { return OnRenderersChangedDelegate; }
 
 	NIAGARA_API FNiagaraStatelessSpawnInfo& AddSpawnInfo();
 
@@ -147,9 +150,6 @@ public:
 
 protected:
 	TSharedPtr<FNiagaraStatelessEmitterData, ESPMode::ThreadSafe> StatelessEmitterData;
-
-	UPROPERTY()
-	FString UniqueEmitterName;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -214,9 +214,6 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UNiagaraParameterCollection>> CachedParameterCollectionReferences;
 
-#if WITH_EDITORONLY_DATA
-	FSimpleMulticastDelegate OnRenderersChangedDelegate;
-#endif
 #if WITH_EDITOR
 	FOnTemplateChanged OnTemplateChanged;
 #endif

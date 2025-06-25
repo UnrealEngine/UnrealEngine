@@ -12,6 +12,7 @@
 #include "INiagaraMergeManager.h"
 #include "NiagaraAssetTagDefinitions.h"
 #include "NiagaraEffectType.h"
+#include "NiagaraEmitterBase.h"
 #include "NiagaraDataInterfaceEmitterBinding.h"
 #include "NiagaraDataSetAccessor.h"
 #include "NiagaraBoundsCalculator.h"
@@ -587,7 +588,7 @@ private:
  *	changes to the base asset are automatically picked up by child emitter assets and emitters in system assets.
  */
 UCLASS(MinimalAPI)
-class UNiagaraEmitter : public UObject, public INiagaraParameterDefinitionsSubscriber, public FNiagaraVersionedObject
+class UNiagaraEmitter : public UNiagaraEmitterBase, public INiagaraParameterDefinitionsSubscriber, public FNiagaraVersionedObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -595,7 +596,6 @@ class UNiagaraEmitter : public UObject, public INiagaraParameterDefinitionsSubsc
 public:
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE(FOnPropertiesChanged);
-	DECLARE_MULTICAST_DELEGATE(FOnRenderersChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnSimStagesChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnEventHandlersChanged);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEmitterCompiled, FVersionedNiagaraEmitter);
@@ -624,13 +624,8 @@ public:
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostEditChangeVersionedProperty(FPropertyChangedEvent& PropertyChangedEvent, const FGuid& Version);
 	NIAGARA_API FOnPropertiesChanged& OnPropertiesChanged();
-	NIAGARA_API FOnRenderersChanged& OnRenderersChanged();
 	NIAGARA_API FOnSimStagesChanged& OnSimStagesChanged();
 	NIAGARA_API FOnSimStagesChanged& OnEventHandlersChanged();
-	/** Helper method for when a rename has been detected within the graph. Covers renaming the internal renderer bindings.*/
-	NIAGARA_API void HandleVariableRenamed(const FNiagaraVariable& InOldVariable, const FNiagaraVariable& InNewVariable, bool bUpdateContexts, FGuid EmitterVersion);
-	/** Helper method for when a rename has been detected within the graph. Covers resetting the internal renderer bindings.*/
-	NIAGARA_API void HandleVariableRemoved(const FNiagaraVariable& InOldVariable, bool bUpdateContexts, FGuid EmitterVersion);
 
 	/** Helper method for binding the notifications needed for proper editor integration. */
 	NIAGARA_API void RebindNotifications();
@@ -647,6 +642,21 @@ public:
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	//End UObject Interface
+
+	// Begin UNiagaraEmitterBase Interface
+	virtual FNiagaraVariableBase GetResolvedDIBinding(const FNiagaraVariableBase& InVariable) const override;
+	virtual bool CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const override;
+	virtual bool CanObtainEmitterAttribute(const FNiagaraVariableBase& InVarWithUniqueNameNamespace, FNiagaraTypeDefinition& OutBoundType) const override;
+#if WITH_EDITORONLY_DATA
+protected:
+	virtual void OnUniqueEmitterNameChanged(const FString& OldName) override;
+public:
+#endif //WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+	virtual void HandleVariableRenamed(const FNiagaraVariable& InOldVariable, const FNiagaraVariable& InNewVariable, bool bUpdateContexts, FGuid EmitterVersion) override;
+	virtual void HandleVariableRemoved(const FNiagaraVariable& InOldVariable, bool bUpdateContexts, FGuid EmitterVersion) override;
+#endif
+	// End UNiagaraEmitterBase Interface
 
 #if WITH_EDITORONLY_DATA
 	//~ Begin INiagaraParameterDefinitionsSubscriber Interface
@@ -925,14 +935,6 @@ public:
 	NIAGARA_API void SetEditorData(UNiagaraEditorDataBase* InEditorData, const FGuid& VersionGuid);
 #endif
 
-	bool CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const;
-	bool CanObtainEmitterAttribute(const FNiagaraVariableBase& InVarWithUniqueNameNamespace, FNiagaraTypeDefinition& OutBoundType) const;
-	bool CanObtainSystemAttribute(const FNiagaraVariableBase& InVar, FNiagaraTypeDefinition& OutBoundType) const;
-	bool CanObtainUserVariable(const FNiagaraVariableBase& InVar) const;
-
-	NIAGARA_API const FString& GetUniqueEmitterName() const;
-	NIAGARA_API bool SetUniqueEmitterName(const FString& InName);
-
 	void NIAGARA_API AddRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
 	void NIAGARA_API RemoveRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
 	void NIAGARA_API MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, FGuid EmitterVersion);
@@ -1021,12 +1023,8 @@ private:
 
 	bool bFullyLoaded = false;
 
-	UPROPERTY()
-	FString UniqueEmitterName;
-
 #if WITH_EDITOR
 	FOnPropertiesChanged OnPropertiesChangedDelegate;
-	FOnRenderersChanged OnRenderersChangedDelegate;
 	FOnSimStagesChanged OnSimStagesChangedDelegate;
 	FOnEventHandlersChanged OnEventHandlersChangedDelegate;
 #endif

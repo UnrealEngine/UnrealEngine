@@ -8,6 +8,7 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "Layout/Visibility.h"
 #include "NiagaraTypes.h"
+#include "NiagaraEmitterBase.h"
 #include "NiagaraTypeCustomizations.generated.h"
 
 class FDetailWidgetRow;
@@ -20,6 +21,7 @@ struct FNiagaraDataChannelVariable;
 class UNiagaraGraph;
 class UNiagaraParameterDefinitions;
 class UNiagaraRendererProperties;
+class UNiagaraSimulationStageBase;
 class UNiagaraScriptVariable;
 class SComboButton;
 
@@ -170,6 +172,9 @@ public:
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {};
 	/** IPropertyTypeCustomization interface end */
 private:
+	bool IsValid() const;
+	FText GetMissingText() const;
+
 	EVisibility IsResetToDefaultsVisible() const;
 	FReply OnResetToDefaultsClicked();
 	void ResetToDefault();
@@ -177,22 +182,23 @@ private:
 	FText GetCurrentText() const;
 	FText GetTooltipText() const;
 	TSharedRef<SWidget> OnGetMenuContent() const;
-	TArray<FName> GetNames(const FVersionedNiagaraEmitter& InEmitter) const;
+	TArray<FName> GetNames() const;
 
 	void ChangeSource(FName InVarName);
 	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
 	TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
 	void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedActions, ESelectInfo::Type InSelectionType);
 
-	TSharedPtr<IPropertyHandle> PropertyHandle;
-	TSharedPtr<SComboButton> ComboButton;
-	FVersionedNiagaraEmitter OwningVersionedEmitter;
-	UNiagaraRendererProperties* RenderProps = nullptr;
-	class UNiagaraSimulationStageBase* SimulationStage = nullptr;
-	struct FNiagaraVariableAttributeBinding* TargetVariableBinding = nullptr;
-	const struct FNiagaraVariableAttributeBinding* DefaultVariableBinding = nullptr;
-	/** The emitter handle guid this binding is used in. Used to gather available parameters for the system & this emitter (not all emitters) */
-	FGuid EmitterHandleGuid;
+	TSharedPtr<IPropertyHandle>					PropertyHandle;
+	TSharedPtr<SComboButton>					ComboButton;
+
+	FVersionedNiagaraEmitterBaseWeakPtr			WeakVersionedEmitter;
+	FGuid										EmitterHandleGuid;		/** The emitter handle guid this binding is used in. Used to gather available parameters for the system & this emitter (not all emitters) */
+	TWeakObjectPtr<UNiagaraRendererProperties>	WeakRendererProperties;
+	TWeakObjectPtr<UNiagaraSimulationStageBase>	WeakSimulationStage;
+
+	struct FNiagaraVariableAttributeBinding*		TargetVariableBinding = nullptr;
+	const struct FNiagaraVariableAttributeBinding*	DefaultVariableBinding = nullptr;
 };
 
 class FNiagaraUserParameterBindingCustomization : public IPropertyTypeCustomization

@@ -285,6 +285,16 @@ void FNiagaraRendererMaterialParameters::ConditionalPostLoad()
 #if WITH_EDITORONLY_DATA
 void FNiagaraRendererMaterialParameters::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
 {
+	RenameVariable(OldVariable, NewVariable, FVersionedNiagaraEmitterBase(InEmitter.Emitter, InEmitter.Version), SourceMode);
+}
+
+void FNiagaraRendererMaterialParameters::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
+{
+	RemoveVariable(OldVariable, FVersionedNiagaraEmitterBase(InEmitter.Emitter, InEmitter.Version), SourceMode);
+}
+
+void FNiagaraRendererMaterialParameters::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
+{
 	for (FNiagaraMaterialAttributeBinding& Binding : AttributeBindings)
 	{
 		Binding.RenameVariableIfMatching(OldVariable, NewVariable, InEmitter.Emitter, SourceMode);
@@ -302,7 +312,7 @@ void FNiagaraRendererMaterialParameters::RenameVariable(const FNiagaraVariableBa
 	}
 }
 
-void FNiagaraRendererMaterialParameters::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
+void FNiagaraRendererMaterialParameters::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode SourceMode)
 {
 	for (FNiagaraMaterialAttributeBinding& Binding : AttributeBindings)
 	{
@@ -979,42 +989,56 @@ void UNiagaraRendererProperties::SetDebugDrawEnabled(bool bInEnabled)
 
 void UNiagaraRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
 {
-	// Handle the renaming of generic renderer bindings...
-	for (const FNiagaraVariableAttributeBinding* AttributeBinding : AttributeBindings)
+	RenameVariable(OldVariable, NewVariable, FVersionedNiagaraEmitterBase(InEmitter.Emitter, InEmitter.Version));
+}
+
+void UNiagaraRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter)
+{
+	RemoveVariable(OldVariable, FVersionedNiagaraEmitterBase(InEmitter.Emitter, InEmitter.Version));
+}
+
+void UNiagaraRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
+{
+	for (TFieldIterator<FStructProperty> PropIt(GetClass()); PropIt; ++PropIt)
 	{
-		FNiagaraVariableAttributeBinding* Binding = const_cast<FNiagaraVariableAttributeBinding*>(AttributeBinding);
-		if (Binding)
+		FStructProperty* StructProp = *PropIt;
+		if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
+		{
+			continue;
+		}
+
+		if (FNiagaraVariableAttributeBinding* Binding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(this))
+		{
 			Binding->RenameVariableIfMatching(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
+		}
 	}
+
 	if (InEmitter.Emitter)
 	{
 		FNiagaraParameterBinding::ForEachRenameVariable(this, OldVariable, NewVariable, InEmitter.Emitter->GetUniqueEmitterName());
 	}
 }
 
-void UNiagaraRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable,const FVersionedNiagaraEmitter& InEmitter)
+void UNiagaraRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable,const FVersionedNiagaraEmitterBase& InEmitter)
 {
-	// Handle the reset to defaults of generic renderer bindings
-	for (const FNiagaraVariableAttributeBinding* AttributeBinding : AttributeBindings)
+	for (TFieldIterator<FStructProperty> PropIt(GetClass()); PropIt; ++PropIt)
 	{
-		FNiagaraVariableAttributeBinding* Binding = const_cast<FNiagaraVariableAttributeBinding*>(AttributeBinding);
-		if (Binding && Binding->Matches(OldVariable, InEmitter, GetCurrentSourceMode()))
+		FStructProperty* StructProp = *PropIt;
+		if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
 		{
-			// Reset to default but first we have to find the default value!
-			for (TFieldIterator<FProperty> PropertyIterator(GetClass()); PropertyIterator; ++PropertyIterator)
-			{
-				if (PropertyIterator->ContainerPtrToValuePtr<void>(this) == Binding)
-				{
-					FNiagaraVariableAttributeBinding* DefaultBinding = static_cast<FNiagaraVariableAttributeBinding*>(PropertyIterator->ContainerPtrToValuePtr<void>(GetClass()->GetDefaultObject()));
-					if (DefaultBinding)
-					{
-						Binding->ResetToDefault(*DefaultBinding, InEmitter, GetCurrentSourceMode());
-					}
-					break;
-				}
-			}		
+			continue;
 		}
-			
+
+		FNiagaraVariableAttributeBinding* Binding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(this);
+		if (!Binding || !Binding->Matches(OldVariable, InEmitter, GetCurrentSourceMode()))
+		{
+			continue;
+		}
+
+		if ( const FNiagaraVariableAttributeBinding* DefaultBinding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(GetClass()->GetDefaultObject()) )
+		{
+			Binding->ResetToDefault(*DefaultBinding, InEmitter, GetCurrentSourceMode());
+		}
 	}
 
 	if (InEmitter.Emitter)
@@ -1288,7 +1312,7 @@ void UNiagaraRendererProperties::SetIsEnabled(bool bInIsEnabled)
 
 void UNiagaraRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
 {
-	FVersionedNiagaraEmitter SrcEmitter = GetOuterEmitter();
+	FVersionedNiagaraEmitterBase SrcEmitter = GetOuterEmitterBase();
 	if (SrcEmitter.Emitter)
 	{
 		for (const FNiagaraVariableAttributeBinding* Binding : AttributeBindings)
@@ -1328,6 +1352,15 @@ FVersionedNiagaraEmitter UNiagaraRendererProperties::GetOuterEmitter() const
 		return FVersionedNiagaraEmitter(SrcEmitter, OuterEmitterVersion);
 	}
 	return FVersionedNiagaraEmitter();
+}
+
+FVersionedNiagaraEmitterBase UNiagaraRendererProperties::GetOuterEmitterBase() const
+{
+	if (UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>())
+	{
+		return FVersionedNiagaraEmitterBase(SrcEmitter, OuterEmitterVersion);
+	}
+	return FVersionedNiagaraEmitterBase();
 }
 
 bool UNiagaraRendererProperties::NeedsPreciseMotionVectors() const

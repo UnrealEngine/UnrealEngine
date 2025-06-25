@@ -1097,6 +1097,17 @@ bool UNiagaraEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 	return bIsEnabled;
 }
 
+// Begin UNiagaraEmitterBase Interface
+#if WITH_EDITORONLY_DATA
+void UNiagaraEmitter::OnUniqueEmitterNameChanged(const FString& OldName)
+{
+	for (FVersionedNiagaraEmitterData& EmitterData : VersionData)
+	{
+		EmitterData.SyncEmitterAlias(OldName, *this);
+	}
+}
+#endif //WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
 /** Creates a new emitter with the supplied emitter as a parent emitter and the supplied system as it's owner. */
 UNiagaraEmitter* UNiagaraEmitter::CreateWithParentAndOwner(FVersionedNiagaraEmitter InParentEmitter, UObject* InOwner, FName InName, EObjectFlags FlagMask)
@@ -1320,11 +1331,6 @@ UNiagaraEmitter::FOnPropertiesChanged& UNiagaraEmitter::OnPropertiesChanged()
 	return OnPropertiesChangedDelegate;
 }
 
-UNiagaraEmitter::FOnPropertiesChanged& UNiagaraEmitter::OnRenderersChanged()
-{
-	return OnRenderersChangedDelegate;
-}
-
 UNiagaraEmitter::FOnSimStagesChanged& UNiagaraEmitter::OnSimStagesChanged()
 {
 	return OnSimStagesChangedDelegate;
@@ -1342,7 +1348,7 @@ void UNiagaraEmitter::HandleVariableRenamed(const FNiagaraVariable& InOldVariabl
 	for (UNiagaraRendererProperties* Prop : Data->GetRenderers())
 	{
 		Prop->Modify(false);
-		Prop->RenameVariable(InOldVariable, InNewVariable, FVersionedNiagaraEmitter(this, EmitterVersion));
+		Prop->RenameVariable(InOldVariable, InNewVariable, FVersionedNiagaraEmitterBase(this, EmitterVersion));
 	}
 
 	// Rename any simulation stage variables
@@ -1359,7 +1365,7 @@ void UNiagaraEmitter::HandleVariableRenamed(const FNiagaraVariable& InOldVariabl
 
 	if (bUpdateContexts)
 	{
-		FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitter(this, EmitterVersion), true);
+		FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitterBase(this, EmitterVersion), true);
 	}
 }
 
@@ -1370,7 +1376,7 @@ void UNiagaraEmitter::HandleVariableRemoved(const FNiagaraVariable& InOldVariabl
 	for (UNiagaraRendererProperties* Prop : Data->GetRenderers())
 	{
 		Prop->Modify(false);
-		Prop->RemoveVariable(InOldVariable, FVersionedNiagaraEmitter(this, EmitterVersion));
+		Prop->RemoveVariable(InOldVariable, FVersionedNiagaraEmitterBase(this, EmitterVersion));
 	}
 
 	// Remove any simulation stage variables
@@ -1387,7 +1393,7 @@ void UNiagaraEmitter::HandleVariableRemoved(const FNiagaraVariable& InOldVariabl
 
 	if (bUpdateContexts)
 	{
-		FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitter(this, EmitterVersion), true);
+		FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitterBase(this, EmitterVersion), true);
 	}
 }
 #endif
@@ -2427,6 +2433,12 @@ void FVersionedNiagaraEmitterData::GatherCompiledParticleAttributes(TArray<FNiag
 
 }
 
+FNiagaraVariableBase UNiagaraEmitter::GetResolvedDIBinding(const FNiagaraVariableBase& InVariable) const
+{
+	const FNiagaraVariableBase* ResolvedDIBinding = GetLatestEmitterData()->ResolvedDIBindings.Find(InVariable);
+	return ResolvedDIBinding ? *ResolvedDIBinding : InVariable;
+}
+
 bool UNiagaraEmitter::CanObtainParticleAttribute(const FNiagaraVariableBase& InVar, const FGuid& EmitterVersion, FNiagaraTypeDefinition& OutBoundType) const
 {
 	check(!HasAnyFlags(RF_NeedPostLoad));
@@ -2463,39 +2475,6 @@ bool UNiagaraEmitter::CanObtainEmitterAttribute(const FNiagaraVariableBase& InVa
 		return Sys->CanObtainEmitterAttribute(InVarWithUniqueNameNamespace, OutBoundType);
 	}
 	return false;
-}
-
-bool UNiagaraEmitter::CanObtainSystemAttribute(const FNiagaraVariableBase& InVar, FNiagaraTypeDefinition& OutBoundType) const
-{
-	check(!HasAnyFlags(RF_NeedPostLoad));
-
-	if (const UNiagaraSystem* Sys = GetTypedOuter<UNiagaraSystem>())
-	{
-		// make sure that this isn't called before our dependents are fully loaded
-		check(!Sys->HasAnyFlags(RF_NeedPostLoad));
-
-		return Sys->CanObtainSystemAttribute(InVar, OutBoundType);
-	}
-	return false;
-}
-
-bool UNiagaraEmitter::CanObtainUserVariable(const FNiagaraVariableBase& InVar) const
-{
-	check(!HasAnyFlags(RF_NeedPostLoad));
-
-	if (const UNiagaraSystem* Sys = GetTypedOuter<UNiagaraSystem>())
-	{
-		// make sure that this isn't called before our dependents are fully loaded
-		check(!Sys->HasAnyFlags(RF_NeedPostLoad));
-
-		return Sys->CanObtainUserVariable(InVar);
-	}
-	return false;
-}
-
-const FString& UNiagaraEmitter::GetUniqueEmitterName()const
-{
-	return UniqueEmitterName;
 }
 
 FVersionedNiagaraEmitterData* UNiagaraEmitter::GetLatestEmitterData()
@@ -3123,45 +3102,6 @@ void FVersionedNiagaraEmitterData::SyncEmitterAlias(const FString& InOldName, co
 }
 
 #endif
-bool UNiagaraEmitter::SetUniqueEmitterName(const FString& InName)
-{
-	if (InName != UniqueEmitterName)
-	{
-		Modify();
-		FString OldName = UniqueEmitterName;
-		UniqueEmitterName = InName;
-
-		// Note: Assets don't care about the number portion so we need to compare without the number otherwise renaming can collide
-		const FString ExistingName = IsAsset() ? GetFName().GetPlainNameString() : GetName();
-		if (ExistingName != InName)
-		{
-			// Also rename the underlying uobject to keep things consistent.
-			FName UniqueObjectName = MakeUniqueObjectName(GetOuter(), StaticClass(), *InName);
-			Rename(*UniqueObjectName.ToString(), GetOuter());
-		}
-
-#if WITH_EDITORONLY_DATA
-		for (FVersionedNiagaraEmitterData& EmitterData : VersionData)
-		{
-			EmitterData.SyncEmitterAlias(OldName, *this);
-		}
-#endif
-		return true;
-	}
-
-	return false;
-}
-
-//void UNiagaraEmitter::ForEachEnabledRenderer(const TFunction<void(UNiagaraRendererProperties*)>& Func) const
-//{
-//	for (UNiagaraRendererProperties* Renderer : RendererProperties)
-//	{
-//		if (Renderer && Renderer->GetIsEnabled() && Renderer->IsSimTargetSupported(this->SimTarget))
-//		{
-//			Func(Renderer);
-//		}
-//	}
-//}
 
 void UNiagaraEmitter::AddRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion)
 {

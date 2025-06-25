@@ -241,6 +241,11 @@ FVersionedNiagaraEmitterData* FNiagaraEmitterHandle::GetEmitterData() const
 	return EmitterMode == ENiagaraEmitterMode::Standard	? VersionedInstance.GetEmitterData() : nullptr;
 }
 
+UNiagaraEmitterBase* FNiagaraEmitterHandle::GetEmitterBase() const
+{
+	return EmitterMode == ENiagaraEmitterMode::Stateless ? StaticCast<UNiagaraEmitterBase*>(StatelessEmitter.Get()) : StaticCast<UNiagaraEmitterBase*>(VersionedInstance.Emitter.Get());
+}
+
 FString FNiagaraEmitterHandle::GetUniqueInstanceName() const
 {
 	// We might not have an instance if this is a cooked object that we're loading in the editor
@@ -348,9 +353,14 @@ bool FNiagaraEmitterHandle::UsesEmitter(const FVersionedNiagaraEmitter& InEmitte
 	return false;
 }
 
-bool FNiagaraEmitterHandle::UsesEmitter(const UNiagaraEmitter& InEmitter) const
+bool FNiagaraEmitterHandle::UsesEmitter(const FVersionedNiagaraEmitterBase& InEmitter) const
 {
-	return VersionedInstance.Emitter == &InEmitter || (VersionedInstance.GetEmitterData() && VersionedInstance.GetEmitterData()->UsesEmitter(InEmitter));
+	return FNiagaraEmitterHandle::UsesEmitter(*InEmitter.Emitter);
+}
+
+bool FNiagaraEmitterHandle::UsesEmitter(const UNiagaraEmitterBase& InEmitter) const
+{
+	return VersionedInstance.Emitter == &InEmitter || (VersionedInstance.GetEmitterData() && VersionedInstance.GetEmitterData()->UsesEmitter(static_cast<const UNiagaraEmitter&>(InEmitter)));
 }
 
 void FNiagaraEmitterHandle::ClearEmitter()

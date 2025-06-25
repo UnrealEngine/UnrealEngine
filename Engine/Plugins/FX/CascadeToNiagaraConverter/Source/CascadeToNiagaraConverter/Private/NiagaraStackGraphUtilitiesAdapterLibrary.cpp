@@ -2320,7 +2320,7 @@ void UNiagaraEmitterConversionContext::SetRendererBinding(UNiagaraRendererProper
 		{
 			if (ComponentPropertyBinding.PropertyName == BindingName)
 			{
-				ComponentPropertyBinding.AttributeBinding.SetValue(VariableToBindName, Emitter, SourceDataMode);
+				ComponentPropertyBinding.AttributeBinding.SetValue(VariableToBindName, Emitter.ToBase(), SourceDataMode);
 				return;
 			}
 		}
@@ -2361,7 +2361,7 @@ void UNiagaraEmitterConversionContext::SetRendererBinding(UNiagaraRendererProper
 		return;
 	}
 
-	AttributeBinding->SetValue(VariableToBindName, Emitter, SourceDataMode);
+	AttributeBinding->SetValue(VariableToBindName, Emitter.ToBase(), SourceDataMode);
 }
 
 

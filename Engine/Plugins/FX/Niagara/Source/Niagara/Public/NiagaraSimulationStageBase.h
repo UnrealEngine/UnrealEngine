@@ -52,7 +52,8 @@ public:
 	FGuid OuterEmitterVersion;
 	
 	NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
-	NIAGARA_API FVersionedNiagaraEmitter GetOuterEmitter() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitter GetOuterEmitter() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterBase GetOuterEmitterBase() const;
 #endif
 };
 

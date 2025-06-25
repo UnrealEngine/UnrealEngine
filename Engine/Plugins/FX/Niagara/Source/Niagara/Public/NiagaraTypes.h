@@ -1763,6 +1763,10 @@ struct alignas(16) FNiagaraEmitterParameters
 	int32 _Pad1;
 };
 
+// Forward decl for base versioned types
+struct FVersionedNiagaraEmitterBase;
+struct FVersionedNiagaraEmitterBaseWeakPtr;
+
 // Forward decl FVersionedNiagaraEmitterWeakPtr to support FVersionedNiagaraEmitter::ToWeakPtr().
 struct FVersionedNiagaraEmitterWeakPtr;
 struct FVersionedNiagaraEmitterData;
@@ -1781,6 +1785,7 @@ struct FVersionedNiagaraEmitter
 
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterWeakPtr ToWeakPtr() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterBase ToBase() const;
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraEmitter> Emitter = nullptr;
@@ -1812,6 +1817,7 @@ struct FVersionedNiagaraEmitterWeakPtr
 	[[nodiscard]] NIAGARA_API bool IsValid() const;
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitter ResolveWeakPtr() const;
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
+	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterBaseWeakPtr ToWeakBase() const;
 
 	bool operator==(const FVersionedNiagaraEmitterWeakPtr& Other) const
 	{

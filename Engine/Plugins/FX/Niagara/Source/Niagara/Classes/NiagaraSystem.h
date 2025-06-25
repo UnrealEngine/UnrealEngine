@@ -540,8 +540,9 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API void ReportAnalyticsData(bool bIsCooking);
-	NIAGARA_API bool UsesEmitter(UNiagaraEmitter* Emitter) const;
+	NIAGARA_API bool UsesEmitter(UNiagaraEmitterBase* Emitter) const;
 	NIAGARA_API bool UsesEmitter(const FVersionedNiagaraEmitter& VersionedEmitter) const;
+	NIAGARA_API bool UsesEmitter(const FVersionedNiagaraEmitterBase& VersionedEmitter) const;
 	NIAGARA_API bool UsesScript(const UNiagaraScript* Script)const; 
 	NIAGARA_API void ForceGraphToRecompileOnNextCheck();
 	NIAGARA_API void SetCompileForEdit(bool bNewCompileForEdit);

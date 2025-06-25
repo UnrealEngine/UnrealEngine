@@ -83,10 +83,20 @@ FVersionedNiagaraEmitterWeakPtr FVersionedNiagaraEmitter::ToWeakPtr() const
 	return FVersionedNiagaraEmitterWeakPtr(Emitter, Version);
 }
 
+FVersionedNiagaraEmitterBase FVersionedNiagaraEmitter::ToBase() const
+{
+	return FVersionedNiagaraEmitterBase(Emitter, Version);
+}
+
 FVersionedNiagaraEmitterWeakPtr::FVersionedNiagaraEmitterWeakPtr(UNiagaraEmitter* InEmitter, const FGuid& InVersion)
 {
 	Emitter = InEmitter;
 	Version = InVersion;
+}
+
+bool FVersionedNiagaraEmitterWeakPtr::IsValid() const
+{
+	return GetEmitterData() != nullptr;
 }
 
 FVersionedNiagaraEmitter FVersionedNiagaraEmitterWeakPtr::ResolveWeakPtr() const
@@ -103,9 +113,9 @@ FVersionedNiagaraEmitterData* FVersionedNiagaraEmitterWeakPtr::GetEmitterData() 
 	return ResolveWeakPtr().GetEmitterData();
 }
 
-bool FVersionedNiagaraEmitterWeakPtr::IsValid() const
+FVersionedNiagaraEmitterBaseWeakPtr FVersionedNiagaraEmitterWeakPtr::ToWeakBase() const
 {
-	return GetEmitterData() != nullptr;
+	return FVersionedNiagaraEmitterBaseWeakPtr(Emitter, Version);
 }
 
 FGuid FNiagaraAssetVersion::CreateStableVersionGuid(UObject* Object)

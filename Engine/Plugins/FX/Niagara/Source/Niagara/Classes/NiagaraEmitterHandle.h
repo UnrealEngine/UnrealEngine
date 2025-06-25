@@ -8,6 +8,7 @@
 #include "NiagaraEmitterHandle.generated.h"
 
 struct FNiagaraPlatformSet;
+class UNiagaraEmitterBase;
 class UNiagaraSystem;
 class UNiagaraStatelessEmitter;
 
@@ -83,6 +84,8 @@ public:
 
 	NIAGARA_API FVersionedNiagaraEmitterData* GetEmitterData() const;
 
+	NIAGARA_API UNiagaraEmitterBase* GetEmitterBase() const;
+
 	//-TODO:Stateless: Should we return a bass class here / have a factory method to generate the runtime instance?
 	UNiagaraStatelessEmitter* GetStatelessEmitter() const { return StatelessEmitter; }
 	void SetStatelessEmitter(UNiagaraStatelessEmitter* InEmitter) { StatelessEmitter = InEmitter; }
@@ -106,7 +109,8 @@ public:
 
 	/** Whether or not this handle uses the supplied emitter. */
 	NIAGARA_API bool UsesEmitter(const FVersionedNiagaraEmitter& InEmitter) const;
-	NIAGARA_API bool UsesEmitter(const UNiagaraEmitter& InEmitter) const;
+	NIAGARA_API bool UsesEmitter(const FVersionedNiagaraEmitterBase& InEmitter) const;
+	NIAGARA_API bool UsesEmitter(const UNiagaraEmitterBase& InEmitter) const;
 
 	NIAGARA_API void ClearEmitter();
 
