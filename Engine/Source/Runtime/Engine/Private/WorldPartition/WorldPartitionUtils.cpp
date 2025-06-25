@@ -76,9 +76,11 @@ bool FWorldPartitionUtils::FSimulateCookedSession::SimulateCook(const FSimulateC
 	{	
 		if (const UExternalDataLayerInstance* ExternalInstance = Cast<const UExternalDataLayerInstance>(Instance))
 		{
-			URuntimeHashExternalStreamingObjectBase* EDLStreamingObject = EDLManager->GetExternalStreamingObjectForDataLayerAsset(CastChecked<const UExternalDataLayerAsset>(ExternalInstance->GetAsset()));
-			WorldPartition->RuntimeHash->InjectExternalStreamingObject(EDLStreamingObject);
-			InjectedStreamingObjects.Add(EDLStreamingObject);
+			if (URuntimeHashExternalStreamingObjectBase* EDLStreamingObject = EDLManager->GetExternalStreamingObjectForDataLayerAsset(CastChecked<const UExternalDataLayerAsset>(ExternalInstance->GetAsset())))
+			{
+				WorldPartition->RuntimeHash->InjectExternalStreamingObject(EDLStreamingObject);
+				InjectedStreamingObjects.Add(EDLStreamingObject);
+			}
 		}
 	}
 
