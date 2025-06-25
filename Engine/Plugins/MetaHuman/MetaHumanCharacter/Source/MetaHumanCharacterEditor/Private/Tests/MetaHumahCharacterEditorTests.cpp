@@ -294,6 +294,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTest, "MetaHuman.Creat
 
 bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 {
+	// Get archetypes and validate
+	// Call this first as it forces garbage collection
+	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
+	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
+	
+	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
+	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
+	
 	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
 	UTEST_FALSE_EXPR(Character->IsCharacterValid());
 	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
@@ -321,12 +329,6 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
 	
-	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
-	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
-	
-	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
-	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
-
 	// Check the CreateMetaHumanCharacterEditorActor expectations
 	FText FailureReason;
 	TSubclassOf<AActor> EditorActorClass;
@@ -844,6 +846,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHum
 
 bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 {
+	// Get archetype and validate
+	// Call this first as it forces garbage collection
+	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
+	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
+
+	UAssetUserData* UserData = FaceArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
+	UTEST_NOT_NULL_EXPR(UserData);
+	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+	UTEST_NOT_NULL_EXPR(DNAAsset);
+	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetGeometryReader();
+	UTEST_VALID("Archetype DNA is valid", DNAReader);
+	// Map vertices by creating map from skeletal mesh user asset.
+	TSharedPtr<FDNAToSkelMeshMap> FaceArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceArchetypeMesh));
+	UTEST_VALID("DNA to SkeletalMesh map is valid", FaceArchetypeDnaToSkelMeshMap);
+	
 	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
 	UTEST_FALSE_EXPR(Character->IsCharacterValid());
 	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
@@ -863,19 +880,6 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
 	};
 	
-	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
-	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
-
-	UAssetUserData* UserData = FaceArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	UTEST_NOT_NULL_EXPR(UserData);
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetBehaviorReader();
-	UTEST_VALID("Archetype DNA is valid", DNAReader);
-	// Map vertices by creating map from skeletal mesh user asset.
-	TSharedPtr<FDNAToSkelMeshMap> FaceArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceArchetypeMesh));
-	UTEST_VALID("DNA to SkeletalMesh map is valid", FaceArchetypeDnaToSkelMeshMap);
-
 	// Create a transient world where we can spawn an actor
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
@@ -904,7 +908,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(UserData);
 	DNAAsset = Cast<UDNAAsset>(UserData);
 	UTEST_NOT_NULL_EXPR(DNAAsset);
-	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetBehaviorReader();
+	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
 	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
 
 	UTEST_EQUAL("DNA number of LODs", DNAReader->GetLODCount(), UpdatedDNAReader->GetLODCount());
@@ -959,6 +963,103 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterUpdateBodyRigTest, "MetaHuman.Creator.UpdateBodyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
+{
+	// Check body archetype
+	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
+	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
+    
+	UAssetUserData* UserData = BodyArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
+	UTEST_NOT_NULL_EXPR(UserData);
+	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
+	UTEST_NOT_NULL_EXPR(DNAAsset);
+	TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetGeometryReader();
+	UTEST_VALID("Archetype DNA is valid", DNAReader);
+	// Map vertices by creating map from skeletal mesh user asset.
+	TSharedPtr<FDNAToSkelMeshMap> BodyArchetypeDnaToSkelMeshMap = TSharedPtr<FDNAToSkelMeshMap>(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyArchetypeMesh));
+	UTEST_VALID("DNA to SkeletalMesh map is valid", BodyArchetypeDnaToSkelMeshMap);
+
+	// Create and check character
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+	UTEST_FALSE_EXPR(Character->IsCharacterValid());
+	UTEST_TRUE("Initial BodyStateData is empty", Character->GetBodyStateData().GetSize() == 0);
+	UTEST_TRUE("Initial BodyDNABuffer is empty", Character->GetBodyDNABuffer().Num() == 0);
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+	UTEST_TRUE_EXPR(Character->IsCharacterValid());
+
+	ON_SCOPE_EXIT
+	{
+		// Ensure the subsystem cleans up any resources in the case
+		// In particular for handling lifetime issues with the titan texture synthesis static array of allocations
+		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+	};
+
+	// Spawn the editor actor
+
+	FText FailureReason;
+	TSubclassOf<AActor> EditorActorClass;
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryGetMetaHumanCharacterEditorActorClass(Character, EditorActorClass, FailureReason));
+	UTEST_NOT_NULL_EXPR(EditorActorClass.Get());
+
+	FScopedTestWorld TestWorld;
+	UTEST_NOT_NULL_EXPR(TestWorld.World);
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> CharacterActor = MetaHumanCharacterSubsystem->CreateMetaHumanCharacterEditorActor(Character, TestWorld.World);
+	UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
+	UTEST_NOT_SAME_PTR("MetaHuman Character Actor Body Skeletal Mesh", CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset(), BodyArchetypeMesh);
+
+	// Apply constraint, and check updated dna against archetype
+	FMetaHumanCharacterBodyConstraint BodyConstraint;
+	BodyConstraint.bIsActive = true;
+	BodyConstraint.Name = "height";
+	BodyConstraint.TargetMeasurement = 170;
+	MetaHumanCharacterSubsystem->SetBodyConstraints(Character, {BodyConstraint});
+
+	// Fully apply body state to update dna
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->GetBodyState(Character);
+	MetaHumanCharacterSubsystem->ApplyBodyState(Character, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+
+	// Check Height has been applied to model
+	float ActualHeight = BodyState->GetMeasurement(0);
+	UTEST_EQUAL_TOLERANCE("Body constraint applied", ActualHeight, 170, 1.0f);
+
+	// Fetch updated DNA.
+	UserData = CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
+	UTEST_NOT_NULL_EXPR(UserData);
+	DNAAsset = Cast<UDNAAsset>(UserData);
+	UTEST_NOT_NULL_EXPR(DNAAsset);
+	TSharedPtr<IDNAReader> UpdatedDNAReader = DNAAsset->GetGeometryReader();
+	UTEST_VALID("Updated DNA is valid", UpdatedDNAReader);
+
+	UTEST_EQUAL("DNA number of LODs", DNAReader->GetLODCount(), UpdatedDNAReader->GetLODCount());
+	// Make sure DNAs have the same mesh count and same vertex count per mesh.
+	const int32 MeshCount = DNAReader->GetMeshCount();
+	UTEST_EQUAL("DNA mesh count", MeshCount, UpdatedDNAReader->GetMeshCount());
+	for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
+	{
+		UTEST_EQUAL(FString::Printf(TEXT("DNA vertex position count for mesh %d"), MeshIndex), DNAReader->GetVertexPositionCount(MeshIndex), UpdatedDNAReader->GetVertexPositionCount(MeshIndex));
+	}
+	// Make sure DNAs have the same joint count and same joints name in the same order.
+	const int32 JointCount = DNAReader->GetJointCount();
+	UTEST_EQUAL("DNA joint count", JointCount, UpdatedDNAReader->GetJointCount());
+	for (int32 JointIndex = 0; JointIndex < JointCount; JointIndex++)
+	{
+		UTEST_EQUAL("DNA joint name", DNAReader->GetJointName(JointIndex), UpdatedDNAReader->GetJointName(JointIndex));
+	}
+
+	// Check body dna commited to character
+	UTEST_FALSE("Body DNA not committed", Character->HasBodyDNA());
+	MetaHumanCharacterSubsystem->CommitBodyDNA(Character, UpdatedDNAReader.ToSharedRef());
+	UTEST_TRUE("Body DNA committed", Character->HasBodyDNA());
+	
+	
 	return true;
 }
 
