@@ -104,13 +104,6 @@ void AWorldDataLayers::PostRegisterAllComponents()
 	}
 }
 
-void AWorldDataLayers::PostUnregisterAllComponents()
-{
-	Super::PostUnregisterAllComponents();
-
-	ResetDataLayerRuntimeStates();
-}
-
 #define AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(ReplicatedArray, SourceArray) \
 	MARK_PROPERTY_DIRTY_FROM_NAME(AWorldDataLayers, ReplicatedArray, this); \
 	ReplicatedArray = SourceArray;
@@ -219,7 +212,7 @@ void AWorldDataLayers::InitializeDataLayerRuntimeStates()
 	}
 }
 
-void AWorldDataLayers::ResetDataLayerRuntimeStates()
+void AWorldDataLayers::ResetDataLayerRuntimeStates(bool bFlushNet)
 {
 	ActiveDataLayerNames.Reset();
 	LoadedDataLayerNames.Reset();
@@ -228,12 +221,15 @@ void AWorldDataLayers::ResetDataLayerRuntimeStates()
 
 	EffectiveStates.Reset();
 	
-	static const TArray<FName> Empty;
-	FlushNetDormancy();
-	AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepActiveDataLayerNames, Empty);
-	AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepLoadedDataLayerNames, Empty);
-	AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveActiveDataLayerNames, Empty);
-	AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveLoadedDataLayerNames, Empty);
+	if (bFlushNet)
+	{
+		FlushNetDormancy();
+		static const TArray<FName> Empty;		
+		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepActiveDataLayerNames, Empty);
+		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepLoadedDataLayerNames, Empty);
+		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveActiveDataLayerNames, Empty);
+		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveLoadedDataLayerNames, Empty);
+	}
 }
 
 bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InDataLayerInstance, EDataLayerRuntimeState InState, bool bInIsRecursive)
@@ -1254,6 +1250,11 @@ void AWorldDataLayers::OnDataLayerManagerInitialized()
 #endif
 
 	InitializeDataLayerRuntimeStates();
+}
+
+void AWorldDataLayers::OnDataLayerManagerDeinitialized()
+{
+    ResetDataLayerRuntimeStates(false);
 }
 
 void AWorldDataLayers::Serialize(FArchive& Ar)
