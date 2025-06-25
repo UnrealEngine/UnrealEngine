@@ -10,20 +10,24 @@
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
 
-void FBounds4::Set(int32 Index, const FBoxSphereBounds& Bounds, uint32 InPackedRelativeBox, float InLastRenderTime, const FVector& RangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq)
+void FBounds4::Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPackedRelativeBox, float InLastRenderTime, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq)
+{
+	Set(Index, InBounds, InPackedRelativeBox, InBounds.SphereRadius, InLastRenderTime, InRangeOrigin, InMinDistanceSq, InMinRangeSq, InMaxRangeSq);
+}
+void FBounds4::Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPackedRelativeBox, float InRadiusOrComponentScale, float InLastRenderTime, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq)
 {
 	check(Index >= 0 && Index < 4);
 
-	OriginX.Component(Index) = Bounds.Origin.X;
-	OriginY.Component(Index) = Bounds.Origin.Y;
-	OriginZ.Component(Index) = Bounds.Origin.Z;
-	RangeOriginX.Component(Index) = RangeOrigin.X;
-	RangeOriginY.Component(Index) = RangeOrigin.Y;
-	RangeOriginZ.Component(Index) = RangeOrigin.Z;
-	ExtentX.Component(Index) = Bounds.BoxExtent.X;
-	ExtentY.Component(Index) = Bounds.BoxExtent.Y;
-	ExtentZ.Component(Index) = Bounds.BoxExtent.Z;
-	RadiusOrComponentScale.Component(Index) = Bounds.SphereRadius;
+	OriginX.Component(Index) = InBounds.Origin.X;
+	OriginY.Component(Index) = InBounds.Origin.Y;
+	OriginZ.Component(Index) = InBounds.Origin.Z;
+	RangeOriginX.Component(Index) = InRangeOrigin.X;
+	RangeOriginY.Component(Index) = InRangeOrigin.Y;
+	RangeOriginZ.Component(Index) = InRangeOrigin.Z;
+	ExtentX.Component(Index) = InBounds.BoxExtent.X;
+	ExtentY.Component(Index) = InBounds.BoxExtent.Y;
+	ExtentZ.Component(Index) = InBounds.BoxExtent.Z;
+	RadiusOrComponentScale.Component(Index) = InRadiusOrComponentScale;
 	PackedRelativeBox[Index] = InPackedRelativeBox;
 	MinDistanceSq.Component(Index) = InMinDistanceSq;
 	MinRangeSq.Component(Index) = InMinRangeSq;

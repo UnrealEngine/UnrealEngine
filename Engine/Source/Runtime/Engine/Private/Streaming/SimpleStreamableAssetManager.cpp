@@ -148,11 +148,13 @@ void FSimpleStreamableAssetManager::Register(FRegister&& Record)
 	check(Instance != nullptr);
 	Instance->RegisterRecords.Push(MoveTemp(Record));
 }
+
 void FSimpleStreamableAssetManager::Unregister(FUnregister&& Record)
 {
 	check(Instance != nullptr);
 	Instance->UnregisterRecords.Push(MoveTemp(Record));
 }
+
 void FSimpleStreamableAssetManager::Update(FUpdate&& Record)
 {
 	check(Instance != nullptr);
@@ -297,7 +299,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 				}
 			}
 		}
-		
+
 		{
 			
 			SCOPED_NAMED_EVENT(FSimpleStreamableAssetManager_Update, FColor::Silver);
@@ -469,7 +471,7 @@ void FSimpleStreamableAssetManager::RegisterRecord(FRegister& Record)
 	{
 		float MinDistanceSq = 0, MinRangeSq = 0, MaxRangeSq = FLT_MAX;
         GetDistanceAndRange(Record, MinDistanceSq, MinRangeSq, MaxRangeSq);
-        SetBounds(ObjectIndex, Record.ObjectBounds, PackedRelativeBox_Identity, Record.LastRenderedTime,Record.ObjectBounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
+        SetBounds(ObjectIndex, Record.ObjectBounds, PackedRelativeBox_Identity, Record.StreamingScaleFactor, Record.LastRenderedTime, Record.ObjectBounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
        	
 		const bool bForceLOD = Record.bForceMipStreaming;
 		AddRenderAssetElements(TArrayView<FStreamingRenderAssetPrimitiveInfo>(Assets.GetData(), AssetCount), ObjectIndex, bForceLOD);
@@ -483,7 +485,7 @@ void FSimpleStreamableAssetManager::UpdateRecord(FUpdate& Record)
 	{
 		float MinDistanceSq = 0, MinRangeSq = 0, MaxRangeSq = FLT_MAX;
 		GetDistanceAndRange(Record, MinDistanceSq, MinRangeSq, MaxRangeSq);
-		SetBounds(ObjectIndex, Record.ObjectBounds, PackedRelativeBox_Identity, Record.LastRenderedTime,Record.ObjectBounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
+		SetBounds(ObjectIndex, Record.ObjectBounds, PackedRelativeBox_Identity, Record.StreamingScaleFactor, Record.LastRenderedTime, Record.ObjectBounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
 	}
 }
 
@@ -497,9 +499,7 @@ void FSimpleStreamableAssetManager::UnregisterRecord(FUnregister& Record)
 	}
 }
 
-
-
-void FSimpleStreamableAssetManager::SetBounds(int32 BoundsIndex, const FBoxSphereBounds& Bounds, uint32 PackedRelativeBox, float LastRenderTime, const FVector4& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq)
+void FSimpleStreamableAssetManager::SetBounds(int32 BoundsIndex, const FBoxSphereBounds& Bounds, uint32 PackedRelativeBox, float StreamingScaleFactor, float LastRenderTime, const FVector4& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq)
 {
 	const int32 ObjectBounds4Index = BoundsIndex / 4;
 
@@ -509,7 +509,7 @@ void FSimpleStreamableAssetManager::SetBounds(int32 BoundsIndex, const FBoxSpher
 		ObjectBounds4.Add(FBounds4{});
 	}
 	// We store 4 Objects in one entry
-	ObjectBounds4[ObjectBounds4Index].Set(BoundsIndex % 4, Bounds, PackedRelativeBox, LastRenderTime, RangeOrigin, MinDistanceSq, MinRangeSq, MaxRangeSq);
+	ObjectBounds4[ObjectBounds4Index].Set(BoundsIndex % 4, Bounds, PackedRelativeBox, StreamingScaleFactor, LastRenderTime, RangeOrigin, MinDistanceSq, MinRangeSq, MaxRangeSq);
 }
 
 FBoxSphereBounds FSimpleStreamableAssetManager::GetBounds(int32 BoundsIndex) const
@@ -642,9 +642,9 @@ void FSimpleStreamableAssetManager::GetRenderAssetScreenSize_Impl(
 				{
 					const FBoundsViewInfo& BoundsViewInfo = BoundsViewInfos[ObjectRegistrationIndex];
 			
-					const float TexelFactor = AssetBoundElement.TexelFactor;
+					const float TexelFactor = (AssetType != EStreamableRenderAssetType::Texture) ? AssetBoundElement.TexelFactor : AssetBoundElement.TexelFactor * BoundsViewInfo.ComponentScale;
 					const bool bForcedLODs = AssetBoundElement.bForceLOD;
-					FRenderAssetInstanceAsyncView::ProcessElement(AssetType, BoundsViewInfo, AssetType != EStreamableRenderAssetType::Texture ? TexelFactor : TexelFactor * BoundsViewInfo.ComponentScale, bForcedLODs, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs);
+					FRenderAssetInstanceAsyncView::ProcessElement(AssetType, BoundsViewInfo, TexelFactor, bForcedLODs, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs);
 
 					if (MaxSize_VisibleOnly >= MaxAssetSize || MaxNumForcedLODs >= MaxAllowedMip)
 					{

@@ -69,6 +69,7 @@ struct FPrimitiveSceneDesc
 	
 	EComponentMobility::Type GetMobility() { return Mobility; }
 	FMatrix GetRenderMatrix() { return RenderMatrix; }
+	const FMatrix& GetRenderMatrix() const { return RenderMatrix; }
 	FVector GetActorPositionForRenderer() { return AttachmentRootPosition; }
 	
 	#if !WITH_STATE_STREAM

@@ -448,6 +448,7 @@ public:
 
 	virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const { check(IsSupportingStreamableRenderAssetsGathering()); }
 	bool IsSupportingStreamableRenderAssetsGathering() const { return bImplementsStreamableAssetGathering; }
+	virtual bool CanApplyStreamableRenderAssetScaleFactor() const { return false; }
 	bool IsForceMipStreaming() const { return bForceMipStreaming; }
 	
 	/** 
@@ -1551,9 +1552,9 @@ protected:
 	/** This is only set true by the constructors of proxy types which support writing to runtime virtual texture. */
 	uint8 bSupportsRuntimeVirtualTexture : 1;
 
-	/** This is only set to true by constructors of proxy types witch support gathering of UStreamableAssets */
+	/** This is only set to true by constructors of proxy types which support gathering of UStreamableAssets */
 	uint8 bImplementsStreamableAssetGathering : 1;
-	
+
 private:
 
 	/** If this is True, this primitive will be used to occlusion cull other primitives. */
