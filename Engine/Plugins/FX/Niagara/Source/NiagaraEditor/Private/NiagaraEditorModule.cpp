@@ -110,6 +110,7 @@
 #include "Sections/ColorPropertySection.h"
 
 #include "Customizations/NiagaraComponentDetails.h"
+#include "Customizations/NiagaraEditorPreviewActorCustomization.h"
 #include "Customizations/NiagaraFunctionCallNodeDetails.h"
 #include "Customizations/NiagaraParameterBindingCustomization.h"
 #include "Customizations/NiagaraPlatformSetCustomization.h"
@@ -1183,6 +1184,10 @@ void FNiagaraEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(
 		UNiagaraComponent::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraComponentDetails::MakeInstance));
+
+	PropertyModule.RegisterCustomClassLayout(
+		FNiagaraEditorPreviewActorCustomization::GetCustomizationTypeName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraEditorPreviewActorCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomClassLayout(
 		UNiagaraNodeStaticSwitch::StaticClass()->GetFName(),
