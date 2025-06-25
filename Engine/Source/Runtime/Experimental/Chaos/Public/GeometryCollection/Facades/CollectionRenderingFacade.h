@@ -62,9 +62,15 @@ namespace GeometryCollection::Facades
 		CHAOS_API void AddBox(const FBox& InBox);
 		CHAOS_API void AddBox(const FVector3f& InMinVertex, const FVector3f& InMaxVertex);
 
+		/**Add boxes to the rendering view.*/
+		CHAOS_API void AddBoxes(const TArray<FBox>& InBoxes);
+
 		/**Add a sphere to the rendering view.*/
 		CHAOS_API void AddSphere(const FSphere& InSphere, const FLinearColor& InColor);
 		CHAOS_API void AddSphere(const FVector3f& InCenter, const float InRadius, const FLinearColor& InColor);
+
+		/**Add spheres to the rendering view.*/
+		CHAOS_API void AddSpheres(const TArray<FSphere>& InSpheres, const FLinearColor& InColor);
 
 		/** Add a surface to the rendering view.*/
 		CHAOS_API void AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors);

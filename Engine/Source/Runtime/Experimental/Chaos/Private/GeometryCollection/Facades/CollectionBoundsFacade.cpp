@@ -374,18 +374,20 @@ namespace GeometryCollection::Facades
 				const TManagedArray<int32>& VertexCountArr = VertexCountAttribute.Get();
 
 				TArray<FVector> VerticesInCollectionSpace;
-				VerticesInCollectionSpace.AddUninitialized(Vertex.Num());
+				VerticesInCollectionSpace.Reserve(Vertex.Num());
 
 				for (int32 TransformIndex = 0; TransformIndex < CollectionSpaceTransforms.Num(); ++TransformIndex)
 				{
 					const FTransform CollectionSpaceTransform = CollectionSpaceTransforms[TransformIndex];
 					const int32 GeoIndex = TransformToGeometryIndexAttribute[TransformIndex];
-					const int32 VertexStart = VertexStartArr[GeoIndex];
-					const int32 VertexCount = VertexCountArr[GeoIndex];
-
-					for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+					if (GeoIndex != INDEX_NONE)
 					{
-						VerticesInCollectionSpace[VertexIdx] = CollectionSpaceTransform.TransformPosition((FVector)Vertex[VertexIdx]);
+						const int32 VertexStart = VertexStartArr[GeoIndex];
+						const int32 VertexCount = VertexCountArr[GeoIndex];
+						for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+						{
+							VerticesInCollectionSpace.Add(CollectionSpaceTransform.TransformPosition((FVector)Vertex[VertexIdx]));
+						}
 					}
 				}
 

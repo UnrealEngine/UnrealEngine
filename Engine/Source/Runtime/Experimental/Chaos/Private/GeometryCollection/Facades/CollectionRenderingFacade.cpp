@@ -291,6 +291,14 @@ namespace GeometryCollection::Facades
 		AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(Normals), MoveTemp(Colors));
 	}
 
+	void FRenderingFacade::AddBoxes(const TArray<FBox>& InBoxes)
+	{
+		for (int32 Idx = 0; Idx < InBoxes.Num(); ++Idx)
+		{
+			AddBox(InBoxes[Idx]);
+		}
+	}
+
 	void FRenderingFacade::AddSphere(const FSphere& InSphere, const FLinearColor& InColor)
 	{
 		AddSphere((FVector3f)InSphere.Center, (float)InSphere.W, InColor);
@@ -375,6 +383,14 @@ namespace GeometryCollection::Facades
 		}
 
 		AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+	}
+
+	void FRenderingFacade::AddSpheres(const TArray<FSphere>& InSpheres, const FLinearColor& InColor)
+	{
+		for (int32 Idx = 0; Idx < InSpheres.Num(); ++Idx)
+		{
+			AddSphere(InSpheres[Idx], InColor);
+		}
 	}
 
 	void FRenderingFacade::AddTetrahedron(const TArray<FVector3f>& InVertices, const FIntVector4& InIndices)

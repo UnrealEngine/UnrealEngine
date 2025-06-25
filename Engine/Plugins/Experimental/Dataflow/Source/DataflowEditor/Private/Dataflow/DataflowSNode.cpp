@@ -326,7 +326,7 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 	return Widgets;
 }
 
-const FSlateColor CExperimentalColor(FColor(26, 188, 156, 255)); // Turquoise
+const FSlateColor CExperimentalColor(FColor(13, 94, 78, 255)); // Darker Turquoise
 const FSlateColor CDeprecatedColor(FColor(46, 204, 113, 255)); // Emerald
 const FSlateColor CFailedColor(FColor(243, 156, 18, 255)); // Orange
 
