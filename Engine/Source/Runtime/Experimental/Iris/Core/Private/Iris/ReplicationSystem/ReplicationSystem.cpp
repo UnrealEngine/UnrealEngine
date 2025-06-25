@@ -911,13 +911,14 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 		// Refresh the dirty objects we were told about.
 		Impl->UpdateDirtyObjectList();
 
+		// Update world locations. We need this to happen before both filtering and prioritization.
+		Impl->UpdateWorldLocations();
+
+		// Update filters, reduce the top-level scoped object list and set each connection's scope.
+		Impl->UpdateFiltering();
+
 		if (bUpdateConnectionSpecifics)
 		{
-			// Update world locations. We need this to happen before both filtering and prioritization.
-			Impl->UpdateWorldLocations();
-
-			// Update filters, reduce the top-level scoped object list and set each connection's scope.
-			Impl->UpdateFiltering();
 
 			// Invoke any operations we need to do before copying state data
 			Impl->CallPreSendUpdate(DeltaSeconds);
