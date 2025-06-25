@@ -20,6 +20,7 @@ CSV_DEFINE_CATEGORY(MallocBinned, false);
 // They must be 16-byte aligned as well.
 static constexpr uint32 BinnedCommonSmallBinSizes4k[] =
 {
+	0, 
 	16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, // +16
 	224, 256, 288, 320, // +32
 	368,  // /11 ish
@@ -114,7 +115,7 @@ FSizeTableEntry::FSizeTableEntry(uint32 InBinSize, uint64 PlatformPageSize, uint
 		}
 		break;
 	}
-	check((PlatformPageSize * NumMemoryPagesPerBlock) / BinSize <= MAX_uint32);
+	check(BinSize == 0 || (PlatformPageSize * NumMemoryPagesPerBlock) / BinSize <= MAX_uint32);
 }
 
 static inline void FillTable(FSizeTableEntry* SizeTable, int32& Index, const uint32* BinsList, uint32 BinListSize, uint32 Num4kbPages, uint64 PlatformPageSize, uint32 BasePageSize)
