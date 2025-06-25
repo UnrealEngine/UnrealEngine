@@ -437,9 +437,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 			}
 		}
 	}
-
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	
 	// Attempt to load the default input config from the OpenXR input settings.
 	const UEnhancedInputDeveloperSettings* InputSettings = GetDefault<UEnhancedInputDeveloperSettings>();
 	if (InputSettings && InputSettings->bEnableDefaultMappingContexts)
@@ -464,11 +462,10 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 	}
 	else
 	{
-		UE_LOG(LogHMD, Warning, TEXT("No UPlayerMappableInputConfig provided in the OpenXR Input project settings, action bindings will not be visible to the OpenXR runtime. Action/Axis mappings from the Input configuration are deprecated for XR in favor of Enhanced Input."));
+		UE_LOG(LogHMD, Warning, TEXT("No mapping context provided in the OpenXR Input project settings, action bindings will not be visible to the OpenXR runtime. Action/Axis mappings from the Input configuration are deprecated for XR in favor of Enhanced Input."));
 
 		BuildLegacyActions(Profiles);
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (TPair<FString, FInteractionProfile>& Pair : Profiles)
 	{
@@ -1538,22 +1535,6 @@ float FOpenXRInputPlugin::FOpenXRInput::GetHapticAmplitudeScale() const
 {
 	return 1.0f;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FOpenXRInputPlugin::FOpenXRInput::SetPlayerMappableInputConfig(TObjectPtr<class UPlayerMappableInputConfig> InputConfig)
-{
-	if (bActionsAttached)
-	{
-		UE_LOG(LogHMD, Error, TEXT("Attempted to attach an input config while one is already attached for the current session."));
-
-		return false;
-	}
-
-	TSet<TObjectPtr<UInputMappingContext>> MappingContexts;
-	InputConfig->GetMappingContexts().GetKeys(MappingContexts);
-	return AttachInputMappingContexts(MappingContexts);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FOpenXRInputPlugin::FOpenXRInput::SetEnhancedInputUserSettings(TObjectPtr<class UEnhancedInputUserSettings> InputSettings)
 {

@@ -151,19 +151,6 @@ public:
 	
 	virtual bool GetHandJointPosition(const FName MotionSource, int jointIndex, FVector& OutPosition) const = 0;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/**
-	 * Add a player mappable input config to the motion controller. This allows the motion controller to support
-	 * Enhanced Input actions.
-	 *
-	 * @param InputConfig		The path to the player mappable input config asset
-	 *
-	 * @return			False if the input config can't be attached to the session, true otherwise
-	 */
-	UE_DEPRECATED(5.4, "UPlayerMappableInputConfig has been deprecated. Please use SetInputMappingContexts instead.")
-	virtual bool SetPlayerMappableInputConfig(TObjectPtr<class UPlayerMappableInputConfig> InputConfig = nullptr) { return true; };
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/**
 	* Add a set of enhanced input user settings to the motion controller. This allows the motion controller to support
 	* Enhanced Input actions.
