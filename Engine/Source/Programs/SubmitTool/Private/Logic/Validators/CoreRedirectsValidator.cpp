@@ -143,6 +143,12 @@ void FCoreRedirectsValidator::PopulateSetFromStringViewOfFile(FAnsiStringView In
 		OutSet.Add(InFile.Left(LineTerminator));
 		InFile = InFile.RightChop(LineTerminator + 1);
 	}
+	
+	if (InFile.Len())
+	{
+		// Add the last line
+		OutSet.Add(InFile);
+	}
 }
 
 bool FCoreRedirectsValidator::ContainsModifiedRedirects(const TSet<FAnsiStringView>& DepotContents, const TArray<FString>& WorkspaceContents)
