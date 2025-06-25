@@ -1848,6 +1848,11 @@ public:
 	*/
 	SLATE_API const void* FindBestParentWindowHandleForDialogs(const TSharedPtr<SWidget>& InWidget, const ESlateParentWindowSearchMethod InParentWindowSearchMethod = ESlateParentWindowSearchMethod::ActiveWindow);
 
+	/**
+	* @return Returns the current Id of the application drawing phase. The value returned can be used for == and != operations only.
+	*/
+	SLATE_API uint32 GetCurrentDrawId() const;
+
 public:
 #if WITH_EDITORONLY_DATA
 	FDragDropCheckingOverride OnDragDropCheckOverride;
@@ -1936,6 +1941,9 @@ private:
 
 	/** The hit-test radius of the cursor. Default value is 0. */
 	float CursorRadius;
+
+	/** The current DrawId. Value changes whenever we do a new pass*/
+	uint32 DrawId;
 
 	/**
 	 * All users currently registered with Slate.

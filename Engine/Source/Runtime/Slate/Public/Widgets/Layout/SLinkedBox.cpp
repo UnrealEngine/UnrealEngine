@@ -6,6 +6,8 @@
 #include "Layout/ArrangedChildren.h"
 #include "Layout/LayoutUtils.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Framework/Application/SlateApplication.h"
+
 
 FLinkedBoxManager::FLinkedBoxManager()
 : CachedUniformSize(FVector2D::ZeroVector)
@@ -28,7 +30,9 @@ void FLinkedBoxManager::UnregisterLinkedBox(SLinkedBox* InBox)
 
 FVector2D FLinkedBoxManager::GetUniformCellSize() const
 {
-	if (FrameCounterLastCached == GFrameCounter)
+	const uint32 CurrentDrawId = FSlateApplication::Get().GetCurrentDrawId();
+
+	if (SlateApplicationDrawIdLastCached == CurrentDrawId)
 	{
 		return CachedUniformSize;
 	}
@@ -48,7 +52,7 @@ FVector2D FLinkedBoxManager::GetUniformCellSize() const
 		}
 	}
 
-	FrameCounterLastCached = GFrameCounter;
+	SlateApplicationDrawIdLastCached = CurrentDrawId;
 	CachedUniformSize = MaxDesiredSize;
 	return CachedUniformSize;
 }

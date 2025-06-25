@@ -812,6 +812,7 @@ FSlateApplication::FSlateApplication()
 	, Scale( 1.0f )
 	, DragTriggerDistance( 0 )
 	, CursorRadius( 0.0f )
+	, DrawId(0)
 	, LastUserInteractionTime( 0.0 )
 	, LastUserInteractionTimeForThrottling( 0.0 )
 	, LastMouseMoveTime( 0.0 )
@@ -1744,6 +1745,8 @@ void FSlateApplication::TickAndDrawWidgets(float DeltaTime)
 		GetAccessibleMessageHandler()->ProcessAccessibleTasks();
 	}
 #endif
+
+	++DrawId;
 
 	UE_TRACE_SLATE_APPLICATION_TICK_AND_DRAW_WIDGETS(GetDeltaTime());
 }
@@ -2819,6 +2822,11 @@ const void* FSlateApplication::FindBestParentWindowHandleForDialogs(const TShare
 	}
 
 	return ParentWindowWindowHandle;
+}
+
+uint32 FSlateApplication::GetCurrentDrawId() const
+{
+	return DrawId;
 }
 
 const TSet<FKey>& FSlateApplication::GetPressedMouseButtons() const
