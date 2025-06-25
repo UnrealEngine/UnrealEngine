@@ -2954,6 +2954,9 @@ void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 		CharacterOwner->ClearJumpInput(DeltaSeconds);
 		NumJumpApexAttempts = 0;
 
+		// Give one final chance to update the velocity right before doing the actual position change.
+		UpdateVelocityBeforeMovement(DeltaSeconds);
+		
 		// change position
 		StartNewPhysics(DeltaSeconds, 0);
 

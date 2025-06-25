@@ -1594,6 +1594,9 @@ public:
 	/** Update the character state in PerformMovement after the position change. Some rotation updates happen after this. */
 	ENGINE_API virtual void UpdateCharacterStateAfterMovement(float DeltaSeconds);
 
+	/** Give one final chance to update the velocity right before doing the actual position change. */
+	ENGINE_API virtual void UpdateVelocityBeforeMovement(float DeltaSeconds) {}
+
 	/** 
 	 * Handle start swimming functionality
 	 * @param OldLocation - Location on last tick
