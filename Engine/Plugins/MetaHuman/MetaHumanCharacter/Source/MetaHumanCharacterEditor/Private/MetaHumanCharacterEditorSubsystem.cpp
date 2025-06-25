@@ -128,6 +128,15 @@ namespace UE::MetaHuman
 
 	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState, float InExpireDuration = 3.5f)
 	{
+		if (InState == SNotificationItem::ECompletionState::CS_Fail)
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *InMessage.ToString());
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Display, TEXT("%s"), *InMessage.ToString());
+		}
+
 		FNotificationInfo Info{ InMessage };
 		Info.FadeInDuration = 0.1f;
 		Info.FadeOutDuration = 3.0f;
@@ -148,20 +157,17 @@ namespace UE::MetaHuman
 		Info.bUseLargeFont = true;
 
 		TSharedPtr<SNotificationItem> NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+
+		if (!NotificationItem)
+		{
+			return nullptr;
+		}
+
 		NotificationItem->SetCompletionState(InState);
 
 		if (InState != SNotificationItem::CS_Pending)
 		{
 			NotificationItem->ExpireAndFadeout();
-		}
-
-		if (InState == SNotificationItem::ECompletionState::CS_Fail)
-		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *InMessage.ToString());
-		}
-		else
-		{
-			UE_LOG(LogMetaHumanCharacterEditor, Display, TEXT("%s"), *InMessage.ToString());
 		}
 
 		return NotificationItem;
