@@ -335,19 +335,19 @@ public:
 	 * @param ProfileName The profile name to set
 	 */
 	UE_DEPRECATED(5.7, "Device profiles & preview platforms are handled in the new ToolMenus toolbar.")
-	void UE_API SetDeviceProfileString( const FString& ProfileName ) {}
+	void SetDeviceProfileString( const FString& ProfileName ) {}
 
 	/**
 	 * @return true if the in profile name matches the set profile name
 	 */
 	UE_DEPRECATED(5.7, "Device profiles & preview platforms are handled in the new ToolMenus toolbar.")
-	bool UE_API IsDeviceProfileStringSet( FString ProfileName ) const { return false; }
+	bool IsDeviceProfileStringSet( FString ProfileName ) const { return false; }
 
 	/**
 	 * @return the name of the selected device profile
 	 */
 	UE_DEPRECATED(5.7, "Device profiles & preview platforms are handled in the new ToolMenus toolbar.")
-	FString UE_API GetDeviceProfileString( ) const { return FString(); }
+	FString GetDeviceProfileString( ) const { return FString(); }
 
 	/** Get the parent level editor for this viewport */
 	TWeakPtr<ILevelEditor> GetParentLevelEditor() const { return ParentLevelEditor; }
@@ -374,7 +374,7 @@ public:
 
 	UE_DEPRECATED(5.7, "This function is no longer used.")
 	/** @return The visibility of the viewport controls popup */
-	UE_API virtual EVisibility GetViewportControlsVisibility() const { return EVisibility::Collapsed; }
+	virtual EVisibility GetViewportControlsVisibility() const { return EVisibility::Collapsed; }
 
 	/**
 	 * Called to get the visibility of the level viewport toolbar
@@ -436,11 +436,11 @@ public:
 	UE_API void OnFloatingButtonClicked();
 
 	UE_DEPRECATED(5.6, "Call GetOptionsMenuVisibility() instead.")
-	UE_API EVisibility GetToolbarVisibility() const { return EVisibility::Visible;}
+	EVisibility GetToolbarVisibility() const { return EVisibility::Visible;}
 
 	UE_DEPRECATED(5.7, "Toolbar visibility is no longer controlled in partial steps.")
 	/** Get the visibility for viewport toolbar's options menu. */
-	UE_API EVisibility GetOptionsMenuVisibility() const { return EVisibility::Visible; }
+	EVisibility GetOptionsMenuVisibility() const { return EVisibility::Visible; }
 
 	UE_DEPRECATED(5.7, "Toolbar visibility is no longer controlled in partial steps.")
 	/** Get the visibility for items considered to be part of the 'full' viewport toolbar */

@@ -10,6 +10,8 @@
 
 #include "AndroidRuntimeSettings.generated.h"
 
+#define UE_API ANDROIDRUNTIMESETTINGS_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogAndroidRuntimeSettings, Log, All);
 
 UENUM()
@@ -201,8 +203,8 @@ namespace EAndroidGraphicsDebugger
 /**
  * Implements the settings for the Android runtime platform.
  */
-UCLASS(config=Engine, defaultconfig)
-class ANDROIDRUNTIMESETTINGS_API UAndroidRuntimeSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UAndroidRuntimeSettings : public UObject
 {
 public:
 	GENERATED_UCLASS_BODY()
@@ -744,7 +746,7 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Misc", Meta = (DisplayName = "Enable DOM storage for WebViews"))
 	bool bEnableDomStorage;
 
-	virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
+	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
 
 
 #if WITH_EDITOR
@@ -754,13 +756,15 @@ public:
 
 private:
 	// UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostInitProperties() override;
-	void HandlesRGBHWSupport();
-	void HandleMetaQuestSupport();
-	void RemoveExtraApplicationTag(FString TagToRemove);
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API void HandlesRGBHWSupport();
+	UE_API void HandleMetaQuestSupport();
+	UE_API void RemoveExtraApplicationTag(FString TagToRemove);
 	
 	// End of UObject interface
-	void EnsureValidGPUArch();
+	UE_API void EnsureValidGPUArch();
 #endif
 };
+
+#undef UE_API

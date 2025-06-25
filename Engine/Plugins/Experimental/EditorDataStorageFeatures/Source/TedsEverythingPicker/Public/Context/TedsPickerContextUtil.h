@@ -7,11 +7,13 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #include "Widgets/SCompoundWidget.h"
+
+#define UE_API TEDSEVERYTHINGPICKER_API
 namespace UE::Editor::DataStorage::Picker
 {
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle);
 
-	class TEDSEVERYTHINGPICKER_API SObjectReferenceContextView : public SCompoundWidget
+	class SObjectReferenceContextView : public SCompoundWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SObjectReferenceContextView)
@@ -20,6 +22,8 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 	};
 }
+
+#undef UE_API

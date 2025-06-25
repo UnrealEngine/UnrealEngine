@@ -7,7 +7,7 @@
 class UObject;
 class FSearchSerializer;
 
-class ASSETSEARCH_API IAssetIndexer
+class IAssetIndexer
 {
 public:
 

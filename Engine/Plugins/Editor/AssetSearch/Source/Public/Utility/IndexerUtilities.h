@@ -4,15 +4,19 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API ASSETSEARCH_API
+
 class FProperty;
 class FString;
 class UObject;
 class UStruct;
 template <typename FuncType> class TFunctionRef;
 
-class ASSETSEARCH_API FIndexerUtilities
+class FIndexerUtilities
 {
 public:
-	static void IterateIndexableProperties(const UObject* InObject, TFunctionRef<void(const FProperty* /*Property*/, const FString& /*Value*/)> Callback);
-	static void IterateIndexableProperties(const UStruct* InStruct, const void* InStructValue, TFunctionRef<void(const FProperty* /*Property*/, const FString& /*Value*/)> Callback);
+	static UE_API void IterateIndexableProperties(const UObject* InObject, TFunctionRef<void(const FProperty* /*Property*/, const FString& /*Value*/)> Callback);
+	static UE_API void IterateIndexableProperties(const UStruct* InStruct, const void* InStructValue, TFunctionRef<void(const FProperty* /*Property*/, const FString& /*Value*/)> Callback);
 };
+
+#undef UE_API

@@ -236,7 +236,7 @@ public:
 	INSTALLBUNDLEMANAGER_API void Load(FInstallManagerBundleReportCacheDoneLoadingDelegate OnLoadCompleteCallback);
 
 	// Returns the current report as cached on disk (or last Set)
-	INSTALLBUNDLEMANAGER_API const FInstallManagerBundleReport& GetReport() const { return Report; }
+	const FInstallManagerBundleReport& GetReport() const { return Report; }
 
 	// Sets the new report, both in memory, as well as flushing it to disk on a separate thread automatically.
 	INSTALLBUNDLEMANAGER_API void SetReport(FInstallManagerBundleReport NewReport);

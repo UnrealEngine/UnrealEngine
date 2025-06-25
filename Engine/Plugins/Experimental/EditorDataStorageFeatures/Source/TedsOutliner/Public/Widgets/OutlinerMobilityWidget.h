@@ -8,6 +8,8 @@
 
 #include "OutlinerMobilityWidget.generated.h"
 
+#define UE_API TEDSOUTLINER_API
+
 UCLASS()
 class UOutlinerMobilityWidgetFactory : public UEditorDataStorageFactory
 {
@@ -21,15 +23,15 @@ public:
 };
 
 USTRUCT()
-struct TEDSOUTLINER_API FOutlinerMobilityWidgetConstructor : public FSimpleWidgetConstructor
+struct FOutlinerMobilityWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FOutlinerMobilityWidgetConstructor();
+	UE_API FOutlinerMobilityWidgetConstructor();
 	~FOutlinerMobilityWidgetConstructor() override = default;
 
-	virtual TSharedPtr<SWidget> CreateWidget(
+	UE_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
@@ -37,3 +39,5 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 };
+
+#undef UE_API

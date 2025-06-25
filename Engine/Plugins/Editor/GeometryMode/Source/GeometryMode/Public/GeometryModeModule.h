@@ -4,15 +4,17 @@
 
 #include "Modules/ModuleInterface.h"
 
+#define UE_API GEOMETRYMODE_API
+
 class FName;
 
 typedef FName FEditorModeID;
 
-struct GEOMETRYMODE_API FGeometryEditingModes
+struct FGeometryEditingModes
 {
-	static FEditorModeID EM_Geometry;
-	static FEditorModeID EM_Bsp;
-	static FEditorModeID EM_TextureAlign;
+	static UE_API FEditorModeID EM_Geometry;
+	static UE_API FEditorModeID EM_Bsp;
+	static UE_API FEditorModeID EM_TextureAlign;
 };
 /**
  * Geometry mode module
@@ -25,3 +27,5 @@ public:
 	virtual void ShutdownModule() override;
 	// End of IModuleInterface
 };
+
+#undef UE_API

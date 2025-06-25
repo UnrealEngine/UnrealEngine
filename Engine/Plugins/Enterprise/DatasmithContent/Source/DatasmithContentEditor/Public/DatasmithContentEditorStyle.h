@@ -5,19 +5,23 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateStyle.h"
 
+#define UE_API DATASMITHCONTENTEDITOR_API
+
 /** Contains a collection of named properties (StyleSet) that guide the appearance of Datasmith related UI. */
-class DATASMITHCONTENTEDITOR_API FDatasmithContentEditorStyle
+class FDatasmithContentEditorStyle
 {
 public:
-	static void Initialize();
-	static void Shutdown();
+	static UE_API void Initialize();
+	static UE_API void Shutdown();
 	static TSharedPtr<ISlateStyle> Get() { return StyleSet; }
 
-	static FName GetStyleSetName();
+	static UE_API FName GetStyleSetName();
 
 private:
-	static FString InContent(const FString& RelativePath, const TCHAR* Extension);
+	static UE_API FString InContent(const FString& RelativePath, const TCHAR* Extension);
 
 private:
-	static TSharedPtr<FSlateStyleSet> StyleSet;
+	static UE_API TSharedPtr<FSlateStyleSet> StyleSet;
 };
+
+#undef UE_API

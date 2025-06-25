@@ -8,14 +8,16 @@
 #include "Engine/EngineTypes.h"
 #include "AndroidSDKSettings.generated.h"
 
+#define UE_API ANDROIDPLATFORMEDITOR_API
+
 class IAndroidDeviceDetection;
 class ITargetPlatformManagerModule;
 
 /**
  * Implements the settings for the Android SDK setup.
  */
-UCLASS(config=Engine, globaluserconfig)
-class ANDROIDPLATFORMEDITOR_API UAndroidSDKSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, globaluserconfig)
+class UAndroidSDKSettings : public UObject
 {
 public:
 	GENERATED_UCLASS_BODY()
@@ -43,12 +45,14 @@ public:
 
 #if WITH_EDITOR
 	// UObject interface
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UObject interface
-	void SetTargetModule(ITargetPlatformManagerModule * TargetManagerModule);
-	void SetDeviceDetection(IAndroidDeviceDetection * AndroidDeviceDetection);
-	void UpdateTargetModulePaths();
+	UE_API void SetTargetModule(ITargetPlatformManagerModule * TargetManagerModule);
+	UE_API void SetDeviceDetection(IAndroidDeviceDetection * AndroidDeviceDetection);
+	UE_API void UpdateTargetModulePaths();
 	ITargetPlatformManagerModule * TargetManagerModule;
 	IAndroidDeviceDetection * AndroidDeviceDetection;
 #endif
 };
+
+#undef UE_API

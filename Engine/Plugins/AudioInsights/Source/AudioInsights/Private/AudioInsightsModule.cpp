@@ -4,6 +4,7 @@
 #include "AudioInsightsDashboardAssetCommands.h"
 #include "AudioInsightsDashboardFactory.h"
 #include "AudioInsightsLog.h"
+#include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceModule.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/TabManager.h"
@@ -25,6 +26,12 @@ DEFINE_LOG_CATEGORY(LogAudioInsights);
 
 namespace UE::Audio::Insights
 {
+	FSlateStyle& FSlateStyle::Get()
+	{
+		static FSlateStyle InsightsStyle;
+		return InsightsStyle;
+	}
+
 	void FAudioInsightsModule::StartupModule()
 	{
 		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.

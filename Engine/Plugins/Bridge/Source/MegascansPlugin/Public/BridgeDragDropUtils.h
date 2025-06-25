@@ -3,23 +3,27 @@
 
 #include "Delegates/Delegate.h"
 
+#define UE_API MEGASCANSPLUGIN_API
+
 struct FAssetData;
 
 class AStaticMeshActor;
 
 DECLARE_DELEGATE_ThreeParams(FOnAddProgressiveStageDataCallback, FAssetData AssetData, FString AssetId, AStaticMeshActor* SpawnedActor);
 
-class MEGASCANSPLUGIN_API FBridgeDragDropImpl : public TSharedFromThis<FBridgeDragDropImpl>
+class FBridgeDragDropImpl : public TSharedFromThis<FBridgeDragDropImpl>
 {
 public:
     FOnAddProgressiveStageDataCallback OnAddProgressiveStageDataDelegate;
 
-    void SetOnAddProgressiveStageData(FOnAddProgressiveStageDataCallback InDelegate);
+    UE_API void SetOnAddProgressiveStageData(FOnAddProgressiveStageDataCallback InDelegate);
 };
 
-class MEGASCANSPLUGIN_API FBridgeDragDrop
+class FBridgeDragDrop
 {
 public:
-    static void Initialize();
-    static TSharedPtr<FBridgeDragDropImpl> Instance;
+    static UE_API void Initialize();
+    static UE_API TSharedPtr<FBridgeDragDropImpl> Instance;
 };
+
+#undef UE_API

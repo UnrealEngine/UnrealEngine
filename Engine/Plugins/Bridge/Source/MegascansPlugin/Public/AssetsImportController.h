@@ -3,11 +3,13 @@
 
 #include "Templates/SharedPointer.h"
 
-class MEGASCANSPLUGIN_API FAssetsImportController
+#define UE_API MEGASCANSPLUGIN_API
+
+class FAssetsImportController
 {
 private:
 	FAssetsImportController() = default;
-	static TSharedPtr<FAssetsImportController> AssetsImportController;
+	static UE_API TSharedPtr<FAssetsImportController> AssetsImportController;
 	TArray<FString> SupportedAssetTypes = {
 		TEXT("3d"),
 		TEXT("3dplant"),
@@ -16,6 +18,8 @@ private:
 	};
 
 public:	
-	static TSharedPtr<FAssetsImportController> Get();
-	void DataReceived(const FString DataFromBridge);
+	static UE_API TSharedPtr<FAssetsImportController> Get();
+	UE_API void DataReceived(const FString DataFromBridge);
 };
+
+#undef UE_API

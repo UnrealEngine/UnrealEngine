@@ -7,19 +7,21 @@
 #include "Containers/Queue.h"
 #include "HAL/Runnable.h"
 
+#define UE_API MEGASCANSPLUGIN_API
+
 class FRunnableThread;
 class FSocket;
 struct FIPv4Endpoint;
 struct FScriptContainerElement;
 
-class MEGASCANSPLUGIN_API FTCPServer : public FRunnable
+class FTCPServer : public FRunnable
 {
 public:	
 
-	FTCPServer();
-	~FTCPServer();	
-	virtual bool Init() override;	
-	virtual uint32 Run() override;
+	UE_API FTCPServer();
+	UE_API ~FTCPServer();	
+	UE_API virtual bool Init() override;	
+	UE_API virtual uint32 Run() override;
 
 	virtual void Stop() override
 	{
@@ -27,8 +29,8 @@ public:
 	}
 
 	
-	bool RecvMessage(FSocket *Socket, uint32 DataSize, FString& Message);
-	bool HandleListenerConnectionAccepted(class FSocket *ClientSocket, const FIPv4Endpoint& ClientEndpoint);
+	UE_API bool RecvMessage(FSocket *Socket, uint32 DataSize, FString& Message);
+	UE_API bool HandleListenerConnectionAccepted(class FSocket *ClientSocket, const FIPv4Endpoint& ClientEndpoint);
 
 	FSocket* ListenerSocket;
 	FString LocalHostIP = "127.0.0.1";
@@ -36,8 +38,8 @@ public:
 	int32 ConnectionTimeout;
 	TArray<class FSocket*> Clients;
 
-	void HandleIncomingSocket(FSocket* IncomingConnection);
-	static TQueue<FString> ImportQueue;
+	UE_API void HandleIncomingSocket(FSocket* IncomingConnection);
+	static UE_API TQueue<FString> ImportQueue;
 
 private:	
 	TQueue<class FSocket*, EQueueMode::Mpsc> PendingClients;
@@ -46,3 +48,5 @@ private:
 	class FTcpListener *Listener = NULL;	
 	TArray<int32> ConnectionTimer;
 };
+
+#undef UE_API

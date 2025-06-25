@@ -10,7 +10,7 @@
 
 namespace UE::Editor::DataStorage
 {
-	class TEDSEVERYTHINGPICKER_API FPickerContext : public TSlotBase<FPickerContext>
+	class FPickerContext : public TSlotBase<FPickerContext>
 	{
 	public:
 		using TSlotBase<FPickerContext>::TSlotBase;
