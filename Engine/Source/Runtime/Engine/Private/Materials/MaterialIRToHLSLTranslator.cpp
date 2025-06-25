@@ -233,28 +233,8 @@ static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
 	return true;
 }
 
-/// Returns whether the operator in HLSL is infix between its arguments, e.g. "4 + 4"
-static bool IsOperatorInfix(MIR::EOperator Op)
-{
-	switch (Op)
-	{
-		case MIR::BO_GreaterThan:
-		case MIR::BO_GreaterThanOrEquals:
-		case MIR::BO_LessThan:
-		case MIR::BO_LessThanOrEquals:
-		case MIR::BO_Equals:
-		case MIR::BO_NotEquals:
-		case MIR::BO_Add:
-		case MIR::BO_Subtract:
-		case MIR::BO_Multiply:
-		case MIR::BO_Divide:
-		case MIR::BO_Modulo:
-			return true;
-		default: return false;
-	}
-}
-
 static FStringView GVector4SwizzleSubset[4] = { TEXTVIEW(".x"), TEXTVIEW(".xy"), TEXTVIEW(".xyz"), {} };
+
 struct FPrivate : FMaterialIRToHLSLTranslation
 {
 	// Utility for emitting HLSL code
@@ -654,56 +634,49 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		FlushCodeSubstring(Code.Len());
 	}
 
+	
 	void LowerInlineHLSL(const MIR::FInlineHLSL* ExternalCode)
 	{
-		auto PrintHLSLCode = [this, ExternalCode](FStringView Code) -> void
-			{
-				if (ExternalCode->NumArguments > 0)
-				{
-					check(ExternalCode->Arguments);
-					LowerInlineHLSLWithArgumentsInternal(Code, TConstArrayView<MIR::FValue*>(ExternalCode->Arguments, ExternalCode->NumArguments));
-				}
-				else
-				{
-					Printer << Code;
-				}
-			};
-
+		FStringView FinalCode;
 		if (ExternalCode->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
 		{
-			check(ExternalCode->Code.Ptr);
-
-			// Substitute placeholder tokens now unless disabled for custom nodes
-			if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTagsInInlineHLSL))
-			{
-				FString Code = ExternalCode->Code.ToString();
-
-				// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
-				constexpr bool bCompilingPreviousFrame = false;
-				Code.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
-	
-				PrintHLSLCode(Code);
-			}
-			else
-			{
-				PrintHLSLCode(ExternalCode->Code);
-			}
+			FinalCode = ExternalCode->Code;
+		}
+		else if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDX))
+		{
+			FinalCode = ExternalCode->ExternalCodeDeclaration->DefinitionDDX;
+		}
+		else if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDY))
+		{
+			FinalCode = ExternalCode->ExternalCodeDeclaration->DefinitionDDY;
 		}
 		else
 		{
-			check(ExternalCode->ExternalCodeDeclaration != nullptr);
-			if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDX))
-			{
-				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->DefinitionDDX);
-			}
-			else if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDY))
-			{
-				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->DefinitionDDY);
-			}
-			else
-			{
-				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->Definition);
-			}
+			FinalCode = ExternalCode->ExternalCodeDeclaration->Definition;
+		}
+
+		// Substitute placeholder tokens now unless disabled for custom nodes, if necessary.
+		FString SubstitutedCode;
+		if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTags))
+		{
+			// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
+			constexpr bool bCompilingPreviousFrame = false;
+			SubstitutedCode = FString{ FinalCode };
+			SubstitutedCode.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+			SubstitutedCode.ReplaceInline(TEXT("<PREVIOUS>"), bCompilingPreviousFrame ? TEXT("Previous") : TEXT(""));
+
+			FinalCode = SubstitutedCode;
+		}
+
+		// Print the final HLSL code.
+		if (ExternalCode->NumArguments > 0)
+		{
+			check(ExternalCode->Arguments);
+			LowerInlineHLSLWithArgumentsInternal(FinalCode, TConstArrayView<MIR::FValue*>(ExternalCode->Arguments, ExternalCode->NumArguments));
+		}
+		else
+		{
+			Printer << FinalCode;
 		}
 	}
 
@@ -1251,9 +1224,34 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			return;
 		}
 
-		bool bIsLWC = Operator->AArg->Type.IsDouble() || (Operator->Op == MIR::TO_Select && Operator->BArg->Type.IsDouble());
+		// Whether any of this operator's arguments has double type which requires special handling in the shader.
+		bool bIsDouble = Operator->AArg->Type.IsDouble() || (Operator->BArg && Operator->BArg->Type.IsDouble()) || (Operator->CArg && Operator->CArg->Type.IsDouble());
 
-		if (IsOperatorInfix(Operator->Op) && !bIsLWC)
+		// Whether the operator in HLSL is infix between its arguments, e.g. "4 + 4"
+		bool bOperatorIsInfix = false;
+		if (!bIsDouble)
+		{
+			switch (Operator->Op)
+			{
+				case MIR::BO_GreaterThan:
+				case MIR::BO_GreaterThanOrEquals:
+				case MIR::BO_LessThan:
+				case MIR::BO_LessThanOrEquals:
+				case MIR::BO_Equals:
+				case MIR::BO_NotEquals:
+				case MIR::BO_Add:
+				case MIR::BO_Multiply:
+				case MIR::BO_Subtract:
+				case MIR::BO_Divide:
+				case MIR::BO_Modulo:
+					bOperatorIsInfix = true;
+					break;
+
+				default: break;
+			}
+		}
+
+		if (bOperatorIsInfix)
 		{
 			FStringView OpString;
 			switch (Operator->Op)
@@ -1277,7 +1275,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		else
 		{
 			FStringView OpString;
-			if (bIsLWC)
+			if (bIsDouble)
 			{
 				// "Demotes LWC" indicates the given operator returns a non-LWC float, even if the input is LWC.  Besides that, comparison
 				// operators all return bool, instead of LWC, and a couple specific operators require specific inputs to always be non-LWC
@@ -1315,6 +1313,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					case MIR::BO_Max: OpString = TEXTVIEW("WSMax"); break;
 					case MIR::BO_Min: OpString = TEXTVIEW("WSMin"); break;
 					case MIR::BO_Multiply: OpString = TEXTVIEW("WSMultiply"); break;
+					case MIR::BO_MatrixMultiply: OpString = TEXTVIEW("WSMultiply"); break;			// TODO: implement WSMultiplyVector, WSMultiplyDemote through tiling
 					case MIR::BO_NotEquals: OpString = TEXTVIEW("WSNotEquals"); break;				// Bool output
 					case MIR::BO_Step: OpString = TEXTVIEW("WSStep"); break;						// Demotes LWC
 					case MIR::BO_Subtract: OpString = TEXTVIEW("WSSubtract"); break;
@@ -1375,6 +1374,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					case MIR::BO_Dot: OpString = TEXTVIEW("dot"); break;
 					case MIR::BO_Fmod: OpString = TEXTVIEW("fmod"); break;
 					case MIR::BO_Max: OpString = TEXTVIEW("max"); break;
+					case MIR::BO_MatrixMultiply: OpString = TEXTVIEW("mul"); break;
 					case MIR::BO_Min: OpString = TEXTVIEW("min"); break;
 					case MIR::BO_Or: OpString = TEXTVIEW("or"); break;
 					case MIR::BO_Pow: OpString = TEXTVIEW("pow"); break;

@@ -741,6 +741,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_Min: return TEXT("Min");
 		case BO_Modulo: return TEXT("Modulo");
 		case BO_Multiply: return TEXT("Multiply");
+		case BO_MatrixMultiply: return TEXT("MatrixMultiply");
 		case BO_NotEquals: return TEXT("NotEquals");
 		case BO_Or: return TEXT("Or");
 		case BO_Pow: return TEXT("Pow");

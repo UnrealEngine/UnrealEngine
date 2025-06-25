@@ -239,9 +239,15 @@ public:
 	// Validates that the value is a scalar. If not, reports error and returns poison.
 	FValueRef CheckIsScalar(FValueRef Value);
 
+	// Validates that the value is a vector. If not, reports error and returns poison.
+	FValueRef CheckIsVector(FValueRef Value);
+
 	// Validates that the value is either a scalar or a vector. Reports error and returns poison otherwise.
 	FValueRef CheckIsScalarOrVector(FValueRef Value);
 	
+	// Validates that the value is a matrix. If not, reports error and returns poison.
+	FValueRef CheckIsMatrix(FValueRef Value);
+
 	// Retrieves the texture value flowing into given input.
 	// If the value is missing or cannot be cast to a texture, it reports an error and returns poison.
 	FValueRef CheckIsTexture(FValueRef Value);
@@ -361,15 +367,24 @@ public:
 	// Note: this API is used by the builder and you should not use it manually.
 	FSetMaterialOutput* SetMaterialOutput(EMaterialProperty InProperty, FValue* Arg);
 
-	// Emits a 2D column vector dimensional value and returns it.
+	// Emits a 2D column vector from X and Y values.
 	FValueRef Vector2(FValueRef InX, FValueRef InY);
 
-	// Emits a 3D column vector dimensional value and returns it.
+	// Emits a 3D vector from a 2D vector (XY) and a Z value.
+	FValueRef Vector3(FValueRef InXY, FValueRef InZ);
+
+	// Emits a 3D vector from separate X, Y, and Z values.
 	FValueRef Vector3(FValueRef InX, FValueRef InY, FValueRef InZ);
 
-	// Emits a 4D column vector dimensional value and returns it.
+	// Emits a 4D vector from a 3D vector (XYZ) and a W value.
+	FValueRef Vector4(FValueRef InXYZ, FValueRef InW);
+
+	// Emits a 4D vector from a 2D vector (XY), a Z value, and a W value.
+	FValueRef Vector4(FValueRef InXY, FValueRef InZ, FValueRef InW);
+
+	// Emits a 4D vector from separate X, Y, Z, and W values.
 	FValueRef Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueRef InW);
-	
+
 	// Constructs an aggregate value using the provided aggregate definition.
 	// The resulting value has default-initialized attributes.
 	FValueRef Aggregate(const UMaterialAggregate* InAggregate);
@@ -577,6 +592,7 @@ public:
 	FValueRef Add(FValueRef A, FValueRef B) { return Operator(BO_Add, A, B); }
 	FValueRef Subtract(FValueRef A, FValueRef B) { return Operator(BO_Subtract, A, B); }
 	FValueRef Multiply(FValueRef A, FValueRef B) { return Operator(BO_Multiply, A, B); }
+	FValueRef MatrixMultiply(FValueRef A, FValueRef B) { return Operator(BO_MatrixMultiply, A, B); }
 	FValueRef Divide(FValueRef A, FValueRef B) { return Operator(BO_Divide, A, B); }
 	FValueRef BitwiseAnd(FValueRef A, FValueRef B) { return Operator(BO_BitwiseAnd, A, B); }
 	FValueRef BitwiseOr(FValueRef A, FValueRef B) { return Operator(BO_BitwiseOr, A, B); }

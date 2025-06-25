@@ -60,8 +60,8 @@ enum class EValueFlags : uint8
 	// Mask that includes all "analyzed in stage" flags.
 	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStagePixel | AnalyzedForStageCompute,
 
-	// Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes.
-	SubstituteTagsInInlineHLSL = 1 << 3,
+	// Whether to substitute abstract tokens like "<PREV>" in code expressions of InlineHLSL instructions.
+	SubstituteTags = 1 << 3,
 
 	// Whether 'FInlineHLSL::Code' field is used. Otherwise, 'ExternalCodeDeclaration' is used.
 	HasDynamicHLSLCode = 1 << 4, 
@@ -720,6 +720,7 @@ enum EOperator
 	BO_Add,
 	BO_Subtract,
 	BO_Multiply,
+	BO_MatrixMultiply,
 	BO_Divide,
 	BO_Modulo,
 	BO_BitwiseAnd,

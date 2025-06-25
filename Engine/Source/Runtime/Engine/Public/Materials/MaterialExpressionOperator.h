@@ -65,6 +65,7 @@ enum class EMaterialExpressionOperatorKind
 	Add,
 	Subtract,
 	Multiply,
+	MatrixMultiply,
 	Divide,
 	Modulo,
 	BitwiseAnd,

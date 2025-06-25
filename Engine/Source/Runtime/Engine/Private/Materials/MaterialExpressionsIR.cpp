@@ -1236,7 +1236,7 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 	if (!bOverride_Period)
 	{
 		FStringView InlinedCode = bIgnorePause ? TEXTVIEW("View.<PREV>RealTime") : TEXTVIEW("View.<PREV>GameTime");
-		Em.Output(0, Em.InlineHLSL(ScalarFloatType, InlinedCode, {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		Em.Output(0, Em.InlineHLSL(ScalarFloatType, InlinedCode, {}, MIR::EValueFlags::SubstituteTags));
 	}
 	else if (Period == 0.0f)
 	{
@@ -1248,7 +1248,7 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 		// We want full 32 bit float precision until the fmod when using a period.
 		FValueRef PeriodValue = Em.ConstantFloat(Period);
 		FStringView InlinedCode = bIgnorePause ? TEXTVIEW("fmod(View.<PREV>RealTime, $0)") : TEXTVIEW("fmod(View.<PREV>GameTime, $0)");
-		Em.Output(0, Em.InlineHLSL(ScalarFloatType, InlinedCode, { PeriodValue }, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		Em.Output(0, Em.InlineHLSL(ScalarFloatType, InlinedCode, { PeriodValue }, MIR::EValueFlags::SubstituteTags));
 	}
 }
 
@@ -1564,7 +1564,7 @@ static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProper
 	FStringView HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
 	MIR::FType HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
 
-	FValueRef Result = Em.InlineHLSL(HLSLCodeType, HLSLCode, {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
+	FValueRef Result = Em.InlineHLSL(HLSLCodeType, HLSLCode, {}, MIR::EValueFlags::SubstituteTags);
 
 	// CastToNonLWCIfDisabled
 	TOptional<MIR::FPrimitive> PrimitiveType = HLSLCodeType.AsPrimitive();
