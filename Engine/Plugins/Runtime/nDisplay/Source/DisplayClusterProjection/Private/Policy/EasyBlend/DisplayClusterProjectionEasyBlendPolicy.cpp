@@ -308,7 +308,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::GetProjectionMatrix(IDisplayClust
 		return false;
 	}
 
-	if (!InViewport || InViewport->GetContexts().IsValidIndex(InContextNum))
+	if (!InViewport || !InViewport->GetContexts().IsValidIndex(InContextNum))
 	{
 		return false;
 	}

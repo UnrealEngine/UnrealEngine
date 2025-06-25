@@ -224,7 +224,7 @@ bool FDisplayClusterProjectionMPCDIPolicy::CalculateView(IDisplayClusterViewport
 {
 	check(IsInGameThread());
 
-	if (!InViewport || InViewport->GetContexts().IsValidIndex(InContextNum))
+	if (!InViewport || !InViewport->GetContexts().IsValidIndex(InContextNum))
 	{
 		return false;
 	}
