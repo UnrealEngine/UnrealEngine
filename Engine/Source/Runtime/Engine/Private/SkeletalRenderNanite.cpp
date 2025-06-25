@@ -281,6 +281,7 @@ private:
 
 	TArray<FSkinCacheEntryThrottled, FConcurrentLinearArrayAllocator> SkinCacheRayTracingThrottled;
 	TArray<FSkeletalMeshObjectNanite*, FConcurrentLinearArrayAllocator> SkinCacheRayTracing;
+	bool bRayTracingEnabled = false;
 #endif
 };
 
@@ -288,6 +289,7 @@ void FSkeletalMeshUpdatePacketNanite::Init(const FInitializer& Initializer)
 {
 	DynamicDatas.Reserve(Initializer.NumUpdates);
 #if RHI_RAYTRACING
+	bRayTracingEnabled = IsRayTracingEnabled();
 	SkinCacheRayTracing.Reserve(Initializer.NumUpdates);
 
 	if (GSkeletalMeshThrottleNaniteRayTracingUpdates > 0)
@@ -309,7 +311,7 @@ void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject,
 	check(DynamicData);
 
 #if RHI_RAYTRACING
-	if (IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
+	if (bRayTracingEnabled && IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
 	{
 		if (DynamicData->IsRequiredUpdate() || GSkeletalMeshThrottleNaniteRayTracingUpdates <= 0)
 		{
