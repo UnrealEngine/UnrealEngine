@@ -537,16 +537,24 @@ void UNetActorFactory::DestroyReplicatedObject(const FDestroyedContext& Context)
 	}	
 }
 
-void UNetActorFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData)
+TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const FWorldInfoContext& Context) const
 {
 	using namespace UE::Net;
 
 	const AActor* Actor = Cast<AActor>(Context.Instance);
 	if (!Actor)
 	{
-		ensureMsgf(Actor, TEXT("UNetActorFactory::GetWorldInfo received invalid replicated instance: %s | NetRefHandle: %s"), *GetNameSafe(Context.Instance), *Context.Handle.ToString());
-		return;
+		// This is typical when an actor has been destroyed locally but not replicated to all clients yet.
+		UE_LOG(
+			LogIris,
+			VeryVerbose,
+			TEXT("UNetActorFactory::GetWorldInfo requested for non-existent actor (likely destroyed): %s | NetRefHandle: %s"),
+			*GetNameSafe(Context.Instance),
+			*Context.Handle.ToString());
+		return NullOpt;
 	}
+
+	FWorldInfoData OutData;
 	
 	if (EnumHasAnyFlags(Context.InfoRequested, EWorldInfoRequested::Location))
 	{
@@ -556,6 +564,8 @@ void UNetActorFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfo
 	{
 		OutData.CullDistance = Actor->GetNetCullDistanceSquared() > 0.0f ? FMath::Sqrt(Actor->GetNetCullDistanceSquared()) : 0.0f;
 	}
+
+	return OutData;
 }
 
 float UNetActorFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)

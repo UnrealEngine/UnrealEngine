@@ -9,6 +9,7 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 
 #include "NetObjectFactory.generated.h"
 
@@ -166,9 +167,9 @@ public:
 	 * Fetch world information about a replicated object so it can be updated in the network engine.
 	 * Only called for root objects.
 	 * @param Context Gives access to the replicated object and which specific world information needs to be updated.
-	 * @param OutData Set in this the requested information.
+	 * @return The object's world info, or NullOpt if there is none.
 	 */
-	virtual void GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData) PURE_VIRTUAL(UNetObjectFactory::GetWorldInfo,);
+	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const PURE_VIRTUAL(UNetObjectFactory::GetWorldInfo, return NullOpt;);
 
 	/** Return the poll frequency of a root object managed by this factory. */
 	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) PURE_VIRTUAL(UNetObjectFactory::GetPollFrequency, return 100.f;);

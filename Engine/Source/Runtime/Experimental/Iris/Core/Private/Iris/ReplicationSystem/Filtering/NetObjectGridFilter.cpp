@@ -602,10 +602,13 @@ void UNetObjectGridWorldLocFilter::UpdateObjectInfo(UNetObjectGridFilter::FPerOb
 {
 	check(ObjectLocationInfo.IsUsingWorldLocations());
 
-	const UE::Net::FWorldLocations::FWorldInfo& Info = WorldLocations->GetWorldInfo(PerObjectInfo.ObjectIndex);
+	const TOptional<UE::Net::FWorldLocations::FWorldInfo> Info = WorldLocations->GetWorldInfo(PerObjectInfo.ObjectIndex);
 	
-	PerObjectInfo.Position = Info.WorldLocation;
-	PerObjectInfo.SetCullDistance(Info.CullDistance);
+	if (Info)
+	{
+		PerObjectInfo.Position = Info->WorldLocation;
+		PerObjectInfo.SetCullDistance(Info->CullDistance);
+	}
 }
 
 bool UNetObjectGridWorldLocFilter::BuildObjectInfo(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)

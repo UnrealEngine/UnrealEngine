@@ -217,12 +217,16 @@ void UReplicatedTestObjectFactory::DestroyReplicatedObject(const FDestroyedConte
 	}
 }
 
-void UReplicatedTestObjectFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData)
+TOptional<UNetObjectFactory::FWorldInfoData> UReplicatedTestObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const
 {
 	if (GetInstanceWorldObjectInfoFunction)
 	{
+		FWorldInfoData OutData;
 		GetInstanceWorldObjectInfoFunction(Context.Handle, Context.Instance, OutData.WorldLocation, OutData.CullDistance);
+		return OutData;
 	}
+
+	return NullOpt;
 }
 
 void UReplicatedTestObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated)

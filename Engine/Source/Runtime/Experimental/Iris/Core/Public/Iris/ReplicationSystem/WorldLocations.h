@@ -7,6 +7,7 @@
 #include "Iris/Core/NetChunkedArray.h"
 #include "Net/Core/NetBitArray.h"
 #include "Math/Vector.h"
+#include "Misc/Optional.h"
 #include "WorldLocations.generated.h"
 
 class UReplicationSystem;
@@ -83,8 +84,8 @@ public:
 	/** Get the object's current cull distance. */
 	inline float GetCullDistance(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
 
-	/** Return the current stored world information of the given object. Returns a default struct if the object did not register in the world location cache. */
-	inline FWorldLocations::FWorldInfo GetWorldInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
+	/** Return the current stored world information of the given object, or NullOpt if the object did not register in the world location cache. */
+	inline TOptional<FWorldLocations::FWorldInfo> GetWorldInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
 
 	/** Set the mandatory info of a replicated root object*/
 	void SetObjectInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex, const FVector& Location, float NetCullDistance);
@@ -246,7 +247,7 @@ inline float FWorldLocations::GetCullDistance(UE::Net::Private::FInternalNetRefI
 	return 0.0f;
 }
 
-inline FWorldLocations::FWorldInfo FWorldLocations::GetWorldInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+inline TOptional<FWorldLocations::FWorldInfo> FWorldLocations::GetWorldInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
 {
 	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
@@ -258,7 +259,7 @@ inline FWorldLocations::FWorldInfo FWorldLocations::GetWorldInfo(UE::Net::Privat
 		};
 	}
 
-	return FWorldInfo();
+	return NullOpt;
 }
 
 } // end namespace UE::Net

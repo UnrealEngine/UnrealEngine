@@ -276,9 +276,10 @@ void UNetSubObjectFactory::DestroyReplicatedObject(const FDestroyedContext& Cont
 	Context.DestroyedInstance->MarkAsGarbage();
 }
 
-void UNetSubObjectFactory::GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData)
+TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const
 {
 	ensureMsgf(false, TEXT("UNetSubObjectFactory::GetWorldInfo called but subobjects should never support this. Instance: %s, NetRefHandle: %s"), *GetNameSafe(Context.Instance), *Bridge->PrintObjectFromNetRefHandle(Context.Handle));
+	return NullOpt;
 }
 
 float UNetSubObjectFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)

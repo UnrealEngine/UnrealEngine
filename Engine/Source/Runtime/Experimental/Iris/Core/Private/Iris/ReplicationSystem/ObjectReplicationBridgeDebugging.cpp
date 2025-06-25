@@ -991,11 +991,12 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 					.InfoRequested = UNetObjectFactory::EWorldInfoRequested::CullDistance
 				};
 
-				UNetObjectFactory::FWorldInfoData WorldData;
-				NetFactory->GetWorldInfo(Context, WorldData);
-
 				Info.Class = RepObjClass;
-				Info.CDOCullDistance = WorldData.CullDistance;
+
+				if (TOptional<UNetObjectFactory::FWorldInfoData> OptWorldData = NetFactory->GetWorldInfo(Context))
+				{
+					Info.CDOCullDistance = OptWorldData->CullDistance;
+				}
 			}
 
 			Info.NumTotal++;
@@ -1277,10 +1278,9 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 	if (GetReplicationSystem()->IsServer())
 	{
 		// World location
-		if (WorldLocations.HasInfoForObject(ObjectIndex))
+		if (const TOptional<FWorldLocations::FWorldInfo> WorldInfo = WorldLocations.GetWorldInfo(ObjectIndex))
 		{
-			const FWorldLocations::FWorldInfo WorldInfo = WorldLocations.GetWorldInfo(ObjectIndex);
-			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: %s | CullDistance: %f"), *WorldInfo.WorldLocation.ToCompactString(), WorldInfo.CullDistance);
+			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: %s | CullDistance: %f"), *WorldInfo->WorldLocation.ToCompactString(), WorldInfo->CullDistance);
 		}
 		else
 		{

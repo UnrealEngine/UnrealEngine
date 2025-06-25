@@ -1618,6 +1618,7 @@ void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHand
 void UObjectReplicationBridge::UpdateRootObjectWorldInfo(const FUpdateWorldInfoContext& UpdateContext)
 {
 	using namespace UE::Net::Private;
+	using FWorldInfoData = UNetObjectFactory::FWorldInfoData;
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(UpdateContext.ObjectIndex);
 
@@ -1631,8 +1632,14 @@ void UObjectReplicationBridge::UpdateRootObjectWorldInfo(const FUpdateWorldInfoC
 		.InfoRequested = UNetObjectFactory::EWorldInfoRequested::All,
 	};
 
-	UNetObjectFactory::FWorldInfoData WorldInfo;
-	NetFactory->GetWorldInfo(WorldInfoContext, WorldInfo);
+	TOptional<FWorldInfoData> OptWorldInfo = NetFactory->GetWorldInfo(WorldInfoContext);
+	if (!OptWorldInfo)
+	{
+		// OK: Locally-destroyed-but-not-replicated objects no longer have location updates.
+		return;
+	}
+
+	const FWorldInfoData& WorldInfo = OptWorldInfo.GetValue();
 
 	// Check if we need to warn about invalid world locations.
 	// Note that FWorldLocations will store the invalid location but only return a valid clamped position from it's API

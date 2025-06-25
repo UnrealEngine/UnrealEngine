@@ -128,7 +128,7 @@ public:
 
 	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
 
-	virtual void GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData) override;
+	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
 
 	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) override;
 
