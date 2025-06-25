@@ -26,6 +26,12 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 		+ SWidgetSwitcher::Slot()
 		[MakeNotesWidget()];
 
+	if (InArgs._HideSubAssemblies)
+	{
+		DetailsView->SetIsCustomRowVisibleDelegate(FIsCustomRowVisible::CreateSP(this, &SCineAssemblyConfigPanel::IsCustomRowVisible));
+		DetailsView->SetObject(CineAssemblyToConfigure, true);
+	}
+
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -208,6 +214,15 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeDetailsWidget()
 		[
 			DetailsView.ToSharedRef()
 		];
+}
+
+bool SCineAssemblyConfigPanel::IsCustomRowVisible(FName RowName, FName ParentName)
+{
+	if (RowName == GET_MEMBER_NAME_CHECKED(UCineAssembly, SubAssemblyNames))
+	{
+		return false;
+	}
+	return true;
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()

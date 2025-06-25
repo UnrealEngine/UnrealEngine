@@ -14,6 +14,7 @@
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MoviePipelineQueue.h"
@@ -26,6 +27,7 @@
 #include "UI/SProductionWizard.h"
 #include "UI/CineAssembly/SCineAssemblyPropertyEditor.h"
 #include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
+#include "UI/CineAssembly/SDuplicateAssemblyWindow.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -286,7 +288,7 @@ void FCineAssemblyToolsEditorModule::RegisterMenus()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
-	// Add a Content Browser context menu action to Cine Assembly assets that allows the asset to be opened in Sequencer without loading its associated map
+	// Add Content Browser context menu actions to Cine Assembly assets
 	const FName ContextMenuName = TEXT("ContentBrowser.AssetContextMenu.CineAssembly");
 	if (UToolMenu* Menu = ToolMenus->ExtendMenu(ContextMenuName))
 	{
@@ -306,6 +308,7 @@ void FCineAssemblyToolsEditorModule::RegisterMenus()
 						const FAssetData& CineAssemblyData = SelectedAssets[0];
 						UCineAssembly* CineAssembly = Cast<UCineAssembly>(CineAssemblyData.GetAsset());
 
+						// Add an action to open the Cine Assembly asset in Sequencer without loading its associated map
 						InSection.AddMenuEntry(
 							"OpenInCurrentMapEntry",
 							LOCTEXT("OpenInCurrentMap", "Open in Current Map"),
@@ -316,6 +319,20 @@ void FCineAssemblyToolsEditorModule::RegisterMenus()
 									// Note: Normally, when a cine assembly is opened in the editor, its associated map is loaded during the PrepareToActiveAssets step.
 									// By directly opening the asset editor (Sequencer) for this asset, we can skip that map loading step. 
 									GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssembly });
+								})),
+							EUserInterfaceActionType::None
+						);
+
+						// Add an action to open the Duplicate Assembly window
+						InSection.AddMenuEntry(
+							"DuplicateAssemblyAction",
+							LOCTEXT("DuplicateAssembly", "Duplicate Assembly"),
+							LOCTEXT("DuplicateAssemblyTooltip", "Opens the Duplicate Assembly tool"),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
+							FUIAction(FExecuteAction::CreateLambda([CineAssembly]()
+								{
+									TSharedRef<SDuplicateAssemblyWindow> DuplicateAssemblyWindow = SNew(SDuplicateAssemblyWindow, CineAssembly);
+									FSlateApplication::Get().AddWindow(DuplicateAssemblyWindow);
 								})),
 							EUserInterfaceActionType::None
 						);

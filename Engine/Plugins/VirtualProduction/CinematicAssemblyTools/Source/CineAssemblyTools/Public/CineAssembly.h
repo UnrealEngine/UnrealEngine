@@ -132,6 +132,9 @@ public:
 	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
 	CINEASSEMBLYTOOLS_API void AddMetadataNamingToken(const FString& InKey);
 
+	/** Returns the asset path and its root folder (which might be different if the schema defines a default assembly path) */
+	CINEASSEMBLYTOOLS_API void GetAssetPathAndRootFolder(FString& OutAssetPath, FString& OutRootFolder);
+
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);

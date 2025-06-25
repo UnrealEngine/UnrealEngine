@@ -162,18 +162,15 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 #if WITH_EDITOR
 void UCineAssembly::CreateSubAssemblies()
 {
-	if (!BaseSchema || !SubAssemblies.IsEmpty())
+	if (!BaseSchema)
 	{
 		return;
 	}
 
 	// Get the path where the top-level assembly will be created so we can create other assets relative to it
-	const FAssetData AssemblyAssetData = FAssetData(this);
-	FString PackagePath = AssemblyAssetData.PackagePath.ToString();
-
-	// Remove the default assembly path from the top-level assembly's package path to get back to the "root" path for the schema's folder hierarchy
-	FString ResolvedDefaultAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(BaseSchema->DefaultAssemblyPath, this).ToString();
-	PackagePath = PackagePath.Replace(*ResolvedDefaultAssemblyPath, TEXT(""));
+	FString AssemblyPath;
+	FString AssemblyRootFolder;
+	GetAssetPathAndRootFolder(AssemblyPath, AssemblyRootFolder);
 
 	// Create the default folders for this assembly, based on the schema
 	for (FTemplateString& FolderPath : DefaultFolderNames)
@@ -186,7 +183,7 @@ void UCineAssembly::CreateSubAssemblies()
 			continue;
 		}
 
-		const FString PathToCreate = PackagePath / FolderPath.Resolved.ToString();
+		const FString PathToCreate = AssemblyRootFolder / FolderPath.Resolved.ToString();
 		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
 		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
 
@@ -200,6 +197,12 @@ void UCineAssembly::CreateSubAssemblies()
 				AssetRegistryModule.Get().AddPath(PathToCreate);
 			}
 		}
+	}
+
+	// Early-out if the subassemblies have already been created (as would be the case if this was a duplicated assembly)
+	if (!SubAssemblies.IsEmpty())
+	{
+		return;
 	}
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
@@ -224,7 +227,7 @@ void UCineAssembly::CreateSubAssemblies()
 		// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
 		FString UniquePackageName;
 		FString UniqueAssetName;
-		AssetTools.CreateUniqueAssetName(PackagePath / SubAssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
+		AssetTools.CreateUniqueAssetName(AssemblyRootFolder / SubAssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
 
 		const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
 		UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), nullptr));
@@ -494,6 +497,21 @@ void UCineAssembly::AddMetadataNamingToken(const FString& InKey)
 	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
 
 	CineAssemblyNamingTokens->AddMetadataToken(InKey);
+}
+
+void UCineAssembly::GetAssetPathAndRootFolder(FString& OutAssetPath, FString& OutRootFolder)
+{
+	const FAssetData AssemblyAssetData = FAssetData(this);
+	OutAssetPath = AssemblyAssetData.PackagePath.ToString();
+
+	OutRootFolder = OutAssetPath;
+	if (BaseSchema)
+	{
+		const FString DefaultAssemblyPath = BaseSchema->DefaultAssemblyPath;
+		const FString ResolvedAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(DefaultAssemblyPath, this).ToString();
+
+		OutRootFolder = OutRootFolder.Replace(*ResolvedAssemblyPath, TEXT(""));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

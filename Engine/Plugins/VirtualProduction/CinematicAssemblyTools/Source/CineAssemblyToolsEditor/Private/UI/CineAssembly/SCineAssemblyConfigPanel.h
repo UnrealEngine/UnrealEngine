@@ -40,7 +40,13 @@ class SCineAssemblyConfigPanel : public SCompoundWidget
 public:
 	SCineAssemblyConfigPanel() = default;
 
-	SLATE_BEGIN_ARGS(SCineAssemblyConfigPanel) {}
+	SLATE_BEGIN_ARGS(SCineAssemblyConfigPanel) 
+		: _HideSubAssemblies(false)
+		{}
+
+		/** If set to true, the SubAssemblies section in the details view will be hidden */
+		SLATE_ARGUMENT(bool, HideSubAssemblies)
+
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly);
@@ -81,6 +87,9 @@ private:
 	 * This function is throttled to only run at a set frequency, to avoid the potential to constantly query the naming tokens subsystem.
 	 */
 	void EvaluateTokenString(FTemplateString& StringToEvaluate);
+
+	/** Filter used by the Details View to determine which custom rows to show */
+	bool IsCustomRowVisible(FName RowName, FName ParentName);
 
 private:
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
