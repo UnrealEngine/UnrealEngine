@@ -496,6 +496,7 @@ void FObjectTrace::OutputObject(const UObject* InObject)
 {
 	if (InObject)
 	{
+		OutputObject(InObject->GetOuter());
 		OutputInstance(InObject, GetObjectId(InObject), GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName());
 	}
 }
