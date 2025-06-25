@@ -68,7 +68,7 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 	{
 		// If it's deleted, we need to revert that first
 		SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), FilesToBeCheckedOut);
-		SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::ForceUpdate);
+		SourceControlState = SourceControlProvider.GetState(AbsoluteFilename, EStateCacheUsage::Use);
 	}
 
 	if (SourceControlState.IsValid())

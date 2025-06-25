@@ -2434,8 +2434,9 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<UPackage*>&
 				IntermediateResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), PkgsToRevert);
 				if (IntermediateResult == ECommandResult::Succeeded)
 				{
-					// Force update all states to checkout
-					IntermediateResult = SourceControlProvider.GetState(PkgsToCheckOut, SourceControlStates, EStateCacheUsage::ForceUpdate);
+					// Refetch states that have may have been updated by FRevert
+					SourceControlStates.Empty();
+					IntermediateResult = SourceControlProvider.GetState(PkgsToCheckOut, SourceControlStates, EStateCacheUsage::Use);
 				}
 			}
 
