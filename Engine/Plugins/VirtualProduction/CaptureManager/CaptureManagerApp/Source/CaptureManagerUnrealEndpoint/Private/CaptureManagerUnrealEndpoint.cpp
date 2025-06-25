@@ -95,15 +95,18 @@ FUnrealEndpoint::FImpl::~FImpl() = default;
 void FUnrealEndpoint::FImpl::SetupConnectionDelegate()
 {
 	CommunicationManager.ConnectionStateChanged().BindLambda(
-		[This = AsShared()](const FMessageAddress& InMessageAddress, bool bInIsConnected)
+		[WeakThis = AsWeak()](const FMessageAddress& InMessageAddress, bool bInIsConnected)
 		{
-			if (InMessageAddress == This->EndpointInfo.MessageAddress)
+			if (TSharedPtr<FImpl> This = WeakThis.Pin())
 			{
+				if (InMessageAddress == This->EndpointInfo.MessageAddress)
 				{
-					std::lock_guard<std::mutex> LockGuard(This->CondMtx);
-					This->bIsConnected = bInIsConnected;
+					{
+						std::lock_guard<std::mutex> LockGuard(This->CondMtx);
+						This->bIsConnected = bInIsConnected;
+					}
+					This->CondVar.notify_one();
 				}
-				This->CondVar.notify_one();
 			}
 		}
 	);
@@ -175,51 +178,57 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	// Note: Only the first call to GetUploader will register these callbacks
 	FUploader::FUploadStateUpdate UpdateCallback = FUploader::FUploadStateUpdate::CreateLambda(
-		[This = AsShared()](const FGuid& InTakeUploadID, const double InProgress)
+		[WeakThis = AsWeak()](const FGuid& InTakeUploadID, const double InProgress)
 		{
-			// Find the take upload task and update it
-			FScopeLock ScopeLock(&This->CriticalSection);
-
-			const int32 TaskIndex = This->TakeUploadTasks.IndexOfByPredicate(
-				[&InTakeUploadID](const TSharedRef<FTakeUploadTask>& InTask)
-				{
-					return InTask->GetTaskID() == InTakeUploadID;
-				}
-			);
-
-			if (TaskIndex != INDEX_NONE)
+			if (TSharedPtr<FImpl> This = WeakThis.Pin())
 			{
-				// Grab a strong reference before releasing the lock
-				TSharedRef<FTakeUploadTask> ThisTask = This->TakeUploadTasks[TaskIndex];
-				ScopeLock.Unlock();
+				// Find the take upload task and update it
+				FScopeLock ScopeLock(&This->CriticalSection);
 
-				ThisTask->Progressed().ExecuteIfBound(InProgress);
+				const int32 TaskIndex = This->TakeUploadTasks.IndexOfByPredicate(
+					[&InTakeUploadID](const TSharedRef<FTakeUploadTask>& InTask)
+					{
+						return InTask->GetTaskID() == InTakeUploadID;
+					}
+				);
+
+				if (TaskIndex != INDEX_NONE)
+				{
+					// Grab a strong reference before releasing the lock
+					TSharedRef<FTakeUploadTask> ThisTask = This->TakeUploadTasks[TaskIndex];
+					ScopeLock.Unlock();
+
+					ThisTask->Progressed().ExecuteIfBound(InProgress);
+				}
 			}
 		}
 	);
 
 	// Note: Only the first call to GetUploader will register these callbacks
 	FUploader::FUploadFinished UpdateFinishedCallback = FUploader::FUploadFinished::CreateLambda(
-		[This = AsShared()](const FGuid& InTakeUploadID, const FString& InMessage, int32 InCode)
+		[WeakThis = AsWeak()](const FGuid& InTakeUploadID, const FString& InMessage, int32 InCode)
 		{
-			FScopeLock ScopeLock(&This->CriticalSection);
-
-			// Find the take upload task and update it
-			const int32 TaskIndex = This->TakeUploadTasks.IndexOfByPredicate(
-				[&InTakeUploadID](const TSharedRef<FTakeUploadTask>& InTask)
-				{
-					return InTask->GetTaskID() == InTakeUploadID;
-				}
-			);
-
-			if (TaskIndex != INDEX_NONE)
+			if (TSharedPtr<FImpl> This = WeakThis.Pin())
 			{
-				// Grab a strong reference before releasing the lock
-				TSharedRef<FTakeUploadTask> ThisTask = This->TakeUploadTasks[TaskIndex];
-				This->TakeUploadTasks.RemoveAt(TaskIndex);
-				ScopeLock.Unlock();
+				FScopeLock ScopeLock(&This->CriticalSection);
 
-				ThisTask->Complete().ExecuteIfBound(InMessage, InCode);
+				// Find the take upload task and update it
+				const int32 TaskIndex = This->TakeUploadTasks.IndexOfByPredicate(
+					[&InTakeUploadID](const TSharedRef<FTakeUploadTask>& InTask)
+					{
+						return InTask->GetTaskID() == InTakeUploadID;
+					}
+				);
+
+				if (TaskIndex != INDEX_NONE)
+				{
+					// Grab a strong reference before releasing the lock
+					TSharedRef<FTakeUploadTask> ThisTask = This->TakeUploadTasks[TaskIndex];
+					This->TakeUploadTasks.RemoveAt(TaskIndex);
+					ScopeLock.Unlock();
+
+					ThisTask->Complete().ExecuteIfBound(InMessage, InCode);
+				}
 			}
 		}
 	);

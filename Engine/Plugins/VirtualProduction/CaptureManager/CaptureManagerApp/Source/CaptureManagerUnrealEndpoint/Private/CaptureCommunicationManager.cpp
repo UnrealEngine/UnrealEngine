@@ -55,13 +55,12 @@ FCommunicationManager::FCommunicationManager()
 
 FCommunicationManager::~FCommunicationManager()
 {
+	Disconnect();
+
 	Messenger->SetDisconnectHandler(nullptr);
 	Messenger->SetUploadCallbacks(nullptr, nullptr);
 
 	Messenger = nullptr;
-
-	FScopeLock Lock(&Mutex);
-	Uploaders.Empty();
 }
 
 void FCommunicationManager::Connect(FMessageAddress InAddress, FString InIpAddress, uint16 InPort)
@@ -99,14 +98,6 @@ void FCommunicationManager::Disconnect()
 		return;
 	}
 
-	Messenger->SetDisconnectHandler(
-		FConnectStarter::FDisconnectHandler::CreateLambda(
-		[this]()
-		{
-			ConnectionStateChangedDelegate.ExecuteIfBound(Messenger->GetAddress(), false);
-		}
-	)
-	);
 	Messenger->Disconnect();
 
 	FScopeLock Lock(&Mutex);

@@ -120,6 +120,9 @@ void FConnectStarter::HandleConnectResponse(const FConnectResponse& InResponse, 
 
 	if (InResponse.Status == EStatus::Ok)
 	{
+		// Remove previous keep alive entry (reset keep alive)
+		TimerManager->RemoveTimer(KeepAlive);
+
 		KeepAlive = 
 			TimerManager->AddTimer(
 				FTimerDelegate::CreateSP(this, &FConnectStarter::OnKeepAliveInterval), KeepAliveInterval, false, KeepAliveInterval);
