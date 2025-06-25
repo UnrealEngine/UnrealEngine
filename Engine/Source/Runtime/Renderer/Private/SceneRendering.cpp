@@ -1038,13 +1038,13 @@ FParallelMeshDrawCommandPass* FViewInfo::CreateMeshPass(EMeshPass::Type MeshPass
 	return ParallelMeshDrawCommandPasses[MeshPass] = Allocator.Create<FParallelMeshDrawCommandPass>();
 }
 
-void FViewInfo::WaitForTasks()
+void FViewInfo::Cleanup()
 {
 	for (int32 MeshDrawIndex = 0; MeshDrawIndex < EMeshPass::Num; MeshDrawIndex++)
 	{
 		if (auto* Pass = ParallelMeshDrawCommandPasses[MeshDrawIndex])
 		{
-			Pass->WaitForTasksAndEmpty();
+			Pass->Cleanup();
 		}
 	}
 }
@@ -4654,6 +4654,33 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			Scene->DumpMeshDrawCommandMemoryStats();
 		}
 	});
+
+	// Sync all mesh pass setup tasks prior to starting RDG execution.
+	FGraphEventArray TasksToWait;
+
+	for (FParallelMeshDrawCommandPass* DispatchedShadowDepthPass : DispatchedShadowDepthPasses)
+	{
+		if (FGraphEventRef Event = DispatchedShadowDepthPass->AcquireTaskEvent())
+		{
+			TasksToWait.Emplace(MoveTemp(Event));
+		}
+	}
+
+	for (const FViewInfo* View : AllViews)
+	{
+		for (FParallelMeshDrawCommandPass* Pass : View->ParallelMeshDrawCommandPasses)
+		{
+			if (Pass)
+			{
+				if (FGraphEventRef Event = Pass->AcquireTaskEvent())
+				{
+					TasksToWait.Emplace(MoveTemp(Event));
+				}
+			}
+		}
+	}
+
+	FTaskGraphInterface::Get().WaitUntilTasksComplete(TasksToWait, ENamedThreads::GetRenderThread_Local());
 }
 
 void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type BasePassDepthStencilAccess, FViewCommands& ViewCommands, FInstanceCullingManager& InstanceCullingManager)

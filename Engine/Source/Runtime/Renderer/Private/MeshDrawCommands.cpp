@@ -1484,7 +1484,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 		// This work needs to be deferred until at least BuildRenderingCommands (to ensure the DynamicPrimitiveCollector is uploaded), so we use the async mechanism either way 
 		auto FinalizeInstanceCullingSetup = [this, Scene](FInstanceCullingContext& InstanceCullingContext)
 		{
-			WaitForMeshPassSetupTask();
+			WaitForSetupTask();
 
 #if DO_CHECK
 			for (const FVisibleMeshDrawCommand& VisibleMeshDrawCommand : TaskContext.MeshDrawCommands)
@@ -1511,22 +1511,20 @@ bool FParallelMeshDrawCommandPass::IsOnDemandShaderCreationEnabled()
 		(GRHISupportsMultithreadedShaderCreation || (bIsMobileRenderer && (!GSupportsParallelRenderingTasksWithSeparateRHIThread && IsRunningRHIInSeparateThread())));
 }
 
-void FParallelMeshDrawCommandPass::WaitForMeshPassSetupTask() const
+void FParallelMeshDrawCommandPass::WaitForSetupTask()
 {
 	if (TaskEventRef.IsValid())
 	{
 		// Need to wait on GetRenderThread_Local, as mesh pass setup task can wait on rendering thread inside InitResourceFromPossiblyParallelRendering().
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_WaitForMeshPassSetupTask);
 		TaskEventRef->Wait(IsInActualRenderingThread() ? ENamedThreads::GetRenderThread_Local() : ENamedThreads::AnyThread);
+		TaskEventRef = nullptr;
 	}
 }
 
-void FParallelMeshDrawCommandPass::WaitForTasksAndEmpty()
+void FParallelMeshDrawCommandPass::Cleanup()
 {
-	// Need to wait in case if someone dispatched sort and draw merge task, but didn't draw it.
-	WaitForMeshPassSetupTask();
-	TaskEventRef = nullptr;
-
+	check(TaskEventRef == nullptr);
 	DumpInstancingStats();
 
 	if (TaskContext.MeshPassProcessor)
@@ -1666,13 +1664,6 @@ void FParallelMeshDrawCommandPass::BuildRenderingCommands(
 	OutInstanceCullingDrawParams.IndirectArgsByteOffset = 0U;
 }
 
-
-
-void FParallelMeshDrawCommandPass::WaitForSetupTask() const
-{
-	WaitForMeshPassSetupTask();
-}
-
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 void FParallelMeshDrawCommandPass::DispatchDraw(FParallelCommandListSet* ParallelCommandListSet, FRHICommandList& RHICmdList, const FInstanceCullingDrawParams* InstanceCullingDrawParams) const
@@ -1750,7 +1741,7 @@ void FParallelMeshDrawCommandPass::Draw(FRHICommandList& RHICmdList, const FInst
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_MeshPassDrawImmediate);
 
-	WaitForMeshPassSetupTask();
+	check(TaskEventRef == nullptr);
 
 	if (TaskContext.bUseGPUScene)
 	{

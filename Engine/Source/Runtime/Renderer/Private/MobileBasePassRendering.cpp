@@ -606,7 +606,7 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 		if (UseGPUScene(View.GetShaderPlatform(), FeatureLevel))
 		{
 			FRHIUniformBuffer* InstanceCullingBufferRHI = nullptr;
-			if (PlatformGPUSceneUsesUniformBufferView(View.GetShaderPlatform()))
+			if (PlatformGPUSceneUsesUniformBufferView(View.GetShaderPlatform()) && InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer())
 			{
 				InstanceCullingBufferRHI = InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer()->GetRHI();
 			}
