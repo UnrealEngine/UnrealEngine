@@ -58,6 +58,30 @@ void FLiveLinkSourceSettingsDetailCustomization::CustomizeDetails(IDetailLayoutB
 	{
 		return;
 	}
+
+	bool bSupportsBuffering = true;
+	TSharedRef<IPropertyHandle> TransmitEvalutedDataHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkSourceSettings, bTransmitEvaluatedData));
+
+	const bool bIsInLiveLinkHubApp = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
+	if (bIsInLiveLinkHubApp)
+	{
+		bSupportsBuffering = SourceSettings->bTransmitEvaluatedData;
+		TransmitEvalutedDataHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FLiveLinkSourceSettingsDetailCustomization::ForceRefresh));
+	}
+	else
+	{
+		InDetailBuilder.HideProperty(TransmitEvalutedDataHandle);
+	}
+
+	if (!bSupportsBuffering)
+	{
+		InDetailBuilder.HideProperty(InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkSourceSettings, Mode)));
+		InDetailBuilder.HideProperty(InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkSourceSettings, BufferSettings)));
+
+		// Don't add buffering properties if the source doesn't support it. 
+		return;
+	}
+
 	const ELiveLinkSourceMode SourceMode = *reinterpret_cast<ELiveLinkSourceMode*>(ModeValuePtr);
 
 	InDetailBuilder.AddPropertyToCategory(ModePropertyHandle);

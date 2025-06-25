@@ -247,14 +247,17 @@ TSet<FLiveLinkSubjectKey> FLiveLinkClient::BuildThisTicksSubjectSnapshot(const T
 
 				if (bSubjectIsSynchronized)
 				{
-					for (const FLiveLinkSubjectKey& ReceivedSubject : ReceivedSubjects)
+					if (SubjectItem.bEnabled && !VSubject->IsPaused() && SourceItem.Setting->bTransmitEvaluatedData)
 					{
-						// We can either synchronize at the source or subject level to another subject.
-						if (SourceItem.Setting->ParentSubject == ReceivedSubject.SubjectName
-							|| VSubject->SyncSubject == ReceivedSubject.SubjectName)
+						for (const FLiveLinkSubjectKey& ReceivedSubject : ReceivedSubjects)
 						{
-							bSubjectNeedsUpdate = true;
-							break;
+							// We can either synchronize at the source or subject level to another subject.
+							if (SourceItem.Setting->ParentSubject == ReceivedSubject.SubjectName
+								|| VSubject->SyncSubject == ReceivedSubject.SubjectName)
+							{
+								bSubjectNeedsUpdate = true;
+								break;
+							}
 						}
 					}
 				}
@@ -294,7 +297,7 @@ void FLiveLinkClient::RebroadcastSubjects(const TSet<FLiveLinkSubjectKey>& Updat
 	// Rebroadcast Live Subjects (TransmitEvaluatedData path)
 	ForEachLiveSubject([this, UpdatedSubjects](FLiveLinkSubject* LiveSubject, FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
 		{
-			if (GetDefault<ULiveLinkSettings>()->bTransmitEvaluatedData)
+			if (SourceItem.Setting->bTransmitEvaluatedData)
 			{
 				// Evaluated path acts like a VSubject with a single dependant as far as rebroadcast goes.
 				// So make sure to only rebroadcast it when we received an update for it.
@@ -1188,7 +1191,7 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 		if (!LinkSubject->IsPaused())
 		{
 			/** Only rebroadcast here if we're transmitted non-evaluated data. */
-			if (!GetDefault<ULiveLinkSettings>()->bTransmitEvaluatedData)
+			if (SourceItem->Setting->bTransmitEvaluatedData)
 			{
 				HandleSubjectRebroadcast(LinkSubject, SubjectFrameData.FrameData);
 			}

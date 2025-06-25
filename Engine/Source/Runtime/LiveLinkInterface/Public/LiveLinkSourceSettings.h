@@ -176,6 +176,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FLiveLinkSourceBufferManagementSettings BufferSettings;
 
+	/** Whether to rebroadcast evaluted data. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bTransmitEvaluatedData = false;
+
 	/** Connection information that is needed by the factory to recreate the source from a preset. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings")
 	FString ConnectionString;

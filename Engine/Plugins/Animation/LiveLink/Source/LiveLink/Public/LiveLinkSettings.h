@@ -132,13 +132,6 @@ public:
 	bool bTranslateRebroadcastFrames = false;
 
 	/**
-	 * Experimental
-	 * Enabling this will evaluate livelink data before rebroadcasting it.
-	 */
-	UPROPERTY(config, EditAnywhere, Category = "LiveLink")
-	bool bTransmitEvaluatedData = false;
-
-	/**
 	 * A source may still exist but does not send frames for a subject.
 	 * Time before considering the subject as "invalid".
 	 * The subject still exists and can still be evaluated.
@@ -164,6 +157,14 @@ public:
 	/** Font size of Subject names shown in LiveLink Debug View. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI|Debug")
 	uint8 TextSizeSubject;
+
+#if WITH_EDITORONLY_DATA
+	/** Whether to rebroadcast evaluted data. */
+	UE_DEPRECATED(5.7, "bTransmitEvaluatedData has been moved to the source settings.")
+		UPROPERTY(meta = (DeprecatedProperty))
+	bool bTransmitEvaluatedData_DEPRECATED = false;
+#endif
+
 
 public:
 	UE_API FLiveLinkRoleProjectSetting GetDefaultSettingForRole(TSubclassOf<ULiveLinkRole> Role) const;
