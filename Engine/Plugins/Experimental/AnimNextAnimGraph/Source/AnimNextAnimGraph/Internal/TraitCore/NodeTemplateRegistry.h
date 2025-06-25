@@ -8,12 +8,12 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FNodeTemplate;
 
@@ -69,7 +69,7 @@ namespace UE::AnimNext
 		TMap<uint32, FNodeTemplateRegistryHandle>	TemplateUIDToHandleMap;
 		mutable FRWLock								TemplateLock;
 
-		friend class UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
+		friend class UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
 		friend class FTraitWriter;
 		friend struct FScopedClearNodeTemplateRegistry;
 	};

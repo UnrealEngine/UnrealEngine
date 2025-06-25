@@ -16,7 +16,7 @@
 
 struct FAnimNextTraitSharedData;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FExecutionContext;
 	struct FTraitInstanceData;
@@ -275,7 +275,7 @@ namespace UE::AnimNext
 	 * to bind a trait to a specific interface. See existing interfaces for examples.
 	 * 
 	 * Here, we forward declare the template which every interface must specialize. Because we
-	 * rely on specialization, it must be defined within the UE::AnimNext namespace where the
+	 * rely on specialization, it must be defined within the UE::UAF namespace where the
 	 * declaration exists.
 	 * 
 	 * Specializations must derive from FTraitBinding to provide the necessary machinery.

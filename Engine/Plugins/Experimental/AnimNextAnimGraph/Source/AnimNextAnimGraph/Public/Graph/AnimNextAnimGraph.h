@@ -26,7 +26,7 @@ struct FStructView;
 struct FAnimNextModuleInjectionComponent;
 struct FRigUnit_GetPostProcessAnimation;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct IEvaluationModifier;
 	struct FExecutionContext;
@@ -37,12 +37,12 @@ namespace UE::AnimNext
 	struct FInjectionInfo;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FAnimNextGraphDetails;
 }
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
 }
@@ -56,12 +56,12 @@ struct FAnimNextGraphInjectionData
 	bool HasValidEvaluationModifier() const { return EvaluationModifier.IsValid(); }
 private:
 	// Evaluation modifier to allow IEvaluate pass to be controlled
-	TWeakPtr<UE::AnimNext::IEvaluationModifier> EvaluationModifier;
+	TWeakPtr<UE::UAF::IEvaluationModifier> EvaluationModifier;
 
 	// Serial number for the last injection that was made to this struct
 	uint32 InjectionSerialNumber = 0;
 
-	friend UE::AnimNext::FInjectionSiteTrait;
+	friend UE::UAF::FInjectionSiteTrait;
 	friend FAnimNextModuleInjectionComponent;
 };
 
@@ -99,13 +99,13 @@ private:
 
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;	// We evaluate the instance
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;	// We evaluate the instance
-	friend UE::AnimNext::FBlendStackCoreTrait;		// Requires access to take a reference to external graphs
-	friend UE::AnimNext::FInjectionSiteTrait;		// Requires access to take a reference to external graphs
-	friend UE::AnimNext::FInjectionInfo;
+	friend UE::UAF::FBlendStackCoreTrait;		// Requires access to take a reference to external graphs
+	friend UE::UAF::FInjectionSiteTrait;		// Requires access to take a reference to external graphs
+	friend UE::UAF::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
-	friend UE::AnimNext::Editor::FAnimNextGraphDetails;
+	friend UE::UAF::Editor::FAnimNextGraphDetails;
 	friend FRigUnit_GetPostProcessAnimation;
-	friend UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
+	friend UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
 };
 
 #undef UE_API

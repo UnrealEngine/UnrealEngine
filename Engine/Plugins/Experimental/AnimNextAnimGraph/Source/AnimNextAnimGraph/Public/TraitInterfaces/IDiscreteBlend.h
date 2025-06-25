@@ -10,7 +10,7 @@
 
 struct FAlphaBlend;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * IDiscreteBlend

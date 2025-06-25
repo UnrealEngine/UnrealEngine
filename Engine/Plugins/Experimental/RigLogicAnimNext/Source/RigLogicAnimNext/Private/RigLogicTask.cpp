@@ -17,20 +17,20 @@
 
 DEFINE_STAT(STAT_AnimNext_Task_RigLogic);
 
-FAnimNextRigLogicTask FAnimNextRigLogicTask::Make(UE::AnimNext::FRigLogicTrait::FInstanceData* InstanceData)
+FAnimNextRigLogicTask FAnimNextRigLogicTask::Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData)
 {
 	FAnimNextRigLogicTask Result;
 	Result.TraitInstanceData = InstanceData;
 	return Result;
 }
 
-void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_RigLogic);
 
 	// Pop pose, we'll re-use it for our result
-	TUniquePtr<UE::AnimNext::FKeyframeState> Keyframe;
-	if (!VM.PopValue(UE::AnimNext::KEYFRAME_STACK_NAME, Keyframe))
+	TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
+	if (!VM.PopValue(UE::UAF::KEYFRAME_STACK_NAME, Keyframe))
 	{
 		// We have no inputs, nothing to do.
 		return;
@@ -38,7 +38,7 @@ void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 
 	// Lazy-init instance data.
 	FRigLogicAnimNextModule& Module = FModuleManager::GetModuleChecked<FRigLogicAnimNextModule>("RigLogicAnimNext");
-	TSharedPtr<UE::AnimNext::FRigLogicAnimNextInstanceData> PoolInstanceData = Module.DataPool.RequestData(Keyframe->Pose.RefPose);
+	TSharedPtr<UE::UAF::FRigLogicAnimNextInstanceData> PoolInstanceData = Module.DataPool.RequestData(Keyframe->Pose.RefPose);
 
 	const FSharedRigRuntimeContext* RigRuntimeContext = PoolInstanceData->CachedRigRuntimeContext.Get();
 	if (RigRuntimeContext)
@@ -75,7 +75,7 @@ void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 
 				// 3. Update AnimNext bone transforms and curves with RigLogic output.
 				TArrayView<const uint16> VariableJointIndices = RigRuntimeContext->VariableJointIndicesPerLOD[LODLevel].Values;
-				const TArrayView<const UE::AnimNext::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping = PoolInstanceData->RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel];
+				const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping = PoolInstanceData->RigLogicToSkeletonBoneIndexMappingPerLOD[LODLevel];
 				UpdateJoints(RigLogicIndexToMeshIndexMapping,
 					VariableJointIndices,
 					NeutralJointValues,
@@ -91,7 +91,7 @@ void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	Module.DataPool.FreeData(Keyframe->Pose.RefPose->SkeletalMesh, PoolInstanceData);
 
 	// Push our result back
-	VM.PushValue(UE::AnimNext::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
+	VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
 }
 
 void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
@@ -99,9 +99,9 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	const FCachedIndexedCurve& ControlAttributeCurves,
 	const FCachedIndexedCurve& NeuralNetworkMaskCurves,
 	const TArrayView<const float> NeutralJointValues,
-	const TArrayView<const UE::AnimNext::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
-	const TArrayView<const UE::AnimNext::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
-	const UE::AnimNext::FLODPoseStack& InputPose) const
+	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
+	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
+	const UE::UAF::FLODPoseStack& InputPose) const
 {
 	// Combine control attribute curve with input curve to get indexed curve to apply to rig
 	// Curve elements that dont have a control mapping will have INDEX_NONE as their index
@@ -131,10 +131,10 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	// The sparse mapping is NOT guaranteed to supply all quaternion attributes, so checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < SparseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
-		const UE::AnimNext::FPoseBoneControlAttributeMapping& Mapping = SparseDriverJointsToControlAttributesMap[MappingIndex];
+		const UE::UAF::FPoseBoneControlAttributeMapping& Mapping = SparseDriverJointsToControlAttributesMap[MappingIndex];
 		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 
-		const UE::AnimNext::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
+		const UE::UAF::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
 
 		// Translation and Scale is currently not used here, so to avoid the overhead of checking them, they are simply ignored.
 		// Should the need arise to use them as well, this code will need adjustment.
@@ -166,10 +166,10 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	// The dense mapping is guaranteed to supply all quaternion attributes, so NO checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < DenseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
-		const UE::AnimNext::FPoseBoneControlAttributeMapping& Mapping = DenseDriverJointsToControlAttributesMap[MappingIndex];
+		const UE::UAF::FPoseBoneControlAttributeMapping& Mapping = DenseDriverJointsToControlAttributesMap[MappingIndex];
 		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 
-		const UE::AnimNext::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
+		const UE::UAF::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
 
 		// Translation and Scale is currently not used here, so to avoid the overhead of checking them, they are simply ignored.
 		// Should the need arise to use them as well, this code will need adjustment.
@@ -199,24 +199,24 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	}
 }
 
-void FAnimNextRigLogicTask::UpdateJoints(const TArrayView<const UE::AnimNext::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
+void FAnimNextRigLogicTask::UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
 	const TArrayView<const uint16> VariableJointIndices,
 	const TArrayView<const float> NeutralJointValues,
 	const TArrayView<const float> DeltaJointValues,
-	UE::AnimNext::FLODPoseStack& OutputPose) const
+	UE::UAF::FLODPoseStack& OutputPose) const
 {
 	const TArrayView<const FBoneIndexType> SkeletonIndexToPoseIndex = OutputPose.GetSkeletonBoneIndexToLODBoneIndexMap(); // skeleton -> pose
 
 	const float* N = NeutralJointValues.GetData();
 	const float* D = DeltaJointValues.GetData();
 
-	for (const UE::AnimNext::FRigLogicBoneMapping& Mapping : RigLogicIndexToMeshIndexMapping)
+	for (const UE::UAF::FRigLogicBoneMapping& Mapping : RigLogicIndexToMeshIndexMapping)
 	{
 		const uint16 RigLogicJointIndex = Mapping.RigLogicJointIndex;
 		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 		const uint16 AttrIndex = RigLogicJointIndex * ATTR_COUNT_PER_JOINT;
 
-		UE::AnimNext::FTransformSoAAdapter TransformAdapter = OutputPose.LocalTransforms[PoseBoneIndex];
+		UE::UAF::FTransformSoAAdapter TransformAdapter = OutputPose.LocalTransforms[PoseBoneIndex];
 
 		TransformAdapter.SetTranslation(FVector((N[AttrIndex + 0] + D[AttrIndex + 0]), (N[AttrIndex + 1] + D[AttrIndex + 1]), (N[AttrIndex + 2] + D[AttrIndex + 2])));
 		TransformAdapter.SetRotation(FQuat(N[AttrIndex + 3], N[AttrIndex + 4], N[AttrIndex + 5], N[AttrIndex + 6]) * FQuat(D[AttrIndex + 3], D[AttrIndex + 4], D[AttrIndex + 5], D[AttrIndex + 6]));

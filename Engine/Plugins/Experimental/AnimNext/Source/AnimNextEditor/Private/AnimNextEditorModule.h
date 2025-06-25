@@ -11,7 +11,7 @@ class FAnimNextGraphPanelNodeFactory;
 class UAnimNextWorkspaceEditorMode;
 class FAnimNextGraphPanelPinFactory;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FParamNamePropertyTypeIdentifier;
 	class FLocatorContext;
@@ -22,7 +22,7 @@ namespace UE::Workspace
 	class IWorkspaceEditorModule;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextEditorModule : public IAnimNextEditorModule

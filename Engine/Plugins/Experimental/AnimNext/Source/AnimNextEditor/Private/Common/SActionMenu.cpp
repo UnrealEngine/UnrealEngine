@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextEditor"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void SActionMenu::CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuBuilder) const

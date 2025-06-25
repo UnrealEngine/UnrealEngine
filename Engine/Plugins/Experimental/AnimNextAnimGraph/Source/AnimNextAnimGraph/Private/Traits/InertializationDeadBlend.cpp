@@ -10,7 +10,7 @@
 
 #include "Curves/CurveFloat.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FInertializationDeadBlendTrait)
 
@@ -75,7 +75,7 @@ namespace UE::AnimNext
                 // or we cannot handle it so we effectively ignore the request
 
                 InstanceData->bRequestPending = false;
-                InstanceData->PendingRequest = UE::AnimNext::FInertializationRequest();
+                InstanceData->PendingRequest = UE::UAF::FInertializationRequest();
             }
             else if (InstanceData->PrevPose.IsEmpty())
             {
@@ -85,7 +85,7 @@ namespace UE::AnimNext
 
                 check(!InstanceData->CurrPose.IsEmpty());
 
-				UE::AnimNext::FDeadBlendTransitionTaskParameters Parameters;
+				UE::UAF::FDeadBlendTransitionTaskParameters Parameters;
 				Parameters.ExtrapolationHalfLife = SharedData->ExtrapolationHalfLife;
 				Parameters.ExtrapolationHalfLifeMin = SharedData->ExtrapolationHalfLifeMin;
 				Parameters.ExtrapolationHalfLifeMax = SharedData->ExtrapolationHalfLifeMax;
@@ -101,7 +101,7 @@ namespace UE::AnimNext
                 InstanceData->bRequestActive = true;
                 InstanceData->ActiveRequest = InstanceData->PendingRequest;
                 InstanceData->bRequestPending = false;
-                InstanceData->PendingRequest = UE::AnimNext::FInertializationRequest();
+                InstanceData->PendingRequest = UE::UAF::FInertializationRequest();
                 InstanceData->TimeSinceTransition = 0.0f;
             }
             else
@@ -111,7 +111,7 @@ namespace UE::AnimNext
                 check(!InstanceData->CurrPose.IsEmpty());
                 check(!InstanceData->PrevPose.IsEmpty());
 
-				UE::AnimNext::FDeadBlendTransitionTaskParameters Parameters;
+				UE::UAF::FDeadBlendTransitionTaskParameters Parameters;
 				Parameters.ExtrapolationHalfLife = SharedData->ExtrapolationHalfLife;
 				Parameters.ExtrapolationHalfLifeMin = SharedData->ExtrapolationHalfLifeMin;
 				Parameters.ExtrapolationHalfLifeMax = SharedData->ExtrapolationHalfLifeMax;
@@ -129,7 +129,7 @@ namespace UE::AnimNext
                 InstanceData->bRequestActive = true;
                 InstanceData->ActiveRequest = InstanceData->PendingRequest;
                 InstanceData->bRequestPending = false;
-                InstanceData->PendingRequest = UE::AnimNext::FInertializationRequest();
+                InstanceData->PendingRequest = UE::UAF::FInertializationRequest();
                 InstanceData->TimeSinceTransition = 0.0f;
             }
         } 
@@ -152,7 +152,7 @@ namespace UE::AnimNext
 				// Deactivate Dead Blending since transition is complete
 
 				InstanceData->bRequestActive = false;
-				InstanceData->ActiveRequest = UE::AnimNext::FInertializationRequest();
+				InstanceData->ActiveRequest = UE::UAF::FInertializationRequest();
 				InstanceData->TimeSinceTransition = 0.0f;
 				InstanceData->State.Empty();
 			}

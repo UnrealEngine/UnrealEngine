@@ -9,21 +9,21 @@
 
 #include "TraitEvent.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTraitEventList;
 
 	// Create an alias to improve readability
-	using FTraitEventUID = UE::AnimNext::FConstExprUID;
+	using FTraitEventUID = UE::UAF::FConstExprUID;
 }
 
 // Helper macros
 // In a trait event struct declaration, this macro declares the necessary boilerplate we require
 #define DECLARE_ANIM_TRAIT_EVENT(EventName, SuperEventName) \
 	/* FAnimNextTraitEvent impl */ \
-	static constexpr UE::AnimNext::FTraitEventUID TypeUID = UE::AnimNext::FTraitEventUID::MakeFromString(TEXT(#EventName)); \
-	virtual UE::AnimNext::FTraitEventUID GetTypeUID() const override { return TypeUID; } \
-	virtual bool IsA(UE::AnimNext::FTraitEventUID InTypeUID) const override { return InTypeUID == TypeUID ? true : SuperEventName::IsA(InTypeUID); } \
+	static constexpr UE::UAF::FTraitEventUID TypeUID = UE::UAF::FTraitEventUID::MakeFromString(TEXT(#EventName)); \
+	virtual UE::UAF::FTraitEventUID GetTypeUID() const override { return TypeUID; } \
+	virtual bool IsA(UE::UAF::FTraitEventUID InTypeUID) const override { return InTypeUID == TypeUID ? true : SuperEventName::IsA(InTypeUID); } \
 
 
 /**
@@ -45,24 +45,24 @@ struct FAnimNextTraitEvent
 	virtual ~FAnimNextTraitEvent() = default;
 
 	// Returns the event type UID
-	virtual UE::AnimNext::FTraitEventUID GetTypeUID() const { return UE::AnimNext::FTraitEventUID(); }
+	virtual UE::UAF::FTraitEventUID GetTypeUID() const { return UE::UAF::FTraitEventUID(); }
 
 	// Returns whether or not this event derives from the specified type
 	template<class EventType>
 	bool IsA() const { return IsA(EventType::TypeUID); }
 
 	// Returns whether or not this event derives from the specified type
-	virtual bool IsA(UE::AnimNext::FTraitEventUID InTypeUID) const { return false; }
+	virtual bool IsA(UE::UAF::FTraitEventUID InTypeUID) const { return false; }
 
 	// Returns whether or not this event is valid
 	// An event is valid if it hasn't been consumed and if it isn't expired
 	bool IsValid() const { return !IsConsumed() && !IsExpired(); }
 
 	// Returns the lifetime of this event
-	UE::AnimNext::FTraitEventLifetime GetLifetime() const { return Lifetime; }
+	UE::UAF::FTraitEventLifetime GetLifetime() const { return Lifetime; }
 
 	// Sets the desired lifetime for this event
-	void SetLifetime(UE::AnimNext::FTraitEventLifetime InLifetime) { Lifetime = InLifetime; }
+	void SetLifetime(UE::UAF::FTraitEventLifetime InLifetime) { Lifetime = InLifetime; }
 
 	// Marks this event as being handled.
 	// Subsequent handlers can use this to determine if they should take action or not.
@@ -91,7 +91,7 @@ struct FAnimNextTraitEvent
 
 	// Decrements the lifetime count and returns whether or not this event has expired in the process
 	// OnExpired will be called on the derived type if we expire and new output events can be appended
-	ANIMNEXT_API bool DecrementLifetime(UE::AnimNext::FTraitEventList& OutputEventList);
+	ANIMNEXT_API bool DecrementLifetime(UE::UAF::FTraitEventList& OutputEventList);
 
 	// Returns a pointer to this event cast to the specified type if the TypeUIDs match, nullptr otherwise
 	template<class EventType>
@@ -103,17 +103,17 @@ struct FAnimNextTraitEvent
 
 protected:
 	// Creates an event of the specified type and associated lifetime
-	explicit FAnimNextTraitEvent(UE::AnimNext::FTraitEventLifetime InLifetime)
+	explicit FAnimNextTraitEvent(UE::UAF::FTraitEventLifetime InLifetime)
 		: Lifetime(InLifetime)
 	{
 	}
 
 	// Called when an events' lifetime expires
-	virtual void OnExpired(UE::AnimNext::FTraitEventList& OutputEventList) {}
+	virtual void OnExpired(UE::UAF::FTraitEventList& OutputEventList) {}
 
 private:
 	// The specified lifetime of this event
-	UE::AnimNext::FTraitEventLifetime Lifetime = UE::AnimNext::FTraitEventLifetime::MakeTransient();
+	UE::UAF::FTraitEventLifetime Lifetime = UE::UAF::FTraitEventLifetime::MakeTransient();
 
 	// Signals whether someone has opted to handle this event
 	int8 bIsHandled = 0;

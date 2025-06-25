@@ -13,7 +13,7 @@
 #include "Module/ModuleEvents.h"
 #include "TraitCore/TraitEventList.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{

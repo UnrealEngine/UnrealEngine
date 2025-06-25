@@ -6,7 +6,7 @@
 #include "TraitCore/NodeInstance.h"
 #include "Graph/AnimNextGraphInstance.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FSubGraphHostTrait)
 

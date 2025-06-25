@@ -21,7 +21,7 @@ enum class EAnimNextModuleEventDependencyOrdering : uint8
 	After
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Context passed to module dependency functions
 	struct FModuleDependencyContext
@@ -48,10 +48,10 @@ struct FRigVMTrait_ModuleEventDependency : public FRigVMTrait
 	UE_API FRigVMTrait_ModuleEventDependency();
 
 	// Override point that adds the dependency
-	virtual void OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const {}
+	virtual void OnAddDependency(const UE::UAF::FModuleDependencyContext& InContext) const {}
 
 	// Override point that removes the dependency
-	virtual void OnRemoveDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const {}
+	virtual void OnRemoveDependency(const UE::UAF::FModuleDependencyContext& InContext) const {}
 
 	// How to execute relative to the event
 	UPROPERTY(EditAnywhere, Category="Dependency")

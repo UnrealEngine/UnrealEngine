@@ -26,7 +26,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariableTypesTest, "Animation.AnimNext.VariableTypes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

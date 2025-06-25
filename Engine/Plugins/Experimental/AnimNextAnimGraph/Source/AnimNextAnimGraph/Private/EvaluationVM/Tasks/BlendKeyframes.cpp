@@ -24,9 +24,9 @@ FAnimNextBlendTwoKeyframesTask FAnimNextBlendTwoKeyframesTask::Make(const FName&
 	return Task;
 }
 
-void FAnimNextBlendTwoKeyframesTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextBlendTwoKeyframesTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Pop our top two poses, we'll re-use the top keyframe for our result
 
@@ -92,7 +92,7 @@ void FAnimNextBlendTwoKeyframesTask::Execute(UE::AnimNext::FEvaluationVM& VM) co
 	}
 }
 
-float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const
+float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const
 {
 	float Alpha = InterpolationAlpha;
 
@@ -123,9 +123,9 @@ FAnimNextBlendOverwriteKeyframeWithScaleTask FAnimNextBlendOverwriteKeyframeWith
 	return Task;
 }
 
-void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	TUniquePtr<FKeyframeState> Keyframe;
 	if (!VM.PopValue(KEYFRAME_STACK_NAME, Keyframe))
@@ -166,9 +166,9 @@ FAnimNextBlendAddKeyframeWithScaleTask FAnimNextBlendAddKeyframeWithScaleTask::M
 	return Task;
 }
 
-void FAnimNextBlendAddKeyframeWithScaleTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextBlendAddKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Pop our top two poses, we'll re-use the top keyframe for our result
 

@@ -10,13 +10,13 @@
 
 struct FAnimNextParamInstanceIdentifier;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SVariablePicker;
 	class SGraphPinVariableReference;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 /** Retrieves the variable reference to display */

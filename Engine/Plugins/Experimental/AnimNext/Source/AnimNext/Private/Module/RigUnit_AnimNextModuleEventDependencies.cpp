@@ -14,7 +14,7 @@
 #include "Widgets/Layout/SBox.h"
 #endif
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Helper function used to add/remove dependencies
@@ -236,7 +236,7 @@ FRigVMTrait_ModuleEventDependency::FRigVMTrait_ModuleEventDependency()
 
 FRigUnit_AnimNextModuleAddDependencies_Execute()
 {
-	UE::AnimNext::ApplyDependenciesHelper(ExecuteContext, [](const UE::AnimNext::FModuleDependencyContext& InContext, const FRigVMTrait_ModuleEventDependency& InDependency)
+	UE::UAF::ApplyDependenciesHelper(ExecuteContext, [](const UE::UAF::FModuleDependencyContext& InContext, const FRigVMTrait_ModuleEventDependency& InDependency)
 	{
 		InDependency.OnAddDependency(InContext);
 	});
@@ -244,7 +244,7 @@ FRigUnit_AnimNextModuleAddDependencies_Execute()
 
 FRigUnit_AnimNextModuleRemoveDependencies_Execute()
 {
-	UE::AnimNext::ApplyDependenciesHelper(ExecuteContext, [](const UE::AnimNext::FModuleDependencyContext& InContext, const FRigVMTrait_ModuleEventDependency& InDependency)
+	UE::UAF::ApplyDependenciesHelper(ExecuteContext, [](const UE::UAF::FModuleDependencyContext& InContext, const FRigVMTrait_ModuleEventDependency& InDependency)
 	{
 		InDependency.OnRemoveDependency(InContext);
 	});

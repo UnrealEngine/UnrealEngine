@@ -13,7 +13,7 @@ FRigUnit_AnimNextRemapPose_Execute()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RigUnit_RemapPose);
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if(!TargetAnimGraphRefPose.ReferencePose.IsValid())
 	{
@@ -27,12 +27,12 @@ FRigUnit_AnimNextRemapPose_Execute()
 
 	FMemMark MemMark(FMemStack::Get());
 
-	const UE::AnimNext::FLODPoseHeap& SourcePose = Pose.LODPose;
-	const UE::AnimNext::FReferencePose& SourceRefPose = SourcePose.GetRefPose();
+	const UE::UAF::FLODPoseHeap& SourcePose = Pose.LODPose;
+	const UE::UAF::FReferencePose& SourceRefPose = SourcePose.GetRefPose();
 	const USkeletalMesh* SourceMesh = SourceRefPose.SkeletalMesh.Get();
 
-	const UE::AnimNext::FReferencePose& TargetRefPose = TargetAnimGraphRefPose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
-	UE::AnimNext::FLODPoseHeap& TargetPose = Result.LODPose;
+	const UE::UAF::FReferencePose& TargetRefPose = TargetAnimGraphRefPose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
+	UE::UAF::FLODPoseHeap& TargetPose = Result.LODPose;
 	const USkeletalMesh* TargetMesh = TargetRefPose.SkeletalMesh.Get();
 
 	if (SourceMesh == TargetMesh)

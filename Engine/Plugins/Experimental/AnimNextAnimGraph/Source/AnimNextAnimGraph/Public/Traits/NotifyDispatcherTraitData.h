@@ -19,7 +19,7 @@ struct FAnimNextNotifyDispatcherTraitSharedData : public FAnimNextTraitSharedDat
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Namespaced alias
 	using FNotifyDispatcherData = FAnimNextNotifyDispatcherTraitSharedData;

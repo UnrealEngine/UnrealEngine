@@ -2,7 +2,7 @@
 
 #include "TraitCore/TraitEventList.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void DecrementLifetimeAndPurgeExpired(FTraitEventList& EventList, FTraitEventList& OutputEventList)
 	{

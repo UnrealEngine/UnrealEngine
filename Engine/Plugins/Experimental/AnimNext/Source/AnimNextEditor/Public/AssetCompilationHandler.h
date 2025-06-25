@@ -7,7 +7,7 @@
 
 #define UE_API ANIMNEXTEDITOR_API
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // Asset compiler that can compile assets based on UAnimNextRigVMAsset

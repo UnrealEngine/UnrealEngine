@@ -23,8 +23,8 @@ UPlayAnimCallbackProxy* UPlayAnimCallbackProxy::CreateProxyObjectForPlayAnim(
 	UAnimSequence* AnimSequence,
 	float PlayRate,
 	float StartPosition,
-	UE::AnimNext::FInjectionBlendSettings BlendInSettings,
-	UE::AnimNext::FInjectionBlendSettings BlendOutSettings)
+	UE::UAF::FInjectionBlendSettings BlendInSettings,
+	UE::UAF::FInjectionBlendSettings BlendOutSettings)
 {
 	UPlayAnimCallbackProxy* Proxy = NewObject<UPlayAnimCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
@@ -38,21 +38,21 @@ bool UPlayAnimCallbackProxy::Play(
 	UAnimSequence* AnimSequence,
 	float PlayRate,
 	float StartPosition,
-	const UE::AnimNext::FInjectionBlendSettings& BlendInSettings,
-	const UE::AnimNext::FInjectionBlendSettings& BlendOutSettings)
+	const UE::UAF::FInjectionBlendSettings& BlendInSettings,
+	const UE::UAF::FInjectionBlendSettings& BlendOutSettings)
 {
 	bool bPlayedSuccessfully = false;
 	if (AnimNextComponent != nullptr)
 	{
-		UE::AnimNext::FInjectionLifetimeEvents LifetimeEvents;
+		UE::UAF::FInjectionLifetimeEvents LifetimeEvents;
 		LifetimeEvents.OnCompleted.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimCompleted);
 		LifetimeEvents.OnInterrupted.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimInterrupted);
 		LifetimeEvents.OnBlendingOut.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimBlendingOut);
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PlayingRequest = UE::AnimNext::FInjectionUtils::PlayAnim(
+		PlayingRequest = UE::UAF::FInjectionUtils::PlayAnim(
 			AnimNextComponent,
-			UE::AnimNext::FInjectionSite(FAnimNextVariableReference(SiteName)),
+			UE::UAF::FInjectionSite(FAnimNextVariableReference(SiteName)),
 			AnimSequence,
 			{ 
 				.PlayRate = PlayRate,
@@ -74,14 +74,14 @@ bool UPlayAnimCallbackProxy::Play(
 	return bPlayedSuccessfully;
 }
 
-void UPlayAnimCallbackProxy::OnPlayAnimCompleted(const UE::AnimNext::FInjectionRequest& Request)
+void UPlayAnimCallbackProxy::OnPlayAnimCompleted(const UE::UAF::FInjectionRequest& Request)
 {
 	if (!bWasInterrupted)
 	{
-		const UE::AnimNext::EInjectionStatus Status = Request.GetStatus();
-		check(!EnumHasAnyFlags(Status, UE::AnimNext::EInjectionStatus::Interrupted));
+		const UE::UAF::EInjectionStatus Status = Request.GetStatus();
+		check(!EnumHasAnyFlags(Status, UE::UAF::EInjectionStatus::Interrupted));
 
-		if (EnumHasAnyFlags(Status, UE::AnimNext::EInjectionStatus::Expired))
+		if (EnumHasAnyFlags(Status, UE::UAF::EInjectionStatus::Expired))
 		{
 			OnInterrupted.Broadcast();
 		}
@@ -94,14 +94,14 @@ void UPlayAnimCallbackProxy::OnPlayAnimCompleted(const UE::AnimNext::FInjectionR
 	Reset();
 }
 
-void UPlayAnimCallbackProxy::OnPlayAnimInterrupted(const UE::AnimNext::FInjectionRequest& Request)
+void UPlayAnimCallbackProxy::OnPlayAnimInterrupted(const UE::UAF::FInjectionRequest& Request)
 {
 	bWasInterrupted = true;
 
 	OnInterrupted.Broadcast();
 }
 
-void UPlayAnimCallbackProxy::OnPlayAnimBlendingOut(const UE::AnimNext::FInjectionRequest& Request)
+void UPlayAnimCallbackProxy::OnPlayAnimBlendingOut(const UE::UAF::FInjectionRequest& Request)
 {
 	if (!bWasInterrupted)
 	{

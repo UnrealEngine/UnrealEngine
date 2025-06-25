@@ -8,7 +8,7 @@
 #include "TraitCore/NodeDescription.h"
 #include "TraitCore/NodeInstance.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{

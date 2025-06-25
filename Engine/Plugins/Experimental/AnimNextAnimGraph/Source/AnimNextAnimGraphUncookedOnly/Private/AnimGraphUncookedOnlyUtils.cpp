@@ -11,7 +11,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "AnimNextTraitStackUnitNode.h"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 bool FAnimGraphUtils::IsTraitStackNode(const URigVMNode* InModelNode)
@@ -65,7 +65,7 @@ void FAnimGraphUtils::GetAssetManifestNodesRegistryExports(const UAnimNextRigVMA
 		{
 			if (const URigVMNode* ModelNode = EdNode->GetModelNode())
 			{
-				if (UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
+				if (UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
 				{
 					const UPackage* Package = EditorData->GetOuter()->GetPackage();
 					FString PackageName;

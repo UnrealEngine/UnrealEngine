@@ -71,7 +71,7 @@ struct FPassthroughBlendTraitSharedData : public FAnimNextTraitSharedData
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FPassthroughBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
@@ -103,4 +103,4 @@ struct FPassthroughBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 	static float ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, const TTraitBinding<IUpdate>& Binding, float DeltaTime);
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

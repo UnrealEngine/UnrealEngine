@@ -48,13 +48,13 @@ struct FAnimNextInjectionSiteTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Namespaced alias
 	using FInjectionSiteTraitData = FAnimNextInjectionSiteTraitSharedData; 
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FInjectionSiteTrait

@@ -14,7 +14,7 @@
 #include "Debugger/StateTreeRuntimeValidation.h"
 #endif // ENABLE_ANIM_DEBUG 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FStateTreeTrait)
 

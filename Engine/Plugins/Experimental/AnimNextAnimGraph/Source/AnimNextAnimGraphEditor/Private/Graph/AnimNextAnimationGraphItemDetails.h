@@ -4,7 +4,7 @@
 
 #include "Common/AnimNextAssetItemDetails.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextAnimationGraphItemDetails : public FAnimNextAssetItemDetails

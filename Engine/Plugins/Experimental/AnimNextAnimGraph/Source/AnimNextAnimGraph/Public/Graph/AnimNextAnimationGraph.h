@@ -28,7 +28,7 @@ struct FAnimNextParam;
 struct FAnimNextModuleInstance;
 struct FAnimNextModuleAnimGraphComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FContext;
 	struct FExecutionContext;
@@ -43,29 +43,29 @@ namespace UE::AnimNext
 	struct FVariableOverridesCollection;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FModuleEditor;
 	class FVariableCustomization;
 }
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
 }
 
-namespace UE::AnimNext::Graph
+namespace UE::UAF::Graph
 {
 	extern ANIMNEXTANIMGRAPH_API const FName EntryPointName;
 	extern ANIMNEXTANIMGRAPH_API const FName ResultName;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Parameters to AllocateInstance
 	struct FGraphAllocationParams
@@ -79,7 +79,7 @@ namespace UE::AnimNext
 		// The entry point to use (deprecated)
 		FName EntryPoint = NAME_None;
 		// Any variable overrides to apply to this graph
-		TSharedPtr<const UE::AnimNext::FVariableOverridesCollection> Overrides;
+		TSharedPtr<const UE::UAF::FVariableOverridesCollection> Overrides;
 	};
 }
 
@@ -101,7 +101,7 @@ public:
 	// Allocates an instance of the graph according to the supplied parameters
 	// @param	InParams		Parameters to allocate the graph with
 	// @return the allocated instance. This can be invalid if the entry point was not found or the graph's root trait is invalid.
-	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(const UE::AnimNext::FGraphAllocationParams& InParams = UE::AnimNext::FGraphAllocationParams()) const;
+	UE_API TSharedPtr<FAnimNextGraphInstance> AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams = UE::UAF::FGraphAllocationParams()) const;
 
 private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise
@@ -119,20 +119,20 @@ private:
 	friend class UAnimNextAnimationGraphFactory;
 	friend class UAnimNextAnimationGraph_EditorData;
 	friend class UAnimNextVariableEntry;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Editor::FModuleEditor;
-	friend struct UE::AnimNext::FTestUtils;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::FModuleEditor;
+	friend struct UE::UAF::FTestUtils;
 	friend FAnimNextGraphInstance;
 	friend class UAnimGraphNode_AnimNextGraph;
-	friend UE::AnimNext::FExecutionContext;
+	friend UE::UAF::FExecutionContext;
 	friend struct FAnimNextScheduleGraphTask;
-	friend UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
-	friend class UE::AnimNext::Editor::FVariableCustomization;
-	friend struct UE::AnimNext::FParametersProxy;
-	friend struct UE::AnimNext::FPlayAnimSlotTrait;
-	friend struct UE::AnimNext::FBlendStackCoreTrait;
+	friend UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
+	friend class UE::UAF::Editor::FVariableCustomization;
+	friend struct UE::UAF::FParametersProxy;
+	friend struct UE::UAF::FPlayAnimSlotTrait;
+	friend struct UE::UAF::FBlendStackCoreTrait;
 	friend struct FAnimNextModuleAnimGraphComponent;
-	friend UE::AnimNext::FAnimGraphBuilderContext;
+	friend UE::UAF::FAnimGraphBuilderContext;
 
 protected:
 #if WITH_EDITORONLY_DATA

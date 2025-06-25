@@ -12,7 +12,7 @@
 // Handy define to set uninitialized pose buffers to 0xCDCDCDCD to help find issues
 #define UE_ENABLE_POSE_DEBUG_FILL 0
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 enum class ELODPoseFlags : uint8
@@ -137,7 +137,7 @@ struct FLODPose
 
 	void SetIdentity(bool bAdditive = false, int32 StartIndex = 0, int32 NumTransformsToSet = -1)
 	{
-		UE::AnimNext::SetIdentity(LocalTransformsView, bAdditive, StartIndex, NumTransformsToSet);
+		UE::UAF::SetIdentity(LocalTransformsView, bAdditive, StartIndex, NumTransformsToSet);
 	}
 
 	int32 GetNumBones() const
@@ -380,7 +380,7 @@ using FLODPoseStack = TLODPose<FAnimStackAllocator>;
 USTRUCT()
 struct FAnimNextLODPose
 #if CPP
-	: UE::AnimNext::FLODPoseHeap
+	: UE::UAF::FLODPoseHeap
 #endif
 {
 	GENERATED_BODY()

@@ -6,12 +6,12 @@
 #include "Animation/NodeMappingContainer.h"
 #include "Engine/SkeletalMesh.h"
 
-namespace UE::AnimNext::ControlRig
+namespace UE::UAF::ControlRig
 {
 
 void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 	, URigHierarchy* InHierarchy
-	, const UE::AnimNext::FReferencePose& InRefPose
+	, const UE::UAF::FReferencePose& InRefPose
 	, const int32 InCurentLOD
 	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInTransferPoseInGlobalSpace
@@ -195,7 +195,7 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 	}
 }
 
-const FReferenceSkeleton* FAnimNextControlRigPoseAdapter::GetReferenceSkeleton(const UE::AnimNext::FReferencePose& InRefPose)
+const FReferenceSkeleton* FAnimNextControlRigPoseAdapter::GetReferenceSkeleton(const UE::UAF::FReferencePose& InRefPose)
 {
 	const FReferenceSkeleton* ReferenceSkeleton = nullptr;
 
@@ -211,4 +211,4 @@ const FReferenceSkeleton* FAnimNextControlRigPoseAdapter::GetReferenceSkeleton(c
 	return ReferenceSkeleton;
 }
 
-} // namespace UE::AnimNext::ControlRig
+} // namespace UE::UAF::ControlRig

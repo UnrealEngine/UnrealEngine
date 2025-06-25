@@ -13,7 +13,7 @@
 
 DEFINE_STAT(STAT_AnimNext_CallFunction);
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FCallFunctionTrait)
 
@@ -76,7 +76,7 @@ namespace UE::AnimNext
 		AnimNextContext.SetDeltaTime(InTraitState.GetDeltaTime());
 
 		FAnimNextGraphContextData ContextData(GraphInstance.GetModuleInstance(), &GraphInstance);
-		UE::AnimNext::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
+		UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 		VM->ExecuteVM(ExtendedExecuteContext, SharedData.FunctionEvent);
 	}

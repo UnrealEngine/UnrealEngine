@@ -7,7 +7,7 @@
 #include "IDetailPropertyRow.h"
 #include "Graph/AnimNextAnimGraph.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FAnimNextGraphDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)

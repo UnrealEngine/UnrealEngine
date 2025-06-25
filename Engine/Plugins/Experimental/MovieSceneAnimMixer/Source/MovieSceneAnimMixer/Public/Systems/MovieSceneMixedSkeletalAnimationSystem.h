@@ -48,7 +48,7 @@ struct FMovieSceneSkeletalAnimationEvaluationTask : public FAnimNextEvaluationTa
 	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneSkeletalAnimationEvaluationTask)
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	UPROPERTY()
 	FMixedAnimSkeletalAnimationData AnimationData;

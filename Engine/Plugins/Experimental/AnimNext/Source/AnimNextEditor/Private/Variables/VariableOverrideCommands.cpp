@@ -4,7 +4,7 @@
 
 #define LOCTEXT_NAMESPACE "VariableOverrideCommands"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FVariableOverrideCommands::FVariableOverrideCommands()

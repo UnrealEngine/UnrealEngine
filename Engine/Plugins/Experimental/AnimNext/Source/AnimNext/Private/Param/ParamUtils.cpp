@@ -9,7 +9,7 @@
 #include "Param/ParamType.h"
 #include "Param/ParamCompatibility.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLHS, const FAnimNextParamType& InRHS)

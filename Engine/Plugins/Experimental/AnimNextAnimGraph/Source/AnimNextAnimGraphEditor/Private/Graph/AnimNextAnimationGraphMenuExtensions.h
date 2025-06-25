@@ -9,7 +9,7 @@ class URigVMNode;
 class UToolMenu;
 struct FToolMenuSection;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 struct FAnimationGraphMenuExtensions

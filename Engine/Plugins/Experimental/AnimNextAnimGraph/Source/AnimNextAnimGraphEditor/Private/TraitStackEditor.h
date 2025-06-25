@@ -4,7 +4,7 @@
 
 #include "ITraitStackEditor.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // Interface used to talk to the trait stack editor embedded in a workspace

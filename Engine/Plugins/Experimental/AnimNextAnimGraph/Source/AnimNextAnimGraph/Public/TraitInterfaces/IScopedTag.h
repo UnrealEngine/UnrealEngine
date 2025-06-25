@@ -7,7 +7,7 @@
 #include "TraitCore/IScopedTraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct IScopedTagInterface : IScopedTraitInterface
 {

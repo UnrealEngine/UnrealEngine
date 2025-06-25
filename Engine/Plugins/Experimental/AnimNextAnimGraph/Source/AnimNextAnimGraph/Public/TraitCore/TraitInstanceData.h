@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "TraitCore/TraitPtr.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTraitBinding;
 	struct FExecutionContext;

@@ -8,7 +8,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "UObject/UObjectIterator.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void SModuleEventPicker::Construct(const FArguments& InArgs)

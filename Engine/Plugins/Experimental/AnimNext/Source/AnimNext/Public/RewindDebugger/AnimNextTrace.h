@@ -26,7 +26,7 @@ struct FUAFAssetInstance;
 struct FAnimNextGraphInstance;
 struct FUAFInstanceVariableContainer;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FAnimNextTrace
 {
@@ -44,8 +44,8 @@ private:
 }
 
 
-#define TRACE_ANIMNEXT_INSTANCE(DataInterface, OuterObject) UE::AnimNext::FAnimNextTrace::OutputAnimNextInstance(DataInterface, OuterObject);
-#define TRACE_ANIMNEXT_VARIABLES(DataInterface, OuterObject) UE::AnimNext::FAnimNextTrace::OutputAnimNextVariables(DataInterface, OuterObject);
+#define TRACE_ANIMNEXT_INSTANCE(DataInterface, OuterObject) UE::UAF::FAnimNextTrace::OutputAnimNextInstance(DataInterface, OuterObject);
+#define TRACE_ANIMNEXT_VARIABLES(DataInterface, OuterObject) UE::UAF::FAnimNextTrace::OutputAnimNextVariables(DataInterface, OuterObject);
 #else
 #define TRACE_ANIMNEXT_INSTANCE(DataInterface, OuterObject)
 #define TRACE_ANIMNEXT_VARIABLES(DataInterface, OuterObject)

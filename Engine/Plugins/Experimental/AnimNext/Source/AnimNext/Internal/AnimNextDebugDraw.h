@@ -13,12 +13,12 @@ struct FRigVMDrawInterface;
 struct FAnimNextModuleInstance;
 class UAnimNextWorldSubsystem;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FModuleEventTickFunction;
 }
 
-namespace UE::AnimNext::Debug
+namespace UE::UAF::Debug
 {
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -89,7 +89,7 @@ private:
 	FRWLock Lock;
 
 	friend struct ::FAnimNextModuleInstance;
-	friend struct UE::AnimNext::FModuleEventTickFunction;
+	friend struct UE::UAF::FModuleEventTickFunction;
 	friend class ::UAnimNextWorldSubsystem;
 };
 

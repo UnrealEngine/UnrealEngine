@@ -23,7 +23,7 @@ UE_TRACE_EVENT_BEGIN(UAFAnimGraph, EvaluationProgram)
 	UE_TRACE_EVENT_FIELD(uint8[], ProgramData)
 UE_TRACE_EVENT_END()
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void TraceGraphInstances(const FAnimNextGraphInstance& RootGraph)
 	{

@@ -4,7 +4,7 @@
 
 #include "IAnimNextStateTreeEditorModule.h"
 
-namespace UE::AnimNext::StateTree
+namespace UE::UAF::StateTree
 {
 class FAnimNextStateTreeEditorModule : public IAnimNextStateTreeEditorModule
 {

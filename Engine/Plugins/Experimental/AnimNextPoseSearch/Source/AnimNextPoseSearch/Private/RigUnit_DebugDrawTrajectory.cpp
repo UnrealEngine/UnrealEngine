@@ -13,7 +13,7 @@ FRigUnit_DebugDrawTrajectory_Execute()
 	if (!Enabled)
 		return;
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();

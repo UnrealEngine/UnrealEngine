@@ -72,7 +72,7 @@ enum class EAnimGroupSynchronizationMode : uint8
 	SynchronizeUsingUniqueGroupName,
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Encapsulates the parameters that control sync group behavior
 	struct FSyncGroupParameters

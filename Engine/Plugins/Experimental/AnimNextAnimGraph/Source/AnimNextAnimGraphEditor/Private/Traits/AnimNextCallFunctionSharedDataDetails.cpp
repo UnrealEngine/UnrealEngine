@@ -22,7 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "FCallFunctionSharedDataDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FCallFunctionSharedDataDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)

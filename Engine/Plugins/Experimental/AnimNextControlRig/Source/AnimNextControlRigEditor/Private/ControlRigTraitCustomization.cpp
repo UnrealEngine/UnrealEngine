@@ -25,14 +25,14 @@
 
 #define LOCTEXT_NAMESPACE "ControlRigTraitSharedDataCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 FControlRigTraitSharedDataCustomization::~FControlRigTraitSharedDataCustomization()
 {
 	if (OnObjectsReinstancedHandle.IsValid())
 	{
-		UE::AnimNext::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
+		UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 	}
 }
 
@@ -74,7 +74,7 @@ void FControlRigTraitSharedDataCustomization::CustomizeHeader(TSharedRef<IProper
 	ControlRigIOMapping->GetOnGetTargetClassDelegate().BindSP(this, &FControlRigTraitSharedDataCustomization::GetTargetClass);
 	ControlRigIOMapping->SetIgnoreVariablesWithNoMemory(true); // AnimBP creates it's own variables, AnimNext needs the memory to create the pin
 
-	OnObjectsReinstancedHandle = UE::AnimNext::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTraitSharedDataCustomization::OnObjectsReinstanced);
+	OnObjectsReinstancedHandle = UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTraitSharedDataCustomization::OnObjectsReinstanced);
 
 	InHeaderRow.NameContent()
 	[
@@ -435,7 +435,7 @@ FString FControlRigTraitSharedDataCustomization::FindControlRigTraitPinName(URig
 	return FString();
 }
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor
 
 
 #undef LOCTEXT_NAMESPACE

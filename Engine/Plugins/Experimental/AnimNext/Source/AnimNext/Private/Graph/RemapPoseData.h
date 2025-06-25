@@ -45,34 +45,34 @@ struct FRemapPoseData
 	 * Check if we need to re-initialize the mapping. This will return true in case of first time usage of the data,
 	 * or in the case that either the source or target pose changed.
 	 */
-	bool ShouldReinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
-		const UE::AnimNext::FReferencePose& InTargetRefPose) const;
+	bool ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose,
+		const UE::UAF::FReferencePose& InTargetRefPose) const;
 
 	/**
 	 * Re-initializes the mapping for each LOD. Call ShouldReinit() before to avoid unnecessary compute.
 	 * Compare the bones from the source and target pose and find the subset of the target that is also present in the source.
 	 */
-	void Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
-		const UE::AnimNext::FReferencePose& InTargetRefPose);
+	void Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
+		const UE::UAF::FReferencePose& InTargetRefPose);
 
 	/**
 	 * Remap a pose using the previously cached mapping. Call this at runtime.
 	 */
-	void RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
-		UE::AnimNext::FLODPoseHeap& OutTargetPose) const;
+	void RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
+		UE::UAF::FLODPoseHeap& OutTargetPose) const;
 
-	void RemapAttributes(const UE::AnimNext::FLODPose& SourceLODPose,
+	void RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 		const UE::Anim::FHeapAttributeContainer& InAttributes,
-		const UE::AnimNext::FLODPose& TargetLODPose,
+		const UE::UAF::FLODPose& TargetLODPose,
 		UE::Anim::FHeapAttributeContainer& OutAttributes);
 
 	/**
 	 * Temporary calculate modelspace transform, until the LODPose is able to do that.
 	 */
-	FTransform RecursiveCalcModelspaceTransform(const UE::AnimNext::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const;
+	FTransform RecursiveCalcModelspaceTransform(const UE::UAF::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const;
 
-	const UE::AnimNext::FReferencePose* SourceRefPose = nullptr;
-	const UE::AnimNext::FReferencePose* TargetRefPose = nullptr;
+	const UE::UAF::FReferencePose* SourceRefPose = nullptr;
+	const UE::UAF::FReferencePose* TargetRefPose = nullptr;
 
 	/**
 	 * Bone mapping from the source to the target skeletal mesh per LOD level combination.

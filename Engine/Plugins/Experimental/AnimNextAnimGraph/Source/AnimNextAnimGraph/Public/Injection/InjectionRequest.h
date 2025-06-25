@@ -23,7 +23,7 @@ struct FAnimNextGraphInstance;
 class UInjectionCallbackProxy;
 class UWorld;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FInstanceTaskContext;
 	struct IEvaluationModifier;
@@ -106,11 +106,11 @@ struct FAnimNextInjectionRequestArgs
 	GENERATED_BODY()
 
 private:
-	friend UE::AnimNext::FInjectionRequest;
-	friend UE::AnimNext::FInjectionSiteTrait;
-	friend UE::AnimNext::FPlayAnimSlotTrait;
-	friend UE::AnimNext::FInjectionRequestTracker;
-	friend UE::AnimNext::FInjectionUtils;
+	friend UE::UAF::FInjectionRequest;
+	friend UE::UAF::FInjectionSiteTrait;
+	friend UE::UAF::FPlayAnimSlotTrait;
+	friend UE::UAF::FInjectionRequestTracker;
+	friend UE::UAF::FInjectionUtils;
 	friend FAnimNextModuleInjectionComponent;
 	friend UInjectionCallbackProxy;
 
@@ -131,7 +131,7 @@ private:
 	TObjectPtr<UObject> Object;
 
 	// Evaluation modifier to apply at the injection site. Shared ownership, references can persist in worker threads until un-injected.
-	TSharedPtr<UE::AnimNext::IEvaluationModifier> EvaluationModifier;
+	TSharedPtr<UE::UAF::IEvaluationModifier> EvaluationModifier;
 
 	UPROPERTY()
 	EAnimNextInjectionType Type = EAnimNextInjectionType::InjectObject;
@@ -149,7 +149,7 @@ private:
 	FAnimNextFactoryParams FactoryParams;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Create a namespaced aliases to simplify usage
 	using EInjectionBlendMode = EAnimNextInjectionBlendMode;

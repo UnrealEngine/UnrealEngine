@@ -13,7 +13,7 @@ class URigVMController;
 class UAnimNextRigVMAssetEditorData;
 struct FAnimNextAssetRegistryExports;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 struct FAnimGraphUtils

@@ -47,7 +47,7 @@ UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* Par
 	{
 		if (UAnimNextController* Controller = Cast<UAnimNextController>(EdGraph->GetController()))
 		{
-			FName ValidName = UE::AnimNext::Editor::FUtils::ValidateName(Cast<UObject>(Host), NodeName);
+			FName ValidName = UE::UAF::Editor::FUtils::ValidateName(Cast<UObject>(Host), NodeName);
 
 			Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Manifest Node"), *ValidName.ToString()));
 

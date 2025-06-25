@@ -8,12 +8,12 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FTraitInterfaceRegistry
@@ -67,7 +67,7 @@ namespace UE::AnimNext
 
 		TMap<FTraitInterfaceUIDRaw, FRegistryEntry>	TraitInterfaceUIDToEntryMap;
 
-		friend class UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
+		friend class UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
 		friend struct FTraitInterfaceStaticInitHook;
 	};
 }

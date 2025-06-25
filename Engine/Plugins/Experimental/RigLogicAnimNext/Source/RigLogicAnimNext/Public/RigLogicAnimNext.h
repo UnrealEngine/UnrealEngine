@@ -14,5 +14,5 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	UE::AnimNext::FRigLogicInstanceDataPool DataPool;
+	UE::UAF::FRigLogicInstanceDataPool DataPool;
 };

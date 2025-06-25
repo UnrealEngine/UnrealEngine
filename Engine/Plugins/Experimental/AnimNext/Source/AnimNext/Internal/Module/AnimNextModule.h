@@ -24,7 +24,7 @@ struct FAnimNextEditorParam;
 struct FAnimNextParam;
 struct FAnimNextModuleInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FContext;
 	struct FExecutionContext;
@@ -33,12 +33,12 @@ namespace UE::AnimNext
 	struct FParametersProxy;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FModuleEditor;
 	class FVariableCustomization;
@@ -60,16 +60,16 @@ public:
 protected:
 	friend class UAnimNextModuleFactory;
 	friend class UAnimNextModule_EditorData;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Editor::FModuleEditor;
-	friend struct UE::AnimNext::FTestUtils;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::FModuleEditor;
+	friend struct UE::UAF::FTestUtils;
 	friend FAnimNextGraphInstance;
 	friend class UAnimGraphNode_AnimNextGraph;
-	friend UE::AnimNext::FExecutionContext;
+	friend UE::UAF::FExecutionContext;
 	friend struct FAnimNextScheduleGraphTask;
-	friend UE::AnimNext::FAnimNextModuleImpl;
-	friend class UE::AnimNext::Editor::FVariableCustomization;
-	friend struct UE::AnimNext::FParametersProxy;
+	friend UE::UAF::FAnimNextModuleImpl;
+	friend class UE::UAF::Editor::FVariableCustomization;
+	friend struct UE::UAF::FParametersProxy;
 	friend FAnimNextModuleInstance;
 
 	// All components that are required on startup for this module

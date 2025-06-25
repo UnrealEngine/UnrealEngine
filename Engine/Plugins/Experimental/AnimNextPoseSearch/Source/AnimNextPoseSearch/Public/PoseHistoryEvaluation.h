@@ -7,7 +7,7 @@
 
 namespace UE::PoseSearch
 {
-	extern ANIMNEXTPOSESEARCH_API const UE::AnimNext::FEvaluationVMStackName POSEHISTORY_STACK_NAME;
+	extern ANIMNEXTPOSESEARCH_API const UE::UAF::FEvaluationVMStackName POSEHISTORY_STACK_NAME;
 
 	struct FPoseHistoryEvaluationHelper
 	{
@@ -15,7 +15,7 @@ namespace UE::PoseSearch
 	};
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<UE::PoseSearch::FPoseHistoryEvaluationHelper>);
 }

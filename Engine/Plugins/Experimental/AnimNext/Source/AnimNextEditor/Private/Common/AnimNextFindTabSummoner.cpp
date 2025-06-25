@@ -13,11 +13,11 @@
 
 #define LOCTEXT_NAMESPACE "WorkspaceTabSummoner"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 FAnimNextFindTabSummoner::FAnimNextFindTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp)
-	: FWorkflowTabFactory(UE::AnimNext::Editor::FindTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
+	: FWorkflowTabFactory(UE::UAF::Editor::FindTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
 {
 	TabLabel = LOCTEXT("UAFFindTabLabel", "Find");
 	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults");
@@ -39,7 +39,7 @@ FText FAnimNextFindTabSummoner::GetTabToolTipText(const FWorkflowTabSpawnInfo& I
 }
 
 FAnimNextFindAndReplaceTabSummoner::FAnimNextFindAndReplaceTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp) 
-	: FWorkflowTabFactory(UE::AnimNext::Editor::FindAndReplaceTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
+	: FWorkflowTabFactory(UE::UAF::Editor::FindAndReplaceTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
 {
 	TabLabel = LOCTEXT("AnimNextFindAndReplaceTabLabel", "Find and Replace");
 	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults");
@@ -69,6 +69,6 @@ FText FAnimNextFindAndReplaceTabSummoner::GetTabToolTipText(const FWorkflowTabSp
 {
 	return ViewMenuTooltip;
 }
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE

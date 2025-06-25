@@ -39,7 +39,7 @@
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerMode"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 FVariablesOutlinerMode::FVariablesOutlinerMode(SVariablesOutliner* InVariablesOutliner, const TSharedRef<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditor)
@@ -116,7 +116,7 @@ TSharedPtr<SWidget> FVariablesOutlinerMode::CreateContextMenu()
 							}),
 							FUIAction(FExecuteAction(), FCanExecuteAction(), FGetActionCheckState(), FIsActionButtonVisible::CreateLambda([MenuContext]() -> bool
 							{
-								if (TSharedPtr<UE::AnimNext::Editor::SVariablesOutliner> SharedOutliner = MenuContext->WeakOutliner.Pin())
+								if (TSharedPtr<UE::UAF::Editor::SVariablesOutliner> SharedOutliner = MenuContext->WeakOutliner.Pin())
 								{
 									if (const FVariablesOutlinerMode* Mode = static_cast<const FVariablesOutlinerMode*>(SharedOutliner->GetMode()))
 									{
@@ -599,7 +599,7 @@ void FVariablesOutlinerMode::FindReferences(ESearchScope InSearchScope) const
 		FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
 		if (const FVariablesOutlinerEntryItem* EntryItem = ItemToFind->CastTo<FVariablesOutlinerEntryItem>())
 		{
-			if (TSharedPtr<SDockTab> FindAndReplaceTab = WeakWorkspaceEditor.Pin()->GetTabManager()->TryInvokeTab(FTabId(UE::AnimNext::Editor::FindAndReplaceTabName)))
+			if (TSharedPtr<SDockTab> FindAndReplaceTab = WeakWorkspaceEditor.Pin()->GetTabManager()->TryInvokeTab(FTabId(UE::UAF::Editor::FindAndReplaceTabName)))
 			{
 				TSharedRef<IAnimAssetFindReplace> FindAndReplace = StaticCastSharedRef<IAnimAssetFindReplace>(FindAndReplaceTab->GetContent());
 				FindAndReplace->SetCurrentProcessor(UAnimNextAssetFindReplaceVariables::StaticClass());
@@ -656,7 +656,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 	}
 	else
 	{
-		TSharedPtr<UE::AnimNext::Editor::SVariablesOutliner> SharedOutliner = MenuContext->WeakOutliner.Pin();
+		TSharedPtr<UE::UAF::Editor::SVariablesOutliner> SharedOutliner = MenuContext->WeakOutliner.Pin();
 		if (SharedOutliner.IsValid())
 		{
 			TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SharedOutliner->GetSelectedItems();

@@ -16,7 +16,7 @@
 
 #define LOCTEXT_NAMESPACE "VariableReferencePropertyCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)

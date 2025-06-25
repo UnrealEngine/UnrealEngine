@@ -12,12 +12,12 @@ struct FAnimNextVariableReference;
 struct FAnimNextFactoryParams;
 class UInjectionCallbackProxy;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FInjectionSiteTrait;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Context struct passed to instance tasks, allowing setting of variables etc.

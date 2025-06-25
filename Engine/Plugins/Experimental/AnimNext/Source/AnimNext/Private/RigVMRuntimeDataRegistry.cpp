@@ -4,7 +4,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "RigVMCore/RigVM.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 namespace Private
@@ -161,4 +161,4 @@ static thread_local TMap<FRigVMRuntimeDataID, TWeakPtr<FRigVMRuntimeData>> Local
 	}
 }
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

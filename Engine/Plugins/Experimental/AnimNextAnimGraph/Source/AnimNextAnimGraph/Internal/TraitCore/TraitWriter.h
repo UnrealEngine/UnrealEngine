@@ -14,7 +14,7 @@
 
 struct FAnimNextTraitSharedData;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FNodeTemplate;
 

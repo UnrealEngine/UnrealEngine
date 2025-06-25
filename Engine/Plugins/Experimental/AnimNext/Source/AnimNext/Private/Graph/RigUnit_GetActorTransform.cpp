@@ -39,7 +39,7 @@ FAnimNextActorTransformComponent::FAnimNextActorTransformComponent()
 					return;
 				}
 
-				Component->QueueTask(NAME_None, [Transform = UpdatedComponentOwner->GetActorTransform()](const UE::AnimNext::FModuleTaskContext& InContext)
+				Component->QueueTask(NAME_None, [Transform = UpdatedComponentOwner->GetActorTransform()](const UE::UAF::FModuleTaskContext& InContext)
 				{
 					InContext.TryAccessComponent<FAnimNextActorTransformComponent>([&Transform](FAnimNextActorTransformComponent& InComponent)
 					{
@@ -52,7 +52,7 @@ FAnimNextActorTransformComponent::FAnimNextActorTransformComponent()
 
 FRigUnit_GetActorTransform_Execute()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();

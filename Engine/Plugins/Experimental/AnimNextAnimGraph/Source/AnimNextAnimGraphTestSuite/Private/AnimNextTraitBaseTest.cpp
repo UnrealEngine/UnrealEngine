@@ -29,7 +29,7 @@
 // AnimNext Runtime TraitBase Tests
 //****************************************************************************
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{
@@ -317,7 +317,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitRegistry, "A
 
 bool FAnimationAnimNextRuntimeTest_TraitRegistry::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	FTraitRegistry& Registry = FTraitRegistry::Get();
 
@@ -437,7 +437,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_NodeTemplateRegis
 
 bool FAnimationAnimNextRuntimeTest_NodeTemplateRegistry::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	AUTO_REGISTER_ANIM_TRAIT(FTraitA_Base)
 	AUTO_REGISTER_ANIM_TRAIT(FTraitAB_Add)
@@ -518,7 +518,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_NodeLifetime, "An
 
 bool FAnimationAnimNextRuntimeTest_NodeLifetime::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitA_Base)
 		AUTO_REGISTER_ANIM_TRAIT(FTraitAB_Add)
@@ -727,7 +727,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitStackBinding
 
 bool FAnimationAnimNextRuntimeTest_TraitStackBinding::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitA_Base)
@@ -1149,7 +1149,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitSerializatio
 
 bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
@@ -1505,7 +1505,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_SimpleGraphBuilde
 
 bool FAnimationAnimNextRuntimeTest_SimpleGraphBuilder::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
@@ -1654,21 +1654,21 @@ bool FAnimationAnimNextRuntimeTest_SimpleGraphBuilder::RunTest(const FString& In
 
 FTraitA_BaseSharedData::FTraitA_BaseSharedData()
 #if WITH_DEV_AUTOMATION_TESTS
-	: TraitUID(UE::AnimNext::FTraitA_Base::TraitUID.GetUID())
+	: TraitUID(UE::UAF::FTraitA_Base::TraitUID.GetUID())
 #endif
 {
 }
 
 FTraitAB_AddSharedData::FTraitAB_AddSharedData()
 #if WITH_DEV_AUTOMATION_TESTS
-	: TraitUID(UE::AnimNext::FTraitAB_Add::TraitUID.GetUID())
+	: TraitUID(UE::UAF::FTraitAB_Add::TraitUID.GetUID())
 #endif
 {
 }
 
 FTraitAC_AddSharedData::FTraitAC_AddSharedData()
 #if WITH_DEV_AUTOMATION_TESTS
-	: TraitUID(UE::AnimNext::FTraitAC_Add::TraitUID.GetUID())
+	: TraitUID(UE::UAF::FTraitAC_Add::TraitUID.GetUID())
 #endif
 {
 }

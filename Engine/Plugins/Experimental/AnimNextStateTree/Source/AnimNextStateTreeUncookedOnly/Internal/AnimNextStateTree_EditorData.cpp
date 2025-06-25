@@ -46,7 +46,7 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 		return;
 	}
 
-	UAnimNextStateTree* AnimationStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	UAnimNextStateTree* AnimationStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
 
 	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
 
@@ -72,7 +72,7 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(c
 {
 	Super::OnPreCompileGetProgrammaticFunctionHeaders(InSettings, OutCompileContext);
 
-	if (UAnimNextStateTree* AnimStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
+	if (UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
 	{
 		// Give child nodes a chance to add compile-time only variables
 		FAnimNextStateTreeProgrammaticFunctionHeaderParams ProgrammaticFunctionHeaderParams(this, InSettings, RigVMClient, OutCompileContext);
@@ -131,13 +131,13 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 {
 	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutCompileContext);
 
-	if (UAnimNextStateTree* AnimStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
+	if (UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
 	{
 		URigVMGraph* Graph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
 		Graph->SetSchemaClass(UAnimNextAnimationGraphSchema::StaticClass());
 
 		UAnimNextController* Controller = CastChecked<UAnimNextController>(RigVMClient.GetOrCreateController(Graph));
-		UE::AnimNext::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, Controller, false);
+		UE::UAF::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, Controller, false);
 
 		if (Controller->GetGraph()->GetNodes().Num() != 1)
 		{
@@ -162,7 +162,7 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 			return;
 		}
 
-		const FName BlendStackTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::AnimNext::FTraitRegistry::Get().Find(UE::AnimNext::FBlendStackCoreTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
+		const FName BlendStackTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::UAF::FTraitRegistry::Get().Find(UE::UAF::FBlendStackCoreTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
 		
 		if (BlendStackTraitName == NAME_None)
 		{
@@ -170,7 +170,7 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 			return;
 		}
 		
-		const FName StateTreeTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::AnimNext::FTraitRegistry::Get().Find(UE::AnimNext::FStateTreeTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
+		const FName StateTreeTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::UAF::FTraitRegistry::Get().Find(UE::UAF::FStateTreeTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
 
 		if (StateTreeTraitName == NAME_None)
 		{
@@ -178,7 +178,7 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 			return;
 		}
 
-		const FName SmootherTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::AnimNext::FTraitRegistry::Get().Find(UE::AnimNext::FBlendSmootherCoreTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
+		const FName SmootherTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::UAF::FTraitRegistry::Get().Find(UE::UAF::FBlendSmootherCoreTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
 
 		if (SmootherTraitName == NAME_None)
 		{

@@ -6,7 +6,7 @@
 #include "AnimNextControllerBase.h"
 #include "AnimNextController.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTrait;
 	struct FTraitUID;

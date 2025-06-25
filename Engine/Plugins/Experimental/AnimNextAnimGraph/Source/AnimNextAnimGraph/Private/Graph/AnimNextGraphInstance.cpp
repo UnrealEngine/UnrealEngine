@@ -65,7 +65,7 @@ FName FAnimNextGraphInstance::GetEntryPoint() const
 	return EntryPoint;
 }
 
-UE::AnimNext::FWeakTraitPtr FAnimNextGraphInstance::GetGraphRootPtr() const
+UE::UAF::FWeakTraitPtr FAnimNextGraphInstance::GetGraphRootPtr() const
 {
 	return GraphInstancePtr;
 }
@@ -126,7 +126,7 @@ void FAnimNextGraphInstance::MarkAsUpdated()
 	bHasUpdatedOnce = true;
 }
 
-void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant)
+void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_RigVM);
 
@@ -147,15 +147,15 @@ void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::AnimNex
 
 		// Insert our context data for the scope of execution
 		FAnimNextGraphLatentPropertiesContextData ContextData(ModuleInstance, this, LatentHandles, DestinationBasePtr, bIsFrozen, bJustBecameRelevant);
-		UE::AnimNext::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
+		UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 		VM->ExecuteVM(ExtendedExecuteContext, FRigUnit_AnimNextShimRoot::EventName);
 	}
 }
 
-void FAnimNextGraphInstance::CopyVariablesToLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant)
+void FAnimNextGraphInstance::CopyVariablesToLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant)
 {
-	for (UE::AnimNext::FLatentPropertyHandle Handle : LatentHandles)
+	for (UE::UAF::FLatentPropertyHandle Handle : LatentHandles)
 	{
 		if (!Handle.IsIndexValid())
 		{
@@ -219,7 +219,7 @@ void FAnimNextGraphInstance::Thaw()
 		}
 
 		{
-			UE::AnimNext::FExecutionContext Context(*this);
+			UE::UAF::FExecutionContext Context(*this);
 			if(const FAnimNextTraitHandle* FoundHandle = AnimationGraph->ResolvedRootTraitHandles.Find(EntryPoint))
 			{
 				GraphInstancePtr = Context.AllocateNodeInstance(*this, *FoundHandle);

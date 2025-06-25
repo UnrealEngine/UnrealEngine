@@ -10,7 +10,7 @@
 #include "TraitCore/TraitEvent.h"
 #include "TraitInterfaces/ITimeline.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * Injection Inject Event

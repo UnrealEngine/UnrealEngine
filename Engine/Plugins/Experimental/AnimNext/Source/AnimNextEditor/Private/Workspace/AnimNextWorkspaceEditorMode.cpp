@@ -47,7 +47,7 @@ void UAnimNextWorkspaceEditorMode::Enter()
 	for(UObject* Asset : Assets)
 	{
 		UAnimNextRigVMAsset* AnimNextRigVMAsset = static_cast<UAnimNextRigVMAsset*>(Asset);
-		UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
+		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
 
 		EditorData->RigVMCompiledEvent.RemoveAll(this);
 		EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
@@ -64,9 +64,9 @@ void UAnimNextWorkspaceEditorMode::Exit()
 {
 	Super::Exit();
 
-	for (TPair<FObjectKey, TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler>>& AssetCompiler : AssetCompilers)
+	for (TPair<FObjectKey, TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>>& AssetCompiler : AssetCompilers)
 	{
-		TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler> AssetCompilerRef = AssetCompiler.Value;
+		TSharedRef<UE::UAF::Editor::IAssetCompilationHandler> AssetCompilerRef = AssetCompiler.Value;
 		AssetCompilerRef->OnCompileStatusChanged().Unbind();
 	}
 
@@ -80,7 +80,7 @@ void UAnimNextWorkspaceEditorMode::Exit()
 			continue;;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
+		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
 
 		EditorData->RigVMCompiledEvent.RemoveAll(this);
 		EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
@@ -101,7 +101,7 @@ void UAnimNextWorkspaceEditorMode::BindCommands()
 
 	TSharedRef<FUICommandList> ToolkitCommands = WorkspaceEditor->GetToolkitCommands();
 
-	const UE::AnimNext::FRigVMCommands& RigVMCommands = UE::AnimNext::FRigVMCommands::Get();
+	const UE::UAF::FRigVMCommands& RigVMCommands = UE::UAF::FRigVMCommands::Get();
 	ToolkitCommands->MapAction(RigVMCommands.Compile,
 		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleCompile));
 
@@ -169,11 +169,11 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		for(int32 AssetIndex = 0; AssetIndex < Assets.Num(); ++AssetIndex)
 		{
 			UObject* AssetToCheck = Assets[AssetIndex];
-			if(TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCheck))
+			if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCheck))
 			{
-				UE::AnimNext::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), AssetToCheck);
-				if( AssetCompileStatus != UE::AnimNext::Editor::ECompileStatus::Dirty &&
-					AssetCompileStatus != UE::AnimNext::Editor::ECompileStatus::Error)
+				UE::UAF::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), AssetToCheck);
+				if( AssetCompileStatus != UE::UAF::Editor::ECompileStatus::Dirty &&
+					AssetCompileStatus != UE::UAF::Editor::ECompileStatus::Error)
 				{
 					Assets.RemoveAtSwap(AssetIndex);
 					AssetIndex--;
@@ -188,12 +188,12 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 	}
 
 	// Start a batch compile scope
-	UE::AnimNext::UncookedOnly::FScopedCompileJob CompileJob(JobName, Assets);
+	UE::UAF::UncookedOnly::FScopedCompileJob CompileJob(JobName, Assets);
 
-	UE::AnimNext::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::AnimNext::Editor::FAnimNextEditorModule>("AnimNextEditor");
+	UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("AnimNextEditor");
 	for(UObject* AssetToCompile : Assets)
 	{
-		if(TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCompile))
+		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(AssetToCompile))
 		{
 			FoundCompiler->Compile(WorkspaceEditor.ToSharedRef(), AssetToCompile);
 		}
@@ -215,10 +215,10 @@ void UAnimNextWorkspaceEditorMode::PropagateAutoCompile(TSharedRef<UE::Workspace
 {
 	TArray<UObject*> Assets;
 	InWorkspaceEditor->GetOpenedAssets(Assets);
-	UE::AnimNext::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::AnimNext::Editor::FAnimNextEditorModule>("AnimNextEditor");
+	UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("AnimNextEditor");
 	for(UObject* Asset : Assets)
 	{
-		if(TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
+		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
 		{
 			FoundCompiler->SetAutoCompile(InWorkspaceEditor, Asset, bInAutoCompile);
 		}
@@ -271,7 +271,7 @@ void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Worksp
 	}
 
 	// Ensure auto-compilation is propagated for newly opened asset 
-	UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
+	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
 	EditorData->SetAutoVMRecompile(State.bAutoCompile);
 
 	// Subscribe to asset compilation/modification
@@ -302,20 +302,20 @@ void UAnimNextWorkspaceEditorMode::UpdateCompileStatus()
 
 	for(UObject* Asset : Assets)
 	{
-		if(TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
+		if(TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> FoundCompiler = GetAssetCompiler(Asset))
 		{
-			UE::AnimNext::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), Asset);
-			if(AssetCompileStatus == UE::AnimNext::Editor::ECompileStatus::Dirty)
+			UE::UAF::Editor::ECompileStatus AssetCompileStatus = FoundCompiler->GetCompileStatus(WorkspaceEditor.ToSharedRef(), Asset);
+			if(AssetCompileStatus == UE::UAF::Editor::ECompileStatus::Dirty)
 			{
 				NumAssetsDirty++;
 			}
 
-			if(AssetCompileStatus == UE::AnimNext::Editor::ECompileStatus::Error)
+			if(AssetCompileStatus == UE::UAF::Editor::ECompileStatus::Error)
 			{
 				NumAssetsWithErrors++;
 			}
 
-			if(AssetCompileStatus == UE::AnimNext::Editor::ECompileStatus::Warning)
+			if(AssetCompileStatus == UE::UAF::Editor::ECompileStatus::Warning)
 			{
 				NumAssetsWithWarnings++;
 			}
@@ -324,19 +324,19 @@ void UAnimNextWorkspaceEditorMode::UpdateCompileStatus()
 
 	if(NumAssetsWithErrors > 0)
 	{
-		CompileStatus = UE::AnimNext::Editor::ECompileStatus::Error;
+		CompileStatus = UE::UAF::Editor::ECompileStatus::Error;
 	}
 	else if(NumAssetsWithWarnings > 0)
 	{
-		CompileStatus = UE::AnimNext::Editor::ECompileStatus::Warning;
+		CompileStatus = UE::UAF::Editor::ECompileStatus::Warning;
 	}
 	else if(NumAssetsDirty > 0)
 	{
-		CompileStatus = UE::AnimNext::Editor::ECompileStatus::Dirty;
+		CompileStatus = UE::UAF::Editor::ECompileStatus::Dirty;
 	}
 	else
 	{
-		CompileStatus = UE::AnimNext::Editor::ECompileStatus::UpToDate;
+		CompileStatus = UE::UAF::Editor::ECompileStatus::UpToDate;
 	}
 }
 
@@ -355,7 +355,7 @@ void UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent(ERigVMGraphNotifType
 	UAnimNextRigVMAssetEditorData* EditorData = InGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 	if(EditorData->IsDirtyForRecompilation())
 	{
-		CompileStatus = UE::AnimNext::Editor::ECompileStatus::Dirty;
+		CompileStatus = UE::UAF::Editor::ECompileStatus::Dirty;
 	}
 }
 
@@ -372,17 +372,17 @@ TSharedPtr<UE::Workspace::IWorkspaceEditor> UAnimNextWorkspaceEditorMode::GetWor
 	return nullptr;
 }
 
-TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> UAnimNextWorkspaceEditorMode::GetAssetCompiler(UObject* InAsset)
+TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> UAnimNextWorkspaceEditorMode::GetAssetCompiler(UObject* InAsset)
 {
-	if(TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler>* FoundCompiler = AssetCompilers.Find(InAsset))
+	if(TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>* FoundCompiler = AssetCompilers.Find(InAsset))
 	{
 		return *FoundCompiler;
 	}
 
-	UE::AnimNext::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::AnimNext::Editor::FAnimNextEditorModule>("AnimNextEditor");
-	if(const UE::AnimNext::Editor::FAssetCompilationHandlerFactoryDelegate* FoundFactory = AnimNextEditorModule.FindAssetCompilationHandlerFactory(InAsset->GetClass()))
+	UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("AnimNextEditor");
+	if(const UE::UAF::Editor::FAssetCompilationHandlerFactoryDelegate* FoundFactory = AnimNextEditorModule.FindAssetCompilationHandlerFactory(InAsset->GetClass()))
 	{
-		TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler> NewCompiler = AssetCompilers.Add(InAsset, FoundFactory->Execute(InAsset));
+		TSharedRef<UE::UAF::Editor::IAssetCompilationHandler> NewCompiler = AssetCompilers.Add(InAsset, FoundFactory->Execute(InAsset));
 		NewCompiler->OnCompileStatusChanged().BindUObject(this, &UAnimNextWorkspaceEditorMode::UpdateCompileStatus);
 		return NewCompiler;
 	}

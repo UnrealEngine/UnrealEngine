@@ -3,9 +3,9 @@
 #include "RigLogicInstanceDataPool.h"
 #include "RigLogicAnimNext.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
-	TSharedPtr<FRigLogicAnimNextInstanceData> FRigLogicInstanceDataPool::RequestData(const UE::AnimNext::FReferencePose* InReferencePose)
+	TSharedPtr<FRigLogicAnimNextInstanceData> FRigLogicInstanceDataPool::RequestData(const UE::UAF::FReferencePose* InReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -94,4 +94,4 @@ namespace UE::AnimNext
 			Counter++;
 		}
 	}
-} // namespace UE::AnimNext
+} // namespace UE::UAF

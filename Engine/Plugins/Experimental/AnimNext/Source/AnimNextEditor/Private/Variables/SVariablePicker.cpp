@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "SVariablePicker"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void SVariablePicker::Construct(const FArguments& InArgs)

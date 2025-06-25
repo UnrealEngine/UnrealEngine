@@ -7,7 +7,7 @@
 #include "UAFAssetInstance.h"
 #include "Graph/AnimNextAnimGraph.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FInjectionInfo::FInjectionInfo(const FUAFAssetInstance& InInstance)

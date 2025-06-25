@@ -131,7 +131,7 @@ bool FUAFInstanceVariableDataProxy::WriteVariables(const UScriptStruct* InStruct
 
 void FUAFInstanceVariableDataProxy::CopyDirty()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	if(bIsDirty)
 	{

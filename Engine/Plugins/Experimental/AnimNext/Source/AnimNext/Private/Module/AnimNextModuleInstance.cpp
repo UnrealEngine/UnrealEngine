@@ -27,7 +27,7 @@ FAnimNextModuleInstance::FAnimNextModuleInstance() = default;
 FAnimNextModuleInstance::FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
-		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
+		UE::UAF::TPool<FAnimNextModuleInstance>* InPool,
 		EAnimNextModuleInitMethod InInitMethod)
 	: Object(InObject)
 	, Pool(InPool)
@@ -43,7 +43,7 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 #if UE_ENABLE_DEBUG_DRAWING
 	if(Object && Object->GetWorld())
 	{
-		DebugDraw = MakeUnique<UE::AnimNext::Debug::FDebugDraw>(Object);
+		DebugDraw = MakeUnique<UE::UAF::Debug::FDebugDraw>(Object);
 	}
 #endif
 }
@@ -61,7 +61,7 @@ FAnimNextModuleInstance::~FAnimNextModuleInstance()
 	Handle.Reset();
 }
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 
 struct FImplementedModuleEvent
@@ -167,7 +167,7 @@ void FAnimNextModuleInstance::Initialize()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_InitializeInstance);
 	
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	check(IsInGameThread());
 
@@ -328,7 +328,7 @@ void FAnimNextModuleInstance::Initialize()
 
 void FAnimNextModuleInstance::RemoveAllTickDependencies()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	check(IsInGameThread());
 
@@ -340,7 +340,7 @@ void FAnimNextModuleInstance::RemoveAllTickDependencies()
 
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	check(IsInGameThread());
 
@@ -378,7 +378,7 @@ void FAnimNextModuleInstance::QueueOutputTraitEvent(FAnimNextTraitEventPtr Event
 
 bool FAnimNextModuleInstance::IsEnabled() const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	check(IsInGameThread());
 
@@ -387,7 +387,7 @@ bool FAnimNextModuleInstance::IsEnabled() const
 
 void FAnimNextModuleInstance::Enable(bool bInEnabled)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	check(IsInGameThread());
 
@@ -488,7 +488,7 @@ const UAnimNextModule* FAnimNextModuleInstance::GetModule() const
 #if WITH_EDITOR
 void FAnimNextModuleInstance::OnCompileJobFinished()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	FGuardValue_Bitfield(bIsRecreatingOnCompile, true);
 
@@ -514,19 +514,19 @@ void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
 
 void FAnimNextModuleInstance::RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction)
 {
-	UE::AnimNext::FModuleEventTickFunction::RunTaskOnGameThread(MoveTemp(InFunction));
+	UE::UAF::FModuleEventTickFunction::RunTaskOnGameThread(MoveTemp(InFunction));
 }
 
-UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName)
+UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	return const_cast<FModuleEventTickFunction*>(const_cast<const FAnimNextModuleInstance*>(this)->FindTickFunctionByName(InEventName));
 }
 
-const UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName) const
+const UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	for(const FModuleEventTickFunction& TickFunction : TickFunctions)
 	{
@@ -555,7 +555,7 @@ void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
 	}
 }
 
-void FAnimNextModuleInstance::RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList)
+void FAnimNextModuleInstance::RaiseTraitEvents(const UE::UAF::FTraitEventList& EventList)
 {
 	for(auto It = ComponentMap.CreateIterator(); It; ++It)
 	{
@@ -628,21 +628,21 @@ void FAnimNextModuleInstance::RunRigVMEvent(FName InEventName, float InDeltaTime
 
 	// Insert our context data for the scope of execution
 	FAnimNextModuleContextData ContextData(this);
-	UE::AnimNext::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
+	UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 	// Run the VM for this event
 	VM->ExecuteVM(ExtendedExecuteContext, InEventName);
 }
 
 
-TArrayView<UE::AnimNext::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFunctions()
+TArrayView<UE::UAF::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFunctions()
 {
 	return TickFunctions;
 }
 
-UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTickFunction()
+UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTickFunction()
 {
-	UE::AnimNext::FModuleEventTickFunction* FoundTickFunction = TickFunctions.FindByPredicate([](const UE::AnimNext::FModuleEventTickFunction& InTickFunction)
+	UE::UAF::FModuleEventTickFunction* FoundTickFunction = TickFunctions.FindByPredicate([](const UE::UAF::FModuleEventTickFunction& InTickFunction)
 	{
 		return InTickFunction.bFirstUserEvent;
 	});
@@ -650,9 +650,9 @@ UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTi
 	return FoundTickFunction;
 }
 
-void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	FModuleEventTickFunction* FoundTickFunction = nullptr;
 	if(TickFunctions.Num() > 0)
@@ -669,7 +669,7 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 		if (FoundTickFunction == nullptr)
 		{
 			// Fall back to first user function
-			FoundTickFunction = TickFunctions.FindByPredicate([](const UE::AnimNext::FModuleEventTickFunction& InTickFunction)
+			FoundTickFunction = TickFunctions.FindByPredicate([](const UE::UAF::FModuleEventTickFunction& InTickFunction)
 			{
 				return InTickFunction.bFirstUserEvent;
 			});
@@ -700,7 +700,7 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 	}
 }
 
-void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, const FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::UAF::FModuleHandle InOtherModuleHandle, const FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
 {
 	if (Pool == nullptr)
 	{

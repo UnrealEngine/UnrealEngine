@@ -20,13 +20,13 @@ struct FAnimNextSwapTransformsTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextSwapTransformsTask)
 
-	static UE_API FAnimNextSwapTransformsTask Make(UE::AnimNext::FTransformArraySoAHeap* A, UE::AnimNext::FTransformArraySoAHeap* B);
+	static UE_API FAnimNextSwapTransformsTask Make(UE::UAF::FTransformArraySoAHeap* A, UE::UAF::FTransformArraySoAHeap* B);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
-	UE::AnimNext::FTransformArraySoAHeap* A = nullptr;
-	UE::AnimNext::FTransformArraySoAHeap* B = nullptr;
+	UE::UAF::FTransformArraySoAHeap* A = nullptr;
+	UE::UAF::FTransformArraySoAHeap* B = nullptr;
 };
 
 /*
@@ -39,12 +39,12 @@ struct FAnimNextStoreKeyframeTransformsTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextStoreKeyframeTransformsTask)
 
-	static UE_API FAnimNextStoreKeyframeTransformsTask Make(UE::AnimNext::FTransformArraySoAHeap* Dest);
+	static UE_API FAnimNextStoreKeyframeTransformsTask Make(UE::UAF::FTransformArraySoAHeap* Dest);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
-	UE::AnimNext::FTransformArraySoAHeap* Dest = nullptr;
+	UE::UAF::FTransformArraySoAHeap* Dest = nullptr;
 };
 
 /*
@@ -60,7 +60,7 @@ struct FAnimNextDuplicateTopKeyframeTask : public FAnimNextEvaluationTask
 	static UE_API FAnimNextDuplicateTopKeyframeTask Make();
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 };
 
 #undef UE_API

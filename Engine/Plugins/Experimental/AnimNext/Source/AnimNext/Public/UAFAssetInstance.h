@@ -17,7 +17,7 @@ struct FAnimNextModuleInjectionComponent;
 struct FUAFAssetInstanceComponent;
 struct FUAFRigVMComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FPoolHandle;
 	struct FInjectionInfo;
@@ -250,7 +250,7 @@ struct FUAFAssetInstance
 
 protected:
 	// Used during initialization. Creates variables or references those of the outer host and applies any overrides
-	UE_API void InitializeVariables(const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides = nullptr);
+	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr);
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults. Reapplies any cached overrides.
@@ -285,11 +285,11 @@ protected:
 	// Cached RigVM component, used to avoid map lookup each time we execute 
 	FUAFRigVMComponent* CachedRigVMComponent = nullptr;
 
-	friend UE::AnimNext::FInjectionInfo;
+	friend UE::UAF::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
 	friend FUAFInstanceVariableData;
-	friend UE::AnimNext::FAnimNextTrace;
-	friend UE::AnimNext::FInstanceTaskContext;
+	friend UE::UAF::FAnimNextTrace;
+	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
 
 #if ANIMNEXT_TRACE_ENABLED

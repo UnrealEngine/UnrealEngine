@@ -9,7 +9,7 @@
 
 DEFINE_STAT(STAT_AnimNext_EvaluationProgram_Execute);
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	bool FEvaluationProgram::IsEmpty() const
 	{

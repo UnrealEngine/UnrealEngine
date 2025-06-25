@@ -12,7 +12,7 @@
 
 struct FSyncGroupGraphInstanceComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FSynchronizeUsingGroupsTrait

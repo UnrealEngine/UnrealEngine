@@ -16,7 +16,7 @@ class FSkeletalMeshLODRenderData;
 struct FPoseContext;
 class UPhysicsAsset;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FGenerationLODData
@@ -35,7 +35,7 @@ public:
 	// If no SkeletalMesh asset is passed, there will be no generation
 	static UE_API bool GenerateReferencePose(const USkeletalMeshComponent* SkeletalMeshComponent
 		, USkeletalMesh* SkeletalMesh
-		, UE::AnimNext::FReferencePose& OutAnimationReferencePose);
+		, UE::UAF::FReferencePose& OutAnimationReferencePose);
 
 	// Generates the full list of bones required by a LOD, based on the SkeletalRetrieve RequiredBones
 	// Compute ExcludedBones versus LOD0 and PreviousLOD
@@ -155,6 +155,6 @@ public:
 	static UE_API void ConvertLocalSpaceToComponentSpace(TConstArrayView<FBoneIndexType> InParentIndices, TConstArrayView<FTransform> InBoneSpaceTransforms, TConstArrayView<FBoneIndexType> InRequiredBoneIndices, TArrayView<FTransform> OutComponentSpaceTransforms);
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 #undef UE_API

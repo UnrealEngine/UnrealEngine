@@ -4,7 +4,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "TraitCore/TraitWriter.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 const UAnimNextAnimationGraph* FAnimGraphBuilderContext::Build()

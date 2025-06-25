@@ -7,7 +7,7 @@
 #include "Traits/Inertialization.h"
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendInertializerCoreTrait)
 	AUTO_REGISTER_ANIM_TRAIT(FBlendInertializerTrait)

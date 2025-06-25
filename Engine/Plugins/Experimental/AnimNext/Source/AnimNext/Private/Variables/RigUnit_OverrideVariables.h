@@ -26,7 +26,7 @@ struct FAnimNextOverrideVariablesWorkData
 	GENERATED_BODY()
 
 	// Strong reference held in work data
-	TSharedPtr<UE::AnimNext::FVariableOverridesCollection> Collection;
+	TSharedPtr<UE::UAF::FVariableOverridesCollection> Collection;
 };
 
 /** Hosts a number of traits that allow overrides of variables for specific assets/structs */

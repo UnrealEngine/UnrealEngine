@@ -13,12 +13,12 @@ struct FTraitCoreTest_EventA : public FAnimNextTraitEvent
 
 	bool bAlwaysForwardToBase = true;
 
-	TArray<UE::AnimNext::FTraitUID> VisitedTraits;
+	TArray<UE::UAF::FTraitUID> VisitedTraits;
 };
 
 struct FTraitCoreTest_EventB : public FAnimNextTraitEvent
 {
 	DECLARE_ANIM_TRAIT_EVENT(FTraitCoreTest_EventB, FAnimNextTraitEvent)
 
-	TArray<UE::AnimNext::FTraitUID> VisitedTraits;
+	TArray<UE::UAF::FTraitUID> VisitedTraits;
 };

@@ -7,7 +7,7 @@
 
 #include "AnimNextCategoryEntry.generated.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 struct FVariablesOutlinerCategoryItem;
 class FVariablesOutlinerHierarchy;
@@ -19,8 +19,8 @@ class UAnimNextCategoryEntry : public UAnimNextRigVMAssetEntry
 	GENERATED_BODY()
 
 	friend class UAnimNextRigVMAssetEditorData;
-	friend UE::AnimNext::Editor::FVariablesOutlinerCategoryItem;
-	friend UE::AnimNext::Editor::FVariablesOutlinerHierarchy;
+	friend UE::UAF::Editor::FVariablesOutlinerCategoryItem;
+	friend UE::UAF::Editor::FVariablesOutlinerHierarchy;
 
 	// UAnimNextRigVMAssetEntry interface
 	virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData) override;	

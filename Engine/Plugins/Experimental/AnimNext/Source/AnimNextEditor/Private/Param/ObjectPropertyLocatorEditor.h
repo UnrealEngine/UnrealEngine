@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "UniversalObjectLocatorEditor.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FObjectPropertyLocatorEditor : public UE::UniversalObjectLocator::ILocatorFragmentEditor

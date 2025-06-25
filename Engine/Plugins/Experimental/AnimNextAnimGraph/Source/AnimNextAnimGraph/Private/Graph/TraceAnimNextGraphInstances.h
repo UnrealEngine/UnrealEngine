@@ -8,7 +8,7 @@
 
 struct FAnimNextGraphInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationProgram;
 	
@@ -16,8 +16,8 @@ namespace UE::AnimNext
 	void TraceEvaluationProgram(const FEvaluationProgram& Program, const FAnimNextGraphInstance& RootGraph);
 }
 
-#define TRACE_ANIMNEXT_GRAPHINSTANCES(RootGraph) UE::AnimNext::TraceGraphInstances(RootGraph);
-#define TRACE_ANIMNEXT_EVALUATIONPROGRAM(Program, RootGraph) UE::AnimNext::TraceEvaluationProgram(Program, RootGraph);
+#define TRACE_ANIMNEXT_GRAPHINSTANCES(RootGraph) UE::UAF::TraceGraphInstances(RootGraph);
+#define TRACE_ANIMNEXT_EVALUATIONPROGRAM(Program, RootGraph) UE::UAF::TraceEvaluationProgram(Program, RootGraph);
 
 #else
 

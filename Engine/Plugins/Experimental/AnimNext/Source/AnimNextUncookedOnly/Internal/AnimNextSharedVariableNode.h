@@ -9,12 +9,12 @@
 class UAnimNextSharedVariables;
 class UAnimNextControllerBase;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 struct FUtils;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 class FAnimNextEditorModule;
 }
@@ -29,8 +29,8 @@ class UAnimNextSharedVariableNode : public URigVMVariableNode
 
 private:
 	friend UAnimNextControllerBase;
-	friend UE::AnimNext::UncookedOnly::FUtils;
-	friend UE::AnimNext::Editor::FAnimNextEditorModule;
+	friend UE::UAF::UncookedOnly::FUtils;
+	friend UE::UAF::Editor::FAnimNextEditorModule;
 
 	UPROPERTY()
 	TObjectPtr<const UAnimNextSharedVariables> Asset;

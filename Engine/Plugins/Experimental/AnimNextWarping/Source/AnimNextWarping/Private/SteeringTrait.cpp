@@ -24,7 +24,7 @@ static FAutoConsoleVariableRef CVarAnimNextSteeringTraitEnabled(
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FSteeringTrait
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FSteeringTrait)
 
@@ -90,13 +90,13 @@ namespace UE::AnimNext
 
 		Context.AppendTask(FAnimNextSteeringTask::Make(InstanceData, SharedData));
 	}
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FAnimNextSteeringTask
 
-FAnimNextSteeringTask FAnimNextSteeringTask::Make(UE::AnimNext::FSteeringTrait::FInstanceData* InstanceData, const UE::AnimNext::FSteeringTrait::FSharedData* SharedData)
+FAnimNextSteeringTask FAnimNextSteeringTask::Make(UE::UAF::FSteeringTrait::FInstanceData* InstanceData, const UE::UAF::FSteeringTrait::FSharedData* SharedData)
 {
 	FAnimNextSteeringTask Task;
 	Task.InstanceData = InstanceData;
@@ -104,9 +104,9 @@ FAnimNextSteeringTask FAnimNextSteeringTask::Make(UE::AnimNext::FSteeringTrait::
 	return Task;
 }
 
-void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextSteeringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Execute Steering
 	if (InstanceData->DeltaTime > 0.f)

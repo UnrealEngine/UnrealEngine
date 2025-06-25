@@ -10,7 +10,7 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	  * FTraitReader

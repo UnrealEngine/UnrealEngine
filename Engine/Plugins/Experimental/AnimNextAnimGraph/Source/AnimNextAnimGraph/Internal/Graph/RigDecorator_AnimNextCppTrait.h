@@ -8,7 +8,7 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext { struct FTrait; }
+namespace UE::UAF { struct FTrait; }
 
 /**
  * AnimNext RigDecorator for all C++ traits.
@@ -31,7 +31,7 @@ struct FRigDecorator_AnimNextCppDecorator : public FRigVMTrait
 		return DecoratorSharedDataStruct;
 	}
 
-	UE_API const UE::AnimNext::FTrait* GetTrait() const;
+	UE_API const UE::UAF::FTrait* GetTrait() const;
 #endif
 };
 

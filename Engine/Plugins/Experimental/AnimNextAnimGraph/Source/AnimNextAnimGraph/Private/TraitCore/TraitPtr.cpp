@@ -5,7 +5,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FTraitPtr::FTraitPtr(FNodeInstance* InNodeInstance, uint32 InTraitIndex)
 		: PackedPointerAndFlags(InNodeInstance != nullptr ? reinterpret_cast<uintptr_t>(InNodeInstance) : 0)

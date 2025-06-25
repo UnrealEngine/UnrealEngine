@@ -12,7 +12,7 @@
 class UAnimNextAnimationGraph;
 class UAnimNextAnimGraphSettings;
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 
 class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject

@@ -8,7 +8,7 @@
 
 class UAnimNextRigVMAsset;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FVariableOverrides;
 }
@@ -50,7 +50,7 @@ struct ANIMNEXT_API FRigVMTrait_OverrideVariables : public FRigVMTrait
 #endif
 
 	// Override point for derived types to generate overrides
-	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::AnimNext::FVariableOverrides>& OutOverrides) const {}
+	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const {}
 
 	// Cached override data
 	UPROPERTY(EditAnywhere, Category = "Variables", meta=(Input, DetailsOnly, TitleProperty = "Name"))
@@ -65,7 +65,7 @@ struct ANIMNEXT_API FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_O
 #if WITH_EDITOR
 	virtual FString GetDisplayName() const override;
 #endif
-	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::AnimNext::FVariableOverrides>& OutOverrides) const override;
+	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const override;
 
 	// The asset to use to generate overrides
 	UPROPERTY(EditAnywhere, Category = "Variables", meta=(Input, Constant, DetailsOnly))
@@ -80,7 +80,7 @@ struct ANIMNEXT_API FRigVMTrait_OverrideVariablesForStruct : public FRigVMTrait_
 #if WITH_EDITOR
 	virtual FString GetDisplayName() const override;
 #endif
-	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::AnimNext::FVariableOverrides>& OutOverrides) const override;
+	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const override;
 
 	// The asset to use to generate overrides
 	UPROPERTY(EditAnywhere, Category = "Variables", meta=(Input, Constant, DetailsOnly))

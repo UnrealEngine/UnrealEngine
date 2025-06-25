@@ -2,22 +2,22 @@
 
 #include "UAFAssetInstanceComponent.h"
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 	static thread_local FUAFAssetInstance* GCurrentAssetInstance = nullptr;
 }
 
 FUAFAssetInstanceComponent::FScopedConstructorHelper::FScopedConstructorHelper(FUAFAssetInstance& InInstance)
 {
-	UE::AnimNext::Private::GCurrentAssetInstance = &InInstance;
+	UE::UAF::Private::GCurrentAssetInstance = &InInstance;
 }
 
 FUAFAssetInstanceComponent::FScopedConstructorHelper::~FScopedConstructorHelper()
 {
-	UE::AnimNext::Private::GCurrentAssetInstance = nullptr;
+	UE::UAF::Private::GCurrentAssetInstance = nullptr;
 }
 
 FUAFAssetInstanceComponent::FUAFAssetInstanceComponent()
 {
-	Instance = UE::AnimNext::Private::GCurrentAssetInstance;
+	Instance = UE::UAF::Private::GCurrentAssetInstance;
 }

@@ -9,12 +9,12 @@
 class UAnimNextAnimationGraph;
 class FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FAnimGraphFactory;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FAnimGraphBuilderContext

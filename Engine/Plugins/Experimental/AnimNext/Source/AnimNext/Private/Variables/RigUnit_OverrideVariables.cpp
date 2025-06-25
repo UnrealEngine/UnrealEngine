@@ -26,10 +26,10 @@ FRigUnit_OverrideVariables_Execute()
 	// We create the overrides one time, then leave the overrides to live as long as the execute context
 	if (!WorkData.Collection.IsValid())
 	{
-		WorkData.Collection = MakeShared<UE::AnimNext::FVariableOverridesCollection>();
+		WorkData.Collection = MakeShared<UE::UAF::FVariableOverridesCollection>();
 
 		FAnimNextModuleInstance& ModuleInstance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetModuleInstance();
-		TArray<UE::AnimNext::FVariableOverrides> VariableOverrides;
+		TArray<UE::UAF::FVariableOverrides> VariableOverrides;
 		for (const FRigVMTraitScope& TraitScope : ExecuteContext.GetTraits())
 		{
 			const FRigVMTrait_OverrideVariables* OverrideTrait = TraitScope.GetTrait<FRigVMTrait_OverrideVariables>();

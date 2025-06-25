@@ -7,7 +7,7 @@
 #include "Misc/TVariant.h"
 #include "AnimNextPoolHandle.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 template<typename ElementType>

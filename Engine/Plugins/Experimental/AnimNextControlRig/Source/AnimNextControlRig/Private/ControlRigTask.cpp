@@ -21,7 +21,7 @@ static TAutoConsoleVariable<int32> CVarControlRigDisableExecutionAnimNext(TEXT("
 
 DEFINE_STAT(STAT_AnimNext_Task_ControlRig);
 
-FAnimNextControlRigTask FAnimNextControlRigTask::Make(const UE::AnimNext::FControlRigTrait::FSharedData* SharedData, UE::AnimNext::FControlRigTrait::FInstanceData* InstanceData)
+FAnimNextControlRigTask FAnimNextControlRigTask::Make(const UE::UAF::FControlRigTrait::FSharedData* SharedData, UE::UAF::FControlRigTrait::FInstanceData* InstanceData)
 {
 	FAnimNextControlRigTask Task;
 	Task.InstanceData = InstanceData;
@@ -29,17 +29,17 @@ FAnimNextControlRigTask FAnimNextControlRigTask::Make(const UE::AnimNext::FContr
 	return Task;
 }
 
-void FAnimNextControlRigTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextControlRigTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_ControlRig);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	TUniquePtr<FKeyframeState> KeyframeOut;
 
 	// Try to get a Keyframe from the stack
-	if (!VM.PopValue(UE::AnimNext::KEYFRAME_STACK_NAME, KeyframeOut))
+	if (!VM.PopValue(UE::UAF::KEYFRAME_STACK_NAME, KeyframeOut))
 	{
 		// if there is none, just create a reference frame
 		KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false));
@@ -53,7 +53,7 @@ void FAnimNextControlRigTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	InstanceData->LastLOD = VM.GetCurrentLOD();
 }
 
-void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig) const
+void FAnimNextControlRigTask::ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -69,12 +69,12 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 			return;
 		}
 
-		const UE::AnimNext::FLODPoseStack& Pose = KeyFrameState.Pose;
-		const UE::AnimNext::FReferencePose& RefPose = Pose.GetRefPose();
+		const UE::UAF::FLODPoseStack& Pose = KeyFrameState.Pose;
+		const UE::UAF::FReferencePose& RefPose = Pose.GetRefPose();
 
 		// remap LOD pose attributes to mesh bone pose indices
 		UE::Anim::FMeshAttributeContainer MeshAttributeContainer;
-		UE::AnimNext::FGenerationTools::RemapAttributes(Pose, KeyFrameState.Attributes, MeshAttributeContainer);
+		UE::UAF::FGenerationTools::RemapAttributes(Pose, KeyFrameState.Attributes, MeshAttributeContainer);
 
 		// temporarily give control rig access to the stack allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container
@@ -186,11 +186,11 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 		UpdateOutput(VM, KeyFrameState, ControlRig, KeyFrameState);
 		
 		// remap mesh bone index attributes back to stack container (LOD/compact bone indices)
-		UE::AnimNext::FGenerationTools::RemapAttributes(Pose, MeshAttributeContainer, KeyFrameState.Attributes);
+		UE::UAF::FGenerationTools::RemapAttributes(Pose, MeshAttributeContainer, KeyFrameState.Attributes);
 	}
 }
 
-void FAnimNextControlRigTask::UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const
+void FAnimNextControlRigTask::UpdateInput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::UAF::FKeyframeState& InOutput) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -215,7 +215,7 @@ void FAnimNextControlRigTask::UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::A
 	InstanceData->ControlRigVariableMappings.UpdateCurveInputs(InstanceData->ControlRig, SharedData->InputMapping, InOutput.Curves);
 }
 
-void FAnimNextControlRigTask::UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const
+void FAnimNextControlRigTask::UpdateOutput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::UAF::FKeyframeState& InOutput) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 

@@ -7,7 +7,7 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "AnimNextGraphContextData.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FLatentPropertyHandle;
 }

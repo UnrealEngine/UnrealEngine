@@ -10,7 +10,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectKey.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 namespace Private

@@ -9,9 +9,9 @@
 #include "LODPose.h"
 #include "SharedRigRuntimeContext.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
-	void FRigLogicAnimNextInstanceData::Init(const UE::AnimNext::FReferencePose* ReferencePose)
+	void FRigLogicAnimNextInstanceData::Init(const UE::UAF::FReferencePose* ReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -62,7 +62,7 @@ namespace UE::AnimNext
 		InitSparseAndDenseDriverJointMapping(ReferencePose);
 	}
 
-	void FRigLogicAnimNextInstanceData::InitBoneIndexMapping(const UE::AnimNext::FReferencePose* ReferencePose)
+	void FRigLogicAnimNextInstanceData::InitBoneIndexMapping(const UE::UAF::FReferencePose* ReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -97,7 +97,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	void FRigLogicAnimNextInstanceData::InitSparseAndDenseDriverJointMapping(const UE::AnimNext::FReferencePose* ReferencePose)
+	void FRigLogicAnimNextInstanceData::InitSparseAndDenseDriverJointMapping(const UE::UAF::FReferencePose* ReferencePose)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -135,4 +135,4 @@ namespace UE::AnimNext
 			}
 		}
 	}
-} // namespace UE::AnimNext
+} // namespace UE::UAF

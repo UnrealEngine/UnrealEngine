@@ -9,7 +9,7 @@ struct FAnimNextVariableReference;
 struct FAnimNextSoftVariableReference;
 struct FAnimNextParamType;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // Result of a filter operation via FOnFilterVariableType

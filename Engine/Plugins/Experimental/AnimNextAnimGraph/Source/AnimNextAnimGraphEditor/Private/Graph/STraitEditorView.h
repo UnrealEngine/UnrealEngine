@@ -20,7 +20,7 @@ class IWorkspaceEditor;
 
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 struct FTraitStackData;
 
@@ -32,7 +32,7 @@ struct FTraitEditorViewEntry;
 }
 
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class STraitEditorView : public SCompoundWidget

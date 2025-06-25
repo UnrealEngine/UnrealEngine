@@ -12,7 +12,7 @@
 
 class UAnimNextVariableEntry;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 class SVariablePickerCombo;
 }
@@ -63,8 +63,8 @@ protected:
 	ECheckBoxState IsCurrentSearchScope(ESearchScope InSearchScope) const;
 	void OnWorkspaceDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument);
 protected:
-	TSharedPtr<UE::AnimNext::Editor::SVariablePickerCombo> SearchVariableComboBox;	
-	TSharedPtr<UE::AnimNext::Editor::SVariablePickerCombo> ReplaceVariableComboBox;
+	TSharedPtr<UE::UAF::Editor::SVariablePickerCombo> SearchVariableComboBox;	
+	TSharedPtr<UE::UAF::Editor::SVariablePickerCombo> ReplaceVariableComboBox;
 
 	FAnimNextSoftVariableReference SearchReference;
 	FAnimNextParamType SearchType;

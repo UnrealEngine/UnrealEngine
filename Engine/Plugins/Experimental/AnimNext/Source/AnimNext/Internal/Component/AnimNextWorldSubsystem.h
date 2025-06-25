@@ -17,13 +17,13 @@
 class UAnimNextComponent;
 struct FRigUnit_AnimNextInitializeEvent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FModuleEventTickFunction;
 	struct FInjectionRequest;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // A queued action to complete next frame
@@ -59,7 +59,7 @@ struct FModulePendingAction
 		Payload.Set<PayloadType>(InPayload);
 	}
 
-	TVariant<FModulePayloadNone, bool, UE::AnimNext::FModuleHandle> Payload;
+	TVariant<FModulePayloadNone, bool, UE::UAF::FModuleHandle> Payload;
 
 	FModuleHandle Handle;
 
@@ -97,7 +97,7 @@ private:
 	// UWorldSubsystem interface
 	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
-	UE_API bool IsValidHandle(UE::AnimNext::FModuleHandle InHandle) const;
+	UE_API bool IsValidHandle(UE::UAF::FModuleHandle InHandle) const;
 
 	UE_API void FlushPendingActions();
 
@@ -108,23 +108,23 @@ protected:
 #endif
 
 	// Register a handle to the subsystem
-	UE_API void RegisterHandle(UE::AnimNext::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
+	UE_API void RegisterHandle(UE::UAF::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
 
 	// Unregister a handle from the subsystem
-	UE_API void UnregisterHandle(UE::AnimNext::FModuleHandle& InOutHandle);
+	UE_API void UnregisterHandle(UE::UAF::FModuleHandle& InOutHandle);
 
 	// Returns whether the module represented by the supplied handle is enabled.
 	// If there are pending actions they will take precedent over the actual current state.
-	UE_API bool IsHandleEnabled(UE::AnimNext::FModuleHandle InHandle) const;
+	UE_API bool IsHandleEnabled(UE::UAF::FModuleHandle InHandle) const;
 
 	// Enables or disables the module represented by the supplied handle
 	// This operation is deferred until the next time the schedule ticks
-	UE_API void EnableHandle(UE::AnimNext::FModuleHandle InHandle, bool bInEnabled);
+	UE_API void EnableHandle(UE::UAF::FModuleHandle InHandle, bool bInEnabled);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Enables or disables the module's debug drawing
 	// This operation is deferred until the next time the schedule ticks
-	UE_API void ShowDebugDrawingHandle(UE::AnimNext::FModuleHandle InHandle, bool bInShowDebugDrawing);
+	UE_API void ShowDebugDrawingHandle(UE::UAF::FModuleHandle InHandle, bool bInShowDebugDrawing);
 #endif
 
 	// Queue a task to run at a particular point in a schedule
@@ -132,15 +132,15 @@ protected:
 	// @param	InModuleEventName	The name of the event in the module to run the supplied task relative to. If this is NAME_None, then the first valid event will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	UE_API void QueueTaskHandle(UE::AnimNext::FModuleHandle InHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
+	UE_API void QueueTaskHandle(UE::UAF::FModuleHandle InHandle, FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
 
 	// Queue an input trait event on the supplied handle
-	UE_API void QueueInputTraitEventHandle(UE::AnimNext::FModuleHandle InHandle, FAnimNextTraitEventPtr Event);
+	UE_API void QueueInputTraitEventHandle(UE::UAF::FModuleHandle InHandle, FAnimNextTraitEventPtr Event);
 
 	// Find the const tick function for the specified event. Useful to analyze/log prerequisites. Use AddDependencyHandle, RemoveDependencyHandle to actually modify dependencies
 	// @param	InHandle			The handle of the module
 	// @param	InEventName			The event associated to the wanted tick function
-	UE_API const FTickFunction* FindTickFunctionHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName) const;
+	UE_API const FTickFunction* FindTickFunctionHandle(UE::UAF::FModuleHandle InHandle, FName InEventName) const;
 
 	// Add a dependency on a tick function to the specified event
 	// @param	InHandle			The handle of the module whose dependencies are being modified
@@ -148,7 +148,7 @@ protected:
 	// @param	InTickFunction		The tick function to depend on
 	// @param	InEventName			The event to add the dependency to
 	// @param	InDependency		The kind of dependency to add
-	UE_API void AddDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
+	UE_API void AddDependencyHandle(UE::UAF::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
 	
 	// Remove a dependency on a tick function from the specified event
 	// @param	InHandle			The handle of the module whose dependencies are being modified
@@ -156,7 +156,7 @@ protected:
 	// @param	InTickFunction		The tick function that was depended on
 	// @param	InEventName			The event to remove the dependency from
 	// @param	InDependency		The kind of dependency to remove
-	UE_API void RemoveDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
+	UE_API void RemoveDependencyHandle(UE::UAF::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
 
 	// Add a dependency on a module event to the specified module event
 	// @param	InHandle			The handle of the module whose dependencies are being modified
@@ -164,7 +164,7 @@ protected:
 	// @param	OtherHandle			The handle of the other module whose dependencies are being modified
 	// @param	OtherEventName		The other module's event to add the dependency to/from
 	// @param	InDependency		The kind of dependency to add
-	UE_API void AddModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
+	UE_API void AddModuleEventDependencyHandle(UE::UAF::FModuleHandle InHandle, FName InEventName, UE::UAF::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
 
 	// Remove a dependency on a module event from the specified module event
 	// @param	InHandle			The handle of the module whose dependencies are being modified
@@ -172,7 +172,7 @@ protected:
 	// @param	OtherHandle			The handle of the other module whose dependencies are being modified
 	// @param	OtherEventName		The other module's event to remove the dependency to/from
 	// @param	InDependency		The kind of dependency to remove
-	UE_API void RemoveModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
+	UE_API void RemoveModuleEventDependencyHandle(UE::UAF::FModuleHandle InHandle, FName InEventName, UE::UAF::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
 
 	// Set the value of the specified variable
 	// @param	InHandle			The handle of the module whose variable we are setting
@@ -180,7 +180,7 @@ protected:
 	// @param	InType				The type of the variable we want to set
 	// @param	InData				The data to set the variable with
 	// @return true if the variable was set successfully
-	UE_API EPropertyBagResult SetVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
+	UE_API EPropertyBagResult SetVariableHandle(UE::UAF::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
 
 	// Accesses the variable of the specified name for writing.
 	// General read access is not provided via this API due to the current double-buffering strategy used to communicate variable writes to worker threads.
@@ -190,18 +190,18 @@ protected:
 	// @param	InType				The type of the variable we want to access
 	// @param	InFunction			Function that will be called to allow modification of the variables
 	// @return true if the variable was accessed successfully
-	UE_API EPropertyBagResult WriteVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
+	UE_API EPropertyBagResult WriteVariableHandle(UE::UAF::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;
-	friend struct UE::AnimNext::FModuleEventTickFunction;
-	friend struct UE::AnimNext::FInjectionRequest;
+	friend struct UE::UAF::FModuleEventTickFunction;
+	friend struct UE::UAF::FInjectionRequest;
 
 	// Currently running instances, pooled
-	UE::AnimNext::TPool<FAnimNextModuleInstance> Instances;
+	UE::UAF::TPool<FAnimNextModuleInstance> Instances;
 
 	// Queued actions
-	TArray<UE::AnimNext::FModulePendingAction> PendingActions;
+	TArray<UE::UAF::FModulePendingAction> PendingActions;
 
 	// Locks for concurrent modifications
 	FRWLock InstancesLock;

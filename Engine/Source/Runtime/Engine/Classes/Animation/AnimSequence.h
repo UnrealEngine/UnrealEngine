@@ -41,7 +41,7 @@ struct FAnimSequenceDecompressionContext;
 struct FCompactPose;
 
 namespace UE { namespace Anim { class FAnimSequenceCompilingManager; namespace Compression { struct FScopedCompressionGuard; } class FAnimationSequenceAsyncCacheTask; } }
-namespace UE::AnimNext { class FDecompressionTools; }
+namespace UE::UAF { class FDecompressionTools; }
 
 extern ENGINE_API int32 GPerformFrameStripping;
 
@@ -973,7 +973,7 @@ public:
 	friend struct UE::Anim::Compression::FScopedCompressionGuard;
 	friend class FAnimDataControllerTestBase;
 	friend class UE::Anim::FAnimSequenceCompilingManager;
-	friend UE::AnimNext::FDecompressionTools;
+	friend UE::UAF::FDecompressionTools;
 	friend class FAnimSequenceDetails;
 	friend class FCompressedAnimationDataNodeBuilder;
 	friend class UAnimBank;

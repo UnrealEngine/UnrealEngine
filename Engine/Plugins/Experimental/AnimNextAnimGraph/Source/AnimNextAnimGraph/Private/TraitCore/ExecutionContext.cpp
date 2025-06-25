@@ -14,7 +14,7 @@
 #include "Components/SceneComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{

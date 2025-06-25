@@ -7,7 +7,7 @@
 class UAnimNextRigVMAssetEditorData;
 enum class EAnimNextEditorDataNotifType : uint8;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextAssetItemDetails : public UE::Workspace::IWorkspaceOutlinerItemDetails

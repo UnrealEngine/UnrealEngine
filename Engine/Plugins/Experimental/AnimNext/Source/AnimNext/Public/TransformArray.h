@@ -10,7 +10,7 @@
 
 #define ANIM_ENABLE_POINTER_ITERATION 1
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 extern const FTransform ANIMNEXT_API TransformAdditiveIdentity;

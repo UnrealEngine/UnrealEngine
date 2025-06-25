@@ -33,7 +33,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextAnimationGraph_EditorData"
 
-namespace UE::AnimNext::UncookedOnly::Private
+namespace UE::UAF::UncookedOnly::Private
 {
 	// Represents a trait entry on a node
 	struct FTraitEntryMapping
@@ -278,7 +278,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 
 			FString DefaultValue;
 			{
-				constexpr UE::AnimNext::FTraitUID ReferencePoseTraitUID = UE::AnimNext::FTraitUID::MakeUID(TEXT("FReferencePoseTrait"));	// Trait header is private, reference by UID directly
+				constexpr UE::UAF::FTraitUID ReferencePoseTraitUID = UE::UAF::FTraitUID::MakeUID(TEXT("FReferencePoseTrait"));	// Trait header is private, reference by UID directly
 				const FTrait* Trait = FTraitRegistry::Get().Find(ReferencePoseTraitUID);
 				check(Trait != nullptr);
 
@@ -382,8 +382,8 @@ namespace UE::AnimNext::UncookedOnly::Private
 			URigVMUnitNode* VMNode = VMController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, 0.0f), FString(), false);
 
 			UAnimNextController* AnimNextController = CastChecked<UAnimNextController>(VMController);
-			constexpr UE::AnimNext::FTraitUID ReferencePoseTraitUID = UE::AnimNext::FTraitUID::MakeUID(TEXT("FReferencePoseTrait"));	// Trait header is private, reference by UID directly
-			const FName RigVMTraitName =  AnimNextController->AddTraitByName(VMNode->GetFName(), *UE::AnimNext::FTraitRegistry::Get().Find(ReferencePoseTraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
+			constexpr UE::UAF::FTraitUID ReferencePoseTraitUID = UE::UAF::FTraitUID::MakeUID(TEXT("FReferencePoseTrait"));	// Trait header is private, reference by UID directly
+			const FName RigVMTraitName =  AnimNextController->AddTraitByName(VMNode->GetFName(), *UE::UAF::FTraitRegistry::Get().Find(ReferencePoseTraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
 		
 			check(RigVMTraitName != NAME_None);
 
@@ -493,7 +493,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 
 void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
-	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly;
 
 	InSettings.ASTSettings.bSetupTraits = false; // disable the default implementation of decorators for now
 
@@ -511,8 +511,8 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 
 void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext)
 {
-	using namespace UE::AnimNext::UncookedOnly;
-	using namespace UE::AnimNext::UncookedOnly::Private;
+	using namespace UE::UAF::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly::Private;
 
 	Super::OnPreCompileGetProgrammaticFunctionHeaders(InSettings, OutCompileContext);
 
@@ -568,8 +568,8 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticFunctionHead
 
 void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
-	using namespace UE::AnimNext::UncookedOnly;
-	using namespace UE::AnimNext::UncookedOnly::Private;
+	using namespace UE::UAF::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly::Private;
 
 	FRigVMClient* VMClient = GetRigVMClient();
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
@@ -605,7 +605,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 	{
 		UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(AnimGraphs[0]));
 
-		UE::AnimNext::FTraitWriter TraitWriter;
+		UE::UAF::FTraitWriter TraitWriter;
 
 		FRigVMPinInfoArray LatentPins;
 		TMap<FName, URigVMPin*> LatentPinMapping;
@@ -703,7 +703,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 
 void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
 {
-	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly;
 
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
 
@@ -714,7 +714,7 @@ void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
 
 void UAnimNextAnimationGraph_EditorData::OnCompileJobFinished()
 {
-	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly;
 
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
 
@@ -761,7 +761,7 @@ bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRig
 
 UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UAnimNextAnimationGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
-	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGraph(FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -824,7 +824,7 @@ UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGr
 			RefreshExternalModels();
 			RigVMClient.AddModel(NewRigVMGraphModel, true);
 			URigVMController* Controller = RigVMClient.GetController(NewRigVMGraphModel);
-			UE::AnimNext::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(NewEntry->GetEntryName(), Controller);
+			UE::UAF::UncookedOnly::FAnimGraphUtils::SetupAnimGraph(NewEntry->GetEntryName(), Controller);
 		}
 	}
 
@@ -867,7 +867,7 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 
 void UAnimNextAnimationGraph_EditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
 {
-	UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(this, OutExports);
+	UE::UAF::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(this, OutExports);
 	UAnimNextRigVMAssetEditorData::GetAnimNextAssetRegistryTags(Context, OutExports);
 }
 

@@ -58,7 +58,7 @@ public:
 	TArray<FAnimNextSequenceTraceInfo> SequenceTraceInfo;
 };
 
-namespace UE::AnimNextEditor
+namespace UE::UAF::Editor
 {
 class FAnimNextSequenceTraceInfoCustomization : public IPropertyTypeCustomization
 {

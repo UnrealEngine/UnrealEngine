@@ -8,7 +8,7 @@
 #include "UObject/GCObject.h"
 #include "AnimNextModuleInjectionComponent.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FInjection_InjectEvent;
 	struct FInjection_UninjectEvent;
@@ -24,7 +24,7 @@ struct FAnimNextModuleInjectionComponent : public FUAFModuleInstanceComponent
 	FAnimNextModuleInjectionComponent();
 
 	// Get the cached injection info for our module 
-	const UE::AnimNext::FInjectionInfo& GetInjectionInfo() const { return InjectionInfo; }
+	const UE::UAF::FInjectionInfo& GetInjectionInfo() const { return InjectionInfo; }
 
 	void AddStructReferencedObjects(class FReferenceCollector& Collector);
 
@@ -32,16 +32,16 @@ private:
 	// FUAFModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 
-	void OnInjectionEvent(UE::AnimNext::FInjection_InjectEvent& InEvent);
-	void OnUninjectionEvent(UE::AnimNext::FInjection_UninjectEvent& InEvent);
+	void OnInjectionEvent(UE::UAF::FInjection_InjectEvent& InEvent);
+	void OnUninjectionEvent(UE::UAF::FInjection_UninjectEvent& InEvent);
 
-	static void OnReapplyInjection(const UE::AnimNext::FModuleTaskContext& InContext);
+	static void OnReapplyInjection(const UE::UAF::FModuleTaskContext& InContext);
 
 	uint32 IncrementSerialNumber();
 
 private:
 	// Info for injection
-	UE::AnimNext::FInjectionInfo InjectionInfo;
+	UE::UAF::FInjectionInfo InjectionInfo;
 
 	struct FInjectionRecord
 	{
@@ -52,8 +52,8 @@ private:
 
 		void AddReferencedObjects(FReferenceCollector& Collector);
 
-		TSharedPtr<UE::AnimNext::FInjectionRequest> GraphRequest;
-		TSharedPtr<UE::AnimNext::FInjectionRequest> ModifierRequest;
+		TSharedPtr<UE::UAF::FInjectionRequest> GraphRequest;
+		TSharedPtr<UE::UAF::FInjectionRequest> ModifierRequest;
 		uint32 SerialNumber = 0;
 	};
 	

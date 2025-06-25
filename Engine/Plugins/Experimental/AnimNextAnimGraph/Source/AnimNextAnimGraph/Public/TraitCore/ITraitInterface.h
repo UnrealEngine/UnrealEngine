@@ -7,7 +7,7 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct ITraitInterface;
 }
@@ -17,16 +17,16 @@ namespace UE::AnimNext
 // In a trait interface struct declaration, this macro declares the necessary boilerplate we require
 #define DECLARE_ANIM_TRAIT_INTERFACE(InterfaceName) \
 	/* Globally unique UID for this interface */ \
-	static constexpr UE::AnimNext::FTraitInterfaceUID InterfaceUID = UE::AnimNext::FTraitInterfaceUID::MakeUID(TEXT(#InterfaceName)); \
-	virtual UE::AnimNext::FTraitInterfaceUID GetInterfaceUID() const override { return InterfaceUID; }
+	static constexpr UE::UAF::FTraitInterfaceUID InterfaceUID = UE::UAF::FTraitInterfaceUID::MakeUID(TEXT(#InterfaceName)); \
+	virtual UE::UAF::FTraitInterfaceUID GetInterfaceUID() const override { return InterfaceUID; }
 
 // Allows a trait interface to auto-register and unregister within the current execution scope
 // The trait interface must be found in the current scope without a namespace qualification
 #define AUTO_REGISTER_ANIM_TRAIT_INTERFACE(Interface) \
-		UE::AnimNext::FTraitInterfaceStaticInitHook Interface##Hook(MakeShared<Interface>());
+		UE::UAF::FTraitInterfaceStaticInitHook Interface##Hook(MakeShared<Interface>());
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FExecutionContext;	// Derived types will have functions that accept the execution context
 
@@ -83,7 +83,7 @@ namespace UE::AnimNext
 	*/
 	struct FTraitInterfaceStaticInitHook final
 	{
-		UE_API explicit FTraitInterfaceStaticInitHook(const TSharedPtr<UE::AnimNext::ITraitInterface>& InTraitInterface);
+		UE_API explicit FTraitInterfaceStaticInitHook(const TSharedPtr<UE::UAF::ITraitInterface>& InTraitInterface);
 		UE_API ~FTraitInterfaceStaticInitHook();
 
 	private:

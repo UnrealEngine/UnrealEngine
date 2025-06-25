@@ -21,14 +21,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_Variables, "Animation.AnimNext.Editor.Variables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FEditor_Variables::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	struct FFactoryAndClass
 	{
@@ -127,7 +127,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_Graphs, "Animation.AnimNext.Editor.Grap
 
 bool FEditor_Graphs::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	struct FTestSettings
 	{
@@ -199,7 +199,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEditor_Variables_Python, "Animation.AnimNext.E
 
 bool FEditor_Variables_Python::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const TCHAR* Script = TEXT(
 		"asset_tools = unreal.AssetToolsHelpers.get_asset_tools()\n"

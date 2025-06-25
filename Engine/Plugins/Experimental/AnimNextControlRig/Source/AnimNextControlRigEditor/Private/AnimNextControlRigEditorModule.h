@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
-namespace UE::AnimNext::ControlRig::Editor
+namespace UE::UAF::ControlRig::Editor
 {
 
 class FAnimNextControlRigEditorModule : public IModuleInterface

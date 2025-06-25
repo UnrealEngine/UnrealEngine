@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Serialization/Archive.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	  * Node ID

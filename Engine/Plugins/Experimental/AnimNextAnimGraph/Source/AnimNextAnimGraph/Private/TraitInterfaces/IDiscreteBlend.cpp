@@ -4,7 +4,7 @@
 
 #include "TraitCore/ExecutionContext.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT_INTERFACE(IDiscreteBlend)
 

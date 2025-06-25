@@ -9,7 +9,7 @@
 #include "Widgets/Views/SExpanderArrow.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // An entry category displayed in a tree view
@@ -101,4 +101,4 @@ private:
 	TSharedPtr<SBorder> ContentBorder;
 };
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor

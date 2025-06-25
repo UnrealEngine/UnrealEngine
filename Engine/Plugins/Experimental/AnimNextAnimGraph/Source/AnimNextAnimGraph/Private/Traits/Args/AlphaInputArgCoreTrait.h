@@ -8,7 +8,7 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "TraitInterfaces/Args/IAlphaInputArgs.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace AlphaInput
 	{
@@ -71,4 +71,4 @@ namespace UE::AnimNext
 		virtual TFunction<float(float)> GetInputScaleBiasClampCallback(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const override;
 	};
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

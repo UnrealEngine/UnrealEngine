@@ -6,7 +6,7 @@
 
 #include "TraitCore/TraitEvent.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * Trait Event List

@@ -17,7 +17,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FAnimNode_AnimNextGraph;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FUpdateTraversalQueue;
 
@@ -217,8 +217,8 @@ namespace UE::AnimNext
 		void ExecuteBookkeepingActions(Private::FUpdateEventBookkeepingList& BookkeepingList);
 
 		// The input and output event lists
-		UE::AnimNext::FTraitEventList* InputEventList = nullptr;
-		UE::AnimNext::FTraitEventList* OutputEventList = nullptr;
+		UE::UAF::FTraitEventList* InputEventList = nullptr;
+		UE::UAF::FTraitEventList* OutputEventList = nullptr;
 
 		// The currently executing entry
 		Private::FUpdateEntry* ExecutingEntry = nullptr;

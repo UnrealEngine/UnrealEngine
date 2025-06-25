@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextEdGraphCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FAnimNextEdGraphCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -43,6 +43,6 @@ void FAnimNextEdGraphCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 	}
 }
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE

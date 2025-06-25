@@ -51,7 +51,7 @@ void FAnimNode_AnimNextGraph::Update_AnyThread(const FAnimationUpdateContext& Co
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	SourceLink.Update(Context);
 
@@ -63,7 +63,7 @@ void FAnimNode_AnimNextGraph::Update_AnyThread(const FAnimationUpdateContext& Co
 
 		FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), Context.GetDeltaTime());
 		UpdateGraphContext.SetBindingObject(Context.AnimInstanceProxy->GetSkelMeshComponent());
-		UE::AnimNext::UpdateGraph(UpdateGraphContext);
+		UE::UAF::UpdateGraph(UpdateGraphContext);
 	}
 
 	FAnimNode_CustomProperty::Update_AnyThread(Context);
@@ -75,7 +75,7 @@ void FAnimNode_AnimNextGraph::Initialize_AnyThread(const FAnimationInitializeCon
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	SourceLink.Initialize(Context);
 
@@ -107,7 +107,7 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (!CVarAnimNextForceAnimBP.GetValueOnAnyThread() && GraphInstance.IsValid())
 	{
@@ -119,14 +119,14 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 
 		const int32 LODLevel = Output.AnimInstanceProxy->GetLODLevel();
 
-		const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
+		const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
 		FAnimNextGraphLODPose ResultPose;
 		ResultPose.LODPose = FLODPoseHeap(RefPose, LODLevel, true, Output.ExpectsAdditivePose());
 
 		{
-			UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), RefPose, LODLevel);
+			UE::UAF::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), RefPose, LODLevel);
 			EvaluateGraphContext.SetBindingObject(SkeletalMeshComponent);
-			const FEvaluationProgram EvaluationProgram = UE::AnimNext::EvaluateGraph(EvaluateGraphContext);
+			const FEvaluationProgram EvaluationProgram = UE::UAF::EvaluateGraph(EvaluateGraphContext);
 
 			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, LODLevel);
 			bool bHasValidOutput = false;

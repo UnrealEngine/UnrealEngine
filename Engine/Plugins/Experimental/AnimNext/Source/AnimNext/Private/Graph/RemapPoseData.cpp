@@ -7,8 +7,8 @@
 
 DEFINE_STAT(STAT_AnimNext_RemapPose_Mesh2Mesh);
 
-bool FRemapPoseData::ShouldReinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
-	const UE::AnimNext::FReferencePose& InTargetRefPose) const
+bool FRemapPoseData::ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose,
+	const UE::UAF::FReferencePose& InTargetRefPose) const
 {
 	if (!SourceRefPose || !TargetRefPose)
 	{
@@ -31,8 +31,8 @@ bool FRemapPoseData::ShouldReinit(const UE::AnimNext::FReferencePose& InSourceRe
 	return false;
 }
 
-void FRemapPoseData::Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
-	const UE::AnimNext::FReferencePose& InTargetRefPose)
+void FRemapPoseData::Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
+	const UE::UAF::FReferencePose& InTargetRefPose)
 {
 	SourceRefPose = &InSourceRefPose;
 	TargetRefPose = &InTargetRefPose;
@@ -93,7 +93,7 @@ void FRemapPoseData::Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
 				const int32 SourceBoneIndex = SourceToTargetBoneIndexMap.BoneIndexMap[MappingElementIndex].SourceBoneIndex;
 				const int32 TargetBoneIndex = SourceToTargetBoneIndexMap.BoneIndexMap[MappingElementIndex].TargetBoneIndex;
 
-				if (TargetBoneIndex == UE::AnimNext::FReferencePose::RootBoneIndex)
+				if (TargetBoneIndex == UE::UAF::FReferencePose::RootBoneIndex)
 				{
 					SourceToTargetBoneIndexMap.TargetRootToSourceBoneIndex = SourceBoneIndex;
 					break;
@@ -103,7 +103,7 @@ void FRemapPoseData::Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
 	}
 }
 
-FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::AnimNext::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const
+FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::UAF::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const
 {
 	if (BoneIndex == (uint16)INDEX_NONE)
 	{
@@ -124,8 +124,8 @@ FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::AnimNext::
 }
 
 // TODO: Source pose dictates the LOD level of the target at the moment. What if the LOD levels of source and target are not in sync? We probably need to use the target skel mesh component LOD level when preparing the target pose.
-void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
-	UE::AnimNext::FLODPoseHeap& OutTargetPose) const
+void FRemapPoseData::RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
+	UE::UAF::FLODPoseHeap& OutTargetPose) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_Mesh2Mesh);
 
@@ -195,13 +195,13 @@ void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
 	{
 		// TODO: Replace with the generic method once we have access to the modelspace transform via the LOD pose.
 		const FTransform RootModelTransform = RecursiveCalcModelspaceTransform(SourcePose, RootBoneOnSourceMapped);
-		OutTargetPose.LocalTransforms[UE::AnimNext::FReferencePose::RootBoneIndex] = RootModelTransform;
+		OutTargetPose.LocalTransforms[UE::UAF::FReferencePose::RootBoneIndex] = RootModelTransform;
 	}
 }
 
-void FRemapPoseData::RemapAttributes(const UE::AnimNext::FLODPose& SourceLODPose,
+void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 	const UE::Anim::FHeapAttributeContainer& InAttributes,
-	const UE::AnimNext::FLODPose& TargetLODPose,
+	const UE::UAF::FLODPose& TargetLODPose,
 	UE::Anim::FHeapAttributeContainer& OutAttributes)
 {
 	const USkeletalMesh* SourceSkeletalMesh = SourceRefPose->SkeletalMesh.Get();

@@ -4,7 +4,7 @@
 
 #include "Framework/Commands/Commands.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // The Commands for the variable overrides menu

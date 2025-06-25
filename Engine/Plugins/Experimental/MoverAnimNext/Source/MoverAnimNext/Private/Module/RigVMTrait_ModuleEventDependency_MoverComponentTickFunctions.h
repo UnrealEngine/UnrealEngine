@@ -22,8 +22,8 @@ struct FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions : public FR
 #endif
 
 	// FAnimNextModuleEventDependency interface
-	virtual void OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const override;
-	virtual void OnRemoveDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const override;
+	virtual void OnAddDependency(const UE::UAF::FModuleDependencyContext& InContext) const override;
+	virtual void OnRemoveDependency(const UE::UAF::FModuleDependencyContext& InContext) const override;
 
 
 	// The Mover tick phase that this dependency relates to

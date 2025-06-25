@@ -9,7 +9,7 @@
 
 bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, const FAnimNextFactoryParams& InFactoryParams) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	TTraitBinding<IBlendStack> BlendStackBinding;
 	if(!Binding->GetStackInterface<IBlendStack>(BlendStackBinding))
@@ -37,8 +37,8 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 
 float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const
 {
-	UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
-	if (Binding->GetStackInterface<UE::AnimNext::ITimeline>(Timeline))
+	UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
+	if (Binding->GetStackInterface<UE::UAF::ITimeline>(Timeline))
 	{
 		return Timeline.GetState(*Context).GetPositionRatio();
 	}

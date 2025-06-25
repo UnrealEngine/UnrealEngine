@@ -4,7 +4,7 @@
 
 #include "IDetailCustomization.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextRigVMAssetEditorDataCustomization : public IDetailCustomization

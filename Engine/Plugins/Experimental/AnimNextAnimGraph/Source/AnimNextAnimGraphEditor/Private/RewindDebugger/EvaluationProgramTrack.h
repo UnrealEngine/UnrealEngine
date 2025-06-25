@@ -21,7 +21,7 @@ public:
 	FSerializableEvaluationProgram Program;
 };
 
-namespace UE::AnimNextEditor
+namespace UE::UAF::Editor
 {
 	
 class FEvaluationProgramTrack : public RewindDebugger::FRewindDebuggerTrack

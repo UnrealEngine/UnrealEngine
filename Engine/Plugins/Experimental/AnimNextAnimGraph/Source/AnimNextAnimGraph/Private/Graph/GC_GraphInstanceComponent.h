@@ -23,17 +23,17 @@ struct FGCGraphInstanceComponent : public FUAFGraphInstanceComponent
 
 	// Registers the provided trait with the GC system
 	// Once registered, IGarbageCollection::AddReferencedObjects will be called on it during GC
-	void Register(const UE::AnimNext::FWeakTraitPtr& InTraitPtr);
+	void Register(const UE::UAF::FWeakTraitPtr& InTraitPtr);
 
 	// Unregisters the provided trait from the GC system
-	void Unregister(const UE::AnimNext::FWeakTraitPtr& InTraitPtr);
+	void Unregister(const UE::UAF::FWeakTraitPtr& InTraitPtr);
 
 	// Called during garbage collection to collect strong object references
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 private:
 	// List of trait handles that contain UObject references and implement IGarbageCollection
-	TArray<UE::AnimNext::FWeakTraitPtr> TraitsWithReferences;
+	TArray<UE::UAF::FWeakTraitPtr> TraitsWithReferences;
 };
 
 template<>

@@ -11,7 +11,7 @@ struct FUAFInstanceVariableData;
 struct FAnimNextRigVMAssetStructData;
 struct FAnimNextVariableOverridesCollection;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Information about a set of variable overrides.

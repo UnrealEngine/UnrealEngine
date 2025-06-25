@@ -11,7 +11,7 @@ FAnimNextManifestAction::FAnimNextManifestAction()
 FAnimNextManifestAction::FAnimNextManifestAction(UAnimNextController* InController, URigVMNode* InNode, bool bInNewIncludeInManifestState)
 	: FAnimNextBaseAction(InController)
 	, NodePath(InNode->GetNodePath())
-	, bOldManifestState(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InNode))
+	, bOldManifestState(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InNode))
 	, bIncludeInManifestState(bInNewIncludeInManifestState)
 {
 }

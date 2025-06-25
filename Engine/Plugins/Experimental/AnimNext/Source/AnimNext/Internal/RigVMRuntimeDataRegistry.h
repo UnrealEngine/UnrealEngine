@@ -8,7 +8,7 @@
 #define UE_API ANIMNEXT_API
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 using FRigVMRuntimeDataID = TObjectKey<URigVM>;
@@ -83,6 +83,6 @@ private:
 	friend class FAnimNextModuleImpl;
 };
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF
 
 #undef UE_API

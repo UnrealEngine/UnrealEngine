@@ -5,7 +5,7 @@
 
 #define LOCTEXT_NAMESPACE "WorkspaceTabSummoner"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 const FLazyName TraitEditorTabName("TraitEditorTab");
@@ -32,6 +32,6 @@ FText FTraitEditorTabSummoner::GetTabToolTipText(const FWorkflowTabSpawnInfo& In
 	return ViewMenuTooltip;
 }
 
-} // end namespace UE::AnimNext::Graph
+} // end namespace UE::UAF::Graph
 
 #undef LOCTEXT_NAMESPACE

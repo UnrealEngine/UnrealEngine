@@ -29,7 +29,7 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorDat
 
 void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
-	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly;
 
 	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
 
@@ -39,14 +39,14 @@ void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSett
 
 void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
-	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly;
 
 	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UAnimNextModule>(this), OutCompileContext.GetMutableProgrammaticGraphs());
 }
 
 void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
-	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::UAF::UncookedOnly;
 
 	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
 

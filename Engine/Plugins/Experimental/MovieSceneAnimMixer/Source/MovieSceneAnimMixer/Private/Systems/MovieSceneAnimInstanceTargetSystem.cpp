@@ -178,11 +178,11 @@ bool FSequencerMixedAnimInstanceProxy::Evaluate(FPoseContext& Output)
 
 	if (MixerTask)
 	{
-		using namespace UE::AnimNext;
+		using namespace UE::UAF;
 		FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMeshComponent);
 		FAnimNextGraphReferencePose GraphReferencePose(RefPoseHandle);
 
-		const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
+		const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
 		FAnimNextGraphLODPose ResultPose;
 		ResultPose.LODPose = FLODPoseHeap(RefPose, LODLevel, true, Output.ExpectsAdditivePose());
 

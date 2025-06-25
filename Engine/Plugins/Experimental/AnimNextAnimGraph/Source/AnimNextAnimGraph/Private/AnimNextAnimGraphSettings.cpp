@@ -6,6 +6,6 @@
 TArray<UClass*> UAnimNextAnimGraphSettings::GetAllowedAssetClasses()
 {
 	TArray<UClass*> Array;
-	Array = UE::AnimNext::FAnimGraphFactory::GetRegisteredClasses();
+	Array = UE::UAF::FAnimGraphFactory::GetRegisteredClasses();
 	return Array;
 }

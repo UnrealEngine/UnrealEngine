@@ -14,7 +14,7 @@
 
 EAssetCommandResult UAssetDefinition_AnimNextAnimationGraph::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	using namespace UE::AnimNext::Editor;
+	using namespace UE::UAF::Editor;
 	using namespace UE::Workspace;
 
 	for (UAnimNextAnimationGraph* Asset : OpenArgs.LoadObjects<UAnimNextAnimationGraph>())

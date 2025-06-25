@@ -13,7 +13,7 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 struct FTraitStackData

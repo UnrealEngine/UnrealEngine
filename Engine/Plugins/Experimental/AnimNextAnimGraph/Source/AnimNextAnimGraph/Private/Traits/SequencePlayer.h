@@ -14,7 +14,7 @@
 #include "TraitInterfaces/INotifySource.h"
 #include "Traits/SequencePlayerTraitData.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FSequencePlayerTrait

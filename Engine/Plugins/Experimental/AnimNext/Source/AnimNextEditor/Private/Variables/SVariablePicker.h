@@ -15,7 +15,7 @@ class IPropertyRowGenerator;
 class IStructureDataProvider;
 class SSearchBox;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class SVariablePicker : public SCompoundWidget

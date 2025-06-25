@@ -18,7 +18,7 @@
 
 extern UNREALED_API UEditorEngine* GEditor;
 
-namespace UE::AnimNext::ControlRig::Editor
+namespace UE::UAF::ControlRig::Editor
 {
 
 void FAnimNextControlRigEditorModule::StartupModule()
@@ -45,11 +45,11 @@ void FAnimNextControlRigEditorModule::StartupModule()
 	// This generates all the Details panel ControlRig specific data and enables programmatic pin generation
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"ControlRigTraitSharedData",
-		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::AnimNext::Editor::FControlRigTraitSharedDataCustomization>(); }));
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigTraitSharedDataCustomization>(); }));
 
-	UE::AnimNext::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::AnimNext::Editor::IAnimNextEditorModule>("AnimNextEditor");
+	UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("AnimNextEditor");
 
-	OnNodeDblClickDelegateHandle = AnimNextEditorModule.RegisterNodeDblClickHandler(UE::AnimNext::Editor::IAnimNextEditorModule::FNodeDblClickNotificationDelegate::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, const UEdGraphNode* InNode)
+	OnNodeDblClickDelegateHandle = AnimNextEditorModule.RegisterNodeDblClickHandler(UE::UAF::Editor::IAnimNextEditorModule::FNodeDblClickNotificationDelegate::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, const UEdGraphNode* InNode)
 		{
 			if (const UAnimNextEdGraphNode* RigVMEdGraphNode = Cast<UAnimNextEdGraphNode>(InNode))
 			{
@@ -91,7 +91,7 @@ void FAnimNextControlRigEditorModule::ShutdownModule()
 {
 	if (FModuleManager::Get().IsModuleLoaded("AnimNextEditor"))
 	{
-		UE::AnimNext::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::AnimNext::Editor::IAnimNextEditorModule>("AnimNextEditor");
+		UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("AnimNextEditor");
 
 		AnimNextEditorModule.UnregisterNodeDblClickHandler(OnNodeDblClickDelegateHandle);
 	}
@@ -99,4 +99,4 @@ void FAnimNextControlRigEditorModule::ShutdownModule()
 
 } // end namespace
 
-IMPLEMENT_MODULE(UE::AnimNext::ControlRig::Editor::FAnimNextControlRigEditorModule, AnimNextControlRigEditor)
+IMPLEMENT_MODULE(UE::UAF::ControlRig::Editor::FAnimNextControlRigEditorModule, AnimNextControlRigEditor)

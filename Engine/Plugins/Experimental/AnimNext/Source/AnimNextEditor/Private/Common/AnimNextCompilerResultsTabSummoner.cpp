@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "WorkspaceTabSummoner"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // ***************************************************************************
@@ -80,7 +80,7 @@ void SAnimNextCompilerResultsWidget::HandleMessageTokenClicked(const TSharedRef<
 // ***************************************************************************
 
 FAnimNextCompilerResultsTabSummoner::FAnimNextCompilerResultsTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp)
-	: FWorkflowTabFactory(UE::AnimNext::Editor::CompilerResultsTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
+	: FWorkflowTabFactory(UE::UAF::Editor::CompilerResultsTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
 {
 	TabLabel = LOCTEXT("AnimNExtCompilerResultsTabLabel", "Compiler Results");
 	TabIcon = FSlateIcon("EditorStyle", "LevelEditor.Tabs.Outliner");
@@ -101,6 +101,6 @@ FText FAnimNextCompilerResultsTabSummoner::GetTabToolTipText(const FWorkflowTabS
 	return ViewMenuTooltip;
 }
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE

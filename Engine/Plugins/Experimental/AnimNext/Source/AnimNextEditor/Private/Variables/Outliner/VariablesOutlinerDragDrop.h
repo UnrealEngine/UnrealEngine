@@ -13,7 +13,7 @@ class IAnimNextRigVMVariableInterface;
 struct FAnimNextSchemaAction_Variable;
 class UAnimNextRigVMAssetEntry;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FVariableDragDropOp : public FGraphSchemaActionDragDropAction

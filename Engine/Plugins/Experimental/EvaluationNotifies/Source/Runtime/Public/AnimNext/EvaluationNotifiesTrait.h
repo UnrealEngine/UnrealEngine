@@ -32,7 +32,7 @@ struct FEvaluationNotifiesTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 /**
  * this trait will run evaluation time code for notifies which have a registered handler
@@ -78,7 +78,7 @@ private:
 	static TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 /** Task to run EvaluationNotifies on VM */
 USTRUCT()
@@ -88,13 +88,13 @@ struct FAnimNextEvaluationNotifiesTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextEvaluationNotifiesTask)
 
-	static FAnimNextEvaluationNotifiesTask Make(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData* InstanceData, const UE::AnimNext::FEvaluationNotifiesTrait::FSharedData* SharedData);
+	static FAnimNextEvaluationNotifiesTask Make(UE::UAF::FEvaluationNotifiesTrait::FInstanceData* InstanceData, const UE::UAF::FEvaluationNotifiesTrait::FSharedData* SharedData);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
-	UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData* InstanceData = nullptr;
-	const UE::AnimNext::FEvaluationNotifiesTrait::FSharedData* SharedData = nullptr;
+	UE::UAF::FEvaluationNotifiesTrait::FInstanceData* InstanceData = nullptr;
+	const UE::UAF::FEvaluationNotifiesTrait::FSharedData* SharedData = nullptr;
 };
 
 USTRUCT()
@@ -102,8 +102,8 @@ struct FEvaluationNotify_BaseInstance
 {
 	GENERATED_BODY()
 	virtual void Start() {}
-	virtual void Update(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& InstanceData, UE::AnimNext::FEvaluationVM& VM) {}
-	virtual void End(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& InstanceData) {}
+	virtual void Update(UE::UAF::FEvaluationNotifiesTrait::FInstanceData& InstanceData, UE::UAF::FEvaluationVM& VM) {}
+	virtual void End(UE::UAF::FEvaluationNotifiesTrait::FInstanceData& InstanceData) {}
 	
 	virtual ~FEvaluationNotify_BaseInstance() {};
 

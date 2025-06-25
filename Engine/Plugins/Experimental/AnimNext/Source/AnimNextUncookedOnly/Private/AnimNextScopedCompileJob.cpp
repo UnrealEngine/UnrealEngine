@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextScopedCompileJob"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 struct FCompileJobThreadData

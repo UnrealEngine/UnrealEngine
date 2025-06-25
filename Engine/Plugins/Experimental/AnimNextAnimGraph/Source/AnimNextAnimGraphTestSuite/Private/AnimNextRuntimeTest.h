@@ -15,7 +15,7 @@
 
 class UAnimNextAnimationGraph;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FNodeHandle;
 

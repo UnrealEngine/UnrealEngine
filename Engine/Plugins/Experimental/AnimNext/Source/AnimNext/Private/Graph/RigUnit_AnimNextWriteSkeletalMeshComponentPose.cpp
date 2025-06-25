@@ -21,7 +21,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Write_Pose);
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	FTaskTagScope TaskTag(ETaskTag::EParallelGameThread);
 
 	USkeletalMeshComponent* OutputComponent = SkeletalMeshComponent;
@@ -60,7 +60,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	}
 
 	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(OutputComponent);
-	const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
+	const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
 
 	// We cannot use two different reference poses because we want to avoid an expensive remap operation
 	// You should remap the pose explicitly if this is what you need

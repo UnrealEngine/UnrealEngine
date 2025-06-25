@@ -14,7 +14,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 
 namespace Private
@@ -57,7 +57,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataRegistryTransformsTest, "Animation.AnimNex
 
 bool FDataRegistryTransformsTest::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	FDataRegistry* AnimDataReg = FDataRegistry::Get();
 

@@ -5,7 +5,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "Param/ParamTypePropertyCustomization.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FModuleEventPropertyTypeIdentifier : public IPropertyTypeIdentifier

@@ -25,12 +25,12 @@
 
 #define LOCTEXT_NAMESPACE "FAnimationGraphMenuExtensions"
 
-namespace UE::AnimNext::Editor::Private
+namespace UE::UAF::Editor::Private
 {
 	static const FLazyName VariablesTraitBaseName = TEXT("Variables");
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FAnimationGraphMenuExtensions::RegisterMenus()
@@ -266,7 +266,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 
 	const TWeakObjectPtr<const UAnimNextEdGraphNode> EdNodeWeak = AnimNextEdGraphNode;
 
-	if (!UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
+	if (!UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
 	{
 		Section.AddMenuEntry(
 			"AddTraitToManifest",
@@ -281,7 +281,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 						{
 							UAnimNextController* Controller = CastChecked<UAnimNextController>(EdGraphNode->GetController());
 
-							if (ensure(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode) == false))
+							if (ensure(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode) == false))
 							{
 								FRigVMControllerCompileBracketScope CompileScope(Controller);
 
@@ -289,7 +289,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 								
 								if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 								{
-									UE::AnimNext::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);  // required to force an asset tags update
+									UE::UAF::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);  // required to force an asset tags update
 								}
 							}
 						}								
@@ -316,7 +316,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 						
 						if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 						{
-							UE::AnimNext::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData); // required to force an asset tags update
+							UE::UAF::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData); // required to force an asset tags update
 						}
 					}
 				}))

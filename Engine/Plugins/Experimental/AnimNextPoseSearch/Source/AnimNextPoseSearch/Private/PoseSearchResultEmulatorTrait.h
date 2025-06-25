@@ -68,7 +68,7 @@ struct FPoseSearchResultEmulatorTraitSharedData : public FAnimNextTraitSharedDat
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FPoseSearchResultEmulatorTrait : FAdditiveTrait, IUpdate, IEvaluate
@@ -88,7 +88,7 @@ struct FPoseSearchResultEmulatorTrait : FAdditiveTrait, IUpdate, IEvaluate
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 USTRUCT(Experimental)
 struct FAnimNextPoseSearchResultEmulatorTask : public FAnimNextEvaluationTask
@@ -97,5 +97,5 @@ struct FAnimNextPoseSearchResultEmulatorTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextPoseSearchResultEmulatorTask)
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 };

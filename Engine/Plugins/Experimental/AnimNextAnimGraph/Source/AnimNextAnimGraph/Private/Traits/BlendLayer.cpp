@@ -44,7 +44,7 @@ public:
 };
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendLayerTrait)
 

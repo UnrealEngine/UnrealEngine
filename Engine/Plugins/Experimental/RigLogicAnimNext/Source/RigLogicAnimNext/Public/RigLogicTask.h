@@ -27,10 +27,10 @@ struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTask : public FAnimNextEvaluationTa
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextRigLogicTask)
 
-	static FAnimNextRigLogicTask Make(UE::AnimNext::FRigLogicTrait::FInstanceData* InstanceData);
+	static FAnimNextRigLogicTask Make(UE::UAF::FRigLogicTrait::FInstanceData* InstanceData);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>;
 	static constexpr uint16 ATTR_COUNT_PER_JOINT = 10;
@@ -40,18 +40,18 @@ struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTask : public FAnimNextEvaluationTa
 		const FCachedIndexedCurve& ControlAttributeCurves,
 		const FCachedIndexedCurve& NeuralNetworkMaskCurves,
 		const TArrayView<const float> NeutralJointValues,
-		const TArrayView<const UE::AnimNext::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
-		const TArrayView<const UE::AnimNext::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
-		const UE::AnimNext::FLODPoseStack& InputPose) const;
+		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
+		const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
+		const UE::UAF::FLODPoseStack& InputPose) const;
 
-	void UpdateJoints(const TArrayView<const UE::AnimNext::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
+	void UpdateJoints(const TArrayView<const UE::UAF::FRigLogicBoneMapping> RigLogicIndexToMeshIndexMapping,
 		const TArrayView<const uint16> VariableJointIndices,
 		const TArrayView<const float> NeutralJointValues,
 		const TArrayView<const float> DeltaJointValues,
-		UE::AnimNext::FLODPoseStack& OutputPose) const;
+		UE::UAF::FLODPoseStack& OutputPose) const;
 
 	void UpdateBlendShapeCurves(const FCachedIndexedCurve& MorphTargetCurves, const TArrayView<const float> BlendShapeValues, FBlendedCurve& OutputCurves) const;
 	void UpdateAnimMapCurves(const FCachedIndexedCurve& MaskMultiplierCurves, const TArrayView<const float> AnimMapOutputs, FBlendedCurve& OutputCurves) const;
 
-	UE::AnimNext::FRigLogicTrait::FInstanceData* TraitInstanceData = nullptr;
+	UE::UAF::FRigLogicTrait::FInstanceData* TraitInstanceData = nullptr;
 };

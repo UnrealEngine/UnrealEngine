@@ -43,7 +43,7 @@ struct FAnimNextBlendProfileProviderTraitSharedData : public FAnimNextTraitShare
 	TObjectPtr<UHierarchyTable> TimeFactorBlendProfile;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FBlendSmootherPerBoneCoreTrait

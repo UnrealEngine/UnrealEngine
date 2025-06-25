@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "SVariablePickerCombo"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void SVariablePickerCombo::Construct(const FArguments& InArgs)

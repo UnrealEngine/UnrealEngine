@@ -6,7 +6,7 @@
 #include "TraitCore/NodeTemplate.h"
 #include "Misc/ScopeRWLock.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{

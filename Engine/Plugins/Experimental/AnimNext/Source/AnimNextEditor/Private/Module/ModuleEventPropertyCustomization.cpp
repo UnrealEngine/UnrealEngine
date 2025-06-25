@@ -16,7 +16,7 @@
 
 #define LOCTEXT_NAMESPACE "ModuleEventPropertyCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 bool FModuleEventPropertyTypeIdentifier::IsPropertyTypeCustomized(const IPropertyHandle& InPropertyHandle) const

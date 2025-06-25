@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "FAnimNextCollapseNodeItemDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 bool FAnimNextCollapseNodeItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
@@ -190,6 +190,6 @@ void FAnimNextCollapseNodeItemDetails::UnregisterToolMenuExtensions()
 }
 
 
-} // UE::AnimNext::Editor
+} // UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE // "FAnimNextCollapseNodeItemDetails"

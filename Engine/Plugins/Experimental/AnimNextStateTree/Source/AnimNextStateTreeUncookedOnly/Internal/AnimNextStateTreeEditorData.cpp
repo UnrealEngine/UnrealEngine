@@ -11,7 +11,7 @@ void UAnimNextStateTreeTreeEditorData::PostLoad()
 	Super::PostLoad();
 	if(const UAnimNextStateTree* OuterAnimNextStateTree = GetTypedOuter<UAnimNextStateTree>())
 	{
-		UAnimNextStateTree_EditorData* AnimNextEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);	
+		UAnimNextStateTree_EditorData* AnimNextEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);	
 		AnimNextEditorData->ModifiedDelegate.AddUObject(this, &UAnimNextStateTreeTreeEditorData::HandleStateTreeAssetChanges);
 	}
 }
@@ -21,7 +21,7 @@ void UAnimNextStateTreeTreeEditorData::CreateRootProperties(TArrayView<UE::Prope
 	UStateTree* OuterStateTree = CastChecked<UStateTree>(GetOuter());
 	UAnimNextStateTree* OuterAnimNextStateTree = CastChecked<UAnimNextStateTree>(OuterStateTree->GetOuter());
 
-	UAnimNextStateTree_EditorData* AnimNextEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);
+	UAnimNextStateTree_EditorData* AnimNextEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);
 
 	// Generate unique names for the incoming property descs to avoid changing the existing properties in the bag
 	for (UE::PropertyBinding::FPropertyCreationDescriptor& CreationDesc : InOutCreationDescs)
@@ -71,6 +71,6 @@ const FInstancedPropertyBag& UAnimNextStateTreeTreeEditorData::GetRootParameters
 {
 	UStateTree* OuterStateTree = CastChecked<UStateTree>(GetOuter());
 	UAnimNextStateTree* OuterAnimNextStateTree = CastChecked<UAnimNextStateTree>(OuterStateTree->GetOuter());
-	UAnimNextStateTree_EditorData* AnimNextEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);
+	UAnimNextStateTree_EditorData* AnimNextEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);
 	return AnimNextEditorData->CombinedVariablesPropertyBag;
 }

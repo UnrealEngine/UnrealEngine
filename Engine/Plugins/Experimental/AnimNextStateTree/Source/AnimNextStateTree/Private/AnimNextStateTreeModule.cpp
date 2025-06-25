@@ -7,7 +7,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "RigVMCore/RigVMRegistry.h"
 
-namespace UE::AnimNext::StateTree
+namespace UE::UAF::StateTree
 {
 
 void FAnimNextStateTreeModule::ShutdownModule()

@@ -64,9 +64,9 @@ public:
 	ANIMNEXTANIMGRAPH_API virtual void Cancel() override;
 
 protected:
-	ANIMNEXTANIMGRAPH_API void OnInjectionCompleted(const UE::AnimNext::FInjectionRequest& Request);
-	ANIMNEXTANIMGRAPH_API void OnInjectionInterrupted(const UE::AnimNext::FInjectionRequest& Request);
-	ANIMNEXTANIMGRAPH_API void OnInjectionBlendingOut(const UE::AnimNext::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnInjectionCompleted(const UE::UAF::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnInjectionInterrupted(const UE::UAF::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnInjectionBlendingOut(const UE::UAF::FInjectionRequest& Request);
 
 	// Attempts to play an object with the specified payload. Returns whether it started or not.
 	ANIMNEXTANIMGRAPH_API bool Inject(
@@ -74,14 +74,14 @@ protected:
 		FAnimNextVariableReference Site,
 		UObject* Object,
 		FAnimNextFactoryParams&& FactoryParams,
-		const UE::AnimNext::FInjectionBlendSettings& BlendInSettings,
-		const UE::AnimNext::FInjectionBlendSettings& BlendOutSettings);
+		const UE::UAF::FInjectionBlendSettings& BlendInSettings,
+		const UE::UAF::FInjectionBlendSettings& BlendOutSettings);
 
 private:
 	void Reset();
 
 	DECLARE_FUNCTION(execSetVariable);
 
-	UE::AnimNext::FInjectionRequestPtr PlayingRequest;
+	UE::UAF::FInjectionRequestPtr PlayingRequest;
 	bool bWasInterrupted = false;
 };

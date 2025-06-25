@@ -11,7 +11,7 @@ namespace UE::PoseSearch
 	struct IPoseHistory;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * IPoseHistory

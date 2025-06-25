@@ -42,7 +42,7 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Namespaced alias
 	using FSynchronizeUsingGroupsData = FAnimNextSynchronizeUsingGroupsTraitSharedData;

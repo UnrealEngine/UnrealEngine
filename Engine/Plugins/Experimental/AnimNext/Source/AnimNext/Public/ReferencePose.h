@@ -17,7 +17,7 @@
 class USkeletalMesh;
 class USkeleton;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 enum class EReferencePoseGenerationFlags : uint8
@@ -334,13 +334,13 @@ struct TReferencePose
 */
 using FReferencePose = TReferencePose<FDefaultAllocator, FDefaultSetAllocator>;
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 // USTRUCT wrapper for reference pose
 USTRUCT()
 struct FAnimNextReferencePose
 #if CPP
-	: UE::AnimNext::FReferencePose
+	: UE::UAF::FReferencePose
 #endif
 {
 	GENERATED_BODY()

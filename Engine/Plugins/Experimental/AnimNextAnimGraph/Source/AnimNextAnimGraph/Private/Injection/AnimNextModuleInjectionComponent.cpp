@@ -12,10 +12,10 @@
 FAnimNextModuleInjectionComponent::FAnimNextModuleInjectionComponent()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
-	InjectionInfo = UE::AnimNext::FInjectionInfo(ModuleInstance);
+	InjectionInfo = UE::UAF::FInjectionInfo(ModuleInstance);
 
 	// Register re-injection for each (user) tick function
-	for(UE::AnimNext::FModuleEventTickFunction& TickFunction : ModuleInstance.GetTickFunctions())
+	for(UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance.GetTickFunctions())
 	{
 		if(TickFunction.bUserEvent)
 		{
@@ -26,19 +26,19 @@ FAnimNextModuleInjectionComponent::FAnimNextModuleInjectionComponent()
 
 void FAnimNextModuleInjectionComponent::OnTraitEvent(FAnimNextTraitEvent& Event)
 {
-	if(UE::AnimNext::FInjection_InjectEvent* InjectionEvent = Event.AsType<UE::AnimNext::FInjection_InjectEvent>())
+	if(UE::UAF::FInjection_InjectEvent* InjectionEvent = Event.AsType<UE::UAF::FInjection_InjectEvent>())
 	{
 		OnInjectionEvent(*InjectionEvent);
 	}
-	else if(UE::AnimNext::FInjection_UninjectEvent* UninjectionEvent = Event.AsType<UE::AnimNext::FInjection_UninjectEvent>())
+	else if(UE::UAF::FInjection_UninjectEvent* UninjectionEvent = Event.AsType<UE::UAF::FInjection_UninjectEvent>())
 	{
 		OnUninjectionEvent(*UninjectionEvent);
 	}
 }
 
-void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::AnimNext::FInjection_InjectEvent& InEvent)
+void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::UAF::FInjection_InjectEvent& InEvent)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if(InEvent.IsHandled())
 	{
@@ -105,9 +105,9 @@ void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::AnimNext::FInjectio
 	ensureAlways(Result == EPropertyBagResult::Success);
 }
 
-void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInjection_UninjectEvent& InEvent)
+void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::UAF::FInjection_UninjectEvent& InEvent)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FInjectionRequestArgs& RequestArgs = InEvent.Request->GetArgs();
 
@@ -163,9 +163,9 @@ void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInject
 	}
 }
 
-void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::AnimNext::FModuleTaskContext& InContext)
+void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::UAF::FModuleTaskContext& InContext)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance.GetComponent<FAnimNextModuleInjectionComponent>();
 

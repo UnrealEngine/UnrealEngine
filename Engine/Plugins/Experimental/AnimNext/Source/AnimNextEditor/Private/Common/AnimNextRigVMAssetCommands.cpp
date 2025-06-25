@@ -4,7 +4,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextRigVMAssetCommands"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FAnimNextRigVMAssetCommands::FAnimNextRigVMAssetCommands()

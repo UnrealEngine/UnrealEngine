@@ -39,7 +39,7 @@ struct FAnimNextSequencePlayerTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Namespaced alias
 	using FSequencePlayerData = FAnimNextSequencePlayerTraitSharedData;

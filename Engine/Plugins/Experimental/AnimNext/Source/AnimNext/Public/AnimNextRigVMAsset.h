@@ -22,7 +22,7 @@ struct FUAFInstanceVariableDataProxy;
 struct FAnimNextRigVMFunctionData;
 struct FUAFRigVMComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FAnimGraphBuilderContext;
 	struct FFunctionHandle;
@@ -31,7 +31,7 @@ namespace UE::AnimNext
 	struct FInjectionInfo;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
@@ -47,11 +47,11 @@ protected:
 	friend class UAnimNextRigVMAssetEditorData;
 	friend UAnimNextAnimGraphSettings;
 	friend FUAFRigVMComponent;
-	friend struct UE::AnimNext::FModuleEventTickFunction;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
+	friend struct UE::UAF::FModuleEventTickFunction;
+	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend FUAFInstanceVariableData;
-	friend UE::AnimNext::FInjectionInfo;
-	friend UE::AnimNext::FAnimGraphBuilderContext;
+	friend UE::UAF::FInjectionInfo;
+	friend UE::UAF::FAnimGraphBuilderContext;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
@@ -69,10 +69,10 @@ public:
 	const URigVM* GetRigVM() const { return RigVM; }
 
 	// Call a function handle using a property bag as arguments.
-	UE_API void CallFunctionHandle(UE::AnimNext::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs);
+	UE_API void CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs);
 
 	// Get a function handle given its mangled event name
-	UE_API UE::AnimNext::FFunctionHandle GetFunctionHandle(FName InEventName) const;
+	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(FName InEventName) const;
 
 #if WITH_EDITOR
 	// Delegate called in editor when an asset's compilation has started (i.e. asset data that instances rely on is going to change)

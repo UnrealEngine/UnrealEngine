@@ -18,7 +18,7 @@ struct FAnimNextConvertRotationsToLocalSpaceTask : public FAnimNextEvaluationTas
 
 	static UE_API FAnimNextConvertRotationsToLocalSpaceTask Make(const int32 NumPoses);
 
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
 	// The number of poses on the stack to convert

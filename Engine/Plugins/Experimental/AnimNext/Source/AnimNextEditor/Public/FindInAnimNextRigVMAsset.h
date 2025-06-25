@@ -8,7 +8,7 @@
 class FAssetEditorToolkit;
 class SSearchBox;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 /** Item that matched the search results */
@@ -37,4 +37,4 @@ protected:
 	//~ End SFindInGraph Interface
 };
 
-} // namespace UE::AnimNext::Editor
+} // namespace UE::UAF::Editor

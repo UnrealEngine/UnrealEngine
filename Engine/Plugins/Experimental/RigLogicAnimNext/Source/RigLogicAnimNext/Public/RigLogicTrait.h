@@ -37,7 +37,7 @@ struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTraitSharedData : public FAnimNextT
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FRigLogicTrait
@@ -74,4 +74,4 @@ namespace UE::AnimNext
 		virtual uint32 GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;
 		virtual void GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const override;
 	};
-} // namespace UE::AnimNext
+} // namespace UE::UAF

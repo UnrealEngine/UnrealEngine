@@ -5,7 +5,7 @@
 #include "Graph/TraitEditorTabSummoner.h"
 #include "Widgets/Docking/SDockTab.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FTraitStackEditor::SetTraitData(const TSharedRef<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditor, const FTraitStackData& InTraitStackData)

@@ -4,7 +4,7 @@
 
 #include "TraitCore/TraitEventList.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void FInjection_InjectEvent::OnExpired(FTraitEventList& OutputEventList)
 	{

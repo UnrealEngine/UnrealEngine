@@ -5,14 +5,14 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGarbageCollection.h"
 
-void FGCGraphInstanceComponent::Register(const UE::AnimNext::FWeakTraitPtr& InTraitPtr)
+void FGCGraphInstanceComponent::Register(const UE::UAF::FWeakTraitPtr& InTraitPtr)
 {
 	TraitsWithReferences.Add(InTraitPtr);
 }
 
-void FGCGraphInstanceComponent::Unregister(const UE::AnimNext::FWeakTraitPtr& InTraitPtr)
+void FGCGraphInstanceComponent::Unregister(const UE::UAF::FWeakTraitPtr& InTraitPtr)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	const int32 EntryIndex = TraitsWithReferences.IndexOfByPredicate(
 		[&InTraitPtr](const FWeakTraitPtr& TraitPtr)
@@ -28,7 +28,7 @@ void FGCGraphInstanceComponent::Unregister(const UE::AnimNext::FWeakTraitPtr& In
 
 void FGCGraphInstanceComponent::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	FExecutionContext Context;
 	FTraitStackBinding TraitStack;

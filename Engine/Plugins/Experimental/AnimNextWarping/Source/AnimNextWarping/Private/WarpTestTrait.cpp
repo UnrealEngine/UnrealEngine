@@ -9,7 +9,7 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "VisualLogger/VisualLogger.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FWarpTestTrait)
 
@@ -89,11 +89,11 @@ namespace UE::AnimNext
 			}
 		}		
 	}
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
-void FAnimNextWarpTestTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextWarpTestTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)

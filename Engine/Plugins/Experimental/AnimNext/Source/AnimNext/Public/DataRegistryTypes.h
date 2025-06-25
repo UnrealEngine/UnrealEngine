@@ -11,7 +11,7 @@
 
 #define UE_API ANIMNEXT_API
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 namespace Private
@@ -170,6 +170,6 @@ enum class ETransformFlags : uint8
 };
 
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 #undef UE_API

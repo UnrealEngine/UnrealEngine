@@ -8,7 +8,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/StoreKeyframe.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -90,5 +90,5 @@ TFunction<float(float)> FCurveAlphaInputArgTrait::GetInputScaleBiasClampCallback
 	return InputBiasClampCallback;
 }
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 

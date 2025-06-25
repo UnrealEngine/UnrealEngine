@@ -9,7 +9,7 @@
 #include "Variables/VariableOverridesCollection.h"
 #include "UAFAssetInstanceComponent.h"
 
-void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides)
+void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	Variables.Initialize(*this, InOverrides);
 }

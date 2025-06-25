@@ -5,7 +5,7 @@
 #include "Modules/ModuleInterface.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace UE::AnimNext::ControlRig
+namespace UE::UAF::ControlRig
 {
 
 class ANIMNEXTCONTROLRIG_API FAnimNextControlRigModule : public IModuleInterface

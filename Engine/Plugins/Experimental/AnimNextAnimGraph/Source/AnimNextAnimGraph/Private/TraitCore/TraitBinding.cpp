@@ -4,7 +4,7 @@
 
 #include "TraitCore/ITraitInterface.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FTraitInterfaceUID FTraitBinding::GetInterfaceUID() const
 	{

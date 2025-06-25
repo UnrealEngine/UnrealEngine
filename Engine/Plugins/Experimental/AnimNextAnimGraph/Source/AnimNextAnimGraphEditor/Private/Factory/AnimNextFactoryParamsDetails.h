@@ -4,7 +4,7 @@
 
 #include "IPropertyTypeCustomization.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextFactoryParamsDetails : public IPropertyTypeCustomization

@@ -25,16 +25,16 @@ struct FAnimNextTraitHandle final
 
 	// Creates an invalid trait handle
 	constexpr FAnimNextTraitHandle() noexcept
-		: PackedTraitIndexAndNodeHandle(UE::AnimNext::FNodeHandle::INVALID_NODE_HANDLE_RAW_VALUE)
+		: PackedTraitIndexAndNodeHandle(UE::UAF::FNodeHandle::INVALID_NODE_HANDLE_RAW_VALUE)
 	{}
 
 	// Creates a trait handle pointing to the first trait of the specified node
-	explicit constexpr FAnimNextTraitHandle(UE::AnimNext::FNodeHandle NodeHandle) noexcept
+	explicit constexpr FAnimNextTraitHandle(UE::UAF::FNodeHandle NodeHandle) noexcept
 		: PackedTraitIndexAndNodeHandle(NodeHandle.GetPackedValue() & NODE_HANDLE_MASK)
 	{}
 
 	// Creates a trait handle pointing to the specified trait on the specified node
-	FAnimNextTraitHandle(UE::AnimNext::FNodeHandle NodeHandle, uint32 TraitIndex)
+	FAnimNextTraitHandle(UE::UAF::FNodeHandle NodeHandle, uint32 TraitIndex)
 		: PackedTraitIndexAndNodeHandle((NodeHandle.GetPackedValue() & NODE_HANDLE_MASK) | (TraitIndex << 24))
 	{
 		check(TraitIndex <= MAX_uint8);	// Make sure we don't truncate
@@ -47,7 +47,7 @@ struct FAnimNextTraitHandle final
 	constexpr uint32 GetTraitIndex() const noexcept { return PackedTraitIndexAndNodeHandle >> TRAIT_INDEX_SHIFT; }
 
 	// Returns a handle to the node referenced
-	constexpr UE::AnimNext::FNodeHandle GetNodeHandle() const noexcept { return UE::AnimNext::FNodeHandle::FromPackedValue(PackedTraitIndexAndNodeHandle); }
+	constexpr UE::UAF::FNodeHandle GetNodeHandle() const noexcept { return UE::UAF::FNodeHandle::FromPackedValue(PackedTraitIndexAndNodeHandle); }
 
 	ANIMNEXTANIMGRAPH_API bool Serialize(class FArchive& Ar);
 

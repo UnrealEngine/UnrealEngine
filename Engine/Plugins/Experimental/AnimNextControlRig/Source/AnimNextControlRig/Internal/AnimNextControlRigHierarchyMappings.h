@@ -15,12 +15,12 @@ struct FPoseContext;
 struct FControlRigIOSettings;
 struct FCompactPose;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FKeyframeState;
 }
 
-namespace UE::AnimNext::ControlRig
+namespace UE::UAF::ControlRig
 {
 
 class FAnimNextControlRigPoseAdapter;
@@ -46,13 +46,13 @@ struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 	void UpdateControlRigRefPoseIfNeeded(UControlRig* ControlRig
 		, const UObject* InstanceObject
 		, const USkeletalMeshComponent* SkeletalMeshComponent
-		, const UE::AnimNext::FReferencePose& InRefPose
+		, const UE::UAF::FReferencePose& InRefPose
 		, bool bInSetRefPoseFromSkeleton
 		, bool bIncludePoseInHash);
 
 	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
-		, const UE::AnimNext::FReferencePose& InRefPose
+		, const UE::UAF::FReferencePose& InRefPose
 		, int32 InCurrentLOD
 		, const TArray<FBoneReference>& InInputBonesToTransfer
 		, const TArray<FBoneReference>& InOutputBonesToTransfer
@@ -61,7 +61,7 @@ struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 		, bool bResetInputPoseToInitial);
 
 	void UpdateInput(UControlRig* ControlRig
-		, UE::AnimNext::FKeyframeState& InOutput
+		, UE::UAF::FKeyframeState& InOutput
 		, const FControlRigIOSettings& InInputSettings
 		, const FControlRigIOSettings& InOutputSettings
 		, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
@@ -72,7 +72,7 @@ struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 		, bool bInTransferInputCurves);
 
 	void UpdateOutput(UControlRig* ControlRig
-		, UE::AnimNext::FKeyframeState& InOutput
+		, UE::UAF::FKeyframeState& InOutput
 		, const FControlRigIOSettings& InOutputSettings
 		, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInExecute
@@ -104,7 +104,7 @@ struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigHierarchyMappings
 
 	void PerformUpdateToDate(UControlRig* ControlRig
 		, URigHierarchy* InHierarchy
-		, const UE::AnimNext::FReferencePose& InRefPose
+		, const UE::UAF::FReferencePose& InRefPose
 		, int32 InCurrentLOD
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace
@@ -133,4 +133,4 @@ protected:
 	TOptional<int32> RefPoseSetterHash;
 };
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

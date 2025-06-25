@@ -7,7 +7,7 @@
 
 #include "AnimNextStateTreeContext.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FTraitBinding;
 struct FExecutionContext;
@@ -23,12 +23,12 @@ struct FAnimNextStateTreeTraitContext
 {	
 	GENERATED_BODY()
 	
-	friend UE::AnimNext::FStateTreeTrait;
-	friend UE::AnimNext::FStateTreeTrait::FInstanceData;
+	friend UE::UAF::FStateTreeTrait;
+	friend UE::UAF::FStateTreeTrait::FInstanceData;
 
 	FAnimNextStateTreeTraitContext() = default;
 
-	FAnimNextStateTreeTraitContext(UE::AnimNext::FExecutionContext& InContext, const UE::AnimNext::FTraitBinding& InBinding)
+	FAnimNextStateTreeTraitContext(UE::UAF::FExecutionContext& InContext, const UE::UAF::FTraitBinding& InBinding)
 		: Context(&InContext)
 		, Binding(&InBinding)
 	{}
@@ -37,20 +37,20 @@ struct FAnimNextStateTreeTraitContext
 	float QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const;
 	FAnimNextGraphInstance& GetGraphInstance() const;
 
-	UE::AnimNext::FExecutionContext& GetContext() const
+	UE::UAF::FExecutionContext& GetContext() const
 	{
 		check(Context != nullptr);
 		return *Context;
 	}
 
-	const UE::AnimNext::FTraitBinding& GetBinding() const
+	const UE::UAF::FTraitBinding& GetBinding() const
 	{
 		check(Binding != nullptr);
 		return *Binding;
 	}
 
 private:
-	UE::AnimNext::FExecutionContext* Context = nullptr;
-	const UE::AnimNext::FTraitBinding* Binding = nullptr;
+	UE::UAF::FExecutionContext* Context = nullptr;
+	const UE::UAF::FTraitBinding* Binding = nullptr;
 };
 

@@ -4,7 +4,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
-namespace UE::AnimNext::ControlRig
+namespace UE::UAF::ControlRig
 {
 
 #if WITH_EDITOR
@@ -34,4 +34,4 @@ void FAnimNextControlRigModule::ShutdownModule()
 
 } // end namespace
 
-IMPLEMENT_MODULE(UE::AnimNext::ControlRig::FAnimNextControlRigModule, AnimNextControlRig)
+IMPLEMENT_MODULE(UE::UAF::ControlRig::FAnimNextControlRigModule, AnimNextControlRig)

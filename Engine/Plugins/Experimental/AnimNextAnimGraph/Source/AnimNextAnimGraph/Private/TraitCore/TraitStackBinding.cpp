@@ -9,7 +9,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitBinding.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FTraitStackBinding::FTraitStackBinding(const FExecutionContext& InContext, const FWeakTraitPtr& TraitPtr)
 		: Context(&InContext)

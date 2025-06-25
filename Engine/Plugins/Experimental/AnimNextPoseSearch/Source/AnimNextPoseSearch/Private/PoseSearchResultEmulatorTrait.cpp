@@ -15,7 +15,7 @@
 #include "Factory/AnimGraphFactory.h"
 #include "Traits/SynchronizeUsingGroupsTraitData.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FPoseSearchResultEmulatorTrait)
 
@@ -187,11 +187,11 @@ namespace UE::AnimNext
 		}
 	}
 	
-} // UE::AnimNext
+} // UE::UAF
 
-void FAnimNextPoseSearchResultEmulatorTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextPoseSearchResultEmulatorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)

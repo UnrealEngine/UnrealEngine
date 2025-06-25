@@ -125,7 +125,7 @@ struct FStrafeWarpingTraitSharedData : public FAnimNextTraitSharedData
 /**
  * This trait modifies an animation pose to orientate towards a desired move direction 
  */
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FStrafeWarpingTrait : FAdditiveTrait, IUpdate, IEvaluate
@@ -204,7 +204,7 @@ struct FStrafeWarpingTrait : FAdditiveTrait, IUpdate, IEvaluate
 	static void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FLODPoseStack& Pose);
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 /** Task to run Strafe Warping on VM */
 USTRUCT()
@@ -214,15 +214,15 @@ struct FAnimNextStrafeWarpingTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextStrafeWarpingTask)
 
-	static FAnimNextStrafeWarpingTask Make(UE::AnimNext::FStrafeWarpingTrait::FInstanceData* InstanceData, const UE::AnimNext::FStrafeWarpingTrait::FSharedData* SharedData);
+	static FAnimNextStrafeWarpingTask Make(UE::UAF::FStrafeWarpingTrait::FInstanceData* InstanceData, const UE::UAF::FStrafeWarpingTrait::FSharedData* SharedData);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
-	void DoWarpRootMotion(TUniquePtr<UE::AnimNext::FKeyframeState>& KeyframeState, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad) const;
-	void DoWarpPose(TUniquePtr<UE::AnimNext::FKeyframeState>& KeyframeState, const FVector& RotationAxisVector) const;
+	void DoWarpRootMotion(TUniquePtr<UE::UAF::FKeyframeState>& KeyframeState, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad) const;
+	void DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>& KeyframeState, const FVector& RotationAxisVector) const;
 
-	UE::AnimNext::FStrafeWarpingTrait::FInstanceData* InstanceData = nullptr;
-	const UE::AnimNext::FStrafeWarpingTrait::FSharedData* SharedData = nullptr;
+	UE::UAF::FStrafeWarpingTrait::FInstanceData* InstanceData = nullptr;
+	const UE::UAF::FStrafeWarpingTrait::FSharedData* SharedData = nullptr;
 };

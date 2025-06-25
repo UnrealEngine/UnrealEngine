@@ -19,7 +19,7 @@ namespace UE::Workspace
 
 typedef TSet<class UObject*> FGraphPanelSelectionSet;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 const FLazyName CompilerResultsTabName("CompilerResultsTab");

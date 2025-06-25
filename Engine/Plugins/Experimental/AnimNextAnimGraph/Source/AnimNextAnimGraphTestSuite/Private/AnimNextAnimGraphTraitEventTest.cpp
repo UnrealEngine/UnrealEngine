@@ -24,7 +24,7 @@
 // AnimNext Runtime Trait Graph Event Tests
 //****************************************************************************
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTraitGraphTest_EventAB_NoChildren : FBaseTrait
 	{
@@ -187,7 +187,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_GraphTraitEvent, 
 
 bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitGraphTest_EventAB_NoChildren)

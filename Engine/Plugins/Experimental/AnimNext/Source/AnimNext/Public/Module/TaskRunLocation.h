@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 enum class ETaskRunLocation : int32

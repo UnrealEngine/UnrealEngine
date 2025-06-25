@@ -4,11 +4,11 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
-namespace UE::AnimNext::AnimGraph::Tests
+namespace UE::UAF::AnimGraph::Tests
 {
 	class FModule : public IModuleInterface
 	{
 	};
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::AnimGraph::Tests::FModule, AnimNextAnimGraphTestSuite)
+IMPLEMENT_MODULE(UE::UAF::AnimGraph::Tests::FModule, AnimNextAnimGraphTestSuite)

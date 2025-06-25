@@ -17,9 +17,9 @@ FAnimNextConvertRotationsToMeshSpaceTask FAnimNextConvertRotationsToMeshSpaceTas
 	return Task;
 }
 
-void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{

@@ -6,7 +6,7 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 
-FAnimNextSwapTransformsTask FAnimNextSwapTransformsTask::Make(UE::AnimNext::FTransformArraySoAHeap* A, UE::AnimNext::FTransformArraySoAHeap* B)
+FAnimNextSwapTransformsTask FAnimNextSwapTransformsTask::Make(UE::UAF::FTransformArraySoAHeap* A, UE::UAF::FTransformArraySoAHeap* B)
 {
 	FAnimNextSwapTransformsTask Task;
 	Task.A = A;
@@ -14,21 +14,21 @@ FAnimNextSwapTransformsTask FAnimNextSwapTransformsTask::Make(UE::AnimNext::FTra
 	return Task;
 }
 
-void FAnimNextSwapTransformsTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextSwapTransformsTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	Swap(*A, *B);
 }
 
-FAnimNextStoreKeyframeTransformsTask FAnimNextStoreKeyframeTransformsTask::Make(UE::AnimNext::FTransformArraySoAHeap* Dest)
+FAnimNextStoreKeyframeTransformsTask FAnimNextStoreKeyframeTransformsTask::Make(UE::UAF::FTransformArraySoAHeap* Dest)
 {
 	FAnimNextStoreKeyframeTransformsTask Task;
 	Task.Dest = Dest;
 	return Task;
 }
 
-void FAnimNextStoreKeyframeTransformsTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextStoreKeyframeTransformsTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
@@ -49,9 +49,9 @@ FAnimNextDuplicateTopKeyframeTask FAnimNextDuplicateTopKeyframeTask::Make()
 }
 
 // Task entry point
-void FAnimNextDuplicateTopKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	TUniquePtr<FKeyframeState> KeyframeOut;
 

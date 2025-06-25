@@ -37,7 +37,7 @@
 
 #define LOCTEXT_NAMESPACE "UniversalObjectLocatorBindingType"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 class FInstancedStructProvider : public IStructureDataProvider

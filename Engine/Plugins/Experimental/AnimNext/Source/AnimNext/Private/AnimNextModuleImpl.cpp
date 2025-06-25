@@ -31,7 +31,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextModule"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 #if ANIMNEXT_TRACE_ENABLED
 	FRewindDebuggerAnimNextRuntime GRewindDebuggerAnimNextRuntime;
@@ -125,4 +125,4 @@ namespace UE::AnimNext
 
 #undef LOCTEXT_NAMESPACE
 
-IMPLEMENT_MODULE(UE::AnimNext::FAnimNextModuleImpl, AnimNext)
+IMPLEMENT_MODULE(UE::UAF::FAnimNextModuleImpl, AnimNext)

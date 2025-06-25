@@ -3,7 +3,7 @@
 #include "SGraphPinModuleEvent.h"
 #include "SModuleEventPicker.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void SGraphPinModuleEvent::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)

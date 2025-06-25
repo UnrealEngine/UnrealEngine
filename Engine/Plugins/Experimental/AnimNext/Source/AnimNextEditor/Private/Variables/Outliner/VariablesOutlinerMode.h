@@ -13,12 +13,12 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SVariablesOutliner;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 class FVariablesOutlinerMode : public ISceneOutlinerMode
 {

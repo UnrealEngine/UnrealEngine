@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextActorLocatorEditor"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 UE::UniversalObjectLocator::ELocatorFragmentEditorType FActorLocatorEditor::GetLocatorFragmentEditorType() const

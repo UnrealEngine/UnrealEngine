@@ -59,7 +59,7 @@ struct TStructOpsTypeTraits<FAnimNextInjectionSite> : public TStructOpsTypeTrait
 #endif
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	using FInjectionSite = FAnimNextInjectionSite;
 }

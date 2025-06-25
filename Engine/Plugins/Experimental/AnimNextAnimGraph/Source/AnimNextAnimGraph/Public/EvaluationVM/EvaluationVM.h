@@ -15,8 +15,8 @@
 #define UE_API ANIMNEXTANIMGRAPH_API
 
 // If you wish to use a custom type with a stack in the FEvaluationVM, you'll have to enable
-// its usage through this macro to ensure that UE::AnimNext::GetTypeID() is declared.
-// Use this macro inside the UE::AnimNext namespace
+// its usage through this macro to ensure that UE::UAF::GetTypeID() is declared.
+// Use this macro inside the UE::UAF namespace
 #define ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(Type) \
 	template<> \
 	constexpr uint32 GetTypeID<Type>() \
@@ -24,7 +24,7 @@
 		return UE::HashStringFNV1a32(#Type); \
 	}
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Helper function that returns a UID for the specified type
 	// @see ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE
@@ -147,7 +147,7 @@ namespace UE::AnimNext
 	struct FEvaluationVM
 	{
 		FEvaluationVM() = default;
-		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::AnimNext::FReferencePose& InReferencePose, int32 InCurrentLOD);
+		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::UAF::FReferencePose& InReferencePose, int32 InCurrentLOD);
 
 		// Allow move
 		FEvaluationVM(FEvaluationVM&&) = default;
@@ -211,7 +211,7 @@ namespace UE::AnimNext
 		TMap<FName, FEvaluationVMStack> InternalStacks;
 
 		// Reference pose
-		const UE::AnimNext::FReferencePose* ReferencePose = nullptr;
+		const UE::UAF::FReferencePose* ReferencePose = nullptr;
 
 		// Current LOD we are evaluating at
 		int32 CurrentLOD = 0;

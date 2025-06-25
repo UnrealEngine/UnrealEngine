@@ -12,14 +12,14 @@ struct FAnimNextModuleInstance;
 struct FInstancedPropertyBag;
 struct FAnimNextModuleInjectionComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FScheduleContext;
 	enum class EParameterScopeOrdering : int32;
 	struct FModuleEventTickFunction;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Context passed to schedule task callbacks
@@ -50,7 +50,7 @@ private:
 	// The module instance currently running
 	FAnimNextModuleInstance& ModuleInstance;
 
-	friend UE::AnimNext::FModuleEventTickFunction;
+	friend UE::UAF::FModuleEventTickFunction;
 	friend ::FAnimNextModuleInjectionComponent;
 };
 

@@ -50,7 +50,7 @@ void UAnimNextWorldSubsystem::BeginDestroy()
 				Instance.RemoveAllTickDependencies();
 				Instance.ReleaseComponents();
 			}
-			Instances = UE::AnimNext::TPool<FAnimNextModuleInstance>(); // Force instances destruction
+			Instances = UE::UAF::TPool<FAnimNextModuleInstance>(); // Force instances destruction
 		}
 	}
 }
@@ -97,14 +97,14 @@ bool UAnimNextWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldT
 	return false;
 }
 
-bool UAnimNextWorldSubsystem::IsValidHandle(UE::AnimNext::FModuleHandle InHandle) const
+bool UAnimNextWorldSubsystem::IsValidHandle(UE::UAF::FModuleHandle InHandle) const
 {
 	return Instances.IsValidHandle(InHandle);
 }
 
 void UAnimNextWorldSubsystem::FlushPendingActions()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	FRWScopeLock PendingLockScope(PendingLock, SLT_Write);
 
@@ -148,9 +148,9 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 	}
 }
 
-void UAnimNextWorldSubsystem::RegisterHandle(UE::AnimNext::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
+void UAnimNextWorldSubsystem::RegisterHandle(UE::UAF::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	FWriteScopeLock InstancesLockScope(InstancesLock);
 
@@ -160,9 +160,9 @@ void UAnimNextWorldSubsystem::RegisterHandle(UE::AnimNext::FModuleHandle& InOutH
 	Instance.Initialize();
 }
 
-void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOutHandle)
+void UAnimNextWorldSubsystem::UnregisterHandle(UE::UAF::FModuleHandle& InOutHandle)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 
 	if(IsValidHandle(InOutHandle))
@@ -183,9 +183,9 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 	}
 }
 
-bool UAnimNextWorldSubsystem::IsHandleEnabled(UE::AnimNext::FModuleHandle InHandle) const
+bool UAnimNextWorldSubsystem::IsHandleEnabled(UE::UAF::FModuleHandle InHandle) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
@@ -204,9 +204,9 @@ bool UAnimNextWorldSubsystem::IsHandleEnabled(UE::AnimNext::FModuleHandle InHand
 	return false;
 }
 
-void UAnimNextWorldSubsystem::EnableHandle(UE::AnimNext::FModuleHandle InHandle, bool bInEnabled)
+void UAnimNextWorldSubsystem::EnableHandle(UE::UAF::FModuleHandle InHandle, bool bInEnabled)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
@@ -215,9 +215,9 @@ void UAnimNextWorldSubsystem::EnableHandle(UE::AnimNext::FModuleHandle InHandle,
 }
 
 #if UE_ENABLE_DEBUG_DRAWING
-void UAnimNextWorldSubsystem::ShowDebugDrawingHandle(UE::AnimNext::FModuleHandle InHandle, bool bInShowDebugDrawing)
+void UAnimNextWorldSubsystem::ShowDebugDrawingHandle(UE::UAF::FModuleHandle InHandle, bool bInShowDebugDrawing)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
@@ -226,9 +226,9 @@ void UAnimNextWorldSubsystem::ShowDebugDrawingHandle(UE::AnimNext::FModuleHandle
 }
 #endif
 
-void UAnimNextWorldSubsystem::QueueTaskHandle(UE::AnimNext::FModuleHandle InOutHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+void UAnimNextWorldSubsystem::QueueTaskHandle(UE::UAF::FModuleHandle InOutHandle, FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InOutHandle))
 	{
@@ -255,9 +255,9 @@ void UAnimNextWorldSubsystem::OnCompileJobFinished(UAnimNextRigVMAsset* InAsset)
 
 #endif
 
-void UAnimNextWorldSubsystem::QueueInputTraitEventHandle(UE::AnimNext::FModuleHandle InHandle, FAnimNextTraitEventPtr Event)
+void UAnimNextWorldSubsystem::QueueInputTraitEventHandle(UE::UAF::FModuleHandle InHandle, FAnimNextTraitEventPtr Event)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	QueueTaskHandle(InHandle, NAME_None, [Event = MoveTemp(Event)](const FModuleTaskContext& InContext)
 	{
@@ -266,9 +266,9 @@ void UAnimNextWorldSubsystem::QueueInputTraitEventHandle(UE::AnimNext::FModuleHa
 	ETaskRunLocation::Before);
 }
 
-const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName) const
+const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::UAF::FModuleHandle InHandle, FName InEventName) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
@@ -290,9 +290,9 @@ const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::AnimNex
 	return nullptr;
 }
 
-void UAnimNextWorldSubsystem::AddDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
+void UAnimNextWorldSubsystem::AddDependencyHandle(UE::UAF::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
@@ -315,9 +315,9 @@ void UAnimNextWorldSubsystem::AddDependencyHandle(UE::AnimNext::FModuleHandle In
 	}
 }
 
-void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
+void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::UAF::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	if (IsValidHandle(InHandle))
 	{
@@ -340,9 +340,9 @@ void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::AnimNext::FModuleHandle
 	}
 }
 
-void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency)
+void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::UAF::FModuleHandle InHandle, FName InEventName, UE::UAF::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	check(InHandle != OtherHandle);
 	if (IsValidHandle(OtherHandle))
@@ -359,9 +359,9 @@ void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::AnimNext::FModu
 	}
 }
 
-void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency)
+void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::UAF::FModuleHandle InHandle, FName InEventName, UE::UAF::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	check(IsInGameThread());
 	check(InHandle != OtherHandle);
 	if (IsValidHandle(InHandle))
@@ -378,9 +378,9 @@ void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::AnimNext::FM
 	}
 }
 
-EPropertyBagResult UAnimNextWorldSubsystem::SetVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
+EPropertyBagResult UAnimNextWorldSubsystem::SetVariableHandle(UE::UAF::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	if (IsValidHandle(InHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
@@ -389,9 +389,9 @@ EPropertyBagResult UAnimNextWorldSubsystem::SetVariableHandle(UE::AnimNext::FMod
 	return EPropertyBagResult::PropertyNotFound;
 }
 
-EPropertyBagResult UAnimNextWorldSubsystem::WriteVariableHandle(UE::AnimNext::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+EPropertyBagResult UAnimNextWorldSubsystem::WriteVariableHandle(UE::UAF::FModuleHandle InHandle, const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	if (IsValidHandle(InHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);

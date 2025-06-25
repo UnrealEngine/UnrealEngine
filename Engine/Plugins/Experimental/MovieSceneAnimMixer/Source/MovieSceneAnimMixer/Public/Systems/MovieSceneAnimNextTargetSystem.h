@@ -13,7 +13,7 @@
 
 struct FAnimNextEvaluationTask;
 
-struct FMovieSceneAnimMixerEvaluationModifier : public UE::AnimNext::IEvaluationModifier
+struct FMovieSceneAnimMixerEvaluationModifier : public UE::UAF::IEvaluationModifier
 {
 	FMovieSceneAnimMixerEvaluationModifier(TSharedPtr<FAnimNextEvaluationTask> InTaskToInject)
 		: TaskToInject(InTaskToInject)
@@ -21,9 +21,9 @@ struct FMovieSceneAnimMixerEvaluationModifier : public UE::AnimNext::IEvaluation
 	}
 
 	// IEvaluationModifier interface
-	virtual void PreEvaluate(UE::AnimNext::FEvaluateTraversalContext& Context) const override {}
+	virtual void PreEvaluate(UE::UAF::FEvaluateTraversalContext& Context) const override {}
 
-	virtual void PostEvaluate(UE::AnimNext::FEvaluateTraversalContext& Context) const override;
+	virtual void PostEvaluate(UE::UAF::FEvaluateTraversalContext& Context) const override;
 
 	TSharedPtr<FAnimNextEvaluationTask> TaskToInject = nullptr;
 
@@ -58,8 +58,8 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 struct FMovieSceneAnimNextTargetData
 {
 	TWeakObjectPtr<UAnimNextComponent> AnimNextComponent = nullptr;
-	UE::AnimNext::FInjectionSite InjectionSite;
-	UE::AnimNext::FInjectionRequestPtr InjectionRequestHandle = nullptr;
+	UE::UAF::FInjectionSite InjectionSite;
+	UE::UAF::FInjectionRequestPtr InjectionRequestHandle = nullptr;
 	TSharedPtr<FMovieSceneAnimMixerEvaluationModifier> Modifier = nullptr;
 };
 

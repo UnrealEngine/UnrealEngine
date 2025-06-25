@@ -12,12 +12,12 @@ class UNodeMappingContainer;
 class UControlRig;
 class URigHierarchy;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FKeyframeState;
 }
 
-namespace UE::AnimNext::ControlRig
+namespace UE::UAF::ControlRig
 {
 
 class ANIMNEXTCONTROLRIG_API FAnimNextControlRigPoseAdapter : public FControlRigPoseAdapter
@@ -32,13 +32,13 @@ public:
 
 	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
-		, const UE::AnimNext::FReferencePose& InRefPose
+		, const UE::UAF::FReferencePose& InRefPose
 		, const int32 InCurentLOD
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInResetInputPoseToInitial);
 
-	static const FReferenceSkeleton* GetReferenceSkeleton(const UE::AnimNext::FReferencePose& InRefPose);
+	static const FReferenceSkeleton* GetReferenceSkeleton(const UE::UAF::FReferencePose& InRefPose);
 };
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

@@ -6,7 +6,7 @@
 #include "TransformArrayView.h"
 #include "BoneIndices.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Sets the identity (regular or additive) over the whole destination array
 	ANIMNEXT_API void SetIdentity(const FTransformArrayAoSView& Dest, bool bIsAdditive);

@@ -20,7 +20,7 @@ struct FGraphContextMenuBuilder;
 
 struct FAnimNextAssetRegistryExports;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 struct FUtils

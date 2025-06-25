@@ -8,7 +8,7 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// An array of children pointers
 	// We reserve a small amount inline and spill on the memstack

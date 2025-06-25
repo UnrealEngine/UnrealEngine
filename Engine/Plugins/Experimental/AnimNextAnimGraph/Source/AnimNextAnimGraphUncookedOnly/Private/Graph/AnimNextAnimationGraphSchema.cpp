@@ -7,7 +7,7 @@ bool UAnimNextAnimationGraphSchema::CanSetNodeTitle(URigVMController* InControll
 {
 	if (InNode != nullptr)
 	{
-		if (UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(InNode))
+		if (UE::UAF::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(InNode))
 		{
 			return true;
 		}

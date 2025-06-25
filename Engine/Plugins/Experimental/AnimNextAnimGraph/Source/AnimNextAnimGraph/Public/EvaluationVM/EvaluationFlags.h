@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Flags to control what to compute when evaluating an animation node
 	enum class EEvaluationFlags

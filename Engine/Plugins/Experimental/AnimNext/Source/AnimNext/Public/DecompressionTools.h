@@ -17,7 +17,7 @@ struct FAnimSequenceDecompressionContext;
 struct FRootMotionReset;
 class UAnimSequence;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 class FDecompressionTools
@@ -82,6 +82,6 @@ public:
 	static UE_API bool UseRawDataForPoseExtraction(const UAnimSequence* AnimSequence, const FLODPose& AnimationPoseData);
 };
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF
 
 #undef UE_API

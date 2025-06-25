@@ -8,7 +8,7 @@
 class UAnimNextRigVMAssetEditorData;
 class FCompilerResultsLog;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 // RAII helper for scoping compilation batches

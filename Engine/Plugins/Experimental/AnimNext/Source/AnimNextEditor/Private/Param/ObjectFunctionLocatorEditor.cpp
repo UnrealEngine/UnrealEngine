@@ -20,7 +20,7 @@
 
 #define LOCTEXT_NAMESPACE "ObjectFunctionLocatorEditor"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class SObjectFunctionLocatorEditor : public SCompoundWidget

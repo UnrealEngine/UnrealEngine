@@ -9,7 +9,7 @@
 #include "Logging/StructuredLog.h"
 #include "Engine/World.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	bool FInjectionRequest::Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle)
 	{

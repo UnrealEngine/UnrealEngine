@@ -15,7 +15,7 @@
 #include "HierarchyTableBlendProfile.h"
 #include "Factory/AnimGraphFactory.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendStackCoreTrait)
 	AUTO_REGISTER_ANIM_TRAIT(FBlendStackTrait)

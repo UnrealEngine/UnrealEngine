@@ -41,7 +41,7 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 
 
 	// Give the Trait an opportunity to generate its own pins
-	const UE::AnimNext::FTrait* Trait = GetTrait();
+	const UE::UAF::FTrait* Trait = GetTrait();
 	check(Trait != nullptr);
 	FAnimNextTraitSharedData* TraitSharedData = (FAnimNextTraitSharedData*)DefaultValueMemoryScope.GetStructMemory();
 
@@ -106,8 +106,8 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 	}
 }
 
-const UE::AnimNext::FTrait* FRigDecorator_AnimNextCppDecorator::GetTrait() const
+const UE::UAF::FTrait* FRigDecorator_AnimNextCppDecorator::GetTrait() const
 {
-	return UE::AnimNext::FTraitRegistry::Get().Find(DecoratorSharedDataStruct);
+	return UE::UAF::FTraitRegistry::Get().Find(DecoratorSharedDataStruct);
 }
 #endif

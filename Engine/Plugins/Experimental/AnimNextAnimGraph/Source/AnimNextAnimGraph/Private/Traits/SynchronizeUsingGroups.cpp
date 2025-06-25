@@ -7,7 +7,7 @@
 #include "Graph/SyncGroup_GraphInstanceComponent.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FSynchronizeUsingGroupsTrait)
 

@@ -11,7 +11,7 @@
 
 #include "TraitCore/TraitReader.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FTraitWriter::FTraitWriter()
 		: FMemoryWriter(GraphSharedDataArchiveBuffer)

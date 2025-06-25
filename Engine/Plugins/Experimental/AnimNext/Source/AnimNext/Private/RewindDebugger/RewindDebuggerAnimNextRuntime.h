@@ -8,7 +8,7 @@
 #if ANIMNEXT_TRACE_ENABLED
 // Rewind debugger extension for Chooser support
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 class FRewindDebuggerAnimNextRuntime : public IRewindDebuggerRuntimeExtension

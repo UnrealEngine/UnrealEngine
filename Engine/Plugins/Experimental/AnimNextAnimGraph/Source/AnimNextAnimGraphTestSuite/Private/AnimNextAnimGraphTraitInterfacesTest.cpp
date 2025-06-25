@@ -32,7 +32,7 @@
 // AnimNext Runtime TraitInterfaces Tests
 //****************************************************************************
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{
@@ -348,7 +348,7 @@ namespace UE::AnimNext
 	#endif // WITH_EDITOR
 	};
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF
 
 // --- Runtime Test Trait Interface Registry ---
 
@@ -356,7 +356,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitInterfaceReg
 
 bool FAnimationAnimNextRuntimeTest_TraitInterfaceRegistry::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		FTraitInterfaceRegistry& Registry = FTraitInterfaceRegistry::Get();
@@ -419,7 +419,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IHierarchy, "Anim
 
 bool FAnimationAnimNextRuntimeTest_IHierarchy::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithNoChildren)
@@ -642,7 +642,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IUpdate, "Animati
 
 bool FAnimationAnimNextRuntimeTest_IUpdate::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithNoChildren)
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithOneChild)
@@ -784,7 +784,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IEvaluate, "Anima
 
 bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithNoChildren)
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithOneChild)
@@ -894,7 +894,7 @@ bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameter
 			Private::EvaluatedTraits = &EvaluatedTraits;
 
 			// Call pre/post evaluate on our graph
-			UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::AnimNext::FReferencePose(), 0);
+			UE::UAF::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::UAF::FReferencePose(), 0);
 			(void)EvaluateGraph(EvaluateGraphContext);
 
 			AddErrorIfFalse(EvaluatedTraits.Num() == 6, "FAnimationAnimNextRuntimeTest_IEvaluate -> Expected 6 nodes to have been visited during the evaluate traversal");
@@ -925,7 +925,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_IScopedInterface,
 
 bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTraitWithOneChild)
 		AUTO_REGISTER_ANIM_TRAIT(FScopedTagTrait)

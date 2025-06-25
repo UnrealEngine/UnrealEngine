@@ -9,7 +9,7 @@
 #include "RigVMModel/RigVMPin.h"
 #include "Variables/AnimNextSharedVariables.h"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 void FPublicVariablesImpl::Register()
@@ -33,7 +33,7 @@ void FPublicVariablesImpl::GetProgrammaticPins(const FRigVMTrait_AnimNextPublicV
 		return;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InTrait.InternalAsset.Get());
+	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InTrait.InternalAsset.Get());
 	if(EditorData == nullptr)
 	{
 		return;

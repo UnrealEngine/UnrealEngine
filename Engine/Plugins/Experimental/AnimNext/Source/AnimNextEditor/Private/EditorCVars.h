@@ -4,7 +4,7 @@
 
 #include "HAL/IConsoleManager.h"
 
-namespace UE::AnimNext::Editor::CVars
+namespace UE::UAF::Editor::CVars
 {
 
 extern TAutoConsoleVariable<bool> GUseWorkspaceEditor;

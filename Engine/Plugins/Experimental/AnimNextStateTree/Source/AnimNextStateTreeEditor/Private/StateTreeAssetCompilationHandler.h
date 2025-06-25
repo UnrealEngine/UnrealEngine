@@ -9,10 +9,10 @@
 class UStateTreeState;
 class UStateTree;
 
-namespace UE::AnimNext::StateTree
+namespace UE::UAF::StateTree
 {
 
-class FStateTreeAssetCompilationHandler : public UE::AnimNext::Editor::FAssetCompilationHandler
+class FStateTreeAssetCompilationHandler : public UE::UAF::Editor::FAssetCompilationHandler
 {
 public:
 	explicit FStateTreeAssetCompilationHandler(UObject* InObject);
@@ -23,7 +23,7 @@ public:
 private:
 	// IAssetCompilationHandler interface
 	virtual void Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset) override;
-	virtual UE::AnimNext::Editor::ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
+	virtual UE::UAF::Editor::ECompileStatus GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const override;
 
 	void UpdateCachedInfo();
 

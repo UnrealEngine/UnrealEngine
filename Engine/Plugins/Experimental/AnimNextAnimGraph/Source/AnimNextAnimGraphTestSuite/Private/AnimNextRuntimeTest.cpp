@@ -12,7 +12,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FScopedClearNodeTemplateRegistry::FScopedClearNodeTemplateRegistry()
 	{

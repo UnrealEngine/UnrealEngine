@@ -26,7 +26,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextFactoryParamsDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FInstancedStructProvider : public IStructureDataProvider

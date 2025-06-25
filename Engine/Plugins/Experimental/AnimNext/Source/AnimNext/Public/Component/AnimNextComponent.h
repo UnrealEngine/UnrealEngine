@@ -17,7 +17,7 @@ class UAnimNextComponentWorldSubsystem;
 class UAnimNextModule;
 struct AnimNextVariableReference;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
@@ -85,14 +85,14 @@ public:
 	ANIMNEXT_API void ShowDebugDrawing(bool bShowDebugDrawing);
 
 	// Queue a task to run during execution 
-	ANIMNEXT_API void QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
+	ANIMNEXT_API void QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
 
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued
 	ANIMNEXT_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
 
 	// Get the handle to the registered module
-	UE::AnimNext::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
+	UE::UAF::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
 
 	// Find the tick function for the specified event
 	// @param	InEventName			The event associated to the wanted tick function
@@ -190,7 +190,7 @@ private:
 	ANIMNEXT_API EPropertyBagResult WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 private:
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
+	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UAnimNextComponentWorldSubsystem;
 
 	// The AnimNext module that this component will run
@@ -201,7 +201,7 @@ private:
 	TObjectPtr<UAnimNextComponentWorldSubsystem> Subsystem = nullptr;
 
 	// Handle to the registered module
-	UE::AnimNext::FModuleHandle ModuleHandle;
+	UE::UAF::FModuleHandle ModuleHandle;
 
 	// How to initialize the module
 	UPROPERTY(EditAnywhere, Category="Module")

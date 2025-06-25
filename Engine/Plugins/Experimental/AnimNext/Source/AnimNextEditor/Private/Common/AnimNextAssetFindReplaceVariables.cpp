@@ -24,7 +24,7 @@
 FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(const FAssetData& InAssetData) const
 {
 	FAnimNextAssetRegistryExports AnimNextExports;
-	UE::AnimNext::UncookedOnly::FUtils::GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(InAssetData, AnimNextExports);
+	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(InAssetData, AnimNextExports);
 
 	TArray<FString> ReferenceNames;
 	
@@ -89,7 +89,7 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 	}
 	
 	FAnimNextAssetRegistryExports AnimNextExports;
-	UE::AnimNext::UncookedOnly::FUtils::GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(InAssetData, AnimNextExports);
+	UE::UAF::UncookedOnly::FUtils::GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(InAssetData, AnimNextExports);
 	
 	for (const FAnimNextExport& Export : AnimNextExports.Exports)
 	{
@@ -106,9 +106,9 @@ void UAnimNextAssetFindReplaceVariables::ReplaceInAsset(const FAssetData& InAsse
 {
 	if (UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(InAssetData.GetAsset()))
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset))
+		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset))
 		{
-			UE::AnimNext::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, SearchReference, ReplaceReference);
+			UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, SearchReference, ReplaceReference);
 		}		
 	}	
 }
@@ -117,10 +117,10 @@ void UAnimNextAssetFindReplaceVariables::RemoveInAsset(const FAssetData& InAsset
 {	
 	if (UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(InAssetData.GetAsset()))
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset))
+		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset))
 		{
 			// Replace with None reference (removes nodes)
-			UE::AnimNext::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, SearchReference, FAnimNextSoftVariableReference());
+			UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, SearchReference, FAnimNextSoftVariableReference());
 		}		
 	}
 }
@@ -240,7 +240,7 @@ FSlateIcon UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchSco
 
 TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 {	
-	using namespace UE::AnimNext::Editor;
+	using namespace UE::UAF::Editor;
 
 
 	auto VariableScopeFilter = FOnFilterVariable::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference)
@@ -262,7 +262,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       			{
       				if (InAsset)
       				{
-      					const UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData,const UAnimNextRigVMAsset>(InAsset);
+      					const UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData,const UAnimNextRigVMAsset>(InAsset);
       					EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&AssetsInExportChain](const UAnimNextSharedVariablesEntry* VariablesEntry)
       					{
       						// [TODO] struct, currently doesn't have any exports so cannot filter against them
@@ -349,7 +349,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 			if(SearchType.IsValid())
 			{
 				// [TODO] IsCompatible or IsCompatibleWithDataLoss (e.g. UScriptStruct float entry to double RigVM entry fails IsCompatible)
-				if(!UE::AnimNext::FParamUtils::GetCompatibility(SearchType, InParamType).IsCompatible())
+				if(!UE::UAF::FParamUtils::GetCompatibility(SearchType, InParamType).IsCompatible())
 				{
 					return EFilterVariableResult::Exclude;
 				}

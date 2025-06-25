@@ -6,7 +6,7 @@
 
 class UAnimNextRigVMAsset;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Opaque handle that can be used to call RigVM functions on UAnimNextRigVMAsset

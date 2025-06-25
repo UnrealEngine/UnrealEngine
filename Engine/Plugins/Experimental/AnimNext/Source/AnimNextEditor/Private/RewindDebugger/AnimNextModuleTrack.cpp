@@ -16,7 +16,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextModuleTrack"
 
-namespace UE::AnimNextEditor
+namespace UE::UAF::Editor
 {
 
 static const FName AnimNextModulesName("AnimNextModules");
@@ -163,7 +163,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								// Load the property descriptions
 								FMemoryReader DescriptionReader(DescriptionData->Data);
 								FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
-								DescriptionReaderProxy.UsingCustomVersion(AnimNext::FAnimNextTrace::CustomVersionGUID);
+								DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FAnimNextTrace::CustomVersionGUID);
 								DescriptionReaderProxy << PropertyDescriptions;
 								DetailsObject->Properties.SetNum(DetailsObject->Properties.Num()+1);
 								FInstancedPropertyBag &PropertyBag = DetailsObject->Properties.Last();

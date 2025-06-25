@@ -8,7 +8,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "TraitCore/TraitWriter.h"
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 
 // References to all generated factory graphs, keyed by method
@@ -33,7 +33,7 @@ const TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>* Find
 
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 uint64 IAnimGraphBuilder::GetKey() const

@@ -26,15 +26,15 @@
 //----------------------
 // --- FSharedData ---
 //----------------------
-void FControlRigTraitSharedData::ConstructLatentProperties(const UE::AnimNext::FTraitBinding& Binding)
+void FControlRigTraitSharedData::ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding)
 {
 	const FControlRigTraitSharedData* SharedData = Binding.GetSharedData<FControlRigTraitSharedData>();
 	if (SharedData && SharedData->ControlRigClass.Get() != nullptr)
 	{
-		UE::AnimNext::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::AnimNext::FControlRigTrait::FInstanceData>();
+		UE::UAF::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait::FInstanceData>();
 
-		UE::AnimNext::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
-		UE::AnimNext::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
 
 		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
 		const int32 NumProperties = Mappings.Num();
@@ -53,12 +53,12 @@ void FControlRigTraitSharedData::ConstructLatentProperties(const UE::AnimNext::F
 	}
 }
 
-void FControlRigTraitSharedData::DestructLatentProperties(const UE::AnimNext::FTraitBinding& Binding)
+void FControlRigTraitSharedData::DestructLatentProperties(const UE::UAF::FTraitBinding& Binding)
 {
 	const FControlRigTraitSharedData* SharedData = Binding.GetSharedData<FControlRigTraitSharedData>();
 	if (SharedData && SharedData->ControlRigClass.Get() != nullptr)
 	{
-		UE::AnimNext::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::AnimNext::FControlRigTrait::FInstanceData>();
+		UE::UAF::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait::FInstanceData>();
 
 		const TArray<FControlRigVariableMappings::FCustomPropertyData>& Mappings = InstanceData->PropertyMappings.GetMappings();
 		const int32 NumProperties = Mappings.Num();
@@ -99,7 +99,7 @@ USkeleton* FControlRigTraitSharedData::GetPreviewSkeleton() const
 }
 #endif //WITH_EDITOR
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 AUTO_REGISTER_ANIM_TRAIT(FControlRigTrait)
@@ -133,7 +133,7 @@ void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context
 
 #if WITH_EDITOR
 	{
-		OnObjectsReinstancedHandle = UE::AnimNext::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTrait::FInstanceData::OnObjectsReinstanced);
+		OnObjectsReinstancedHandle = UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FControlRigTrait::FInstanceData::OnObjectsReinstanced);
 	}
 #endif
 
@@ -161,7 +161,7 @@ void FControlRigTrait::FInstanceData::Destruct(const FExecutionContext& Context,
 	IGarbageCollection::UnregisterWithGC(Context, Binding);
 
 #if WITH_EDITOR
-	UE::AnimNext::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
+	UE::UAF::ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 #endif
 
 	DestroyControlRig(Context, Binding);
@@ -239,7 +239,7 @@ UClass* FControlRigTrait::FInstanceData::GetTargetClass(const FSharedData* Share
 	return nullptr;
 }
 
-int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::AnimNext::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
+int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
 {
 	int32 NumElementsAdded = 0;
 
@@ -269,15 +269,15 @@ int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::AnimNex
 					{
 						uint32 PropertyAlignment = 0;
 						uint32 PropertySize = 0;
-						UE::AnimNext::FControlRigTrait::GetVariableSizeAndAlignment(*Variable, PropertySize, PropertyAlignment);
+						UE::UAF::FControlRigTrait::GetVariableSizeAndAlignment(*Variable, PropertySize, PropertyAlignment);
 						check(PropertyAlignment < MAX_uint16);
 						check(PropertySize < MAX_uint16);
 
 						if (ensure(SharedData->LatentPropertyMemoryLayouts[LatentPropertyIndex] == ((PropertySize << 16) | PropertyAlignment)))
 						{
-							const UE::AnimNext::FLatentPropertyHandle* TraitLatentPropertyHandles = Binding.GetLatentPropertyHandles();
+							const UE::UAF::FLatentPropertyHandle* TraitLatentPropertyHandles = Binding.GetLatentPropertyHandles();
 
-							const UE::AnimNext::FLatentPropertyHandle& LatentPropertyHandle = TraitLatentPropertyHandles[LatentPropertyIndex];
+							const UE::UAF::FLatentPropertyHandle& LatentPropertyHandle = TraitLatentPropertyHandles[LatentPropertyIndex];
 							if (LatentPropertyHandle.IsOffsetValid())
 							{
 								const uint8* LatentPropertyMemory = const_cast<uint8*>(Binding.GetLatentProperty<uint8>(LatentPropertyHandle));
@@ -293,7 +293,7 @@ int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::AnimNex
 	return NumElementsAdded;
 }
 
-int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::AnimNext::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
+int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings)
 {
 	int32 NumElementsAdded = 0;
 
@@ -321,15 +321,15 @@ int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::AnimNext
 
 					uint32 PropertyAlignment = 0;
 					uint32 PropertySize = 0;
-					UE::AnimNext::FControlRigTrait::GetControlSizeAndAlignment(ControlType, PropertySize, PropertyAlignment);
+					UE::UAF::FControlRigTrait::GetControlSizeAndAlignment(ControlType, PropertySize, PropertyAlignment);
 					ensure(PropertyAlignment < MAX_uint16);
 					ensure(PropertySize < MAX_uint16);
 
 					if (ensure(SharedData->LatentPropertyMemoryLayouts[LatentPropertyIndex] == ((PropertySize << 16) | PropertyAlignment)))
 					{
-						const UE::AnimNext::FLatentPropertyHandle* TraitLatentPropertyHandles = Binding.GetLatentPropertyHandles();
+						const UE::UAF::FLatentPropertyHandle* TraitLatentPropertyHandles = Binding.GetLatentPropertyHandles();
 
-						const UE::AnimNext::FLatentPropertyHandle& LatentPropertyHandle = TraitLatentPropertyHandles[LatentPropertyIndex];
+						const UE::UAF::FLatentPropertyHandle& LatentPropertyHandle = TraitLatentPropertyHandles[LatentPropertyIndex];
 						if (LatentPropertyHandle.IsOffsetValid())
 						{
 							const uint8* LatentPropertyMemory = const_cast<uint8*>(Binding.GetLatentProperty<uint8>(LatentPropertyHandle));
@@ -354,7 +354,7 @@ void FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*,
 
 void FControlRigTrait::FInstanceData::InitializeCustomProperties(const FTraitBinding& Binding, const FSharedData* SharedData)
 {
-	UE::AnimNext::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::AnimNext::FControlRigTrait::FInstanceData>();
+	UE::UAF::FControlRigTrait::FInstanceData* InstanceData = Binding.GetInstanceData<UE::UAF::FControlRigTrait::FInstanceData>();
 	 
 	// Setup mappings using the latent pin memory as source (we have to copy from latent pin to external variable / rig control)
 	ControlRigVariableMappings.InitializeCustomProperties(ControlRig, InstanceData->PropertyMappings);
@@ -530,8 +530,8 @@ void FControlRigTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitB
 	if (InstanceData->bReinitializeControlRig)
 	{
 		InstanceData->PropertyMappings.Reset();
-		UE::AnimNext::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
-		UE::AnimNext::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::GetExposedVariablesData(Binding, SharedData, InstanceData->PropertyMappings);
+		UE::UAF::FControlRigTrait::FInstanceData::GetExposedControlsData(Binding, SharedData, InstanceData->PropertyMappings);
 
 		InstanceData->InitializeControlRig(Context, Binding);
 		InstanceData->bReinitializeControlRig = false;
@@ -958,4 +958,4 @@ bool FControlRigTrait::GetControlSizeAndAlignment(ERigControlType ControlType, u
 	return false;
 }
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

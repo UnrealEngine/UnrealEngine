@@ -8,7 +8,7 @@
 
 #include "AnimNextStateTree.generated.h"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 struct FUtils;
 }

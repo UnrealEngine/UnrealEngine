@@ -8,7 +8,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/StoreKeyframe.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -50,5 +50,5 @@ float FSimpleFloatAlphaInputArgTrait::GetCurrentAlphaValue(const FExecutionConte
 	return SharedData->GetAlpha(Binding);
 }
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 

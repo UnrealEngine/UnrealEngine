@@ -23,9 +23,9 @@ FAnimNextApplyAdditiveKeyframeTask FAnimNextApplyAdditiveKeyframeTask::Make(cons
 	return Task;
 }
 
-void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Pop our top two poses, we'll re-use the top keyframe for our result
 
@@ -87,7 +87,7 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM
 	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(BaseKeyframe));
 }
 
-float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const
+float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const
 {
 	float Alpha = BlendWeight;
 

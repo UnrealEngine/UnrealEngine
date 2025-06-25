@@ -2,12 +2,12 @@
 
 #pragma once
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluateTraversalContext;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Override point allowing injection sites to take over evaluation and inject their own tasks
 	struct IEvaluationModifier

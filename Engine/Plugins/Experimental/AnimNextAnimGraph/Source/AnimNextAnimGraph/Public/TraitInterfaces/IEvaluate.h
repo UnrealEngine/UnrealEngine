@@ -16,7 +16,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FAnimNode_AnimNextGraph;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	* FEvaluateGraphContext

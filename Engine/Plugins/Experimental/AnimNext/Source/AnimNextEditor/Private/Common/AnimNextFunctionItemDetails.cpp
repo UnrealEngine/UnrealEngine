@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "FAnimNextFunctionItemDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 bool FAnimNextFunctionItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
@@ -224,6 +224,6 @@ void FAnimNextFunctionItemDetails::UnregisterToolMenuExtensions()
 {
 }
 
-} // UE::AnimNext::Editor
+} // UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE // "FAnimNextFunctionItemDetails"

@@ -43,7 +43,7 @@ struct FAnimNextApplyAdditiveTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * A trait that can apply a mesh or local space additive to this trait stack.

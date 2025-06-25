@@ -17,7 +17,7 @@ FRigUnit_MakeReferencePoseFromSkeletalMeshComponent_Execute()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Make_RefPose);
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	USkeletalMeshComponent* InputComponent = SkeletalMeshComponent;
 

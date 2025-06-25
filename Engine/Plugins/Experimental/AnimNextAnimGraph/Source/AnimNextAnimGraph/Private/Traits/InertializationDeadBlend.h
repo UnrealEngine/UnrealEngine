@@ -86,7 +86,7 @@ struct FAnimNextInertializationDeadBlendTraitSharedData : public FAnimNextTraitS
 	float MaximumCurveVelocity = 100.0f;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FInertializationDeadBlendTrait

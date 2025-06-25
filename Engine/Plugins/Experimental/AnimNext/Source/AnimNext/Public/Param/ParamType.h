@@ -14,17 +14,17 @@
 
 #define UE_API ANIMNEXT_API
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FParamHelpers;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 	template <typename T>
 	struct TIsSoftObjectPtr
@@ -51,7 +51,7 @@ namespace UE::AnimNext::Private
 
 /**
  * Representation of a parameter's type. Serializable, but fairly heavyweight to pass around and compare.
- * Faster comparisons and other operations can be performed on UE::AnimNext::FParamTypeHandle, but they cannot be
+ * Faster comparisons and other operations can be performed on UE::UAF::FParamTypeHandle, but they cannot be
  * serialized as they are not stable across runs.
  */
 USTRUCT()
@@ -63,8 +63,8 @@ public:
 	using EValueType = ::EPropertyBagPropertyType;
 	using EContainerType = ::EPropertyBagContainerType;
 
-	friend struct UE::AnimNext::FParamHelpers;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
+	friend struct UE::UAF::FParamHelpers;
+	friend struct UE::UAF::UncookedOnly::FUtils;
 
 	FAnimNextParamType() = default;
 
@@ -170,11 +170,11 @@ private:
 		{
 			return FAnimNextParamType(EValueType::Class, InContainerType, ParamType::ElementType::StaticClass());
 		}
-		else if constexpr (UE::AnimNext::Private::TIsSoftObjectPtr<ParamType>::Value)
+		else if constexpr (UE::UAF::Private::TIsSoftObjectPtr<ParamType>::Value)
 		{
 			return FAnimNextParamType(EValueType::SoftObject, InContainerType, ParamType::ElementType::StaticClass());
 		}
-		else if constexpr (UE::AnimNext::Private::TIsSoftClassPtr<ParamType>::Value)
+		else if constexpr (UE::UAF::Private::TIsSoftClassPtr<ParamType>::Value)
 		{
 			return FAnimNextParamType(EValueType::SoftClass, InContainerType, ParamType::ElementType::StaticClass());
 		}

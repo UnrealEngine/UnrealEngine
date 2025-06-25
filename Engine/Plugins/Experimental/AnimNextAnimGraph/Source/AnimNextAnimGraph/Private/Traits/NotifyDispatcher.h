@@ -16,7 +16,7 @@ struct FAnimNotifyEventReference;
 class USkeletalMeshComponent;
 struct FAnimNextModuleInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FNotifyQueueDispatchEvent;
 }
@@ -33,7 +33,7 @@ struct FAnimNextNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 	virtual void OnEndExecution(float InDeltaTime) override;
 
 	// Triggers a single anim notify in the dispatcher
-	void TriggerSingleAnimNotify(float InDeltaTime, UE::AnimNext::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference);
+	void TriggerSingleAnimNotify(float InDeltaTime, UE::UAF::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference);
 
 	// Notify queue to dispatch
 	UPROPERTY()
@@ -49,7 +49,7 @@ struct FAnimNextNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FNotifyDispatcherTrait

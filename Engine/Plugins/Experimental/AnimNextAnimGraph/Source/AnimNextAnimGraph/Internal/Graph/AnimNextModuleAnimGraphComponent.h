@@ -10,7 +10,7 @@
 struct FAnimNextGraphInstance;
 class UAnimNextAnimationGraph;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FVariableOverrides;
 	struct FGraphAllocationParams;
@@ -24,7 +24,7 @@ struct FAnimNextModuleAnimGraphComponent : public FUAFModuleInstanceComponent
 
 	FAnimNextModuleAnimGraphComponent() = default;
 
-	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides);
+	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
 	void ReleaseInstance(TWeakPtr<FAnimNextGraphInstance> InInstance);
 

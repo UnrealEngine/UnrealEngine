@@ -15,7 +15,7 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "Animation/TrajectoryTypes.h"
 
-namespace UE::AnimNext::PoseSearch
+namespace UE::UAF::PoseSearch
 {
 
 class FModule : public IModuleInterface
@@ -57,4 +57,4 @@ public:
 
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::PoseSearch::FModule, AnimNextPoseSearch)
+IMPLEMENT_MODULE(UE::UAF::PoseSearch::FModule, AnimNextPoseSearch)

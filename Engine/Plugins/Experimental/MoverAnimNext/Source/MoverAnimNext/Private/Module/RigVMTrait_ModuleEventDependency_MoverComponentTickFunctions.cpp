@@ -11,7 +11,7 @@ FString FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::GetDispla
 }
 #endif // WITH_EDITOR
 
-void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const
+void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnAddDependency(const UE::UAF::FModuleDependencyContext& InContext) const
 {
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if (AnimNextComponent == nullptr)
@@ -46,7 +46,7 @@ void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnAddDepende
 }
 
 
-void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnRemoveDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const
+void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnRemoveDependency(const UE::UAF::FModuleDependencyContext& InContext) const
 {
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if (AnimNextComponent == nullptr)

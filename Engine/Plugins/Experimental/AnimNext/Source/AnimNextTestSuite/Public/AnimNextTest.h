@@ -16,7 +16,7 @@ struct FAnimNextTestData
 	float B = 0.f;
 };
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 
 struct FUtils final

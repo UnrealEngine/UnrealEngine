@@ -110,7 +110,7 @@ namespace UE::MovieScene
 			const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem->IsTransformKeyed(Root));
 
 			// Create a new eval program
-			Mixer->EvaluationProgram = MakeShared<UE::AnimNext::FEvaluationProgram>();
+			Mixer->EvaluationProgram = MakeShared<UE::UAF::FEvaluationProgram>();
 
 			if (!MixerTask.IsValid())
 			{
@@ -341,9 +341,9 @@ FAnimNextBlendTwoKeyframesPreserveRootMotionTask FAnimNextBlendTwoKeyframesPrese
 	return Task;
 }
 
-void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 
 	const UE::Anim::FAttributeId RootMotionDeltaAttributeId(UE::Anim::IAnimRootMotionProvider::AttributeName, FCompactPoseBoneIndex(0));
@@ -469,9 +469,9 @@ FMovieSceneAccumulateAbsoluteBlendTask FMovieSceneAccumulateAbsoluteBlendTask::M
 	return Task;
 }
 
-void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Pop our top two poses, we'll re-use the top keyframe for our result
 

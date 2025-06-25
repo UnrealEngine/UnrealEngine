@@ -6,7 +6,7 @@
 
 class UAnimNextRigVMAsset;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 struct FVariablesOutlinerCategoryItem : ISceneOutlinerTreeItem

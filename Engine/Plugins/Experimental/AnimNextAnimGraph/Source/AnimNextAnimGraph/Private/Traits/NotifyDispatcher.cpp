@@ -13,7 +13,7 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FNotifyDispatcherTrait)
 
@@ -149,7 +149,7 @@ FAnimNextNotifyDispatcherComponent::FAnimNextNotifyDispatcherComponent()
 
 void FAnimNextNotifyDispatcherComponent::OnTraitEvent(FAnimNextTraitEvent& Event)
 {
-	if(UE::AnimNext::FNotifyDispatchEvent* NotifyDispatchEvent = Event.AsType<UE::AnimNext::FNotifyDispatchEvent>())
+	if(UE::UAF::FNotifyDispatchEvent* NotifyDispatchEvent = Event.AsType<UE::UAF::FNotifyDispatchEvent>())
 	{
 		NotifyQueue.AddAnimNotifies(NotifyDispatchEvent->Notifies, NotifyDispatchEvent->Weight);
 		NotifyDispatchEvent->MarkConsumed();
@@ -158,7 +158,7 @@ void FAnimNextNotifyDispatcherComponent::OnTraitEvent(FAnimNextTraitEvent& Event
 
 void FAnimNextNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Early out if we dont need to do any work
 	if(NotifyQueue.AnimNotifies.Num() == 0 && ActiveAnimNotifyState.Num() == 0)
@@ -291,7 +291,7 @@ void FAnimNextNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 	NotifyQueue.AnimNotifies.Reset();
 }
 
-void FAnimNextNotifyDispatcherComponent::TriggerSingleAnimNotify(float InDeltaTime, UE::AnimNext::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference)
+void FAnimNextNotifyDispatcherComponent::TriggerSingleAnimNotify(float InDeltaTime, UE::UAF::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference)
 {
 	// This is for non 'state' anim notifies.
 	const FAnimNotifyEvent* AnimNotifyEvent = EventReference.GetNotify();

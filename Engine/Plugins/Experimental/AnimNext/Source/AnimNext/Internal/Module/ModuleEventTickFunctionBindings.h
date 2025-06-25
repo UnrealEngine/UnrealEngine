@@ -8,7 +8,7 @@
 struct FTickFunction;
 struct FAnimNextModuleInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Binding context for tick functions

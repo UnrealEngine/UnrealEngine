@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Param/ParamType.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 namespace Private

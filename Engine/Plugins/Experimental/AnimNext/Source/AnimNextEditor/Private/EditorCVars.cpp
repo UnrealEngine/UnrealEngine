@@ -2,7 +2,7 @@
 
 #include "EditorCVars.h"
 
-namespace UE::AnimNext::Editor::CVars
+namespace UE::UAF::Editor::CVars
 {
 
 TAutoConsoleVariable<bool> GUseWorkspaceEditor(

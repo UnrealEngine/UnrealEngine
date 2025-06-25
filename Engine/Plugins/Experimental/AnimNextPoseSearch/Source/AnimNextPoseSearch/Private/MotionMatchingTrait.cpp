@@ -48,7 +48,7 @@ static FAutoConsoleVariableRef CVarAnimNextMotionMatchingPlayRateEnabled(
 );
 #endif // ENABLE_ANIM_DEBUG
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FMotionMatchingTrait)
 
@@ -490,7 +490,7 @@ namespace UE::AnimNext
 							FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName,
 							[SelectedAnim, SelectedTime, bIsContinuingPoseSearch, WantedPlayRate, bLoop,
 							bIsMirrored, BlendParameters, SelectedDatabase, SearchCost, bIsInteraction,
-							Role, ActorRootTransforms, ActorRootBoneTransforms, ResultOutputVariableName](const UE::AnimNext::FModuleTaskContext& TaskContext)
+							Role, ActorRootTransforms, ActorRootBoneTransforms, ResultOutputVariableName](const UE::UAF::FModuleTaskContext& TaskContext)
 							{
 								FAnimNextModuleInstance* OtherModuleInstance = TaskContext.GetModuleInstance();
 								if (OtherModuleInstance)
@@ -515,7 +515,7 @@ namespace UE::AnimNext
 									PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								}
 							},
-							UE::AnimNext::ETaskRunLocation::Before);
+							UE::UAF::ETaskRunLocation::Before);
 					}
 					else
 					{
@@ -617,11 +617,11 @@ namespace UE::AnimNext
 		}
 	}
 
-} // UE::AnimNext
+} // UE::UAF
 
-void FAnimNextMotionMatchingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextMotionMatchingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	using namespace UE::PoseSearch;
 
 	check(CurrentResultRoleIndex != INDEX_NONE);

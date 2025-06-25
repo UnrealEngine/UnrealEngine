@@ -7,7 +7,7 @@
 
 struct FAnimationUpdateContext;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationVM;
 }

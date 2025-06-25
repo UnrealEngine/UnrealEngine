@@ -4,7 +4,7 @@
 
 #include "AnimNextRigVMAsset.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FVariableOverrides::FVariableOverrides(const UAnimNextRigVMAsset* InAsset, TArray<FOverride>&& InOverrides)

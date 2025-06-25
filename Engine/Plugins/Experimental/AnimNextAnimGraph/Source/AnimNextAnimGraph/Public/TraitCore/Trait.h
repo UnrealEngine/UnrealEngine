@@ -26,29 +26,29 @@ struct FRigVMPinInfoArray;
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, SuperTraitName) \
 	using TraitSuper = SuperTraitName; \
 	/* FTrait impl */ \
-	static constexpr UE::AnimNext::FTraitUID TraitUID = UE::AnimNext::FTraitUID::MakeUID(TEXT(#TraitName)); \
-	virtual UE::AnimNext::FTraitUID GetTraitUID() const override { return TraitUID; } \
+	static constexpr UE::UAF::FTraitUID TraitUID = UE::UAF::FTraitUID::MakeUID(TEXT(#TraitName)); \
+	virtual UE::UAF::FTraitUID GetTraitUID() const override { return TraitUID; } \
 	virtual FString GetTraitName() const override { return TEXT(#TraitName); }
 
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INSTANCING_SUPPORT() \
-	static const UE::AnimNext::FTraitMemoryLayout TraitMemoryDescription; \
-	virtual UE::AnimNext::FTraitMemoryLayout GetTraitMemoryDescription() const override { return TraitMemoryDescription; } \
+	static const UE::UAF::FTraitMemoryLayout TraitMemoryDescription; \
+	virtual UE::UAF::FTraitMemoryLayout GetTraitMemoryDescription() const override { return TraitMemoryDescription; } \
 	virtual UScriptStruct* GetTraitSharedDataStruct() const override { return FSharedData::StaticStruct(); } \
-	virtual void ConstructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const override; \
-	virtual void DestructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const override;
+	virtual void ConstructTraitInstance(const UE::UAF::FExecutionContext& Context, const UE::UAF::FTraitBinding& Binding) const override; \
+	virtual void DestructTraitInstance(const UE::UAF::FExecutionContext& Context, const UE::UAF::FTraitBinding& Binding) const override;
 
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_INTERFACE_SUPPORT() \
-	virtual const UE::AnimNext::ITraitInterface* GetTraitInterface(UE::AnimNext::FTraitInterfaceUID InterfaceUID) const override; \
-	virtual TConstArrayView<UE::AnimNext::FTraitInterfaceUID> GetTraitInterfaces() const override; \
-	virtual TConstArrayView<UE::AnimNext::FTraitInterfaceUID> GetTraitRequiredInterfaces() const override;
+	virtual const UE::UAF::ITraitInterface* GetTraitInterface(UE::UAF::FTraitInterfaceUID InterfaceUID) const override; \
+	virtual TConstArrayView<UE::UAF::FTraitInterfaceUID> GetTraitInterfaces() const override; \
+	virtual TConstArrayView<UE::UAF::FTraitInterfaceUID> GetTraitRequiredInterfaces() const override;
 
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_EVENT_SUPPORT() \
-	virtual UE::AnimNext::ETraitStackPropagation OnTraitEvent(UE::AnimNext::FExecutionContext& Context, UE::AnimNext::FTraitBinding& Binding, FAnimNextTraitEvent& Event) const override; \
-	virtual TConstArrayView<UE::AnimNext::FTraitEventUID> GetTraitEvents() const override;
+	virtual UE::UAF::ETraitStackPropagation OnTraitEvent(UE::UAF::FExecutionContext& Context, UE::UAF::FTraitBinding& Binding, FAnimNextTraitEvent& Event) const override; \
+	virtual TConstArrayView<UE::UAF::FTraitEventUID> GetTraitEvents() const override;
 
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_LATENT_PROPERTY_SUPPORT() \
 	virtual uint32 GetNumLatentTraitProperties() const override { return -FSharedData::GetLatentPropertyIndex(~(size_t)0); } \
-	virtual UE::AnimNext::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override; \
+	virtual UE::UAF::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override; \
 	virtual bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const override;
 
 // Helper macros
@@ -76,14 +76,14 @@ struct FRigVMPinInfoArray;
 
 // Implements various parts of FTrait
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT(TraitName) \
-	const UE::AnimNext::FTraitMemoryLayout TraitName::TraitMemoryDescription = \
-		UE::AnimNext::FTraitMemoryLayout{ \
+	const UE::UAF::FTraitMemoryLayout TraitName::TraitMemoryDescription = \
+		UE::UAF::FTraitMemoryLayout{ \
 			sizeof(TraitName), alignof(TraitName), \
 			/* Use the effective size to ensure optimal packing for empty shared/instance data */ \
-			UE::AnimNext::Private::TGetEffectiveSize<TraitName::FSharedData>::Value, alignof(TraitName::FSharedData), \
-			UE::AnimNext::Private::TGetEffectiveSize<TraitName::FInstanceData>::Value, alignof(TraitName::FInstanceData) \
+			UE::UAF::Private::TGetEffectiveSize<TraitName::FSharedData>::Value, alignof(TraitName::FSharedData), \
+			UE::UAF::Private::TGetEffectiveSize<TraitName::FInstanceData>::Value, alignof(TraitName::FInstanceData) \
 		}; \
-	void TraitName::ConstructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const \
+	void TraitName::ConstructTraitInstance(const UE::UAF::FExecutionContext& Context, const UE::UAF::FTraitBinding& Binding) const \
 	{ \
 		static_assert(std::is_base_of<TraitSuper::FSharedData, TraitName::FSharedData>::value, "Trait shared data must derive from its Super's FSharedData"); \
 		static_assert(std::is_base_of<TraitSuper::FInstanceData, TraitName::FInstanceData>::value, "Trait instance data must derive from Super's FInstanceData"); \
@@ -94,7 +94,7 @@ struct FRigVMPinInfoArray;
 		/* Construct our typed instance last */ \
 		Data->Construct(Context, Binding); \
 	} \
-	void TraitName::DestructTraitInstance(const UE::AnimNext::FExecutionContext& Context, const UE::AnimNext::FTraitBinding& Binding) const \
+	void TraitName::DestructTraitInstance(const UE::UAF::FExecutionContext& Context, const UE::UAF::FTraitBinding& Binding) const \
 	{ \
 		/* Destruction is reverse order of construction above */ \
 		FInstanceData* Data = Binding.GetInstanceData<FInstanceData>(); \
@@ -105,10 +105,10 @@ struct FRigVMPinInfoArray;
 
 // Implements GetLatentPropertyMemoryLayout()
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_LATENT_PROPERTY_MEMORY_LAYOUT(TraitName) \
-	UE::AnimNext::FTraitLatentPropertyMemoryLayout TraitName::GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const \
+	UE::UAF::FTraitLatentPropertyMemoryLayout TraitName::GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const \
 	{ \
 		/* Thread safe cache initialization */ \
-		static TArray<UE::AnimNext::FTraitLatentPropertyMemoryLayout> CachedLatentPropertyMemoryLayouts = [this](){ TArray<UE::AnimNext::FTraitLatentPropertyMemoryLayout> Result; Result.SetNum(GetNumLatentTraitProperties()); return Result; }(); \
+		static TArray<UE::UAF::FTraitLatentPropertyMemoryLayout> CachedLatentPropertyMemoryLayouts = [this](){ TArray<UE::UAF::FTraitLatentPropertyMemoryLayout> Result; Result.SetNum(GetNumLatentTraitProperties()); return Result; }(); \
 		return GetLatentPropertyMemoryLayoutImpl(PropertyName, PropertyIndex, CachedLatentPropertyMemoryLayouts); \
 	}
 
@@ -130,7 +130,7 @@ struct FRigVMPinInfoArray;
 
 // Implements GetTraitInterface()
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACE(TraitName, InterfaceEnumeratorMacro) \
-	const UE::AnimNext::ITraitInterface* TraitName::GetTraitInterface(UE::AnimNext::FTraitInterfaceUID InInterfaceUID) const \
+	const UE::UAF::ITraitInterface* TraitName::GetTraitInterface(UE::UAF::FTraitInterfaceUID InInterfaceUID) const \
 	{ \
 		InterfaceEnumeratorMacro(ANIM_NEXT_IMPL_GET_INTERFACE_IMPL_FOR_INTERFACE) \
 		/* Forward to base implementation */ \
@@ -142,10 +142,10 @@ struct FRigVMPinInfoArray;
 
 // Implements GetTraitInterfaces()
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_INTERFACES(TraitName, InterfaceEnumeratorMacro) \
-	TConstArrayView<UE::AnimNext::FTraitInterfaceUID> TraitName::GetTraitInterfaces() const \
+	TConstArrayView<UE::UAF::FTraitInterfaceUID> TraitName::GetTraitInterfaces() const \
 	{ \
 		/* Thread safe cache initialization */ \
-		static TArray<UE::AnimNext::FTraitInterfaceUID> CachedInterfaceList = FTrait::BuildTraitInterfaceList( \
+		static TArray<UE::UAF::FTraitInterfaceUID> CachedInterfaceList = FTrait::BuildTraitInterfaceList( \
 			TraitSuper::GetTraitInterfaces(), \
 			{ \
 				InterfaceEnumeratorMacro(ANIM_NEXT_IMPL_GET_INTERFACES_IMPL_FOR_INTERFACE) \
@@ -155,10 +155,10 @@ struct FRigVMPinInfoArray;
 
 // Implements GetTraitRequiredInterfaces()
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_REQUIRED_INTERFACES(TraitName, RequiredInterfaceEnumeratorMacro) \
-	TConstArrayView<UE::AnimNext::FTraitInterfaceUID> TraitName::GetTraitRequiredInterfaces() const \
+	TConstArrayView<UE::UAF::FTraitInterfaceUID> TraitName::GetTraitRequiredInterfaces() const \
 	{ \
 		/* Thread safe cache initialization */ \
-		static TArray<UE::AnimNext::FTraitInterfaceUID> CachedInterfaceList = FTrait::BuildTraitInterfaceList( \
+		static TArray<UE::UAF::FTraitInterfaceUID> CachedInterfaceList = FTrait::BuildTraitInterfaceList( \
 			TraitSuper::GetTraitRequiredInterfaces(), \
 			{ \
 				RequiredInterfaceEnumeratorMacro(ANIM_NEXT_IMPL_GET_INTERFACES_IMPL_FOR_INTERFACE) \
@@ -166,7 +166,7 @@ struct FRigVMPinInfoArray;
 		return CachedInterfaceList; \
 	}
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 	// Helper to grab the event type from an event handler function signature
 	template<typename HandlerEventType>
@@ -214,16 +214,16 @@ namespace UE::AnimNext::Private
 
 // Helper that handles the OnTraitEvent() details for each event specified by the generator macro
 #define ANIM_NEXT_IMPL_ON_TRAIT_EVENT_IMPL_FOR_EVENT(EventHandler) \
-	if (EventUID == UE::AnimNext::Private::EventHandlerTypeTrait<decltype(&EventHandler)>::EventType::TypeUID) \
+	if (EventUID == UE::UAF::Private::EventHandlerTypeTrait<decltype(&EventHandler)>::EventType::TypeUID) \
 	{ \
-		return EventHandler(Context, Binding, static_cast<UE::AnimNext::Private::EventHandlerTypeTrait<decltype(&EventHandler)>::EventType&>(Event)); \
+		return EventHandler(Context, Binding, static_cast<UE::UAF::Private::EventHandlerTypeTrait<decltype(&EventHandler)>::EventType&>(Event)); \
 	}
 
 // Implements OnTraitEvent()
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_ON_TRAIT_EVENT(TraitName, EventEnumeratorMacro) \
-	UE::AnimNext::ETraitStackPropagation TraitName::OnTraitEvent(UE::AnimNext::FExecutionContext& Context, UE::AnimNext::FTraitBinding& Binding, FAnimNextTraitEvent& Event) const \
+	UE::UAF::ETraitStackPropagation TraitName::OnTraitEvent(UE::UAF::FExecutionContext& Context, UE::UAF::FTraitBinding& Binding, FAnimNextTraitEvent& Event) const \
 	{ \
-		const UE::AnimNext::FTraitEventUID EventUID = Event.GetTypeUID(); \
+		const UE::UAF::FTraitEventUID EventUID = Event.GetTypeUID(); \
 		EventEnumeratorMacro(ANIM_NEXT_IMPL_ON_TRAIT_EVENT_IMPL_FOR_EVENT) \
 		/* Forward to base implementation */ \
 		return TraitSuper::OnTraitEvent(Context, Binding, Event); \
@@ -231,14 +231,14 @@ namespace UE::AnimNext::Private
 
 // Helper that handles the GetTraitEvents() details for each event specified by the generator macro
 #define ANIM_NEXT_IMPL_GET_TRAIT_EVENTS_IMPL_FOR_EVENT(EventHandler) \
-	UE::AnimNext::Private::EventHandlerTypeTrait<decltype(&EventHandler)>::EventType::TypeUID,
+	UE::UAF::Private::EventHandlerTypeTrait<decltype(&EventHandler)>::EventType::TypeUID,
 
 // Implements GetTraitEvents()
 #define ANIM_NEXT_IMPL_DEFINE_ANIM_TRAIT_GET_TRAIT_EVENTS(TraitName, EventEnumeratorMacro) \
-	TConstArrayView<UE::AnimNext::FTraitEventUID> TraitName::GetTraitEvents() const \
+	TConstArrayView<UE::UAF::FTraitEventUID> TraitName::GetTraitEvents() const \
 	{ \
 		/* Thread safe cache initialization */ \
-		static TArray<UE::AnimNext::FTraitEventUID> CachedEventList = FTrait::BuildTraitEventList( \
+		static TArray<UE::UAF::FTraitEventUID> CachedEventList = FTrait::BuildTraitEventList( \
 			TraitSuper::GetTraitEvents(), \
 			{ \
 				EventEnumeratorMacro(ANIM_NEXT_IMPL_GET_TRAIT_EVENTS_IMPL_FOR_EVENT) \
@@ -268,14 +268,14 @@ namespace UE::AnimNext::Private
 // Allows a trait to auto-register and unregister within the current execution scope
 // The trait must be found in the current scope without a namespace qualification
 #define AUTO_REGISTER_ANIM_TRAIT(TraitName) \
-	UE::AnimNext::FTraitStaticInitHook TraitName##Hook( \
-		[](void* DestPtr, UE::AnimNext::FTraitMemoryLayout& MemoryDesc) -> UE::AnimNext::FTrait* \
+	UE::UAF::FTraitStaticInitHook TraitName##Hook( \
+		[](void* DestPtr, UE::UAF::FTraitMemoryLayout& MemoryDesc) -> UE::UAF::FTrait* \
 		{ \
 			MemoryDesc = TraitName::TraitMemoryDescription; \
 			return DestPtr != nullptr ? new(DestPtr) TraitName() : nullptr; \
 		});
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTrait;
 	struct FTraitBinding;

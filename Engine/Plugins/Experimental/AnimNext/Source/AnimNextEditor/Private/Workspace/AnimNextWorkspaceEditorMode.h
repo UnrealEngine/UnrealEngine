@@ -30,7 +30,7 @@ public:
 	UAnimNextWorkspaceEditorMode();
 
 	// Get the current compilation status
-	UE::AnimNext::Editor::ECompileStatus GetLatestCompileStatus() const { return CompileStatus; }
+	UE::UAF::Editor::ECompileStatus GetLatestCompileStatus() const { return CompileStatus; }
 
 	// Get the currently stored workspace state
 	const FAnimNextWorkspaceState& GetState() const { return State; } 
@@ -69,7 +69,7 @@ private:
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> GetWorkspaceEditor() const;
 
 	// Lazily construct an asset compiler for the supplied asset
-	TSharedPtr<UE::AnimNext::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);
+	TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);
 
 	friend UAnimNextWorkspaceSchema;
 
@@ -77,13 +77,13 @@ private:
 	FAnimNextWorkspaceState State;
 
 	// Asset compilers for all current assets 
-	TMap<FObjectKey, TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler>> AssetCompilers;
+	TMap<FObjectKey, TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>> AssetCompilers;
 
 	// All assets that we are currently tracking for compilation status
 	TSet<TObjectKey<UObject>> WeakAssets;
 
 	// Current compilation status
-	UE::AnimNext::Editor::ECompileStatus CompileStatus = UE::AnimNext::Editor::ECompileStatus::Unknown;
+	UE::UAF::Editor::ECompileStatus CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 
 	// Flag to update the latest compile status
 	bool bUpdateCompileStatus = false;

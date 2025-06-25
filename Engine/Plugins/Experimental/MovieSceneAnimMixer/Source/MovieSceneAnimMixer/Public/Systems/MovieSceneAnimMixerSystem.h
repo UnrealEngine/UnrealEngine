@@ -15,12 +15,9 @@
 
 struct FAnimNextEvaluationTask;
 
-namespace UE
+namespace UE::UAF
 {
-	namespace AnimNext
-	{
-		struct FEvaluationProgram;
-	}
+	struct FEvaluationProgram;
 }
 
 struct FMovieSceneAnimMixer;
@@ -84,7 +81,7 @@ struct FMovieSceneAnimMixer
 {
 	UE::MovieScene::FMovieSceneEntityID MixerEntityID;
 	TArray<TWeakPtr<FMovieSceneAnimMixerEntry>> WeakEntries;
-	TSharedPtr<UE::AnimNext::FEvaluationProgram> EvaluationProgram;
+	TSharedPtr<UE::UAF::FEvaluationProgram> EvaluationProgram;
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
 
 	bool bNeedsResort = false;
@@ -111,7 +108,7 @@ struct FMovieSceneAccumulateAbsoluteBlendTask : public FAnimNextEvaluationTask
 	static FMovieSceneAccumulateAbsoluteBlendTask Make(float ScaleFactor);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
 	UPROPERTY()
@@ -128,7 +125,7 @@ struct FAnimNextBlendTwoKeyframesPreserveRootMotionTask : public FAnimNextBlendT
 	static FAnimNextBlendTwoKeyframesPreserveRootMotionTask Make(float InterpolationAlpha);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 };
 
 

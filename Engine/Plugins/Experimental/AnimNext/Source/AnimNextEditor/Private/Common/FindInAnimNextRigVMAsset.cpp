@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "FindInAnimNextRigVMAsset"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 //////////////////////////////////////////////////////////////////////////
@@ -73,7 +73,7 @@ void SFindInAnimNextRigVMAsset::MatchTokens(const TArray<FString>& Tokens)
 		else if (UAnimNextRigVMAsset* AnimNextRigVMAsset = FocusedDocument.GetTypedObject<UAnimNextRigVMAsset>())
 		{
 			// Note: This is where we search subgraphs in say a module
-			if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+			if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
 			{
 				TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
 				for (const UEdGraph* ContainedGraph : ContainedGraphs)
@@ -104,7 +104,7 @@ bool SFindInAnimNextRigVMAsset::MatchTokensInNode(const UEdGraphNode* Node, cons
 							const FSoftObjectPath ObjectPath(RigVMPin->GetDefaultValue());
 							if (UAnimNextRigVMAsset* AnimNextRigVMAsset = Cast<UAnimNextRigVMAsset>(ObjectPath.ResolveObject()))
 							{
-								if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+								if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
 								{
 									TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
 									for (const UEdGraph* ContainedGraph : ContainedGraphs)
@@ -126,7 +126,7 @@ bool SFindInAnimNextRigVMAsset::MatchTokensInNode(const UEdGraphNode* Node, cons
 
 /////////////////////////////////////////////////////
 
-} // namespace UE::AnimNext::Editor
+} // namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE
 

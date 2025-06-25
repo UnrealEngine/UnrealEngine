@@ -9,12 +9,12 @@ MOVIESCENEANIMMIXER_API DECLARE_LOG_CATEGORY_EXTERN(LogMovieSceneAnimMixer, Log,
 
 struct FAnimationUpdateContext;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationVM;
 }
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FPreEvaluateMixerTasks, const FAnimationUpdateContext&, UE::AnimNext::FEvaluationVM&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPreEvaluateMixerTasks, const FAnimationUpdateContext&, UE::UAF::FEvaluationVM&);
 
 namespace UE::MovieScene
 {

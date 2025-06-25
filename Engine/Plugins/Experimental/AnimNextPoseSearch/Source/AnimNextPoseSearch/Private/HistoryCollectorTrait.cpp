@@ -10,7 +10,7 @@
 #include "TraitCore/NodeInstance.h"
 #include "PoseHistoryEvaluation.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// @todo: revisit this code once a FCSPose<FLODPoseStack> is implemented!
 	struct FComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePoseProvider
@@ -80,9 +80,9 @@ namespace UE::AnimNext
 	};
 }
 
-void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	using namespace UE::PoseSearch;
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
@@ -93,9 +93,9 @@ void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::AnimNext::FEvaluation
 	}
 }
 
-void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
@@ -148,7 +148,7 @@ void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) con
 	}
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FHistoryCollectorTrait)
 

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Hash/Fnv.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Type alias for a raw UID, not typesafe
 	using FFConstExprUIDRaw = uint32;

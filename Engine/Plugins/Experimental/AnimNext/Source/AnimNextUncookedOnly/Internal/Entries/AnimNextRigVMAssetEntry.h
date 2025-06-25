@@ -13,7 +13,7 @@ enum class ERigVMGraphNotifType : uint8;
 enum class EAnimNextEditorDataNotifType : uint8;
 class URigVMGraph;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SRigVMAssetView;
 	class SRigVMAssetViewRow;
@@ -62,8 +62,8 @@ public:
 protected:
 	UE_API void BroadcastModified(EAnimNextEditorDataNotifType InType);
 
-	friend class UE::AnimNext::Editor::FVariableCustomization;
-	friend class UE::AnimNext::Editor::SRigVMAssetView;
+	friend class UE::UAF::Editor::FVariableCustomization;
+	friend class UE::UAF::Editor::SRigVMAssetView;
 
 	UPROPERTY()
 	uint32 bHiddenInOutliner : 1 = false;

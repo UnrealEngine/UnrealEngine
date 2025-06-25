@@ -11,12 +11,12 @@ class UAnimNextRigVMAsset;
 class FTextFilterExpressionEvaluator;
 class SSearchBox;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SRigVMFunctionRowWidget;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // Delegate called when the user picks a function from the dropdown menu
@@ -58,7 +58,7 @@ class SRigVMFunctionPicker : public SCompoundWidget
 	ANIMNEXTEDITOR_API void Construct(const FArguments& InArgs);
 
 private:
-	friend UE::AnimNext::Editor::SRigVMFunctionRowWidget;
+	friend UE::UAF::Editor::SRigVMFunctionRowWidget;
 
 	// Requests a refresh of the dropdown menu contents
 	void RequestRefreshEntries();

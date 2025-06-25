@@ -5,7 +5,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "PropertyEditorModule.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FParamTypePropertyTypeCustomization : public IPropertyTypeCustomization

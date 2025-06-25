@@ -5,7 +5,7 @@
 #include "Serialization/CustomVersion.h"
 
 const FGuid FAnimNextStateTreeCustomVersion::GUID(0x45641511, 0x102F42BB, 0xA6EF181D, 0x6C442CAC);
-namespace UE::AnimNextStateTree::Private
+namespace UE::UAF::StateTree::Private
 {
 FCustomVersionRegistration GRegisterStateTreeCustomVersion(FAnimNextStateTreeCustomVersion::GUID, FAnimNextStateTreeCustomVersion::LatestVersion, TEXT("AnimNextStateTree"));
 }

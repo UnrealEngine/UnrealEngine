@@ -7,7 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "AnimNextEditorModule.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FLocatorContext : public UE::UniversalObjectLocator::ILocatorFragmentEditorContext

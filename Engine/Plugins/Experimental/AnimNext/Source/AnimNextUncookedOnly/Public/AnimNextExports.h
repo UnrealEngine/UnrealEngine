@@ -8,7 +8,7 @@
 
 #include "AnimNextExports.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 static const FLazyName ExportsAnimNextAssetRegistryTag = TEXT("AnimNextExports");
 }

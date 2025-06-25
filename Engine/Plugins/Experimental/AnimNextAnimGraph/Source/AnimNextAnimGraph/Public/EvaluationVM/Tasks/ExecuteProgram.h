@@ -9,7 +9,7 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationProgram;
 }
@@ -27,13 +27,13 @@ struct FAnimNextExecuteProgramTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextExecuteProgramTask)
 
-	static UE_API FAnimNextExecuteProgramTask Make(TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program);
+	static UE_API FAnimNextExecuteProgramTask Make(TSharedPtr<const UE::UAF::FEvaluationProgram> Program);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// The program to execute
-	TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program = nullptr;
+	TSharedPtr<const UE::UAF::FEvaluationProgram> Program = nullptr;
 };
 
 #undef UE_API

@@ -7,7 +7,7 @@
 struct FRigUnit_OverrideVariables;
 class FReferenceCollector;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FVariableOverridesCollection;
 }
@@ -18,7 +18,7 @@ struct FAnimNextVariableOverridesCollection
 	GENERATED_BODY()
 
 	// Access the overrides for reading only
-	TWeakPtr<const UE::AnimNext::FVariableOverridesCollection> GetOverrides() const
+	TWeakPtr<const UE::UAF::FVariableOverridesCollection> GetOverrides() const
 	{
 		return Collection;
 	}
@@ -31,7 +31,7 @@ private:
 	friend FRigUnit_OverrideVariables;
 
 	// Overrides that this structure wraps - ownership is with a module/graph's execute context (held in work data)
-	TWeakPtr<UE::AnimNext::FVariableOverridesCollection> Collection;
+	TWeakPtr<UE::UAF::FVariableOverridesCollection> Collection;
 };
 
 template<>

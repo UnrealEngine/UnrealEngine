@@ -8,7 +8,7 @@
 #include "Param/ParamType.h"
 #include "Variables/VariableOverridesCollection.h"
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 	// Utility functions for type conversion, adapted from UE::StructUtils::Private in PropertyBag.cpp
 
@@ -559,11 +559,11 @@ namespace UE::AnimNext::Private
 	}
 }
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FStructType>(InStruct);
-	StructDataCache = UE::AnimNext::FStructDataCache::GetStructInfo(InStruct);
+	StructDataCache = UE::UAF::FStructDataCache::GetStructInfo(InStruct);
 	NumVariables = StructDataCache->GetProperties().Num();
 	VariablesContainer.Set<FInstancedStruct>(FInstancedStruct());
 	VariablesContainer.Get<FInstancedStruct>().InitializeAs(InStruct);
@@ -573,7 +573,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	ResolveOverrides();
 }
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UAnimNextRigVMAsset* InAsset, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UAnimNextRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FAssetType>(InAsset);
@@ -587,7 +587,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 
 EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const bool bHasOverrides = ResolvedOverrides.Num() > 0;
 	FAnimNextParamType FoundType;
@@ -654,7 +654,7 @@ EPropertyBagResult FUAFInstanceVariableContainer::GetVariable(int32 InVariableIn
 
 EPropertyBagResult FUAFInstanceVariableContainer::AccessVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const bool bHasOverrides = ResolvedOverrides.Num() > 0;
 	FAnimNextParamType FoundType;
@@ -718,7 +718,7 @@ EPropertyBagResult FUAFInstanceVariableContainer::AccessVariable(int32 InVariabl
 
 void FUAFInstanceVariableContainer::AccessVariableUnchecked(int32 InVariableIndex, const FProperty*& OutProperty, TArrayView<uint8>& OutResult)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const bool bHasOverrides = ResolvedOverrides.Num() > 0;
 	int32 Size = 0;
@@ -775,7 +775,7 @@ void FUAFInstanceVariableContainer::AccessVariableUnchecked(int32 InVariableInde
 
 EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const bool bHasOverrides = ResolvedOverrides.Num() > 0;
 	FAnimNextParamType FoundType;
@@ -841,7 +841,7 @@ EPropertyBagResult FUAFInstanceVariableContainer::SetVariable(int32 InVariableIn
 
 void FUAFInstanceVariableContainer::GetAllVariablesOfType(const FAnimNextParamType& InType, TArray<FAnimNextVariableReference>& OutVariables) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (NumVariables == 0)
 	{
@@ -886,7 +886,7 @@ void FUAFInstanceVariableContainer::GetAllVariablesOfType(const FAnimNextParamTy
 
 bool FUAFInstanceVariableContainer::ForEachVariable(TFunctionRef<bool(FName, const FAnimNextParamType&, int32)> InFunction, int32& InOutVariableIndex) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	if (NumVariables == 0)
 	{
@@ -932,7 +932,7 @@ bool FUAFInstanceVariableContainer::ForEachVariable(TFunctionRef<bool(FName, con
 
 FAnimNextParamType FUAFInstanceVariableContainer::GetVariableType(int32 InVariableIndex) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	switch (VariablesContainer.GetIndex())
 	{
@@ -959,7 +959,7 @@ FAnimNextParamType FUAFInstanceVariableContainer::GetVariableType(int32 InVariab
 
 void FUAFInstanceVariableContainer::ResolveOverrides()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	TSharedPtr<const FVariableOverridesCollection> PinnedOverrides = Overrides.Pin();
 	if (!PinnedOverrides.IsValid())
@@ -1042,7 +1042,7 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 #if WITH_EDITOR
 void FUAFInstanceVariableContainer::Migrate()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	switch (VariablesContainer.GetIndex())
 	{
@@ -1070,7 +1070,7 @@ void FUAFInstanceVariableContainer::Migrate()
 
 void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<FRigVMExternalVariableDef> InVariableDefs, TArray<FRigVMExternalVariableRuntimeData>& OutRuntimeData)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	if (NumVariables == 0)
 	{

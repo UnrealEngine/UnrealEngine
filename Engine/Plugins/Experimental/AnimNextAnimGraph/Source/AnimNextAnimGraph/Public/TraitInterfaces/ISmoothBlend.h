@@ -11,7 +11,7 @@
 
 class UCurveFloat;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * ISmoothBlend

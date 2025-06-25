@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "EvaluationProgramTrack"
 
-namespace UE::AnimNextEditor
+namespace UE::UAF::Editor
 {
 FName FSequenceInfoTrackCreator::GetTargetTypeNameInternal() const
 {

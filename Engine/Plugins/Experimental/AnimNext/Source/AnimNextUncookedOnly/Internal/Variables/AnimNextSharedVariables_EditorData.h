@@ -9,7 +9,7 @@
 
 class UAnimNextSharedVariablesFactory;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
@@ -27,5 +27,5 @@ protected:
 	virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const override;
 
 	friend class UAnimNextSharedVariablesFactory;
-	friend UE::AnimNext::UncookedOnly::FUtils;
+	friend UE::UAF::UncookedOnly::FUtils;
 };

@@ -13,7 +13,7 @@ enum class ERigVMGraphNotifType : uint8;
 struct FAnimNextVariableBindingData;
 class UAnimNextVariableEntry;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FVariableBindingPropertyCustomization : public IPropertyTypeCustomization, public FNotifyHook

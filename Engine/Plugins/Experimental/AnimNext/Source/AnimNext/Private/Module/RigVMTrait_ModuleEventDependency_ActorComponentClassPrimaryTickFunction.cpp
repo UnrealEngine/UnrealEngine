@@ -9,7 +9,7 @@ FString FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction
 }
 #endif
 
-void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const
+void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::OnAddDependency(const UE::UAF::FModuleDependencyContext& InContext) const
 {
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
@@ -39,7 +39,7 @@ void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::O
 	}
 }
 
-void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::OnRemoveDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const
+void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::OnRemoveDependency(const UE::UAF::FModuleDependencyContext& InContext) const
 {
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)

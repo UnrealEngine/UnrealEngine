@@ -83,13 +83,13 @@ namespace
 {
 	FRewindDebuggerAnimNext GRewindDebuggerAnimNext;
 #if ANIMNEXT_TRACE_ENABLED
-	UE::AnimNextEditor::FAnimNextModuleTrackCreator GAnimNextModulesTrackCreator;
+	UE::UAF::Editor::FAnimNextModuleTrackCreator GAnimNextModulesTrackCreator;
 #endif
 	FAnimNextTraceModule GAnimNextTraceModule;
 }
 #endif
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FAnimNextEditorModule::StartupModule()
@@ -212,7 +212,7 @@ void FAnimNextEditorModule::StartupModule()
 								SearchReference = FAnimNextSoftVariableReference(SharedVariableNode->GetVariableName(), Object);
 								if (SharedVariableNode->Type == EAnimNextSharedVariablesType::Asset)
 								{
-									const UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData, const UAnimNextSharedVariables>(Asset);						
+									const UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData, const UAnimNextSharedVariables>(Asset);						
 									const UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(SharedVariableNode->GetVariableName()));
 									SearchType = Entry->GetType();
 								}
@@ -666,7 +666,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				continue;
 			}
 
-			UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContextMenuBuilder);
+			UE::UAF::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContextMenuBuilder);
 		}
 
 		for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
@@ -721,10 +721,10 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		}
 
 		TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
-		AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+		UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 		// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
 		// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
-		//	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+		//	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 
 		for (const auto& Export : FunctionExports.Array())
 		{
@@ -790,7 +790,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		// Promotion to variable
 		if (InContextMenuBuilder.FromPin != nullptr)
 		{
-			const FAnimNextParamType ParamType = UE::AnimNext::UncookedOnly::FUtils::GetParamTypeFromPinType(InContextMenuBuilder.FromPin->PinType);
+			const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(InContextMenuBuilder.FromPin->PinType);
 			if (ParamType.IsValid())
 			{
 				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_PromoteToVariable>());
@@ -1312,7 +1312,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 							{
 								if (WeakEditorData.IsValid() && WeakEditorData->GetLocalFunctionLibrary() == WeakEdGraph->GetModel())
 								{
-									GraphName = UE::AnimNext::UncookedOnly::FUtils::GetFunctionLibraryDisplayName();
+									GraphName = UE::UAF::UncookedOnly::FUtils::GetFunctionLibraryDisplayName();
 								}
 								else if(UAnimNextRigVMAssetEntry* Entry = WeakEdGraph->GetTypedOuter<UAnimNextRigVMAssetEntry>())
 								{
@@ -1458,6 +1458,6 @@ const FAssetCompilationHandlerFactoryDelegate* FAnimNextEditorModule::FindAssetC
 
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::Editor::FAnimNextEditorModule, AnimNextEditor);
+IMPLEMENT_MODULE(UE::UAF::Editor::FAnimNextEditorModule, AnimNextEditor);
 
 #undef LOCTEXT_NAMESPACE

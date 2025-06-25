@@ -4,7 +4,7 @@
 
 #include "RigVMAssetViewMenuContext.generated.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SRigVMAssetView;
 }
@@ -14,8 +14,8 @@ class URigVMAssetViewMenuContext : public UObject
 {
 	GENERATED_BODY()
 
-	friend class UE::AnimNext::Editor::SRigVMAssetView;
+	friend class UE::UAF::Editor::SRigVMAssetView;
 	
 	// The RigVM asset view that we are editing
-	TWeakPtr<UE::AnimNext::Editor::SRigVMAssetView> RigVMAssetView;
+	TWeakPtr<UE::UAF::Editor::SRigVMAssetView> RigVMAssetView;
 };

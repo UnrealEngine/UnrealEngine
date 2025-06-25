@@ -28,7 +28,7 @@ struct FAnimNextGetVariableCompileContext;
 struct FAnimNextGetGraphCompileContext;
 struct FAnimNextProcessGraphCompileContext;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
@@ -36,7 +36,7 @@ namespace UE::AnimNext::UncookedOnly
 	class FScopedCompileJob;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	struct FUtils;
 	class SRigVMAssetView;
@@ -64,7 +64,7 @@ namespace UE::AnimNext::Editor
 	struct FVariablesOutlinerCategoryItem;
 }
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 	class FEditor_Graphs;
 	class FEditor_AnimGraph_Graphs;
@@ -92,7 +92,7 @@ enum class EAnimNextEditorDataNotifType : uint8
 	VariablesReordered,  // Asset entries have been reordered (Subject == UAnimNextRigVMAssetEditorData)
 };
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	// A delegate for subscribing / reacting to editor data modifications.
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnEditorDataModified, UAnimNextRigVMAssetEditorData* /* InEditorData */, EAnimNextEditorDataNotifType /* InType */, UObject* /* InSubject */);
@@ -205,45 +205,45 @@ public:
 	static UE_API void ReportError(const TCHAR* InMessage);
 
 protected:
-	friend class UE::AnimNext::Editor::SRigVMAssetView;
-	friend class UE::AnimNext::Editor::SRigVMAssetViewRow;
-	friend struct UE::AnimNext::Editor::FUtils;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
-	friend class UE::AnimNext::Editor::FWorkspaceEditor;
+	friend class UE::UAF::Editor::SRigVMAssetView;
+	friend class UE::UAF::Editor::SRigVMAssetViewRow;
+	friend struct UE::UAF::Editor::FUtils;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::FAnimNextEditorModule;
+	friend class UE::UAF::Editor::FWorkspaceEditor;
 	friend class UAnimNextRigVMAssetEntry;
 	friend class UAnimNextRigVMAssetLibrary;
 	friend class UAnimNextEdGraph;
-	friend class UE::AnimNext::Tests::FEditor_Graphs;
-	friend class UE::AnimNext::Tests::FEditor_Variables;
-	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
-	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
-	friend class UE::AnimNext::Editor::FFindInAnimNextRigVMAssetResult;
-	friend class UE::AnimNext::Editor::SFindInAnimNextRigVMAsset;
-	friend class UE::AnimNext::Tests::FVariables;
-	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
-	friend class UE::AnimNext::Editor::FVariableCustomization;
-	friend class UE::AnimNext::Editor::FAnimNextAssetItemDetails;
-	friend class UE::AnimNext::Editor::FAnimNextGraphItemDetails;
-	friend class UE::AnimNext::Editor::FAnimNextFunctionItemDetails;
-	friend struct UE::AnimNext::Editor::FVariablesOutlinerEntryItem;
-	friend struct UE::AnimNext::Editor::FVariablesOutlinerCategoryItem;
-	friend class UE::AnimNext::Editor::FVariablesOutlinerMode;
-	friend class UE::AnimNext::Editor::FVariablesOutlinerHierarchy;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerValue;
-	friend class UE::AnimNext::Editor::SVariablesOutliner;
+	friend class UE::UAF::Tests::FEditor_Graphs;
+	friend class UE::UAF::Tests::FEditor_Variables;
+	friend class UE::UAF::Tests::FEditor_AnimGraph_Graphs;
+	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
+	friend class UE::UAF::Editor::FFindInAnimNextRigVMAssetResult;
+	friend class UE::UAF::Editor::SFindInAnimNextRigVMAsset;
+	friend class UE::UAF::Tests::FVariables;
+	friend class UE::UAF::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Editor::FVariableCustomization;
+	friend class UE::UAF::Editor::FAnimNextAssetItemDetails;
+	friend class UE::UAF::Editor::FAnimNextGraphItemDetails;
+	friend class UE::UAF::Editor::FAnimNextFunctionItemDetails;
+	friend struct UE::UAF::Editor::FVariablesOutlinerEntryItem;
+	friend struct UE::UAF::Editor::FVariablesOutlinerCategoryItem;
+	friend class UE::UAF::Editor::FVariablesOutlinerMode;
+	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
+	friend class UE::UAF::Editor::SVariablesOutlinerValue;
+	friend class UE::UAF::Editor::SVariablesOutliner;
 	friend class UAnimNextModuleWorkspaceAssetUserData;
-	friend class UE::AnimNext::Editor::SAddVariablesDialog;
-	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
+	friend class UE::UAF::Editor::SAddVariablesDialog;
+	friend class UE::UAF::Editor::FVariableProxyCustomization;
 	friend class UAnimNextSharedVariablesEntry;
-	friend struct UE::AnimNext::UncookedOnly::FPublicVariablesImpl;
-	friend UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
-	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
+	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
+	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
+	friend class UE::UAF::Editor::FCallFunctionSharedDataDetails;
 	friend UAnimNextWorkspaceEditorMode;
-	friend UE::AnimNext::UncookedOnly::FScopedCompileJob;
-	friend UE::AnimNext::Editor::FAssetCompilationHandler;
+	friend UE::UAF::UncookedOnly::FScopedCompileJob;
+	friend UE::UAF::Editor::FAssetCompilationHandler;
 	friend class UAnimNextStateTreeTreeEditorData;
-	friend class UE::AnimNext::Editor::FVariableBindingPropertyCustomization;
+	friend class UE::UAF::Editor::FVariableBindingPropertyCustomization;
 	friend class UAnimNextAssetFindReplaceVariables;
 	friend struct FAnimNextSchemaAction_Variable;
 	friend struct FAnimNextModuleTests;
@@ -678,10 +678,10 @@ protected:
 	FRigVMGraphModifiedEvent RigVMGraphModifiedEvent;
 
 	// Delegate to subscribe to modifications to this editor data
-	UE::AnimNext::UncookedOnly::FOnEditorDataModified ModifiedDelegate;
+	UE::UAF::UncookedOnly::FOnEditorDataModified ModifiedDelegate;
 
 	// Delegate to get notified when an interaction bracket reaches 0
-	UE::AnimNext::UncookedOnly::FOnInteractionBracketFinished InteractionBracketFinished;
+	UE::UAF::UncookedOnly::FOnInteractionBracketFinished InteractionBracketFinished;
 
 	// Cached exports, generated lazily or on compilation
 	mutable TOptional<FAnimNextAssetRegistryExports> CachedExports;

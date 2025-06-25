@@ -33,7 +33,7 @@
 // AnimNext Runtime Trait Graph Tests
 //****************************************************************************
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTestTrait final : FBaseTrait, IEvaluate, IUpdate
 	{
@@ -100,7 +100,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextEditorTest_GraphAddTrait, "An
 
 bool FAnimationAnimNextEditorTest_GraphAddTrait::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait)
@@ -210,7 +210,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextEditorTest_GraphTraitOperatio
 
 bool FAnimationAnimNextEditorTest_GraphTraitOperations::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait)
@@ -381,7 +381,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextEditorTest_GraphManifest, "An
 
 bool FAnimationAnimNextEditorTest_GraphManifest::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
@@ -409,17 +409,17 @@ bool FAnimationAnimNextEditorTest_GraphManifest::RunTest(const FString& InParame
 		// --- Add to Manifest ---
 		UE_RETURN_ON_ERROR(AnimNextController->AddNodeToManifestByName(TraitStackNode->GetFName()), TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Add Node to Manifest Failed."));
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should be at Manifest."));
-		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true."));
+		UE_RETURN_ON_ERROR(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true."));
 
 		// --- Undo Add to Manifest ---
 		AnimNextController->Undo();
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should not be at Manifest after Undo."));
-		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return false after Undo."));
+		UE_RETURN_ON_ERROR(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return false after Undo."));
 
 		// --- Redo Add to Manifest ---
 		AnimNextController->Redo();
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should be at Manifest after Redo."));
-		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true after Redo."));
+		UE_RETURN_ON_ERROR(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true after Redo."));
 
 		// --- Check Registry Exports ---
 		FAnimNextAssetRegistryExports OutExports;
@@ -431,29 +431,29 @@ bool FAnimationAnimNextEditorTest_GraphManifest::RunTest(const FString& InParame
 			return NumNodes;
 		};
 		
-		UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
+		UE::UAF::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
 		UE_RETURN_ON_ERROR(CountNumberOfManifestNodes() == 1, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 1."));
 		OutExports.Exports.Reset();
 
 		// --- Undo Add to Manifest ---
 		AnimNextController->Undo();
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should not be at Manifest after Undo."));
-		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return false after Undo."));
+		UE_RETURN_ON_ERROR(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == false, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return false after Undo."));
 		OutExports.Exports.Reset();
 
 		// --- Check Registry Exports ---
-		UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
+		UE::UAF::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
 		UE_RETURN_ON_ERROR(CountNumberOfManifestNodes() == 0, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 0 after Undo."));
 		OutExports.Exports.Reset();
 
 		// --- Redo Add to Manifest ---
 		AnimNextController->Redo();
 		UE_RETURN_ON_ERROR(TraitStackNode->IsExposedToManifest() == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Created node should be at Manifest after Redo."));
-		UE_RETURN_ON_ERROR(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true after Redo."));
+		UE_RETURN_ON_ERROR(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(TraitStackNode) == true, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> FAnimGraphUtils::IsExposedToManifest should return true after Redo."));
 		OutExports.Exports.Reset();
 
 		// --- Check Registry Exports ---
-		UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
+		UE::UAF::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(EditorData, OutExports);
 		UE_RETURN_ON_ERROR(CountNumberOfManifestNodes() == 1, TEXT("FAnimationAnimNextEditorTest_GraphManifest -> Asset Registry Exports Num should be 1 after Redo."));
 		OutExports.Exports.Reset();
 	}
@@ -467,7 +467,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_GraphExecute, "An
 
 bool FAnimationAnimNextRuntimeTest_GraphExecute::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait)
@@ -556,9 +556,9 @@ bool FAnimationAnimNextRuntimeTest_GraphExecute::RunTest(const FString& InParame
 
 		{
 			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);
-			UE::AnimNext::UpdateGraph(UpdateGraphContext);
-			const UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::AnimNext::FReferencePose(), 0);
-			(void)UE::AnimNext::EvaluateGraph(EvaluateGraphContext);
+			UE::UAF::UpdateGraph(UpdateGraphContext);
+			const UE::UAF::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::UAF::FReferencePose(), 0);
+			(void)UE::UAF::EvaluateGraph(EvaluateGraphContext);
 		}
 
 		AddErrorIfFalse(Messages.Num() == 7, "FAnimationAnimNextRuntimeTest_GraphExecute - > Unexpected message count");
@@ -580,7 +580,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_GraphExecuteLaten
 
 bool FAnimationAnimNextRuntimeTest_GraphExecuteLatent::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait)
@@ -694,9 +694,9 @@ bool FAnimationAnimNextRuntimeTest_GraphExecuteLatent::RunTest(const FString& In
 		
 		{
 			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);
-			UE::AnimNext::UpdateGraph(UpdateGraphContext);
-			const UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::AnimNext::FReferencePose(), 0);
-			(void)UE::AnimNext::EvaluateGraph(EvaluateGraphContext);
+			UE::UAF::UpdateGraph(UpdateGraphContext);
+			const UE::UAF::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::UAF::FReferencePose(), 0);
+			(void)UE::UAF::EvaluateGraph(EvaluateGraphContext);
 		}
 
 		AddErrorIfFalse(Messages.Num() == 7, "FAnimationAnimNextRuntimeTest_GraphExecuteLatent - > Unexpected message count");
@@ -719,7 +719,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_Variables, "Anima
 
 bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		UFactory* GraphFactory = NewObject<UAnimNextAnimationGraphFactory>();

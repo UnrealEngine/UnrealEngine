@@ -26,7 +26,7 @@
 
 #define LOCTEXT_NAMESPACE "TraitListEditor"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // --- FTraitStackViewEntry ---
@@ -151,7 +151,7 @@ void STraitStackView::Construct(const FArguments& InArgs, TSharedPtr<FTraitEdito
 																{
 																	if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 																	{
-																		UE::AnimNext::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);
+																		UE::UAF::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);
 																	}
 																}
 															}

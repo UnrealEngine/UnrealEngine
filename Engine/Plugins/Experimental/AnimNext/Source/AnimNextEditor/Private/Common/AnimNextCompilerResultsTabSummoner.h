@@ -10,7 +10,7 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 class SAnimNextCompilerResultsWidget : public SCompoundWidget
 {
@@ -50,4 +50,4 @@ private:
 	TSharedPtr<class SAnimNextCompilerResultsWidget> AnimNextCompilerResultsWidget;
 };
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor

@@ -25,7 +25,7 @@
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerColumns"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 FLazyName VariablesOutlinerType("Type");

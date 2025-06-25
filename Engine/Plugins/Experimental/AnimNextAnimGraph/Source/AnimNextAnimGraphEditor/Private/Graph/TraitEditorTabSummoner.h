@@ -10,7 +10,7 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 extern const FLazyName TraitEditorTabName;
@@ -31,4 +31,4 @@ private:
 	TSharedPtr<STraitEditorView> TraitEditorView;
 };
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor

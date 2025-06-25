@@ -4,7 +4,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 
 class FModule : public IModuleInterface
@@ -14,4 +14,4 @@ public:
 
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::Tests::FModule, AnimNextTestSuite)
+IMPLEMENT_MODULE(UE::UAF::Tests::FModule, AnimNextTestSuite)

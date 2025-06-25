@@ -13,7 +13,7 @@
 class FArchive;
 struct FAnimNextTraitSharedData;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTraitInstanceData;
 	struct FNodeDescription;

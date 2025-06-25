@@ -28,7 +28,7 @@ public:
 };
 
 #if ANIMNEXT_TRACE_ENABLED
-namespace UE::AnimNextEditor
+namespace UE::UAF::Editor
 {
 	
 class FAnimNextModuleTrack : public RewindDebugger::FRewindDebuggerTrack

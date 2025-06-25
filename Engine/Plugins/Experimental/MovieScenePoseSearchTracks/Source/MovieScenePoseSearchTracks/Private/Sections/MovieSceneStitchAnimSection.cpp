@@ -49,9 +49,9 @@ namespace UE::MovieScene
 	};
 } // namespace UE::MovieScene
 
-void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 	using namespace UE::PoseSearch;
 	using namespace UE::Anim;

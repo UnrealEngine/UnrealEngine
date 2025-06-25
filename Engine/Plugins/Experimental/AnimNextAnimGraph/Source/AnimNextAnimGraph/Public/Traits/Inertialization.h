@@ -10,7 +10,7 @@
 
 #include "Inertialization.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FInertializationRequest
@@ -76,5 +76,5 @@ struct FAnimNextInertializationRequestEvent : public FAnimNextTraitEvent
 	GENERATED_BODY()
 	DECLARE_ANIM_TRAIT_EVENT(FAnimNextInertializationRequestEvent, FAnimNextTraitEvent)
 
-	UE::AnimNext::FInertializationRequest Request;
+	UE::UAF::FInertializationRequest Request;
 };

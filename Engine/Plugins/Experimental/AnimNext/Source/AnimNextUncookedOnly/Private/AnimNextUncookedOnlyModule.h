@@ -5,12 +5,12 @@
 #include "CoreMinimal.h"
 #include "IAnimNextUncookedOnlyModule.h"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 class FModule : public IAnimNextUncookedOnlyModule

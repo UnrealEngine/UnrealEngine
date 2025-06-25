@@ -17,9 +17,9 @@ FAnimNextPushReferenceKeyframeTask FAnimNextPushReferenceKeyframeTask::MakeFromA
 	return Task;
 }
 
-void FAnimNextPushReferenceKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextPushReferenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(bIsAdditive)));
 }

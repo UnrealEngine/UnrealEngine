@@ -13,7 +13,7 @@
 #include "Module/ModuleEvents.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FPlayAnimSlotTrait)
 

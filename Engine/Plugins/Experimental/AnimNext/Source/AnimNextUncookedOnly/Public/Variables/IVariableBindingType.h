@@ -14,18 +14,18 @@ class URigVMPin;
 struct FAnimNextVariableBindingData;
 template<typename T> struct TInstancedStruct;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	class FModule;
 	struct FUtils;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FVariableBindingPropertyCustomization;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 // Interface used in editor/uncooked situations to determine the characteristics of a variable binding

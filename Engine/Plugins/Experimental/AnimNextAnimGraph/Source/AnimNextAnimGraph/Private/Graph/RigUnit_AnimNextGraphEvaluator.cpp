@@ -8,7 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextGraphEvaluator)
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 	static TMap<uint32, FAnimNextGraphEvaluatorExecuteDefinition> GRegisteredGraphEvaluatorMethods;
 
@@ -31,12 +31,12 @@ void FRigUnit_AnimNextGraphEvaluator::StaticExecute(FRigVMExtendedExecuteContext
 	const FAnimNextExecuteContext& VMExecuteContext = RigVMExecuteContext.GetPublicData<FAnimNextExecuteContext>();
 	const FAnimNextGraphLatentPropertiesContextData& LatentPropertiesContextData = VMExecuteContext.GetContextData<FAnimNextGraphLatentPropertiesContextData>();
 
-	const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles = LatentPropertiesContextData.GetLatentHandles();
+	const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles = LatentPropertiesContextData.GetLatentHandles();
 	uint8* DestinationBasePtr = (uint8*)LatentPropertiesContextData.GetDestinationBasePtr();
 	const bool bIsFrozen = LatentPropertiesContextData.IsFrozen();
 	const bool bJustBecameRelevant = LatentPropertiesContextData.JustBecameRelevant();
 
-	for (UE::AnimNext::FLatentPropertyHandle Handle : LatentHandles)
+	for (UE::UAF::FLatentPropertyHandle Handle : LatentHandles)
 	{
 		if (!Handle.IsIndexValid())
 		{
@@ -78,7 +78,7 @@ void FRigUnit_AnimNextGraphEvaluator::StaticExecute(FRigVMExtendedExecuteContext
 
 void FRigUnit_AnimNextGraphEvaluator::RegisterExecuteMethod(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition)
 {
-	using namespace UE::AnimNext::Private;
+	using namespace UE::UAF::Private;
 
 	if (GRegisteredGraphEvaluatorMethods.Contains(ExecuteDefinition.Hash))
 	{
@@ -95,7 +95,7 @@ void FRigUnit_AnimNextGraphEvaluator::RegisterExecuteMethod(const FAnimNextGraph
 
 const FAnimNextGraphEvaluatorExecuteDefinition* FRigUnit_AnimNextGraphEvaluator::FindExecuteMethod(uint32 ExecuteMethodHash)
 {
-	using namespace UE::AnimNext::Private;
+	using namespace UE::UAF::Private;
 
 	return GRegisteredGraphEvaluatorMethods.Find(ExecuteMethodHash);
 }

@@ -7,7 +7,7 @@
 #include "Graph/AnimNextAnimGraph.h"
 #include "DetailCategoryBuilder.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FPostProcessAnimationCustomization
 	{

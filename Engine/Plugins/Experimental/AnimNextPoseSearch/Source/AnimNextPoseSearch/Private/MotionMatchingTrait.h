@@ -158,7 +158,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate, IGarbageCollection
@@ -193,7 +193,7 @@ private:
 	void PublishResults(const TTraitBinding<IUpdate>& Binding) const;
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 USTRUCT(Experimental)
 struct FAnimNextMotionMatchingTask : public FAnimNextEvaluationTask
@@ -202,10 +202,10 @@ struct FAnimNextMotionMatchingTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextMotionMatchingTask)
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	FTransform ComponentTransform = FTransform::Identity;
-	UE::AnimNext::FMotionMatchingTrait::FInstanceData* InstanceData = nullptr;
+	UE::UAF::FMotionMatchingTrait::FInstanceData* InstanceData = nullptr;
 	int32 CurrentResultRoleIndex = INDEX_NONE;
 	bool bWarpUsingRootBone = true;
 	float WarpingRotationRatio = 1.f;

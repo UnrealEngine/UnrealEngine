@@ -20,8 +20,8 @@ struct FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction 
 #endif
 
 	// FAnimNextModuleEventDependency interface
-	virtual void OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const override;
-	virtual void OnRemoveDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const override;
+	virtual void OnAddDependency(const UE::UAF::FModuleDependencyContext& InContext) const override;
+	virtual void OnRemoveDependency(const UE::UAF::FModuleDependencyContext& InContext) const override;
 
 	// The component class to look for when establishing the dependency
 	UPROPERTY(EditAnywhere, Category = "Dependency")

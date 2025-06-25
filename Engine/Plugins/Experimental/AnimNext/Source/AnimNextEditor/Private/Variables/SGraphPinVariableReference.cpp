@@ -16,10 +16,11 @@
 #include "RigVMModel/RigVMController.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SGraphPinVariableReference"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin* InPin)

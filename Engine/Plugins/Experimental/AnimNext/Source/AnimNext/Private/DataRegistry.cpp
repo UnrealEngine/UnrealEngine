@@ -14,7 +14,7 @@
 namespace // Private
 {
 
-UE::AnimNext::FDataRegistry* GAnimationDataRegistry = nullptr;
+UE::UAF::FDataRegistry* GAnimationDataRegistry = nullptr;
 constexpr int32 BASIC_TYPE_ALLOC_BLOCK = 1000;
 FDelegateHandle PostGarbageCollectHandle;
 
@@ -22,7 +22,7 @@ static TAutoConsoleVariable<float> CVar_GCCleanupTimeBudget(TEXT("a.AnimNext.GCC
 
 } // end namespace
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 /*static*/ void FDataRegistry::Init()
@@ -314,4 +314,4 @@ void FDataRegistry::ReleaseReferencePoseData()
 	SkeletalMeshReferencePoses.Empty();
 }
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

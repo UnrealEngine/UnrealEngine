@@ -29,7 +29,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FAnimNextStateTreeRigVMConditionBase;
 struct FAnimNextStateTreeRigVMTaskBase;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	class IDataInterfaceHost;
 	struct FExecutionContext;
@@ -77,7 +77,7 @@ struct FAnimNextGraphInstance : public FUAFAssetInstance
 	UE_API FName GetEntryPoint() const;
 	
 	// Returns a weak handle to the root trait instance
-	UE_API UE::AnimNext::FWeakTraitPtr GetGraphRootPtr() const;
+	UE_API UE::UAF::FWeakTraitPtr GetGraphRootPtr() const;
 
 	// Returns the module instance that owns us or nullptr if we are invalid
 	UE_API FAnimNextModuleInstance* GetModuleInstance() const;
@@ -106,11 +106,11 @@ struct FAnimNextGraphInstance : public FUAFAssetInstance
 private:
 	// Executes a list of latent RigVM pins and writes the result into the destination pointer (latent handle offsets are using the destination as base)
 	// When frozen, latent handles that can freeze are skipped, all others will execute
-	UE_API void ExecuteLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant);
+	UE_API void ExecuteLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant);
 
 	// When a group of latent pins do not require RigVM to operate, this copies the values directly from variables rather than calling ExecuteLatentPins.
 	// When frozen, latent handles that can freeze are skipped, all others will execute
-	void CopyVariablesToLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant);
+	void CopyVariablesToLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant);
 
 #if WITH_EDITORONLY_DATA
 	// During graph compilation, if we have existing graph instances, we freeze them by releasing their memory before thawing them
@@ -125,7 +125,7 @@ private:
 	FName EntryPoint;
 
 	// Hard reference to the graph instance data, we own it
-	UE::AnimNext::FTraitPtr GraphInstancePtr;
+	UE::UAF::FTraitPtr GraphInstancePtr;
 
 	// The module instance that owns the root, us and the components
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
@@ -138,20 +138,20 @@ private:
 
 	friend UAnimNextAnimationGraph;			// The graph is the one that allocates instances
 	friend FRigUnit_AnimNextGraphEvaluator;	// We evaluate the instance
-	friend UE::AnimNext::FExecutionContext;
-	friend UE::AnimNext::FTraitStackBinding;
-	friend UE::AnimNext::FPlayAnimSlotTrait;
-	friend UE::AnimNext::FBlendStackCoreTrait;
-	friend UE::AnimNext::FInjectionRequest;
-	friend UE::AnimNext::FInjectionSiteTrait;
-	friend UE::AnimNext::FStateTreeTrait;	// Temp - remove: Needs to access mutable variables to copy-in data OnBecomeRelevant
+	friend UE::UAF::FExecutionContext;
+	friend UE::UAF::FTraitStackBinding;
+	friend UE::UAF::FPlayAnimSlotTrait;
+	friend UE::UAF::FBlendStackCoreTrait;
+	friend UE::UAF::FInjectionRequest;
+	friend UE::UAF::FInjectionSiteTrait;
+	friend UE::UAF::FStateTreeTrait;	// Temp - remove: Needs to access mutable variables to copy-in data OnBecomeRelevant
 	friend FAnimNextModuleInjectionComponent;
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
-	friend UE::AnimNext::FInjectionUtils;
+	friend UE::UAF::FInjectionUtils;
 	friend FAnimNextStateTreeRigVMConditionBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
 	friend FAnimNextStateTreeRigVMTaskBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
-	friend UE::AnimNext::FBlendSpacePlayerTrait;
+	friend UE::UAF::FBlendSpacePlayerTrait;
 };
 
 template<>

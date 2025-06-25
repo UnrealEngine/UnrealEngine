@@ -27,7 +27,7 @@ constexpr bool bAnimNextStrafeWarpingTraitEnabled = true;
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FStrafeWarpingTrait
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	static FVector GetAxisVector(const EAxis::Type& InAxis)
 	{
@@ -165,13 +165,13 @@ namespace UE::AnimNext
 			}
 		}
 	}
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FAnimNextSteeringTask
 
-FAnimNextStrafeWarpingTask FAnimNextStrafeWarpingTask::Make(UE::AnimNext::FStrafeWarpingTrait::FInstanceData* InstanceData, const UE::AnimNext::FStrafeWarpingTrait::FSharedData* SharedData)
+FAnimNextStrafeWarpingTask FAnimNextStrafeWarpingTask::Make(UE::UAF::FStrafeWarpingTrait::FInstanceData* InstanceData, const UE::UAF::FStrafeWarpingTrait::FSharedData* SharedData)
 {
 	FAnimNextStrafeWarpingTask Task;
 	Task.InstanceData = InstanceData;
@@ -181,9 +181,9 @@ FAnimNextStrafeWarpingTask FAnimNextStrafeWarpingTask::Make(UE::AnimNext::FStraf
 
 
 
-void FAnimNextStrafeWarpingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextStrafeWarpingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	QUICK_SCOPE_CYCLE_COUNTER(FAnimNextStrafeWarpingTask_Execute);
 	
 	if (InstanceData->DeltaTime == 0.f)
@@ -245,7 +245,7 @@ void FAnimNextStrafeWarpingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	DoWarpPose(*Keyframe, RotationAxisVector);
 }
 
-void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::AnimNext::FKeyframeState>& Keyframe, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad) const
+void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::UAF::FKeyframeState>& Keyframe, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad) const
 {
 	FTransform ThisFrameRootMotionTransform = FTransform::Identity;
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
@@ -272,7 +272,7 @@ void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::AnimNext::FKeyf
 			const FVector PreviousRootMotionDeltaDirection = InstanceData->RootMotionDeltaDirection;
 			// Hold previous direction if we can't calculate it from current move delta, because the root is no longer moving
 			InstanceData->RootMotionDeltaDirection = RootMotionDeltaTranslation.GetSafeNormal(UE_SMALL_NUMBER, PreviousRootMotionDeltaDirection);
-			OutTargetOrientationAngleRad = UE::AnimNext::SignedAngleRadBetweenNormals(
+			OutTargetOrientationAngleRad = UE::UAF::SignedAngleRadBetweenNormals(
 				InstanceData->RootMotionDeltaDirection, TargetMoveDir, RotationAxisVector);
 
 			// Motion Matching may return an animation that deviates a lot from the movement direction (e.g movement direction going bwd and motion matching could return the fwd animation for a few frames)
@@ -318,7 +318,7 @@ void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::AnimNext::FKeyf
 				// This prevents our interpolation from fighting the natural root motion that's flowing through the graph.
 				// To correctly measure the amount to counter, we need to unrotate our previous delta direction by our previous rotation
 				// As the previous direction delta is relative to the previous rotation delta
-				RootMotionDeltaAngleRad = UE::AnimNext::SignedAngleRadBetweenNormals(
+				RootMotionDeltaAngleRad = UE::UAF::SignedAngleRadBetweenNormals(
 					InstanceData->RootMotionDeltaDirection, PreviousRootMotionDeltaRotation.UnrotateVector(PreviousRootMotionDeltaDirection),
 					RotationAxisVector);
 
@@ -411,9 +411,9 @@ void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::AnimNext::FKeyf
 #endif // ENABLE_VISUAL_LOG
 }
 
-void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::AnimNext::FKeyframeState>& Keyframe, const FVector& RotationAxisVector) const
+void FAnimNextStrafeWarpingTask::DoWarpPose(TUniquePtr<UE::UAF::FKeyframeState>& Keyframe, const FVector& RotationAxisVector) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	const FLODPoseStack& Pose = Keyframe->Pose;
 

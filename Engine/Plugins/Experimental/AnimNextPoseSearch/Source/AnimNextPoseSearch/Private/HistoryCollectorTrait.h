@@ -121,7 +121,7 @@ struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextHistoryCollectorTask)
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	UE::PoseSearch::FPoseHistory* PoseHistory = nullptr;
 	const FAnimNextHistoryCollectorTraitSharedData* SharedData = nullptr;
@@ -130,7 +130,7 @@ struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 	TWeakObjectPtr<const UObject> HostObject;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FHistoryCollectorTrait : FAdditiveTrait, IUpdate, IEvaluate, IPoseHistory
 	{
@@ -172,6 +172,6 @@ struct FAnimNextHistoryCollectorPreEvaluateTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextHistoryCollectorPreEvaluateTask)
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
-	UE::AnimNext::FHistoryCollectorTrait::FInstanceData* InstanceData = nullptr;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+	UE::UAF::FHistoryCollectorTrait::FInstanceData* InstanceData = nullptr;
 };

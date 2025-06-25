@@ -29,7 +29,7 @@ struct FAnimNextBlendInertializerTraitSharedData : public FAnimNextBlendInertial
 	float BlendTime = 0.2f;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FBlendInertializerCoreTrait

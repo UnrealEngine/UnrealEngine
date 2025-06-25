@@ -4,7 +4,7 @@
 
 #include "TraitCore/TraitRegistry.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void FTrait::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const
 	{

@@ -60,7 +60,7 @@ struct FAnimNextModifyCurveTraitSharedData : public FAnimNextTraitSharedData
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 	/**
@@ -96,14 +96,14 @@ struct FModifyCurveTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FModifyCurveTask)
 
-	static FModifyCurveTask Make(UE::AnimNext::FModifyCurveTrait::FInstanceData* InstanceData, const UE::AnimNext::FModifyCurveTrait::FSharedData* SharedData);
+	static FModifyCurveTask Make(UE::UAF::FModifyCurveTrait::FInstanceData* InstanceData, const UE::UAF::FModifyCurveTrait::FSharedData* SharedData);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
 	static float ProcessCurveOperation(float CurrentValue, float NewValue, float Alpha, EAnimNext_ModifyCurveApplyMode ApplyMode);
 
-	UE::AnimNext::FModifyCurveTrait::FInstanceData* InstanceData = nullptr;
-	const UE::AnimNext::FModifyCurveTrait::FSharedData* SharedData = nullptr;
+	UE::UAF::FModifyCurveTrait::FInstanceData* InstanceData = nullptr;
+	const UE::UAF::FModifyCurveTrait::FSharedData* SharedData = nullptr;
 };

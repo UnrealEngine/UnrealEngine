@@ -43,7 +43,7 @@ UE_TRACE_EVENT_END()
 
 UE_TRACE_CHANNEL_DEFINE(UAFChannel);
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FRWLock GTracedInstancesRWLock;

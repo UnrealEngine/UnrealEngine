@@ -6,7 +6,7 @@
 
 #include "EvaluationTask.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationVM;
 }
@@ -35,5 +35,5 @@ struct FAnimNextEvaluationTask
 	virtual const UScriptStruct* GetStruct() const { return FAnimNextEvaluationTask::StaticStruct(); }
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const { LowLevelFatalError(TEXT("Pure virtual not implemented (FAnimNextEvaluationTask::Execute)")); }
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const { LowLevelFatalError(TEXT("Pure virtual not implemented (FAnimNextEvaluationTask::Execute)")); }
 };

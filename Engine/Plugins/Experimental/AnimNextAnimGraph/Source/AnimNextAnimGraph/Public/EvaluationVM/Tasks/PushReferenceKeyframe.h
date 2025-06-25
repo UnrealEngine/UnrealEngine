@@ -27,7 +27,7 @@ struct FAnimNextPushReferenceKeyframeTask : public FAnimNextEvaluationTask
 	static UE_API FAnimNextPushReferenceKeyframeTask MakeFromAdditiveIdentity();
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// Whether or not the reference pose comes from the skeleton or is the additive identity
 	UPROPERTY(VisibleAnywhere, Category = Properties)

@@ -10,7 +10,7 @@
 FRigUnit_GenerateMoverTrajectory_Execute()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigUnit_GenerateMoverTrajectory_Execute);
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Note this logic is based on UPoseSearchTrajectoryLibrary::PoseSearchGeneratePredictorTrajectory
 

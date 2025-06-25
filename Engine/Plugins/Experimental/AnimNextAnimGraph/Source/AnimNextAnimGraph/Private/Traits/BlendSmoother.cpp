@@ -8,7 +8,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherCoreTrait)
 	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherTrait)

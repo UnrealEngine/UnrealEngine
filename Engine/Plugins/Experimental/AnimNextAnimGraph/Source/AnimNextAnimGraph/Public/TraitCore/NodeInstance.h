@@ -8,7 +8,7 @@
 
 struct FAnimNextGraphInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * Node Instance

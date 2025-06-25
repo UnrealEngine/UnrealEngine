@@ -6,7 +6,7 @@
 #include "Component/AnimNextComponent.h"
 #include "Logging/StructuredLog.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FInjectionRequestPtr FInjectionUtils::Inject(UAnimNextComponent* InComponent, FInjectionRequestArgs&& InArgs, FInjectionLifetimeEvents&& InLifetimeEvents)
 	{

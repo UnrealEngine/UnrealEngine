@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Math/NumericLimits.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 template<typename ElementType>

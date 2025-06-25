@@ -41,9 +41,9 @@ FName UAnimNextController::AddTraitByName(FName InNodeName, FName InNewTraitType
 		return NAME_None;
 	}
 
-	UE::AnimNext::FTraitRegistry& TraitRegistry = UE::AnimNext::FTraitRegistry::Get();
+	UE::UAF::FTraitRegistry& TraitRegistry = UE::UAF::FTraitRegistry::Get();
 
-	const UE::AnimNext::FTrait* Trait = TraitRegistry.Find(InNewTraitTypeName);
+	const UE::UAF::FTrait* Trait = TraitRegistry.Find(InNewTraitTypeName);
 	if (Trait == nullptr)
 	{
 		ReportError(TEXT("Unknown Trait Type."));
@@ -177,8 +177,8 @@ bool UAnimNextController::SetTraitPinIndex(FName InNodeName, FName InTraitInstan
 		const FRigVMTrait* Trait = (FRigVMTrait*)ScopedTrait->GetStructMemory();
 		if (const UScriptStruct* TraitSharedInstanceData = Trait->GetTraitSharedDataStruct())
 		{
-			UE::AnimNext::FTraitRegistry& TraitRegistry = UE::AnimNext::FTraitRegistry::Get();
-			if (const UE::AnimNext::FTrait* AnimNextTrait = TraitRegistry.Find(TraitSharedInstanceData))
+			UE::UAF::FTraitRegistry& TraitRegistry = UE::UAF::FTraitRegistry::Get();
+			if (const UE::UAF::FTrait* AnimNextTrait = TraitRegistry.Find(TraitSharedInstanceData))
 			{
 				// Avoid multiple VM recompilations, for each operation
 				FRigVMControllerCompileBracketScope CompileScope(this);
@@ -265,7 +265,7 @@ bool UAnimNextController::AddNodeToManifest(URigVMNode* InModelNode, bool bSetup
 		return false;
 	}
 
-	if (!ensure(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode) == false))
+	if (!ensure(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode) == false))
 	{
 		return false;
 	}
@@ -347,7 +347,7 @@ bool UAnimNextController::RemoveNodeFromManifest(URigVMNode* InModelNode, bool b
 		return false;
 	}
 
-	if (!ensure(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode)))
+	if (!ensure(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode)))
 	{
 		return false;
 	}

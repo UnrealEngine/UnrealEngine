@@ -29,7 +29,7 @@
 
 #define LOCTEXT_NAMESPACE "TraitListEditor"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 STraitEditorView::STraitEditorView()
@@ -94,7 +94,7 @@ void STraitEditorView::SetTraitData(const FTraitStackData& InTraitStackData)
 	UAnimNextEdGraphNode* AnimNextEdGraphNode = InTraitStackData.EdGraphNodeWeak.Get();
 
 	// If this is not a trait stack node, clear the shared data
-	if(AnimNextEdGraphNode && !UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(AnimNextEdGraphNode->GetModelNode()))
+	if(AnimNextEdGraphNode && !UE::UAF::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(AnimNextEdGraphNode->GetModelNode()))
 	{
 		TraitEditorSharedData->EdGraphNodeWeak = nullptr;
 	}
@@ -310,7 +310,7 @@ void STraitEditorView::RefreshTraitStackTraitsStatus()
 					// Open tab to display errors
 					if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin())
 					{
-						WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(UE::AnimNext::Editor::CompilerResultsTabName));
+						WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(UE::UAF::Editor::CompilerResultsTabName));
 					}
 				}
 			}

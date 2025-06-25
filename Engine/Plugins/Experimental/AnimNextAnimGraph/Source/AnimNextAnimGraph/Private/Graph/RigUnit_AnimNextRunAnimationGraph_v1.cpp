@@ -20,7 +20,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 {
 	SCOPED_NAMED_EVENT(AnimNext_Run_Graph_V1, FColor::Orange);
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
@@ -66,7 +66,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
 	}
 
-	const UE::AnimNext::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
+	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
 
 	int32 DesiredLOD = LOD;
 	if (DesiredLOD == -1)

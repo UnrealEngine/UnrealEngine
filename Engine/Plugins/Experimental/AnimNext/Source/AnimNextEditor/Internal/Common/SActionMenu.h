@@ -23,7 +23,7 @@ class IRigVMClientHost;
 class URigVMController;
 class URigVMHost;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 struct FActionMenuContextData

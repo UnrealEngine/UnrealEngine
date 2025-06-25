@@ -34,12 +34,12 @@ UStateTree* FAnimNextStateTreeEditorHost::GetStateTree() const
 
 FName FAnimNextStateTreeEditorHost::GetCompilerLogName() const
 {
-	return UE::AnimNext::Editor::LogListingName;
+	return UE::UAF::Editor::LogListingName;
 }
 
 FName FAnimNextStateTreeEditorHost::GetCompilerTabName() const
 {
-	return UE::AnimNext::Editor::CompilerResultsTabName;
+	return UE::UAF::Editor::CompilerResultsTabName;
 }
 
 bool FAnimNextStateTreeEditorHost::ShouldShowCompileButton() const

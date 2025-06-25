@@ -7,14 +7,14 @@
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphUncookedOnlyModule"
 
-namespace UE::AnimNext::AnimGraph::UncookedOnly
+namespace UE::UAF::AnimGraph::UncookedOnly
 {
 
 class FAnimNextAnimGraphUncookedOnlyModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
-		using namespace UE::AnimNext::UncookedOnly;
+		using namespace UE::UAF::UncookedOnly;
 
 		FPublicVariablesImpl::Register();
 	}
@@ -24,4 +24,4 @@ class FAnimNextAnimGraphUncookedOnlyModule : public IModuleInterface
 
 #undef LOCTEXT_NAMESPACE
 
-IMPLEMENT_MODULE(UE::AnimNext::AnimGraph::UncookedOnly::FAnimNextAnimGraphUncookedOnlyModule, AnimNextAnimGraphUncookedOnly);
+IMPLEMENT_MODULE(UE::UAF::AnimGraph::UncookedOnly::FAnimNextAnimGraphUncookedOnlyModule, AnimNextAnimGraphUncookedOnly);

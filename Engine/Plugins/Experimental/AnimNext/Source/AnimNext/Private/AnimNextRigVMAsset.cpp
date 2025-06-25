@@ -12,7 +12,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
-namespace UE::AnimNext::Private
+namespace UE::UAF::Private
 {
 #if WITH_EDITOR
 	static UAnimNextRigVMAsset::FOnCompileJobEvent GOnCompileJobStarted;
@@ -32,7 +32,7 @@ void UAnimNextRigVMAsset::BeginDestroy()
 
 	if (VM)
 	{
-		UE::AnimNext::FRigVMRuntimeDataRegistry::ReleaseAllVMRuntimeData(VM);
+		UE::UAF::FRigVMRuntimeDataRegistry::ReleaseAllVMRuntimeData(VM);
 	}
 }
 
@@ -128,7 +128,7 @@ TArray<FRigVMExternalVariable> UAnimNextRigVMAsset::GetExternalVariablesImpl(boo
 }
 
 
-void UAnimNextRigVMAsset::CallFunctionHandle(UE::AnimNext::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs)
+void UAnimNextRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs)
 {
 #if WITH_EDITOR
 	check(InHandle.IsValidForVM(VM->GetVMHash()));
@@ -173,9 +173,9 @@ void UAnimNextRigVMAsset::CallFunctionHandle(UE::AnimNext::FFunctionHandle InHan
 	}
 }
 
-UE::AnimNext::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEventName) const
+UE::UAF::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEventName) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	for (int32 FunctionIndex = 0; FunctionIndex < FunctionData.Num(); ++FunctionIndex)
 	{
@@ -198,12 +198,12 @@ UE::AnimNext::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEve
 
 UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobStarted()
 {
-	return UE::AnimNext::Private::GOnCompileJobStarted;
+	return UE::UAF::Private::GOnCompileJobStarted;
 }
 
 UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobFinished()
 {
-	return UE::AnimNext::Private::GOnCompileJobFinished;
+	return UE::UAF::Private::GOnCompileJobFinished;
 }
 
 #endif

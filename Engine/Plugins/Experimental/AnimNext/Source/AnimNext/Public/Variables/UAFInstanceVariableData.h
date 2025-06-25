@@ -21,7 +21,7 @@ struct FAnimNextRigVMAssetStructData;
 struct FUAFInstanceVariableContainer;
 struct FUAFRigVMComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FVariableOverrides;
 	struct FVariableOverridesCollection;
@@ -45,12 +45,12 @@ private:
 	friend FAnimNextModuleInstance;
 	friend FAnimNextGraphInstance;
 	friend FUAFInstanceVariableDataProxy;
-	friend UE::AnimNext::FAnimNextTrace;
-	friend UE::AnimNext::FInstanceTaskContext;
+	friend UE::UAF::FAnimNextTrace;
+	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
 
 	// Initialize from a host's asset and its references
-	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides);
+	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
 	// Reset to the default state
 	void Reset();

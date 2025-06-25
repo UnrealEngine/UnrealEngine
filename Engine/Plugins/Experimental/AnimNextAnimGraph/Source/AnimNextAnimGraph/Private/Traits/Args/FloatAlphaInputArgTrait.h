@@ -32,7 +32,7 @@ struct FFloatAlphaInputTraitArgs : public FAnimNextTraitSharedData
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 	/**
@@ -65,4 +65,4 @@ namespace UE::AnimNext
 		virtual float GetCurrentAlphaValue(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const override;
 	};
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

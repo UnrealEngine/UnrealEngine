@@ -37,7 +37,7 @@
 #include "TraitCore/TraitTemplate.h"
 #endif
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 
 void FAnimNextAnimGraphModule::StartupModule()
@@ -342,4 +342,4 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule, AnimNextAnimGraph)
+IMPLEMENT_MODULE(UE::UAF::AnimGraph::FAnimNextAnimGraphModule, AnimNextAnimGraph)

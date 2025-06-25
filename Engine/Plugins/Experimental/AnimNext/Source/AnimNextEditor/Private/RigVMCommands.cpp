@@ -4,7 +4,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextRigVMCommands"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FRigVMCommands::FRigVMCommands()

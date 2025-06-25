@@ -8,7 +8,7 @@
 #include "Animation/AnimSequence.h"
 #include "Chooser.h"
 
-namespace UE::AnimNext::Chooser
+namespace UE::UAF::Chooser
 {
 
 class FModule : public IModuleInterface
@@ -32,4 +32,4 @@ public:
 
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::Chooser::FModule, AnimNextChooser)
+IMPLEMENT_MODULE(UE::UAF::Chooser::FModule, AnimNextChooser)

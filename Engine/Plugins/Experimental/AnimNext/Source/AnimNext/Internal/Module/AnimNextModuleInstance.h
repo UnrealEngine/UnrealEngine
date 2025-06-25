@@ -26,23 +26,23 @@ struct FRigUnit_CopyModuleProxyVariables;
 struct FAnimNextNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FModuleEventTickFunction;
 	struct FModuleEndTickFunction;
 }
 
-namespace UE::AnimNext::Debug
+namespace UE::UAF::Debug
 {
 	struct FDebugDraw;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	using ModuleInstanceComponentMapType = TMap<FName, TInstancedStruct<FUAFModuleInstanceComponent>>;
 }
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 	class FVariables_Shared;
 }
@@ -57,7 +57,7 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	ANIMNEXT_API FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
-		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
+		UE::UAF::TPool<FAnimNextModuleInstance>* InPool,
 		EAnimNextModuleInitMethod InInitMethod);
 	ANIMNEXT_API ~FAnimNextModuleInstance();
 
@@ -93,11 +93,11 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	ANIMNEXT_API static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
 	// Find the tick function for the specified event
-	UE::AnimNext::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName);
-	const UE::AnimNext::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName) const;
+	UE::UAF::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName);
+	const UE::UAF::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName) const;
 
 	// Find the first 'user' tick function
-	ANIMNEXT_API UE::AnimNext::FModuleEventTickFunction* FindFirstUserTickFunction();
+	ANIMNEXT_API UE::UAF::FModuleEventTickFunction* FindFirstUserTickFunction();
 
 	// Run the specified RigVM event
 	ANIMNEXT_API void RunRigVMEvent(FName InEventName, float InDeltaTime);
@@ -106,22 +106,22 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	EWorldType::Type GetWorldType() const { return WorldType; }
 
 	// Get tick functions for this module instance
-	ANIMNEXT_API TArrayView<UE::AnimNext::FModuleEventTickFunction> GetTickFunctions();
+	ANIMNEXT_API TArrayView<UE::UAF::FModuleEventTickFunction> GetTickFunctions();
 
-	UE::AnimNext::FModuleHandle GetHandle() const { return Handle; }
+	UE::UAF::FModuleHandle GetHandle() const { return Handle; }
 
 	// Queue a task to run at a particular module event
 	// @param	InModuleEvent		The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first 'user' event will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	ANIMNEXT_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
+	ANIMNEXT_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
 
 	// Queue a task to run at a particular module event on some other module
 	// @param	InModuleHandle		The handle for the module to queue the task on
 	// @param	InModuleEventName	The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first user 'event' will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	ANIMNEXT_API void QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
+	ANIMNEXT_API void QueueTaskOnOtherModule(const UE::UAF::FModuleHandle InOtherModuleHandle, FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
 
 private:
 	// Setup the entry
@@ -151,7 +151,7 @@ private:
 
 	// Handles trait events at the module level.
 	// Called in the module end tick function before any events are dispatched.
-	void RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList);
+	void RaiseTraitEvents(const UE::UAF::FTraitEventList& EventList);
 
 	// Set the value of the specified variable via the proxy double-buffer. Called from any thread.
 	EPropertyBagResult SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData);
@@ -160,8 +160,8 @@ private:
 	EPropertyBagResult WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 private:
-	friend UE::AnimNext::FModuleEventTickFunction;
-	friend UE::AnimNext::FModuleEndTickFunction;
+	friend UE::UAF::FModuleEventTickFunction;
+	friend UE::UAF::FModuleEndTickFunction;
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
 	friend UAnimNextWorldSubsystem;
@@ -169,26 +169,26 @@ private:
 	friend FRigUnit_CopyModuleProxyVariables;
 	friend FAnimNextNotifyDispatcherComponent;
 	friend FAnimNextGraphInstance;
-	friend UE::AnimNext::Tests::FVariables_Shared;
+	friend UE::UAF::Tests::FVariables_Shared;
 
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
 
 	// The pool that this module instance exists in
-	UE::AnimNext::TPool<FAnimNextModuleInstance>* Pool = nullptr;
+	UE::UAF::TPool<FAnimNextModuleInstance>* Pool = nullptr;
 
 	// Copy of the handle that represents this entry to client systems
-	UE::AnimNext::FModuleHandle Handle;
+	UE::UAF::FModuleHandle Handle;
 
 	// Pre-allocated graph of tick functions
-	TArray<UE::AnimNext::FModuleEventTickFunction> TickFunctions;
+	TArray<UE::UAF::FModuleEventTickFunction> TickFunctions;
 
 	// Input event list to be processed on the next update
-	UE::AnimNext::FTraitEventList InputEventList;
+	UE::UAF::FTraitEventList InputEventList;
 
 	// Output event list to be processed at the end of the schedule tick
-	UE::AnimNext::FTraitEventList OutputEventList;
+	UE::UAF::FTraitEventList OutputEventList;
 
 	// Lock to ensure event list actions are thread safe
 	FRWLock EventListLock;
@@ -206,7 +206,7 @@ private:
 #if UE_ENABLE_DEBUG_DRAWING
 	// Debug draw support
 	// TODO: Move this to a 'module component' once that code is checked in
-	TUniquePtr<UE::AnimNext::Debug::FDebugDraw> DebugDraw;
+	TUniquePtr<UE::UAF::Debug::FDebugDraw> DebugDraw;
 #endif
 
 	enum class EInitState : uint8

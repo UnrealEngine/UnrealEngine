@@ -23,7 +23,7 @@ UE::UniversalObjectLocator::FResolveResult FAnimNextObjectFunctionLocatorFragmen
 
 	if(UFunction* Function = Cast<UFunction>(Path.ResolveObject()))
 	{
-		if(Params.Context && UE::AnimNext::FParamUtils::CanUseFunction(Function, nullptr))
+		if(Params.Context && UE::UAF::FParamUtils::CanUseFunction(Function, nullptr))
 		{
 			if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Function->GetReturnProperty()))
 			{
@@ -64,7 +64,7 @@ UE::UniversalObjectLocator::FInitializeResult FAnimNextObjectFunctionLocatorFrag
 
 	if(const UFunction* Function = Cast<UFunction>(InParams.Object))
 	{
-		if(UE::AnimNext::FParamUtils::CanUseFunction(Function, nullptr))
+		if(UE::UAF::FParamUtils::CanUseFunction(Function, nullptr))
 		{
 			if(FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Function->GetReturnProperty()))
 			{

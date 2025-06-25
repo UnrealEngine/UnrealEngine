@@ -9,7 +9,7 @@
 
 struct FUAFAssetInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FLatentPropertyHandle;
 	struct FModuleEventTickFunction;
@@ -48,10 +48,10 @@ protected:
 	// Context data for this execution
 	TStructView<FAnimNextModuleContextData> ContextData;
 
-	friend struct UE::AnimNext::FScopedExecuteContextData;
+	friend struct UE::UAF::FScopedExecuteContextData;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Helper for applying context data prior to RigVM execution

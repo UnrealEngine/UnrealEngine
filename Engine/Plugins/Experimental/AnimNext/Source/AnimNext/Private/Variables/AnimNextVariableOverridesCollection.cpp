@@ -6,7 +6,7 @@
 
 void FAnimNextVariableOverridesCollection::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (TSharedPtr<FVariableOverridesCollection> PinnedCollection = Collection.Pin())
 	{

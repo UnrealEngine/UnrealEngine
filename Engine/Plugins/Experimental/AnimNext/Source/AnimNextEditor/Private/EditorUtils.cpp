@@ -19,7 +19,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorUtils"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FUtils::GetAllEntryNames(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames)
@@ -363,7 +363,7 @@ bool FUtils::IsValidParameterName(const FName InName, FText& OutErrorText)
 bool FUtils::AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeClass, UScriptStruct* Struct, const FRigVMFunction& Function, FGraphContextMenuBuilder& InContexMenuBuilder)
 {
 	FString CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata;
-	UE::AnimNext::Editor::FUtils::GetRigUnitStructMetadata(Struct, CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata);
+	UE::UAF::Editor::FUtils::GetRigUnitStructMetadata(Struct, CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata);
 	if (DisplayNameMetadata.IsEmpty())
 	{
 		DisplayNameMetadata = Function.GetMethodName().ToString();

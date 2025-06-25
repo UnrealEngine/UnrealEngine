@@ -21,7 +21,7 @@ void UAnimNextSharedVariablesEntry::Initialize(UAnimNextRigVMAssetEditorData* In
 
 	if(Asset)
 	{
-		UAnimNextSharedVariables_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(Asset.Get());
+		UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(Asset.Get());
 		EditorData->ModifiedDelegate.AddUObject(this, &UAnimNextSharedVariablesEntry::HandleAssetModified);
 	}
 	else if (Struct)

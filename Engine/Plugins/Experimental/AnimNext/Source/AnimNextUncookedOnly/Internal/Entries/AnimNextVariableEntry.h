@@ -19,7 +19,7 @@ class UAnimNextVariableBinding;
 class UAnimNextSharedVariablesEntry;
 class FAnimationAnimNextRuntimeTest_Variables;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FVariableCustomization;
 	class FVariableBindingPropertyCustomization;
@@ -35,7 +35,7 @@ namespace UE::AnimNext::Editor
 	class SVariablesOutlinerCategoryLabel;
 }
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 	class FEditor_Variables;
 	class FVariables_UOLBindings;
@@ -43,7 +43,7 @@ namespace UE::AnimNext::Tests
 	class FDataInterfaceCompile;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FPublicVariablesImpl;
 	struct FUtils;
@@ -59,25 +59,25 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UAnimNextSharedVariables_EditorData;
 	friend class UAnimNextSharedVariablesEntry;
 	friend class UAnimNextStateTreeTreeEditorData;
-	friend class UE::AnimNext::Tests::FEditor_Variables;
-	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
-	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Tests::FEditor_Variables;
+	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
+	friend class UE::UAF::Tests::FVariables_UOLBindings;
 	friend class FAnimationAnimNextRuntimeTest_Variables;
-	friend class UE::AnimNext::Editor::FVariableCustomization;
-	friend class UE::AnimNext::Editor::FVariableBindingPropertyCustomization;
-	friend class UE::AnimNext::Editor::FUniversalObjectLocatorBindingCustomization;
-	friend class UE::AnimNext::Editor::FVariablesOutlinerMode;
-	friend class UE::AnimNext::Editor::SAddVariablesDialog;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerValue;
-	friend class UE::AnimNext::Editor::FVariablesOutlinerHierarchy;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
-	friend struct UE::AnimNext::UncookedOnly::FPublicVariablesImpl;
-	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
+	friend class UE::UAF::Editor::FVariableCustomization;
+	friend class UE::UAF::Editor::FVariableBindingPropertyCustomization;
+	friend class UE::UAF::Editor::FUniversalObjectLocatorBindingCustomization;
+	friend class UE::UAF::Editor::FVariablesOutlinerMode;
+	friend class UE::UAF::Editor::SAddVariablesDialog;
+	friend class UE::UAF::Editor::SVariablesOutlinerValue;
+	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::FVariableProxyCustomization;
+	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
+	friend class UE::UAF::Editor::FAnimNextEditorModule;
 	friend struct FAnimNextSchemaAction_PromoteToVariable;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerEntryLabel;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerAssetLabel;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerCategoryLabel;
+	friend class UE::UAF::Editor::SVariablesOutlinerEntryLabel;
+	friend class UE::UAF::Editor::SVariablesOutlinerAssetLabel;
+	friend class UE::UAF::Editor::SVariablesOutlinerCategoryLabel;
 	friend class UAnimNextAssetFindReplaceVariables;
 
 	UAnimNextVariableEntry();

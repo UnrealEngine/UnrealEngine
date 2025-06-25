@@ -49,10 +49,10 @@ void UK2Node_AnimNextComponentSetVariable::CachePinType()
 		FAnimNextVariableReference::StaticStruct()->ImportText(*VariablePin->DefaultValue, &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
 		if (VariableReference.IsValid())
 		{
-			FAnimNextParamType Type = UE::AnimNext::UncookedOnly::FUtils::FindVariableType(VariableReference);
+			FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);
 			if (Type.IsValid())
 			{
-				CachedPinType = UE::AnimNext::UncookedOnly::FUtils::GetPinTypeFromParamType(Type);
+				CachedPinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(Type);
 			}
 		}
 	}
@@ -97,10 +97,10 @@ void UK2Node_AnimNextComponentSetVariable::ValidateNodeDuringCompilation(FCompil
 	FAnimNextVariableReference::StaticStruct()->ImportText(*VariablePin->DefaultValue, &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
 	if (VariableReference.IsValid())
 	{
-		FAnimNextParamType Type = UE::AnimNext::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
-		FAnimNextParamType PinType = UE::AnimNext::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin
-		UE::AnimNext::FParamCompatibility Compatibility = UE::AnimNext::FParamUtils::GetCompatibility(Type, PinType);
-		if (Compatibility == UE::AnimNext::EParamCompatibility::Incompatible || Compatibility == UE::AnimNext::EParamCompatibility::Incompatible_DataLoss)
+		FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
+		FAnimNextParamType PinType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin
+		UE::UAF::FParamCompatibility Compatibility = UE::UAF::FParamUtils::GetCompatibility(Type, PinType);
+		if (Compatibility == UE::UAF::EParamCompatibility::Incompatible || Compatibility == UE::UAF::EParamCompatibility::Incompatible_DataLoss)
 		{
 			MessageLog.Error(*FString::Printf(TEXT("@@ mismatched type, setting '%s' type, but variable is '%s' type"), *PinType.ToString(), *Type.ToString()), this);
 		}

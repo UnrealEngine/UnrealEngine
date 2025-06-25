@@ -7,7 +7,7 @@
 
 class UAnimNextAnimationGraph;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FAnimGraphFactory;
 	class FTraitWriter;
@@ -15,7 +15,7 @@ namespace UE::AnimNext
 	struct FAnimGraphBuilderContext;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // A method for making a graph in FAnimGraphFactory procedurally
@@ -41,7 +41,7 @@ private:
 USTRUCT()
 struct FAnimNextAnimGraphBuilder
 #if CPP
-	: public UE::AnimNext::IAnimGraphBuilder
+	: public UE::UAF::IAnimGraphBuilder
 #endif
 {
 	GENERATED_BODY()

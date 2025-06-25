@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEditorDataCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FAnimNextRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

@@ -10,7 +10,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherPerBoneCoreTrait)
 	AUTO_REGISTER_ANIM_TRAIT(FBlendProfilePerChildProviderTrait)

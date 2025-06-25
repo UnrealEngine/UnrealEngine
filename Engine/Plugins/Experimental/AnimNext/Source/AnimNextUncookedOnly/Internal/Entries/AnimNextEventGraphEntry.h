@@ -13,7 +13,7 @@ class UAnimNextRigVMAssetEditorData;
 class UAnimNextModule_EditorData;
 class UAnimNextEdGraph;
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 	class FEditor_Variables;
 	class FVariables_UOLBindings;
@@ -23,7 +23,7 @@ namespace UE::AnimNext::Tests
 	class FVariables;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FAnimNextEditorModule;
 }
@@ -35,13 +35,13 @@ class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNe
 
 	friend class UAnimNextRigVMAssetEditorData;
 	friend class UAnimNextModule_EditorData;
-	friend class UE::AnimNext::Tests::FEditor_Variables;
-	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
-	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
-	friend class UE::AnimNext::Tests::FEditor_Graphs;
-	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
-	friend class UE::AnimNext::Tests::FVariables;
-	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
+	friend class UE::UAF::Tests::FEditor_Variables;
+	friend class UE::UAF::Tests::FVariables_UOLBindings;
+	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;
+	friend class UE::UAF::Tests::FEditor_Graphs;
+	friend class UE::UAF::Tests::FEditor_AnimGraph_Graphs;
+	friend class UE::UAF::Tests::FVariables;
+	friend class UE::UAF::Editor::FAnimNextEditorModule;
 
 	// UAnimNextRigVMAssetEntry interface
 	virtual FName GetEntryName() const override { return GraphName; }

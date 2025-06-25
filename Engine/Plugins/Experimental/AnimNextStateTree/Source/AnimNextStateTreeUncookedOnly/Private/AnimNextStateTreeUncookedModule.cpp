@@ -2,4 +2,4 @@
 
 #include "AnimNextStateTreeUncookedModule.h"
 
-IMPLEMENT_MODULE(UE::AnimNext::StateTree::FAnimNextStateTreeUncookedModule, AnimNextStateTreeUncookedOnly)
+IMPLEMENT_MODULE(UE::UAF::StateTree::FAnimNextStateTreeUncookedModule, AnimNextStateTreeUncookedOnly)

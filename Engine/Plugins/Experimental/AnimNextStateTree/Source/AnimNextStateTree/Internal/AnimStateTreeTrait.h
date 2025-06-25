@@ -35,7 +35,7 @@ GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextStateTreeTraitSharedData, TRAIT_LATENT
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FStateTreeTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 {

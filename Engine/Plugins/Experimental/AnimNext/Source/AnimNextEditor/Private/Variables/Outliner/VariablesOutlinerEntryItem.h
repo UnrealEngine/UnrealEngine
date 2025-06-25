@@ -7,7 +7,7 @@
 class UAnimNextSharedVariablesEntry;
 class UAnimNextVariableEntry;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 struct FVariablesOutlinerEntryItem : ISceneOutlinerTreeItem

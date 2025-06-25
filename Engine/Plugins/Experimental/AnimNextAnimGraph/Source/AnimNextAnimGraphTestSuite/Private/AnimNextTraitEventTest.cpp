@@ -25,7 +25,7 @@
 // AnimNext Runtime TraitEvent Tests
 //****************************************************************************
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTraitCoreTest_EventAB_Base : FBaseTrait
 	{
@@ -120,7 +120,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitEventLifetim
 
 bool FAnimationAnimNextRuntimeTest_TraitEventLifetime::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		FTraitEventLifetime Lifetime;
@@ -187,7 +187,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitEvent, "Anim
 
 bool FAnimationAnimNextRuntimeTest_TraitEvent::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	{
 		FAnimNextTraitEvent Event;
@@ -233,7 +233,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimationAnimNextRuntimeTest_TraitEventRaising
 
 bool FAnimationAnimNextRuntimeTest_TraitEventRaising::RunTest(const FString& InParameters)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Test event raising on a node trait stack
 	{

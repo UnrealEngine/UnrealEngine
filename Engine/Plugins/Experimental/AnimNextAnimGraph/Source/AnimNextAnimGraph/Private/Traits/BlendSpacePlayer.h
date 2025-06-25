@@ -14,7 +14,7 @@
 #include "Animation/BlendSpace.h"
 #include "Traits/BlendSpacePlayerTraitData.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FBlendSpacePlayerTrait

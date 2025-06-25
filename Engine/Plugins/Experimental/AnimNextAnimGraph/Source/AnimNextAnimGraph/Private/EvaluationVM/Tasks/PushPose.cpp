@@ -21,11 +21,11 @@ FAnimNextPushPoseTask& FAnimNextPushPoseTask::operator=(const FAnimNextPushPoseT
 	return *this;
 }
 
-void FAnimNextPushPoseTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextPushPoseTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_PushPose);
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(GraphPose->LODPose.IsAdditive());
 

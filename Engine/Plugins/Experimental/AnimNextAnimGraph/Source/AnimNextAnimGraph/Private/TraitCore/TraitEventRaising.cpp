@@ -7,7 +7,7 @@
 #include "TraitCore/TraitStackBinding.h"
 #include "Graph/UAFGraphInstanceComponent.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void RaiseTraitEvent(FExecutionContext& Context, const FTraitStackBinding& StackBinding, FAnimNextTraitEvent& Event)
 	{

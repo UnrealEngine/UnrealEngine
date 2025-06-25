@@ -13,7 +13,7 @@
 
 DEFINE_LOG_CATEGORY(LogAnimNextWarping);
 
-namespace UE::AnimNext::Warping
+namespace UE::UAF::Warping
 {
 
 class FModule : public IModuleInterface
@@ -46,4 +46,4 @@ public:
 
 }
 
-IMPLEMENT_MODULE(UE::AnimNext::Warping::FModule, AnimNextWarping)
+IMPLEMENT_MODULE(UE::UAF::Warping::FModule, AnimNextWarping)

@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "FAnimNextGraphItemDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 bool FAnimNextGraphItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const
@@ -173,6 +173,6 @@ void FAnimNextGraphItemDetails::UnregisterToolMenuExtensions()
 {
 }
 
-} // UE::AnimNext::Editor
+} // UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE // "FAnimNextGraphItemDetails"

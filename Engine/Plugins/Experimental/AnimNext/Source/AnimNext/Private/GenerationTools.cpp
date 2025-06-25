@@ -29,7 +29,7 @@ DEFINE_STAT(STAT_AnimNext_ConvertLocalSpaceToComponentSpace);
 DEFINE_LOG_CATEGORY_STATIC(LogAnimGenerationTools, Log, All)
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FCompareBoneIndexType
@@ -47,7 +47,7 @@ struct FCompareBoneIndexType
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_GenerateReferencePose);
 	
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	bool ReferencePoseGenerated = false;
 
@@ -941,11 +941,11 @@ void FGenerationTools::ConvertLocalSpaceToComponentSpace(
 	}
 }
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF
 
 
 
-namespace AnimNext::Tools::ConsoleCommands
+namespace UE::UAF::Tools::ConsoleCommands
 {
 	struct FHelper
 	{
@@ -953,14 +953,14 @@ namespace AnimNext::Tools::ConsoleCommands
 		{
 			TArray<FBoneIndexType> ExcludedBones;
 
-			UE::AnimNext::FGenerationTools::DifferenceBoneIndexArrays(LODRequiredBones, NextLODRequiredBones, ExcludedBones);
+			UE::UAF::FGenerationTools::DifferenceBoneIndexArrays(LODRequiredBones, NextLODRequiredBones, ExcludedBones);
 
 			return ExcludedBones;
 		}
 
 		static void CheckSkeletalMeshesLODs()
 		{
-			using namespace UE::AnimNext;
+			using namespace UE::UAF;
 
 			TArray<FAssetData> Assets;
 			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -972,7 +972,7 @@ namespace AnimNext::Tools::ConsoleCommands
 				USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Assets[Idx].GetAsset());
 				if (SkeletalMesh != nullptr)
 				{
-					UE::AnimNext::FReferencePose OutAnimationReferencePose;
+					UE::UAF::FReferencePose OutAnimationReferencePose;
 
 					if (FGenerationTools::GenerateReferencePose(nullptr, SkeletalMesh, OutAnimationReferencePose))
 					{
@@ -992,4 +992,4 @@ namespace AnimNext::Tools::ConsoleCommands
 	{
 		FHelper::CheckSkeletalMeshesLODs();
 	}));
-} // end namespace AnimNext::Tools::ConsoleCommands
+} // end namespace UE::UAF::Tools::ConsoleCommands

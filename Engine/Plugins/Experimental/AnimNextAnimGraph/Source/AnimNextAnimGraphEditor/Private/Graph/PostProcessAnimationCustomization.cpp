@@ -9,7 +9,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Text/STextBlock.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	bool FPostProcessAnimationCustomization::OnShouldFilterPostProcessAnimation(const FAssetData& AssetData)
 	{

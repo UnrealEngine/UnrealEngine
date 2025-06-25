@@ -30,7 +30,7 @@
 
 #define LOCTEXT_NAMESPACE "FAnimNextGraphItemDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 const FSlateBrush* FAnimNextAssetItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const

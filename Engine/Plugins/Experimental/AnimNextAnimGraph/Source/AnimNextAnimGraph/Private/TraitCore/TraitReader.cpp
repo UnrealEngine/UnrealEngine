@@ -10,7 +10,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FTraitReader::FTraitReader(const TArray<TObjectPtr<UObject>>& InGraphReferencedObjects, const TArray<FSoftObjectPath>& InGraphReferencedSoftObjects, FArchive& Ar)
 		: FArchiveProxy(Ar)

@@ -11,7 +11,7 @@
 
 struct FInputScaleBiasClamp;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FKeyframeState;
 }
@@ -34,11 +34,11 @@ struct FAnimNextApplyAdditiveKeyframeTask : public FAnimNextEvaluationTask
 	static UE_API FAnimNextApplyAdditiveKeyframeTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// @TODO: Move this into shared method
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
-	UE_API float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
+	UE_API float GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const;
 
 	// How much weight between the additive identity and the additive pose to apply: lerp(identity, additive, weight)
 	UPROPERTY()

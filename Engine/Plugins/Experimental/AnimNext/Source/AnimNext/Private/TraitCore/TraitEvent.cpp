@@ -2,7 +2,7 @@
 
 #include "TraitCore/TraitEvent.h"
 
-bool FAnimNextTraitEvent::DecrementLifetime(UE::AnimNext::FTraitEventList& OutputEventList)
+bool FAnimNextTraitEvent::DecrementLifetime(UE::UAF::FTraitEventList& OutputEventList)
 {
 	const bool bExpired = Lifetime.Decrement();
 	if (bExpired)

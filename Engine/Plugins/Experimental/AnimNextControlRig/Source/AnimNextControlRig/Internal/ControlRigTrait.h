@@ -159,16 +159,16 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 	TArray<uint32> LatentPropertyMemoryLayouts;
 
 	// Manual handling of latent properties
-	static void ConstructLatentProperties(const UE::AnimNext::FTraitBinding& Binding);
+	static void ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding);
 
-	static void DestructLatentProperties(const UE::AnimNext::FTraitBinding& Binding);
+	static void DestructLatentProperties(const UE::UAF::FTraitBinding& Binding);
 
 #if WITH_EDITOR
 	ANIMNEXTCONTROLRIG_API USkeleton* GetPreviewSkeleton() const;
 #endif // WITH_EDITOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCollection
@@ -224,8 +224,8 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 		static UClass* GetTargetClass(const FSharedData* SharedData);
 
 		// Returns the property, variable name and the memory of the variable (as target) and the memory of the latent property (as source)
-		static int32 GetExposedVariablesData(const UE::AnimNext::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
-		static int32 GetExposedControlsData(const UE::AnimNext::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
+		static int32 GetExposedVariablesData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
+		static int32 GetExposedControlsData(const UE::UAF::FTraitBinding& Binding, const FSharedData* SharedData, FControlRigVariableMappings::FCustomPropertyMappings& OutMappings);
 
 		void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
 
@@ -242,7 +242,7 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 	// FTrait impl
 	virtual void SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitSharedData& SharedData) const override;
 	virtual uint32 GetNumLatentTraitProperties() const override;
-	virtual UE::AnimNext::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override;
+	virtual UE::UAF::FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayout(const FAnimNextTraitSharedData& SharedData, FName PropertyName, uint32 PropertyIndex) const override;
 
 	// IUpdate impl
 	virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
@@ -289,4 +289,4 @@ protected:
 	static bool GetControlSizeAndAlignment(ERigControlType ControlType, uint32& PropertySize, uint32& PropertyAlignment);
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

@@ -10,7 +10,7 @@
 
 class UAnimSequenceBase;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * Root motion attribute sampling may occur during execution (Ex: Conditionally sampling attributes based on active root motion).

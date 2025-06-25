@@ -4,7 +4,7 @@
 
 #include "EvaluationVM/EvaluationVM.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 AUTO_REGISTER_ANIM_TRAIT(FModifyCurveTrait)
 
@@ -16,7 +16,7 @@ GENERATE_ANIM_TRAIT_IMPLEMENTATION(FModifyCurveTrait, TRAIT_INTERFACE_ENUMERATOR
 #undef TRAIT_INTERFACE_ENUMERATOR
 }
 
-void UE::AnimNext::FModifyCurveTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
+void UE::UAF::FModifyCurveTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 {
 	IEvaluate::PostEvaluate(Context, Binding);
 
@@ -36,8 +36,8 @@ void UE::AnimNext::FModifyCurveTrait::PostEvaluate(FEvaluateTraversalContext& Co
 	Context.AppendTask(FModifyCurveTask::Make(InstanceData, SharedData));
 }
 
-FModifyCurveTask FModifyCurveTask::Make(UE::AnimNext::FModifyCurveTrait::FInstanceData* InstanceData,
-	const UE::AnimNext::FModifyCurveTrait::FSharedData* SharedData)
+FModifyCurveTask FModifyCurveTask::Make(UE::UAF::FModifyCurveTrait::FInstanceData* InstanceData,
+	const UE::UAF::FModifyCurveTrait::FSharedData* SharedData)
 {
 	FModifyCurveTask Task;
 	Task.InstanceData = InstanceData;
@@ -45,9 +45,9 @@ FModifyCurveTask FModifyCurveTask::Make(UE::AnimNext::FModifyCurveTrait::FInstan
 	return Task;
 }
 
-void FModifyCurveTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 	{

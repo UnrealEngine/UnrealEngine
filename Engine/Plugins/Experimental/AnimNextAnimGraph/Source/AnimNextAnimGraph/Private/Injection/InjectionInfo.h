@@ -10,7 +10,7 @@ struct FAnimNextAnimGraph;
 struct FAnimNextModuleInjectionComponent;
 struct FAnimNextInjectionSite;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 using FInjectionSite = FAnimNextInjectionSite;
 

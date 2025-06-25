@@ -15,7 +15,7 @@
 
 EAssetCommandResult UAssetDefinition_AnimNextModule::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	using namespace UE::AnimNext::Editor;
+	using namespace UE::UAF::Editor;
 	using namespace UE::Workspace;
 
 	for (UAnimNextModule* Asset : OpenArgs.LoadObjects<UAnimNextModule>())

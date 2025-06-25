@@ -11,9 +11,9 @@
 #include "VariableOverridesCollection.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 
-void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides)
+void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	Reset();
 
@@ -178,7 +178,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 
 void FUAFInstanceVariableData::RebuildNameMaps()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	LegacyVariableNameMap.Reset();
 	VariablesMap.Reset();
@@ -323,7 +323,7 @@ const FUAFInstanceVariableData::FVariableMapping* FUAFInstanceVariableData::Find
 
 EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FVariableMapping* FoundMapping = FindMapping(InVariable);
 	if (FoundMapping == nullptr)
@@ -339,7 +339,7 @@ EPropertyBagResult FUAFInstanceVariableData::GetVariable(const FAnimNextVariable
 
 EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8>& OutResult) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FVariableMapping* FoundMapping = FindMapping(InVariable);
 	if (FoundMapping == nullptr)
@@ -355,7 +355,7 @@ EPropertyBagResult FUAFInstanceVariableData::AccessVariable(const FAnimNextVaria
 
 EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	const FVariableMapping* FoundMapping = FindMapping(InVariable);
 	if (FoundMapping == nullptr)

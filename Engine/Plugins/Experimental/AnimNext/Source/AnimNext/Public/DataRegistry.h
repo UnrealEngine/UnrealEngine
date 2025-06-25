@@ -12,7 +12,7 @@
 class USkeletalMeshComponent;
 struct FReferenceSkeleton;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 class FAnimNextModuleImpl;
@@ -253,6 +253,6 @@ private:
 	static UE_API void HandlePostGarbageCollect();
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 #undef UE_API

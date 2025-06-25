@@ -20,12 +20,12 @@ namespace UE::Anim
 
 void ConvertLocalSpaceToComponentSpace(
 	const USkinnedMeshComponent* InComponent,
-	const UE::AnimNext::FLODPoseHeap& InLODPose,
+	const UE::UAF::FLODPoseHeap& InLODPose,
 	TArrayView<FTransform> OutComponentSpaceTransforms)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_ConvertLocalSpaceToComponentSpace);
 
-	const UE::AnimNext::FReferencePose& RefPose = InLODPose.GetRefPose();
+	const UE::UAF::FReferencePose& RefPose = InLODPose.GetRefPose();
 
 	const TArrayView<const FBoneIndexType> MeshBoneIndexToParentMeshBoneIndexMap = RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap();
 	const TArrayView<const FBoneIndexType> LODBoneIndexToMeshBoneIndexMap = RefPose.GetLODBoneIndexToMeshBoneIndexMap(InLODPose.LODLevel);
@@ -98,7 +98,7 @@ void ConvertLocalSpaceToComponentSpace(
 
 void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 	USkinnedMeshComponent* InComponent,
-	const UE::AnimNext::FLODPoseHeap& InLODPose,
+	const UE::UAF::FLODPoseHeap& InLODPose,
 	TUniqueFunction<void(USkinnedMeshComponent*)>&& InGameThreadCallback)
 {
 	bool bNeedsChildTransformUpdate = false;

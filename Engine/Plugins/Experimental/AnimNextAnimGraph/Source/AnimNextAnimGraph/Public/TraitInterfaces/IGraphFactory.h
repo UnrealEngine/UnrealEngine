@@ -13,7 +13,7 @@ class UAnimNextAnimationGraph;
 struct FAnimNextDataInterfacePayload;
 struct FAnimNextFactoryParams;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * IGraphFactory

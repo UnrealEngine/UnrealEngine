@@ -9,7 +9,7 @@
 
 #define UE_API ANIMNEXT_API
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Phase is used as a general ordering constraint on event execution
@@ -37,10 +37,10 @@ struct FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextBase
 	virtual bool CanOnlyExistOnce() const override { return true; }
 
 	// Get the general ordering phase of this event, used for linearization
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const { return UE::AnimNext::EModuleEventPhase::Execute; }
+	virtual UE::UAF::EModuleEventPhase GetEventPhase() const { return UE::UAF::EModuleEventPhase::Execute; }
 
 	// Overriden in derived classes to provide binding function
-	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const { return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction){}; }
+	virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const { return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction){}; }
 
 	// Get the tick group for this event
 	virtual ETickingGroup GetTickGroup() const { return TG_PrePhysics; }
@@ -80,8 +80,8 @@ struct FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNextModuleEvent
 	virtual bool IsGameThreadTask() const override final { return true; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
-	UE_API virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual UE::UAF::EModuleEventPhase GetEventPhase() const override final { return UE::UAF::EModuleEventPhase::PreExecute; }
+	UE_API virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const override final;
 };
 
 /** Synthetic event injected by the compiler to process any variable bindings on a worker thread, not user instantiated */
@@ -102,8 +102,8 @@ struct FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNextModuleEvent
 	virtual bool IsTask() const override final { return false; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
-	UE_API virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual UE::UAF::EModuleEventPhase GetEventPhase() const override final { return UE::UAF::EModuleEventPhase::PreExecute; }
+	UE_API virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const override final;
 };
 
 /** Schedule event called to set up a module */
@@ -131,8 +131,8 @@ struct FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
 	virtual FString GetUnitLabel() const override { return GetEventName().ToString(); }
 	UE_API virtual FString GetUnitSubTitle() const override;
 	virtual bool CanOnlyExistOnce() const override { return false; }
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::Execute; }
-	UE_API virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual UE::UAF::EModuleEventPhase GetEventPhase() const override final { return UE::UAF::EModuleEventPhase::Execute; }
+	UE_API virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const override final;
 	virtual ETickingGroup GetTickGroup() const override final { return TickGroup; }
 	virtual int32 GetSortOrder() const override final { return SortOrder; }
 

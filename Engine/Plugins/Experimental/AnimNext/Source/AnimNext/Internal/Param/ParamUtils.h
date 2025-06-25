@@ -7,7 +7,7 @@
 struct FAnimNextParamType;
 struct FUniversalObjectLocator;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FParamCompatibility;

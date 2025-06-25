@@ -7,7 +7,7 @@
 
 #define LOCTEXT_NAMESPACE "TraitListEditor"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 /*static*/ FSlateColor FTraitEditorUtils::GetTraitIconErrorDisplayColor(const FTraitStackTraitStatus& InTraitStatus)
@@ -389,6 +389,6 @@ TSharedPtr<SWidget> FTraitListDragDropBase::GetDefaultDecorator() const
 			];
 }
 
-} // namespace UE::AnimNext::Editor
+} // namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE

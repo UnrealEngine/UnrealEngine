@@ -2,7 +2,7 @@
 
 #include "TraitCore/TraitEventLifetime.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	bool FTraitEventLifetime::Decrement()
 	{

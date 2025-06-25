@@ -17,9 +17,9 @@ FAnimNextConvertRotationsToLocalSpaceTask FAnimNextConvertRotationsToLocalSpaceT
 	return Task;
 }
 
-void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{

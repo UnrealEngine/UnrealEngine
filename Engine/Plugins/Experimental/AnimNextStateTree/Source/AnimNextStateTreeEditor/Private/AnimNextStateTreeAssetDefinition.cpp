@@ -7,7 +7,7 @@
 
 EAssetCommandResult UAssetDefinition_AnimNextStateTree::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	using namespace UE::AnimNext::Editor;
+	using namespace UE::UAF::Editor;
 	using namespace UE::Workspace;
 
 	for (UAnimNextStateTree* Asset : OpenArgs.LoadObjects<UAnimNextStateTree>())

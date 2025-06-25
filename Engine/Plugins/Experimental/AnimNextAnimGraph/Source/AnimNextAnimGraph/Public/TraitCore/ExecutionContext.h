@@ -26,7 +26,7 @@ struct FAnimNextGraphInstance;
 class FMemStack;
 struct FRigVMDrawInterface;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{

@@ -3,7 +3,7 @@
 #include "TransformArrayOperations.h"
 #include "TransformArray.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void SetIdentity(const FTransformArrayAoSView& Dest, bool bIsAdditive)
 	{

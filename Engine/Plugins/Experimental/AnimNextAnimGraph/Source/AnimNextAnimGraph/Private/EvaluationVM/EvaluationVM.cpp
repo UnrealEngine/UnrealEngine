@@ -6,7 +6,7 @@
 #include "BoneContainer.h"
 #include "EvaluationVM/KeyframeState.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	const FEvaluationVMStackName KEYFRAME_STACK_NAME = FName(TEXT("KeyframeStack"));
 
@@ -28,7 +28,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::AnimNext::FReferencePose& InReferencePose, int32 InCurrentLOD)
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UE::UAF::FReferencePose& InReferencePose, int32 InCurrentLOD)
 		: ReferencePose(&InReferencePose)
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)

@@ -30,7 +30,7 @@ struct ANIMNEXTSTATETREE_API FAnimNextStateTreeRigVMTaskInstanceData
 	FInstancedPropertyBag Parameters;
 
 	/** Cached function handle */
-	UE::AnimNext::FFunctionHandle FunctionHandle;
+	UE::UAF::FFunctionHandle FunctionHandle;
 };
 
 /**

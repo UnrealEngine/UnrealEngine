@@ -25,7 +25,7 @@
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerTreeItem"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 const FSceneOutlinerTreeItemType FVariablesOutlinerEntryItem::Type;

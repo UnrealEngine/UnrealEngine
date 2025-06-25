@@ -12,7 +12,7 @@
 
 class SWidget;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FVariablesOutlinerTypeColumn : public ISceneOutlinerColumn

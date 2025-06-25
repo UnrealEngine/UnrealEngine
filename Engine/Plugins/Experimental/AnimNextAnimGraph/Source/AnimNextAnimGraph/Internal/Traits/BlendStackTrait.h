@@ -26,7 +26,7 @@ struct FAnimNextBlendStackCoreTraitSharedData : public FAnimNextTraitSharedData
 	// This struct is empty but required so that we can give a nice display name to the trait
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Namespaced alias
 	using FBlendStackCoreTraitData = FAnimNextBlendStackCoreTraitSharedData; 
@@ -86,7 +86,7 @@ struct FAnimNextBlendStackRequesterTraitSharedData : public FAnimNextTraitShared
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FBlendStackCoreTrait

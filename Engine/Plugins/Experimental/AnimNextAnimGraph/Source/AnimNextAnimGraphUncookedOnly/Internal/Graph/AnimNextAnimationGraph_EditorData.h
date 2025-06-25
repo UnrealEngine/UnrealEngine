@@ -15,13 +15,13 @@ class FAnimationAnimNextRuntimeTest_GraphAddTrait;
 class FAnimationAnimNextRuntimeTest_GraphExecute;
 class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 	struct FAnimGraphUtils;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FModuleEditor;
 	class SAnimNextGraphView;
@@ -48,11 +48,11 @@ class UAnimNextAnimationGraph_EditorData : public UAnimNextSharedVariables_Edito
 
 	friend class UAnimNextAnimationGraphFactory;
 	friend class UAnimNextEdGraph;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend struct UE::AnimNext::Editor::FUtils;
-	friend class UE::AnimNext::Editor::FModuleEditor;
-	friend class UE::AnimNext::Editor::SAnimNextGraphView;
-	friend struct UE::AnimNext::UncookedOnly::FAnimGraphUtils;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend struct UE::UAF::Editor::FUtils;
+	friend class UE::UAF::Editor::FModuleEditor;
+	friend class UE::UAF::Editor::SAnimNextGraphView;
+	friend struct UE::UAF::UncookedOnly::FAnimGraphUtils;
 	friend struct FAnimNextGraphSchemaAction_RigUnit;
 	friend struct FAnimNextGraphSchemaAction_DispatchFactory;
 	friend class FAnimationAnimNextEditorTest_GraphAddTrait;

@@ -6,7 +6,7 @@
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/NodeTemplate.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void FNodeTemplateBuilder::AddTrait(FTraitUID TraitUID)
 	{

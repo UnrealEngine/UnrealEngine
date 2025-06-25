@@ -8,7 +8,7 @@
 #include "Animation/AttributesRuntime.h"
 #include "LODPose.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/*
 	 * Key Frame State

@@ -128,7 +128,7 @@
 // perform one advance that does trigger events for leaders. Followers never trigger events.
 //
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{
@@ -2135,7 +2135,7 @@ FSyncGroupGraphInstanceComponent& FSyncGroupGraphInstanceComponent::operator=(FS
 
 FSyncGroupGraphInstanceComponent::~FSyncGroupGraphInstanceComponent()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// We should have released all used group names before we are destroyed
 	check(UsedUniqueGroupNames.IsEmpty());
@@ -2153,9 +2153,9 @@ FSyncGroupGraphInstanceComponent::~FSyncGroupGraphInstanceComponent()
 	FirstFreeUniqueGroupName = nullptr;
 }
 
-void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const UE::AnimNext::FSyncGroupParameters& GroupParameters, const UE::AnimNext::FWeakTraitPtr& TraitPtr, const UE::AnimNext::FTraitUpdateState& TraitState)
+void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const UE::UAF::FSyncGroupParameters& GroupParameters, const UE::UAF::FWeakTraitPtr& TraitPtr, const UE::UAF::FTraitUpdateState& TraitState)
 {
-	using namespace UE::AnimNext::Private;
+	using namespace UE::UAF::Private;
 
 	if (!ensure(TraitPtr.IsValid()))
 	{
@@ -2184,7 +2184,7 @@ void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const UE::AnimNext::FSy
 
 	if (bIsMemberNew)
 	{
-		GroupState.Members.Add(FSyncGroupMember{ TraitState, UE::AnimNext::FTraitPtr(TraitPtr), GroupParameters, true, true });
+		GroupState.Members.Add(FSyncGroupMember{ TraitState, UE::UAF::FTraitPtr(TraitPtr), GroupParameters, true, true });
 
 #if UE_DEBUG_SYNC_GROUPS
 		if (CDebugVarEnableSyncLog.GetValueOnAnyThread())
@@ -2201,7 +2201,7 @@ void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const UE::AnimNext::FSy
 
 FName FSyncGroupGraphInstanceComponent::CreateUniqueGroupName()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	// We create a unique group name by incrementing a counter and using it to generate a new FName
 	// We also recycle them to keep the counter as low as possible because in some configurations
@@ -2237,7 +2237,7 @@ FName FSyncGroupGraphInstanceComponent::CreateUniqueGroupName()
 
 void FSyncGroupGraphInstanceComponent::ReleaseUniqueGroupName(FName GroupName)
 {
-	using namespace UE::AnimNext::Private;
+	using namespace UE::UAF::Private;
 
 	FSyncGroupUniqueName* Entry = nullptr;
 	if (ensure(UsedUniqueGroupNames.RemoveAndCopyValue(GroupName, Entry)))
@@ -2271,9 +2271,9 @@ void FSyncGroupGraphInstanceComponent::ReleaseUniqueGroupName(FName GroupName)
 	}
 }
 
-void FSyncGroupGraphInstanceComponent::PreUpdate(UE::AnimNext::FExecutionContext& Context)
+void FSyncGroupGraphInstanceComponent::PreUpdate(UE::UAF::FExecutionContext& Context)
 {
-	using namespace UE::AnimNext::Private;
+	using namespace UE::UAF::Private;
 
 	for (FSyncGroupState& GroupState : SyncGroups)
 	{
@@ -2288,9 +2288,9 @@ void FSyncGroupGraphInstanceComponent::PreUpdate(UE::AnimNext::FExecutionContext
 	}
 }
 
-void FSyncGroupGraphInstanceComponent::PostUpdate(UE::AnimNext::FExecutionContext& Context)
+void FSyncGroupGraphInstanceComponent::PostUpdate(UE::UAF::FExecutionContext& Context)
 {
-	using namespace UE::AnimNext::Private;
+	using namespace UE::UAF::Private;
 
 	// First purge stale entries and update our bookkeeping
 	int32 MaxNumMembers = 0;

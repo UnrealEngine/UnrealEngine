@@ -10,14 +10,14 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }	// end namespace UE::Workspace
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SFindInAnimNextRigVMAsset;
-}	// end namespace UE::AnimNext::Editor
+}	// end namespace UE::UAF::Editor
 
 class IAnimAssetFindReplace;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 struct FAnimNextFindTabSummoner : public FWorkflowTabFactory
 {
@@ -47,4 +47,4 @@ private:
 	TSharedPtr<IAnimAssetFindReplace> FindAndReplaceWidget;
 };
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor

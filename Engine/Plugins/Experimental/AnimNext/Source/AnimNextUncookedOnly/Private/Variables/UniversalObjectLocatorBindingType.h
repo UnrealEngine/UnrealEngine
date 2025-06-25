@@ -5,12 +5,12 @@
 #include "CoreMinimal.h"
 #include "Variables/IVariableBindingType.h"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FClassProxy;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 // Provides information about object proxy parameter sources

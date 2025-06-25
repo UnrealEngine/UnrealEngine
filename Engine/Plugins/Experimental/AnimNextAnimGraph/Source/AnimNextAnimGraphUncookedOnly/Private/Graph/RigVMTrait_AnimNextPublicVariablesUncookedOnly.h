@@ -10,7 +10,7 @@ struct FRigVMTrait_AnimNextPublicVariables;
 class URigVMController;
 struct FRigVMPinInfoArray;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 // UncookedOnly-side impl for FRigVMTrait_AnimNextPublicVariables

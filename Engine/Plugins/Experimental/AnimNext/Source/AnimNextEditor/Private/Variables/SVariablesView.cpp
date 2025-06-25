@@ -22,7 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "SVariablesView"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 const FLazyName VariablesTabName("VariablesTab");

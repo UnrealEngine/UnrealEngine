@@ -28,7 +28,7 @@ struct FAnimNextAnimSequenceKeyframeTask : public FAnimNextEvaluationTask
 	static UE_API FAnimNextAnimSequenceKeyframeTask MakeFromKeyframeIndex(TWeakObjectPtr<const UAnimSequence> AnimSequence, uint32 KeyframeIndex);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// Anim Sequence to grab the keyframe from
 	UPROPERTY(VisibleAnywhere, Category = Properties)

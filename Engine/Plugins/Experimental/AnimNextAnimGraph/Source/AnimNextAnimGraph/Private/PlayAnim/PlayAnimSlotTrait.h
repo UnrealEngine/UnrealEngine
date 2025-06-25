@@ -38,7 +38,7 @@ struct FAnimNextPlayAnimSlotTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FPlayAnimSlotTrait

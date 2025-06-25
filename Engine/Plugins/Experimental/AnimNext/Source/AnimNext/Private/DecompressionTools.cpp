@@ -22,7 +22,7 @@ DECLARE_CYCLE_STAT(TEXT("Extract Pose From Anim Data"), STAT_ExtractPoseFromAnim
 DECLARE_CYCLE_STAT(TEXT("AnimSeq GetBonePose"), STAT_AnimSeq_GetBonePose, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("AnimSeq EvalCurveData"), STAT_AnimSeq_EvalCurveData, STATGROUP_Anim);
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 static IConsoleVariable* CVarForceEvalRawData = IConsoleManager::Get().FindConsoleVariable(TEXT("a.ForceEvalRawData"));
@@ -800,4 +800,4 @@ void FDecompressionTools::RetargetBoneTransform(const FReferencePose& ReferenceP
 	}
 }
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

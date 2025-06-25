@@ -13,13 +13,13 @@ class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
 enum class ERigVMGraphNotifType : uint8;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	struct FUtils;
 	class FAnimNextAnimGraphEditorModule;
 }
 
-namespace UE::AnimNext::Tests
+namespace UE::UAF::Tests
 {
 	class FEditor_Graphs;
 	class FEditor_AnimGraph_Graphs;
@@ -33,10 +33,10 @@ class UAnimNextAnimationGraphEntry : public UAnimNextRigVMAssetEntry, public IAn
 	GENERATED_BODY()
 
 	friend class UAnimNextAnimationGraph_EditorData;
-	friend struct UE::AnimNext::Editor::FUtils;
-	friend class UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
-	friend class UE::AnimNext::Tests::FEditor_Graphs;
-	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
+	friend struct UE::UAF::Editor::FUtils;
+	friend class UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
+	friend class UE::UAF::Tests::FEditor_Graphs;
+	friend class UE::UAF::Tests::FEditor_AnimGraph_Graphs;
 
 	// IAnimNextRigVMExportInterface interface
 	virtual FAnimNextParamType GetExportType() const override;

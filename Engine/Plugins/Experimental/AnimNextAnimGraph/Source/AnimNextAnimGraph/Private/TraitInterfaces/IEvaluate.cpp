@@ -11,7 +11,7 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/TraceAnimNextGraphInstances.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	FEvaluateTraversalContext::FEvaluateTraversalContext(FEvaluationProgram& InEvaluationProgram)
 		: EvaluationProgram(InEvaluationProgram)

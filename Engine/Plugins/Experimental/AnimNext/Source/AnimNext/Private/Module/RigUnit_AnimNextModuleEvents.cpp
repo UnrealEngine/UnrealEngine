@@ -6,7 +6,7 @@
 #include "Engine/World.h"
 #include "Module/AnimNextModuleInstance.h"
 
-namespace UE::AnimNext::CVars
+namespace UE::UAF::CVars
 {
 	// Expose control over whether or not the AnimNext binding execution should happen before others in the tick group
 	// This can allow them to dispatch animation jobs earlier, helping hide their latency
@@ -20,11 +20,11 @@ FRigUnit_AnimNextExecuteBindings_GT_Execute()
 {
 }
 
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_GT::GetBindingFunction() const
+UE::UAF::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_GT::GetBindingFunction() const
 {
-	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
+	return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
-		const bool bHighPriority = UE::AnimNext::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
+		const bool bHighPriority = UE::UAF::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
 		if (InTickFunction.bHighPriority != bHighPriority)
 		{
 			InTickFunction.SetPriorityIncludingPrerequisites(bHighPriority);
@@ -36,11 +36,11 @@ FRigUnit_AnimNextExecuteBindings_WT_Execute()
 {
 }
 
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_WT::GetBindingFunction() const
+UE::UAF::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_WT::GetBindingFunction() const
 {
-	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
+	return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
-		const bool bHighPriority = UE::AnimNext::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
+		const bool bHighPriority = UE::UAF::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
 		if (InTickFunction.bHighPriority != bHighPriority)
 		{
 			InTickFunction.SetPriorityIncludingPrerequisites(bHighPriority);
@@ -63,9 +63,9 @@ FString FRigUnit_AnimNextUserEvent::GetUnitSubTitle() const
 	return Subtitle;
 }
 
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextUserEvent::GetBindingFunction() const
+UE::UAF::FModuleEventBindingFunction FRigUnit_AnimNextUserEvent::GetBindingFunction() const
 {
-	return [TickGroup = TickGroup](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
+	return [TickGroup = TickGroup](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
 		InTickFunction.TickGroup = TickGroup;
 	};

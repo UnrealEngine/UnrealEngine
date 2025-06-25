@@ -4,7 +4,7 @@
 
 #include "SGraphPin.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class SGraphPinModuleEvent : public SGraphPin

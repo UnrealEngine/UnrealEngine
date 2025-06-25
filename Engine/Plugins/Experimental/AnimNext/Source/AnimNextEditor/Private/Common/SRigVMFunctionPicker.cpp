@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "SRigVMFunctionPicker"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker::FEntry>>

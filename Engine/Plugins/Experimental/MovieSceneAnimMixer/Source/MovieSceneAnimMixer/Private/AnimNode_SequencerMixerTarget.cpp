@@ -59,12 +59,12 @@ void FAnimNode_SequencerMixerTarget::Evaluate_AnyThread(FPoseContext& Output)
 	
 	int32 LODLevel = Output.AnimInstanceProxy->GetLODLevel();
 
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	
 	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMeshComponent);
 	FAnimNextGraphReferencePose GraphReferencePose(RefPoseHandle);
 
-	const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
+	const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
 	FAnimNextGraphLODPose ResultPose;
 	ResultPose.LODPose = FLODPoseHeap(RefPose, LODLevel, true, Output.ExpectsAdditivePose());
 

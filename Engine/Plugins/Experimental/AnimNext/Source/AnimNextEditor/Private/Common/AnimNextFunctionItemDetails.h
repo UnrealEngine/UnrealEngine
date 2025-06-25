@@ -4,7 +4,7 @@
 
 #include "IWorkspaceOutlinerItemDetails.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextFunctionItemDetails : public UE::Workspace::IWorkspaceOutlinerItemDetails

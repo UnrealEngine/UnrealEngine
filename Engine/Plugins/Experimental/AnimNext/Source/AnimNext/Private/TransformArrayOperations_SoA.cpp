@@ -9,7 +9,7 @@ DEFINE_STAT(STAT_AnimNext_NormalizeRotations_SoA);
 DEFINE_STAT(STAT_AnimNext_BlendOverwrite_SoA);
 DEFINE_STAT(STAT_AnimNext_BlendAccumulate_SoA);
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void SetIdentity(const FTransformArraySoAView& Dest, bool bIsAdditive)
 	{

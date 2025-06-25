@@ -16,7 +16,7 @@
 #include "Variables/SVariablesView.h"
 #include "Variables/AnimNextSharedVariables.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 TAutoConsoleVariable<bool> GOutputHierarchyDebugInformationCvar(TEXT("VariablesOutliner.OutputHierarchyDebugInformation"), false, TEXT("If enabled will output debug information about the hierarchy generation to the output log")); 

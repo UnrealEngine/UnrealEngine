@@ -8,7 +8,7 @@
 
 class FArchive;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	class FTraitReader;
 

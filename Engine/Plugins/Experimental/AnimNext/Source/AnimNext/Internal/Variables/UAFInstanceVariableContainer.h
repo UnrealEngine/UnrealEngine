@@ -16,7 +16,7 @@ struct FUAFInstanceVariableDataProxy;
 struct FAnimNextParamType;
 struct FUAFRigVMComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FVariableOverridesCollection;
 	struct FVariableOverrides;
@@ -47,14 +47,14 @@ private:
 	friend FUAFInstanceVariableDataProxy;
 	template<typename, ESPMode>
 	friend class SharedPointerInternals::TIntrusiveReferenceController;
-	friend UE::AnimNext::FAnimNextTrace;
+	friend UE::UAF::FAnimNextTrace;
 	friend FUAFRigVMComponent;
 
 	// Construct from struct data, copying the defaults. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
 
 	// Construct from an asset, copying the variables. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UAnimNextRigVMAsset* InAsset, const TSharedPtr<const UE::AnimNext::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UAnimNextRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
 
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	EPropertyBagResult GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
@@ -102,7 +102,7 @@ private:
 	FVariablesContainerType VariablesContainer;
 
 	// Cached overrides collection, if any are to be applied
-	TWeakPtr<const UE::AnimNext::FVariableOverridesCollection> Overrides;
+	TWeakPtr<const UE::UAF::FVariableOverridesCollection> Overrides;
 
 	// Index into overrides collection to apply
 	int32 OverridesIndex = INDEX_NONE;
@@ -111,7 +111,7 @@ private:
 	TArray<uint8*> ResolvedOverrides;
 
 	// Reference to cached struct data, if required
-	TSharedPtr<UE::AnimNext::FStructDataCache> StructDataCache;
+	TSharedPtr<UE::UAF::FStructDataCache> StructDataCache;
 
 	// Cached variable count
 	int32 NumVariables = 0;

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 class FAnimNextModuleImpl : public IModuleInterface

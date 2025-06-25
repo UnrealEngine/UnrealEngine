@@ -12,7 +12,7 @@
 
 struct FSerializableEvaluationProgram;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationVM;
 

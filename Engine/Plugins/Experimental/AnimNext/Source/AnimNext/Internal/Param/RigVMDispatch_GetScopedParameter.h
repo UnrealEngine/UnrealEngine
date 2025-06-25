@@ -8,12 +8,12 @@
 
 #define UE_API ANIMNEXT_API
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SGraphPinParam;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
@@ -29,8 +29,8 @@ struct FRigVMDispatch_GetScopedParameter : public FRigVMDispatchFactory
 	UE_API FRigVMDispatch_GetScopedParameter();
 
 private:
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Editor::SGraphPinParam;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::SGraphPinParam;
 
 	virtual UScriptStruct* GetExecuteContextStruct() const { return FAnimNextExecuteContext::StaticStruct(); }
 	UE_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;

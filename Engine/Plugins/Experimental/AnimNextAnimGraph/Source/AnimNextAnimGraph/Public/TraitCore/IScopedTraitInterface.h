@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "TraitCore/ITraitInterface.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * IScopedTraitInterface

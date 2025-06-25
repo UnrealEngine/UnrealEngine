@@ -4,7 +4,7 @@
 
 #include "UAFAssetInstance.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FInstanceTaskContext::FInstanceTaskContext(FUAFAssetInstance& InInstance)

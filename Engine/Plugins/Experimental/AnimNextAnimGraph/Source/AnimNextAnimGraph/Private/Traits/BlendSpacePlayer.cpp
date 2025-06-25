@@ -14,7 +14,7 @@
 #include "TraitInterfaces/IGraphFactory.h"
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendSpacePlayerTrait)
 
@@ -300,8 +300,8 @@ namespace UE::AnimNext
 				const FSampleGraphState& SampleState = InstanceData->SampleGraphs[HighestWeightIndex];
 				FTraitStackBinding ChildTraitStack;
 				ensure(Context.GetStack(SampleState.ChildPtr, ChildTraitStack));
-				UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
-				if (ChildTraitStack.GetInterface<UE::AnimNext::ITimeline>(Timeline))
+				UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
+				if (ChildTraitStack.GetInterface<UE::UAF::ITimeline>(Timeline))
 				{
 					return Timeline.GetState(Context);
 				}

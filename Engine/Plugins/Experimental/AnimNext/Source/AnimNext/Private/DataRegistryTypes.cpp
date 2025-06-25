@@ -3,7 +3,7 @@
 #include "DataRegistryTypes.h"
 #include "DataRegistry.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FDataHandle::~FDataHandle()
@@ -22,4 +22,4 @@ FDataHandle::~FDataHandle()
 	}
 }
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

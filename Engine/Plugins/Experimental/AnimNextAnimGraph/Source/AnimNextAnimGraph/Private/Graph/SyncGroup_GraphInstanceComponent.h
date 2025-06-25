@@ -8,7 +8,7 @@
 #include "Graph/UAFGraphInstanceComponent.h"
 #include "SyncGroup_GraphInstanceComponent.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{
@@ -39,7 +39,7 @@ struct FSyncGroupGraphInstanceComponent : public FUAFGraphInstanceComponent
 	virtual ~FSyncGroupGraphInstanceComponent();
 
 	// Registers the specified trait with group based synchronization
-	void RegisterWithGroup(const UE::AnimNext::FSyncGroupParameters& GroupParameters, const UE::AnimNext::FWeakTraitPtr& TraitPtr, const UE::AnimNext::FTraitUpdateState& TraitState);
+	void RegisterWithGroup(const UE::UAF::FSyncGroupParameters& GroupParameters, const UE::UAF::FWeakTraitPtr& TraitPtr, const UE::UAF::FTraitUpdateState& TraitState);
 
 	// Create a unique group name suitable for spawned sub-graphs to self-synchronize
 	// Unique group names are a limited resource, when no longed needed they must be released
@@ -50,21 +50,21 @@ struct FSyncGroupGraphInstanceComponent : public FUAFGraphInstanceComponent
 	void ReleaseUniqueGroupName(FName GroupName);
 
 	// FGraphInstanceComponent impl
-	virtual void PreUpdate(UE::AnimNext::FExecutionContext& Context) override;
-	virtual void PostUpdate(UE::AnimNext::FExecutionContext& Context) override;
+	virtual void PreUpdate(UE::UAF::FExecutionContext& Context) override;
+	virtual void PostUpdate(UE::UAF::FExecutionContext& Context) override;
 
 private:
 	// A map of sync group name -> group index
 	TMap<FName, int32> SyncGroupMap;
 
 	// A list of groups and their data
-	TArray<UE::AnimNext::Private::FSyncGroupState> SyncGroups;
+	TArray<UE::UAF::Private::FSyncGroupState> SyncGroups;
 
 	// The first free unique group name
-	UE::AnimNext::Private::FSyncGroupUniqueName* FirstFreeUniqueGroupName = nullptr;
+	UE::UAF::Private::FSyncGroupUniqueName* FirstFreeUniqueGroupName = nullptr;
 
 	// The map of currently used group names
-	TMap<FName, UE::AnimNext::Private::FSyncGroupUniqueName*> UsedUniqueGroupNames;
+	TMap<FName, UE::UAF::Private::FSyncGroupUniqueName*> UsedUniqueGroupNames;
 
 	// A counter tracking the next unique group name to allocate
 	int32 UniqueGroupNameCounter = 0;

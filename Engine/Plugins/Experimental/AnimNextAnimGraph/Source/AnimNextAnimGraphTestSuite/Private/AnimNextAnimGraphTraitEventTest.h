@@ -13,7 +13,7 @@ struct FTraitAnimGraphTest_EventA : public FAnimNextTraitEvent
 
 	bool bTestFlag = false;
 
-	TArray<UE::AnimNext::FTraitUID> VisitedTraits;
+	TArray<UE::UAF::FTraitUID> VisitedTraits;
 };
 
 struct FTraitAnimGraphTest_EventB : public FAnimNextTraitEvent
@@ -23,7 +23,7 @@ struct FTraitAnimGraphTest_EventB : public FAnimNextTraitEvent
 	bool bTestFlag0 = false;
 	bool bTestFlag1 = false;
 
-	TArray<UE::AnimNext::FTraitUID> VisitedTraits;
+	TArray<UE::UAF::FTraitUID> VisitedTraits;
 
 	FAnimNextTraitEventPtr ChildEvent;
 };

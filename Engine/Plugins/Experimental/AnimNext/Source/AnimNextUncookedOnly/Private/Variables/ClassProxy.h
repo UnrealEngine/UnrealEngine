@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Param/ParamType.h"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 enum class EClassProxyParameterAccessType : int32

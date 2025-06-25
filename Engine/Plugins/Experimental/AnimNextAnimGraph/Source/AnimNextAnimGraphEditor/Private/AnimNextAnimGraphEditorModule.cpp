@@ -49,11 +49,11 @@
 namespace
 {
 	FAnimNextAnimGraphTraceModule GAnimNextAnimGraphTraceModule;
-	UE::AnimNextEditor::FEvaluationProgramTrackCreator GAnimNextModulesTrackCreator;
-	UE::AnimNextEditor::FSequenceInfoTrackCreator GSequenceInfoTrackCreator;
+	UE::UAF::Editor::FEvaluationProgramTrackCreator GAnimNextModulesTrackCreator;
+	UE::UAF::Editor::FSequenceInfoTrackCreator GSequenceInfoTrackCreator;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FAnimNextAnimGraphEditorModule : public IModuleInterface
@@ -77,7 +77,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 					
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 							FAnimNextSequenceTraceInfo::StaticStruct()->GetFName(),
-							FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<AnimNextEditor::FAnimNextSequenceTraceInfoCustomization>(); }));
+							FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FAnimNextSequenceTraceInfoCustomization>(); }));
 
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FAnimNextFactoryParams::StaticStruct()->GetFName(),
@@ -191,7 +191,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 			{
 				TMap<FAssetData, FAnimNextAssetRegistryExports> PerAssetManifestExports;
-				UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(PerAssetManifestExports);
+				UE::UAF::UncookedOnly::FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(PerAssetManifestExports);
 
 				TArray<FAssetData> WorkspaceAssets;
 				if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = InWorkspaceEditorWeak.Pin())
@@ -226,7 +226,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		{
 			if (ActionMenuContextData.RigVMSchema != nullptr && ActionMenuContextData.RigVMSchema->SupportsUnitFunction(ActionMenuContextData.RigVMController, Function))
 			{
-				UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(UAnimNextTraitStackUnitNode::StaticClass(), Struct, *Function, InContextMenuBuilder);
+				UE::UAF::Editor::FUtils::AddSchemaRigUnitAction(UAnimNextTraitStackUnitNode::StaticClass(), Struct, *Function, InContextMenuBuilder);
 			}
 		}
 	}
@@ -245,5 +245,5 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 #undef LOCTEXT_NAMESPACE
 
-IMPLEMENT_MODULE(UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule, AnimNextAnimGraphEditor);
+IMPLEMENT_MODULE(UE::UAF::Editor::FAnimNextAnimGraphEditorModule, AnimNextAnimGraphEditor);
 

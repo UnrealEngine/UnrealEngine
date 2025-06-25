@@ -86,7 +86,7 @@ struct FSteeringTraitSharedData : public FAnimNextTraitSharedData
  * 
  * Ex: If your anim only rotates say 45 deg, but you need to warp it to 60 deg to match gameplay input
  */
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FSteeringTrait : FAdditiveTrait, IUpdate, IEvaluate
@@ -131,7 +131,7 @@ struct FSteeringTrait : FAdditiveTrait, IUpdate, IEvaluate
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 /** Task to run Steering on VM */
 USTRUCT()
@@ -141,11 +141,11 @@ struct FAnimNextSteeringTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextSteeringTask)
 
-	static FAnimNextSteeringTask Make(UE::AnimNext::FSteeringTrait::FInstanceData* InstanceData, const UE::AnimNext::FSteeringTrait::FSharedData* SharedData);
+	static FAnimNextSteeringTask Make(UE::UAF::FSteeringTrait::FInstanceData* InstanceData, const UE::UAF::FSteeringTrait::FSharedData* SharedData);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
-	UE::AnimNext::FSteeringTrait::FInstanceData* InstanceData = nullptr;
-	const UE::AnimNext::FSteeringTrait::FSharedData* SharedData = nullptr;
+	UE::UAF::FSteeringTrait::FInstanceData* InstanceData = nullptr;
+	const UE::UAF::FSteeringTrait::FSharedData* SharedData = nullptr;
 };

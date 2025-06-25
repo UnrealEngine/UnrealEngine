@@ -39,7 +39,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs(
@@ -1644,7 +1644,7 @@ void FUtils::ReplaceVariableReferences(UAnimNextRigVMAssetEditorData* InEditorDa
 
 		if (!bHasEntry)
 		{
-			UE::AnimNext::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), { ThisOuterAsset });
+			UE::UAF::UncookedOnly::FScopedCompileJob CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), { ThisOuterAsset });
 			InEditorData->AddSharedVariables(SharedVariablesReplaceOuter, bSetupUndoRedo, bPrintPythonCommands);
 			InEditorData->RecompileVM();
 		}
@@ -1775,7 +1775,7 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 	AssetFilter.bRecursiveClasses = true;
 
 	// [TODO] would this miss out assets
-	//AssetFilter.TagsAndValues.Add(UE::AnimNext::ExportsAnimNextAssetRegistryTag, TOptional<FString>());
+	//AssetFilter.TagsAndValues.Add(UE::UAF::ExportsAnimNextAssetRegistryTag, TOptional<FString>());
 		
 	TArray<FAssetData> AssetDatas;
 	FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().GetAssets(AssetFilter, AssetDatas);
@@ -1784,7 +1784,7 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 	for (const FAssetData& AssetData : AssetDatas)
 	{
 		// Relates to [TODO] above
-		ensure(AssetData.FindTag(UE::AnimNext::ExportsAnimNextAssetRegistryTag));
+		ensure(AssetData.FindTag(UE::UAF::ExportsAnimNextAssetRegistryTag));
 		
 		FAnimNextAssetRegistryExports AnimNextExports;
 		GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(AssetData, AnimNextExports);

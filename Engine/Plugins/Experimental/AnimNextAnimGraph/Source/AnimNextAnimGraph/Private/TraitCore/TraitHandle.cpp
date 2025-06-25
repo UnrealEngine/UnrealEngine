@@ -13,7 +13,7 @@ bool FAnimNextTraitHandle::Serialize(FArchive& Ar)
 		// On load, we hold a node ID that needs fix-up
 		check(GetNodeHandle().IsNodeID());
 
-		UE::AnimNext::FTraitReader& TraitReader = static_cast<UE::AnimNext::FTraitReader&>(Ar);
+		UE::UAF::FTraitReader& TraitReader = static_cast<UE::UAF::FTraitReader&>(Ar);
 		*this = TraitReader.ResolveTraitHandle(*this);
 		check(GetNodeHandle().IsSharedOffset());
 	}

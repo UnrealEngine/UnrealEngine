@@ -24,7 +24,7 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 		// Prior to this we only supported 'imprecise' payloads so try to do our best be existing content, but some data loss is possible
 		if (Asset != nullptr && !Asset->IsA<UAnimNextAnimationGraph>())
 		{
-			Parameters = UE::AnimNext::FAnimGraphFactory::GetDefaultParamsForObject(Asset);
+			Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(Asset);
 
 			// Match any legacy parameter values by name
 			if(Payload_DEPRECATED.GetNumPropertiesInBag() > 0 && Parameters.Builder.Stacks.Num() > 0)
@@ -145,7 +145,7 @@ void FAnimNextStateTreeGraphInstanceTask::PostEditInstanceDataChangeChainPropert
 		else
 		{
 			// TODO: Copy over matching values before overwrite to avoid losing user edits to matching trait data
-			InstanceData.Parameters = UE::AnimNext::FAnimGraphFactory::GetDefaultParamsForObject(InstanceData.Asset);
+			InstanceData.Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(InstanceData.Asset);
 		}
 	}
 }

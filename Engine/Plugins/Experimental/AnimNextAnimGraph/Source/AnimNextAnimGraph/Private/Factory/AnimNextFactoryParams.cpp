@@ -17,8 +17,8 @@ void FAnimNextFactoryParams::InitializeInstance(FUAFAssetInstance& InInstance) c
 		}
 	}
 
-	const UE::AnimNext::FInstanceTaskContext TaskContext(InInstance);
-	for (const UE::AnimNext::FInstanceTask& InitializeTask : InitializeTasks)
+	const UE::UAF::FInstanceTaskContext TaskContext(InInstance);
+	for (const UE::UAF::FInstanceTask& InitializeTask : InitializeTasks)
 	{
 		InitializeTask(TaskContext);
 	}

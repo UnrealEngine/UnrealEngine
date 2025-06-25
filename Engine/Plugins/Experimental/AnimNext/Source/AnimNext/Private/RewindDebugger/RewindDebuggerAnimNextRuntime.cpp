@@ -4,7 +4,7 @@
 
 #if ANIMNEXT_TRACE_ENABLED
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	
 void FRewindDebuggerAnimNextRuntime::RecordingStarted()

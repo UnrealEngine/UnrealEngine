@@ -9,13 +9,13 @@
 
 struct FAnimNextModuleInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FScheduleContext;
 	struct FModuleTaskContext;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Multicast delegate called before module events

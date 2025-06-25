@@ -12,12 +12,12 @@ class FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 struct FAnimNextGraphInstanceTaskInstanceData;
 struct FAnimNextFactoryParams;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FAnimGraphFactory;
 };
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FAnimNextFactoryParamsDetails;
 };
@@ -28,10 +28,10 @@ struct FAnimNextSimpleAnimGraphBuilderTraitStackDesc
 	GENERATED_BODY()
 
 private:
-	friend UE::AnimNext::FAnimGraphFactory;
+	friend UE::UAF::FAnimGraphFactory;
 	friend FAnimNextSimpleAnimGraphBuilder;
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
-	friend UE::AnimNext::Editor::FAnimNextFactoryParamsDetails;
+	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextFactoryParams;
 
 	// Traits for this stack
@@ -69,17 +69,17 @@ struct FAnimNextSimpleAnimGraphBuilder : public FAnimNextAnimGraphBuilder
 	}
 	
 private:
-	friend UE::AnimNext::FAnimGraphFactory;
+	friend UE::UAF::FAnimGraphFactory;
 	friend FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
-	friend UE::AnimNext::Editor::FAnimNextFactoryParamsDetails;
+	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextFactoryParams;
 
 	// Internal helper
 	void ValidateTraitStruct(int32 InStackIndex, TConstStructView<FAnimNextTraitSharedData> InStruct);
 
 	// FAnimNextAnimGraphBuilder interface
-	ANIMNEXTANIMGRAPH_API virtual bool Build(UE::AnimNext::FAnimGraphBuilderContext& InContext) const override;
+	ANIMNEXTANIMGRAPH_API virtual bool Build(UE::UAF::FAnimGraphBuilderContext& InContext) const override;
 	ANIMNEXTANIMGRAPH_API virtual uint64 RecalculateKey() const override;
 
 	// The trait stacks we will use to generate our data

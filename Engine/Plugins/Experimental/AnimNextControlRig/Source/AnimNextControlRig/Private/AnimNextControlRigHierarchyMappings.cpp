@@ -17,7 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 
-namespace UE::AnimNext::ControlRig
+namespace UE::UAF::ControlRig
 {
 
 void FAnimNextControlRigHierarchyMappings::InitializeInstance()
@@ -36,7 +36,7 @@ void FAnimNextControlRigHierarchyMappings::LinkToHierarchy(URigHierarchy* InHier
 void FAnimNextControlRigHierarchyMappings::UpdateControlRigRefPoseIfNeeded(UControlRig* ControlRig
 	, const UObject* InstanceObject
 	, const USkeletalMeshComponent* SkeletalMeshComponent
-	, const UE::AnimNext::FReferencePose& InRefPose
+	, const UE::UAF::FReferencePose& InRefPose
 	, bool bInSetRefPoseFromSkeleton
 	, bool bIncludePoseInHash)
 {
@@ -84,7 +84,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateControlRigRefPoseIfNeeded(UCont
 
 void FAnimNextControlRigHierarchyMappings::UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 	, URigHierarchy* InHierarchy
-	, const UE::AnimNext::FReferencePose& InRefPose
+	, const UE::UAF::FReferencePose& InRefPose
 	, int32 InCurrentLOD
 	, const TArray<FBoneReference>& InInputBonesToTransfer
 	, const TArray<FBoneReference>& InOutputBonesToTransfer
@@ -116,7 +116,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInputOutputMappingIfRequired(UC
 }
 
 void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
-	, UE::AnimNext::FKeyframeState& InOutput
+	, UE::UAF::FKeyframeState& InOutput
 	, const FControlRigIOSettings& InInputSettings
 	, const FControlRigIOSettings& InOutputSettings
 	, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
@@ -197,7 +197,7 @@ void FAnimNextControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 }
 
 void FAnimNextControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
-	, UE::AnimNext::FKeyframeState& InOutput
+	, UE::UAF::FKeyframeState& InOutput
 	, const FControlRigIOSettings& InOutputSettings
 	, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInExecute
@@ -320,7 +320,7 @@ bool FAnimNextControlRigHierarchyMappings::IsUpdateToDate(const URigHierarchy* I
 
 void FAnimNextControlRigHierarchyMappings::PerformUpdateToDate(UControlRig* ControlRig
 	, URigHierarchy* InHierarchy
-	, const UE::AnimNext::FReferencePose& InRefPose
+	, const UE::UAF::FReferencePose& InRefPose
 	, int32 InCurrentLOD
 	, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 	, bool bInTransferPoseInGlobalSpace
@@ -336,4 +336,4 @@ void FAnimNextControlRigHierarchyMappings::PerformUpdateToDate(UControlRig* Cont
 	}
 }
 
-} // namespace UE::AnimNext::ControlRig
+} // namespace UE::UAF::ControlRig

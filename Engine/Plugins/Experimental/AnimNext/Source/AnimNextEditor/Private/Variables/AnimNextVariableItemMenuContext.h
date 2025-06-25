@@ -13,7 +13,7 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SVariablesOutliner;
 }
@@ -32,7 +32,7 @@ public:
 	UPROPERTY()
 	TArray<TWeakObjectPtr<UAnimNextRigVMAssetEntry>> WeakEntries;
 
-	TWeakPtr<UE::AnimNext::Editor::SVariablesOutliner> WeakOutliner;
+	TWeakPtr<UE::UAF::Editor::SVariablesOutliner> WeakOutliner;
 
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;
 

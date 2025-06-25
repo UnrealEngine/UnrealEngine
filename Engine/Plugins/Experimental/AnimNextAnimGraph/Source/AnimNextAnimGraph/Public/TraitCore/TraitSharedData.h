@@ -9,7 +9,7 @@
 
 #include "TraitSharedData.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FTraitBinding;
 }
@@ -18,7 +18,7 @@ namespace UE::AnimNext
 	/* @see GetLatentPropertyIndex below for details */ \
 	[&Binding, LatentPropertyHandles](int32 LatentPropertyIndex) \
 	{ \
-		const UE::AnimNext::FLatentPropertyHandle LatentPropertyHandle = LatentPropertyHandles[LatentPropertyIndex - 1]; \
+		const UE::UAF::FLatentPropertyHandle LatentPropertyHandle = LatentPropertyHandles[LatentPropertyIndex - 1]; \
 		if (LatentPropertyHandle.IsOffsetValid()) \
 		{ \
 			/* We remove the 'const' explicitly to avoid exposing a mutable version of the getter */ \
@@ -28,10 +28,10 @@ namespace UE::AnimNext
 
 #define ANIM_NEXT_IMPL_DEFINE_LATENT_CONSTRUCTOR(EnumeratorMacro) \
 	/** @see FAnimNextTraitSharedData::ConstructLatentProperties */ \
-	static void ConstructLatentProperties(const UE::AnimNext::FTraitBinding& Binding) \
+	static void ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding) \
 	{ \
 		/* Construct our latent properties */ \
-		const UE::AnimNext::FLatentPropertyHandle* LatentPropertyHandles = Binding.GetLatentPropertyHandles(); \
+		const UE::UAF::FLatentPropertyHandle* LatentPropertyHandles = Binding.GetLatentPropertyHandles(); \
 		EnumeratorMacro(ANIM_NEXT_IMPL_EXECUTE_LATENT_CONSTRUCTOR_FOR_PROPERTY) \
 	} \
 
@@ -39,7 +39,7 @@ namespace UE::AnimNext
 	/* @see GetLatentPropertyIndex below for details */ \
 	[&Binding, LatentPropertyHandles](int32 LatentPropertyIndex) \
 	{ \
-		const UE::AnimNext::FLatentPropertyHandle LatentPropertyHandle = LatentPropertyHandles[LatentPropertyIndex - 1]; \
+		const UE::UAF::FLatentPropertyHandle LatentPropertyHandle = LatentPropertyHandles[LatentPropertyIndex - 1]; \
 		if (LatentPropertyHandle.IsOffsetValid()) \
 		{ \
 			/* We remove the 'const' explicitly to avoid exposing a mutable version of the getter */ \
@@ -49,10 +49,10 @@ namespace UE::AnimNext
 
 #define ANIM_NEXT_IMPL_DEFINE_LATENT_DESTRUCTOR(EnumeratorMacro) \
 	/** @see FAnimNextTraitSharedData::DestructLatentProperties */ \
-	static void DestructLatentProperties(const UE::AnimNext::FTraitBinding& Binding) \
+	static void DestructLatentProperties(const UE::UAF::FTraitBinding& Binding) \
 	{ \
 		/* Destruct our latent properties */ \
-		const UE::AnimNext::FLatentPropertyHandle* LatentPropertyHandles = Binding.GetLatentPropertyHandles(); \
+		const UE::UAF::FLatentPropertyHandle* LatentPropertyHandles = Binding.GetLatentPropertyHandles(); \
 		EnumeratorMacro(ANIM_NEXT_IMPL_EXECUTE_LATENT_DESTRUCTOR_FOR_PROPERTY) \
 	} \
 
@@ -82,7 +82,7 @@ namespace UE::AnimNext
 	} \
 
 #define ANIM_NEXT_IMPL_DEFINE_LATENT_GETTER(PropertyName) \
-	const decltype(PropertyName)& Get##PropertyName(const UE::AnimNext::FTraitBinding& Binding) const \
+	const decltype(PropertyName)& Get##PropertyName(const UE::UAF::FTraitBinding& Binding) const \
 	{ \
 		/* We need a mapping of latent property name/offset to latent property index */ \
 		/* This can be built once at runtime using the UE reflection and cached on first call or using a constexpr function, see below */ \
@@ -90,8 +90,8 @@ namespace UE::AnimNext
 		constexpr int32 LatentPropertyIndex = GetLatentPropertyIndex(LatentPropertyOffset); \
 		/* A negative or zero property index means the property isn't latent, we can static assert since it isn't possible */ \
 		static_assert(LatentPropertyIndex > 0, "Property " #PropertyName " isn't latent"); \
-		const UE::AnimNext::FLatentPropertyHandle* LatentPropertyHandles = Binding.GetLatentPropertyHandles(); \
-		const UE::AnimNext::FLatentPropertyHandle LatentPropertyHandle = LatentPropertyHandles[LatentPropertyIndex - 1]; \
+		const UE::UAF::FLatentPropertyHandle* LatentPropertyHandles = Binding.GetLatentPropertyHandles(); \
+		const UE::UAF::FLatentPropertyHandle LatentPropertyHandle = LatentPropertyHandles[LatentPropertyIndex - 1]; \
 		/* An invalid offset means we are inline, otherwise we are cached */ \
 		if (!LatentPropertyHandle.IsOffsetValid()) \
 		{ \
@@ -135,12 +135,12 @@ struct FAnimNextTraitSharedData
 	/**
 	 * Constructs the latent properties on the bound trait instance
 	 */
-	static void ConstructLatentProperties(const UE::AnimNext::FTraitBinding& Binding) {}
+	static void ConstructLatentProperties(const UE::UAF::FTraitBinding& Binding) {}
 
 	/**
 	 * Destructs the latent properties on the bound trait instance
 	 */
-	static void DestructLatentProperties(const UE::AnimNext::FTraitBinding& Binding) {}
+	static void DestructLatentProperties(const UE::UAF::FTraitBinding& Binding) {}
 
 	/**
 	  * Returns the latent property index from a latent property offset

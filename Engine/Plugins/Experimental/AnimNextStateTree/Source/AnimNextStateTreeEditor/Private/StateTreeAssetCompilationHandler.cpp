@@ -12,7 +12,7 @@
 #include "StateTreeEditingSubsystem.h"
 #include "UncookedOnlyUtils.h"
 
-namespace UE::AnimNext::StateTree
+namespace UE::UAF::StateTree
 {
 
 FStateTreeAssetCompilationHandler::FStateTreeAssetCompilationHandler(UObject* InAsset)
@@ -51,7 +51,7 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 		return;
 	}
 
-	UE::AnimNext::UncookedOnly::FScopedCompileJob CompileJob(AnimNextStateTree);
+	UE::UAF::UncookedOnly::FScopedCompileJob CompileJob(AnimNextStateTree);
 
 	// We can't recompile state tree while in PIE
 	if (!GEditor->IsPlaySessionInProgress())
@@ -73,33 +73,33 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 	}
 
 	// Call super to compile the RigVM Asset 
-	UE::AnimNext::Editor::FAssetCompilationHandler::Compile(InWorkspaceEditor, InAsset);
+	UE::UAF::Editor::FAssetCompilationHandler::Compile(InWorkspaceEditor, InAsset);
 }
 
-UE::AnimNext::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
+UE::UAF::Editor::ECompileStatus FStateTreeAssetCompilationHandler::GetCompileStatus(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const
 {
 	const UAnimNextStateTree* AnimNextStateTree = Cast<UAnimNextStateTree>(InAsset);
 	if (AnimNextStateTree == nullptr)
 	{
-		return UE::AnimNext::Editor::ECompileStatus::Unknown;
+		return UE::UAF::Editor::ECompileStatus::Unknown;
 	}
 
-	UE::AnimNext::Editor::ECompileStatus RigVMAssetStatus = UE::AnimNext::Editor::FAssetCompilationHandler::GetCompileStatus(InWorkspaceEditor, InAsset);
-	UE::AnimNext::Editor::ECompileStatus StateTreeAssetStatus = UE::AnimNext::Editor::ECompileStatus::Unknown;
+	UE::UAF::Editor::ECompileStatus RigVMAssetStatus = UE::UAF::Editor::FAssetCompilationHandler::GetCompileStatus(InWorkspaceEditor, InAsset);
+	UE::UAF::Editor::ECompileStatus StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 	if (AnimNextStateTree->StateTree)
 	{
 		const bool bCompiledDataResetDuringLoad = AnimNextStateTree->StateTree->LastCompiledEditorDataHash == EditorDataHash && !AnimNextStateTree->StateTree->IsReadyToRun();
 		if (!bLastCompileSucceeded || bCompiledDataResetDuringLoad)
 		{
-			StateTreeAssetStatus = UE::AnimNext::Editor::ECompileStatus::Error;
+			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Error;
 		}
 		else if (AnimNextStateTree->StateTree->LastCompiledEditorDataHash != EditorDataHash)
 		{
-			StateTreeAssetStatus = UE::AnimNext::Editor::ECompileStatus::Dirty;
+			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::Dirty;
 		}
 		else
 		{
-			StateTreeAssetStatus = UE::AnimNext::Editor::ECompileStatus::UpToDate;
+			StateTreeAssetStatus = UE::UAF::Editor::ECompileStatus::UpToDate;
 		}
 	}
 

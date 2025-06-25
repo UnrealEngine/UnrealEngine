@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "VariableDragDropOp"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 TSharedPtr<FVariableDragDropOp> FVariableDragDropOp::New(TSharedPtr<FAnimNextSchemaAction_Variable> InAction, TSharedPtr<FVariablesOutlinerEntryItem> InEntry)

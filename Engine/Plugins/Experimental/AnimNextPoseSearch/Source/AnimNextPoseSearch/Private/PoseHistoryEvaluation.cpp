@@ -4,5 +4,5 @@
 
 namespace UE::PoseSearch
 {
-	const UE::AnimNext::FEvaluationVMStackName POSEHISTORY_STACK_NAME = FName(TEXT("PoseHistoryStack"));
+	const UE::UAF::FEvaluationVMStackName POSEHISTORY_STACK_NAME = FName(TEXT("PoseHistoryStack"));
 }

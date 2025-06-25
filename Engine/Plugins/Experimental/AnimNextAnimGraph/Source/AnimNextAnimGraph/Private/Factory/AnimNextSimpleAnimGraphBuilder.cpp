@@ -11,9 +11,9 @@
 #include "TraitCore/TraitWriter.h"
 #include "Traits/ReferencePoseTrait.h"
 
-bool FAnimNextSimpleAnimGraphBuilder::Build(UE::AnimNext::FAnimGraphBuilderContext& InContext) const
+bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& InContext) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	ensure(Stacks.Num() == 1);	// Currently only support a single stack
 
@@ -141,7 +141,7 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::AnimNext::FAnimGraphBuilderConte
 
 void FAnimNextSimpleAnimGraphBuilder::ValidateTraitStruct(int32 InStackIndex, TConstStructView<FAnimNextTraitSharedData> InStruct)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	ensure(InStackIndex == 0);	// Currently only support a single stack
 	if (InStackIndex != 0)
@@ -171,7 +171,7 @@ void FAnimNextSimpleAnimGraphBuilder::ValidateTraitStruct(int32 InStackIndex, TC
 
 void FAnimNextSimpleAnimGraphBuilder::PushTraitStructViewToStack(int32 InStackIndex, TConstStructView<FAnimNextTraitSharedData> InStruct)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	ValidateTraitStruct(InStackIndex, InStruct);
 
@@ -194,7 +194,7 @@ void FAnimNextSimpleAnimGraphBuilder::PushTraitStructViewToStack(int32 InStackIn
 
 void FAnimNextSimpleAnimGraphBuilder::PushTraitInstancedStructToStack(int32 InStackIndex, TInstancedStruct<FAnimNextTraitSharedData>&& InStruct)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	ValidateTraitStruct(InStackIndex, InStruct);
 

@@ -6,7 +6,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitRegistry.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void FTraitTemplate::Serialize(FArchive& Ar)
 	{

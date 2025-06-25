@@ -7,12 +7,12 @@
 
 template<typename T> struct TInstancedStruct;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	class IVariableBindingType;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 class IAnimNextUncookedOnlyModule : public IModuleInterface

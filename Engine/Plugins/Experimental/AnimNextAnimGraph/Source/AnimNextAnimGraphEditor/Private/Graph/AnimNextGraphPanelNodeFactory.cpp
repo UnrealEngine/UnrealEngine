@@ -9,7 +9,7 @@ TSharedPtr<SGraphNode> FAnimNextGraphPanelNodeFactory::CreateNode(UEdGraphNode* 
 {
 	if (UAnimNextEdGraphNode* AnimNextGraphNode = Cast<UAnimNextEdGraphNode>(Node))
 	{
-		if(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(AnimNextGraphNode->GetModelNode()))
+		if(UE::UAF::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(AnimNextGraphNode->GetModelNode()))
 		{
 			TSharedPtr<SGraphNode> GraphNode =
 				SNew(SAnimNextGraphNode)

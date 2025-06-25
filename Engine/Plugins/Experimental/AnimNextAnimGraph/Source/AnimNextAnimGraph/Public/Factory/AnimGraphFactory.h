@@ -8,14 +8,14 @@
 class UAnimNextAnimationGraph;
 class UObject;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	class FTraitWriter;
 	struct IAnimGraphBuilder;
 	struct FAnimGraphFactory;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FFactoryParamsInitializerContext

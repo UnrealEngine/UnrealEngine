@@ -23,7 +23,7 @@ struct FAnimNextNormalizeKeyframeRotationsTask : public FAnimNextEvaluationTask
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextNormalizeKeyframeRotationsTask)
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 };
 
 #undef UE_API

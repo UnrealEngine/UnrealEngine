@@ -57,9 +57,9 @@ public:
 	//~ End UObject Interface
 
 protected:
-	ANIMNEXTANIMGRAPH_API void OnPlayAnimCompleted(const UE::AnimNext::FInjectionRequest& Request);
-	ANIMNEXTANIMGRAPH_API void OnPlayAnimInterrupted(const UE::AnimNext::FInjectionRequest& Request);
-	ANIMNEXTANIMGRAPH_API void OnPlayAnimBlendingOut(const UE::AnimNext::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnPlayAnimCompleted(const UE::UAF::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnPlayAnimInterrupted(const UE::UAF::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnPlayAnimBlendingOut(const UE::UAF::FInjectionRequest& Request);
 
 	// Attempts to play an animation with the specified settings. Returns whether it started or not.
 	ANIMNEXTANIMGRAPH_API bool Play(
@@ -68,12 +68,12 @@ protected:
 		UAnimSequence* AnimSequence,
 		float PlayRate,
 		float StartPosition,
-		const UE::AnimNext::FInjectionBlendSettings& BlendInSettings,
-		const UE::AnimNext::FInjectionBlendSettings& BlendOutSettings);
+		const UE::UAF::FInjectionBlendSettings& BlendInSettings,
+		const UE::UAF::FInjectionBlendSettings& BlendOutSettings);
 
 private:
 	void Reset();
 
-	UE::AnimNext::FInjectionRequestPtr PlayingRequest;
+	UE::UAF::FInjectionRequestPtr PlayingRequest;
 	bool bWasInterrupted = false;
 };

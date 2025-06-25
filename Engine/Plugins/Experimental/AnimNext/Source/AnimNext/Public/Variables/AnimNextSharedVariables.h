@@ -9,12 +9,12 @@
 class UAnimNextSharedVariablesFactory;
 class UAnimNextSharedVariables;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FInjectionInfo;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 struct FUtils;
 }
@@ -30,6 +30,6 @@ public:
 
 private:
 	friend class UAnimNextSharedVariablesFactory;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend UE::AnimNext::FInjectionInfo;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend UE::UAF::FInjectionInfo;
 };

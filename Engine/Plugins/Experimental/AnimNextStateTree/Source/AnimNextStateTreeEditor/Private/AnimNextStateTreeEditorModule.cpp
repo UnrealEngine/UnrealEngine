@@ -30,7 +30,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
 
-namespace UE::AnimNext::StateTree
+namespace UE::UAF::StateTree
 {
 void FAnimNextStateTreeEditorModule::StartupModule()
 {

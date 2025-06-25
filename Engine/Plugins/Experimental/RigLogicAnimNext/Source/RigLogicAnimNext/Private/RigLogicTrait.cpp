@@ -6,7 +6,7 @@
 #include "RigLogicTask.h"
 #include "TraitCore/ExecutionContext.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FRigLogicTrait)
 
@@ -70,4 +70,4 @@ namespace UE::AnimNext
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		Children.Add(InstanceData->Input);
 	}
-} // namespace UE::AnimNext
+} // namespace UE::UAF

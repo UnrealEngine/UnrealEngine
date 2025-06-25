@@ -7,7 +7,7 @@
 #include "TraitCore/NodeTemplate.h"
 #include "TraitCore/NodeTemplateRegistry.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	void FNodeDescription::Serialize(FArchive& Ar)
 	{

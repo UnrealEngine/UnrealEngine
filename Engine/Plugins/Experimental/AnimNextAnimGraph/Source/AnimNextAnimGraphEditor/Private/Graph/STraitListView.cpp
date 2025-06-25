@@ -31,7 +31,7 @@ static const FText AdditiveCategoryText(LOCTEXT("AdditiveBaseCategoryName", "Add
 
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // An entry displayed in the parameters view

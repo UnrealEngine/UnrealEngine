@@ -4,7 +4,7 @@
 
 #include "PoseSearch/PoseSearchInteractionIsland.h"
 
-namespace UE::AnimNext::PoseSearch
+namespace UE::UAF::PoseSearch
 {
 	class FModule;
 }
@@ -15,7 +15,7 @@ namespace UE::PoseSearch
 struct FAnimNextInteractionIslandDependency : public IInteractionIslandDependency
 {
 private:
-	friend UE::AnimNext::PoseSearch::FModule;
+	friend UE::UAF::PoseSearch::FModule;
 	
 	virtual bool CanMakeDependency(const UObject* InIslandObject, const UObject* InObject) const override;
 	virtual const FTickFunction* FindTickFunction(UObject* InObject) const override;

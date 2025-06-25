@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerCategoryItem"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 class FVariableDragDropOp;
 
@@ -294,7 +294,7 @@ void FVariablesOutlinerCategoryItem::Rename(const FText& InNewName) const
 {
 	if(UAnimNextRigVMAsset* Owner = WeakOwner.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData(Owner))
+		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
 		{
 			FScopedTransaction Transaction(LOCTEXT("RenameCategory", "Rename category"));
 			EditorData->RenameCategory(CategoryName, InNewName.ToString());						
@@ -306,7 +306,7 @@ bool FVariablesOutlinerCategoryItem::ValidateName(const FText& InNewName, FText&
 {
 	if(UAnimNextRigVMAsset* Owner = WeakOwner.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData(Owner))
+		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
 		{
 			if (EditorData->VariableAndFunctionCategories.Contains(InNewName.ToString()))
 			{

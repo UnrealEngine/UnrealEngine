@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyModule"
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 
 void FModule::StartupModule()
@@ -56,4 +56,4 @@ TSharedPtr<IVariableBindingType> FModule::FindVariableBindingType(const UScriptS
 
 #undef LOCTEXT_NAMESPACE 
 
-IMPLEMENT_MODULE(UE::AnimNext::UncookedOnly::FModule, AnimNextUncookedOnly);
+IMPLEMENT_MODULE(UE::UAF::UncookedOnly::FModule, AnimNextUncookedOnly);

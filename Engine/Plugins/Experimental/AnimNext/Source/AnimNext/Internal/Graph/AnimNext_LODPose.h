@@ -17,12 +17,12 @@ struct FAnimNextGraphReferencePose
 
 	FAnimNextGraphReferencePose() = default;
 
-	explicit FAnimNextGraphReferencePose(UE::AnimNext::FDataHandle& InReferencePose)
+	explicit FAnimNextGraphReferencePose(UE::UAF::FDataHandle& InReferencePose)
 		: ReferencePose(InReferencePose)
 	{
 	}
 
-	UE::AnimNext::FDataHandle ReferencePose;
+	UE::UAF::FDataHandle ReferencePose;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "LODPose"))
@@ -31,7 +31,7 @@ struct FAnimNextGraphLODPose
 	GENERATED_BODY()
 
 	// Joint transforms
-	UE::AnimNext::FLODPoseHeap LODPose;
+	UE::UAF::FLODPoseHeap LODPose;
 
 	// Float curves
 	FBlendedHeapCurve Curves;

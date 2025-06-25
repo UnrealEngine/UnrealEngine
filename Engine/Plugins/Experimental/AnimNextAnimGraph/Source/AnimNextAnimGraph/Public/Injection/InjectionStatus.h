@@ -44,7 +44,7 @@ enum class EAnimNextInjectionStatus : uint8
 
 ENUM_CLASS_FLAGS(EAnimNextInjectionStatus);
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Create a namespaced alias to simplify usage
 	using EInjectionStatus = EAnimNextInjectionStatus;

@@ -8,7 +8,7 @@
 
 struct FAnimNextModuleInstance;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // Opaque handle representing a module instance
@@ -23,11 +23,11 @@ struct FAnimNextModuleHandle
 
 	FAnimNextModuleHandle() = default;
 
-	explicit FAnimNextModuleHandle(const UE::AnimNext::FModuleHandle InModuleHandle)
+	explicit FAnimNextModuleHandle(const UE::UAF::FModuleHandle InModuleHandle)
 		: ModuleHandle(InModuleHandle)
 	{
 	}
 
 public:
-	UE::AnimNext::FModuleHandle ModuleHandle;
+	UE::UAF::FModuleHandle ModuleHandle;
 };

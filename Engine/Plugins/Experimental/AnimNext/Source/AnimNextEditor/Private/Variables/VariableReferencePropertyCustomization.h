@@ -10,7 +10,7 @@
 
 class UAnimNextRigVMAsset;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FVariableReferencePropertyCustomization : public IPropertyTypeCustomization

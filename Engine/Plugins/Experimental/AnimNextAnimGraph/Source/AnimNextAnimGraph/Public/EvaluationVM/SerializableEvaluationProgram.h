@@ -7,7 +7,7 @@
 
 #include "SerializableEvaluationProgram.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FEvaluationProgram;
 }
@@ -21,7 +21,7 @@ struct FSerializableEvaluationProgram
 	{
 	}
 	
-	FSerializableEvaluationProgram(const UE::AnimNext::FEvaluationProgram& Other);
+	FSerializableEvaluationProgram(const UE::UAF::FEvaluationProgram& Other);
 	
 	UPROPERTY(EditAnywhere, Category = "Tasks", meta = (ExpandByDefault))
 	TArray<FInstancedStruct> Tasks;	

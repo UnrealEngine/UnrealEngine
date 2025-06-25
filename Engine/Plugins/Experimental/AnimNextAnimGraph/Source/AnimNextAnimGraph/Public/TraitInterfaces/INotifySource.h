@@ -10,7 +10,7 @@
 
 struct FAnimNotifyEventReference;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * INotifySource

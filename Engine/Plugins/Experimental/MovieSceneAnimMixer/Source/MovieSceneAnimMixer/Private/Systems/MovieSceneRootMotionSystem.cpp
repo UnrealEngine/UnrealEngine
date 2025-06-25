@@ -265,9 +265,9 @@ FAnimNextConvertRootMotionToWorldSpaceTask FAnimNextConvertRootMotionToWorldSpac
 	return FAnimNextConvertRootMotionToWorldSpaceTask(InRootMotionData, InTransformOrigin, InRootTransform, InRootOffsetOrigin, InConversions);
 }
 
-void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext; 
+	using namespace UE::UAF; 
 	using namespace UE::MovieScene;
 
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
@@ -352,9 +352,9 @@ FAnimNextStoreRootTransformTask FAnimNextStoreRootTransformTask::Make(const TSha
 }
 
 
-void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();

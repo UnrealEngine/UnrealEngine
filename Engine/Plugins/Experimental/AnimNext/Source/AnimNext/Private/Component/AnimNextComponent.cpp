@@ -10,7 +10,7 @@
 
 void UAnimNextComponent::OnRegister()
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	Super::OnRegister();
 
@@ -66,7 +66,7 @@ void UAnimNextComponent::BlueprintSetVariable(FName Name, int32 Value)
 
 DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariable)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	// Read wildcard Value input.
 	Stack.MostRecentPropertyAddress = nullptr;
@@ -161,7 +161,7 @@ void UAnimNextComponent::BlueprintSetVariableReference(const FAnimNextVariableRe
 
 DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariableReference)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	P_GET_STRUCT_REF(FAnimNextVariableReference, Variable);
 
@@ -301,9 +301,9 @@ void UAnimNextComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
 #endif
 }
 
-void UAnimNextComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+void UAnimNextComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if(Subsystem)
 	{
@@ -313,7 +313,7 @@ void UAnimNextComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void
 
 void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if(Subsystem)
 	{

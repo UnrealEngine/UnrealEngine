@@ -3,7 +3,7 @@
 #include "EvaluationVM/SerializableEvaluationProgram.h"
 #include "EvaluationVM/EvaluationProgram.h"
 
-FSerializableEvaluationProgram::FSerializableEvaluationProgram(const UE::AnimNext::FEvaluationProgram& Other)
+FSerializableEvaluationProgram::FSerializableEvaluationProgram(const UE::UAF::FEvaluationProgram& Other)
 {
 	for (const TSharedPtr<FAnimNextEvaluationTask>& Task : Other.Tasks)
 	{

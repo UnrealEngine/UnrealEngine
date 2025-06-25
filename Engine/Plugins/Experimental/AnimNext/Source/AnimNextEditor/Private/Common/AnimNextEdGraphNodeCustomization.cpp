@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "EdGraphNodeCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 FAnimNextEdGraphNodeCustomization::FAnimNextEdGraphNodeCustomization(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak)
@@ -502,6 +502,6 @@ void FAnimNextEdGraphNodeCustomization::GenerateMemoryStorage(const TArray<TWeak
 	MemoryStorage.AddProperties(PropertyDescriptions);
 }
 
-} // end namespace UE::AnimNext::Editor
+} // end namespace UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE

@@ -23,7 +23,7 @@ struct FAnimNextBlendSmootherCoreTraitSharedData : public FAnimNextTraitSharedDa
 	// This struct is empty but required so that we can give a nice display name to the trait
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// Namespaced alias
 	using FBlendSmootherCoreData = FAnimNextBlendSmootherCoreTraitSharedData; 
@@ -47,7 +47,7 @@ struct FAnimNextBlendSmootherTraitSharedData : public FAnimNextBlendSmootherCore
 	TObjectPtr<UCurveFloat> CustomBlendCurve;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FBlendSmootherCoreTrait

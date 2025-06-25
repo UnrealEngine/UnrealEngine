@@ -11,12 +11,12 @@ enum class ERigVMGraphNotifType : uint8;
 class URigVMPin;
 class URigVMEdGraphNode;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SVariablePickerCombo;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // A pin widget that allows picking AnimNext variable references

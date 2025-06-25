@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "VariableCustomization"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

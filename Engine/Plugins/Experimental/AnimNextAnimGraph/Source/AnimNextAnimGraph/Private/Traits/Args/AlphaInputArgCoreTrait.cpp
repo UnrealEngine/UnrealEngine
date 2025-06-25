@@ -7,7 +7,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/StoreKeyframe.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 namespace AlphaInput
@@ -175,5 +175,5 @@ TFunction<float(float)> FAlphaInputArgCoreTrait::GetInputScaleBiasClampCallback(
 }
 
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 

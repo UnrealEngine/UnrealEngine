@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// This enables using a SoA array with operator[]
 	template <class RotationType, class TranslationType, class ScaleType>

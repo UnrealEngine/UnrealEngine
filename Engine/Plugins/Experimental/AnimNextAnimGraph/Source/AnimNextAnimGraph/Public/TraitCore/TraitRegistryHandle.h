@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FTraitRegistryHandle

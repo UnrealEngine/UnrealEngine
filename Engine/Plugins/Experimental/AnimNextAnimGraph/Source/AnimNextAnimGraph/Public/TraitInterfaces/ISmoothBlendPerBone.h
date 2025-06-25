@@ -12,7 +12,7 @@
 class IBlendProfileInterface;
 class UCurveFloat;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * ISmoothBlendPerBone

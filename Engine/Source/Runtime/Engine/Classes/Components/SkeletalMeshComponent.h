@@ -42,7 +42,7 @@ struct FConstraintProfileProperties;
 struct FNavigableGeometryExport;
 struct FCompactPose;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	class FDataRegistry;	// Temporary
 }
@@ -2725,7 +2725,7 @@ private:
 	/** Register/Unregister for OnLODRequiredBonesUpdate callback */
 	ENGINE_API FDelegateHandle RegisterOnLODRequiredBonesUpdate_Member(const FOnLODRequiredBonesUpdate& Delegate);
 	ENGINE_API void UnregisterOnLODRequiredBonesUpdate_Member(const FDelegateHandle& DelegateHandle);
-	friend class UE::AnimNext::FDataRegistry;
+	friend class UE::UAF::FDataRegistry;
 	
 private:
 

@@ -31,7 +31,7 @@ struct FAnimNextReferencePoseTraitSharedData : public FAnimNextTraitSharedData
 	EAnimNextReferencePoseType ReferencePoseType = EAnimNextReferencePoseType::MeshLocalSpace;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FReferencePoseTrait

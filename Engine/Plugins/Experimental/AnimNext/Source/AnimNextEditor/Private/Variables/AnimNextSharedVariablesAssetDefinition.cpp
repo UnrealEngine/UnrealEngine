@@ -26,7 +26,7 @@ EAssetCommandResult UAssetDefinition_AnimNextSharedVariables::OpenAssets(const F
 	return EAssetCommandResult::Handled;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRunPhase::EndOfEngineInit, []

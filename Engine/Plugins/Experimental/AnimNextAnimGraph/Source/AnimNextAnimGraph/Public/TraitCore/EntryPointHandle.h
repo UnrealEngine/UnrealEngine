@@ -25,18 +25,18 @@ struct FAnimNextEntryPointHandle final
 
 	// Creates an invalid entry point handle
 	constexpr FAnimNextEntryPointHandle() noexcept
-		: PackedTraitIndexAndNodeHandle(UE::AnimNext::FNodeHandle::INVALID_NODE_HANDLE_RAW_VALUE)
+		: PackedTraitIndexAndNodeHandle(UE::UAF::FNodeHandle::INVALID_NODE_HANDLE_RAW_VALUE)
 	{}
 
 	// Creates an entry point handle pointing to the first trait of the specified node
-	explicit FAnimNextEntryPointHandle(UE::AnimNext::FNodeHandle NodeHandle)
+	explicit FAnimNextEntryPointHandle(UE::UAF::FNodeHandle NodeHandle)
 		: PackedTraitIndexAndNodeHandle(NodeHandle.GetPackedValue() & NODE_HANDLE_MASK)
 	{
 		check(!NodeHandle.IsValid() || NodeHandle.IsNodeID());
 	}
 
 	// Creates an entry point handle pointing to the specified trait on the specified node
-	FAnimNextEntryPointHandle(UE::AnimNext::FNodeHandle NodeHandle, uint32 TraitIndex)
+	FAnimNextEntryPointHandle(UE::UAF::FNodeHandle NodeHandle, uint32 TraitIndex)
 		: PackedTraitIndexAndNodeHandle((NodeHandle.GetPackedValue() & NODE_HANDLE_MASK) | (TraitIndex << 24))
 	{
 		check(!NodeHandle.IsValid() || NodeHandle.IsNodeID());
@@ -50,7 +50,7 @@ struct FAnimNextEntryPointHandle final
 	constexpr uint32 GetTraitIndex() const noexcept { return PackedTraitIndexAndNodeHandle >> TRAIT_INDEX_SHIFT; }
 
 	// Returns a handle to the node referenced (its node ID)
-	constexpr UE::AnimNext::FNodeHandle GetNodeHandle() const noexcept { return UE::AnimNext::FNodeHandle::FromPackedValue(PackedTraitIndexAndNodeHandle); }
+	constexpr UE::UAF::FNodeHandle GetNodeHandle() const noexcept { return UE::UAF::FNodeHandle::FromPackedValue(PackedTraitIndexAndNodeHandle); }
 
 private:
 	// Bottom 24 bits are used by the node handle while the top 8 bits by the trait index

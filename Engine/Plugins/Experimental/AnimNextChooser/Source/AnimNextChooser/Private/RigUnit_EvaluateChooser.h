@@ -25,7 +25,7 @@ struct FRigVMDispatch_EvaluateChooser : public FRigVMDispatchFactory
 	FRigVMDispatch_EvaluateChooser();
 	
 private:
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
+	friend struct UE::UAF::UncookedOnly::FUtils;
 
 	virtual UScriptStruct* GetExecuteContextStruct() const { return FRigVMExecuteContext::StaticStruct(); }
 	virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const override;

@@ -16,12 +16,12 @@ class UAnimNextRigVMAsset;
 struct FAnimNextFactoryParams;
 struct FAnimNextGraphInstanceTaskInstanceData;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FAnimGraphFactory;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FAnimNextFactoryParamsDetails;
 };
@@ -67,13 +67,13 @@ struct FAnimNextFactoryParams
 	}
 
 	// Get the builder that these params hold
-	const UE::AnimNext::IAnimGraphBuilder& GetBuilder() const
+	const UE::UAF::IAnimGraphBuilder& GetBuilder() const
 	{
 		return Builder;
 	}
 
 	// Add an initialize task used to set up an instance when these params are applied
-	FAnimNextFactoryParams& AddInitializeTask(UE::AnimNext::FInstanceTask&& InTask)
+	FAnimNextFactoryParams& AddInitializeTask(UE::UAF::FInstanceTask&& InTask)
 	{
 		InitializeTasks.Add(MoveTemp(InTask));
 		return *this;
@@ -86,8 +86,8 @@ struct FAnimNextFactoryParams
 	ANIMNEXTANIMGRAPH_API void Reset();
 
 private:
-	friend UE::AnimNext::FAnimGraphFactory;
-	friend UE::AnimNext::Editor::FAnimNextFactoryParamsDetails;
+	friend UE::UAF::FAnimGraphFactory;
+	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
 
 	// Method used to create a graph
@@ -95,5 +95,5 @@ private:
 	FAnimNextSimpleAnimGraphBuilder Builder;
 
 	// Tasks to run on the factory-generated graph instance via InitializeInstance, used for initial setup of variables etc.
-	TArray<UE::AnimNext::FInstanceTask> InitializeTasks;
+	TArray<UE::UAF::FInstanceTask> InitializeTasks;
 };

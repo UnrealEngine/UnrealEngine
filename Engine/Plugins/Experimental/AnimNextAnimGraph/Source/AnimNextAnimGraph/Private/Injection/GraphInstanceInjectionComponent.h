@@ -18,11 +18,11 @@ struct FGraphInstanceInjectionComponent : public FUAFGraphInstanceComponent
 
 	FGraphInstanceInjectionComponent();
 
-	const UE::AnimNext::FInjectionInfo& GetInjectionInfo() const
+	const UE::UAF::FInjectionInfo& GetInjectionInfo() const
 	{
 		return InjectionInfo;
 	}
 
 private:
-	UE::AnimNext::FInjectionInfo InjectionInfo;
+	UE::UAF::FInjectionInfo InjectionInfo;
 };

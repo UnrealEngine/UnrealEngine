@@ -4,7 +4,7 @@
 
 #include "Module/AnimNextModuleInstance.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 FModuleTaskContext::FModuleTaskContext(FAnimNextModuleInstance& InModuleInstance)

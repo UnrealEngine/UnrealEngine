@@ -55,7 +55,7 @@ struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneStitchAnimEvaluationTask)
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	UPROPERTY(Transient)
 	FMovieSceneStitchAnimComponentData StitchData;

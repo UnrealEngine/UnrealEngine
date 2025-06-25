@@ -55,7 +55,7 @@ namespace UE::MovieScene
 	struct FPreAnimatedAnimNextState
 	{
 		// Handle to the injection request instance (used to uninject when animation done)
-		UE::AnimNext::FInjectionRequestPtr InjectionHandle;
+		UE::UAF::FInjectionRequestPtr InjectionHandle;
 
 		TObjectPtr<UMovieSceneAnimNextTargetSystem> System;
 
@@ -78,7 +78,7 @@ namespace UE::MovieScene
 				{
 					InOutCachedValue.System->CurrentTargets.RemoveAll([&InOutCachedValue](const FMovieSceneAnimNextTargetData& TargetData) { return TargetData.InjectionRequestHandle == InOutCachedValue.InjectionHandle;});
 				}
-				UE::AnimNext::FInjectionUtils::Uninject(InOutCachedValue.InjectionHandle);
+				UE::UAF::FInjectionUtils::Uninject(InOutCachedValue.InjectionHandle);
 			}
 
 			// Reset the anim next module back to not being enabled if applicable
@@ -244,7 +244,7 @@ namespace UE::MovieScene
 
 			if (AnimNextComponent)
 			{
-				UE::AnimNext::FInjectionSite InjectionSite(InjectionTarget->InjectionSite);
+				UE::UAF::FInjectionSite InjectionSite(InjectionTarget->InjectionSite);
 				if (InjectionSite.DesiredSite.IsNone())
 				{
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -264,7 +264,7 @@ namespace UE::MovieScene
 					TargetData->Modifier = MakeShared<FMovieSceneAnimMixerEvaluationModifier>(MixerTask);
 
 					// Inject
-					TargetData->InjectionRequestHandle = UE::AnimNext::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
+					TargetData->InjectionRequestHandle = UE::UAF::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
 
 					// For now, we always restore state
 					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, InjectionSite.DesiredSite);
@@ -302,7 +302,7 @@ namespace UE::MovieScene
 
 } // namespace UE::MovieScene
 
-void FMovieSceneAnimMixerEvaluationModifier::PostEvaluate(UE::AnimNext::FEvaluateTraversalContext& Context) const
+void FMovieSceneAnimMixerEvaluationModifier::PostEvaluate(UE::UAF::FEvaluateTraversalContext& Context) const
 {
 	if (TaskToInject.IsValid())
 	{
@@ -371,7 +371,7 @@ void UMovieSceneAnimNextTargetSystem::OnUnlink()
 		// Remove injection
 		if (TargetData.InjectionRequestHandle.IsValid())
 		{
-			UE::AnimNext::FInjectionUtils::Uninject(TargetData.InjectionRequestHandle);
+			UE::UAF::FInjectionUtils::Uninject(TargetData.InjectionRequestHandle);
 		}
 	}
 

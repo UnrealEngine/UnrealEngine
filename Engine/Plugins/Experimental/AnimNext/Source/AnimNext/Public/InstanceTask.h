@@ -4,7 +4,7 @@
 
 #include "Templates/Function.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FInstanceTaskContext;
 

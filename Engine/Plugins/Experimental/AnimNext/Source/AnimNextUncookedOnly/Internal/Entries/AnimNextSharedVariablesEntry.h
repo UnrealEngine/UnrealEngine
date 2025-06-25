@@ -11,7 +11,7 @@ class UAnimNextSharedVariables;
 class UAnimNextRigVMAssetEditorData;
 class UAssetDefinition_AnimNextSharedVariablesEntry;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class FVariablesOutlinerHierarchy;
 	struct FVariablesOutlinerStructSharedVariablesItem;
@@ -24,7 +24,7 @@ namespace UE::AnimNext::Editor
 	class SVariablesOutliner;
 }
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
@@ -44,16 +44,16 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 
 	friend class UAnimNextRigVMAssetEditorData;
 	friend class UAssetDefinition_AnimNextSharedVariablesEntry;
-	friend class UE::AnimNext::Editor::FVariablesOutlinerHierarchy;
-	friend struct UE::AnimNext::Editor::FVariablesOutlinerStructSharedVariablesItem;
-	friend struct UE::AnimNext::UncookedOnly::FUtils;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerStructSharedVariablesLabel;
-	friend class UE::AnimNext::Editor::SVariablesOutlinerValue;
-	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
-	friend class UE::AnimNext::Editor::SAddVariablesDialog;
-	friend class UE::AnimNext::Editor::SVariableOverride;
-	friend class UE::AnimNext::Editor::SVariablesOutliner;
-	friend UE::AnimNext::Editor::FVariablesOutlinerMode;
+	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
+	friend struct UE::UAF::Editor::FVariablesOutlinerStructSharedVariablesItem;
+	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::SVariablesOutlinerStructSharedVariablesLabel;
+	friend class UE::UAF::Editor::SVariablesOutlinerValue;
+	friend class UE::UAF::Editor::FVariableProxyCustomization;
+	friend class UE::UAF::Editor::SAddVariablesDialog;
+	friend class UE::UAF::Editor::SVariableOverride;
+	friend class UE::UAF::Editor::SVariablesOutliner;
+	friend UE::UAF::Editor::FVariablesOutlinerMode;
 	friend class UAnimNextAssetFindReplaceVariables;
 
 	// UAnimNextRigVMAssetEntry interface

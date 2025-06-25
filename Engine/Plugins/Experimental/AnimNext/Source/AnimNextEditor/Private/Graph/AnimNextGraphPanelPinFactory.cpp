@@ -21,7 +21,7 @@ TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactory::CreatePin(UEdGraphPin* InPi
 			static const FName META_CustomWidget("CustomWidget");
 			if(InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Name && ModelPin->GetMetaData(META_CustomWidget) == META_AnimNextModuleEvent)
 			{
-				return SNew(UE::AnimNext::Editor::SGraphPinModuleEvent, InPin);
+				return SNew(UE::UAF::Editor::SGraphPinModuleEvent, InPin);
 			}
 		}
 	}
@@ -31,7 +31,7 @@ TSharedPtr<SGraphPin> FAnimNextGraphPanelPinFactory::CreatePin(UEdGraphPin* InPi
 		const UScriptStruct* Struct = Cast<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get());
 		if (Struct && (Struct->IsChildOf<FAnimNextSoftVariableReference>() || Struct->IsChildOf<FAnimNextVariableReference>()))
 		{
-			return SNew(UE::AnimNext::Editor::SGraphPinVariableReference, InPin);
+			return SNew(UE::UAF::Editor::SGraphPinVariableReference, InPin);
 		}
 	}
 

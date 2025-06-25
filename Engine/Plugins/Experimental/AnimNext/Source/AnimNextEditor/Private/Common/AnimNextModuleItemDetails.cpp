@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "FAnimNextModuleItemDetails"
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 const FSlateBrush* FAnimNextModuleItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
@@ -14,6 +14,6 @@ const FSlateBrush* FAnimNextModuleItemDetails::GetItemIcon(const FWorkspaceOutli
 	return FAppStyle::GetBrush(TEXT("GraphEditor.Function_24x"));
 }
 
-} // UE::AnimNext::Editor
+} // UE::UAF::Editor
 
 #undef LOCTEXT_NAMESPACE // "FAnimNextFunctionItemDetails"

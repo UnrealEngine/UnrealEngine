@@ -10,7 +10,7 @@
 
 class FReferenceCollector;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * IGarbageCollection

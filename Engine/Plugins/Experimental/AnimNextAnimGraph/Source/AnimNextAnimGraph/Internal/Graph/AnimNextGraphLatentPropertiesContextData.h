@@ -8,7 +8,7 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "AnimNextGraphLatentPropertiesContextData.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FLatentPropertyHandle;
 }
@@ -20,7 +20,7 @@ struct FAnimNextGraphLatentPropertiesContextData : public FAnimNextGraphContextD
 
 	FAnimNextGraphLatentPropertiesContextData() = default;
 
-	FAnimNextGraphLatentPropertiesContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextGraphInstance* InInstance, const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& InLatentHandles, void* InDestinationBasePtr, bool bInIsFrozen, bool bInJustBecameRelevant)
+	FAnimNextGraphLatentPropertiesContextData(FAnimNextModuleInstance* InModuleInstance, const FAnimNextGraphInstance* InInstance, const TConstArrayView<UE::UAF::FLatentPropertyHandle>& InLatentHandles, void* InDestinationBasePtr, bool bInIsFrozen, bool bInJustBecameRelevant)
 		: FAnimNextGraphContextData(InModuleInstance, InInstance)
 		, LatentHandles(InLatentHandles)
 		, DestinationBasePtr(InDestinationBasePtr)
@@ -29,13 +29,13 @@ struct FAnimNextGraphLatentPropertiesContextData : public FAnimNextGraphContextD
 	{
 	}
 
-	const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& GetLatentHandles() const { return LatentHandles; }
+	const TConstArrayView<UE::UAF::FLatentPropertyHandle>& GetLatentHandles() const { return LatentHandles; }
 	void* GetDestinationBasePtr() const { return DestinationBasePtr; }
 	bool IsFrozen() const { return bIsFrozen; }
 	bool JustBecameRelevant() const { return bJustBecameRelevant; }
 
 private:
-	TConstArrayView<UE::AnimNext::FLatentPropertyHandle> LatentHandles;
+	TConstArrayView<UE::UAF::FLatentPropertyHandle> LatentHandles;
 	void* DestinationBasePtr = nullptr;
 	bool bIsFrozen = false;
 	bool bJustBecameRelevant = false;

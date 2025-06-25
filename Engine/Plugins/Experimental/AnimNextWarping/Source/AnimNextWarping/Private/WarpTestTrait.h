@@ -30,7 +30,7 @@ struct FWarpTestTraitSharedData : public FAnimNextTraitSharedData
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 struct FWarpTestTrait : FAdditiveTrait, IUpdate, IEvaluate
@@ -52,7 +52,7 @@ struct FWarpTestTrait : FAdditiveTrait, IUpdate, IEvaluate
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 };
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF
 
 USTRUCT(Experimental)
 struct FAnimNextWarpTestTask : public FAnimNextEvaluationTask
@@ -61,7 +61,7 @@ struct FAnimNextWarpTestTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextWarpTestTask)
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	FTransform ComponentTransform = FTransform::Identity;
 	FTransform WarpToTransform = FTransform::Identity;

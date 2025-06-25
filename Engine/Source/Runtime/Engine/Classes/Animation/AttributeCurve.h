@@ -14,7 +14,7 @@
 #include "AttributeCurve.generated.h"
 
 namespace UE { namespace Anim { class IAttributeBlendOperator; struct Attributes; } }
-namespace UE::AnimNext { class FDecompressionTools; }
+namespace UE::UAF { class FDecompressionTools; }
 
 typedef UE::Anim::TWrappedAttribute<FDefaultAllocator> FWrappedAttribute;
 
@@ -191,7 +191,7 @@ protected:
 
 	friend class UAnimSequence;
 	friend struct UE::Anim::Attributes;
-	friend UE::AnimNext::FDecompressionTools;
+	friend UE::UAF::FDecompressionTools;
 };
 
 template<>

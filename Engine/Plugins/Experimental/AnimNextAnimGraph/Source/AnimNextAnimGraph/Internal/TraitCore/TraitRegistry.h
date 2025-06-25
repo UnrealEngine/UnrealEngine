@@ -9,12 +9,12 @@
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
-namespace UE::AnimNext::AnimGraph
+namespace UE::UAF::AnimGraph
 {
 	class FAnimNextAnimGraphModule;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FTraitRegistry
@@ -112,7 +112,7 @@ namespace UE::AnimNext
 		TMap<FTraitUIDRaw, FRegistryEntry>	TraitUIDToEntryMap;
 		TMap<FName, FTraitUIDRaw>			TraitNameToUIDMap;
 
-		friend class UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
+		friend class UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
 		friend struct FTraitStaticInitHook;
 	};
 }

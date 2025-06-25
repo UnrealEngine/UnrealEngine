@@ -10,7 +10,7 @@
 class UAnimNextRigVMAsset;
 class UAnimNextVariableEntry;
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 class FVariableCustomization : public IDetailCustomization

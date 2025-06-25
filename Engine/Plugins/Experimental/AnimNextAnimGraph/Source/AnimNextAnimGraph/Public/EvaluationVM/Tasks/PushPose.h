@@ -25,7 +25,7 @@ struct FAnimNextPushPoseTask : public FAnimNextEvaluationTask
 
 	static UE_API FAnimNextPushPoseTask Make(const FAnimNextGraphLODPose* InGraphPose);
 
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	UE_API FAnimNextPushPoseTask& operator=(const FAnimNextPushPoseTask& Other);
 

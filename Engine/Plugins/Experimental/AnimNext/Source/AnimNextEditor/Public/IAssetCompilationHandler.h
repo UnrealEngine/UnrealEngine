@@ -9,7 +9,7 @@ namespace UE::Workspace
 class IWorkspaceEditor;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 // Status of compilation. Order matters - status is compared by magnitude to indicate severity

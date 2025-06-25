@@ -11,7 +11,7 @@
 // --- ---
 #include "ControlRigTask.generated.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 struct FKeyframeState;
 }
@@ -25,20 +25,20 @@ struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigTask : public FAnimNextEvaluati
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextControlRigTask)
 
-	static FAnimNextControlRigTask Make(const UE::AnimNext::FControlRigTrait::FSharedData* SharedData, UE::AnimNext::FControlRigTrait::FInstanceData* InstanceData);
+	static FAnimNextControlRigTask Make(const UE::UAF::FControlRigTrait::FSharedData* SharedData, UE::UAF::FControlRigTrait::FInstanceData* InstanceData);
 
 	// Task entry point
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
-	void ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig) const;
-	void UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const;
-	void UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const;
+	void ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig) const;
+	void UpdateInput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::UAF::FKeyframeState& InOutput) const;
+	void UpdateOutput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::UAF::FKeyframeState& InOutput) const;
 
 	bool CanExecute(const UControlRig* ControlRig) const;
 
 	void QueueControlRigDrawInstructions(UControlRig* ControlRig, FRigVMDrawInterface* DebugDrawInterface, const FTransform& ComponentTransform) const;
 
-	const UE::AnimNext::FControlRigTrait::FSharedData* SharedData = nullptr;
-	UE::AnimNext::FControlRigTrait::FInstanceData* InstanceData = nullptr;
+	const UE::UAF::FControlRigTrait::FSharedData* SharedData = nullptr;
+	UE::UAF::FControlRigTrait::FInstanceData* InstanceData = nullptr;
 };

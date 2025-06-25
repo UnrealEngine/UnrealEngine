@@ -9,7 +9,7 @@
 struct FAnimNextTraitHandle;
 struct FAnimNextEntryPointHandle;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * Node Handle

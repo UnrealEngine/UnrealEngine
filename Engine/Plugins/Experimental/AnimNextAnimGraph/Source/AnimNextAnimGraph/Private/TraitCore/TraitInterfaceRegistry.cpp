@@ -4,7 +4,7 @@
 
 #include "TraitCore/ITraitInterface.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 namespace Private
@@ -165,4 +165,4 @@ FTraitInterfaceStaticInitHook::~FTraitInterfaceStaticInitHook()
 	FTraitInterfaceRegistry::StaticUnregister(TraitInterface);
 }
 
-} // end namespace UE::AnimNext
+} // end namespace UE::UAF

@@ -52,7 +52,7 @@ struct FAlphaInputTraitArgs : public FAnimNextTraitSharedData
 };
 
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * IAlphaInputArgs

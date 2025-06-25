@@ -56,7 +56,7 @@ FString FRigVMTrait_OverrideVariablesForAsset::GetDisplayName() const
 }
 #endif
 
-void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::AnimNext::FVariableOverrides>& OutOverrides) const
+void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const
 {
 	if (Asset != nullptr)
 	{
@@ -64,7 +64,7 @@ void FRigVMTrait_OverrideVariablesForAsset::GenerateOverrides(const FRigVMTraitS
 		int32 NumVariables = MemoryHandles.Num();
 		check(Overrides.Num() == NumVariables);
 
-		TArray<UE::AnimNext::FVariableOverrides::FOverride> AssetOverrides;
+		TArray<UE::UAF::FVariableOverrides::FOverride> AssetOverrides;
 		AssetOverrides.Reserve(NumVariables);
 
 		const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
@@ -94,7 +94,7 @@ FString FRigVMTrait_OverrideVariablesForStruct::GetDisplayName() const
 }
 #endif
 
-void FRigVMTrait_OverrideVariablesForStruct::GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::AnimNext::FVariableOverrides>& OutOverrides) const
+void FRigVMTrait_OverrideVariablesForStruct::GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const
 {
 	if (Struct != nullptr)
 	{
@@ -102,7 +102,7 @@ void FRigVMTrait_OverrideVariablesForStruct::GenerateOverrides(const FRigVMTrait
 		int32 NumVariables = MemoryHandles.Num();
 		check(Overrides.Num() == NumVariables);
 
-		TArray<UE::AnimNext::FVariableOverrides::FOverride> StructOverrides;
+		TArray<UE::UAF::FVariableOverrides::FOverride> StructOverrides;
 		StructOverrides.Reserve(NumVariables);
 
 		for (int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)

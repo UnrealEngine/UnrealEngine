@@ -11,7 +11,7 @@
 
 struct FInputScaleBiasClamp;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FKeyframeState;
 }
@@ -48,10 +48,10 @@ struct FAnimNextBlendTwoKeyframesTask : public FAnimNextEvaluationTask
 	
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
-	UE_API float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
+	UE_API float GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const;
 
 	// The interpolation alpha between the two input keyframes
 	UPROPERTY(VisibleAnywhere, Category = Properties)
@@ -84,7 +84,7 @@ struct FAnimNextBlendOverwriteKeyframeWithScaleTask : public FAnimNextEvaluation
 	static UE_API FAnimNextBlendOverwriteKeyframeWithScaleTask Make(float ScaleFactor);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
 	UPROPERTY(VisibleAnywhere, Category = Properties)
@@ -111,7 +111,7 @@ struct FAnimNextBlendAddKeyframeWithScaleTask : public FAnimNextEvaluationTask
 	static UE_API FAnimNextBlendAddKeyframeWithScaleTask Make(float ScaleFactor);
 
 	// Task entry point
-	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
 	UPROPERTY(VisibleAnywhere, Category = Properties)

@@ -7,7 +7,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/StoreKeyframe.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 AUTO_REGISTER_ANIM_TRAIT(FPassthroughBlendTrait)
@@ -133,4 +133,4 @@ float FPassthroughBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaI
 	return ClampedAlpha;
 }
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

@@ -10,12 +10,12 @@
 struct FUAFAssetInstance;
 class UAnimNextComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct IEvaluationModifier;
 }
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	// How to loop an animation when playing back
 	enum class ELoopMode : uint8

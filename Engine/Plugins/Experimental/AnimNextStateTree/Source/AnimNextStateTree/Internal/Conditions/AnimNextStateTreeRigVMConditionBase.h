@@ -31,7 +31,7 @@ struct FAnimNextStateTreeRigVMConditionInstanceData
 	FInstancedPropertyBag Parameters;
 
 	/** Cached function handle */
-	UE::AnimNext::FFunctionHandle FunctionHandle;
+	UE::UAF::FFunctionHandle FunctionHandle;
 };
 
 /**

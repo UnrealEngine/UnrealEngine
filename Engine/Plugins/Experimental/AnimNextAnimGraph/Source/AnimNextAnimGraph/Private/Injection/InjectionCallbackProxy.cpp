@@ -14,8 +14,8 @@ UInjectionCallbackProxy* UInjectionCallbackProxy::CreateProxyObjectForInjection(
 	FAnimNextVariableReference Site,
 	UObject* Object,
 	FAnimNextFactoryParams FactoryParams,
-	UE::AnimNext::FInjectionBlendSettings BlendInSettings,
-	UE::AnimNext::FInjectionBlendSettings BlendOutSettings)
+	UE::UAF::FInjectionBlendSettings BlendInSettings,
+	UE::UAF::FInjectionBlendSettings BlendOutSettings)
 {
 	UInjectionCallbackProxy* Proxy = NewObject<UInjectionCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
@@ -28,27 +28,27 @@ bool UInjectionCallbackProxy::Inject(
 	FAnimNextVariableReference Site,
 	UObject* Object,
 	FAnimNextFactoryParams&& FactoryParams,
-	const UE::AnimNext::FInjectionBlendSettings& BlendInSettings,
-	const UE::AnimNext::FInjectionBlendSettings& BlendOutSettings)
+	const UE::UAF::FInjectionBlendSettings& BlendInSettings,
+	const UE::UAF::FInjectionBlendSettings& BlendOutSettings)
 {
 	if (AnimNextComponent == nullptr)
 	{
 		return false;
 	}
 
-	UE::AnimNext::FInjectionRequestArgs RequestArgs;
+	UE::UAF::FInjectionRequestArgs RequestArgs;
 	RequestArgs.Site = FAnimNextInjectionSite(Site);
 	RequestArgs.Object = Object;
 	RequestArgs.BlendInSettings = BlendInSettings;
 	RequestArgs.BlendOutSettings = BlendOutSettings;
 	RequestArgs.FactoryParams = MoveTemp(FactoryParams);
 
-	UE::AnimNext::FInjectionLifetimeEvents LifetimeEvents;
+	UE::UAF::FInjectionLifetimeEvents LifetimeEvents;
 	LifetimeEvents.OnCompleted.BindUObject(this, &UInjectionCallbackProxy::OnInjectionCompleted);
 	LifetimeEvents.OnInterrupted.BindUObject(this, &UInjectionCallbackProxy::OnInjectionInterrupted);
 	LifetimeEvents.OnBlendingOut.BindUObject(this, &UInjectionCallbackProxy::OnInjectionBlendingOut);
 
-	PlayingRequest = UE::AnimNext::FInjectionUtils::Inject(AnimNextComponent, AnimNextComponent->GetModuleHandle(), MoveTemp(RequestArgs), MoveTemp(LifetimeEvents));
+	PlayingRequest = UE::UAF::FInjectionUtils::Inject(AnimNextComponent, AnimNextComponent->GetModuleHandle(), MoveTemp(RequestArgs), MoveTemp(LifetimeEvents));
 
 	bWasInterrupted = false;
 
@@ -68,7 +68,7 @@ EUninjectionResult UInjectionCallbackProxy::Uninject()
 		return EUninjectionResult::Failed;
 	}
 
-	UE::AnimNext::FInjectionUtils::Uninject(PlayingRequest);
+	UE::UAF::FInjectionUtils::Uninject(PlayingRequest);
 
 	return EUninjectionResult::Succeeded;
 }
@@ -80,7 +80,7 @@ void UInjectionCallbackProxy::SetVariable(const FAnimNextVariableReference& Vari
 
 DEFINE_FUNCTION(UInjectionCallbackProxy::execSetVariable)
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if(!P_THIS->PlayingRequest.IsValid())
 	{
@@ -158,14 +158,14 @@ void UInjectionCallbackProxy::Cancel()
 	Uninject();
 }
 
-void UInjectionCallbackProxy::OnInjectionCompleted(const UE::AnimNext::FInjectionRequest& Request)
+void UInjectionCallbackProxy::OnInjectionCompleted(const UE::UAF::FInjectionRequest& Request)
 {
 	if (!bWasInterrupted)
 	{
-		const UE::AnimNext::EInjectionStatus Status = Request.GetStatus();
-		check(!EnumHasAnyFlags(Status, UE::AnimNext::EInjectionStatus::Interrupted));
+		const UE::UAF::EInjectionStatus Status = Request.GetStatus();
+		check(!EnumHasAnyFlags(Status, UE::UAF::EInjectionStatus::Interrupted));
 
-		if (EnumHasAnyFlags(Status, UE::AnimNext::EInjectionStatus::Expired))
+		if (EnumHasAnyFlags(Status, UE::UAF::EInjectionStatus::Expired))
 		{
 			OnInterrupted.Broadcast();
 		}
@@ -178,14 +178,14 @@ void UInjectionCallbackProxy::OnInjectionCompleted(const UE::AnimNext::FInjectio
 	Reset();
 }
 
-void UInjectionCallbackProxy::OnInjectionInterrupted(const UE::AnimNext::FInjectionRequest& Request)
+void UInjectionCallbackProxy::OnInjectionInterrupted(const UE::UAF::FInjectionRequest& Request)
 {
 	bWasInterrupted = true;
 
 	OnInterrupted.Broadcast();
 }
 
-void UInjectionCallbackProxy::OnInjectionBlendingOut(const UE::AnimNext::FInjectionRequest& Request)
+void UInjectionCallbackProxy::OnInjectionBlendingOut(const UE::UAF::FInjectionRequest& Request)
 {
 	if (!bWasInterrupted)
 	{

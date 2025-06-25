@@ -7,7 +7,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FApplyAdditiveTrait)
 
@@ -167,4 +167,4 @@ namespace UE::AnimNext
 		}
 	}
 
-}  // UE::AnimNext
+}  // UE::UAF

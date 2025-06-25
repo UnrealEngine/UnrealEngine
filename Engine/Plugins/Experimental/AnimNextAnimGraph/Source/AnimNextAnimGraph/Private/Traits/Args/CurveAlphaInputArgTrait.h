@@ -30,7 +30,7 @@ struct FCurveAlphaInputTraitArgs : public FAnimNextTraitSharedData
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 	/**
@@ -64,4 +64,4 @@ namespace UE::AnimNext
 		virtual TFunction<float(float)> GetInputScaleBiasClampCallback(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const override;
 	};
 
-} // namespace UE::AnimNext
+} // namespace UE::UAF

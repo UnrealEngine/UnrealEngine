@@ -10,7 +10,7 @@
 struct FSharedRigRuntimeContext;
 struct FDNAIndexMapping;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FRigLogicBoneMapping
 	{
@@ -45,10 +45,10 @@ namespace UE::AnimNext
 
 		uint32 NumLODs = 0;
 
-		void Init(const UE::AnimNext::FReferencePose* ReferencePose);
+		void Init(const UE::UAF::FReferencePose* ReferencePose);
 
 	private:
-		void InitBoneIndexMapping(const UE::AnimNext::FReferencePose* ReferencePose);
-		void InitSparseAndDenseDriverJointMapping(const UE::AnimNext::FReferencePose* ReferencePose);
+		void InitBoneIndexMapping(const UE::UAF::FReferencePose* ReferencePose);
+		void InitSparseAndDenseDriverJointMapping(const UE::UAF::FReferencePose* ReferencePose);
 	};
-} // namespace UE::AnimNext
+} // namespace UE::UAF

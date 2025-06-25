@@ -20,7 +20,7 @@ struct FAnimNextPassthroughSharedData : public FAnimNextTraitSharedData
 	FAnimNextTraitHandle Input;
 };
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	/**
 	 * FPassthroughTrait

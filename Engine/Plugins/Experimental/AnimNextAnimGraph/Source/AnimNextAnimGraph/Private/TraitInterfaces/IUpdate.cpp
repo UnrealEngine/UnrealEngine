@@ -8,7 +8,7 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/TraitEventRaising.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	namespace Private
 	{
@@ -125,7 +125,7 @@ namespace UE::AnimNext
 		}
 
 		// Raises every queued event from the list on the specified entry
-		static void RaiseTraitEvents(FUpdateTraversalContext& Context, Private::FUpdateEntry* UpdateEntry, const UE::AnimNext::FTraitEventList& EventList)
+		static void RaiseTraitEvents(FUpdateTraversalContext& Context, Private::FUpdateEntry* UpdateEntry, const UE::UAF::FTraitEventList& EventList)
 		{
 			// TODO: Performance note
 			// 
@@ -152,7 +152,7 @@ namespace UE::AnimNext
 			// function to avoid the virtual call we have for GetTypeUID.
 			// 
 
-			UE::AnimNext::RaiseTraitEvents(Context, UpdateEntry->TraitStack, EventList);
+			UE::UAF::RaiseTraitEvents(Context, UpdateEntry->TraitStack, EventList);
 		}
 	}
 

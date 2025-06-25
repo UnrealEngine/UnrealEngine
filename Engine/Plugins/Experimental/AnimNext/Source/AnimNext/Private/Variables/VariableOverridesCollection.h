@@ -4,7 +4,7 @@
 
 #include "VariableOverrides.h"
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 
 // A collection of overrides for asset/struct variables

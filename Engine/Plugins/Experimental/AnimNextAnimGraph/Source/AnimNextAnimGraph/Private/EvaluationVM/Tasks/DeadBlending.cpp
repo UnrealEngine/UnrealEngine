@@ -17,7 +17,7 @@
 #include "DeadBlending.ispc.generated.h"
 #endif
 
-namespace UE::AnimNext::DeadBlending::Private
+namespace UE::UAF::DeadBlending::Private
 {
 #if !UE_ANIM_NEXT_DEAD_BLENDING_ISPC
 	static constexpr float Ln2 = 0.69314718056f;
@@ -197,9 +197,9 @@ namespace UE::AnimNext::DeadBlending::Private
 		const FTransformArraySoAConstView& Curr,
 		const FTransformArraySoAConstView& Prev,
 		const float DeltaTime,
-		const UE::AnimNext::FDeadBlendTransitionTaskParameters& Parameters)
+		const UE::UAF::FDeadBlendTransitionTaskParameters& Parameters)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(AnimNext::DeadBlending::Transition);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UAF::DeadBlending::Transition);
 
 		const int32 LODBoneNum = Source.Num();
 		check(LODBoneNum <= Dest.Num());
@@ -311,9 +311,9 @@ namespace UE::AnimNext::DeadBlending::Private
 		const TArrayView<FVector3f>& SourceBoneRotationDecayHalfLives,
 		const TArrayView<FVector3f>& SourceBoneScaleDecayHalfLives,
 		const FTransformArraySoAConstView& Curr,
-		const UE::AnimNext::FDeadBlendTransitionTaskParameters& Parameters)
+		const UE::UAF::FDeadBlendTransitionTaskParameters& Parameters)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(AnimNext::DeadBlending::Transition);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UAF::DeadBlending::Transition);
 
 		const int32 LODBoneNum = Source.Num();
 		check(LODBoneNum <= Curr.Num());
@@ -370,7 +370,7 @@ namespace UE::AnimNext::DeadBlending::Private
 		const EAlphaBlendOption BlendMode,
 		UCurveFloat* CustomBlendCurve)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(AnimNext::DeadBlending::Apply)
+		TRACE_CPUPROFILER_EVENT_SCOPE(UAF::DeadBlending::Apply)
 
 		const float Alpha = 1.0f - FAlphaBlend::AlphaToBlendOption(
 			FMath::Clamp(TimeSinceTransition / FMath::Max(BlendDuration, UE_SMALL_NUMBER), 0.0f, 1.0f),
@@ -451,11 +451,11 @@ namespace UE::AnimNext::DeadBlending::Private
 }
 
 FAnimNextDeadBlendingTransitionTask FAnimNextDeadBlendingTransitionTask::Make(
-	UE::AnimNext::FDeadBlendingState* State,
-	const UE::AnimNext::FTransformArraySoAHeap* CurrPose,
-	const UE::AnimNext::FTransformArraySoAHeap* PrevPose,
+	UE::UAF::FDeadBlendingState* State,
+	const UE::UAF::FTransformArraySoAHeap* CurrPose,
+	const UE::UAF::FTransformArraySoAHeap* PrevPose,
 	const float DeltaTime,
-	const UE::AnimNext::FDeadBlendTransitionTaskParameters& Parameters)
+	const UE::UAF::FDeadBlendTransitionTaskParameters& Parameters)
 {
 	FAnimNextDeadBlendingTransitionTask Task;
 	Task.State = State;
@@ -467,9 +467,9 @@ FAnimNextDeadBlendingTransitionTask FAnimNextDeadBlendingTransitionTask::Make(
 }
 
 FAnimNextDeadBlendingTransitionTask FAnimNextDeadBlendingTransitionTask::Make(
-	UE::AnimNext::FDeadBlendingState* State,
-	const UE::AnimNext::FTransformArraySoAHeap* CurrPose,
-	const UE::AnimNext::FDeadBlendTransitionTaskParameters& Parameters)
+	UE::UAF::FDeadBlendingState* State,
+	const UE::UAF::FTransformArraySoAHeap* CurrPose,
+	const UE::UAF::FDeadBlendTransitionTaskParameters& Parameters)
 {
 	FAnimNextDeadBlendingTransitionTask Task;
 	Task.State = State;
@@ -478,9 +478,9 @@ FAnimNextDeadBlendingTransitionTask FAnimNextDeadBlendingTransitionTask::Make(
 	return Task;
 }
 
-void FAnimNextDeadBlendingTransitionTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextDeadBlendingTransitionTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
@@ -532,7 +532,7 @@ void FAnimNextDeadBlendingTransitionTask::Execute(UE::AnimNext::FEvaluationVM& V
 }
 
 FAnimNextDeadBlendingApplyTask FAnimNextDeadBlendingApplyTask::Make(
-	UE::AnimNext::FDeadBlendingState* State,
+	UE::UAF::FDeadBlendingState* State,
 	const float BlendDuration,
 	const float TimeSinceTransition,
 	const EAlphaBlendOption& BlendMode,
@@ -547,9 +547,9 @@ FAnimNextDeadBlendingApplyTask FAnimNextDeadBlendingApplyTask::Make(
 	return Task;
 }
 
-void FAnimNextDeadBlendingApplyTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+void FAnimNextDeadBlendingApplyTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	using namespace UE::AnimNext;
+	using namespace UE::UAF;
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{

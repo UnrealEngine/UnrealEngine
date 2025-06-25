@@ -13,7 +13,7 @@
 #include "SceneView.h"
 #include "Module/AnimNextModuleInstance.h"
 
-namespace UE::AnimNext::Debug
+namespace UE::UAF::Debug
 {
 
 #if UE_ENABLE_DEBUG_DRAWING

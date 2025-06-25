@@ -21,12 +21,12 @@ namespace UE::Workspace
 	struct FWorkspaceDocument;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 	class SVariablesOutliner;
 }
 
-namespace UE::AnimNext::Editor
+namespace UE::UAF::Editor
 {
 
 extern const FLazyName VariablesTabName;

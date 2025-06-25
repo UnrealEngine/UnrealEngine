@@ -7,7 +7,7 @@
 struct FAnimNextTraitEvent;
 struct FUAFGraphInstanceComponent;
 
-namespace UE::AnimNext
+namespace UE::UAF
 {
 	struct FExecutionContext;
 	struct FTraitStackBinding;

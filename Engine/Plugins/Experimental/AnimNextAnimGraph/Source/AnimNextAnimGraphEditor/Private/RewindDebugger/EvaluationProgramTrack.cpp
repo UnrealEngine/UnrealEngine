@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "EvaluationProgramTrack"
 
-namespace UE::AnimNextEditor
+namespace UE::UAF::Editor
 {
 
 static const FName AnimNextModulesName("AnimNextModules");

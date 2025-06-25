@@ -17,7 +17,7 @@ struct FSkinnedMeshComponentExtensions
 	// Converts local to component space, flips buffers, updates bounds and dispatches to renderer
 	static ANIMNEXT_API void CompleteAndDispatch(
 		USkinnedMeshComponent* InComponent,
-		const UE::AnimNext::FLODPoseHeap& InLODPose,
+		const UE::UAF::FLODPoseHeap& InLODPose,
 		TUniqueFunction<void(USkinnedMeshComponent*)>&& InGameThreadCallback);
 };
 

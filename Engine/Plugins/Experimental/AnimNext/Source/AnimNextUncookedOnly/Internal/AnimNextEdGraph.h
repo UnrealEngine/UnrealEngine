@@ -8,7 +8,7 @@
 
 class UAnimNextRigVMAssetEditorData;
 
-namespace UE::AnimNext::UncookedOnly
+namespace UE::UAF::UncookedOnly
 {
 	struct FUtils;
 }
