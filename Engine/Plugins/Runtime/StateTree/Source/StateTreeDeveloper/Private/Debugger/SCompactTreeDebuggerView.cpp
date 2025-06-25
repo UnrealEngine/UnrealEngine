@@ -33,8 +33,9 @@ void SCompactTreeDebuggerView::CacheStatesInternal()
 
 		if (PerAssetActiveStates && PerAssetActiveStates->ActiveStates.Num() > 0)
 		{
+			FStateTreeTraceActiveStates::FAssetActiveStates AssetActiveStates = *PerAssetActiveStates;
 			TArray<FProcessedState> ProcessedStates;
-			CacheStateRecursive(PerAssetActiveStates, RootItem, PerAssetActiveStates->ActiveStates[0].Index, ProcessedStates);
+			CacheStateRecursive(&AssetActiveStates, RootItem, AssetActiveStates.ActiveStates[0].Index, ProcessedStates);
 		}
 	}
 }
@@ -101,8 +102,9 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 					});
 				if (LinkedAssetActiveStates && LinkedAssetActiveStates->ActiveStates.Num() > 0)
 				{
+					FStateTreeTraceActiveStates::FAssetActiveStates AssetActiveStates = *LinkedAssetActiveStates;
 					TArray<FProcessedState> ProcessedStates;
-					CacheStateRecursive(LinkedAssetActiveStates, InParentItem, LinkedAssetActiveStates->ActiveStates[0].Index, OutProcessedStates);
+					CacheStateRecursive(&AssetActiveStates, InParentItem, AssetActiveStates.ActiveStates[0].Index, OutProcessedStates);
 				}
 			}
 		}
