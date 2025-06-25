@@ -157,6 +157,12 @@ void UK2Node_ConstructObjectFromClass::CreatePinsForClass(UClass* InClass, TArra
 					}
 				}
 
+				if (UEdGraphSchema_K2::IsPropertyDeprecated(Property))
+				{
+					Pin->bDeprecated = true;
+					Pin->DeprecationMessage = Property->GetMetaData(FBlueprintMetadata::MD_DeprecationMessage);
+				}
+
 				if (ClassDefaultObject && K2Schema->PinDefaultValueIsEditable(*Pin))
 				{
 					FString DefaultValueAsString;

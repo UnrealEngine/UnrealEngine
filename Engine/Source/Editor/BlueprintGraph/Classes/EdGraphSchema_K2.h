@@ -930,6 +930,9 @@ public:
 
 	static UE_API bool IsPropertyExposedOnSpawn(const FProperty* Property);
 
+	/** returns whether the property is deprecated. */
+	static UE_API bool IsPropertyDeprecated(const FProperty* Property);
+
 	/**
 	 * Returns a list of parameters for the function that are specified as automatically emitting terms for unconnected ref parameters in the compiler (MD_AutoCreateRefTerm)
 	 *

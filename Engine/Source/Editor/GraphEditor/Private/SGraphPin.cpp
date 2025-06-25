@@ -250,6 +250,15 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 		SNew(SWrapBox)
 		.PreferredSize(150.f);
 
+	TSharedPtr<SWidget> PinDeprecationIndicator;
+	if (InPin->bDeprecated)
+	{
+		static const FName DeprecationWarning("Icons.WarningWithColor");
+		PinDeprecationIndicator = SNew(SImage)
+			.Image(FAppStyle::GetBrush(DeprecationWarning))
+			.ToolTipText(FText::FromString(InPin->DeprecationMessage));
+	}
+
 	if (!bIsInput)
 	{
 		LabelAndValue->AddSlot()
@@ -257,6 +266,15 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 			[
 				PinStatusIndicator
 			];
+
+		if (PinDeprecationIndicator)
+		{
+			LabelAndValue->AddSlot()
+				.VAlign(VAlign_Center)
+				[
+					PinDeprecationIndicator.ToSharedRef()
+				];
+		}
 
 		LabelAndValue->AddSlot()
 			.VAlign(VAlign_Center)
@@ -266,6 +284,15 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 	}
 	else
 	{
+		if (PinDeprecationIndicator)
+		{
+			LabelAndValue->AddSlot()
+				.VAlign(VAlign_Center)
+				[
+					PinDeprecationIndicator.ToSharedRef()
+				];
+		}
+
 		LabelAndValue->AddSlot()
 			.VAlign(VAlign_Center)
 			[

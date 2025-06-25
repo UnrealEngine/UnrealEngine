@@ -1845,6 +1845,11 @@ void FOptionalPinManager::CreateVisiblePins(TArray<FOptionalPinFromProperty>& Pr
 							NewPin->PinFriendlyName = PinFriendlyName;
 							NewPin->bNotConnectable = !PropertyEntry.bIsSetValuePinVisible;
 							NewPin->bDefaultValueIsIgnored = !PropertyEntry.bIsSetValuePinVisible;
+							if (UEdGraphSchema_K2::IsPropertyDeprecated(OuterProperty))
+							{
+								NewPin->bDeprecated = true;
+								NewPin->DeprecationMessage = OuterProperty->GetMetaData(FBlueprintMetadata::MD_DeprecationMessage);
+							}
 							Schema->ConstructBasicPinTooltip(*NewPin, PropertyEntry.PropertyTooltip, NewPin->PinToolTip);
 
 							// Allow the derived class to customize the created pin
@@ -1891,6 +1896,11 @@ void FOptionalPinManager::CreateVisiblePins(TArray<FOptionalPinFromProperty>& Pr
 						NewPin->PinFriendlyName = FText::AsCultureInvariant(PropertyEntry.PropertyFriendlyName.IsEmpty() ? PinName.ToString() : PropertyEntry.PropertyFriendlyName);
 						NewPin->bNotConnectable = !PropertyEntry.bIsSetValuePinVisible;
 						NewPin->bDefaultValueIsIgnored = !PropertyEntry.bIsSetValuePinVisible;
+						if (UEdGraphSchema_K2::IsPropertyDeprecated(OuterProperty))
+						{
+							NewPin->bDeprecated = true;
+							NewPin->DeprecationMessage = OuterProperty->GetMetaData(FBlueprintMetadata::MD_DeprecationMessage);
+						}
 						Schema->ConstructBasicPinTooltip(*NewPin, PropertyEntry.PropertyTooltip, NewPin->PinToolTip);
 
 						// Allow the derived class to customize the created pin
