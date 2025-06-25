@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.250.1";
+        private static string VersionString = "4.251.0";
 
         public static string Get() { return VersionString; }
     };
@@ -180,6 +180,7 @@ namespace PerfReportTool
 			"  -collatedStringVisibility <show|hide|auto> : sets visibility of strings in collated summary tables (default=auto)\n" +
 			"  -collatedDateVisibility <hide|newest|oldest> : sets visibility of dates in collated summary tables (default=newest)\n" +
 			"  -columnSortMode <default|sortByMax|sortByAvg|wildCardSortByMax|wildCardSortByAvg> : sorting mode for columns\n" +
+			"  -summaryTableJsData : embeds javascript row and column data in the <script> section to help with interop\n" +
 
 			"Diff rows\n" +
 			"  -addDiffRows : adds diff rows after the first two rows\n" +
@@ -945,7 +946,8 @@ namespace PerfReportTool
 					weightByColumnName, 
 					summaryTitle,
 					bCollated ? bTransposeCollatedSummaryTable : bTransposeFullSummaryTable,
-					summaryTableStyle: tableInfo.summaryTableStyle
+					tableInfo.summaryTableStyle,
+					GetBoolArg("summaryTableJsData")
 				);
 			}
 		}
