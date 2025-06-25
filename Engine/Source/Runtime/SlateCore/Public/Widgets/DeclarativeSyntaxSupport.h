@@ -131,7 +131,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 		template< typename... VarTypes > \
 		WidgetArgsType& AttrName##_Static( TIdentity_T< typename TAttribute< AttrType >::FGetter::template TFuncPtr<VarTypes...> > InFunc, VarTypes... Vars )	\
 		{ \
-			_##AttrName = TAttribute< AttrType >::Create( TAttribute< AttrType >::FGetter::CreateStatic( InFunc, Vars... ) ); \
+			_##AttrName.BindStatic( InFunc, Vars... ); \
 			return static_cast<WidgetArgsType*>(this)->Me(); \
 		} \
 		\
@@ -139,7 +139,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 		 * technically this works for any functor types, but lambdas are the primary use case */ \
 		WidgetArgsType& AttrName##_Lambda(TFunction< AttrType(void) >&& InFunctor) \
 		{ \
-			_##AttrName = TAttribute< AttrType >::Create(Forward<TFunction< AttrType(void) >>(InFunctor)); \
+			_##AttrName.BindLambda(InFunctor); \
 			return static_cast<WidgetArgsType*>(this)->Me(); \
 		} \
 		\
@@ -147,7 +147,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 		template< class UserClass, typename... VarTypes >	\
 		WidgetArgsType& AttrName##_Raw( UserClass* InUserObject, typename TAttribute< AttrType >::FGetter::template TConstMethodPtr< UserClass, VarTypes... > InFunc, VarTypes... Vars )	\
 		{ \
-			_##AttrName = TAttribute< AttrType >::Create( TAttribute< AttrType >::FGetter::CreateRaw( InUserObject, InFunc, Vars... ) ); \
+			_##AttrName.BindRaw( InUserObject, InFunc, Vars... ); \
 			return static_cast<WidgetArgsType*>(this)->Me(); \
 		} \
 		\
@@ -155,7 +155,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 		template< class UserClass, typename... VarTypes >	\
 		WidgetArgsType& AttrName( TSharedRef< UserClass > InUserObjectRef, typename TAttribute< AttrType >::FGetter::template TConstMethodPtr< UserClass, VarTypes... > InFunc, VarTypes... Vars )	\
 		{ \
-			_##AttrName = TAttribute< AttrType >::Create( TAttribute< AttrType >::FGetter::CreateSP( InUserObjectRef, InFunc, Vars... ) ); \
+			_##AttrName.Bind( InUserObjectRef, InFunc, Vars... ); \
 			return static_cast<WidgetArgsType*>(this)->Me(); \
 		} \
 		\
@@ -163,7 +163,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 		template< class UserClass, typename... VarTypes >	\
 		WidgetArgsType& AttrName( UserClass* InUserObject, typename TAttribute< AttrType >::FGetter::template TConstMethodPtr< UserClass, VarTypes... > InFunc, VarTypes... Vars )	\
 		{ \
-			_##AttrName = TAttribute< AttrType >::Create( TAttribute< AttrType >::FGetter::CreateSP( InUserObject, InFunc, Vars... ) ); \
+			_##AttrName.Bind( InUserObject, InFunc, Vars... ); \
 			return static_cast<WidgetArgsType*>(this)->Me(); \
 		} \
 		\
@@ -171,7 +171,7 @@ template<typename WidgetType> struct TSlateBaseNamedArgs;
 		template< class UserClass, typename... VarTypes >	\
 		WidgetArgsType& AttrName##_UObject( UserClass* InUserObject, typename TAttribute< AttrType >::FGetter::template TConstMethodPtr< UserClass, VarTypes... > InFunc, VarTypes... Vars )	\
 		{ \
-			_##AttrName = TAttribute< AttrType >::Create( TAttribute< AttrType >::FGetter::CreateUObject( InUserObject, InFunc, Vars... ) ); \
+			_##AttrName.BindUObject( InUserObject, InFunc, Vars... ); \
 			return static_cast<WidgetArgsType*>(this)->Me(); \
 		} \
 

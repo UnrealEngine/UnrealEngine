@@ -299,10 +299,10 @@ public:
 	 * @param  InFuncPtr	Function to bind.  The function's structure (return value, arguments, etc) must match IBoundAttributeDelegate's definition.
 	 */
 	template < typename... VarTypes >
-	void BindStatic( TIdentity_T< typename FGetter::template TFuncPtr< VarTypes... > > InFuncPtr, VarTypes... Vars )
+	void BindStatic( TIdentity_T< typename FGetter::template TFuncPtr< std::decay_t<VarTypes>... > > InFuncPtr, VarTypes&&... Vars )
 	{
 		bIsSet = true;
-		Getter.BindStatic( InFuncPtr, Vars... );
+		Getter.BindStatic( InFuncPtr, Forward<VarTypes>(Vars)... );
 	}
 	
 	/**
@@ -313,11 +313,11 @@ public:
 	 * @param  InUserObject  Instance of the class that contains the member function you want to bind.
 	 * @param  InMethodPtr Member function to bind.  The function's structure (return value, arguments, etc) must match IBoundAttributeDelegate's definition.
 	 */
-	template< class SourceType >
-	void BindRaw( SourceType* InUserObject, typename FGetter::template TConstMethodPtr< SourceType > InMethodPtr )
+	template< class SourceType, typename... VarTypes >
+	void BindRaw( SourceType* InUserObject, typename FGetter::template TConstMethodPtr< SourceType, std::decay_t<VarTypes>... > InMethodPtr, VarTypes&&... Vars )
 	{
 		bIsSet = true;
-		Getter.BindRaw( InUserObject, InMethodPtr );
+		Getter.BindRaw( InUserObject, InMethodPtr, Forward<VarTypes>(Vars)... );
 	}
 
 	/**
@@ -328,11 +328,11 @@ public:
 	 * @param  InUserObject  Shared Pointer to the instance of the class that contains the member function you want to bind.  The attribute will only retain a weak pointer to this class.
 	 * @param  InMethodPtr Member function to bind.  The function's structure (return value, arguments, etc) must match IBoundAttributeDelegate's definition.
 	 */
-	template< class SourceType >
-	void Bind( TSharedRef< SourceType > InUserObject, typename FGetter::template TConstMethodPtr< SourceType > InMethodPtr )
+	template< class SourceType, typename... VarTypes >
+	void Bind( TSharedRef< SourceType > InUserObject, typename FGetter::template TConstMethodPtr< SourceType, std::decay_t<VarTypes>... > InMethodPtr, VarTypes&&... Vars )
 	{
 		bIsSet = true;
-		Getter.BindSP( InUserObject, InMethodPtr );
+		Getter.BindSP( InUserObject, InMethodPtr, Forward<VarTypes>(Vars)... );
 	}
 
 	/**
@@ -343,11 +343,11 @@ public:
 	 * @param  InUserObject  Shared Pointer to the instance of the class that contains the member function you want to bind.  The attribute will only retain a weak pointer to this class.
 	 * @param  InMethodPtr Member function to bind.  The function's structure (return value, arguments, etc) must match IBoundAttributeDelegate's definition.
 	 */
-	template< class SourceType >
-	void Bind( SourceType* InUserObject, typename FGetter::template TConstMethodPtr< SourceType > InMethodPtr )
+	template< class SourceType, typename... VarTypes >
+	void Bind( SourceType* InUserObject, typename FGetter::template TConstMethodPtr< SourceType, std::decay_t<VarTypes>... > InMethodPtr, VarTypes&&... Vars )
 	{
 		bIsSet = true;
-		Getter.BindSP( InUserObject, InMethodPtr );
+		Getter.BindSP( InUserObject, InMethodPtr, Forward<VarTypes>(Vars)... );
 	}
 
 	/**
@@ -358,11 +358,11 @@ public:
 	 * @param  InUserObject  Instance of the class that contains the member function you want to bind.
 	 * @param  InMethodPtr Member function to bind.  The function's structure (return value, arguments, etc) must match IBoundAttributeDelegate's definition.
 	 */
-	template< class SourceType >	
-	void BindUObject( SourceType* InUserObject, typename FGetter::template TConstMethodPtr< SourceType > InMethodPtr )
+	template< class SourceType, typename... VarTypes >	
+	void BindUObject( SourceType* InUserObject, typename FGetter::template TConstMethodPtr< SourceType, std::decay_t<VarTypes>... > InMethodPtr, VarTypes&&... Vars)
 	{
 		bIsSet = true;
-		Getter.BindUObject( InUserObject, InMethodPtr );
+		Getter.BindUObject( InUserObject, InMethodPtr, Forward<VarTypes>(Vars)... );
 	}
 
 	/**
