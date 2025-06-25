@@ -52,7 +52,7 @@ bool FAnimNotifyQueue::PassesChanceOfTriggering(const FAnimNotifyEvent* Event) c
 
 void FAnimNotifyQueue::AddAnimNotifiesToDest(bool bSrcIsLeader, const TArray<FAnimNotifyEventReference>& NewNotifies, TArray<FAnimNotifyEventReference>& DestArray, const float InstanceWeight)
 {
-	bool bIsDedicatedServer = World ? (World->GetNetMode() == NM_DedicatedServer) : false;
+	bool bIsDedicatedServer = World.IsValid() ? (World->GetNetMode() == NM_DedicatedServer) : false;
 	// for now there is no filter whatsoever, it just adds everything requested
 	for (const FAnimNotifyEventReference& NotifyRef : NewNotifies)
 	{

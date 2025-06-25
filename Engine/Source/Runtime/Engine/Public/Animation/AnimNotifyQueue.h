@@ -218,5 +218,5 @@ private:
 	void AddAnimNotifiesToDestNoFiltering(const TArray<FAnimNotifyEventReference>& NewNotifies, TArray<FAnimNotifyEventReference>& DestArray) const;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UWorld> World;
+	TWeakObjectPtr<UWorld> World;
 };
