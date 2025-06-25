@@ -323,7 +323,7 @@ CORE_API void BasicFatalLogWithProgramCounter(FStaticBasicLogRecordParam Log, co
 				{ \
 					Condition \
 					{ \
-						::UE::Logging::Private::BasicLog<ELogVerbosity::Type(::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask)>(LOG_Static, &Category, ##__VA_ARGS__); \
+						::UE::Logging::Private::BasicLog<::ELogVerbosity::Verbosity>(LOG_Static, &Category, ##__VA_ARGS__); \
 					} \
 				} \
 			} \
