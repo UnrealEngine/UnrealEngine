@@ -3404,6 +3404,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.ShaderPlatform = GetShaderPlatform(),
 		.TargetPlatform = InTargetPlatform,
 		.FeatureLevel = InShaderMapId.FeatureLevel,
+		.QualityLevel = InShaderMapId.QualityLevel,
 		.StaticParameters = InStaticParameters,
 		.TargetInsights = GetMaterialInterface()->MaterialInsight.Get(),
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression()

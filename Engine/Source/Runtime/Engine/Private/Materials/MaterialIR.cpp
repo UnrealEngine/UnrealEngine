@@ -245,12 +245,12 @@ bool FValue::AreAllTrue() const
 				return false;
 			}
 		}
+		return true;
 	}
 	else
 	{
 		return IsTrue();
 	}
-	return false;
 }
 
 bool FValue::AreAllFalse() const
@@ -264,12 +264,12 @@ bool FValue::AreAllFalse() const
 				return false;
 			}
 		}
+		return true;
 	}
 	else
 	{
 		return IsFalse();
 	}
-	return false;
 }
 
 bool FValue::AreAllExactlyZero() const
@@ -283,6 +283,7 @@ bool FValue::AreAllExactlyZero() const
 				return false;
 			}
 		}
+		return true;
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
@@ -303,6 +304,7 @@ bool FValue::AreAllNearlyZero() const
 				return false;
 			}
 		}
+		return true;
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
@@ -323,6 +325,7 @@ bool FValue::AreAllExactlyOne() const
 				return false;
 			}
 		}
+		return true;
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
@@ -343,6 +346,7 @@ bool FValue::AreAllNearlyOne() const
 				return false;
 			}
 		}
+		return true;
 	}
 	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{

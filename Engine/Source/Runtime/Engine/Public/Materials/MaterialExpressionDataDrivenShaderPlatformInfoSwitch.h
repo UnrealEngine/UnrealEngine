@@ -11,6 +11,8 @@
 #include "RHIFeatureLevel.h"
 #include "MaterialExpressionDataDrivenShaderPlatformInfoSwitch.generated.h"
 
+enum EShaderPlatform : uint16;
+
 UENUM()
 enum EDataDrivenShaderPlatformInfoCondition : int
 {
@@ -56,8 +58,11 @@ class UMaterialExpressionDataDrivenShaderPlatformInfoSwitch : public UMaterialEx
 #endif
 		//~ End UObject Interface
 		// 
-	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	FExpressionInput* GetEffectiveInput(EShaderPlatform ShaderPlatform, FString& OutError);
+
+	//~ Begin UMaterialExpression Interface
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override;

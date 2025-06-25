@@ -3558,6 +3558,21 @@ void FEmitter::Initialize()
 	FalseConstant = EmitPrototype(*this, Temp);
 }
 
+EShaderPlatform FEmitter::GetShaderPlatform() const
+{
+	return Module->GetShaderPlatform();
+}
+
+ERHIFeatureLevel::Type FEmitter::GetFeatureLevel() const
+{
+	return Module->GetFeatureLevel();
+}
+
+EMaterialQualityLevel::Type FEmitter::GetQualityLevel() const
+{
+	return Module->GetQualityLevel();
+}
+
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
 {
 	return A->Equals(B);

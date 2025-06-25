@@ -9344,13 +9344,12 @@ FSubstrateOperator* UMaterialExpressionQualitySwitch::SubstrateGenerateMaterialT
 //	UMaterialExpressionFeatureLevelSwitch
 //
 #if WITH_EDITOR
-int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+ERHIFeatureLevel::Type UMaterialExpressionFeatureLevelSwitch::GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
 {
-	ERHIFeatureLevel::Type FeatureLevelToCompile = Compiler->GetFeatureLevel();
+	ERHIFeatureLevel::Type FeatureLevelToCompile = FeatureLevel;
 
 	// PreviewPlatform can have a different feature level in order to support previewing the platform
 	// But we still want to respect the material logic of the parent platform
-	const EShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
 	if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform))
 	{
 		const EShaderPlatform ParentShaderPlatform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(ShaderPlatform);
@@ -9358,6 +9357,12 @@ int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Co
 	}
 
 	check(FeatureLevelToCompile < UE_ARRAY_COUNT(Inputs));
+	return FeatureLevelToCompile;
+}
+
+int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
 	FExpressionInput& FeatureInput = Inputs[FeatureLevelToCompile];
 
 	if (!Default.GetTracedInput().Expression)
@@ -9487,15 +9492,14 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::PostLoad()
 }
 
 #if WITH_EDITOR
-
-int32 UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+FExpressionInput* UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::GetEffectiveInput(EShaderPlatform ShaderPlatform, FString& OutError)
 {
 	if (bContainsInvalidProperty || DDSPIPropertyNames.IsEmpty())
 	{
-		return CompilerError(Compiler, *FString::Printf(TEXT("%s is using a DataDrivenShaderPlatformInfoSwitch whose condition is invalid. Default material will be used until this is fixed"), Material ? *(Material->GetName()) : TEXT("Unknown")));
+		OutError = FString::Printf(TEXT("%s is using a DataDrivenShaderPlatformInfoSwitch whose condition is invalid. Default material will be used until this is fixed"), Material ? *(Material->GetName()) : TEXT("Unknown"));
+		return nullptr;
 	}
 
-	const EShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
 	check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform));
 
 	bool bAllNamesAreNone = true;
@@ -9521,16 +9525,30 @@ int32 UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Compile(class FMate
 
 	if (bAllNamesAreNone)
 	{
-		return CompilerError(Compiler, *FString::Printf(TEXT("%s is using a DataDrivenShaderPlatformInfoSwitch whose condition is empty. Default material will be used until this is fixed"), Material ? *(Material->GetName()) : TEXT("Unknown")));
+		OutError = FString::Printf(TEXT("%s is using a DataDrivenShaderPlatformInfoSwitch whose condition is empty. Default material will be used until this is fixed"), Material ? *(Material->GetName()) : TEXT("Unknown"));
+		return nullptr;
 	}
 	else if (bCheck)
 	{
-		return InputTrue.Compile(Compiler);
+		return &InputTrue;
 	}
 	else
 	{
-		return InputFalse.Compile(Compiler);
+		return &InputFalse;
 	}
+}
+
+int32 UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	FString Error;
+	FExpressionInput* EffectiveInput = GetEffectiveInput(Compiler->GetShaderPlatform(), Error);
+
+	if (!EffectiveInput)
+	{
+		return Compiler->Error(*Error);
+	}
+
+	return EffectiveInput->Compile(Compiler);
 }
 
 void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::GetCaption(TArray<FString>& OutCaptions) const
@@ -9951,9 +9969,8 @@ bool UMaterialExpressionRequiredSamplersSwitch::IsResultMaterialAttributes(int32
 //	UMaterialExpressionShadingPathSwitch
 //
 #if WITH_EDITOR
-FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInput(class FMaterialCompiler* Compiler)
+ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
 {
-	const EShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
 	ERHIShadingPath::Type ShadingPathToCompile = ERHIShadingPath::Deferred;
 
 	static_assert(int(ERHIShadingPath::Deferred) == 0);
@@ -9969,13 +9986,19 @@ FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInput(class 
 		{
 			ShadingPathToCompile = ERHIShadingPath::Forward;
 		}
-		else if (Compiler->GetFeatureLevel() < ERHIFeatureLevel::SM5)
+		else if (FeatureLevel < ERHIFeatureLevel::SM5)
 		{
 			ShadingPathToCompile = ERHIShadingPath::Mobile;
 		}
 	}
 
 	check(ShadingPathToCompile < UE_ARRAY_COUNT(Inputs));
+	return ShadingPathToCompile;
+}
+
+FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInput(class FMaterialCompiler* Compiler)
+{
+	ERHIShadingPath::Type ShadingPathToCompile = GetShadingPathToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
 	FExpressionInput ShadingPathInput = Inputs[ShadingPathToCompile].GetTracedInput();
 	if (ShadingPathInput.Expression)
 	{

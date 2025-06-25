@@ -115,6 +115,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMax.h"
+#include "Materials/MaterialExpressionMeshPaintTextureReplace.h"
 #include "Materials/MaterialExpressionMin.h"
 #include "Materials/MaterialExpressionModulo.h"
 #include "Materials/MaterialExpressionMultiply.h"
@@ -163,6 +164,7 @@
 #include "Materials/MaterialExpressionRayTracingQualitySwitch.h"
 #include "Materials/MaterialExpressionReflectionCapturePassSwitch.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
+#include "Materials/MaterialExpressionRequiredSamplersSwitch.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionRgbToHsv.h"
 #include "Materials/MaterialExpressionRotateAboutAxis.h"
@@ -471,8 +473,188 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 	bool bCondition = Em.ToConstantBool(BuildMaterialExpressionParameter(Em, this));
 	UE_MIR_CHECKPOINT(Em); // Make sure that evaluating bCondition didn't raise an error
 
-	Em.Output(0, Em.Input(bCondition ? &A : &B));
+	// Deliberately fetch both inputs, so we throw an error to the user if either is not set, even though we are only returning one of the inputs.
+	FValueRef AValue = Em.Input(&A);
+	FValueRef BValue = Em.Input(&B);
+
+	Em.Output(0, bCondition ? AValue : BValue);
 }
+
+static void EmitEffectiveInputOrError(MIR::FEmitter& Em, FExpressionInput* EffectiveInput, FString& Error)
+{
+	if (!EffectiveInput)
+	{
+		Em.Error(Error);
+		return;
+	}
+
+	Em.Output(0, Em.Input(EffectiveInput));
+}
+
+void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
+{
+	FString Error;
+	EmitEffectiveInputOrError(Em, GetEffectiveInput(Em.GetShaderPlatform(), Error), Error);
+}
+
+void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
+{
+	EShaderPlatform ShaderPlatform = Em.GetShaderPlatform();
+	bool bDistanceFieldsEnabled = IsMobilePlatform(ShaderPlatform) ? IsMobileDistanceFieldEnabled(ShaderPlatform) : IsUsingDistanceFields(ShaderPlatform);
+
+	// Deliberately fetch both inputs, so we throw an error to the user if either is not set, even though we are only returning one of the inputs.
+	FValueRef YesValue = Em.Input(&Yes);
+	FValueRef NoValue = Em.Input(&No);
+
+	Em.Output(0, bDistanceFieldsEnabled ? YesValue : NoValue);
+}
+
+void UMaterialExpressionFeatureLevelSwitch::Build(MIR::FEmitter& Em)
+{
+	// Always fetch the Default input, so we throw an error to the user if it's not set, even if it doesn't end up being used.
+	FValueRef DefaultValue = Em.Input(&Default);
+	FValueRef Result = Em.TryInput(&Inputs[GetFeatureLevelToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel())]);
+
+	if (!Result)
+	{
+		Result = DefaultValue;
+	}
+	Em.Output(0, Result);
+}
+
+void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
+{
+	EMaterialQualityLevel::Type QualityLevelToCompile = Em.GetQualityLevel();
+	if (QualityLevelToCompile != EMaterialQualityLevel::Num)
+	{
+		check(QualityLevelToCompile < UE_ARRAY_COUNT(Inputs));
+
+		FValueRef Result = Em.TryInput(&Inputs[QualityLevelToCompile]);
+		if (!Result)
+		{
+			Result = Em.Input(&Default);
+		}
+		else
+		{
+			// Deliberately fetch the Default input, so we throw an error to the user if it's not set, even when it's not being used.
+			Em.Input(&Default);
+		}
+		Em.Output(0, Result);
+	}
+	else
+	{
+		Em.Output(0, Em.Input(&Default));
+	}
+}
+
+void UMaterialExpressionRequiredSamplersSwitch::Build(MIR::FEmitter& Em)
+{
+	const EShaderPlatform ShaderPlatform = Em.GetShaderPlatform();
+	const bool bCheck = RequiredSamplers <= FDataDrivenShaderPlatformInfo::GetMaxSamplers(ShaderPlatform);
+
+	Em.Output(0, Em.Input(bCheck ? &InputTrue : &InputFalse));
+}
+
+void UMaterialExpressionShaderStageSwitch::Build(MIR::FEmitter& Em)
+{
+	FValueRef PixelValue = Em.Input(&PixelShader);
+	FValueRef VertexValue = Em.Input(&VertexShader);
+	UE_MIR_CHECKPOINT(Em);
+
+	MIR::FType CommonType = Em.GetCommonType(PixelValue->Type, VertexValue->Type);
+	UE_MIR_CHECKPOINT(Em);
+
+	PixelValue = Em.Cast(PixelValue, CommonType);
+	VertexValue = Em.Cast(VertexValue, CommonType);
+
+	static_assert(MIR::EStage::NumStages == 3);
+	TStaticArray<FValueRef, MIR::EStage::NumStages> ValuePerStage;
+	ValuePerStage[MIR::EStage::Stage_Vertex] = VertexValue;
+	ValuePerStage[MIR::EStage::Stage_Pixel] = PixelValue;
+	ValuePerStage[MIR::EStage::Stage_Compute] = PixelValue;
+
+	Em.Output(0, Em.StageSwitch(VertexValue->Type, ValuePerStage));
+}
+
+void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
+{
+	FValueRef Result = Em.TryInput(&Inputs[GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel())]);
+	if (!Result)
+	{
+		Result = Em.Input(&Default);
+	}
+	else
+	{
+		// Deliberately fetch the Default input, so we throw an error to the user if it's not set, even when it's not being used.
+		Em.Input(&Default);
+	}
+	Em.Output(0, Result);
+}
+
+void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
+{
+	// Deliberately fetch both inputs, so we throw an error to the user if either is not set, even though we are only returning one of the inputs.
+	FValueRef YesValue = Em.Input(&Yes);
+	FValueRef NoValue = Em.Input(&No);
+
+	Em.Output(0, UseVirtualTexturing(Em.GetShaderPlatform()) ? YesValue : NoValue);
+}
+
+static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, FName ExternalCodeIdentifier, TConstArrayView<FValueRef> InArguments)
+{
+	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier);
+	if (!ExternalCodeDeclaration)
+	{
+		Em.Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifier.ToString());
+		return {};
+	}
+
+	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments);
+}
+
+static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName ExternalCodeIdentifier, FExpressionInput& Default, FExpressionInput& Replace, const TCHAR* DefaultDesc, const TCHAR* ReplaceDesc)
+{
+	FValueRef DefaultValue = Em.Input(&Default);
+	FValueRef ReplaceValue = Em.Input(&Replace);
+	UE_MIR_CHECKPOINT(Em);
+
+	MIR::FType CommonType = Em.GetCommonType(DefaultValue->Type, ReplaceValue->Type);
+	UE_MIR_CHECKPOINT(Em);
+
+	DefaultValue = Em.Cast(DefaultValue, CommonType);
+	ReplaceValue = Em.Cast(ReplaceValue, CommonType);
+
+	Em.Output(0, Em.Branch(EmitInlineHLSL(Em, ExternalCodeIdentifier, {}), ReplaceValue, DefaultValue));
+}
+
+#define REPLACE_INPUTS(DEFAULT, REPLACE) DEFAULT, REPLACE, TEXT(#DEFAULT), TEXT(#REPLACE)
+
+void UMaterialExpressionLightmassReplace::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("LightmassReplace"), REPLACE_INPUTS(Realtime, Lightmass));
+}
+
+void UMaterialExpressionMeshPaintTextureReplace::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("MeshPaintTextureReplace"), REPLACE_INPUTS(Default, MeshPaintTexture));
+}
+
+void UMaterialExpressionNaniteReplace::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("NaniteReplace"), REPLACE_INPUTS(Default, Nanite));
+}
+
+void UMaterialExpressionReflectionCapturePassSwitch::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("ReflectionCapturePassSwitch"), REPLACE_INPUTS(Default, Reflection));
+}
+
+void UMaterialExpressionShadowReplace::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("ShadowReplace"), REPLACE_INPUTS(Default, Shadow));
+}
+
+#undef REPLACE_INPUTS
 
 void UMaterialExpressionEnumerationParameter::Build(MIR::FEmitter& Em)
 {

@@ -56,6 +56,9 @@ public:
 	// Returns the feature level associated with this module.
 	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
+	// Returns the quality level associated with this module.
+	EMaterialQualityLevel::Type GetQualityLevel() const { return QualityLevel; }
+
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 
@@ -107,6 +110,9 @@ private:
 
 	// Target feature level.
 	ERHIFeatureLevel::Type FeatureLevel;
+
+	// Target quality level.
+	EMaterialQualityLevel::Type QualityLevel;
 
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;

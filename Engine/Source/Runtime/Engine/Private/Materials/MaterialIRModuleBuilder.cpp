@@ -79,6 +79,12 @@ static MIR::FValue* FindIRModuleOutputValue(const FMaterialIRModule& Module, MIR
 	return nullptr;
 }
 
+static bool HasNonZeroIRModuleOutput(const FMaterialIRModule& Module, MIR::EStage Stage, EMaterialProperty InProperty)
+{
+	MIR::FValue* Value = FindIRModuleOutputValue(Module, Stage, InProperty);
+	return Value && !Value->AreAllExactlyZero();
+}
+
 struct FMaterialIRModuleBuilderImpl
 {
 	FMaterialIRModuleBuilder* Builder;
@@ -93,6 +99,7 @@ struct FMaterialIRModuleBuilderImpl
 		Module->Empty();
 		Module->ShaderPlatform = Builder->ShaderPlatform;
 		Module->FeatureLevel = Builder->FeatureLevel;
+		Module->QualityLevel = Builder->QualityLevel;
 		
 		Emitter->Initialize();
 		AnalysisContextStack.Emplace();
@@ -661,6 +668,19 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
 		}
+
+		CompilationOutput.bUsesPixelDepthOffset = HasNonZeroIRModuleOutput(*Module, MIR::EStage::Stage_Pixel, MP_PixelDepthOffset);
+		CompilationOutput.bUsesWorldPositionOffset = HasNonZeroIRModuleOutput(*Module, MIR::EStage::Stage_Vertex, MP_WorldPositionOffset);
+
+		// @todo-jason.hoerner - Fill in CompilationOutput.bUsesDisplacement.
+		// @todo-jason.hoerner - Custom output support.
+		const bool bHasFirstPersonOutput = false;  // (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
+
+		CompilationOutput.bModifiesMeshPosition =
+			CompilationOutput.bUsesPixelDepthOffset ||
+			CompilationOutput.bUsesWorldPositionOffset ||
+			CompilationOutput.bUsesDisplacement ||
+			bHasFirstPersonOutput;
 	}
 	
 	/* Other functions */

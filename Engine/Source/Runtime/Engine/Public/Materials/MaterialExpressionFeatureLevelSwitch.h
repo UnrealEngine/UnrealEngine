@@ -11,6 +11,8 @@
 #include "RHIFeatureLevel.h"
 #include "MaterialExpressionFeatureLevelSwitch.generated.h"
 
+enum EShaderPlatform : uint16;
+
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionFeatureLevelSwitch : public UMaterialExpression
 {
@@ -29,8 +31,11 @@ public:
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	//~ End UObject Interface.
 
-	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	ERHIFeatureLevel::Type GetFeatureLevelToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
+	//~ Begin UMaterialExpression Interface
+	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 

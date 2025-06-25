@@ -615,6 +615,11 @@ public:
 	FValueRef Select(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Select, A, B, C); }
 	FValueRef Smoothstep(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Smoothstep, A, B, C); }
 
+	/*-------------------------- Pass through accessors ---------------------------*/
+	EShaderPlatform GetShaderPlatform() const;
+	ERHIFeatureLevel::Type GetFeatureLevel() const;
+	EMaterialQualityLevel::Type GetQualityLevel() const;
+
 	// Internal
 	struct FPrivate;
 
