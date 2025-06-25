@@ -249,6 +249,9 @@ void APCGWorldActor::OnPartitionGridSizeChanged()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(APCGWorldActor::OnPartitionGridSizeChanged);
 
+	// Clamp within expected limits, defined by the min/max sizes from HiGen, multiply by 100 since HiGen sizes are in m, while the partition grid size is in cm.
+	PartitionGridSize = FMath::Clamp(PartitionGridSize, static_cast<uint32>(EPCGHiGenGrid::GridMin) * 100u, static_cast<uint32>(EPCGHiGenGrid::GridMax) * 100u);
+
 	UWorld* World = GetWorld();
 	if (!World)
 	{
