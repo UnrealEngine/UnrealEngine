@@ -1642,6 +1642,23 @@ void FOnDemandIoStore::CreateContainersFromToc(
 
 FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs)
 {
+	auto SanitizeHostNames = [MountOptions = MountArgs.Options](TConstArrayView<FAnsiString> HostNames) -> TArray<FAnsiString>
+	{
+		TArray<FAnsiString> OutHostNames;
+		for (const FAnsiString& HostName : HostNames)
+		{
+			FAnsiString Tmp = HostName;
+			Tmp.ToLowerInline();
+			if (EnumHasAnyFlags(MountOptions, EOnDemandMountOptions::ForceNonSecureHttp))
+			{
+				Tmp.ReplaceInline("https", "http");
+			}
+			OutHostNames.Add(Tmp);
+		}
+
+		return OutHostNames;
+	};
+
 	if (FHttpIoDispatcher::IsInitialized())
 	{
 		UE_CLOG(Container->HostGroupName != MountArgs.HostGroupName, LogIoStoreOnDemand, Log,
@@ -1656,7 +1673,8 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 
 		if (MountArgs.HostGroup.IsEmpty() == false)
 		{
-			return FHttpIoDispatcher::RegisterHostGroup(Container->HostGroupName, MountArgs.HostGroup.Hosts(), Container->GetTestUrl());
+			TArray<FAnsiString> HostNames = SanitizeHostNames(MountArgs.HostGroup.Hosts());
+			return FHttpIoDispatcher::RegisterHostGroup(Container->HostGroupName, HostNames, Container->GetTestUrl());
 		}
 
 		return FIoStatus(EIoErrorCode::PendingHostGroup); 
@@ -1697,33 +1715,32 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 
 	Container->HostGroup = NewHostGroup.ConsumeValueOrDie();
 
-	TConstArrayView<FAnsiString> Hosts = MountArgs.HostGroup.Hosts();
+	TArray<FAnsiString> HostNames = SanitizeHostNames(MountArgs.HostGroup.Hosts());
 #if !UE_BUILD_SHIPPING
-	TArray<FAnsiString> HostsOverride;
 	if (Container->HostGroupName == FOnDemandHostGroup::DefaultName)
 	{
 		FString HostValue;
 		if (FParse::Value(FCommandLine::Get(), TEXT("Iax.DefaultHostGroup="), HostValue))
 		{
+			HostNames.Reset();
 			TArray<FString> HostArray;
 			HostValue.ParseIntoArray(HostArray, TEXT(","), true);
 			for (FString& Host : HostArray)
 			{
 				Host.TrimStartAndEndInline();
-				HostsOverride.Add(FAnsiString(StringCast<ANSICHAR>(*Host)));
+				HostNames.Add(FAnsiString(*Host));
 			}
-			Hosts = HostsOverride; 
 		}
 	}
 #endif
-	if (FIoStatus Status = Container->HostGroup.Resolve(Hosts); Status.IsOk() == false)
+	if (FIoStatus Status = Container->HostGroup.Resolve(HostNames); Status.IsOk() == false)
 	{
 		return Status;
 	}
 
 	{
 		const FOnDemandHostGroup& HostGroup = Container->HostGroup.GetUnderlyingHostGroup();
-		Hosts								= HostGroup.Hosts();
+		TConstArrayView<FAnsiString> Hosts	= HostGroup.Hosts();
 		TStringBuilder<128> Sb;
 
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Created new host group '%s'"), *Container->HostGroupName.ToString());

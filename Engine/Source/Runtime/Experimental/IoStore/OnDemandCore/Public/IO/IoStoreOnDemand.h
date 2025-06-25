@@ -124,6 +124,8 @@ enum class EOnDemandMountOptions
 	CallbackOnGameThread	= 1 << 2,
 	/** Make soft references available */
 	WithSoftReferences		= 1 << 3,
+	/** Force the use of non-secure HTTP protocol. */
+	ForceNonSecureHttp		= 1 << 4,
 };
 ENUM_CLASS_FLAGS(EOnDemandMountOptions);
 

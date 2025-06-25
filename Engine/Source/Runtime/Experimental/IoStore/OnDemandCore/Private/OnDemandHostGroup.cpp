@@ -19,20 +19,6 @@
 namespace UE::IoStore
 {
 
-////////////////////////////////////////////////////////////////////////////////
-namespace Config
-{
-
-bool bForceInsecureHttp = true;
-static FAutoConsoleVariableRef CVar_ForceInsecureHttp(
-	TEXT("iax.ForceInsecureHttp"),
-	bForceInsecureHttp,
-	TEXT("Whether to force the use of insecure HTTP"),
-	ECVF_ReadOnly
-);
-
-} // UE::IoStore::Config
-
 namespace Private
 {
 
@@ -173,12 +159,7 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(FAnsiStringView Url)
 	}
 
 	FSharedImpl Impl = MakeShared<FImpl>();
-	FAnsiString AnsiUrl(Url);
-	if (Config::bForceInsecureHttp)
-	{
-		AnsiUrl.ReplaceInline("https", "http");
-	}
-	Impl->HostUrls.Add(MoveTemp(AnsiUrl));
+	Impl->HostUrls.Emplace(Url);
 	Impl->PrimaryIndex = 0;
 
 	return FOnDemandHostGroup(MoveTemp(Impl)); 
@@ -221,13 +202,7 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FAnsi
 		}
 #endif // !UE_BUILD_SHIPPING
 
-		FAnsiString AnsiUrl(Url);
-		if (Config::bForceInsecureHttp)
-		{
-			AnsiUrl.ReplaceInline("https", "http");
-		}
-
-		Impl->HostUrls.Add(MoveTemp(AnsiUrl));
+		Impl->HostUrls.Emplace(Url);
 	}
 
 	Impl->PrimaryIndex = 0; 
@@ -269,10 +244,6 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FStri
 		}
 #endif // !UE_BUILD_SHIPPING
 
-		if (Config::bForceInsecureHttp)
-		{
-			AnsiUrl.ReplaceInline("https", "http");
-		}
 		Impl->HostUrls.Emplace(MoveTemp(AnsiUrl));
 	}
 	Impl->PrimaryIndex = 0;

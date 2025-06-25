@@ -632,6 +632,8 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 			MountArgs->TocRelativeUrl = GetOnDemandTocRelativeURL();
 			MountArgs->FilePath = Path;
 			MountArgs->Options = UE::IoStore::EOnDemandMountOptions::InstallOnDemand;
+			// IAX content on the BPS CDN's does not require https
+			MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::ForceNonSecureHttp;
 
 			if (OnDemandMountOptions.bWithSoftReferences)
 			{
