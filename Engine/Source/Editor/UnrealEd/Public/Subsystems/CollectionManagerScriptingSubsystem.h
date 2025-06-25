@@ -139,7 +139,7 @@ public:
 	/**
 	 * Add the given asset to the given collection.
 	 *
-	 * @param Collection The collection to modify.
+	 * @param Collection The collection to modify. Will be created if it does not exist.
 	 * @param AssetPath Asset to add (its path name, eg) /Game/MyFolder/MyAsset.MyAsset).
 	 *
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
@@ -150,7 +150,7 @@ public:
 	/**
 	 * Add the given asset to the given collection.
 	 *
-	 * @param Collection The collection to modify.
+	 * @param Collection The collection to modify. Will be created if it does not exist.
 	 * @param AssetData Asset to add.
 	 *
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
@@ -161,7 +161,7 @@ public:
 	/**
 	 * Add the given asset to the given collection.
 	 *
-	 * @param Collection The collection to modify.
+	 * @param Collection The collection to modify. Will be created if it does not exist.
 	 * @param AssetPtr Asset to add.
 	 *
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
@@ -172,7 +172,7 @@ public:
 	/**
 	 * Add the given assets to the given collection.
 	 *
-	 * @param Collection The collection to modify.
+	 * @param Collection The collection to modify. Will be created if it does not exist.
 	 * @param AssetPaths Assets to add (their paths, eg) /Game/MyFolder/MyAsset.MyAsset).
 	 *
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
@@ -183,7 +183,7 @@ public:
 	/**
 	 * Add the given assets to the given collection.
 	 *
-	 * @param Collection The collection to modify.
+	 * @param Collection The collection to modify. Will be created if it does not exist.
 	 * @param AssetDatas Assets to add.
 	 *
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).
@@ -194,7 +194,7 @@ public:
 	/**
 	 * Add the given assets to the given collection.
 	 *
-	 * @param Collection The collection to modify.
+	 * @param Collection The collection to modify. Will be created if it does not exist.
 	 * @param AssetPtrs Assets to add.
 	 *
 	 * @return True if the collection was modified, false otherwise (see the output log for details on error).

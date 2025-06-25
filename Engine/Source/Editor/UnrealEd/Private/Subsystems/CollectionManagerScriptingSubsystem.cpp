@@ -318,7 +318,23 @@ bool UCollectionManagerScriptingSubsystem::AddAssetsToCollection(const FCollecti
 	}
 
 	FText Error;
-	if (!CollectionContainer->AddToCollection(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType), AssetPaths, nullptr, &Error))
+	const ECollectionShareType::Type ShareType = CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType);
+	if (!CollectionContainer->CollectionExists(Collection.Name, ShareType))
+	{
+		if (!CollectionContainer->IsValidCollectionName(Collection.Name.ToString(), ECollectionShareType::CST_All, &Error))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
+			return false;
+		}
+
+		if (!CollectionContainer->CreateCollection(Collection.Name, ShareType, ECollectionStorageMode::Static, &Error))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
+			return false;
+		}
+	}
+
+	if (!CollectionContainer->AddToCollection(Collection.Name, ShareType, AssetPaths, nullptr, &Error))
 	{
 		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
