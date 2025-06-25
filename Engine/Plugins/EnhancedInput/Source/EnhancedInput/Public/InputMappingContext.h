@@ -63,6 +63,18 @@ enum class EMappingContextRegistrationTrackingMode : uint8
 	CountRegistrations
 };
 
+USTRUCT(BlueprintType)
+struct FInputMappingContextMappingData
+{
+	GENERATED_BODY()
+	
+	/**
+	 * List of Input Actions and which keys they are mapped to.
+	 */
+	UPROPERTY(config, BlueprintReadOnly, EditAnywhere, Category = "Mappings")
+	TArray<FEnhancedActionKeyMapping> Mappings;
+};
+
 /**
 * UInputMappingContext : A collection of key to action mappings for a specific input context
 * Could be used to:
@@ -78,15 +90,34 @@ class UInputMappingContext : public UDataAsset
 
 protected:
 	// List of key to action mappings.
-	UPROPERTY(config, BlueprintReadOnly, EditAnywhere, Category = "Mappings")
+	UE_DEPRECATED(5.7, "Use the DefaultKeyMappings struct instead.")
+	UPROPERTY(config, BlueprintReadOnly, Category = "Mappings", meta = (DeprecatedProperty="Note", DeprecationMessage = "Use the DefaultKeyMappings struct instead."))
 	TArray<FEnhancedActionKeyMapping> Mappings;
+
+	/**
+	 * List of Input Actions to which FKeys they are mapped to.
+	 */
+	UPROPERTY(config, BlueprintReadOnly, EditAnywhere, Category = "Mappings")
+	FInputMappingContextMappingData DefaultKeyMappings;
+	
+	/**
+	 * Key mappings that should be used INSTEAD of the default "Mappings" array above then the
+	 * provided Remappable Key Profile of the given name is currently active.
+	 *
+	 * If there are no override mappings specified for a set for a specific mapping profile, then the default mappings will be used. 
+	 */
+	UPROPERTY(config, BlueprintReadOnly, EditAnywhere, Category = "Mappings")
+	TMap<FString, FInputMappingContextMappingData> MappingProfileOverrides; 
 
 public:
 
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
-
+	
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	
 protected:
 	
 	/**
@@ -116,6 +147,13 @@ protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Registration")
 	EMappingContextRegistrationTrackingMode RegistrationTrackingMode = EMappingContextRegistrationTrackingMode::Untracked;
 
+	/**
+	 * Executes the given lambda on every default and override key mapping specified on this mapping context.
+	 * 
+	 * @param Func Lambda function to execute on a given key mapping
+	 */
+	UE_API void ForEachKeyMapping(TFunctionRef<void(const FEnhancedActionKeyMapping&)>&& Func) const;
+
 public:
 
 	/**
@@ -124,7 +162,7 @@ public:
 	UE_API bool ShouldFilterMappingByInputMode() const;
 
 	/**
-	 * @return The tag query which should be used when deciding whether this mapping context should be filterd
+	 * @return The tag query which should be used when deciding whether this mapping context should be filtered
 	 * out based on the current input mode or not. 
 	 */
 	UE_API FGameplayTagQuery GetInputModeQuery() const;
@@ -146,11 +184,37 @@ public:
 	static UE_API bool ShouldShowInputModeQuery();
 
 	/**
+	 * @param ProfileId The Player Mappable Key Profile ID
+	 * @return True if this Input Mapping Context has some specific override mappings for the given profile. 
+	 */
+	bool HasMappingsForProfile(const FString& ProfileId) const;
+
+	/**
+	 * @return An array of profile identifiers which this IMC specifies overrides for.
+	 */
+	TArray<FString> GetProfilesWithOverridenMappings() const;
+
+	/**
+	 * @param ProfileId The Player Mappable Key Profile ID
+	 * @return Reference to the key mappings to use for the given profile. If there is no override mapping specified for the given
+	 *		   profile, then the default mappings will be returned.
+	 */
+	const TArray<FEnhancedActionKeyMapping>& GetMappingsForProfile(const FString& ProfileId) const;
+
+	/**
+	 * Returns true if this Input Mapping Context contains a reference to the given Input Action in its default or profile override mappings.
+	 */
+	bool HasMappingForInputAction(const UInputAction* Action) const;
+
+	
+	// TODO_BH: Deprecate all of these functions below. They are only used in the editor and for tests! Then we can also get rid of the friend decls above
+	
+	/**
 	* Mapping accessors.
 	* Note: Use UEnhancedInputLibrary::RequestRebuildControlMappingsForContext to invoke changes made to an FEnhancedActionKeyMapping
 	*/
-	const TArray<FEnhancedActionKeyMapping>& GetMappings() const { return Mappings; }
-	FEnhancedActionKeyMapping& GetMapping(TArray<FEnhancedActionKeyMapping>::SizeType Index) { return Mappings[Index]; }
+	const TArray<FEnhancedActionKeyMapping>& GetMappings() const { return DefaultKeyMappings.Mappings; }
+	FEnhancedActionKeyMapping& GetMapping(TArray<FEnhancedActionKeyMapping>::SizeType Index) { return DefaultKeyMappings.Mappings[Index]; }
 
 	// TODO: Don't want to encourage Map/Unmap calls here where context switches would be desirable. These are intended for use in the config/binding screen only.
 
@@ -178,9 +242,5 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mapping")
 	UE_API void UnmapAll();
 };
-
-// ************************************************************************************************
-// ************************************************************************************************
-// ************************************************************************************************
 
 #undef UE_API

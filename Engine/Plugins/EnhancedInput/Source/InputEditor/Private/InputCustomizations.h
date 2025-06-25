@@ -10,15 +10,6 @@ class UPlayerMappableKeySettings;
 class IDetailPropertyRow;
 class IDetailLayoutBuilder;
 
-class FInputContextDetails : public IDetailCustomization
-{
-public:
-	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance();
-
-	/** ILayoutDetails interface */
-	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
-};
 
 class FEnhancedActionMappingCustomization : public IPropertyTypeCustomization
 {
@@ -132,4 +123,27 @@ private:
 
 	TSharedPtr<IPropertyHandle> SettingsPropHandle;
 	TSharedPtr<IPropertyHandle> MappingNamePropHandle;
+};
+
+/**
+ * Customization for FInputMappingContextMappingData.
+ */
+class FMappingContextKeyContainerCustomization : public IPropertyTypeCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+	
+	virtual void CustomizeHeader(
+		TSharedRef<IPropertyHandle> PropertyHandle,
+		FDetailWidgetRow& HeaderRow,
+		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+		
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> PropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+
+private:
+	
+	TSharedPtr<IPropertyHandle> MappingsArrayHandle;
 };

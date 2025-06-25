@@ -469,6 +469,10 @@ EMappingQueryResult IEnhancedInputSubsystemInterface::QueryMapKeyInContextSet(co
 
 	EMappingQueryResult Result = EMappingQueryResult::MappingAvailable;
 
+	UEnhancedInputUserSettings* CurrentUserSettings = GetUserSettings();
+	UEnhancedPlayerMappableKeyProfile* PlayerKeyProfile = CurrentUserSettings ? CurrentUserSettings->GetActiveKeyProfile() : nullptr;
+	const FString& CurrentProfileId = PlayerKeyProfile ? PlayerKeyProfile->GetProfileIdString() : TEXT("");
+
 	// These will be ordered by priority
 	for (const UInputMappingContext* BlockingContext : PrioritizedActiveContexts)
 	{
@@ -487,7 +491,7 @@ EMappingQueryResult IEnhancedInputSubsystemInterface::QueryMapKeyInContextSet(co
 			Stage = EStage::Main;
 		}
 
-		for (const FEnhancedActionKeyMapping& Mapping : BlockingContext->GetMappings())
+		for (const FEnhancedActionKeyMapping& Mapping : BlockingContext->GetMappingsForProfile(CurrentProfileId))
 		{
 			if (Mapping.Key == Key && Mapping.Action)
 			{
@@ -953,7 +957,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			continue;
 		}
 		
-		TArray<FEnhancedActionKeyMapping> OrderedMappings = ReorderMappings(MappingContext->GetMappings(), PlayerInput->DependentChordActions);
+		TArray<FEnhancedActionKeyMapping> OrderedMappings = ReorderMappings(MappingContext->GetMappingsForProfile(PlayerKeyProfile ? PlayerKeyProfile->GetProfileIdString() : TEXT("")), PlayerInput->DependentChordActions);
 
 		for (FEnhancedActionKeyMapping& Mapping : OrderedMappings)
 		{

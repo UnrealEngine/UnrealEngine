@@ -19,9 +19,8 @@
 
 // TODO: This is derived from (and will eventually replace) InputSettingsDetails.cpp
 
-FActionMappingsNodeBuilderEx::FActionMappingsNodeBuilderEx(IDetailLayoutBuilder* InDetailLayoutBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle)
-	: DetailLayoutBuilder(InDetailLayoutBuilder)
-	, ActionMappingsPropertyHandle(InPropertyHandle)
+FActionMappingsNodeBuilderEx::FActionMappingsNodeBuilderEx(const TSharedPtr<IPropertyHandle>& InPropertyHandle)
+	: ActionMappingsPropertyHandle(InPropertyHandle)
 {
 	// Support for updating references to renamed input actions
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry"));
@@ -89,6 +88,8 @@ void FActionMappingsNodeBuilderEx::ReorderMappings(int32 OriginalIndex, int32 Ne
 	ActionMappingsPropertyHandle->NotifyPreChange();
 
 	DelayedGroupExpansionStates.Emplace(nullptr, true);
+
+	TSharedPtr<IPropertyHandleArray> ActionMappingsArrayHandle = ActionMappingsPropertyHandle->AsArray();
 	
 	if (ReorderMode == EReorderMode::Group)
 	{
@@ -97,7 +98,7 @@ void FActionMappingsNodeBuilderEx::ReorderMappings(int32 OriginalIndex, int32 Ne
 		//1: Get the list of groups in their current order, and assign them an index, with room to insert the moved group between any groups.
 		TMap<const UObject*, uint32> Groups;
 		uint32 GroupIndex = 1;
-		const TSharedPtr<IPropertyHandleArray> ActionMappingsArrayHandle = ActionMappingsPropertyHandle->AsArray();
+		
 		uint32 NumMappings;
 		ActionMappingsArrayHandle->GetNumElements(NumMappings);
 		for (uint32 Index = 0; Index < NumMappings; ++Index)
@@ -121,20 +122,23 @@ void FActionMappingsNodeBuilderEx::ReorderMappings(int32 OriginalIndex, int32 Ne
 		Groups[ActionOfOriginalIndex] = (NewIndex * 2 + ((OriginalIndex < NewIndex) ? 2 : 0));
 
 		//3: Stable sort, to sort group in the new required order, but keep the order inside each category.
-		InputContext->Mappings.StableSort([&Groups](const FEnhancedActionKeyMapping& A, const FEnhancedActionKeyMapping& B) { return Groups[A.Action] < Groups[B.Action]; });
+		TSharedPtr<IPropertyHandle> OuterStructContainerHandle = ActionMappingsPropertyHandle->GetParentHandle();
+		if(OuterStructContainerHandle.IsValid())
+		{
+			void* StructData = nullptr;
+			if(FPropertyAccess::Success == OuterStructContainerHandle->GetValueData(StructData))
+			{
+				FInputMappingContextMappingData* RawData = static_cast<FInputMappingContextMappingData*>(StructData);
+				if (RawData)
+				{
+					RawData->Mappings.StableSort([&Groups](const FEnhancedActionKeyMapping& A, const FEnhancedActionKeyMapping& B) { return Groups[A.Action] < Groups[B.Action]; });
+				}
+			}
+		}
 	}
 	else if (ReorderMode == EReorderMode::Single)
 	{
-		if (FMath::Abs(NewIndex - OriginalIndex) == 1) //If both reordered elements are next to each other, we can avoid the cost of a remove/insert.
-		{
-			InputContext->Mappings.Swap(OriginalIndex, NewIndex);
-		}
-		else
-		{
-			FEnhancedActionKeyMapping EnhancedActionKeyMapping(InputContext->Mappings[OriginalIndex]);
-			InputContext->Mappings.RemoveAt(OriginalIndex);
-			InputContext->Mappings.Insert(EnhancedActionKeyMapping, NewIndex);
-		}
+		ActionMappingsArrayHandle->SwapItems(OriginalIndex, NewIndex);
 	}
 	else
 	{
@@ -534,8 +538,10 @@ void FActionMappingsNodeBuilderEx::AddActionMappingButton_OnClick()
 		InputContext->Modify();
 		ActionMappingsPropertyHandle->NotifyPreChange();
 
-		DelayedGroupExpansionStates.Emplace(nullptr, true);
-		InputContext->MapKey(nullptr, FKey());
+		DelayedGroupExpansionStates.Emplace(nullptr, true);		
+		// Add the new mapping to the array...
+		TSharedPtr<IPropertyHandleArray> ArrayHandle = ActionMappingsPropertyHandle->AsArray();
+		const FPropertyHandleItemAddResult Res = ArrayHandle->AddItem();
 
 		ActionMappingsPropertyHandle->NotifyPostChange(EPropertyChangeType::ArrayAdd);
 	}
@@ -564,23 +570,28 @@ void FActionMappingsNodeBuilderEx::OnActionMappingActionChanged(const FAssetData
 		// This can be jarring for the user if they are working with a complex IMC, so we will put a
 		// small toast up to tell them about it if we can
 		{
-			TArray<UObject*> OuterObjects;
-			ActionMappingsPropertyHandle->GetOuterObjects(OuterObjects);
-			if (!OuterObjects.IsEmpty())
+			bool bHasExistingAction = false;
+				
+			for (int32 Index = 0; Index < MappingSet.Mappings.Num(); ++Index)
 			{
-				if (const UInputMappingContext* InputContext = CastChecked<UInputMappingContext>(OuterObjects[0]))
+				const UObject* Action;
+				MappingSet.Mappings[Index]->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Action))->GetValue(Action);
+				if (Action == SelectedAction)
 				{
-					if (InputContext->Mappings.FindByPredicate([&SelectedAction](const FEnhancedActionKeyMapping& Mapping) { return Mapping.Action == SelectedAction; }) != nullptr)
-					{
-						FFormatNamedArguments Args;
-						Args.Add(TEXT("ExistingAction"), FText::FromString(*GetNameSafe(SelectedAction)));
-						const FText NotifText = FText::Format(LOCTEXT("CombiningInputActionMappings_Notif", "'{ExistingAction}' already has mappings in this context, combining them!"), Args);
-						
-						FNotificationInfo Notif(NotifText);
-						Notif.ExpireDuration = 3.0f;
-						FSlateNotificationManager::Get().AddNotification(Notif);						
-					}
-				}	
+					bHasExistingAction = true;
+					break;
+				}
+			}
+			
+			if (bHasExistingAction)
+			{
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("ExistingAction"), FText::FromString(*GetNameSafe(SelectedAction)));
+				const FText NotifText = FText::Format(LOCTEXT("CombiningInputActionMappings_Notif", "'{ExistingAction}' already has mappings in this context, combining them!"), Args);
+				
+				FNotificationInfo Notif(NotifText);
+				Notif.ExpireDuration = 3.0f;
+				FSlateNotificationManager::Get().AddNotification(Notif);						
 			}
 		}
 		
@@ -613,8 +624,18 @@ void FActionMappingsNodeBuilderEx::AddActionMappingToGroupButton_OnClick(const A
 		ActionMappingsPropertyHandle->NotifyPreChange();
 
 		DelayedGroupExpansionStates.Emplace(MappingSet.SharedAction, true);
-		InputContext->MapKey(MappingSet.SharedAction, FKey());
 
+		// Create a new FEnhancedActionKeyMapping entry in the mappings array, and set its default Input Action
+		// value to the UInputAction that we would like.
+		{
+			// Add the item to the array...
+			TSharedPtr<IPropertyHandleArray> ArrayHandle = ActionMappingsPropertyHandle->AsArray();
+			const FPropertyHandleItemAddResult Res = ArrayHandle->AddItem();
+
+			// Initalize the UInputAction property...
+			TSharedPtr<IPropertyHandle> NewMappingInputActionProperty = ArrayHandle->GetElement(Res.GetIndex())->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Action));
+			NewMappingInputActionProperty->SetValue(MappingSet.SharedAction);
+		}
 		ActionMappingsPropertyHandle->NotifyPostChange(EPropertyChangeType::ArrayAdd);
 	}
 }

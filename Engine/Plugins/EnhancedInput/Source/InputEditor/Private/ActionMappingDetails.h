@@ -33,8 +33,8 @@ namespace ActionMappingDetails
 class FActionMappingsNodeBuilderEx : public IDetailCustomNodeBuilder, public TSharedFromThis<FActionMappingsNodeBuilderEx>
 {
 public:
-	FActionMappingsNodeBuilderEx(IDetailLayoutBuilder* InDetailLayoutBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle);
-	virtual ~FActionMappingsNodeBuilderEx();
+	FActionMappingsNodeBuilderEx(const TSharedPtr<IPropertyHandle>& InPropertyHandle);
+	virtual ~FActionMappingsNodeBuilderEx() override;
 
 	/** IDetailCustomNodeBuilder interface */
 	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRebuildChildren) override { OnRebuildChildren = InOnRebuildChildren; }
@@ -85,9 +85,6 @@ private:
 private:
 	/** Called to rebuild the children of the detail tree */
 	FSimpleDelegate OnRebuildChildren;
-
-	/** Associated detail layout builder */
-	IDetailLayoutBuilder* DetailLayoutBuilder;
 
 	/** Property handle to associated Action Mappings */
 	TSharedPtr<IPropertyHandle> ActionMappingsPropertyHandle;

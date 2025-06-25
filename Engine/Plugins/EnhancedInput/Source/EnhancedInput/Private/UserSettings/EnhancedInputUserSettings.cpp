@@ -68,6 +68,25 @@ namespace UE::EnhancedInput
 		});
 	}
 	
+	static void SetActiveKeyProfile(const TArray<FString>& Args)
+	{
+		if (!Args.IsValidIndex(0))
+		{
+			UE_LOG(LogEnhancedInput, Error, TEXT("EnhancedInput.SetActiveKeyProfile command failed - you must provide a desired key profile name! Example usage:\n\t EnhancedInput.SetActiveKeyProfile PresetA"));
+			return;
+		}
+
+		const FString& DesiredKeyProfile = Args[0];
+		
+		UEnhancedInputLibrary::ForEachSubsystem([DesiredKeyProfile](IEnhancedInputSubsystemInterface* Subsystem)
+		{
+			if (UEnhancedInputUserSettings* Settings = Subsystem->GetUserSettings())
+			{
+				Settings->SetActiveKeyProfile(DesiredKeyProfile);
+			}
+		});
+	}
+	
 	static FAutoConsoleCommand ConsoleCommandDumpProfileToLog(
 		TEXT("EnhancedInput.DumpKeyProfileToLog"),
 		TEXT(""),
@@ -77,6 +96,11 @@ namespace UE::EnhancedInput
 		TEXT("EnhancedInput.SaveKeyProfilesToSlot"),
 		TEXT("Save the user input settings object with the Save Game to slot system"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(UE::EnhancedInput::SaveAllKeyProfilesToSlot));
+
+	static FAutoConsoleCommand ConsoleCommandSetKeyProfile(
+		TEXT("EnhancedInput.SetActiveKeyProfile"),
+		TEXT("Sets the current Enhanced Input user key profile to the one provided."),
+		FConsoleCommandWithArgsDelegate::CreateStatic(UE::EnhancedInput::SetActiveKeyProfile));
 }
 
 ///////////////////////////////////////////////////////////
@@ -1557,6 +1581,26 @@ bool UEnhancedInputUserSettings::RegisterInputMappingContext(const UInputMapping
 
 	bool bResult = true;
 
+	const ULocalPlayer* LP = GetLocalPlayer();
+
+	// Create any key profiles for mapping contexts which have specific overrides if we need to
+	const TArray<FString> ProfilesSpecifiedInMappingContext = IMC->GetProfilesWithOverridenMappings();
+	for (const FString& ProfileId : ProfilesSpecifiedInMappingContext)
+	{
+		if (SavedKeyProfilesMap.Contains(ProfileId))
+		{
+			continue;
+		}
+
+		FPlayerMappableKeyProfileCreationArgs Args = {};
+		Args.ProfileStringIdentifier = ProfileId;
+		Args.UserId = LP ? LP->GetPlatformUserId() : PLATFORMUSERID_NONE;
+		Args.DisplayName = UE::EnhancedInput::DefaultProfileDisplayName;
+		Args.bSetAsCurrentProfile = false;
+		
+		CreateNewKeyProfile(Args);
+	}
+
 	// Register the mappings of this IMC to every saved key profile
 	for (TPair<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& Pair : SavedKeyProfilesMap)
 	{
@@ -1584,7 +1628,7 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 	static TMap<FHardwareDeviceIdentifier, FSlotCountToMappingNames> MappingsPerDeviceTypes;
 	MappingsPerDeviceTypes.Reset();
 	
-	for (const FEnhancedActionKeyMapping& KeyMapping : IMC->GetMappings())
+	for (const FEnhancedActionKeyMapping& KeyMapping : IMC->GetMappingsForProfile(Profile.GetProfileIdString()))
 	{
 		// Skip over non-player mappable keys
 		if (!KeyMapping.IsPlayerMappable())
