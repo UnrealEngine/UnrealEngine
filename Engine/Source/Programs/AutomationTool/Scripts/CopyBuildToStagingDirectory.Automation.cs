@@ -4393,8 +4393,7 @@ namespace AutomationScripts
 				{	
 					AdditionalArgs += " -AlphaSortClusterPackageLists";
 				}
-
-				AdditionalArgs += $" -platform={ConfigHierarchy.GetIniPlatformName(SC.StageTargetPlatform.IniPlatformType)}";
+				
 
 				AdditionalArgs += " " + Params.AdditionalIoStoreOptions;
 
