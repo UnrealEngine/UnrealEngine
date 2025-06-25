@@ -20,7 +20,6 @@ class UInputAction;
 class UEnhancedPlayerInput;
 class UInputModifier;
 class UInputTrigger;
-class UPlayerMappableInputConfig;
 class UWorldSubsystem;
 class UEnhancedInputUserSettings;
 class UEnhancedPlayerMappableKeyProfile;

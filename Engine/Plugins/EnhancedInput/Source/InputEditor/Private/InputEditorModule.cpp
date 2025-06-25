@@ -9,7 +9,6 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "InputMappingContext.h"
 #include "Misc/PackageName.h"
-#include "PlayerMappableInputConfig.h"
 #include "InputCustomizations.h"
 #include "ISettingsModule.h"
 #include "ToolMenuSection.h"
@@ -215,23 +214,6 @@ UObject* UInputAction_Factory::FactoryCreateNew(UClass* Class, UObject* InParent
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-// UPlayerMappableInputConfig_Factory
-UDEPRECATED_UPlayerMappableInputConfig_Factory::UDEPRECATED_UPlayerMappableInputConfig_Factory(const class FObjectInitializer& OBJ)
-	: Super(OBJ)
-{
-	SupportedClass = UPlayerMappableInputConfig::StaticClass();
-	bEditAfterNew = true;
-	bCreateNew = true;
-}
-
-UObject* UDEPRECATED_UPlayerMappableInputConfig_Factory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
-{
-	check(Class->IsChildOf(UPlayerMappableInputConfig::StaticClass()));
-	return NewObject<UPlayerMappableInputConfig>(InParent, Class, Name, Flags | RF_Transactional, Context);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 // Asset type actions
 
 class FAssetTypeActions_InputContext : public FAssetTypeActions_DataAsset
@@ -336,9 +318,6 @@ public:
 		
 		Set("ClassIcon.InputMappingContext", new IMAGE_BRUSH_SVG("Icons/InputMappingContext_16", Icon16));
 		Set("ClassThumbnail.InputMappingContext", new IMAGE_BRUSH_SVG("Icons/InputMappingContext_64", Icon64));
-		
-		Set("ClassIcon.PlayerMappableInputConfig", new IMAGE_BRUSH_SVG("Icons/PlayerMappableInputConfig_16", Icon16));
-		Set("ClassThumbnail.PlayerMappableInputConfig", new IMAGE_BRUSH_SVG("Icons/PlayerMappableInputConfig_64", Icon64));			
 	}
 };
 
