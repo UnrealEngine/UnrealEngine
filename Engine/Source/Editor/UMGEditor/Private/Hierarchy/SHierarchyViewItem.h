@@ -9,11 +9,11 @@
 #include "Input/Reply.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Views/STableViewBase.h"
-#include "Widgets/Views/STableRow.h"
 #include "WidgetReference.h"
 #include "WidgetBlueprintEditor.h"
+#include "Hierarchy/IHierarchyViewItem.h"
 
-class FHierarchyModel : public TSharedFromThis < FHierarchyModel >
+class FHierarchyModel : public IHierarchyModel, public TSharedFromThis < FHierarchyModel >
 {
 public:
 	FHierarchyModel(TSharedPtr<FWidgetBlueprintEditor> InBlueprintEditor);
@@ -60,13 +60,13 @@ public:
 	bool ContainsSelection();
 	bool IsSelected() const;
 
-	virtual bool IsHovered() const { return false; }
-	virtual bool IsVisible() const { return true; }
-	virtual bool CanControlVisibility() const { return false; }
+	virtual bool IsHovered() const override { return false; }
+	virtual bool IsVisible() const override { return true; }
+	virtual bool CanControlVisibility() const override { return false; }
 	virtual void SetIsVisible(bool IsVisible) { }
 
-	virtual bool CanControlLockedInDesigner() const { return false; }
-	virtual bool IsLockedInDesigner() const { return false; }
+	virtual bool CanControlLockedInDesigner() const override { return false; }
+	virtual bool IsLockedInDesigner() const override { return false; }
 	virtual void SetIsLockedInDesigner(bool NewIsLocked, bool bRecursive)
 	{
 		if (bRecursive)
@@ -371,7 +371,7 @@ private:
 /**
  * An widget item in the hierarchy tree view.
  */
-class SHierarchyViewItem : public STableRow< TSharedPtr<FHierarchyModel> >
+class SHierarchyViewItem : public IHierarchyViewItem< FHierarchyModel >
 {
 public:
 	SLATE_BEGIN_ARGS( SHierarchyViewItem ){}
@@ -390,7 +390,7 @@ public:
 	// End SWidget
 
 public:
-	FReply HandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	virtual FReply HandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	void HandleDragEnter(const FDragDropEvent& DragDropEvent);
 	void HandleDragLeave(const FDragDropEvent& DragDropEvent);
 
@@ -410,7 +410,7 @@ private:
 
 	bool IsReadOnly() const;
 	void OnRequestBeginRename();
-	bool ShouldAppearHovered() const;
+	virtual bool ShouldAppearHovered() const override;
 
 	/** Gets the font to use for the text item, bold for customized named items */
 	FSlateFontInfo GetItemFont() const;
@@ -420,6 +420,9 @@ private:
 
 	/** Handles clicking the visibility toggle */
 	FReply OnToggleVisibility();
+
+	/** Toggles lock status */
+	virtual void ToggleLockedInDesigner(const bool bRecursive) override;
 
 	/** Handles clicking the locked toggle */
 	FReply OnToggleLockedInDesigner();
@@ -442,7 +445,7 @@ private:
 	FText InitialText;
 
 	/** Keep an internal IsHovered flag*/
-	bool bHovered;
+	bool bHovered = false;
 	
 	/** If the user is dragging over a collapsed item, wait before expanding it */
 	TSharedPtr<FActiveTimerHandle> DragHoverExpandTimer;

@@ -1595,6 +1595,7 @@ void SHierarchyViewItem::Construct(const FArguments& InArgs, const TSharedRef< S
 				.ToolTipText(LOCTEXT("WidgetLockedButtonToolTip", "Locks or Unlocks this widget and all children.  Locking a widget prevents it from being selected in the designer view by clicking on them.\n\nHolding [Shift] will only affect this widget and no children."))
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
+				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ToggleLockedInDesigner")))
 				[
 					SNew(SBox)
 					.MinDesiredWidth(12.0f)
@@ -1769,12 +1770,20 @@ FText SHierarchyViewItem::GetVisibilityBrushForWidget() const
 	return Model->IsVisible() ? FEditorFontGlyphs::Eye : FEditorFontGlyphs::Eye_Slash;
 }
 
+void SHierarchyViewItem::ToggleLockedInDesigner(const bool bRecursive)
+{
+	if (Model.IsValid())
+	{
+		Model->SetIsLockedInDesigner(!Model->IsLockedInDesigner(), bRecursive);
+	}
+}
+
 FReply SHierarchyViewItem::OnToggleLockedInDesigner()
 {
 	if ( Model.IsValid() )
 	{
 		const bool bRecursive = FSlateApplication::Get().GetModifierKeys().IsShiftDown() ? false : true;
-		Model->SetIsLockedInDesigner(!Model->IsLockedInDesigner(), bRecursive);
+		ToggleLockedInDesigner(bRecursive);
 	}
 
 	return FReply::Handled();
