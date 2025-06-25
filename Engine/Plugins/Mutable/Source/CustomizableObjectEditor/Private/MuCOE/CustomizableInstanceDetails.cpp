@@ -1074,6 +1074,16 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected, ParamName)
 				.ObjectPath(ObjectPath);
 		}
+		case EMutableParameterType::Material:
+		{
+			UMaterialInterface* Material = CustomInstance->GetMaterialParameterSelectedOption(ParamName);
+			const FString ObjectPath = Material ? Material->GetPathName() : TEXT("");
+
+			return SNew(SObjectPropertyEntryBox)
+				.AllowedClass(UMaterialInterface::StaticClass())
+				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected, ParamName)
+				.ObjectPath(ObjectPath);
+		}
 		case EMutableParameterType::Transform:
 		{
 			return GenerateTransformWidget(ParamName);
@@ -1419,6 +1429,16 @@ void FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected(const FAssetD
 	CustomInstance->SetSkeletalMeshParameterSelectedOption(ParamName, Cast<USkeletalMesh>(AssetData.GetAsset()));
 	UpdateInstance();
 }
+
+
+// MATERIAL PARAMETERS -----------------------------------------------------------------------------------------------------------------
+
+void FCustomizableInstanceDetails::OnMaterialParameterSelected(const FAssetData& AssetData, const FString ParamName)
+{
+	CustomInstance->SetMaterialParameterSelectedOption(ParamName, Cast<UMaterialInterface>(AssetData.GetAsset()));
+	UpdateInstance();
+}
+
 
 // COLOR PARAMETERS -----------------------------------------------------------------------------------------------------------------
 

@@ -122,6 +122,9 @@ private:
 	// Skeletal Mesh FParameters Functions
 	void OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName);
 
+	// Material FParameters Functions
+	void OnMaterialParameterSelected(const FAssetData& AssetData, const FString ParamName);
+	
 	// Color FParameters Functions
 	TSharedRef<SWidget> GenerateColorWidget(const FString& ParamName);
 	FLinearColor GetColorParameterValue(const FString ParamName) const;
