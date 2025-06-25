@@ -182,12 +182,14 @@ bool FSubtitlesTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type) con
 
 bool FSubtitlesTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
 {
-	ETrackSupport TrackSupported = ETrackSupport::NotSupported;
-	if (InSequence && InSequence->IsA(ULevelSequence::StaticClass()))
+	ETrackSupport TrackSupported = InSequence ? InSequence->IsTrackSupported(UMovieSceneSubtitlesTrack::StaticClass()) : ETrackSupport::Default;
+
+	if (TrackSupported == ETrackSupport::NotSupported)
 	{
-		TrackSupported = ETrackSupport::Supported;
+		return false;
 	}
-	return TrackSupported == ETrackSupport::Supported;
+
+	return (InSequence && InSequence->IsA(ULevelSequence::StaticClass())) || TrackSupported == ETrackSupport::Supported;
 }
 
 bool FSubtitlesTrackEditor::OnAllowDrop(const FDragDropEvent& DragDropEvent, FSequencerDragDropParams& DragDropParams)
