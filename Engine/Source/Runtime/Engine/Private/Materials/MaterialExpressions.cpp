@@ -2590,8 +2590,6 @@ void UMaterialExpressionTextureSample::PostLoad()
 	{
 		TextureObject.Expression = nullptr;
 	}
-
-	AutoSetSampleType();
 }
 
 void UMaterialExpressionTextureSample::ApplyChannelNames()
