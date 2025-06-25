@@ -522,31 +522,24 @@ void PackSubstrateOut(
 					const bool bFastEncodedBSDF = bHasFastEncoding && BSDFIdx == OneBSDFMaterial_Index;
 					if (bFastEncodedBSDF)
 					{
-						// Now we pack diffuse and F0 in a special way: both encoded as R7G7B6 with gamma 2.0. The low bit cound will be hidden by dithering and TAA.
-						// We pack 32 bits in the first uint and the remaining bits are pack is the lowest significant bit of the second uint.
-						const uint PackedDiffuse20Bits = PackR7G7B6Gamma2(SLAB_DIFFUSEALBEDO(BSDF), Dither);
-						const uint PackedDiffuse12Bits = PackedDiffuse20Bits & 0xFFF;
-						const uint PackedDiffuse8Bits = (PackedDiffuse20Bits >> 12) & 0xFF;
-						const uint PackedF020Bits = PackR7G7B6Gamma2(SLAB_F0(BSDF), Dither);
-						const uint PackedRoughness8bits = PackR8(SLAB_ROUGHNESS(BSDF));
+						uint Data0 = 0;
+						uint Data1 = 0;
+						PackDiffuseAlbedoF0Roughness(Dither, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), SLAB_ROUGHNESS(BSDF), Data0, Data1);
 
 						// Data0 (Header_State|Header_AO|Roughness|Diffuse8bits)
 						{
 							uint Out = 0;
 							HEADER_SETCOMMONSTATES(Out, SubstratePixelHeader.State);
 
-							uint Packed16 = (PackedDiffuse8Bits << 8) | PackedRoughness8bits;
-							Out = (Out & HEADER_FASTENCODING_MASK) | (Packed16 << HEADER_FASTENCODING_BIT_COUNT);
-							SUBSTRATE_STORE_UINT1(Out);
+							SUBSTRATE_STORE_UINT1(Out | Data0);
 
 						#if (HEADER_FASTENCODING_BIT_COUNT + 16) > 32
 						#error Substrate fast path header is > 32bits
 						#endif
 						}
-						// Data1 (F0|Diffuse12bits)
+						// Data1
 						{
-							uint Out = PackedF020Bits | (PackedDiffuse12Bits << 20);
-							SUBSTRATE_STORE_UINT1(Out);
+							SUBSTRATE_STORE_UINT1(Data1);
 						}
 						// Ensure the rest of the BSDF is not stored with the regular path
 						BSDF.State = 0;
@@ -575,23 +568,12 @@ void PackSubstrateOut(
 						// Because we use 3 UINT MRT, this means that a total of 13+32+32 = 77 bits.
 						else if(OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_CLEARCOAT)
 						{
-							// 77 bits with more aggressive bit reduction
-							const uint PackedRoughness7Bits		= PackR7(SLAB_ROUGHNESS(BSDF), Dither);
-							const uint PackedDiffuse19Bits		= PackR6G7B6Gamma2(SLAB_DIFFUSEALBEDO(BSDF), Dither);
-							const uint PackedF019Bits			= PackR6G7B6Gamma2(SLAB_F0(BSDF), Dither);
-							const uint PackedHaziness32Bits		= SLAB_HAZINESS(BSDF);
+							uint Data0 = 0; 
+							uint Data1 = 0;
+							uint Data2 = SetHazinessRoughness(SLAB_HAZINESS(BSDF), SLAB_ROUGHNESS(BSDF));
+							PackDiffuseAlbedoF0(Dither, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), Data0, Data1);
 
-							// Out has 13bits free
-							uint Data0 = Out;
-							Data0 |= ( PackedRoughness7Bits			<< (HEADER_SINGLE_TOTAL_BIT_COUNT+0));		// Append 7 bits of roughness
-							Data0 |= ((PackedDiffuse19Bits & 0x3F)	<< (HEADER_SINGLE_TOTAL_BIT_COUNT+7));		// Append 6 low bits of Diffuse
-
-							uint Data1 = PackedDiffuse19Bits		>> 6;	// Remaining 13bits of Diffuse
-							     Data1|= PackedF019Bits				<< 13;	// 19 bits of F0
-
-							uint Data2 = PackedHaziness32Bits;
-
-							SUBSTRATE_STORE_UINT1(Data0);
+							SUBSTRATE_STORE_UINT1(Out | Data0);
 							SUBSTRATE_STORE_UINT1(Data1);
 							SUBSTRATE_STORE_UINT1(Data2);
 
@@ -600,70 +582,44 @@ void PackSubstrateOut(
 						}
 						else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_CLOTH)
 						{
-							const uint PackedDiffuse20Bits	= PackR7G7B6Gamma2(	SLAB_DIFFUSEALBEDO(BSDF)	, Dither);
-							const uint PackedF020Bits		= PackR7G7B6Gamma2(	SLAB_F0(BSDF)				, Dither);
-							const uint PackedFuzzColor20bits= PackR7G7B6Gamma2(	SLAB_FUZZ_COLOR(BSDF)		, Dither);
-							const uint PackedFuzzAmount8bits= PackR8(			SLAB_FUZZ_AMOUNT(BSDF));
-							// Roughness is stored in the TopLayer texture. Fuzz roughness is identical to slab roughness in this path.
+							uint Data0 = 0; 
+							uint Data1 = 0;
+							uint Data2 = PackRGBA8(float4(SLAB_FUZZ_COLOR(BSDF), SLAB_FUZZ_AMOUNT(BSDF)));
+							PackDiffuseAlbedoF0(Dither, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), Data0, Data1);
 
-							// MRT0 
-							#if (32 - (HEADER_SINGLE_TOTAL_BIT_COUNT)) < 8
-							#error Not Enough space to store fuzz amount in slab in Slab - Single - Header.
-							#endif
-							SUBSTRATE_STORE_UINT1(Out					| ((PackedFuzzAmount8bits & 0xFF) << (HEADER_SINGLE_TOTAL_BIT_COUNT)));
-							// MRT1 20 PackedDiffuse and 8 high bits from PackedClearCoat
-							SUBSTRATE_STORE_UINT1(PackedDiffuse20Bits	| ((PackedFuzzColor20bits & 0xFFC00) << 10));
-							// MRT2 24 PackedF0      and 8 low  bits from PackedClearCoat
-							SUBSTRATE_STORE_UINT1(PackedF020Bits		| ((PackedFuzzColor20bits & 0x3FF) << 20));
+							SUBSTRATE_STORE_UINT1(Out | Data0);
+							SUBSTRATE_STORE_UINT1(Data1);
+							SUBSTRATE_STORE_UINT1(Data2);
 
 							// Ensure the rest of the BSDF is not stored with the regular path
 							BSDF.State = 0;
 						}
 						else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP || OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP)
 						{
-							const float SSSWOpacity = SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(SLAB_SSSPHASEANISOTROPY(BSDF));
+							const uint PackedSSSWOpacity7bits = PackR7(SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(SLAB_SSSPHASEANISOTROPY(BSDF)), 0.5);	// We should not dither here because it would have a large scale effect.
 
-							const uint PackedDiffuse20Bits		= PackR7G7B6Gamma2(	SLAB_DIFFUSEALBEDO(BSDF)	, Dither);
-							const uint PackedF020Bits			= PackR7G7B6Gamma2(	SLAB_F0(BSDF)				, Dither);
-							const uint PackedSSSWOpacity7bits	= PackR7(			SSSWOpacity					, 0.5);	// We should not dither here because it would have a large scale effect.
-							const uint PackedSSSMFP30bits		= PackR10G10B10F(	SLAB_SSSMFP(BSDF));
-							// Roughness is stored in the TopLayer texture.
+							uint Data0 = 0; 
+							uint Data1 = 0;
+							uint Data2 = PackR10G10B10F(SLAB_SSSMFP(BSDF));
+							PackDiffuseAlbedoF0(Dither, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), Data0, Data1);
 
-							const uint PackedSSSMFP12BitsA = (PackedSSSMFP30bits      ) & 0xFFF; // 12 lower bits
-							const uint PackedSSSMFP12BitsB = (PackedSSSMFP30bits >> 12) & 0xFFF; // next 12 lower bits
-							const uint PackedSSSMFP6BitsC  = (PackedSSSMFP30bits >> 24) & 0x03F; // 6 higher bits
-
-							// MRT0 
-							#if (32 - (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) < (7+6)
-							#error Not Enough space to store wrapped SSS opacity in slab in Slab - Single - Header.
-							#endif
-							SUBSTRATE_STORE_UINT1(Out					| ((PackedSSSWOpacity7bits & 0x7F) << (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) | (PackedSSSMFP6BitsC << (7 + HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)));
-							// MRT1 20 PackedDiffuse and 8 high bits from PackedClearCoat
-							SUBSTRATE_STORE_UINT1(PackedDiffuse20Bits  | (PackedSSSMFP12BitsA << 20));
-							// MRT2 24 PackedF0      and 8 low  bits from PackedClearCoat
-							SUBSTRATE_STORE_UINT1(PackedF020Bits		| (PackedSSSMFP12BitsB << 20));
+							SUBSTRATE_STORE_UINT1(Out | Data0 | (BitFieldExtractU32(PackedSSSWOpacity7bits, 5, 0)<<(HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)));
+							SUBSTRATE_STORE_UINT1(Data1);
+							SUBSTRATE_STORE_UINT1(Data2 | (BitFieldExtractU32(PackedSSSWOpacity7bits, 2, 5)<<30) );
 
 							// Ensure the rest of the BSDF is not stored with the regular path
 							BSDF.State = 0;
 						}
 						else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSPROFILE)
 						{
-							const uint PackedDiffuse20Bits		= PackR7G7B6Gamma2(	SLAB_DIFFUSEALBEDO(BSDF)	, Dither);
-							const uint PackedF020Bits			= PackR7G7B6Gamma2(	SLAB_F0(BSDF)				, Dither);
+							uint Data0 = 0; 
+							uint Data1 = 0;
+							uint Data2 = PackRGBA8(float4(SLAB_SSSPROFILEID(BSDF), SLAB_SSSPROFILERADIUSSCALE(BSDF), 0, 0)) | ((SLAB_HAZINESS(BSDF) & 0xFFFF)<<16);
+							PackDiffuseAlbedoF0(Dither, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), Data0, Data1);
 
-							// When creating a slab with GetSubstrateSlabBSDF(), the SSS profile's dual roughness is expanded into haziness. 
-							// But when storing data with SINGLE_OPTLEGACYMODE_SSSPROFILE we need to store the original roughness. 
-							// The dual roughnesses will be recomputed based on the SSS profile data at load time. To retrieve the 
-							// original roughness, we need to invert the computation done into GetSubstrateSlabBSDF()
-							const uint SubsurfaceProfileUInt = SubstrateSubsurfaceProfileIdTo8bits(SLAB_SSSPROFILEID(BSDF));
-							const float OriginalRoughness = GetSubsurfaceProfileOriginalRoughness(SubsurfaceProfileUInt, SLAB_ROUGHNESS(BSDF), SLAB_SSSPROFILERADIUSSCALE(BSDF));
-
-							// MRT0 
-							SUBSTRATE_STORE_UINT1(Out					| (PackR8(OriginalRoughness) << 24));
-							// MRT1 20 PackedDiffuse and Profile radius scale
-							SUBSTRATE_STORE_UINT1(PackedDiffuse20Bits  | (PackR8(SLAB_SSSPROFILERADIUSSCALE(BSDF)) << 24));
-							// MRT2 24 PackedF0      and Profile ID
-							SUBSTRATE_STORE_UINT1(PackedF020Bits		| (PackR8(SLAB_SSSPROFILEID(BSDF)) << 24));
+							SUBSTRATE_STORE_UINT1(Out | Data0);
+							SUBSTRATE_STORE_UINT1(Data1);
+							SUBSTRATE_STORE_UINT1(Data2);
 
 							// Ensure the rest of the BSDF is not stored with the regular path
 							BSDF.State = 0;

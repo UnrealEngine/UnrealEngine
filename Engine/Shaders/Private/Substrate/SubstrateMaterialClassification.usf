@@ -175,7 +175,6 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 			bContainsScreenSpaceSubsurfaceScattering = true;
 			if (bIsLegacyWrapOrWrapThin)
 			{
-				const uint PackedSSSWOpacity7bits = (PackedHeader >> (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) & 0x7F;
 				FSubstrateSubsurfaceHeader SSSHeader = (FSubstrateSubsurfaceHeader)0;
 				if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP)
 				{
@@ -185,15 +184,23 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 				{
 					SubstrateSubSurfaceHeaderSetSSSType(SSSHeader, SSS_TYPE_TWO_SIDED_WRAP);
 				}
-				SubstrateSubSurfaceHeaderSetWrapOpacity(SSSHeader, UnpackR7(PackedSSSWOpacity7bits));
+
+				const uint Data0 = PackedHeader;
+				const uint Data2 = MaterialTextureArrayUAV[uint3(PixelCoord, 2)];
+				const uint PackedSSSWOpacity7bits = BitFieldExtractU32(Data0, 5, HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT) | (BitFieldExtractU32(Data2, 2, 30) << 5);
+
+				const float Opacity = UnpackR7(PackedSSSWOpacity7bits);
+				SubstrateSubSurfaceHeaderSetWrapOpacity(SSSHeader, Opacity);
 				SubstrateStoreSubsurfaceHeader(MaterialTextureArrayUAV, FirstSliceStoringSubstrateSSSData, PixelCoord, SSSHeader.Bytes);
 			}
 			else if (bIsLegacySSSProfile)
 			{
 				const uint Data1 = MaterialTextureArrayUAV[uint3(PixelCoord, 1)];
 				const uint Data2 = MaterialTextureArrayUAV[uint3(PixelCoord, 2)];
-				float  RadiusScale = UnpackR8(Data1 >> 24);
-				float  ProfileId   = UnpackR8(Data2 >> 24);
+
+				const float4 CustomData = UnpackRGBA8(Data2);
+				float ProfileId = CustomData.x;
+				float RadiusScale = CustomData.y;
 
 				const uint PackedDiffuse20Bits = (Data1 & 0xFFFFF);
 				const float3 BaseColor = UnpackR7G7B6Gamma2(PackedDiffuse20Bits);

@@ -272,7 +272,7 @@ struct FSubstrateBSDF
 
 	void SubstrateSetBSDFRoughness(in float Roughness);
 
-	void UnpackFastPathSlabBSDF(uint2 PackedData01);
+	void UnpackSingleOrComplexPathSlabBSDF(uint Data0, uint Data1);
 
 	void PostProcessSlabBeforeLighting(bool bIsSubstrateOpaqueMaterial);
 
@@ -768,6 +768,16 @@ FHaziness UnpackHaziness(uint Data)
 	Haziness.BottomNormalOct = UnpackBottomNormalOct(Data >> 16);
 #endif
 	return Haziness;
+}
+
+float GetHazinessRoughness(uint Data)
+{
+	return UnpackR8(BitFieldExtractU32(Data, 8, 0));
+}
+
+uint SetHazinessRoughness(uint Data, float InRoughness)
+{
+	return (Data & 0xFFFFFF00) | PackR8(InRoughness);
 }
 
 uint LerpHazinessParameterBlending(FSubstrateBSDF A, FSubstrateBSDF B, float MixValue)
@@ -4144,20 +4154,53 @@ bool IsSubstrateSlabCompatible_ComplexSpecialPath(in FSubstrateBSDF BSDF)
 	return true;
 }
 
-void FSubstrateBSDF::UnpackFastPathSlabBSDF(uint2 PackedData01)
+void PackDiffuseAlbedoF0(float Dither, float3 DiffuseAlbedo, float3 F0, inout uint OutData0, inout uint OutData1)
 {
-	const uint PackedData8Bits		= PackedData01.y & 0xFF;
-	const uint PackedData32Bits		= PackedData01.x;
-	const uint PackedF020Bits		= ((PackedData8Bits << 12) & 0xFF000) | (PackedData32Bits & 0xFFF);
-	const uint PackedDiffuse20Bits	= (PackedData32Bits >> 12) & 0xFFFFF;
+	const uint PackedDiffuse20Bits	= PackR7G7B6Gamma2(DiffuseAlbedo, Dither);
+	const uint PackedF020Bits		= PackR7G7B6Gamma2(F0, Dither);
+
+	OutData0 = BitFieldExtractU32(PackedF020Bits,  8,12) << 24;
+	OutData1 =(BitFieldExtractU32(PackedF020Bits, 12, 0) << 20) | PackedDiffuse20Bits;
+
+}
+
+void PackDiffuseAlbedoF0Roughness(float Dither, float3 DiffuseAlbedo, float3 F0, float Roughness, inout uint OutData0, inout uint OutData1)
+{
+	PackDiffuseAlbedoF0(Dither, DiffuseAlbedo, F0, OutData0, OutData1);
+
+	const uint PackedRoughness8Bits	= PackR8(Roughness);
+	OutData0 = OutData0 | (PackedRoughness8Bits << 16);
+}
+
+void UnpackDiffuseAlbedoF0Roughness(uint InData0, uint InData1, inout float3 OutDiffuseAlbedo, inout float3 OutF0, inout float OutRoughness)
+{
+	const uint PackedRoughness8bits = BitFieldExtractU32(InData0, 8, HEADER_FASTENCODING_BIT_COUNT);
+	const uint PackedDiffuse20Bits	= BitFieldExtractU32(InData1,20, 0);
+	const uint PackedF020Bits		= BitFieldExtractU32(InData1,12, 20) | (BitFieldExtractU32(InData0, 8, HEADER_FASTENCODING_BIT_COUNT + 8)<<12);
+
+	OutRoughness = UnpackR8(PackedRoughness8bits);
+	OutDiffuseAlbedo = UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
+	OutF0 = UnpackR7G7B6Gamma2(PackedF020Bits);
+}
+
+void UnpackDiffuseAlbedoF0(uint InData0, uint InData1, inout float3 OutDiffuseAlbedo, inout float3 OutF0)
+{
+	float OutDummyRoughness;
+	UnpackDiffuseAlbedoF0Roughness(InData0, InData1, OutDiffuseAlbedo, OutF0, OutDummyRoughness);
+}
+
+void FSubstrateBSDF::UnpackSingleOrComplexPathSlabBSDF(uint Data1, uint Data2)
+{
+	const uint PackedDiffuse20Bits	= BitFieldExtractU32(Data1, 20, 12);
+	const uint PackedF020Bits		= BitFieldExtractU32(Data1, 12,  0) | (BitFieldExtractU32(Data2,  8, 0)<<24);
 
 	SLAB_DIFFUSEALBEDO(this)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
 	SLAB_F0(this)				= UnpackR7G7B6Gamma2(PackedF020Bits);
 
-	float4 Data1 = UnpackRGBA8(PackedData01.y);
-	SLAB_ROUGHNESS(this)			= Data1.y;
-	SLAB_ANISOTROPY(this)			= Data1.z * 2.f - 1.f;
-	SLAB_SSSPHASEANISOTROPY(this)	= Data1.w * 2.f - 1.f;
+	float4 fData2 = UnpackRGBA8(Data2);
+	SLAB_ROUGHNESS(this)			= fData2.y;
+	SLAB_ANISOTROPY(this)			= fData2.z * 2.f - 1.f;
+	SLAB_SSSPHASEANISOTROPY(this)	= fData2.w * 2.f - 1.f;
 }
 
 FSubstrateBSDF UnpackFastPathSubstrateBSDFIn(uint Data0, uint Data1)
@@ -4170,15 +4213,14 @@ FSubstrateBSDF UnpackFastPathSubstrateBSDFIn(uint Data0, uint Data1)
 	OutBSDF.CoverageAboveAlongN = 0.0f;
 	OutBSDF.TransmittanceAboveAlongN = 1.0f;
 
-	const uint PackedRoughness8bits = 0xFF    & (Data0 >>  HEADER_FASTENCODING_BIT_COUNT);
-	const uint PackedData8Bits		= 0xFF    & (Data0 >> (HEADER_FASTENCODING_BIT_COUNT + 8));
-	const uint PackedData12Bits		= 0xFFF   & (Data1 >> 20);
-	const uint PackedF020Bits		= 0xFFFFF & (Data1);
-	const uint PackedDiffuse20Bits	= PackedData12Bits | (PackedData8Bits<<12);
+	float3 OutDiffuseAlbedo;
+	float3 OutF0; 
+	float OutRoughness;
+	UnpackDiffuseAlbedoF0Roughness(Data0, Data1, OutDiffuseAlbedo, OutF0, OutRoughness);
 
-	SLAB_DIFFUSEALBEDO(OutBSDF)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
-	SLAB_F0(OutBSDF)			= UnpackR7G7B6Gamma2(PackedF020Bits);
-	SLAB_ROUGHNESS(OutBSDF)		= UnpackR8(PackedRoughness8bits);
+	SLAB_DIFFUSEALBEDO(OutBSDF)	= OutDiffuseAlbedo;
+	SLAB_F0(OutBSDF)			= OutF0;
+	SLAB_ROUGHNESS(OutBSDF)		= OutRoughness;
 	SLAB_ANISOTROPY(OutBSDF)	= 0.0f;
 #endif
 
@@ -4333,20 +4375,21 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			OutBSDF.CoverageAboveAlongN = 0.0f;
 			OutBSDF.TransmittanceAboveAlongN = 1.0f;
 			SLAB_F90(OutBSDF) = 1.0f;
-
+	
 			if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_CLEARCOAT)
 			{
 			#if SUBSTRATE_DEFERRED_SHADING
-				SLAB_ROUGHNESS(OutBSDF)		 = UnpackR7(Data0 >> (HEADER_SINGLE_TOTAL_BIT_COUNT + 0));
+				float3 OutDiffuseAlbedo;
+				float3 OutF0;
+				UnpackDiffuseAlbedoF0(Data0, Data1, OutDiffuseAlbedo, OutF0);
+				SLAB_DIFFUSEALBEDO(OutBSDF)	= OutDiffuseAlbedo;
+				SLAB_F0(OutBSDF)			= OutF0;
+				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
 
-				uint PackedDiffuse19Bits	 = (Data0 >> (HEADER_SINGLE_TOTAL_BIT_COUNT + 7)) & 0x3F;	// low  6  bits
-				PackedDiffuse19Bits			|= (Data1 & 0x1FFF) << 6;									// high 13 bits
-				SLAB_DIFFUSEALBEDO(OutBSDF)	 = UnpackR6G7B6Gamma2(PackedDiffuse19Bits);
-
-				uint PackedF019Bits			 = Data1 >> 13;
-				SLAB_F0(OutBSDF)			 = UnpackR6G7B6Gamma2(PackedF019Bits);
-
-				SLAB_HAZINESS(OutBSDF)		 = Data2;
+				const float ClearCoatRoughness = SLAB_ROUGHNESS(OutBSDF);
+				const float BaseRoughness = GetHazinessRoughness(Data2);
+				SLAB_HAZINESS(OutBSDF) = SetHazinessRoughness(Data2, ClearCoatRoughness);
+				SLAB_ROUGHNESS(OutBSDF) = BaseRoughness;
 			#endif
 
 				// Force a BSDF state to be a single layer on top.
@@ -4365,17 +4408,16 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_CLOTH)
 			{
 			#if SUBSTRATE_DEFERRED_SHADING
-
-				const uint PackedDiffuse20Bits	= Data1 & 0x000FFFFF;
-				const uint PackedF020Bits		= Data2 & 0x000FFFFF;
-				const uint PackedFuzzColor20bits= ((Data1 >> 10) & 0xFFC00) | ((Data2 >> 20) & 0x03FF);
-				const uint PackedFuzzAmount8bits= (Data0 >> (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) & 0xFF;
-
-				SLAB_DIFFUSEALBEDO(OutBSDF)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
-				SLAB_F0(OutBSDF)			= UnpackR7G7B6Gamma2(PackedF020Bits);
-				SLAB_FUZZ_COLOR(OutBSDF)	= UnpackR7G7B6Gamma2(PackedFuzzColor20bits);
-				SLAB_FUZZ_AMOUNT(OutBSDF)	= UnpackR8(PackedFuzzAmount8bits);
+				float3 OutDiffuseAlbedo;
+				float3 OutF0;
+				UnpackDiffuseAlbedoF0(Data0, Data1, OutDiffuseAlbedo, OutF0);
+				SLAB_DIFFUSEALBEDO(OutBSDF)	= OutDiffuseAlbedo;
+				SLAB_F0(OutBSDF)			= OutF0;
 				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
+
+				const float4 CustomData = UnpackRGBA8(Data2);
+				SLAB_FUZZ_COLOR(OutBSDF)	= CustomData.xyz;
+				SLAB_FUZZ_AMOUNT(OutBSDF)	= CustomData.w;
 				SLAB_FUZZ_ROUGHNESS(OutBSDF)= SLAB_ROUGHNESS(OutBSDF);
 			#endif
 
@@ -4395,21 +4437,17 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP || OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP)
 			{
 			#if SUBSTRATE_DEFERRED_SHADING
-				const uint PackedDiffuse20Bits	= Data1 & 0x000FFFFF;
-				const uint PackedF020Bits		= Data2 & 0x000FFFFF;
-				
-				const uint PackedSSSMFP12BitsA = (Data1 >> 20) & 0xFFF;																				// 12 lower bits
-				const uint PackedSSSMFP12BitsB = (Data2 >> 20) & 0xFFF;																				// next 12 lower bits
-				const uint PackedSSSMFP6BitsC  = (Data0 >> (7 + HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) & 0x03F;	// 6 higher bits
-				const uint PackedSSSMFP30bits  = PackedSSSMFP12BitsA | (PackedSSSMFP12BitsB << 12) | (PackedSSSMFP6BitsC << 24);
-
-				const uint PackedSSSWOpacity7bits = (Data0 >> (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) & 0x7F;
-				const float Opacity = UnpackR7(PackedSSSWOpacity7bits);
-				
-				SLAB_DIFFUSEALBEDO(OutBSDF)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
-				SLAB_F0(OutBSDF)			= UnpackR7G7B6Gamma2(PackedF020Bits);
+				float3 OutDiffuseAlbedo;
+				float3 OutF0;
+				UnpackDiffuseAlbedoF0(Data0, Data1, OutDiffuseAlbedo, OutF0);
+				SLAB_DIFFUSEALBEDO(OutBSDF)	= OutDiffuseAlbedo;
+				SLAB_F0(OutBSDF)			= OutF0;
 				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
-				SLAB_SSSMFP(OutBSDF)		= UnpackR10G10B10F(PackedSSSMFP30bits);
+
+				const uint PackedOpacity7bit = BitFieldExtractU32(Data0, 5, HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT) | (BitFieldExtractU32(Data2, 2, 30) << 5);
+				const float Opacity = UnpackR7(PackedOpacity7bit);
+
+				SLAB_SSSMFP(OutBSDF)		= UnpackR10G10B10F(BitFieldExtractU32(Data2, 30, 0));
 				SLAB_SSSPHASEANISOTROPY(OutBSDF)= saturate(1.f - Opacity);
 			#endif
 
@@ -4432,26 +4470,16 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSPROFILE)
 			{
 			#if SUBSTRATE_DEFERRED_SHADING
-				const uint PackedDiffuse20Bits	= Data1 & 0x000FFFFF;
-				const uint PackedF020Bits		= Data2 & 0x000FFFFF;
-				
-				float Roughness						= UnpackR8(Data0 >> 24);
-				const float SSSProfileRadiusScale	= UnpackR8(Data1 >> 24);
-				const float SSSProfileId			= UnpackR8(Data2 >> 24);
-				FHaziness Haziness 					= InitialiseHaziness();
+				float3 OutDiffuseAlbedo;
+				float3 OutF0;
+				UnpackDiffuseAlbedoF0(Data0, Data1, OutDiffuseAlbedo, OutF0);
+				SLAB_DIFFUSEALBEDO(OutBSDF)	= OutDiffuseAlbedo;
+				SLAB_F0(OutBSDF)			= OutF0;
+				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
 
-				// Average roughness for dual specular.
-				// When storing data as SINGLE_OPTLEGACYMODE_SSSPROFILE, the dual roughness is not translated/stored as haziness in order to save storage space. 
-				// Thus we need to (re)compute them directly from the SSS profile data.
-				const uint SubsurfaceProfileUInt = SubstrateSubsurfaceProfileIdTo8bits(SSSProfileId);
-				GetSubsurfaceProfileDualSpecular(SubsurfaceProfileUInt, Roughness, SSSProfileRadiusScale, Roughness, Haziness.Roughness, Haziness.Weight);
-
-				SLAB_DIFFUSEALBEDO(OutBSDF)			= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
-				SLAB_F0(OutBSDF)					= UnpackR7G7B6Gamma2(PackedF020Bits);
-				SLAB_ROUGHNESS(OutBSDF)				= Roughness;
-				SLAB_SSSPROFILEID(OutBSDF)			= SSSProfileId;
-				SLAB_SSSPROFILERADIUSSCALE(OutBSDF)	= SSSProfileRadiusScale;
-				SLAB_HAZINESS(OutBSDF)				= PackHaziness(Haziness);
+				SLAB_SSSPROFILEID(OutBSDF)			= UnpackR8(Data2);
+				SLAB_SSSPROFILERADIUSSCALE(OutBSDF)	= UnpackG8(Data2);
+				SLAB_HAZINESS(OutBSDF)				= BitFieldExtractU32(Data2, 16, 16);
 
 				// When loading Substrate BSDF which have SSS enable, BaseColor and (optionally) Specular value can be overriden 
 				// based on the SSS method used (screen space SSS / checherboarded screen space SSS / ...)
@@ -4494,9 +4522,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 		{
 			//OutBSDF.State = ... already done above
 			#if SUBSTRATE_DEFERRED_SHADING
-			uint DataX = Data1;
-			uint DataY = Data2;
-			OutBSDF.UnpackFastPathSlabBSDF(uint2(DataX, DataY));
+			OutBSDF.UnpackSingleOrComplexPathSlabBSDF(Data1, Data2);
 			#endif
 		}
 		else
@@ -4522,7 +4548,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			}
 
 			#if SUBSTRATE_DEFERRED_SHADING
-			OutBSDF.UnpackFastPathSlabBSDF(uint2(DataX, DataY));
+			OutBSDF.UnpackSingleOrComplexPathSlabBSDF(DataX, DataY);
 			#endif
 		}
 
