@@ -2076,21 +2076,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							const bool bLocationFound = EditorNode->SyncLocationFromFrontendNode(bUpdateEditorNodeID);
 							if (bLocationFound)
 							{
-								bFoundEditorNode = true;
 								FAssociatedNodes& AssociatedNodeData = AssociatedNodes.FindOrAdd(Node.GetID());
-								if (AssociatedNodeData.Node)
+								
+								// If another editor node already exists for this frontend node, skip it 
+								// (leaving it in EditorNodes will cause it to be removed later)
+								// This is an editor only "fix" for frontend nodes with multiple locations, which should not be allowed past 
+								// transient ed graph migration (doc version 1.12)
+								if (AssociatedNodeData.EditorNodes.IsEmpty())
 								{
-									ensure(AssociatedNodeData.Node == &Node);
-								}
-								else
-								{
-									AssociatedNodeData.Node = &Node;
-									AssociatedNodeData.Class = &Class;
-								}
+									bFoundEditorNode = true;
 
-								EditorNode->SyncCommentFromFrontendNode();
-								AssociatedNodeData.EditorNodes.Add(EditorNode);
-								EditorNodes.RemoveAtSwap(j, EAllowShrinking::No);
+									if (AssociatedNodeData.Node)
+									{
+										ensure(AssociatedNodeData.Node == &Node);
+									}
+									else
+									{
+										AssociatedNodeData.Node = &Node;
+										AssociatedNodeData.Class = &Class;
+									}
+
+									EditorNode->SyncCommentFromFrontendNode();
+
+									AssociatedNodeData.EditorNodes.Add(EditorNode);
+									EditorNodes.RemoveAtSwap(j, EAllowShrinking::No);
+								}
 							}
 						}
 					}
@@ -2180,21 +2190,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (ensure(NewGraphNode))
 					{
-						ensureMsgf(NewGraphNode->NodeGuid.IsValid(), TEXT("New editor NodeGuid must be valid."));
-						ensureMsgf(NewGraphNode->NodeGuid == Location.Key, TEXT("New editor NodeGuid must match location key"));
 
 						FAssociatedNodes& AssociatedNodeData = AssociatedNodes.FindOrAdd(NodeID);
-						if (AssociatedNodeData.Node)
+						if (AssociatedNodeData.EditorNodes.IsEmpty())
 						{
-							ensure(AssociatedNodeData.Node == Pair.Key);
+							ensureMsgf(NewGraphNode->NodeGuid.IsValid(), TEXT("New editor NodeGuid must be valid."));
+							ensureMsgf(NewGraphNode->NodeGuid == Location.Key, TEXT("New editor NodeGuid must match location key"));
+
+							if (AssociatedNodeData.Node)
+							{
+								ensure(AssociatedNodeData.Node == Pair.Key);
+							}
+							else
+							{
+								AssociatedNodeData.Node = Pair.Key;
+								AssociatedNodeData.Class = Pair.Value;
+							}
+
+							AssociatedNodeData.EditorNodes.Add(NewGraphNode);
 						}
+						// If another editor node already exists for this frontend node, remove it 
+						// This is an editor only "fix" for frontend nodes with multiple locations, which should not be allowed past 
+						// transient ed graph migration (doc version 1.12)
 						else
 						{
-							AssociatedNodeData.Node = Pair.Key;
-							AssociatedNodeData.Class = Pair.Value;
+							constexpr bool bMarkDirty = false;
+							constexpr bool bBreakAllLinks = true;
+							OutGraph.RemoveNode(NewGraphNode, bBreakAllLinks, bMarkDirty);
 						}
-
-						AssociatedNodeData.EditorNodes.Add(NewGraphNode);
 					}
 				}
 			}

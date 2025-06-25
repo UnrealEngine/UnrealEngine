@@ -121,17 +121,18 @@ bool UMetasoundEditorGraphNode::SyncLocationFromFrontendNode(bool bUpdateEditorN
 		{
 			if (bUpdateEditorNodeID)
 			{
-				if (ensureMsgf(Node->Style.Display.Locations.Num() == 1, TEXT("Style location map should only contain one location (legacy support for multiple location values should be migrated by this point)")))
+				if (Node->Style.Display.Locations.Num() != 1)
 				{
-					for (const TPair<FGuid, FVector2D>& IDLocationPair : Node->Style.Display.Locations)
+					UE_LOG(LogMetaSound, Warning, TEXT("Style location map for node %s should only contain one location (legacy support for multiple location values should be migrated by this point)"), *Node->GetID().ToString());
+				}
+				for (const TPair<FGuid, FVector2D>& IDLocationPair : Node->Style.Display.Locations)
+				{
+					if (ensureMsgf(IDLocationPair.Key.IsValid(), TEXT("Location cannot be updated for ed node with invalid guid")))
 					{
-						if (ensureMsgf(IDLocationPair.Key.IsValid(), TEXT("Location cannot be updated for ed node with invalid guid")))
-						{
-							NodeGuid = IDLocationPair.Key;
-							NodePosX = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.X);
-							NodePosY = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.Y);
-							return true;
-						}
+						NodeGuid = IDLocationPair.Key;
+						NodePosX = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.X);
+						NodePosY = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.Y);
+						return true;
 					}
 				}
 			}
@@ -393,6 +394,14 @@ void UMetasoundEditorGraphNode::Validate(const FMetaSoundFrontendDocumentBuilder
 				}
 			}
 		}
+	}
+
+	// Validate node locations 
+	// Frontend node should only have one location post ed graph migration in doc version 1.12
+	const FMetasoundFrontendNode* Node = InBuilder.FindNode(GetNodeID());
+	if (Node->Style.Display.Locations.Num() > 1)
+	{
+		OutResult.SetMessage(EMessageSeverity::Info, FString::Format(TEXT("Frontend node with {0} locations found when there should only be 1. Moving this node and resaving the asset should fixup node locations."), { Node->Style.Display.Locations.Num() }));
 	}
 #endif // WITH_EDITOR
 }
@@ -1600,6 +1609,16 @@ void UMetasoundEditorGraphVariableNode::CacheBreadcrumb()
 			VertexMetadata.SetDescription(FrontendVariable->Description);
 
 			Breadcrumb.VertexMetadata = VertexMetadata;
+
+			FMetaSoundFrontendDocumentBuilder& Builder = Variable->GetFrontendBuilderChecked();
+			if (const FMetasoundFrontendNode* Node = Builder.FindNode(GetNodeID()))
+			{
+				if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
+				{
+					const FMetasoundFrontendClassMetadata& Metadata = Class->Metadata;
+					Breadcrumb.ClassName = Metadata.GetClassName();
+				}
+			}
 		}
 	}
 }

@@ -5991,11 +5991,21 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeLocation(const FGuid& InNodeID, c
 		{
 			if (InLocationGuid->IsValid())
 			{
+				auto ExistingLocationWithOtherId = [&](const TPair<FGuid, FVector2D> Location) {
+					return Location.Key != *InLocationGuid;
+				};
+				// If there are multiple locations or a single location with a nonmatching location guid (which would result in multiple locations after this location is added)
+				if (Style.Display.Locations.Num() > 1 || Algo::AnyOf(Style.Display.Locations, ExistingLocationWithOtherId))
+				{
+					UE_LOG(LogMetaSound, Warning, TEXT("Multiple locations per node no longer supported, removing other display locations for node ID '%s'"), *InNodeID.ToString());
+					Style.Display.Locations.Empty();
+				}
+
 				Style.Display.Locations.FindOrAdd(*InLocationGuid) = InLocation;
 				return true;
 			}
 
-			UE_LOG(LogMetaSound, Display, TEXT("Invalid Location Guid no longer supported, reseting display location for node with ID '%s'"), *InNodeID.ToString());
+			UE_LOG(LogMetaSound, Display, TEXT("Invalid Location Guid no longer supported, resetting display location for node with ID '%s'"), *InNodeID.ToString());
 		}
 
 		if (Style.Display.Locations.IsEmpty())
@@ -6009,6 +6019,8 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeLocation(const FGuid& InNodeID, c
 				Pair.Value = InLocation;
 			});
 		}
+
+		ensureMsgf(Style.Display.Locations.Num() <= 1, TEXT("Nodes should not have more than 1 location post ed graph migration (doc version 1.12)."));
 
 		return true;
 	}

@@ -18,12 +18,10 @@
 
 namespace Metasound::Editor
 {
-	void FDocumentClipboardUtils::ProcessPastedInputNodes(FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes)
+	void FDocumentClipboardUtils::ProcessPastedInputNodes(FMetaSoundFrontendDocumentBuilder& Builder, FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes)
 	{
 		using namespace Engine;
 		using namespace Frontend;
-
-		FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
 
 		TMap<FName, TObjectPtr<UMetasoundEditorGraphInput>> MappedGeneratedInputNames;
 		UMetasoundEditorGraph& Graph = *CastChecked<UMetasoundEditorGraph>(&OutAsset.GetGraphChecked());
@@ -134,11 +132,10 @@ namespace Metasound::Editor
 		}
 	}
 
-	void FDocumentClipboardUtils::ProcessPastedOutputNodes(FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, FDocumentPasteNotifications& OutNotifications)
+	void FDocumentClipboardUtils::ProcessPastedOutputNodes(FMetaSoundFrontendDocumentBuilder& Builder, FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, FDocumentPasteNotifications& OutNotifications)
 	{
 		using namespace Frontend;
 		using namespace Engine;
-		FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
 		UMetasoundEditorGraph& Graph = *CastChecked<UMetasoundEditorGraph>(&OutAsset.GetGraphChecked());
 		for (int32 Index = OutPastedNodes.Num() - 1; Index >= 0; --Index)
 		{
@@ -332,7 +329,7 @@ namespace Metasound::Editor
 		}
 	}
 
-	void FDocumentClipboardUtils::ProcessPastedExternalNodes(FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, FDocumentPasteNotifications& OutNotifications)
+	void FDocumentClipboardUtils::ProcessPastedExternalNodes(FMetaSoundFrontendDocumentBuilder& Builder, FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, FDocumentPasteNotifications& OutNotifications)
 	{
 		using namespace Engine;
 		using namespace Frontend;
@@ -374,7 +371,6 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
 					const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName);
 					if (NewNode)
 					{
@@ -393,7 +389,6 @@ namespace Metasound::Editor
 			{
 				if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(Breadcrumb.ClassName))
 				{
-					FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
 					const FNodeTemplateGenerateInterfaceParams TemplateParams = Breadcrumb.TemplateParams.IsSet() ? *Breadcrumb.TemplateParams : FNodeTemplateGenerateInterfaceParams();
 					const FMetasoundFrontendNode* TemplateNode = Builder.AddNodeByTemplate(*Template, TemplateParams);
 					if (TemplateNode)
@@ -411,7 +406,6 @@ namespace Metasound::Editor
 					FMetasoundFrontendClass ExternalClass;
 					if (ISearchEngine::Get().FindClassWithHighestVersion(Breadcrumb.ClassName, ExternalClass))
 					{
-						FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
 						const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName);
 						if (NewNode)
 						{
@@ -436,13 +430,12 @@ namespace Metasound::Editor
 		}
 	}
 
-	void FDocumentClipboardUtils::ProcessPastedCommentNodes(FMetasoundAssetBase& OutAsset, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes)
+	void FDocumentClipboardUtils::ProcessPastedCommentNodes(FMetaSoundFrontendDocumentBuilder& Builder, FMetasoundAssetBase& OutAsset, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes)
 	{
 		using namespace Engine;
 		using namespace Frontend;
 
 		UMetasoundEditorGraph& Graph = *CastChecked<UMetasoundEditorGraph>(&OutAsset.GetGraphChecked());
-		UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*OutAsset.GetOwningAsset());
 
 		for (UMetasoundEditorGraphCommentNode* CommentNode : CommentNodes)
 		{
@@ -456,7 +449,7 @@ namespace Metasound::Editor
 		}
 	}
 
-	void FDocumentClipboardUtils::ProcessPastedNodePositions(FMetasoundAssetBase& OutAsset, const FVector2D& InLocation, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes)
+	void FDocumentClipboardUtils::ProcessPastedNodePositions(FMetaSoundFrontendDocumentBuilder& OutBuilder, const FVector2D& InLocation, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes)
 	{
 		using namespace Frontend;
 
@@ -489,16 +482,8 @@ namespace Metasound::Editor
 			GraphNode->SnapToGrid(SNodePanel::GetSnapGridSize());
 			if (UMetasoundEditorGraphNode* MetasoundGraphNode = Cast<UMetasoundEditorGraphNode>(GraphNode))
 			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FNodeHandle NodeHandle = MetasoundGraphNode->GetNodeHandle();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				if (ensure(NodeHandle->IsValid()))
-				{
-					const FVector2D NewNodeLocation = FVector2D(GraphNode->NodePosX, GraphNode->NodePosY);
-					FMetasoundFrontendNodeStyle NodeStyle = NodeHandle->GetNodeStyle();
-					NodeStyle.Display.Locations.FindOrAdd(MetasoundGraphNode->NodeGuid) = NewNodeLocation;
-					NodeHandle->SetNodeStyle(NodeStyle);
-				}
+				const FVector2D NewNodeLocation = FVector2D(GraphNode->NodePosX, GraphNode->NodePosY);
+				OutBuilder.SetNodeLocation(MetasoundGraphNode->GetNodeID(), NewNodeLocation, &MetasoundGraphNode->NodeGuid);
 			}
 		}
 
@@ -591,6 +576,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArray<UEdGraphNode*> FDocumentClipboardUtils::PasteClipboardString(const FText& InTransactionText, const FString& InClipboardString, const FVector2D& InLocation, UObject& OutMetaSound, FDocumentPasteNotifications& OutNotifications)
 	{
+		using namespace Metasound::Engine;
+
 		FMetasoundAssetBase* Asset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&OutMetaSound);
 		check(Asset);
 
@@ -618,12 +605,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return PastedNodes;
 		}
 
-		ProcessPastedCommentNodes(*Asset, PastedCommentNodes);
-		ProcessPastedInputNodes(*Asset, PastedGraphNodes);
-		ProcessPastedOutputNodes(*Asset, PastedGraphNodes, OutNotifications);
+		FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Asset->GetOwningAsset());
+
+		ProcessPastedCommentNodes(Builder, *Asset, PastedCommentNodes);
+		ProcessPastedInputNodes(Builder, *Asset, PastedGraphNodes);
+		ProcessPastedOutputNodes(Builder, *Asset, PastedGraphNodes, OutNotifications);
 		ProcessPastedVariableNodes(*Asset, PastedGraphNodes, OutNotifications);
-		ProcessPastedExternalNodes(*Asset, PastedGraphNodes, OutNotifications);
-		ProcessPastedNodePositions(*Asset, InLocation, PastedGraphNodes, PastedCommentNodes);
+		ProcessPastedExternalNodes(Builder, *Asset, PastedGraphNodes, OutNotifications);
+		ProcessPastedNodePositions(Builder, InLocation, PastedGraphNodes, PastedCommentNodes);
 		ProcessPastedNodeConnections(*Asset, PastedGraphNodes);
 
 		PastedNodes.Append(MoveTemp(PastedGraphNodes));
