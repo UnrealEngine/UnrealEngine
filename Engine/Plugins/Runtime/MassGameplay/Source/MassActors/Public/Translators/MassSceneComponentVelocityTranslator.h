@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassEntityQuery.h"
 #include "MassTranslator.h"
 #include "MassSceneComponentVelocityTranslator.generated.h"
 
