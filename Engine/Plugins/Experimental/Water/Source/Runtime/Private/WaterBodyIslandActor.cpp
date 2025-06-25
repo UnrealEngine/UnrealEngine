@@ -184,12 +184,18 @@ void AWaterBodyIsland::UpdateOverlappingWaterBodyComponents()
 {
 	TArray<FOverlapResult> Overlaps;
 
+	UWorld* World = GetWorld();
+	if (World == nullptr)
+	{
+		return;
+	}
+
 	if (SplineComp)
 	{
 		FCollisionShape OverlapShape;
 		// Expand shape in Z to ensure we get overlaps for islands slighty above or below water level
 		OverlapShape.SetBox((FVector3f)SplineComp->Bounds.BoxExtent+FVector3f(0,0,10000));
-		GetWorld()->OverlapMultiByObjectType(Overlaps, SplineComp->Bounds.Origin, FQuat::Identity, FCollisionObjectQueryParams::AllObjects, OverlapShape);
+		World->OverlapMultiByObjectType(Overlaps, SplineComp->Bounds.Origin, FQuat::Identity, FCollisionObjectQueryParams::AllObjects, OverlapShape);
 	}
 
 	// Find any new overlapping bodies and notify them that this island influences them
@@ -199,7 +205,7 @@ void AWaterBodyIsland::UpdateOverlappingWaterBodyComponents()
 	TSoftObjectPtr<AWaterBodyIsland> SoftThis(this);
 
 	// Fixup overlapping bodies
-	FWaterBodyManager::ForEachWaterBodyComponent(GetWorld(), [SoftThis, &ExistingOverlappingBodies](UWaterBodyComponent* WaterBodyComponent)
+	FWaterBodyManager::ForEachWaterBodyComponent(World, [SoftThis, &ExistingOverlappingBodies](UWaterBodyComponent* WaterBodyComponent)
 	{
 		if (WaterBodyComponent->ContainsIsland(SoftThis))
 		{

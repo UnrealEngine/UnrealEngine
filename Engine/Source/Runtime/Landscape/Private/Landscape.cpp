@@ -494,9 +494,13 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 
 		BatchBuildEvent = FFunctionGraphTask::CreateAndDispatchWhenReady([] {}, TStatId(), &UpdateDependencies, ENamedThreads::GameThread);
 
-		// Register the finalize build event so that it can be tracked globally by : 
-		ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
-		LandscapeSubsystem->AddNaniteFinalizeBuildEvent(BatchBuildEvent);
+		// Register the finalize build event so that it can be tracked globally : 
+		if (UWorld* World = GetWorld())
+		{
+			ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
+			check(LandscapeSubsystem != nullptr);
+			LandscapeSubsystem->AddNaniteFinalizeBuildEvent(BatchBuildEvent);
+		}
 	}
 	else
 	{
@@ -512,7 +516,15 @@ void ALandscapeProxy::UpdateNaniteRepresentation(const ITargetPlatform* InTarget
 	check(IsInGameThread());
 
 	FGraphEventRef GraphEvent = UpdateNaniteRepresentationAsync(InTargetPlatform);
-	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+
+	UWorld* World = GetWorld();
+	if (World == nullptr)
+	{
+		return;
+	}
+	
+	ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
+	check(LandscapeSubsystem != nullptr);
 
 	if (!GraphEvent.IsValid())
 	{
@@ -540,7 +552,15 @@ void ALandscapeProxy::InvalidateNaniteRepresentation(bool bInCheckContentId)
 
 void ALandscapeProxy::InvalidateOrUpdateNaniteRepresentation(bool bInCheckContentId, const ITargetPlatform* InTargetPlatform)
 {
-	ULandscapeSubsystem* Subsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+	UWorld* World = GetWorld();
+	if (World == nullptr)
+	{
+		return;
+	}
+	
+	ULandscapeSubsystem* Subsystem = World->GetSubsystem<ULandscapeSubsystem>();
+	check(Subsystem != nullptr);
+
 	if (Subsystem->IsLiveNaniteRebuildEnabled())
 	{
 		UpdateNaniteRepresentation(InTargetPlatform);
@@ -1032,7 +1052,6 @@ UMaterialInterface* ULandscapeComponent::GetLandscapeMaterial(int8 InLODIndex) c
 	if (InLODIndex != INDEX_NONE)
 	{
 		UWorld* World = GetWorld();
-
 		if (World != nullptr)
 		{
 			if (const FLandscapePerLODMaterialOverride* LocalMaterialOverride = PerLODOverrideMaterials.FindByPredicate(
@@ -2325,7 +2344,6 @@ void ULandscapeComponent::OnUnregister()
 
 		// AActor::GetWorld checks for Unreachable and BeginDestroyed
 		UWorld* World = Proxy->GetWorld();
-
 		if (World)
 		{
 			if (ULandscapeInfo* Info = GetLandscapeInfo())
@@ -2504,14 +2522,15 @@ TArray<FWeightmapLayerAllocationInfo>& ULandscapeComponent::GetWeightmapLayerAll
 
 const TArray<FWeightmapLayerAllocationInfo>& ULandscapeComponent::GetCurrentRuntimeWeightmapLayerAllocations() const
 {
-
-	bool bIsMobile = GetWorld()->GetFeatureLevel() == ERHIFeatureLevel::ES3_1;
+	UWorld* World = GetWorld();
+	bool bIsMobile = (World != nullptr) && (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1);
 	return bIsMobile ? MobileWeightmapLayerAllocations : WeightmapLayerAllocations;
 }
 
 TArray<FWeightmapLayerAllocationInfo>& ULandscapeComponent::GetCurrentRuntimeWeightmapLayerAllocations()
 {
-	bool bIsMobile = GetWorld()->GetFeatureLevel() == ERHIFeatureLevel::ES3_1;
+	UWorld* World = GetWorld();
+	bool bIsMobile = (World != nullptr) && (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1);
 	return bIsMobile ? MobileWeightmapLayerAllocations : WeightmapLayerAllocations;
 }
 
@@ -5248,10 +5267,13 @@ int32 ULandscapeInfo::GetModifiedPackageCount() const
 bool ULandscapeInfo::TryAddToModifiedPackages(UPackage* InPackage, const ALandscape* InLandscapeOverride)
 {
 	const ALandscape* LocalLandscapeActor = (InLandscapeOverride != nullptr) ? InLandscapeOverride : LandscapeActor.Get();
-	check(LocalLandscapeActor);
+	check(LocalLandscapeActor != nullptr);
+
+	UWorld* World = LocalLandscapeActor->GetWorld();
+	check(World != nullptr);
 
 	// We don't want to bother with packages being marked dirty for anything else than the Editor world 
-	if (LocalLandscapeActor->GetWorld()->WorldType != EWorldType::Editor)
+	if (World->WorldType != EWorldType::Editor)
 	{
 		return false;
 	}
@@ -5348,12 +5370,13 @@ bool ULandscapeInfo::ModifyObject(UObject* InObject, bool bAlwaysMarkDirty)
 
 void ULandscapeInfo::DeleteActorWhenApplyingModifiedStatus(AActor* InActor, bool bInAllowUI)
 {
-	check(InActor->GetWorld() && InActor->GetWorld()->WorldType == EWorldType::Editor);
+	UWorld* World = InActor->GetWorld();
+	check((World != nullptr) && (World->WorldType == EWorldType::Editor));
 
 	// If we can mark the package dirty, then we can also delete it right away.  If we can't, then enqueue it for deletion at the same time as other deferred package dirtying.
 	if (InActor->MarkPackageDirty())
 	{
-		UE::Landscape::DeleteActors({ InActor }, InActor->GetWorld(), bInAllowUI);
+		UE::Landscape::DeleteActors({ InActor }, World, bInAllowUI);
 	}
 	else
 	{
@@ -7130,18 +7153,22 @@ void ALandscapeProxy::InvalidateGeneratedComponentData(const TArray<ULandscapeCo
 		Proxy->FlushGrassComponents(&Iter.Value());
 
 #if WITH_EDITOR
-		ULandscapeSubsystem* Subsystem = Proxy->GetWorld()->GetSubsystem<ULandscapeSubsystem>();
-		if (Subsystem->IsLiveNaniteRebuildEnabled())
-		{
-			Proxy->GetAsyncWorkMonitor().SetDelayedUpdateTimer(FAsyncWorkMonitor::EAsyncWorkType::BuildNaniteMeshes, LandscapeNaniteBuildLag);
-		}
-		else
-		{
-			Proxy->InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
-		}
-
 		FLandscapeProxyComponentDataChangedParams ChangeParams(Iter.Value());
-		Subsystem->GetDelegateAccess().OnLandscapeProxyComponentDataChangedDelegate.Broadcast(Iter.Key(), ChangeParams);
+		if (UWorld* ProxyWorld = Proxy->GetWorld())
+		{
+			ULandscapeSubsystem* Subsystem = ProxyWorld->GetSubsystem<ULandscapeSubsystem>();
+			check(Subsystem != nullptr);
+			if (Subsystem->IsLiveNaniteRebuildEnabled())
+			{
+				Proxy->GetAsyncWorkMonitor().SetDelayedUpdateTimer(FAsyncWorkMonitor::EAsyncWorkType::BuildNaniteMeshes, LandscapeNaniteBuildLag);
+			}
+			else
+			{
+				Proxy->InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
+			}
+
+			Subsystem->GetDelegateAccess().OnLandscapeProxyComponentDataChangedDelegate.Broadcast(Iter.Key(), ChangeParams);
+		}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Proxy->OnComponentDataChanged.Broadcast(Iter.Key(), ChangeParams);

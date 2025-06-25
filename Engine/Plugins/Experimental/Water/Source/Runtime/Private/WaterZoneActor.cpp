@@ -255,13 +255,16 @@ void AWaterZone::PostRegisterAllComponents()
 
 #if WITH_EDITOR
 	// Register for landscape notifications
-	if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
+	if (UWorld* World = GetWorld())
 	{
-		check(!OnHeightmapStreamedHandle.IsValid());
-		OnHeightmapStreamedHandle = LandscapeSubsystem->OnHeightmapStreamed().AddUObject(this, &AWaterZone::OnLandscapeHeightmapStreamed);
+		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+		{
+			check(!OnHeightmapStreamedHandle.IsValid());
+			OnHeightmapStreamedHandle = LandscapeSubsystem->OnHeightmapStreamed().AddUObject(this, &AWaterZone::OnLandscapeHeightmapStreamed);
 
-		check(!OnLandscapeComponentDataChangedHandle.IsValid());
-		OnLandscapeComponentDataChangedHandle = LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddUObject(this, &AWaterZone::OnLandscapeComponentDataChanged);
+			check(!OnLandscapeComponentDataChangedHandle.IsValid());
+			OnLandscapeComponentDataChangedHandle = LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddUObject(this, &AWaterZone::OnLandscapeComponentDataChanged);
+		}
 	}
 #endif // WITH_EDITOR
 }
@@ -271,15 +274,18 @@ void AWaterZone::PostUnregisterAllComponents()
 	Super::PostUnregisterAllComponents();
 
 #if WITH_EDITOR
-	if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
+	if (UWorld* World = GetWorld())
 	{
-		if (OnHeightmapStreamedHandle.IsValid())
+		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 		{
-			LandscapeSubsystem->OnHeightmapStreamed().Remove(OnHeightmapStreamedHandle);
-		}
-		if (OnLandscapeComponentDataChangedHandle.IsValid())
-		{
-			LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().Remove(OnLandscapeComponentDataChangedHandle);
+			if (OnHeightmapStreamedHandle.IsValid())
+			{
+				LandscapeSubsystem->OnHeightmapStreamed().Remove(OnHeightmapStreamedHandle);
+			}
+			if (OnLandscapeComponentDataChangedHandle.IsValid())
+			{
+				LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().Remove(OnLandscapeComponentDataChangedHandle);
+			}
 		}
 	}
 	OnHeightmapStreamedHandle.Reset();

@@ -4199,57 +4199,60 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ALandscapeProxy::MakeAsyncNan
 {
 	TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> AsyncBuildData = MakeShared<UE::Landscape::Nanite::FAsyncBuildData>();
 
-	// Make sure the requested LOD is valid
-	int32 FinalLODToExport = FMath::Clamp<int32>(InLODToExport, 0, FMath::CeilLogTwo(SubsectionSizeQuads + 1) - 1);
-
-	AsyncBuildData->LOD = FinalLODToExport;
-	AsyncBuildData->LandscapeWeakRef = MakeWeakObjectPtr(const_cast<ALandscapeProxy*>(this));
-	AsyncBuildData->LandscapeSubSystemWeakRef = MakeWeakObjectPtr(GetWorld()->GetSubsystem<ULandscapeSubsystem>());
-
-	for (ULandscapeComponent* Component : InComponentsToExport)
+	if (UWorld* World = GetWorld())
 	{
-		check(LandscapeComponents.Contains(Component)); // component we're requesting to export has to be in the proxy.
-		UMaterialInterface* Material = nullptr;
-		if (Component)
+		// Make sure the requested LOD is valid
+		int32 FinalLODToExport = FMath::Clamp<int32>(InLODToExport, 0, FMath::CeilLogTwo(SubsectionSizeQuads + 1) - 1);
+
+		AsyncBuildData->LOD = FinalLODToExport;
+		AsyncBuildData->LandscapeWeakRef = MakeWeakObjectPtr(const_cast<ALandscapeProxy*>(this));
+		AsyncBuildData->LandscapeSubSystemWeakRef = MakeWeakObjectPtr(World->GetSubsystem<ULandscapeSubsystem>());
+
+		for (ULandscapeComponent* Component : InComponentsToExport)
 		{
-			Material = Component->GetMaterialInstance(0u);
-			AsyncBuildData->InputMaterialSlotNames.Add(FName(*FString::Format(TEXT("LandscapeMat_{0}"), { AsyncBuildData->InputComponents.Num() })));
-			AsyncBuildData->InputMaterials.Add(Material ? Material : UMaterial::GetDefaultMaterial(MD_Surface));
-			AsyncBuildData->InputComponents.Add(Component);
+			check(LandscapeComponents.Contains(Component)); // component we're requesting to export has to be in the proxy.
+			UMaterialInterface* Material = nullptr;
+			if (Component)
+			{
+				Material = Component->GetMaterialInstance(0u);
+				AsyncBuildData->InputMaterialSlotNames.Add(FName(*FString::Format(TEXT("LandscapeMat_{0}"), { AsyncBuildData->InputComponents.Num() })));
+				AsyncBuildData->InputMaterials.Add(Material ? Material : UMaterial::GetDefaultMaterial(MD_Surface));
+				AsyncBuildData->InputComponents.Add(Component);
+			}
 		}
+
+		if (AsyncBuildData->InputComponents.Num() == 0)
+		{
+			UE_LOG(LogLandscape, Verbose, TEXT("%s : no Nanite mesh to export"), *GetActorNameOrLabel());
+		}
+
+		if (AsyncBuildData->InputMaterials.Num() > NANITE_MAX_CLUSTER_MATERIALS)
+		{
+			UE_LOG(LogLandscape, Warning, TEXT("%s : Nanite landscape mesh would have more than %i materials, which is currently not supported. Please reduce the number of components in this landscape actor to enable Nanite."), *GetActorNameOrLabel(), NANITE_MAX_CLUSTER_MATERIALS)
+		}
+
+		for (ULandscapeComponent* LandscapeComponent : InComponentsToExport)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::MakeAsyncBuildData-CopyHeightAndVisibility);
+			FLandscapeComponentDataInterface DataInterface(LandscapeComponent, FinalLODToExport, false);
+
+			UE::Landscape::Nanite::FAsyncComponentData AsyncComponentData;
+
+			DataInterface.GetHeightmapTextureData(AsyncComponentData.HeightAndNormalData, false);
+			DataInterface.GetWeightmapTextureData(LandscapeComponent->GetVisibilityLayer(), AsyncComponentData.Visibility);
+
+			AsyncComponentData.ComponentDataInterface = MakeShared<FLandscapeComponentDataInterfaceBase>(LandscapeComponent, FinalLODToExport, false);
+			int32 HeightmapSize = ((LandscapeComponent->SubsectionSizeQuads + 1) * LandscapeComponent->NumSubsections) >> FinalLODToExport;
+			AsyncComponentData.ComponentDataInterface->HeightmapStride = HeightmapSize;
+			AsyncComponentData.ComponentDataInterface->HeightmapComponentOffsetX = 0;
+			AsyncComponentData.ComponentDataInterface->HeightmapComponentOffsetY = 0;
+			AsyncBuildData->ComponentData.Add(LandscapeComponent, AsyncComponentData);
+		}
+
+		// Create the UStaticMesh in advance, from the game thread.
+		UPackage* Package = GetPackage();
+		AsyncBuildData->NaniteStaticMesh.Reset(NewObject<UStaticMesh>(/*Outer = */Package, MakeUniqueObjectName(/*Parent = */Package, UStaticMesh::StaticClass(), TEXT("LandscapeNaniteMesh"))));
 	}
-
-	if (AsyncBuildData->InputComponents.Num() == 0)
-	{
-		UE_LOG(LogLandscape, Verbose, TEXT("%s : no Nanite mesh to export"), *GetActorNameOrLabel());
-	}
-
-	if (AsyncBuildData->InputMaterials.Num() > NANITE_MAX_CLUSTER_MATERIALS)
-	{
-		UE_LOG(LogLandscape, Warning, TEXT("%s : Nanite landscape mesh would have more than %i materials, which is currently not supported. Please reduce the number of components in this landscape actor to enable Nanite."), *GetActorNameOrLabel(), NANITE_MAX_CLUSTER_MATERIALS)
-	}
-
-	for (ULandscapeComponent* LandscapeComponent : InComponentsToExport)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::MakeAsyncBuildData-CopyHeightAndVisibility);
-		FLandscapeComponentDataInterface DataInterface(LandscapeComponent, FinalLODToExport, false);
-
-		UE::Landscape::Nanite::FAsyncComponentData AsyncComponentData;
-
-		DataInterface.GetHeightmapTextureData(AsyncComponentData.HeightAndNormalData, false);
-		DataInterface.GetWeightmapTextureData(LandscapeComponent->GetVisibilityLayer(), AsyncComponentData.Visibility);
-
-		AsyncComponentData.ComponentDataInterface = MakeShared<FLandscapeComponentDataInterfaceBase>(LandscapeComponent, FinalLODToExport, false);
-		int32 HeightmapSize = ((LandscapeComponent->SubsectionSizeQuads + 1) * LandscapeComponent->NumSubsections) >> FinalLODToExport;
-		AsyncComponentData.ComponentDataInterface->HeightmapStride = HeightmapSize;
-		AsyncComponentData.ComponentDataInterface->HeightmapComponentOffsetX = 0;
-		AsyncComponentData.ComponentDataInterface->HeightmapComponentOffsetY = 0;
-		AsyncBuildData->ComponentData.Add(LandscapeComponent, AsyncComponentData);
-	}
-
-	// Create the UStaticMesh in advance, from the game thread.
-	UPackage* Package = GetPackage();
-	AsyncBuildData->NaniteStaticMesh.Reset(NewObject<UStaticMesh>(/*Outer = */Package, MakeUniqueObjectName(/*Parent = */Package, UStaticMesh::StaticClass(), TEXT("LandscapeNaniteMesh"))));
 
 	return AsyncBuildData;
 }
@@ -5388,9 +5391,9 @@ void ALandscape::PostRegisterAllComponents()
 	};
 
 	// Until it is properly supported, ALandscape with layer brushes will force all of its proxies to be loaded in editor
-	if (GEditor && !GetWorld()->IsGameWorld() && LandscapeGuid.IsValid() && HasValidBrush() && !IsRunningCommandlet())
+	if (UWorld* World = GetWorld(); GEditor && (World != nullptr) && !World->IsGameWorld() && LandscapeGuid.IsValid() && HasValidBrush() && !IsRunningCommandlet())
 	{
-		if (UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition())
+		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 		{
 			FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(WorldPartition, [this, WorldPartition](const FWorldPartitionActorDescInstance* ActorDescInstance)
 			{
@@ -6279,6 +6282,10 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	bool bChangedPhysMaterial = false;
 	bool bChangedMaterial = false;
 
+	// In some cases, GetWorld() can return nullptr here (e.g. when replacing references when deleting a world asset from the content browser)
+	//  , so we should not assume the World is valid here
+	UWorld* World = GetWorld();
+
 	if (MemberPropertyName == FName(TEXT("RelativeScale3D")))
 	{
 		// RelativeScale3D isn't even a property of ALandscapeProxy, it's a property of the root component
@@ -6364,7 +6371,10 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, StreamingDistanceMultiplier))
 	{
 		// Recalculate in a few seconds.
-		GetWorld()->TriggerStreamingDataRebuild();
+		if (World != nullptr)
+		{
+			World->TriggerStreamingDataRebuild();
+		}
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, DefaultPhysMaterial))
 	{
@@ -6498,22 +6508,19 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 
 			UpdateAllComponentMaterialInstances();
 
-			if (UWorld* World = GetWorld())
+			if ((World != nullptr) && (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1))
 			{
-				if (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
+				for (ULandscapeComponent* Component : LandscapeComponents)
 				{
-					for (ULandscapeComponent* Component : LandscapeComponents)
+					if (Component != nullptr)
 					{
-						if (Component != nullptr)
-						{
-							Component->CheckGenerateMobilePlatformData(/*bIsCooking = */ false, /*TargetPlatform = */ nullptr);
-						}
+						Component->CheckGenerateMobilePlatformData(/*bIsCooking = */ false, /*TargetPlatform = */ nullptr);
 					}
 				}
-
-				InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
-				UpdateRenderingMethod();
 			}
+
+			InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
+			UpdateRenderingMethod();
 		}
 	}
 
@@ -6530,9 +6537,14 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		ChangedPhysMaterial();
 	}
 
-	if (ULandscapeSubsystem* Subsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>(); Subsystem != nullptr && bChangedMaterial)
+	if (bChangedMaterial)
 	{
-		Subsystem->GetDelegateAccess().OnLandscapeProxyMaterialChangedDelegate.Broadcast(this, FOnLandscapeProxyMaterialChangedParams());
+		if (World != nullptr)
+		{
+			ULandscapeSubsystem* Subsystem = World->GetSubsystem<ULandscapeSubsystem>();
+			check(Subsystem != nullptr);
+			Subsystem->GetDelegateAccess().OnLandscapeProxyMaterialChangedDelegate.Broadcast(this, FOnLandscapeProxyMaterialChangedParams());
+		}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		LandscapeMaterialChangedDelegate.Broadcast();
@@ -6549,7 +6561,10 @@ bool ALandscapeStreamingProxy::CanEditChange(const FProperty* InProperty) const
 
 	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ALandscapeStreamingProxy, LandscapeActorRef))
 	{
-		return !GetWorld()->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
+		if (UWorld* World = GetWorld())
+		{
+			return !World->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
+		}
 	}
 
 	return true;
@@ -6621,9 +6636,9 @@ void ALandscapeStreamingProxy::PostRegisterAllComponents()
 	{
 		ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 		check(LandscapeInfo);
-		if (GEditor && !GetWorld()->IsGameWorld() && !IsRunningCommandlet())
+		if (UWorld* World = GetWorld(); GEditor && (World != nullptr) && !World->IsGameWorld() && !IsRunningCommandlet())
 		{
-			if (UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition(); WorldPartition && WorldPartition->IsInitialized())
+			if (UWorldPartition* WorldPartition = World->GetWorldPartition(); WorldPartition && WorldPartition->IsInitialized())
 			{
 				const FVector ActorLocation = GetActorLocation();
 				FBox Bounds(ActorLocation, ActorLocation + (GetGridSize() * LandscapeInfo->DrawScale));
@@ -6750,7 +6765,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 	if (AActor* Actor = LandscapeActor.Get())
 	{
 		UWorld* World = Actor->GetWorld();
-		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+		if (UWorldPartition* WorldPartition = (World != nullptr) ? World->GetWorldPartition() : nullptr)
 		{
 			FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(WorldPartition, [this, &UndeletedProxyCount](const FWorldPartitionActorDescInstance* ActorDescInstance)
 			{
@@ -6812,7 +6827,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 	if (AActor* Actor = LandscapeActor.Get())
 	{
 		UWorld* World = Actor->GetWorld();
-		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+		if (UWorldPartition* WorldPartition = (World != nullptr) ? World->GetWorldPartition() : nullptr)
 		{
 			FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeSplineActor>(WorldPartition, [this, &UndeletedSplineCount](const FWorldPartitionActorDescInstance* ActorDescInstance)
 			{
