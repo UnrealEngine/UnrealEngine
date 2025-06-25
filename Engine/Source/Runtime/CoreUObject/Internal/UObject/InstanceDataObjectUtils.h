@@ -31,7 +31,7 @@ UE_API bool IsInstanceDataObjectSupportEnabledForGC(const UClass* Class);
 /** Query if uninitialized alert UI is enabled **/
 UE_API bool IsUninitializedAlertUIEnabled();
 /** Query if InstanceDataObjects should be saved instead of instances. */
-UE_API bool IsInstanceDataObjectImpersonationEnabledOnSave();
+UE_API bool IsInstanceDataObjectImpersonationEnabledOnSave(const UObject* Object);
 /** Query if InstanceDataObjects should be constructed using an archetype chain. */
 UE_API bool IsInstanceDataObjectArchetypeChainEnabled();
 /** Query if InstanceDataObjects should impose placeholder objects for missing types. */

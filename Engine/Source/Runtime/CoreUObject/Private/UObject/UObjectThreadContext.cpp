@@ -161,7 +161,7 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject* InObject, 
 	const bool bSupportsIDO = !Archive.IsCooking() && IsInstanceDataObjectSupportEnabled(Object);
 
 	// determine whether impersonation should be enabled when saving
-	const bool bImpersonateOnSave = bSupportsIDO && UE::IsInstanceDataObjectImpersonationEnabledOnSave();
+	const bool bImpersonateOnSave = bSupportsIDO && UE::IsInstanceDataObjectImpersonationEnabledOnSave(InObject);
 
 	// Disable if a newer version of the class exists because there is no point in creating an IDO of an obsolete type.
 	bCreateInstanceDataObject = bIsLoading && !bIsIDO && bSupportsIDO && !Object->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);

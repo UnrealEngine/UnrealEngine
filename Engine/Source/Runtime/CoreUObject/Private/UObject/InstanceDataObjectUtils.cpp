@@ -347,12 +347,18 @@ namespace UE
 		TEXT("Enables alert information for uninitalized properties. Requires IDO.Enable=true")
 	);
 
-	// TODO: re-enable this ASAP. This disables most IDO features but disabling was necessary to unblock those experiencing IDO bugs
 	bool bEnableIDOImpersonationOnSave = true;
 	FAutoConsoleVariableRef EnableIDOImpersonationOnSaveCVar(
 		TEXT("IDO.Impersonation.EnableOnSave"),
 		bEnableIDOImpersonationOnSave,
 		TEXT("When enabled, IDOs will be saved instead of instances. Disabling this will stop data retention on save.")
+	);
+
+	bool bSkipImpersonationWithoutUnknowns = true;
+	FAutoConsoleVariableRef SkipImpersonationWithoutUnknownsCVar(
+		TEXT("IDO.Impersonation.SkipWithoutUnknownProperties"),
+		bSkipImpersonationWithoutUnknowns,
+		TEXT("When enabled, don't impersonate if the IDO has no unknown properties.")
 	);
 
 	bool bEnableIDOsForBlueprintArchetypes = true;
@@ -583,9 +589,19 @@ namespace UE
 		return bEnableUninitializedUI;
 	}
 
-	bool IsInstanceDataObjectImpersonationEnabledOnSave()
+	bool IsInstanceDataObjectImpersonationEnabledOnSave(const UObject* Object)
 	{
-		return bEnableIDOImpersonationOnSave;
+		if (bEnableIDOImpersonationOnSave)
+		{
+			if (bSkipImpersonationWithoutUnknowns)
+			{
+				UObject* Ido = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
+				// only impersonate if the object containse unknown (loose) properties
+				return Ido && StructContainsLooseProperties(Ido->GetClass());
+			}
+			return true;
+		}
+		return false;
 	}
 
 	bool IsInstanceDataObjectArchetypeChainEnabled()
