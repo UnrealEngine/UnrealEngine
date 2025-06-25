@@ -3799,7 +3799,7 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 void UControlRig::SetDynamicHierarchy(TObjectPtr<URigHierarchy> InHierarchy)
 {
 	// Delete any existing hierarchy
-	if (DynamicHierarchy->GetOuter() == this)
+	if (DynamicHierarchy && DynamicHierarchy->GetOuter() == this)
 	{
 		DynamicHierarchy->OnUndoRedo().RemoveAll(this);
 		DynamicHierarchy->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);

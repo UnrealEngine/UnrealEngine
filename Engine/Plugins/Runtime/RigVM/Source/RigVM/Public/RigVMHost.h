@@ -215,7 +215,7 @@ public:
 	 * @param InEventIndex Deprecated argument. Not used.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	UE_API void RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex = -1);
+	UE_API virtual void RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex = -1);
 
 	/** Removes an event running once */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")

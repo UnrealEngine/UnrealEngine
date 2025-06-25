@@ -1389,7 +1389,7 @@ void URigVMHost::InitializeFromCDO()
 		// we initialize all other instances of Control Rig from the CDO here
 		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
 
-		if (VM == nullptr || VM != CDO->VM)
+		if ((VM == nullptr || VM != CDO->VM) && CDO->VM)
 		{
 			VM = CDO->VM;
 		}
