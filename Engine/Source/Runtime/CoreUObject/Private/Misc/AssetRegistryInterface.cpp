@@ -28,6 +28,7 @@ namespace Private
 }
 
 #if WITH_ENGINE && WITH_EDITOR
+	FRWLock                  SkipClassesLock;
 	TSet<FTopLevelAssetPath> SkipUncookedClasses;
 	TSet<FTopLevelAssetPath> SkipCookedClasses;
 	bool bInitializedSkipClasses = false;
@@ -35,6 +36,7 @@ namespace Private
 	void FFiltering::SetSkipClasses(const TSet<FTopLevelAssetPath>& InSkipUncookedClasses, const TSet<FTopLevelAssetPath>& InSkipCookedClasses)
 	{
 		bInitializedSkipClasses = true;
+		UE::TWriteScopeLock WriteLock(SkipClassesLock);
 		SkipUncookedClasses = InSkipUncookedClasses;
 		SkipCookedClasses = InSkipCookedClasses;
 	}
@@ -48,6 +50,7 @@ namespace Private
 			// be replaced eventually, so leaving it for now.
 			if (GIsEditor && (!IsRunningCommandlet() || IsRunningCookCommandlet()))
 			{
+				UE::TWriteScopeLock WriteLock(SkipClassesLock);
 				Utils::PopulateSkipClasses(SkipUncookedClasses, SkipCookedClasses);
 			}
 
@@ -158,6 +161,7 @@ namespace Utils
 		// or when we support multiple assets.
 		InitializeShouldSkipAsset();
 
+		UE::TReadScopeLock ReadLock(SkipClassesLock);
 		return Utils::ShouldSkipAsset(AssetClass, PackageFlags, SkipUncookedClasses, SkipCookedClasses);
 #else
 		return false;

@@ -832,6 +832,7 @@ private:
 	bool bGatherNeedsApplyObjectRedirects = false;
 #endif
 #if WITH_ENGINE && WITH_EDITOR
+	mutable FRWLock SkipClassesLock;
 	/** Class names that return true for IsAsset but which should not be treated as assets in uncooked packages */
 	TSet<FTopLevelAssetPath> SkipUncookedClasses;
 	/** Class names that return true for IsAsset but which should not be treated as assets in cooked packages */
