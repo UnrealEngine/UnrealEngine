@@ -267,7 +267,7 @@ private:
 	/** Update the debug draw based on a change of currently selected or pinned nodes */
 	UE_API void UpdateDebugDraw();
 
-	void ResetViewListeners(UDataflowEdNode* Node = nullptr);
+	void UpdateViewsFromNode(UDataflowEdNode* Node = nullptr);
 	static TSet<TObjectPtr<UDataflowEdNode>> FilterDataflowEdNodesFromSet(const TSet<UObject*>& Set);
 	static const TObjectPtr<UDataflowEdNode> GetFirstFromSet(const TSet<TObjectPtr<UDataflowEdNode>>& Set);
 

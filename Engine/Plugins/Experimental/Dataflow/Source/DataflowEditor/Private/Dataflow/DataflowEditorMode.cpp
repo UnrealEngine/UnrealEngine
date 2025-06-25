@@ -891,6 +891,65 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 
 }
 
+void UDataflowEditorMode::SetConstructionViewModeForNode(const UDataflowEdNode* Node)
+{
+	const TObjectPtr<UDataflowBaseContent> EditorContent = ConstructionScene ? ConstructionScene->GetEditorContent() : nullptr;
+	if (Node && EditorContent)
+	{
+		// Check the most recently used view mode for this "kind" of node -- where "kind" means nodes that have the same set of valid view modes
+		auto FindRecentViewMode =
+			[this, &Node, &EditorContent](FName& OutViewModeName) -> bool
+			{
+				TArray<FName> ViewModesForNode;
+				UE::Dataflow::GetViewModesForNode(*Node, *EditorContent, ViewModesForNode);
+
+				if (const FName* const FoundViewMode = FindRecentlyUsedViewMode(ViewModesForNode))
+				{
+					OutViewModeName = *FoundViewMode;
+					return true;
+				}
+				return false;
+			};
+
+		// Get the first view mode that this node can use
+		auto FindAnyValidViewMode =
+			[this, &Node, &EditorContent](FName& OutViewModeName) -> bool
+			{
+				for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& ViewMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
+				{
+					check(ViewMode.Value.IsValid());
+					const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*Node, *EditorContent, *ViewMode.Value);
+					if (bCanRender)
+					{
+						OutViewModeName = ViewMode.Key;
+						return true;
+					}
+				}
+				return false;
+			};
+
+		FName NewViewMode;
+		if (FindRecentViewMode(NewViewMode))               // Is there a recently used view mode we can switch to?
+		{
+			SetConstructionViewMode(NewViewMode);
+		}
+		else if (UE::Dataflow::CanRenderNodeOutput(*Node, *EditorContent, *GetConstructionViewMode()))        // Can we use the current view mode?
+		{
+			// no need to switch
+		}
+		else if (FindAnyValidViewMode(NewViewMode))             // Is there *any* view mode that works?
+		{
+			SetConstructionViewMode(NewViewMode);
+		}
+		else                                                    // No valid view mode found
+		{
+			// TODO: We should clear and disable View Mode Button. For now set default mode to the built-in 3D view mode.
+			SetConstructionViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);
+		}
+	}
+}
+
+
 const UE::Dataflow::IDataflowConstructionViewMode* UDataflowEditorMode::GetConstructionViewMode() const
 {
 	return ConstructionViewMode;
@@ -1040,6 +1099,20 @@ void UDataflowEditorMode::StartToolForSelectedNode(const UObject* SelectedNode)
 			const FName DataflowNodeType = DataflowNode->GetType();
 			NodeTypeForPendingToolStart = DataflowNodeType;
 		}
+	}
+}
+
+void UDataflowEditorMode::ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownType)
+{
+	UEditorInteractiveToolsContext* const ToolsContext = GetInteractiveToolsContext();
+	checkf(ToolsContext, TEXT("No valid ToolsContext found for UDataflowEditorMode"));
+
+	UInteractiveToolManager* const ToolManager = ToolsContext->ToolManager;
+	checkf(ToolManager, TEXT("ToolsContext doesn't have a valid ToolManager"));
+
+	if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
+	{
+		ToolManager->PostActiveToolShutdownRequest(ActiveTool, ShutdownType);
 	}
 }
 

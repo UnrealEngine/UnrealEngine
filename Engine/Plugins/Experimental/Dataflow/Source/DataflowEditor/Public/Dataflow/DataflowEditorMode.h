@@ -23,6 +23,7 @@ namespace UE::Dataflow
 {
 	class IDataflowConstructionViewMode;
 }
+enum class EToolShutdownType : uint8;
 
 /**
  * The dataflow editor mode is the mode used in the cloth asset editor. It holds most of the inter-tool state.
@@ -60,6 +61,8 @@ public:
 	* Construction View Mode
 	*/
 	UE_API void SetConstructionViewMode(const FName& NewViewModeName);
+	UE_API void SetConstructionViewModeForNode(const UDataflowEdNode* Node);
+
 	UE_API const UE::Dataflow::IDataflowConstructionViewMode* GetConstructionViewMode() const;
 	UE_API bool CanChangeConstructionViewModeTo(const FName& NewViewModeName) const;
 
@@ -90,6 +93,7 @@ public:
 
 
 	UE_API void StartToolForSelectedNode(const UObject* SelectedNode);
+	UE_API void ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownType);
 
 	/** Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
 	 *  Use this function to find the most recently used view mode for nodes having the same set of available modes. 
