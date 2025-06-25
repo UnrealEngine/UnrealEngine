@@ -6071,7 +6071,7 @@ void AActor::IncrementalPreUnregisterComponents()
 	TInlineComponentArray<UActorComponent*> Components;
 	for (UActorComponent* Component : GetComponents())
 	{
-		if (Component->ShouldIncrementalPreUnregister())
+		if (Component && Component->ShouldIncrementalPreUnregister())
 		{
 			Components.Add(Component);
 		}
@@ -6115,14 +6115,17 @@ void AActor::IncrementalPreRegisterComponents()
 	TInlineComponentArray<UActorComponent*> Components;
 	for (UActorComponent* Component : GetComponents())
 	{
-#if WITH_EDITOR
-		// Ignore registered components (can happen if construction script adds component(s), which happens before this)
-		if (!Component->IsRegistered())
-#endif
+		if (Component)
 		{
-			if (Component->ShouldIncrementalPreRegister(World))
+#if WITH_EDITOR
+			// Ignore registered components (can happen if construction script adds component(s), which happens before this)
+			if (!Component->IsRegistered())
+#endif
 			{
-				Components.Add(Component);
+				if (Component->ShouldIncrementalPreRegister(World))
+				{
+					Components.Add(Component);
+				}
 			}
 		}
 	}
