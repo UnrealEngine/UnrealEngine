@@ -9491,8 +9491,19 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		WriterSettings.MaxPartitionSize = MaxPartitionSize;
 	}
 
+	FConfigCacheIni* Config = GConfig;
+
+	FString IniPlatformName;
+	if (FParse::Value(FCommandLine::Get(), TEXT("platform="), IniPlatformName, false))
+	{
+		if (FConfigCacheIni* PlatformConfig = FConfigCacheIni::ForPlatform(*IniPlatformName))
+		{
+			Config = PlatformConfig;
+		}
+	}
+
 	TArray<FString> MaxIoStorePartitionSizeOverrideMB;
-	if (GConfig->GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("MaxIoStorePartitionSizeOverrideMB"), MaxIoStorePartitionSizeOverrideMB, GGameIni))
+	if (Config->GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("MaxIoStorePartitionSizeOverrideMB"), MaxIoStorePartitionSizeOverrideMB, GGameIni))
 	{
 		WriterSettings.MaxPartitionSizeOverride = GetMaxIoStorePartitionSizeOverride(MaxIoStorePartitionSizeOverrideMB);
 	}
