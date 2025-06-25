@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EntitySystem/MovieSceneEntitySystemTypes.h"
+#include <type_traits>
 
 namespace UE
 {
@@ -15,15 +16,17 @@ template<typename T>
 struct TComponentPtr
 {
 	/** Value type is either a T or const T& for read-only types, or T& for writeable types */
-	using ValueType = std::conditional_t<TIsConst<T>::Value, typename TCallTraits<T>::ParamType, T&>;
+	using ValueType = std::conditional_t<std::is_const_v<T>, typename TCallTraits<T>::ParamType, T&>;
 
 	TComponentPtr()
 		: ComponentPtr(nullptr)
-	{}
+	{
+	}
 
 	explicit TComponentPtr(T* InComponentPtr)
 		: ComponentPtr(InComponentPtr)
-	{}
+	{
+	}
 
 	TComponentPtr(const TComponentPtr& RHS) = default;
 	TComponentPtr& operator=(const TComponentPtr& RHS) = default;

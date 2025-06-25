@@ -3,7 +3,6 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include "Templates/IsConst.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "DataStorage/Queries/Description.h"
 #include "DataStorage/Queries/Types.h"
@@ -35,7 +34,7 @@ namespace UE::Editor::DataStorage::Queries
 		constexpr EQueryAccessType GetAccessType()
 		{
 			using BaseType = typename std::remove_reference_t<Type>;
-			if constexpr (TIsConst<BaseType>::Value)
+			if constexpr (std::is_const_v<BaseType>)
 			{
 				return EQueryAccessType::ReadOnly;
 			}
@@ -60,7 +59,7 @@ namespace UE::Editor::DataStorage::Queries
 			{
 				EnumAddFlags(Result, EQueryDependencyFlags::AlwaysRefresh);
 			}
-			if constexpr (TIsConst<BaseType>::Value)
+			if constexpr (std::is_const_v<BaseType>)
 			{
 				EnumAddFlags(Result, EQueryDependencyFlags::ReadOnly);
 			}
@@ -1306,3 +1305,7 @@ e.g. void(ISubqueryContext& Context, RowHandle Row, ColumnType0& ColumnA, const 
 		};
 	}
 } // namespace UE::Editor::DataStorage::Queries
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Templates/IsConst.h"
+#endif

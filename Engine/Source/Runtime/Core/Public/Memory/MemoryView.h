@@ -16,6 +16,7 @@
 #include "Traits/IsContiguousContainer.h"
 
 #include <initializer_list>
+#include <type_traits>
 
 /**
  * A non-owning view of a contiguous region of memory.
@@ -29,7 +30,7 @@ class TMemoryView
 {
 	static_assert(std::is_void_v<DataType>, "DataType must be cv-qualified void");
 
-	using ByteType = std::conditional_t<TIsConst<DataType>::Value, const uint8, uint8>;
+	using ByteType = std::conditional_t<std::is_const_v<DataType>, const uint8, uint8>;
 
 public:
 	/** Construct an empty view. */
@@ -295,7 +296,7 @@ template <
 [[nodiscard]] constexpr inline auto MakeMemoryView(ContainerType&& Container)
 {
 	using ElementType = typename TRemovePointer<decltype(GetData(DeclVal<ContainerType>()))>::Type;
-	constexpr bool bIsConst = TIsConst<ElementType>::Value;
+	constexpr bool bIsConst = std::is_const_v<ElementType>;
 	using DataType = std::conditional_t<bIsConst, const void, void>;
 	return TMemoryView<DataType>(GetData(Container), GetNum(Container) * sizeof(ElementType));
 }

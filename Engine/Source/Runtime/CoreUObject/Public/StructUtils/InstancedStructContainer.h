@@ -152,7 +152,7 @@ public:
 	template<typename T>
 	struct TIterator
 	{
-		using StructViewType = std::conditional_t<TIsConst<T>::Value, FConstStructView, FStructView>;
+		using StructViewType = std::conditional_t<std::is_const_v<T>, FConstStructView, FStructView>;
 
 		/** @return struct view (or const structview) to the item. */
 		StructViewType operator*()
@@ -194,7 +194,7 @@ public:
 		/** Removes the item pointed by the iterator and adjust the iterator. */
 		void RemoveCurrent()
 		{
-			static_assert(!TIsConst<T>::Value, "Cannot remove on const container.");
+			static_assert(!std::is_const_v<T>, "Cannot remove on const container.");
 			Container.RemoveAt(Index, 1);
 			Index--;
 		}

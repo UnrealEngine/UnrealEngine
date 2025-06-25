@@ -53,30 +53,24 @@ namespace UE::StructUtils
 	extern UE_API uint64 GetStructHash64(const FConstSharedStruct& SharedView);
 
 	template <typename T>
-	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, UScriptStruct*>::Type GetAsUStruct()
+	auto* GetAsUStruct()
 	{
-		return T::StaticStruct();
-	}
-
-	template <typename T>
-	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, UClass*>::Type GetAsUStruct()
-	{
-		return T::StaticClass();
+		if constexpr (std::is_base_of_v<UObject, T>)
+		{
+			return T::StaticClass();
+		}
+		else
+		{
+			return T::StaticStruct();
+		}
 	}
 
 	template<typename T>
-	using EnableIfSharedInstancedOrViewStruct = std::enable_if_t<std::is_same<FStructView, T>::value
-		|| std::is_same<FConstStructView, T>::value
-		|| std::is_same<FSharedStruct, T>::value
-		|| std::is_same<FConstSharedStruct, T>::value
-		|| std::is_same<FInstancedStruct, T>::value, T>;
-
-	template<typename T>
-	using EnableIfNotSharedInstancedOrViewStruct = std::enable_if_t<!(std::is_same<FStructView, T>::value
-		|| std::is_same<FConstStructView, T>::value
-		|| std::is_same<FSharedStruct, T>::value
-		|| std::is_same<FConstSharedStruct, T>::value
-		|| std::is_same<FInstancedStruct, T>::value), T>;
+	inline constexpr bool TIsSharedInstancedOrViewStruct_V = std::is_same_v<FStructView, T>
+		|| std::is_same_v<FConstStructView, T>
+		|| std::is_same_v<FSharedStruct, T>
+		|| std::is_same_v<FConstSharedStruct, T>
+		|| std::is_same_v<FInstancedStruct, T>;
 }
 
 /* Predicate useful to find a struct of a specific type in an container */
@@ -84,13 +78,24 @@ struct FStructTypeEqualOperator
 {
 	const UScriptStruct* TypePtr;
 
-	FStructTypeEqualOperator(const UScriptStruct* InTypePtr) : TypePtr(InTypePtr) {}
+	FStructTypeEqualOperator(const UScriptStruct* InTypePtr)
+		: TypePtr(InTypePtr)
+	{
+	}
 
-	template <typename T, UE::StructUtils::EnableIfSharedInstancedOrViewStruct<T>* = nullptr>
-	FStructTypeEqualOperator(const T& Struct) : TypePtr(Struct.GetScriptStruct()) {}
+	template <typename T>
+		requires (UE::StructUtils::TIsSharedInstancedOrViewStruct_V<T>)
+	FStructTypeEqualOperator(const T& Struct)
+		: TypePtr(Struct.GetScriptStruct())
+	{
+	}
 
-	template <typename T, UE::StructUtils::EnableIfSharedInstancedOrViewStruct<T>* = nullptr>
-	bool operator()(const T& Struct) const { return Struct.GetScriptStruct() == TypePtr; }
+	template <typename T>
+		requires (UE::StructUtils::TIsSharedInstancedOrViewStruct_V<T>)
+	bool operator()(const T& Struct) const
+	{
+		return Struct.GetScriptStruct() == TypePtr;
+	}
 };
 
 struct FScriptStructSortOperator
@@ -105,7 +110,8 @@ struct FScriptStructSortOperator
 
 struct FStructTypeSortOperator
 {
-	template <typename T, UE::StructUtils::EnableIfSharedInstancedOrViewStruct<T>* = nullptr>
+	template <typename T>
+		requires (UE::StructUtils::TIsSharedInstancedOrViewStruct_V<T>)
 	bool operator()(const T& A, const T& B) const
 	{
 		const UScriptStruct* AScriptStruct = A.GetScriptStruct();

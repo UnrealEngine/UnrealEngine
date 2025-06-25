@@ -7,6 +7,7 @@
 #include "StructUtils/StructUtilsTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
+#include <type_traits>
 
 #include "SharedStruct.generated.h"
 
@@ -212,18 +213,18 @@ struct [[nodiscard]] FSharedStruct
 		InitializeAs(TBaseStructure<T>::Get(), nullptr);
 	}
 
-	/** Initializes from templated struct instance. This will create a new instance of the shared struct memory. */
-	template <typename T, UE::StructUtils::EnableIfNotSharedInstancedOrViewStruct<T>* = nullptr>
-	void InitializeAs(const T& Struct)
-	{
-		InitializeAs(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
-	}
-
 	/** Initializes from other related struct types. This will create a new instance of the shared struct memory. */
-	template <typename T, UE::StructUtils::EnableIfSharedInstancedOrViewStruct<T>* = nullptr>
+	template <typename T>
 	void InitializeAs(const T& Struct)
 	{
-		InitializeAs(Struct.GetScriptStruct(), Struct.GetMemory());
+		if constexpr (UE::StructUtils::TIsSharedInstancedOrViewStruct_V<T>)
+		{
+			InitializeAs(Struct.GetScriptStruct(), Struct.GetMemory());
+		}
+		else
+		{
+			InitializeAs(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
+		}
 	}
 
 	/** Initializes from a struct type and optional data. This will create a new instance of the shared struct memory. */
@@ -349,20 +350,23 @@ struct [[nodiscard]] TSharedStruct
 	explicit TSharedStruct() = default;
 
 	/** Copy constructors */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TSharedStruct(const TSharedStruct<T>& InOther)
 		: SharedStruct(InOther.SharedStruct)
 	{
 	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TSharedStruct(TSharedStruct<T>&& InOther)
 		: SharedStruct(MoveTemp(InOther.SharedStruct))
 	{
 	}
 
 	/** Assignment operators */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TSharedStruct& operator=(const TSharedStruct<T>& InOther)
 	{
 		if (this != &InOther)
@@ -372,7 +376,8 @@ struct [[nodiscard]] TSharedStruct
 		return *this;
 	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TSharedStruct& operator=(TSharedStruct<T>&& InOther)
 	{
 		if (this != &InOther)
@@ -406,42 +411,46 @@ struct [[nodiscard]] TSharedStruct
 	}
 
 	/** Initializes from a templated struct type. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	void Initialize()
 	{
 		SharedStruct.InitializeAs<T>();
 	}
 
 	/** Initializes from templated struct instance. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT,
-		typename = std::enable_if_t<
+	template<typename T = BaseStructT>
+		requires(
 			std::is_base_of_v<BaseStructT, std::decay_t<T>>
 			&& !(std::is_same_v<TStructView<T>, T>
 				|| std::is_same_v<TConstStructView<T>, T>
 				|| std::is_same_v<TSharedStruct<T>, T>
 				|| std::is_same_v<TConstSharedStruct<T>, T>
-				|| std::is_same_v<TInstancedStruct<T>, T>), T>>
+				|| std::is_same_v<TInstancedStruct<T>, T>))
 	void Initialize(const T& Struct)
 	{
 		SharedStruct.InitializeAs(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
 	}
 
 	/** Initializes from struct type and emplace args. This will create a new instance of the shared struct memory.*/
-	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT, typename... TArgs>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	void Initialize(TArgs&&... InArgs)
 	{
 		SharedStruct.InitializeAs(Forward<TArgs>(InArgs)...);
 	}
 
 	/** Creates a new TSharedStruct. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TSharedStruct Make()
 	{
 		return FSharedStruct::Make<T>();
 	}
 
 	/** Creates a new TSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TSharedStruct Make(const T& Struct)
 	{
 		return FSharedStruct::Make<T>(Struct);
@@ -455,14 +464,16 @@ struct [[nodiscard]] TSharedStruct
 	}
 
 	/** Returns reference to the struct, this getter assumes that all data is valid. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	T& Get() const
 	{
 		return SharedStruct.Get<T>();
 	}
 
 	/** Returns pointer to the struct, or nullptr if cast is not valid. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	T* GetPtr() const
 	{
 		return SharedStruct.GetPtr<T>();
@@ -475,13 +486,15 @@ struct [[nodiscard]] TSharedStruct
 	}
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	bool operator==(const T& Other) const
 	{
 		return SharedStruct.operator==(Other);
 	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	bool operator!=(const T& Other) const
 	{
 		return SharedStruct.operator!=(Other);
@@ -588,18 +601,18 @@ struct [[nodiscard]] FConstSharedStruct
 		InitializeAs(TBaseStructure<T>::Get(), nullptr);
 	}
 
-	/** Initializes from templated struct instance. This will create a new instance of the shared struct memory. */
-	template <typename T, UE::StructUtils::EnableIfNotSharedInstancedOrViewStruct<T>* = nullptr>
-	void InitializeAs(const T& Struct)
-	{
-		InitializeAs(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
-	}
-
 	/** Initializes from other related struct types. This will create a new instance of the shared struct memory. */
-	template <typename T, UE::StructUtils::EnableIfSharedInstancedOrViewStruct<T>* = nullptr>
+	template <typename T>
 	void InitializeAs(const T& Struct)
 	{
-		InitializeAs(Struct.GetScriptStruct(), Struct.GetMemory());
+		if constexpr (UE::StructUtils::TIsSharedInstancedOrViewStruct_V<T>)
+		{
+			InitializeAs(Struct.GetScriptStruct(), Struct.GetMemory());
+		}
+		else
+		{
+			InitializeAs(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
+		}
 	}
 
 	/** Initializes from a struct type and optional data. This will create a new instance of the shared struct memory. */
@@ -661,14 +674,16 @@ struct [[nodiscard]] FConstSharedStruct
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
 	template<typename T>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T&>::Type Get() const
+		requires (std::is_const_v<T>)
+	constexpr T& Get() const
 	{
 		return UE::StructUtils::GetStructRef<T>(GetScriptStruct(), GetMemory());
 	}
 
 	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
 	template<typename T>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T*>::Type GetPtr() const
+		requires (std::is_const_v<T>)
+	constexpr T* GetPtr() const
 	{
 		return UE::StructUtils::GetStructPtr<T>(GetScriptStruct(), GetMemory());
 	}
@@ -725,27 +740,36 @@ struct [[nodiscard]] TConstSharedStruct
 {
 	explicit TConstSharedStruct() = default;
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct(const TConstSharedStruct<T>& Other)
 		: ConstSharedStruct(Other.ConstSharedStruct)
-	{}
+	{
+	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct(const TSharedStruct<T>& ConstSharedStruct)
 		: ConstSharedStruct(ConstSharedStruct.SharedStruct)
-	{}
+	{
+	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct(TConstSharedStruct<T>&& Other)
 		: ConstSharedStruct(MoveTemp(Other.ConstSharedStruct))
-	{}
+	{
+	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct(TSharedStruct<T>&& ConstSharedStruct)
 		: ConstSharedStruct(MoveTemp(ConstSharedStruct.SharedStruct))
-	{}
+	{
+	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct& operator=(const TConstSharedStruct<T>& Other)
 	{
 		if (this == &Other)
@@ -755,7 +779,8 @@ struct [[nodiscard]] TConstSharedStruct
 		return *this;
 	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstSharedStruct& operator=(const TSharedStruct<T>& SharedStruct)
 	{
 		if (this != &SharedStruct)
@@ -784,28 +809,30 @@ struct [[nodiscard]] TConstSharedStruct
 	}
 
 	/** Initializes from templated struct instance. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT,
-		typename = std::enable_if_t<
+	template<typename T = BaseStructT>
+		requires(
 			std::is_base_of_v<BaseStructT, std::decay_t<T>>
 			&& !(std::is_same_v<TStructView<T>, T>
 				|| std::is_same_v<TConstStructView<T>, T>
 				|| std::is_same_v<TSharedStruct<T>, T>
 				|| std::is_same_v<TConstSharedStruct<T>, T>
-				|| std::is_same_v<TInstancedStruct<T>, T>), T>>
+				|| std::is_same_v<TInstancedStruct<T>, T>))
 	void Initialize(const T& Struct)
 	{
 		ConstSharedStruct.InitializeAs<T>(Struct);
 	}
 
 	/** Initializes from struct type and emplace args. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT, typename... TArgs>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	void Initialize(TArgs&&... InArgs)
 	{
 		ConstSharedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
 	}
 
 	/** Creates a new TSharedStruct from a templated struct type. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make()
 	{
 		FConstSharedStruct SharedStruct;
@@ -814,7 +841,8 @@ struct [[nodiscard]] TConstSharedStruct
 	}
 
 	/** Creates a new TSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make(const T& Struct)
 	{
 		FConstSharedStruct SharedStruct;
@@ -823,7 +851,8 @@ struct [[nodiscard]] TConstSharedStruct
 	}
 
 	/** Creates a new TSharedStruct from a struct type and optional data. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make(const uint8* InStructMemory = nullptr)
 	{
 		TConstSharedStruct SharedStruct;
@@ -832,7 +861,8 @@ struct [[nodiscard]] TConstSharedStruct
 	}
 
 	/** Creates a new TSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
-	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT, typename... TArgs>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TConstSharedStruct Make(TArgs&&... InArgs)
 	{
 		TConstSharedStruct SharedStruct;
@@ -841,29 +871,33 @@ struct [[nodiscard]] TConstSharedStruct
 	}
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	constexpr const T& Get() const
 	{
 		return ConstSharedStruct.Get<T>();
 	}
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T&>::Type Get() const
+	template<typename T = BaseStructT>
+		requires (std::is_const_v<T> && std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	constexpr T& Get() const
 	{
 		return ConstSharedStruct.Get<T>();
 	}
 
 	/** Returns const pointer to the struct. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	constexpr const T* GetPtr() const
 	{
 		return ConstSharedStruct.GetPtr<T>();
 	}
 
 	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T*>::Type GetPtr() const
+	template<typename T = BaseStructT>
+		requires (std::is_const_v<T> && std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	constexpr T* GetPtr() const
 	{
 		return ConstSharedStruct.GetPtr<T>();
 	}
@@ -875,13 +909,15 @@ struct [[nodiscard]] TConstSharedStruct
 	}
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	bool operator==(const T& Other) const
 	{
 		return ConstSharedStruct.operator==(Other);
 	}
 
-	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
+	template<typename T = BaseStructT>
+		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	bool operator!=(const T& Other) const
 	{
 		return ConstSharedStruct.operator!=(Other);

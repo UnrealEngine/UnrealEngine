@@ -5,6 +5,7 @@
 #include "UObject/Class.h"
 #include "StructUtils.h"
 #include "StructUtils/StructView.h"
+#include <type_traits>
 
 ///////////////////////////////////////////////////////////////// FStructArrayView /////////////////////////////////////////////////////////////////
 
@@ -21,7 +22,7 @@ struct FStructArrayView
 	template<typename T>
 	explicit FStructArrayView(TArray<T>& InArray)
 		: DataPtr(InArray.GetData())
-		, ScriptStruct(StaticStruct<typename TRemoveReference<T>::Type>())
+		, ScriptStruct(StaticStruct<std::remove_reference_t<T>>())
 		, ElementSize(sizeof(T))
 		, ArrayNum(InArray.Num())
 	{}
@@ -29,7 +30,7 @@ struct FStructArrayView
 	template<typename T>
 	explicit FStructArrayView(TArrayView<T> InArrayView)
 		: DataPtr(InArrayView.GetData())
-		, ScriptStruct(StaticStruct<typename TRemoveReference<T>::Type>())
+		, ScriptStruct(StaticStruct<std::remove_reference_t<T>>())
 		, ElementSize(sizeof(T))
 		, ArrayNum(InArrayView.Num())
 	{}
@@ -400,7 +401,7 @@ struct FConstStructArrayView
 	template<typename T>
 	explicit FConstStructArrayView(TArray<T>& InArray)
 		: DataPtr(InArray.GetData())
-		, ScriptStruct(StaticStruct<typename TRemoveReference<T>::Type>())
+		, ScriptStruct(StaticStruct<std::remove_reference_t<T>>())
 		, ElementSize(sizeof(T))
 		, ArrayNum(InArray.Num())
 	{}
@@ -408,7 +409,7 @@ struct FConstStructArrayView
 	template<typename T>
 	explicit FConstStructArrayView(TArrayView<T> InArrayView)
 		: DataPtr(InArrayView.GetData())
-		, ScriptStruct(StaticStruct<typename TRemoveReference<T>::Type>())
+		, ScriptStruct(StaticStruct<std::remove_reference_t<T>>())
 		, ElementSize(sizeof(T))
 		, ArrayNum(InArrayView.Num())
 	{}
@@ -552,7 +553,8 @@ struct FConstStructArrayView
 	 * @returns const pointer to indexed element.
 	 */
 	template<typename T>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T*>::Type GetPtrAt(const int32 Index) const
+		requires (std::is_const_v<T>)
+	constexpr T* GetPtrAt(const int32 Index) const
 	{
 		return UE::StructUtils::GetStructPtr<T>(ScriptStruct, GetDataAt(Index)); // GetDataAt() calls RangeCheck().
 	}
@@ -565,7 +567,8 @@ struct FConstStructArrayView
 	 * @returns const reference to indexed element.
 	 */
 	template<typename T>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T&>::Type GetAt(const int32 Index) const
+		requires (std::is_const_v<T>)
+	constexpr T& GetAt(const int32 Index) const
 	{
 		return UE::StructUtils::GetStructRef<T>(ScriptStruct, GetDataAt(Index)); // GetDataAt() calls RangeCheck().
 	}
@@ -589,7 +592,8 @@ struct FConstStructArrayView
 	 * @returns const reference to n-th last element from the array.
 	 */
 	template<typename T>
-	constexpr typename TEnableIf<TIsConst<T>::Value, T&>::Type Last(int32 IndexFromTheEnd = 0) const
+		requires (std::is_const_v<T>)
+	constexpr T& Last(int32 IndexFromTheEnd = 0) const
 	{
 		return GetAt<T>(ArrayNum - IndexFromTheEnd - 1);
 	}

@@ -6,6 +6,7 @@
 #include "UObject/Object.h"
 #include "GameFramework/Actor.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
+#include <type_traits>
 
 class UWorldPartition;
 
@@ -48,14 +49,14 @@ public:
 	ActorDescContPtrType GetActorDescContainerInstance(const FGuid& ActorGuid) const;
 	ActorDescContPtrType FindHandlingContainerInstance(const AActor* Actor) const;
 
-	template<typename Dummy = void, typename = typename TEnableIf<!TIsConst<TRemovePointer<ActorDescContPtrType>>::Value, Dummy>::Type>
-	bool RemoveActor(const FGuid& ActorGuid);
+	bool RemoveActor(const FGuid& ActorGuid)
+		requires (!std::is_const_v<std::remove_pointer_t<ActorDescContPtrType>>);
 
-	template<typename Dummy = void, typename = typename TEnableIf<!TIsConst<TRemovePointer<ActorDescContPtrType>>::Value, Dummy>::Type>
-	void OnPackageDeleted(UPackage* Package);
+	void OnPackageDeleted(UPackage* Package)
+		requires (!std::is_const_v<std::remove_pointer_t<ActorDescContPtrType>>);
 
-	template<typename Dummy = void, typename = typename TEnableIf<!TIsConst<TRemovePointer<ActorDescContPtrType>>::Value, Dummy>::Type>
-	void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences);
+	void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences)
+		requires (!std::is_const_v<std::remove_pointer_t<ActorDescContPtrType>>);
 
 	DECLARE_EVENT_OneParam(UWorldPartition, FActorDescInstanceAddedEvent, FWorldPartitionActorDescInstance*);
 	FActorDescInstanceAddedEvent OnActorDescInstanceAddedEvent;
@@ -417,8 +418,8 @@ ActorDescContPtrType TActorDescContainerInstanceCollection<ActorDescContPtrType>
 }
 
 template<class ActorDescContPtrType>
-template<typename, typename>
 bool TActorDescContainerInstanceCollection<ActorDescContPtrType>::RemoveActor(const FGuid& ActorGuid)
+	requires (!std::is_const_v<std::remove_pointer_t<ActorDescContPtrType>>)
 {
 	bool bRemoved = false;
 	ForEachActorDescContainerInstanceBreakable([&ActorGuid, &bRemoved](ActorDescContPtrType ContainerInstance)
@@ -431,8 +432,8 @@ bool TActorDescContainerInstanceCollection<ActorDescContPtrType>::RemoveActor(co
 }
 
 template<class ActorDescContPtrType>
-template<typename, typename>
 void TActorDescContainerInstanceCollection<ActorDescContPtrType>::OnPackageDeleted(UPackage* Package)
+	requires (!std::is_const_v<std::remove_pointer_t<ActorDescContPtrType>>)
 {
 	ForEachActorDescContainerInstance([Package](ActorDescContPtrType ContainerInstance)
 	{
@@ -441,8 +442,8 @@ void TActorDescContainerInstanceCollection<ActorDescContPtrType>::OnPackageDelet
 }
 
 template<class ActorDescContPtrType>
-template<typename, typename>
 void TActorDescContainerInstanceCollection<ActorDescContPtrType>::LoadAllActors(TArray<FWorldPartitionReference>& OutReferences)
+	requires (!std::is_const_v<std::remove_pointer_t<ActorDescContPtrType>>)
 {
 	ForEachActorDescContainerInstance([&OutReferences](ActorDescContPtrType ContainerInstance)
 	{

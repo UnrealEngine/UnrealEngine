@@ -116,8 +116,8 @@ struct AVALANCHETRANSITION_API FAvaTransitionScene
 
 	virtual ~FAvaTransitionScene() = default;
 
-	template<typename InStructType
-		UE_REQUIRES(!TIsConst<InStructType>::Value && TModels_V<CStaticStructProvider, InStructType>)>
+	template<typename InStructType>
+		requires (!std::is_const_v<InStructType> && TModels_V<CStaticStructProvider, InStructType>)
 	explicit FAvaTransitionScene(InStructType* InStruct)
 		: DataView(InStructType::StaticStruct(), reinterpret_cast<uint8*>(InStruct))
 	{	
