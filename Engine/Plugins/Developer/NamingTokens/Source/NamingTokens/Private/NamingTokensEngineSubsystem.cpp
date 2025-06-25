@@ -217,6 +217,7 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FTe
 	Namespaces.Append(InFilter.AdditionalNamespacesToInclude); // Tokens could have been written without the namespace but should still be scoped to the filter.
 
 	FNamingTokensEvaluationData EvaluationData;
+	EvaluationData.Initialize();
 	EvaluationData.Contexts = InContexts;
 	EvaluationData.bForceCaseSensitive = InFilter.bForceCaseSensitive;
 	for (const FString& Namespace : Namespaces)

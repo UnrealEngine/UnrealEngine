@@ -4,5 +4,9 @@
 
 FNamingTokensEvaluationData::FNamingTokensEvaluationData()
 {
+}
+
+void FNamingTokensEvaluationData::Initialize()
+{
 	CurrentDateTime = FDateTime::Now();
 }

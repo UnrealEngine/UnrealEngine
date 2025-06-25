@@ -102,10 +102,12 @@ public:
 	/** Delegate when post evaluate is called. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostEvaluate, const FNamingTokenResultData& InResultData);
 	FOnPostEvaluate& GetOnPostEvaluateEvent() { return OnPostEvaluateEvent; }
-protected:
+
 	/** Retrieve the current datetime. By default, this uses shared data so results are consistent across runs. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "NamingTokens")
 	UE_API FDateTime GetCurrentDateTime() const;
+	
+protected:
 	UE_API virtual FDateTime GetCurrentDateTime_Implementation() const;
 
 public:

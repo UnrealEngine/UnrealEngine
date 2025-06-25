@@ -17,6 +17,9 @@ struct FNamingTokensEvaluationData
 
 public:
 	FNamingTokensEvaluationData();
+
+	/** Initialize any constant data that isn't safe to do so in the ctor, like DateTime. */
+	void Initialize();
 	
 	/** The current date time. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens", meta = (IgnoreForMemberInitializationTest))

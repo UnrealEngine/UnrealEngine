@@ -78,6 +78,7 @@ void UNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText, const TArray<UObject*>& InContexts)
 {
 	FNamingTokensEvaluationData EvaluationData;
+	EvaluationData.Initialize();
 	EvaluationData.Contexts = InContexts;
 	return EvaluateTokenText(InTokenText, EvaluationData);
 }
