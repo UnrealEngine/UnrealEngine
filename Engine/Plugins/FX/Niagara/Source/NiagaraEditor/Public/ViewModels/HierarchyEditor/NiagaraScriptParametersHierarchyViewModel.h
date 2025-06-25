@@ -100,7 +100,7 @@ struct FNiagaraHierarchyScriptCategoryViewModel : public FHierarchyCategoryViewM
 protected:
 	// We don't sort anything to allow free authoring of UI
 	virtual void SortChildrenData() const override {}
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
+	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
 };
 
 struct FNiagaraHierarchyScriptParameterViewModel : public FHierarchyItemViewModel
@@ -111,15 +111,15 @@ struct FNiagaraHierarchyScriptParameterViewModel : public FHierarchyItemViewMode
 protected:
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override;
-	virtual UObject* GetDataForEditing() override { return Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable(); }
+	virtual UObject* GetObjectForEditing() override { return Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable(); }
 	/** We want to be able to edit in the details panel regardless of source or hierarchy item. */
 	virtual bool AllowEditingInDetailsPanel() const override { return true; }
 	virtual bool CanRenameInternal() override { return false; }
+	virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;
 	
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
-	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
+	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
 	
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == true; }
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == true; }
 };
 
 struct FNiagaraHierarchyScriptRootViewModel : public FHierarchyRootViewModel

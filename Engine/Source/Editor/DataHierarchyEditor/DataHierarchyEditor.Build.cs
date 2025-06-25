@@ -25,6 +25,7 @@ public class DataHierarchyEditor : ModuleRules
                 "Slate",
                 "UnrealEd",
                 "ToolMenus",
+				"ToolWidgets",
                 "InputCore"
             }
         );

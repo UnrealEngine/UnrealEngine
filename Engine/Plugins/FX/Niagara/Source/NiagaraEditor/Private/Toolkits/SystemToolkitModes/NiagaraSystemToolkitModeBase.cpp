@@ -879,7 +879,8 @@ TSharedRef<SWidget> GenerateRowContentForUserParameterHierarchyEditor(TSharedRef
 	if(HierarchyItem->GetDataMutable()->IsA<UHierarchyCategory>())
 	{
 		TSharedRef<FHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FHierarchyCategoryViewModel>(HierarchyItem);
-		return SNew(SHierarchyCategory, TreeViewCategory);
+		return SNew(SHierarchyElement, TreeViewCategory)
+			.Style(&FDataHierarchyEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("HierarchyEditor.Category"));
 	}
 	else if(const UNiagaraHierarchyUserParameter* UserParameter = Cast<UNiagaraHierarchyUserParameter>(HierarchyItem->GetData()))
 	{
@@ -1031,7 +1032,8 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	else if(HierarchyItem->GetDataMutable()->IsA<UHierarchyCategory>())
 	{
 		TSharedRef<FHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FHierarchyCategoryViewModel>(HierarchyItem);
-		return SNew(SHierarchyCategory, TreeViewCategory);
+		return SNew(SHierarchyElement, TreeViewCategory)
+			.Style(&FDataHierarchyEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("HierarchyEditor.Category"));
 	}
 	else if(const UHierarchyItem* Item = Cast<UHierarchyItem>(HierarchyItem->GetData()))
 	{

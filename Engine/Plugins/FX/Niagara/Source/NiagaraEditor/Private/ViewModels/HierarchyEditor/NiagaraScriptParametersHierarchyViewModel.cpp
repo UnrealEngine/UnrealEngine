@@ -255,20 +255,20 @@ TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDeco
 	return SNullWidget::NullWidget;
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyScriptCategoryViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone)
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyScriptCategoryViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone)
 {
-	if(IsEditableByUser().bCanPerform == false)
+	if(IsEditableByUser().bResult == false)
 	{
 		return false;
 	}
 	
-	FCanPerformActionResults CanPerformActionResults = FHierarchyCategoryViewModel::CanDropOnInternal(DraggedElement, ItemDropZone);
+	FResultWithUserFeedback CanPerformActionResults = FHierarchyCategoryViewModel::CanDropOnInternal(DraggedElement, ItemDropZone);
 
 	// We allow dropping parameters above/below categories
 	if(ItemDropZone != EItemDropZone::OntoItem && DraggedElement->GetData()->IsA<UNiagaraHierarchyScriptParameter>())
 	{
-		CanPerformActionResults.CanPerformMessage = FText::GetEmpty();
-		CanPerformActionResults.bCanPerform = true;
+		CanPerformActionResults.UserFeedback = FText::GetEmpty();
+		CanPerformActionResults.bResult = true;
 	}
 
 	return CanPerformActionResults;
@@ -293,16 +293,35 @@ bool FNiagaraHierarchyScriptParameterViewModel::DoesExternalDataStillExist(const
 	return true;
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyScriptParameterViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyScriptParameterViewModel::CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType)
+{
+	// We support nested inputs up to 1 layer deep
+	if(InHierarchyElementType->IsChildOf<UNiagaraHierarchyScriptParameter>())
+	{
+		if(Parent.IsValid() && Parent.Pin()->GetData()->IsA<UNiagaraHierarchyScriptParameter>())
+		{
+			FResultWithUserFeedback CanContainResult(false);
+			FText BaseMessage = LOCTEXT("InputOnInputNestedChildTooDeep", "Can't nest new input {0} under input {1}.\nChildren inputs can only have one layer of depth! Add it to the parent input!");
+			CanContainResult.UserFeedback = FText::FormatOrdered(BaseMessage, InHierarchyElementType->GetDisplayNameText(), ToStringAsText());
+			return CanContainResult;
+		}
+				
+		return true;
+	}
+	
+	return false;
+}
+
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyScriptParameterViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
 {
 	// if the input isn't editable, we don't allow any drops on/above/below the item.
 	// Even though it technically works, the merge process will only re-add the item at the end and not preserve order so there is no point in allowing dropping above/below
-	if(IsEditableByUser().bCanPerform == false)
+	if(IsEditableByUser().bResult == false)
 	{
 		return false;
 	}
 
-	FCanPerformActionResults AllowDrop(false);
+	FResultWithUserFeedback AllowDrop(false);
 	
 	TSharedPtr<FHierarchyElementViewModel> TargetDropItem = AsShared();
 
@@ -320,8 +339,8 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyScriptPara
 				if(DraggedItem->GetData()->DoesOneChildExist<UNiagaraHierarchyScriptParameter>())
 				{
 					FText BaseMessage = LOCTEXT("DraggedItemHasChild_NotAllowed", "Can't nest input {0} under input {1}.\nRemove children of {2} first. ");
-					AllowDrop.CanPerformMessage = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText(), DraggedItem->ToStringAsText());
-					AllowDrop.bCanPerform = false;
+					AllowDrop.UserFeedback = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText(), DraggedItem->ToStringAsText());
+					AllowDrop.bResult = false;
 					return AllowDrop;
 				}
 				
@@ -329,14 +348,14 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyScriptPara
 				if(TargetDropItem->GetParent().Pin()->GetData<UNiagaraHierarchyScriptParameter>())
 				{
 					FText BaseMessage = LOCTEXT("DroppingInputOnInputNestedChildTooDeep", "Can't nest input {0} under input {1}.\nChildren inputs can only have one layer of depth!");
-					AllowDrop.CanPerformMessage = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText());
-					AllowDrop.bCanPerform = false;
+					AllowDrop.UserFeedback = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText());
+					AllowDrop.bResult = false;
 					return AllowDrop;
 				}
 				
 				FText BaseMessage = LOCTEXT("DroppingInputOnInputNestedChild", "This will nest input {0} under input {1}");
-				AllowDrop.CanPerformMessage = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText());
-				AllowDrop.bCanPerform = true;
+				AllowDrop.UserFeedback = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText());
+				AllowDrop.bResult = true;
 				return AllowDrop;
 			}
 		}
@@ -345,48 +364,21 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyScriptPara
 			// if the dragged item is an input, we generally allow above/below, even for nested child inputs
 			if(DraggedItem->GetData()->IsA<UNiagaraHierarchyScriptParameter>())
 			{
-				AllowDrop.bCanPerform = true;
+				AllowDrop.bResult = true;
 			}
 			// if the dragged item is a category, we generally allow putting it above/below other parameters, but not above/below child parameters
 			else if(DraggedItem->GetData()->IsA<UHierarchyCategory>())
 			{
-				AllowDrop.bCanPerform = true;
+				AllowDrop.bResult = true;
 				if(TargetDropItem->GetData()->IsA(UNiagaraHierarchyScriptParameter::StaticClass()) && TargetDropItem->GetParent().Pin()->GetData()->IsA(UNiagaraHierarchyScriptParameter::StaticClass()))
 				{
-					AllowDrop.bCanPerform = false;
+					AllowDrop.bResult = false;
 				}
 			}
 		}
 	}
 
 	return AllowDrop;
-}
-
-void FNiagaraHierarchyScriptParameterViewModel::OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone)
-{
-	if(ItemDropZone != EItemDropZone::OntoItem)
-	{
-		return FHierarchyItemViewModel::OnDroppedOnInternal(DroppedItem, ItemDropZone);
-	}
-	else
-	{
-		FScopedTransaction Transaction(LOCTEXT("Transaction_AddedChildInput", "Added child input"));
-		HierarchyViewModel->GetHierarchyRoot()->Modify();
-		
-		if(DroppedItem->IsForHierarchy() == false)
-		{
-			TSharedRef<FHierarchyElementViewModel> AddedItemViewModel = DuplicateToThis(DroppedItem);
-			AddedItemViewModel->SyncViewModelsToData();
-		}
-		else
-		{
-			TSharedRef<FHierarchyElementViewModel> ReparentedViewModel = ReparentToThis(DroppedItem);
-			ReparentedViewModel->SyncViewModelsToData();
-		}
-
-		HierarchyViewModel->RefreshHierarchyView();
-		HierarchyViewModel->RefreshSourceView();
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

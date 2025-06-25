@@ -4852,10 +4852,16 @@ TSharedRef<SWidget> FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateR
 	if(HierarchyItem->GetDataMutable()->IsA<UHierarchyCategory>())
 	{
 		TSharedRef<FHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FHierarchyCategoryViewModel>(HierarchyItem);
-		return SNew(SHierarchyCategory, TreeViewCategory);
+		return SNew(SHierarchyElement, TreeViewCategory)
+			.Style(&FDataHierarchyEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("HierarchyEditor.Category"));
 	}
 	else if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(HierarchyItem->GetData()))
 	{
+		if(ScriptParameter->GetScriptVariable() == nullptr)
+		{
+			return SNew(STextBlock).Text(LOCTEXT("InvalidHierarchyScriptParameter", "Invalid Script Hierarchy Parameter"));
+		}
+		
 		FNiagaraParameterUtilities::FNiagaraParameterWidgetOptions WidgetOptions;
 		WidgetOptions.bAddTypeIcon = true;
 		WidgetOptions.bShowEditConditionIcon = true;

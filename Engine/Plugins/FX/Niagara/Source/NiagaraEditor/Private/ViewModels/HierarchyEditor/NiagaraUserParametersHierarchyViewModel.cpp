@@ -19,7 +19,7 @@ void UNiagaraHierarchyUserParameter::Initialize(UNiagaraScriptVariable& InUserPa
 	SetIdentity(FHierarchyElementIdentity({InUserParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
 }
 
-UObject* FNiagaraHierarchyUserParameterViewModel::GetDataForEditing()
+UObject* FNiagaraHierarchyUserParameterViewModel::GetObjectForEditing()
 {
 	UNiagaraHierarchyUserParameter* HierarchyUserParameter = Cast<UNiagaraHierarchyUserParameter>(GetDataMutable<UNiagaraHierarchyUserParameter>());
 	FNiagaraVariable ContainedVariable = HierarchyUserParameter->GetUserParameter();

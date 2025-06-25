@@ -27,9 +27,6 @@ struct FHierarchySectionViewModel;
 class SHierarchySection : public SCompoundWidget
 {
 	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> SectionViewModel)
-
-	static UE_API const FSlateBrush LeftDropBrush;
-	static UE_API const FSlateBrush RightDropBrush;
 	
 	SLATE_BEGIN_ARGS(SHierarchySection)
 		{}
@@ -106,14 +103,10 @@ class SDataHierarchyEditor : public SCompoundWidget, public FNotifyHook
 
 	SLATE_BEGIN_ARGS(SDataHierarchyEditor)
 		: _bReadOnly(true)
-		, _ItemRowStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
-		, _CategoryRowStyle(&FDataHierarchyEditorStyle::Get().GetWidgetStyle<FTableRowStyle>("HierarchyEditor.Row.Category"))
 	{}
 		SLATE_ARGUMENT(bool, bReadOnly)
 		SLATE_EVENT(FOnGenerateRowContentWidget, OnGenerateRowContentWidget)
 		SLATE_EVENT(FOnGenerateCustomDetailsPanelNameWidget, OnGenerateCustomDetailsPanelNameWidget)
-		SLATE_STYLE_ARGUMENT(FTableRowStyle, ItemRowStyle)
-		SLATE_STYLE_ARGUMENT(FTableRowStyle, CategoryRowStyle)
 	SLATE_END_ARGS()
 
 public:
@@ -178,7 +171,9 @@ private:
 	UE_API TSharedPtr<FHierarchySectionViewModel> GetActiveSourceSection() const;
 	UE_API UHierarchySection* GetActiveSourceSectionData() const;
 	
-	UE_API void OnSelectionChanged(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, ESelectInfo::Type Type, bool bFromHierarchy) const;
+	TSharedRef<SWidget> OnGetCustomAddContent();
+
+	void OnSelectionChanged(TSharedPtr<FHierarchyElementViewModel> SelectedHierarchyElement, ESelectInfo::Type Type) const;
 
 	UE_API void RunSourceSearch();
 	UE_API void OnSourceSearchTextChanged(const FText& Text);
@@ -218,7 +213,7 @@ private:
 	UE_API void SelectPreviousSourceSearchResult();
 	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
 	
-	UE_API FHierarchyElementViewModel::FCanPerformActionResults CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
+	FHierarchyElementViewModel::FResultWithUserFeedback CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
 
 	/** Callback functions for the root widget */
 	UE_API FReply HandleHierarchyRootDrop(const FGeometry&, const FDragDropEvent& DragDropEvent) const;
@@ -229,13 +224,11 @@ private:
 
 	UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 private:
+	/** A weak pointer to the hierarchy view model.
+	 * An external view model created and managed by the implementer. */
 	TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel;
-	
 	TArray<FSearchItem> SourceSearchResults;
 	TOptional<FSearchItem> FocusedSearchResult;
-
-	const FTableRowStyle* CategoryRowStyle = nullptr;
-	const FTableRowStyle* ItemRowStyle = nullptr;
 	
 	mutable TWeakPtr<FHierarchyElementViewModel> SelectedDetailsPanelItemViewModel;
 
@@ -244,6 +237,7 @@ private:
 	TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel;
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> SourceTreeView;
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> HierarchyTreeView;
+	TStrongObjectPtr<UHierarchySection> AllSourceSection;
 	TSharedPtr<FHierarchySectionViewModel> DefaultSourceSectionViewModel;
 	TWeakPtr<struct FHierarchySectionViewModel> ActiveSourceSection;
 	TSharedPtr<class SWrapBox> SourceSectionBox;
@@ -258,24 +252,26 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
 };
 
-class SHierarchyCategory : public SCompoundWidget
+class SHierarchyElement : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SHierarchyCategory)
+	SLATE_BEGIN_ARGS(SHierarchyElement)
+		: _Style(&FCoreStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("InlineEditableTextBlockStyle") )
 	{}
+		SLATE_STYLE_ARGUMENT(FInlineEditableTextBlockStyle, Style)
 		SLATE_EVENT(FIsSelected, IsSelected)
 	SLATE_END_ARGS()
 
 public:
-	UE_API void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchyCategoryViewModel> InCategoryViewModel);
+	UE_API void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchyElementViewModel> InViewModel);
 
 	UE_API void EnterEditingMode() const;
-	UE_API bool OnVerifyCategoryRename(const FText& NewName, FText& OutTooltip) const;
+	UE_API bool OnVerifyRename(const FText& NewName, FText& OutTooltip) const;
 	
-	UE_API FText GetCategoryText() const;
-	UE_API void OnRenameCategory(const FText& NewText, ETextCommit::Type) const;
+	UE_API FText GetElementText() const;
+	UE_API void OnRenameElement(const FText& NewText, ETextCommit::Type) const;
 	
 private:
-	TWeakPtr<struct FHierarchyCategoryViewModel> CategoryViewModelWeak;
+	TWeakPtr<struct FHierarchyElementViewModel> ElementViewModelWeak;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
 };
 

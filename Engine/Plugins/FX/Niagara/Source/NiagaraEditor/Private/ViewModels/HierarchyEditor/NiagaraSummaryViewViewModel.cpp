@@ -184,17 +184,17 @@ FString FNiagaraFunctionViewModel::ToString() const
 	return TEXT("Unknown");
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraFunctionViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraFunctionViewModel::IsEditableByUser()
 {
 	if(bIsDynamicInput)
 	{
-		FCanPerformActionResults CanEditResults(false);
-		CanEditResults.CanPerformMessage = LOCTEXT("DynamicInputCantBeDragged", "You can not drag entire Dynamic Inputs. Either drag the entire module input, or individual inputs of the Dynamic Input");
+		FResultWithUserFeedback CanEditResults(false);
+		CanEditResults.UserFeedback = LOCTEXT("DynamicInputCantBeDragged", "You can not drag entire Dynamic Inputs. Either drag the entire module input, or individual inputs of the Dynamic Input");
 		return CanEditResults;
 	}
 	
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("ModuleIsFromBaseEmitter", "This module was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("ModuleIsFromBaseEmitter", "This module was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -341,9 +341,9 @@ void FNiagaraFunctionViewModel::RefreshChildrenInputs(bool bClearCache) const
 	}
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraFunctionViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> NiagaraHierarchyItemViewModelBase, EItemDropZone ItemDropZone)
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraFunctionViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> NiagaraHierarchyItemViewModelBase, EItemDropZone ItemDropZone)
 {
-	if(IsEditableByUser().bCanPerform == false)
+	if(IsEditableByUser().bResult == false)
 	{
 		return false;
 	}
@@ -351,8 +351,8 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraFunctionViewModel::
 	// we don't allow any items to be added directly onto the module as it's self managing
 	if(ItemDropZone == EItemDropZone::OntoItem)
 	{
-		FCanPerformActionResults Results(false);
-		Results.CanPerformMessage = LOCTEXT("CanDropOnModuleDragMessage", "You can not add any items to a module directly. Please create a category, which can contain arbitrary items.");
+		FResultWithUserFeedback Results(false);
+		Results.UserFeedback = LOCTEXT("CanDropOnModuleDragMessage", "You can not add any items to a module directly. Please create a category, which can contain arbitrary items.");
 		return Results;
 	}
 	
@@ -369,16 +369,16 @@ const UHierarchySection* FNiagaraFunctionViewModel::GetSectionInternal() const
 	return Section.IsValid() ? Section.Get() : nullptr;
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraModuleInputViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraModuleInputViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
 {
 	// if the input isn't editable, we don't allow any drops on/above/below the item.
 	// Even though it technically works, the merge process will only re-add the item at the end and not preserve order so there is no point in allowing dropping above/below
-	if(IsEditableByUser().bCanPerform == false)
+	if(IsEditableByUser().bResult == false)
 	{
 		return false;
 	}
 
-	FCanPerformActionResults AllowDrop(false);
+	FResultWithUserFeedback AllowDrop(false);
 	
 	TSharedPtr<FHierarchyElementViewModel> TargetDropItem = AsShared();
 
@@ -395,14 +395,14 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraModuleInputViewMode
 				if(DraggedItem->GetData()->GetChildren().Num() > 0)
 				{
 					FText BaseMessage = LOCTEXT("DroppingInputOnInputWillEmptyChildren", "Input {0} has child inputs. Dropping the input here will remove these children as we only allow nested inputs one level deep.");
-					AllowDrop.CanPerformMessage = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText());
-					AllowDrop.bCanPerform = true;
+					AllowDrop.UserFeedback = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText());
+					AllowDrop.bResult = true;
 				}
 				else
 				{
 					FText BaseMessage = LOCTEXT("DroppingInputOnInputNestedChild", "This will nest input {0} under input {1}");
-					AllowDrop.CanPerformMessage = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText());
-					AllowDrop.bCanPerform = true;
+					AllowDrop.UserFeedback = FText::FormatOrdered(BaseMessage, DraggedItem->ToStringAsText(), TargetDropItem->ToStringAsText());
+					AllowDrop.bResult = true;
 				}
 			}
 		}
@@ -411,7 +411,7 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraModuleInputViewMode
 			// if the dragged item is an input, we generally allow above/below, even for nested child inputs
 			if(DraggedItem->GetData()->IsA<UNiagaraHierarchyModuleInput>())
 			{
-				AllowDrop.bCanPerform = true;
+				AllowDrop.bResult = true;
 			}
 			else
 			{
@@ -427,33 +427,12 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraModuleInputViewMode
 	return AllowDrop;
 }
 
-void FNiagaraModuleInputViewModel::OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone)
+void FNiagaraModuleInputViewModel::PostAddFixup()
 {
-	if(ItemDropZone != EItemDropZone::OntoItem)
+	// If our new parent is an input, we empty out our own inputs as we only allow 1 layer of child inputs
+	if(Parent.Pin()->GetData()->IsA<UNiagaraHierarchyModuleInput>())
 	{
-		return FHierarchyItemViewModel::OnDroppedOnInternal(DroppedItem, ItemDropZone);
-	}
-	else
-	{
-		FScopedTransaction Transaction(LOCTEXT("Transaction_AddedChildInput", "Added child input"));
-		HierarchyViewModel->GetHierarchyRoot()->Modify();
-
-		// we empty out the children as technically you can drag a parent input onto another input now. We don't take these child-child inputs with us as we only allow child inputs 1 layer deep
-		if(DroppedItem->IsForHierarchy() == false)
-		{
-			TSharedRef<FHierarchyElementViewModel> AddedItemViewModel = DuplicateToThis(DroppedItem);
-			AddedItemViewModel->GetChildrenMutable().Empty();
-			AddedItemViewModel->SyncViewModelsToData();
-		}
-		else
-		{
-			TSharedRef<FHierarchyElementViewModel> ReparentedViewModel = ReparentToThis(DroppedItem);
-			ReparentedViewModel->GetChildrenMutable().Empty();
-			ReparentedViewModel->SyncViewModelsToData();
-		}
-
-		HierarchyViewModel->RefreshHierarchyView();
-		HierarchyViewModel->RefreshSourceView();
+		GetDataMutable()->GetChildrenMutable().Empty();
 	}
 }
 
@@ -486,7 +465,7 @@ TOptional<FInputData> FNiagaraModuleInputViewModel::GetInputData() const
 	return InputDataCache;
 }
 
-bool FNiagaraModuleInputViewModel::CanHaveChildren() const
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraModuleInputViewModel::CanHaveChildren() const
 {
 	// we generally allow children inputs in the source view
 	if(IsForHierarchy() == false)
@@ -494,13 +473,26 @@ bool FNiagaraModuleInputViewModel::CanHaveChildren() const
 		return true;
 	}
 
-	// we allow module inputs to have children inputs one layer deep
-	if(Parent.IsValid() && Parent.Pin()->GetData()->IsA<UNiagaraHierarchyModuleInput>())
-	{
-		return false;
-	}
-
 	return true;
+}
+
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraModuleInputViewModel::CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType)
+{
+	// We support nested inputs up to 1 layer deep
+	if(InHierarchyElementType->IsChildOf<UNiagaraHierarchyModuleInput>())
+	{
+		if(Parent.IsValid() && Parent.Pin()->GetData()->IsA<UNiagaraHierarchyModuleInput>())
+		{
+			FResultWithUserFeedback CanContainResult(false);
+			FText BaseMessage = LOCTEXT("InputOnInputNestedChildTooDeep", "Can't nest new input {0} under input {1}.\nChildren inputs can only have one layer of depth! Add it to the parent input!");
+			CanContainResult.UserFeedback = FText::FormatOrdered(BaseMessage, InHierarchyElementType->GetDisplayNameText(), ToStringAsText());
+			return CanContainResult;
+		}
+				
+		return true;
+	}
+	
+	return false;
 }
 
 FString FNiagaraModuleInputViewModel::ToString() const
@@ -574,17 +566,17 @@ FText FNiagaraModuleInputViewModel::GetSummaryInputNameOverride() const
 	return GetData<UNiagaraHierarchyModuleInput>()->GetDisplayNameOverride();
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraModuleInputViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraModuleInputViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("ModuleInputIsFromBaseEmitter", "This input was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("ModuleInputIsFromBaseEmitter", "This input was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 
-	if(bIsForHierarchy && CanEditResults.bCanPerform == true)
+	if(bIsForHierarchy && CanEditResults.bResult == true)
 	{
 		if(Parent.Pin()->GetData()->IsA<UNiagaraHierarchyModule>())
 		{
-			CanEditResults.bCanPerform = false;
-			CanEditResults.CanPerformMessage = LOCTEXT("ModuleCanOnlyBeEditedDirectly", "This input can not be modified as it is inherent part of its parent module. Add this input separately if you want to modify it.");
+			CanEditResults.bResult = false;
+			CanEditResults.UserFeedback = LOCTEXT("ModuleCanOnlyBeEditedDirectly", "This input can not be modified as it is inherent part of its parent module. Add this input separately if you want to modify it.");
 		}
 	}
 	
@@ -710,11 +702,11 @@ TArray<FHierarchyElementIdentity> FNiagaraModuleInputViewModel::GetNativeChildIn
 	return ChildIdentities;
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraAssignmentInputViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraAssignmentInputViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
 {
 	// if the input isn't editable, we don't allow any drops on/above/below the item.
 	// Even though it technically works, the merge process will only re-add the item at the end and not preserve order.
-	if(IsEditableByUser().bCanPerform == false)
+	if(IsEditableByUser().bResult == false)
 	{
 		return false;
 	}
@@ -776,17 +768,17 @@ void FNiagaraAssignmentInputViewModel::ClearCache() const
 	SummaryViewModel->ClearFunctionCallNodeCache(GetData()->GetPersistentIdentity().Guids[0]);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraAssignmentInputViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraAssignmentInputViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("ModuleInputIsFromBaseEmitter", "This input was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("ModuleInputIsFromBaseEmitter", "This input was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 
-	if(bIsForHierarchy && CanEditResults.bCanPerform == true)
+	if(bIsForHierarchy && CanEditResults.bResult == true)
 	{
 		if(Parent.Pin()->GetData()->IsA<UNiagaraHierarchyModule>())
 		{
-			CanEditResults.bCanPerform = false;
-			CanEditResults.CanPerformMessage = LOCTEXT("ModuleCanOnlyBeEditedDirectly", "This input can not be modified as it is inherent part of its parent module. Add this input separately if you want to modify it.");
+			CanEditResults.bResult = false;
+			CanEditResults.UserFeedback = LOCTEXT("ModuleCanOnlyBeEditedDirectly", "This input can not be modified as it is inherent part of its parent module. Add this input separately if you want to modify it.");
 		}
 	}
 	
@@ -817,10 +809,10 @@ bool FNiagaraHierarchySummaryCategoryViewModel::IsFromBaseEmitter() const
 	return IsFromBaseEmitterCache.GetValue();
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchySummaryCategoryViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchySummaryCategoryViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("CategoryIsFromBaseEmitter", "This category was added in the parent emitter and can not be edited. You can add new items.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("CategoryIsFromBaseEmitter", "This category was added in the parent emitter and can not be edited. You can add new items.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -842,10 +834,10 @@ bool FNiagaraHierarchyPropertyViewModel::DoesExternalDataStillExist(const UHiera
 	return PropertyObjectMap.Contains(GetData()->GetPersistentIdentity().Guids[0]);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyPropertyViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyPropertyViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("ObjectPropertyIsFromBaseEmitter", "This property was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("ObjectPropertyIsFromBaseEmitter", "This property was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -903,10 +895,10 @@ void FNiagaraHierarchyRendererViewModel::RefreshChildrenDataInternal()
 	GetDataMutable()->GetChildrenMutable().Append(NewChildren);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyRendererViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyRendererViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("RendererIsFromBaseEmitter", "This renderer was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("RendererIsFromBaseEmitter", "This renderer was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -931,10 +923,10 @@ bool FNiagaraHierarchyEmitterPropertiesViewModel::IsFromBaseEmitter() const
 	return IsFromBaseEmitterCache.GetValue();
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyEmitterPropertiesViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyEmitterPropertiesViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("EmitterPropertiesIsFromBaseEmitter", "These emitter properties were added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("EmitterPropertiesIsFromBaseEmitter", "These emitter properties were added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -1038,10 +1030,10 @@ void FNiagaraHierarchyEventHandlerViewModel::RefreshChildrenDataInternal()
 	GetDataMutable()->GetChildrenMutable().Append(NewChildren);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyEventHandlerViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyEventHandlerViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("EventHandlerIsFromBaseEmitter", "This event handler was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("EventHandlerIsFromBaseEmitter", "This event handler was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -1150,10 +1142,10 @@ void FNiagaraHierarchyEventHandlerPropertiesViewModel::RefreshChildrenDataIntern
 	GetDataMutable()->GetChildrenMutable().Append(NewPropertiesChildren);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyEventHandlerPropertiesViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchyEventHandlerPropertiesViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("EventHandlerPropertiesIsFromBaseEmitter", "This property item was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("EventHandlerPropertiesIsFromBaseEmitter", "This property item was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -1253,10 +1245,10 @@ void FNiagaraHierarchySimStageViewModel::RefreshChildrenDataInternal()
 	GetDataMutable()->GetChildrenMutable().Append(NewChildren);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchySimStageViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchySimStageViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("SimStageIsFromBaseEmitter", "This simulation stage was added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("SimStageIsFromBaseEmitter", "This simulation stage was added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 
@@ -1339,10 +1331,10 @@ void FNiagaraHierarchySimStagePropertiesViewModel::RefreshChildrenDataInternal()
 	GetDataMutable()->GetChildrenMutable().Append(NewPropertiesChildren);
 }
 
-FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchySimStagePropertiesViewModel::IsEditableByUser()
+FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchySimStagePropertiesViewModel::IsEditableByUser()
 {
-	FCanPerformActionResults CanEditResults(IsFromBaseEmitter() == false);
-	CanEditResults.CanPerformMessage = CanEditResults.bCanPerform == false ? LOCTEXT("RendererPropertiesIsFromBaseEmitter", "This renderer's properties were added in the parent emitter and can not be edited.") : FText::GetEmpty();
+	FResultWithUserFeedback CanEditResults(IsFromBaseEmitter() == false);
+	CanEditResults.UserFeedback = CanEditResults.bResult == false ? LOCTEXT("RendererPropertiesIsFromBaseEmitter", "This renderer's properties were added in the parent emitter and can not be edited.") : FText::GetEmpty();
 	return CanEditResults;
 }
 

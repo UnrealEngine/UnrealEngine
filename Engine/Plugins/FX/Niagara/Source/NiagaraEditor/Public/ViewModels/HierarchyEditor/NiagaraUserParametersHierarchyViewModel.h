@@ -48,7 +48,7 @@ struct FNiagaraHierarchyUserParameterViewModel : public FHierarchyItemViewModel
 	: FHierarchyItemViewModel(InItem, InParent, InHierarchyViewModel) {}
 	
 	/** For editing in the details panel we want to handle the script variable that is represented by the hierarchy item, not the hierarchy item itself. */
-	virtual UObject* GetDataForEditing() override;
+	virtual UObject* GetObjectForEditing() override;
 	/** We want to be able to edit in the details panel regardless of source or hierarchy item. */
 	virtual bool AllowEditingInDetailsPanel() const override { return true; }
 

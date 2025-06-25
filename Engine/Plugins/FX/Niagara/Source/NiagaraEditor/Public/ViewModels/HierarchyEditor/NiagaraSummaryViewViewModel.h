@@ -202,10 +202,10 @@ private:
 	
 	virtual FString ToString() const override;
 
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	virtual bool CanRenameInternal() override { return false; }
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
+	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
 	virtual const UHierarchySection* GetSectionInternal() const override;
 	
 	virtual bool RepresentsExternalData() const override { return true; }
@@ -252,14 +252,15 @@ protected:
 
 	void RefreshChildDynamicInputs(bool bClearCache = false);
 	
-	virtual bool CanHaveChildren() const override;
-	virtual FCanPerformActionResults IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override;
+	virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;
+	virtual FResultWithUserFeedback IsEditableByUser() override;
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
 	virtual void RefreshChildrenDataInternal() override;
-
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
-	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
+	
+	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
+	virtual void PostAddFixup() override;
 
 	virtual void AppendDynamicContextMenuForSingleElement(UToolMenu* ToolMenu) override;
 private:
@@ -277,12 +278,12 @@ struct FNiagaraAssignmentInputViewModel : public FHierarchyItemViewModel
 	FNiagaraAssignmentInputViewModel(UNiagaraHierarchyAssignmentInput* ModuleInput, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
 	: FHierarchyItemViewModel(ModuleInput, InParent, ViewModel) {}
 
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
+	virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
 	
 	TWeakObjectPtr<UNiagaraNodeAssignment> GetAssignmentNode() const;
 	TOptional<FNiagaraStackGraphUtilities::FMatchingFunctionInputData> GetInputData() const;
 
-	virtual bool CanHaveChildren() const override { return false; }
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return false; }
 
 	virtual FString ToString() const override;
 	virtual TArray<FString> GetSearchTerms() const override;
@@ -291,7 +292,7 @@ struct FNiagaraAssignmentInputViewModel : public FHierarchyItemViewModel
 
 	void ClearCache() const;
 protected:
-	virtual FCanPerformActionResults IsEditableByUser() override;
+	virtual FResultWithUserFeedback IsEditableByUser() override;
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
 private:
@@ -310,7 +311,7 @@ struct FNiagaraHierarchySummaryCategoryViewModel : public FHierarchyCategoryView
 	bool IsFromBaseEmitter() const;
 	
 protected:
-	virtual FCanPerformActionResults IsEditableByUser() override;
+	virtual FResultWithUserFeedback IsEditableByUser() override;
 	
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
@@ -327,7 +328,7 @@ protected:
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override;
 	
-	virtual FCanPerformActionResults IsEditableByUser() override;
+	virtual FResultWithUserFeedback IsEditableByUser() override;
 	
 	mutable TOptional<bool> IsFromBaseEmitterCache;	
 };
@@ -348,8 +349,8 @@ struct FNiagaraHierarchyRendererViewModel : public FHierarchyItemViewModel
 protected:
 	virtual void RefreshChildrenDataInternal() override;
 	
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetRendererProperties() != nullptr;}
@@ -373,8 +374,8 @@ struct FNiagaraHierarchyEmitterPropertiesViewModel : public FHierarchyItemViewMo
 
 	bool IsFromBaseEmitter() const;
 protected:	
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return true; }
@@ -401,8 +402,8 @@ struct FNiagaraHierarchyEventHandlerViewModel : public FHierarchyItemViewModel
 protected:
 	virtual void RefreshChildrenDataInternal() override;
 	
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
@@ -427,8 +428,8 @@ struct FNiagaraHierarchyEventHandlerPropertiesViewModel : public FHierarchyItemV
 protected:
 	virtual void RefreshChildrenDataInternal() override;
 
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
@@ -452,8 +453,8 @@ struct FNiagaraHierarchySimStageViewModel : public FHierarchyItemViewModel
 protected:
 	virtual void RefreshChildrenDataInternal() override;
 	
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
@@ -478,8 +479,8 @@ struct FNiagaraHierarchySimStagePropertiesViewModel : public FHierarchyItemViewM
 protected:
 	virtual void RefreshChildrenDataInternal() override;
 
-	virtual FCanPerformActionResults IsEditableByUser() override;
-	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
+	virtual FResultWithUserFeedback IsEditableByUser() override;
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
