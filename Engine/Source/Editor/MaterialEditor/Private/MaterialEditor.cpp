@@ -4240,10 +4240,8 @@ void FMaterialEditor::OnConvertObjects()
 				}
 				else if (VectorParameterExpression)
 				{
-					// Technically should be a constant 4 but UMaterialExpressionVectorParameter has an rgb pin, so using Constant3 to avoid a compile error
-					ClassToCreate = UMaterialExpressionConstant3Vector::StaticClass();
+					ClassToCreate = UMaterialExpressionConstant4Vector::StaticClass();
 				}
-			
 
 				if (ClassToCreate)
 				{
@@ -4365,7 +4363,7 @@ void FMaterialEditor::OnConvertObjects()
 						else if (VectorParameterExpression)
 						{
 							bNeedsRefresh = true;
-							CastChecked<UMaterialExpressionConstant3Vector>(NewExpression)->Constant = VectorParameterExpression->DefaultValue;
+							CastChecked<UMaterialExpressionConstant4Vector>(NewExpression)->Constant = VectorParameterExpression->DefaultValue;
 						}
 
 						if (bNeedsRefresh)

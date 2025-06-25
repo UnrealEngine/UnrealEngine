@@ -2445,9 +2445,9 @@ FText UMaterialExpressionTextureBase::GetPreviewOverlayText() const
 
 void UMaterialExpressionTextureBase::AutoSetSampleType()
 {
-	if ( Texture )
+	if (Texture)
 	{
-		SamplerType = GetSamplerTypeForTexture( Texture );
+		SamplerType = GetSamplerTypeForTexture(Texture);
 	}
 }
 
@@ -2590,6 +2590,8 @@ void UMaterialExpressionTextureSample::PostLoad()
 	{
 		TextureObject.Expression = nullptr;
 	}
+
+	AutoSetSampleType();
 }
 
 void UMaterialExpressionTextureSample::ApplyChannelNames()
@@ -5068,11 +5070,13 @@ UMaterialExpressionConstant4Vector::UMaterialExpressionConstant4Vector(const FOb
 	bCollapsed = false;
 
 	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 1, 1, 1, 1));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 1, 0, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 1, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 0, 1));
+	Outputs.Add(FExpressionOutput(TEXT("RGBA"), 1, 1, 1, 1, 1));
+	Outputs.Add(FExpressionOutput(TEXT("R"), 1, 1, 0, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("G"), 1, 0, 1, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("B"), 1, 0, 0, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("A"), 1, 0, 0, 0, 1));
+	Outputs.Add(FExpressionOutput(TEXT("RGB"), 1, 1, 1, 1, 0));
+	bShowOutputNameOnPin = true;
 #endif
 }
 
@@ -8295,12 +8299,15 @@ UMaterialExpressionVectorParameter::UMaterialExpressionVectorParameter(const FOb
 {
 #if WITH_EDITORONLY_DATA
 	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 1, 1, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 1, 0, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 1, 0, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 1, 0));
-	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 0, 1));
+	Outputs.Add(FExpressionOutput(TEXT("RGB"), 1, 1, 1, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("R"), 1, 1, 0, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("G"), 1, 0, 1, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("B"), 1, 0, 0, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("A"), 1, 0, 0, 0, 1));
+	Outputs.Add(FExpressionOutput(TEXT("RGBA"), 1, 1, 1, 1, 1));
 	ApplyChannelNames();
+
+	bShowOutputNameOnPin = true;
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -8403,11 +8410,10 @@ void UMaterialExpressionVectorParameter::PostEditChangeProperty(FPropertyChanged
 
 void UMaterialExpressionVectorParameter::ApplyChannelNames()
 {
-	Outputs[1].OutputName = FName(*ChannelNames.R.ToString());
-	Outputs[2].OutputName = FName(*ChannelNames.G.ToString());
-	Outputs[3].OutputName = FName(*ChannelNames.B.ToString());
-	Outputs[4].OutputName = FName(*ChannelNames.A.ToString());
-	bShowOutputNameOnPin = !ChannelNames.R.IsEmpty() || !ChannelNames.G.IsEmpty() || !ChannelNames.B.IsEmpty() || !ChannelNames.A.IsEmpty();
+	Outputs[1].OutputName = !ChannelNames.R.IsEmpty() ? FName(*ChannelNames.R.ToString()) : TEXT("R");
+	Outputs[2].OutputName = !ChannelNames.G.IsEmpty() ? FName(*ChannelNames.G.ToString()) : TEXT("G");
+	Outputs[3].OutputName = !ChannelNames.B.IsEmpty() ? FName(*ChannelNames.B.ToString()) : TEXT("B");
+	Outputs[4].OutputName = !ChannelNames.A.IsEmpty() ? FName(*ChannelNames.A.ToString()) : TEXT("A");
 }
 
 

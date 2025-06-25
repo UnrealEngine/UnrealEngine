@@ -386,11 +386,12 @@ void UMaterialExpressionParameter::Build(MIR::FEmitter& Em)
 void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Em)
 {
 	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
-	Em.Output(0, Value);
+	Em.Output(0, Em.Swizzle(Value, MIR::FSwizzleMask::XYZ()));
 	Em.Output(1, Em.Subscript(Value, 0));
 	Em.Output(2, Em.Subscript(Value, 1));
 	Em.Output(3, Em.Subscript(Value, 2));
 	Em.Output(4, Em.Subscript(Value, 3));
+	Em.Output(5, Value);
 }
 
 void UMaterialExpressionDoubleVectorParameter::Build(MIR::FEmitter& Em)
