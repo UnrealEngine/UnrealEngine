@@ -17,7 +17,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeComponentEdit.h"
@@ -302,8 +301,20 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 						// Add an empty surface node anyway.
 						mu::Ptr<mu::NodeSurfaceNew> SurfaceNode = new mu::NodeSurfaceNew;
 						SurfaceNode->Mesh = MeshNode;
+						SurfaceNode->SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedComponentPassthroughMesh);
 						LODNode->Surfaces.Add(SurfaceNode);
 					}
+				}
+				else
+				{
+					// The SKM has changed but the node has not been refreshed
+					// This may happen if the node was saved without pins but with a SKM set (old bug)
+					
+					// Add an empty surface node anyway.
+					mu::Ptr<mu::NodeSurfaceNew> SurfaceNode = new mu::NodeSurfaceNew;
+					SurfaceNode->Mesh = MeshNode;
+					SurfaceNode->SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedComponentPassthroughMesh);
+					LODNode->Surfaces.Add(SurfaceNode);
 				}
 			}
 		}
