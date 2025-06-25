@@ -1081,7 +1081,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 
 			return SNew(SObjectPropertyEntryBox)
 				.AllowedClass(UMaterialInterface::StaticClass())
-				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected, ParamName)
+				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnMaterialParameterSelected, ParamName)
 				.ObjectPath(ObjectPath);
 		}
 		case EMutableParameterType::Transform:
