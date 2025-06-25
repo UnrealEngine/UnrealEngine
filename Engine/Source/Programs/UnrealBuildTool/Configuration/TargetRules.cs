@@ -1994,6 +1994,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-PreprocessDepends")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[Obsolete("bPreprocessDepends is no longer supported")]
 		public bool bPreprocessDepends { get; set; }
 
 		/// <summary>

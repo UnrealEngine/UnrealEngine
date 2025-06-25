@@ -387,8 +387,6 @@ namespace UnrealBuildTool
 
 		public bool bPreprocessOnly => Inner.bPreprocessOnly;
 
-		public bool bPreprocessDepends => Inner.bPreprocessDepends;
-
 		public bool bWithAssembly => Inner.bWithAssembly;
 
 		public bool bAllowUbaCompression => Inner.bAllowUbaCompression;

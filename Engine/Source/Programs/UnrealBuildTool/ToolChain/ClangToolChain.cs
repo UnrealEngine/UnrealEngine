@@ -215,7 +215,6 @@ namespace UnrealBuildTool
 		protected const int ClangCmdlineDangerZone = 30 * 1024;
 
 		// Target settings
-		protected bool PreprocessDepends = false;
 		protected bool ShowIncludes = false;
 		protected StaticAnalyzer StaticAnalyzer = StaticAnalyzer.None;
 		protected StaticAnalyzerMode StaticAnalyzerMode = StaticAnalyzerMode.Deep;
@@ -285,7 +284,6 @@ namespace UnrealBuildTool
 				EpicGames.UBA.Utils.RegisterPathHash(LazyInfo.Value.BasePath.FullName, pathHash);
 			}
 
-			PreprocessDepends = Target.bPreprocessDepends;
 			ShowIncludes = Target.bShowIncludes;
 			StaticAnalyzer = Target.StaticAnalyzer;
 			StaticAnalyzerMode = Target.StaticAnalyzerMode;
@@ -1189,7 +1187,6 @@ namespace UnrealBuildTool
 			Arguments.Add(GetSourceFileArgument(SourceFile, CompileEnvironment));
 
 			// Generate the included header dependency list
-			if (!PreprocessDepends)
 			{
 				FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ".d")));
 				Arguments.Add(GetDepencenciesListFileArgument(DependencyListFile, CompileEnvironment));
@@ -1424,64 +1421,6 @@ namespace UnrealBuildTool
 			{
 				CompileAction.bForceWarningsAsError = true;
 				CompileAction.bDeleteProducedItemsOnError = true;
-			}
-
-			// Two-pass compile where the preprocessor is run first to output the dependency list
-			if (PreprocessDepends)
-			{
-				Action PrepassAction = Graph.CreateAction(ActionType.Compile);
-				PrepassAction.RootPaths = CompileAction.RootPaths;
-				PrepassAction.PrerequisiteItems.UnionWith(CompileAction.PrerequisiteItems);
-				PrepassAction.PrerequisiteItems.Remove(CompilerResponseFileItem);
-				PrepassAction.CommandDescription = "Preprocess Depends";
-				PrepassAction.StatusDescription = CompileAction.StatusDescription;
-				PrepassAction.bIsClangCompiler = true;
-				PrepassAction.bCanExecuteRemotely = false;
-				PrepassAction.bShouldOutputStatusDescription = true;
-				PrepassAction.CommandPath = CompileAction.CommandPath;
-				PrepassAction.CommandVersion = CompileAction.CommandVersion;
-				PrepassAction.WorkingDirectory = CompileAction.WorkingDirectory;
-
-				List<string> PreprocessGlobalArguments = new(GlobalArguments);
-				List<string> PreprocessFileArguments = new(FileArguments);
-				PreprocessGlobalArguments.Remove("-c");
-
-				FileItem DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".d"));
-				PreprocessFileArguments.Add(GetPreprocessDepencenciesListFileArgument(DependencyListFile, CompileEnvironment));
-				PrepassAction.DependencyListFile = DependencyListFile;
-				PrepassAction.ProducedItems.Add(DependencyListFile);
-
-				PreprocessFileArguments.Remove("-ftime-trace");
-				PreprocessFileArguments.Remove(GetOutputFileArgument(CompileAction.ProducedItems.First(), CompileEnvironment));
-
-				PrepassAction.DeleteItems.UnionWith(PrepassAction.ProducedItems);
-
-				// Gets the target file so we can get the correct output path.
-				FileItem PreprocessTargetFile = PrepassAction.DependencyListFile;
-
-				// Creates the path to the response file using the name of the output file and creates its contents.
-				FileReference PreprocessResponseFileName = GetResponseFileName(CompileEnvironment, PreprocessTargetFile);
-				List<string> PreprocessResponseFileContents = new();
-				PreprocessResponseFileContents.AddRange(PreprocessGlobalArguments);
-				PreprocessResponseFileContents.AddRange(PreprocessFileArguments);
-
-				if (OperatingSystem.IsWindows())
-				{
-					int CmdLineLength = Info.Clang.ToString().Length + String.Join(' ', ResponseFileContents).Length;
-					bool bIsInDangerZone = CmdLineLength >= ClangCmdlineDangerZone && CmdLineLength <= ClangCmdLineMaxSize;
-					if (bIsInDangerZone)
-					{
-						PreprocessResponseFileContents.Add(ClangDummyDefine);
-					}
-				}
-
-				// Adds the response file to the compiler input.
-				FileItem PreprocessResponseFileItem = Graph.CreateIntermediateTextFile(PreprocessResponseFileName, PreprocessResponseFileContents);
-				PrepassAction.PrerequisiteItems.Add(PreprocessResponseFileItem);
-
-				PrepassAction.CommandArguments = GetResponseFileArgument(PreprocessResponseFileItem, CompileEnvironment.RootPaths);
-				CompileAction.DependencyListFile = DependencyListFile;
-				CompileAction.PrerequisiteItems.Add(DependencyListFile);
 			}
 
 			return CompileAction;
