@@ -187,7 +187,8 @@ namespace UE::StructUtils
 	{
 		const uint64 BaseHash = FArchiveCityHash64::HashString(ScriptStruct.GetPathName());
 
-		if (ScriptStruct.GetCppStructOps()->HasGetTypeHash())
+		const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct.GetCppStructOps();
+		if (CppStructOps && CppStructOps->HasGetTypeHash())
 		{
 			const uint32 StructHash = ScriptStruct.GetStructTypeHash(StructMemory);
 			return CityHash128to64(Uint128_64(BaseHash, StructHash));
