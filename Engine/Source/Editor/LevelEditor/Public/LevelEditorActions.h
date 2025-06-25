@@ -1128,6 +1128,12 @@ public:
 	/** Called to see if any components are selected */
 	static UE_API bool CanSelectComponentOwnerActor();
 
+	/** Called to see if selected actors can be hidden */
+	static UE_API bool CanHideSelectedActors();
+	
+	/** Called to see if selected actors can be hidden */
+	static UE_API bool CanShowSelectedActors();
+
 	/**
 	 * Called to select all lights
 	 */

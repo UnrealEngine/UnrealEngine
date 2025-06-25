@@ -2207,6 +2207,32 @@ bool FLevelEditorActionCallbacks::CanSelectComponentOwnerActor()
 	return GEditor->GetSelectedComponentCount() > 0;
 }
 
+bool FLevelEditorActionCallbacks::CanHideSelectedActors()
+{
+	for ( FSelectionIterator It( GEditor->GetSelectedActorIterator() ) ; It ; ++It )
+	{
+		AActor* Actor = static_cast<AActor*>( *It );
+		if (!Actor->IsHiddenEd())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FLevelEditorActionCallbacks::CanShowSelectedActors()
+{
+	for ( FSelectionIterator It( GEditor->GetSelectedActorIterator() ) ; It ; ++It )
+	{
+		AActor* Actor = static_cast<AActor*>( *It );
+		if (Actor->IsHiddenEd())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FLevelEditorActionCallbacks::OnSelectOwningHLODCluster()
 {
 	if (GEditor->GetSelectedActorCount() > 0)

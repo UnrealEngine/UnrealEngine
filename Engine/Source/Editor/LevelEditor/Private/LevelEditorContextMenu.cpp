@@ -1069,23 +1069,19 @@ void FLevelEditorContextMenu::BuildGroupMenu(FToolMenuSection& Section, const FS
 void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
 {
 	{
-		FToolMenuSection& Section = Menu->AddSection("VisibilitySelected");
-		// Show 'Show Selected' only if the selection has any hidden actors
-		if ( SelectionInfo.bHaveHidden )
-		{
-			Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelected);
-		}
+		FToolMenuSection& Section = Menu->AddSection("VisibilitySelected", LOCTEXT("VisibilitySelectedHeader", "Selection"));
+		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelected);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelected);
 	}
 
 	{
-		FToolMenuSection& Section = Menu->AddSection("VisibilityAll");
+		FToolMenuSection& Section = Menu->AddSection("VisibilityAll", LOCTEXT("VisibilityAllHeader", "World"));
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedOnly);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowAll);
 	}
 
 	{
-		FToolMenuSection& Section = Menu->AddSection("VisibilityStartup");
+		FToolMenuSection& Section = Menu->AddSection("VisibilityStartup", LOCTEXT("VisibilityStartupHeader", "Startup"));
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowAllStartup);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectedStartup);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelectedStartup);
