@@ -658,7 +658,7 @@ namespace Chaos
 							NewPendingData.Add(PendingData);
 						}
 					}
-				});
+				}, LowLevelTasks::ETaskPriority::High);
 				PendingTasks.Add(PendingTask);
 			}
 

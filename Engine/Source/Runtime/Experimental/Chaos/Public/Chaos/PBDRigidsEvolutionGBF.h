@@ -295,6 +295,9 @@ namespace Chaos
 
 		void UpdateCollisionSolverType();
 
+		template <typename LambdaType>
+		void DispatchKinematicTargetsTasks(int32 NumParticles, FReal Dt, FReal StepFraction, bool IsLastStep, LambdaType ReturnHandle);
+
 		FRigidClustering Clustering;
 
 		FPBDJointCombinedConstraints JointConstraints;
@@ -320,6 +323,10 @@ namespace Chaos
 		const TArray<ISimCallbackObject*>* CollisionModifiers;
 
 		FCCDManager CCDManager;
+
+		TArray<UE::Tasks::FTask> IntegrationPendingTasks;
+		TArray<UE::Tasks::FTask> KinematicPendingTasks;
+		UE::Tasks::FTask DirtyParticleTask;
 
 		bool bIsDeterministic;
 
