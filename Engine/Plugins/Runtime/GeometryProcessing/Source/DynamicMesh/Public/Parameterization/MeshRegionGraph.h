@@ -153,6 +153,10 @@ protected:
 	UE_API bool MergeSmallRegionsPass(int32 SmallThreshold,
 						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc);
 
+private:
+	// MergeRegion without validation, for internal use where we know the inputs are valid neighbors
+	bool MergeRegionUnsafe(int32 RemoveRgnIdx, int32 MergeToRgnIdx);
+
 };
 
 
