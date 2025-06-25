@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IDetailCustomization.h"
-
+#include "SLiveLinkSubjectRepresentationPicker.h"
 
 #include "Widgets/Views/SListView.h"
 
@@ -56,6 +56,15 @@ private:
 	// Update the list of selected subjects displayed above the subject picker.
 	void UpdateSelectedSubjects();
 
+	// Returns the list of subjects that constitute the virtual subject.
+	void OnGetSubjects(TArray<FLiveLinkSubjectKey>& OutSubjectsList) const;
+
+	// Returns the subject that synchronizes the virtual subject.
+	SLiveLinkSubjectRepresentationPicker::FLiveLinkSourceSubjectRole GetSyncSubject() const;
+
+	// Sets the SyncSubject property on the virtual subject,
+	void SetSyncSubject(SLiveLinkSubjectRepresentationPicker::FLiveLinkSourceSubjectRole Role);
+
 private:
 	// The tile set being edited
 	TWeakObjectPtr<ULiveLinkVirtualSubject> SubjectPtr;
@@ -72,4 +81,7 @@ private:
 	TArray<FSubjectEntryPtr> SubjectsListItems;
 	TArray<FSubjectEntryPtr> SelectedSubjectsListItems;
 	TSharedPtr< SListView< FSubjectEntryPtr > > SelectedSubjectsListView;
+
+	// LiveLink subject picker that restricts to the subjects that make up the virtual subject.
+	TSharedPtr<class SLiveLinkSubjectRepresentationPicker> SyncSubjectWidget;
 };

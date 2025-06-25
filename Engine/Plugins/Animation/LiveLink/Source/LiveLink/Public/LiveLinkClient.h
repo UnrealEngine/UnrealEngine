@@ -37,7 +37,6 @@ public:
 	//~ Constructor that allow providing a custom delegate for ticking LiveLink.  
 	UE_API FLiveLinkClient(FSimpleMulticastDelegate& InTickingDelegate);
 	UE_API FLiveLinkClient(FTSSimpleMulticastDelegate& InTickingDelegate);
-	
 
 	UE_API virtual ~FLiveLinkClient();
 
@@ -206,18 +205,19 @@ private:
 	void Initialize();
 
 	/** Remove old sources & subject,  */
-	void DoPendingWork();
+	void DoPendingWork(TSet<FLiveLinkSubjectKey>& OutReceivedSubjects);
 
 	/** Update the added sources */
 	void UpdateSources();
 
 	/**
-	 * Build subject data so that during the rest of the tick it can be read without
-	 * thread locking or mem copying
+	 * Build subject data so that during the rest of the tick it can be read without thread locking or mem copying
 	 */
-	void BuildThisTicksSubjectSnapshot();
+	TSet<FLiveLinkSubjectKey> BuildThisTicksSubjectSnapshot(const TSet<FLiveLinkSubjectKey>& ReceivedSubjects);
 
-	/** Cache the game thread values to be reused on any thread */
+	/** Rebroadcast live (if using evaluated data) and virtual subjects. */
+	void RebroadcastSubjects(const TSet<FLiveLinkSubjectKey>& UpdatedSubjects);
+
 	void CacheValues();
 
 	void PushSubjectStaticData_Internal(FPendingSubjectStatic&& SubjectStaticData);
@@ -227,18 +227,24 @@ private:
 	void Shutdown();
 
 	/** Process virtual subject for rebroadcast purpose */
-	void HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, const FLiveLinkFrameDataStruct& InFrameData);
+	bool HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, const FLiveLinkFrameDataStruct& InFrameData);
 	/**
 	 * Rebroadcast evaluated livelink data.
 	 * @note Calling this method will not apply preprocessors and translators since it's meant to be used to transmit evaluated data. 
 	 */
-	void HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiveLinkSubjectFrameData&& SubjectFrameData);
+	bool HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiveLinkSubjectFrameData&& SubjectFrameData);
 
 	/** Called when a subject is removed. Used to remove rebroadcasted subjects */
 	void OnSubjectRemovedCallback(FLiveLinkSubjectKey InSubjectKey);
 
 	/** Removes a subject from the rebroadcast provider and resets it if there are no more subjects */
 	void RemoveRebroadcastedSubject(FLiveLinkSubjectKey InSubjectKey);
+
+	/** Iterate over every live subject. */
+	void ForEachLiveSubject(TFunctionRef<void(class FLiveLinkSubject*, struct FLiveLinkCollectionSourceItem&, struct FLiveLinkCollectionSubjectItem&)> VisitorFunc);
+
+	/** Iterate over every virtual subject. */
+	void ForEachVirtualSubject(TFunctionRef<void(class ULiveLinkVirtualSubject*, struct FLiveLinkCollectionSourceItem&, struct FLiveLinkCollectionSubjectItem&)> VisitorFunc);
 
 protected:
 	/** Broadcast out to the SubjectFrameAddedHandles a frame data update. */

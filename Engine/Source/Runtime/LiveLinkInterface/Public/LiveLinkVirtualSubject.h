@@ -91,7 +91,12 @@ public:
 	{
 		return SubjectKey.SubjectName;
 	}
-	
+
+public:
+	/** If set, the virtual subject will only update and transmit data when the sync subject receives new data. */
+	UPROPERTY(EditAnywhere, Category = "LiveLink")
+	FLiveLinkSubjectName SyncSubject;
+
 protected:
 
 	/** Updates the list of translators valid for this frame */

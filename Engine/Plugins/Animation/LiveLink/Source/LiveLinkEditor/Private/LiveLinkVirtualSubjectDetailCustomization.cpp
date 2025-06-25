@@ -11,6 +11,7 @@
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkBasicRole.h"
 #include "ScopedTransaction.h"
+#include "SLiveLinkSubjectRepresentationPicker.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 
@@ -107,6 +108,47 @@ void FLiveLinkVirtualSubjectDetailCustomization::CustomizeDetails(IDetailLayoutB
 		[
 			ComboButton
 		];
+
+	TSharedRef<IPropertyHandle> SyncSubjectProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkVirtualSubject, SyncSubject));
+	IDetailCategoryBuilder& SyncSubjectPropertyGroup = DetailBuilder.EditCategory(*SyncSubjectProperty->GetMetaData(TEXT("Category")));
+
+	DetailBuilder.HideProperty(SyncSubjectProperty);
+
+	FIsResetToDefaultVisible IsResetToDefaultVisible = FIsResetToDefaultVisible::CreateLambda(
+		[](TSharedPtr<IPropertyHandle> PropertyHandle)
+		{
+			FName Value;
+			PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FLiveLinkSubjectName, Name))->GetValue(Value);
+			return Value != NAME_None;
+		});
+
+	FResetToDefaultHandler ResetToDefaultHandler = FResetToDefaultHandler::CreateLambda(
+		[](TSharedPtr<IPropertyHandle> PropertyHandle)
+		{
+			PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FLiveLinkSubjectName, Name))->SetValue(NAME_None);
+		});
+
+	const FResetToDefaultOverride Override = FResetToDefaultOverride::Create(IsResetToDefaultVisible, ResetToDefaultHandler);
+
+	SyncSubjectPropertyGroup.AddCustomRow(LOCTEXT("SyncSubjectLabel", "Sync Subject"))
+		.PropertyHandleList({ SyncSubjectProperty })
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("SyncSubjectLabel", "Sync Subject"))
+		]
+		.ValueContent()
+		[
+			SAssignNew(SyncSubjectWidget, SLiveLinkSubjectRepresentationPicker)
+				.ShowRole(false)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.HasMultipleValues(false)
+				.OnGetSubjects(this, &FLiveLinkVirtualSubjectDetailCustomization::OnGetSubjects)
+				.Value(this, &FLiveLinkVirtualSubjectDetailCustomization::GetSyncSubject)
+				.OnValueChanged(this, &FLiveLinkVirtualSubjectDetailCustomization::SetSyncSubject)
+		]
+		.OverrideResetToDefault(Override);
 }
 
 int32 GetArrayPropertyIndex(TSharedPtr<IPropertyHandleArray> ArrayProperty, FName ItemToSearchFor, uint32 NumItems)
@@ -190,6 +232,16 @@ TSharedRef<ITableRow> FLiveLinkVirtualSubjectDetailCustomization::OnGenerateWidg
 						check(Result == FPropertyAccess::Success);
 						Result = SubjectsArrayPropertyHandle->GetElement(NumItems)->SetValueFromFormattedString(TextValue, EPropertyValueSetFlags::NotTransactable);
 						check(Result == FPropertyAccess::Success);
+
+						// Sync subject handling
+						if (TStrongObjectPtr<ULiveLinkVirtualSubject> VSubject = CaptureThis->SubjectPtr.Pin())
+						{
+							// Automatically set a sync subject if none has been selected.
+							if (VSubject->SyncSubject == FLiveLinkSubjectName())
+							{
+								VSubject->SyncSubject = NewSubjectName;
+							}
+						}
 					}
 					else
 					{
@@ -197,6 +249,15 @@ TSharedRef<ITableRow> FLiveLinkVirtualSubjectDetailCustomization::OnGenerateWidg
 						if (RemoveIndex != INDEX_NONE)
 						{
 							SubjectsArrayPropertyHandle->DeleteItem(RemoveIndex);
+						}
+
+						if (TStrongObjectPtr<ULiveLinkVirtualSubject> VSubject = CaptureThis->SubjectPtr.Pin())
+						{
+							// Clear out the sync subject if we disable it.
+							if (VSubject->SyncSubject == *InItem)
+							{
+								VSubject->SyncSubject = FLiveLinkSubjectName();
+							}
 						}
 					}
 
@@ -207,9 +268,9 @@ TSharedRef<ITableRow> FLiveLinkVirtualSubjectDetailCustomization::OnGenerateWidg
 			.FillWidth(1.f)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromName(*InItem))
-				.ColorAndOpacity(this, &FLiveLinkVirtualSubjectDetailCustomization::HandleSubjectItemColor, InItem)
-				.ToolTipText(this, &FLiveLinkVirtualSubjectDetailCustomization::HandleSubjectItemToolTip, InItem)
+					.Text(FText::FromName(*InItem))
+					.ColorAndOpacity(this, &FLiveLinkVirtualSubjectDetailCustomization::HandleSubjectItemColor, InItem)
+					.ToolTipText(this, &FLiveLinkVirtualSubjectDetailCustomization::HandleSubjectItemToolTip, InItem)
 			]
 		];
 }
@@ -226,7 +287,7 @@ FSlateColor FLiveLinkVirtualSubjectDetailCustomization::HandleSubjectItemColor(F
 		if (!SubjectKeys.ContainsByPredicate([ThisItem](const FLiveLinkSubjectKey& Other) { return Other.SubjectName.Name == ThisItem; }))
 		{
 			Result = FLinearColor::Red;
-		} 
+		}
 	}
 
 	return Result;
@@ -267,9 +328,47 @@ void FLiveLinkVirtualSubjectDetailCustomization::UpdateSelectedSubjects()
 		}
 	}
 
+	if (TStrongObjectPtr<ULiveLinkVirtualSubject> VSubject = SubjectPtr.Pin())
+	{
+		if (!VSubject->GetSubjects().Contains(VSubject->SyncSubject))
+		{
+			VSubject->SyncSubject = FLiveLinkSubjectName();
+		}
+	}
+
 	if (SelectedSubjectsListView)
 	{
 		SelectedSubjectsListView->RequestListRefresh();
+	}
+}
+
+void FLiveLinkVirtualSubjectDetailCustomization::OnGetSubjects(TArray<FLiveLinkSubjectKey>& OutSubjectsList) const
+{
+	if (TStrongObjectPtr<ULiveLinkVirtualSubject> VSubject = SubjectPtr.Pin())
+	{
+		const TArray<FLiveLinkSubjectName>& Subjects = VSubject->GetSubjects();
+		OutSubjectsList.Reset(Subjects.Num());
+		Algo::Transform(Subjects, OutSubjectsList, [](FLiveLinkSubjectName Name) { return FLiveLinkSubjectKey{ FGuid(), Name }; });
+	}
+}
+
+SLiveLinkSubjectRepresentationPicker::FLiveLinkSourceSubjectRole FLiveLinkVirtualSubjectDetailCustomization::GetSyncSubject() const
+{
+	SLiveLinkSubjectRepresentationPicker::FLiveLinkSourceSubjectRole Role;
+	if (TStrongObjectPtr<ULiveLinkVirtualSubject> VSubject = SubjectPtr.Pin())
+	{
+		Role.Subject = VSubject->SyncSubject;
+	}
+
+	return Role;
+}
+
+void FLiveLinkVirtualSubjectDetailCustomization::SetSyncSubject(SLiveLinkSubjectRepresentationPicker::FLiveLinkSourceSubjectRole Role)
+{
+	if (TStrongObjectPtr<ULiveLinkVirtualSubject> VSubject = SubjectPtr.Pin())
+	{
+		VSubject->Modify();
+		VSubject->SyncSubject = Role.Subject;
 	}
 }
 

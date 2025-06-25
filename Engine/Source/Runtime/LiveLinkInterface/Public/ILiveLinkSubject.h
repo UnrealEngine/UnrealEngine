@@ -17,7 +17,6 @@ class ULiveLinkFrameInterpolationProcessor;
 class ULiveLinkFramePreProcessor;
 class ULiveLinkRole;
 
-
 /**
  * The base class of a LiveLink subject.
  * Subjects are individual streams of data within the client.
@@ -74,6 +73,16 @@ public:
 
 	/** Unpause subject. */
 	virtual void UnpauseSubject() = 0;
+
+	/** Get the frame ID of the last snapshot that was captured. */
+	FLiveLinkFrameIdentifier GetSnapshotFrameId() const
+	{
+		if (HasValidFrameSnapshot())
+		{
+			return GetFrameSnapshot().FrameData.GetBaseData()->FrameId;
+		}
+		return INDEX_NONE;
+	}
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const = 0;

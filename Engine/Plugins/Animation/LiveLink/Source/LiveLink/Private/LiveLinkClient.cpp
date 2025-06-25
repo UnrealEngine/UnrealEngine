@@ -53,7 +53,6 @@ static TAutoConsoleVariable<int32> CVarMaxNewFrameDataPerUpdate(
 	TEXT("Maximun number of new frame data that can be added in a single UE frame."),
 	ECVF_Default);
 
-
 FLiveLinkClient::FLiveLinkClient()
 	: FLiveLinkClient(FCoreDelegates::OnSamplingInput)
 {
@@ -87,10 +86,14 @@ void FLiveLinkClient::Tick()
 {
 	SCOPE_CYCLE_COUNTER(STAT_LiveLink_Client_Tick);
 
-	DoPendingWork();
+	TSet<FLiveLinkSubjectKey> ReceivedSubjects;
+
+	DoPendingWork(ReceivedSubjects);
 	CacheValues();
 	UpdateSources();
-	BuildThisTicksSubjectSnapshot();
+
+	TSet<FLiveLinkSubjectKey> UpdatedSubjects = BuildThisTicksSubjectSnapshot(ReceivedSubjects);
+	RebroadcastSubjects(UpdatedSubjects);
 
 	OnLiveLinkTickedDelegate.Broadcast();
 }
@@ -114,7 +117,7 @@ void FLiveLinkClient::Initialize()
 	bEnableParentSubjects = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bEnableParentSubjects"), false, GEngineIni);
 }
 
-void FLiveLinkClient::DoPendingWork()
+void FLiveLinkClient::DoPendingWork(TSet<FLiveLinkSubjectKey>& OutReceivedSubjects)
 {
 	FScopeLock PendingFramesLock(&PendingFramesCriticalSection);
 
@@ -127,6 +130,7 @@ void FLiveLinkClient::DoPendingWork()
 		// Add new Subject static data
 		for (FPendingSubjectStatic& SubjectStatic : SubjectStaticToPush)
 		{
+			OutReceivedSubjects.Add(SubjectStatic.SubjectKey);
 			PushSubjectStaticData_Internal(MoveTemp(SubjectStatic));
 		}
 		SubjectStaticToPush.Reset();
@@ -134,6 +138,7 @@ void FLiveLinkClient::DoPendingWork()
 		// Add new Subject frame data
 		for (FPendingSubjectFrame& SubjectFrame : SubjectFrameToPush)
 		{
+			OutReceivedSubjects.Add(SubjectFrame.SubjectKey);
 			PushSubjectFrameData_Internal(MoveTemp(SubjectFrame));
 		}
 		SubjectFrameToPush.Reset();
@@ -148,7 +153,7 @@ void FLiveLinkClient::UpdateSources()
 	});
 }
 
-void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiveLinkSubjectFrameData&& SubjectFrameData)
+bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiveLinkSubjectFrameData&& SubjectFrameData)
 {
 	// Check the rebroadcast flag and act accordingly, creating the LiveLinkProvider and/or sending the static data if needed
 	if (InSubject->IsRebroadcasted())
@@ -180,6 +185,8 @@ void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiv
 				}
 
 				RebroadcastLiveLinkProvider->UpdateSubjectFrameData(RebroadcastName, MoveTemp(SubjectFrameData.FrameData), ExtraAnnotations);
+
+				return true;
 			}
 			else
 			{
@@ -192,20 +199,19 @@ void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiv
 		RemoveRebroadcastedSubject(InSubject->GetSubjectKey());
 		InSubject->SetStaticDataAsRebroadcasted(false);
 	}
+
+	return false;
 }
 
-void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
+TSet<FLiveLinkSubjectKey> FLiveLinkClient::BuildThisTicksSubjectSnapshot(const TSet<FLiveLinkSubjectKey>& ReceivedSubjects)
 {
-	check(Collection);
-
 	EnabledSubjects.Reset();
 
 	TSet<FGuid> TaggedSources;
+	TSet<FLiveLinkSubjectKey> UpdatedSubjects;
 
 	// Update the Live Subject before the Virtual Subject
-	Collection->ForEachSubject([this, &TaggedSources](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
-	{
-		if (FLiveLinkSubject* LiveSubject = SubjectItem.GetLiveSubject())
+	ForEachLiveSubject([this, &TaggedSources, &UpdatedSubjects](FLiveLinkSubject* LiveSubject, FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
 		{
 			if (SubjectItem.bEnabled)
 			{
@@ -214,12 +220,8 @@ void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
 
 				LiveSubject->CacheSettings(SourceSettings, SubjectSettings);
 				LiveSubject->Update();
+				UpdatedSubjects.Add(SubjectItem.Key);
 				EnabledSubjects.Add(SubjectItem.Key.SubjectName, SubjectItem.Key);
-
-				if (LiveSubject->IsPaused())
-				{
-					HandleSubjectRebroadcast(LiveSubject, LiveSubject->GetFrameSnapshot().FrameData);
-				}
 
 				// Update Source FrameRate from first enabled subject with valid data.
 				if (LiveSubject->HasValidFrameSnapshot() && SubjectSettings->FrameRate.IsValid() && !TaggedSources.Contains(SubjectItem.Key.Source))
@@ -232,40 +234,39 @@ void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
 			{
 				LiveSubject->ClearFrames();
 			}
-		}
-	});
-
-	Collection->ForEachSubject([this](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
-		{
-			if (FLiveLinkSubject* Subject = SubjectItem.GetLiveSubject())
-			{
-				if (SubjectItem.bEnabled && !Subject->IsPaused() && GetDefault<ULiveLinkSettings>()->bTransmitEvaluatedData)
-				{
-					FLiveLinkSubjectFrameData FrameData;
-					if (Subject->EvaluateFrame(Subject->GetRole(), FrameData))
-					{
-						const FLiveLinkFrameIdentifier FrameId = FrameData.FrameData.GetBaseData()->FrameId;
-						if (Subject->GetLastRebroadcastedFrameId() != FrameId)
-						{
-							HandleSubjectRebroadcast(SubjectItem.GetLiveSubject(), MoveTemp(FrameData));
-							Subject->SetLastRebroadcastedFrameId(FrameId);
-						}
-					}
-				}
-			}
 		});
 
-	Collection->ForEachSubject([this](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
-	{
-		if (ULiveLinkVirtualSubject* VSubject = SubjectItem.GetVirtualSubject())
+	// Update Virtual Subjects
+	ForEachVirtualSubject([this, &ReceivedSubjects, &UpdatedSubjects](ULiveLinkVirtualSubject* VSubject, FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
 		{
 			if (SubjectItem.bEnabled)
 			{
-				VSubject->Update();
-				if (SourceItem.Setting->ParentSubject == FLiveLinkSubjectName())
+				const bool bSubjectIsSynchronized = SourceItem.Setting->ParentSubject != FLiveLinkSubjectName() || VSubject->SyncSubject != FLiveLinkSubjectName();
+
+				bool bSubjectNeedsUpdate = false;
+
+				if (bSubjectIsSynchronized)
 				{
-					// Don't rebroadcast if this is being synchronized to another subject.
-					HandleSubjectRebroadcast(VSubject, VSubject->GetFrameData());
+					for (const FLiveLinkSubjectKey& ReceivedSubject : ReceivedSubjects)
+					{
+						// We can either synchronize at the source or subject level to another subject.
+						if (SourceItem.Setting->ParentSubject == ReceivedSubject.SubjectName
+							|| VSubject->SyncSubject == ReceivedSubject.SubjectName)
+						{
+							bSubjectNeedsUpdate = true;
+							break;
+						}
+					}
+				}
+				else
+				{
+					bSubjectNeedsUpdate = true;
+				}
+
+				if (bSubjectNeedsUpdate)
+				{
+					VSubject->Update();
+					UpdatedSubjects.Add(SubjectItem.Key);
 				}
 
 				EnabledSubjects.Add(SubjectItem.Key.SubjectName, SubjectItem.Key);
@@ -274,9 +275,62 @@ void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
 			{
 				VSubject->ClearFrames();
 			}
-		}
-	});
+		});
+
+	return UpdatedSubjects;
 }
+
+void FLiveLinkClient::RebroadcastSubjects(const TSet<FLiveLinkSubjectKey>& UpdatedSubjects)
+{
+	// Rebroadcast paused live subjects
+	ForEachLiveSubject([this](FLiveLinkSubject* LiveSubject, FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
+		{
+			if (SubjectItem.bEnabled && LiveSubject->IsPaused())
+			{
+				HandleSubjectRebroadcast(LiveSubject, LiveSubject->GetFrameSnapshot().FrameData);
+			}
+		});
+
+	// Rebroadcast Live Subjects (TransmitEvaluatedData path)
+	ForEachLiveSubject([this, UpdatedSubjects](FLiveLinkSubject* LiveSubject, FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
+		{
+			if (GetDefault<ULiveLinkSettings>()->bTransmitEvaluatedData)
+			{
+				// Evaluated path acts like a VSubject with a single dependant as far as rebroadcast goes.
+				// So make sure to only rebroadcast it when we received an update for it.
+				if (SubjectItem.bEnabled
+					&& !LiveSubject->IsPaused()
+					&& UpdatedSubjects.Contains(SubjectItem.Key))
+				{
+					FLiveLinkFrameIdentifier SnapshotFrameId = LiveSubject->GetSnapshotFrameId();
+
+					if (LiveSubject->GetSnapshotFrameId() != LiveSubject->GetLastRebroadcastedFrameId())
+					{
+						FLiveLinkSubjectFrameData FrameData;
+
+						// todo: Evaluate at time
+						if (LiveSubject->EvaluateFrame(LiveSubject->GetRole(), FrameData))
+						{
+							if (HandleSubjectRebroadcast(SubjectItem.GetLiveSubject(), MoveTemp(FrameData)))
+							{
+								LiveSubject->SetLastRebroadcastedFrameId(SnapshotFrameId);
+							}
+						}
+					}
+				}
+			}
+		});
+
+	// Rebroadcast Virtual Subjects
+	ForEachVirtualSubject([this, UpdatedSubjects](ULiveLinkVirtualSubject* VSubject, FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
+		{
+			if (UpdatedSubjects.Contains(SubjectItem.Key))
+			{
+				HandleSubjectRebroadcast(VSubject, VSubject->GetFrameData());
+			}
+		});
+}
+
 
 void FLiveLinkClient::CacheValues()
 {
@@ -320,7 +374,7 @@ void FLiveLinkClient::Shutdown()
 	}
 }
 
-void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, const FLiveLinkFrameDataStruct& InFrameData)
+bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, const FLiveLinkFrameDataStruct& InFrameData)
 {
 	check(InSubject);
 
@@ -380,7 +434,10 @@ void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 					RebroadcastedSubjects.Add(InSubject->GetSubjectKey());
 				}
 
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FLiveLinkClient::HandleSubjectRebroadcast %s"), *InSubject->GetSubjectKey().SubjectName.Name.ToString()));
 				RebroadcastLiveLinkProvider->UpdateSubjectFrameData(RebroadcastName, MoveTemp(FrameDataCopy), ExtraAnnotations);
+
+				return true;
 			}
 			else
 			{
@@ -393,6 +450,8 @@ void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 		RemoveRebroadcastedSubject(InSubject->GetSubjectKey());
 		InSubject->SetStaticDataAsRebroadcasted(false);
 	}
+
+	return false;
 }
 
 void FLiveLinkClient::OnSubjectRemovedCallback(FLiveLinkSubjectKey InSubjectKey)
@@ -417,6 +476,32 @@ void FLiveLinkClient::RemoveRebroadcastedSubject(FLiveLinkSubjectKey InSubjectKe
 			}
 		}
 	}
+}
+
+void FLiveLinkClient::ForEachLiveSubject(TFunctionRef<void(FLiveLinkSubject*, FLiveLinkCollectionSourceItem&, FLiveLinkCollectionSubjectItem&)> VisitorFunc)
+{
+	check(Collection);
+
+	Collection->ForEachSubject([VisitorFunc](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
+		{
+			if (SubjectItem.GetLiveSubject())
+			{
+				VisitorFunc(SubjectItem.GetLiveSubject(), SourceItem, SubjectItem);
+			}
+		});
+}
+
+void FLiveLinkClient::ForEachVirtualSubject(TFunctionRef<void(ULiveLinkVirtualSubject*, FLiveLinkCollectionSourceItem&, FLiveLinkCollectionSubjectItem&)> VisitorFunc)
+{
+	check(Collection);
+
+	Collection->ForEachSubject([VisitorFunc](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
+		{
+			if (SubjectItem.GetVirtualSubject())
+			{
+				VisitorFunc(SubjectItem.GetVirtualSubject(), SourceItem, SubjectItem);
+			}
+		});
 }
 
 ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSubjectName) const
@@ -957,6 +1042,9 @@ void FLiveLinkClient::PushSubjectFrameData_AnyThread(const FLiveLinkSubjectKey& 
 	bool bLogError = false;
 
 	bool bCanPushFrame = true;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FLiveLinkClient::PushSubjectFrameData_AnyThread %s"), *InSubjectKey.SubjectName.Name.ToString()));
+
 	{
 		FScopeLock Lock(&PendingFramesCriticalSection);
 
@@ -1111,39 +1199,31 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 			Collection->ForEachSubject([this, &SubjectFrameData](const FLiveLinkCollectionSourceItem& SourceItem, const FLiveLinkCollectionSubjectItem& SubjectItem)
 			{
 				const FLiveLinkSubjectKey SubjectKey = SubjectFrameData.SubjectKey;
+
+				// Handle virtual subjects synchronized rebroadcast.
 				if (SourceItem.Setting->ParentSubject.Name == SubjectKey.SubjectName)
 				{
 					const FLiveLinkFrameDataStruct& FrameData = SubjectFrameData.FrameData;
 
 					// todo: Time offset evaluation
-					FLiveLinkSubjectFrameData ChildData;
-					bool bSuccess = true;
-					ILiveLinkSubject* LiveSubject = nullptr;
-
-					if (SubjectItem.GetLiveSubject())
+					if (ILiveLinkSubject* LiveSubject = SubjectItem.GetLiveSubject())
 					{
-						LiveSubject = SubjectItem.GetLiveSubject();
-						bSuccess = SubjectItem.GetLiveSubject()->EvaluateFrameAtWorldTime(SubjectFrameData.FrameData.GetBaseData()->WorldTime.GetSourceTime(), SubjectItem.GetLinkSettings()->Role, ChildData);
-					}
-					else
-					{
-						LiveSubject = SubjectItem.GetVirtualSubject();
-						bSuccess = SubjectItem.GetVirtualSubject()->EvaluateFrame(SubjectItem.GetVirtualSubject()->GetRole(), ChildData);
-					}
+						FLiveLinkSubjectFrameData ChildData;
 
-					if (bSuccess)
-					{
-						const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameData.GetBaseData()->MetaData.SceneTime.Rate);
-						UE_LOG(LogLiveLink, Verbose, TEXT("LiveLinkHub Parent (%s) - Child '%s' adding frame with Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), *SubjectItem.Key.SubjectName.ToString(), *FrameTC.ToString(), FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameData.GetBaseData()->WorldTime.GetOffset(), FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
+						if (SubjectItem.GetLiveSubject()->EvaluateFrameAtWorldTime(SubjectFrameData.FrameData.GetBaseData()->WorldTime.GetSourceTime(), SubjectItem.GetLinkSettings()->Role, ChildData))
+						{
+							const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameData.GetBaseData()->MetaData.SceneTime.Rate);
+							UE_LOG(LogLiveLink, Verbose, TEXT("LiveLinkHub Parent (%s) - Child '%s' adding frame with Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), *SubjectItem.Key.SubjectName.ToString(), *FrameTC.ToString(), FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameData.GetBaseData()->WorldTime.GetOffset(), FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 
-						ChildData.FrameData.GetBaseData()->MetaData.SceneTime = FrameData.GetBaseData()->MetaData.SceneTime;
-						ChildData.FrameData.GetBaseData()->MetaData.SceneTime.Rate = FrameData.GetBaseData()->MetaData.SceneTime.Rate;
+							ChildData.FrameData.GetBaseData()->MetaData.SceneTime = FrameData.GetBaseData()->MetaData.SceneTime;
+							ChildData.FrameData.GetBaseData()->MetaData.SceneTime.Rate = FrameData.GetBaseData()->MetaData.SceneTime.Rate;
 
-						HandleSubjectRebroadcast(LiveSubject, ChildData.FrameData);
-					}
-					else
-					{
-						FLiveLinkLog::Warning(TEXT("Child subjects %s could not be evaluated for data resampling."), *SubjectKey.SubjectName.Name.ToString());
+							HandleSubjectRebroadcast(LiveSubject, ChildData.FrameData);
+						}
+						else
+						{
+							FLiveLinkLog::Warning(TEXT("Child subjects %s could not be evaluated for data resampling."), *SubjectKey.SubjectName.Name.ToString());
+						}
 					}
 				}
 			});
