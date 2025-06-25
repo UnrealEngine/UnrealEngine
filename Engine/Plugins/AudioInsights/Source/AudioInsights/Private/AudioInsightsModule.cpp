@@ -26,12 +26,6 @@ DEFINE_LOG_CATEGORY(LogAudioInsights);
 
 namespace UE::Audio::Insights
 {
-	FSlateStyle& FSlateStyle::Get()
-	{
-		static FSlateStyle InsightsStyle;
-		return InsightsStyle;
-	}
-
 	void FAudioInsightsModule::StartupModule()
 	{
 		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
