@@ -278,7 +278,11 @@ FReply FPCGComponentDetails::OnGenerateClicked()
 		{
 			if (Component.IsValid())
 			{
-				Component->GetSubsystem()->FlushCache();
+				if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
+				{
+					PCGSubsystem->FlushCache();
+				}
+
 				break;
 			}
 		}
