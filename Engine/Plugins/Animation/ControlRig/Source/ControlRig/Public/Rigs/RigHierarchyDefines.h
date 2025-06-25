@@ -43,6 +43,7 @@ enum class ERigElementType : uint8
 	First = Bone UMETA(Hidden), 
 	Last = Socket UMETA(Hidden), 
 	ToResetAfterConstructionEvent = Bone | Control | Curve | Socket UMETA(Hidden),
+	TransformTypes = Bone | Null | Control | Reference | Socket UMETA(Hidden),
 };
 
 UENUM(BlueprintType)
