@@ -147,6 +147,22 @@ namespace UnrealBuildTool
 		public int HordeMaxCores { get; set; } = 576;
 
 		/// <summary>
+		/// Max workers allowed to be used by build session
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "MaxWorkers")]
+		[XmlConfigFile(Category = "Horde", Name = "MaxWorkers")]
+		[CommandLine("-UBAHordeMaxWorkers")]
+		public int HordeMaxWorkers { get; set; } = 64;
+
+		/// <summary>
+		/// Max idle time in seconds to maintain a connection to a worker when no pending actions are currently available due to waiting on dependencies
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "MaxIdle")]
+		[XmlConfigFile(Category = "Horde", Name = "MaxIdle")]
+		[CommandLine("-UBAHordeMaxIdle")]
+		public int HordeMaxIdle { get; set; } = 15;
+
+		/// <summary>
 		/// How long UBT should wait to ask for help. Useful in build configs where machine can delay remote work and still get same wall time results (pch dependencies etc)
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaDelay")]
