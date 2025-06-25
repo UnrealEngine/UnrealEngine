@@ -147,7 +147,7 @@ SBaseCharacterFXEditorViewport* FDataflowEditorModeToolkit::GetViewportWidgetFor
 
 		if (const UDataflowEditorMode* const DataflowEdMode = Cast<UDataflowEditorMode>(Mode))
 		{
-			if (const FDataflowPreviewSceneBase* const PreviewScene = DataflowEdMode->GetDataflowConstructionScene())
+			if (const TSharedPtr<const FDataflowPreviewSceneBase> PreviewScene = DataflowEdMode->GetDataflowConstructionScene().Pin())
 			{
 				if (const UEditorInteractiveToolsContext* const PreviewToolsContext = PreviewScene->GetDataflowModeManager()->GetInteractiveToolsContext())
 				{
@@ -231,18 +231,19 @@ void FDataflowEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager,
 
 void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
-	auto GetConstructionScene = [&]() 
-	{
-		if (OwningEditorMode.IsValid(/*bEvenIfPendingKill*/ false))
+	auto GetConstructionScene = [this]() -> TWeakPtr<FDataflowConstructionScene>
 		{
-			UEdMode* const Mode = OwningEditorMode.Get();
-			if (UDataflowEditorMode* DataflowEdMode = Cast<UDataflowEditorMode>(Mode))
+			constexpr bool bEvenIfPendingKill = false;
+			if (OwningEditorMode.IsValid(bEvenIfPendingKill))
 			{
-				return DataflowEdMode->GetDataflowConstructionScene();
+				UEdMode* const Mode = OwningEditorMode.Get();
+				if (UDataflowEditorMode* const DataflowEdMode = Cast<UDataflowEditorMode>(Mode))
+				{
+					return DataflowEdMode->GetDataflowConstructionScene();
+				}
 			}
-		}
-		return (FDataflowConstructionScene* )nullptr;
-	};
+			return nullptr;
+		};
 
 	FModeToolkit::OnToolEnded(Manager, Tool);
 
@@ -261,15 +262,13 @@ void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, U
 		CurTool->OnPropertyModifiedDirectlyByTool.RemoveAll(this);
 	}
 
-
-	if (FDataflowConstructionScene* ConstructionScene = GetConstructionScene())
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScene = GetConstructionScene().Pin())
 	{
 		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = ConstructionScene->GetEditorContent())
 		{
 			EditorContent->SetConstructionDirty(true);
 		}
 	}
-
 }
 
 void FDataflowEditorModeToolkit::SetConstructionViewportWidget(TWeakPtr<SDataflowConstructionViewport> InConstructionViewportWidget)

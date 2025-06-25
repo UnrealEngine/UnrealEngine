@@ -12,9 +12,10 @@
 #define LOCTEXT_NAMESPACE "DataflowEditorViewportClientBase"
 
 FDataflowEditorViewportClientBase::FDataflowEditorViewportClientBase(FEditorModeTools* InModeTools,
-                                                             FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
+                                                             const TWeakPtr<FDataflowPreviewSceneBase> InPreviewScene, const bool bCouldTickScene,
                                                              const TWeakPtr<SEditorViewport> InEditorViewportWidget)
-	: FEditorViewportClient(InModeTools, InPreviewScene, InEditorViewportWidget)
+	: FEditorViewportClient(InModeTools, InPreviewScene.Pin().Get(), InEditorViewportWidget)
+	, DataflowPreviewScene(InPreviewScene)
 {
 	BehaviorSet = NewObject<UInputBehaviorSet>();
 
@@ -47,8 +48,6 @@ FDataflowEditorViewportClientBase::FDataflowEditorViewportClientBase(FEditorMode
 
 	ModeTools->GetInteractiveToolsContext()->InputRouter->RegisterSource(this);
 
-	DataflowPreviewScene = static_cast<FDataflowPreviewSceneBase*>(InPreviewScene);
-
 	RegisterDelegates();
 }
 
@@ -76,9 +75,11 @@ void FDataflowEditorViewportClientBase::RegisterDelegates()
 
 	auto SyncEngineShowFlags = [this]()
 		{
-			if (ensureMsgf(DataflowPreviewScene, TEXT("Expected valid DataflowPreviewScene pointer")))
+			const TSharedPtr<FDataflowPreviewSceneBase> DataflowPreviewScenePtr = DataflowPreviewScene.Pin();
+
+			if (ensureMsgf(DataflowPreviewScenePtr, TEXT("Expected valid DataflowPreviewScene pointer")))
 			{
-				const int32 CurrentProfileIndex = DataflowPreviewScene->GetCurrentProfileIndex();
+				const int32 CurrentProfileIndex = DataflowPreviewScenePtr->GetCurrentProfileIndex();
 
 				const UAssetViewerSettings* const DefaultSettings = UAssetViewerSettings::Get();
 
@@ -112,9 +113,9 @@ void FDataflowEditorViewportClientBase::RegisterDelegates()
 		}
 	});
 
-	if(DataflowPreviewScene)
+	if (const TSharedPtr<FDataflowPreviewSceneBase> DataflowPreviewScenePtr = DataflowPreviewScene.Pin())
 	{
-		OnFocusRequestDelegateHandle = DataflowPreviewScene->OnFocusRequest().AddRaw(this, &FDataflowEditorViewportClientBase::HandleFocusRequest);
+		OnFocusRequestDelegateHandle = DataflowPreviewScenePtr->OnFocusRequest().AddRaw(this, &FDataflowEditorViewportClientBase::HandleFocusRequest);
 	}
 }
 
@@ -122,24 +123,14 @@ void FDataflowEditorViewportClientBase::DeregisterDelegates()
 {
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Remove(OnAssetViewerSettingsChangedDelegateHandle);
 
-	if(DataflowPreviewScene)
+	if (const TSharedPtr<FDataflowPreviewSceneBase> DataflowPreviewScenePtr = DataflowPreviewScene.Pin())
 	{
-		DataflowPreviewScene->OnFocusRequest().Remove(OnFocusRequestDelegateHandle);
+		DataflowPreviewScenePtr->OnFocusRequest().Remove(OnFocusRequestDelegateHandle);
 	}
 }
 
 void FDataflowEditorViewportClientBase::HandleFocusRequest(const FBox& BoundingBox)
 {
-	// There is a crash in 5.6, but the fix requires the preview scene to become a weakptr and this isn't hotfixable for 5.6.1.
-	// Instead sending the following guid to notify the destruction of the preview scene, so the pointer can be safely cleared up.
-	// TODO: Remove this hack for 5.7.
-	static const FGuid TerminationGuid(0x8A4F3813, 0x5D7E4932, 0x8F9F92AF, 0x74341FAA);
-	static const FBox TerminationBox(FVector((double)TerminationGuid.A, (double)TerminationGuid.B, 0.0), FVector((double)TerminationGuid.C, (double)TerminationGuid.D, 0.0));
-	if (BoundingBox == TerminationBox)
-	{
-		DataflowPreviewScene = nullptr;
-		return;
-	}
 	FocusViewportOnBox(BoundingBox);
 }
 
@@ -151,9 +142,9 @@ void FDataflowEditorViewportClientBase::Draw(const FSceneView* View, FPrimitiveD
 void FDataflowEditorViewportClientBase::GetSelectedElements(HHitProxy* HitProxy, TArray<FDataflowBaseElement*>& SelectedElements) const
 {
 	TArray<FDataflowBaseElement*> DataflowElements;
-	if(DataflowPreviewScene)
+	if (const TSharedPtr<FDataflowPreviewSceneBase> DataflowPreviewScenePtr = DataflowPreviewScene.Pin())
 	{
-		for(IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement : DataflowPreviewScene->ModifySceneElements())
+		for(IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement : DataflowPreviewScenePtr->ModifySceneElements())
 		{
 			if(DataflowElement.IsValid())
 			{
@@ -164,9 +155,9 @@ void FDataflowEditorViewportClientBase::GetSelectedElements(HHitProxy* HitProxy,
 		{
 			if(const HDataflowElementHitProxy* DataflowElementProxy = static_cast<HDataflowElementHitProxy*>(HitProxy))
 			{
-				if(DataflowElementProxy->ElementIndex < DataflowPreviewScene->ModifySceneElements().Num())
+				if(DataflowElementProxy->ElementIndex < DataflowPreviewScenePtr->ModifySceneElements().Num())
 				{
-					IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement = DataflowPreviewScene->ModifySceneElements()[DataflowElementProxy->ElementIndex];
+					IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement = DataflowPreviewScenePtr->ModifySceneElements()[DataflowElementProxy->ElementIndex];
 
 					if(DataflowElement.IsValid())
 					{

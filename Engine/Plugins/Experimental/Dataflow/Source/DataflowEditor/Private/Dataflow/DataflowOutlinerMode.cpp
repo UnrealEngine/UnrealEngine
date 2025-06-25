@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowOutlinerMode.h"
-#include "Dataflow/DataflowEditorPreviewSceneBase.h"
+#include "Dataflow/DataflowConstructionScene.h"
+#include "Dataflow/DataflowSimulationScene.h"
 #include "AssetEditorModeManager.h"
 #include "EditorViewportCommands.h"
 #include "TedsOutlinerItem.h"
@@ -184,7 +185,7 @@ namespace UE::Dataflow::Private
 }
 
 FDataflowOutlinerMode::FDataflowOutlinerMode(const UE::Editor::Outliner::FTedsOutlinerParams& InModeParams,
-		FDataflowPreviewSceneBase* InConstructionScene, FDataflowPreviewSceneBase* InSimulationScene)
+		TWeakPtr<FDataflowConstructionScene> InConstructionScene, TWeakPtr<FDataflowSimulationScene> InSimulationScene)
 	: FTedsOutlinerMode(InModeParams)
 	, ConstructionScene(InConstructionScene)
 	, SimulationScene(InSimulationScene)
@@ -209,17 +210,19 @@ FDataflowOutlinerMode::~FDataflowOutlinerMode()
 
 void FDataflowOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection)
 {
-	if ((SelectionType == ESelectInfo::Direct) || !ConstructionScene || !SimulationScene)
+	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
+	const TSharedPtr<FDataflowSimulationScene> SimulationScenePtr = SimulationScene.Pin();
+	if ((SelectionType == ESelectInfo::Direct) || !ConstructionScenePtr || !SimulationScenePtr)
 	{
 		return;
 	}
-	if(TSharedPtr<FAssetEditorModeManager> ConstructionManager = ConstructionScene->GetDataflowModeManager())
+	if (const TSharedPtr<FAssetEditorModeManager> ConstructionManager = ConstructionScenePtr->GetDataflowModeManager())
 	{
-		UE::Dataflow::Private::UpdateSceneSelection(Selection, ConstructionScene, ConstructionManager->GetSelectedComponents());
+		UE::Dataflow::Private::UpdateSceneSelection(Selection, ConstructionScenePtr.Get(), ConstructionManager->GetSelectedComponents());
 	}
-	if(TSharedPtr<FAssetEditorModeManager> SimulationManager = SimulationScene->GetDataflowModeManager())
+	if (const TSharedPtr<FAssetEditorModeManager> SimulationManager = SimulationScenePtr->GetDataflowModeManager())
 	{
-		UE::Dataflow::Private::UpdateSceneSelection(Selection, SimulationScene, SimulationManager->GetSelectedComponents());
+		UE::Dataflow::Private::UpdateSceneSelection(Selection, SimulationScenePtr.Get(), SimulationManager->GetSelectedComponents());
 	}
 }
 
@@ -231,38 +234,42 @@ void FDataflowOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)
 
 void FDataflowOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr SelectedItem)
 {
-	if (!ConstructionScene || !SimulationScene)
+	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
+	const TSharedPtr<FDataflowSimulationScene> SimulationScenePtr = SimulationScene.Pin();
+	if (!ConstructionScenePtr || !SimulationScenePtr)
 	{
 		return;
 	}
 
 	if(const UPrimitiveComponent* SelectedComponent = UE::Dataflow::Private::GetOutlinerItemObject<UPrimitiveComponent>(SelectedItem))
 	{
-		if(SelectedComponent->GetWorld() == ConstructionScene->GetWorld())
+		if(SelectedComponent->GetWorld() == ConstructionScenePtr->GetWorld())
 		{
-			ConstructionScene->OnFocusRequest().Broadcast(SelectedComponent->Bounds.GetBox());
+			ConstructionScenePtr->OnFocusRequest().Broadcast(SelectedComponent->Bounds.GetBox());
 		}
-		else if(SelectedComponent->GetWorld() == SimulationScene->GetWorld())
+		else if(SelectedComponent->GetWorld() == SimulationScenePtr->GetWorld())
 		{
-			SimulationScene->OnFocusRequest().Broadcast(SelectedComponent->Bounds.GetBox());
+			SimulationScenePtr->OnFocusRequest().Broadcast(SelectedComponent->Bounds.GetBox());
 		}
 	}
 	else if(FDataflowBaseElement* SelectedElement = UE::Dataflow::Private::GetOutlinerItemStruct<FDataflowBaseElement>(SelectedItem))
 	{
 		if(SelectedElement->bIsConstruction)
 		{
-			ConstructionScene->OnFocusRequest().Broadcast(SelectedElement->BoundingBox);
+			ConstructionScenePtr->OnFocusRequest().Broadcast(SelectedElement->BoundingBox);
 		}
 		else
 		{
-			SimulationScene->OnFocusRequest().Broadcast(SelectedElement->BoundingBox);
+			SimulationScenePtr->OnFocusRequest().Broadcast(SelectedElement->BoundingBox);
 		}
 	}
 }
 
 FReply FDataflowOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
 {
-	if(SceneOutliner)
+	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
+	const TSharedPtr<FDataflowSimulationScene> SimulationScenePtr = SimulationScene.Pin();
+	if (SceneOutliner && ConstructionScenePtr && SimulationScenePtr)
 	{
 		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 		const FInputChord CheckChord( InKeyEvent.GetKey(), EModifierKey::FromBools(ModifierKeys.IsControlDown(), ModifierKeys.IsAltDown(), ModifierKeys.IsShiftDown(), ModifierKeys.IsCommandDown()) );
@@ -277,11 +284,11 @@ FReply FDataflowOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
 			{
 				if(const UPrimitiveComponent* SelectedComponent = UE::Dataflow::Private::GetOutlinerItemObject<UPrimitiveComponent>(SelectedItem))
 				{
-					if(SelectedComponent->GetWorld() == ConstructionScene->GetWorld())
+					if(SelectedComponent->GetWorld() == ConstructionScenePtr->GetWorld())
 					{
 						ConstructionBox += SelectedComponent->Bounds.GetBox();
 					}
-					else if(SelectedComponent->GetWorld() == SimulationScene->GetWorld())
+					else if(SelectedComponent->GetWorld() == SimulationScenePtr->GetWorld())
 					{
 						SimulationBox += SelectedComponent->Bounds.GetBox();
 					}
@@ -300,11 +307,11 @@ FReply FDataflowOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
 			}
 			if(ConstructionBox.IsValid)
 			{
-				ConstructionScene->OnFocusRequest().Broadcast(ConstructionBox);
+				ConstructionScenePtr->OnFocusRequest().Broadcast(ConstructionBox);
 			}
 			if(SimulationBox.IsValid)
 			{
-				SimulationScene->OnFocusRequest().Broadcast(SimulationBox);
+				SimulationScenePtr->OnFocusRequest().Broadcast(SimulationBox);
 			}
 		}
 		else if (InKeyEvent.GetKey() == EKeys::H)

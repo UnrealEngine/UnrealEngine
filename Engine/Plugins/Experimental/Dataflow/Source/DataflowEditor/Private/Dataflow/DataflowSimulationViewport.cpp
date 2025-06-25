@@ -255,7 +255,7 @@ TSharedPtr<IPreviewProfileController> SDataflowSimulationViewport::CreatePreview
 	
 	if (!ProfileIndexStorage)
 	{
-		ProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(GetSimulationScene().Get());
+		ProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(GetSimulationScene());
 	}
 	
 	return MakeShared<FDataflowPreviewProfileController>(ProfileIndexStorage);

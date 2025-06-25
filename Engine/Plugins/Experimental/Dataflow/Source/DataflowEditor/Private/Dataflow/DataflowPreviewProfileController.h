@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "IPreviewProfileController.h"
 
 class UAssetViewerSettings;
@@ -21,6 +20,9 @@ public:
 	public:
 		virtual void StoreProfileIndex(int32) = 0;
 		virtual int32 RetrieveProfileIndex() = 0;
+
+	protected:
+		virtual ~IProfileIndexStorage() = default;
 	};
 
 	FDataflowPreviewProfileController(TSharedPtr<IProfileIndexStorage> ProfileIndexStorage);

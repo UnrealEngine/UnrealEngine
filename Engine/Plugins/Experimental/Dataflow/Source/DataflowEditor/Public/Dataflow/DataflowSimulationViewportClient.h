@@ -11,12 +11,7 @@
 #define UE_API DATAFLOWEDITOR_API
 
 class FDataflowEditorToolkit;
-class ADataflowActor;
-class UTransformProxy;
-class UCombinedTransformGizmo;
-class FTransformGizmoDataBinder;
-class FDataflowPreviewSceneBase;
-class UInputBehaviorSet;
+class FDataflowSimulationScene;
 
 class FDataflowSimulationViewportClient : public FDataflowEditorViewportClientBase
 {
@@ -24,7 +19,7 @@ class FDataflowSimulationViewportClient : public FDataflowEditorViewportClientBa
 public:
 	using Super = FDataflowEditorViewportClientBase;
 
-	UE_API FDataflowSimulationViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
+	UE_API FDataflowSimulationViewportClient(FEditorModeTools* InModeTools, TWeakPtr<FDataflowSimulationScene> InSimulationScene,  const bool bCouldTickScene,
 								  const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
 
 	UE_API virtual ~FDataflowSimulationViewportClient();

@@ -25,15 +25,14 @@ namespace UE::Dataflow::Private
 	}
 }
 
-FDataflowConstructionSceneProfileIndexStorage::FDataflowConstructionSceneProfileIndexStorage(FDataflowConstructionScene* ConstructionScene) :
-	ConstructionScene(ConstructionScene)
+FDataflowConstructionSceneProfileIndexStorage::FDataflowConstructionSceneProfileIndexStorage(TWeakPtr<FDataflowConstructionScene> InConstructionScene) :
+	ConstructionScene(InConstructionScene)
 {
-	checkf(ConstructionScene, TEXT("Received invalid construction scene pointer"));
 }
 
 void FDataflowConstructionSceneProfileIndexStorage::StoreProfileIndex(int32 Index)
 {
-	if (UAssetViewerSettings* AssetViewerSettings = UAssetViewerSettings::Get())
+	if (const UAssetViewerSettings* const AssetViewerSettings = UAssetViewerSettings::Get())
 	{
 		if (AssetViewerSettings->Profiles.IsValidIndex(Index))
 		{
@@ -43,7 +42,10 @@ void FDataflowConstructionSceneProfileIndexStorage::StoreProfileIndex(int32 Inde
 				Options->SaveConfig();
 			}
 
-			ConstructionScene->SetCurrentProfileIndex(Index);
+			if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
+			{
+				ConstructionScenePtr->SetCurrentProfileIndex(Index);
+			}
 		}
 	}
 }
@@ -53,25 +55,28 @@ int32 FDataflowConstructionSceneProfileIndexStorage::RetrieveProfileIndex()
 	if (const UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
 	{
 		const int32 FoundIndex = UE::Dataflow::Private::GetProfileIndex(Options->ConstructionProfileName);
-		if (FoundIndex != ConstructionScene->GetCurrentProfileIndex() && (FoundIndex != INDEX_NONE))
+		if (FoundIndex != INDEX_NONE)
 		{
-			ConstructionScene->SetCurrentProfileIndex(FoundIndex);
+			const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
+			if (ConstructionScenePtr && FoundIndex != ConstructionScenePtr->GetCurrentProfileIndex())
+			{
+				ConstructionScenePtr->SetCurrentProfileIndex(FoundIndex);
+			}
+			return FoundIndex;
 		}
-		return FoundIndex;
 	}
 	return INDEX_NONE;
 }
 
 
-FDataflowSimulationSceneProfileIndexStorage::FDataflowSimulationSceneProfileIndexStorage(FDataflowSimulationScene* SimulationScene) :
-	SimulationScene(SimulationScene)
+FDataflowSimulationSceneProfileIndexStorage::FDataflowSimulationSceneProfileIndexStorage(TWeakPtr<FDataflowSimulationScene> InSimulationScene) :
+	SimulationScene(InSimulationScene)
 {
-	checkf(SimulationScene, TEXT("Received invalid simulation scene pointer"));
 }
 
 void FDataflowSimulationSceneProfileIndexStorage::StoreProfileIndex(int32 Index)
 {
-	if (UAssetViewerSettings* AssetViewerSettings = UAssetViewerSettings::Get())
+	if (const UAssetViewerSettings* const AssetViewerSettings = UAssetViewerSettings::Get())
 	{
 		if (AssetViewerSettings->Profiles.IsValidIndex(Index))
 		{
@@ -81,7 +86,10 @@ void FDataflowSimulationSceneProfileIndexStorage::StoreProfileIndex(int32 Index)
 				Options->SaveConfig();
 			}
 
-			SimulationScene->SetCurrentProfileIndex(Index);
+			if (const TSharedPtr<FDataflowSimulationScene> SimulationScenePtr = SimulationScene.Pin())
+			{
+				SimulationScenePtr->SetCurrentProfileIndex(Index);
+			}
 		}
 	}
 }
@@ -91,12 +99,15 @@ int32 FDataflowSimulationSceneProfileIndexStorage::RetrieveProfileIndex()
 	if (const UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
 	{
 		const int32 FoundIndex = UE::Dataflow::Private::GetProfileIndex(Options->SimulationProfileName);
-		if (FoundIndex != SimulationScene->GetCurrentProfileIndex() && (FoundIndex != INDEX_NONE))
+		if (FoundIndex != INDEX_NONE)
 		{
-			SimulationScene->SetCurrentProfileIndex(FoundIndex);
+			const TSharedPtr<FDataflowSimulationScene> SimulationScenePtr = SimulationScene.Pin();
+			if (SimulationScenePtr && FoundIndex != SimulationScenePtr->GetCurrentProfileIndex())
+			{
+				SimulationScenePtr->SetCurrentProfileIndex(FoundIndex);
+			}
+			return FoundIndex;
 		}
-		return FoundIndex;
 	}
-
 	return INDEX_NONE;
 }

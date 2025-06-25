@@ -173,7 +173,7 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 	SetToolDisplayName(LOCTEXT("ToolName", "Paint Weight Maps"));
 
 	// Hide all meshes in the DataflowConstructionScene, as we will be painting onto our own Preview mesh
-	if (FDataflowConstructionScene* Scene = Mode->GetDataflowConstructionScene())
+	if (const TSharedPtr<FDataflowConstructionScene> Scene = Mode->GetDataflowConstructionScene().Pin())
 	{
 		Scene->SetVisibility(false);
 	}

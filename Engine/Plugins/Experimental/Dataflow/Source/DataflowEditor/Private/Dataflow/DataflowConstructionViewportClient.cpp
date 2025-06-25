@@ -14,6 +14,7 @@
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "EditorModeManager.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "GraphEditor.h"
 #include "PreviewScene.h"
@@ -26,9 +27,10 @@
 #define LOCTEXT_NAMESPACE "DataflowConstructionViewportClient"
 
 FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditorModeTools* InModeTools,
-                                                             FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
+                                                             TWeakPtr<FDataflowConstructionScene> InConstructionScene, const bool bCouldTickScene,
                                                              const TWeakPtr<SEditorViewport> InEditorViewportWidget)
-	: FDataflowEditorViewportClientBase(InModeTools, InPreviewScene, bCouldTickScene, InEditorViewportWidget)
+	: FDataflowEditorViewportClientBase(InModeTools, InConstructionScene, bCouldTickScene, InEditorViewportWidget)
+	, ConstructionScene(InConstructionScene)
 {
 	// We want our near clip plane to be quite close so that we can zoom in further.
 	OverrideNearClipPlane(KINDA_SMALL_NUMBER);
@@ -39,7 +41,6 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 	EngineShowFlags.SetSelectionOutline(true);
 	EngineShowFlags.EnableAdvancedFeatures();
 
-	PreviewScene = static_cast<FDataflowPreviewSceneBase*>(InPreviewScene);
 	bEnableSceneTicking = bCouldTickScene;
 
 	bool bUseRightMouseButton = true;
@@ -111,16 +112,22 @@ void FDataflowConstructionViewportClient::SetToolCommandList(TWeakPtr<FUICommand
 void FDataflowConstructionViewportClient::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (PreviewScene)
+	if (const TSharedPtr<FDataflowConstructionScene> DataflowConstructionScenePtr = ConstructionScene.Pin())
 	{
-		PreviewScene->TickDataflowScene(DeltaSeconds);
+		DataflowConstructionScenePtr->TickDataflowScene(DeltaSeconds);
 	}
 }
 
 USelection* FDataflowConstructionViewportClient::GetSelectedComponents() 
 {
-	USelection* SceneSelection = FDataflowPreviewSceneBase::GetSelectedComponents(PreviewScene);
-	return SceneSelection ? SceneSelection : ModeTools->GetSelectedComponents(); 
+	if (const TSharedPtr<FDataflowConstructionScene> DataflowConstructionScenePtr = ConstructionScene.Pin())
+	{
+		if (USelection* const SceneSelection = DataflowConstructionScenePtr->GetSelectedComponents())
+		{
+			return SceneSelection;
+		}
+	}
+	return ModeTools->GetSelectedComponents();
 }
 
 bool FDataflowConstructionViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
@@ -152,9 +159,10 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 	{
 		if (TSharedPtr<FDataflowEditorToolkit> DataflowEditorToolkit = DataflowEditorToolkitPtr.Pin())
 		{
-			if (PreviewScene && PreviewScene->GetDataflowModeManager())
+			const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
+			if (ConstructionScenePtr && ConstructionScenePtr->GetDataflowModeManager())
 			{
-				if (UDataflowEditorMode* DataflowMode = Cast<UDataflowEditorMode>(PreviewScene->GetDataflowModeManager()->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+				if (UDataflowEditorMode* DataflowMode = Cast<UDataflowEditorMode>(ConstructionScenePtr->GetDataflowModeManager()->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
 				{
 					if (TSharedPtr<SDataflowGraphEditor> GraphEditor = DataflowEditorToolkit->GetDataflowGraphEditor())
 					{
@@ -213,12 +221,15 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 	
 	auto IsInteractiveToolActive = [&]()
 	{
-		if (UDataflowEditorMode* DataflowMode = Cast<UDataflowEditorMode>(
-			PreviewScene->GetDataflowModeManager()->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+		if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
 		{
-			if (UEditorInteractiveToolsContext* const ToolsContext = DataflowMode->GetInteractiveToolsContext())
+			if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(
+				ConstructionScenePtr->GetDataflowModeManager()->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
 			{
-				return ToolsContext->HasActiveTool();
+				if (UEditorInteractiveToolsContext* const ToolsContext = DataflowMode->GetInteractiveToolsContext())
+				{
+					return ToolsContext->HasActiveTool();
+				}
 			}
 		}
 		return false;
@@ -314,10 +325,13 @@ void FDataflowConstructionViewportClient::Draw(const FSceneView* View, FPrimitiv
 {
 	FDataflowEditorViewportClientBase::Draw(View, PDI);
 
-	using namespace UE::Dataflow;
-	for (const TPair<FName, TUniquePtr<IDataflowConstructionVisualization>>& Visualization : FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
 	{
-		Visualization.Value->Draw(static_cast<FDataflowConstructionScene*>(PreviewScene), PDI, View);
+		using namespace UE::Dataflow;
+		for (const TPair<FName, TUniquePtr<IDataflowConstructionVisualization>>& Visualization : FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
+		{
+			Visualization.Value->Draw(ConstructionScenePtr.Get(), PDI, View);
+		}
 	}
 }
 
@@ -325,10 +339,13 @@ void FDataflowConstructionViewportClient::DrawCanvas(FViewport& InViewport, FSce
 {
 	FEditorViewportClient::DrawCanvas(InViewport, View, Canvas);
 
-	using namespace UE::Dataflow;
-	for (const TPair<FName, TUniquePtr<IDataflowConstructionVisualization>>& Visualization : FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
 	{
-		Visualization.Value->DrawCanvas(static_cast<FDataflowConstructionScene*>(PreviewScene), &Canvas, &View);
+		using namespace UE::Dataflow;
+		for (const TPair<FName, TUniquePtr<IDataflowConstructionVisualization>>& Visualization : FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
+		{
+			Visualization.Value->DrawCanvas(ConstructionScenePtr.Get(), &Canvas, &View);
+		}
 	}
 }
 

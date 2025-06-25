@@ -144,7 +144,7 @@ public:
 	UE_API void UnregisterSceneElements();
 
 	/** Return the scene selected components */
-	static UE_API USelection* GetSelectedComponents(FDataflowPreviewSceneBase* DataflowScene);
+	UE_API USelection* GetSelectedComponents() const;
 
 	/** Get the dataflow editor */
 	const UDataflowEditor* GetDataflowEditor() const { return DataflowEditor; }

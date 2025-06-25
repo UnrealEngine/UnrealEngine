@@ -5,14 +5,15 @@
 
 class SSceneOutliner;
 class ISceneOutliner;
-class FDataflowPreviewSceneBase;
+class FDataflowConstructionScene;
+class FDataflowSimulationScene;
 struct FDataflowBaseElement;
 
 /** Class to handle the dataflow outliner widget */
 class FDataflowOutlinerView : public FDataflowNodeView
 {
 public:
-	FDataflowOutlinerView(FDataflowPreviewSceneBase* InConstructionScene, FDataflowPreviewSceneBase* InSimulationScene, TObjectPtr<UDataflowBaseContent> InContent = nullptr);
+	FDataflowOutlinerView(TWeakPtr<FDataflowConstructionScene> InConstructionScene, TWeakPtr<FDataflowSimulationScene> InSimulationScene, TObjectPtr<UDataflowBaseContent> InContent = nullptr);
 	~FDataflowOutlinerView();
 
 	/** Create the outliner widget */
@@ -41,9 +42,9 @@ private:
 	TSharedPtr<SSceneOutliner> OutlinerWidget;
 
 	/** Construction scene the outliner could refer to */
-	FDataflowPreviewSceneBase* ConstructionScene;
+	TWeakPtr<FDataflowConstructionScene> ConstructionScene;
 
 	/** Simulation scene the outliner could refer to */
-	FDataflowPreviewSceneBase* SimulationScene;
+	TWeakPtr<FDataflowSimulationScene> SimulationScene;
 };
 

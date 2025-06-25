@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Tools/BaseAssetToolkit.h"
 #include "BaseCharacterFXEditorModeUILayer.h"
 #include "PreviewScene.h"
@@ -61,7 +60,7 @@ protected:
 	TSharedPtr<FBaseCharacterFXEditorModeUILayer> ModeUILayer;
 
 	// PreviewScene showing the objects being edited
-	TUniquePtr<FPreviewScene> ObjectScene;
+	TSharedPtr<FPreviewScene> ObjectScene;
 
 	// A default "CharacterFXEditor" category is created in RegisterTabSpawners. Override that function to set this to a concrete class type
 	TSharedPtr<FWorkspaceItem> EditorMenuCategory;

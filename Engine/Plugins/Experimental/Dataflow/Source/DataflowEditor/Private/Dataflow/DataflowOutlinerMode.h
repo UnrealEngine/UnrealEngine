@@ -3,7 +3,8 @@
 
 #include "TedsOutlinerMode.h"
 
-class FDataflowPreviewSceneBase;
+class FDataflowConstructionScene;
+class FDataflowSimulationScene;
 
 /**
  * Dataflow outliner mode used to represent the dataflow scenes (construction/simulation)
@@ -14,7 +15,7 @@ class FDataflowOutlinerMode : public UE::Editor::Outliner::FTedsOutlinerMode
 public:
 
 	FDataflowOutlinerMode(const UE::Editor::Outliner::FTedsOutlinerParams& InModeParams,
-		FDataflowPreviewSceneBase* InConstructionScene, FDataflowPreviewSceneBase* InSimulationScene);
+		TWeakPtr<FDataflowConstructionScene> InConstructionScene, TWeakPtr<FDataflowSimulationScene> InSimulationScene);
 
 	virtual ~FDataflowOutlinerMode() override;
 
@@ -31,8 +32,8 @@ public:
 
 private :
 	/** Construction dataflow scene */
-	FDataflowPreviewSceneBase* ConstructionScene;
+	TWeakPtr<FDataflowConstructionScene> ConstructionScene;
 
 	/** Simulation dataflow scene */
-	FDataflowPreviewSceneBase* SimulationScene;
+	TWeakPtr<FDataflowSimulationScene> SimulationScene;
 };

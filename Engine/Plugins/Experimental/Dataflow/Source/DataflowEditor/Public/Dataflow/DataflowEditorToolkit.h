@@ -3,30 +3,22 @@
 #pragma once
 
 #include "BaseCharacterFXEditorToolkit.h"
-#include "CoreMinimal.h"
-#include "Dataflow/DataflowObjectInterface.h"
 #include "Misc/NotifyHook.h"
-#include "GraphEditor.h"
 #include "TickableEditorObject.h"
-#include "Dataflow/DataflowSelectionView.h"
-#include "Dataflow/DataflowCollectionSpreadSheet.h"
-#include "Dataflow/DataflowConstructionViewport.h"
-#include "Dataflow/DataflowSimulationViewport.h"
 #include "Dataflow/DataflowContent.h"
 
 #define UE_API DATAFLOWEDITOR_API
 
 class FDocumentTracker;
-class FEditorViewportTabContent;
 class IDetailsView;
 class FTabManager;
 class FTabInfo;
+class IDataflowViewListener;
 class IStructureDetailsView;
-class IToolkitHost;
 class UDataflow;
 class UDataflowSubGraph;
-class USkeletalMesh;
 class SDataflowGraphEditor;
+class FDataflowCollectionSpreadSheet;
 class FDataflowConstructionScene;
 class FDataflowSimulationViewportClient;
 class UDataflowBaseContent;
@@ -34,9 +26,13 @@ class FDataflowSimulationScene;
 class FDataflowSkeletonView;
 class FDataflowOutlinerView;
 class UDataflowEditor;
-class SDataflowMembersWidget;
 class FDataflowSimulationSceneProfileIndexStorage;
 class FDataflowOutputLog;
+class FDataflowSelectionView;
+class SDataflowMembersWidget;
+class SDataflowConstructionViewport;
+class SDataflowSimulationViewport;
+class SGraphEditor;
 struct FDataflowPath;
 
 enum class EDataflowEditorEvaluationMode : uint8;
@@ -86,8 +82,8 @@ public:
 	UE_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 
 	/** Dataflow preview scenes accessor */
-	const TSharedPtr<FDataflowSimulationScene>& GetSimulationScene() const {return SimulationScene;}
-	UE_API FDataflowConstructionScene* GetConstructionScene() const;
+	const TSharedPtr<FDataflowSimulationScene>& GetSimulationScene() const { return SimulationScene; }
+	const TSharedPtr<FDataflowConstructionScene>& GetConstructionScene() const { return ConstructionScene; }
 	const TSharedPtr<FDataflowSimulationSceneProfileIndexStorage>& GetSimulationSceneProfileIndexStorage() const { return SimulationSceneProfileIndexStorage; }
 
 	// FSerializableObject interface
@@ -301,7 +297,7 @@ private:
 	TSet<TObjectPtr<UDataflowEdNode>> SelectedDataflowNodes;
 
 	/** Pointer to the construction viewport scene. Note this is an alias of ObjectScene in FBaseCharacterFXEditorToolkit but with the specific type */
-	FDataflowConstructionScene* ConstructionScene;
+	TSharedPtr<FDataflowConstructionScene> ConstructionScene;
 
 	/** PreviewScene showing the objects being simulated */
 	TSharedPtr<FDataflowSimulationScene> SimulationScene;

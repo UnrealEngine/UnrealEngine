@@ -71,7 +71,7 @@ FBaseCharacterFXEditorToolkit::FBaseCharacterFXEditorToolkit(UAssetEditor* InOwn
 	// We could create the preview scene in CreateEditorViewportClient() the way that FBaseAssetToolkit
 	// does, but it seems more intuitive to create them right off the bat and pass it in later. 
 	FPreviewScene::ConstructionValues SceneArgs;
-	ObjectScene = MakeUnique<FAdvancedPreviewScene>(SceneArgs);
+	ObjectScene = MakeShared<FAdvancedPreviewScene>(SceneArgs);
 }
 
 void FBaseCharacterFXEditorToolkit::OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit)

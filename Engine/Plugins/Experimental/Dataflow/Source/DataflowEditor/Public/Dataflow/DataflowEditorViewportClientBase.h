@@ -8,7 +8,6 @@
 
 struct FDataflowBaseElement;
 class FEditorModeTools;
-class FPreviewScene;
 class SEditorViewport;
 class HHitProxy;
 class FDataflowPreviewSceneBase;
@@ -18,7 +17,7 @@ class FDataflowEditorViewportClientBase : public FEditorViewportClient, public I
 public:
 	using Super = FEditorViewportClient;
 
-	UE_API FDataflowEditorViewportClientBase(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene, const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
+	UE_API FDataflowEditorViewportClientBase(FEditorModeTools* InModeTools, TWeakPtr<FDataflowPreviewSceneBase> InPreviewScene,  const bool bCouldTickScene, const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
 	
 	UE_API virtual ~FDataflowEditorViewportClientBase();
 
@@ -34,7 +33,7 @@ protected:
 	//~ End FEditorViewportClient interface
 
 	/** Dataflow preview scene from the toolkit */
-	FDataflowPreviewSceneBase* DataflowPreviewScene = nullptr;
+	TWeakPtr<FDataflowPreviewSceneBase> DataflowPreviewScene;
 
 	/** Behaviors defined by this base class */
 	TArray<TObjectPtr<UInputBehavior>> BaseBehaviors;

@@ -7,18 +7,16 @@
 #include "AssetEditorModeManager.h"
 #include "AssetViewerSettings.h"
 #include "DetailCategoryBuilder.h"
-#include "Animation/Skeleton.h"
 #include "Dataflow/DataflowAdvancedPreviewDetailsTab.h"
 #include "Dataflow/DataflowAssetViewerSettingsCustomization.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
 #include "Dataflow/DataflowDebugDraw.h"
-#include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowCollectionSpreadSheet.h"
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 #include "Dataflow/DataflowConstructionScene.h"
 #include "Dataflow/DataflowConstructionViewportClient.h"
-#include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowEditorMode.h"
 #include "Dataflow/DataflowEditorModeToolkit.h"
@@ -30,48 +28,35 @@
 #include "Dataflow/DataflowEditorOptions.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowGraphEditor.h"
-#include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowNodeDetailExtension.h"
-#include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowInstance.h"
-#include "Dataflow/DataflowObjectInterface.h"
-#include "Dataflow/DataflowEditorPreviewSceneBase.h"
-#include "Dataflow/DataflowRenderingFactory.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
 #include "Dataflow/DataflowSceneProfileIndexStorage.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSimulationVisualization.h"
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSkeletonView.h"
 #include "Dataflow/DataflowOutlinerView.h"
+#include "Dataflow/DataflowSimulationViewport.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowMembersWidget.h"
-#include "DynamicMeshBuilder.h"
+#include "Dataflow/DataflowSelectionView.h"
 #include "EditorModeManager.h"
-#include "EditorStyleSet.h"
 #include "EditorViewportTabContent.h"
-#include "EditorViewportLayout.h"
-#include "EditorViewportCommands.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "Engine/SkeletalMesh.h"
-#include "Framework/Commands/GenericCommands.h"
 #include "GameFramework/Actor.h"
-#include "GraphEditorActions.h"
-#include "IDetailCustomization.h"
 #include "ISkeletonTree.h"
 #include "ISceneOutliner.h"
 #include "IStructureDetailsView.h"
-#include "Kismet/GameplayStatics.h"
-#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Selection.h"
-#include "Styling/SlateStyleRegistry.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "GeometryCache.h"
 #include "ToolMenus.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
-#include "Dataflow/DataflowNodeParameters.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Dataflow/DataflowOutputLog.h"
@@ -117,7 +102,7 @@ namespace UE::Dataflow::Private
 
 	/** Create a debug draw component to visualize per node informations */
 	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawComponent(
-		FDataflowPreviewSceneBase* DataflowScene,
+		TSharedPtr<FDataflowPreviewSceneBase>& DataflowScene,
 		TObjectPtr<class UDataflowDebugDrawComponent>& DebugDrawComponent)
 	{
 		if (DataflowScene && !DebugDrawComponent)
@@ -147,7 +132,7 @@ namespace UE::Dataflow::Private
 	/** Update the debug draw component from the selected/pinned nodes matching the NodeType */
 	template<typename NodeType>
 	void UpdateDebugDrawComponent(const TObjectPtr<UDataflowBaseContent>& EditorContent,
-		const FString& RootName, FDataflowPreviewSceneBase* DataflowScene, const bool bIsConstruction, FString& DebugDrawOverlay,
+		const FString& RootName, TSharedPtr<FDataflowPreviewSceneBase> DataflowScene, const bool bIsConstruction, FString& DebugDrawOverlay,
 		const TSharedPtr<FEditorModeTools> EditorModeManager)
 	{
 		if(!DataflowScene || !EditorContent)
@@ -458,13 +443,12 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 	PreviewSceneArgs.bShouldSimulatePhysics = 1;
 	PreviewSceneArgs.bCreatePhysicsScene = 1;
 	
-	TUniquePtr<FDataflowConstructionScene> NewConstructionScene = MakeUnique<FDataflowConstructionScene>(PreviewSceneArgs, DataflowEditor);
-	ConstructionScene = NewConstructionScene.Get();
-	ObjectScene = MoveTemp(NewConstructionScene);
+	ConstructionScene = MakeShared<FDataflowConstructionScene>(PreviewSceneArgs, DataflowEditor);
+	ObjectScene = ConstructionScene;
 
 	SimulationScene = MakeShared<FDataflowSimulationScene>(PreviewSceneArgs, DataflowEditor);
 
-	SimulationSceneProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(SimulationScene.Get());
+	SimulationSceneProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(SimulationScene);
 
 	IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval"));
 	bDataflowEnableGraphEval = ConsoleVar ? ConsoleVar->GetBool() : true;
@@ -1011,7 +995,7 @@ void FDataflowEditorToolkit::InitializeEdMode(UBaseCharacterFXEditorMode* EdMode
 	DataflowMode->SetDataflowConstructionScene(ConstructionScene);
 
 	checkf(SimulationScene, TEXT("Expected SimulationScene to have been created in FDataflowEditorToolkit constructor"));
-	DataflowMode->SetDataflowSimlationScene(SimulationScene.Get());
+	DataflowMode->SetDataflowSimlationScene(SimulationScene);
 
 	// Set of the graph editor to be able to add nodes
 	DataflowMode->SetDataflowGraphEditor(GraphEditor);
@@ -1199,7 +1183,7 @@ TSharedPtr<FEditorViewportClient> FDataflowEditorToolkit::CreateEditorViewportCl
 	// Instead, we do viewport client adjustment in PostInitAssetEditor().
 	check(EditorModeManager.IsValid());
 	TSharedPtr<FDataflowConstructionViewportClient> LocalConstructionClient = MakeShared<FDataflowConstructionViewportClient>(
-	EditorModeManager.Get(), ObjectScene.Get(), true);
+		EditorModeManager.Get(), ConstructionScene, true);
 	LocalConstructionClient->SetDataflowEditorToolkit(StaticCastSharedRef<FDataflowEditorToolkit>(
 		const_cast<FDataflowEditorToolkit*>(this)->AsShared()));
 
@@ -1210,7 +1194,7 @@ void FDataflowEditorToolkit::CreateSimulationViewportClient()
 {
 	SimulationTabContent = MakeShareable(new FEditorViewportTabContent());
 	SimulationViewportClient = MakeShared<FDataflowSimulationViewportClient>(SimulationModeManager.Get(),
-		SimulationScene.Get(), false);
+		SimulationScene, false);
 	
 	SimulationViewportClient->SetDataflowEditorToolkit(StaticCastSharedRef<FDataflowEditorToolkit>(this->AsShared()));
 
@@ -1250,7 +1234,7 @@ void FDataflowEditorToolkit::UpdateDebugDraw()
 		{
 			static const FString RootElementsName = "Simulation Elements";
 			UE::Dataflow::Private::UpdateDebugDrawComponent<FDataflowSimulationNode>(
-				EditorContent, RootElementsName, SimulationScene.Get(), false, DebugDrawOverlayString, SimulationModeManager);
+				EditorContent, RootElementsName, SimulationScene, false, DebugDrawOverlayString, SimulationModeManager);
 		}
 	}
 }
@@ -2190,7 +2174,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_OutlinerView(const FSpawnT
 	check(DataflowEditor);
 	check(DataflowEditor->GetEditorContent());
 
-	DataflowOutlinerView = MakeShared<FDataflowOutlinerView>(ConstructionScene, SimulationScene.Get(), DataflowEditor->GetEditorContent());
+	DataflowOutlinerView = MakeShared<FDataflowOutlinerView>(ConstructionScene, SimulationScene, DataflowEditor->GetEditorContent());
 	ViewListeners.Add(DataflowOutlinerView.Get());
 
 	TSharedPtr<ISceneOutliner> DataflowOutliner = DataflowOutlinerView->CreateWidget();
@@ -2728,11 +2712,6 @@ FString FDataflowEditorToolkit::GetWorldCentricTabPrefix() const
 FLinearColor FDataflowEditorToolkit::GetWorldCentricTabColorScale() const
 {
 	return FLinearColor(0.3f, 0.2f, 0.5f, 0.5f);
-}
-
-FDataflowConstructionScene* FDataflowEditorToolkit::GetConstructionScene() const
-{ 
-	return ConstructionScene;
 }
 
 void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector)

@@ -67,13 +67,6 @@ FDataflowPreviewSceneBase::FDataflowPreviewSceneBase(FPreviewScene::Construction
 
 FDataflowPreviewSceneBase::~FDataflowPreviewSceneBase()
 {
-	// There is a crash in 5.6, but the fix requires the preview scene to become a weakptr and this isn't hotfixable for 5.6.1.
-	// Instead sending the following guid to notify the destruction of the preview scene, so the pointer can be safely cleared up.
-	// TODO: Remove this hack for 5.7.
-	static const FGuid TerminationGuid(0x8A4F3813, 0x5D7E4932, 0x8F9F92AF, 0x74341FAA);
-	static const FBox TerminationBox(FVector((double)TerminationGuid.A, (double)TerminationGuid.B, 0.0), FVector((double)TerminationGuid.C, (double)TerminationGuid.D, 0.0));
-	FocusRequestDelegate.Broadcast(TerminationBox);
-
 	UnregisterSceneElements();
 	ModifySceneElements().Reset();
 }
@@ -276,16 +269,9 @@ void FDataflowPreviewSceneBase::RegisterSceneElements(const bool bIsConstruction
 	}
 }
 
-USelection* FDataflowPreviewSceneBase::GetSelectedComponents(FDataflowPreviewSceneBase* DataflowScene)
+USelection* FDataflowPreviewSceneBase::GetSelectedComponents() const
 {
-	if( DataflowScene)
-	{
-		if(TSharedPtr<FAssetEditorModeManager> ModeManager = DataflowScene->GetDataflowModeManager())
-		{
-			return ModeManager->GetSelectedComponents();
-		}
-	}
-	return nullptr; 
+	return DataflowModeManager ? DataflowModeManager->GetSelectedComponents() : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

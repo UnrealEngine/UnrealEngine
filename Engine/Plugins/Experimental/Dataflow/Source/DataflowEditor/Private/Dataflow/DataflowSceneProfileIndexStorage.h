@@ -11,29 +11,29 @@ class FDataflowConstructionSceneProfileIndexStorage : public FDataflowPreviewPro
 {
 public:
 
-	FDataflowConstructionSceneProfileIndexStorage(FDataflowConstructionScene* ConstructionScene);
-	virtual ~FDataflowConstructionSceneProfileIndexStorage() = default;
+	explicit FDataflowConstructionSceneProfileIndexStorage(TWeakPtr<FDataflowConstructionScene> InConstructionScene);
+	virtual ~FDataflowConstructionSceneProfileIndexStorage() override = default;
 
 	virtual void StoreProfileIndex(int32 Index) override;
 	virtual int32 RetrieveProfileIndex() override;
 
 private:
 
-	FDataflowConstructionScene* ConstructionScene;
+	TWeakPtr<FDataflowConstructionScene> ConstructionScene;
 };
 
 class FDataflowSimulationSceneProfileIndexStorage : public FDataflowPreviewProfileController::IProfileIndexStorage
 {
 public:
 
-	FDataflowSimulationSceneProfileIndexStorage(FDataflowSimulationScene* SimulationScene);
-	virtual ~FDataflowSimulationSceneProfileIndexStorage() = default;
+	explicit FDataflowSimulationSceneProfileIndexStorage(TWeakPtr<FDataflowSimulationScene> InSimulationScene);
+	virtual ~FDataflowSimulationSceneProfileIndexStorage() override = default;
 
 	virtual void StoreProfileIndex(int32 Index) override;
 	virtual int32 RetrieveProfileIndex() override;
 
 private:
 
-	FDataflowSimulationScene* SimulationScene;
+	TWeakPtr<FDataflowSimulationScene> SimulationScene;
 };
 

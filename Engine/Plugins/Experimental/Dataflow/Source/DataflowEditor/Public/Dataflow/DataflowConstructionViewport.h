@@ -1,14 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 
-class ADataflowActor;
-class FAdvancedPreviewScene;
 class UDataflowEditorMode;
-class FDataflowConstructionViewportClient;
 class FDataflowConstructionScene;
 class SRichTextBlock;
 
@@ -24,8 +20,6 @@ public:
 	SDataflowConstructionViewport();
 
 	void Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs);
-
-	FDataflowConstructionScene* GetConstructionScene() const;
 
 	// SEditorViewport
 	virtual void BindCommands() override;
@@ -43,6 +37,8 @@ public:
 	FText GetOverlayText() const;
 
 private:
+	TWeakPtr<FDataflowConstructionScene> GetConstructionScene() const;
+
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;
 

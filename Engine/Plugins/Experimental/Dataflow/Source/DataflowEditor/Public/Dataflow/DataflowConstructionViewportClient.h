@@ -1,26 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Dataflow/DataflowEditorViewportClientBase.h"
-#include "Dataflow/DataflowNodeParameters.h"
-#include "Dataflow/DataflowComponentSelectionState.h"
 #include "Dataflow/DataflowContent.h"
 #include "Delegates/Delegate.h"
-#include "InputBehaviorSet.h"
 
 #define UE_API DATAFLOWEDITOR_API
 
 
 class FDataflowEditorToolkit;
-class ADataflowActor;
-class UTransformProxy;
-class UCombinedTransformGizmo;
-class FTransformGizmoDataBinder;
-class FDataflowPreviewSceneBase;
-class UInputBehaviorSet;
+class FDataflowConstructionScene;
 class USelection;
-class FDataflowConstructionViewportClient;
 class IClickDragBehaviorTarget;
 namespace UE::Dataflow
 {
@@ -32,15 +22,13 @@ class FDataflowConstructionViewportClient : public FDataflowEditorViewportClient
 public:
 	using Super = FDataflowEditorViewportClientBase;
 
-	UE_API FDataflowConstructionViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
+	UE_API FDataflowConstructionViewportClient(FEditorModeTools* InModeTools, TWeakPtr<FDataflowConstructionScene> InConstructionScenePtr,  const bool bCouldTickScene,
 								  const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
 
 	UE_API virtual ~FDataflowConstructionViewportClient();
 
 	UE_API void SetConstructionViewMode(const UE::Dataflow::IDataflowConstructionViewMode* InViewMode);
 
-	// IInputBehaviorSource
-	// virtual const UInputBehaviorSet* GetInputBehaviors() const override;
 	UE_API USelection* GetSelectedComponents();
 
 	/** Set the data flow toolkit used to create the client*/
@@ -85,7 +73,7 @@ private:
 	TWeakPtr<FDataflowEditorToolkit> DataflowEditorToolkitPtr = nullptr;
 
 	/** Dataflow preview scene from the toolkit */
-	FDataflowPreviewSceneBase* PreviewScene = nullptr;
+	TWeakPtr<FDataflowConstructionScene> ConstructionScene;
 
 	// @todo(brice) : Is this needed?
 	TWeakPtr<FUICommandList> ToolCommandList;
