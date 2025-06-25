@@ -35,6 +35,11 @@
 			"Name": "LearningAgentsTraining",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "LearningAgentsTrainingEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
