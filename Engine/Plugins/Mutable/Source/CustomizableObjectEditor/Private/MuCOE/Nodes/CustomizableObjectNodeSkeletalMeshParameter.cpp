@@ -28,7 +28,7 @@ void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomiz
 
 	if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel())
 	{
-		int32 LODIndex = 0;
+		for (int32 LODIndex = 0; LODIndex < ImportedModel->LODModels.Num(); LODIndex++)
 		{
 			const int32 NumSections = ImportedModel->LODModels[LODIndex].Sections.Num();
 			for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
@@ -41,23 +41,20 @@ void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomiz
 
 				UMaterialInterface* MaterialInterface = GetMaterialInterfaceFor( SectionIndex);
 
-				FString Section = FString::Printf(TEXT("Section %i"), SectionIndex);
-				if (MaterialInterface)
-				{
-					Section.Append(FString::Printf(TEXT(" : %s"), *MaterialInterface->GetName()));
-				}
+				const FName MaterialName = MaterialInterface ? MaterialInterface->GetFName() : NAME_None;
 
 				// Mesh
 				{
 					UCustomizableObjectNodeSkeletalMeshParameterPinDataSection* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshParameterPinDataSection>(this);
-					PinData->Init( SectionIndex, ImportedModel->LODModels[LODIndex].NumTexCoords );
+					PinData->Init(LODIndex, SectionIndex, ImportedModel->LODModels[LODIndex].NumTexCoords);
 
-					const FString MeshPinName = FString::Printf(TEXT("Section %i - Mesh"), SectionIndex);
-
+					const FString MeshPinName = FString::Printf(TEXT("LOD %i - Section %i: %s"), LODIndex, SectionIndex, *MaterialName.ToString());
+					const FText MeshPinFriendlyName = FText::Format(LOCTEXT("SkeletalMeshParameterMeshPin", "LOD {0} - Section {1}: {2}"), LODIndex, SectionIndex, FText::FromString(*MaterialName.ToString()));
+					
 					UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshPinName), PinData);
-					Pin->PinFriendlyName = FText::FromString(FString::Printf(TEXT("%s"), *Section));
+					Pin->PinFriendlyName = MeshPinFriendlyName;
 				}
-			}
+			}			
 		}
 	}
 }
@@ -173,7 +170,7 @@ void UCustomizableObjectNodeSkeletalMeshParameter::GetPinSection(const UEdGraphP
 
 	if (const UCustomizableObjectNodeSkeletalMeshParameterPinDataSection* PinData = Cast<UCustomizableObjectNodeSkeletalMeshParameterPinDataSection>(GetPinData(Pin)))
 	{
-		OutLODIndex = 0;
+		OutLODIndex = PinData->GetLODIndex();
 		OutSectionIndex = PinData->GetSectionIndex();
 	}
 }
@@ -266,8 +263,9 @@ int32 UCustomizableObjectNodeSkeletalMeshParameter::GetSkeletalMaterialIndexFor(
 }
 
 
-void UCustomizableObjectNodeSkeletalMeshParameterPinDataSection::Init(int32 InSectionIndex, int32 NumTexCoords)
+void UCustomizableObjectNodeSkeletalMeshParameterPinDataSection::Init(int32 InLODIndex, int32 InSectionIndex, int32 NumTexCoords)
 {
+	LODIndex = InLODIndex;
 	SectionIndex = InSectionIndex;
 
 	if (NumTexCoords > 0)
@@ -276,14 +274,18 @@ void UCustomizableObjectNodeSkeletalMeshParameterPinDataSection::Init(int32 InSe
 
 		Layouts.SetNum(NumTexCoords);
 
-		const int LODIndex = 0;
-
 		for (int32 Index = 0; Index < NumTexCoords; ++Index)
 		{
 			Layouts[Index] = NewObject<UCustomizableObjectLayout>(Outer);
 			Layouts[Index]->SetLayout(LODIndex, InSectionIndex, Index);
 		}
 	}
+}
+
+
+int32 UCustomizableObjectNodeSkeletalMeshParameterPinDataSection::GetLODIndex() const
+{
+	return LODIndex;
 }
 
 

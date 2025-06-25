@@ -1342,7 +1342,7 @@ namespace mu
 				Op = new ASTOpParameter();
 				Op->Type = EOpType::ME_PARAMETER;
 				Op->Parameter = param;
-				Op->LODIndex = StaticOptions.LODIndex;
+				Op->LODIndex = Node->LODIndex + (Node->bAutomaticLODs ? StaticOptions.LODIndex : 0);
 				Op->SectionIndex = Node->SectionIndex;
 
 				// Assign an ID prefix to the mesh. 

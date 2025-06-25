@@ -4611,11 +4611,17 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			GenerationContext.SkeletalMeshParameterDefaultValues.Add(FName(TypedNodeParam->GetParameterName()), MutablePrivate::LoadObject(TypedNodeParam->DefaultValue));
 		}
 
-		const int32 LODIndex = 0;
+		int32 LODIndex = 0;
 		int32 SectionIndex = 0;
-		TypedNodeParam->GetPinSection(*Pin, SectionIndex);
-		ParameterNode->SectionIndex = SectionIndex;
-
+		
+		{
+			int32 LayoutIndex = 0;
+			TypedNodeParam->GetPinSection(*Pin, LODIndex, SectionIndex, LayoutIndex);
+			ParameterNode->LODIndex = LODIndex;
+			ParameterNode->SectionIndex = SectionIndex;
+			ParameterNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
+		}
+		
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(), FMutableParameterData(
 			TypedNodeParam->ParamUIMetadata,
 			EMutableParameterType::Texture));

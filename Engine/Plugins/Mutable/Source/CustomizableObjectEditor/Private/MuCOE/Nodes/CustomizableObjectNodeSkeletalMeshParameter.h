@@ -23,8 +23,10 @@ class UCustomizableObjectNodeSkeletalMeshParameterPinDataSection : public UCusto
 	GENERATED_BODY()
 
 public:
-	void Init(int32 InSectionIndex, int32 NumTexCoords);
+	void Init(int32 LODIndex, int32 InSectionIndex, int32 NumTexCoords);
 
+	int32 GetLODIndex() const;
+	
 	int32 GetSectionIndex() const;
 
 	/** Layouts related to this Mesh pin */
@@ -36,10 +38,11 @@ protected:
 	virtual bool Equals(const UCustomizableObjectNodePinData& Other) const override;
 
 private:
-
+	UPROPERTY()
+	int32 LODIndex = -1;
+	
 	UPROPERTY()
 	int32 SectionIndex = -1;
-
 };
 
 

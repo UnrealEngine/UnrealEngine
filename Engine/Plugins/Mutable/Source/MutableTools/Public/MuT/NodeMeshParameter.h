@@ -18,12 +18,14 @@ namespace mu
 	class NodeMeshParameter : public NodeMesh
 	{
 	public:
-		/** */
 		TArray<Ptr<NodeLayout>> Layouts;
 
-		/** */
+		uint8 LODIndex = 0;
+
 		uint8 SectionIndex = 0;
 
+		bool bAutomaticLODs = false;
+		
 		/** Name of the parameter */
 		FString Name;
 
