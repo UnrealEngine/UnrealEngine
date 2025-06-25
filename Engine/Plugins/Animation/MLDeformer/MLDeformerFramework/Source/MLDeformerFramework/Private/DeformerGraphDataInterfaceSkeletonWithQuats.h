@@ -70,7 +70,7 @@ namespace UE::MLDeformer
 		UE_API bool IsValid(FValidationData const& InValidationData) const override;
 		UE_API void GatherPermutations(FPermutationData& InOutPermutationData) const override;
 		UE_API void GatherDispatchData(FDispatchData const& InDispatchData) override;
-		UE_API void AllocateResources(FRDGBuilder& GraphBuilder) override;
+		UE_API void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 		//~ End FComputeDataProviderRenderProxy Interface
 
 	private:

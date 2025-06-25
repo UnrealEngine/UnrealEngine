@@ -119,21 +119,6 @@ UComputeDataProvider* UOptimusSkinnedMeshVertexAttributeDataInterface::CreateDat
 }
 
 
-bool UOptimusSkinnedMeshVertexAttributeDataProvider::IsValid() const
-{
-	if (SkinnedMeshComponent == nullptr || SkinnedMeshComponent->MeshObject == nullptr)
-	{
-		return false;
-	}
-	
-	const int32 LodIndex = SkinnedMeshComponent->MeshObject->GetLOD();
-	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkinnedMeshComponent->MeshObject->GetSkeletalMeshRenderData();
-	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
-
-	return LodRenderData->VertexAttributeBuffers.GetAttributeBuffer(AttributeName) != nullptr;
-}
-
-
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshVertexAttributeDataProvider::GetRenderProxy()
 {
 	if (const UOptimusSkinnedMeshVertexAttributeDataInterface* DataInterface = WeakDataInterface.Get())

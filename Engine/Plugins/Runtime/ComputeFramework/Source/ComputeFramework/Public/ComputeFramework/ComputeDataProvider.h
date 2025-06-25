@@ -27,10 +27,6 @@ public:
 	/** Set up the data provider from the given data interface and binding. */
 	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) {}
 
-	/** Return false if the provider has not been fully initialized. */
-	UE_DEPRECATED(5.2, "Implement any validation in FComputeDataProviderRenderProxy::IsValid().")
-	virtual bool IsValid() const { return true; }
-	
 	/**
 	 * Get an associated render thread proxy object.
 	 * Currently these are created and destroyed per frame by the FComputeGraphInstance.
@@ -91,17 +87,8 @@ public:
 		FRDGExternalAccessQueue& ExternalAccessQueue;
 	};
 
-	// todo: Fix up derived classes to implement new AllocateResources().
-	UE_DEPRECATED(5.3, "Convert to using the new AllocateResources() that takes FAllocationData.")
-	virtual void AllocateResources(FRDGBuilder& GraphBuilder) {}
-
 	/* Called once before any calls to GatherDispatchData() to allow any RDG resource allocation. */
-	virtual void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		AllocateResources(GraphBuilder);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	virtual void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) {}
 
 	/** Setup needed to gather dispatch data. */
 	struct FDispatchData
@@ -140,6 +127,9 @@ public:
 	/** Called immediately after every kernel dispatch that outputs to this data. */
 	virtual void PostSubmit(FRDGBuilder& InGraphBuilder) const {}
 
+	UE_DEPRECATED(5.6, "Use PostSubmit instead.")
+	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const {}
+
 protected:
 	/** Helper for making an FStridedView over the FDispatchData. */
 	template <typename ElementType>
@@ -147,36 +137,4 @@ protected:
 	{
 		return TStridedView<ElementType>(InDispatchData.ParameterBufferStride, (ElementType*)(InDispatchData.ParameterBuffer + InDispatchData.ParameterBufferOffset), InDispatchData.NumInvocations);
 	}
-
-protected:
-	//~ Start deprecation of old GatherDispatchData() interface.
-	struct FDispatchSetup
-	{
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		int32 NumInvocations;
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		int32 ParameterBufferOffset;
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		int32 ParameterBufferStride;
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		int32 ParameterStructSizeForValidation;
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		FComputeKernelPermutationVector const& PermutationVector;
-	};
-
-	struct FCollectedDispatchData
-	{
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		uint8* ParameterBuffer;
-		UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-		TArray<int32> PermutationId;
-	};
-
-	UE_DEPRECATED(5.2, "Convert to using the new GatherDispatchData() that takes FDispatchData.")
-	virtual void GatherDispatchData(FDispatchSetup const& InDispatchSetup, FCollectedDispatchData& InOutDispatchData) {}
-	//~ End deprecation of old GatherDispatchData() interface.
-
-public:
-	UE_DEPRECATED(5.6, "Use PostSubmit instead.")
-	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const {}
 };

@@ -142,7 +142,7 @@ namespace UE::VertexDeltaModel
 	}
 	
 
-	void FVertexDeltaGraphDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+	void FVertexDeltaGraphDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 	{
 		if (VertexDeltaModelInstance && VertexDeltaModelInstance->IsValidForDataProvider())
 		{

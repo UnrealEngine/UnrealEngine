@@ -217,7 +217,7 @@ namespace UE::MLDeformer
 		}
 	}
 
-	void FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+	void FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 	{
 		TArray<FQuat4f> RefToLocalQuats;
 		CacheRefToLocalQuats(RefToLocalQuats);

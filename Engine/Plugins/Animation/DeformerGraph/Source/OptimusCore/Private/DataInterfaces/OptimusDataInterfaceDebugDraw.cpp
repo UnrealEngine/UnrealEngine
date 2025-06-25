@@ -187,7 +187,7 @@ bool FOptimusDebugDrawDataProviderProxy::IsValid(FValidationData const& InValida
 	return true;
 }
 
-void FOptimusDebugDrawDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+void FOptimusDebugDrawDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	// Allocate ShaderPrint output buffers.
 	FShaderPrintData ShaderPrintData = ShaderPrint::CreateShaderPrintData(GraphBuilder, Setup);

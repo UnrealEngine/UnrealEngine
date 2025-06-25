@@ -198,7 +198,7 @@ namespace UE::VertexDeltaModel
 		return true;
 	}
 
-	void FVertexDeltaGraphDebugDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+	void FVertexDeltaGraphDebugDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 	{
 		GroundTruthBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(float), 3 * GroundTruthPositions.Num()), TEXT("MLDeformer.GroundTruthPositions"));
 		GroundTruthBufferSRV = GraphBuilder.CreateSRV(GroundTruthBuffer);

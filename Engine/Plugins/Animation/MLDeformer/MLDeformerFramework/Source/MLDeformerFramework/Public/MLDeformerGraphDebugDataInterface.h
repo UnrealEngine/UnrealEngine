@@ -85,7 +85,7 @@ namespace UE::MLDeformer
 
 		// FComputeDataProviderRenderProxy overrides.
 		UE_API bool IsValid(FValidationData const& InValidationData) const override;
-		UE_API void AllocateResources(FRDGBuilder& GraphBuilder) override;
+		UE_API void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 		UE_API void GatherDispatchData(FDispatchData const& InDispatchData) override;
 		// ~END FComputeDataProviderRenderProxy overrides.
 

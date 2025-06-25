@@ -239,7 +239,7 @@ bool FOptimusGraphDataProviderProxy::IsValid(FValidationData const& InValidation
 	return true;
 }
 
-void FOptimusGraphDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+void FOptimusGraphDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	ParameterArrayBuffers.Reset();
 	ParameterArrayBufferSRVs.Reset();

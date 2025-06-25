@@ -728,7 +728,7 @@ bool FOptimusAnimAttributeDataProviderProxy::IsValid(FValidationData const& InVa
 	return true;
 }
 
-void FOptimusAnimAttributeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+void FOptimusAnimAttributeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	ArrayBuffers.Reset();
 	ArrayBufferSRVs.Reset();

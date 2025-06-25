@@ -344,7 +344,7 @@ bool FOptimusTransientBufferDataProviderProxy::IsValid(FValidationData const& In
 	return true;
 }
 
-void FOptimusTransientBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+void FOptimusTransientBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	// If we are using a raw type alias for the buffer then we need to adjust stride and count.
 	check(RawStride == 0 || ElementStride % RawStride == 0);
@@ -417,7 +417,7 @@ bool FOptimusImplicitPersistentBufferDataProviderProxy::IsValid(FValidationData 
 	return true;
 }
 
-void FOptimusImplicitPersistentBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder)
+void FOptimusImplicitPersistentBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	TArray<int32> Count;
 	Count.Add(TotalElementCount);
