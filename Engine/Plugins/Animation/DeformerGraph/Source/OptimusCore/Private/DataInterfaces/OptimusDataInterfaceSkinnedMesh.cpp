@@ -3,6 +3,7 @@
 #include "OptimusDataInterfaceSkinnedMesh.h"
 
 #include "OptimusDataDomain.h"
+#include "RenderGraphBuilder.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
 
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -165,6 +166,22 @@ bool FOptimusSkinnedMeshDataProviderProxy::IsValid(FValidationData const& InVali
 	return true;
 }
 
+void FOptimusSkinnedMeshDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
+{
+	const int32 LodIndex = SkeletalMeshObject->GetLOD();
+	FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
+	FSkeletalMeshLODRenderData* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+
+	FRawStaticIndexBuffer16or32Interface* IndexBufferInterface = LodRenderData->MultiSizeIndexContainer.GetIndexBuffer();
+	
+	IndexBufferSRV = IndexBufferInterface->GetOrCreateSRV(GraphBuilder.RHICmdList);
+	TangentsSRV = LodRenderData->StaticVertexBuffers.StaticMeshVertexBuffer.GetOrCreateTangentsSRV(GraphBuilder.RHICmdList);	
+	TexCoordsSRV = LodRenderData->StaticVertexBuffers.StaticMeshVertexBuffer.GetOrCreateTexCoordsSRV(GraphBuilder.RHICmdList);
+	
+	// Color SRV is either created by default or not available at all
+	ColorsSRV = LodRenderData->StaticVertexBuffers.ColorVertexBuffer.GetColorComponentsSRV();
+}
+
 void FOptimusSkinnedMeshDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
@@ -176,17 +193,17 @@ void FOptimusSkinnedMeshDataProviderProxy::GatherDispatchData(FDispatchData cons
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FRHIShaderResourceView* IndexBufferSRV = LodRenderData->MultiSizeIndexContainer.GetIndexBuffer()->GetSRV();
+		FRHIShaderResourceView* MeshIndexBufferSRV = IndexBufferSRV;
 		FRHIShaderResourceView* MeshVertexBufferSRV = LodRenderData->StaticVertexBuffers.PositionVertexBuffer.GetSRV();
-		FRHIShaderResourceView* MeshTangentBufferSRV = LodRenderData->StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentsSRV();
-		FRHIShaderResourceView* MeshUVBufferSRV = LodRenderData->StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordsSRV();
-		FRHIShaderResourceView* MeshColorBufferSRV = LodRenderData->StaticVertexBuffers.ColorVertexBuffer.GetColorComponentsSRV();
+		FRHIShaderResourceView* MeshTangentBufferSRV = TangentsSRV;
+		FRHIShaderResourceView* MeshUVBufferSRV = TexCoordsSRV;
+		FRHIShaderResourceView* MeshColorBufferSRV = ColorsSRV;
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
 		Parameters.NumTriangles =  LodRenderData->GetTotalFaces();
 		Parameters.NumUVChannels = LodRenderData->StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-		Parameters.IndexBuffer = IndexBufferSRV != nullptr ? IndexBufferSRV : NullSRVBinding;
+		Parameters.IndexBuffer = MeshIndexBufferSRV != nullptr ? MeshIndexBufferSRV : NullSRVBinding;
 		Parameters.PositionInputBuffer = MeshVertexBufferSRV != nullptr ? MeshVertexBufferSRV : NullSRVBinding;
 		Parameters.TangentInputBuffer = MeshTangentBufferSRV != nullptr ? MeshTangentBufferSRV : NullSRVBinding;
 		Parameters.UVInputBuffer = MeshUVBufferSRV != nullptr ? MeshUVBufferSRV : NullSRVBinding;

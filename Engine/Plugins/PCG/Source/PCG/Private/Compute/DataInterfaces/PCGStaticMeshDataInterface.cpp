@@ -270,7 +270,14 @@ void FPCGStaticMeshDataProviderProxy::GatherDispatchData(FDispatchData const& In
 void FPCGStaticMeshDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
 	FBufferRHIRef IndexBufferRHIRef = LODResources ? LODResources->IndexBuffer.IndexBufferRHI : nullptr;
-	const bool bCanCreateIndexSRV = IndexBufferRHIRef.IsValid() && ((IndexBufferRHIRef->GetUsage() & EBufferUsageFlags::ShaderResource) == EBufferUsageFlags::ShaderResource);
+	const bool bAllowCPUAccess = LODResources? LODResources->IndexBuffer.GetAllowCPUAccess() : false;
+	const bool bCanCreateIndexSRV =
+		IndexBufferRHIRef.IsValid() &&
+		((IndexBufferRHIRef->GetUsage() & EBufferUsageFlags::ShaderResource) == EBufferUsageFlags::ShaderResource) &&
+		// Added just to keep old behavior, where whether the SRV should be created has been inferred from whether GPU Skin cache is enabled or not
+		// Typically if GPU Skin Cache is enabled, the platform likely does not care about memory cost from extra SRVs
+		// Individual systems can further decide what to do on platforms that don't support GPU Skin Cache
+		(AreBufferSRVsAlwaysCreatedByDefault(GMaxRHIShaderPlatform) || bAllowCPUAccess); 
 
 	if (bCanCreateIndexSRV)
 	{

@@ -5,6 +5,7 @@
 #include "IOptimusDeformerInstanceAccessor.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "RHIFwd.h"
 
 #include "OptimusDataInterfaceSkinnedMeshRead.generated.h"
 
@@ -100,6 +101,9 @@ private:
 	int32* LastLodIndexPtr = nullptr;
 	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances;
 
+	FShaderResourceViewRHIRef TangentsSRV;
+	FShaderResourceViewRHIRef ColorsSRV;
+	
 	FRDGBufferSRV* PositionBufferSRV = nullptr;
 	FRDGBufferSRV* TangentBufferSRV = nullptr;
 	FRDGBufferSRV* ColorBufferSRV = nullptr;

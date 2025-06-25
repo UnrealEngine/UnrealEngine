@@ -527,6 +527,12 @@ RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform);
  */
 RENDERCORE_API bool IsGPUSkinPassThroughSupported(EShaderPlatform Platform);
 
+/**
+ * Returns true if we need to create SRVs for all index/vertex buffers.
+ * This has a memory overhead for the RHI objects so we only return true if the platform or project settings require this.
+ */
+RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPlatform);
+
 /*
  * Detect (at runtime) if the runtime supports rendering one-pass point light shadows (i.e., cube maps)
  */

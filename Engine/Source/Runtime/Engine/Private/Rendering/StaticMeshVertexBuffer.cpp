@@ -322,29 +322,19 @@ void FStaticMeshVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	const bool bHadTangentsData = TangentsData != nullptr;
 	const bool bCreateTangentsSRV = bHadTangentsData && TangentsData->GetAllowCPUAccess();
 	TangentsVertexBuffer.VertexBufferRHI = CreateTangentsRHIBuffer(RHICmdList);
-	if (TangentsVertexBuffer.VertexBufferRHI && (bCreateTangentsSRV || RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform)))
+
+	if (bCreateTangentsSRV || AreBufferSRVsAlwaysCreatedByDefault(GMaxRHIShaderPlatform))
 	{
-		uint32       Stride = GetUseHighPrecisionTangentBasis() ? 8 : 4;
-		EPixelFormat Format = GetUseHighPrecisionTangentBasis() ? PF_R16G16B16A16_SNORM : PF_R8G8B8A8_SNORM;
-		TangentsSRV = RHICmdList.CreateShaderResourceView(
-			TangentsVertexBuffer.VertexBufferRHI,
-			FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(Format));
+		TangentsSRV = GetOrCreateTangentsSRV(RHICmdList);
 	}
 
 	const bool bHadTexCoordData = TexcoordData != nullptr;
 	const bool bCreateTexCoordSRV = bHadTexCoordData && TexcoordData->GetAllowCPUAccess();
 	TexCoordVertexBuffer.VertexBufferRHI = CreateTexCoordRHIBuffer(RHICmdList);
-	if (TexCoordVertexBuffer.VertexBufferRHI && (bCreateTexCoordSRV || RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform)))
+	
+	if (bCreateTexCoordSRV || AreBufferSRVsAlwaysCreatedByDefault(GMaxRHIShaderPlatform))
 	{
-		uint32       Stride = GetUseFullPrecisionUVs() ? 8 : 4;
-		EPixelFormat Format = GetUseFullPrecisionUVs() ? PF_G32R32F : PF_G16R16F;
-		TextureCoordinatesSRV = RHICmdList.CreateShaderResourceView(
-			TexCoordVertexBuffer.VertexBufferRHI,
-			FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(Format));
+		TextureCoordinatesSRV = GetOrCreateTexCoordsSRV(RHICmdList);	
 	}
 }
 
@@ -433,6 +423,55 @@ int FStaticMeshVertexBuffer::GetTexCoordSize() const
 		TexcoordStride = sizeof(UVType);
 		return TexcoordStride * GetNumTexCoords() * GetNumVertices();
 	}
+}
+
+FShaderResourceViewRHIRef FStaticMeshVertexBuffer::GetOrCreateTangentsSRV(FRHICommandListBase& RHICmdList) const
+{
+	// Get the existing SRV or create a new externally owned SRV
+	if (TangentsSRV.IsValid())
+	{
+		return TangentsSRV;
+	}
+	
+	if (!TangentsVertexBuffer.VertexBufferRHI)
+	{
+		return {};
+	}
+	
+	uint32       Stride = GetUseHighPrecisionTangentBasis() ? 8 : 4;
+	EPixelFormat Format = GetUseHighPrecisionTangentBasis() ? PF_R16G16B16A16_SNORM : PF_R8G8B8A8_SNORM;
+	
+	FShaderResourceViewRHIRef ExternalTangentsSRV = RHICmdList.CreateShaderResourceView(
+		TangentsVertexBuffer.VertexBufferRHI,
+		FRHIViewDesc::CreateBufferSRV()
+		.SetType(FRHIViewDesc::EBufferType::Typed)
+		.SetFormat(Format));
+	
+	return ExternalTangentsSRV;
+}
+
+FShaderResourceViewRHIRef FStaticMeshVertexBuffer::GetOrCreateTexCoordsSRV(FRHICommandListBase& RHICmdList) const
+{
+	// Get the existing SRV or create a new externally owned SRV
+	if (TextureCoordinatesSRV.IsValid())
+	{
+		return TextureCoordinatesSRV;
+	}
+	
+	if (!TexCoordVertexBuffer.VertexBufferRHI)
+	{
+		return {};
+	}
+
+	uint32       Stride = GetUseFullPrecisionUVs() ? 8 : 4;
+	EPixelFormat Format = GetUseFullPrecisionUVs() ? PF_G32R32F : PF_G16R16F;
+	FShaderResourceViewRHIRef ExternalTextureCoordinatesSRV = RHICmdList.CreateShaderResourceView(
+		TexCoordVertexBuffer.VertexBufferRHI,
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(Format));
+
+	return ExternalTextureCoordinatesSRV;
 }
 
 void FStaticMeshVertexBuffer::InitTangentAndTexCoordStrides()

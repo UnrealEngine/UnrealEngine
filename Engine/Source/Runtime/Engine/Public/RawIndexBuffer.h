@@ -353,9 +353,17 @@ public:
 		return SRVValue;
 	}
 
-protected:
-	ENGINE_API bool IsSRVNeeded(bool bAllowCPUAccess) const;
+	// Allows for creating SRV on demand
+	// Note: consider cache the SRV locally if multiple compute tasks all need access to one in a single frame
+	virtual FShaderResourceViewRHIRef GetOrCreateSRV(FRHICommandListBase& RHICmdList) const = 0;
 
+protected:
+	ENGINE_API bool IsSRVCreatedByDefault(bool bAllowCPUAccess) const;
+	ENGINE_API bool IsShaderResource(bool bAllowCPUAccess) const;
+
+	UE_DEPRECATED(5.7, "Use IsSRVCreatedByDefault or IsShaderResource instead, which gives more granular control over platform specific behavior")	
+	ENGINE_API bool IsSRVNeeded(bool bAllowCPUAccess) const;
+	
 	/** Similar to Init/ReleaseRHI but only update existing SRV so references to the SRV stays valid */
 	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, size_t IndexSize, FRHIResourceReplaceBatcher& Batcher);
 	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
@@ -367,7 +375,7 @@ protected:
 		int32 IndexCount,
 		size_t IndexSize,
 		FResourceArrayInterface* ResourceArray,
-		bool bNeedSRV
+		bool bIsShaderResource
 	);
 
 	// guaranteed only to be valid if the vertex buffer is valid and the buffer was created with the SRV flags
@@ -394,17 +402,11 @@ public:
 	*/
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const bool bHadIndexData = Num() > 0;
 		IndexBufferRHI = CreateRHIBuffer(RHICmdList);
 
-		if (IndexBufferRHI && IsSRVNeeded(Indices.GetAllowCPUAccess()) && bHadIndexData)
+		if (IsSRVCreatedByDefault(Indices.GetAllowCPUAccess()))
 		{
-			// If the index buffer is a placeholder we still need to create a FRHIShaderResourceView.
-			SRVValue = RHICmdList.CreateShaderResourceView(
-				IndexBufferRHI,
-				FRHIViewDesc::CreateBufferSRV()
-					.SetType(FRHIViewDesc::EBufferType::Typed)
-					.SetFormat(sizeof(INDEX_TYPE) == 2 ? PF_R16_UINT : PF_R32_UINT));
+			SRVValue = GetOrCreateSRV(RHICmdList);
 		}
 	}
 	
@@ -415,6 +417,38 @@ public:
 		SRVValue.SafeRelease();
 	}
 
+	virtual FShaderResourceViewRHIRef GetOrCreateSRV(FRHICommandListBase& RHICmdList) const override
+	{
+		if (SRVValue.IsValid())
+		{
+			return SRVValue;
+		}
+		
+		if (!IndexBufferRHI)
+		{
+			return {};
+		}
+		
+		const bool bHadIndexData = Num() > 0;
+		if (!bHadIndexData)
+		{
+			return {};
+		}
+		
+		if ((IndexBufferRHI->GetUsage() & EBufferUsageFlags::ShaderResource) != EBufferUsageFlags::ShaderResource)
+		{
+			return {};
+		}
+		
+		FShaderResourceViewRHIRef ExternalSRV = RHICmdList.CreateShaderResourceView(
+				IndexBufferRHI,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(sizeof(INDEX_TYPE) == 2 ? PF_R16_UINT : PF_R32_UINT));
+		
+		return ExternalSRV;
+	}
+	
 	/**
 	* Serializer for this class
 	* @param Ar - archive to serialize to
@@ -517,7 +551,7 @@ public:
 				Indices.Num(),
 				sizeof(INDEX_TYPE),
 				&Indices,
-				IsSRVNeeded(Indices.GetAllowCPUAccess())
+				IsShaderResource(Indices.GetAllowCPUAccess())
 			);
 		}
 		return nullptr;

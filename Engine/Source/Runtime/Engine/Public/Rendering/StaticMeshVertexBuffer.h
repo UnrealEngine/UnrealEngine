@@ -493,6 +493,12 @@ public:
 
 	FRHIShaderResourceView* GetTangentsSRV() const { return TangentsSRV; }
 	FRHIShaderResourceView* GetTexCoordsSRV() const { return TextureCoordinatesSRV; }
+
+	// Allows for creating SRV on demand
+	// Note: consider cache the SRV locally if multiple compute tasks all need access to one in a single frame
+	ENGINE_API FShaderResourceViewRHIRef GetOrCreateTangentsSRV(FRHICommandListBase& RHICmdList) const;
+	ENGINE_API FShaderResourceViewRHIRef GetOrCreateTexCoordsSRV(FRHICommandListBase& RHICmdList) const;
+
 private:
 
 	/** The vertex data storage type */

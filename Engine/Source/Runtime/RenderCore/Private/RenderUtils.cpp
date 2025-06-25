@@ -1509,6 +1509,15 @@ RENDERCORE_API bool IsGPUSkinPassThroughSupported(EShaderPlatform Platform)
 	return bMeshDeformersAvailable || IsGPUSkinCacheAvailable(Platform);
 }
 
+RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPlatform)
+{
+	// If manual Vertex fetch is supported, vertex data is passed in via an SRV instead of using hardware vertex fetch
+	// GPUSkinCache uses GPUSkinPassThrough + Compute shader and thus also needs SRV
+	// Mesh Deformer is not included here because sometimes mesh deformer are only used on specific meshes so
+	// we want to avoid creating SRVs for meshes that never need them.
+	return RHISupportsManualVertexFetch(ShaderPlatform) || IsGPUSkinCacheAvailable(ShaderPlatform);
+}
+
 RENDERCORE_API bool DoesRuntimeSupportOnePassPointLightShadows(EShaderPlatform Platform)
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"));

@@ -4,6 +4,7 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "RHIFwd.h"
 
 #include "OptimusDataInterfaceSkinnedMesh.generated.h"
 
@@ -62,14 +63,20 @@ public:
 	FOptimusSkinnedMeshDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
-	bool IsValid(FValidationData const& InValidationData) const override;
-	void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	virtual bool IsValid(FValidationData const& InValidationData) const override;
+	virtual void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
+	virtual void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 private:
 	using FParameters = FSkinnedMeshDataInterfaceParameters;
 
 	FSkeletalMeshObject* SkeletalMeshObject;
+	
+	FShaderResourceViewRHIRef IndexBufferSRV;
+	FShaderResourceViewRHIRef TangentsSRV;
+	FShaderResourceViewRHIRef TexCoordsSRV;
+	FShaderResourceViewRHIRef ColorsSRV;
 };
 
 #undef UE_API

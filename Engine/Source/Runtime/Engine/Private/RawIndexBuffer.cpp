@@ -25,6 +25,14 @@ void CacheOptimizeIndexBuffer(TArray<IndexDataType,Allocator>& Indices)
 }
 #endif // #if WITH_EDITOR
 
+/**
+ * Whether buffers should have ShaderResource usage flag, so that systems can optionally opt in to create SRVs for them 
+ */
+static bool AreIndexBuffersShaderResources(EShaderPlatform ShaderPlatform)
+{
+	return AreBufferSRVsAlwaysCreatedByDefault(ShaderPlatform) || IsGPUSkinPassThroughSupported(ShaderPlatform);
+} 
+
 /*-----------------------------------------------------------------------------
 FRawIndexBuffer
 -----------------------------------------------------------------------------*/
@@ -335,15 +343,15 @@ FBufferRHIRef FRawStaticIndexBuffer::CreateRHIBuffer(FRHICommandListBase& RHICmd
 
 	if (GetNumIndices() > 0)
 	{
-		// Systems that generate data for GPUSkinPassThrough use index buffer as SRV.
-		bool bSRV = RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform);
+		// Systems that generate data for GPUSkinPassThrough use index buffer as SRV, depending on platform, SRV may be created by default or by individual systems
+		bool bIsShaderResource = AreIndexBuffersShaderResources(GMaxRHIShaderPlatform);
 
 		// When bAllowCPUAccess is true, the meshes is likely going to be used for Niagara to spawn particles on mesh surface.
 		// And it can be the case for CPU *and* GPU access: no differenciation today. That is why we create a SRV in this case.
 		// This also avoid setting lots of states on all the members of all the different buffers used by meshes. Follow up: https://jira.it.epicgames.net/browse/UE-69376.
-		bSRV |= IndexStorage.GetAllowCPUAccess();
+		bIsShaderResource |= IndexStorage.GetAllowCPUAccess();
 
-		const EBufferUsageFlags BufferFlags = EBufferUsageFlags::Static | (bSRV ? EBufferUsageFlags::ShaderResource : EBufferUsageFlags::None);
+		const EBufferUsageFlags BufferFlags = EBufferUsageFlags::Static | (bIsShaderResource ? EBufferUsageFlags::ShaderResource : EBufferUsageFlags::None);
 
 		const static FLazyName ClassName32(TEXT("FRawStaticIndexBuffer32"));
 		const static FLazyName ClassName16(TEXT("FRawStaticIndexBuffer16"));
@@ -444,6 +452,30 @@ void FRawStaticIndexBuffer::Discard()
     IndexStorage.Discard();
 }
 
+bool FRawStaticIndexBuffer16or32Interface::IsSRVCreatedByDefault(bool bAllowCPUAccess) const
+{
+	// Use platform specific features like ManualVertexFetch and GPUSkinCache to infer platform capability
+	bool bSRV = AreBufferSRVsAlwaysCreatedByDefault(GMaxRHIShaderPlatform);
+	// When bAllowCPUAccess is true, the meshes is likely going to be used for Niagara to spawn particles on mesh surface.
+	// And it can be the case for CPU *and* GPU access: no differenciation today. That is why we create a SRV in this case.
+	// This also avoid setting lots of states on all the members of all the different buffers used by meshes. Follow up: https://jira.it.epicgames.net/browse/UE-69376.
+	bSRV |= bAllowCPUAccess;
+	return bSRV;
+}
+
+bool FRawStaticIndexBuffer16or32Interface::IsShaderResource(bool bAllowCPUAccess) const
+{
+	// In the case that AreBufferSRVsAlwaysCreatedByDefault is false, there might be other systems (eg. MeshDeformer)
+	// that still want to create SRVs on demand only for specific meshes in the project.
+	bool bCanBeShaderResource = AreIndexBuffersShaderResources(GMaxRHIShaderPlatform);
+	// When bAllowCPUAccess is true, the meshes is likely going to be used for Niagara to spawn particles on mesh surface.
+	// And it can be the case for CPU *and* GPU access: no differenciation today. That is why we create a SRV in this case.
+	// This also avoid setting lots of states on all the members of all the different buffers used by meshes. Follow up: https://jira.it.epicgames.net/browse/UE-69376.
+	bCanBeShaderResource |= bAllowCPUAccess;
+	return bCanBeShaderResource;	
+}
+
+// Deprecated
 bool FRawStaticIndexBuffer16or32Interface::IsSRVNeeded(bool bAllowCPUAccess) const
 {
 	// Systems that generate data for GPUSkinPassThrough use index buffer as SRV.
@@ -478,7 +510,7 @@ FBufferRHIRef FRawStaticIndexBuffer16or32Interface::CreateRHIIndexBufferInternal
 	int32 IndexCount,
 	size_t IndexSize,
 	FResourceArrayInterface* ResourceArray,
-	bool bNeedSRV
+	bool bIsShaderResource
 )
 {
 	const uint32 Size = IndexCount * IndexSize;
@@ -493,7 +525,7 @@ FBufferRHIRef FRawStaticIndexBuffer16or32Interface::CreateRHIIndexBufferInternal
 
 	if (!CreateDesc.IsNull())
 	{
-		if (bNeedSRV)
+		if (bIsShaderResource)
 		{
 			// EBufferUsageFlags::ShaderResource is needed for SkinCache RecomputeSkinTangents
 			CreateDesc.AddUsage(EBufferUsageFlags::ShaderResource);
