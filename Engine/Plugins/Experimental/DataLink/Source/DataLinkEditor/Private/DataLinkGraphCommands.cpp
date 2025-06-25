@@ -22,9 +22,15 @@ void FDataLinkGraphCommands::RegisterCommands()
 		, EUserInterfaceActionType::Button
 		, FInputChord());
 
-	UI_COMMAND(Preview
+	UI_COMMAND(RunPreview
 		, "Preview"
 		, "Triggers execution of the data link graph with the given input data"
+		, EUserInterfaceActionType::Button
+		, FInputChord());
+
+	UI_COMMAND(StopPreview
+		, "Stop"
+		, "Stops the active preview execution"
 		, EUserInterfaceActionType::Button
 		, FInputChord());
 

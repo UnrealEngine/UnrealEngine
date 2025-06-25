@@ -74,7 +74,7 @@ bool FDataLinkGraphCompiler::CompileNodes()
 
 bool FDataLinkGraphCompiler::CreateCompiledNodes()
 {
-	UDataLinkEdOutputNode* OutputNode = DataLinkEdGraph->FindOutputNode();
+	UDataLinkEdOutputNode* const OutputNode = DataLinkEdGraph->FindOutputNode();
 	if (!OutputNode)
 	{
 		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output Node was not valid! Graph: %s")
@@ -82,9 +82,34 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 		return false;
 	}
 
+	const UEdGraphPin* OutputResultPin = OutputNode->GetOutputResultPin();
+	if (!OutputResultPin || OutputResultPin->LinkedTo.IsEmpty() || !OutputResultPin->LinkedTo[0])
+	{
+		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. No output result pin was found or connected in graph '%s'"), *DataLinkGraph->GetName());
+		return false;
+	}
+
+	// The node that the cosmetic output node is connected to is the actual output node at runtime
+	const UEdGraphPin* OutputPin = OutputResultPin->LinkedTo[0];
+	if (!ensure(OutputPin))
+	{
+		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output pin connected to the output result node was invalid in graph '%s'"), *DataLinkGraph->GetName());
+		return false;
+	}
+
+	OutputEdNode = Cast<UDataLinkEdNode>(OutputPin->GetOwningNode());
+	OutputPinName = OutputPin->PinName;
+
+	if (!ensure(OutputEdNode))
+	{
+		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output node connected to the output result node was not a data link node in graph '%s'"), *DataLinkGraph->GetName());
+		return false;
+	}
+
 	EdToCompiledMap.Empty(DataLinkEdGraph->Nodes.Num());
 
-	TArray<const UDataLinkEdNode*> EdNodesRemaining;
+	TArray<const UDataLinkEdNode*, TInlineAllocator<1>> EdNodesRemaining;
+	EdNodesRemaining.Add(OutputEdNode);
 
 	const auto AddLinkedNodes =
 		[&EdToCompiledMap = EdToCompiledMap, &EdNodesRemaining](const UEdGraphPin& InPin, const UDataLinkEdNode& InLinkedNode, const UEdGraphPin& InLinkedPin)
@@ -97,17 +122,6 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 				EdNodesRemaining.AddUnique(&InLinkedNode);
 			}
 		};
-
-	OutputNode->ForEachPinConnection(AddLinkedNodes);
-
-	if (EdNodesRemaining.IsEmpty())
-	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. No nodes were considered for compilation in graph '%s'"), *DataLinkGraph->GetName());
-		return false;
-	}
-
-	// The node that the cosmetic output node is connected to is the actual output node at runtime
-	OutputEdNode = EdNodesRemaining[0];
 
 	while (!EdNodesRemaining.IsEmpty())
 	{
@@ -235,6 +249,7 @@ bool FDataLinkGraphCompiler::SetInputOutputNodes()
 	}
 
 	DataLinkGraph->OutputNode = OutputNode;
+	DataLinkGraph->OutputPinName = OutputPinName;
 
 	// Recursively adds all the graph's entry nodes (i.e. nodes with input pins that are not connected to other nodes)
 	AddGraphEntryNodes(OutputNode);

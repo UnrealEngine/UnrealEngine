@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DataLinkDelegates.h"
+#include "DataLinkEnums.h"
 #include "DataLinkInstance.h"
 #include "DataLinkNodeInstance.h"
 #include "DataLinkSink.h"
@@ -28,6 +29,8 @@ public:
 
 	explicit FDataLinkExecutor(FPrivateToken);
 
+	virtual ~FDataLinkExecutor() override;
+
 	/** Gets the unique identifier for this Executor */
 	DATALINK_API const FGuid& GetExecutorId() const;
 
@@ -41,8 +44,16 @@ public:
 	/** Gets the object that is responsible for this execution */
 	DATALINK_API UObject* GetContextObject() const;
 
+	bool IsRunning() const
+	{
+		return bRunning;
+	}
+
 	/** Called to start the graph execution */
 	DATALINK_API void Run();
+
+	/** Called to stop graph execution */
+	DATALINK_API void Stop(EDataLinkExecutionResult InExecutionResult = EDataLinkExecutionResult::Succeeded);
 
 	/** Retrieves the node instance data of this execution for the given node */
 	DATALINK_API const FDataLinkNodeInstance& GetNodeInstance(const UDataLinkNode* InNode) const;
@@ -54,19 +65,26 @@ public:
 	DATALINK_API FDataLinkNodeInstance* FindNodeInstanceMutable(const UDataLinkNode* InNode);
 
 	/**
-	 * Called when a node has finished executing successfully
-	 * If it's the output node that has finished executing, it will finish the entire graph execution
-	 * @param InNode the node that finished execution
-	 * @param InOutputDataView the data view of the output (if succeeded)
+	 * Called when a node has received data successfully and is ready to pass it to the next node
+	 * If this is called from the output node, it will broadcast this data to the listeners instead
+	 * @param InNode the node that received this data
 	 */
-	DATALINK_API void SucceedNode(const UDataLinkNode* InNode, FConstStructView InOutputDataView);
+	DATALINK_API void Next(const UDataLinkNode* InNode);
 
 	/**
-	 * Called when a node has failed to execute and produce a valid output
+	 * Used by Nodes that keep receiving data (instead of being a one-off) to keep execution active.
+	 * Called when a node has received data successfully and is ready to pass it to the next node
+	 * If this is called from the output node, it will broadcast this data to the listeners instead.
+	 * @param InNode the node that received this data
+	 */
+	DATALINK_API void NextPersist(const UDataLinkNode* InNode);
+
+	/**
+	 * Called when a node has failed to receive data and produce a valid output
 	 * This stops the entire graph execution
 	 * @param InNode the node that failed
 	 */
-	DATALINK_API void FailNode(const UDataLinkNode* InNode);
+	DATALINK_API void Fail(const UDataLinkNode* InNode);
 
 private:
 	/** Called when running to ensure all the parameters are properly set. Returns true if run can be done, false otherwise */
@@ -85,17 +103,26 @@ private:
 	 * @param OutNodesExecuted the number of nodes that got executed
 	 * @return true if the input pins were processed without error
 	 */
-	bool ExecuteInputPins(TConstArrayView<FDataLinkPinReference> InInputPins, TArray<FConstStructView>&& InInputDataViews, uint16* OutNodesExecuted = nullptr);
+	bool ExecuteInputPins(TConstArrayView<FDataLinkPinReference> InInputPins, TConstArrayView<FConstStructView> InInputDataViews, uint16* OutNodesExecuted = nullptr);
 
 	bool ExecuteNode(const UDataLinkNode& InNode);
 
+	/** Called to stop graph execution */
+	void StopInternal();
+
 	FDataLinkNodeInstance& FindOrAddNodeInstance(const UDataLinkNode* InNode);
 
-	/** Called when a node has finished */
-	bool ProcessFinishedNode(const UDataLinkNode* InNode);
+	/**
+	 * Called when a node has executed and finished its logic.
+	 * Checks that the node instance is valid and executing
+	 */
+	bool ValidateNodeExecutionStatus(const UDataLinkNode* InNode);
+
+	/** Called when there was a failure in the graph execution */
+	void BroadcastFailure();
 
 	/** Called when the entire graph execution has completed */
-	void Finish(EDataLinkExecutionResult InStatus, FConstStructView InOutputData);
+	void BroadcastOutputData(FConstStructView InOutputData);
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
@@ -119,11 +146,17 @@ private:
 	/** Sink where all the data for this execution is queried and stored */
 	TSharedPtr<FDataLinkSink> Sink;
 
-	/** Delegate to call when the execution completes */
-	FOnDataLinkExecutionFinished OnFinishDelegate;
+	/** Delegate to call when the data link outputs data */
+	FOnDataLinkOutputData OnOutputData;
+
+	/** Delegate to call when the data link execution finishes */
+	FOnDataLinkExecutionFinished OnExecutionFinished;
 
 	/** Map of a Node to its Instance (Input, Output and Instance Data) for this execution */
 	mutable TMap<TObjectPtr<const UDataLinkNode>, FDataLinkNodeInstance> NodeInstanceMap;
+
+	/** Whether to keep execution running upon data broadcast, or finish */
+	bool bPersistExecution = false;
 
 	bool bRunning = false;
 };

@@ -29,7 +29,8 @@ TSharedPtr<FDataLinkExecutor> FDataLinkExecutor::Create(FDataLinkExecutorArgumen
 	Executor->ContextObject = MoveTemp(InArgs.ContextObject);
 	Executor->Instance = MoveTemp(InArgs.Instance);
 	Executor->Sink = MoveTemp(InArgs.Sink);
-	Executor->OnFinishDelegate = MoveTemp(InArgs.OnFinishDelegate);
+	Executor->OnOutputData = MoveTemp(InArgs.OnOutputData);
+	Executor->OnExecutionFinished = MoveTemp(InArgs.OnExecutionFinished);
 
 	return Executor;
 }
@@ -37,6 +38,15 @@ TSharedPtr<FDataLinkExecutor> FDataLinkExecutor::Create(FDataLinkExecutorArgumen
 FDataLinkExecutor::FDataLinkExecutor(FPrivateToken)
 	: ExecutorId(FGuid::NewGuid())
 {
+}
+
+FDataLinkExecutor::~FDataLinkExecutor()
+{
+	if (bRunning && UObjectInitialized())
+	{
+		bRunning = false;
+		StopInternal();
+	}
 }
 
 const FGuid& FDataLinkExecutor::GetExecutorId() const
@@ -81,11 +91,15 @@ void FDataLinkExecutor::AddReferencedObjects(FReferenceCollector& InCollector)
 
 void FDataLinkExecutor::Run()
 {
+	if (bRunning)
+	{
+		return;
+	}
 	bRunning = true;
 
 	if (!ValidateRun())
 	{
-		Finish(EDataLinkExecutionResult::Failed, FConstStructView());
+		BroadcastFailure();
 		return;
 	}
 
@@ -100,8 +114,24 @@ void FDataLinkExecutor::Run()
 
 	if (!ExecuteEntryNodes())
 	{
-		Finish(EDataLinkExecutionResult::Failed, FConstStructView());
+		BroadcastFailure();
 	}
+}
+
+void FDataLinkExecutor::Stop(EDataLinkExecutionResult InExecutionResult)
+{
+	if (!bRunning)
+	{
+		return;
+	}
+	bRunning = false;
+
+	StopInternal();
+
+	// Hold onto an extra shared reference to allow implementers to reset their held shared reference in the finish delegate
+	// without destroying this
+	const TSharedRef<FDataLinkExecutor> This = SharedThis(this);
+	OnExecutionFinished.ExecuteIfBound(*this, InExecutionResult);
 }
 
 const FDataLinkNodeInstance& FDataLinkExecutor::GetNodeInstance(const UDataLinkNode* InNode) const
@@ -119,18 +149,23 @@ FDataLinkNodeInstance* FDataLinkExecutor::FindNodeInstanceMutable(const UDataLin
 	return NodeInstanceMap.Find(InNode);
 }
 
-void FDataLinkExecutor::SucceedNode(const UDataLinkNode* InNode, FConstStructView InOutputDataView)
+void FDataLinkExecutor::Next(const UDataLinkNode* InNode)
 {
-	if (!ProcessFinishedNode(InNode))
+	if (!ValidateNodeExecutionStatus(InNode))
 	{
-		Finish(EDataLinkExecutionResult::Failed, FConstStructView());
+		BroadcastFailure();
 		return;
 	}
 
 	TConstArrayView<FDataLinkPin> OutputPins = InNode->GetOutputPins();
 
-	TArray<FDataLinkPinReference> InputPinsToExecute;
+	TArray<FDataLinkPinReference, TInlineAllocator<1>> InputPinsToExecute;
 	InputPinsToExecute.Reserve(OutputPins.Num());
+
+	TArray<FConstStructView, TInlineAllocator<1>> InputDataViews;
+	InputDataViews.Reserve(OutputPins.Num());
+
+	const FDataLinkOutputDataViewer& OutputDataViewer = GetNodeInstance(InNode).GetOutputDataViewer();
 
 	for (const FDataLinkPin& OutputPin : OutputPins)
 	{
@@ -139,39 +174,44 @@ void FDataLinkExecutor::SucceedNode(const UDataLinkNode* InNode, FConstStructVie
 			// If the Linked Input Pin was gotten successfully, then it means that the Output Pin's Linked Node was valid
 			check(OutputPin.LinkedNode);
 			InputPinsToExecute.Emplace(OutputPin.LinkedNode, InputPin);
+			InputDataViews.Emplace(OutputDataViewer.Find(OutputPin.Name));
 		}
 	}
 
-	// No next node, finish execution
+	// No next node, broadcast output data
 	if (InputPinsToExecute.IsEmpty())
 	{
 		// If the next node is null, it should be the output node
 		if (!ensureAlways(Instance.DataLinkGraph && Instance.DataLinkGraph->GetOutputNode() == InNode))
 		{
 			UE_LOG(LogDataLink, Error, TEXT("[%s] Node ('%s') has no node to go to and it's not an output node!"), GetContextName().GetData(), *InNode->GetName());
-			Finish(EDataLinkExecutionResult::Failed, FConstStructView());
+			BroadcastFailure();
 			return;
 		}
 
-		Finish(EDataLinkExecutionResult::Succeeded, InOutputDataView);
+		FStructView ResultDataView = OutputDataViewer.Find(Instance.DataLinkGraph->GetOutputPinName());
+		BroadcastOutputData(ResultDataView);
 		return;
 	}
 
-	TArray<FConstStructView> InputDataViews;
-	InputDataViews.Add(InOutputDataView);
-
-	if (!ExecuteInputPins(InputPinsToExecute, MoveTemp(InputDataViews)))
+	if (!ExecuteInputPins(InputPinsToExecute, InputDataViews))
 	{
-		Finish(EDataLinkExecutionResult::Failed, FConstStructView());
+		BroadcastFailure();
 	}
 }
 
-void FDataLinkExecutor::FailNode(const UDataLinkNode* InNode)
+void FDataLinkExecutor::NextPersist(const UDataLinkNode* InNode)
 {
-	ProcessFinishedNode(InNode);
+	bPersistExecution = true;
+	Next(InNode);
+}
+
+void FDataLinkExecutor::Fail(const UDataLinkNode* InNode)
+{
+	ValidateNodeExecutionStatus(InNode);
 
 	UE_LOG(LogDataLink, Log, TEXT("[%s] Node ('%s') has failed to execute. Data Link execution finished."), GetContextName().GetData(), *InNode->GetName());
-	Finish(EDataLinkExecutionResult::Failed, FConstStructView());
+	BroadcastFailure();
 }
 
 bool FDataLinkExecutor::ValidateRun()
@@ -280,7 +320,7 @@ bool FDataLinkExecutor::ExecuteEntryNodes()
 	return NodesExecuted > 0;
 }
 
-bool FDataLinkExecutor::ExecuteInputPins(TConstArrayView<FDataLinkPinReference> InInputPins, TArray<FConstStructView>&& InInputDataViews, uint16* OutNodesExecuted)
+bool FDataLinkExecutor::ExecuteInputPins(TConstArrayView<FDataLinkPinReference> InInputPins, TConstArrayView<FConstStructView> InInputDataViews, uint16* OutNodesExecuted)
 {
 	if (!ValidateInputPins(InInputPins, InInputDataViews))
 	{
@@ -375,6 +415,21 @@ bool FDataLinkExecutor::ExecuteNode(const UDataLinkNode& InNode)
 	return true;
 }
 
+void FDataLinkExecutor::StopInternal()
+{
+	// Stop active node instances
+	for (const TPair<TObjectPtr<const UDataLinkNode>, FDataLinkNodeInstance>& Pair : NodeInstanceMap)
+	{
+		if (Pair.Key && Pair.Value.Status == EDataLinkNodeStatus::Executing)
+		{
+			Pair.Key->Stop(*this);
+		}
+	}
+
+	NodeInstanceMap.Reset();
+	Sink.Reset();
+}
+
 FDataLinkNodeInstance& FDataLinkExecutor::FindOrAddNodeInstance(const UDataLinkNode* InNode)
 {
 	check(InNode);
@@ -386,16 +441,16 @@ FDataLinkNodeInstance& FDataLinkExecutor::FindOrAddNodeInstance(const UDataLinkN
 	return *NodeInstance;
 }
 
-bool FDataLinkExecutor::ProcessFinishedNode(const UDataLinkNode* InNode)
+bool FDataLinkExecutor::ValidateNodeExecutionStatus(const UDataLinkNode* InNode)
 {
 	FDataLinkNodeInstance* const NodeInstance = FindNodeInstanceMutable(InNode);
-	if (!ensureAlwaysMsgf(NodeInstance, TEXT("[%.*s] FinishNode called on a node that no longer has node instance data!"), GetContextName().Len(), GetContextName().GetData()))
+	if (!ensureAlwaysMsgf(NodeInstance, TEXT("[%.*s] Invalid Node Status. No node instance data found!"), GetContextName().Len(), GetContextName().GetData()))
 	{
 		return false;
 	}
 
 	const bool bWasExecuting = NodeInstance->Status == EDataLinkNodeStatus::Executing;
-	if (!ensureAlwaysMsgf(bWasExecuting, TEXT("[%.*s] FinishNode called on a node that was not executing!"), GetContextName().Len(), GetContextName().GetData()))
+	if (!ensureAlwaysMsgf(bWasExecuting, TEXT("[%.*s] Invalid Node Status. Node was not executing!"), GetContextName().Len(), GetContextName().GetData()))
 	{
 		return false;
 	}
@@ -415,26 +470,30 @@ bool FDataLinkExecutor::ProcessFinishedNode(const UDataLinkNode* InNode)
 			, *NodeInstance->GetOutputDataViewer().ToDebugString());
 	}
 #endif
-
-	NodeInstance->Status = EDataLinkNodeStatus::Finished;
 	return true;
 }
 
-void FDataLinkExecutor::Finish(EDataLinkExecutionResult InStatus, FConstStructView InOutputData)
+void FDataLinkExecutor::BroadcastFailure()
 {
-	// Finish has already been called
+	BroadcastOutputData(FConstStructView());
+	Stop(EDataLinkExecutionResult::Failed);
+}
+
+void FDataLinkExecutor::BroadcastOutputData(FConstStructView InOutputData)
+{
+	// Ensure executor was running
 	if (!bRunning)
 	{
 		return;
 	}
 
-	// Hold onto an extra shared reference to allow implementers to reset their held shared reference in the finish delegate
-	// without destroying this
-	TSharedRef<FDataLinkExecutor> This = SharedThis(this);
+	OnOutputData.ExecuteIfBound(*this, InOutputData);
 
-	OnFinishDelegate.ExecuteIfBound(*this, InStatus, InOutputData);
-	NodeInstanceMap.Reset();
-	Sink.Reset();
+	if (!bPersistExecution)
+	{
+		Stop(EDataLinkExecutionResult::Succeeded);
+	}
 
-	bRunning = false;
+	// Reset on graph end
+	bPersistExecution = false;
 }

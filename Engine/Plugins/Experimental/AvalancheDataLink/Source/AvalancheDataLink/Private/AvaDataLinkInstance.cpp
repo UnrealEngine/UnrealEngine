@@ -87,20 +87,25 @@ namespace UE::AvaDataLink::Private
 
 void UAvaDataLinkInstance::Execute()
 {
-	if (Executor.IsValid())
-	{
-		UE_LOG(LogAvaDataLink, Error, TEXT("[%s] Data Link execution is in progress!"), Executor->GetContextName().GetData());
-		return;
-	}
+	Stop();
 
 	Executor = FDataLinkExecutor::Create(FDataLinkExecutorArguments(DataLinkInstance)
 #if WITH_DATALINK_CONTEXT
 		.SetContextName(BuildContextName())
 #endif
 		.SetContextObject(this)
-		.SetOnFinish(FOnDataLinkExecutionFinished::CreateUObject(this, &UAvaDataLinkInstance::OnExecutionFinished)));
+		.SetOnOutputData(FOnDataLinkOutputData::CreateUObject(this, &UAvaDataLinkInstance::OnOutputData)));
 
 	Executor->Run();
+}
+
+void UAvaDataLinkInstance::Stop()
+{
+	if (Executor.IsValid())
+	{
+		Executor->Stop();
+		Executor.Reset();
+	}
 }
 
 #if WITH_DATALINK_CONTEXT
@@ -110,11 +115,9 @@ FString UAvaDataLinkInstance::BuildContextName() const
 }
 #endif
 
-void UAvaDataLinkInstance::OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView)
+void UAvaDataLinkInstance::OnOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView)
 {
-	Executor.Reset();
-
-	if (InResult == EDataLinkExecutionResult::Failed || !InOutputDataView.IsValid())
+	if (!InOutputDataView.IsValid())
 	{
 		return;
 	}

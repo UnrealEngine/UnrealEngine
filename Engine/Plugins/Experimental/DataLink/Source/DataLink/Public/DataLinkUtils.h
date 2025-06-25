@@ -24,6 +24,14 @@ template <typename T> class TScriptInterface;
 namespace UE::DataLink
 {
 	/**
+	 * Copies a given source view into dest view if the script structs match
+	 * @param InDestView the struct view to copy to
+	 * @param InSourceView the struct view to copy from
+	 * @return true if the struct views were compatible and the copy was performed
+	 */
+	UE_API bool CopyDataView(FStructView InDestView, FConstStructView InSourceView);
+
+	/**
 	 * Replaces a given Object with a new object with the same name but different class
 	 * @param InOutObject object to replace. Can come in as null
 	 * @param InOuter outer of the object. Must be valid.

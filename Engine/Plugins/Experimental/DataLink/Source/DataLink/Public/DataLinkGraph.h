@@ -42,6 +42,11 @@ public:
 		return OutputNode;
 	}
 
+	FName GetOutputPinName() const
+	{
+		return OutputPinName;
+	}
+
 #if WITH_EDITOR
 	UEdGraph* GetEdGraph() const
 	{
@@ -70,6 +75,10 @@ private:
 	/** The node that provides the result data */
 	UPROPERTY()
 	TObjectPtr<UDataLinkNode> OutputNode;
+
+	/** Output Node Pin name that provides the result data */
+	UPROPERTY()
+	FName OutputPinName;
 
 #if WITH_EDITORONLY_DATA
 	/** EdGraph used to compile the nodes in this graph */

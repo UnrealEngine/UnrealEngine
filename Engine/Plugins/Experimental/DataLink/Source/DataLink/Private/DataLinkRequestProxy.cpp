@@ -2,6 +2,7 @@
 
 #include "DataLinkRequestProxy.h"
 #include "Containers/Ticker.h"
+#include "DataLinkEnums.h"
 #include "DataLinkExecutor.h"
 #include "DataLinkExecutorArguments.h"
 #include "DataLinkUtils.h"
@@ -22,7 +23,7 @@ void UDataLinkRequestProxy::ProcessRequest(FDataLinkInstance&& InDataLinkInstanc
 #endif
 		.SetContextObject(InExecutionContext)
 		.SetSink(UE::DataLink::TryGetSink(InDataLinkSinkProvider))
-		.SetOnFinish(FOnDataLinkExecutionFinished::CreateUObject(this, &UDataLinkRequestProxy::OnExecutionFinished)));
+		.SetOnOutputData(FOnDataLinkOutputData::CreateUObject(this, &UDataLinkRequestProxy::OnOutputDataReceived)));
 
 	// Delay execution by 1 frame. This is so that even for executions that finish immediately,
 	// the Async Call blueprint script still has chance to get the returned Proxy and listen to execution finished event
@@ -39,13 +40,15 @@ void UDataLinkRequestProxy::ProcessRequest(FDataLinkInstance&& InDataLinkInstanc
 		}));
 }
 
-void UDataLinkRequestProxy::OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputData)
+void UDataLinkRequestProxy::OnOutputDataReceived(const FDataLinkExecutor& InExecutor, FConstStructView InOutputData)
 {
-	DataLinkExecutor.Reset();
-
 	FInstancedStruct OutputData(InOutputData);
+
+	const EDataLinkExecutionResult ExecutionResult = InOutputData.IsValid()
+		? EDataLinkExecutionResult::Succeeded
+		: EDataLinkExecutionResult::Failed;
 
 	// Allow Blueprint CallInEditor functions to handle then execution result
 	FEditorScriptExecutionGuard ScriptGuard;
-	OnRequestComplete.Broadcast(OutputData, InResult);
+	OnOutputData.Broadcast(OutputData, ExecutionResult);
 }

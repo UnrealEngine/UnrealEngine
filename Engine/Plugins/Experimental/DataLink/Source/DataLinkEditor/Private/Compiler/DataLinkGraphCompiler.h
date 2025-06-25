@@ -39,6 +39,12 @@ private:
 
 	TObjectPtr<const UDataLinkEdNode> OutputEdNode;
 
+	/**
+	 * Pin name of the output ed node connecting to the cosmetic output node
+	 * Indicating that this pin is the pin that will be containing the graph output data
+	 */
+	FName OutputPinName;
+
 	/** Map of the Editor Node to its Compiled Node */
 	TMap<const UDataLinkEdNode*, UDataLinkNode*> EdToCompiledMap;
 };

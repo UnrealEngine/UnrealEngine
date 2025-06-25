@@ -35,9 +35,9 @@ UEdGraphPin* UK2Node_AsyncDataLinkRequest::GetExecutionResultPin() const
 	return FindPinChecked(TEXT("ExecutionResult"), EGPD_Output);
 }
 
-UEdGraphPin* UK2Node_AsyncDataLinkRequest::GetRequestCompletePin() const
+UEdGraphPin* UK2Node_AsyncDataLinkRequest::GetOnOutputDataPin() const
 {
-	return FindPinChecked(TEXT("OnRequestComplete"), EGPD_Output);
+	return FindPinChecked(TEXT("OnOutputData"), EGPD_Output);
 }
 
 void UK2Node_AsyncDataLinkRequest::GetMenuActions(FBlueprintActionDatabaseRegistrar& InActionRegistrar) const

@@ -3,6 +3,11 @@
 #include "Nodes/DataLinkEdOutputNode.h"
 #include "DataLinkEdGraphSchema.h"
 
+UEdGraphPin* UDataLinkEdOutputNode::GetOutputResultPin() const
+{
+	return FindPin(UDataLinkEdNode::PN_Output, EEdGraphPinDirection::EGPD_Input);
+}
+
 FLinearColor UDataLinkEdOutputNode::GetNodeTitleColor() const
 {
 	return FLinearColor::Red;

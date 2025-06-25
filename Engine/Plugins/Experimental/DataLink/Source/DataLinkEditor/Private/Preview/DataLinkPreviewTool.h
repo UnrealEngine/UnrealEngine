@@ -52,13 +52,16 @@ private:
 	bool CanRunPreview() const;
 	void RunPreview();
 
+	bool CanStopPreview() const;
+	void StopPreview();
+
 	bool CanClearOutput() const;
 	void ClearOutput();
 
 	bool CanClearCache() const;
 	void ClearCache();
 
-	void OnPreviewFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView);
+	void OnPreviewOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView);
 
 	void RegisterToolbar();
 

@@ -18,7 +18,7 @@ public:
 	UEdGraphPin* GetDataLinkSinkProviderPin() const;
 	UEdGraphPin* GetOutputDataPin() const;
 	UEdGraphPin* GetExecutionResultPin() const;
-	UEdGraphPin* GetRequestCompletePin() const;
+	UEdGraphPin* GetOnOutputDataPin() const;
 
 protected:
 	//~ Begin UK2Node

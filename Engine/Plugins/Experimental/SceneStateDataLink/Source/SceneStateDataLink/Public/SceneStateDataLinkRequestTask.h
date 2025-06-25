@@ -61,9 +61,13 @@ protected:
 	virtual void OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const override;
 #endif
 	virtual void OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const override;
+	virtual void OnStop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const override;
 	//~ End FSceneStateTask
 
 private:
-	/** Called when a data link request has completed */
-	static void OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext);
+	/** Called when data link has broadcast output data */
+	static void OnOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext);
+
+	/** Called when a data link execution has finished */
+	static void OnFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult, UE::SceneState::FTaskExecutionContext InTaskContext);
 };

@@ -7,6 +7,7 @@
 #include "DataLinkNodeInstance.h"
 #include "DataLinkNodeMetadata.h"
 #include "DataLinkPinBuilder.h"
+#include "DataLinkUtils.h"
 
 void UDataLinkConstant::SetStruct(const UScriptStruct* InStructType)
 {
@@ -104,7 +105,7 @@ EDataLinkExecutionReply UDataLinkConstant::OnExecute(FDataLinkExecutor& InExecut
 	const FDataLinkOutputDataViewer& OutputDataViewer = NodeInstance.GetOutputDataViewer();
 
 	const FStructView OutputDataView = OutputDataViewer.Find(UE::DataLink::OutputDefault, Instance.GetScriptStruct());
-	if (Instance.GetScriptStruct() != OutputDataView.GetScriptStruct())
+	if (!UE::DataLink::CopyDataView(OutputDataView, Instance))
 	{
 		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLinkConstant failed. %s does not match output struct %s")
 			, InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData()
@@ -113,7 +114,6 @@ EDataLinkExecutionReply UDataLinkConstant::OnExecute(FDataLinkExecutor& InExecut
 		return EDataLinkExecutionReply::Unhandled;
 	}
 
-	OutputDataView.GetScriptStruct()->CopyScriptStruct(OutputDataView.GetMemory(), Instance.GetMemory());
-	InExecutor.SucceedNode(this, OutputDataView);
+	InExecutor.Next(this);
 	return EDataLinkExecutionReply::Handled;
 }

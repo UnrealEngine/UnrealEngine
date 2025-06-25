@@ -65,7 +65,7 @@ EDataLinkExecutionReply UDataLinkNodeOAuth::OnExecute(FDataLinkExecutor& InExecu
 
 			if (OAuthSettings->AuthorizeHttpRequest(*OAuthToken, OutputHttpSettings))
 			{
-				InExecutor.SucceedNode(this, FConstStructView::Make(OutputHttpSettings));
+				InExecutor.Next(this);
 				return EDataLinkExecutionReply::Handled;
 			}
 		}
@@ -121,7 +121,7 @@ void UDataLinkNodeOAuth::OnAuthResponse(const FHttpServerRequest& InRequest, TWe
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName());
 
-		Executor->FailNode(this);
+		Executor->Fail(this);
 		return;
 	}
 
@@ -137,7 +137,7 @@ void UDataLinkNodeOAuth::OnAuthResponse(const FHttpServerRequest& InRequest, TWe
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName());
 
-		Executor->FailNode(this);
+		Executor->Fail(this);
 	}
 }
 
@@ -162,7 +162,7 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName());
 
-		Executor->FailNode(this);
+		Executor->Fail(this);
 		return;
 	}
 
@@ -174,12 +174,12 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 			, *OAuthSettings->GetName()
 			, InResponse.GetData());
 
-		Executor->FailNode(this);
+		Executor->Fail(this);
 		return;
 	}
 
 	const FDataLinkOutputDataViewer& OutputDataViewer = NodeInstance.GetOutputDataViewer();
-	
+
 	// Copy Input Http Settings into Output
 	FDataLinkHttpSettings& OutputHttpSettings = OutputDataViewer.Get<FDataLinkHttpSettings>(UE::DataLink::OutputDefault);
 	OutputHttpSettings = InputDataViewer.Get<FDataLinkHttpSettings>(UE::DataLinkOAuth::InputHttp);
@@ -191,7 +191,7 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 			, *OAuthSettings->GetName()
 			, InResponse.GetData());
 
-		Executor->FailNode(this);
+		Executor->Fail(this);
 		return;
 	}
 
@@ -200,7 +200,7 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 		OAuthSubsystem->RegisterToken(OAuthSettings, OAuthToken);
 	}
 
-	Executor->SucceedNode(this, FConstStructView::Make(OutputHttpSettings));
+	Executor->Next(this);
 }
 
 #undef LOCTEXT_NAMESPACE

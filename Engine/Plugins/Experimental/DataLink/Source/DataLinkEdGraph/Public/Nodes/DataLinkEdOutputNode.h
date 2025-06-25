@@ -16,6 +16,9 @@ class UDataLinkEdOutputNode : public UDataLinkEdNode
 	GENERATED_BODY()
 
 public:
+	/** Retrieves the output result pin */
+	DATALINKEDGRAPH_API UEdGraphPin* GetOutputResultPin() const;
+
 	//~ Begin UDataLinkEdNode
 	virtual bool RequiresPinRecreation() const override { return false; }
 	//~ End UDataLinkEdNode

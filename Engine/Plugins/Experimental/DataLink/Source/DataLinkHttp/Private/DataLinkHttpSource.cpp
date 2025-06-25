@@ -68,11 +68,11 @@ EDataLinkExecutionReply UDataLinkHttpSource::OnExecute(FDataLinkExecutor& InExec
 				FDataLinkString& OutputDataView = OutputDataViewer.Get<FDataLinkString>(UE::DataLink::OutputDefault);
 				OutputDataView.Value = InResponse->GetContentAsString();
 
-				Executor->SucceedNode(this, FConstStructView::Make(OutputDataView));
+				Executor->Next(this);
 			}
 			else
 			{
-				Executor->FailNode(this);
+				Executor->Fail(this);
 			}
 		});
 

@@ -14,8 +14,13 @@ void UDataLinkNode::Execute(FDataLinkExecutor& InExecutor) const
 	if (Reply == EDataLinkExecutionReply::Unhandled)
 	{
 		UE_LOG(LogDataLink, Log, TEXT("[%s] Node '%s' did not handle execution."), InExecutor.GetContextName().GetData(), *GetName())
-		InExecutor.FailNode(this);
+		InExecutor.Fail(this);
 	}
+}
+
+void UDataLinkNode::Stop(const FDataLinkExecutor& InExecutor) const
+{
+	OnStop(InExecutor);
 }
 
 #if WITH_EDITOR

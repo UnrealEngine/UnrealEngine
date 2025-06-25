@@ -9,6 +9,8 @@
 #include "DataLinkNodeInstance.h"
 #include "DataLinkPinBuilder.h"
 #include "JsonObjectWrapper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "StructUtils/StructView.h"
 
 #define LOCTEXT_NAMESPACE "DataLinkStringToJson"
@@ -40,13 +42,48 @@ EDataLinkExecutionReply UDataLinkStringToJson::OnExecute(FDataLinkExecutor& InEx
 	// Return early if the output data's json string already matches the input string
 	if (OutputData.JsonString == InputData.Value)
 	{
-		InExecutor.SucceedNode(this, FConstStructView::Make(OutputData));
+		InExecutor.Next(this);
 		return EDataLinkExecutionReply::Handled;
 	}
 
-	if (!OutputData.JsonObjectFromString(InputData.Value))
+	TSharedPtr<FJsonValue> JsonValue;
+
+	// Deserialize JSON
 	{
-		UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to create a JSON object from string %s")
+		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(InputData.Value);
+		if (!FJsonSerializer::Deserialize(JsonReader, JsonValue))
+		{
+			UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to deserialize JSON from string %s")
+				, InExecutor.GetContextName().Len()
+				, InExecutor.GetContextName().GetData()
+				, *InputData.Value);
+			return EDataLinkExecutionReply::Unhandled;
+		}
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* JsonArray;
+	if (JsonValue->TryGetArray(JsonArray) && ensure(JsonArray))
+	{
+		if (JsonArray->Num() != 1 || !(*JsonArray)[0].IsValid())
+		{
+			UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to find a valid JSON object from string %s. Expected 1 valid json object in top level array. Found %d")
+				, InExecutor.GetContextName().Len()
+				, InExecutor.GetContextName().GetData()
+				, *InputData.Value
+				, JsonArray->Num());
+			return EDataLinkExecutionReply::Unhandled;
+		}
+
+		OutputData.JsonObject = (*JsonArray)[0]->AsObject();
+	}
+	else
+	{
+		OutputData.JsonObject = JsonValue->AsObject();
+	}
+
+	if (!OutputData.JsonObject.IsValid())
+	{
+		UE_LOG(LogDataLinkJson, Error, TEXT("[%.*s] Failed to find a valid JSON object from string %s")
 			, InExecutor.GetContextName().Len()
 			, InExecutor.GetContextName().GetData()
 			, *InputData.Value);
@@ -55,7 +92,7 @@ EDataLinkExecutionReply UDataLinkStringToJson::OnExecute(FDataLinkExecutor& InEx
 
 	// Save the Json String for future reference if the parsed object can be re-used for matching strings
 	OutputData.JsonString = InputData.Value;
-	InExecutor.SucceedNode(this, FConstStructView::Make(OutputData));
+	InExecutor.Next(this);
 	return EDataLinkExecutionReply::Handled;
 }
 

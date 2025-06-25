@@ -27,11 +27,11 @@ EDataLinkExecutionReply UDataLinkNodeStringBuilder::OnExecute(FDataLinkExecutor&
 	const FDataLinkStringBuilder StringBuilder(Segments, Tokens);
 	if (StringBuilder.BuildString(NodeInstance.GetInputDataViewer(), OutputString.Value))
 	{
-		InExecutor.SucceedNode(this, FConstStructView::Make(OutputString));
+		InExecutor.Next(this);
 	}
 	else
 	{
-		InExecutor.FailNode(this);
+		InExecutor.Fail(this);
 	}
 
 	return EDataLinkExecutionReply::Handled;

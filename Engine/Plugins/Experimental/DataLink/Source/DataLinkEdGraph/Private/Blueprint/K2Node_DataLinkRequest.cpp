@@ -50,18 +50,20 @@ void UK2Node_DataLinkRequest::AllocateDefaultPins()
 
 	// Then Pin
 	UEdGraphPin* const ThenPin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Then);
-	ThenPin->PinFriendlyName = LOCTEXT("ThenPinLabel", "Processing");
 	ThenPin->PinToolTip = TEXT("For execution that needs to happen immediately without waiting for a response.");
 
 	// Success Pin
 	UEdGraphPin* const SuccessPin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UK2Node_DataLinkRequest::PN_Success);
-	SuccessPin->PinFriendlyName = LOCTEXT("SuccessPinLabel", "Response Received");
-	SuccessPin->PinToolTip = TEXT("Executes only when the request was successful and received the data");
+	SuccessPin->PinFriendlyName = LOCTEXT("SuccessPinLabel", "Output Data");
+	SuccessPin->PinToolTip = TEXT("Called when the execution received and processed data successfully");
+
+	// Create Output Pin
+	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, FInstancedStruct::StaticStruct(), UDataLinkEdNode::PN_Output);
 
 	// Failure pin
 	UEdGraphPin* const FailurePin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UK2Node_DataLinkRequest::PN_Failure);
-	FailurePin->PinFriendlyName = LOCTEXT("FailurePinLabel", "Request Failed");
-	FailurePin->PinToolTip = TEXT("Executes when the request failed and no data will be received");
+	FailurePin->PinFriendlyName = LOCTEXT("FailurePinLabel", "Data Link Failed");
+	FailurePin->PinToolTip = TEXT("Called when the execution failed and no data will be received");
 
 	// Create Data Link Instance Pin
 	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, FDataLinkInstance::StaticStruct(), UK2Node_DataLinkRequest::PN_DataLinkInstance);
@@ -71,6 +73,7 @@ void UK2Node_DataLinkRequest::AllocateDefaultPins()
 	{
 		// Prevent user from editing default value (i.e. hiding the object dropdown as option).
 		ExecutionContextPin->bDefaultValueIsIgnored = true;
+		ExecutionContextPin->bAdvancedView = true;
 	}
 
 	// Create Data Link Sink Provider Pin
@@ -78,10 +81,13 @@ void UK2Node_DataLinkRequest::AllocateDefaultPins()
 	{
 		// Prevent user from editing default value (i.e. hiding the object dropdown as option).
 		SinkProviderPin->bDefaultValueIsIgnored = true;
+		SinkProviderPin->bAdvancedView = true;
 	}
 
-	// Create Output Pin
-	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, FInstancedStruct::StaticStruct(), UDataLinkEdNode::PN_Output);
+	if (AdvancedPinDisplay == ENodeAdvancedPins::NoPins)
+	{
+		AdvancedPinDisplay = ENodeAdvancedPins::Hidden;
+	}
 }
 
 bool UK2Node_DataLinkRequest::IsCompatibleWithGraph(const UEdGraph* InTargetGraph) const
@@ -98,7 +104,7 @@ bool UK2Node_DataLinkRequest::IsCompatibleWithGraph(const UEdGraph* InTargetGrap
 
 FText UK2Node_DataLinkRequest::GetNodeTitle(ENodeTitleType::Type InTitleType) const
 {
-	return LOCTEXT("NodeTitle", "Data Link Request");
+	return LOCTEXT("NodeTitle", "Execute Data Link");
 }
 
 void UK2Node_DataLinkRequest::ExpandNode(FKismetCompilerContext& InCompilerContext, UEdGraph* InSourceGraph)
@@ -119,13 +125,13 @@ void UK2Node_DataLinkRequest::ExpandNode(FKismetCompilerContext& InCompilerConte
 	SwitchNode->Enum = ResultEnum;
 	SwitchNode->AllocateDefaultPins();
 
-	// Connect Request and Result Enum value pins to the Switch Node
+	// Connect Output Data and Result Enum value pins to the Switch Node
 	{
-		UEdGraphPin* RequestCompletePin = AsyncRequestNode->GetRequestCompletePin();
+		UEdGraphPin* OnOutputDataPin = AsyncRequestNode->GetOnOutputDataPin();
 		UEdGraphPin* ExecutionResultPin = AsyncRequestNode->GetExecutionResultPin();
-		check(RequestCompletePin && ExecutionResultPin);
+		check(OnOutputDataPin && ExecutionResultPin);
 
-		RequestCompletePin->MakeLinkTo(SwitchNode->GetExecPin());
+		OnOutputDataPin->MakeLinkTo(SwitchNode->GetExecPin());
 		ExecutionResultPin->MakeLinkTo(SwitchNode->GetSelectionPin());
 	}
 

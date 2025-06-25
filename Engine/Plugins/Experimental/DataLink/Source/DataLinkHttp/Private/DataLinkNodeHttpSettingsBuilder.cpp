@@ -31,7 +31,7 @@ EDataLinkExecutionReply UDataLinkNodeHttpSettingsBuilder::OnExecute(FDataLinkExe
 	const FDataLinkStringBuilder URLBuilder(URLSegments, Tokens);
 	if (!URLBuilder.BuildString(NodeInstance.GetInputDataViewer(), HttpSettings.URL))
 	{
-		InExecutor.FailNode(this);
+		InExecutor.Fail(this);
 		return EDataLinkExecutionReply::Handled;
 	}
 
@@ -39,7 +39,7 @@ EDataLinkExecutionReply UDataLinkNodeHttpSettingsBuilder::OnExecute(FDataLinkExe
 	HttpSettings.Headers = Headers;
 	HttpSettings.Body = Body;
 
-	InExecutor.SucceedNode(this, FConstStructView::Make(HttpSettings));
+	InExecutor.Next(this);
 	return EDataLinkExecutionReply::Handled;
 }
 

@@ -5,6 +5,7 @@
 #include "DataLinkNames.h"
 #include "DataLinkNodeInstance.h"
 #include "DataLinkPinBuilder.h"
+#include "DataLinkUtils.h"
 #include "StructUtils/StructView.h"
 
 void UDataLinkDataTableSource::OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBuilder& Outputs) const
@@ -23,6 +24,7 @@ EDataLinkExecutionReply UDataLinkDataTableSource::OnExecute(FDataLinkExecutor& I
 	const FDataLinkNodeInstance& NodeInstance = InExecutor.GetNodeInstance(this);
 
 	const FDataLinkInputDataViewer& InputDataViewer = NodeInstance.GetInputDataViewer();
+	const FDataLinkOutputDataViewer& OutputDataViewer = NodeInstance.GetOutputDataViewer();
 
 	const FDataTableRowHandle& RowHandle = InputDataViewer.Get<FDataTableRowHandle>(UE::DataLinkDataTable::InputRow);
 	if (!RowHandle.DataTable)
@@ -38,6 +40,13 @@ EDataLinkExecutionReply UDataLinkDataTableSource::OnExecute(FDataLinkExecutor& I
 
 	// Row memory will return null if the Row struct is null. 
 	check(RowHandle.DataTable->RowStruct != nullptr);
-	InExecutor.SucceedNode(this, FConstStructView(RowHandle.DataTable->RowStruct, RowMemory));
+
+	const FStructView OutputDataView = OutputDataViewer.Find(UE::DataLink::OutputDefault, RowHandle.DataTable->RowStruct);
+	if (!UE::DataLink::CopyDataView(OutputDataView, FConstStructView(RowHandle.DataTable->RowStruct, RowMemory)))
+	{
+		return EDataLinkExecutionReply::Unhandled;
+	}
+
+	InExecutor.Next(this);
 	return EDataLinkExecutionReply::Handled;
 }

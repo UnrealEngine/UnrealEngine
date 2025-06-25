@@ -33,7 +33,7 @@ class FDataLinkOutputDataViewer
 public:
 	explicit FDataLinkOutputDataViewer(TConstArrayView<FDataLinkPin> InOutputPins);
 
-	UE_API FStructView Find(FName InOutputName, const UScriptStruct* InDesiredStruct) const;
+	UE_API FStructView Find(FName InOutputName, const UScriptStruct* InDesiredStruct = nullptr) const;
 
 	int32 Num() const
 	{

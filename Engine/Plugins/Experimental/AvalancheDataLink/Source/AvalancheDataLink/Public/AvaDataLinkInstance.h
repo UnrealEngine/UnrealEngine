@@ -32,7 +32,11 @@ class UAvaDataLinkInstance : public UObject
 	GENERATED_BODY()
 
 public:
+ 	/** Starts a new active data link execution, stopping the existing if any */
 	void Execute();
+
+	/** Stops the active data link execution if any */
+	void Stop();
 
 	static FName GetDataLinkInstancePropertyName()
 	{
@@ -49,7 +53,8 @@ private:
 	FString BuildContextName() const;
 #endif
 
-	void OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView);
+	/** Called when data link execution has received data */
+	void OnOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView);
 
 	IAvaSceneInterface* GetSceneInterface() const;
 

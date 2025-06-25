@@ -32,6 +32,9 @@ class UDataLinkNode : public UObject
 public:
 	void Execute(FDataLinkExecutor& InExecutor) const;
 
+	/** Called when the node is still executing and is forced to stop execution and clean up its resources */
+	void Stop(const FDataLinkExecutor& InExecutor) const;
+
 	TConstArrayView<FDataLinkPin> GetInputPins() const
 	{
 		return InputPins;
@@ -79,6 +82,11 @@ protected:
 	virtual EDataLinkExecutionReply OnExecute(FDataLinkExecutor& InExecutor) const
 	{
 		return EDataLinkExecutionReply::Unhandled;
+	}
+
+	/** Called when the node is still executing and is forced to stop execution and clean up its resources */
+	virtual void OnStop(const FDataLinkExecutor& InExecutor) const
+	{
 	}
 
 	/** Optional instance data struct for data outside input and output */

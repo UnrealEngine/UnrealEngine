@@ -25,7 +25,7 @@ bool UDataLinkScriptNode::Succeed(const FInstancedStruct& OutputData)
 	const UScriptStruct* OutputDataStruct = OutputData.GetScriptStruct();
 	if (!OutputDataStruct || OutputPin.Struct != OutputDataStruct)
 	{
-		Executor->FailNode(Node);
+		Executor->Fail(Node);
 		return false;
 	}
 
@@ -36,12 +36,12 @@ bool UDataLinkScriptNode::Succeed(const FInstancedStruct& OutputData)
 	const FStructView OutputDataView = OutputDataViewer.Find(OutputPin.Name, OutputPin.Struct);
 	if (!OutputDataView.IsValid())
 	{
-		Executor->FailNode(Node);
+		Executor->Fail(Node);
 		return false;
 	}
 
 	OutputDataStruct->CopyScriptStruct(OutputDataView.GetMemory(), OutputData.GetMemory());
-	Executor->SucceedNode(Node, OutputDataView);
+	Executor->Next(Node);
 	return true;
 }
 
@@ -49,7 +49,7 @@ void UDataLinkScriptNode::Fail()
 {
 	if (TSharedPtr<FDataLinkExecutor> Executor = ExecutorWeak.Pin())
 	{
-		Executor->FailNode(Node);
+		Executor->Fail(Node);
 	}
 }
 
@@ -127,12 +127,12 @@ DEFINE_FUNCTION(UDataLinkScriptNode::execSucceedWildcard)
 		if (OutputDataView.IsValid())
 		{
 			OutputStructProperty->Struct->CopyScriptStruct(OutputDataView.GetMemory(), OutputStructAddress);
-			Executor->SucceedNode(P_THIS->Node, OutputDataView);
+			Executor->Next(P_THIS->Node);
 			*(bool*)RESULT_PARAM = true;
 		}
 		else
 		{
-			Executor->FailNode(P_THIS->Node);
+			Executor->Fail(P_THIS->Node);
 		}
 	}
 

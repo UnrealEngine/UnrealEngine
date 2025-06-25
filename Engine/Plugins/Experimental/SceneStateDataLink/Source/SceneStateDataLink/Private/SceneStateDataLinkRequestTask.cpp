@@ -36,27 +36,41 @@ void FSceneStateDataLinkRequestTask::OnStart(const FSceneStateExecutionContext& 
 {
 	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
 
+	const UE::SceneState::FTaskExecutionContext TaskExecutionContext(*this, InContext);
+
 	Instance.Executor = FDataLinkExecutor::Create(FDataLinkExecutorArguments(Instance.CreateDataLinkInstance())
 #if WITH_DATALINK_CONTEXT
 		.SetContextName(InContext.GetExecutionContextName())
 #endif
 		.SetContextObject(InContext.GetContextObject())
-		.SetOnFinish(FOnDataLinkExecutionFinished::CreateStatic(&FSceneStateDataLinkRequestTask::OnExecutionFinished, UE::SceneState::FTaskExecutionContext(*this, InContext))));
+		.SetOnOutputData(FOnDataLinkOutputData::CreateStatic(&FSceneStateDataLinkRequestTask::OnOutputData, TaskExecutionContext))
+		.SetOnFinished(FOnDataLinkExecutionFinished::CreateStatic(&FSceneStateDataLinkRequestTask::OnFinished, TaskExecutionContext)));
 
 	Instance.Executor->Run();
 }
 
-void FSceneStateDataLinkRequestTask::OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext)
+void FSceneStateDataLinkRequestTask::OnStop(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance, ESceneStateTaskStopReason InStopReason) const
 {
-	// Ensure that any exit path finishes the task
-	ON_SCOPE_EXIT
+	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
+	if (Instance.Executor.IsValid())
+	{
+		Instance.Executor->Stop();
+		Instance.Executor.Reset();
+	}
+}
+
+void FSceneStateDataLinkRequestTask::OnOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView, UE::SceneState::FTaskExecutionContext InTaskContext)
+{
+	if (!InOutputDataView.IsValid())
 	{
 		InTaskContext.FinishTask();
-	};
+		return;
+	}
 
 	const FSceneStateExecutionContext* const ExecutionContext = InTaskContext.GetExecutionContext();
 	if (!ExecutionContext)
 	{
+		InTaskContext.FinishTask();
 		return;
 	}
 
@@ -74,6 +88,7 @@ void FSceneStateDataLinkRequestTask::OnExecutionFinished(const FDataLinkExecutor
 	if (!UE::SceneState::ResolveProperty(*ExecutionContext, Instance->OutputTarget, Result))
 	{
 		UE_LOG(LogSceneStateDataLink, Warning, TEXT("[%s] Data Link Request Task failed. Output Target could not be resolved."), *ExecutionContext->GetExecutionContextName());
+		InTaskContext.FinishTask();
 		return;
 	}
 
@@ -86,6 +101,7 @@ void FSceneStateDataLinkRequestTask::OnExecutionFinished(const FDataLinkExecutor
 	{
 		UE_LOG(LogSceneStateDataLink, Error, TEXT("[%s] Data Link Request Task failed. Output Target is not bound to a struct property")
 			, *ExecutionContext->GetExecutionContextName());
+		InTaskContext.FinishTask();
 		return;
 	}
 
@@ -95,8 +111,14 @@ void FSceneStateDataLinkRequestTask::OnExecutionFinished(const FDataLinkExecutor
 			, *ExecutionContext->GetExecutionContextName()
 			, *GetNameSafe(StructProperty->Struct)
 			, *GetNameSafe(InOutputDataView.GetScriptStruct()));
+		InTaskContext.FinishTask();
 		return;
 	}
 
 	StructProperty->Struct->CopyScriptStruct(Result.ValuePtr, InOutputDataView.GetMemory());
+}
+
+void FSceneStateDataLinkRequestTask::OnFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InExecutionResult, UE::SceneState::FTaskExecutionContext InTaskContext)
+{
+	InTaskContext.FinishTask();
 }

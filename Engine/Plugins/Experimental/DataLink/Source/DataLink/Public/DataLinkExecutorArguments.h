@@ -30,8 +30,11 @@ public:
 	/** Sets the Sink to use. If unset, the Executor will create its own temporary sink */
 	DATALINK_API FDataLinkExecutorArguments&& SetSink(const TSharedPtr<FDataLinkSink>& InSink);
 
+	/** The delegate to call when the execution outputs data */
+	DATALINK_API FDataLinkExecutorArguments&& SetOnOutputData(FOnDataLinkOutputData&& InDelegate);
+
 	/** The delegate to call when the execution finishes */
-	DATALINK_API FDataLinkExecutorArguments&& SetOnFinish(FOnDataLinkExecutionFinished&& InDelegate);
+	DATALINK_API FDataLinkExecutorArguments&& SetOnFinished(FOnDataLinkExecutionFinished&& InDelegate);
 
 private:
 	FDataLinkInstance Instance;
@@ -44,5 +47,9 @@ private:
 
 	TSharedPtr<FDataLinkSink> Sink;
 
-	FOnDataLinkExecutionFinished OnFinishDelegate;
+	/** Delegate called when data link execution has output data ready */
+	FOnDataLinkOutputData OnOutputData;
+
+	/** Delegate called when data link execution has finished completely */
+	FOnDataLinkExecutionFinished OnExecutionFinished;
 };

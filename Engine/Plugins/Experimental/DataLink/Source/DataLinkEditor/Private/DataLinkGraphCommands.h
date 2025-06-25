@@ -15,7 +15,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> Compile;
 
-	TSharedPtr<FUICommandInfo> Preview;
+	TSharedPtr<FUICommandInfo> RunPreview;
+
+	TSharedPtr<FUICommandInfo> StopPreview;
 
 	TSharedPtr<FUICommandInfo> ClearPreviewOutput;
 

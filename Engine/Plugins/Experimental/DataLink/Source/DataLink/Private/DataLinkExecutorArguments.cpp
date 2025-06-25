@@ -33,8 +33,14 @@ FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetSink(const TSharedPt
 	return MoveTemp(*this);
 }
 
-FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetOnFinish(FOnDataLinkExecutionFinished&& InDelegate)
+FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetOnOutputData(FOnDataLinkOutputData&& InDelegate)
 {
-	OnFinishDelegate = MoveTemp(InDelegate);
+	OnOutputData = MoveTemp(InDelegate);
+	return MoveTemp(*this);
+}
+
+FDataLinkExecutorArguments&& FDataLinkExecutorArguments::SetOnFinished(FOnDataLinkExecutionFinished&& InDelegate)
+{
+	OnExecutionFinished = MoveTemp(InDelegate);
 	return MoveTemp(*this);
 }

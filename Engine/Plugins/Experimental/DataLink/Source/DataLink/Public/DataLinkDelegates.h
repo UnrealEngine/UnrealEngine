@@ -9,4 +9,5 @@ class FDataLinkExecutor;
 enum class EDataLinkExecutionResult : uint8;
 struct FConstStructView;
 
-DECLARE_DELEGATE_ThreeParams(FOnDataLinkExecutionFinished, const FDataLinkExecutor&, EDataLinkExecutionResult, FConstStructView);
+DECLARE_DELEGATE_TwoParams(FOnDataLinkOutputData, const FDataLinkExecutor&, FConstStructView);
+DECLARE_DELEGATE_TwoParams(FOnDataLinkExecutionFinished, const FDataLinkExecutor&, EDataLinkExecutionResult);

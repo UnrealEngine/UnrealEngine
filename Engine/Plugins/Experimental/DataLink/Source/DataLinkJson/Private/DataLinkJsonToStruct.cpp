@@ -65,7 +65,7 @@ EDataLinkExecutionReply UDataLinkJsonToStruct::OnExecute(FDataLinkExecutor& InEx
 		return EDataLinkExecutionReply::Unhandled;
 	}
 
-	InExecutor.SucceedNode(this, OutputDataView);
+	InExecutor.Next(this);
 	return EDataLinkExecutionReply::Handled;
 }
 

@@ -23,7 +23,8 @@ FDataLinkEditorStyle::FDataLinkEditorStyle()
 	CoreContentRootDir = FPaths::EngineContentDir() / TEXT("Slate");
 
 	// Editor Commands
-	Set("DataLinkGraph.Preview", new IMAGE_BRUSH_SVG("Starship/MainToolbar/simulate", Icon20));
+	Set("DataLinkGraph.RunPreview", new IMAGE_BRUSH_SVG("Starship/MainToolbar/simulate", Icon20));
+	Set("DataLinkGraph.StopPreview", new CORE_IMAGE_BRUSH_SVG("Starship/Common/stop", Icon20));
 	Set("DataLinkGraph.ClearPreviewOutput", new IMAGE_BRUSH_SVG("Starship/Common/ResetToDefault", Icon20));
 	Set("DataLinkGraph.ClearPreviewCache", new IMAGE_BRUSH("Icons/GeneralTools/Delete_40x", Icon20));
 

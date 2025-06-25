@@ -18,6 +18,22 @@
 namespace UE::DataLink
 {
 
+bool CopyDataView(FStructView InDestView, FConstStructView InSourceView)
+{
+	if (!InDestView.IsValid() || !InSourceView.IsValid())
+	{
+		return false;
+	}
+
+	if (InDestView.GetScriptStruct() != InSourceView.GetScriptStruct())
+	{
+		return false;
+	}
+
+	InDestView.GetScriptStruct()->CopyScriptStruct(InDestView.GetMemory(), InSourceView.GetMemory());
+	return true;
+}
+
 bool ReplaceObject(UObject*& InOutObject, UObject* InOuter, UClass* InClass)
 {
 	// Check if the object class already matches the new class

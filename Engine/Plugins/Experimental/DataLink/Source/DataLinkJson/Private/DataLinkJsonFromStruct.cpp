@@ -52,7 +52,7 @@ EDataLinkExecutionReply UDataLinkJsonFromStruct::OnExecute(FDataLinkExecutor& In
 	// Set the json object wrapper's string to the latest json object result
 	Wrapper.JsonObjectToString(Wrapper.JsonString);
 
-	InExecutor.SucceedNode(this, FConstStructView::Make(Wrapper));
+	InExecutor.Next(this);
 	return EDataLinkExecutionReply::Handled;
 }
 

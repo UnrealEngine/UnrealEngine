@@ -11,7 +11,7 @@ class FDataLinkExecutor;
 enum class EDataLinkExecutionResult : uint8;
 struct FDataLinkInstance;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDataLinkRequestComplete, const FInstancedStruct&, OutputData, EDataLinkExecutionResult, ExecutionResult);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDataLinkOutputDataProxy, const FInstancedStruct&, OutputData, EDataLinkExecutionResult, ExecutionResult);
 
 UCLASS(MinimalAPI)
 class UDataLinkRequestProxy : public UObject
@@ -20,7 +20,7 @@ class UDataLinkRequestProxy : public UObject
 
 public:
 	UPROPERTY(BlueprintAssignable)
-	FOnDataLinkRequestComplete OnRequestComplete;
+	FOnDataLinkOutputDataProxy OnOutputData;
 
 	UFUNCTION(BlueprintCallable, Category="Data Link", meta=(BlueprintInternalUseOnly))
 	static DATALINK_API UDataLinkRequestProxy* CreateRequestProxy(FDataLinkInstance InDataLinkInstance
@@ -32,7 +32,7 @@ public:
 		, TScriptInterface<IDataLinkSinkProvider> InDataLinkSinkProvider);
 
 private:
-	void OnExecutionFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputData);
+	void OnOutputDataReceived(const FDataLinkExecutor& InExecutor, FConstStructView InOutputData);
 
 	TSharedPtr<FDataLinkExecutor> DataLinkExecutor;
 };

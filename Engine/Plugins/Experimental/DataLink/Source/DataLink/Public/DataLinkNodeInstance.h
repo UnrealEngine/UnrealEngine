@@ -14,7 +14,6 @@ enum class EDataLinkNodeStatus : uint8
 {
 	NotStarted,
 	Executing,
-	Finished,
 };
 
 struct FDataLinkNodeInstance

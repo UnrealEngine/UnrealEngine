@@ -40,9 +40,13 @@ void FDataLinkPreviewTool::BindCommands(const TSharedRef<FUICommandList>& InComm
 {
 	const FDataLinkGraphCommands& GraphCommands = FDataLinkGraphCommands::Get();
 
-	InCommandList->MapAction(GraphCommands.Preview
+	InCommandList->MapAction(GraphCommands.RunPreview
 		, FExecuteAction::CreateSP(this, &FDataLinkPreviewTool::RunPreview)
 		, FCanExecuteAction::CreateSP(this, &FDataLinkPreviewTool::CanRunPreview));
+
+	InCommandList->MapAction(GraphCommands.StopPreview
+		, FExecuteAction::CreateSP(this, &FDataLinkPreviewTool::StopPreview)
+		, FCanExecuteAction::CreateSP(this, &FDataLinkPreviewTool::CanStopPreview));
 
 	InCommandList->MapAction(GraphCommands.ClearPreviewOutput
 		, FExecuteAction::CreateSP(this, &FDataLinkPreviewTool::ClearOutput)
@@ -86,12 +90,12 @@ void FDataLinkPreviewTool::AddReferencedObjects(FReferenceCollector& InCollector
 bool FDataLinkPreviewTool::CanRunPreview() const
 {
 	// Allow execution if there's not already one taking place
-	return !Executor.IsValid();
+	return !Executor.IsValid() || !Executor->IsRunning();
 }
 
 void FDataLinkPreviewTool::RunPreview()
 {
-	if (Executor.IsValid())
+	if (!CanRunPreview())
 	{
 		UE_LOG(LogDataLinkEditor, Error, TEXT("[%s] Data Link execution is in progress!"), Executor->GetContextName().GetData());
 		return;
@@ -108,9 +112,24 @@ void FDataLinkPreviewTool::RunPreview()
 #endif
 		.SetContextObject(AssetEditor)
 		.SetSink(Sink)
-		.SetOnFinish(FOnDataLinkExecutionFinished::CreateSP(this, &FDataLinkPreviewTool::OnPreviewFinished)));
+		.SetOnOutputData(FOnDataLinkOutputData::CreateSP(this, &FDataLinkPreviewTool::OnPreviewOutputData)));
 
 	Executor->Run();
+}
+
+bool FDataLinkPreviewTool::CanStopPreview() const
+{
+	// Can only stop preview if there's an active executor
+	return Executor.IsValid() && Executor->IsRunning();
+}
+
+void FDataLinkPreviewTool::StopPreview()
+{
+	if (CanStopPreview())
+	{
+		Executor->Stop();
+		Executor.Reset();
+	}
 }
 
 bool FDataLinkPreviewTool::CanClearOutput() const
@@ -139,18 +158,20 @@ void FDataLinkPreviewTool::ClearCache()
 	Sink.Reset();
 }
 
-void FDataLinkPreviewTool::OnPreviewFinished(const FDataLinkExecutor& InExecutor, EDataLinkExecutionResult InResult, FConstStructView InOutputDataView)
+void FDataLinkPreviewTool::OnPreviewOutputData(const FDataLinkExecutor& InExecutor, FConstStructView InOutputDataView)
 {
-	Executor.Reset();
-
-	const UScriptStruct* OutputDataStruct = InOutputDataView.GetScriptStruct();
-	if (!OutputDataStruct || InResult == EDataLinkExecutionResult::Failed)
+	if (!InOutputDataView.IsValid())
 	{
 		PreviewData->OutputData.Reset();
 		return;
 	}
 
-	PreviewData->OutputData.InitializeAs(OutputDataStruct);
+	const UScriptStruct* OutputDataStruct = InOutputDataView.GetScriptStruct();
+	if (PreviewData->OutputData.GetScriptStruct() != OutputDataStruct)
+	{
+		PreviewData->OutputData.InitializeAs(OutputDataStruct);
+	}
+
 	OutputDataStruct->CopyScriptStruct(PreviewData->OutputData.GetMutableMemory(), InOutputDataView.GetMemory());
 	PreviewDetails->ForceRefresh();
 }
@@ -172,7 +193,8 @@ void FDataLinkPreviewTool::RegisterToolbar()
 	const FDataLinkGraphCommands& GraphCommands = FDataLinkGraphCommands::Get();
 
 	FToolMenuSection& PreviewSection = ToolbarMenu->FindOrAddSection(UE::DataLinkEditor::PreviewSectionName);
-	PreviewSection.AddEntry(FToolMenuEntry::InitToolBarButton(GraphCommands.Preview));
+	PreviewSection.AddEntry(FToolMenuEntry::InitToolBarButton(GraphCommands.RunPreview));
+	PreviewSection.AddEntry(FToolMenuEntry::InitToolBarButton(GraphCommands.StopPreview));
 	PreviewSection.AddEntry(FToolMenuEntry::InitToolBarButton(GraphCommands.ClearPreviewOutput));
 	PreviewSection.AddEntry(FToolMenuEntry::InitToolBarButton(GraphCommands.ClearPreviewCache));
 }
