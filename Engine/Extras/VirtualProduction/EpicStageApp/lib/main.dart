@@ -7,6 +7,7 @@ import 'package:epic_common/localizations.dart';
 import 'package:epic_common/logging.dart';
 import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
+import 'package:epic_common/third_party_notice.dart';
 import 'package:epic_common/utilities/version.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
@@ -165,6 +166,9 @@ class _EpicStageAppState extends State<EpicStageApp> with TickerProviderStateMix
 
     return MultiProvider(
       providers: [
+        Provider<ThirdPartyNoticeManifest>(
+          create: (context) => ThirdPartyNoticeManifest(assetBundle: DefaultAssetBundle.of(context)),
+        ),
         Provider<EnginePassphraseManager>(create: (_) => EnginePassphraseManager()),
         Provider<PreferencesBundle>(create: (_) => _preferenceBundle),
         Provider<ConnectionSettings>(create: (_) => ConnectionSettings(_preferenceBundle)),

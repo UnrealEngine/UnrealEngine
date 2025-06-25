@@ -10,6 +10,8 @@ import 'pages/settings_dialog_main.dart';
 import 'pages/settings_log_list.dart';
 import 'pages/settings_log_view.dart';
 import 'pages/settings_root_actor_picker.dart';
+import 'pages/settings_third_party_notice_list.dart';
+import 'pages/settings_third_party_notice_view.dart';
 
 /// Dialog containing the app's settings menu.
 class SettingsDialog extends StatefulWidget {
@@ -83,6 +85,14 @@ class _SettingsDialogState extends State<SettingsDialog> with RouteAware {
 
                 case SettingsCompressionPicker.route:
                   page = const SettingsCompressionPicker();
+                  break;
+
+                case SettingsThirdPartyNoticeList.route:
+                  page = const SettingsThirdPartyNoticeList();
+                  break;
+
+                case SettingsThirdPartyNoticeView.route:
+                  page = const SettingsThirdPartyNoticeView();
                   break;
 
                 default:

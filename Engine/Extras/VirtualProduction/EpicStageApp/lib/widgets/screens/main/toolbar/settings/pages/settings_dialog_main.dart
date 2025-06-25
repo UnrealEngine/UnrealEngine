@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import 'package:epic_common/localizations.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/utilities/version.dart';
 import 'package:epic_common/widgets.dart';
@@ -16,6 +17,7 @@ import '../../../../eula/eula_screen.dart';
 import 'settings_advanced_view.dart';
 import 'settings_log_list.dart';
 import 'settings_root_actor_picker.dart';
+import 'settings_third_party_notice_list.dart';
 
 /// Main screen of the [SettingsDialog].
 class SettingsDialogMain extends StatelessWidget {
@@ -80,6 +82,11 @@ class SettingsDialogMain extends StatelessWidget {
             title: localizations.settingsDialogPrivacyPolicyLabel,
             iconPath: 'packages/epic_common/assets/icons/info.svg',
             onTap: () => launchUrl(Uri.parse(_privacyPolicyUri)),
+          ),
+          SettingsMenuItem(
+            title: EpicCommonLocalizations.of(context)!.settingsThirdPartyNoticeTitle,
+            iconPath: 'packages/epic_common/assets/icons/info.svg',
+            onTap: () => Navigator.of(context).pushNamed(SettingsThirdPartyNoticeList.route),
           ),
           const SettingsMenuDivider(),
           Container(

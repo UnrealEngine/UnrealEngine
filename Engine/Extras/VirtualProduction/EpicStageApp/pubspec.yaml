@@ -85,6 +85,8 @@ flutter:
   assets:
     - assets/images/map/
     - assets/images/icons/
+    - assets/licenses/
+    - assets/licenses/text/
 
   fonts:
     - family: Inter
