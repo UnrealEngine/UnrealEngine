@@ -464,13 +464,30 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 			return true;
 		});
 
+#if WITH_EDITOR
+		if (EventQueueToRun.IsEmpty() || EventQueueToRun[0] == InEventName)
+		{
+			LastExecutedElements.Reset();
+		}
+#endif
+
 		ExecuteQueue();
 
 		if (bAccumulateTime)
 		{
 			AbsoluteTime += DeltaTime;
 		}
-		
+
+#if WITH_EDITOR
+		// copy the elements over while applying a lock
+		if (EventQueueToRun.IsEmpty() || EventQueueToRun.Last() == InEventName)
+		{
+			FWriteScopeLock WriteLock(LastExecutionQueueLock);
+			LastExecutionQueue.Elements = LastExecutedElements;
+			LastExecutedElements.Reset();
+		}
+#endif
+
 		return true;
 	}
 	return false;
@@ -547,10 +564,6 @@ const FModularRigSettings& UModularRig::GetModularRigSettings() const
 
 void UModularRig::ExecuteQueue()
 {
-#if WITH_EDITOR
-	LastExecutedElements.Reset();
-#endif
-	
 	FRigVMExtendedExecuteContext& Context = GetRigVMExtendedExecuteContext();
 	FControlRigExecuteContext& PublicContext = Context.GetPublicDataSafe<FControlRigExecuteContext>();
 	URigHierarchy* Hierarchy = GetHierarchy();
@@ -713,15 +726,6 @@ void UModularRig::ExecuteQueue()
 	{
 		Module->PostConstructionSpawnStartIndex = Hierarchy->GetNextSpawnIndex();
 	}
-
-#if WITH_EDITOR
-	// copy the elements over while applying a lock
-	{
-		FWriteScopeLock WriteLock(LastExecutionQueueLock);
-		LastExecutionQueue.Elements = LastExecutedElements;
-		LastExecutedElements.Reset();
-	}
-#endif
 }
 
 void UModularRig::ResetExecutionQueue()
@@ -1253,33 +1257,57 @@ FName UModularRig::GetParentModuleName(const FName& InModuleName) const
 	return NAME_None;
 }
 
-void UModularRig::ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction)
+void UModularRig::ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction, bool bDepthFirst)
 {
-	TArray<FRigModuleInstance*> ModuleInstances;
-	ModuleInstances.Reserve(Modules.Num());
-	ModuleInstances.Append(RootModules);
-	
-	for (int32 ModuleIndex = 0; ModuleIndex < ModuleInstances.Num(); ++ModuleIndex)
+	if (bDepthFirst)
 	{
-		if (!PerModuleFunction(ModuleInstances[ModuleIndex]))
+		for (FRigModuleInstance* Module : RootModules)
 		{
-			break;
+			if (!TraverseModules(Module, PerModuleFunction))
+			{
+				break;
+			}
 		}
-		ModuleInstances.Append(ModuleInstances[ModuleIndex]->CachedChildren);
+	}
+	else
+	{
+		TArray<FRigModuleInstance*> ModuleInstances;
+		ModuleInstances.Reserve(Modules.Num());
+		ModuleInstances.Append(RootModules);
+		
+		for (int32 ModuleIndex = 0; ModuleIndex < ModuleInstances.Num(); ++ModuleIndex)
+		{
+			if (!PerModuleFunction(ModuleInstances[ModuleIndex]))
+			{
+				break;
+			}
+			ModuleInstances.Append(ModuleInstances[ModuleIndex]->CachedChildren);
+		}
 	}
 }
 
-void UModularRig::ForEachModule(TFunctionRef<bool(const FRigModuleInstance*)> PerModuleFunction) const
+void UModularRig::ForEachModule(TFunctionRef<bool(const FRigModuleInstance*)> PerModuleFunction, bool bDepthFirst) const
 {
-	TArray<FRigModuleInstance*> ModuleInstances = RootModules;
-	for (int32 ModuleIndex = 0; ModuleIndex < ModuleInstances.Num(); ++ModuleIndex)
+	const_cast<UModularRig*>(this)->ForEachModule([PerModuleFunction](FRigModuleInstance* InModuleInstance) -> bool
 	{
-		if (!PerModuleFunction(ModuleInstances[ModuleIndex]))
-		{
-			break;
-		}
-		ModuleInstances.Append(ModuleInstances[ModuleIndex]->CachedChildren);
+		return PerModuleFunction(InModuleInstance);
+	}, bDepthFirst);
+}
+
+bool UModularRig::TraverseModules(FRigModuleInstance* InModuleInstance, TFunctionRef<bool(FRigModuleInstance*)> PerModule)
+{
+	if (!PerModule(InModuleInstance))
+	{
+		return false;
 	}
+	for (FRigModuleInstance* ChildModule : InModuleInstance->CachedChildren)
+	{
+		if (!TraverseModules(ChildModule, PerModule))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 void UModularRig::ExecuteConnectorEvent(const FRigElementKey& InConnector, const FRigModuleInstance* InModuleInstance, const FRigElementKeyRedirector* InRedirector, TArray<FRigElementResolveResult>& InOutCandidates)

@@ -272,8 +272,8 @@ public:
 	UE_API FName GetParentModuleNameForBP(FName InModuleName) const;
 	UE_API FName GetParentModuleName(const FName& InModuleName) const;
 
-	UE_API void ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction);
-	UE_API void ForEachModule(TFunctionRef<bool(const FRigModuleInstance*)> PerModuleFunction) const;
+	UE_API void ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction, bool bDepthFirst = true);
+	UE_API void ForEachModule(TFunctionRef<bool(const FRigModuleInstance*)> PerModuleFunction, bool bDepthFirst = true) const;
 
 	UE_API void ExecuteConnectorEvent(const FRigElementKey& InConnector, const FRigModuleInstance* InModuleInstance, const FRigElementKeyRedirector* InRedirector, TArray<FRigElementResolveResult>& InOutCandidates);
 
@@ -348,6 +348,8 @@ private:
 
 	/** Destroys / discards a module instance rig */
 	static UE_API void DiscardModuleRig(UControlRig* InControlRig);
+
+	static bool TraverseModules(FRigModuleInstance* InModuleInstance, TFunctionRef<bool(FRigModuleInstance*)> PerModule);
 
 	TMap<FName, UControlRig*> PreviousModuleRigs;
 

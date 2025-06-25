@@ -395,7 +395,7 @@ public:
 	UE_API FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule);
 	UE_API const FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule) const;
 
-	UE_API void ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule) const;
+	UE_API void ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule, bool bDepthFirst = true) const;
 
 	UE_API TArray<FName> SortModuleNames(const TArray<FName>& InModuleNames) const;
 
@@ -408,6 +408,9 @@ public:
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const;
 
 private:
+
+	static bool TraverseModules(const FRigModuleReference* InModuleReference, TFunction<bool(const FRigModuleReference*)> PerModule);
+
 	TWeakObjectPtr<UObject> OuterClientHost;
 	TArray<FName> SelectedModuleNames;
 
