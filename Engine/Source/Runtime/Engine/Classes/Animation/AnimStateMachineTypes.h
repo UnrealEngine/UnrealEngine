@@ -45,9 +45,9 @@ namespace ETransitionLogicType
 {
 	enum Type : int
 	{
-		TLT_StandardBlend UMETA(DisplayName="Standard Blend"),
-		TLT_Inertialization UMETA(DisplayName = "Inertialization"),
-		TLT_Custom UMETA(DisplayName="Custom")
+		TLT_StandardBlend UMETA(DisplayName="Standard Blend", ToolTip="Blend smoothly from source state to destination state.\nBoth states update during the transition.\nFalls back to Inertialization on re-entry to an already active state when Fall Back to Inertialization is true."),
+		TLT_Inertialization UMETA(DisplayName = "Inertialization", ToolTip="Use inertialization to extrapolate when blending between states.\nOnly one state is active at a time.\nRequires an Inertialization or Dead Blending node rootwards of this node in the graph."),
+		TLT_Custom UMETA(DisplayName="Custom", ToolTip="Use a custom graph to define exactly how the blend works.")
 	};
 }
 
@@ -187,6 +187,12 @@ struct FAnimationTransitionBetweenStates : public FAnimationStateBase
 {
 	GENERATED_USTRUCT_BODY()
 
+	UPROPERTY()
+	TObjectPtr<UCurveFloat> CustomCurve;
+
+	UPROPERTY()
+	TObjectPtr<UBlendProfile> BlendProfile;
+	
 	// Transition-only: State being transitioned from
 	UPROPERTY()
 	int32 PreviousState;
@@ -197,6 +203,9 @@ struct FAnimationTransitionBetweenStates : public FAnimationStateBase
 
 	UPROPERTY()
 	float CrossfadeDuration;
+
+	UPROPERTY()
+	float MinTimeBeforeReentry;
 
 	UPROPERTY()
 	int32 StartNotify;
@@ -211,31 +220,30 @@ struct FAnimationTransitionBetweenStates : public FAnimationStateBase
 	EAlphaBlendOption BlendMode;
 
 	UPROPERTY()
-	TObjectPtr<UCurveFloat> CustomCurve;
-
-	UPROPERTY()
-	TObjectPtr<UBlendProfile> BlendProfile;
-
-	UPROPERTY()
 	TEnumAsByte<ETransitionLogicType::Type> LogicType;
+
+	UPROPERTY()
+	uint8 bAllowInertializationForSelfTransitions : 1;
 
 #if WITH_EDITORONLY_DATA
 	// This is only needed for the baking process, to denote which baked transitions need to reverse their prev/next state in the final step
-	bool ReverseTransition;
+	uint8 ReverseTransition : 1;
 #endif
 
 	FAnimationTransitionBetweenStates()
 		: FAnimationStateBase()
+		, CustomCurve(nullptr)
+		, BlendProfile(nullptr)
 		, PreviousState(INDEX_NONE)
 		, NextState(INDEX_NONE)
-		, CrossfadeDuration(0.0f)
+		, CrossfadeDuration(-1.0f)
+		, MinTimeBeforeReentry(-1.0f)
 		, StartNotify(INDEX_NONE)
 		, EndNotify(INDEX_NONE)
 		, InterruptNotify(INDEX_NONE)
 		, BlendMode(EAlphaBlendOption::CubicInOut)
-		, CustomCurve(nullptr)
-		, BlendProfile(nullptr)
 		, LogicType(ETransitionLogicType::TLT_StandardBlend)
+		, bAllowInertializationForSelfTransitions(false)
 #if WITH_EDITOR
 		, ReverseTransition(false)
 #endif
@@ -300,13 +308,21 @@ struct FBakedAnimationState
 {
 	GENERATED_USTRUCT_BODY()
 
-	// The name of this state
+	// Indices into the property array for player nodes in the state
 	UPROPERTY()
-	FName StateName;
+	TArray<int32> PlayerNodeIndices;
 
+	// Indices into the property array for layer nodes in the state
+	UPROPERTY()
+	TArray<int32> LayerNodeIndices;
+	
 	// Set of legal transitions out of this state; already in priority order
 	UPROPERTY()
 	TArray<FBakedStateExitTransition> Transitions;
+
+	// The name of this state
+	UPROPERTY()
+	FName StateName;
 
 	// The root node index (into the AnimNodeProperties array of the UAnimBlueprintGeneratedClass)
 	UPROPERTY()
@@ -320,24 +336,16 @@ struct FBakedAnimationState
 
 	UPROPERTY()
 	int32 FullyBlendedNotify;
-
-	UPROPERTY()
-	bool bIsAConduit;
-
+	
 	UPROPERTY()
 	int32 EntryRuleNodeIndex;
-
-	// Indices into the property array for player nodes in the state
-	UPROPERTY()
-	TArray<int32> PlayerNodeIndices;
-
-	// Indices into the property array for layer nodes in the state
-	UPROPERTY()
-	TArray<int32> LayerNodeIndices;
 
 	// Whether or not this state will ALWAYS reset it's state on reentry, regardless of remaining weight
 	UPROPERTY()
 	bool bAlwaysResetOnEntry;
+
+	UPROPERTY()
+	bool bIsAConduit;
 
 public:
 	FBakedAnimationState()
@@ -345,9 +353,9 @@ public:
 		, StartNotify(INDEX_NONE)
 		, EndNotify(INDEX_NONE)
 		, FullyBlendedNotify(INDEX_NONE)
-		, bIsAConduit(false)
 		, EntryRuleNodeIndex(INDEX_NONE)
 		, bAlwaysResetOnEntry(false)
+		, bIsAConduit(false)
 	{}
 };
 

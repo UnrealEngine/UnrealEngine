@@ -22,8 +22,10 @@ class UAnimStateEntryNode : public UEdGraphNode
 	virtual void AllocateDefaultPins() override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetTooltipText() const override;
+	virtual bool CanUserDeleteNode() const override { return false; }
+	virtual bool CanDuplicateNode() const override { return false; }
 	//~ End UEdGraphNode Interface
-	
-	ANIMGRAPH_API UEdGraphNode* GetOutputNode() const;
 
+	ANIMGRAPH_API UEdGraphNode* GetOutputNode() const;
+	ANIMGRAPH_API UEdGraphPin* GetOutputPin() const;
 };

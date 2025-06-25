@@ -58,5 +58,5 @@ protected:
 	void DrawCircle(const FVector2f& Center, float Radius, const FLinearColor& Color, const int NumLineSegments);
 	TArray<FVector2f> TempPoints;
 
-	static constexpr float RelinkHandleHoverRadius = 20.0f;
+	static constexpr float RelinkHandleHoverRadius = 10.0f;
 };

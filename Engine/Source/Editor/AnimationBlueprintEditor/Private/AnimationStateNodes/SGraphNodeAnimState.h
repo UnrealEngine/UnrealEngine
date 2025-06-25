@@ -38,6 +38,7 @@ public:
 	virtual void CreatePinWidgets() override;
 	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 	virtual TSharedPtr<SToolTip> GetComplexTooltip() override;
+	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
 	// End of SGraphNode interface
 
 	// SWidget interface
@@ -45,13 +46,15 @@ public:
 	void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	// End of SWidget interface
 
-	static void GetStateInfoPopup(UEdGraphNode* GraphNode, TArray<FGraphInformationPopupInfo>& Popups);
+	void GetStateInfoPopup(TArray<FGraphInformationPopupInfo>& Popups) const;
 protected:
 	FSlateColor GetBorderBackgroundColor() const;
 	virtual FSlateColor GetBorderBackgroundColor_Internal(FLinearColor InactiveStateColor, FLinearColor ActiveStateColorDim, FLinearColor ActiveStateColorBright) const;
-
 	virtual FText GetPreviewCornerText() const;
 	virtual const FSlateBrush* GetNameIcon() const;
+	virtual FSlateColor GetIconColor() const;
+
+	TSharedPtr<SOverlay> PinOverlay;
 };
 
 
@@ -68,7 +71,7 @@ public:
 	// End of SNodePanel::SNode interface
 protected:
 	virtual FSlateColor GetBorderBackgroundColor_Internal(FLinearColor InactiveStateColor, FLinearColor ActiveStateColorDim, FLinearColor ActiveStateColorBright) const override;
-
 	virtual FText GetPreviewCornerText() const override;
 	virtual const FSlateBrush* GetNameIcon() const override;
+	virtual FSlateColor GetIconColor() const override;
 };

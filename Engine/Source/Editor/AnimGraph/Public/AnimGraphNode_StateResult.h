@@ -46,7 +46,7 @@ class UAnimGraphNode_StateResult : public UAnimGraphNode_Base
 	//~ End UAnimGraphNode_Base Interface
 
 	/** Function called when the owning state is entered, meaning it becomes the state machine's current state. */
-	UPROPERTY(EditAnywhere, Category = "Functions|State", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateEntry"), DisplayName="On State Entry")
+	UPROPERTY(EditAnywhere, Category = "Functions", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateEntry"), DisplayName="On State Entry")
 	FMemberReference StateEntryFunction;
 
 	/** Function called when the owning state is fully blended in.
@@ -55,15 +55,11 @@ class UAnimGraphNode_StateResult : public UAnimGraphNode_Base
 	 * - This is only called for the state machine's current state since its the most recent transition's target state.
 	 * - This will not be called if the state is skipped. This can happen when the flag bSkipFirstUpdateTransition on the state machine node is set to true.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Functions|State", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateFullyBlendedIn"), DisplayName="On State Fully Blended In")
+	UPROPERTY(EditAnywhere, Category = "Functions", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateFullyBlendedIn"), DisplayName="On State Fully Blended In")
 	FMemberReference StateFullyBlendedInFunction;
 
-	/** Function called when the owning state is exited, meaning it stops being the state machine's current state.
-	 *
-	 * Notes:
-	 * - This will not be called if the state machine node loses relevancy. Please use "On State Interrupt" for that case.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Functions|State", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateExit"), DisplayName="On State Exit")
+	/** Function called when the owning state is exited, meaning it stops being the state machine's current state. */
+	UPROPERTY(EditAnywhere, Category = "Functions", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateExit"), DisplayName="On State Exit")
 	FMemberReference StateExitFunction;
 
 	/** Function called when the owning state is fully blended out.
@@ -71,8 +67,7 @@ class UAnimGraphNode_StateResult : public UAnimGraphNode_Base
 	 * Notes:
 	 * - This will be called for any states that had weight.
 	 * - This will not be called if the state is skipped. This can happen when the flag bSkipFirstUpdateTransition on the state machine node is set to true.
-	 * - This will not be called if the state machine node loses relevancy. Please use "On State Interrupt" for that case.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Functions|State", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateFullyBlendedOut"), DisplayName="On State Fully Blended Out")
+	UPROPERTY(EditAnywhere, Category = "Functions", meta=(FunctionReference, AllowFunctionLibraries, PrototypeFunction="/Script/AnimGraphRuntime.AnimExecutionContextLibrary.Prototype_ThreadSafeAnimUpdateCall", DefaultBindingName="OnStateFullyBlendedOut"), DisplayName="On State Fully Blended Out")
 	FMemberReference StateFullyBlendedOutFunction;
 };

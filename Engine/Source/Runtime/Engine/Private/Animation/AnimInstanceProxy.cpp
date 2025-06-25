@@ -2814,9 +2814,9 @@ bool FAnimInstanceProxy::RequestTransitionEvent(const FName& EventName, const do
 	return true;
 }
 
-bool FAnimInstanceProxy::QueryTransitionEvent(int32 MachineIndex, int32 TransitionIndex, const FName& EventName) const
+bool FAnimInstanceProxy::QueryTransitionEvent(int32 NodeIndex, int32 TransitionIndex, const FName& EventName) const
 {
-	const FAnimNode_StateMachine* StateMachine = GetStateMachineInstance(MachineIndex);
+	const FAnimNode_StateMachine* StateMachine = GetStateMachineInstance(NodeIndex);
 	if (StateMachine)
 	{
 		return StateMachine->QueryTransitionEvent(TransitionIndex, EventName);
@@ -2840,13 +2840,13 @@ void FAnimInstanceProxy::ClearAllTransitionEvents()
 	});
 }
 
-bool FAnimInstanceProxy::QueryAndMarkTransitionEvent(int32 MachineIndex, int32 TransitionIndex, const FName& EventName)
+bool FAnimInstanceProxy::QueryAndMarkTransitionEvent(int32 NodeIndex, int32 TransitionIndex, const FName& EventName)
 {
 	if (AnimClassInterface)
 	{
 		const TArray<FStructProperty*>& AnimNodeProperties = AnimClassInterface->GetAnimNodeProperties();
 
-		FStructProperty* Property = AnimNodeProperties[AnimNodeProperties.Num() - 1 - MachineIndex];
+		FStructProperty* Property = AnimNodeProperties[AnimNodeProperties.Num() - 1 - NodeIndex];
 		if (Property && Property->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()))
 		{
 			FAnimNode_StateMachine* StateMachine = Property->ContainerPtrToValuePtr<FAnimNode_StateMachine>(AnimInstanceObject);
@@ -2860,9 +2860,9 @@ bool FAnimInstanceProxy::QueryAndMarkTransitionEvent(int32 MachineIndex, int32 T
 	return false;
 }
 
-const FAnimNode_AssetPlayerRelevancyBase* FAnimInstanceProxy::GetRelevantAssetPlayerInterfaceFromState(int32 MachineIndex, int32 StateIndex) const
+const FAnimNode_AssetPlayerRelevancyBase* FAnimInstanceProxy::GetRelevantAssetPlayerInterfaceFromState(int32 NodeIndex, int32 StateIndex) const
 {
-	if (const FAnimNode_StateMachine* StateMachine = GetStateMachineInstance(MachineIndex))
+	if (const FAnimNode_StateMachine* StateMachine = GetStateMachineInstance(NodeIndex))
 	{
 		return StateMachine->GetRelevantAssetPlayerInterfaceFromState(this, StateMachine->GetStateInfo(StateIndex));
 	}
@@ -2870,19 +2870,20 @@ const FAnimNode_AssetPlayerRelevancyBase* FAnimInstanceProxy::GetRelevantAssetPl
 	return nullptr;
 }
 
-const FAnimNode_StateMachine* FAnimInstanceProxy::GetStateMachineInstance(int32 MachineIndex) const
+const FAnimNode_StateMachine* FAnimInstanceProxy::GetStateMachineInstance(int32 NodeIndex) const
 {
 	if (AnimClassInterface)
 	{
 		const TArray<FStructProperty*>& AnimNodeProperties = AnimClassInterface->GetAnimNodeProperties();
-		if ((MachineIndex >= 0) && (MachineIndex < AnimNodeProperties.Num()))
+		if ((NodeIndex >= 0) && (NodeIndex < AnimNodeProperties.Num()))
 		{
-			const int32 InstancePropertyIndex = AnimNodeProperties.Num() - 1 - MachineIndex;
+			const int32 InstancePropertyIndex = AnimNodeProperties.Num() - 1 - NodeIndex;
 
 			FStructProperty* MachineInstanceProperty = AnimNodeProperties[InstancePropertyIndex];
-			checkSlow(MachineInstanceProperty->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()));
-
-			return MachineInstanceProperty->ContainerPtrToValuePtr<FAnimNode_StateMachine>(AnimInstanceObject);
+			if(MachineInstanceProperty->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()))
+			{
+				return MachineInstanceProperty->ContainerPtrToValuePtr<FAnimNode_StateMachine>(AnimInstanceObject);
+			}
 		}
 	}
 
@@ -3142,20 +3143,20 @@ int32 FAnimInstanceProxy::GetStateMachineIndex(FName MachineName) const
 	return INDEX_NONE;
 }
 
-int32  FAnimInstanceProxy::GetStateMachineIndex(FAnimNode_StateMachine* StateMachine) const
+int32 FAnimInstanceProxy::GetStateMachineIndex(FAnimNode_StateMachine* StateMachine) const
 {
 	if (AnimClassInterface)
 	{
 		const TArray<FStructProperty*>& AnimNodeProperties = AnimClassInterface->GetAnimNodeProperties();
-		for (int32 MachineIndex = 0; MachineIndex < AnimNodeProperties.Num(); MachineIndex++)
+		for (int32 NodeIndex = 0; NodeIndex < AnimNodeProperties.Num(); NodeIndex++)
 		{
-			FStructProperty* Property = AnimNodeProperties[AnimNodeProperties.Num() - 1 - MachineIndex];
+			FStructProperty* Property = AnimNodeProperties[AnimNodeProperties.Num() - 1 - NodeIndex];
 			if (Property && Property->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()))
 			{
 				FAnimNode_StateMachine* CurStateMachine = Property->ContainerPtrToValuePtr<FAnimNode_StateMachine>(AnimInstanceObject);
 				if (CurStateMachine == StateMachine)
 				{
-					return MachineIndex;
+					return NodeIndex;
 				}
 			}
 		}
@@ -3163,14 +3164,14 @@ int32  FAnimInstanceProxy::GetStateMachineIndex(FAnimNode_StateMachine* StateMac
 	return INDEX_NONE; 	
 }
 
-void FAnimInstanceProxy::GetStateMachineIndexAndDescription(FName InMachineName, int32& OutMachineIndex, const FBakedAnimationStateMachine** OutMachineDescription) const
+void FAnimInstanceProxy::GetStateMachineIndexAndDescription(FName InMachineName, int32& OutNodeIndex, const FBakedAnimationStateMachine** OutMachineDescription) const
 {
 	if (AnimClassInterface)
 	{
 		const TArray<FStructProperty*>& AnimNodeProperties = AnimClassInterface->GetAnimNodeProperties();
-		for (int32 MachineIndex = 0; MachineIndex < AnimNodeProperties.Num(); MachineIndex++)
+		for (int32 NodeIndex = 0; NodeIndex < AnimNodeProperties.Num(); NodeIndex++)
 		{
-			FStructProperty* Property = AnimNodeProperties[AnimNodeProperties.Num() - 1 - MachineIndex];
+			FStructProperty* Property = AnimNodeProperties[AnimNodeProperties.Num() - 1 - NodeIndex];
 			if (Property && Property->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()))
 			{
 				const FAnimNode_StateMachine* StateMachine = Property->ContainerPtrToValuePtr<FAnimNode_StateMachine>(AnimInstanceObject);
@@ -3180,7 +3181,7 @@ void FAnimInstanceProxy::GetStateMachineIndexAndDescription(FName InMachineName,
 					{
 						if (MachineDescription->MachineName == InMachineName)
 						{
-							OutMachineIndex = MachineIndex;
+							OutNodeIndex = NodeIndex;
 							if (OutMachineDescription)
 							{
 								*OutMachineDescription = MachineDescription;
@@ -3193,7 +3194,7 @@ void FAnimInstanceProxy::GetStateMachineIndexAndDescription(FName InMachineName,
 		}
 	}
 
-	OutMachineIndex = INDEX_NONE;
+	OutNodeIndex = INDEX_NONE;
 	if (OutMachineDescription)
 	{
 		*OutMachineDescription = nullptr;

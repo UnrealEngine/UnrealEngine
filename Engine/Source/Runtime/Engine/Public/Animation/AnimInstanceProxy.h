@@ -511,7 +511,7 @@ public:
 	ENGINE_API const FAnimNode_StateMachine* GetStateMachineInstanceFromName(FName MachineName) const;
 
 	/** Gets the runtime instance of the specified state machine */
-	ENGINE_API const FAnimNode_StateMachine* GetStateMachineInstance(int32 MachineIndex) const;
+	ENGINE_API const FAnimNode_StateMachine* GetStateMachineInstance(int32 NodeIndex) const;
 
 	/** Get the machine description for the specified instance. Does not rely on PRIVATE_MachineDescription being initialized */
 	static ENGINE_API const FBakedAnimationStateMachine* GetMachineDescription(IAnimClassInterface* AnimBlueprintClass, const FAnimNode_StateMachine* MachineInstance);
@@ -901,10 +901,10 @@ protected:
 	ENGINE_API void ClearAllTransitionEvents();
 
 	/** Returns whether or not the given event transition request has been queued */
-	ENGINE_API bool QueryTransitionEvent(int32 MachineIndex, int32 TransitionIndex, const FName& EventName) const;
+	ENGINE_API bool QueryTransitionEvent(int32 NodeIndex, int32 TransitionIndex, const FName& EventName) const;
 
 	/** Behaves like QueryTransitionEvent but additionally marks the event for consumption */
-	ENGINE_API bool QueryAndMarkTransitionEvent(int32 MachineIndex, int32 TransitionIndex, const FName& EventName);
+	ENGINE_API bool QueryAndMarkTransitionEvent(int32 NodeIndex, int32 TransitionIndex, const FName& EventName);
 
 	// Sets up a native transition delegate between states with PrevStateName and NextStateName, in the state machine with name MachineName.
 	// Note that a transition already has to exist for this to succeed
@@ -931,10 +931,10 @@ protected:
 	/** Gets the runtime instance desc of the state machine specified by name */
 	ENGINE_API const FBakedAnimationStateMachine* GetStateMachineInstanceDesc(FName MachineName) const;
 
-	/** Gets the index of the state machine matching MachineName */
+	/** Gets the node index of the state machine matching MachineName */
 	ENGINE_API int32 GetStateMachineIndex(FName MachineName) const;
 
-	/** Gets the index of the state machine */
+	/** Gets the node index of the state machine */
 	ENGINE_API int32 GetStateMachineIndex(FAnimNode_StateMachine* StateMachine) const;
 
 	ENGINE_API void GetStateMachineIndexAndDescription(FName InMachineName, int32& OutMachineIndex, const FBakedAnimationStateMachine** OutMachineDescription) const;

@@ -29,7 +29,8 @@ public:
 	// SGraphNode interface
 	virtual void UpdateGraphNode() override;
 	virtual void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
-	
+	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
+	virtual void CreatePinWidgets() override;
 	// End of SGraphNode interface
 
 	

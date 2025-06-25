@@ -3,6 +3,7 @@
 #include "AnimationStateNodes/SGraphNodeAnimState.h"
 
 #include "AnimStateConduitNode.h"
+#include "AnimStateAliasNode.h"
 #include "AnimStateNodeBase.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
@@ -29,6 +30,7 @@
 #include "SGraphPreviewer.h"
 #include "SNodePanel.h"
 #include "SlotBase.h"
+#include "SStateMachineInputPin.h"
 #include "Styling/AppStyle.h"
 #include "Templates/Casts.h"
 #include "Types/SlateEnums.h"
@@ -40,6 +42,7 @@
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
+#include "SStateMachineOutputPin.h"
 
 class SWidget;
 class UEdGraphSchema;
@@ -48,57 +51,6 @@ struct FPointerEvent;
 struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "SGraphNodeAnimState"
-
-/////////////////////////////////////////////////////
-// SStateMachineOutputPin
-
-class SStateMachineOutputPin : public SGraphPin
-{
-public:
-	SLATE_BEGIN_ARGS(SStateMachineOutputPin){}
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
-protected:
-	// Begin SGraphPin interface
-	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override;
-	// End SGraphPin interface
-
-	const FSlateBrush* GetPinBorder() const;
-};
-
-void SStateMachineOutputPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
-{
-	this->SetCursor( EMouseCursor::Default );
-
-	bShowLabel = true;
-
-	GraphPinObj = InPin;
-	check(GraphPinObj != NULL);
-
-	const UEdGraphSchema* Schema = GraphPinObj->GetSchema();
-	check(Schema);
-
-	// Set up a hover for pins that is tinted the color of the pin.
-	SBorder::Construct( SBorder::FArguments()
-		.BorderImage( this, &SStateMachineOutputPin::GetPinBorder )
-		.BorderBackgroundColor( this, &SStateMachineOutputPin::GetPinColor )
-		.OnMouseButtonDown( this, &SStateMachineOutputPin::OnPinMouseDown )
-		.Cursor( this, &SStateMachineOutputPin::GetPinCursor )
-	);
-}
-
-TSharedRef<SWidget>	SStateMachineOutputPin::GetDefaultValueWidget()
-{
-	return SNew(STextBlock);
-}
-
-const FSlateBrush* SStateMachineOutputPin::GetPinBorder() const
-{
-	return ( IsHovered() )
-		? FAppStyle::GetBrush( TEXT("Graph.StateNode.Pin.BackgroundHovered") )
-		: FAppStyle::GetBrush( TEXT("Graph.StateNode.Pin.Background") );
-}
 
 /////////////////////////////////////////////////////
 // SGraphNodeAnimState
@@ -112,7 +64,7 @@ void SGraphNodeAnimState::Construct(const FArguments& InArgs, UAnimStateNodeBase
 	this->UpdateGraphNode();
 }
 
-void SGraphNodeAnimState::GetStateInfoPopup(UEdGraphNode* GraphNode, TArray<FGraphInformationPopupInfo>& Popups)
+void SGraphNodeAnimState::GetStateInfoPopup(TArray<FGraphInformationPopupInfo>& Popups) const
 {
 	UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FBlueprintEditorUtils::FindBlueprintForNode(GraphNode));
 	if(AnimBlueprint)
@@ -120,7 +72,7 @@ void SGraphNodeAnimState::GetStateInfoPopup(UEdGraphNode* GraphNode, TArray<FGra
 		UAnimInstance* ActiveObject = Cast<UAnimInstance>(AnimBlueprint->GetObjectBeingDebugged());
 		UAnimBlueprintGeneratedClass* Class = AnimBlueprint->GetAnimBlueprintGeneratedClass();
 
-		FLinearColor CurrentStateColor(1.f, 0.5f, 0.25f);
+		FLinearColor CurrentStateColor = GetBorderBackgroundColor().GetSpecifiedColor();
 
 		// Display various types of debug data
 		if ((ActiveObject != NULL) && (Class != NULL))
@@ -161,14 +113,15 @@ void SGraphNodeAnimState::GetStateInfoPopup(UEdGraphNode* GraphNode, TArray<FGra
 
 void SGraphNodeAnimState::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraphInformationPopupInfo>& Popups) const
 {
-	GetStateInfoPopup(GraphNode, Popups);
+	GetStateInfoPopup(Popups);
 }
 
 FSlateColor SGraphNodeAnimState::GetBorderBackgroundColor() const
 {
 	FLinearColor InactiveStateColor(0.08f, 0.08f, 0.08f);
-	FLinearColor ActiveStateColorDim(0.4f, 0.3f, 0.15f);
-	FLinearColor ActiveStateColorBright(1.f, 0.6f, 0.35f);
+	FLinearColor ActiveStateColorDim = InactiveStateColor;
+	FLinearColor ActiveStateColorBright = FStyleColors::AccentOrange.GetSpecifiedColor().Desaturate(0.25f);
+	ActiveStateColorBright.A = 1.0f;
 
 	return GetBorderBackgroundColor_Internal(InactiveStateColor, ActiveStateColorDim, ActiveStateColorBright);
 }
@@ -256,83 +209,141 @@ void SGraphNodeAnimState::UpdateGraphNode()
 	LeftNodeBox.Reset();
 
 	const FSlateBrush* NodeTypeIcon = GetNameIcon();
+	const FSlateBrush* BodyBrush = FAppStyle::GetBrush( "Graph.AnimStateNode.Body" );
+	const FSlateBrush* SpillBrush = FAppStyle::GetBrush( "Graph.AnimStateNode.ColorSpill" );
+	const FSlateBrush* SelectionBrush = FAppStyle::GetBrush( "Graph.AnimStateNode.Selection" );
+
+	if (GraphNode->IsA<UAnimStateAliasNode>())
+	{
+		BodyBrush = FAppStyle::GetBrush( "Graph.AnimAliasNode.Body" );
+		SpillBrush = FAppStyle::GetBrush( "Graph.AnimAliasNode.ColorSpill" );
+		SelectionBrush = FAppStyle::GetBrush( "Graph.AnimAliasNode.Selection" );
+	}
+	else if (GraphNode->IsA<UAnimStateConduitNode>())
+	{
+		BodyBrush = FAppStyle::GetBrush( "Graph.AnimConduitNode.Body" );
+		SpillBrush = FAppStyle::GetBrush( "Graph.AnimConduitNode.ColorSpill" );
+		SelectionBrush = FAppStyle::GetBrush( "Graph.AnimConduitNode.Selection" );
+	}
 
 	FLinearColor TitleShadowColor(0.6f, 0.6f, 0.6f);
 	TSharedPtr<SErrorText> ErrorText;
 	TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
 
+	// Set ourselves as SelfHitTestInvisible so we dont end up with a 1-unit border where the node is selected rather than the pin
+	SetVisibility(EVisibility::SelfHitTestInvisible);
+	
 	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SBorder)
-			.BorderImage( FAppStyle::GetBrush( "Graph.StateNode.Body" ) )
-			.Padding(0)
-			.BorderBackgroundColor( this, &SGraphNodeAnimState::GetBorderBackgroundColor )
+			SNew(SOverlay)
+			.Visibility(EVisibility::SelfHitTestInvisible)
+			+SOverlay::Slot()
+			.Padding(2.0f)
 			[
-				SNew(SOverlay)
-
-				// PIN AREA
-				+SOverlay::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
+				SNew(SBorder)
+				.BorderImage( BodyBrush )
+				.Padding(0)
+				.BorderBackgroundColor( this, &SGraphNodeAnimState::GetBorderBackgroundColor )
 				[
-					SAssignNew(RightNodeBox, SVerticalBox)
-				]
+					SNew(SOverlay)
 
-				// STATE NAME AREA
-				+SOverlay::Slot()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Padding(10.0f)
-				[
-					SNew(SBorder)
-					.BorderImage( FAppStyle::GetBrush("Graph.StateNode.ColorSpill") )
-					.BorderBackgroundColor( TitleShadowColor )
+					// PIN AREA
+					+SOverlay::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SAssignNew(RightNodeBox, SVerticalBox)
+						+SVerticalBox::Slot()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						.FillHeight(1.0f)
+						[
+							SAssignNew(PinOverlay, SOverlay)
+						]
+					]
+
+					// STATE NAME AREA
+					+SOverlay::Slot()
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
-					.Visibility(EVisibility::SelfHitTestInvisible)
+					.Padding(12.0f)
 					[
-						SNew(SHorizontalBox)
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						[
-							// POPUP ERROR MESSAGE
-							SAssignNew(ErrorText, SErrorText )
-							.BackgroundColor( this, &SGraphNodeAnimState::GetErrorColor )
-							.ToolTipText( this, &SGraphNodeAnimState::GetErrorMsgToolTip )
-						]
-						+SHorizontalBox::Slot()
-						.AutoWidth()
+						SNew(SBorder)
+						.BorderImage( SpillBrush )
+						.BorderBackgroundColor( TitleShadowColor )
+						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
+						.Padding(FMargin(2.0f, 2.0f, 0.0f, 2.0f))
 						[
-							SNew(SImage)
-							.Image(NodeTypeIcon)
-						]
-						+SHorizontalBox::Slot()
-						.Padding(FMargin(4.0f, 0.0f, 4.0f, 0.0f))
-						[
-							SNew(SVerticalBox)
-							+SVerticalBox::Slot()
-								.AutoHeight()
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.AutoWidth()
 							[
-								SAssignNew(InlineEditableText, SInlineEditableTextBlock)
-								.Style( FAppStyle::Get(), "Graph.StateNode.NodeTitleInlineEditableText" )
-								.Text( NodeTitle.Get(), &SNodeTitle::GetHeadTitle )
-								.OnVerifyTextChanged(this, &SGraphNodeAnimState::OnVerifyNameTextChanged)
-								.OnTextCommitted(this, &SGraphNodeAnimState::OnNameTextCommited)
-								.IsReadOnly( this, &SGraphNodeAnimState::IsNameReadOnly )
-								.IsSelected(this, &SGraphNodeAnimState::IsSelectedExclusively)
+								// POPUP ERROR MESSAGE
+								SAssignNew(ErrorText, SErrorText )
+								.BackgroundColor( this, &SGraphNodeAnimState::GetErrorColor )
+								.ToolTipText( this, &SGraphNodeAnimState::GetErrorMsgToolTip )
 							]
-							+SVerticalBox::Slot()
-								.AutoHeight()
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(FMargin(7.0f, 4.0f, 2.0f, 4.0f))
 							[
-								NodeTitle.ToSharedRef()
+								SNew(SImage)
+								.Image(NodeTypeIcon)
+								.ColorAndOpacity( this, &SGraphNodeAnimState::GetIconColor )
+							]
+							+SHorizontalBox::Slot()
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.AutoWidth()
+							[
+								SNew(SVerticalBox)
+								+SVerticalBox::Slot()
+								.AutoHeight()
+								.Padding(MakeAttributeLambda([this]() -> FMargin
+								{
+									return InlineEditableText->IsInEditMode() ?
+										FMargin(0.0f, 0.0f, 0.0f, 0.0f) :
+										FMargin(5.0f, 0.0f, 13.0f, 0.0f);
+								}))
+								[
+									SAssignNew(InlineEditableText, SInlineEditableTextBlock)
+									.Style( FAppStyle::Get(), "Graph.AnimStateNode.NodeTitleInlineEditableText" )
+									.Text( NodeTitle.Get(), &SNodeTitle::GetHeadTitle )
+									.OnVerifyTextChanged(this, &SGraphNodeAnimState::OnVerifyNameTextChanged)
+									.OnTextCommitted(this, &SGraphNodeAnimState::OnNameTextCommited)
+									.IsReadOnly( this, &SGraphNodeAnimState::IsNameReadOnly )
+									.IsSelected(this, &SGraphNodeAnimState::IsSelectedExclusively)
+								]
+								+SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									NodeTitle.ToSharedRef()
+								]
 							]
 						]
 					]
 				]
+			]
+			+SOverlay::Slot()
+			[
+				SNew(SBorder)
+				.BorderImage(SelectionBrush)
+				.Padding(0)
+				.Visibility_Lambda([this]()
+				{
+					TSharedPtr<SGraphPanel> OwnerPanel = OwnerGraphPanelPtr.Pin();
+					if (!OwnerPanel.IsValid())
+					{
+						return EVisibility::Hidden;
+					}
+
+					return OwnerPanel->SelectionManager.IsNodeSelected(GraphNode) ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+				})
 			]
 		];
 
@@ -345,26 +356,41 @@ void SGraphNodeAnimState::CreatePinWidgets()
 {
 	UAnimStateNodeBase* StateNode = CastChecked<UAnimStateNodeBase>(GraphNode);
 
-	UEdGraphPin* CurPin = StateNode->GetOutputPin();
-	if (!CurPin->bHidden)
+	UEdGraphPin* OutputPin = StateNode->GetOutputPin();
+	if (!OutputPin->bHidden)
 	{
-		TSharedPtr<SGraphPin> NewPin = SNew(SStateMachineOutputPin, CurPin);
-
+		TSharedPtr<SGraphPin> NewPin = SNew(SStateMachineOutputPin, OutputPin);
+		this->AddPin(NewPin.ToSharedRef());
+	}
+	UEdGraphPin* InputPin = StateNode->GetInputPin();
+	if (!InputPin->bHidden)
+	{
+		TSharedPtr<SGraphPin> NewPin = SNew(SStateMachineInputPin, InputPin);
 		this->AddPin(NewPin.ToSharedRef());
 	}
 }
 
 void SGraphNodeAnimState::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 {
-	PinToAdd->SetOwner( SharedThis(this) );
-	RightNodeBox->AddSlot()
+	PinToAdd->SetOwner(SharedThis(this));
+	PinOverlay->AddSlot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
-		.FillHeight(1.0f)
 		[
 			PinToAdd
 		];
-	OutputPins.Add(PinToAdd);
+
+	switch (PinToAdd->GetPinObj()->Direction)
+	{
+	case EGPD_Input:
+		InputPins.Add(PinToAdd);
+		break;
+	case EGPD_Output:
+		OutputPins.Add(PinToAdd);
+		break;
+	default:
+		break;
+	}
 }
 
 TSharedPtr<SToolTip> SGraphNodeAnimState::GetComplexTooltip()
@@ -407,6 +433,21 @@ const FSlateBrush* SGraphNodeAnimState::GetNameIcon() const
 	return FAppStyle::GetBrush( TEXT("Graph.StateNode.Icon") );
 }
 
+FSlateColor SGraphNodeAnimState::GetIconColor() const
+{
+	return FLinearColor(0.8f, 0.8f, 0.8f);
+}
+
+const FSlateBrush* SGraphNodeAnimState::GetShadowBrush(bool bSelected) const
+{
+	if (GraphNode->IsA<UAnimStateAliasNode>())
+	{
+		return FAppStyle::GetBrush(TEXT("Graph.AnimAliasNode.Shadow"));
+	}
+
+	return FAppStyle::GetBrush(TEXT("Graph.Node.Shadow"));
+}
+
 /////////////////////////////////////////////////////
 // SGraphNodeAnimConduit
 
@@ -436,6 +477,11 @@ FText SGraphNodeAnimConduit::GetPreviewCornerText() const
 const FSlateBrush* SGraphNodeAnimConduit::GetNameIcon() const
 {
 	return FAppStyle::GetBrush( TEXT("Graph.ConduitNode.Icon") );
+}
+
+FSlateColor SGraphNodeAnimConduit::GetIconColor() const
+{
+	return FLinearColor(0.38f, 0.45f, 0.21f);
 }
 
 #undef LOCTEXT_NAMESPACE

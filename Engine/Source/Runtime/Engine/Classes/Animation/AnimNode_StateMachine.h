@@ -222,6 +222,13 @@ private:
 
 	TArray<FGraphTraversalCounter> StateCacheBoneCounters;
 
+	// The last time that each respective state was entered
+	TArray<double> LastStateEntryTime; 
+
+#if WITH_EDITOR
+	int32 DebugForcedStateIndex = INDEX_NONE;
+#endif
+
 public:
 	FAnimNode_StateMachine()
 		: StateMachineIndexInClass(0)
@@ -258,7 +265,7 @@ public:
 	/** Cache the internal machine description */
 	ENGINE_API void CacheMachineDescription(IAnimClassInterface* AnimBlueprintClass);
 
-	ENGINE_API void SetState(const FAnimationBaseContext& Context, int32 NewStateIndex);
+	ENGINE_API void SetState(const FAnimationBaseContext& Context, int32 NewStateIndex, bool bAllowReEntry);
 	ENGINE_API void TransitionToState(const FAnimationUpdateContext& Context, const FAnimationTransitionBetweenStates& TransitionInfo, const FAnimationPotentialTransition* BakedTransitionInfo = nullptr);
 	ENGINE_API const int32 GetStateIndex(FName StateName) const;
 
@@ -345,7 +352,15 @@ protected:
 	/** Removes all marked events that are queued */
 	ENGINE_API void ConsumeMarkedTransitionEvents();
 
+#if WITH_EDITOR
+	void DebugForceState(int32 InStateIndex)
+	{
+		DebugForcedStateIndex = InStateIndex;
+	}
+#endif
+
 public:
 	friend struct FAnimInstanceProxy;
 	friend class UAnimationStateMachineLibrary;
+	friend class FAnimationBlueprintEditor;
 };

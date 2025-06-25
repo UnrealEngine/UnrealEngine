@@ -40756,6 +40756,8 @@
     <File Name="Engine/Content/Editor/Slate/Persona/SkeletonTree/icon_SocketW_16px.png" Hash="d3e9a6408056a44ff36dcf255906256a32f389da" />
     <File Name="Engine/Content/Editor/Slate/Persona/SkeletonTree/icon_SocketW_40px.png" Hash="8c22e18a710d8e03c062e1a10168a5d670e7c90d" />
     <File Name="Engine/Content/Editor/Slate/Persona/SkeletonTree/icon_SocketW_512px.png" Hash="f7ca7d22a78dd8533b4dca0a57fb55977718fcb0" />
+    <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/AliasNode_shadow.png" Hash="b08dd837746378ddbdccef0a061c9fbf856b0c07" />
+    <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/ArrowHead.svg" Hash="72d5a639dffe0168755aade9feb338cb58d08944" />
     <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/Conduit_Node_Icon_32x.png" Hash="3c2febf4ba8ef7aece139377cd2a65edd4c86d15" />
     <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/StateNode_Node_Body.png" Hash="0bf5c42cc257313a54c91e91be820d1587f5317a" />
     <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/StateNode_Node_ColorSpill.png" Hash="04a113a64abc544cf268fd13cce42ba9b904a8e8" />
@@ -40766,6 +40768,7 @@
     <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/Trans_Node_ColorSpill.png" Hash="b6a1c2e59ffa82a93b52a506a663275cd0b0f81b" />
     <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/Trans_Node_Icon.png" Hash="a61073fe174d38398b123acd066a1536f5a1a9a5" />
     <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/Trans_Node_Icon_Inertialization.png" Hash="a61073fe174d38398b123acd066a1536f5a1a9a5" />
+    <File Name="Engine/Content/Editor/Slate/Persona/StateMachineEditor/TransitionNode_shadow.png" Hash="733fb40490e0a56e8a8541a2fb49443fe01afc45" />
     <File Name="Engine/Content/Editor/Slate/Persona/Viewport/Camera_FollowBoundsB_40px.png" Hash="a8c9e9dad67e09fec1edc2af1c6fee7a1dfd0acd" />
     <File Name="Engine/Content/Editor/Slate/Persona/Viewport/Camera_FollowBoundsC_40px.png" Hash="be8dc073d92e2b8efc447e45411a6e077b4a939e" />
     <File Name="Engine/Content/Editor/Slate/Persona/Viewport/Camera_FollowBounds_40px.png" Hash="a8c9e9dad67e09fec1edc2af1c6fee7a1dfd0acd" />
@@ -149542,6 +149545,7 @@
     <Blob Hash="733e7b1200450d9b455bf57da4f081b657342e38" Size="2845" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1054989" />
     <Blob Hash="733f28a33aa5f7e32a8b09833194b43f8f6c8bc1" Size="599" PackHash="504ab066b887e1833a13ce2b751becbe3b93d2fb" PackOffset="1128559" />
     <Blob Hash="733f7b759c537a7d1fb659ff6d39e8d2ebcc708d" Size="3401" PackHash="02e5cbee35a51c65406b9f4a4318818398a008d2" PackOffset="1035544" />
+    <Blob Hash="733fb40490e0a56e8a8541a2fb49443fe01afc45" Size="1493" PackHash="c9e52109f3aecc28f23ac60b70f8f4468eceed69" PackOffset="1456" />
     <Blob Hash="734169660a7b7e5f0fb6a3ce632c6c7495460bf3" Size="29232" PackHash="55f077d134e80a761c6c9f92073b54e0941e2452" PackOffset="1192611" />
     <Blob Hash="734410d0be876fbf62f34cb9fdf23c4f661fa12f" Size="30632" PackHash="87f146ad95e35fa2aedae2f465e657d5eae67da7" PackOffset="104485" />
     <Blob Hash="73441255d93ffdd92591d094fc588820d2d150fc" Size="19595700" PackHash="eb3f2eab89e1a614f9b42a425d2f0e187b73099e" PackOffset="8" />
@@ -167291,6 +167295,7 @@
     <Blob Hash="b08acb148a847ec81a44805111cfa08028781fd9" Size="1524" PackHash="0775834d1b0642fabe27c5a236e970af4854a544" PackOffset="1500" />
     <Blob Hash="b08cebb1c6af120a82e7e4ed875f52dd7183d84e" Size="231" PackHash="b1da960e7aafb63435ae3d92e8da3afaf73b89db" PackOffset="1035411" />
     <Blob Hash="b08d4fe0a85a88d6f8142062e4bd69e6d575e8bc" Size="89760" PackHash="4005d943928a26d0e508eb291f098b035e9e0766" PackOffset="1234456" />
+    <Blob Hash="b08dd837746378ddbdccef0a061c9fbf856b0c07" Size="1448" PackHash="c9e52109f3aecc28f23ac60b70f8f4468eceed69" PackOffset="8" />
     <Blob Hash="b08eb1c5e918f967d307bdd860ac43f0f4e5746d" Size="477" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1926827" />
     <Blob Hash="b090ff3ec953157eff77dd9fc653052e7ac84e43" Size="4135" PackHash="085df615816e25c3d28347fad06392ddf398c167" PackOffset="1417975" />
     <Blob Hash="b0921986a9de9f3d469ff18c1aa231b48adfeede" Size="23564" PackHash="a41db0538d61386d5bca7728997294d44e2c0cd5" PackOffset="166084" />
@@ -198672,6 +198677,7 @@
     <Pack Hash="c9c4609278730a0376848208e47c711bff8f07b0" Size="11867144" CompressedSize="2292774" RemotePath="UnrealEngine-43736161" />
     <Pack Hash="c9c586ef9d6d7966debf5d5c4a54976f61377587" Size="2825" CompressedSize="1093" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="c9c954f0fbcc94fb9f6cb56d489f61e3d11049d0" Size="22959549" CompressedSize="1555247" RemotePath="UnrealEngine-31090618" />
+    <Pack Hash="c9e52109f3aecc28f23ac60b70f8f4468eceed69" Size="2949" CompressedSize="2831" RemotePath="UnrealEngine-43808897" />
     <Pack Hash="c9e72703f2207d8f92aacaaf3d9a8939dab4ff2e" Size="173933" CompressedSize="119333" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="c9e80d37fb5273793939d61d297acba084122ea4" Size="2712552" CompressedSize="1073631" RemotePath="UnrealEngine-42880671" />
     <Pack Hash="c9ee035c7c4edf3d97b79f03816b7ae373aef729" Size="75228064" CompressedSize="14779672" RemotePath="UnrealEngine-25357016" />

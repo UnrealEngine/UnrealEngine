@@ -45,6 +45,7 @@ class USkeletalMeshComponent;
 struct FToolMenuContext;
 struct FFrame;
 struct FBlueprintExceptionInfo;
+struct FAnimNode_StateMachine;
 
 struct FAnimationBlueprintEditorModes
 {
@@ -382,6 +383,13 @@ private:
 	
 	// Opens the associated asset of the selected nodes
 	void OnOpenRelatedAsset();
+
+	// State machine functions
+	void OnCreateSelfTransition();
+	FAnimNode_StateMachine* GetSelectedStateInstance(int32& OutSelectedState) const;
+	bool CanSetActiveState() const;
+	void OnSetActiveState();
+	void OnReverseTransition();
 
 	/** The extender to pass to the level editor to extend it's window menu */
 	TSharedPtr<FExtender> MenuExtender;

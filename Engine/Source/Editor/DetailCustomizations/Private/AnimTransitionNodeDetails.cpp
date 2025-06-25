@@ -53,6 +53,7 @@
 #include "Widgets/Input/STextEntryPopup.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 
 class SWidget;
@@ -276,34 +277,14 @@ void FAnimTransitionNodeDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 
 		IDetailCategoryBuilder& NotificationCategory = DetailBuilder.EditCategory("Notifications", LOCTEXT("NotificationsCategoryTitle", "Notifications") );
 
-		NotificationCategory.AddCustomRow( LOCTEXT("StartTransitionEventPropertiesCategoryLabel", "Start Transition Event") )
-		[
-			SNew( STextBlock )
-			.Text( LOCTEXT("StartTransitionEventPropertiesCategoryLabel", "Start Transition Event") )
-			.Font( IDetailLayoutBuilder::GetDetailFontBold() )
-		];
-		CreateTransitionEventPropertyWidgets(NotificationCategory, TEXT("TransitionStart"));
-
-
-		NotificationCategory.AddCustomRow( LOCTEXT("EndTransitionEventPropertiesCategoryLabel", "End Transition Event" ) ) 
-		[
-			SNew( STextBlock )
-			.Text( LOCTEXT("EndTransitionEventPropertiesCategoryLabel", "End Transition Event" ) )
-			.Font( IDetailLayoutBuilder::GetDetailFontBold() )
-		];
-		CreateTransitionEventPropertyWidgets(NotificationCategory, TEXT("TransitionEnd"));
-
-		NotificationCategory.AddCustomRow( LOCTEXT("InterruptTransitionEventPropertiesCategoryLabel", "Interrupt Transition Event") )
-		[
-			SNew( STextBlock )
-			.Text( LOCTEXT("InterruptTransitionEventPropertiesCategoryLabel", "Interrupt Transition Event") )
-			.Font( IDetailLayoutBuilder::GetDetailFontBold() )
-		];
-		CreateTransitionEventPropertyWidgets(NotificationCategory, TEXT("TransitionInterrupt"));
+		CreateTransitionEventPropertyWidgets(NotificationCategory, TEXT("TransitionStart"), false);
+		CreateTransitionEventPropertyWidgets(NotificationCategory, TEXT("TransitionEnd"), false);
+		CreateTransitionEventPropertyWidgets(NotificationCategory, TEXT("TransitionInterrupt"), false);
 	}
 
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UAnimStateTransitionNode, TransitionStart));
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UAnimStateTransitionNode, TransitionEnd));
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UAnimStateTransitionNode, TransitionInterrupt));
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -517,12 +498,57 @@ EVisibility FAnimTransitionNodeDetails::GetBlendGraphButtonVisibility(bool bMult
 }
 
 
-void FAnimTransitionNodeDetails::CreateTransitionEventPropertyWidgets(IDetailCategoryBuilder& TransitionCategory, FString TransitionName)
+void FAnimTransitionNodeDetails::CreateTransitionEventPropertyWidgets(IDetailCategoryBuilder& TransitionCategory, FString TransitionName, bool bInWarnAboutDeprecation)
 {
 	TSharedPtr<IPropertyHandle> NameProperty = TransitionCategory.GetParentLayout().GetProperty(*(TransitionName + TEXT(".NotifyName")));
 
-	TransitionCategory.AddProperty( NameProperty )
-		.DisplayName( LOCTEXT("CreateTransition_CustomBlueprintEvent", "Custom Blueprint Event") );
+	IDetailPropertyRow& Row = TransitionCategory.AddProperty(NameProperty);
+
+	if (bInWarnAboutDeprecation)
+	{
+		const FSlateBrush* WarningIcon = FAppStyle::GetBrush("Icons.WarningWithColor");
+
+		Row.CustomWidget()
+		.NameContent()
+		[
+			SNew(SHorizontalBox)
+			.ToolTipText(LOCTEXT("AnimStateEventDeprecatedTooltip", "This is no longer recommended. The recommended approach is to use the anim node function versions."))
+			.Visibility(EVisibility::Visible)
+			
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				NameProperty->GetParentHandle()->CreatePropertyNameWidget()
+			]
+
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SImage)
+				.Image(WarningIcon)
+			]
+		]
+		.ValueContent()
+		[
+			NameProperty->CreatePropertyValueWidget()
+		];
+	}
+	else
+	{
+		Row.CustomWidget()
+		.NameContent()
+		[
+			NameProperty->GetParentHandle()->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			NameProperty->CreatePropertyValueWidget()
+		];
+	}
 }
 
 TSharedRef<SWidget> FAnimTransitionNodeDetails::GetWidgetForInlineShareMenu(const TAttribute<FText>& InSharedNameText, const TAttribute<bool>& bInIsCurrentlyShared, FOnClicked PromoteClick, FOnClicked DemoteClick, FOnGetContent GetContentMenu)

@@ -60,4 +60,13 @@ public:
 
 	// option for opening the asset related to the graph node
 	TSharedPtr< FUICommandInfo > OpenRelatedAsset;
+
+	// Create an alias for this state adds a transition to it
+	TSharedPtr< FUICommandInfo > CreateSelfTransition;
+
+	// Set the current state as active
+	TSharedPtr< FUICommandInfo > SetActiveState;
+	
+	// Reverse the selected transition(s)
+	TSharedPtr< FUICommandInfo > ReverseTransition;
 };

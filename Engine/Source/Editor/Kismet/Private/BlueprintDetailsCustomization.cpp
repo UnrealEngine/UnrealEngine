@@ -7903,7 +7903,8 @@ void FBlueprintComponentDetails::OnSocketSelection(FName SocketName)
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FBlueprintGraphNodeDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 {
-	const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = DetailLayout.GetSelectedObjects();
+	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+	DetailLayout.GetObjectsBeingCustomized(SelectedObjects);
 	if( SelectedObjects.Num() == 1 )
 	{
 		if (SelectedObjects[0].IsValid() && SelectedObjects[0]->IsA<UEdGraphNode>())

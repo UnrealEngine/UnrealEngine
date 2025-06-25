@@ -274,6 +274,7 @@ bool UAnimationStateMachineSchema::TryRelinkConnectionTarget(UEdGraphPin* Source
 		return false;
 	}
 
+	bool bRelinkHead = SourcePin->Direction == EGPD_Output;
 	UAnimStateNodeBase* OldTargetState = Cast<UAnimStateNodeBase>(OldTargetPin->GetOwningNode());
 	UAnimStateNodeBase* NewTargetState = Cast<UAnimStateNodeBase>(NewTargetPin->GetOwningNode());
 	if (OldTargetState == nullptr || OldTargetState->GetInputPin() == nullptr || OldTargetState->GetOutputPin() == nullptr ||
@@ -303,9 +304,20 @@ bool UAnimationStateMachineSchema::TryRelinkConnectionTarget(UEdGraphPin* Source
 
 	// Collect all transition nodes starting at the source state, filter them by the transitions and perform the actual relink operation.
 	const TArray<UAnimStateTransitionNode*> TransitionNodes = UAnimStateTransitionNode::GetListTransitionNodesToRelink(SourcePin, OldTargetPin, InSelectedGraphNodes);
-	for (UAnimStateTransitionNode* TransitionNode : TransitionNodes)
+
+	if (bRelinkHead)
 	{
-		TransitionNode->RelinkHead(NewTargetState);
+		for (UAnimStateTransitionNode* TransitionNode : TransitionNodes)
+		{
+			TransitionNode->RelinkHead(NewTargetState);
+		}
+	}
+	else
+	{
+		for (UAnimStateTransitionNode* TransitionNode : TransitionNodes)
+		{
+			TransitionNode->RelinkTail(NewTargetState);
+		}
 	}
 
 	// In case one or more transitions got relinked, inform the blueprint about the changes

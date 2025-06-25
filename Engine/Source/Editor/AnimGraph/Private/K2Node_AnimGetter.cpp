@@ -523,6 +523,10 @@ FText UK2Node_AnimGetter::GenerateTitle(UFunction* Getter, UAnimStateNodeBase* S
 	{
 		if (GetterRequiresParameter(Getter, TEXT("StateIndex")) || GetterRequiresParameter(Getter, TEXT("TransitionIndex")))
 		{
+			if (!SourceStateNode)
+			{
+				return FText::Format(InvalidNodeTitle, Getter->GetDisplayNameText());
+			}
 			return  FText::Format(LOCTEXT("NodeTitle", "{0} ({1})"), Getter->GetDisplayNameText(), SourceStateNode->GetNodeTitle(ENodeTitleType::ListView));
 		}
 		else
@@ -542,7 +546,10 @@ FText UK2Node_AnimGetter::GenerateTitle(UFunction* Getter, UAnimStateNodeBase* S
 
 void UK2Node_AnimGetter::UpdateCachedTitle()
 {
-	CachedTitle = GenerateTitle(GetTargetFunction(), SourceStateNode, SourceNode);
+	if (UFunction* Function = GetTargetFunction())
+	{
+		CachedTitle = GenerateTitle(Function, SourceStateNode, SourceNode);
+	}
 }
 
 FNodeSpawnData::FNodeSpawnData()

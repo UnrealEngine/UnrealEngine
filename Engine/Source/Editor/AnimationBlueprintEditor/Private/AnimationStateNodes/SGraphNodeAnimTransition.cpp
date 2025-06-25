@@ -42,6 +42,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 class SWidget;
@@ -239,6 +240,17 @@ void SGraphNodeAnimTransition::UpdateGraphNode()
 	RightNodeBox.Reset();
 	LeftNodeBox.Reset();
 
+	TSharedRef<SImage> DirectionImage = SNew(SImage)
+		.Image(this, &SGraphNodeAnimTransition::GetTransitionIconImage)
+		.ColorAndOpacity(FStyleColors::Background);
+
+	DirectionImage->SetRenderTransform(MakeAttributeLambda([this]()-> TOptional<FSlateRenderTransform>
+	{
+		UAnimStateTransitionNode* TransNode = CastChecked<UAnimStateTransitionNode>(GraphNode);
+		return FSlateRenderTransform(FQuat2D(TransNode->CachedRotation));
+	}));
+	DirectionImage->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+
 	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Center)
@@ -246,15 +258,35 @@ void SGraphNodeAnimTransition::UpdateGraphNode()
 		[
 			SNew(SOverlay)
 			+SOverlay::Slot()
+			.Padding(2.0f)
 			[
 				SNew(SImage)
-				.Image( FAppStyle::GetBrush("Graph.TransitionNode.ColorSpill") )
-				.ColorAndOpacity( this, &SGraphNodeAnimTransition::GetTransitionColor )
+				.Image(FAppStyle::GetBrush("Graph.AnimTransitionNode.ColorSpill"))
+				.ColorAndOpacity(this, &SGraphNodeAnimTransition::GetTransitionColor)
 			]
 			+SOverlay::Slot()
 			[
-				SNew(SImage)
-				.Image( this, &SGraphNodeAnimTransition::GetTransitionIconImage )
+				SNew(SBox)
+				.Padding(4.0f)
+				[
+					DirectionImage
+				]
+			]
+			+SOverlay::Slot()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Graph.AnimTransitionNode.Selection"))
+				.Padding(0)
+				.Visibility_Lambda([this]()
+				{
+					TSharedPtr<SGraphPanel> OwnerPanel = OwnerGraphPanelPtr.Pin();
+					if (!OwnerPanel.IsValid())
+					{
+						return EVisibility::Hidden;
+					}
+
+					return OwnerPanel->SelectionManager.IsNodeSelected(GraphNode) ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+				})
 			]
 		];
 }
@@ -301,12 +333,12 @@ FText SGraphNodeAnimTransition::GetPreviewCornerText(bool bReverse) const
 	return Result;
 }
 
-FLinearColor SGraphNodeAnimTransition::StaticGetTransitionColor(UAnimStateTransitionNode* TransNode, bool bIsHovered)
+FSlateColor SGraphNodeAnimTransition::StaticGetTransitionColor(UAnimStateTransitionNode* TransNode, bool bIsHovered)
 {
-	//@TODO: Make configurable by styling
-	const FLinearColor ActiveColor(1.0f, 0.4f, 0.3f, 1.0f);
-	const FLinearColor HoverColor(0.724f, 0.256f, 0.0f, 1.0f);
-	FLinearColor BaseColor(0.9f, 0.9f, 0.9f, 1.0f);
+	FLinearColor ActiveColor = FStyleColors::AccentOrange.GetSpecifiedColor().Desaturate(0.25f);
+	ActiveColor.A = 1.0f;
+	const FSlateColor HoverColor = FStyleColors::AccentOrange;
+	FSlateColor BaseColor = FStyleColors::Foreground;
 
 	// Display various types of debug data
 	UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FBlueprintEditorUtils::FindBlueprintForNodeChecked(TransNode));
@@ -361,12 +393,17 @@ FLinearColor SGraphNodeAnimTransition::StaticGetTransitionColor(UAnimStateTransi
 	// If shared transition, show different color
 	if (TransNode->bSharedRules)
 	{
-		BaseColor = TransNode->SharedColor;
+		// Override alpha of shared colors as some have old 0.25f alpha serialized
+		FLinearColor SharedColor(TransNode->SharedColor);
+		SharedColor.A = 1.0f;
+		BaseColor = SharedColor;
 	}
 
 	if (TransNode->bDisabled)
 	{
-		BaseColor = FLinearColor(0.125, 0.125, 0.125, 0.5);
+		FLinearColor DisabledColor(BaseColor.GetSpecifiedColor());
+		DisabledColor.A *= 0.5f;
+		BaseColor = DisabledColor;
 	}
 
 	return bIsHovered ? HoverColor : BaseColor;
@@ -398,8 +435,8 @@ const FSlateBrush* SGraphNodeAnimTransition::GetTransitionIconImage() const
 {
 	UAnimStateTransitionNode* TransNode = CastChecked<UAnimStateTransitionNode>(GraphNode);
 	return (TransNode->LogicType == ETransitionLogicType::TLT_Inertialization)
-		? FAppStyle::GetBrush("Graph.TransitionNode.Icon_Inertialization")
-		: FAppStyle::GetBrush("Graph.TransitionNode.Icon");
+		? FAppStyle::GetBrush("Graph.AnimTransitionNode.Icon_Inertialization")
+		: FAppStyle::GetBrush("Graph.AnimTransitionNode.Icon");
 }
 
 FString SGraphNodeAnimTransition::GetCurrentDuration() const
@@ -431,6 +468,12 @@ void SGraphNodeAnimTransition::OnMouseLeave(const FPointerEvent& MouseEvent)
 	SGraphNode::OnMouseLeave(MouseEvent);
 }
 
+int32 SGraphNodeAnimTransition::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	// Boost layer ID to sort in front of states
+	return SGraphNode::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 100, InWidgetStyle, bParentEnabled);
+}
+
 void SGraphNodeAnimTransition::PositionBetweenTwoNodesWithOffset(const FGeometry& StartGeom, const FGeometry& EndGeom, int32 NodeIndex, int32 MaxNodes) const
 {
 	// Get a reasonable seed point (halfway between the boxes)
@@ -443,7 +486,7 @@ void SGraphNodeAnimTransition::PositionBetweenTwoNodesWithOffset(const FGeometry
 	const FVector2D EndAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(EndGeom, SeedPoint);
 
 	// Position ourselves halfway along the connecting line between the nodes, elevated away perpendicular to the direction of the line
-	const float Height = 30.0f;
+	const float Height = 24.0f;
 
 	const FVector2D DesiredNodeSize = GetDesiredSize();
 
@@ -464,17 +507,25 @@ void SGraphNodeAnimTransition::PositionBetweenTwoNodesWithOffset(const FGeometry
 	// MultiNodeOffset: the offset where 0 is the centre of the transition, -1 is 1 <size of node>
 	// towards the PrevStateNode and +1 is 1 <size of node> towards the NextStateNode.
 
-	const float MutliNodeSpace = 0.2f; // Space between multiple transition nodes (in units of <size of node> )
+	const float MutliNodeSpace = 0.0f; // Space between multiple transition nodes (in units of <size of node> )
 	const float MultiNodeStep = (1.f + MutliNodeSpace); //Step between node centres (Size of node + size of node spacer)
 
 	const float MultiNodeStart = -((MaxNodes - 1) * MultiNodeStep) / 2.f;
 	const float MultiNodeOffset = MultiNodeStart + (NodeIndex * MultiNodeStep);
 
 	// Now we need to adjust the new center by the node size, zoom factor and multi node offset
-	const FVector2D NewCorner = NewCenter - (0.5f * DesiredNodeSize) + (DeltaNormal * MultiNodeOffset * DesiredNodeSize.Size());
+	const FVector2D NewCorner = NewCenter - (0.5f * DesiredNodeSize) + (DeltaNormal * MultiNodeOffset * DesiredNodeSize.X);
 
 	GraphNode->NodePosX = static_cast<int32>(NewCorner.X);
 	GraphNode->NodePosY = static_cast<int32>(NewCorner.Y);
+
+	UAnimStateTransitionNode* TransNode = CastChecked<UAnimStateTransitionNode>(GraphNode);
+	TransNode->CachedRotation = DeltaNormal;
+}
+
+const FSlateBrush* SGraphNodeAnimTransition::GetShadowBrush(bool bSelected) const
+{
+	return FAppStyle::GetBrush(TEXT("Graph.AnimTransitionNode.Shadow"));
 }
 
 /////////////////////////////////////////////////////

@@ -33,7 +33,7 @@ public:
 	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
 
 protected:
-	void CreateTransitionEventPropertyWidgets(IDetailCategoryBuilder& TransitionCategory, FString TransitionName);
+	void CreateTransitionEventPropertyWidgets(IDetailCategoryBuilder& TransitionCategory, FString TransitionName, bool bInWarnAboutDeprecation);
 
 	FReply OnClickEditBlendGraph();
 	EVisibility GetBlendGraphButtonVisibility(bool bMultiSelect) const;

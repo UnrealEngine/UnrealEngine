@@ -77,6 +77,11 @@ void FAnimStateAliasNodeDetails::GetReferenceableStates(const UAnimStateAliasNod
 		auto Node = *NodeIt;
 		OutStates.Add(Node);
 	}
+
+	OutStates.Sort([](TWeakObjectPtr<UAnimStateNodeBase> InA, TWeakObjectPtr<UAnimStateNodeBase> InB)
+	{
+		return InA.Get()->GetStateName() < InB.Get()->GetStateName();
+	});
 }
 
 bool FAnimStateAliasNodeDetails::IsGlobalAlias() const

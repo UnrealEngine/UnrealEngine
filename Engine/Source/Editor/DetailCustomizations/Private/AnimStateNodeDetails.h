@@ -19,6 +19,6 @@ public:
 
 private:
 	
-	void GenerateAnimationStateEventRow(IDetailCategoryBuilder& SegmentCategory, const FText & StateEventLabel, const FString & TransitionName);
+	void GenerateAnimationStateEventRow(IDetailCategoryBuilder& AnimationStateCategory, const FText & StateEventLabel, const FString & TransitionName);
 };
 

@@ -4,6 +4,7 @@
 #include "AnimationStateNodes/SGraphNodeAnimStateEntry.h"
 
 #include "AnimStateEntryNode.h"
+#include "SGraphPanel.h"
 #include "Delegates/Delegate.h"
 #include "GenericPlatform/ICursor.h"
 #include "HAL/PlatformCrt.h"
@@ -21,6 +22,10 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "SStateMachineOutputPin.h"
+#include "Widgets/Images/SImage.h"
+
+#define LOCTEXT_NAMESPACE "SGraphNodeAnimStateEntry"
 
 /////////////////////////////////////////////////////
 // SGraphNodeAnimStateEntry
@@ -58,6 +63,9 @@ void SGraphNodeAnimStateEntry::UpdateGraphNode()
 	LeftNodeBox.Reset();
 
 
+	// Set ourselves as SelfHitTestInvisible so we dont end up with a 1-unit border where the node is selected rather than the pin
+	SetVisibility(EVisibility::SelfHitTestInvisible);
+
 	FLinearColor TitleShadowColor(0.6f, 0.6f, 0.6f);
 
 	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
@@ -65,25 +73,92 @@ void SGraphNodeAnimStateEntry::UpdateGraphNode()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SBorder)
-			.BorderImage( FAppStyle::GetBrush( "Graph.StateNode.Body" ) )
-			.Padding(0)
-			.BorderBackgroundColor( this, &SGraphNodeAnimStateEntry::GetBorderBackgroundColor )
+			SNew(SOverlay)
+			.Visibility(EVisibility::SelfHitTestInvisible)
+			+SOverlay::Slot()
+			.Padding(1.0f)
 			[
-				SNew(SOverlay)
-
-				// PIN AREA
-				+SOverlay::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
-				.Padding(10.0f)
+				SNew(SBorder)
+				.BorderImage( FAppStyle::GetBrush( "Graph.AnimConduitNode.Body" ) )
+				.Padding(0)
+				.BorderBackgroundColor( this, &SGraphNodeAnimStateEntry::GetBorderBackgroundColor )
 				[
-					SAssignNew(RightNodeBox, SVerticalBox)
+					SNew(SOverlay)
+
+					// PIN AREA
+					+SOverlay::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SAssignNew(RightNodeBox, SVerticalBox)
+					]
+					// STATE NAME AREA
+					+SOverlay::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Padding(12.0f)
+					[
+						SNew(SBorder)
+						.BorderImage( FAppStyle::GetBrush( "Graph.AnimConduitNode.ColorSpill" ) )
+						.BorderBackgroundColor( TitleShadowColor )
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(2.0f, 2.0f, 2.0f, 2.0f))
+						[
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(FMargin(8.0f, 0.0f, 4.0f, 0.0f))
+							[
+								SNew(SImage)
+								.Image(FAppStyle::GetBrush("Graph.EntryNode.Icon"))
+							]
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(FMargin(2.0f, 2.5f, 8.0f, 2.5f))
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("EntryName", "Entry"))
+								.TextStyle(FAppStyle::Get(), "Graph.AnimStateNode.NodeTitle")
+							]
+						]
+					]
 				]
-			]			
+			]
+			+SOverlay::Slot()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush( "Graph.AnimConduitNode.Selection"))
+				.Padding(0)
+				.Visibility_Lambda([this]()
+				{
+					TSharedPtr<SGraphPanel> OwnerPanel = OwnerGraphPanelPtr.Pin();
+					if (!OwnerPanel.IsValid())
+					{
+						return EVisibility::Hidden;
+					}
+
+					return OwnerPanel->SelectionManager.IsNodeSelected(GraphNode) ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+				})
+			]
 		];
 
 	CreatePinWidgets();
+}
+
+void SGraphNodeAnimStateEntry::CreatePinWidgets()
+{
+	UAnimStateEntryNode* StateNode = CastChecked<UAnimStateEntryNode>(GraphNode);
+
+	UEdGraphPin* CurPin = StateNode->GetOutputPin();
+	if (!CurPin->bHidden)
+	{
+		TSharedPtr<SGraphPin> NewPin = SNew(SStateMachineOutputPin, CurPin);
+
+		this->AddPin(NewPin.ToSharedRef());
+	}
 }
 
 void SGraphNodeAnimStateEntry::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
@@ -101,5 +176,12 @@ void SGraphNodeAnimStateEntry::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 
 FText SGraphNodeAnimStateEntry::GetPreviewCornerText() const
 {
-	return NSLOCTEXT("SGraphNodeAnimStateEntry", "CornerTextDescription", "Entry point for state machine");
+	return LOCTEXT("CornerTextDescription", "Entry point for state machine");
 }
+
+const FSlateBrush* SGraphNodeAnimStateEntry::GetShadowBrush(bool bSelected) const
+{
+	return FAppStyle::GetBrush(TEXT("Graph.Node.Shadow"));
+}
+
+#undef LOCTEXT_NAMESPACE

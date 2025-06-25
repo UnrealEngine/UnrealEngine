@@ -2,6 +2,8 @@
 
 #include "AnimStateNodeDetails.h"
 
+#include "AnimGraphNode_StateResult.h"
+#include "AnimStateNode.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -29,47 +31,48 @@ TSharedRef<IDetailCustomization> FAnimStateNodeDetails::MakeInstance()
 
 void FAnimStateNodeDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBuilder )
 {
-	IDetailCategoryBuilder& SegmentCategory = DetailBuilder.EditCategory("Animation State", LOCTEXT("AnimationStateCategoryTitle", "Animation State") );
+	TArray<TWeakObjectPtr<UAnimStateNode>> StateNodes = DetailBuilder.GetObjectsOfTypeBeingCustomized<UAnimStateNode>();
+	TArray<UObject*> StateResultNodes;
+	for (TWeakObjectPtr<UAnimStateNode> WeakStateNode : StateNodes)
+	{
+		UAnimStateNode* StateNode = WeakStateNode.Get();
+		if (StateNode == nullptr)
+		{
+			continue;
+		}
+
+		UAnimGraphNode_StateResult* StateResultNode = StateNode->GetResultNodeInsideState();
+		if (StateResultNode == nullptr)
+		{
+			continue;
+		}
+
+		StateResultNodes.Add(StateResultNode);
+	}
+
+	IDetailCategoryBuilder& AnimationStateCategory = DetailBuilder.EditCategory("Animation State", LOCTEXT("AnimationState", "Animation State"));
+
+	IDetailPropertyRow* Row = AnimationStateCategory.AddExternalObjects(StateResultNodes, EPropertyLocation::Default, FAddPropertyParams().HideRootObjectNode(true));
+	if (Row != nullptr)
+	{
+		Row->ShouldAutoExpand(true);
+	}
+
+	IDetailCategoryBuilder& DeprecatedCategory = DetailBuilder.EditCategory("Deprecated", LOCTEXT("DeprecatedCategory", "Deprecated"));
+	DeprecatedCategory.InitiallyCollapsed(true);
 	
-	GenerateAnimationStateEventRow(SegmentCategory, LOCTEXT("EnteredAnimationStateEventLabel", "Entered State Event"), TEXT("StateEntered"));
-	GenerateAnimationStateEventRow(SegmentCategory, LOCTEXT("ExitedAnimationStateEventLabel", "Left State Event"), TEXT("StateLeft"));
-	GenerateAnimationStateEventRow(SegmentCategory, LOCTEXT("FullyBlendedAnimationStateEventLabel", "Fully Blended State Event"), TEXT("StateFullyBlended"));
+	GenerateAnimationStateEventRow(DeprecatedCategory, LOCTEXT("EnteredAnimationStateEventLabel", "Entered State Event"), TEXT("StateEntered"));
+	GenerateAnimationStateEventRow(DeprecatedCategory, LOCTEXT("ExitedAnimationStateEventLabel", "Left State Event"), TEXT("StateLeft"));
+	GenerateAnimationStateEventRow(DeprecatedCategory, LOCTEXT("FullyBlendedAnimationStateEventLabel", "Fully Blended State Event"), TEXT("StateFullyBlended"));
 
 	DetailBuilder.HideProperty("StateEntered");
 	DetailBuilder.HideProperty("StateLeft");
 	DetailBuilder.HideProperty("StateFullyBlended");
 }
 
-void FAnimStateNodeDetails::GenerateAnimationStateEventRow(IDetailCategoryBuilder& SegmentCategory,const FText& StateEventLabel, const FString& TransitionName)
+void FAnimStateNodeDetails::GenerateAnimationStateEventRow(IDetailCategoryBuilder& AnimationStateCategory,const FText& StateEventLabel, const FString& TransitionName)
 {
-	const FSlateBrush* WarningIcon = FAppStyle::GetBrush("Icons.WarningWithColor");
-
-	SegmentCategory.AddCustomRow( StateEventLabel)
-		[
-			SNew(SHorizontalBox)
-			.ToolTipText(LOCTEXT("AnimStateEventDeprecatedTooltip", "This is no longer recommended. The recommended approach is to use the anim node function versions."))
-			.Visibility(EVisibility::Visible)
-			
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew( STextBlock )
-				.Text( StateEventLabel )
-				.Font( IDetailLayoutBuilder::GetDetailFontBold() )
-			]
-
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-			[	SNew(SImage)
-				.Image(WarningIcon)
-			]
-		];
-		
-	CreateTransitionEventPropertyWidgets(SegmentCategory, TransitionName);
+	CreateTransitionEventPropertyWidgets(AnimationStateCategory, TransitionName, true);
 }
 
 #undef LOCTEXT_NAMESPACE

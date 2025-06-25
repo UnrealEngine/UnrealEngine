@@ -3980,9 +3980,29 @@ void FStarshipEditorStyle::FStyle::SetupGraphEditorStyles()
 				Set( "Graph.StateNode.Icon", new IMAGE_BRUSH_SVG( "Starship/AnimationBlueprintEditor/AnimationState", Icon16x16 ) );
 				Set( "Graph.ConduitNode.Icon", new IMAGE_BRUSH_SVG( "Starship/AnimationBlueprintEditor/AnimationConduit", Icon16x16 ) );
 				Set( "Graph.AliasNode.Icon", new IMAGE_BRUSH_SVG( "Starship/AnimationBlueprintEditor/AnimationAlias", Icon16x16 ) );
+				Set( "Graph.EntryNode.Icon", new IMAGE_BRUSH_SVG( "Starship/Common/Event", Icon16x16 ) );
 
 				Set( "Graph.StateNode.Pin.BackgroundHovered", new BOX_BRUSH( "/Persona/StateMachineEditor/StateNode_Pin_HoverCue", FMargin(12.0f/64.0f,12.0f/64.0f,12.0f/64.0f,12.0f/64.0f)));
 				Set( "Graph.StateNode.Pin.Background", new FSlateNoResource() );
+
+				// Anim state node specific brushes
+				Set( "Graph.AnimStateNode.Body", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 1.0f), 7.0f));
+				Set( "Graph.AnimStateNode.ColorSpill", new FSlateRoundedBoxBrush(FLinearColor(0.2f, 0.2f, 0.2f, 1.0f), 7.0f));
+				Set( "Graph.AnimStateNode.Selection", new FSlateRoundedBoxBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), 7.0f, FStyleColors::AccentOrange, 3.0f));
+				Set( "Graph.AnimAliasNode.Body", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 1.0f)));
+				Set( "Graph.AnimAliasNode.ColorSpill", new FSlateRoundedBoxBrush(FLinearColor(0.2f, 0.2f, 0.2f, 1.0f)));
+				Set( "Graph.AnimAliasNode.Selection", new FSlateRoundedBoxBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), FStyleColors::AccentOrange, 3.0f));
+				Set( "Graph.AnimAliasNode.Shadow", new BOX_BRUSH( "/Persona/StateMachineEditor/AliasNode_shadow", FMargin(26.0f/64.0f) ));
+				Set( "Graph.AnimConduitNode.Body", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 1.0f), 2.0f));
+				Set( "Graph.AnimConduitNode.ColorSpill", new FSlateRoundedBoxBrush(FLinearColor(0.2f, 0.2f, 0.2f, 1.0f), 2.0f));
+				Set( "Graph.AnimConduitNode.Selection", new FSlateRoundedBoxBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), 2.0f, FStyleColors::AccentOrange, 3.0f));
+				
+				Set( "Graph.AnimStateNode.Pin.BackgroundHovered", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 0.5f), 7.0f));
+				Set( "Graph.AnimAliasNode.Pin.BackgroundHovered", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 0.5f)));
+				Set( "Graph.AnimConduitNode.Pin.BackgroundHovered", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 0.5f), 2.0f));
+				Set( "Graph.AnimStateNode.Pin.Background", new FSlateNoResource() );
+
+				Set( "Graph.AnimStateNode.ConnectionArrow", new IMAGE_BRUSH_SVG( "/Persona/StateMachineEditor/ArrowHead", Icon16x16 ) );
 			}
 
 			{
@@ -4009,13 +4029,41 @@ void FStarshipEditorStyle::FStyle::SetupGraphEditorStyles()
 					.SetEditableTextBoxStyle(GraphStateNodeTitleEditableText)
 					);
 			}
+			
+			{	
+				FTextBlockStyle AnimGraphStateNodeTitle = FTextBlockStyle(NormalText)
+					.SetFont( DEFAULT_FONT( "Bold", 12 ) )
+					.SetColorAndOpacity( FLinearColor(230.0f/255.0f,230.0f/255.0f,230.0f/255.0f) );
+				Set( "Graph.AnimStateNode.NodeTitle", AnimGraphStateNodeTitle );
 
-			// Transition node
+				FEditableTextBoxStyle AnimGraphStateNodeTitleEditableText = FEditableTextBoxStyle()
+					.SetTextStyle(AnimGraphStateNodeTitle)
+					.SetBackgroundImageNormal(FSlateRoundedBoxBrush(FStyleColors::Input, CoreStyleConstants::InputFocusRadius, FStyleColors::InputOutline, CoreStyleConstants::InputFocusThickness))
+					.SetBackgroundImageHovered(FSlateRoundedBoxBrush(FStyleColors::Input, CoreStyleConstants::InputFocusRadius, FStyleColors::Hover, CoreStyleConstants::InputFocusThickness))
+					.SetBackgroundImageFocused(FSlateRoundedBoxBrush(FStyleColors::Input, CoreStyleConstants::InputFocusRadius, FStyleColors::Primary, CoreStyleConstants::InputFocusThickness))
+					.SetBackgroundImageReadOnly(FSlateRoundedBoxBrush(FStyleColors::Header, CoreStyleConstants::InputFocusRadius, FStyleColors::InputOutline, CoreStyleConstants::InputFocusThickness))
+					.SetFocusedForegroundColor(FStyleColors::White)
+					.SetScrollBarStyle( ScrollBar );
+				Set( "Graph.AnimStateNode.NodeTitleEditableText", AnimGraphStateNodeTitle );
+
+				Set( "Graph.AnimStateNode.NodeTitleInlineEditableText", FInlineEditableTextBlockStyle()
+					.SetTextStyle(AnimGraphStateNodeTitle)
+					.SetEditableTextBoxStyle(AnimGraphStateNodeTitleEditableText)
+					);
+			}
+
+			// Transition nodes
 			{
 				FMargin TestMargin(16.f/64.f, 16.f/28.f, 16.f/64.f, 4.f/28.f);
 				Set( "Graph.TransitionNode.ColorSpill", new BOX_BRUSH( "/Persona/StateMachineEditor/Trans_Node_ColorSpill", TestMargin ) );
 				Set( "Graph.TransitionNode.Icon", new IMAGE_BRUSH( "/Persona/StateMachineEditor/Trans_Node_Icon", FVector2f(25.f,25.f) ) );
 				Set( "Graph.TransitionNode.Icon_Inertialization", new IMAGE_BRUSH( "/Persona/StateMachineEditor/Trans_Node_Icon_Inertialization", FVector2f(25.f,25.f) ) );
+
+				Set( "Graph.AnimTransitionNode.ColorSpill", new FSlateRoundedBoxBrush(FLinearColor(0.8f, 0.8f, 0.8f, 1.0f)));
+				Set( "Graph.AnimTransitionNode.Selection", new FSlateRoundedBoxBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), FStyleColors::AccentOrange, 3.0f));
+				Set( "Graph.AnimTransitionNode.Icon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-right", FVector2f(25.f, 25.f)));
+				Set( "Graph.AnimTransitionNode.Icon_Inertialization", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-right", FVector2f(25.f, 25.f)));
+				Set( "Graph.AnimTransitionNode.Shadow", new BOX_BRUSH( "/Persona/StateMachineEditor/TransitionNode_shadow", FMargin(26.0f/64.0f) ) );
 			}
 
 			// Transition rule tooltip name 

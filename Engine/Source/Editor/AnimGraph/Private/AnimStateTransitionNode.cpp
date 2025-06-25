@@ -12,6 +12,7 @@
 #include "AnimationTransitionSchema.h"
 #include "AnimationCustomTransitionGraph.h"
 #include "AnimationCustomTransitionSchema.h"
+#include "AnimGraphCommands.h"
 #include "AnimGraphNode_BlendSpacePlayer.h"
 #include "AnimGraphNode_SequencePlayer.h"
 #include "AnimGraphNode_StateResult.h"
@@ -22,6 +23,7 @@
 #include "EdGraphUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "ScopedTransaction.h"
+#include "ToolMenu.h"
 #include "Animation/BlendProfile.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
@@ -81,6 +83,7 @@ UAnimStateTransitionNode::UAnimStateTransitionNode(const FObjectInitializer& Obj
 	BlendMode = EAlphaBlendOption::HermiteCubic;
 	bAutomaticRuleBasedOnSequencePlayerInState = false;
 	AutomaticRuleTriggerTime = -1.f;
+	MinTimeBeforeReentry = -1.f;
 	bSharedRules = false;
 	SharedRulesGuid.Invalidate();
 	bSharedCrossfade = false;
@@ -90,6 +93,7 @@ UAnimStateTransitionNode::UAnimStateTransitionNode(const FObjectInitializer& Obj
 	bDisabled = false;
 	PriorityOrder = 1;
 	LogicType = ETransitionLogicType::TLT_StandardBlend;
+	bAllowInertializationForSelfTransitions = false;	// Defaults to false to preserve existing behavior
 }
 
 void UAnimStateTransitionNode::AllocateDefaultPins()
@@ -103,6 +107,9 @@ void UAnimStateTransitionNode::AllocateDefaultPins()
 void UAnimStateTransitionNode::PostPlacedNewNode()
 {
 	CreateBoundGraph();
+
+	// Only newly placed nodes fall back to inertialization for self transitions
+	bAllowInertializationForSelfTransitions = true;
 }
 
 void UAnimStateTransitionNode::PostLoad()
@@ -347,16 +354,15 @@ void UAnimStateTransitionNode::CreateConnections(UAnimStateNodeBase* PreviousSta
 
 void UAnimStateTransitionNode::RelinkHead(UAnimStateNodeBase* NewTargetState)
 {
-	UAnimStateNodeBase* SourceState = GetPreviousState();
 	UAnimStateNodeBase* TargetStateBeforeRelinking = GetNextState();
 
 	// Remove the incoming transition from the previous target state
 	TargetStateBeforeRelinking->GetInputPin()->Modify();
-	TargetStateBeforeRelinking->GetInputPin()->BreakLinkTo(SourceState->GetOutputPin());
+	TargetStateBeforeRelinking->GetInputPin()->BreakLinkTo(GetOutputPin());
 
 	// Add the new incoming transition to the new target state
 	NewTargetState->GetInputPin()->Modify();
-	NewTargetState->GetInputPin()->MakeLinkTo(SourceState->GetOutputPin());
+	NewTargetState->GetInputPin()->MakeLinkTo(GetOutputPin());
 
 	// Relink the target state of the transition node
 	Pins[1]->Modify();
@@ -364,8 +370,56 @@ void UAnimStateTransitionNode::RelinkHead(UAnimStateNodeBase* NewTargetState)
 	Pins[1]->MakeLinkTo(NewTargetState->GetInputPin());
 }
 
+void UAnimStateTransitionNode::RelinkTail(UAnimStateNodeBase* NewSourceState)
+{
+	UAnimStateNodeBase* SourceStateBeforeRelinking = GetPreviousState();
+
+	// Remove the outgoing transition from the previous source state
+	SourceStateBeforeRelinking->GetOutputPin()->Modify();
+	SourceStateBeforeRelinking->GetOutputPin()->BreakLinkTo(GetInputPin());
+
+	// Add the new outgoing transition to the new source state
+	NewSourceState->GetOutputPin()->Modify();
+	NewSourceState->GetOutputPin()->MakeLinkTo(GetInputPin());
+
+	// Relink the source state of the transition node
+	Pins[0]->Modify();
+	Pins[0]->BreakLinkTo(SourceStateBeforeRelinking->GetOutputPin());
+	Pins[0]->MakeLinkTo(NewSourceState->GetOutputPin());
+}
+
+void UAnimStateTransitionNode::Reverse()
+{
+	UAnimStateNodeBase* OldSourceState = GetPreviousState();
+	UAnimStateNodeBase* OldTargetState = GetNextState();
+	UAnimStateNodeBase* NewTargetState = OldSourceState;
+	UAnimStateNodeBase* NewSourceState = OldTargetState;
+
+	// Remove the incoming transition from the previous target state
+	OldSourceState->GetOutputPin()->Modify();
+	OldSourceState->GetOutputPin()->BreakLinkTo(OldTargetState->GetInputPin());
+
+	// Add the new incoming transition to the new target state
+	NewSourceState->GetOutputPin()->Modify();
+	NewSourceState->GetOutputPin()->MakeLinkTo(NewTargetState->GetInputPin());
+
+	// Relink the target state of the transition node
+	Pins[0]->Modify();
+	Pins[0]->BreakLinkTo(OldSourceState->GetOutputPin());
+	Pins[0]->MakeLinkTo(NewSourceState->GetOutputPin());
+
+	Pins[1]->Modify();
+	Pins[1]->BreakLinkTo(OldTargetState->GetInputPin());
+	Pins[1]->MakeLinkTo(NewTargetState->GetInputPin());
+}
+
 TArray<UAnimStateTransitionNode*> UAnimStateTransitionNode::GetListTransitionNodesToRelink(UEdGraphPin* SourcePin, UEdGraphPin* OldTargetPin, const TArray<UEdGraphNode*>& InSelectedGraphNodes)
 {
+	if (SourcePin->Direction == EGPD_Input && OldTargetPin->Direction == EGPD_Output)
+	{
+		Swap(SourcePin, OldTargetPin);
+	}
+	
 	UAnimStateNodeBase* SourceState = Cast<UAnimStateNodeBase>(SourcePin->GetOwningNode());
 	if (SourceState == nullptr || SourceState->GetInputPin() == nullptr || SourceState->GetOutputPin() == nullptr)
 	{
@@ -383,8 +437,7 @@ TArray<UAnimStateTransitionNode*> UAnimStateTransitionNode::GetListTransitionNod
 
 		// Get the actual target states from the transition nodes
 		UEdGraphNode* TransitionTargetNode = CurrentTransition->GetNextState();
-		UAnimStateTransitionNode* CastedOldTarget = Cast<UAnimStateTransitionNode>(OldTargetPin->GetOwningNode());
-		UEdGraphNode* OldTargetNode = CastedOldTarget->GetNextState();
+		UEdGraphNode* OldTargetNode = OldTargetPin->GetOwningNode();
 
 		// Compare the target states rather than comparing against the transition nodes
 		if (TransitionTargetNode != OldTargetNode)
@@ -830,6 +883,15 @@ TArray<UEdGraph*> UAnimStateTransitionNode::GetSubGraphs() const
 	}
 	SubGraphs.Add(CustomTransitionGraph);
 	return SubGraphs; 
+}
+
+void UAnimStateTransitionNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
+{
+	// Add transition actions
+	{
+		FToolMenuSection& Section = Menu->AddSection("AnimTransitionNode", LOCTEXT("AnimTransitionNodeHeading", "Transition"));
+		Section.AddMenuEntry(FAnimGraphCommands::Get().ReverseTransition);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

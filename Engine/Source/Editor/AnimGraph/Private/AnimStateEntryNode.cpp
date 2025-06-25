@@ -53,4 +53,9 @@ UEdGraphNode* UAnimStateEntryNode::GetOutputNode() const
 	return NULL;
 }
 
+UEdGraphPin* UAnimStateEntryNode::GetOutputPin() const
+{
+	return FindPinChecked(TEXT("Entry"), EGPD_Output);
+}
+
 #undef LOCTEXT_NAMESPACE

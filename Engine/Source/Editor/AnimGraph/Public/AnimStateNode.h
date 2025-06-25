@@ -10,6 +10,7 @@
 
 class UEdGraph;
 class UEdGraphPin;
+class UAnimGraphNode_StateResult;
 
 UENUM()
 enum EAnimStateType : int
@@ -33,17 +34,17 @@ public:
 	UPROPERTY()
 	TEnumAsByte<EAnimStateType> StateType;
 
-	UPROPERTY(EditAnywhere, Category=Events)
+	UPROPERTY(EditAnywhere, Category = "Deprecated")
 	FAnimNotifyEvent StateEntered;
 	
-	UPROPERTY(EditAnywhere, Category=Events)
+	UPROPERTY(EditAnywhere, Category = "Deprecated")
 	FAnimNotifyEvent StateLeft;
 
-	UPROPERTY(EditAnywhere, Category=Events)
+	UPROPERTY(EditAnywhere, Category = "Deprecated")
 	FAnimNotifyEvent StateFullyBlended;
 
 	// Whether or not this state will ALWAYS reset it's state on reentry, regardless of remaining weight
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Events)
+	UPROPERTY(EditAnywhere, Category = "Animation State")
 	bool bAlwaysResetOnEntry;
 
 	//~ Begin UObject Interface
@@ -60,6 +61,7 @@ public:
 	virtual void PostPlacedNewNode() override;
 	virtual void DestroyNode() override;
 	virtual TArray<UEdGraph*> GetSubGraphs() const override { return TArray<UEdGraph*>( { BoundGraph } ); }
+	virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
 	//~ End UEdGraphNode Interface
 	
 	//~ Begin UAnimStateNodeBase Interface
@@ -70,6 +72,9 @@ public:
 
 	// @return the pose pin of the state sink node within the anim graph of this state
 	ANIMGRAPH_API UEdGraphPin* GetPoseSinkPinInsideState() const;
+
+	// @return the state sink node within the anim graph of this state
+	ANIMGRAPH_API UAnimGraphNode_StateResult* GetResultNodeInsideState() const;
 
 public:
 	virtual UEdGraph* GetBoundGraph() const override { return BoundGraph; }

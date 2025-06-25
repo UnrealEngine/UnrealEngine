@@ -633,7 +633,9 @@ void UAnimGraphNode_StateMachineBase::OnProcessDuringCompilation(IAnimBlueprintC
 			BakedTransition.BlendMode = TransitionNode->BlendMode;
 			BakedTransition.CustomCurve = TransitionNode->CustomBlendCurve;
 			BakedTransition.BlendProfile = TransitionNode->BlendProfileWrapper.GetBlendProfile();
+			BakedTransition.MinTimeBeforeReentry = TransitionNode->MinTimeBeforeReentry;
 			BakedTransition.LogicType = TransitionNode->LogicType;
+			BakedTransition.bAllowInertializationForSelfTransitions = TransitionNode->bAllowInertializationForSelfTransitions;
 
 			UAnimStateNodeBase* PreviousState = StateNode;
 			UAnimStateNodeBase* NextState = TransitionNode->GetNextState();

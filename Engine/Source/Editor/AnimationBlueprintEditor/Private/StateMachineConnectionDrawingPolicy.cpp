@@ -3,6 +3,7 @@
 #include "StateMachineConnectionDrawingPolicy.h"
 
 #include "AnimStateEntryNode.h"
+#include "AnimStateNode.h"
 #include "AnimStateNodeBase.h"
 #include "AnimStateTransitionNode.h"
 #include "AnimationStateNodes/SGraphNodeAnimTransition.h"
@@ -35,11 +36,11 @@ FStateMachineConnectionDrawingPolicy::FStateMachineConnectionDrawingPolicy(int32
 	: FConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, ZoomFactor, InClippingRect, InDrawElements)
 	, GraphObj(InGraphObj)
 {
+	ArrowImage = FAppStyle::GetBrush( TEXT("Graph.AnimStateNode.ConnectionArrow") );
 }
 
 void FStateMachineConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params)
 {
-	Params.bUserFlag2 = true;
 	Params.AssociatedPin1 = OutputPin;
 	Params.AssociatedPin2 = InputPin;
 	Params.WireThickness = 1.5f;
@@ -49,42 +50,21 @@ void FStateMachineConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Out
 		if (UAnimStateTransitionNode* TransNode = Cast<UAnimStateTransitionNode>(InputPin->GetOwningNode()))
 		{
 			const bool IsInputPinHovered = HoveredPins.Contains(InputPin);
-			Params.WireColor = SGraphNodeAnimTransition::StaticGetTransitionColor(TransNode, IsInputPinHovered);
+			Params.WireColor = SGraphNodeAnimTransition::StaticGetTransitionColor(TransNode, IsInputPinHovered).GetSpecifiedColor();
 			Params.bUserFlag1 = TransNode->Bidirectional;
 		}
 	}
 
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
-	if (bDeemphasizeUnhoveredPins)
+	if (bDeemphasizeUnhoveredPins && !Params.bUserFlag2)
 	{
 		ApplyHoverDeemphasis(OutputPin, InputPin, /*inout*/ Params.WireThickness, /*inout*/ Params.WireColor);
 	}
 
 	// Make the transition that is currently relinked, semi-transparent.
-	for (const FRelinkConnection& Connection : RelinkConnections)
+	if (Params.bUserFlag2)
 	{
-		if (InputPin == nullptr || OutputPin == nullptr)
-		{
-			continue;
-		}
-		const FGraphPinHandle SourcePinHandle = Connection.SourcePin;
-		const FGraphPinHandle TargetPinHandle = Connection.TargetPin;
-
-		// Skip all transitions that don't start at the node our dragged and relink transition starts from
-		if (OutputPin->GetOwningNode()->NodeGuid == SourcePinHandle.NodeGuid)
-		{
-			// Safety check to verify if the node is a transition node
-			if (UAnimStateTransitionNode* TransitonNode = Cast<UAnimStateTransitionNode>(InputPin->GetOwningNode()))
-			{
-				if (UEdGraphPin* TransitionOutputPin = TransitonNode->GetOutputPin())
-				{
-					if (TargetPinHandle.NodeGuid == TransitionOutputPin->GetOwningNode()->NodeGuid)
-					{
-						Params.WireColor.A *= 0.2f;
-					}
-				}
-			}
-		}
+		Params.WireColor.A = 0.5f;
 	}
 }
 
@@ -120,16 +100,6 @@ void FStateMachineConnectionDrawingPolicy::DetermineLinkGeometry(
 			}
 		}
 	}
-	else
-	{
-		StartWidgetGeometry = PinGeometries->Find(OutputPinWidget);
-
-		if (TSharedPtr<SGraphPin>* pTargetWidget = PinToPinWidgetMap.Find(InputPin))
-		{
-			TSharedRef<SGraphPin> InputWidget = (*pTargetWidget).ToSharedRef();
-			EndWidgetGeometry = PinGeometries->Find(InputWidget);
-		}
-	}
 }
 
 void FStateMachineConnectionDrawingPolicy::Draw(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries, FArrangedChildren& ArrangedNodes)
@@ -150,13 +120,17 @@ void FStateMachineConnectionDrawingPolicy::Draw(TMap<TSharedRef<SWidget>, FArran
 void FStateMachineConnectionDrawingPolicy::DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin)
 {
 	FConnectionParams Params;
-	DetermineWiringStyle(Pin, nullptr, /*inout*/ Params);
+	Params.bUserFlag2 = true;	// bUserFlag2 is used to indicate whether the drawn arrow is a preview transition (the temporary transition when creating or relinking).
+	UEdGraphPin* InputPin = Pin->Direction == EGPD_Input ? Pin : nullptr;
+	UEdGraphPin* OutputPin = Pin->Direction == EGPD_Output ? Pin : nullptr;
+	DetermineWiringStyle(InputPin, OutputPin, /*inout*/ Params);
 
-	const FVector2f SeedPoint = EndPoint;
-	const FVector2f AdjustedStartPoint = FGeometryHelper::FindClosestPointOnGeom(PinGeometry, SeedPoint);
+	const FVector2f SeedPoint = Pin->Direction == EGPD_Input ? StartPoint : EndPoint;
+	const FVector2f AdjustedSeedPoint = FGeometryHelper::FindClosestPointOnGeom(PinGeometry, SeedPoint);
+	const FVector2f AdjustedStartPoint = Pin->Direction == EGPD_Input ? StartPoint : AdjustedSeedPoint;
+	const FVector2f AdjustedEndPoint = Pin->Direction == EGPD_Input ? AdjustedSeedPoint : EndPoint;
 
-	Params.bUserFlag2 = false; // bUserFlag2 is used to indicate whether the drawn arrow is a preview transition (the temporary transition when creating or relinking).
-	DrawSplineWithArrow(AdjustedStartPoint, EndPoint, Params);
+	DrawSplineWithArrow(AdjustedStartPoint, AdjustedEndPoint, Params);
 }
 
 
@@ -173,8 +147,7 @@ void FStateMachineConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2f& 
 
 void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVector2f& StartAnchorPoint, const FVector2f& EndAnchorPoint, const FConnectionParams& Params)
 {
-	//@TODO: Should this be scaled by zoom factor?
-	const float LineSeparationAmount = 4.5f;
+	const float LineSeparationAmount = 6.0f * ZoomFactor;
 
 	const FVector2f DeltaPos = EndAnchorPoint - StartAnchorPoint;
 	const FVector2f UnitDelta = DeltaPos.GetSafeNormal();
@@ -187,60 +160,81 @@ void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVec
 	const FVector2f EndPoint = EndAnchorPoint + DirectionBias - LengthBias;
 	FLinearColor ArrowHeadColor = Params.WireColor;
 
-	// Draw a line/spline
-	DrawConnection(WireLayerID, StartPoint, EndPoint, Params);
+	// Draw a line/spline.
+	// LengthBias * 0.8f is to ensure the line doesnt overlap the arrowhead glyph so they dont show up overlapping when semi-transparent
+	DrawConnection(WireLayerID, StartPoint, EndPoint - (LengthBias * 0.8f), Params);
 
 	const FVector2f ArrowDrawPos = EndPoint - ArrowRadius;
 	const double AngleInRadians = FMath::Atan2(DeltaPos.Y, DeltaPos.X);
 
 	// Draw the transition grab handles in case the mouse is hovering the transition
-	bool StartHovered = false;
-	bool EndHovered = false;
+	bool bStartHovered = false;
+	bool bEndHovered = false;
 	const FVector2f FVecMousePos = FVector2f(LocalMousePosition.X, LocalMousePosition.Y);
 	const FVector2f ClosestPoint = FMath::ClosestPointOnSegment2D(FVecMousePos, StartPoint, EndPoint);
-	if ((ClosestPoint - FVecMousePos).Length() < RelinkHandleHoverRadius)
+	if ((ClosestPoint - FVecMousePos).Length() < RelinkHandleHoverRadius * ZoomFactor)
 	{
-		StartHovered = (StartPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius;
-		EndHovered = (EndPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius;
-		FVector2f HoverIndicatorPosition = StartHovered ? StartPoint : EndPoint;
+		bStartHovered = (StartPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius * ZoomFactor;
+		bEndHovered = (EndPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius * ZoomFactor;
+		FVector2f HoverIndicatorPosition = bStartHovered ? StartPoint : EndPoint;
 
 		// Set the hovered pin results. This will be used by the SGraphPanel again.
 		const float SquaredDistToPin1 = (Params.AssociatedPin1 != nullptr) ? (StartPoint - LocalMousePosition).SizeSquared() : FLT_MAX;
 		const float SquaredDistToPin2 = (Params.AssociatedPin2 != nullptr) ? (EndPoint - LocalMousePosition).SizeSquared() : FLT_MAX;
-		if (EndHovered)
+		UEdGraphPin* Pin1 = Params.AssociatedPin1;
+		UEdGraphPin* Pin2 = Params.AssociatedPin2;
+		if (Pin2)
 		{
-			SplineOverlapResult = FGraphSplineOverlapResult(Params.AssociatedPin1, Params.AssociatedPin2, SquaredDistToPin2, SquaredDistToPin1, SquaredDistToPin2, true);
+			// Forward transition links to the destination state node's output pin as only it has a valid pin widget
+			if (UAnimStateTransitionNode* TransitionNode = Cast<UAnimStateTransitionNode>(Pin2->GetOwningNode()))
+			{
+				Pin2 = TransitionNode->GetNextState()->GetInputPin();
+			}
+		}
+
+		if (bStartHovered)
+		{
+			SplineOverlapResult = FGraphSplineOverlapResult(Pin2, Pin1, FMath::Min(SquaredDistToPin1, SquaredDistToPin2), SquaredDistToPin2, SquaredDistToPin1, true);
+		}
+		else if (bEndHovered)
+		{
+			SplineOverlapResult = FGraphSplineOverlapResult(Pin1, Pin2, FMath::Min(SquaredDistToPin1, SquaredDistToPin2), SquaredDistToPin1, SquaredDistToPin2, true);
 		}
 
 		// Draw grab handles only in case no relinking operation is performed
-		if (RelinkConnections.IsEmpty() && Params.bUserFlag2)
+		if (RelinkConnections.IsEmpty() && !Params.bUserFlag2)
 		{
-			if (EndHovered)
+			if (bStartHovered)
 			{
-				// Draw solid orange circle behind the arrow head in case the arrow head is hovered (area that enables a relink).
-				FSlateRoundedBoxBrush RoundedBoxBrush = FSlateRoundedBoxBrush(
-					FLinearColor(0.0f, 0.0f, 0.0f, 0.0f), 9.0f, FStyleColors::AccentOrange, 100.0f);
+				// Draw solid selection circle behind the arrow head in case the arrow head is hovered (area that enables a relink).
+				static FSlateRoundedBoxBrush RoundedBoxBrush = FSlateRoundedBoxBrush(FStyleColors::Foreground, ArrowImage->ImageSize.X * 0.5f);
 
 				FSlateDrawElement::MakeBox(DrawElementsList,
 					ArrowLayerID-1, // Draw behind the arrow
-					FPaintGeometry(EndPoint - ArrowRadius, BubbleImage->ImageSize * ZoomFactor, ZoomFactor),
-					&RoundedBoxBrush);
+					FPaintGeometry(StartPoint - ArrowRadius + (LengthBias * 0.2f), ArrowImage->ImageSize * ZoomFactor, ZoomFactor),
+					&RoundedBoxBrush,
+					ESlateDrawEffect::None,
+			FStyleColors::AccentOrange.GetSpecifiedColor());
+			}
+			else if (bEndHovered)
+			{
+				// Draw solid selection circle behind the arrow head in case the arrow head is hovered (area that enables a relink).
+				static FSlateRoundedBoxBrush RoundedBoxBrush = FSlateRoundedBoxBrush(FStyleColors::Foreground, ArrowImage->ImageSize.X * 0.5f);
+
+				FSlateDrawElement::MakeBox(DrawElementsList,
+					ArrowLayerID-1, // Draw behind the arrow
+					FPaintGeometry(EndPoint - ArrowRadius - (LengthBias * 0.2f), ArrowImage->ImageSize * ZoomFactor, ZoomFactor),
+					&RoundedBoxBrush,
+					ESlateDrawEffect::None,
+					FStyleColors::AccentOrange.GetSpecifiedColor());
 
 				ArrowHeadColor = FLinearColor::Black;
-			}
-			else
-			{
-				// Draw circle around the arrow in case the transition is hovered (mouse close or over transition line or arrow head).
-				const int CircleLineSegments = 16;
-				const float CircleRadius = 10.0f;
-				const FVector2f CircleCenter = EndPoint - UnitDelta * 2.0f;
-				DrawCircle(CircleCenter, CircleRadius, Params.WireColor, CircleLineSegments);
 			}
 		}
 	}
 
 	// Draw the number of relinked transitions on the preview transition.
-	if (!RelinkConnections.IsEmpty() && !Params.bUserFlag2)
+	if (!RelinkConnections.IsEmpty() && Params.bUserFlag2)
 	{
 		// Get the number of actually relinked transitions.
 		int32 NumRelinkedTransitions = 0;

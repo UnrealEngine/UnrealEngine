@@ -35,7 +35,7 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	int32 PriorityOrder;
 
 	// The duration to cross-fade for
-	UPROPERTY(EditAnywhere, Config, Category=Transition, Meta=(ClampMin="0.0"))
+	UPROPERTY(EditAnywhere, Config, Category=Transition, Meta=(ClampMin="0.0", ForceUnits="s"))
 	float CrossfadeDuration;
 
 	// The type of blending to use in the crossfade
@@ -64,8 +64,14 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	// When should the automatic transition rule trigger relative to the time remaining on the relevant asset player:
 	//  < 0 means trigger the transition 'Crossfade Duration' seconds before the end of the asset player, so a standard blend would finish just as the asset player ends
 	// >= 0 means trigger the transition 'Automatic Rule Trigger Time' seconds before the end of the asset player
-	UPROPERTY(EditAnywhere, Category=Transition)
+	UPROPERTY(EditAnywhere, Category=Transition, meta=(ClampMin=0.0, ForceUnits="s"))
 	float AutomaticRuleTriggerTime;
+
+	// The minimum time elapsed (in seconds) before the target state can be re-entered via this transition 
+	// Has no effect when set to -1.0.
+	// When set to zero, wait at least one frame before re-entry via this transition is allowed.
+	UPROPERTY(EditAnywhere, Category=Transition, DisplayName="Min Time Before Re-entry", meta=(ClampMin=0.0, ForceUnits="s"))
+	float MinTimeBeforeReentry;
 
 	// If SyncGroupName is specified, Transition will only be taken if the SyncGroup has valid markers (other transition rules still apply in addition to that).
 	UPROPERTY(EditAnywhere, Category = Transition)
@@ -83,6 +89,10 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 
 	UPROPERTY(EditAnywhere, Category=Events)
 	FAnimNotifyEvent TransitionInterrupt;
+
+	/** Whether to fall back to inertialization/dead blending when reentering an already-active state. This can avoid pops. */
+	UPROPERTY(EditAnywhere, Category=Transition)
+	bool bAllowInertializationForSelfTransitions;
 
 	/** This transition can go both directions */
 	UPROPERTY(EditAnywhere, Category=Transition)
@@ -121,6 +131,9 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	UPROPERTY()
 	int32 SharedCrossfadeIdx;
 
+	UPROPERTY()
+	FVector2D CachedRotation;
+
 	//~ Begin UObject Interface
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostLoad() override;
@@ -141,6 +154,7 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	virtual void ValidateNodeDuringCompilation(class FCompilerResultsLog& MessageLog) const override;
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
 	virtual TArray<UEdGraph*> GetSubGraphs() const override;
+	virtual void GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const override;
 	//~ End UEdGraphNode Interface
 
 	//~ Begin UAnimStateNodeBase Interface
@@ -158,11 +172,22 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	ANIMGRAPH_API void CreateConnections(UAnimStateNodeBase* PreviousState, UAnimStateNodeBase* NextState);
 
 	/**
-	 * Relink transition head (where the arrow is of a state transition) to a new state.
+	 * Relink transition head (where the arrow head is of a state transition) to a new state.
 	 * @param[in] NewTargetState The new transition target.
 	 */
 	ANIMGRAPH_API void RelinkHead(UAnimStateNodeBase* NewTargetState);
 
+	/**
+	 * Relink transition tail (where the arrow base is of a state transition) to a new state.
+	 * @param[in] NewSourceState The new transition source.
+	 */
+	ANIMGRAPH_API void RelinkTail(UAnimStateNodeBase* NewSourceState);
+
+	/**
+	 * Reverse the direction of this transition
+	 */
+	ANIMGRAPH_API void Reverse();
+	
 	/**
 	 * Helper function to gather the transition nodes to be relinked by taking the graph selection into account as well.
 	 * For example when relinking a transition holding several transition nodes but only a few are selected to be relinked.

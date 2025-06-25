@@ -117,6 +117,11 @@ const FSlateBrush* SGraphNodeAnimStateAlias::GetNameIcon() const
 	return FAppStyle::GetBrush(TEXT("Graph.AliasNode.Icon"));
 }
 
+FSlateColor SGraphNodeAnimStateAlias::GetIconColor() const
+{
+	return FLinearColor(0.45f, 0.33f, 0.37f);
+}
+
 TSharedPtr<SToolTip> SGraphNodeAnimStateAlias::GetComplexTooltip()
 {
 	return nullptr;
