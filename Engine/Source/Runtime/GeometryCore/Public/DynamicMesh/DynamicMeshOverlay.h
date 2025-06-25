@@ -427,9 +427,10 @@ public:
 	void SplitBowtiesAtVertex(int32 Vid, TArray<int32>* NewElementIDs = nullptr);
 
 	/**
-	* Refine an existing overlay topology by splitting any bow ties
+	* Refine an existing overlay topology by splitting any bowties
+	* @param bParallel Whether to run bowtie detection in parallel
 	*/
-	void SplitBowties();
+	void SplitBowties(bool bParallel = true);
 
 
 	//
