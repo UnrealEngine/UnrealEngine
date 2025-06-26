@@ -455,6 +455,7 @@ MOVIESCENE_API bool ValueExistsAtTime(const FMovieSceneDoubleChannel* InChannel,
 MOVIESCENE_API void AssignValue(FMovieSceneDoubleChannel* InChannel, FKeyHandle InKeyHandle, double InValue);
 MOVIESCENE_API void AssignValue(FMovieSceneDoubleChannel* InChannel, FKeyHandle InKeyHandle, float InValue);
 MOVIESCENE_API void InvertValue(double& InOutValue);
-MOVIESCENE_API void InvertValue(float& InOutValue);
+MOVIESCENE_API void ReciprocalValue(double& InOutValue);
+MOVIESCENE_API void TransformValue(double& InOutValue, const FMovieSceneChannelTraitsTransform<double>& Transform);
 
 

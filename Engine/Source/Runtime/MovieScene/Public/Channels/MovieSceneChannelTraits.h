@@ -47,6 +47,14 @@ struct TMovieSceneChannelTraitsBase
 #endif
 };
 
+template<typename ValueType>
+struct FMovieSceneChannelTraitsTransform
+{
+	ValueType Offset = {};
+	ValueType Scale = {};
+	ValueType Pivot = {};
+};
+
 /**
  * Traits structure to be specialized for any channel type passed to FMovieSceneChannelProxy
  */
@@ -276,6 +284,12 @@ namespace MovieScene
 
 	template<typename ValueType>
 	void InvertValue(ValueType& InOutValue){}
+
+	template<typename ValueType>
+	void ReciprocalValue(ValueType& InOutValue) {}
+
+	template<typename ValueType>
+	void TransformValue(ValueType& InOutValue, const FMovieSceneChannelTraitsTransform<ValueType>& Transform) {}
 
 } // namespace MovieScene
 } // namespace UE

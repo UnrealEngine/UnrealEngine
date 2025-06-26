@@ -317,6 +317,28 @@ void AssignValue(FMovieSceneFloatChannel* InChannel, FKeyHandle InKeyHandle, flo
 	return TMovieSceneCurveChannelImpl<FMovieSceneFloatChannel>::AssignValue(InChannel, InKeyHandle, InValue);
 }
 
+void InvertValue(float& InOutValue)
+{
+	InOutValue = -InOutValue;
+}
+
+void ReciprocalValue(float& InOutValue)
+{
+	if (InOutValue != 0.f)
+	{
+		InOutValue = 1.0f / InOutValue;
+	}
+}
+
+void TransformValue(float& InOutValue, const FMovieSceneChannelTraitsTransform<float>& Transform)
+{
+	if (Transform.Scale != 0.f)
+	{
+		InOutValue = (InOutValue - Transform.Pivot) * Transform.Scale + Transform.Pivot;
+	}
+	InOutValue += Transform.Offset;
+}
+
 void FMovieSceneFloatChannel::AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<FMovieSceneFloatValue>& InValues)
 {
 	check(InTimes.Num() == InValues.Num());

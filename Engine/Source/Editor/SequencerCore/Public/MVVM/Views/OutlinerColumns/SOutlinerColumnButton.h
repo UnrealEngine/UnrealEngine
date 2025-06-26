@@ -18,11 +18,19 @@ class SOutlinerColumnButton : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SOutlinerColumnButton) : _IsFocusable(false) {}
+	SLATE_BEGIN_ARGS(SOutlinerColumnButton) 
+		: _Image(nullptr)
+		, _UncheckedImage(nullptr)
+ 		, _IsFocusable(false)
+		{}
 
 		SLATE_ATTRIBUTE(const FSlateBrush*, Image)
 
+		SLATE_ATTRIBUTE(const FSlateBrush*, UncheckedImage)
+
 		SLATE_ATTRIBUTE(bool, IsRowHovered)
+
+		SLATE_ATTRIBUTE(bool, IsChecked)
 
 		SLATE_ARGUMENT(bool, IsFocusable)
 
@@ -38,12 +46,17 @@ private:
 
 	UE_API FSlateColor GetColorAndOpacity() const;
 
+	UE_API const FSlateBrush* GetImage() const;
+
 	UE_API FReply ToggleMenu();
 
 private:
 
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 	TAttribute<bool> IsRowHovered;
+	TAttribute<bool> IsChecked;
+	TAttribute<const FSlateBrush*> Image;
+	TAttribute<const FSlateBrush*> UncheckedImage;
 };
 
 } // namespace UE::Sequencer

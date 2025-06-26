@@ -139,6 +139,51 @@ struct TSequencerKeyEditor
 		return Result;
 	}
 
+	void InitializeChannelGroups() 
+	{
+		ChannelNameToInitialValue.Reset();
+
+		using namespace UE::MovieScene;
+
+		ChannelType* Channel = ChannelHandle.Get();
+		ISequencer* Sequencer = WeakSequencer.Pin().Get();
+		UMovieSceneSection* OwningSection = WeakSection.Get();
+		const FMovieSceneChannelMetaData* ChannelMetaData = ChannelHandle.GetMetaData();
+
+		if (Channel && ChannelMetaData && Sequencer && OwningSection)
+		{
+			FFrameTime LocalTime = GetCurrentTime();
+			const FFrameTime CurrentTime = UE::MovieScene::ClampToDiscreteRange(LocalTime, OwningSection->GetRange()) - ChannelMetaData->GetOffsetTime(OwningSection);
+
+			// Store the initial value of all the grouped channels
+			const FMovieSceneChannelProxy& ChannelProxy = OwningSection->GetChannelProxy();
+			TArray<FMovieSceneChannelHandle> GroupedChannels = GetGroupedChannels(ChannelProxy, ChannelMetaData->Group);
+			for (FMovieSceneChannelHandle GroupChannelHandle : GroupedChannels)
+			{
+				const FMovieSceneChannelMetaData* GroupChannelMetaData = GroupChannelHandle.GetMetaData();
+				if (!GroupChannelMetaData)
+				{
+					continue;
+				}
+
+				if (ChannelType* GroupChannel = reinterpret_cast<ChannelType*>(GroupChannelHandle.Get()))
+				{
+					ValueType Result{};
+
+					if (EvaluateChannel(OwningSection, GroupChannel, CurrentTime, Result))
+					{
+						if (GroupChannelMetaData->bInvertValue)
+						{
+							InvertValue(Result);
+						}
+
+						ChannelNameToInitialValue.Add(GroupChannelMetaData->Name, Result);
+					}
+				}
+			}
+		}
+	}
+
 	bool GetEditingKeySelection() const
 	{
 		using namespace UE::MovieScene;
@@ -168,6 +213,22 @@ struct TSequencerKeyEditor
 		}
 
 		return false;
+	}
+
+	TArray<FMovieSceneChannelHandle> GetGroupedChannels(const FMovieSceneChannelProxy& ChannelProxy, const FText& Group)
+	{
+		TArray<FMovieSceneChannelHandle> GroupedChannelHandles;
+
+		for (const FMovieSceneChannelMetaData& EachChannelMetaData : ChannelProxy.GetMetaData<ChannelType>())
+		{
+			if (EachChannelMetaData.Group.IdenticalTo(Group))
+			{
+				FMovieSceneChannelHandle GroupChannelHandle = ChannelProxy.GetChannelByName(EachChannelMetaData.Name);
+				GroupedChannelHandles.Add(GroupChannelHandle);
+			}
+		}
+
+		return GroupedChannelHandles;
 	}
 
 	void SetValue(const ValueType& InValue)
@@ -200,7 +261,9 @@ struct TSequencerKeyEditor
 		Owner->Modify();
 		Owner->SetFlags(RF_Transactional);
 
-		const bool  bAutoSetTrackDefaults = Sequencer->GetAutoSetTrackDefaults();
+		const bool bAutoSetTrackDefaults = Sequencer->GetAutoSetTrackDefaults();
+		const bool bPreserveRatio = ChannelMetaData ? ChannelMetaData->bPreserveRatio : false;
+		const bool bCanPreserveRatio = ChannelMetaData ? ChannelMetaData->bCanPreserveRatio : false;
 
 		const FKeySelection& KeySelection = Sequencer->GetViewModel()->GetSelection()->KeySelection;
 
@@ -209,6 +272,9 @@ struct TSequencerKeyEditor
 		{
 			InvertValue(NewValue);
 		}
+
+		FFrameTime LocalTime = GetCurrentTime();
+		const FFrameNumber CurrentTime = LocalTime.RoundToFrame() - ChannelMetaData->GetOffsetTime(OwningSection);
 
 		const bool bEditingKeySelection = GetEditingKeySelection();
 		if (bEditingKeySelection)
@@ -227,11 +293,91 @@ struct TSequencerKeyEditor
 				}
 			}
 		}
+		else if (bPreserveRatio && bCanPreserveRatio)
+		{
+			const FMovieSceneChannelProxy& ChannelProxy = OwningSection->GetChannelProxy();
+
+			TArray<FMovieSceneChannelHandle> GroupedChannels = GetGroupedChannels(ChannelProxy, ChannelMetaData->Group);
+
+			// First determine if there are any keys on any of the grouped channels. If any of the channels have keys, all channels will need to be keyed
+			bool bHasAnyKeys = false;
+			for (FMovieSceneChannelHandle GroupChannelHandle : GroupedChannels)
+			{
+				if (ChannelType* GroupChannel = reinterpret_cast<ChannelType*>(GroupChannelHandle.Get()))
+				{
+					if (GroupChannel->GetNumKeys() != 0)
+					{
+						bHasAnyKeys = true;
+						break;
+					}
+				}
+			}
+
+			ValueType Ratio = NewValue;
+			if (ChannelNameToInitialValue.Contains(ChannelMetaData->Name))
+			{
+				FMovieSceneChannelTraitsTransform<ValueType> Transform;
+				Transform.Scale = ChannelNameToInitialValue[ChannelMetaData->Name];
+				ReciprocalValue(Transform.Scale);
+				TransformValue(Ratio, Transform);
+			}
+
+			for (FMovieSceneChannelHandle GroupChannelHandle : GroupedChannels)
+			{
+				if (ChannelType* GroupChannel = reinterpret_cast<ChannelType*>(GroupChannelHandle.Get()))
+				{
+					const FMovieSceneChannelMetaData* GroupChannelMetaData = GroupChannelHandle.GetMetaData();
+					if (!GroupChannelMetaData)
+					{
+						continue;
+					}
+
+					ValueType NewPreserveRatioValue = NewValue;
+					if (ChannelNameToInitialValue.Contains(GroupChannelMetaData->Name))
+					{
+						NewPreserveRatioValue = ChannelNameToInitialValue[GroupChannelMetaData->Name];
+						FMovieSceneChannelTraitsTransform<ValueType> Transform;
+						Transform.Scale = Ratio;
+						TransformValue(NewPreserveRatioValue, Transform);
+					}
+
+					if (bHasAnyKeys)
+					{
+						TArray<FKeyHandle> GroupKeysAtCurrentTime;
+						GroupChannel->GetKeys(TRange<FFrameNumber>(CurrentTime), nullptr, &GroupKeysAtCurrentTime);
+
+						if (GroupKeysAtCurrentTime.Num() > 0)
+						{
+							AssignValue(GroupChannel, GroupKeysAtCurrentTime[0], NewPreserveRatioValue);
+						}
+						else
+						{
+							EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(GroupChannel, CurrentTime, Sequencer->GetKeyInterpolation());
+							if (!ValueExistsAtTime(GroupChannel, CurrentTime, NewPreserveRatioValue))
+							{
+								AddKeyToChannel(GroupChannel, CurrentTime, NewPreserveRatioValue, Interpolation);
+							}
+							
+							OwningSection->ExpandToFrame(LocalTime.RoundToFrame());
+						}
+					}
+
+					// Always update the default value when auto-set default values is enabled so that the last changes
+					// are always saved to the track.
+					if (bAutoSetTrackDefaults)
+					{
+						SetChannelDefault(GroupChannel, NewPreserveRatioValue);
+					}
+
+					//need to tell channel change happened (float will call AutoSetTangents())
+					GroupChannel->PostEditChange();
+
+					Sequencer->OnChannelChanged().Broadcast(GroupChannelMetaData, OwningSection);
+				}
+			}
+		}
 		else
 		{
-			FFrameTime LocalTime = GetCurrentTime();
-			const FFrameNumber CurrentTime = LocalTime.RoundToFrame() - ChannelMetaData->GetOffsetTime(OwningSection);
-
 			EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(Channel, CurrentTime, Sequencer->GetKeyInterpolation());
 
 			TArray<FKeyHandle> KeysAtCurrentTime;
@@ -249,9 +395,9 @@ struct TSequencerKeyEditor
 				{
 					// When auto setting track defaults are disabled, add a key even when it's empty so that the changed
 					// value is saved and is propagated to the property.
-					if (!ValueExistsAtTime(Channel, CurrentTime, InValue))
+					if (!ValueExistsAtTime(Channel, CurrentTime, NewValue))
 					{
-						AddKeyToChannel(Channel, CurrentTime, InValue, Interpolation);
+						AddKeyToChannel(Channel, CurrentTime, NewValue, Interpolation);
 					}
 					
 					bHasAnyKeys = Channel->GetNumKeys() != 0;
@@ -262,21 +408,20 @@ struct TSequencerKeyEditor
 					OwningSection->ExpandToFrame(LocalTime.RoundToFrame());
 				}
 			}
-		}
 
-		// Always update the default value when auto-set default values is enabled so that the last changes
-		// are always saved to the track.
-		if (bAutoSetTrackDefaults)
-		{
-			SetChannelDefault(Channel, NewValue);
-		}
+			// Always update the default value when auto-set default values is enabled so that the last changes
+			// are always saved to the track.
+			if (bAutoSetTrackDefaults)
+			{
+				SetChannelDefault(Channel, NewValue);
+			}
 		 
-		//need to tell channel change happened (float will call AutoSetTangents())
-		Channel->PostEditChange();
+			//need to tell channel change happened (float will call AutoSetTangents())
+			Channel->PostEditChange();
 
-		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
-		Sequencer->OnChannelChanged().Broadcast(MetaData, OwningSection);
-
+			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
+			Sequencer->OnChannelChanged().Broadcast(MetaData, OwningSection);
+		}
 	}
 
 	void SetValueWithNotify(const ValueType& InValue, EMovieSceneDataChangeType NotifyType = EMovieSceneDataChangeType::TrackValueChanged)
@@ -354,6 +499,8 @@ struct TSequencerKeyEditor
 	void BeginEditing(FFrameTime InEditingTime)
 	{
 		EditingTime = InEditingTime;
+
+		InitializeChannelGroups();
 	}
 
 	void EndEditing()
@@ -377,6 +524,7 @@ private:
 	// so that when focus is lost and the value is commited, the value is committed at the editing time 
 	// rather than the Sequencer time which could have changed.
 	TOptional<FFrameTime> EditingTime;
+	TMap<FName, ValueType> ChannelNameToInitialValue;
 };
 
 

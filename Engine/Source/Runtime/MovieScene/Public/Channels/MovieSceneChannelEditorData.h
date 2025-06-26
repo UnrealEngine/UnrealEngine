@@ -78,6 +78,10 @@ struct FMovieSceneChannelMetaData
 	bool bSortEmptyGroupsLast;
 	/** Invert the value for display purposes */
 	bool bInvertValue;
+	/** Whether this channel can preserve the ratio to its grouped channels when editing */
+	bool bCanPreserveRatio;
+	/** Determines whether preserve ratio is enabled or not, not saved */
+	mutable bool bPreserveRatio;
 
 	/** This channel's unique name */
 	FName Name;

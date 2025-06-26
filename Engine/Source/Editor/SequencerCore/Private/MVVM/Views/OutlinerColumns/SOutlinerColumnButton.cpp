@@ -12,6 +12,9 @@ namespace UE::Sequencer
 void SOutlinerColumnButton::Construct(const FArguments& InArgs)
 {
 	IsRowHovered = InArgs._IsRowHovered;
+	IsChecked = InArgs._IsChecked;
+	Image = InArgs._Image;
+	UncheckedImage = InArgs._UncheckedImage;
 
 	TSharedRef<SButton> Button = SNew(SButton)
 		.IsFocusable(InArgs._IsFocusable)
@@ -23,7 +26,7 @@ void SOutlinerColumnButton::Construct(const FArguments& InArgs)
 		[
 			SNew(SImage)
 			.ColorAndOpacity(this, &SOutlinerColumnButton::GetColorAndOpacity)
-			.Image(InArgs._Image)
+			.Image(this, &SOutlinerColumnButton::GetImage)
 		];
 
 	if (InArgs._OnGetMenuContent.IsBound())
@@ -47,6 +50,15 @@ void SOutlinerColumnButton::Construct(const FArguments& InArgs)
 			Button
 		];
 	}
+}
+
+const FSlateBrush* SOutlinerColumnButton::GetImage() const
+{
+	if (IsChecked.IsBound())
+	{
+		return IsChecked.Get() ? Image.Get() : UncheckedImage.Get();
+	}
+	return Image.Get();
 }
 
 FSlateColor SOutlinerColumnButton::GetColorAndOpacity() const

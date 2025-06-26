@@ -396,4 +396,6 @@ MOVIESCENE_API void Dilate(FMovieSceneFloatChannel* InChannel, FFrameNumber Orig
 MOVIESCENE_API bool ValueExistsAtTime(const FMovieSceneFloatChannel* InChannel, FFrameNumber InFrameNumber, float InValue);
 MOVIESCENE_API bool ValueExistsAtTime(const FMovieSceneFloatChannel* InChannel, FFrameNumber InFrameNumber, const FMovieSceneFloatValue& InValue);
 MOVIESCENE_API void AssignValue(FMovieSceneFloatChannel* InChannel, FKeyHandle InKeyHandle, float InValue);
-
+MOVIESCENE_API void InvertValue(float& InOutValue);
+MOVIESCENE_API void ReciprocalValue(float& InOutValue);
+MOVIESCENE_API void TransformValue(float& InOutValue, const FMovieSceneChannelTraitsTransform<float>& Transform);

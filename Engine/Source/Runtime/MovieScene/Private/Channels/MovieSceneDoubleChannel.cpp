@@ -703,9 +703,25 @@ void InvertValue(double& InOutValue)
 	InOutValue = -InOutValue;
 }
 
-void InvertValue(float& InOutValue)
+void ReciprocalValue(double& InOutValue)
 {
-	InOutValue = -InOutValue;
+	double OriginalValue = InOutValue;
+
+	if (InOutValue != 0)
+	{
+		InOutValue = 1.0 / InOutValue;
+	}
+}
+
+void TransformValue(double& InOutValue, const FMovieSceneChannelTraitsTransform<double>& Transform)
+{
+	double OriginalValue = InOutValue;
+
+	if (Transform.Scale != 0.0)
+	{
+		InOutValue = (InOutValue - Transform.Pivot) * Transform.Scale + Transform.Pivot;
+	}
+	InOutValue += Transform.Offset;
 }
 
 void FMovieSceneDoubleChannel::AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<FMovieSceneDoubleValue>& InValues)

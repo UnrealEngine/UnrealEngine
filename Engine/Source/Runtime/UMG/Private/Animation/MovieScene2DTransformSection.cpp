@@ -54,12 +54,14 @@ struct F2DTransformSectionEditorData
 		MetaData[3].bEnabled = EnumHasAllFlags(Mask, EMovieScene2DTransformChannel::ScaleX);
 		MetaData[3].SortOrder = 3;
 		MetaData[3].bCanCollapseToTrack = false;
+		MetaData[3].bCanPreserveRatio = true;
 
 		MetaData[4].SetIdentifiers("Scale.Y", FCommonChannelData::ChannelY, ScaleGroup);
 		MetaData[4].SubPropertyPath = MetaData[4].Name;
 		MetaData[4].bEnabled = EnumHasAllFlags(Mask, EMovieScene2DTransformChannel::ScaleY);
 		MetaData[4].SortOrder = 4;
 		MetaData[4].bCanCollapseToTrack = false;
+		MetaData[4].bCanPreserveRatio = true;
 
 		MetaData[5].SetIdentifiers("Shear.X", FCommonChannelData::ChannelX, ShearGroup);
 		MetaData[5].SubPropertyPath = MetaData[5].Name;

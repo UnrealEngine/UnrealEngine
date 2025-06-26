@@ -15,6 +15,7 @@
 #include "MVVM/Views/SOutlinerItemViewBase.h"
 #include "MVVM/Views/SSequencerKeyNavigationButtons.h"
 #include "MVVM/Views/SOutlinerTrackColorPicker.h"
+#include "MVVM/Views/SOutlinerTrackPreserveRatio.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
@@ -222,7 +223,7 @@ TSharedPtr<SWidget> FCategoryGroupModel::CreateOutlinerViewForColumn(const FCrea
 
 	if (InColumnName == FCommonOutlinerNames::Edit)
 	{
-
+		return SNew(SOutlinerTrackPreserveRatio, SharedThis(this), InParams.Editor);
 	}
 
 	if (InColumnName == FCommonOutlinerNames::KeyFrame)
