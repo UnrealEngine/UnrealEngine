@@ -36,6 +36,7 @@ enum class ENavMeshDetailFlags : uint8
 	PolygonLabels,
 	PolygonCost,
 	PolygonFlags,
+	PolygonAreaIDs,
 	PathLabels,
 	NavLinks,
 	FailedNavLinks,

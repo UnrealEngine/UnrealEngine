@@ -631,6 +631,10 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category=Display)
 	uint32 bDrawPolygonFlags:1;
 
+	/** Draw a label for every poly that indicates its area id and the list of all NavAreaClass used in the displayed tiles. */
+	UPROPERTY(EditAnywhere, Category=Display)
+	uint32 bDrawPolygonAreaIDs:1;
+
 	UPROPERTY(EditAnywhere, Category=Display)
 	uint32 bDrawLabelsOnPathNodes:1;
 
