@@ -5,8 +5,22 @@
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "TedsAlertColumns.h"
 
 #include "TedsAlertWidget.generated.h"
+
+namespace UE::Editor::DataStorage
+{
+	using namespace UE::Editor::DataStorage::Columns;
+
+	class FAlertWidgetSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, FAlertColumn>
+	{
+	public:
+		virtual FText GetShortName() const override;
+	protected:
+		virtual FPrefixInfo CalculatePrefix(const FAlertColumn& Column, uint32 ByteIndex) const override;
+	};
+}
 
 UCLASS()
 class UAlertWidgetFactory final : public UEditorDataStorageFactory
@@ -49,6 +63,10 @@ private:
 	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
+	TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 USTRUCT(meta = (DisplayName = "General purpose alert"))

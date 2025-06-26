@@ -14,6 +14,21 @@
 
 #define LOCTEXT_NAMESPACE "TedsAlertWidget"
 
+namespace UE::Editor::DataStorage
+{
+	using namespace UE::Editor::DataStorage::Columns;
+
+	FText FAlertWidgetSorter::GetShortName() const
+	{
+		return LOCTEXT("AlertWidgetSorter", "Alert Sorter");
+	}
+
+	FPrefixInfo FAlertWidgetSorter::CalculatePrefix(const FAlertColumn& Column, uint32 ByteIndex) const
+	{
+		return CreateSortPrefix(ByteIndex, -static_cast<int32>(Column.AlertType), Column.Priority);
+	}
+}
+
 namespace UE::Editor::DataStorage::Widgets::Private
 {
 	void UpdateWidget(const TSharedPtr<SWidget>& Widget, const FText& Alert, bool bIsWarning, uint16 ErrorCount, uint16 WarningCount,
@@ -397,6 +412,18 @@ bool FAlertWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreProvi
 		DataStorage->HasColumns<FAlertActionColumn>(TargetRow) ? TargetRow : InvalidRowHandle);
 
 	return true;
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FAlertWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FAlertWidgetSorter>()
+		});
 }
 
 

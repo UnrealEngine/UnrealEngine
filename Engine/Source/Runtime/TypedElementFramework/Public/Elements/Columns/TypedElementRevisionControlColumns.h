@@ -44,10 +44,10 @@ struct FSCCNotCurrentTag final : public FEditorDataStorageTag
 UENUM()
 enum class ESCCModification
 {
+	Conflicted,
 	Modified,
 	Added,
 	Removed,
-	Conflicted,
 };
 
 USTRUCT(meta = (DisplayName = "Revision Control Status"))

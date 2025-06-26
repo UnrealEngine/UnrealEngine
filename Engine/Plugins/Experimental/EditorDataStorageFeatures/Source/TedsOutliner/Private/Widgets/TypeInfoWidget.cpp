@@ -8,10 +8,31 @@
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/Capabilities/TypedElementUiTextCapability.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
 #include "TedsTableViewerUtils.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
+
+#define LOCTEXT_NAMESPACE "TypeInfoWidget"
+
+namespace UE::Editor::DataStorage
+{
+	FText FTypeInfoWidgetSorter::GetShortName() const
+	{
+		return LOCTEXT("TypeInfoWidgetSorter", "Type Info Sorter");
+	}
+
+	int32 FTypeInfoWidgetSorter::Compare(const FTypedElementClassTypeInfoColumn& Left, const FTypedElementClassTypeInfoColumn& Right) const
+	{
+		return Left.TypeInfo->GetName().Compare(Right.TypeInfo->GetName(), ESearchCase::IgnoreCase);
+	}
+
+	FPrefixInfo FTypeInfoWidgetSorter::CalculatePrefix(const FTypedElementClassTypeInfoColumn& Column, uint32 ByteIndex) const
+	{
+		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Column.TypeInfo->GetName()));
+	}
+}
 
 void UTypeInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -124,4 +145,16 @@ bool FTypeInfoWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICorePr
 	}
 
 	return true;
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypeInfoWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FTypeInfoWidgetSorter>()
+		});
 }
