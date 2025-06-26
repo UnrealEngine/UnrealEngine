@@ -174,6 +174,27 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			
 			CHECK_MESSAGE(TEXT("Query function wasn't called."), Column.TestString == TEXT("Callback"));
 		}
+
+		SECTION("Call setting const and mutable columns")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>(
+				[](FTestColumnString& ColumnA, const FTestColumnInt& ColumnB)
+				{
+					ColumnA.TestString = FString::Printf(TEXT("Test: %i"), ColumnB.TestInt);
+				});
+
+			QueryContextMock Context;
+			FTestColumnString ColumnA;
+			FTestColumnInt ColumnB;
+			ColumnB.TestInt = 42;
+
+			FTestQueryFunctionResponse Response;
+			Response.SetMutableColumns(&ColumnA);
+			Response.SetConstColumns(&ColumnB);
+			Function.Call(Context, Response);
+
+			CHECK_MESSAGE(TEXT("Query function wasn't called."), ColumnA.TestString == TEXT("Test: 42"));
+		}
 	}
 } // namespace UE::Editor::DataStorage::Queries::Tests
 

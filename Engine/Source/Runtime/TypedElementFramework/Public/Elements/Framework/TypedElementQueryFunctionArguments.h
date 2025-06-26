@@ -51,6 +51,8 @@ namespace UE::Editor::DataStorage::Queries::Private
 	{
 		constexpr static EArgumentFlags Flags = EArgumentFlags::IsConst | EArgumentFlags::Type_Context;
 		using ArgumentType = T;
+		using ColumnType = void;
+		using PointerCastType = void*;
 	};
 
 	template<typename T> requires ContextType<T>
@@ -58,6 +60,8 @@ namespace UE::Editor::DataStorage::Queries::Private
 	{
 		constexpr static EArgumentFlags Flags = EArgumentFlags::IsMutable | EArgumentFlags::Type_Context;
 		using ArgumentType = T;
+		using ColumnType = void;
+		using PointerCastType = void*;
 	};
 
 	// Column types

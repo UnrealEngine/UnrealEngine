@@ -105,9 +105,9 @@ namespace UE::Editor::DataStorage::Queries::Private
 	{
 		const void* const* ColumnIt = Columns.GetData();
 		([&]{
-				if constexpr (EnumHasAllFlags(TArgument<Args>::Flags, EArgumentFlags::IsConst | EArgumentFlags::Type_Column))
+				using ArgumentType = TArgument<Args>;
+				if constexpr (EnumHasAllFlags(ArgumentType::Flags, EArgumentFlags::IsConst | EArgumentFlags::Type_Column))
 				{
-					using ArgumentType = TArgument<Args>;
 					Arguments.template Get<typename ArgumentType::ArgumentType>() = static_cast<typename ArgumentType::PointerCastType>(*ColumnIt++);
 				}
 			}(), ...);
@@ -118,9 +118,9 @@ namespace UE::Editor::DataStorage::Queries::Private
 	{
 		void* const* ColumnIt = Columns.GetData();
 		([&]{
-				if constexpr (EnumHasAllFlags(TArgument<Args>::Flags, EArgumentFlags::IsMutable | EArgumentFlags::Type_Column))
+				using ArgumentType = TArgument<Args>;
+				if constexpr (EnumHasAllFlags(ArgumentType::Flags, EArgumentFlags::IsMutable | EArgumentFlags::Type_Column))
 				{
-					using ArgumentType = TArgument<Args>;
 					Arguments.template Get<typename ArgumentType::ArgumentType>() = static_cast<typename ArgumentType::PointerCastType>(*ColumnIt++);
 				}
 			}(), ...);
