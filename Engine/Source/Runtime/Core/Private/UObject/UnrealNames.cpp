@@ -3401,6 +3401,18 @@ const FNameEntry* FName::ResolveEntryRecursive(FNameEntryId LookupId)
 }
 
 
+FName::FName(const WIDECHAR* Name)
+	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add))
+{}
+
+FName::FName(const ANSICHAR* Name)
+	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add))
+{}
+
+FName::FName(const UTF8CHAR* Name)
+	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add))
+{}
+
 FName::FName(const WIDECHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FindType))
 {}

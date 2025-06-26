@@ -995,11 +995,15 @@ public:
 	 * When UE_FNAME_OUTLINE_NUMBER is 1, we check for whole name including the number.
 	 *
 	 * @param Name			Value for the string portion of the name
-	 * @param FindType		Action to take (see EFindName)
+	 * @param FindType		Action to take (see EFindName, default is FNAME_Add)
 	 */
-	CORE_API FName(const WIDECHAR* Name, EFindName FindType=FNAME_Add);
-	CORE_API FName(const ANSICHAR* Name, EFindName FindType=FNAME_Add);
-	CORE_API FName(const UTF8CHAR* Name, EFindName FindType=FNAME_Add);
+	CORE_API FName(const WIDECHAR* Name);
+	CORE_API FName(const ANSICHAR* Name);
+	CORE_API FName(const UTF8CHAR* Name);
+
+	CORE_API FName(const WIDECHAR* Name, EFindName FindType);
+	CORE_API FName(const ANSICHAR* Name, EFindName FindType);
+	CORE_API FName(const UTF8CHAR* Name, EFindName FindType);
 
 	/** Create FName from non-null string with known length  */
 	CORE_API FName(int32 Len, const WIDECHAR* Name, EFindName FindType=FNAME_Add);
