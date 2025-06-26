@@ -225,9 +225,9 @@ public:
 		return MakeArrayView(Errors);
 	}
 
-	double GetElapsedTime() const
+	double GetPreprocessTime() const
 	{
-		return ElapsedTime;
+		return PreprocessTime;
 	}
 
 	TArray<FShaderDiagnosticData>& EditDiagnosticDatas()
@@ -284,7 +284,7 @@ private:
 	TArray<FString> PragmaDirectives;
 	FShaderDiagnosticRemapper Remapper;
 
-	double ElapsedTime = 0.0;
+	double PreprocessTime = 0.0;
 	bool bSucceeded = false;
 	bool bIsSecondary = false;
 

@@ -169,6 +169,12 @@ public:
 		const FShaderPreprocessOutput& PreprocessOutput) const { return false; }
 
 	/**
+	* For shader formats which support secondary compilation, this can optionally return a name that is appended to diagnostic messages
+	* to distinguish errors in the secondary compile from the primary.
+	*/
+	virtual FStringView GetSecondaryCompileName() const { return TEXTVIEW(""); }
+
+	/**
 	 * Virtual function that can be implemented by backends which require secondary compilation to specify a unique "key" identifier
 	 * for the packing scheme (for validation in the runtime at load). see RequiresSecondaryCompile and the overloads of 
 	 * CompilePreprocessedShader for additional details.

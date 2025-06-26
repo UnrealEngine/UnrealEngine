@@ -1566,13 +1566,13 @@ double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob,
 
 	FinishedJob->UpdateStatus(Status);
 
+	FShaderDebugDataContext Ctx;
+	FinishedJob->OnComplete(Ctx);
+
 	if (!FinishedJob->JobStatusPtr->WasCompilationSkipped())
 	{
 		AddToCacheAndProcessPending(FinishedJob);
 	}
-
-	FShaderDebugDataContext Ctx;
-	FinishedJob->OnComplete(Ctx);
 
 	GShaderCompilerStats->RegisterFinishedJob(*FinishedJob);
 
