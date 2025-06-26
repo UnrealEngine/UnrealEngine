@@ -551,7 +551,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 	});
 	
 	double TimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CycleStart);
-	UE_LOG(LogVulkanRHI, Log, TEXT("Created late shader associations, took %f.5ms"), TimeMS);
+	UE_LOG(LogVulkanRHI, Log, TEXT("Created late shader associations, took %.0fms"), TimeMS);
 }
 #endif // NV_AFTERMATH
 
