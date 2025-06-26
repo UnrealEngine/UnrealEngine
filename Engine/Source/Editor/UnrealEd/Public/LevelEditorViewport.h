@@ -216,10 +216,8 @@ public:
 	UNREALED_API virtual FMatrix GetWidgetCoordSystem() const override;
 	UNREALED_API virtual void SetupViewForRendering( FSceneViewFamily& ViewFamily, FSceneView& View ) override;
 	UNREALED_API virtual FLinearColor GetBackgroundColor() const override;
-	UNREALED_API virtual int32 GetCameraSpeedSetting() const override;
-	UNREALED_API virtual void SetCameraSpeedSetting(int32 SpeedSetting) override;
-	UNREALED_API virtual float GetCameraSpeedScalar() const override;
-	UNREALED_API virtual void SetCameraSpeedScalar(float SpeedScalar) override;
+	UNREALED_API virtual const FEditorViewportCameraSpeedSettings& GetCameraSpeedSettings() const override;
+	UNREALED_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 	UNREALED_API virtual void ReceivedFocus(FViewport* InViewport) override;
 	UNREALED_API virtual void LostFocus(FViewport* InViewport) override;
 	UNREALED_API virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;

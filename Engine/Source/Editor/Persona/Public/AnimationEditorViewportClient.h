@@ -55,6 +55,7 @@ public:
 	UE_API virtual void DrawCanvas( FViewport& InViewport, FSceneView& View, FCanvas& Canvas ) override;
 	UE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	UE_API virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
+	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
 	UE_API virtual void UpdateBonesToDraw();

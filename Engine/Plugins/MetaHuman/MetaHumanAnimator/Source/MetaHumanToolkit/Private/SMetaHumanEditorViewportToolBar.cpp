@@ -23,6 +23,7 @@
 #include "MetaHumanToolkitCommands.h"
 
 #include "MetaHumanToolkitStyle.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanIdentityViewportToolbar"
 
@@ -628,10 +629,7 @@ TSharedRef<SWidget> SMetaHumanEditorViewportToolBar::CreateCameraOptionsDropDown
 				.FillWidth(1)
 				.Padding(FMargin(0.0f, 2.0f))
 				[
-					SAssignNew(CamSpeedSlider, SSlider)
-					.Value(this, &SMetaHumanEditorViewportToolBar::GetCamSpeedSliderPosition)
-					.OnValueChanged(this, &SMetaHumanEditorViewportToolBar::OnSetCamSpeed)
-					.ToolTipText(LOCTEXT("CameraSpeedSlider_ToolTip", "Adjust Camera Speed"))
+					UE::UnrealEd::CreateCameraSpeedWidget(ViewportClient)
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -640,34 +638,6 @@ TSharedRef<SWidget> SMetaHumanEditorViewportToolBar::CreateCameraOptionsDropDown
 					SNew(STextBlock)
 					.Text(this, &SMetaHumanEditorViewportToolBar::GetCameraSpeedLabel)
 					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-				]
-			] // Camera Speed Scalar
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(FMargin(8.0f, 2.0f, 60.0f, 2.0f))
-			.HAlign(HAlign_Left)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("MouseSettingsCamSpeedScalar", "Camera Speed Scalar"))
-				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(FMargin(8.0f, 4.0f))
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1)
-				.Padding(FMargin(0.0f, 2.0f))
-				[
-					SNew(SSpinBox<float>)
-					.MinValue(1)
-					.MaxValue(TNumericLimits<int32>::Max())
-					.MinSliderValue(1)
-					.MaxSliderValue(128)
-					.Value(this, &SMetaHumanEditorViewportToolBar::GetCamSpeedScalarBoxValue)
-					.OnValueChanged(this, &SMetaHumanEditorViewportToolBar::OnSetCamSpeedScalarBoxValue)
-					.ToolTipText(LOCTEXT("CameraSpeedScalar_ToolTip", "Scalar to increase camera movement range"))
 				]
 			]
 			// Camera Field of View
@@ -760,40 +730,7 @@ TSharedRef<SWidget> SMetaHumanEditorViewportToolBar::CreateCameraOptionsDropDown
 
 FText SMetaHumanEditorViewportToolBar::GetCameraSpeedLabel() const
 {
-	return FText::AsNumber(ViewportClient->GetCameraSpeedSetting());
-}
-
-float SMetaHumanEditorViewportToolBar::GetCamSpeedSliderPosition() const
-{
-	return (ViewportClient->GetCameraSpeedSetting() - 1) / ((float)FEditorViewportClient::MaxCameraSpeeds - 1);
-}
-
-void SMetaHumanEditorViewportToolBar::OnSetCamSpeed(float NewValue)
-{
-	const int32 OldSpeedSetting = ViewportClient->GetCameraSpeedSetting();
-	const int32 NewSpeedSetting = NewValue * ((float)FEditorViewportClient::MaxCameraSpeeds - 1) + 1;
-
-	if (OldSpeedSetting != NewSpeedSetting)
-	{
-		ViewportClient->SetCameraSpeedSetting(NewSpeedSetting);
-		OnCamSpeedChanged.ExecuteIfBound(NewSpeedSetting);
-	}
-}
-
-FText SMetaHumanEditorViewportToolBar::GetCameraSpeedScalarLabel() const
-{
-	return FText::AsNumber(ViewportClient->GetCameraSpeedScalar());
-}
-
-float SMetaHumanEditorViewportToolBar::GetCamSpeedScalarBoxValue() const
-{
-	return ViewportClient->GetCameraSpeedScalar();
-}
-
-void SMetaHumanEditorViewportToolBar::OnSetCamSpeedScalarBoxValue(float NewValue)
-{
-	ViewportClient->SetCameraSpeedScalar(NewValue);
-	OnCamSpeedScalarChanged.ExecuteIfBound(NewValue);
+	return UE::UnrealEd::GetCameraSpeedLabel(ViewportClient);
 }
 
 #undef LOCTEXT_NAMESPACE

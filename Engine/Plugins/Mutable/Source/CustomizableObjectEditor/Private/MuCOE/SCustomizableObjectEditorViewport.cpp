@@ -754,18 +754,6 @@ bool SCustomizableObjectEditorViewportTabBody::IsShowingBones()
 }
 
 
-void SCustomizableObjectEditorViewportTabBody::SetViewportCameraSpeed(const int32 Speed)
-{
-	LevelViewportClient->SetCameraSpeedSetting(Speed);
-}
-
-
-int32 SCustomizableObjectEditorViewportTabBody::GetViewportCameraSpeed()
-{
-	return LevelViewportClient->GetCameraSpeedSetting();
-}
-
-
 TSharedRef<SWidget> SCustomizableObjectEditorViewportTabBody::BuildToolBar()
 {
 	FSlimHorizontalToolBarBuilder CommandToolbarBuilder(UICommandList, FMultiBoxCustomization::None);

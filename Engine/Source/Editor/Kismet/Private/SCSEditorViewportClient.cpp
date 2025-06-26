@@ -968,14 +968,14 @@ FMatrix FSCSEditorViewportClient::GetWidgetCoordSystem() const
 	return Matrix;
 }
 
-int32 FSCSEditorViewportClient::GetCameraSpeedSetting() const
+const FEditorViewportCameraSpeedSettings& FSCSEditorViewportClient::GetCameraSpeedSettings() const
 {
-	return GetDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeed;
+	return GetDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeedSettings;
 }
 
-void FSCSEditorViewportClient::SetCameraSpeedSetting(int32 SpeedSetting)
+void FSCSEditorViewportClient::SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& NewCameraSpeedSettings)
 {
-	GetMutableDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeed = SpeedSetting;
+	GetMutableDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeedSettings = NewCameraSpeedSettings;
 }
 
 void FSCSEditorViewportClient::InvalidatePreview(bool bResetCamera)

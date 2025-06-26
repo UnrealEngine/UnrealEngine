@@ -21,8 +21,8 @@ UMetaHumanViewportSettings::UMetaHumanViewportSettings()
 
 	CameraState.LookAt = FVector::ZeroVector;
 	CameraState.ViewFOV = 45.0f;
-	CameraState.SpeedSetting = 2;
-	CameraState.SpeedScalar = 1.0f;
+	CameraState.SpeedSetting_DEPRECATED = 2;
+	CameraState.SpeedScalar_DEPRECATED = 1.0f;
 
 	DepthNear = 10.0f;
 	DepthFar = 100.0f;

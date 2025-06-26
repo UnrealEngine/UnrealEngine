@@ -3097,11 +3097,12 @@ bool UUnrealEdEngine::Exec_Mode( const TCHAR* Str, FOutputDevice& Ar )
 	
 	if(GCurrentLevelEditingViewportClient)
 	{
-		int32 NewCameraSpeed = 1;
+		float NewCameraSpeed = 1.0f;
 		if ( FParse::Value( Str, TEXT("SPEED="), NewCameraSpeed ) )
 		{
-			NewCameraSpeed = FMath::Clamp<int32>(NewCameraSpeed, 1, FLevelEditorViewportClient::MaxCameraSpeeds);
-			GetMutableDefault<ULevelEditorViewportSettings>()->CameraSpeed = NewCameraSpeed;
+			GetMutableDefault<ULevelEditorViewportSettings>()->CameraSpeedSettings.SetCurrentSpeed(NewCameraSpeed); 
+		
+			GetMutableDefault<ULevelEditorViewportSettings>()->CameraSpeed_DEPRECATED = NewCameraSpeed;
 		}
 	}
 

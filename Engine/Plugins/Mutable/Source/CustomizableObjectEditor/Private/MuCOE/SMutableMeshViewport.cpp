@@ -69,8 +69,7 @@ TSharedRef<FEditorViewportClient> SMutableMeshViewport::MakeEditorViewportClient
 	const FRotator StartingRotation = FRotator( 0.0f, -90.0f, 0 );
 	ViewportClient->SetViewRotation(StartingRotation);
 	
-	// Camera speed (1/4 the standard speed)
-	ViewportClient->SetCameraSpeedSetting(1);
+	ViewportClient->SetCameraSpeedSettings(FEditorViewportCameraSpeedSettings(0.25f));
 	
 	return ViewportClient.ToSharedRef();
 }

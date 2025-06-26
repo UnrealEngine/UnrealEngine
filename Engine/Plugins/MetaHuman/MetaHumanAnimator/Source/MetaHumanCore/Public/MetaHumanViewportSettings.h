@@ -72,10 +72,19 @@ struct FMetaHumanViewportCameraState
 	float ViewFOV = 45.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
-	int32 SpeedSetting = 2;
-
+	float CameraSpeed = 0.33f;
+	
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
-	float SpeedScalar = 1.0f;
+	float MinCameraSpeed = 0.033f;
+	
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	float MaxCameraSpeed = 4.0f;
+
+	UPROPERTY()
+	int32 SpeedSetting_DEPRECATED = 2;
+
+	UPROPERTY()
+	float SpeedScalar_DEPRECATED = 1.0f;
 };
 
 UCLASS(MinimalAPI)

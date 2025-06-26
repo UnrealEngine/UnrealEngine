@@ -83,8 +83,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 
 	bSetOrbitalOnPerspectiveMode = bCameraLock;
 
-	const int32 CameraSpeed = 3;
-	SetCameraSpeedSetting(CameraSpeed);
+	SetCameraSpeedSettings(FEditorViewportCameraSpeedSettings(1.0f));
 
 	bShowBones = false;
 	

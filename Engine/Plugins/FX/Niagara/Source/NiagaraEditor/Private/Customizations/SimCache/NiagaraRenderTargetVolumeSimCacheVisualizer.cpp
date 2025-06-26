@@ -398,7 +398,7 @@ TSharedRef<FEditorViewportClient> SNiagaraVolumeTextureViewport::MakeEditorViewp
 	ViewportClient->SetViewLocation( FVector::ZeroVector );
 	ViewportClient->SetViewRotation( FRotator(0.0f, 90.0f, 0.0f) );
 	ViewportClient->SetViewLocationForOrbiting( FVector::ZeroVector, 750.0f );
-	ViewportClient->SetCameraSpeedSetting(2);
+	ViewportClient->SetCameraSpeedSettings(FEditorViewportCameraSpeedSettings(0.33f));
 	ViewportClient->bSetListenerPosition = false;
 	ViewportClient->SetShowGrid();
 	ViewportClient->ExposureSettings.bFixed = true;

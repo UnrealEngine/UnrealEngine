@@ -5462,24 +5462,14 @@ FLinearColor FLevelEditorViewportClient::GetBackgroundColor() const
 	return IsPerspective() ? GEditor->C_WireBackground : GEditor->C_OrthoBackground;
 }
 
-int32 FLevelEditorViewportClient::GetCameraSpeedSetting() const
+const FEditorViewportCameraSpeedSettings& FLevelEditorViewportClient::GetCameraSpeedSettings() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->CameraSpeed;
+	return GetDefault<ULevelEditorViewportSettings>()->CameraSpeedSettings;
 }
 
-void FLevelEditorViewportClient::SetCameraSpeedSetting(int32 SpeedSetting)
+void FLevelEditorViewportClient::SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings)
 {
-	GetMutableDefault<ULevelEditorViewportSettings>()->CameraSpeed = SpeedSetting;
-}
-
-float FLevelEditorViewportClient::GetCameraSpeedScalar() const
-{
-	return GetDefault<ULevelEditorViewportSettings>()->CameraSpeedScalar;
-}
-
-void FLevelEditorViewportClient::SetCameraSpeedScalar(float SpeedScalar)
-{	
-	GetMutableDefault<ULevelEditorViewportSettings>()->CameraSpeedScalar = SpeedScalar;
+	GetMutableDefault<ULevelEditorViewportSettings>()->CameraSpeedSettings = InCameraSpeedSettings;
 }
 
 bool FLevelEditorViewportClient::OverrideHighResScreenshotCaptureRegion(FIntRect& OutCaptureRegion)

@@ -69,19 +69,6 @@ private:
 	 */
 	void OnSetCamSpeed(float NewValue);
 
-	/** Returns the current camera speed scalar setting */
-	float GetCamSpeedScalarBoxValue() const;
-
-	/**
-	* Sets new camera speed scalar
-	*
-	* @Param	NewValue	Value to set for the camera speed scalar
-	*/
-	void OnSetCamSpeedScalarBoxValue(float NewValue);
-
-	/** Camera speed scalar Label callback */
-	FText GetCameraSpeedScalarLabel() const;
-
 	/** Called when the camera speed is changed */
 	FOnCamSpeedChanged OnCamSpeedChanged;
 	FOnCamSpeedScalarChanged OnCamSpeedScalarChanged;
@@ -132,12 +119,6 @@ private:
 
 private:
 	TSharedPtr<SEditorViewportToolbarMenu> SurfaceSnappingMenu;
-
-	/** Reference to the camera slider used to display current camera speed */
-	TSharedPtr<SSlider> CamSpeedSlider;
-
-	/** Reference to the camera spinbox used to display current camera speed scalar */
-	mutable TSharedPtr<SSpinBox<float>> CamSpeedScalarBox;
 
 	/** The editor viewport that we are in */
 	TWeakPtr<class SEditorViewport> Viewport;

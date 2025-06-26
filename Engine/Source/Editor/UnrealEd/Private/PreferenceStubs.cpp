@@ -110,8 +110,11 @@ void FViewportConfigOptions::SetToDefault()
 {
 	ViewModeIndex = VMI_Lit;
 	ViewFOV = 53.43f;
-	CameraSpeedSetting = 4;
-	CameraSpeedScalar = 1.0f;
+	CameraSpeedSettings = FEditorViewportCameraSpeedSettings();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	CameraSpeedSetting_DEPRECATED = 4;
+	CameraSpeedScalar_DEPRECATED = 1.0f;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	CameraFollowMode = EAnimationViewportCameraFollowMode::None;
 	CameraFollowBoneName = NAME_None;
 }
@@ -220,12 +223,23 @@ void UPersonaOptions::SetViewFOV( FName InContext, float InViewFOV, int32 InView
 	SaveConfig();
 }
 
+void UPersonaOptions::SetCameraSpeedSettings(FName InContext, const FEditorViewportCameraSpeedSettings& SpeedSettings, int32 InViewportIndex)
+{
+	check(InViewportIndex >= 0 && InViewportIndex < 4);
+
+	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
+	Options.ViewportConfigs[InViewportIndex].CameraSpeedSettings = SpeedSettings;
+	SaveConfig();
+}
+
 void UPersonaOptions::SetCameraSpeed(FName InContext, int32 InCameraSpeed, int32 InViewportIndex)
 {
 	check(InViewportIndex >= 0 && InViewportIndex < 4);
 
 	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
-	Options.ViewportConfigs[InViewportIndex].CameraSpeedSetting = InCameraSpeed;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Options.ViewportConfigs[InViewportIndex].CameraSpeedSetting_DEPRECATED = InCameraSpeed;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SaveConfig();
 }
 
@@ -234,7 +248,9 @@ void UPersonaOptions::SetCameraSpeedScalar(FName InContext, float InCameraSpeedS
 	check(InViewportIndex >= 0 && InViewportIndex < 4);
 
 	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
-	Options.ViewportConfigs[InViewportIndex].CameraSpeedScalar = InCameraSpeedScalar;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Options.ViewportConfigs[InViewportIndex].CameraSpeedScalar_DEPRECATED = InCameraSpeedScalar;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SaveConfig();
 }
 

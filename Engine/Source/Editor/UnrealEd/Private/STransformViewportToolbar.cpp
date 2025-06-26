@@ -550,7 +550,7 @@ TSharedRef<SWidget> STransformViewportToolBar::FillCameraSpeedMenu()
 				SNew( SBox )
 				.MinDesiredWidth(220)
 				[
-					SAssignNew(CamSpeedSlider, SSlider)
+					SNew(SSlider)
 					.Value(this, &STransformViewportToolBar::GetCamSpeedSliderPosition)
 					.OnValueChanged(this, &STransformViewportToolBar::OnSetCamSpeed)
 				]
@@ -566,34 +566,6 @@ TSharedRef<SWidget> STransformViewportToolBar::FillCameraSpeedMenu()
 					.Text(this, &STransformViewportToolBar::GetCameraSpeedLabel )
 					.Font( FAppStyle::GetFontStyle( TEXT( "MenuItem.Font" ) ) )
 				]
-			]
-		] // Camera Speed Scalar
-		+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(FMargin(8.0f, 2.0f, 60.0f, 2.0f))
-			.HAlign(HAlign_Left)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("MouseSettingsCamSpeedScalar", "Camera Speed Scalar"))
-				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-			]
-		+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(FMargin(8.0f, 4.0f))
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-			.FillWidth(1)
-			.Padding(FMargin(0.0f, 2.0f))
-			[
-				SAssignNew(CamSpeedScalarBox, SSpinBox<float>)
-				.MinValue(1.0f)
- 			    .MaxValue(std::numeric_limits<float>::max())
-			    .MinSliderValue(1.0f)
-			    .MaxSliderValue(128.0f)
-				.Value(this, &STransformViewportToolBar::GetCamSpeedScalarBoxValue)
-				.OnValueChanged(this, &STransformViewportToolBar::OnSetCamSpeedScalarBoxValue)
-				.ToolTipText(LOCTEXT("CameraSpeedScalar_ToolTip", "Scalar to increase camera movement range"))
 			]
 		]
 	];
@@ -642,63 +614,29 @@ float STransformViewportToolBar::GetCamSpeedSliderPosition() const
 {
 	float SliderPos = 0.f;
 
-	auto ViewportPin = Viewport.Pin();
-	if (ViewportPin.IsValid() && ViewportPin->GetViewportClient().IsValid())
+	if (TSharedPtr<SEditorViewport> ViewportPin = Viewport.Pin())
 	{
-		SliderPos = (ViewportPin->GetViewportClient()->GetCameraSpeedSetting() - 1) / ((float)FEditorViewportClient::MaxCameraSpeeds - 1);
+		if (TSharedPtr<FEditorViewportClient> Client = ViewportPin->GetViewportClient())
+		{
+			SliderPos = Client->GetCameraSpeedSettings().GetRelativeSpeed();
+		}
 	}
-
+	
 	return SliderPos;
 }
 
 
 void STransformViewportToolBar::OnSetCamSpeed(float NewValue)
 {
-	auto ViewportPin = Viewport.Pin();
-	if (ViewportPin.IsValid() && ViewportPin->GetViewportClient().IsValid())
+	if (TSharedPtr<SEditorViewport> ViewportPin = Viewport.Pin())
 	{
-		const int32 OldSpeedSetting = ViewportPin->GetViewportClient()->GetCameraSpeedSetting();
-		const int32 NewSpeedSetting = NewValue * ((float)FEditorViewportClient::MaxCameraSpeeds - 1) + 1;
-
-		if (OldSpeedSetting != NewSpeedSetting)
+		if (TSharedPtr<FEditorViewportClient> Client = ViewportPin->GetViewportClient())
 		{
-			ViewportPin->GetViewportClient()->SetCameraSpeedSetting(NewSpeedSetting);
-			OnCamSpeedChanged.ExecuteIfBound(NewSpeedSetting);
+			FEditorViewportCameraSpeedSettings Settings = Client->GetCameraSpeedSettings();
+			Settings.SetRelativeSpeed(NewValue);
+			Client->SetCameraSpeedSettings(Settings);
+			OnCamSpeedChanged.ExecuteIfBound(Settings.GetCurrentSpeed());
 		}
-	}
-}
-
-FText STransformViewportToolBar::GetCameraSpeedScalarLabel() const
-{
-	auto ViewportPin = Viewport.Pin();
-	if (ViewportPin.IsValid() && ViewportPin->GetViewportClient().IsValid())
-	{
-		return FText::AsNumber(ViewportPin->GetViewportClient()->GetCameraSpeedScalar());
-	}
-
-	return FText();
-}
-
-float STransformViewportToolBar::GetCamSpeedScalarBoxValue() const
-{
-	float CamSpeedScalar = 1.f;
-
-	auto ViewportPin = Viewport.Pin();
-	if (ViewportPin.IsValid() && ViewportPin->GetViewportClient().IsValid())
-	{
-		CamSpeedScalar = (ViewportPin->GetViewportClient()->GetCameraSpeedScalar());
-	}
-
-	return CamSpeedScalar;
-}
-
-void STransformViewportToolBar::OnSetCamSpeedScalarBoxValue(float NewValue)
-{
-	auto ViewportPin = Viewport.Pin();
-	if (ViewportPin.IsValid() && ViewportPin->GetViewportClient().IsValid())
-	{		
-		ViewportPin->GetViewportClient()->SetCameraSpeedScalar(NewValue);
-		OnCamSpeedScalarChanged.ExecuteIfBound(NewValue);
 	}
 }
 

@@ -214,12 +214,6 @@ public:
 	/** Returns true if the skeletal mesh bones are visible in the viewport */
 	bool IsShowingBones();
 
-	/** Sets the speed of the viewport camera */
-	void SetViewportCameraSpeed(const int32 Speed);
-
-	/** Returns the current speed of the viewport camera */
-	int32 GetViewportCameraSpeed();
-
 private:
 	/** Determines the visibility of the viewport. */
 	bool IsVisible() const;

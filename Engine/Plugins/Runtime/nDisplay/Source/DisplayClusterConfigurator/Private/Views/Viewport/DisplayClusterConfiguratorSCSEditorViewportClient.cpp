@@ -891,14 +891,14 @@ FMatrix FDisplayClusterConfiguratorSCSEditorViewportClient::GetWidgetCoordSystem
 	return Matrix;
 }
 
-int32 FDisplayClusterConfiguratorSCSEditorViewportClient::GetCameraSpeedSetting() const
+const FEditorViewportCameraSpeedSettings& FDisplayClusterConfiguratorSCSEditorViewportClient::GetCameraSpeedSettings() const
 {
-	return GetDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeed;
+	return GetDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeedSettings;
 }
 
-void FDisplayClusterConfiguratorSCSEditorViewportClient::SetCameraSpeedSetting(int32 SpeedSetting)
+void FDisplayClusterConfiguratorSCSEditorViewportClient::SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings)
 {
-	GetMutableDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeed = SpeedSetting;
+	GetMutableDefault<UEditorPerProjectUserSettings>()->SCSViewportCameraSpeedSettings = InCameraSpeedSettings;
 }
 
 HHitProxy* FDisplayClusterConfiguratorSCSEditorViewportClient::GetHitProxyWithoutGizmos(int32 X, int32 Y)

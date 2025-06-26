@@ -84,33 +84,6 @@ private:
 	/** Creates the widget to display the camera controls */
 	UE_API TSharedRef<SWidget> CreateCameraOptionsDropDownMenuWidget();
 
-	/** Returns the current camera speed setting */
-	UE_API float GetCamSpeedSliderPosition() const;
-
-	/**
-	 * Sets new camera speed
-	 *
-	 * @Param	NewValue	Value to set camera speed too
-	 */
-	UE_API void OnSetCamSpeed(float NewValue);
-
-	/** Returns the current camera speed scalar setting */
-	UE_API float GetCamSpeedScalarBoxValue() const;
-
-	/**
-	* Sets new camera speed scalar
-	*
-	* @Param	NewValue	Value to set for the camera speed scalar
-	*/
-	UE_API void OnSetCamSpeedScalarBoxValue(float NewValue);
-
-	/** Camera speed scalar Label callback */
-	UE_API FText GetCameraSpeedScalarLabel() const;
-
-	/** Called when the camera speed is changed */
-	FOnCamSpeedChanged OnCamSpeedChanged;
-	FOnCamSpeedScalarChanged OnCamSpeedScalarChanged;
-
 	/** Reference to the camera slider used to display current camera speed */
 	TSharedPtr<class SSlider> CamSpeedSlider;
 

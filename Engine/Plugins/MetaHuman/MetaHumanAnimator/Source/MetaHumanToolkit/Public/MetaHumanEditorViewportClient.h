@@ -108,8 +108,7 @@ public:
 	UE_API virtual void PerspectiveCameraMoved() override;
 	UE_API virtual void EndCameraMovement() override;
 	UE_API virtual void UpdateMouseDelta() override;
-	UE_API virtual void SetCameraSpeedSetting(int32 InSpeedSetting) override;
-	UE_API virtual void SetCameraSpeedScalar(float InSpeedScalar) override;
+	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 	//~End FEditorViewportClient interface
 
 	//~Begin FGCObject interface */

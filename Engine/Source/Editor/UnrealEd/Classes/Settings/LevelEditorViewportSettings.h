@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Settings/EditorViewportSettings.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
@@ -348,13 +349,17 @@ class ULevelEditorViewportSettings
 	UPROPERTY(EditAnywhere, config, Category=LookAndFeel, meta=( DisplayName = "Enable Axis drawing for transform Edit Widget" ))
 	uint32 bAllowEditWidgetAxisDisplay:1;
 
+	/** The settings for camera speed for the given viewport. */
+	UPROPERTY(config)
+	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
+
 	/** How fast the perspective camera moves when flying through the world. */
 	UPROPERTY(config, meta=(UIMin = "1", UIMax = "8", ClampMin="1", ClampMax="8"))
-	int32 CameraSpeed;
+	int32 CameraSpeed_DEPRECATED;
 
 	/** Scalar applied to perspective camera movement to increase movement range. */
 	UPROPERTY(config, meta = (ClampMin = "1", UIMax = "128"))
-	float CameraSpeedScalar;
+	float CameraSpeedScalar_DEPRECATED;
 
 	/** How fast the perspective camera moves through the world when using mouse scroll. */
 	UPROPERTY(EditAnywhere, config, Category=Controls, meta=(UIMin = "1", UIMax = "8", ClampMin="1", ClampMax="8"))

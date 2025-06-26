@@ -19,6 +19,7 @@
 #include "Framework/Commands/Commands.h"
 #include "Editor.h"
 #include "ViewportClient.h"
+#include "Settings/EditorViewportSettings.h"
 
 struct FAssetData;
 class FCachedJoystickState;
@@ -1186,21 +1187,32 @@ public:
 
 	/** Get the camera speed for this viewport */
 	UNREALED_API float GetCameraSpeed() const;
-
+	
+	/** Gets the settings that control camera speed for this viewport */
+	UNREALED_API virtual const FEditorViewportCameraSpeedSettings& GetCameraSpeedSettings() const;
+	
+	/** Sets the camera speed settings for this viewport */
+	UNREALED_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings);
+	
 	/** Get the camera speed for this viewport based on the specified speed setting */
+	UE_DEPRECATED(5.7, "Integer-based camera speed settings are deprecated.")
 	UNREALED_API float GetCameraSpeed(int32 SpeedSetting) const;
 
 	/** Set the speed setting for the camera in this viewport */
-	UNREALED_API virtual void SetCameraSpeedSetting(int32 SpeedSetting);
+	UE_DEPRECATED(5.7, "Integer-based camera speed settings are deprecated.")
+	UNREALED_API virtual void SetCameraSpeedSetting(int32 SpeedSetting) final;
 
 	/** Get the camera speed setting for this viewport */
-	UNREALED_API virtual int32 GetCameraSpeedSetting() const;
+	UE_DEPRECATED(5.7, "Integer-based camera speed settings are deprecated.")
+	UNREALED_API virtual int32 GetCameraSpeedSetting() const final;
 
 	/** Get the camera speed scalar for this viewport */
-	UNREALED_API virtual float GetCameraSpeedScalar() const;
+	UE_DEPRECATED(5.7, "Please use GetCameraSpeed() directly")
+	UNREALED_API virtual float GetCameraSpeedScalar() const final;
 
+	UE_DEPRECATED(5.7, "Please use SetCameraSpeedSettings()")
 	/** Set the camera speed scalar for this viewport */
-	UNREALED_API virtual void SetCameraSpeedScalar(float SpeedScalar);
+	UNREALED_API virtual void SetCameraSpeedScalar(float SpeedScalar) final;
 
 	/** Editor mode tool manager being used for this viewport client */
 	FEditorModeTools* GetModeTools() const
@@ -1228,10 +1240,15 @@ protected:
 	/** true if this window is allowed to be possessed by cinematic tools for previewing sequences in real-time */
 	bool bAllowCinematicControl;
 
+	/** The default camera speed settings for the viewport */
+	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
+
 	/** Camera speed setting */
+	UE_DEPRECATED(5.7, "Use the new GetCameraSpeed() and SetCameraSpeed() functions.")
 	int32 CameraSpeedSetting;
 
 	/** Camera speed scalar */
+	UE_DEPRECATED(5.7, "Use the new GetCameraSpeed() and SetCameraSpeed() functions.")
 	float CameraSpeedScalar;
 
 public:
@@ -1802,6 +1819,7 @@ private:
 	UNREALED_API virtual float GetMinimumOrthoZoom() const;
 
 public:
+	UE_DEPRECATED(5.7, "Camera speed range is now controlled with FEditorViewportClient::SetCameraSpeedRange()")
 	static UNREALED_API const uint32 MaxCameraSpeeds;
 
 	/** Delegate used to get whether or not this client is in an immersive viewport */
@@ -1939,6 +1957,7 @@ protected:
 	double TimeForForceRedraw;
 
 	/** Extra camera speed scale for flight camera */
+	UE_DEPRECATED(5.7, "Please use GetCameraSpeed() and SetCameraSpeed() instead.")
 	float FlightCameraSpeedScale;
 
 	bool bUseControllingActorViewInfo;

@@ -134,8 +134,7 @@ FDisplayClusterLightCardEditorViewportClient::FDisplayClusterLightCardEditorView
 	SetProjectionMode(static_cast<EDisplayClusterMeshProjectionType>(Settings->ProjectionMode),
 		static_cast<ELevelViewportType>(Settings->RenderViewportType));
 
-	const int32 CameraSpeed = 3;
-	SetCameraSpeedSetting(CameraSpeed);
+	SetCameraSpeedSettings(FEditorViewportCameraSpeedSettings(1.0f));
 
 	IDisplayClusterLightCardExtenderModule& LightCardExtenderModule = IDisplayClusterLightCardExtenderModule::Get();
 	LightCardExtenderModule.GetOnSequencerTimeChanged().AddRaw(this, &FDisplayClusterLightCardEditorViewportClient::OnSequencerTimeChanged);

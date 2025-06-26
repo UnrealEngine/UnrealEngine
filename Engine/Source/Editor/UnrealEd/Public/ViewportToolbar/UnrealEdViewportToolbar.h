@@ -187,7 +187,11 @@ UNREALED_API FToolMenuEntry CreateNumericEntry(
 	int32 InMaxValue = 1
 );
 
+UNREALED_API TSharedRef<SWidget> CreateCameraSpeedWidget(const TWeakPtr<SEditorViewport>& WeakViewport);
+UNREALED_API TSharedRef<SWidget> CreateCameraSpeedWidget(const TSharedPtr<FEditorViewportClient>& ViewportClient);
 UNREALED_API FText GetCameraSpeedLabel(const TWeakPtr<SEditorViewport>& WeakViewport);
+UNREALED_API FText GetCameraSpeedLabel(const TSharedPtr<FEditorViewportClient>& ViewportClient);
+
 UNREALED_API FText GetCameraSubmenuLabelFromViewportType(const ELevelViewportType ViewportType);
 UNREALED_API FName GetCameraSubmenuIconFNameFromViewportType(const ELevelViewportType ViewportType);
 UE_DEPRECATED(5.6, "Use CreateCameraSubmenu() instead.")
@@ -266,6 +270,8 @@ UNREALED_API FToolMenuEntry CreateToggleRealtimeEntry();
 UNREALED_API FToolMenuEntry CreateRemoveRealtimeOverrideEntry(TWeakPtr<SEditorViewport> WeakViewport);
 
 UNREALED_API FOnViewportClientCamSpeedChanged& OnViewportClientCamSpeedChanged();
+
+UE_DEPRECATED(5.7, "Use OnViewportClientCamSpeedChanged() instead")
 UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedScalarChanged();
 
 UNREALED_API FToolMenuEntry CreateCameraSpeedMenu();

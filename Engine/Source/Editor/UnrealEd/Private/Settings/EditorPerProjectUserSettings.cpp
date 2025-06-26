@@ -23,7 +23,7 @@ UEditorPerProjectUserSettings::UEditorPerProjectUserSettings(const FObjectInitia
 {
 	//Default to high quality
 	BlueprintFavorites = CreateDefaultSubobject<UBlueprintPaletteFavorites>(TEXT("BlueprintFavorites"));
-	SCSViewportCameraSpeed = 4;
+	SCSViewportCameraSpeed_DEPRECATED = 4;
 	AssetViewerProfileIndex = 0;
 	bAnimationReimportWarnings = false;
 

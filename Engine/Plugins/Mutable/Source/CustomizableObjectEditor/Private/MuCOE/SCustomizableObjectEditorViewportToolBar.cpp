@@ -448,17 +448,14 @@ TSharedRef<SWidget> SCustomizableObjectEditorViewportToolBar::GenerateViewportOp
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
-			SNew(SBox).WidthOverride(100.0f)
+			SNew(SBox).MinDesiredWidth(100.0f)
 			[
-				SNew(SSlider)
-				.Value_Lambda([this]() {return Viewport.Pin().Get()->GetViewportCameraSpeed(); })
-				.MinValue(1).MaxValue(4)
-				.OnValueChanged_Lambda([this](int32 Value) { Viewport.Pin().Get()->SetViewportCameraSpeed(Value); })
+				UE::UnrealEd::CreateCameraSpeedWidget(Viewport.Pin()->GetViewportClient())
 			]
 		]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
-			SNew(STextBlock).Text_Lambda([this]() { return FText::AsNumber(Viewport.Pin().Get()->GetViewportCameraSpeed()); })
+			SNew(STextBlock).Text_Lambda([this]() { return UE::UnrealEd::GetCameraSpeedLabel(Viewport.Pin()->GetViewportClient()); })
 		]
 	];
 	

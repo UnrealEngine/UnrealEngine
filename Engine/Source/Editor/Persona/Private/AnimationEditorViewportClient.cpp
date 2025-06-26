@@ -231,8 +231,7 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	const float FOVMax = 170.f;
 
 	ViewFOV = FMath::Clamp<float>(ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].ViewFOV, FOVMin, FOVMax);
-	CameraSpeedSetting = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].CameraSpeedSetting;
-	CameraSpeedScalar = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].CameraSpeedScalar;
+	CameraSpeedSettings = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].CameraSpeedSettings;
 
 	EngineShowFlags.SetSeparateTranslucency(true);
 	EngineShowFlags.SetCompositeEditorPrimitives(true);
@@ -1603,6 +1602,12 @@ bool FAnimationViewportClient::IsLocalAxesModeSet( ELocalAxesMode::Type AxesMode
 ELocalAxesMode::Type FAnimationViewportClient::GetLocalAxesMode() const
 { 
 	return (ELocalAxesMode::Type)ConfigOption->DefaultLocalAxesSelection;
+}
+
+void FAnimationViewportClient::SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings)
+{
+	FEditorViewportClient::SetCameraSpeedSettings(InCameraSpeedSettings);
+	ConfigOption->SetCameraSpeedSettings(GetAssetEditorToolkit()->GetEditorName(), GetCameraSpeedSettings(), ViewportIndex);
 }
 
 void FAnimationViewportClient::SetBoneDrawSize(const float InBoneDrawSize)

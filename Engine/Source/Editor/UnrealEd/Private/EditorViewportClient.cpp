@@ -342,12 +342,20 @@ const uint32 FEditorViewportClient::MaxCameraSpeeds = 8;
 
 float FEditorViewportClient::GetCameraSpeed() const
 {
-	const float CameraBoost = (GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlExperimentalNavigation && IsShiftPressed()) ? 2.0f : 1.0f;
-	const float SpeedSetting = GetCameraSpeed(GetCameraSpeedSetting());
-	const float FinalCameraSpeedScale = SpeedSetting * FlightCameraSpeedScale * GetCameraSpeedScalar() * CameraBoost;
-	return FinalCameraSpeedScale;
+	return GetCameraSpeedSettings().GetCurrentSpeed();
 }
 
+const FEditorViewportCameraSpeedSettings& FEditorViewportClient::GetCameraSpeedSettings() const
+{
+	return CameraSpeedSettings;
+}
+
+void FEditorViewportClient::SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings)
+{
+	CameraSpeedSettings = InCameraSpeedSettings;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 float FEditorViewportClient::GetCameraSpeed(int32 SpeedSetting) const
 {
 	//previous mouse speed values were as follows...
@@ -382,6 +390,7 @@ void FEditorViewportClient::SetCameraSpeedScalar(float SpeedScalar)
 {
 	CameraSpeedScalar = FMath::Clamp<float>(SpeedScalar, 1.0f, TNumericLimits <float>::Max());
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FEditorViewportClient::TakeOwnershipOfModeManager(TSharedPtr<FEditorModeTools>& ModeManagerPtr)
 {
@@ -2075,12 +2084,6 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		FVector NewViewEuler = GetViewRotation().Euler();
 		float NewViewFOV = ViewFOV;
 
-		// We'll combine the regular camera speed scale (controlled by viewport toolbar setting) with
-		// the flight camera speed scale (controlled by mouse wheel) and the CameraSpeedScalar (set in the transform viewport toolbar).
-		const float CameraSpeed = GetCameraSpeed();
-		const float CameraBoost = IsShiftPressed() ? 2.0f : 1.0f;
-		const float FinalCameraSpeedScale = FlightCameraSpeedScale * CameraSpeed * GetCameraSpeedScalar() * CameraBoost;
-
 		// Only allow FOV recoil if flight camera mode is currently inactive.
 		const bool bAllowRecoilIfNoImpulse = !bUsingFlightInput;
 
@@ -2119,7 +2122,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			*CameraUserImpulseData,
 			FMath::Min(DeltaTime, EditorMovementDeltaUpperBound),
 			bAllowRecoilIfNoImpulse,
-			FinalCameraSpeedScale,
+			GetCameraSpeed(),
 			NewViewLocation,
 			NewViewEuler,
 			NewViewFOV );
@@ -3970,7 +3973,9 @@ void FEditorViewportClient::OnDollyPerspectiveCamera( const FInputEventState& In
 		Drag = -Drag;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const float CameraSpeed = GetCameraSpeed(GetDefault<ULevelEditorViewportSettings>()->MouseScrollCameraSpeed);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Drag *= CameraSpeed * 32.f;
 
 	const bool bDollyCamera = true;
@@ -3982,59 +3987,21 @@ void FEditorViewportClient::OnDollyPerspectiveCamera( const FInputEventState& In
 
 void FEditorViewportClient::OnChangeCameraSpeed( const struct FInputEventState& InputState )
 {
-	const float MinCameraSpeedScale = 0.1f;
-	const float MaxCameraSpeedScale = 10.0f;
-
 	FKey Key = InputState.GetKey();
 
-	if (GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlExperimentalNavigation)
+	FEditorViewportCameraSpeedSettings SpeedSettings = GetCameraSpeedSettings();
+	
+	const float Speed = SpeedSettings.GetCurrentSpeed();
+		
+	float Delta = Speed * 0.1f;
+	if (Key == EKeys::MouseScrollDown)
 	{
-		const int32 SpeedOffset = Key == EKeys::MouseScrollUp ? 1 : -1;
-		const int32 NewSpeed = FMath::Clamp<int32>(GetCameraSpeedSetting() + SpeedOffset, 1, MaxCameraSpeeds);;
-		SetCameraSpeedSetting(NewSpeed);
+		Delta *= -1.0f;
 	}
-	else
-	{
-		// Adjust and clamp the camera speed scale
-		if( Key == EKeys::MouseScrollUp )
-		{
-			if( FlightCameraSpeedScale >= 2.0f )
-			{
-				FlightCameraSpeedScale += 0.5f;
-			}
-			else if( FlightCameraSpeedScale >= 1.0f )
-			{
-				FlightCameraSpeedScale += 0.2f;
-			}
-			else
-			{
-				FlightCameraSpeedScale += 0.1f;
-			}
-		}
-		else
-		{
-			if( FlightCameraSpeedScale > 2.49f )
-			{
-				FlightCameraSpeedScale -= 0.5f;
-			}
-			else if( FlightCameraSpeedScale >= 1.19f )
-			{
-				FlightCameraSpeedScale -= 0.2f;
-			}
-			else
-			{
-				FlightCameraSpeedScale -= 0.1f;
-			}
-		}
-
-		FlightCameraSpeedScale = FMath::Clamp( FlightCameraSpeedScale, MinCameraSpeedScale, MaxCameraSpeedScale );
-
-		if( FMath::IsNearlyEqual( FlightCameraSpeedScale, 1.0f, 0.01f ) )
-		{
-			// Snap to 1.0 if we're really close to that
-			FlightCameraSpeedScale = 1.0f;
-		}
-	}
+	
+	SpeedSettings.SetCurrentSpeed(Speed + Delta);
+	
+	SetCameraSpeedSettings(SpeedSettings);
 }
 
 void FEditorViewportClient::AddReferencedObjects( FReferenceCollector& Collector )

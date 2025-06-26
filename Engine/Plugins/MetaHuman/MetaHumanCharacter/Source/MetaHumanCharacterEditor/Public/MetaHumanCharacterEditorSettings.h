@@ -6,6 +6,7 @@
 #include "Engine/Scene.h"
 #include "Delegates/Delegate.h"
 #include "MetaHumanCharacter.h"
+#include "Settings/EditorViewportSettings.h"
 
 #include "MetaHumanCharacterEditorSettings.generated.h"
 
@@ -106,8 +107,11 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Viewport", meta = (ClampMin = "1", ClampMax = "5"))
 	int32 TextureStreamingBoost = 5;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Camera Options", Meta = (ClampMin = "0", ClampMax = "10"))
-	int32 CameraSpeed = 2;
+	UPROPERTY(Config)
+	int32 CameraSpeed_DEPRECATED = 2;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Camera Options")
+	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Camera Options", Meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float MouseSensitivityModifier = 0.4;
