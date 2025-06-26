@@ -28,6 +28,17 @@ enum class ENiagaraEditorPreviewActorShapeType
 	Blueprint,
 };
 
+UENUM()
+enum class ENiagaraEditorPreviewActorRotationMode
+{
+	// Do not apply any orientation changes to the component
+	None,
+	// Orient the component towards the direction of travel
+	DirectionOfTravel,
+	// Orient the component based on a blueprint callback
+	Blueprint,
+};
+
 /**
 * Niagara Particle System Actor for previewing in the editor will not exist in a cooked packagge or PIE
 */
@@ -53,6 +64,12 @@ public:
 
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, CallInEditor, Category = ActorMotion)
 	void CalculateLocation(float MotionTime, FVector& OutLocation);
+
+	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, CallInEditor, Category = ActorMotion)
+	void CalculateRotation(float MotionTime, FQuat& OutRotation);
+
+private:
+	TOptional<FVector> InternalCalculateLocation(float MotionTime);
 
 private:
 	/** The time it takes for us to complete a cycle of the motion in seconds. */
@@ -92,6 +109,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = ActorMotion, meta = (EditCondition = "MotionType == ENiagaraEditorPreviewActorShapeType::Triangle", EditConditionHides))
 	FVector2D TriangleSize = FVector2D(400.0, 400.0);
+
+	UPROPERTY(EditAnywhere, Category = ActorMotion, meta = (SegmentedDisplay))
+	ENiagaraEditorPreviewActorRotationMode RotationMode = ENiagaraEditorPreviewActorRotationMode::DirectionOfTravel;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = NiagaraActor, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<class UNiagaraComponent> NiagaraComponent;
