@@ -42,8 +42,8 @@ public:
 	/** Access to the tracer for the system*/
 	STUDIOTELEMETRY_API TWeakPtr<IAnalyticsTracer> GetTracer();
 
-	/** Starts a new analytics session*/
-	STUDIOTELEMETRY_API void StartSession();
+	/** Starts a new analytics session. Returns true if the session was already running or started successfully*/
+	STUDIOTELEMETRY_API bool StartSession();
 
 	/** Ends an existing analytics session*/
 	STUDIOTELEMETRY_API void EndSession();
@@ -94,11 +94,26 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRecordEvent, const FString&, const TArray<FAnalyticsEventAttribute>&);
 	FOnRecordEvent& GetOnRecordEvent() { return OnRecordEvent; }
 
-	/** Scoped Span helper class **/
-	class ScopedSpan
+	/** Scoped Session helper class **/
+	class FSessionScope
 	{
 	public:
-		ScopedSpan(const FName Name, const TArray<FAnalyticsEventAttribute>& AdditionalAttributes = {} )
+		FSessionScope()
+		{
+			FStudioTelemetry::Get().StartSession();
+		}
+
+		~FSessionScope()
+		{
+			FStudioTelemetry::Get().EndSession();
+		}
+	};
+
+	/** Scoped Span helper class **/
+	class FSpanScope
+	{
+	public:
+		FSpanScope(const FName Name, const TArray<FAnalyticsEventAttribute>& AdditionalAttributes = {} )
 		{
 			if (FStudioTelemetry::Get().IsAvailable())
 			{
@@ -106,7 +121,7 @@ public:
 			}
 		}
 
-		~ScopedSpan()
+		~FSpanScope()
 		{
 			if (FStudioTelemetry::Get().IsAvailable())
 			{
@@ -142,7 +157,8 @@ private:
 	FOnRecordEvent							OnRecordEvent;
 };
 
-// Useful macros for scoped spans
-#define STUDIO_TELEMETRY_SPAN_SCOPE(Name) FStudioTelemetry::ScopedSpan PREPROCESSOR_JOIN(ScopedSpan, __LINE__)(TEXT(#Name));
+// Useful macros for scoped sessions and spans
+#define STUDIO_TELEMETRY_SESSION_SCOPE FStudioTelemetry::FSessionScope PREPROCESSOR_JOIN(FSessionScope, __LINE__);
+#define STUDIO_TELEMETRY_SPAN_SCOPE(Name) FStudioTelemetry::FSpanScope PREPROCESSOR_JOIN(FSpanScope, __LINE__)(TEXT(#Name));
 #define STUDIO_TELEMETRY_START_SPAN(Name) if (FStudioTelemetry::Get().IsAvailable()) { FStudioTelemetry::Get().StartSpan(TEXT(#Name));}
 #define STUDIO_TELEMETRY_END_SPAN(Name) if (FStudioTelemetry::Get().IsAvailable()) { FStudioTelemetry::Get().EndSpan(TEXT(#Name));}

@@ -28,7 +28,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 			return Result;
 		}
 
-		FStudioTelemetry::Get().StartSession();
+		STUDIO_TELEMETRY_SESSION_SCOPE
 
 		// Start the telemetry session and record each row as a single telemetry event 
 		if (FStudioTelemetry::Get().IsSessionRunning())
@@ -127,8 +127,6 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 			{
 				UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to read rows from CSV file %s"), *FilePath);
 			}
-
-			FStudioTelemetry::Get().EndSession();
 		}
 		else
 		{

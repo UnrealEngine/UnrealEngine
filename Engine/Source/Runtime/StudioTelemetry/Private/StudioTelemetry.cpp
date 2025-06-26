@@ -51,11 +51,11 @@ void FStudioTelemetry::SetRecordEventCallback(OnRecordEventCallback Callback )
 }
 
 
-void FStudioTelemetry::StartSession()
+bool FStudioTelemetry::StartSession()
 {
 	if (IsSessionRunning())
 	{
-		return;
+		return true;
 	}
 
 	// Load the configuration
@@ -64,7 +64,7 @@ void FStudioTelemetry::StartSession()
 	if (Config.bSendTelemetry == false)
 	{
 		// We did not wish to send any telemetry events
-		return;
+		return false;
 	}
 
 	FScopeLock ScopeLock(&CriticalSection);
@@ -191,7 +191,11 @@ void FStudioTelemetry::StartSession()
 		OnStartSession.Broadcast();
 
 		UE_LOG(LogStudioTelemetry, Log, TEXT("Started StudioTelemetry Session"));
+
+		return true;
 	}
+
+	return false;
 }
 
 void FStudioTelemetry::EndSession()
