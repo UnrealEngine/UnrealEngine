@@ -272,7 +272,7 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 			return FReply::Handled();
 		}
 	}
-	else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	else if (CurveEditor->GetSettings()->AllowMousePan(MouseEvent))
 	{
 		// Zoom Timeline
 		if (MouseEvent.IsAltDown())

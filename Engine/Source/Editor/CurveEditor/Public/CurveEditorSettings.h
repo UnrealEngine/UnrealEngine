@@ -15,9 +15,18 @@
 
 #include "CurveEditorSettings.generated.h"
 
+struct FPointerEvent;
+
 #define UE_API CURVEEDITOR_API
 
 class UClass;
+
+UENUM()
+enum class ECurveEditorPanningMouseButton : uint8
+{
+	Right	  UMETA(DisplayName = "Right"),
+	AltMiddle UMETA(DisplayName = "Alt-Middle")
+};
 
 /** Defines visibility states for the tangents in the curve editor. */
 UENUM()
@@ -104,6 +113,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnShowValueIndicatorsChanged);
 
 	UE_API UCurveEditorSettings();
+
+	/** Get whether the mouse event allows panning or editing */
+	bool AllowMousePan(const FPointerEvent& MouseEvent) const;
+	bool AllowMouseEdit(const FPointerEvent& MouseEvent) const;
 
 	/** Gets whether or not the curve editor auto frames the selected curves. */
 	UE_API bool GetAutoFrameCurveEditor() const;
@@ -202,6 +215,9 @@ public:
 protected:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	ECurveEditorPanningMouseButton PanningMouseButton;
 
 	UPROPERTY( config, EditAnywhere, Category="Curve Editor" )
 	bool bAutoFrameCurveEditor;

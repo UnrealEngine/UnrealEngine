@@ -30,7 +30,7 @@ namespace CurveEditorDragOperation
 		 * @param CurveSpace			The screen space of the curve editor
 		 * @param PixelDelta			The mouse position delta from the initial mouse position in pixels
 		 */
-		void Process(const FPointerEvent& MouseEvent, const FCurveEditorScreenSpace& CurveSpace, const FVector2D& PixelDelta);
+		void Process(FCurveEditor* CurveEditor, const FPointerEvent& MouseEvent, const FCurveEditorScreenSpace& CurveSpace, const FVector2D& PixelDelta);
 
 		/** Returns the current key attributes */
 		const FKeyAttributes& GetKeyAttributes() const { return KeyAttributes; }
@@ -43,12 +43,16 @@ namespace CurveEditorDragOperation
 		struct FSolverParams
 		{
 			FSolverParams(
+				FCurveEditor* InCurveEditor,
 				const FPointerEvent& InMouseEvent,
 				const FCurveEditorScreenSpace& InCurveSpace,
 				const FVector2D& InPixelDelta,
 				const float InDisplayRatio,
 				const bool bInArriveTangent,
 				const float InInitialTangent);
+
+			/** The curve editor */
+			FCurveEditor* CurveEditor;
 
 			/** The current mouse event */
 			const FPointerEvent& MouseEvent;

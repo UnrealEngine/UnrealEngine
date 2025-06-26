@@ -29,6 +29,7 @@ void FCurveEditorDragOperation_PanView::OnBeginDrag(FVector2D InitialPosition, F
 	bIsDragging = true;
 
 	SnappingState.Reset();
+	LastMousePosition = CurrentPosition;
 }
 
 void FCurveEditorDragOperation_PanView::OnDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)

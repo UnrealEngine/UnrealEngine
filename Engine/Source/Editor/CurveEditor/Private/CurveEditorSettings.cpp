@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CurveEditorSettings.h"
-
 #include "HAL/PlatformCrt.h"
+#include "Input/Events.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorSettings)
 
 UCurveEditorSettings::UCurveEditorSettings()
 {
+	PanningMouseButton = ECurveEditorPanningMouseButton::Right;
 	bAutoFrameCurveEditor = true;
 	bShowBars = true;
 	FrameInputPadding = 50;
@@ -24,6 +25,38 @@ UCurveEditorSettings::UCurveEditorSettings()
 	WorldSpaceCustomColor = FLinearColor(.198, .610, .558); //pastel teal
 
 	TreeViewWidth = 0.3f;
+}
+
+bool UCurveEditorSettings::AllowMousePan(const FPointerEvent& MouseEvent) const
+{
+	if (PanningMouseButton == ECurveEditorPanningMouseButton::AltMiddle)
+	{
+		return MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && MouseEvent.IsAltDown();
+	}
+	else if (PanningMouseButton == ECurveEditorPanningMouseButton::Right)
+	{
+		return MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) && !MouseEvent.IsAltDown();
+	}
+
+	// Default to right mouse button
+	return MouseEvent.GetEffectingButton() == EKeys::RightMouseButton;
+}
+
+bool UCurveEditorSettings::AllowMouseEdit(const FPointerEvent& MouseEvent) const
+{
+	// If panning with alt-middle, middle allows mouse edits
+	if (PanningMouseButton == ECurveEditorPanningMouseButton::AltMiddle)
+	{
+		return MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && !MouseEvent.IsAltDown();
+	}
+	// If panning with right, middle allows mouse edits
+	else if (PanningMouseButton == ECurveEditorPanningMouseButton::Right)
+	{
+		return MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+	}
+
+	// Default to middle mouse button
+	return MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton;
 }
 
 bool UCurveEditorSettings::GetAutoFrameCurveEditor() const
