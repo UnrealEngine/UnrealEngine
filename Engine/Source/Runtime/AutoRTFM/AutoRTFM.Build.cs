@@ -27,15 +27,7 @@ namespace UnrealBuildTool.Rules
 					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
 				}
 			}
-			if (Target.Platform == UnrealTargetPlatform.Linux)
-			{
-				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
-				if (Target.LinuxPlatform.bEnableAddressSanitizer)
-				{
-					AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/ASAN.aem");
-				}
-			}
-			if (Target.Platform == UnrealTargetPlatform.Linux)
+			if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
 				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Linux.aem");
 				if (Target.LinuxPlatform.bEnableAddressSanitizer)
