@@ -8,7 +8,7 @@ namespace UE::ChaosMover
 {
 	namespace CVars
 	{
-		bool bForceSingleThreadedGT = false;
+		bool bForceSingleThreadedGT = true;
 		FAutoConsoleVariableRef CVarChaosMoverForceSingleThreadedGT(TEXT("ChaosMover.ForceSingleThreadedGT"),
 			bForceSingleThreadedGT, TEXT("Force updates on the game thread to be single threaded."));
 
