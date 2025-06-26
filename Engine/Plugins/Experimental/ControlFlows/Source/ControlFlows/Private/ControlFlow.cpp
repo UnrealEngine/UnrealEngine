@@ -71,7 +71,7 @@ void FControlFlow::BroadcastCancellation()
 	OnCancelledDelegate_Internal.ExecuteIfBound();
 }
 
-void FControlFlow::HandleControlFlowNodeCompleted(TSharedRef<const FControlFlowNode> NodeCompleted)
+void FControlFlow::HandleControlFlowNodeCompleted(const TSharedRef<const FControlFlowNode>& NodeCompleted)
 {
 	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s%s(x%d).%s (FlowControlNodeCompleted)"), *GetFlowPath(), *DebugName, GetRepeatedFlowCount(), *NodeCompleted->GetNodeName());
 

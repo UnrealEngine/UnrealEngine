@@ -350,7 +350,7 @@ public:
 private:
 	inline void SetProfilerEventStarted() { ensureMsgf(!bProfilerEventStarted, TEXT("Started a new control flow profiler event before previous step completed.")); bProfilerEventStarted = true; }
 
-	void HandleControlFlowNodeCompleted(TSharedRef<const FControlFlowNode> NodeCompleted);
+	void HandleControlFlowNodeCompleted(const TSharedRef<const FControlFlowNode>& NodeCompleted);
 
 	mutable FSimpleMulticastDelegate OnStepCompletedDelegate;
 	mutable FSimpleMulticastDelegate OnFlowCompleteDelegate;
