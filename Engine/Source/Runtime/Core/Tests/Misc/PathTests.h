@@ -13,87 +13,113 @@
 template<class PathType, class StringType>
 void TestCollapseRelativeDirectories()
 {
-	auto Run = [](const TCHAR* Path, const TCHAR* Expected)
+	auto Run = [](const TCHAR* Path, bool bExpectedAllCollapsed, const TCHAR* Expected)
 	{
 		// Run test
 		StringType Actual;
+		StringType IfPossibleActual;
 		Actual += Path;
-		const bool bValid = PathType::CollapseRelativeDirectories(Actual);
+		IfPossibleActual += Path;
+		const bool bAllCollapsed = PathType::CollapseRelativeDirectories(
+			Actual, false /* bCollapseAllPossible */);
+		const bool bIfPossibleAllCollapsed = PathType::CollapseRelativeDirectories(
+			IfPossibleActual, true /* bCollapseAllPossible */);
 
-		if (Expected)
+		auto IsExpectedText = [Expected](const TCHAR* Actual)
+			{
+				return FCString::Strcmp(Actual, Expected) == 0;
+			};
+		if (bExpectedAllCollapsed)
 		{
 			// If we're looking for a result, make sure it was returned correctly
-			if (!bValid || FCString::Strcmp(*Actual, Expected) != 0)
+			if (!bAllCollapsed || !IsExpectedText(*Actual))
 			{
-				FAIL_CHECK(FString::Printf(TEXT("Path '%s' failed to collapse correctly (got '%s', expected '%s')."), Path, *Actual, Expected));
+				FAIL_CHECK(FString::Printf(TEXT("CollapseRelativeDirectories('%s', false) failed (got (%s, '%s'), expected (%s, '%s'))."),
+					Path, *LexToString(bAllCollapsed), *Actual, *LexToString(bExpectedAllCollapsed), Expected));
+			}
+			if (!bIfPossibleAllCollapsed || !IsExpectedText(*IfPossibleActual))
+			{
+				FAIL_CHECK(FString::Printf(TEXT("CollapseRelativeDirectories('%s', true) failed (got (%s, '%s'), expected (%s, '%s'))."),
+					Path, *LexToString(bIfPossibleAllCollapsed), *IfPossibleActual, *LexToString(bExpectedAllCollapsed), Expected));
 			}
 		}
 		else
 		{
 			// Otherwise, make sure it failed
-			if (bValid)
+			if (bAllCollapsed)
 			{
-				FAIL_CHECK(FString::Printf(TEXT("Path '%s' collapsed unexpectedly."), Path));
+				// Some of the string might have been collapsed before finding out in has an incollapsible piece
+				// The only well-defined option for those cases is to leave the original string unaltered, but
+				// enforcing that contract is too expensive, so we don't provide that contract and instead we
+				// only guarantee that the modified path is equivalent, perhaps with some .. and . collapsed.
+				// We don't currently validate that equivalency on our test cases, because it is difficult to calculate.
+				FAIL_CHECK(FString::Printf(TEXT("Path '%s' failed CollapseRelativeDirectories (got (%s, '%s'), expected (%s, '<anyvalue>'))."),
+					Path, *LexToString(bAllCollapsed), *Actual, *LexToString(bExpectedAllCollapsed)));
+			}
+			if (bIfPossibleAllCollapsed || !IsExpectedText(*IfPossibleActual))
+			{
+				FAIL_CHECK(FString::Printf(TEXT("Path '%s' failed CollapseRelativeDirectoriesIfPossible (got (%s, '%s'), expected (%s, '%s'))."),
+					Path, *LexToString(bIfPossibleAllCollapsed), *IfPossibleActual, *LexToString(bExpectedAllCollapsed), Expected));
 			}
 		}
 	};
 
-	Run(TEXT(".."),                                                   nullptr);
-	Run(TEXT("/.."),                                                  nullptr);
-	Run(TEXT("./"),                                                   TEXT(""));
-	Run(TEXT("./file.txt"),                                           TEXT("file.txt"));
-	Run(TEXT("/."),                                                   TEXT("/."));
-	Run(TEXT("Folder"),                                               TEXT("Folder"));
-	Run(TEXT("/Folder"),                                              TEXT("/Folder"));
-	Run(TEXT("C:/Folder"),                                            TEXT("C:/Folder"));
-	Run(TEXT("C:/Folder/.."),                                         TEXT("C:"));
-	Run(TEXT("C:/Folder/../"),                                        TEXT("C:/"));
-	Run(TEXT("C:/Folder/../file.txt"),                                TEXT("C:/file.txt"));
-	Run(TEXT("Folder/.."),                                            TEXT(""));
-	Run(TEXT("Folder/../"),                                           TEXT("/"));
-	Run(TEXT("Folder/../file.txt"),                                   TEXT("/file.txt"));
-	Run(TEXT("/Folder/.."),                                           TEXT(""));
-	Run(TEXT("/Folder/../"),                                          TEXT("/"));
-	Run(TEXT("/Folder/../file.txt"),                                  TEXT("/file.txt"));
-	Run(TEXT("Folder/../.."),                                         nullptr);
-	Run(TEXT("Folder/../../"),                                        nullptr);
-	Run(TEXT("Folder/../../file.txt"),                                nullptr);
-	Run(TEXT("C:/.."),                                                nullptr);
-	Run(TEXT("C:/."),                                                 TEXT("C:/."));
-	Run(TEXT("C:/./"),                                                TEXT("C:/"));
-	Run(TEXT("C:/./file.txt"),                                        TEXT("C:/file.txt"));
-	Run(TEXT("C:/Folder1/../Folder2"),                                TEXT("C:/Folder2"));
-	Run(TEXT("C:/Folder1/../Folder2/"),                               TEXT("C:/Folder2/"));
-	Run(TEXT("C:/Folder1/../Folder2/file.txt"),                       TEXT("C:/Folder2/file.txt"));
-	Run(TEXT("C:/Folder1/../Folder2/../.."),                          nullptr);
-	Run(TEXT("C:/Folder1/../Folder2/../Folder3"),                     TEXT("C:/Folder3"));
-	Run(TEXT("C:/Folder1/../Folder2/../Folder3/"),                    TEXT("C:/Folder3/"));
-	Run(TEXT("C:/Folder1/../Folder2/../Folder3/file.txt"),            TEXT("C:/Folder3/file.txt"));
-	Run(TEXT("C:/Folder1/Folder2/../../Folder3"),                     TEXT("C:/Folder3"));
-	Run(TEXT("C:/Folder1/Folder2/../../Folder3/"),                    TEXT("C:/Folder3/"));
-	Run(TEXT("C:/Folder1/Folder2/../../Folder3/file.txt"),            TEXT("C:/Folder3/file.txt"));
-	Run(TEXT("C:/Folder1/Folder2/../../Folder3/../Folder4"),          TEXT("C:/Folder4"));
-	Run(TEXT("C:/Folder1/Folder2/../../Folder3/../Folder4/"),         TEXT("C:/Folder4/"));
-	Run(TEXT("C:/Folder1/Folder2/../../Folder3/../Folder4/file.txt"), TEXT("C:/Folder4/file.txt"));
-	Run(TEXT("C:/Folder1/Folder2/../Folder3/../../Folder4"),          TEXT("C:/Folder4"));
-	Run(TEXT("C:/Folder1/Folder2/../Folder3/../../Folder4/"),         TEXT("C:/Folder4/"));
-	Run(TEXT("C:/Folder1/Folder2/../Folder3/../../Folder4/file.txt"), TEXT("C:/Folder4/file.txt"));
-	Run(TEXT("C:/Folder1/Folder2/.././../Folder4"),                   TEXT("C:/Folder4"));
-	Run(TEXT("C:/Folder1/Folder2/.././../Folder4/"),                  TEXT("C:/Folder4/"));
-	Run(TEXT("C:/Folder1/Folder2/.././../Folder4/file.txt"),          TEXT("C:/Folder4/file.txt"));
-	Run(TEXT("C:/A/B/.././../C"),                                     TEXT("C:/C"));
-	Run(TEXT("C:/A/B/.././../C/"),                                    TEXT("C:/C/"));
-	Run(TEXT("C:/A/B/.././../C/file.txt"),                            TEXT("C:/C/file.txt"));
-	Run(TEXT(".svn"),                                                 TEXT(".svn"));
-	Run(TEXT("/.svn"),                                                TEXT("/.svn"));
-	Run(TEXT("./Folder/.svn"),                                        TEXT("Folder/.svn"));
-	Run(TEXT("./.svn/../.svn"),                                       TEXT(".svn"));
-	Run(TEXT(".svn/./.svn/.././../.svn"),                             TEXT("/.svn"));
-	Run(TEXT("C:/Folder1/./Folder2/..Folder3"),						 TEXT("C:/Folder1/Folder2/..Folder3"));
-	Run(TEXT("C:/Folder1/./Folder2/..Folder3/Folder4"),				 TEXT("C:/Folder1/Folder2/..Folder3/Folder4"));
-	Run(TEXT("C:/Folder1/./Folder2/..Folder3/..Folder4"),			 TEXT("C:/Folder1/Folder2/..Folder3/..Folder4"));
-	Run(TEXT("C:/Folder1/./Folder2/..Folder3/Folder4/../Folder5"),	 TEXT("C:/Folder1/Folder2/..Folder3/Folder5"));
-	Run(TEXT("C:/Folder1/..Folder2/Folder3/..Folder4/../Folder5"),	 TEXT("C:/Folder1/..Folder2/Folder3/Folder5"));
+	Run(TEXT(".."),                                                   false, TEXT(".."));
+	Run(TEXT("/.."),                                                  false, TEXT("/.."));
+	Run(TEXT("./"),                                                   true,  TEXT(""));
+	Run(TEXT("./file.txt"),                                           true,  TEXT("file.txt"));
+	Run(TEXT("/."),                                                   true,  TEXT("/."));
+	Run(TEXT("Folder"),                                               true,  TEXT("Folder"));
+	Run(TEXT("/Folder"),                                              true,  TEXT("/Folder"));
+	Run(TEXT("C:/Folder"),                                            true,  TEXT("C:/Folder"));
+	Run(TEXT("C:/Folder/.."),                                         true,  TEXT("C:"));
+	Run(TEXT("C:/Folder/../"),                                        true,  TEXT("C:/"));
+	Run(TEXT("C:/Folder/../file.txt"),                                true,  TEXT("C:/file.txt"));
+	Run(TEXT("Folder/.."),                                            true,  TEXT(""));
+	Run(TEXT("Folder/../"),                                           true,  TEXT(""));
+	Run(TEXT("Folder/../file.txt"),                                   true,  TEXT("file.txt"));
+	Run(TEXT("/Folder/.."),                                           true,  TEXT(""));
+	Run(TEXT("/Folder/../"),                                          true,  TEXT("/"));
+	Run(TEXT("/Folder/../file.txt"),                                  true,  TEXT("/file.txt"));
+	Run(TEXT("Folder/../.."),                                         false, TEXT(".."));
+	Run(TEXT("Folder/../../"),                                        false, TEXT("../"));
+	Run(TEXT("Folder/../../file.txt"),                                false, TEXT("../file.txt"));
+	Run(TEXT("C:/.."),                                                false, TEXT("C:/.."));
+	Run(TEXT("C:/."),                                                 true,  TEXT("C:/."));
+	Run(TEXT("C:/./"),                                                true,  TEXT("C:/"));
+	Run(TEXT("C:/./file.txt"),                                        true,  TEXT("C:/file.txt"));
+	Run(TEXT("C:/Folder1/../Folder2"),                                true,  TEXT("C:/Folder2"));
+	Run(TEXT("C:/Folder1/../Folder2/"),                               true,  TEXT("C:/Folder2/"));
+	Run(TEXT("C:/Folder1/../Folder2/file.txt"),                       true,  TEXT("C:/Folder2/file.txt"));
+	Run(TEXT("C:/Folder1/../Folder2/../.."),                          false, TEXT("C:/.."));
+	Run(TEXT("C:/Folder1/../Folder2/../Folder3"),                     true,  TEXT("C:/Folder3"));
+	Run(TEXT("C:/Folder1/../Folder2/../Folder3/"),                    true,  TEXT("C:/Folder3/"));
+	Run(TEXT("C:/Folder1/../Folder2/../Folder3/file.txt"),            true,  TEXT("C:/Folder3/file.txt"));
+	Run(TEXT("C:/Folder1/Folder2/../../Folder3"),                     true,  TEXT("C:/Folder3"));
+	Run(TEXT("C:/Folder1/Folder2/../../Folder3/"),                    true,  TEXT("C:/Folder3/"));
+	Run(TEXT("C:/Folder1/Folder2/../../Folder3/file.txt"),            true,  TEXT("C:/Folder3/file.txt"));
+	Run(TEXT("C:/Folder1/Folder2/../../Folder3/../Folder4"),          true,  TEXT("C:/Folder4"));
+	Run(TEXT("C:/Folder1/Folder2/../../Folder3/../Folder4/"),         true,  TEXT("C:/Folder4/"));
+	Run(TEXT("C:/Folder1/Folder2/../../Folder3/../Folder4/file.txt"), true,  TEXT("C:/Folder4/file.txt"));
+	Run(TEXT("C:/Folder1/Folder2/../Folder3/../../Folder4"),          true,  TEXT("C:/Folder4"));
+	Run(TEXT("C:/Folder1/Folder2/../Folder3/../../Folder4/"),         true,  TEXT("C:/Folder4/"));
+	Run(TEXT("C:/Folder1/Folder2/../Folder3/../../Folder4/file.txt"), true,  TEXT("C:/Folder4/file.txt"));
+	Run(TEXT("C:/Folder1/Folder2/.././../Folder4"),                   true,  TEXT("C:/Folder4"));
+	Run(TEXT("C:/Folder1/Folder2/.././../Folder4/"),                  true,  TEXT("C:/Folder4/"));
+	Run(TEXT("C:/Folder1/Folder2/.././../Folder4/file.txt"),          true,  TEXT("C:/Folder4/file.txt"));
+	Run(TEXT("C:/A/B/.././../C"),                                     true,  TEXT("C:/C"));
+	Run(TEXT("C:/A/B/.././../C/"),                                    true,  TEXT("C:/C/"));
+	Run(TEXT("C:/A/B/.././../C/file.txt"),                            true,  TEXT("C:/C/file.txt"));
+	Run(TEXT(".svn"),                                                 true,  TEXT(".svn"));
+	Run(TEXT("/.svn"),                                                true,  TEXT("/.svn"));
+	Run(TEXT("./Folder/.svn"),                                        true,  TEXT("Folder/.svn"));
+	Run(TEXT("./.svn/../.svn"),                                       true,  TEXT(".svn"));
+	Run(TEXT(".svn/./.svn/.././../.svn"),                             true,  TEXT(".svn"));
+	Run(TEXT("C:/Folder1/./Folder2/..Folder3"),                       true,  TEXT("C:/Folder1/Folder2/..Folder3"));
+	Run(TEXT("C:/Folder1/./Folder2/..Folder3/Folder4"),               true,  TEXT("C:/Folder1/Folder2/..Folder3/Folder4"));
+	Run(TEXT("C:/Folder1/./Folder2/..Folder3/..Folder4"),             true,  TEXT("C:/Folder1/Folder2/..Folder3/..Folder4"));
+	Run(TEXT("C:/Folder1/./Folder2/..Folder3/Folder4/../Folder5"),    true,  TEXT("C:/Folder1/Folder2/..Folder3/Folder5"));
+	Run(TEXT("C:/Folder1/..Folder2/Folder3/..Folder4/../Folder5"),    true,  TEXT("C:/Folder1/..Folder2/Folder3/Folder5"));
 }
 
 template<class PathType, class StringType>
