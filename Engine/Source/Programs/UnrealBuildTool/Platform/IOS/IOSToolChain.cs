@@ -191,7 +191,7 @@ namespace UnrealBuildTool
 				Arguments.Add("-fno-unwind-tables");
 				Arguments.Add("-fno-asynchronous-unwind-tables");
 
-				if (!CompileEnvironment.bPGOProfile)
+				if (!CompileEnvironment.bPGOProfile && !bMergeModules)
 				{
 					Arguments.Add("-fno-use-cxa-atexit");
 				}
