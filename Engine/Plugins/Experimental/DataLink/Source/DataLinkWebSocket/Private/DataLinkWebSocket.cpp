@@ -28,7 +28,7 @@ void UDataLinkWebSocket::OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinBu
 		.SetStruct<FDataLinkWebSocketSettings>();
 
 	Inputs.Add(UE::DataLink::InputWebSocketMessages)
-		.SetDisplayName(LOCTEXT("WebSocketSettingsDisplay", "Connect Messages"))
+		.SetDisplayName(LOCTEXT("WebSocketMessagesDisplay", "Connect Messages"))
 		.SetStruct<FDataLinkWebSocketMessages>();
 
 	Outputs.Add(UE::DataLink::OutputDefault)
