@@ -158,7 +158,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				builder.Append("\r\n");
-				builder.Append(PragmaPushMinsizeFunctions).Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
 				builder.Append("\r\n");
@@ -355,7 +354,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.Append("\r\n");
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");
-				builder.Append(PragmaPopMinsizeFunctions).Append("\r\n");
 
 				{
 					using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer();
