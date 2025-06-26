@@ -18,28 +18,54 @@ class UMeshSculptLayerProperties : public UObject
 
 public:
 
-	/** Set the active sculpt layer */
-	UPROPERTY(EditAnywhere, Category = SculptLayers, meta = (ClampMin = 0, HideEditConditionToggle, EditCondition = bCanEditLayers, ModelingQuickSettings))
+	/** Set the active mesh layer */
+	UPROPERTY(EditAnywhere, Category = MeshLayers, meta = (ClampMin = 0, HideEditConditionToggle, EditCondition = bCanEditLayers, ModelingQuickSettings))
 	int32 ActiveLayer = 0;
 
-	/** Set the sculpt layer weights */
-	UPROPERTY(EditAnywhere, EditFixedSize, NoClear, Category = SculptLayers, meta = (NoResetToDefault, HideEditConditionToggle, EditCondition = bCanEditLayers, ModelingQuickSettings))
+	/** Set the mesh layer weights */
+	UPROPERTY(EditAnywhere, EditFixedSize, NoClear, Category = MeshLayers, meta = (NoResetToDefault, HideEditConditionToggle, EditCondition = bCanEditLayers, ModelingQuickSettings))
 	TArray<double> LayerWeights;
 
 	UPROPERTY(meta = (TransientToolProperty))
 	bool bCanEditLayers = false;
 
-	UFUNCTION(CallInEditor, Category = SculptLayers)
-	void AddLayer();
+	/** Add a sculpt layer */
+	MESHMODELINGTOOLS_API void AddLayer();
 
-	UFUNCTION(CallInEditor, Category = SculptLayers)
-	void RemoveLayer();
+	/** Remove the active sculpt layer */
+	MESHMODELINGTOOLS_API bool RemoveLayer();
+
+	/** Remove the sculpt layer at the provided index */
+	UFUNCTION(Category = MeshLayers)
+	MESHMODELINGTOOLS_API bool RemoveLayerAtIndex(const int32 IndexOfLayerToRemove);
+
+	/** Return the name of the sculpt layer at the provided index */
+	UFUNCTION(Category = MeshLayers)
+	MESHMODELINGTOOLS_API FName GetLayerName(const int32 InIndex);
+
+	/** Set the name of the layer at the provided index to the provided name */
+	UFUNCTION(Category = MeshLayers)
+	MESHMODELINGTOOLS_API void SetLayerName(const int32 InIndex, const FName InLayerName);
+
+	/** Move the layer at the first provided index to the location provided by the second index */
+	UFUNCTION(Category = MeshLayers)
+	MESHMODELINGTOOLS_API void MoveLayer(const int32 InInitIndex, int32 InTargetIndex);
+
+	/** Sets the currently active sculpt layer to be the one at the provided index */
+	UFUNCTION(Category = MeshLayers)
+	MESHMODELINGTOOLS_API void SetActiveLayer(const int32 InIndex);
+
+	/** Sets the weight of the layer at the provided index to the provided weight */
+	UFUNCTION(Category = MeshLayers)
+	MESHMODELINGTOOLS_API void SetLayerWeight(const int32 InIndex, double InWeight, const uint32 ChangeType);
 
 	MESHMODELINGTOOLS_API void Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers);
 
 #if WITH_EDITOR
 	MESHMODELINGTOOLS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+	int32 GetNumLockedBaseLayers() const { return NumLockedBaseLayers; }
 
 private:
 
@@ -63,4 +89,4 @@ private:
 	void EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange);
 };
 
-
+DECLARE_LOG_CATEGORY_EXTERN(LogSculptLayerProps, Warning, All);

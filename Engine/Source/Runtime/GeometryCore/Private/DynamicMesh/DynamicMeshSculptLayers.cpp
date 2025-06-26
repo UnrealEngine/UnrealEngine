@@ -29,6 +29,28 @@ bool FDynamicMeshSculptLayers::DiscardSculptLayer(int32 LayerIndex)
 	return true;
 }
 
+bool FDynamicMeshSculptLayers::MoveLayer(const int32 InitLayerIndex, const int32 TargetIndex)
+{
+	if (!Layers.IsValidIndex(InitLayerIndex) || !Layers.IsValidIndex(TargetIndex) || InitLayerIndex == TargetIndex)
+	{
+		return false;
+	}
+	UpdateLayersFromMesh();
+
+	const int Dir = InitLayerIndex < TargetIndex ? 1 : -1;
+	int32 CurrentMovedLayerIndex = InitLayerIndex;
+	while (CurrentMovedLayerIndex != TargetIndex)
+	{
+		Layers.Swap(CurrentMovedLayerIndex, CurrentMovedLayerIndex  + Dir);
+		LayerWeights.Swap(CurrentMovedLayerIndex, CurrentMovedLayerIndex + Dir);
+		CurrentMovedLayerIndex += Dir;
+	}
+
+	UpdateMeshFromLayers();
+	ValidateActiveLayer();
+	return true;
+}
+
 bool FDynamicMeshSculptLayers::MergeSculptLayers(int32 StartIndex, int32 EndIndex, bool bUseWeights)
 {
 	if (!Layers.IsValidIndex(StartIndex) || !Layers.IsValidIndex(EndIndex) || StartIndex >= EndIndex)

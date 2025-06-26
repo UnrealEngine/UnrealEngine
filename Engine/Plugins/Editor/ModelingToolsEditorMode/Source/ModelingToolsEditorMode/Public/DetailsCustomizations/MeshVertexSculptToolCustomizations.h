@@ -20,6 +20,7 @@ class SBox;
 class UMeshVertexSculptTool;
 class FRecentAlphasProvider;
 class SToolInputAssetComboPanel;
+class IMeshLayersController;
 
 
 // customization for USculptBrushProperties, creates two-column layout
@@ -94,4 +95,18 @@ private:
 		const TSharedPtr<IPropertyHandle>& StrengthHandle,
 		TSharedPtr<IPropertyHandle> EnablePressureSensitivityHandle
 	);
+};
+
+// customization for UMeshSculptLayerProperties
+// - creates custom mesh layer panel
+class FMeshSculptLayerPropertiesDetails : public IDetailCustomization
+{
+public:
+	FMeshSculptLayerPropertiesDetails();
+	
+	static TSharedRef<IDetailCustomization> MakeInstance();
+	void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	
+private:
+	TSharedPtr<IMeshLayersController> Controller;
 };

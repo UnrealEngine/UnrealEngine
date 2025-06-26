@@ -55,6 +55,9 @@ public:
 	// Set new sculpt layer weights
 	GEOMETRYCORE_API void UpdateLayerWeights(TConstArrayView<double> InLayerWeights);
 
+	// moves the layer at the first provided index to the location given by the second provided index
+	GEOMETRYCORE_API bool MoveLayer(const int32 InitLayerIndex, const int32 TargetIndex);
+
 	// Directly access the sculpt layer data
 	const FDynamicMeshSculptLayerAttribute* GetLayer(int32 LayerIndex) const
 	{

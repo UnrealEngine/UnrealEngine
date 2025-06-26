@@ -33,6 +33,7 @@
 #include "Sculpting/MeshPlaneBrushOps.h"
 #include "Sculpting/MeshSculptBrushOps.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
+#include "Properties/MeshSculptLayerProperties.h"
 
 
 #define LOCTEXT_NAMESPACE "FModelingToolsEditorModeModule"
@@ -98,6 +99,8 @@ void FModelingToolsEditorModeModule::OnPostEngineInit()
 	ClassesToUnregisterOnShutdown.Add(UVertexBrushSculptProperties::StaticClass()->GetFName());
 	PropertyModule.RegisterCustomClassLayout("VertexBrushAlphaProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FVertexBrushAlphaPropertiesDetails::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UVertexBrushAlphaProperties::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("MeshSculptLayerProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptLayerPropertiesDetails::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UMeshSculptLayerProperties::StaticClass()->GetFName());
 	// Sculpt - BrushOpProps
 	PropertyModule.RegisterCustomClassLayout("PinchBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UPinchBrushOpProps>::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UPinchBrushOpProps::StaticClass()->GetFName());

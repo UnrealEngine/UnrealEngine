@@ -40,7 +40,8 @@ public class ModelingEditorUI : ModuleRules
 				"DeveloperSettings",
 				"Persona",
 				"ModelingUI",
-				"MeshModelingToolsEditorOnlyExp"
+				"MeshModelingToolsEditorOnlyExp",
+				"MeshModelingTools",
 			}
 			);
 

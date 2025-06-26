@@ -18,6 +18,10 @@
 #include "ModelingToolsEditorModeSettings.h"
 
 #include "MeshVertexSculptTool.h"
+#include "ModelingWidgets/SculptLayersController.h"
+#include "ModelingWidgets/SMeshLayersStack.h"
+#include "Properties/MeshSculptLayerProperties.h"
+
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Sculpting/KelvinletBrushOp.h"
@@ -112,6 +116,41 @@ void FSculptBrushPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 		)
 	];
 
+}
+
+FMeshSculptLayerPropertiesDetails::FMeshSculptLayerPropertiesDetails()
+{
+	Controller = MakeShared<FSculptLayersController>();
+}
+
+TSharedRef<IDetailCustomization> FMeshSculptLayerPropertiesDetails::MakeInstance()
+{
+	return MakeShareable(new FMeshSculptLayerPropertiesDetails);
+}
+
+void FMeshSculptLayerPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
+	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
+	check(ObjectsBeingCustomized.Num() > 0);
+	UMeshSculptLayerProperties* SculptLayersProperties = Cast<UMeshSculptLayerProperties>(ObjectsBeingCustomized[0]);
+
+	Controller->SetProperties(SculptLayersProperties);
+
+	TSharedPtr<IPropertyHandle> ActiveLayerHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, ActiveLayer), UMeshSculptLayerProperties::StaticClass());
+	ensure(ActiveLayerHandle->IsValidHandle());
+	
+	TSharedPtr<IPropertyHandle> LayerWeightsHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, LayerWeights), UMeshSculptLayerProperties::StaticClass());
+	ensure(LayerWeightsHandle->IsValidHandle());
+	LayerWeightsHandle->MarkHiddenByCustomization();
+	
+	DetailBuilder
+	.EditDefaultProperty(ActiveLayerHandle)->CustomWidget()
+	.OverrideResetToDefault(FResetToDefaultOverride::Hide())
+	.WholeRowContent()
+	[
+		SNew(SMeshLayersStack, Controller)
+	];
 }
 
 template<typename BrushClass>
