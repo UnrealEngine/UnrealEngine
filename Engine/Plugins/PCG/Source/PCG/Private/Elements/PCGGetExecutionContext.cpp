@@ -104,6 +104,12 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 	{
 		Value = ExecutionSource && ExecutionSource->GetExecutionState().HasAuthority();
 	}
+	else if (Mode == EPCGGetExecutionContextMode::IsBuilder)
+	{
+#if WITH_EDITOR
+		Value = PCGHelpers::IsInWorldPartitionBuilderCommandletContext();
+#endif
+	}
 
 	FPCGMetadataAttribute<bool>* Attribute = ParamData->Metadata->CreateAttribute<bool>(PCGGetExecutionContextConstants::AttributeName, Value, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
 	ParamData->Metadata->AddEntry();

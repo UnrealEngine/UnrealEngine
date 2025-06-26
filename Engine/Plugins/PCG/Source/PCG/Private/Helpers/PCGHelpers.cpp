@@ -516,6 +516,14 @@ namespace PCGHelpers
 			}
 		}
 	}
+
+	bool IsInWorldPartitionBuilderCommandletContext()
+	{
+		static const UClass* WorldPartitionBuilderCommandletClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionBuilderCommandlet"), EFindObjectFlags::ExactClass);
+		check(WorldPartitionBuilderCommandletClass);
+		const UClass* RunningCommandletClass = GetRunningCommandletClass();
+		return RunningCommandletClass && RunningCommandletClass->IsChildOf(WorldPartitionBuilderCommandletClass);
+	}
 #endif
 
 	bool IsNewObjectAndNotDefault(const UObject* InObject, bool bCheckHierarchy)
