@@ -447,10 +447,12 @@ FDataflowCallSubGraphNode::FDataflowCallSubGraphNode(const UE::Dataflow::FNodePa
 
 FDataflowCallSubGraphNode::~FDataflowCallSubGraphNode()
 {
+	UDataflowSubGraph* SubGraph = nullptr;
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
+		SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
 	}
+	UnregisterHandlers(SubGraph);
 }
 
 void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
