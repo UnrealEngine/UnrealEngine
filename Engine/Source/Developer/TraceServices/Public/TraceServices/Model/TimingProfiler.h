@@ -239,23 +239,21 @@ public:
 
 	virtual ~ITimingProfilerProvider() = default;
 
-	virtual bool GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const = 0;
-	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const = 0;
-	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const = 0;
-	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const {}
-	virtual bool GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const { return false; }
-	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const { return false; }
-
-	virtual void EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const {}
-	virtual void EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const {}
-	virtual void EnumerateGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuFencesCallback Callback) const {}
-	virtual void EnumerateResolvedGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateResolvedGpuFencesCallback Callback) const {}
+	//////////////////////////////////////////////////
+	// Timelines
 
 	virtual bool ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline&)> Callback) const = 0;
 	virtual uint32 GetTimelineCount() const = 0;
 	virtual void EnumerateTimelines(TFunctionRef<void(const Timeline&)> Callback) const = 0;
 
+	//////////////////////////////////////////////////
+	// Timers
+
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const = 0;
+
+	//////////////////////////////////////////////////
+	// Metadata
+
 	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const { return MetadataTimerId; }
 	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const { return TArrayView<const uint8>(); }
 
@@ -266,6 +264,35 @@ public:
 	* @return A pointer to the FMetadataSpec or nullptr if no spec is associated with the provided Id. The pointer is only valid in the same Session Read Scope as the function call.
 	*/
 	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const { return nullptr; }
+
+	//////////////////////////////////////////////////
+	// GPU
+
+	// Only used for backward compatibility with old GPU Insights.
+	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const { return false; }
+	// Only used for backward compatibility with old GPU Insights.
+	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const { return false; }
+
+	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const {}
+	virtual bool GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const { return false; }
+
+	virtual void EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const {}
+	virtual void EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const {}
+	virtual void EnumerateGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuFencesCallback Callback) const {}
+	virtual void EnumerateResolvedGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateResolvedGpuFencesCallback Callback) const {}
+
+	//////////////////////////////////////////////////
+	// Verse
+
+	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const { return false; }
+
+	//////////////////////////////////////////////////
+	// CPU
+
+	virtual bool GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const = 0;
+
+	//////////////////////////////////////////////////
+	// Aggregation
 
 	/**
 	* Creates a table of aggregated stats.
@@ -293,17 +320,14 @@ public:
 		return CreateButterfly(Params);
 	}
 
+	//////////////////////////////////////////////////
+	// Misc
+
 	/*
 	* Gets the Ratio of Threads to use.
 	* @return The ratio scaled between 0-1.
 	*/
 	virtual double GetRatioOfThreadsToUse() const { return 0.75; }
-
-	/*
-	* Sets the Ratio of Threads to be used.
-	* @param InRatioOfThreadsToUse The new ratio of threads to use.
-	*/
-	virtual void const SetRatioOfThreadsToUse(double InRatioOfThreadsToUse) const {}
 };
 
 /*
@@ -315,38 +339,8 @@ class IEditableTimingProfilerProvider
 public:
 	virtual ~IEditableTimingProfilerProvider() = default;
 
-	/*
-	* Adds/registers a new CPU timer.
-	*
-	* @param Name	The name attached to the timer.
-	* @param File	The source file in which the timer is defined.
-	* @param Line	The line number of the source file in which the timer is defined.
-	*
-	* @return The identity of the CPU timer.
-	*/
-	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line) = 0;
-
-	/*
-	* Adds/registers a new GPU timer.
-	*
-	* @param Name	The name attached to the timer.
-	* @param File	The source file in which the timer is defined.
-	* @param Line	The line number of the source file in which the timer is defined.
-	*
-	* @return The identity of the GPU timer.
-	*/
-	virtual uint32 AddGpuTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
-
-	/*
-	* Adds/registers a new Verse timer.
-	*
-	* @param Name	The name attached to the timer.
-	* @param File	The source file in which the timer is defined.
-	* @param Line	The line number of the source file in which the timer is defined.
-	*
-	* @return The identity of the GPU timer.
-	*/
-	virtual uint32 AddVerseTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
+	//////////////////////////////////////////////////
+	// Timers
 
 	/*
 	* Updates an existing timer with information. Some information is unavailable when it's created.
@@ -365,6 +359,9 @@ public:
 	* @param Line		The line number of the source file in which the timer is defined.
 	*/
 	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) = 0;
+
+	//////////////////////////////////////////////////
+	// Metadata
 
 	/*
 	* Sets the metadata spec for an existing timer.
@@ -394,7 +391,7 @@ public:
 	virtual void SetMetadata(uint32 MetadataTimerId, TArray<uint8>&& Metadata) {}
 	
 	/*
-	* Sets metadata for the specified MetadataTimerId and replaces the OriginialTimerId with a new value. The MetadataTimerId must be a value returned by AddMetadata. The function is meant to be used to replace the metadata at a MetadataTimerId.
+	* Sets metadata for the specified MetadataTimerId and replaces the OriginalTimerId with a new value. The MetadataTimerId must be a value returned by AddMetadata. The function is meant to be used to replace the metadata at a MetadataTimerId.
 	*
 	* @param MetadataTimerId	The identity of the metadata to replace.
 	* @param Metadata			The metadata.
@@ -421,6 +418,20 @@ public:
 	*/
 	virtual uint32 AddMetadataSpec(FMetadataSpec&& Metadata) { return 0; }
 
+	//////////////////////////////////////////////////
+	// GPU
+
+	/*
+	* Adds/registers a new GPU timer.
+	*
+	* @param Name	The name attached to the timer.
+	* @param File	The source file in which the timer is defined.
+	* @param Line	The line number of the source file in which the timer is defined.
+	*
+	* @return The identity of the GPU timer.
+	*/
+	virtual uint32 AddGpuTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
+
 	/*
 	* Adds a new GPU queue.
 	*
@@ -445,30 +456,75 @@ public:
 	virtual void AddGpuWaitFence(uint32 QueueId, const FGpuWaitFence& WaitFence) {};
 
 	/*
-	* Gets an object to receive ordered timeline events for a CPU thread.
-	*
-	* @param ThreadId	The thread for which the events are for.
-	*
-	* @return The object to receive the serial events for the specified thread.
-	*/
-	virtual IEditableTimeline<FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) = 0;
-
-	/*
-	* Gets an object to receive ordered timeline events for a GPU queue.
+	* Gets an object to receive ordered GPU timing events for a GPU queue.
 	*
 	* @param QueueId	The queue for which the events are for.
 	*
-	* @return The object to receive the serial events for the specified queue.
+	* @return The object to receive the serial GPU timing events for the specified queue.
 	*/
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueEditableTimeline(uint32 QueueId) { return nullptr; }
-	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueWorkEditableTimeline(uint32 QueueId) { return nullptr; }
 
 	/*
-	* Gets an object to receive ordered timeline events for the Verse sampling.
+	* Gets an object to receive ordered GPU Work timing events for a GPU queue.
 	*
-	* @return The object to receive the serial events for Verse sampling.
+	* @param QueueId	The queue for which the events are for.
+	*
+	* @return The object to receive the serial GPU Work timing events for the specified queue.
+	*/
+	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueWorkEditableTimeline(uint32 QueueId) { return nullptr; }
+
+	//////////////////////////////////////////////////
+	// Verse
+
+	/*
+	* Adds/registers a new Verse timer.
+	*
+	* @param Name	The name attached to the timer.
+	* @param File	The source file in which the timer is defined.
+	* @param Line	The line number of the source file in which the timer is defined.
+	*
+	* @return The identity of the Verse timer.
+	*/
+	virtual uint32 AddVerseTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
+
+	/*
+	* Gets an object to receive ordered Verse timing events for the Verse sampling.
+	*
+	* @return The object to receive the serial Verse timing events for Verse sampling.
 	*/
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() { return nullptr; }
+
+	//////////////////////////////////////////////////
+	// CPU
+
+	/*
+	* Adds/registers a new CPU timer.
+	*
+	* @param Name	The name attached to the timer.
+	* @param File	The source file in which the timer is defined.
+	* @param Line	The line number of the source file in which the timer is defined.
+	*
+	* @return The identity of the CPU timer.
+	*/
+	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line) = 0;
+
+	/*
+	* Gets an object to receive ordered CPU timing events for a CPU thread.
+	*
+	* @param ThreadId	The thread for which the events are for.
+	*
+	* @return The object to receive the serial CPU timing events for the specified thread.
+	*/
+	virtual IEditableTimeline<FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) = 0;
+
+	//////////////////////////////////////////////////
+	// Misc
+
+	/*
+	* Sets the Ratio of Threads to be used.
+	* @param InRatioOfThreadsToUse The new ratio of threads to use.
+	*/
+	virtual void SetRatioOfThreadsToUse(double InRatioOfThreadsToUse) {}
 
 	/*
 	* Gets the read provider.

@@ -510,14 +510,18 @@ void STimersView::Construct(const FArguments& InArgs)
 
 	// Update the Session (i.e. when analysis session was already started).
 	InsightsManager_OnSessionChanged();
-	
-	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
-	if (TimingProfilerProvider)
+
+	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionEditScope SessionEditScope(*const_cast<TraceServices::IAnalysisSession*>(Session.Get()));
-		
-		FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-		TimingProfilerProvider->SetRatioOfThreadsToUse(Settings.GetThreadRatio());
+		TraceServices::IAnalysisSession& EditableSession = *const_cast<TraceServices::IAnalysisSession*>(Session.Get());
+		TraceServices::IEditableTimingProfilerProvider* TimingProfilerProvider = TraceServices::EditTimingProfilerProvider(EditableSession);
+		if (TimingProfilerProvider)
+		{
+			TraceServices::FAnalysisSessionEditScope SessionEditScope(EditableSession);
+
+			FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+			TimingProfilerProvider->SetRatioOfThreadsToUse(Settings.GetThreadRatio());
+		}
 	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -1785,7 +1789,7 @@ FText STimersView::GetThreadRatio() const
 		if (TimingProfilerProvider)
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-			
+
 			return FText::AsNumber((int)(TimingProfilerProvider->GetRatioOfThreadsToUse() * GThreadPool->GetNumThreads()));
 		}
 	}
@@ -1800,18 +1804,18 @@ void STimersView::OnThreadRatioCommited(double InNewValue)
 		InNewValue / GThreadPool->GetNumThreads(),
 		GetMinimumThreadRatio(),
 		1.0);
-	
+
 	if (Session.IsValid())
 	{
-		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		TraceServices::IAnalysisSession& EditableSession = *const_cast<TraceServices::IAnalysisSession*>(Session.Get());
+		TraceServices::IEditableTimingProfilerProvider* TimingProfilerProvider = TraceServices::EditTimingProfilerProvider(EditableSession);
 		if (TimingProfilerProvider)
 		{
-			TraceServices::FAnalysisSessionEditScope SessionEditScope(*const_cast<TraceServices::IAnalysisSession*>(Session.Get()));
-
+			TraceServices::FAnalysisSessionEditScope SessionEditScope(EditableSession);
 			TimingProfilerProvider->SetRatioOfThreadsToUse(ClampedNewValue);
 		}
 	}
-	
+
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	Settings.SetAndSaveThreadRatio(ClampedNewValue);
 }
@@ -3584,7 +3588,7 @@ void STimersView::SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-	
+
 void STimersView::SetRandomColorToNode(FTimerNode& TimerNode) const
 {
 	uint64 Time = FPlatformTime::Cycles64();
