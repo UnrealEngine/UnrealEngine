@@ -661,7 +661,7 @@ FDiffOutputRecorder::FDiffOutputRecorder( FMessageCallback&& InMessageCallback, 
 
 void FDiffOutputRecorder::RecordHeaderSizeMismatch( const TCHAR* Filename, int64 FirstHeaderSize, int64 SecondHeaderSize )
 {
-	MessageCallback(ELogVerbosity::Error, FString::Printf(
+	MessageCallback(ELogVerbosity::Warning, FString::Printf(
 		TEXT("%s: Indeterministic header size. When saving the package twice into memory, first header size %" INT64_FMT " != second header size %" INT64_FMT ". Callstacks for indeterminism in the exports will be incorrect.")
 		TEXT("\n\tDumping differences from first and second memory saves."),
 		Filename, FirstHeaderSize, SecondHeaderSize));
