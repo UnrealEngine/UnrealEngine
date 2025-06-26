@@ -1811,6 +1811,9 @@ StartLocalService(const FZenLocalServiceRunContext& Context)
 		return false;
 	}
 	TransientParms.Appendf(TEXT(" --child-id %s"), *StartupEventName);
+#if PLATFORM_MAC || PLATFORM_UNIX
+	TransientParms.Append(TEXT(" --detach"));
+#endif
 
 	FProcHandle Proc = StartLocalService(Context, TransientParms);
 	if (Proc.IsValid())
