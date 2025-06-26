@@ -330,6 +330,8 @@ void AActor::InitializeDefaults()
 	bHasPreRegisteredAllComponents = false;
 	bHasRegisteredAllComponents = false;
 
+	bActorIsPendingPostNetInit = false;
+
 #if WITH_EDITORONLY_DATA
 	LevelInstanceFlags = ELevelInstanceFlags::None;
 	LevelInstanceType = ELevelInstanceType::None;
@@ -4752,6 +4754,17 @@ EActorUpdateOverlapsMethod AActor::GetUpdateOverlapsMethodDuringLevelStreaming()
 
 void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 {
+#if UE_WITH_IRIS
+	// If we are spawned from networking, the actor is not ready for begin play until the initial state has been applied.
+	if (bActorIsPendingPostNetInit)
+	{
+		if (UE::Net::FReplicationSystemUtil::GetReplicationSystem(this))
+		{
+			return;
+		}
+	}
+#endif
+	
 	UWorld* World = (!HasActorBegunPlay() && IsValidChecked(this) ? GetWorld() : nullptr);
 
 	if (World)

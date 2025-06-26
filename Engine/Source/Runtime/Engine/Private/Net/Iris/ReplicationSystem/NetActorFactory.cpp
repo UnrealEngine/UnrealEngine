@@ -363,6 +363,9 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		}
 
+		// Mark actor as pending its PostNetInit
+		Actor->SetActorIsPendingPostNetInit(true);
+
 		return Result;
 	}
 
@@ -372,19 +375,22 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 	// If pre-registered, look for existing instance.
 	if (DynamicHeader->bIsPreRegistered)
 	{
-		UObject* FoundObject = Bridge->GetPreRegisteredObject(Context.Handle);
-		if (!FoundObject)
+		AActor* FoundActor = Cast<AActor>(Bridge->GetPreRegisteredObject(Context.Handle));
+		if (!FoundActor)
 		{
 			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateReplicatedObjectFromHeader Unable to find pre-registered actor: %s"), *Context.Handle.ToString());
 			return FInstantiateResult();
 		}
 
-		FInstantiateResult Result{ .Instance = FoundObject };
+		FInstantiateResult Result{ .Instance = FoundActor };
 
-		if (NetDriver->ShouldClientDestroyActor(Cast<AActor>(FoundObject)))
+		if (NetDriver->ShouldClientDestroyActor(FoundActor))
 		{
 			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		}
+
+		// Mark actor as pending its PostNetInit
+		FoundActor->SetActorIsPendingPostNetInit(true);
 
 		return Result;
 	}
@@ -457,6 +463,9 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 
 	UE_LOG(LogIris, Verbose, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Spawned Actor: %s using Archetype: %s"), *Actor->GetPathName(), *GetNameSafe(Archetype));
 
+	// Mark actor as pending its PostNetInit
+	Actor->SetActorIsPendingPostNetInit(true);
+
 	return Result;
 }
 
@@ -495,15 +504,21 @@ void UNetActorFactory::PostInstantiation(const FPostInstantiationContext& Contex
 
 void UNetActorFactory::PostInit(const FPostInitContext& Context)
 {
-	// PostNetInit is only called for dynamic actors
-	if (Context.Handle.IsDynamic())
+	AActor* Actor = CastChecked<AActor>(Context.Instance);
+	if (Actor)
 	{
-		AActor* Actor = CastChecked<AActor>(Context.Instance);
-		LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
-		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
-		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
-		UE_TRACE_METADATA_SCOPE_ASSET(Actor, Actor->GetClass());
-		Actor->PostNetInit();
+		// We now know that we have applied initial state
+		Actor->SetActorIsPendingPostNetInit(false);
+	
+		// PostNetInit is only called for dynamic actors
+		if (Context.Handle.IsDynamic())
+		{
+			LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
+			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
+			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
+			UE_TRACE_METADATA_SCOPE_ASSET(Actor, Actor->GetClass());
+			Actor->PostNetInit();
+		}
 	}
 }
 

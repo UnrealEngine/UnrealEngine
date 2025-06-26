@@ -641,6 +641,9 @@ private:
 	/** Set while actor is being constructed. Used to ensure that construction is not re-entrant. */
 	uint8 bActorIsBeingConstructed : 1;
 
+	/** Set for actors created from networking that are not yet fully initialized */
+	uint8 bActorIsPendingPostNetInit : 1;	
+
 	static ENGINE_API uint32 BeginPlayCallDepth;
 
 protected:
@@ -4618,6 +4621,12 @@ public:
 	/** Sets the value of Instigator without causing other side effects to this instance. */
 	ENGINE_API void SetInstigator(APawn* InInstigator);
 
+	/** This should only be used by UNetActorFactory */
+	void SetActorIsPendingPostNetInit(bool bInIsPendingPostNetInit)
+	{
+		bActorIsPendingPostNetInit = bInIsPendingPostNetInit;
+	}
+	
 	//~ End Methods for Replicated Members.
 };
 
