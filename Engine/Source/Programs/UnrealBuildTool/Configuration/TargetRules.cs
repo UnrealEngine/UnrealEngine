@@ -317,6 +317,8 @@ namespace UnrealBuildTool
 
 	/// <summary>
 	/// Debug info mode for compiler settings to determine how much debug info is available
+	/// Note that in some cases this flag is used for features which strip certain debug info, in which case the meaning is inverted.
+	/// i.e. 'Full' removes that type of debug info from all modules
 	/// </summary>
 	[Flags]
 	public enum DebugInfoMode
@@ -1882,16 +1884,16 @@ namespace UnrealBuildTool
 		public DebugInfoMode DebugInfoNoInlineLineTables { get; set; } = DebugInfoMode.None;
 
 		/// <summary>
-		/// Modules that should omit line number tables for inline functions for compilers that support doing so. 
+		/// Modules that should include line number tables for inline functions for compilers that support doing so, even if DebugInfoNoInlineLineTables would otherwise remove them.
 		/// </summary>
-		[CommandLine("-DebugInfoNoInlineLineTablesModules=", ListSeparator = '+')]
-		public HashSet<string> DebugInfoNoInlineLineTablesModules { get; } = [];
+		[CommandLine("-DebugInfoInlineLineTablesModules=", ListSeparator = '+')]
+		public HashSet<string> DebugInfoInlineLineTablesModules { get; } = [];
 
 		/// <summary>
-		/// Plugins that should omit line number tables for inline functions for compilers that support doing so. 
+		/// Modules that should include line number tables for inline functions for compilers that support doing so, even if DebugInfoNoInlineLineTables would otherwise remove them.
 		/// </summary>
-		[CommandLine("-DebugInfoNoInlineLineTablesPlugins=", ListSeparator = '+')]
-		public HashSet<string> DebugInfoNoInlineLineTablesPlugins { get; } = [];
+		[CommandLine("-DebugInfoInlineLineTablesPlugins=", ListSeparator = '+')]
+		public HashSet<string> DebugInfoInlineLineTablesPlugins { get; } = [];
 
 		/// <summary>
 		/// True if template type names should be simplified to reduce the size of debug info for compilers that support doing so.

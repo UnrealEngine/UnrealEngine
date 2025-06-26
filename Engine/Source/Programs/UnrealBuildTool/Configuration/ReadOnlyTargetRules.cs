@@ -360,8 +360,8 @@ namespace UnrealBuildTool
 		public IReadOnlySet<string> DebugInfoLineTablesOnlyPlugins => Inner.DebugInfoLineTablesOnlyPlugins;
 
 		public DebugInfoMode DebugInfoNoInlineLineTables => Inner.DebugInfoNoInlineLineTables;
-		public IReadOnlySet<string> DebugInfoNoInlineLineTablesModules => Inner.DebugInfoNoInlineLineTablesModules;
-		public IReadOnlySet<string> DebugInfoNoInlineLineTablesPlugins => Inner.DebugInfoNoInlineLineTablesPlugins;
+		public IReadOnlySet<string> DebugInfoInlineLineTablesModules => Inner.DebugInfoInlineLineTablesModules;
+		public IReadOnlySet<string> DebugInfoInlineLineTablesPlugins => Inner.DebugInfoInlineLineTablesPlugins;
 		
 		public DebugInfoMode DebugInfoSimpleTemplateNames => Inner.DebugInfoSimpleTemplateNames;
 		public IReadOnlySet<string> DebugInfoSimpleTemplateNamesModules => Inner.DebugInfoSimpleTemplateNamesModules;

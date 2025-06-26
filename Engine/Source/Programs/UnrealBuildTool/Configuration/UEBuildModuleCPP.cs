@@ -2288,13 +2288,15 @@ namespace UnrealBuildTool
 				Result.bDebugLineTablesOnly = true;
 			}
 
-			if (Rules.Plugin != null && Rules.Target.DebugInfoNoInlineLineTablesPlugins.Contains(Rules.Plugin.Name))
+			// Note that these rules are the opposite of DebugInfoLineTablesOnly* - they selectively reintroduce line tables for 
+			// inlined functions even if the blanket rules above would remove them.
+			if (Rules.Plugin != null && Rules.Target.DebugInfoInlineLineTablesPlugins.Contains(Rules.Plugin.Name))
 			{
-				Result.bDebugNoInlineLineTables = true;
+				Result.bDebugNoInlineLineTables = false;
 			}
-			else if (Rules.Target.DebugInfoNoInlineLineTablesModules.Contains(Name))
+			else if (Rules.Target.DebugInfoInlineLineTablesModules.Contains(Name))
 			{
-				Result.bDebugNoInlineLineTables = true;
+				Result.bDebugNoInlineLineTables = false;
 			}
 
 			if (Rules.Plugin != null && Rules.Target.DebugInfoSimpleTemplateNamesPlugins.Contains(Rules.Plugin.Name))
