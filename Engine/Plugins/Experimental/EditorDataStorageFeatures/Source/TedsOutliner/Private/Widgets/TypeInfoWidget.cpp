@@ -158,3 +158,5 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypeI
 			MakeShared<FTypeInfoWidgetSorter>()
 		});
 }
+
+#undef LOCTEXT_NAMESPACE
