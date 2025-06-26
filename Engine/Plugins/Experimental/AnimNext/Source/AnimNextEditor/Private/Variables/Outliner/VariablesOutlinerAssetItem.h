@@ -41,12 +41,17 @@ struct FVariablesOutlinerAssetItem : ISceneOutlinerTreeItem
 	// Validates the new item name
 	bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const;
 
+	FReply OnSharedVariableWidgetMouseUp(const FGeometry&, const FPointerEvent& PointerEvent, const FSoftObjectPath ClickedSharedVariablesPath) const;
+	FReply OnRemoveSharedVariable(const FSoftObjectPath ClickedSharedVariablesPath) const;
+
 	// Soft ptr to the underlying asset, which may not be loaded yet
 	TSoftObjectPtr<UAnimNextRigVMAsset> SoftAsset;
 
 	int32 SortValue;
 
 	TArray<const FSoftObjectPath> SharedVariableSourcePaths;
+
+	TSharedPtr<class SVariablesOutlinerAssetLabel> AssetLabel;
 };
 
 }

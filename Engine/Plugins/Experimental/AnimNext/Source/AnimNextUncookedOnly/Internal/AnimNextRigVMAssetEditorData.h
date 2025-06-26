@@ -62,6 +62,7 @@ namespace UE::UAF::Editor
 	class FAssetCompilationHandler;
 	class FVariableBindingPropertyCustomization;
 	struct FVariablesOutlinerCategoryItem;
+	struct FVariablesOutlinerAssetItem;
 }
 
 namespace UE::UAF::Tests
@@ -228,6 +229,7 @@ protected:
 	friend class UE::UAF::Editor::FAnimNextFunctionItemDetails;
 	friend struct UE::UAF::Editor::FVariablesOutlinerEntryItem;
 	friend struct UE::UAF::Editor::FVariablesOutlinerCategoryItem;
+	friend struct UE::UAF::Editor::FVariablesOutlinerAssetItem;
 	friend class UE::UAF::Editor::FVariablesOutlinerMode;
 	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;

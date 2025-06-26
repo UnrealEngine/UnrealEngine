@@ -18,6 +18,7 @@
 #include "VariablesOutlinerDragDrop.h"
 #include "VariablesOutlinerMode.h"
 #include "WorkspaceDragDropOperation.h"
+#include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "UObject/Package.h"
@@ -30,6 +31,7 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Layout/SSpacer.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerTreeItem"
 
@@ -161,6 +163,7 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 				const FString SharedVariablesAssetName = SharedVariablesPath.GetAssetName();
 				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetName)).Desaturate(0.4f);
 
+				const FButtonStyle& CloseButtonStyle = FAnimNextEditorStyle::Get().GetWidgetStyle<FButtonStyle>("VariablesOutliner.SharedVariablesPill.CloseButton");
 				TSharedPtr<SBorder> SharedVariablesBorderWidget;
 				ImplementedSharedVariablesHBox->AddSlot()
 				.VAlign(VAlign_Center)
@@ -172,14 +175,37 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 					.BorderBackgroundColor(BackgroundColor)
 					.ToolTipText( FText::FromString(SharedVariablesAssetName))
 					.VAlign(VAlign_Center)
-					.Padding(FMargin(5.0f, 1.0f, 5.0f, 1.0f))
+					.Padding(FMargin(6.0f, 1.0f, 4.0f, 1.0f))
 					[
-						SNew(STextBlock)
-						.TextStyle(FAnimNextEditorStyle::Get(), "VariablesOutliner.SharedVariablesPill.Text")
-						.Text(FText::FromString(SharedVariablesAssetName))
-						.HighlightText(SceneOutliner.GetFilterHighlightText())						
-						.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+						SNew(SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.TextStyle(FAnimNextEditorStyle::Get(), "VariablesOutliner.SharedVariablesPill.Text")
+							.Text(FText::FromString(SharedVariablesAssetName))
+							.HighlightText(SceneOutliner.GetFilterHighlightText())
+							.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+						]
+						+SHorizontalBox::Slot()
+						.HAlign(HAlign_Right)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.ButtonStyle(&CloseButtonStyle)
+							.OnClicked( Item.ToSharedRef(), &FVariablesOutlinerAssetItem::OnRemoveSharedVariable, SharedVariablesPath )
+							.ContentPadding(FMargin(0.0))
+							.ToolTipText(LOCTEXT("RemoveReference_ToolTip", "Removes the SharedVariables reference from this Asset."))
+							[
+								SNew(SSpacer)
+								.Size(CloseButtonStyle.Normal.ImageSize)
+							]
+						]
 					]
+					.OnMouseButtonUp(Item.ToSharedRef(), &FVariablesOutlinerAssetItem::OnSharedVariableWidgetMouseUp, SharedVariablesPath)
 				];
 
 				SharedVariablesBorderWidget->SetOnMouseMove(FPointerEventHandler::CreateLambda([SharedVariablesPath, WeakOutliner = WeakSceneOutliner](const FGeometry&, const FPointerEvent& Event) -> FReply
@@ -571,9 +597,9 @@ FString FVariablesOutlinerAssetItem::GetDisplayString() const
 
 TSharedRef<SWidget> FVariablesOutlinerAssetItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 {
-	TSharedRef<SVariablesOutlinerAssetLabel> LabelWidget = SNew(SVariablesOutlinerAssetLabel, *this, Outliner, InRow);
-	RenameRequestEvent.BindSP(LabelWidget->TextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
-	return LabelWidget;
+	SAssignNew(AssetLabel, SVariablesOutlinerAssetLabel, *this, Outliner, InRow);
+	RenameRequestEvent.BindSP(AssetLabel->TextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+	return AssetLabel->AsShared();
 }
 
 FString FVariablesOutlinerAssetItem::GetPackageName() const
@@ -637,6 +663,86 @@ bool FVariablesOutlinerAssetItem::ValidateName(const FText& InNewName, FText& Ou
 	return true;
 }
 
+FReply FVariablesOutlinerAssetItem::OnSharedVariableWidgetMouseUp(const FGeometry& Geometry, const FPointerEvent& PointerEvent, const FSoftObjectPath ClickedSharedVariablesPath) const
+{
+	if (PointerEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	{
+		const FWidgetPath WidgetPath = (PointerEvent.GetEventPath() != nullptr) ? *PointerEvent.GetEventPath() : FWidgetPath();
+
+		const bool bCloseAfterSelection = true;
+		FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+		MenuBuilder.BeginSection("", LOCTEXT("SharedVariablesContextMenu", "Shared Variables") );
+		{
+			MenuBuilder.AddMenuEntry(
+					LOCTEXT("RemoveReference", "Remove"),
+					LOCTEXT("RemoveReference_ToolTip", "Removes the SharedVariables reference from this Asset."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([this, ClickedSharedVariablesPath]() { OnRemoveSharedVariable(ClickedSharedVariablesPath); }))
+			);
+		}
+		MenuBuilder.EndSection();
+
+		FSlateApplication::Get().PushMenu(AssetLabel.ToSharedRef(), WidgetPath, MenuBuilder.MakeWidget(), FSlateApplication::Get().GetCursorPos(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply FVariablesOutlinerAssetItem::OnRemoveSharedVariable(const FSoftObjectPath ClickedSharedVariablesPath) const
+{
+	if (UAnimNextRigVMAsset* Asset = SoftAsset.Get())
+	{
+		const FText AssetNameText = FText::FromName(Asset->GetFName());
+
+		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		if (UAnimNextSharedVariablesEntry* SharedVariableEntryToRemove = Cast<UAnimNextSharedVariablesEntry>(EditorData->FindEntry(ClickedSharedVariablesPath.GetAssetFName())))
+		{
+			const FText SharedVariablesAssetNameText = FText::FromName(ClickedSharedVariablesPath.GetAssetFName());
+			const FText FormattedMessage = FText::Format(LOCTEXT("RemovingSharedAssetEntryFormat", "Removing {0} from {1}"), SharedVariablesAssetNameText, AssetNameText);
+			FScopedTransaction Transaction(FormattedMessage);
+			
+			if (const UAnimNextSharedVariables* SharedVariablesToRemove = SharedVariableEntryToRemove->GetAsset())
+			{
+				// Replace all referenced variables from the to-be-removed SharedVariables from the referencing Asset
+				FAnimNextAssetRegistryExports VariableExports;
+				UncookedOnly::FUtils::GetExportedVariablesForAsset(SharedVariablesToRemove, VariableExports);
+
+				VariableExports.ForEachExportOfType<FAnimNextVariableDeclarationData>([EditorData, ClickedSharedVariablesPath](const FName& Identifier, const FAnimNextVariableDeclarationData& VariableDeclaration) -> bool
+				{
+					FAnimNextSoftVariableReference VariableReference(Identifier, ClickedSharedVariablesPath);
+					FAnimNextSoftVariableReference EmptyReference;
+					UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, VariableReference, EmptyReference);
+				
+					return true;
+				});
+			}
+			else if (const UScriptStruct* Struct = SharedVariableEntryToRemove->GetStruct())
+			{
+				// Replace all referenced variables from the to-be-removed Native SharedVariables source from the referencing Asset
+				for (TFieldIterator<FProperty> It(Struct); It; ++It)
+				{
+					const FProperty* Property = *It;
+					if (Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+					{
+
+						FAnimNextSoftVariableReference VariableReference(Property->GetFName(), ClickedSharedVariablesPath);
+						FAnimNextSoftVariableReference EmptyReference;
+						UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, VariableReference, EmptyReference);
+					}
+				}
+			}
+
+			// Remove the entry itself
+			EditorData->RemoveEntry(SharedVariableEntryToRemove);
+
+			return FReply::Handled();
+		}
+	}
+
+	return FReply::Unhandled();
+}
 }
 
 #undef LOCTEXT_NAMESPACE // "VariablesOutlinerTreeItem"

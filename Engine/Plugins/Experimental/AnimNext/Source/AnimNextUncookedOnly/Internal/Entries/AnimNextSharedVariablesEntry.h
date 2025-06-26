@@ -22,6 +22,7 @@ namespace UE::UAF::Editor
 	class SVariableOverride;
 	class FVariablesOutlinerMode;
 	class SVariablesOutliner;
+	struct FVariablesOutlinerAssetItem;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -53,6 +54,7 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::SVariableOverride;
 	friend class UE::UAF::Editor::SVariablesOutliner;
+	friend struct UE::UAF::Editor::FVariablesOutlinerAssetItem;
 	friend UE::UAF::Editor::FVariablesOutlinerMode;
 	friend class UAnimNextAssetFindReplaceVariables;
 

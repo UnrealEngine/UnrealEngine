@@ -8,6 +8,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "Interfaces/IPluginManager.h"
 
 #define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( FAnimNextEditorStyle::InContent(RelativePath, ".svg"), __VA_ARGS__)
@@ -37,6 +38,13 @@ public:
 		Set("VariablesOutliner.SharedVariablesPill.Text", FTextBlockStyle(NormalText)
 			.SetFont(DEFAULT_FONT("Regular", 8))
 			.SetColorAndOpacity(FSlateColor::UseForeground()));
+
+		const FVector2D Icon14x14(14.0f, 14.0f);
+		const FButtonStyle CloseButtonStyle = FButtonStyle()
+		.SetNormal(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::Foreground))
+		.SetPressed(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::Foreground))
+		.SetHovered(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon14x14, FStyleColors::ForegroundHover));
+		Set("VariablesOutliner.SharedVariablesPill.CloseButton", CloseButtonStyle);
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
