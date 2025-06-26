@@ -427,7 +427,7 @@ bool FAnimationAnimNextEditorTest_GraphManifest::RunTest(const FString& InParame
 		auto CountNumberOfManifestNodes = [&OutExports]()-> int32
 		{
 			int32 NumNodes = 0;			
-			OutExports.ForEachExportOfType<FAnimNextManifestNodeData>([&NumNodes](const FAnimNextManifestNodeData& Node) { ++NumNodes; return true; });
+			OutExports.ForEachExportOfType<FAnimNextManifestNodeData>([&NumNodes](const FName& Identifier, const FAnimNextManifestNodeData& Node) { ++NumNodes; return true; });
 			return NumNodes;
 		};
 		

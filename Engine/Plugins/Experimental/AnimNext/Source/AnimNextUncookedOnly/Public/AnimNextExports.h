@@ -152,15 +152,15 @@ struct FAnimNextAssetRegistryExports
 	TArray<FAnimNextExport> Exports;
 
 	template<typename ExportType>
-	void ForEachExportOfType(TFunctionRef<bool(const ExportType&)> FunctionRef)
+	void ForEachExportOfType(TFunctionRef<bool(const FName&, const ExportType&)> FunctionRef)
 	{
 		for (const FAnimNextExport& Export : Exports)
 		{
 			if (Export.Data.IsValid())
 			{
-				if (Export.Data.GetScriptStruct() && Export.Data.GetScriptStruct() == ExportType::StaticStruct())
+				if (Export.Data.GetScriptStruct() && Export.Data.GetScriptStruct()->IsChildOf(ExportType::StaticStruct()))
 				{
-					if (!FunctionRef(Export.Data.Get<ExportType>()))
+					if (!FunctionRef(Export.Identifier, Export.Data.Get<ExportType>()))
 					{
 						return;
 					}
@@ -170,15 +170,15 @@ struct FAnimNextAssetRegistryExports
 	}
 
 	template<typename ExportType>
-	void ForEachExportOfType(TFunctionRef<bool(ExportType&)> FunctionRef)
+	void ForEachExportOfType(TFunctionRef<bool(const FName&, ExportType&)> FunctionRef)
 	{
 		for (const FAnimNextExport& Export : Exports)
 		{
 			if (Export.Data.IsValid())
 			{
-				if (Export.Data.GetScriptStruct() && Export.Data.GetScriptStruct() == ExportType::StaticStruct())
+				if (Export.Data.GetScriptStruct() && Export.Data.GetScriptStruct()->IsChildOf(ExportType::StaticStruct()))
 				{
-					if (!FunctionRef(Export.Data.Get<ExportType>()))
+					if (!FunctionRef(Export.Identifier, Export.Data.Get<ExportType>()))
 					{
 						return;
 					}
