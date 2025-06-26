@@ -41,6 +41,19 @@ namespace UE::Text3DEditor::Customization
 		CharacterExtensionWeak = CharacterExtension;
 		CharacterPropertyHandleWeak = InPropertyHandle;
 
+		InPropertyHandle->SetOnPropertyResetToDefault(FSimpleDelegate::CreateSPLambda(this, [this]()
+		{
+			if (const TSharedPtr<IPropertyHandle> PropertyHandle = CharacterPropertyHandleWeak.Pin())
+			{
+				PropertyHandle->SetValue(0);
+				OnTextCharacterChanged();
+				if (const TSharedPtr<IPropertyUtilities> Utilities = PropertyUtilitiesWeak.Pin())
+				{
+					Utilities->RequestForceRefresh();
+				}
+			}
+		}));
+
 		OnTextCharacterChanged();
 
 		if (UText3DComponent* Text3DComponent = CharacterExtension->GetText3DComponent())
@@ -168,12 +181,9 @@ namespace UE::Text3DEditor::Customization
 	{
 		if (const UText3DCharacterExtensionBase* Extension = CharacterExtensionWeak.Get())
 		{
-			const UText3DCharacterBase* Character = Extension->GetCharacter(Extension->TextCharacterIndex);
-
 			return FText::Format(
-				LOCTEXT("CharacterCount", "Total: {0} / Current: {1}")
+				LOCTEXT("CharacterCount", "Total: {0}")
 				, FText::AsNumber(Extension->GetCharacterCount())
-				, IsValid(Character) ? FText::FromString(Character->GetCharacter()) : FText::GetEmpty()
 			);
 		}
 

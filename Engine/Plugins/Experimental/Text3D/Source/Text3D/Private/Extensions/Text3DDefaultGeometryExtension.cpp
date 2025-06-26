@@ -161,12 +161,12 @@ EText3DVerticalTextAlignment UText3DDefaultGeometryExtension::GetGlyphVAlignment
 
 FTypefaceFontData* UText3DDefaultGeometryExtension::GetTypefaceFontData() const
 {
+	FTypefaceFontData* TypefaceFontData = nullptr;
 	if (CachedFontData)
 	{
-		return CachedFontData->GetTypefaceFontData(GlyphMeshParameters.TypefaceIndex);
+		TypefaceFontData = CachedFontData->GetTypefaceFontData(GlyphMeshParameters.TypefaceIndex);
 	}
-
-	return nullptr;
+	return TypefaceFontData;
 }
 
 EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
@@ -177,10 +177,16 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 	}
 
 	const UText3DComponent* TextComponent = GetText3DComponent();
-	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
 	const uint32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
 	UFont* Font = TextComponent->GetFont();
 
+	if (TypefaceIndex == INDEX_NONE)
+	{
+		UE_LOG(LogText3D, Error, TEXT("Invalid typeface index returned for font %s : %i"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
+		return EText3DExtensionResult::Failed;
+	}
+
+	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
 	CachedFontData = &Subsystem->GetCachedFontData(Font, TypefaceIndex);
 
 	if (!CachedFontData)

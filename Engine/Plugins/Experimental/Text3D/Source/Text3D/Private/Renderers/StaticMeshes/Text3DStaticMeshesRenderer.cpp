@@ -210,7 +210,6 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			{
 				MeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 				MeshComponent->UnregisterComponent();
-				MeshComponent->SetStaticMesh(nullptr);
 				Actor->RemoveInstanceComponent(MeshComponent);
 				Actor->RemoveOwnedComponent(MeshComponent);
 				CharacterMeshesPool.Add(MeshComponent);
@@ -230,10 +229,12 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			{
 				const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(TEXT("CharacterMesh")));
 				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
+				MeshComponent->OnComponentCreated();
 				CharacterMeshes.Add(MeshComponent);
 			}
 
-			MeshComponent->SetupAttachment(TextRoot);
+			MeshComponent->RegisterComponent();
+			MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
 			Actor->AddInstanceComponent(MeshComponent);
 			Actor->AddOwnedComponent(MeshComponent);
 		}

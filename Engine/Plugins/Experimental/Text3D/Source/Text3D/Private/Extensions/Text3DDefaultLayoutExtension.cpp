@@ -282,6 +282,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		FTypefaceFontData* TypefaceFontData = GeometryExtension->GetTypefaceFontData();
 		if (!TypefaceFontData)
 		{
+			UE_LOG(LogText3D, Warning, TEXT("Typeface font data cannot be retrieved, cannot proceed without it"))
 			return EText3DExtensionResult::Failed;
 		}
 

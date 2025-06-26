@@ -262,7 +262,7 @@ public:
 
 	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false);
 
-	uint32 GetTypeFaceIndex() const;
+	int32 GetTypeFaceIndex() const;
 
 	const FTypefaceEntry* GetTypeFaceEntry() const;
 	
@@ -482,7 +482,7 @@ private:
 	std::atomic<bool> bIsUpdatingText;
 
 	/** Used to determine and selectively perform the the type of rebuild requested. */
-	EText3DRendererFlags UpdateFlags = EText3DRendererFlags::All;
+	EText3DRendererFlags UpdateFlags = EText3DRendererFlags::None;
 
 	/** Text statistics cached since last text generation */
 	FText3DStatistics Statistics;
@@ -505,6 +505,9 @@ private:
 	void OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType);
 
 	bool bZeroScaled = false;
+
+	/** Was the text initialized once */
+	bool bInitialized = false;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use Material Extension instead")
