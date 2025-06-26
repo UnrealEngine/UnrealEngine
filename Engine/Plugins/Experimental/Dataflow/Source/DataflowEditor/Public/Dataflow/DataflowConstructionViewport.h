@@ -8,6 +8,8 @@ class UDataflowEditorMode;
 class FDataflowConstructionScene;
 class SRichTextBlock;
 
+struct FToolMenuSection;
+
 // ----------------------------------------------------------------------------------
 
 class SDataflowConstructionViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider
@@ -37,6 +39,9 @@ public:
 	FText GetOverlayText() const;
 
 private:
+	static void BuildVisualizationMenu(FToolMenuSection& MenuSection);
+	static void BuildViewMenu(FToolMenuSection& MenuSection);
+
 	TWeakPtr<FDataflowConstructionScene> GetConstructionScene() const;
 
 	/** Pointer to the box into which the overlay text items are added */
