@@ -1113,6 +1113,11 @@ void UDataflowEditorMode::ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownT
 
 	if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
 	{
+		// Accept will potentailly update the graph, if nothing has changed so far we want to simply cancel 
+		if (ShutdownType == EToolShutdownType::Accept && !ToolsContext->CanAcceptActiveTool())
+		{
+			ShutdownType = EToolShutdownType::Completed;
+		}
 		ToolManager->PostActiveToolShutdownRequest(ActiveTool, ShutdownType);
 	}
 }
