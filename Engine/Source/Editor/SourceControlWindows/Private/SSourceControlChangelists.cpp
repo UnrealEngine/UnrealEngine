@@ -1538,7 +1538,7 @@ void SSourceControlChangelistsWidget::OnUncontrolledChangelistStateChanged()
 	OnRefreshUI(ERefreshFlags::UncontrolledChangelists);
 }
 
-FSourceControlChangelistStatePtr SSourceControlChangelistsWidget::GetCurrentChangelistState()
+FSourceControlChangelistStatePtr SSourceControlChangelistsWidget::GetCurrentChangelistState() const
 {
 	if (!ChangelistTreeView)
 	{
@@ -2023,12 +2023,12 @@ void SSourceControlChangelistsWidget::OnDeleteChangelist()
 		}));
 }
 
-bool SSourceControlChangelistsWidget::CanDeleteChangelist()
+bool SSourceControlChangelistsWidget::CanDeleteChangelist() const
 {
 	return CanDeleteChangelist(/*OutFailureMessage*/nullptr);
 }
 
-bool SSourceControlChangelistsWidget::CanDeleteChangelist(FText* OutFailureMessage)
+bool SSourceControlChangelistsWidget::CanDeleteChangelist(FText* OutFailureMessage) const
 {
 	FSourceControlChangelistStatePtr ChangelistState = GetCurrentChangelistState();
 
@@ -2604,12 +2604,22 @@ void SSourceControlChangelistsWidget::OnSubmitChangelist()
 	}
 }
 
-bool SSourceControlChangelistsWidget::CanSubmitChangelist()
+FText SSourceControlChangelistsWidget::GetCanSubmitChangelistToolTip() const
+{
+	FText Error;
+	if (!CanSubmitChangelist(&Error))
+	{
+		return Error;
+	}
+	return LOCTEXT("SourceControl_SubmitChangeslit_Tooltip", "Submits a changelist");
+}
+
+bool SSourceControlChangelistsWidget::CanSubmitChangelist() const
 {
 	return CanSubmitChangelist(/*OutFailureMessage*/nullptr);
 }
 
-bool SSourceControlChangelistsWidget::CanSubmitChangelist(FText* OutFailureMessage)
+bool SSourceControlChangelistsWidget::CanSubmitChangelist(FText* OutFailureMessage) const
 {
 	FSourceControlChangelistStatePtr Changelist = GetCurrentChangelistState();
 
@@ -2629,7 +2639,33 @@ bool SSourceControlChangelistsWidget::CanSubmitChangelist(FText* OutFailureMessa
 		}
 		return false;
 	}
-	else if (Changelist->GetShelvedFilesStatesNum() > 0)
+	else if (ISourceControlWindowsModule::Get().CanSubmitOverrideDelegate.IsBound())
+	{
+		// save the changelist description from the widget to perforce
+		const FString Identifier = Changelist->GetChangelist()->GetIdentifier();
+
+		SSubmitOverrideParameters SubmitOverrideParameters;
+		SubmitOverrideParameters.Description = Changelist->GetDescriptionText().ToString();
+		SubmitOverrideParameters.ToSubmit.SetSubtype<FString>(Identifier);
+
+		FSubmitOverrideReply SubmitOverrideReply = ISourceControlWindowsModule::Get().CanSubmitOverrideDelegate.Execute(SubmitOverrideParameters, OutFailureMessage);
+
+		switch (SubmitOverrideReply)
+		{
+		case FSubmitOverrideReply::Handled:
+			return true;
+		case FSubmitOverrideReply::Error:
+			return false;
+
+			//////////////////////////////////////////////////////////
+		case FSubmitOverrideReply::ProviderNotSupported:
+		default:
+			// continue default flow
+			break;
+		}
+	}
+
+	if (Changelist->GetShelvedFilesStatesNum() > 0)
 	{
 		if (OutFailureMessage)
 		{
@@ -2672,7 +2708,7 @@ void SSourceControlChangelistsWidget::OnValidateChangelist()
 	Notification->SetCompletionState(bValidationResult ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 }
 
-bool SSourceControlChangelistsWidget::CanValidateChangelist()
+bool SSourceControlChangelistsWidget::CanValidateChangelist() const
 {
 	FSourceControlChangelistStatePtr Changelist = GetCurrentChangelistState();
 	return Changelist != nullptr && Changelist->GetFilesStatesNum() > 0;
@@ -3152,7 +3188,7 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 		Section.AddMenuEntry(
 			"SubmitChangelist",
 			LOCTEXT("SourceControl_SubmitChangelist", "Submit Changelist..."),
-			LOCTEXT("SourceControl_SubmitChangeslit_Tooltip", "Submits a changelist"),
+			{ this, &SSourceControlChangelistsWidget::GetCanSubmitChangelistToolTip },
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnSubmitChangelist),

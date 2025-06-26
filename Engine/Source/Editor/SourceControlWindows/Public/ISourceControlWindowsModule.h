@@ -26,7 +26,8 @@ struct SSubmitOverrideParameters
 	FString Description;
 };
 
-DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, SSubmitOverrideParameters /*InParameters*/);
+DECLARE_DELEGATE_RetVal_TwoParams(FSubmitOverrideReply, FCanSubmitOverrideDelegate, const SSubmitOverrideParameters& InParameters /*InParameters*/, FText* ErrorMessageOut);
+DECLARE_DELEGATE_RetVal_OneParam(FSubmitOverrideReply, FSubmitOverrideDelegate, const SSubmitOverrideParameters& InParameters /*InParameters*/);
 
 class ISourceControlWindowsModule : public IModuleInterface
 {
@@ -58,5 +59,6 @@ public:
 	DECLARE_EVENT_OneParam(ISourceControlWindowsModule, FChangelistFileDoubleClickedEvent, const FString&);
 	virtual FChangelistFileDoubleClickedEvent& OnChangelistFileDoubleClicked() = 0;
 
+	FCanSubmitOverrideDelegate CanSubmitOverrideDelegate;
 	FSubmitOverrideDelegate SubmitOverrideDelegate;
 };

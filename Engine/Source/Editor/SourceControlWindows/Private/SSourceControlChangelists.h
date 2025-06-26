@@ -104,7 +104,7 @@ private:
 	TSharedPtr<SWidget> OnOpenContextMenu();
 
 	/** Returns the currently selected changelist state ptr or null in invalid cases */
-	FSourceControlChangelistStatePtr GetCurrentChangelistState();
+	FSourceControlChangelistStatePtr GetCurrentChangelistState() const;
 	FUncontrolledChangelistStatePtr GetCurrentUncontrolledChangelistState() const;
 	FSourceControlChangelistPtr GetCurrentChangelist();
 	TOptional<FUncontrolledChangelist> GetCurrentUncontrolledChangelist() const;
@@ -139,14 +139,15 @@ private:
 	/** Changelist operations */
 	void OnNewChangelist();
 	void OnDeleteChangelist();
-	bool CanDeleteChangelist();
-	bool CanDeleteChangelist(FText* OutFailureMessage);
+	bool CanDeleteChangelist() const;
+	bool CanDeleteChangelist(FText* OutFailureMessage) const;
 	void OnEditChangelist();
 	void OnSubmitChangelist();
-	bool CanSubmitChangelist();
-	bool CanSubmitChangelist(FText* OutFailureMessage);
+	FText GetCanSubmitChangelistToolTip() const;
+	bool CanSubmitChangelist() const;
+	bool CanSubmitChangelist(FText* OutFailureMessage) const;
 	void OnValidateChangelist();
-	bool CanValidateChangelist();
+	bool CanValidateChangelist() const;
 
 	/** Uncontrolled Changelist operations */
 	void OnNewUncontrolledChangelist();
