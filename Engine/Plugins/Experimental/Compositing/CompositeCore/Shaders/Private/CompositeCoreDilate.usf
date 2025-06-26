@@ -38,13 +38,17 @@ static const int2 kOffsets[KERNEL_COUNT] = {
 };
 #elif DILATION_SIZE == 2
 static const int2 kOffsets[24] = {
-    int2(-2,  0),
     int2(-1,  0),
     int2( 1,  0),
+    int2( 0,  1),
+    int2( 0, -1),
+    int2(-1,  1),
+    int2( 1,  1),
+    int2( 1, -1),
+    int2(-1, -1),
+    int2(-2,  0),
     int2( 2,  0),
     int2( 0, -2),
-    int2( 0, -1),
-    int2( 0,  1),
     int2( 0,  2),
     int2(-2, -1),
     int2(-1, -2),
@@ -54,10 +58,6 @@ static const int2 kOffsets[24] = {
     int2( 1,  2),
     int2(-1,  2),
     int2(-2,  1),
-    int2(-1, -1),
-    int2( 1, -1),
-    int2( 1,  1),
-    int2(-1,  1),
     int2(-2, -2),
     int2( 2, -2),
     int2( 2,  2),
@@ -152,6 +152,7 @@ void MainCS(
             if(OffsetColor.a < TexelColor.a)
             {
                 TexelColor = OffsetColor;
+                break; // We break as soon as we find a more opaque color
             }
         }
     }
