@@ -4,12 +4,9 @@
 
 #include <type_traits>
 #include "UObject/Class.h"
+#include "StructUtils/StructUtilsMacros.h"
 
 #define UE_API COREUOBJECT_API
-
-#ifndef WITH_STRUCTUTILS_DEBUG
-#define WITH_STRUCTUTILS_DEBUG (!(UE_BUILD_SHIPPING || UE_BUILD_SHIPPING_WITH_EDITOR || UE_BUILD_TEST) && 1)
-#endif // WITH_STRUCTUTILS_DEBUG
 
 struct FSharedStruct;
 struct FConstSharedStruct;
