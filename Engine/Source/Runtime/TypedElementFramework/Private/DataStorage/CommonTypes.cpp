@@ -2,7 +2,7 @@
 
 #include "DataStorage/CommonTypes.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementCommonTypes)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CommonTypes)
 
 namespace UE
 {
