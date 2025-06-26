@@ -94,7 +94,7 @@ public:
 
 	// Ideal depth when in water. Measured from the center of the collision shape.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Control")
-	float SwimmingIdealImmersionDepth = 40.f;
+	float SwimmingIdealImmersionDepth = 43.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Control")
 	FSwimmingSettings SurfaceSwimmingWaterControlSettings;
