@@ -39,6 +39,8 @@ namespace ENavigationShapeType
 	};
 }
 
+ENGINE_API FString LexToString(ENavigationShapeType::Type Type);
+
 namespace ENavigationAreaMode
 {
 	enum Type
@@ -58,6 +60,8 @@ namespace ENavigationAreaMode
 		ReplaceInLowPass,
 	};
 }
+
+ENGINE_API FString LexToString(ENavigationAreaMode::Type Type);
 
 namespace ENavigationCoordSystem
 {

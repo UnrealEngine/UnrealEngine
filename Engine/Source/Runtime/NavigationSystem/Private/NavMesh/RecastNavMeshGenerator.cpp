@@ -2512,10 +2512,35 @@ void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier,
 			return;
 		}
 	}
-		
+
 	ModifierElement.Areas = Modifier.GetAreas();
 	ModifierElement.bMaskFillCollisionUnderneathForNavmesh = Modifier.GetMaskFillCollisionUnderneathForNavmesh();
 	ModifierElement.NavMeshResolution = Modifier.GetNavMeshResolution();
+
+#if RECAST_INTERNAL_DEBUG_DATA
+	if (IsTileDebugActive())
+	{
+		FStringBuilderBase StrBuilder;
+		for (const FTransform& Transform : ModifierElement.PerInstanceTransform)
+		{
+			StrBuilder += FString::Printf(TEXT(" %s"), *Transform.ToString());
+		}
+		UE_LOG(LogNavigation, Log, TEXT("    Modifier transforms [%d]:%s"), ModifierElement.PerInstanceTransform.Num(), StrBuilder.ToString());
+
+		for (const FAreaNavModifier& AreaNavModifier : ModifierElement.Areas)
+		{
+			UE_LOG(LogNavigation, Log, TEXT("    Adding area modifier:\n"
+										"                           Type: %s\n"
+										"                           ApplyMode: %s\n"
+										"                           AreaClass: %s\n"
+										"                           Bounds: %s"),
+			*LexToString(AreaNavModifier.GetShapeType()),
+			*LexToString(AreaNavModifier.GetApplyMode()),
+			*AreaNavModifier.GetAreaClass()->GetName(),
+			*AreaNavModifier.GetBounds().ToString());
+		}
+	}
+#endif
 
 	Modifiers.Add(MoveTemp(ModifierElement));
 }
