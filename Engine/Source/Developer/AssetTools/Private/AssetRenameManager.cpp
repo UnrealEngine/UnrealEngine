@@ -876,8 +876,11 @@ bool FAssetRenameManager::UpdatePackageStatus(TArray<FAssetRenameDataWithReferen
 	{
 		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
-		// Update the source control server availability to make sure we can do the rename operation
-		SourceControlProvider.Login();
+		// Update the source control server availability if necessary to make sure we can do the rename operation
+		if (!SourceControlProvider.IsAvailable())
+		{
+			SourceControlProvider.Login();
+		}
 
 		if (SourceControlProvider.IsAvailable())
 		{
