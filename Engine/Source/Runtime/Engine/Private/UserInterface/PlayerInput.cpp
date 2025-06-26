@@ -2455,7 +2455,37 @@ FKeyBind UPlayerInput::GetExecBind(FString const& ExecCommand)
 void UPlayerInput::SetBind(FName BindName, const FString& Command)
 {
 #if !UE_BUILD_SHIPPING
-	FKey const BindKey(BindName);
+
+	// Split modfiiers; eg controL+alt+j into [control, alt, j]
+	TArray<FString> Tokens;
+	BindName.ToString().ParseIntoArray(Tokens, TEXT("+"), true);
+
+	FKey BindKey;
+	FKeyBind NewBind;
+	for (const FString& Token : Tokens)
+	{
+		if (Token.Equals(TEXT("ctrl"), ESearchCase::IgnoreCase)
+			|| Token.Equals(TEXT("control"), ESearchCase::IgnoreCase))
+		{
+			NewBind.Control = true;
+		}
+		else if (Token.Equals(TEXT("alt"), ESearchCase::IgnoreCase))
+		{
+			NewBind.Alt = true;
+		}
+		else if (Token.Equals(TEXT("shift"), ESearchCase::IgnoreCase))
+		{
+			NewBind.Shift = true;
+		}
+		else if (Token.Equals(TEXT("cmd"), ESearchCase::IgnoreCase))
+		{
+			NewBind.Cmd = true;
+		}
+		else if (Token.Len() > 0)
+		{
+			BindKey = FKey(FName(Token));
+		}
+	}
 	if (BindKey.IsValid())
 	{
 		FString CommandMod = Command;
@@ -2466,7 +2496,13 @@ void UPlayerInput::SetBind(FName BindName, const FString& Command)
 
 		for(int32 BindIndex = DebugExecBindings.Num()-1;BindIndex >= 0;BindIndex--)
 		{
-			if (DebugExecBindings[BindIndex].Key == BindKey)
+			// if it matches an existing binding (except for command), then overwrite the old one.
+			const FKeyBind& ExistingBinding = DebugExecBindings[BindIndex];
+			if (ExistingBinding.Key == BindKey
+				&& ExistingBinding.Alt == NewBind.Alt
+				&& ExistingBinding.Cmd == NewBind.Cmd
+				&& ExistingBinding.Shift == NewBind.Shift
+				&& ExistingBinding.Control ==  NewBind.Control)
 			{
 				DebugExecBindings[BindIndex].Command = CommandMod;
 				SaveConfig();
@@ -2474,7 +2510,6 @@ void UPlayerInput::SetBind(FName BindName, const FString& Command)
 			}
 		}
 
-		FKeyBind NewBind;
 		NewBind.Key = BindKey;
 		NewBind.Command = CommandMod;
 		DebugExecBindings.Add(NewBind);

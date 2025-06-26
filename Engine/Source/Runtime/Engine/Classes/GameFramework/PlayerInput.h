@@ -466,7 +466,12 @@ public:
 	UFUNCTION(exec)
 	void SetMouseSensitivity(const float Sensitivity) { SetMouseSensitivity(Sensitivity, Sensitivity); }
 
-	/** Exec function to add a debug exec command */
+	/** Exec function to add a debug exec command.
+	* Use + to addmodifiers; do not include any spaces between modifiers, so that it is not conflated with the command to be bound.
+	* example usage: 
+	* SetBind k serverexec slomo 0.1
+	* SetBind shift+k serverexec slomo 1
+	*/
 	UFUNCTION(exec)
 	ENGINE_API void SetBind(FName BindName, const FString& Command);
 
