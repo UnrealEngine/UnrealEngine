@@ -11,13 +11,12 @@
 // flexibility of private code.
 // Please DO NOT introduce ControlRig specific code here; instead invert dependencies by injecting Control Rig specific behaviour.
 
-class FFlyoutTemporaryPositionOverride;
 class IMenu;
-
 namespace UE::ToolWidgets { class SDraggableBoxOverlay; }
 
 namespace UE::ControlRigEditor
 {
+class FFlyoutTemporaryPositionOverride;
 namespace Private { class SFlyoutWidgetWrapper; }
 
 enum class ETemporaryFlyoutPositionFlags : uint8
