@@ -13,6 +13,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"ClassViewer",
+					"CommonMenuExtensions",
 					"Core",
 					"CoreUObject",
 					"EditorFramework",

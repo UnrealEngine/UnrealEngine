@@ -223,7 +223,7 @@ protected:
 		for (int32 Index = 0; Index < Objects.Num(); ++Index)
 		{
 			TMediaType* OriginalMediaObject = Cast<TMediaType>(Objects[Index]);
-			TMediaType* NewMediaObject = NewObject<TMediaType>(MediaProfile.Get(), InClass);
+			TMediaType* NewMediaObject = NewObject<TMediaType>(MediaProfile.Get(), InClass, NAME_None, RF_Public | RF_Transactional);
 			
 			SetMediaObject(OriginalMediaObject, NewMediaObject);
 		}
@@ -338,6 +338,8 @@ private:
 	
 	void OnCaptureSettingsObjectChanged();
 
+	void OnCaptureMethodChanged();
+	
 private:
 	/**
 	 * Stored FStructOnScopes for the media capture structs of all objects being displayed by this customization, which are pulled from

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class SMediaProfileViewport;
 class FMediaFrameworkCaptureLevelEditorViewportClient;
 class UMediaFrameworkWorldSettingsAssetUserData;
 class UMediaOutput;
@@ -23,6 +24,20 @@ private:
 	static const FName MediaTreeTabId;
 	static const FName DetailsTabId;
 	static const FName TimecodeTabId;
+
+public:
+	/** Stores objects necessary for rendering viewport camera captures to a widget */
+	struct FViewportCapture
+	{
+		TWeakObjectPtr<UMediaOutput> MediaOutput;
+		TSharedPtr<FLevelEditorViewportClient> ViewportClient;
+		TSharedPtr<FSceneViewport> Viewport;
+		TSharedPtr<SViewport> ViewportWidget;
+
+		~FViewportCapture();
+	};
+	
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCaptureMethodChanged, UMediaOutput*)
 	
 public:
 	static TSharedRef<FMediaProfileEditor> CreateMediaProfileEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UMediaProfile* InMediaProfile);
@@ -45,6 +60,16 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 	// End of FAssetEditorToolkit
 
+	/** Gets the media profile being edited */
+	UMediaProfile* GetMediaProfile() const { return MediaProfileBeingEdited; }
+	
+	/**
+	 * Attempts to find an existing viewport capture for the specified media output, or creates one if one does not exist
+	 * @param InMediaOutput The media output to find a viewport capture for
+	 * @return The viewport capture, if found or created, or null if the media output does not have a viewport capture configured
+	 */
+	TSharedPtr<FViewportCapture> FindOrCreateViewportCapture(UMediaOutput* InMediaOutput);
+	
 	/** Determines if the specified media output is currently capturing */
 	bool IsMediaOutputCapturing(UMediaOutput* InMediaOutput) const;
 
@@ -65,6 +90,9 @@ public:
 
 	/** Gets the delegate that is raised when the capture settings object has been changed for any reason */
 	FSimpleMulticastDelegate& GetOnCaptureSettingsObjectChanged() { return OnCaptureSettingsObjectChanged; }
+
+	/** Gets the delegate that is raised when the capture method is changed through the details panel for a media output */
+	FOnCaptureMethodChanged& GetOnCaptureMethodChanged() { return OnCaptureMethodChanged; }
 	
 private:
 	TSharedRef<SDockTab> SpawnTab_MediaOutput(const FSpawnTabArgs& InArgs);
@@ -72,6 +100,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Timecode(const FSpawnTabArgs& InArgs);
 	
+	void OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex);
 	void OnSelectedMediaItemsChanged(const TArray<int32>& SelectedMediaSources, const TArray<int32>& SelectedMediaOutputs);
 	void OnMediaOutputModified(UMediaOutput* InMediaOutput);
 	void OnRestartCapturesNextTick();
@@ -85,19 +114,35 @@ private:
 	void OnAssetsDeleted(const TArray<UClass*>& DeletedAssetClasses);
 	void OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& PropertyChain);
 	void OnObjectModified(UObject* Object);
+
+	/** Attempts to find an existing viewport capture for the specified viewport output info, or creates one if one does not exist */
+	TSharedPtr<FViewportCapture> FindOrCreateViewportCaptureImpl(int32 ViewportOutputInfoIndex);
 	
 private:
 	/** The media profile being edited by this editor */
 	TObjectPtr<UMediaProfile> MediaProfileBeingEdited;
 
 	TSharedPtr<SMediaProfileDetailsPanel> DetailsPanel;
+	TSharedPtr<SMediaProfileViewport> ViewportPanel;
 
+	/**
+	 * A map that stores the viewport captures for specific media capture camera viewport outputs.
+	 * There are two ways a viewport capture is consumed:
+	 *     When a media output is being displayed in the media profile editor viewport
+	 *     When a media output is actively being captured.
+	 * To avoid having to create duplicate media capture structs for each consumer, store active captures here
+	 * that can be consumed by either or both the viewport and the live media capture. Further, store viewport
+	 * captures using weak pointers so that when all consumers of a viewport capture release their viewport capture pointers,
+	 * the viewport captures are cleaned up, with the invalid weak pointers cleaned up at the next opportunity
+	 */
+	TMap<int32, TWeakPtr<FViewportCapture>> ActiveViewportCaptures;
+
+	/** Stores objects necessary for performing a live capture of a media output */
 	struct FLiveMediaCapture
 	{
 		TWeakObjectPtr<UMediaOutput> MediaOutput;
 		TStrongObjectPtr<UMediaCapture> MediaCapture;
-		TSharedPtr<FMediaFrameworkCaptureLevelEditorViewportClient> ViewportClient;
-		TSharedPtr<FSceneViewport> Viewport;
+		TSharedPtr<FViewportCapture> ViewportCapture;
 	};
 	
 	/** List of any live media output captures that the media profile editor is managing */
@@ -108,7 +153,10 @@ private:
 
 	/** Raised when the object that stores the capture settings has changed */
 	FSimpleMulticastDelegate OnCaptureSettingsObjectChanged;
+
+	/** Raised when the capture method is changed on a media output through the details panel */
+	FOnCaptureMethodChanged OnCaptureMethodChanged;
 	
-	/** Handle for callback to restart any modified captures on the nextx engine tick */
+	/** Handle for callback to restart any modified captures on the next engine tick */
 	FTimerHandle RestartCapturesTimerHandle;
 };

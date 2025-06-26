@@ -8,6 +8,7 @@
 
 #include "MediaProfile.generated.h"
 
+class UMediaProfilePlaybackManager;
 class UEngineCustomTimeStep;
 class UMediaOutput;
 class UMediaSource;
@@ -20,6 +21,9 @@ UCLASS(BlueprintType)
 class MEDIAFRAMEWORKUTILITIES_API UMediaProfile : public UObject
 {
 	GENERATED_BODY()
+
+public:
+	UMediaProfile(const FObjectInitializer& ObjectInitializer);
 
 protected:
 
@@ -222,18 +226,14 @@ public:
 	 */
 	virtual void Reset();
 
-
-	/**
-	 * Apply the media profile as the current profile.
-	 * Will change the engine's timecode provider & custom time step and redirect the media profile source/output proxy for the correct media source/output.
-	 */
-	bool IsMediaSourceAffectedByProfile(UMediaSource* InMediaSource);
-
 	/**
 	 * Update the number of sources and outputs to the number to proxies.
 	 */
 	void FixNumSourcesAndOutputs();
 
+	/** Gets the playback manager to use for playback of this profile's media sources and outputs */
+	UMediaProfilePlaybackManager* GetPlaybackManager() const { return PlaybackManager; }
+	
 private:
 
 	void ResetTimecodeProvider();
@@ -255,4 +255,8 @@ private:
 	TObjectPtr<UEngineCustomTimeStep> AppliedCustomTimeStep;
 	UPROPERTY(Transient)
 	TObjectPtr<UEngineCustomTimeStep> PreviousCustomTimeStep;
+
+	/** Playback manager with maintains any necessary objects to support playback of the profile's media sources and outputs */
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<UMediaProfilePlaybackManager> PlaybackManager;
 };

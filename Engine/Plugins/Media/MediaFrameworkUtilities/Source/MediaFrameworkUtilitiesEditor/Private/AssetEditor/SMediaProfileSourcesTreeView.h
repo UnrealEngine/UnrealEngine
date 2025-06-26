@@ -18,6 +18,7 @@ class UMediaProfile;
 class SMediaProfileSourcesTreeView : public SCompoundWidget, public FEditorUndoClient
 {
 public:
+	DECLARE_DELEGATE_TwoParams(FOnMediaItemDeleted, UClass* /* MediaItemType */, int32 /* MediaItemIndex */)
 	DECLARE_DELEGATE_TwoParams(FOnSelectedMediaItemsChanged, const TArray<int32>& /* SelectedMediaSources */, const TArray<int32>& /* SelectedMediaOutputs */);
 	
 private:
@@ -47,6 +48,7 @@ private:
 	
 public:
 	SLATE_BEGIN_ARGS(SMediaProfileSourcesTreeView) {}
+		SLATE_EVENT(FOnMediaItemDeleted, OnMediaItemDeleted)
 		SLATE_EVENT(FOnSelectedMediaItemsChanged, OnSelectedMediaItemsChanged)
 	SLATE_END_ARGS()
 	
@@ -114,6 +116,7 @@ private:
 
 	TSharedPtr<SMediaProfileSourcesToolbar> Toolbar;
 
+	FOnMediaItemDeleted OnMediaItemDeleted;
 	FOnSelectedMediaItemsChanged OnSelectedMediaItemsChanged;
 	
 	friend class SMediaTreeItemRow;

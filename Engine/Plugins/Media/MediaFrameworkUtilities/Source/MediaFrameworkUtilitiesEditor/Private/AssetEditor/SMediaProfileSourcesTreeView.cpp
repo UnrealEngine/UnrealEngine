@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "MediaOutput.h"
+#include "MediaProfileEditor.h"
 #include "MediaSource.h"
 #include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
@@ -627,6 +628,7 @@ private:
 void SMediaProfileSourcesTreeView::Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile)
 {
 	MediaProfile = InMediaProfile;
+	OnMediaItemDeleted = InArgs._OnMediaItemDeleted;
 	OnSelectedMediaItemsChanged = InArgs._OnSelectedMediaItemsChanged;
 
 	CommandList = MakeShared<FUICommandList>();
@@ -931,6 +933,8 @@ void SMediaProfileSourcesTreeView::DeleteSelectedMedia()
 		return;
 	}
 
+	MediaTreeView->ClearSelection();
+	
 	FScopedTransaction Transaction(LOCTEXT("DeleteMediaTransaction", "Delete Media"));
 	MediaProfile->Modify();
 
@@ -939,12 +943,33 @@ void SMediaProfileSourcesTreeView::DeleteSelectedMedia()
 	SourcesToRemove.Sort();
 	for (int32 Index = SourcesToRemove.Num() - 1; Index >= 0; --Index)
 	{
+		OnMediaItemDeleted.ExecuteIfBound(UMediaSource::StaticClass(), SourcesToRemove[Index]);
 		MediaProfile->RemoveMediaSource(SourcesToRemove[Index]);
 	}
 
+	UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+
+	auto RemoveMediaCaptures = [MediaCaptureSettings](UMediaOutput* MediaOutput)
+	{
+		if (MediaCaptureSettings && MediaOutput)
+		{
+			MediaCaptureSettings->ViewportCaptures.RemoveAll([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo)
+			{
+				return ViewportOutputInfo.MediaOutput == MediaOutput;
+			});
+
+			MediaCaptureSettings->RenderTargetCaptures.RemoveAll([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& RenderTargetOutputInfo)
+			{
+				return RenderTargetOutputInfo.MediaOutput == MediaOutput;
+			});
+		}
+	};
+	
 	OutputsToRemove.Sort();
 	for (int32 Index = OutputsToRemove.Num() - 1; Index >= 0; --Index)
 	{
+		OnMediaItemDeleted.ExecuteIfBound(UMediaOutput::StaticClass(), OutputsToRemove[Index]);
+		RemoveMediaCaptures(MediaProfile->GetMediaOutput(Index));
 		MediaProfile->RemoveMediaOutput(OutputsToRemove[Index]);
 	}
 
@@ -1029,6 +1054,11 @@ void SMediaProfileSourcesTreeView::FillMediaTree()
 	
 	MediaTreeItems.Empty();
 
+	if (MediaTreeView.IsValid())
+	{
+		MediaTreeView->ClearSelection();
+	}
+	
 	if (MediaProfile.IsValid())
 	{
 		FMediaTreeItemPtr MediaSourcesTreeItem = MakeShared<FMediaTreeItem>();
@@ -1238,8 +1268,24 @@ void SMediaProfileSourcesTreeView::OnObjectPropertyChanged(UObject* InObject, FP
 	{
 		// If the object isn't the media profile itself, check to see if it is one of the profile's sources or outputs,
 		// as we want to update the tree view if the sources or outputs change as well
-		if (MediaProfile->FindMediaSourceIndex(Cast<UMediaSource>(InObject)) == INDEX_NONE &&
-			MediaProfile->FindMediaOutputIndex(Cast<UMediaOutput>(InObject)) == INDEX_NONE)
+		bool bFoundMediaItem = false;
+		if (UMediaSource* MediaSource = Cast<UMediaSource>(InObject))
+		{
+			if (MediaProfile->FindMediaSourceIndex(MediaSource) != INDEX_NONE)
+			{
+				bFoundMediaItem = true;
+			}
+		}
+
+		if (UMediaOutput* MediaOutput = Cast<UMediaOutput>(InObject))
+		{
+			if (MediaProfile->FindMediaOutputIndex(MediaOutput) != INDEX_NONE)
+			{
+				bFoundMediaItem = true;
+			}
+		}
+		
+		if (!bFoundMediaItem)
 		{
 			return;
 		}

@@ -12,6 +12,7 @@
 #include "MediaAssets/ProxyMediaOutput.h"
 #include "MediaAssets/ProxyMediaSource.h"
 #include "Profile/IMediaProfileManager.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 
 #if WITH_EDITOR
 #include "EngineAnalytics.h"
@@ -42,6 +43,11 @@ namespace MediaProfileAnalytics
 	};
 }
 #endif
+
+UMediaProfile::UMediaProfile(const FObjectInitializer& ObjectInitializer)
+{
+	PlaybackManager = CreateDefaultSubobject<UMediaProfilePlaybackManager>(TEXT("PlaybackManager"), true);
+}
 
 UMediaSource* UMediaProfile::GetMediaSource(int32 Index) const
 {
