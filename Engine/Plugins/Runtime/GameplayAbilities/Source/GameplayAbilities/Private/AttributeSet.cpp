@@ -99,7 +99,7 @@ void FGameplayAttribute::SetNumericValueChecked(float& NewValue, class UAttribut
 		OldValue = DataPtr->GetCurrentValue();
 		Dest->PreAttributeChange(*this, NewValue);
 		DataPtr->SetCurrentValue(NewValue);
-		Dest->PostAttributeChange(*this, OldValue, NewValue);
+		Dest->PostAttributeChange(*this, OldValue, DataPtr->GetCurrentValue());
 
 		MARK_PROPERTY_DIRTY(Dest, StructProperty);
 	}

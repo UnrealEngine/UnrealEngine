@@ -3939,7 +3939,7 @@ void FActiveGameplayEffectsContainer::SetAttributeBaseValue(FGameplayAttribute A
 		InternalUpdateNumericalAttribute(Attribute, NewBaseValue, nullptr);
 	}
 
-	Set->PostAttributeBaseChange(Attribute, OldBaseValue, NewBaseValue);
+	Set->PostAttributeBaseChange(Attribute, OldBaseValue, GetAttributeBaseValue(Attribute));
 }
 
 float FActiveGameplayEffectsContainer::GetAttributeBaseValue(FGameplayAttribute Attribute) const
