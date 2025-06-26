@@ -326,6 +326,53 @@ namespace GameFeatureVersePathMapper
 		});
 	}
 
+	struct FDLCInfo
+	{
+		FString DLCName;
+		FString InstallBundleName;
+		TArray<FString> Plugins;
+	};
+
+	static TArray<FDLCInfo> FindGFPToDLC(const ITargetPlatform* TargetPlatform)
+	{
+		FConfigFile* InstallBundleConfig = nullptr;
+		if (TargetPlatform)
+		{
+			FConfigFile MaybeLoadedConfig;
+			const FString IniPlatformName = TargetPlatform->IniPlatformName();
+			InstallBundleConfig = GConfig->FindOrLoadPlatformConfig(MaybeLoadedConfig, *GInstallBundleIni, *IniPlatformName);
+		}
+		else
+		{
+			InstallBundleConfig = GConfig->FindConfigFile(GInstallBundleIni);
+		}
+		
+		TArray<FDLCInfo> FoundDLCInfo;
+		const FString DLCInfoSectionPrefix(TEXT("DLCInfo "));
+		for (const TPair<FString, FConfigSection>& Pair : *InstallBundleConfig)
+		{
+			const FString& Section = Pair.Key;
+			if (!Section.StartsWith(DLCInfoSectionPrefix))
+				continue;
+
+			FString InstallBundleName;
+			if (!InstallBundleConfig->GetString(*Section, TEXT("InstallBundleName"), InstallBundleName))
+				continue;
+
+			TArray<FString> Plugins;
+			if (!InstallBundleConfig->GetArray(*Section, TEXT("Plugins"), Plugins))
+				continue;
+
+			FString DLCName = Section.RightChop(DLCInfoSectionPrefix.Len());
+			FDLCInfo& NewDLCInfo = FoundDLCInfo.Emplace_GetRef();
+			NewDLCInfo.DLCName = MoveTemp(DLCName);
+			NewDLCInfo.InstallBundleName = MoveTemp(InstallBundleName);
+			NewDLCInfo.Plugins = MoveTemp(Plugins);
+		}
+
+		return FoundDLCInfo;
+	}
+
 	static bool IsChunkAlwaysResident(TConstArrayView<int32> AlwaysResidentChunks, int32 Chunk)
 	{
 		return Chunk < 0 || AlwaysResidentChunks.Contains(Chunk);
@@ -443,6 +490,7 @@ namespace GameFeatureVersePathMapper
 		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/)
 	{
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR) : FindGFPChunks();
+		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
 
 		IPluginManager& PluginMan = IPluginManager::Get();
 
@@ -463,8 +511,29 @@ namespace GameFeatureVersePathMapper
 			// legacy change of windows -> win64 as that's how SupportedTargetPlatforms expects windows.
 			TargetPlatformName = TEXT("Win64");
 		}
-		FGameFeatureVersePathLookup Output;
+		struct ChunkOrBundle
+		{
+			int32 Chunk = INDEX_NONE;
+			FString BundleName;
+		};
+		TMap<FString, ChunkOrBundle> GFPToChunkOrBundle;
+		GFPToChunkOrBundle.Reserve(GFPChunks.Num());
 		for (const TPair<FString, int32>& Pair : GFPChunks)
+		{
+			ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.Add(Pair.Key);
+			NewChunkOrBundle.Chunk = Pair.Value;
+		}
+		for (const FDLCInfo& DLC : DLCInfos)
+		{
+			for (const FString& Plugin : DLC.Plugins)
+			{
+				ChunkOrBundle& NewChunkOrBundle = GFPToChunkOrBundle.Add(Plugin);
+				NewChunkOrBundle.BundleName = DLC.InstallBundleName;
+			}
+		}
+
+		FGameFeatureVersePathLookup Output;
+		for (const TPair<FString, ChunkOrBundle>& Pair : GFPToChunkOrBundle)
 		{
 			TSharedPtr<IPlugin> Plugin = PluginMan.FindPlugin(Pair.Key);
 			if (!Plugin)
@@ -511,10 +580,18 @@ namespace GameFeatureVersePathMapper
 
 			const FString DescriptorFileName = FPaths::CreateStandardFilename(Plugin->GetDescriptorFileName());
 
-			const int32 Chunk = Pair.Value;
-			const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident || IsChunkAlwaysResident(AlwaysResidentChunks, Chunk);
-			const FString ChunkPattern = bIsChunkAlwaysResident ? FString() : GetChunkPattern(ChunkPatternFormat, Chunk);
-			const FString InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
+			const ChunkOrBundle& ChunkOrBundle = Pair.Value;
+			FString InstallBundleName;
+			if (!ChunkOrBundle.BundleName.IsEmpty())
+			{
+				InstallBundleName = ChunkOrBundle.BundleName;
+			}
+			else
+			{
+				const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident || IsChunkAlwaysResident(AlwaysResidentChunks, ChunkOrBundle.Chunk);
+				const FString ChunkPattern = bIsChunkAlwaysResident ? FString() : GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.Chunk);
+				InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
+			}
 
 			GfpInfo.GfpUri = (InstallBundleName.IsEmpty() || AlwaysResidentBundles.Contains(InstallBundleName)) ?
 				UGameFeaturesSubsystem::GetPluginURL_FileProtocol(DescriptorFileName) :
