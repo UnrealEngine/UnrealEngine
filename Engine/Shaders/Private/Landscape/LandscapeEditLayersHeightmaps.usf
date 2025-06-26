@@ -41,7 +41,7 @@ uint2 InNumComponents; // Number of components in the effective region of the te
 // TODO [jonathan.bard] : this can be replaced by GlobalPointClampedSampler :
 SamplerState InSourceHeightmapSampler;
 Texture2D<float4> InSourceHeightmap;
-Texture2D<float> InValidityTexture;
+Texture2D<float> InComponentIdTexture;
 #endif // GENERATE_NORMALS
 
 #if GENERATE_MIPS
@@ -85,7 +85,8 @@ float4 ExtractSampleInfo(int2 InTextureCoordinates, float2 InPackedHeight)
 {
 	// Note: don't use a bool here, as some compilers don't support it : 
 	int bIsValidSample = (int)(all(InTextureCoordinates >= 0) && all(InTextureCoordinates < (int2)InTextureSize.xy));
-	bIsValidSample &= (InValidityTexture.Load(int3(InTextureCoordinates, 0)).x > 0.0f);
+	uint ComponentId = asuint(InComponentIdTexture.Load(int3(InTextureCoordinates, 0)).x);
+	bIsValidSample &= (ComponentId != INDEX_NONE);
 	return float4((InTextureCoordinates + 0.5f) * InLandscapeGridScale.xy, ExtractAndScaleHeight(InPackedHeight), bIsValidSample);
 }
 #endif // GENERATE_NORMALS
