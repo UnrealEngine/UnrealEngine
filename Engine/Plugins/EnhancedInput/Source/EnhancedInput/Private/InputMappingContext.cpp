@@ -131,6 +131,13 @@ bool UInputMappingContext::HasMappingForInputAction(const UInputAction* Action) 
 	{
 		return Mapping.Action == Action;
 	};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Mappings.ContainsByPredicate(HasReferencesToMapping))
+	{
+		return true;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	if (DefaultKeyMappings.Mappings.ContainsByPredicate(HasReferencesToMapping))
 	{

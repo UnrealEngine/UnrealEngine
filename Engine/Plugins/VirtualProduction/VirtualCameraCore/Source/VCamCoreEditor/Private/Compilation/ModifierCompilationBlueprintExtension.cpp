@@ -130,12 +130,9 @@ void UModifierCompilationBlueprintExtension::ValidateEnhancedInputAction(FKismet
 	}
 }
 
-bool UModifierCompilationBlueprintExtension::DoesInputMappingContainReferencedAction(UVCamModifier& OldModifierCDO,UK2Node_EnhancedInputAction& EnhancedInputActionNode)
+bool UModifierCompilationBlueprintExtension::DoesInputMappingContainReferencedAction(UVCamModifier& OldModifierCDO, UK2Node_EnhancedInputAction& EnhancedInputActionNode)
 {
-	return OldModifierCDO.InputMappingContext && OldModifierCDO.InputMappingContext->GetMappings().ContainsByPredicate([SearchedAction = EnhancedInputActionNode.InputAction.Get()](const FEnhancedActionKeyMapping& Item)
-		{
-			return Item.Action == SearchedAction;
-		});
+	return OldModifierCDO.InputMappingContext && OldModifierCDO.InputMappingContext->HasMappingForInputAction(EnhancedInputActionNode.InputAction.Get());
 }
 
 #undef LOCTEXT_NAMESPACE

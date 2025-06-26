@@ -204,7 +204,7 @@ public:
 	/**
 	 * Returns true if this Input Mapping Context contains a reference to the given Input Action in its default or profile override mappings.
 	 */
-	bool HasMappingForInputAction(const UInputAction* Action) const;
+	UE_API bool HasMappingForInputAction(const UInputAction* Action) const;
 
 	
 	// TODO_BH: Deprecate all of these functions below. They are only used in the editor and for tests! Then we can also get rid of the friend decls above
