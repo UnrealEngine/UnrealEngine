@@ -44,6 +44,25 @@ FAnimNextStyle::FAnimNextStyle()
 		.SetPressedPadding(FMargin(6, 3, 6, 1));
 
 	Set("AnimNext.TraitDetails.AddButton", FComboButtonStyle(ComboButtonStyle).SetButtonStyle(AddButtonStyle));
+
+	SetAssetWizardStyles();
+}
+
+void FAnimNextStyle::SetAssetWizardStyles()
+{
+	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2D Icon64x64(64.0f, 64.0f);
+	
+	Set("AssetWizard.OpenExternal", new FSlateVectorImageBrush(RootToContentDir("Icons/Wizard/OpenExternal.svg"),Icon16x16));
+	Set("AssetWizard.Template", new FSlateVectorImageBrush(RootToContentDir("Icons/Wizard/Template.svg"),Icon64x64));
+
+	Set("AssetWizard.TemplateTag.OuterBorder", new FSlateRoundedBoxBrush(FStyleColors::AccentGray, 4.0f));
+	Set("AssetWizard.TemplateTag.InnerBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
+
+	Set("AssetWizard.TemplateFolderBackground", new FSlateRoundedBoxBrush(EStyleColor::Panel, 4.0f));
+	Set("AssetWizard.TemplateFolderHoverBackground", new FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f));
+	Set("AssetWizard.TemplateFolderSelectedBackground", new FSlateRoundedBoxBrush(FStyleColors::Primary, 4.0f));
+	Set("AssetWizard.TemplateFolderHoverSelectedBackground", new FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f));
 }
 
 void FAnimNextStyle::Register()

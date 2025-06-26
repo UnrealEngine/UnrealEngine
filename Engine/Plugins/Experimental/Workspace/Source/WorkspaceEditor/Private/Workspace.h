@@ -28,11 +28,17 @@ namespace UE::Workspace
 	struct FWorkspaceOutliner;
 }
 
+namespace UE::UAF::Editor
+{
+	class FAssetWizard;
+}
+
 namespace UE::Workspace
 {
 	// A delegate for subscribing / reacting to workspace modifications.
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorkspaceModified, UWorkspace* /* InWorkspace */);
 }
+
 
 // Workspace entry used to export to asset registry
 USTRUCT()
@@ -77,10 +83,12 @@ class UWorkspace : public UObject
 	friend class UAssetDefinition_Workspace;
 	friend class UWorkspaceState;
 
+	friend class UE::UAF::Editor::FAssetWizard;
+
 	// Adds an asset to the workspace
 	// @return true if the asset was added
 	UFUNCTION(BlueprintCallable, Category = "Workspace")
-	bool AddAsset(UObject* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	WORKSPACEEDITOR_API bool AddAsset(UObject* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 	bool AddAsset(const FAssetData& InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Adds assets to the workspace

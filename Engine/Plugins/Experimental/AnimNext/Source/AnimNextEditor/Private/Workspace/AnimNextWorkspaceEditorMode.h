@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,6 +17,11 @@ namespace UE::Workspace
 {
 struct FWorkspaceDocument;
 class IWorkspaceEditor;
+}
+
+namespace UE::UAF::Editor
+{
+	class FAssetWizard;
 }
 
 UCLASS(Transient)
@@ -42,7 +47,6 @@ private:
 	virtual void Exit() override;
 	virtual void BindCommands() override;
 	virtual bool UsesToolkits() const override { return false; }
-
 	void HandleCompile();
 	void HandleAutoCompile();
 	bool IsAutoCompileChecked() const;
@@ -72,6 +76,7 @@ private:
 	TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);
 
 	friend UAnimNextWorkspaceSchema;
+	friend UE::UAF::Editor::FAssetWizard;
 
 	// Custom state, persisted via UAnimNextWorkspaceSchema
 	FAnimNextWorkspaceState State;

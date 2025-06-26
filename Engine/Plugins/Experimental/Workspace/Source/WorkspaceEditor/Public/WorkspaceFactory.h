@@ -14,6 +14,7 @@ namespace UE::Workspace
 {
 	struct FUtils;
 	class FWorkspaceEditorModule;
+	class SWorkspacePicker;
 }
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -39,6 +40,7 @@ private:
 	TSubclassOf<UWorkspaceSchema> SchemaClass = nullptr;
 
 	friend class UE::Workspace::FWorkspaceEditorModule;
+	friend class UE::Workspace::SWorkspacePicker;
 };
 
 #undef UE_API

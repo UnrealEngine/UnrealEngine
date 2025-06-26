@@ -10,6 +10,7 @@
 #include "Misc/Attribute.h"
 #include "Modules/ModuleInterface.h"
 #include "IWorkspaceOutlinerItemDetails.h"
+#include "IWorkspacePicker.h"
 
 #define UE_API WORKSPACEEDITOR_API
 
@@ -25,6 +26,7 @@ struct FSlateBrush;
 struct FTopLevelAssetPath;
 struct FWorkspaceDocumentState;
 struct FRegisterCustomClassLayoutParams;
+
 
 namespace UE::Workspace
 {
@@ -267,6 +269,8 @@ public:
 	// Event to allow extending the FToolMenuContext
 	DECLARE_EVENT_TwoParams(IWorkspaceEditorModule, FOnExtendToolMenuContext, TSharedPtr<IWorkspaceEditor>, FToolMenuContext&);
 	virtual FOnExtendToolMenuContext& OnExtendToolMenuContext() = 0;
+
+	virtual TSharedPtr<IWorkspacePicker> CreateWorkspacePicker(const IWorkspacePicker::FConfig& Config) const = 0;
 };
 
 }

@@ -17,4 +17,6 @@ protected:
 
 private:
 	FAnimNextStyle();
+
+	void SetAssetWizardStyles();
 };

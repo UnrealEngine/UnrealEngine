@@ -34,7 +34,9 @@
 #include "Param/ObjectPropertyLocatorEditor.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNextEditorContext.h"
+#include "AnimNextStyle.h"
 #include "AssetCompilationHandler.h"
+#include "ContentBrowserModule.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "Common/AnimNextGraphItemDetails.h"
@@ -75,6 +77,7 @@
 #include "Common/AnimNextAssetFindReplaceVariables.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
+#include "Wizard/AssetWizard.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -91,7 +94,7 @@ namespace
 
 namespace UE::UAF::Editor
 {
-
+	
 void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
@@ -107,6 +110,18 @@ void FAnimNextEditorModule::StartupModule()
 		LOCTEXT("SettingsDescription", "Customize AnimNext Settings."),
 		GetMutableDefault<UAnimNextConfig>()
 	);
+	
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	ContentBrowserModule.RegisterWizard({
+		"UAFAssetWizard",
+		LOCTEXT("UAFAssetWizard_DisplayName","UAF Asset Wizard"),
+		LOCTEXT("UAFAssetWizard_Description", "Wizard for creating UAF assets from templates"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Animation_16x"),
+		FAdvancedAssetCategory(EAssetTypeCategories::Animation, LOCTEXT("UAFSubMenu", "Animation Framework")),
+		FSimpleDelegate::CreateLambda([]()
+		{
+			UAF::Editor::FAssetWizard::Launch();
+		})});
 
 #if ANIMNEXT_TRACE_ENABLED
 	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerAnimNext);
@@ -552,6 +567,12 @@ void FAnimNextEditorModule::ShutdownModule()
 #endif // ANIMNEXT_TRACE_ENABLED
 
 	FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
+
+	if(FModuleManager::Get().IsModuleLoaded("ContentBrowser"))
+	{
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+		ContentBrowserModule.UnregisterWizard("UAFAssetWizard");
+	}
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)

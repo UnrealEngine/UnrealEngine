@@ -462,3 +462,8 @@ FAnimNextModuleHandle UAnimNextComponent::BlueprintGetModuleHandle() const
 {
 	return FAnimNextModuleHandle(ModuleHandle);
 }
+
+void UAnimNextComponent::SetModule(TObjectPtr<UAnimNextModule> InModule)
+{
+	Module = InModule;
+}

@@ -22,6 +22,11 @@ namespace UE::UAF::UncookedOnly
 	struct FUtils;
 }
 
+namespace UE::UAF::Editor
+{
+	class FAssetWizard;
+}
+
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
 class UAnimNextComponent : public UActorComponent
 {
@@ -180,6 +185,8 @@ public:
 	ANIMNEXT_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
 
 private:
+	ANIMNEXT_API void SetModule(TObjectPtr<UAnimNextModule> InModule);
+	
 	DECLARE_FUNCTION(execBlueprintSetVariable);
 	DECLARE_FUNCTION(execBlueprintSetVariableReference);
 
@@ -192,6 +199,7 @@ private:
 private:
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UAnimNextComponentWorldSubsystem;
+	friend class UE::UAF::Editor::FAssetWizard;
 
 	// The AnimNext module that this component will run
 	UPROPERTY(EditAnywhere, Category="Module")

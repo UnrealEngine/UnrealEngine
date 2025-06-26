@@ -239,53 +239,50 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 
 	IWorkspaceEditor* WorkspaceEditor = nullptr;
 
-	auto HandleNewWorkspace = [InObject, &WorkspaceEditor, WorkSpaceFactoryClass]()
+	auto HandleNewWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> NewWorkspace)
 	{
-		UWorkspaceFactory* Factory = NewObject<UWorkspaceFactory>(GetTransientPackage(), WorkSpaceFactoryClass.Get());
-		UPackage* Package = CreatePackage(nullptr);
-		FName PackageName = *FPaths::GetBaseFilename(Package->GetName());
-		if (Factory->ConfigureProperties())
-		{
-			UWorkspace* NewWorkspace = CastChecked<UWorkspace>(Factory->FactoryCreateNew(UWorkspace::StaticClass(), Package, PackageName, RF_Public | RF_Standalone, nullptr, GWarn));
-			NewWorkspace->AddAsset(InObject, false);
-			NewWorkspace->MarkPackageDirty();
+		NewWorkspace->AddAsset(InObject, false);
+		NewWorkspace->MarkPackageDirty();
 
-			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-			UWorkspaceAssetEditor* AssetEditor = NewObject<UWorkspaceAssetEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
-			AssetEditor->SetObjectToEdit(NewWorkspace);
-			AssetEditor->Initialize();
-			
-			WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(NewWorkspace, true));
-		}
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		UWorkspaceAssetEditor* AssetEditor = NewObject<UWorkspaceAssetEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
+		AssetEditor->SetObjectToEdit(NewWorkspace);
+		AssetEditor->Initialize();
+		
+		WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(NewWorkspace, true));
 	};
 
-	auto HandleExistingWorkspace = [&WorkspaceEditor](const FAssetData& InAssetData)
+	auto HandleExistingWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> ExistingWorkspace)
 	{
-		if(UWorkspace* ExistingWorkspace = Cast<UWorkspace>(InAssetData.GetAsset()))
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ExistingWorkspace);
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ExistingWorkspace);
 
-			WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(ExistingWorkspace, true));
-		}
+		WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(ExistingWorkspace, true));
 	};
 
 	if(InOpenMethod == EOpenWorkspaceMethod::AlwaysOpenNewWorkspace || RelevantWorkspaceAssets.Num() == 0)
 	{
 		// No relevant workspaces, so open a new one and add the asset
-		HandleNewWorkspace();
+		UWorkspaceFactory* Factory = NewObject<UWorkspaceFactory>(GetTransientPackage(), WorkSpaceFactoryClass.Get());
+		UPackage* Package = CreatePackage(nullptr);
+		FName PackageName = *FPaths::GetBaseFilename(Package->GetName());
+		if (Factory->ConfigureProperties())
+		{
+			TObjectPtr<UWorkspace> SelectedWorkspace = CastChecked<UWorkspace>(Factory->FactoryCreateNew(UWorkspace::StaticClass(), Package, PackageName, RF_Public | RF_Standalone, nullptr, GWarn));
+			HandleNewWorkspace(SelectedWorkspace);
+		}
 	}
 	else if(RelevantWorkspaceAssets.Num() == 1)
 	{
 		// One existing workspace, open it
-		HandleExistingWorkspace(RelevantWorkspaceAssets[0]);
+		HandleExistingWorkspace(CastChecked<UWorkspace>(RelevantWorkspaceAssets[0].GetAsset()));
 	}
 	else
 	{
 		// Multiple existing workspaces, present a window to let the user choose one to open with
 		TSharedRef<SWorkspacePicker> WorkspacePicker = SNew(SWorkspacePicker)
 			.WorkspaceAssets(RelevantWorkspaceAssets)
-			.OnAssetSelected_Lambda(HandleExistingWorkspace)
-			.OnNewAsset_Lambda(HandleNewWorkspace);
+			.OnExistingWorkspaceSelected_Lambda(HandleExistingWorkspace)
+			.OnNewWorkspaceCreated_Lambda(HandleNewWorkspace);
 
 		WorkspacePicker->ShowModal();
 	}
@@ -297,6 +294,15 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 
 	return WorkspaceEditor;
 }
+
+ TSharedPtr<IWorkspacePicker> FWorkspaceEditorModule::CreateWorkspacePicker(const IWorkspacePicker::FConfig& Config) const
+ {
+	TSharedRef<SWorkspacePicker> WorkspacePicker = SNew(SWorkspacePicker)
+		.HintText(Config.HintText)
+		.WorkspaceFactoryClass(Config.WorkspaceFactoryClass);
+
+	return WorkspacePicker;
+ }
 
 const FObjectDocumentArgs* FWorkspaceEditorModule::FindObjectDocumentType(const FWorkspaceDocument& Document) const
 {
