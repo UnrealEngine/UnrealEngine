@@ -10,6 +10,7 @@
 #include "CameraRig_Rail.h"
 #include "CineCameraActor.h"
 #include "CinematicViewport/CinematicViewportLayoutEntity.h"
+#include "ContentBrowserMenuContexts.h"
 #include "Factories/Factory.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
@@ -30,13 +31,56 @@
 #include "SequencerCommands.h"
 #include "SequencerSettings.h"
 #include "Styles/LevelSequenceEditorStyle.h"
+#include "ToolMenus.h"
 #include "UObject/UObjectIterator.h"
+#include "Widgets/SLevelSequenceFavoriteRating.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequenceEditor"
 
 
 TSharedPtr<FLevelSequenceEditorStyle> FLevelSequenceEditorStyle::Singleton;
 
+namespace UE::LevelSequenceEditorModule::Private
+{
+	/** Utility function to make a Menu entry with a custom Slate widget. */
+	FNewToolMenuCustomWidget MakeCustomMenuWidgetDelegate(
+		const TAttribute<FText>& Label, const TAttribute<FSlateIcon>& Icon, TSharedRef<SWidget> CustomWidget, EHorizontalAlignment CustomWidgetHAlign = HAlign_Fill)
+	{
+		return FNewToolMenuCustomWidget::CreateLambda([Label, Icon, CustomWidget, CustomWidgetHAlign](const FToolMenuContext& InContext, const FToolMenuCustomWidgetContext& WidgetContext)
+			{
+				return SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(2, 0, 0, 0))
+					.AutoWidth()
+					[
+						SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+							.Image(TAttribute<const FSlateBrush*>::CreateLambda([Icon]()
+								{
+									return Icon.IsSet() ? Icon.Get().GetIcon() : nullptr;
+								}))
+					]
+					+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(8, 0, 0, 0))
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+								.Text(Label)
+								.TextStyle(WidgetContext.StyleSet, ISlateStyle::Join(WidgetContext.StyleName, ".Label"))
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(FMargin(8, 0, 0, 0))
+						.VAlign(VAlign_Center)
+						.HAlign(CustomWidgetHAlign)
+						.FillWidth(1.0f)
+						[
+							CustomWidget
+						];
+			});
+	};
+}
 
 /**
  * Implements the LevelSequenceEditor module.
@@ -147,6 +191,50 @@ protected:
 
 		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorModule.GetAllLevelEditorToolbarCinematicsMenuExtenders().Add(CinematicsMenuExtender);
+
+		// Create and register context menu extensions
+		if (UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(ULevelSequence::StaticClass()))
+		{
+			const FName AssetActionSectionName = TEXT("GetAssetActions");
+			FToolMenuSection& Section = Menu->FindOrAddSection(AssetActionSectionName);
+
+			const FName FavoriteRatingMenuEntry = "LevelSequenceFavoriteRating";
+			Section.AddDynamicEntry(FavoriteRatingMenuEntry, FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+			{
+				if (UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
+				{
+					// Ensure only a single selected asset.
+					const TArray<FAssetData>& SelectedAssets = Context->SelectedAssets;
+					if (SelectedAssets.Num() == 1)
+					{
+						const FAssetData& LevelSequenceData = SelectedAssets[0];
+						ULevelSequence* LevelSequence = Cast<ULevelSequence>(LevelSequenceData.GetAsset());
+
+						FText SetFavoriteRatingLabel = LOCTEXT("SetFavoriteRating", "Set Rating");
+						FSlateIcon SetFavoriteRatingIcon(FAppStyle::GetAppStyleSetName(), "Icons.Star");
+
+						FToolMenuEntry RatingMenuEntry = FToolMenuEntry::InitMenuEntry(
+							"SetFavoriteRating",
+							SetFavoriteRatingLabel,
+							LOCTEXT("SetFavoriteRatingTooltip", "Set Rating"),
+							SetFavoriteRatingIcon,
+							FUIAction()
+						);
+
+						TSharedRef<SLevelSequenceFavoriteRating> RatingWidget = SNew(SLevelSequenceFavoriteRating)
+							.LevelSequence(LevelSequence);
+
+						RatingMenuEntry.MakeCustomWidget = UE::LevelSequenceEditorModule::Private::MakeCustomMenuWidgetDelegate(
+							SetFavoriteRatingLabel,
+							SetFavoriteRatingIcon,
+							RatingWidget,
+							HAlign_Right
+						);
+						InSection.AddEntry(RatingMenuEntry);
+					}
+				}
+			}));
+		}
 	}
 
 	/** Registers placement mode extensions. */

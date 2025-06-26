@@ -289,13 +289,13 @@ void FCineAssemblyToolsEditorModule::RegisterMenus()
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
 	// Add Content Browser context menu actions to Cine Assembly assets
-	const FName ContextMenuName = TEXT("ContentBrowser.AssetContextMenu.CineAssembly");
+	const FName ContextMenuName = TEXT("ContentBrowser.AssetContextMenu.LevelSequence");
 	if (UToolMenu* Menu = ToolMenus->ExtendMenu(ContextMenuName))
 	{
 		const FName AssetActionSectionName = TEXT("GetAssetActions");
 		FToolMenuSection& Section = Menu->FindOrAddSection(AssetActionSectionName);
 
-		Section.AddDynamicEntry("CineAssemblyActions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+		FToolMenuEntry& CineAssemblyActionsEntry = Section.AddDynamicEntry("CineAssemblyActions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 		{
 			if (UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
 			{
@@ -356,6 +356,11 @@ void FCineAssemblyToolsEditorModule::RegisterMenus()
 				}
 			}
 		}));
+
+		// Ensure menu order by forcing our entry after the ones added by TakeRecorder even if the load order differs.
+		const FName RecordIntoTakeRecorderEntry = "RecordIntoTakeRecorder_Label";
+		CineAssemblyActionsEntry.InsertPosition.Name = RecordIntoTakeRecorderEntry;
+		CineAssemblyActionsEntry.InsertPosition.Position = EToolMenuInsertType::After;
 	}
 }
 

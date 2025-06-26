@@ -6,6 +6,8 @@
 #include "Brushes/SlateBorderBrush.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Interfaces/IPluginManager.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
@@ -54,6 +56,9 @@ public:
 		Set("LevelSequenceEditor.ImportFBX", new IMAGE_BRUSH("Icon_Sequencer_ImportFBX_48x", Icon48x48));
 		Set("LevelSequenceEditor.ExportFBX", new IMAGE_BRUSH("Icon_Sequencer_ExportFBX_48x", Icon48x48));
 
+		Set("LevelSequenceEditor.Flag", new IMAGE_BRUSH_SVG("Flag", Icon16x16));
+		Set("LevelSequenceEditor.ThumbsDown", new IMAGE_BRUSH_SVG("ThumbsDown", Icon16x16));
+
 		Set("FilmOverlay.DefaultThumbnail", new IMAGE_BRUSH("DefaultFilmOverlayThumbnail", FVector2D(36, 24)));
 
 	 	Set("FilmOverlay.Disabled", new IMAGE_BRUSH("FilmOverlay.Disabled", FVector2D(36, 24)));
@@ -67,6 +72,52 @@ public:
 	 	Set("FilmOverlay.Grid3x3.Small", new IMAGE_BRUSH_SVG("FilmOverlay.3x3Grid_16", Icon16x16));
 	 	Set("FilmOverlay.Crosshair.Small", new IMAGE_BRUSH_SVG("FilmOverlay.Crosshair_16", Icon16x16));
 	 	Set("FilmOverlay.Rabatment.Small", new IMAGE_BRUSH_SVG("FilmOverlay.Rabatment_16", Icon16x16));
+
+		// Widget Styles
+		const FSlateColor NoGoodCheckedColor(FStyleColors::AccentRed);
+		const FSlateColor NoGoodHoveredColor(NoGoodCheckedColor.UseSubduedForeground());
+		const FSlateColor NoGoodPressedColor(NoGoodCheckedColor.GetSpecifiedColor() * 0.8f);
+
+		FCheckBoxStyle NoGoodBoxStyle = FCheckBoxStyle()
+			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+			.SetForegroundColor(FLinearColor::White)
+			.SetCheckedForegroundColor(NoGoodCheckedColor)
+			.SetHoveredForegroundColor(NoGoodHoveredColor)
+			.SetPressedForegroundColor(NoGoodPressedColor)
+			.SetCheckedHoveredForegroundColor(NoGoodHoveredColor)
+			.SetCheckedPressedForegroundColor(NoGoodPressedColor)
+			.SetBorderBackgroundColor(FLinearColor::Transparent);
+
+		Set("NoGoodWidget", NoGoodBoxStyle);
+
+		const FSlateColor FlaggedCheckedColor(FStyleColors::AccentYellow);
+		const FSlateColor FlaggedHoveredColor(FlaggedCheckedColor.UseSubduedForeground());
+		const FSlateColor FlaggedPressedColor(FlaggedCheckedColor.GetSpecifiedColor() * 0.8f);
+
+		FCheckBoxStyle FlaggedBoxStyle = FCheckBoxStyle()
+			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+			.SetForegroundColor(FLinearColor::White)
+			.SetCheckedForegroundColor(FlaggedCheckedColor)
+			.SetHoveredForegroundColor(FlaggedHoveredColor)
+			.SetPressedForegroundColor(FlaggedPressedColor)
+			.SetCheckedHoveredForegroundColor(FlaggedHoveredColor)
+			.SetCheckedPressedForegroundColor(FlaggedPressedColor)
+			.SetBorderBackgroundColor(FLinearColor::Transparent);
+
+		Set("FlaggedWidget", FlaggedBoxStyle);
+
+		FCheckBoxStyle ScoreRatingComponentStyle = FCheckBoxStyle()
+			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+			.SetForegroundColor(FSlateColor(FLinearColor::White))
+			.SetCheckedForegroundColor(FStyleColors::AccentBlue)
+			.SetHoveredForegroundColor(FStyleColors::PrimaryHover)
+			.SetPressedForegroundColor(FStyleColors::PrimaryPress)
+			.SetCheckedHoveredForegroundColor(FStyleColors::PrimaryHover)
+			.SetCheckedPressedForegroundColor(FStyleColors::PrimaryPress)
+			.SetBorderBackgroundColor(FSlateColor(FLinearColor::Transparent))
+			.SetPadding(FMargin(8, 3));;
+
+		Set("ScoreRatingComponent", ScoreRatingComponentStyle);
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	 }

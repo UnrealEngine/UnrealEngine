@@ -35,6 +35,7 @@ public class LevelSequenceEditor : ModuleRules
                 "CinematicCamera",
 				"ClassViewer",
 				"Constraints",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
 				"CurveEditor",
