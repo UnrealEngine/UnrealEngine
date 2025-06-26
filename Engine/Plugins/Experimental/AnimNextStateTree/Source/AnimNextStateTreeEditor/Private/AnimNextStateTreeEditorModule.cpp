@@ -35,7 +35,7 @@ namespace UE::UAF::StateTree
 void FAnimNextStateTreeEditorModule::StartupModule()
 {
 	// Register StateTree as supported asset in AnimNext workspaces
-	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("AnimNextEditor");	
+	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UAnimNextStateTree::StaticClass()->GetClassPathName());
 	AnimNextEditorModule.RegisterAssetCompilationHandler(UAnimNextStateTree::StaticClass()->GetClassPathName(), Editor::FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
 	{
@@ -349,7 +349,7 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeStateOutlinerData::StaticStruct()->GetFName()));
 		}
 	
-		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("AnimNextEditor"))
+		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("UAFEditor"))
 		{
 			AnimNextEditorModule->RemoveWorkspaceSupportedAssetClass(UStateTree::StaticClass()->GetClassPathName());
 			AnimNextEditorModule->UnregisterAssetCompilationHandler(UAnimNextStateTree::StaticClass()->GetClassPathName());

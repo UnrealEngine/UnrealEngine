@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"AnimNextAnimGraph",
+					"UAFAnimGraph",
 					"RigVM"
 				});
 
@@ -20,7 +20,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"StateTreeModule",
 					"Engine",
-					"AnimNext",
+					"UAF",
 				}
 			);
 
@@ -29,10 +29,10 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
-						"AnimNextAnimGraph",
-						"AnimNextAnimGraphUncookedOnly",
-						"AnimNextEditor",
-						"AnimNextUncookedOnly",
+						"UAFAnimGraph",
+						"UAFAnimGraphUncookedOnly",
+						"UAFEditor",
+						"UAFUncookedOnly",
 						"RigVMDeveloper",
 						"StateTreeEditorModule",
 						"UnrealEd"

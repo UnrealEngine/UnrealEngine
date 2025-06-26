@@ -25,7 +25,7 @@ struct ANIMNEXTSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
 	// Upgrade on load all structs/property bags (bags need source asset to reference)
 
 	// The asset to instantiate
-	UPROPERTY(EditAnywhere, Category = Animation, meta=(GetAllowedClasses="/Script/AnimNextAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses"))
+	UPROPERTY(EditAnywhere, Category = Animation, meta=(GetAllowedClasses="/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses"))
 	TObjectPtr<UObject> Asset = nullptr;
 
 #if WITH_EDITORONLY_DATA

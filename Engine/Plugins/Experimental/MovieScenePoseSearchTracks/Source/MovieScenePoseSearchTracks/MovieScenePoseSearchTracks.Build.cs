@@ -15,9 +15,9 @@ namespace UnrealBuildTool.Rules
 					"MovieScene",
 					"MovieSceneTracks",
 					"MovieSceneAnimMixer",
-					"AnimNext",
+					"UAF",
 					"AnimNextPoseSearch",
-					"AnimNextAnimGraph",
+					"UAFAnimGraph",
 					"AnimGraphRuntime",
 					"PoseSearch"
 				}

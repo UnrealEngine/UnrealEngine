@@ -47,7 +47,7 @@ void FAnimNextControlRigEditorModule::StartupModule()
 		"ControlRigTraitSharedData",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigTraitSharedDataCustomization>(); }));
 
-	UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("AnimNextEditor");
+	UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 
 	OnNodeDblClickDelegateHandle = AnimNextEditorModule.RegisterNodeDblClickHandler(UE::UAF::Editor::IAnimNextEditorModule::FNodeDblClickNotificationDelegate::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, const UEdGraphNode* InNode)
 		{
@@ -89,9 +89,9 @@ void FAnimNextControlRigEditorModule::StartupModule()
 
 void FAnimNextControlRigEditorModule::ShutdownModule()
 {
-	if (FModuleManager::Get().IsModuleLoaded("AnimNextEditor"))
+	if (FModuleManager::Get().IsModuleLoaded("UAFEditor"))
 	{
-		UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("AnimNextEditor");
+		UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 
 		AnimNextEditorModule.UnregisterNodeDblClickHandler(OnNodeDblClickDelegateHandle);
 	}

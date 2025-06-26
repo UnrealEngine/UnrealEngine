@@ -15,8 +15,8 @@ namespace UnrealBuildTool.Rules
 					"ControlRig",
 					"ControlRigDeveloper",
 					"RigVM",
-					"AnimNext",
-					"AnimNextAnimGraph",
+					"UAF",
+					"UAFAnimGraph",
 				}
 			);
 
@@ -29,10 +29,10 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"Slate",
 					"RigVMEditor",
-					"AnimNextEditor",
+					"UAFEditor",
 					"AnimNextControlRig",
-					"AnimNextUncookedOnly",
-					"AnimNextAnimGraphUncookedOnly",
+					"UAFUncookedOnly",
+					"UAFAnimGraphUncookedOnly",
 				}
 			);
 		}

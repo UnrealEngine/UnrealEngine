@@ -9,8 +9,8 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"AnimNext",
-					"AnimNextAnimGraph",
+					"UAF",
+					"UAFAnimGraph",
 					"Core",
 					"CoreUObject",
 					"Engine",

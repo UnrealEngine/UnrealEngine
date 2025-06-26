@@ -2,8 +2,8 @@
 	"FileVersion": 1,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "Mover AnimNext",
-	"Description": "This plugin adds AnimNext support for the Mover plugin.",
+	"FriendlyName": "Mover UAF",
+	"Description": "This plugin adds UAF support for the Mover plugin.",
 	"Category": "Gameplay",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -27,7 +27,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "AnimNext",
+			"Name": "UAF",
 			"Enabled": true
 		}
 	]

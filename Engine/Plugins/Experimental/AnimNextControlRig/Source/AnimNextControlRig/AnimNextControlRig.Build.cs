@@ -14,8 +14,8 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"ControlRig",
 					"RigVM",
-					"AnimNext",
-					"AnimNextAnimGraph",
+					"UAF",
+					"UAFAnimGraph",
 				}
 			);
 
@@ -24,11 +24,11 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 				   new string[]
 				   {
-					   "ControlRigDeveloper",
+						"ControlRigDeveloper",
 						"WorkspaceEditor",
 						"SlateCore",
 						"Slate",
-						"AnimNextUncookedOnly",
+						"UAFUncookedOnly",
 						"RigVMDeveloper",
 						"AnimationCore",
 				   });

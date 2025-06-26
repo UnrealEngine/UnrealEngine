@@ -15,8 +15,8 @@ namespace UnrealBuildTool.Rules
 					"MovieScene",
 					"MovieSceneTracks",
 					"AnimGraphRuntime",
-					"AnimNext",
-					"AnimNextAnimGraph"
+					"UAF",
+					"UAFAnimGraph"
 				}
 			);
 

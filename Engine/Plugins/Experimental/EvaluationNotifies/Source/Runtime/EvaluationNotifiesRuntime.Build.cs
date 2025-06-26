@@ -20,8 +20,8 @@ namespace UnrealBuildTool.Rules
                 "Engine",
                 "AnimationWarpingRuntime",
                 "RigVM",
-                "AnimNext",
-                "AnimNextAnimGraph", 
+                "UAF",
+				"UAFAnimGraph", 
             });
 		}
 	}

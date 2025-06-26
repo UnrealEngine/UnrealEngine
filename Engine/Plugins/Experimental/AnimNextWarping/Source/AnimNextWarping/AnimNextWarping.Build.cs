@@ -14,8 +14,8 @@ namespace UnrealBuildTool.Rules
 					"AnimationCore",
 					"RigVM",
 					"Engine",
-					"AnimNext",
-					"AnimNextAnimGraph",
+					"UAF",
+					"UAFAnimGraph",
 				}
 			);
 		}

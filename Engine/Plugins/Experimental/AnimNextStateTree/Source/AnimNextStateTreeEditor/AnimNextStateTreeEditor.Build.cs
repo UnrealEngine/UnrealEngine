@@ -14,10 +14,10 @@ namespace UnrealBuildTool.Rules
 				    "EditorInteractiveToolsFramework",
 				    "InteractiveToolsFramework",
 				    "EditorFramework",
-				    "AnimNext",
+				    "UAF",
 				    "UnrealEd",
 				    "AssetDefinition",
-				    "AnimNextAnimGraph",
+					"UAFAnimGraph",
 				    "RigVM",
 				    "StructUtilsEditor",
 				    "PropertyEditor",
@@ -34,13 +34,13 @@ namespace UnrealBuildTool.Rules
 					"StateTreeModule",
 					"PropertyBindingUtils",
 					"AnimNextStateTreeUncookedOnly",
-					"AnimNextEditor",
+					"UAFEditor",
 					"SlateCore",
 					"EditorSubsystem",
 					"Engine",
 					"Slate",
 					"RigVMDeveloper",
-					"AnimNextUncookedOnly"
+					"UAFUncookedOnly"
 				}
 			);
 		}

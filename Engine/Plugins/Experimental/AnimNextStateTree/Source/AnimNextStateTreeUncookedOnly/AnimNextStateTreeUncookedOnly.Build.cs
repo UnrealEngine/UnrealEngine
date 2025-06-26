@@ -23,11 +23,11 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"WorkspaceEditor",
 					"SlateCore",
-					"AnimNext",
-					"AnimNextUncookedOnly",
+					"UAF",
+					"UAFUncookedOnly",
 					"AnimNextStateTree",
-					"AnimNextAnimGraph",
-					"AnimNextAnimGraphUncookedOnly"
+					"UAFAnimGraph",
+					"UAFAnimGraphUncookedOnly"
 				}
 			);
 		}

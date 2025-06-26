@@ -28,8 +28,8 @@ public class RigLogicAnimNext : ModuleRules
 				"Core",
 				"Engine",
 				"RigLogicModule",
-				"AnimNext",
-				"AnimNextAnimGraph",
+				"UAF",
+				"UAFAnimGraph",
 			}
 			);
 			

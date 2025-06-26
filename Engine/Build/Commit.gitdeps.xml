@@ -74901,8 +74901,6 @@
     <File Name="Engine/Plugins/Experimental/ActorPalette/Resources/Palette_16x.png" Hash="d117b89a5e438ac40b949db241a8e679198fef66" />
     <File Name="Engine/Plugins/Experimental/ActorPalette/Resources/Palette_40x.png" Hash="4bd791e77ee9e44fa68fc2cc7af38d1783785d0c" />
     <File Name="Engine/Plugins/Experimental/AdvancedRenamer/Resources/Icons/radio-background.svg" Hash="42be7a798c1647116c585390fb3152dc47fdc2e1" />
-    <File Name="Engine/Plugins/Experimental/AnimNext/Content/Slate/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
-    <File Name="Engine/Plugins/Experimental/AnimNext/Content/Slate/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
     <File Name="Engine/Plugins/Experimental/AnimNext/Content/Templates/BasicCharacter/AG_DefaultCharacter.uasset" Hash="856ebee7aaacb6991346f075ddf347ab534a3715" />
     <File Name="Engine/Plugins/Experimental/AnimNext/Content/Templates/BasicCharacter/DA_DefaultCharacter.uasset" Hash="db78d2c08ee704d7be955855fa0568463824e341" />
     <File Name="Engine/Plugins/Experimental/AnimNext/Content/Templates/BasicCharacter/M_DefaultCharacter.uasset" Hash="1973f8767c53e2e13cd948a318aa793a56a848dd" />
@@ -74910,7 +74908,6 @@
     <File Name="Engine/Plugins/Experimental/AnimNext/Content/Templates/BasicCharacter/T_DefaultCharacter.uasset" Hash="6edf5eafb79a6e4b7f53c95ee5c9baeac9dfb7d7" />
     <File Name="Engine/Plugins/Experimental/AnimNext/Content/Templates/BasicCharacter/W_DefaultCharacter.uasset" Hash="f4acea907a80a4f1a8d0b9c00e148dba0e64733c" />
     <File Name="Engine/Plugins/Experimental/AnimNext/Resources/Icons/Wizard/OpenExternal.svg" Hash="ed2de05b74df079f98fa1a52ffa02a5fc43207cf" />
-    <File Name="Engine/Plugins/Experimental/AnimNext/Source/AnimNext/AnimNext.natvis" Hash="5a7a99721471220ca949d4328db43c7999867875" />
     <File Name="Engine/Plugins/Experimental/AnimToTexture/Content/Characters/Mannequin/Animations/Non_Combat_Idle.uasset" Hash="6e8b93da004986616582179f3c05432472bcdf94" />
     <File Name="Engine/Plugins/Experimental/AnimToTexture/Content/Characters/Mannequin/Animations/Walk_Fwd.uasset" Hash="6d55ce967847aef797e01f8deb212e7fa72cfe56" />
     <File Name="Engine/Plugins/Experimental/AnimToTexture/Content/Characters/Mannequin/Animations/run_fwd.uasset" Hash="223fecd33130745084d69f5d369ac3f3c39fcc81" />
@@ -77252,6 +77249,9 @@
     <File Name="Engine/Plugins/Experimental/TextToSpeech/Source/ThirdParty/Flite/lib/WinArm64/VS2019/RelWithDebInfo/libFlite.lib" Hash="21c0a1adaec117a6e0f8113776996634da3be4e9" />
     <File Name="Engine/Plugins/Experimental/TextToSpeech/Source/ThirdParty/Flite/lib/WinArm64/VS2019/Release/libFlite.lib" Hash="07e5374228d1f1a2c4c8de63764d637ef312cd93" />
     <File Name="Engine/Plugins/Experimental/ToolPresets/Content/Icons/Primitive_40x.png" Hash="bbb12cf257bce70c4340288c76558ae993158740" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Slate/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Slate/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Source/UAF/UAF.natvis" Hash="5a7a99721471220ca949d4328db43c7999867875" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Materials/M_UI_DefaultLoading.uasset" Hash="d2ef4fc214370ce968d9d023db634bbcac92f1d7" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Materials/T_Icon_Warning_32.uasset" Hash="f5dc921e2ea3e0f72e203462c496bf724a21848f" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Widgets/WBP_UIF_Button.uasset" Hash="1e3e67818e57de63a9c926476634c85a3ea5d3ab" />

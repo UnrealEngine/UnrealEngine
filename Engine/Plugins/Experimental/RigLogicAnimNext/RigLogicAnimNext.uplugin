@@ -2,8 +2,8 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "RigLogic for AnimNext",
-	"Description": "RigLogic for AnimNext",
+	"FriendlyName": "RigLogic for UAF",
+	"Description": "RigLogic for UAF",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games Inc.",
 	"CreatedByURL": "",
@@ -29,11 +29,11 @@
 			"Enabled": true
 		},
 		{
-			"Name": "AnimNext",
+			"Name": "UAF",
 			"Enabled": true
 		},
 		{
-			"Name": "AnimNextAnimGraph",
+			"Name": "UAFAnimGraph",
 			"Enabled": true
 		}
 	]

@@ -14,9 +14,9 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"ControlRig",
 					"Engine",
-					"AnimNext",
+					"UAF",
 					"Chooser",
-					"AnimNextAnimGraph",
+					"UAFAnimGraph",
 				}
 			);
 		}

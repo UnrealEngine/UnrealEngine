@@ -12,7 +12,7 @@ public class MoverAnimNext : ModuleRules
 			{
 				"Core",
 				"Mover",
-				"AnimNext",
+				"UAF",
 				"PoseSearch"
 			}
 			);

@@ -22,11 +22,11 @@
 			"Enabled": true
 		},
 		{
-			"Name": "AnimNext",
+			"Name": "UAF",
 			"Enabled": true
 		},
 		{
-			"Name": "AnimNextAnimGraph",
+			"Name": "UAFAnimGraph",
 			"Enabled": true
 		},
 	],
