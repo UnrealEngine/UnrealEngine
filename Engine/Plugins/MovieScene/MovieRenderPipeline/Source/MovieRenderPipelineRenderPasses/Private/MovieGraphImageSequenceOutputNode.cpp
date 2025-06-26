@@ -13,6 +13,7 @@
 #include "Graph/MovieRenderGraphEditorSettings.h"
 #include "MoviePipelineUtils.h"
 #include "MoviePipelineImageSequenceOutput.h" // for FAsyncImageQuantization
+#include "MoviePipelineEXROutput.h"
 #include "MovieRenderPipelineCoreModule.h"
 
 #include "Modules/ModuleManager.h"
