@@ -65,6 +65,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bRemoveInvalidSubjectsAfterLoadingSession = false;
 
+	/** If enabled, you'll be asked to confirm if you really want to close the hub. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	bool bConfirmClose = true;
+
 	/** Whether to show the app's frame rate in the top right corner. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bShowFrameRate = false;

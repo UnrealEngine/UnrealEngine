@@ -28,6 +28,8 @@ private:
 	TSharedRef<SWindow> CreateWindow();
 	/** Create the slate application that hosts the livelink hub. */
 	TSharedPtr<FModalWindowManager> InitializeSlateApplication();
+	/** Override to handle confirming if the user wants to quit. */
+	void CloseRootWindowOverride(const TSharedRef<SWindow>& Window);
 	/** Window closed handler. */
 	void OnWindowClosed(const TSharedRef<SWindow>& Window);
 private:

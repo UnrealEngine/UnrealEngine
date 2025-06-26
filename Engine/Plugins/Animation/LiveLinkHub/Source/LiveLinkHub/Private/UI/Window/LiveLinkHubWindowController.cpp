@@ -11,6 +11,7 @@
 #include "LiveLinkHub.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/MessageDialog.h"
 #include "UI/Widgets/SLiveLinkHubMemoryStats.h"
 #include "UI/Widgets/SLiveLinkHubTopologyModeSwitcher.h"
 #include "UI/Window/ModalWindowManager.h"
@@ -59,6 +60,8 @@ TSharedRef<SWindow> FLiveLinkHubWindowController::CreateWindow()
 	FGlobalTabmanager::Get()->SetAllowWindowMenuBar(true);
 	FSlateNotificationManager::Get().SetRootWindow(RootWindowRef);	
 
+
+	RootWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateRaw(this, &FLiveLinkHubWindowController::CloseRootWindowOverride));
 	RootWindow->SetOnWindowClosed(FOnWindowClosed::CreateRaw(this, &FLiveLinkHubWindowController::OnWindowClosed));
 
 	return RootWindowRef;
@@ -136,6 +139,28 @@ TSharedPtr<FModalWindowManager> FLiveLinkHubWindowController::InitializeSlateApp
 	FGlobalTabmanager::Get()->SetApplicationTitle(ApplicationTitle);
 
 	return MakeShared<FModalWindowManager>(CreateWindow());
+}
+
+void FLiveLinkHubWindowController::CloseRootWindowOverride(const TSharedRef<SWindow>& Window)
+{
+	if (GetDefault<ULiveLinkHubSettings>()->bConfirmClose)
+	{
+		const EAppReturnType::Type Response = FMessageDialog::Open(
+			EAppMsgCategory::Info,
+			EAppMsgType::YesNo,
+			LOCTEXT("ConfirmClose", "Are you sure you want to close Live Link Hub?"),
+			LOCTEXT("ConfirmCloseTitle", "Close Live Link Hub")
+		);
+
+		bool bOkToExit = (Response == EAppReturnType::Yes);
+		if (!bOkToExit)
+		{
+			return;
+		}
+	}
+
+	RootWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride());
+	RootWindow->RequestDestroyWindow();
 }
 
 void FLiveLinkHubWindowController::OnWindowClosed(const TSharedRef<SWindow>& Window)
