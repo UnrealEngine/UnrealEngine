@@ -59,6 +59,9 @@ public:
 	/** Set all bone transforms in global space. This is the pose the IK solve will start from */
 	UE_API void SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms);
 
+	/** Set input pose bone transforms individually */
+	UE_API void SetInputBoneGlobal(const int32& InBoneIndex, const FTransform& InGlobalBoneTransform);
+
 	/** Optionally can be called before Solve() to use the reference pose as start pose */
 	UE_API void SetInputPoseToRefPose();
 
@@ -87,6 +90,7 @@ public:
 
 	/** Get access to the internal goal data (read only) */
 	UE_API const FIKRigGoalContainer& GetGoalContainer() const;
+	UE_API FIKRigGoalContainer& GetGoalContainer();
 	/** Get the bone associated with a goal */
 	UE_API const FGoalBone* GetGoalBone(const FName& GoalName) const;
 	

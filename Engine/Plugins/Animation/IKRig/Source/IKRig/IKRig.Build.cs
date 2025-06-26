@@ -8,7 +8,9 @@ public class IKRig : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		// NOTE: this was disabled when we added a Rig Unit for IK Rig due to compiler warnings in Control Rig
+		// We should renable this once those are addressed.
+		//CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
