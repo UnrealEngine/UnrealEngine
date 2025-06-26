@@ -332,13 +332,13 @@ bool UMassRepresentationSubsystem::CancelSpawningInternal(const int16 TemplateAc
 	}
 	const TSubclassOf<AActor> TemplateToRelease = TemplateActors[TemplateActorIndex].Actor;
 
-	check(ActorSpawnerSubsystem);
 	// Check if there is something to cancel
 	if (!SpawnRequestHandle.IsValid())
 	{
 		return false;
 	}
 
+	check(ActorSpawnerSubsystem);
 	const FMassActorSpawnRequest& SpawnRequest = ActorSpawnerSubsystem->GetMutableSpawnRequest<FMassActorSpawnRequest>(SpawnRequestHandle);
 	// Check if the spawning request matches the template actor
 	if (SpawnRequest.Template != TemplateToRelease)
