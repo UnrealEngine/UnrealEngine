@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Styling/AppStyle.h"
 #include "Algo/Transform.h"
+#include "Algo/Count.h"
 #include "Logging/MessageLog.h"
 
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -84,6 +85,19 @@ bool AreChangelistsEnabled()
 {
 	return AreControlledChangelistsEnabled() || AreUncontrolledChangelistsEnabled();
 };
+
+/** Returns true if world reloads are allowed. */
+bool AreWorldReloadsAllowed()
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SourceControl.EnableWorldReload")); ensure(CVar))
+	{
+		return CVar->GetBool();
+	}
+	else
+	{
+		return false;
+	}
+}
 
 /**
  * Returns a new changelist description if needed, appending validation tag.
@@ -2158,7 +2172,10 @@ void SSourceControlChangelistsWidget::OnRevert()
 
 			SSourceControlCommon::ExecuteChangelistOperationWithSlowTaskWrapper(LOCTEXT("Reverting_Files", "Reverting file(s)..."), [&PackageFiles, &NonPackageFiles]()
 			{
-				if ((PackageFiles.Num() == 0 || SourceControlHelpers::RevertAndReloadPackages(PackageFiles)) && (NonPackageFiles.Num() == 0 || SourceControlHelpers::RevertFiles(NonPackageFiles)))
+				const bool bRevertAll = false;
+				const bool bReloadWorld = AreWorldReloadsAllowed();
+			
+				if ((PackageFiles.Num() == 0 || SourceControlHelpers::RevertAndReloadPackages(PackageFiles, bRevertAll, bReloadWorld)) && (NonPackageFiles.Num() == 0 || SourceControlHelpers::RevertFiles(NonPackageFiles)))
 				{
 					SSourceControlCommon::DisplaySourceControlOperationNotification(LOCTEXT("Revert_Files_Succeeded", "The selected file(s) were reverted."), SNotificationItem::CS_Success);
 				}
@@ -2250,19 +2267,55 @@ void SSourceControlChangelistsWidget::OnShelve()
 
 void SSourceControlChangelistsWidget::OnUnshelve()
 {
-	TSharedRef<FUnshelve> UnshelveOperation = ISourceControlOperation::Create<FUnshelve>();
-	Execute(LOCTEXT("Unshelving_Files", "Unshelving file(s)..."), UnshelveOperation, GetChangelistFromSelection(), GetSelectedShelvedFiles(), EConcurrency::Synchronous, FSourceControlOperationComplete::CreateLambda(
-		[](const TSharedRef<ISourceControlOperation>& Operation, ECommandResult::Type InResult)
-		{
-			if (InResult == ECommandResult::Succeeded)
+	FSourceControlChangelistPtr Changelist = GetChangelistFromSelection();
+	TArray<FString> Files = GetSelectedShelvedFiles();
+
+	const FText TextMessage = FText::Format(LOCTEXT("Unshelving_Files", "Unshelving {0}|plural(one=file,other=files)..."), Files.Num());
+	const FText TextSucceeded = FText::Format(LOCTEXT("Unshelve_Files_Succeeded", "The selected {0}|plural(one=file,other=files) were unshelved."), Files.Num());
+	const FText TextFailed = FText::Format(LOCTEXT("Unshelve_Files_Failed", "Failed to unshelved the selected {0}|plural(one=file,other=files)."), Files.Num());
+
+	int32 NumPackageFiles = Algo::CountIf(Files, [](const FString& File) -> bool { return FPackageName::IsPackageFilename(File); });
+	if (NumPackageFiles > 0) // Use ApplyOperationAndReloadPackages to deal with editor file locks.
+	{
+		SSourceControlCommon::ExecuteChangelistOperationWithSlowTaskWrapper(TextMessage,
+			[TextSucceeded, TextFailed, Changelist, Files]()
 			{
-				SSourceControlCommon::DisplaySourceControlOperationNotification(LOCTEXT("Unshelve_Files_Succeeded", "The selected file(s) were unshelved."), SNotificationItem::CS_Success);
+				auto UnshelveOperation =
+					[Changelist, Files](const TArray<FString>& InFilenames) -> bool
+					{
+						return ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUnshelve>(), Changelist, Files) == ECommandResult::Succeeded;
+					};
+
+				const bool bReloadWorld = AreWorldReloadsAllowed();
+				const bool bInteractive = false;
+
+				if (SourceControlHelpers::ApplyOperationAndReloadPackages(Files, UnshelveOperation, bReloadWorld, bInteractive))
+				{
+					SSourceControlCommon::DisplaySourceControlOperationNotification(TextSucceeded, SNotificationItem::CS_Success);
+				}
+				else
+				{
+					SSourceControlCommon::DisplaySourceControlOperationNotification(TextFailed, SNotificationItem::CS_Fail);
+				}
 			}
-			else if (InResult == ECommandResult::Failed)
+		);
+	}
+	else
+	{
+		TSharedRef<FUnshelve> UnshelveOperation = ISourceControlOperation::Create<FUnshelve>();
+		Execute(TextMessage, UnshelveOperation, Changelist, Files, EConcurrency::Synchronous, FSourceControlOperationComplete::CreateLambda(
+			[TextSucceeded, TextFailed](const TSharedRef<ISourceControlOperation>& Operation, ECommandResult::Type InResult)
 			{
-				SSourceControlCommon::DisplaySourceControlOperationNotification(LOCTEXT("Unshelve_Files_Failed", "Failed to unshelved the selected file(s)."), SNotificationItem::CS_Fail);
-			}
-		}));
+				if (InResult == ECommandResult::Succeeded)
+				{
+					SSourceControlCommon::DisplaySourceControlOperationNotification(TextSucceeded, SNotificationItem::CS_Success);
+				}
+				else if (InResult == ECommandResult::Failed)
+				{
+					SSourceControlCommon::DisplaySourceControlOperationNotification(TextFailed, SNotificationItem::CS_Fail);
+				}
+			}));
+	}
 }
 
 void SSourceControlChangelistsWidget::OnDeleteShelvedFiles()
