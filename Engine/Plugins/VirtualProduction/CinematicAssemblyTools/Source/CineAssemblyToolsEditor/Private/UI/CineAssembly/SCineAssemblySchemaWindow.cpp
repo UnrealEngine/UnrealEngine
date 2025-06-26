@@ -350,8 +350,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
 				SNew(SHorizontalBox)
 
 				+ SHorizontalBox::Slot()
-					.MinWidth(118.0f)
-					.MaxWidth(118.0f)
+					.AutoWidth()
 					.VAlign(VAlign_Center)
 					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 					[
