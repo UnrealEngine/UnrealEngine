@@ -5,6 +5,8 @@
 #include "LensFile.h"
 #include "LensTableUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ImageCenterTable)
+
 int32 FImageCenterFocusPoint::GetNumPoints() const
 {
 	return Cx.GetNumKeys();

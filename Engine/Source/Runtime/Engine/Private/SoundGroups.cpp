@@ -3,6 +3,8 @@
 #include "Sound/SoundGroups.h"
 #include "Audio.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundGroups)
+
 USoundGroups::USoundGroups(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

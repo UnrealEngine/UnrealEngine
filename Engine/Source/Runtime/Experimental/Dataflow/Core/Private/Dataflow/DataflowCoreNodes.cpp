@@ -4,6 +4,8 @@
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowCoreNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterCoreNodes()

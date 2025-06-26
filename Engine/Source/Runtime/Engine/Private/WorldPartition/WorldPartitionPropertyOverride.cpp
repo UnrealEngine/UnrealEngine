@@ -2,6 +2,8 @@
 
 #include "WorldPartition/WorldPartitionPropertyOverride.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionPropertyOverride)
+
 #if WITH_EDITOR
 
 #include "WorldPartition/WorldPartitionPropertyOverrideSerialization.h"

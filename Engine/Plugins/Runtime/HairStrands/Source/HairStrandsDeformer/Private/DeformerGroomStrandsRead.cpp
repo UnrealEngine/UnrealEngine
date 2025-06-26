@@ -15,6 +15,8 @@
 #include "SystemTextures.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomStrandsRead)
+
 FString UOptimusGroomStrandsReadDataInterface::GetDisplayName() const
 {
 	return TEXT("Groom Strands");

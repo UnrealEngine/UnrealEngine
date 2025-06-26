@@ -9,6 +9,8 @@
 //----------------------------------------------------------------------//
 // UMassNetworkIDFragmentInitializer 
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationFragments)
 UMassNetworkIDFragmentInitializer::UMassNetworkIDFragmentInitializer()
 	: EntityQuery(*this)
 {

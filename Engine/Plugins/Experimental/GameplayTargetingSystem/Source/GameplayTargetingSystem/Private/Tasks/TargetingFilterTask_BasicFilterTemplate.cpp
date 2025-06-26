@@ -9,6 +9,8 @@
 #include "Engine/Canvas.h"
 #endif // ENABLE_DRAW_DEBUG
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TargetingFilterTask_BasicFilterTemplate)
+
 
 UTargetingFilterTask_BasicFilterTemplate::UTargetingFilterTask_BasicFilterTemplate(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

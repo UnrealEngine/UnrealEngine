@@ -2,6 +2,8 @@
 
 #include "GeometryCollection/GeometryCollectionEngineTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionEngineTypes)
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FName GetCollectionAttributeName(ECollectionAttributeEnum TypeIn)
 {

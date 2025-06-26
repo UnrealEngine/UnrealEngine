@@ -26,6 +26,8 @@
 #include "Variants/MovieSceneTimeWarpVariant.h"
 #include "Variants/MovieSceneTimeWarpVariantPayloads.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequenceModifierComponent)
+
 #define LOCTEXT_NAMESPACE "DaySequenceModifierComponent"
 
 namespace UE::DaySequence

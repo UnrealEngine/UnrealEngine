@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassDebugger.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebugger)
 #if WITH_MASSENTITY_DEBUG
 #include "Algo/ForEach.h"
 #include "MassProcessor.h"

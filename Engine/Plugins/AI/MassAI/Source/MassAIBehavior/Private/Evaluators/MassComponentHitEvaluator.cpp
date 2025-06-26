@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "StateTreeLinker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassComponentHitEvaluator)
+
 bool FMassComponentHitEvaluator::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(ComponentHitSubsystemHandle);

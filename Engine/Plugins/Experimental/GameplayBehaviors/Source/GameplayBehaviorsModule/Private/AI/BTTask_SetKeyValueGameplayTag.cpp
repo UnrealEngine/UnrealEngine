@@ -5,6 +5,8 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BlackboardKeyType_GameplayTag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_SetKeyValueGameplayTag)
+
 UBTTask_SetKeyValueGameplayTag::UBTTask_SetKeyValueGameplayTag(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 {
 	NodeName = "Set GameplayTag Key";

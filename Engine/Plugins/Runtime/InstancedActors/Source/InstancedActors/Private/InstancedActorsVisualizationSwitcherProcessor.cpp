@@ -12,6 +12,8 @@
 #include "MassRepresentationSubsystem.h"
 #include "MassStationaryISMSwitcherProcessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsVisualizationSwitcherProcessor)
+
 
 UInstancedActorsVisualizationSwitcherProcessor::UInstancedActorsVisualizationSwitcherProcessor()
 	: EntityQuery(*this)

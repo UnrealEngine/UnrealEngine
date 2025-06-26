@@ -5,6 +5,8 @@
 
 #include "Engine/StaticMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODInstancedStaticMeshComponent)
+
 
 UHLODInstancedStaticMeshComponent::UHLODInstancedStaticMeshComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

@@ -2,6 +2,8 @@
 
 #include "Stateless/NiagaraStatelessExpression.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessExpression)
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraStatelessExpression::ForEachBinding(const FInstancedStruct& ExpressionStruct, const TFunction<void(const FNiagaraVariableBase&)>& Delegate)
 {

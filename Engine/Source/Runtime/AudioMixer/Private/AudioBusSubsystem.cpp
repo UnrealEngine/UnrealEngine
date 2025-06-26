@@ -6,6 +6,8 @@
 #include "DSP/MultithreadedPatching.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioBusSubsystem)
+
 std::atomic<uint32> Audio::FAudioBusKey::InstanceIdCounter = 0;
 
 UAudioBusSubsystem::UAudioBusSubsystem()

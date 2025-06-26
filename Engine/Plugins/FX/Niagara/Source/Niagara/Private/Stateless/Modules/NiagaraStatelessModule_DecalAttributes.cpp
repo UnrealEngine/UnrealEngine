@@ -10,6 +10,8 @@
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_DecalAttributes)
+
 namespace NSMDecalAttributesPrivate
 {
 	enum class EModuleAttribute

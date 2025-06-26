@@ -17,6 +17,8 @@
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPhysicsSettingsComponent)
+
 namespace PhysicsReplicationCVars
 {
 	namespace ResimulationCVars

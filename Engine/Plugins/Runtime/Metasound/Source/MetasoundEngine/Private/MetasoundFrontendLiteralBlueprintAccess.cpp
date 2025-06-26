@@ -5,6 +5,8 @@
 #include "Logging/StructuredLog.h"
 #include "MetasoundDataReference.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundFrontendLiteralBlueprintAccess)
+
 namespace MetasoundFrontendLiteralBlueprintAccessPrivate
 {
 	template <typename TLiteralType>

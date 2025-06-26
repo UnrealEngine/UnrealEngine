@@ -2,6 +2,8 @@
 #include "MaterialExpressionRamp4.h"
 #include "MaterialCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRamp4)
+
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXRamp4"
 
 UMaterialExpressionMaterialXRamp4::UMaterialExpressionMaterialXRamp4(const FObjectInitializer& ObjectInitializer)

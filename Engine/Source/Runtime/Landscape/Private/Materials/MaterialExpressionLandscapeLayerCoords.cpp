@@ -4,6 +4,8 @@
 #include "LandscapePrivate.h"
 #include "MaterialCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerCoords)
+
 #define LOCTEXT_NAMESPACE "Landscape"
 
 

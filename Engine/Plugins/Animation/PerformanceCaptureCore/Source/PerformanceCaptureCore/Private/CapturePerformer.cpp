@@ -5,6 +5,8 @@
 #include "PerformerComponent.h"
 
 // Sets default values
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CapturePerformer)
 ACapturePerformer::ACapturePerformer()
 {
 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.

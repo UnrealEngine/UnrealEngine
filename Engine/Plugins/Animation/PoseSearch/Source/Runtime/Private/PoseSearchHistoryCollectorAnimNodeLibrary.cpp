@@ -3,6 +3,8 @@
 #include "PoseSearch/PoseSearchHistoryCollectorAnimNodeLibrary.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchHistoryCollectorAnimNodeLibrary)
+
 FPoseSearchHistoryCollectorAnimNodeReference UPoseSearchHistoryCollectorAnimNodeLibrary::ConvertToPoseHistoryNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result)
 {
 	return FAnimNodeReference::ConvertToType<FPoseSearchHistoryCollectorAnimNodeReference>(Node, Result);

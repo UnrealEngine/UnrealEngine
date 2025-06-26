@@ -16,6 +16,8 @@
 #include "Misc/UObjectToken.h"
 #include "Templates/AlignmentTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UniversalObjectLocatorFragment)
+
 #define LOCTEXT_NAMESPACE "UOL"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUniversalObjectLocator, Log, Log);

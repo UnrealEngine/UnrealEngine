@@ -4,6 +4,8 @@
 
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEngineAnyTypes)
+
 namespace UE::Dataflow
 {
 	void RegisterEngineAnyTypes()

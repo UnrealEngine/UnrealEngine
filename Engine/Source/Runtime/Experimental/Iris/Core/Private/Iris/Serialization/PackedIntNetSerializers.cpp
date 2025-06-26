@@ -6,6 +6,8 @@
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PackedIntNetSerializers)
+
 namespace UE::Net
 {
 

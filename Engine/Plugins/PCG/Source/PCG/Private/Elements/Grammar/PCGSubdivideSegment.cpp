@@ -13,6 +13,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubdivideSegment)
+
 #define LOCTEXT_NAMESPACE "PCGSubdivideSegmentElement"
 
 class PCGSubdivideSegmentHelpers

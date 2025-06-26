@@ -9,6 +9,8 @@
 #include "Elements/PCGGetActorProperty.h"
 #include "Tests/PCGTestsCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetActorPropertyTest)
+
 #if WITH_EDITOR
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGPropertyToParamDataPropertyTypeTest, FPCGTestBaseClass, "Plugins.PCG.PropertyToParamData.PropertyType", PCGTestsCommon::TestFlags)

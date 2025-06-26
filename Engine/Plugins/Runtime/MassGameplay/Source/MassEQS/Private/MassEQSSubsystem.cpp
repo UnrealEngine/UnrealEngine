@@ -15,6 +15,8 @@
 // RequestQueue
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEQSSubsystem)
+
 FMassEQSRequestHandle UMassEQSSubsystem::PushRequest(const FEnvQueryInstance& QueryInstance, const int32 RequestQueueIndex, TUniquePtr<FMassEQSRequestData>&& Request)
 {
 	// It's a "read" since the detector only cares about the RequestQueues array, not its elements

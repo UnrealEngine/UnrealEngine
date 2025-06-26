@@ -7,6 +7,8 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODSourceActors)
+
 
 #if WITH_EDITOR
 

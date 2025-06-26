@@ -6,6 +6,8 @@
 #include "LensFile.h"
 #include "LensTableUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NodalOffsetTable)
+
 int32 FNodalOffsetFocusPoint::GetNumPoints() const
 {
 	return LocationOffset[0].GetNumKeys();

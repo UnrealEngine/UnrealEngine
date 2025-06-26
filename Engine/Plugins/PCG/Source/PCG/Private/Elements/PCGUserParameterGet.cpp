@@ -20,6 +20,8 @@
 #include "StructUtils/StructView.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGUserParameterGet)
+
 #define LOCTEXT_NAMESPACE "PCGUserParameterGetElement"
 
 namespace PCGUserParameterGet

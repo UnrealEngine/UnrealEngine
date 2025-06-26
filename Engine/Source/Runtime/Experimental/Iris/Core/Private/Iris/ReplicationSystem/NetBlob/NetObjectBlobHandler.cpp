@@ -5,6 +5,8 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectBlobHandler)
+
 namespace UE::Net::Private
 {
 

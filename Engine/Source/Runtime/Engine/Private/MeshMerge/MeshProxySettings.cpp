@@ -2,6 +2,8 @@
 
 #include "MeshMerge/MeshProxySettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshProxySettings)
+
 FMeshProxySettings::FMeshProxySettings()
 	: ScreenSize(300)
 	, VoxelSize(3.f)

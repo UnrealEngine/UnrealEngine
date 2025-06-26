@@ -8,6 +8,8 @@
 #include "PhysicsMover/PathedMovement/PathedPhysicsDebugDrawComponent.h"
 #include "PhysicsMover/PathedMovement/PathedPhysicsMoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LookAtRotationPathPattern)
+
 
 void ULookAtRotationPattern::AppendDebugDrawElements(UPathedPhysicsDebugDrawComponent& DebugDrawComp, FBoxSphereBounds::Builder& InOutDebugBoundsBuilder)
 {

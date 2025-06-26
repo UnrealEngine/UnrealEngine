@@ -12,6 +12,8 @@
 //----------------------------------------------------------------------//
 //  UMassSimpleMovementTrait
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSimpleMovementTrait)
 void UMassSimpleMovementTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 	BuildContext.AddFragment<FTransformFragment>();

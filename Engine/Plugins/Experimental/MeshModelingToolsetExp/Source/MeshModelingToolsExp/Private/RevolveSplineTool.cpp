@@ -16,6 +16,8 @@
 #include "ToolBuilderUtil.h"
 #include "ToolSetupUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RevolveSplineTool)
+
 #define LOCTEXT_NAMESPACE "URevolveSplineTool"
 
 using namespace UE::Geometry;

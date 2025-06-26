@@ -2,6 +2,8 @@
 
 #include "Stateless/NiagaraStatelessSpawnInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessSpawnInfo)
+
 bool FNiagaraStatelessSpawnInfo::IsValid(TOptional<float> LoopDuration) const
 {
 	if (bEnabled)

@@ -9,6 +9,8 @@
 #include "MassDebugVisualizer.h"
 #include "MassDebugger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebuggerSubsystem)
+
 
 void UMassDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

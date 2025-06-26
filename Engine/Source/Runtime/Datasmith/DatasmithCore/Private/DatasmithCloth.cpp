@@ -4,6 +4,8 @@
 
 #include "Serialization/CustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithCloth)
+
 
 enum UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") EDatasmithClothSerializationVersion
 {

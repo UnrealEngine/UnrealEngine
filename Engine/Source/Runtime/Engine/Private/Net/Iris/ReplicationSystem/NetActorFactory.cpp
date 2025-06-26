@@ -33,6 +33,8 @@
 
 #endif // UE_WITH_IRIS
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetActorFactory)
+
 namespace UE::Net::Private
 {
 #if UE_WITH_IRIS

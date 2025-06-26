@@ -7,6 +7,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerAsset)
+
 void UMLDeformerAsset::Serialize(FArchive& Archive)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMLDeformerAsset::Serialize)

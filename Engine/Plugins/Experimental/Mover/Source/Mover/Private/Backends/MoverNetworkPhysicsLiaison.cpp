@@ -18,6 +18,8 @@
 #include "Misc/DataValidation.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverNetworkPhysicsLiaison)
+
 #define LOCTEXT_NAMESPACE "Mover"
 
 extern FPhysicsDrivenMotionDebugParams GPhysicsDrivenMotionDebugParams;

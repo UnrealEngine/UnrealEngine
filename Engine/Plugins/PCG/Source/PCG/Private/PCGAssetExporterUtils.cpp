@@ -13,6 +13,8 @@
 #include "Engine/Engine.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAssetExporterUtils)
+
 #define LOCTEXT_NAMESPACE "PCGAssetExporterUtils"
 
 namespace PCGAssetExporterUtils

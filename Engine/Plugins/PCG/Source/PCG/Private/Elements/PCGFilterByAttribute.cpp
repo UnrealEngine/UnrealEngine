@@ -14,6 +14,8 @@
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGFilterByAttribute)
+
 #define LOCTEXT_NAMESPACE "PCGFilterByAttributeElement"
 
 namespace PCGFilterByAttributeElement

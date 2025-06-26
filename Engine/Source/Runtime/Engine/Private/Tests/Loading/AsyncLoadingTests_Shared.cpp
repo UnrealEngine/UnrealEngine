@@ -7,6 +7,8 @@
 #include "UObject/SavePackage.h"
 #include "AssetRegistry/AssetData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncLoadingTests_Shared)
+
 UAsyncLoadingTests_Shared::FOnPostLoadDelegate UAsyncLoadingTests_Shared::OnPostLoad;
 UAsyncLoadingTests_Shared::FOnSerializeDelegate UAsyncLoadingTests_Shared::OnSerialize;
 UAsyncLoadingTests_Shared::FOnIsReadyForAsyncPostLoadDelegate UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad;

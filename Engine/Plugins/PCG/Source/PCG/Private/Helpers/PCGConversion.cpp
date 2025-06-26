@@ -9,6 +9,8 @@
 // TODO: Included temporarily until a graph builder replaces the need for the reroute converter
 #include "Elements/PCGReroute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGConversion)
+
 namespace PCGConversion
 {
 #if WITH_EDITOR

@@ -2,6 +2,8 @@
 
 #include "WorldPartition/WorldPartitionRuntimeCellTransformer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCellTransformer)
+
 UWorldPartitionRuntimeCellTransformer::UWorldPartitionRuntimeCellTransformer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {}

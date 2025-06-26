@@ -4,6 +4,8 @@
 #include "InterchangeManager.h"
 #include "InterchangeSourceData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeProjectSettings)
+
 namespace UE::Interchange::Private
 {
 	TArray<UInterchangePipelineBase*> GetPipelineArrayFromSoftObjectArray(const TArray<FSoftObjectPath>& PipelineSoftObjectPaths)

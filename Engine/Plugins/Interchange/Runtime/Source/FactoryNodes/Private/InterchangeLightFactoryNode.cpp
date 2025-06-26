@@ -5,6 +5,8 @@
 #include "Components/RectLightComponent.h"
 #include "Components/SpotLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLightFactoryNode)
+
 bool UInterchangeBaseLightFactoryNode::GetCustomLightColor(FColor& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LightColor, FColor)

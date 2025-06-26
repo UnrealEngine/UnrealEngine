@@ -5,6 +5,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionWarpingCharacterAdapter)
+
 
 
 void UMotionWarpingCharacterAdapter::BeginDestroy()

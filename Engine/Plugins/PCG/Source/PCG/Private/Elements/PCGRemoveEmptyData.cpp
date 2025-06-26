@@ -6,6 +6,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRemoveEmptyData)
+
 #define LOCTEXT_NAMESPACE "PCGRemoveEmptyDataElement"
 
 #if WITH_EDITOR

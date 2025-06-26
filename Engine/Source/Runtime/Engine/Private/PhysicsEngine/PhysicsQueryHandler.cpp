@@ -2,6 +2,8 @@
 
 #include "Physics/PhysicsQueryHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsQueryHandler)
+
 bool UPhysicsQueryHandler::Overlap(const EQueryInfo InfoType, const EThreadQueryContext ThreadContext, const UWorld* World, const FOverlapQueryData& OverlapData, const FCommonQueryData& CommonData, TArray<FOverlapResult>& OutOverlaps)
 {
 	return false;

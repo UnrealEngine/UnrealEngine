@@ -4,6 +4,8 @@
 #include "LayeredMove.h"
 #include "MoverLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovementMixer)
+
 UMovementMixer::UMovementMixer()
 	: CurrentHighestPriority(0)
 	, CurrentLayeredMoveStartTime(TNumericLimits<float>::Max())

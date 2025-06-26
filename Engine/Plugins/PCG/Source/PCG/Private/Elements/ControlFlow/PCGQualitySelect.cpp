@@ -11,6 +11,8 @@
 #include "Elements/PCGGather.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGQualitySelect)
+
 #define LOCTEXT_NAMESPACE "FPCGQualitySelectElement"
 
 #if WITH_EDITOR

@@ -4,6 +4,8 @@
 #include "NiagaraSimCacheHelper.h"
 #include "NiagaraEmitterInstanceImpl.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSimCacheDebugData)
+
 namespace NSCDebugDataPrivate
 {
 	template<typename TStringType>

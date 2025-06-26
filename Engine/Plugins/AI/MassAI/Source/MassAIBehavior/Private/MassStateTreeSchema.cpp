@@ -11,6 +11,8 @@
 #include "StateTreeLinker.h"
 #include "Subsystems/WorldSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeSchema)
+
 #ifndef UE_WITH_MASS_STATETREE_DEPENDENCIES_DEBUG
 #define UE_WITH_MASS_STATETREE_DEPENDENCIES_DEBUG 0
 #endif

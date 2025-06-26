@@ -6,6 +6,8 @@
 #include "LandscapeEditTypes.h" // ELandscapeToolTargetType
 #include "Engine/TextureRenderTarget2D.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GlobalMergeLegacySupportUtil)
+
 #if WITH_EDITOR
 UTextureRenderTarget2D* ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport::RenderAsBlueprintBrush(
 	const FLandscapeBrushParameters& InParameters, const FTransform& NewLandscapeTransform)

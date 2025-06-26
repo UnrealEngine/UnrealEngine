@@ -12,6 +12,8 @@
 
 //////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MorphTarget)
+
 FArchive& operator<<(FArchive& Ar, FMorphTargetLODModel& M)
 {
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);

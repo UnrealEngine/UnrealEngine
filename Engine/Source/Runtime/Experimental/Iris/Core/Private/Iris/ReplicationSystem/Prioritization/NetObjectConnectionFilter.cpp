@@ -7,6 +7,8 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/IrisLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectConnectionFilter)
+
 void UNetObjectConnectionFilter::SetReplicateToConnection(UE::Net::FNetRefHandle RefHandle, uint32 ConnectionId, UE::Net::ENetFilterStatus FilterStatus)
 {
 	if (ConnectionId >= static_cast<uint32>(PerConnectionInfos.Num()))

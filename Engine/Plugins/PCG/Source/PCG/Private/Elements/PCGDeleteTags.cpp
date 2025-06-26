@@ -9,6 +9,8 @@
 
 #include "Algo/AnyOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDeleteTags)
+
 #define LOCTEXT_NAMESPACE "PCGDeleteTagsElement"
 
 #if WITH_EDITOR

@@ -9,6 +9,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectClassColumn)
+
 FObjectClassColumn::FObjectClassColumn()
 {
 #if WITH_EDITOR

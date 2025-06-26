@@ -8,6 +8,8 @@
 #include "Iris/Serialization/VectorNetSerializers.h"
 #include "Iris/Core/IrisProfiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LocationBasedNetObjectPrioritizer)
+
 ULocationBasedNetObjectPrioritizer::ULocationBasedNetObjectPrioritizer()
 {
 	static_assert(sizeof(FObjectLocationInfo) == sizeof(FNetObjectPrioritizationInfo), "Can't add members to FNetObjectPrioritizationInfo.");

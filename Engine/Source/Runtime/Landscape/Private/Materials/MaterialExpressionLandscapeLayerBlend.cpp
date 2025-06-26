@@ -14,6 +14,8 @@
 #include "MaterialGraph/MaterialGraphNode.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerBlend)
+
 #define LOCTEXT_NAMESPACE "Landscape"
 
 

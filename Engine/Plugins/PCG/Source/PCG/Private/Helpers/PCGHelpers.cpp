@@ -18,6 +18,8 @@
 #include "Algo/AnyOf.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGHelpers)
+
 #if WITH_EDITOR
 #include "Editor.h"
 #else

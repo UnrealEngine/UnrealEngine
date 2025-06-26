@@ -9,6 +9,8 @@
 #include "Data/PCGSpatialData.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDeleteAttributesElement)
+
 #define LOCTEXT_NAMESPACE "PCGDeleteAttributesElement"
 
 namespace PCGAttributeFilterConstants

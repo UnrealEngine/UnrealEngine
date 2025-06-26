@@ -7,6 +7,8 @@
 #include "UObject/Package.h"
 #include "LookupProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyAsset)
+
 FName UProxyAsset::TypeTagName = "ProxyType";
 
 void UProxyAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

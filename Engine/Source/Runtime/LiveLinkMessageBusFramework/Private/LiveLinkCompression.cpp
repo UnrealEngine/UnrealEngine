@@ -15,6 +15,8 @@
 #include "Backends/CborStructSerializerBackend.h"
 #include "Backends/CborStructDeserializerBackend.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkCompression)
+
 namespace UE::LiveLink::Compression
 {
 	static TAutoConsoleVariable<int32> CVarCompressionType(

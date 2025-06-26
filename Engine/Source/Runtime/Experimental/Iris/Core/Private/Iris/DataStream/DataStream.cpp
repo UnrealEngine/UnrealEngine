@@ -3,6 +3,8 @@
 #include "Iris/DataStream/DataStream.h"
 #include "Iris/DataStream/DataStreamManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataStream)
+
 UDataStream::~UDataStream()
 {
 }

@@ -9,6 +9,8 @@
 #include "Roles/LiveLinkTransformTypes.h"
 #include "Roles/LiveLinkBasicRole.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkRigUnits)
+
 ILiveLinkClient* LiveLinkControlRigUtilities::TryGetLiveLinkClient()
 {
 	static ILiveLinkClient* LiveLinkClient = nullptr;

@@ -5,6 +5,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshHalfEdgeBufferAccessor)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshHalfEdgeBufferAccessor, Log, All);
 
 FName SkeletalMeshHalfEdgeBufferAccessor::GetHalfEdgeRequirementAssetTagName()

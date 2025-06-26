@@ -8,6 +8,8 @@
 #include "MotionTrajectory.h"
 #include "Animation/TrajectoryTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterTrajectoryComponent)
+
 #if ENABLE_ANIM_DEBUG
 TAutoConsoleVariable<int32> CVarCharacterTrajectoryDebug(TEXT("a.CharacterTrajectory.Debug"), 0, TEXT("Turn on debug drawing for Character trajectory"));
 #endif // ENABLE_ANIM_DEBUG

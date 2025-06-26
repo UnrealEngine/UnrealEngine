@@ -19,6 +19,8 @@
 #include "JsonObjectConverter.h"
 #include "Algo/Transform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeatureVersePathMapperCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGameFeatureVersePathMapper, Log, All);
 
 namespace GameFeatureVersePathMapper

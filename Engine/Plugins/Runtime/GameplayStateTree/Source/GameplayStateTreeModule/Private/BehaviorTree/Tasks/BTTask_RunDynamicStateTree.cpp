@@ -10,6 +10,8 @@
 #include "StateTreeExecutionContext.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_RunDynamicStateTree)
+
 bool UBTTask_RunDynamicStateTree::SetDynamicStateTree(UBehaviorTreeComponent& OwnerComp, FGameplayTag InInjectTag, const FStateTreeReference& InStateTree, const FSetContextDataDelegate& InSetContextDataDelegate, float InInterval, float InRandomDeviation, UBTCompositeNode* OptionalStartNode /*= nullptr*/)
 {
 	bool bInjected = false;

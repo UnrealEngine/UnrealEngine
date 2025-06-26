@@ -5,6 +5,8 @@
 #include "Misc/StringOutputDevice.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextImportTest)
+
 #if WITH_TESTS
 
 TEST_CASE_NAMED(FTextImportStructPropertyTest, "System::Engine::TextImport::StructProperty", "[Engine][TextImport][StructProperty]")

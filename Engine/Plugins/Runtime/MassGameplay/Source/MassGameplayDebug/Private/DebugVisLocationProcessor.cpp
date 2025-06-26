@@ -10,6 +10,8 @@
 #include "MassMovementFragments.h"
 #include "MassDebugDrawHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DebugVisLocationProcessor)
+
 
 namespace UE::Mass::Debug
 {

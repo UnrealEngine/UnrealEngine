@@ -17,6 +17,8 @@
 #include "WorldPartition/WorldPartitionLevelHelper.h"
 #include "Misc/EditorPathHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorLocatorFragment)
+
 UE::UniversalObjectLocator::TFragmentTypeHandle<FActorLocatorFragment> FActorLocatorFragment::FragmentType;
 UE::UniversalObjectLocator::TParameterTypeHandle<FActorLocatorFragmentResolveParameter> FActorLocatorFragmentResolveParameter::ParameterType;
 

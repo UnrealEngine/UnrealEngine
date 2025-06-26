@@ -14,6 +14,8 @@
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FractureEngineUtility)
+
 void FFractureEngineUtility::ConvertBoxToVertexAndTriangleData(const FBox& InBox, TArray<FVector3f>& OutVertices, TArray<FIntVector>& OutTriangles)
 {
 	const int32 NumVertices = 8;

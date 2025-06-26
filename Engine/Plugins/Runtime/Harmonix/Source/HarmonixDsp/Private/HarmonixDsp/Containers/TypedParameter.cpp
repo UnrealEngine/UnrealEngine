@@ -5,6 +5,8 @@
 
 #include "Serialization/Archive.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedParameter)
+
 bool FTypedParameter::Serialize(FArchive& Ar)
 {
 	uint8 Version = kVersion;

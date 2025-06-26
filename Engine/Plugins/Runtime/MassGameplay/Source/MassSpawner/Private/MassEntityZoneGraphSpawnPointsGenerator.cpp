@@ -11,6 +11,8 @@
 #include "Engine/World.h"
 #include "MassCommonUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityZoneGraphSpawnPointsGenerator)
+
 void UMassEntityZoneGraphSpawnPointsGenerator::Generate(UObject& QueryOwner, TConstArrayView<FMassSpawnedEntityType> EntityTypes, int32 Count, FFinishedGeneratingSpawnDataSignature& FinishedGeneratingSpawnPointsDelegate) const
 {
 	if (Count <= 0)

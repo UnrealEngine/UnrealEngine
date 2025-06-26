@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMFunctions/RigVMDispatch_CastObject.h"
 #include "RigVMCore/RigVMRegistry.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_CastObject)
 
 #define LOCTEXT_NAMESPACE "RigVMDispatch_CastObject"
 

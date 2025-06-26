@@ -16,6 +16,8 @@
 #include "MassMovementFragments.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentComponent)
+
 #define MASSAGENT_CHECK( condition, Format, ... ) \
 	UE_CVLOG(!(condition), GetOwner(), LogMass, Error, Format, ##__VA_ARGS__); \
 	checkf( condition, Format, ##__VA_ARGS__ );

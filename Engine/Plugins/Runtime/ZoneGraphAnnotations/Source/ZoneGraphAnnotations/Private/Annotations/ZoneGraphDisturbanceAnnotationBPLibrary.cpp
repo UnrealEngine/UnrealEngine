@@ -4,6 +4,8 @@
 #include "Annotations/ZoneGraphDisturbanceAnnotation.h"
 #include "ZoneGraphAnnotationSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphDisturbanceAnnotationBPLibrary)
+
 void UZoneGraphDisturbanceAnnotationBPLibrary::TriggerDanger(UObject* WorldContextObject, const AActor* Instigator, const FVector Position, const float Radius, const float Duration)
 {
 	if (!WorldContextObject)

@@ -6,6 +6,8 @@
 #include "Misc/ScopeLock.h"
 #include "Serialization/Archive.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BarMap)
+
 const FTimeSignaturePoint FBarMap::sDefaultTimeSignature(0, 0, FTimeSignature(4, 4), 0, std::numeric_limits<int32>::max());
 
 bool FBarMap::operator==(const FBarMap& Other) const

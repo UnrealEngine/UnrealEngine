@@ -8,6 +8,8 @@
 #include "SmartObjectRequestTypes.h"
 #include "SmartObjectSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryGenerator_SmartObjects)
+
 
 #define LOCTEXT_NAMESPACE "EnvQueryGenerator"
 

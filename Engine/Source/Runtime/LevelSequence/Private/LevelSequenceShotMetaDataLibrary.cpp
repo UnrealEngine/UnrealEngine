@@ -5,6 +5,8 @@
 #include "LevelSequence.h"
 #include "MetaData/MovieSceneShotMetaData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelSequenceShotMetaDataLibrary)
+
 namespace UE::Sequencer::TakesMetaDataDetail
 {
 static UMovieSceneShotMetaData* FindMetaData(const ULevelSequence* InLevelSequence)

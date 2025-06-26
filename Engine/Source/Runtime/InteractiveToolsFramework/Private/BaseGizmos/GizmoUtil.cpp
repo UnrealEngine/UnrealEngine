@@ -5,6 +5,8 @@
 #include "InteractiveGizmoManager.h"
 #include "InteractiveGizmo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoUtil)
+
 UInteractiveGizmo* UE::GizmoUtil::CreateGizmoViaSimpleBuilder(UInteractiveGizmoManager* GizmoManager, 
 	TSubclassOf<UInteractiveGizmo> GizmoClass, const FString& InstanceIdentifier, void* Owner)
 {

@@ -9,6 +9,8 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SOverlay.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SAudioRadialSlider)
+
 const FVector2D SAudioRadialSlider::NormalizedLinearSliderRange = FVector2D(0.0f, 1.0f);
 
 SAudioRadialSlider::SAudioRadialSlider()

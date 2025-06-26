@@ -2,6 +2,8 @@
 
 #include "MassRepresentationFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationFragments)
+
 FMassVisualizationLODSharedFragment::FMassVisualizationLODSharedFragment(const FMassVisualizationLODParameters& LODParams)
 {
 	LODCalculator.Initialize(LODParams.BaseLODDistance, LODParams.BufferHysteresisOnDistancePercentage / 100.f, LODParams.LODMaxCount

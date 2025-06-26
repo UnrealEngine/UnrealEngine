@@ -6,6 +6,8 @@
 #include "InteractiveToolManager.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolHostCustomizationAPI)
+
 TScriptInterface<IToolHostCustomizationAPI> IToolHostCustomizationAPI::Find(UInteractiveToolManager* ToolManager)
 {
 	if (!ensure(ToolManager))

@@ -2,6 +2,8 @@
 
 #include "Iris/ReplicationSystem/Filtering/FilterOutNetObjectFilter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FilterOutNetObjectFilter)
+
 void UFilterOutNetObjectFilter::OnInit(const FNetObjectFilterInitParams& Params)
 {
 }

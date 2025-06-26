@@ -7,6 +7,8 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Misc/MemStack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SphereNetObjectPrioritizer)
+
 void USphereNetObjectPrioritizer::Init(FNetObjectPrioritizerInitParams& Params)
 {
 	checkf(Params.Config != nullptr, TEXT("Need config to operate."));

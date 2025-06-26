@@ -12,6 +12,8 @@
 
 #include "LandscapePatchComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapePatchEditLayer)
+
 #if WITH_EDITOR
 namespace LandscapePatchEditLayerLocals
 {

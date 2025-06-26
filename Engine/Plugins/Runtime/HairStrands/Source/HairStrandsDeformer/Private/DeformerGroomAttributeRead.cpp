@@ -16,6 +16,8 @@
 #include "OptimusNode.h"
 #include "SystemTextures.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomAttributeRead)
+
 
 FString UOptimusGroomAttributeReadDataInterface::GetDisplayName() const
 {

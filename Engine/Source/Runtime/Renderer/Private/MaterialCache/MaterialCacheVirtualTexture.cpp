@@ -24,6 +24,8 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTexture)
+
 struct FMaterialCacheVirtualBaton
 {
 	FMaterialCacheSceneExtension* SceneExtension = nullptr;

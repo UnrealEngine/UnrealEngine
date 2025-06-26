@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "Math/Box.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLevelFactoryNode)
+
 UInterchangeLevelFactoryNode::UInterchangeLevelFactoryNode()
 {
 	CustomActorFactoryNodeUids.Initialize(Attributes, TEXT("ActorFactoryNodeUids"));

@@ -15,6 +15,8 @@
 #include "Dataflow/DataflowSettings.h"
 
 // Local helpers
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FractureEngineFracturing)
 namespace UE::Private::FractureHelpers
 {
 	static void GenerateVoronoiSites(const FBox& InBoundingBox,

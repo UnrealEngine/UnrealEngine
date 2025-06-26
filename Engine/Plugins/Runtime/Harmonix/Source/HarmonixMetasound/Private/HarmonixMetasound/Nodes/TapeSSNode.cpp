@@ -13,6 +13,8 @@
 #include "HarmonixDsp/Effects/TapeSS.h"
 #include "HarmonixMetasound/Common.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TapeSSNode)
+
 #define LOCTEXT_NAMESPACE "HarmonixMetaSound_TapeSSNode"
 
 namespace HarmonixMetasound::TapeSSNode

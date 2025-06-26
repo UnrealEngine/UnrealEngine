@@ -4,6 +4,8 @@
 #include "Animation/Skeleton.h"
 #include "ReferenceSkeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchyTable)
+
 UHierarchyTable::UHierarchyTable()
 {
 }

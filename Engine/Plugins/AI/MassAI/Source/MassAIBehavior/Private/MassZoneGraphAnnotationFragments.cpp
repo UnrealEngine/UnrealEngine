@@ -6,6 +6,8 @@
 #include "MassSimulationLOD.h"
 #include "MassDebugger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphAnnotationFragments)
+
 
 namespace UE::Mass::ZoneGraphAnnotations
 {

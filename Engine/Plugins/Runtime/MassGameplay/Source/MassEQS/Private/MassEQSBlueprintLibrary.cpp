@@ -10,6 +10,8 @@
 #include "Items/EnvQueryItemType_MassEntityHandle.h"
 #include "EnvironmentQuery/EnvQueryInstanceBlueprintWrapper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEQSBlueprintLibrary)
+
 UMassEQSBlueprintLibrary::UMassEQSBlueprintLibrary(const FObjectInitializer& ObjectInitializer)
 	: UBlueprintFunctionLibrary(ObjectInitializer)
 {

@@ -4,6 +4,8 @@
 
 #include "PCGParamData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGHashAttribute)
+
 #define LOCTEXT_NAMESPACE "PCGHashAttributeElement"
 
 FPCGElementPtr UPCGHashAttributeSettings::CreateElement() const

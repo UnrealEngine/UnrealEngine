@@ -2,6 +2,8 @@
 
 #include "Models/AnamorphicLensModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnamorphicLensModel)
+
 UScriptStruct* UAnamorphicLensModel::GetParameterStruct() const
 {
 	return FAnamorphicDistortionParameters::StaticStruct();

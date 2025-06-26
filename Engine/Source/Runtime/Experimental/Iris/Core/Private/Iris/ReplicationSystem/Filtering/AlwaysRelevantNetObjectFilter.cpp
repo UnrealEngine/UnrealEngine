@@ -2,6 +2,8 @@
 
 #include "Iris/ReplicationSystem/Filtering/AlwaysRelevantNetObjectFilter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AlwaysRelevantNetObjectFilter)
+
 void UAlwaysRelevantNetObjectFilter::OnInit(const FNetObjectFilterInitParams& Params)
 {
 }

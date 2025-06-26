@@ -8,6 +8,8 @@
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODSourceActorsFromCell)
+
 UWorldPartitionHLODSourceActorsFromCell::UWorldPartitionHLODSourceActorsFromCell(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

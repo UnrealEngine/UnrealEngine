@@ -5,6 +5,8 @@
 
 #include "Harmonix/PropertyUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiStepSequence)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMIDIStepSequence, Log, All);
 
 DEFINE_AUDIORENDERABLE_ASSET(HarmonixMetasound, FMidiStepSequenceAsset, MIDIStepSequenceAsset, UMidiStepSequence)

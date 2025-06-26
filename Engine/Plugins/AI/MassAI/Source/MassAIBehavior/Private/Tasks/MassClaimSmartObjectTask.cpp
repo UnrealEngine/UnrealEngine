@@ -17,6 +17,8 @@
 // FMassClaimSmartObjectTask
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassClaimSmartObjectTask)
+
 FMassClaimSmartObjectTask::FMassClaimSmartObjectTask()
 {
 	// This task should not react to Enter/ExitState when the state is reselected.

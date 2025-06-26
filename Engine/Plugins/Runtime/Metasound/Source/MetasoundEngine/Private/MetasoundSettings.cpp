@@ -7,6 +7,8 @@
 #include "HAL/IConsoleManager.h"
 #include "MetasoundFrontendDocument.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundSettings)
+
 #define LOCTEXT_NAMESPACE "MetaSound"
 
 

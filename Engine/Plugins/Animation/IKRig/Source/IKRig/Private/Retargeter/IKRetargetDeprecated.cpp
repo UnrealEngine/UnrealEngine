@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/IKRetargetDeprecated.h"
 
 #include "IKRigObjectVersion.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetDeprecated)
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

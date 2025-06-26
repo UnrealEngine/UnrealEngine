@@ -3,6 +3,8 @@
 #include "MoveLibrary/MovementRecordUtils.h"
 #include "MoveLibrary/MovementRecord.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovementRecordUtils)
+
 void UMovementRecordUtils::K2_SetDeltaSeconds(FMovementRecord& OutMovementRecord, float DeltaSeconds)
 {
 	OutMovementRecord.SetDeltaSeconds(DeltaSeconds);

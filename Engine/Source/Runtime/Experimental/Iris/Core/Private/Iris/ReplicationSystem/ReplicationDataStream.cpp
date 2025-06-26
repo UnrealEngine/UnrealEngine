@@ -7,6 +7,8 @@
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReplicationDataStream)
+
 UReplicationDataStream::UReplicationDataStream()
 : ReplicationReader(nullptr)
 , ReplicationWriter(nullptr)

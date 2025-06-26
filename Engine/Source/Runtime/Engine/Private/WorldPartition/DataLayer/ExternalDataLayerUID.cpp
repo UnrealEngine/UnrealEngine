@@ -2,6 +2,8 @@
 
 #include "WorldPartition/DataLayer/ExternalDataLayerUID.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalDataLayerUID)
+
 bool FExternalDataLayerUID::IsValid() const
 {
 	return Value != 0;

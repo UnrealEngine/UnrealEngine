@@ -16,6 +16,8 @@
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BaseDaySequenceActor)
+
 ABaseDaySequenceActor::ABaseDaySequenceActor(const FObjectInitializer& Init)
 : Super(Init)
 {

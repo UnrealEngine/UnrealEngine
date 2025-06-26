@@ -11,6 +11,8 @@
 // Deprecated FNavLinkGenerationJumpDownConfig
 
 // Refer to header for more information
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LinkGenerationConfig)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // Deprecated
 FNavLinkGenerationJumpDownConfig::FNavLinkGenerationJumpDownConfig()

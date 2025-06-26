@@ -14,6 +14,8 @@
 //  UMassApplyForceProcessor
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovementProcessors)
+
 UMassApplyForceProcessor::UMassApplyForceProcessor()
 	: EntityQuery(*this)
 {

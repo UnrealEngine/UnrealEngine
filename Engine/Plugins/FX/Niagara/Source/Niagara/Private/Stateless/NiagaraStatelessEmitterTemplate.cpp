@@ -46,6 +46,8 @@
 #include "Engine/Engine.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessEmitterTemplate)
+
 namespace NiagaraStatelessEmitterTemplatePrivate
 {
 	static const FName NAME_ExposedToLibrary("bExposedToLibrary");

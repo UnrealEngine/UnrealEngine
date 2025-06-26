@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneShotMetaData)
+
 #define LOCTEXT_NAMESPACE "MovieSceneShotMetaData"
 
 namespace UE::MovieScene::ShotMetaDataDetail

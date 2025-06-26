@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "HarmonixDsp/Streaming/TrackChannelInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TrackChannelInfo)
+
 FTrackChannelInfo::FTrackChannelInfo()
 {
 }

@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "Data/PCGSplineData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCleanSpline)
+
 #define LOCTEXT_NAMESPACE "PCGCleanSplineElement"
 
 namespace PCGCleanSplineHelpers

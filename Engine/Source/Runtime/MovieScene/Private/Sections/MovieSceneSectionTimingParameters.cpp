@@ -7,6 +7,8 @@
 #include "MovieScene.h"
 #include "MovieSceneClock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSectionTimingParameters)
+
 FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, double SourceDuration, double InnerPlayRate) const
 {
 	FMovieSceneSequenceTransform Result;

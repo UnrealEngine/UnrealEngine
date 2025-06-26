@@ -3,6 +3,8 @@
 #include "HarmonixMetasound/Analysis/PeakTamer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PeakTamer)
+
 namespace Harmonix::AudioReactivity
 {
 	namespace PeakTamerPrivate

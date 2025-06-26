@@ -2,6 +2,8 @@
 
 #include "MassSmartObjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSmartObjectSettings)
+
 #if WITH_EDITOR
 void UMassSmartObjectSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {

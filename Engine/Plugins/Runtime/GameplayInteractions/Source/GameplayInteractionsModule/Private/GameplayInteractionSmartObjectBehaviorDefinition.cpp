@@ -3,6 +3,8 @@
 #include "GameplayInteractionSmartObjectBehaviorDefinition.h"
 #include "StateTree.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayInteractionSmartObjectBehaviorDefinition)
+
 #if WITH_EDITOR
 void UGameplayInteractionSmartObjectBehaviorDefinition::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {

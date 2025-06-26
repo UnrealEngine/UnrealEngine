@@ -4,6 +4,8 @@
 #include "WorldPartition/WorldPartitionLevelHelper.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeContainerResolving)
+
 bool FWorldPartitionRuntimeContainerResolver::ResolveContainerPath(const FString& InSubObjectString, FString& OutSubObjectString) const
 {
 	if (!IsValid())

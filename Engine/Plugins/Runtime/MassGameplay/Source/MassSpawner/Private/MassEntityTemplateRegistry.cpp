@@ -15,6 +15,8 @@
 #include "MassEntityEditor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityTemplateRegistry)
+
 #define LOCTEXT_NAMESPACE "Mass"
 
 namespace UE::Mass::Debug

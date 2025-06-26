@@ -8,6 +8,8 @@
 #include "Math/Vector.h"
 #include "Logging/LogMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PackedVectorNetSerializers)
+
 namespace UE::Net::Private
 {
 

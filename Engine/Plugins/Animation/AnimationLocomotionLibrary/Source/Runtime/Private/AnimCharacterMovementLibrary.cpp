@@ -2,6 +2,8 @@
 
 #include "AnimCharacterMovementLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCharacterMovementLibrary)
+
 FVector UAnimCharacterMovementLibrary::PredictGroundMovementStopLocation(const FVector& Velocity, 
 	bool bUseSeparateBrakingFriction, float BrakingFriction, float GroundFriction, float BrakingFrictionFactor, float BrakingDecelerationWalking)
 {

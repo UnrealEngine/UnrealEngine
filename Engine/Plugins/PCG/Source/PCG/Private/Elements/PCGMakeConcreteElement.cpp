@@ -6,6 +6,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMakeConcreteElement)
+
 #define LOCTEXT_NAMESPACE "PCGMakeConcreteElement"
 
 #if WITH_EDITOR

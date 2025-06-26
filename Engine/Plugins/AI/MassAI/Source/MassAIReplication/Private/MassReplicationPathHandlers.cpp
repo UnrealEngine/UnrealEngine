@@ -10,6 +10,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationPathHandlers)
+
 void FMassReplicationProcessorPathHandler::AddRequirements(FMassEntityQuery& InQuery)
 {
 	InQuery.AddRequirement<FMassZoneGraphPathRequestFragment>(EMassFragmentAccess::ReadWrite);

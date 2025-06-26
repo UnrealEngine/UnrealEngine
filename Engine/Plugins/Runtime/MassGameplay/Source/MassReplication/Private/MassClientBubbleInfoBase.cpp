@@ -4,6 +4,8 @@
 #include "MassClientBubbleSerializerBase.h"
 #include "MassClientBubbleHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassClientBubbleInfoBase)
+
 AMassClientBubbleInfoBase::AMassClientBubbleInfoBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

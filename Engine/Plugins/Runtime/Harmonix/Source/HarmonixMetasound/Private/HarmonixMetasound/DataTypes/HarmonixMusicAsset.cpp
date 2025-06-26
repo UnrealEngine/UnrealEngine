@@ -5,6 +5,8 @@
 #include "HarmonixMidi/MidiFile.h"
 #include "MetasoundSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixMusicAsset)
+
 void UHarmonixMusicAsset::CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const
 {
 	if (!MidiSongMap)

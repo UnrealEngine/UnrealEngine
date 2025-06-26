@@ -7,6 +7,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UIComponent)
+
 void UUIComponent::Initialize(UWidget* Target)
 {
 	ensure(Target);

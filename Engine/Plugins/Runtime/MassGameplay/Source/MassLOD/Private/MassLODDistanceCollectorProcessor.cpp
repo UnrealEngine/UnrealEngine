@@ -11,6 +11,8 @@
 //-----------------------------------------------------------------------------
 // UMassLODDistanceCollectorProcessor
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLODDistanceCollectorProcessor)
 UMassLODDistanceCollectorProcessor::UMassLODDistanceCollectorProcessor()
 {
 	bAutoRegisterWithProcessingPhases = true;

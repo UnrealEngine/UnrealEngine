@@ -6,6 +6,8 @@
 #include "Misc/Guid.h"
 #include "Hash/Blake3.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMMemoryStorageStruct)
+
 namespace UE::RigVM::RigVMCore::Private
 {
 	static const FString EmptyBraces = TEXT("()");

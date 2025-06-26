@@ -12,6 +12,8 @@
 #include "Misc/Optional.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendProfileStandalone)
+
 #if WITH_EDITOR
 
 void UBlendProfileStandalone::UpdateHierarchy()

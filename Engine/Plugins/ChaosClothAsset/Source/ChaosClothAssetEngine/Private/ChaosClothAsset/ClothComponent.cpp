@@ -18,6 +18,8 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Stats/Stats.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothComponent)
+
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetCollections)

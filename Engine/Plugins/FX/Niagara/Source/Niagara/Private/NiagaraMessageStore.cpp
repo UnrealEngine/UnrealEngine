@@ -3,6 +3,8 @@
 #include "NiagaraMessageStore.h"
 #include "NiagaraMessageDataBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraMessageStore)
+
 #if WITH_EDITORONLY_DATA
 
 const TMap<FGuid, TObjectPtr<UNiagaraMessageDataBase>>& FNiagaraMessageStore::GetMessages() const

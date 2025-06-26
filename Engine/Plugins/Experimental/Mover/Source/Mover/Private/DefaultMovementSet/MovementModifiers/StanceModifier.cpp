@@ -12,6 +12,8 @@
 #include "GameFramework/Pawn.h"
 #include "MoveLibrary/MovementUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StanceModifier)
+
 FStanceModifier::FStanceModifier()
 	: ActiveStance(EStanceMode::Crouch)
 {

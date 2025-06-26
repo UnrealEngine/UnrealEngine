@@ -19,6 +19,8 @@
 #include "WorldPartition/WorldPartitionRuntimeLevelStreamingCell.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsModifierVolumeComponent)
+
 namespace UE::InstancedActors
 {
 	namespace Helpers

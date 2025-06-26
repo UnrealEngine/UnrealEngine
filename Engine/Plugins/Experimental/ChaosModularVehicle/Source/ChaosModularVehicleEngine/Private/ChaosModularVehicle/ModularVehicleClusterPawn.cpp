@@ -4,6 +4,8 @@
 #include "ChaosModularVehicle/ClusterUnionVehicleComponent.h"
 #include "ChaosModularVehicle/ModularVehicleBaseComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularVehicleClusterPawn)
+
 
 AModularVehicleClusterPawn::AModularVehicleClusterPawn(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

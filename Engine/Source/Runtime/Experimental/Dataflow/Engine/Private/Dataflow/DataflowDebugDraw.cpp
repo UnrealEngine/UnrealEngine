@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowDebugDraw)
+
 FDataflowDebugDraw::FDataflowDebugDraw(FDataflowDebugRenderSceneProxy* InDebugRenderSceneProxy, IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements) :
 	DebugRenderSceneProxy(InDebugRenderSceneProxy), DataflowElements(InDataflowElements)
 {

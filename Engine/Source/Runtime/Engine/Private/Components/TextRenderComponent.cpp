@@ -25,6 +25,8 @@
 #include "PSOPrecache.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextRenderComponent)
+
 static TAutoConsoleVariable<int32> CVarRayTracingTextMeshes(
 	TEXT("r.RayTracing.Geometry.Text"),
 	1,

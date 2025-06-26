@@ -3,6 +3,8 @@
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 
 // Specialization of IPCGAttributeAccessor::Get and IPCGAttributeAccessor::Set, for all supported types.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IPCGAttributeAccessor)
 #define IACCESSOR_DECL(T) \
 template <> bool IPCGAttributeAccessor::GetRange<T>(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const { return GetRange##T(OutValues, Index, Keys, Flags); } \
 template <> bool IPCGAttributeAccessor::SetRange<T>(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) { return SetRange##T(InValues, Index, Keys, Flags); }

@@ -11,6 +11,8 @@
 #include "ToolSceneQueriesUtil.h"
 #include "ToolSetupUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshTopologySelectionMechanic)
+
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UMeshTopologySelectionMechanic"

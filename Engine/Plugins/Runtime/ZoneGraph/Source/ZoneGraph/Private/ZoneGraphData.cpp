@@ -8,6 +8,8 @@
 #include "ZoneGraphSubsystem.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphData)
+
 
 AZoneGraphData::AZoneGraphData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

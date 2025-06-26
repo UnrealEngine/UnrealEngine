@@ -12,6 +12,8 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Animation/TrajectoryTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchTrajectoryLibrary)
+
 bool FPoseSearchTrajectoryData::UpdateData(
 	float DeltaTime,
 	const FAnimInstanceProxy& AnimInstanceProxy,

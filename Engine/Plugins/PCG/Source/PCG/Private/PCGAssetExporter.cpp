@@ -11,6 +11,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAssetExporter)
+
 TSubclassOf<UPCGDataAsset> UPCGAssetExporter::BP_GetAssetType_Implementation() const
 {
 	return UPCGDataAsset::StaticClass();

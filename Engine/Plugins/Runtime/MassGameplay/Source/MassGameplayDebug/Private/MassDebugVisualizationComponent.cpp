@@ -3,6 +3,8 @@
 #include "MassDebugVisualizationComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebugVisualizationComponent)
+
 
 #if WITH_EDITORONLY_DATA
 #include "MassDebugVisualizer.h"

@@ -6,6 +6,8 @@
 #include "HAL/IConsoleManager.h"
 #include "ZoneGraphSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneShapeUtilities)
+
 namespace UE::ZoneGraph::Debug {
 
 	bool bRemoveOverlap = true;

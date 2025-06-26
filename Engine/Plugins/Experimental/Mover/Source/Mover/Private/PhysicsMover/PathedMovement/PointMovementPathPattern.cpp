@@ -7,6 +7,8 @@
 #include "PhysicsMover/PathedMovement/PathedPhysicsDebugDrawComponent.h"
 #include "PhysicsMover/PathedMovement/PathedPhysicsMoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PointMovementPathPattern)
+
 void UPointMovementPathPattern::InitializePattern()
 {
 	Super::InitializePattern();

@@ -4,6 +4,8 @@
 
 #include "OnlineError.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InAppPurchaseDataTypes)
+
 EInAppPurchaseStatus PurchaseStatusFromOnlineError(const FOnlineError& OnlineError)
 {
 	if (OnlineError.bSucceeded)

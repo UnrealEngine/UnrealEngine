@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////////////////////////////////////
 // Blueprint Library Functions
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyTableFunctionLibrary)
+
 UObject* UProxyTableFunctionLibrary::EvaluateProxyAsset(const UObject* ContextObject, const UProxyAsset* Proxy, TSubclassOf<UObject> ObjectClass)
 {
 	UObject* Result = nullptr;

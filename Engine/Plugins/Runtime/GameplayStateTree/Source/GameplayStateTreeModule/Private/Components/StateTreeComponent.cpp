@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "Tasks/AITask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeComponent)
+
 #define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG_UELOG(GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
 #define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_UELOG((Condition), GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
 

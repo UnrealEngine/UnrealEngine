@@ -5,6 +5,8 @@
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectFilter)
+
 UNetObjectFilter::UNetObjectFilter()
 {
 }

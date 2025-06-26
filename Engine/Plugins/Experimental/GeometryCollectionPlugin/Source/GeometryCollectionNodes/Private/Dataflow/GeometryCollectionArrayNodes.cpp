@@ -7,6 +7,8 @@
 
 //#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionArrayNodes)
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionArrayNodes)
+
 namespace UE::Dataflow
 {
 	namespace Private

@@ -11,6 +11,8 @@
 #include "ZoneGraphData.h"
 #include "ZoneGraphAStar.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphTestingActor)
+
 UZoneGraphTestingComponent::UZoneGraphTestingComponent(const FObjectInitializer& ObjectInitialize)
 	: Super(ObjectInitialize)
 {

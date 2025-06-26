@@ -5,6 +5,8 @@
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeInstanceData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeRunParallelStateTreeTask)
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FContextParameters& Context)

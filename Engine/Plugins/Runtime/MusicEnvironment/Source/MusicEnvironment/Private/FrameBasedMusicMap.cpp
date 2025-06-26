@@ -3,6 +3,8 @@
 #include "FrameBasedMusicMap.h"
 #include "Algo/FindLast.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FrameBasedMusicMap)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMusicMap, Log, All);
 #define LOCTEXT_NAMESPACE "FrameBasedMusicMap"
 

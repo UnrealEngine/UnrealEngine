@@ -17,6 +17,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeCoreSubsystem)
+
 #define LOCTEXT_NAMESPACE "CompositeCoreSubsystem"
 
 namespace

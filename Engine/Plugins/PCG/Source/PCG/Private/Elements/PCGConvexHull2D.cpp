@@ -8,6 +8,8 @@
 
 #include "Math/ConvexHull2d.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGConvexHull2D)
+
 #define LOCTEXT_NAMESPACE "PCGConvexHull2DElement"
 
 FPCGElementPtr UPCGConvexHull2DSettings::CreateElement() const

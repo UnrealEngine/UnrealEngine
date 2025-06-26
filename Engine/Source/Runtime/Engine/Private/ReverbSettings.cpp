@@ -4,6 +4,8 @@
 
 #include "Sound/ReverbEffect.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReverbSettings)
+
 
 bool FReverbSettings::operator==(const FReverbSettings& Other) const
 {

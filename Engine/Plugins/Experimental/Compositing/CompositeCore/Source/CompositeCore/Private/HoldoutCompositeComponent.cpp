@@ -15,6 +15,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutCompositeComponent)
+
 #define LOCTEXT_NAMESPACE "CompositeCore"
 
 namespace UE

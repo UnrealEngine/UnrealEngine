@@ -6,6 +6,8 @@
 #include "MassDebugVisualizationComponent.h"
 #endif // WITH_EDITORONLY_DATA
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebugVisualizer)
+
 AMassDebugVisualizer::AMassDebugVisualizer()
 {
 #if WITH_EDITORONLY_DATA

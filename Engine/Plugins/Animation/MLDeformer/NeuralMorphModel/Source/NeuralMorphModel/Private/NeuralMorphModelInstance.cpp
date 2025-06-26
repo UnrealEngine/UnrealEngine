@@ -9,6 +9,8 @@
 #include "Components/ExternalMorphSet.h"
 #include "Components/SkeletalMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NeuralMorphModelInstance)
+
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(MLDEFORMERFRAMEWORK_API, MLDeformer);
 
 void UNeuralMorphModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)

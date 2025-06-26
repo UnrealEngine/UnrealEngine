@@ -4,6 +4,8 @@
 
 #include "PCGModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProxyForGPUData)
+
 void UPCGProxyForGPUData::Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection)
 {
 	DataCollectionOnGPU = InDataCollection;

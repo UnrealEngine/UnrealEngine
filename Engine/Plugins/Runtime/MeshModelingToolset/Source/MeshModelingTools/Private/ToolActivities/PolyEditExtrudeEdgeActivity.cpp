@@ -19,6 +19,8 @@
 #include "ToolActivities/PolyEditActivityContext.h"
 #include "ToolContextInterfaces.h" // IToolsContextRenderAPI
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PolyEditExtrudeEdgeActivity)
+
 #define LOCTEXT_NAMESPACE "PolyEditExtrudeEdgeActivity"
 
 namespace PolyEditExtrudeEdgeActivityLocals

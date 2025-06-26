@@ -4,6 +4,8 @@
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "Misc/HashBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimePartitionLHGrid)
+
 #if WITH_EDITOR
 struct FCellCoord
 {

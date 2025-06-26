@@ -22,6 +22,8 @@
 
 // #SUBTITLES_PRD / #SUBTITLES_PRD_TODO - remove subtitles development comments prior to release
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesSubsystem)
+
 void USubtitlesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	BindDelegates();

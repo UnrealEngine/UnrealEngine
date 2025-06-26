@@ -4,6 +4,8 @@
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Features/IModularFeatures.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IAnimationDataModel)
+
 namespace UE::Anim::DataModel
 {
 	UClass* IAnimationDataModels::FindClassForAnimationAsset(UAnimSequenceBase* AnimSequenceBase)	

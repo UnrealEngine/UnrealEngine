@@ -8,6 +8,8 @@
 #include "ZoneShapeUtilities.h"
 #include "ZoneGraphSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphBuilder)
+
 namespace UE::ZoneGraph::Internal
 {
 	

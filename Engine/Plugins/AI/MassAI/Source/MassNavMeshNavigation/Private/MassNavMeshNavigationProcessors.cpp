@@ -12,6 +12,8 @@
 #include "MassSignalSubsystem.h"
 #include "MassSimulationLOD.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshNavigationProcessors)
+
 
 UMassNavMeshPathFollowProcessor::UMassNavMeshPathFollowProcessor()
 	: EntityQuery_Conditional(*this)

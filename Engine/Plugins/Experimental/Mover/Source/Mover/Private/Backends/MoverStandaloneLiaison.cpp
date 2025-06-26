@@ -6,6 +6,8 @@
 #include "GameFramework/Controller.h"
 #include "MoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverStandaloneLiaison)
+
 namespace MoverStandaloneBackendCVars
 {
 	static void OnRunProduceInputOnAnyThreadChanged(IConsoleVariable* Var)

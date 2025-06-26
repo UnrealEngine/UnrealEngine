@@ -7,6 +7,8 @@
 #include "Logging/LogMacros.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LensModel)
+
 
 DEFINE_LOG_CATEGORY_STATIC(LogLensModel, Log, All);
 

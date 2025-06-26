@@ -20,6 +20,8 @@
 #include "OptimusValueContainerStruct.h"
 #include "SystemTextures.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomSolverRead)
+
 FString UOptimusGroomSolverReadDataInterface::GetDisplayName() const
 {
 	return TEXT("Groom Solver");

@@ -9,6 +9,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BoolColumn)
+
 bool FBoolContextProperty::GetValue(FChooserEvaluationContext& Context, bool& OutResult) const
 {
 	return Binding.GetValue(Context, OutResult);

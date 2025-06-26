@@ -32,6 +32,8 @@
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsManager)
+
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Detailed Instance Count"), STAT_DetailedInstanceCount, STATGROUP_InstancedActorsRendering);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Medium Instance Count"), STAT_MediumInstanceCount, STATGROUP_InstancedActorsRendering);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Low Instance Count"), STAT_LowLODInstanceCount, STATGROUP_InstancedActorsRendering);

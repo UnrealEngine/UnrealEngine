@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "GameFramework/CheatManagerDefines.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequenceCheatManagerExtension)
+
 UDaySequenceCheatManagerExtension::UDaySequenceCheatManagerExtension()
 {
 #if UE_WITH_CHEAT_MANAGER

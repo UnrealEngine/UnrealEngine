@@ -7,6 +7,8 @@
 /////////////////////////////////////////////////////
 // UZoneGraphAnnotationTestingComponent
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphAnnotationTestingActor)
+
 UZoneGraphAnnotationTestingComponent::UZoneGraphAnnotationTestingComponent(const FObjectInitializer& ObjectInitialize)
 	: Super(ObjectInitialize)
 {

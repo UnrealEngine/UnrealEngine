@@ -5,6 +5,8 @@
 #include "Misc/StringBuilder.h"
 #include "Containers/StringView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePropertyBinding)
+
 FMovieScenePropertyBinding::FMovieScenePropertyBinding(FName InPropertyName, const FString& InPropertyPath)
 	: PropertyName(InPropertyName), PropertyPath(*InPropertyPath)
 {

@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/RetargetPoseOp.h"
 
 #include "Retargeter/IKRetargetProcessor.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RetargetPoseOp)
 
 const UClass* FIKRetargetAdditivePoseOpSettings::GetControllerType() const
 {

@@ -6,6 +6,8 @@
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
 #include "Stateless/NiagaraStatelessDrawDebugContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_ShapeLocation)
+
 namespace NSMShapeLocationPrivate
 {
 	struct FModuleBuiltData

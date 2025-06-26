@@ -6,6 +6,8 @@
 #include "MassExecutionContext.h"
 #include "AIHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationTransformHandlers)
+
 void FMassReplicationProcessorTransformHandlerBase::AddRequirements(FMassEntityQuery& InQuery)
 {
 	InQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);

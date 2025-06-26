@@ -25,6 +25,8 @@
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "UObject/SoftObjectPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGWorldQueryHelpers)
+
 namespace PCGWorldQueryHelpers
 {
 	FTransform GetOrthonormalImpactTransform(const FHitResult& Hit)

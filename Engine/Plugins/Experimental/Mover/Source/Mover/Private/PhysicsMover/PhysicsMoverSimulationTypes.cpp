@@ -9,6 +9,8 @@
 //////////////////////////////////////////////////////////////////////////
 // Debug
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsMoverSimulationTypes)
+
 FPhysicsDrivenMotionDebugParams GPhysicsDrivenMotionDebugParams;
 
 FAutoConsoleVariableRef CVarPhysicsDrivenMotionEnableMultithreading(TEXT("p.mover.physics.EnableMultithreading"),

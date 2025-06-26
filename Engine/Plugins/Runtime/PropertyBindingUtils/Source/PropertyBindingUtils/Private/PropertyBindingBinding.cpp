@@ -4,6 +4,8 @@
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingBindableStructDescriptor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingBinding)
+
 FString UE::PropertyBinding::GetDescriptorAndPathAsString(const FPropertyBindingBindableStructDescriptor& InDescriptor
 	, const FPropertyBindingPath& InPath)
 {

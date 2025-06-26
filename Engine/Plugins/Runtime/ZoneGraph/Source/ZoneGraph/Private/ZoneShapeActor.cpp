@@ -4,6 +4,8 @@
 #include "UObject/ConstructorHelpers.h"
 #include "ZoneShapeComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneShapeActor)
+
 AZoneShape::AZoneShape(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntitySpawnDataGeneratorBase.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassSpawnerTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntitySpawnDataGeneratorBase)
 
 void UMassEntitySpawnDataGeneratorBase::BuildResultsFromEntityTypes(const int32 SpawnCount, TConstArrayView<FMassSpawnedEntityType> EntityTypes, TArray<FMassEntitySpawnDataGeneratorResult>& OutResults) const
 {

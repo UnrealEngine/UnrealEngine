@@ -16,6 +16,8 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDefines.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchHistory)
+
 IMPLEMENT_ANIMGRAPH_MESSAGE(UE::PoseSearch::FPoseHistoryProvider);
 
 namespace UE::PoseSearch

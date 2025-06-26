@@ -5,6 +5,8 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Math/UnrealMathUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(QuatNetSerializers)
+
 namespace UE::Net::Private
 {
 

@@ -2,6 +2,8 @@
 
 #include "Dataflow/DataflowImage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowImage)
+
 int32 FDataflowImage::GetWidth() const
 {
 	return Image.GetWidth();

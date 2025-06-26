@@ -9,6 +9,8 @@
 #include "AI/Navigation/NavRelevantInterface.h"
 #include "UObject/ObjectKey.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationObjectRepository)
+
 namespace UE::Navigation::Private
 {
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpRepositoryElements(

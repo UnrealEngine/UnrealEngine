@@ -5,6 +5,8 @@
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchSchema.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchFeatureChannel_PermutationTime)
+
 void UPoseSearchFeatureChannel_PermutationTime::FindOrAddToSchema(UPoseSearchSchema* Schema)
 {
 	if (Schema->FindFirstChannelOfType<UPoseSearchFeatureChannel_PermutationTime>() == nullptr)

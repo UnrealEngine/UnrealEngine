@@ -16,6 +16,8 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryTypes)
+
 #define LOCTEXT_NAMESPACE "EnvQueryGenerator"
 
 const float UEnvQueryTypes::SkippedItemValue = -MAX_flt;

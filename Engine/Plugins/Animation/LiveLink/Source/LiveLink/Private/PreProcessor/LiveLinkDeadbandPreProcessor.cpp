@@ -9,6 +9,8 @@
 
 // WORKER
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkDeadbandPreProcessor)
+
 TSubclassOf<ULiveLinkRole> ULiveLinkTransformDeadbandPreProcessor::FLiveLinkTransformDeadbandPreProcessorWorker::GetRole() const
 {
 	return ULiveLinkTransformRole::StaticClass();

@@ -5,6 +5,8 @@
 #include "HarmonixMidi/MidiReader.h"
 #include "Misc/RuntimeErrors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SongMaps)
+
 FSongMaps::FSongMaps()
 {
 }

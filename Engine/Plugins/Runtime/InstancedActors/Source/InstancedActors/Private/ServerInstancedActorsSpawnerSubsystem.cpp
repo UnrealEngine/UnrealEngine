@@ -11,6 +11,8 @@
 //-----------------------------------------------------------------------------
 // UServerInstancedActorsSpawnerSubsystem
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ServerInstancedActorsSpawnerSubsystem)
 bool UServerInstancedActorsSpawnerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	if (!Super::ShouldCreateSubsystem(Outer))

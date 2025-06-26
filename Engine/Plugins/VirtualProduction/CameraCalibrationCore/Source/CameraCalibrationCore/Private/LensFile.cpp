@@ -23,6 +23,8 @@
 #include "UObject/Package.h"
 #include "RenderingThread.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LensFile)
+
 namespace LensFileUtils
 {
 	UTextureRenderTarget2D* CreateDisplacementMapRenderTarget(UObject* Outer, const FIntPoint DisplacementMapResolution)

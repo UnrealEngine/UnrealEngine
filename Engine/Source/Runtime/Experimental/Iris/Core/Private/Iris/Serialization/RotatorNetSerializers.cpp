@@ -5,6 +5,8 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Math/Rotator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RotatorNetSerializers)
+
 namespace UE::Net
 {
 

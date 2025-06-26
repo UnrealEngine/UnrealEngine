@@ -10,6 +10,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGClusterElement)
+
 #define LOCTEXT_NAMESPACE "PCGClusterElement"
 
 namespace PCGClusterElement

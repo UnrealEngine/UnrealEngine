@@ -4,6 +4,8 @@
 
 // Default input producer
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InputProducer)
+
 void UVehicleDefaultInputProducer::InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut, EModuleInputQuantizationType InInputQuantizationType)
 {
 	Super::InitializeContainer(SetupData, NameMapOut, InInputQuantizationType);

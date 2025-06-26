@@ -14,6 +14,8 @@
 #include "Serialization/BulkDataReader.h"
 #include "Serialization/BulkDataWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VolumetricLightmapGrid)
+
 using FVersionedBulkDataReader = TVersionedReader<FBulkDataReader>;
 using FVersionedBulkDataWriter = TVersionedWriter<FBulkDataWriter>;
 

@@ -8,6 +8,8 @@
 #include "MeshDescription.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialMerging)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialMerging, Log, All);
 
 FMaterialProxySettings::FMaterialProxySettings()

@@ -16,6 +16,8 @@
 #include "Editor/EditorEngine.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLODSubsystem)
+
 namespace UE::MassLOD
 {
 	FColor LODColors[] =

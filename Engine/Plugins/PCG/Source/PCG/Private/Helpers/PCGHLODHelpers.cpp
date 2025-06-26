@@ -2,6 +2,8 @@
 
 #include "Helpers/PCGHLODHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGHLODHelpers)
+
 #define LOCTEXT_NAMESPACE "PCGHLODHelpers"
 
 #if WITH_EDITOR

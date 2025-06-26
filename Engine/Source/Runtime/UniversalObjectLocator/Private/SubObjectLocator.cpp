@@ -7,6 +7,8 @@
 #include "UniversalObjectLocatorResolveParams.h"
 #include "UniversalObjectLocatorStringParams.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubObjectLocator)
+
 UE::UniversalObjectLocator::TFragmentTypeHandle<FSubObjectLocator> FSubObjectLocator::FragmentType;
 
 UE::UniversalObjectLocator::FResolveResult FSubObjectLocator::Resolve(const UE::UniversalObjectLocator::FResolveParams& Params) const

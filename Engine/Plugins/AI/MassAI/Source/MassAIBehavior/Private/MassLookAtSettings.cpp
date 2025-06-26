@@ -5,6 +5,8 @@
 //----------------------------------------------------------------------//
 // UMassLookAtSettings
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtSettings)
 FOnMassLookAtPrioritiesChanged UMassLookAtSettings::OnMassLookAtPrioritiesChanged;
 
 UMassLookAtSettings::UMassLookAtSettings(const FObjectInitializer& ObjectInitializer)

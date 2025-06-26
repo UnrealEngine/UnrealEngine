@@ -2,6 +2,8 @@
 
 #include "HarmonixMetasound/DataTypes/MidiControllerID.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiControllerID)
+
 #define LOCTEXT_NAMESPACE "HarmonixMetaSound"
 
 namespace Metasound {

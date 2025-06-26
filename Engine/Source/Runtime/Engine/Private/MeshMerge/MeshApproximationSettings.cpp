@@ -2,6 +2,8 @@
 
 #include "MeshMerge/MeshApproximationSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshApproximationSettings)
+
 bool FMeshApproximationSettings::operator==(const FMeshApproximationSettings& Other) const
 {
 	return OutputType == Other.OutputType

@@ -7,6 +7,8 @@
 #include "HarmonixDsp/AudioAnalysis/AnalysisUtilities.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FFTAnalyzer)
+
 namespace Harmonix::Dsp::AudioAnalysis
 {
 	FFFTAnalyzer::FFFTAnalyzer(float InSampleRate) : SampleRate(InSampleRate)

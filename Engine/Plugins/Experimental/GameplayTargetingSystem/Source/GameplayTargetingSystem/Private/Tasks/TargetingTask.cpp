@@ -5,6 +5,8 @@
 #include "Types/TargetingSystemTypes.h"
 #include "TargetingSystem/TargetingSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TargetingTask)
+
 
 UTargetingTask::UTargetingTask(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

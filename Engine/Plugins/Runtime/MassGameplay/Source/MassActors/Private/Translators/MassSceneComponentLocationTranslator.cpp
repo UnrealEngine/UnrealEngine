@@ -8,6 +8,8 @@
 //----------------------------------------------------------------------//
 //  UMassSceneComponentLocationToMassTranslator
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSceneComponentLocationTranslator)
 UMassSceneComponentLocationToMassTranslator::UMassSceneComponentLocationToMassTranslator()
 	: EntityQuery(*this)
 {

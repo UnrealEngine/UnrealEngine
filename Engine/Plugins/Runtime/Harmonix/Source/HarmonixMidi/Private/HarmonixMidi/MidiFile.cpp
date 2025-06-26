@@ -25,6 +25,8 @@
 // private helper class for reading a std midi file into a UMidiFile
 //
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiFile)
+
 #define LOCTEXT_NAMESPACE "Harmonix_MidiFile"
 
 class FMidiEventReceiver : public IMidiReceiver

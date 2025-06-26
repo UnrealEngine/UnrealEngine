@@ -25,6 +25,8 @@
 #include "MassSignalSubsystem.h"
 #include "MassStationaryISMSwitcherProcessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsStationaryLODBatchProcessor)
+
 
 DECLARE_CYCLE_STAT(TEXT("InstancedActors LODBatchProcessor"), STAT_InstancedActorsStationaryLODBatchProcessor_Execute, STATGROUP_Mass);
 

@@ -4,6 +4,8 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateStreamHandle)
+
 FStateStreamHandle::FStateStreamHandle(const FStateStreamHandle& Other)
 :	Owner(Other.Owner)
 ,	IsInternal(Other.IsInternal)

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/IKRetargetChainMapping.h"
 
@@ -6,6 +6,8 @@
 #include "Retargeter/IKRetargetDeprecated.h"
 #include "Retargeter/IKRetargetSettings.h"
 #include "Rig/IKRigDefinition.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetChainMapping)
 
 void FRetargetChainMapping::ReinitializeWithIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig)
 {

@@ -2,6 +2,8 @@
 
 #include "InterchangeVolumeNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeVolumeNode)
+
 namespace UE::Interchange
 {
 	const FAttributeKey& FInterchangeVolumeNodeStaticData::GetCustomGridDependeciesBaseKey()

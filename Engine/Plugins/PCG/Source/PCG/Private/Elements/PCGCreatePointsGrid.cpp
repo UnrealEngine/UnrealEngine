@@ -12,6 +12,8 @@
 
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreatePointsGrid)
+
 #define LOCTEXT_NAMESPACE "PCGCreatePointsGridElement"
 
 UPCGCreatePointsGridSettings::UPCGCreatePointsGridSettings()

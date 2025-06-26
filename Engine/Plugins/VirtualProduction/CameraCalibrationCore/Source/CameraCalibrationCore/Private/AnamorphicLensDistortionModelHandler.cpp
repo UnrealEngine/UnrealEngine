@@ -5,6 +5,8 @@
 #include "CameraCalibrationSettings.h"
 #include "Engine/TextureRenderTarget2D.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnamorphicLensDistortionModelHandler)
+
 void UAnamorphicLensDistortionModelHandler::InitializeHandler()
 {
 	LensModelClass = UAnamorphicLensModel::StaticClass();

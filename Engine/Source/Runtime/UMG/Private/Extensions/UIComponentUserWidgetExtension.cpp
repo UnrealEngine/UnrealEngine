@@ -8,6 +8,8 @@
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UIComponentUserWidgetExtension)
+
 void UUIComponentUserWidgetExtension::Initialize()
 {
 	InitializeComponents();

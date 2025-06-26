@@ -8,6 +8,8 @@
 #include "Widgets/SWeakWidget.h"
 #include "Components/AudioComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMaterialEnvelope)
+
 #define LOCTEXT_NAMESPACE "AudioWidgets"
 
 UAudioMaterialEnvelope::UAudioMaterialEnvelope()

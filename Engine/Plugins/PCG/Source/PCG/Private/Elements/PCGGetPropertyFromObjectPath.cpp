@@ -10,6 +10,8 @@
 
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetPropertyFromObjectPath)
+
 #define LOCTEXT_NAMESPACE "PCGGetPropertyFromObjectPathElement"
 
 UPCGGetPropertyFromObjectPathSettings::UPCGGetPropertyFromObjectPathSettings()

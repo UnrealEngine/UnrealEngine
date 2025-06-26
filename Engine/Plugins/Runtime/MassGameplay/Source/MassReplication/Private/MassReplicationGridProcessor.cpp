@@ -11,6 +11,8 @@
 //----------------------------------------------------------------------//
 //  UMassReplicationGridProcessor
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationGridProcessor)
 UMassReplicationGridProcessor::UMassReplicationGridProcessor()
 	: AddToGridEntityQuery(*this)
 	, UpdateGridEntityQuery(*this)

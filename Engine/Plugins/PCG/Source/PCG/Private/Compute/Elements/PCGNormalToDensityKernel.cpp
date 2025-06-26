@@ -9,6 +9,8 @@
 
 #include "ShaderCompilerCore.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGNormalToDensityKernel)
+
 #define LOCTEXT_NAMESPACE "PCGTemplateKernel"
 
 bool UPCGNormalToDensityKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const

@@ -13,6 +13,8 @@
 //  FMassActorFragment 
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassActorSubsystem)
+
 void FMassActorFragment::SetAndUpdateHandleMap(const FMassEntityHandle MassAgent, AActor* InActor, const bool bInIsOwnedByMass)
 {
 	SetNoHandleMapUpdate(MassAgent, InActor, bInIsOwnedByMass);

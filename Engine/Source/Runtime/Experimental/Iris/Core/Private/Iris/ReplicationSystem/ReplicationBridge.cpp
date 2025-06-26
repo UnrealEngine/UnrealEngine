@@ -38,6 +38,8 @@
 #include "ReplicationFragmentInternal.h"
 #include "ReplicationOperationsInternal.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReplicationBridge)
+
 #define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOG(LogIris, Category, TEXT("RepBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
 
 static bool bEnableFlushReliableRPCOnDestroy = true;

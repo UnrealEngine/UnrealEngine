@@ -6,6 +6,8 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UIFLocalSettings)
+
 UUIFrameworkLocalSettings::UUIFrameworkLocalSettings()
 {
 	ErrorResource = FSoftObjectPath(TEXT("/UIFramework/Materials/T_Icon_Warning_32.T_Icon_Warning_32"));

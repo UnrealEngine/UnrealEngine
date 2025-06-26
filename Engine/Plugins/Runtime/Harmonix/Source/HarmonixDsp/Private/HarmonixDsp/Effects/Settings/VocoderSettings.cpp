@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "HarmonixDsp/Effects/Settings/VocoderSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VocoderSettings)
+
 FVocoderSettings::FVocoderSettings()
 {
 	uint8 Idx = (uint8)EVocoderBandConfig::Num - 1;

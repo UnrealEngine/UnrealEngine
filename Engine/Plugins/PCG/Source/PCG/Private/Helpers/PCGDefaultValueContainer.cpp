@@ -8,6 +8,8 @@
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDefaultValueContainer)
+
 const FProperty* FPCGDefaultValueContainer::CreateNewProperty(const FName PropertyName, const EPCGMetadataTypes Type)
 {
 	if (PropertyName == NAME_None || !PCGMetadataHelpers::MetadataTypeSupportsDefaultValues(Type))

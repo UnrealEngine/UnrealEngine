@@ -7,6 +7,8 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FloorQueryUtils)
+
 namespace UE::FloorQueryUtility
 {
 

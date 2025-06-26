@@ -14,6 +14,8 @@
 #include "Editor/EditorEngine.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPrintElement)
+
 #define LOCTEXT_NAMESPACE "PCGPrintElement"
 
 namespace PCGPrintElementConstants

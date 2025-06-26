@@ -6,6 +6,8 @@
 #include "Math/Vector.h"
 #include "Traits/IntType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VectorNetSerializers)
+
 namespace UE::Net::Private
 {
 

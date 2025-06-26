@@ -5,6 +5,8 @@
 #include "MoverTypes.h"
 #include "MoverLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LaunchMove)
+
 
 FLayeredMove_Launch::FLayeredMove_Launch()
 {

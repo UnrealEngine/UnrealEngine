@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Misc/ScopeLock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSignalProcessorBase)
+
 
 UMassSignalProcessorBase::UMassSignalProcessorBase(const FObjectInitializer& ObjectInitializer)
 	: EntityQuery(*this)

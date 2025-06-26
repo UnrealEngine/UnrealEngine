@@ -4,6 +4,8 @@
 
 #include "Dataflow/DataflowNodeFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowImageNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterDataflowImageNodes()

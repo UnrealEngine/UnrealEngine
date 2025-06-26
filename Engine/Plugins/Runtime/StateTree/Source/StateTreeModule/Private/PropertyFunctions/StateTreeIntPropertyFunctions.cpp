@@ -5,6 +5,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeNodeDescriptionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeIntPropertyFunctions)
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 void FStateTreeAddIntPropertyFunction::Execute(FStateTreeExecutionContext& Context) const

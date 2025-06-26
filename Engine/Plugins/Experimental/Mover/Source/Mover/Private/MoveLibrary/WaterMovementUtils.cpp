@@ -3,6 +3,8 @@
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoveLibrary/MovementUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaterMovementUtils)
+
 FProposedMove UWaterMovementUtils::ComputeControlledWaterMove(const FWaterMoveParams& InParams)
 {
 	FProposedMove OutMove;

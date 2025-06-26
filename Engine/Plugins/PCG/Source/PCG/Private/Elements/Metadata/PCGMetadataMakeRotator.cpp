@@ -9,6 +9,8 @@
 #include "Algo/Transform.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataMakeRotator)
+
 #define LOCTEXT_NAMESPACE "PCGMetadataMakeRotatorSettings"
 
 namespace PCGMetadataMakeRotator::Helpers

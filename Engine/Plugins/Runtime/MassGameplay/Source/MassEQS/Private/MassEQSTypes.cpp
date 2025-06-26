@@ -10,6 +10,8 @@
 //-----------------------------------------------------------------------------
 // FMassEnvQueryEntityInfo
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEQSTypes)
 FMassEnvQueryEntityInfo::FMassEnvQueryEntityInfo(int32 Index, int32 SerialNumber, const FTransform& Transform)
 	: EntityHandle(Index, SerialNumber)
 	, CachedTransform(Transform)

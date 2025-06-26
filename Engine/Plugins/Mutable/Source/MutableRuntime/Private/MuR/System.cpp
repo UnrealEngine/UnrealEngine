@@ -35,6 +35,8 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "PackedNormal.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(System)
+
 
 DECLARE_STATS_GROUP(TEXT("MutableCore"), STATGROUP_MutableCore, STATCAT_Advanced);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Working Memory"), STAT_MutableWorkingMemory, STATGROUP_MutableCore);

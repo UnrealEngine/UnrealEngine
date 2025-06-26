@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 
@@ -7,6 +7,8 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimNodeBase.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveRemapOp)
 
 const UClass* FIKRetargetCurveRemapOpSettings::GetControllerType() const
 {

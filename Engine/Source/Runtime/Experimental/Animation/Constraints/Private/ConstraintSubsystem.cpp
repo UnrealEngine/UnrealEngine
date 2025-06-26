@@ -8,6 +8,8 @@
 #include "Misc/CoreDelegates.h"
 
 //needs to be static to avoid system getting deleted with dangling handles.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConstraintSubsystem)
 FDelegateHandle UConstraintSubsystem::OnWorldInitHandle;
 FDelegateHandle UConstraintSubsystem::OnWorldCleanupHandle;
 FDelegateHandle UConstraintSubsystem::OnPostGarbageCollectHandle;

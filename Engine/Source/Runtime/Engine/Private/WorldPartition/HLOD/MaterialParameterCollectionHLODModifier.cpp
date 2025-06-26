@@ -4,6 +4,8 @@
 #include "Engine/World.h"
 #include "Materials/MaterialParameterCollection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialParameterCollectionHLODModifier)
+
 
 UMaterialParameterCollectionHLODModifier::UMaterialParameterCollectionHLODModifier(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

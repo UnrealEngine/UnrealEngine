@@ -16,6 +16,8 @@
 #include "MassNavigationDebug.h"
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSteeringProcessors)
+
 namespace UE::MassNavigation
 {
 	/*

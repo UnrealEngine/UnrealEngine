@@ -7,6 +7,8 @@
 #include "PCGPin.h"
 #include "Elements/PCGGather.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBranch)
+
 #define LOCTEXT_NAMESPACE "FPCGBranchElement"
 
 namespace PCGBranchConstants

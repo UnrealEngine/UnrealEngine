@@ -11,6 +11,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Scene)
+
 void FColorGradingSettings::ExportToPostProcessSettings(FPostProcessSettings* OutPostProcessSettings) const
 {
 	OutPostProcessSettings->bOverride_ColorSaturation = true;

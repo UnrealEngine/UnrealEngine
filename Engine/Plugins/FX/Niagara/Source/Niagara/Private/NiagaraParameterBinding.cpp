@@ -4,6 +4,8 @@
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterBinding)
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraParameterBinding::OnRenameEmitter(FStringView EmitterName)
 {

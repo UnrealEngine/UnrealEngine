@@ -21,6 +21,8 @@
 #include "Data/PCGSplineStruct.h"
 #include "Misc/FileHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExportSelectedAttributes)
+
 #define LOCTEXT_NAMESPACE "PCGExportSelectedAttributesElement"
 
 // Register the custom version with core

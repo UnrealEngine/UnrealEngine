@@ -8,6 +8,8 @@
 
 #include "Landscape.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGWaitLandscapeReady)
+
 TArray<FPCGPinProperties> UPCGWaitLandscapeReadySettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;

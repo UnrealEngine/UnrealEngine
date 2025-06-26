@@ -52,6 +52,8 @@
 
 // WARNING: This cvar is used as part of incremental cook invalidation. Changing the name of the variable
 // will invalidate all cooked sound wave packages.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundWave)
 static const TCHAR* SoundWaveDefaultLoadingBehaviorCVarName = TEXT("au.streamcache.SoundWaveDefaultLoadingBehavior");
 static int32 SoundWaveDefaultLoadingBehaviorCVar = static_cast<int32>(ESoundWaveLoadingBehavior::LoadOnDemand);
 FAutoConsoleVariableRef CVarSoundWaveDefaultLoadingBehavior(

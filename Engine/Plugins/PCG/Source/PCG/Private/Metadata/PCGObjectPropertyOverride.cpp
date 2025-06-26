@@ -10,6 +10,8 @@
 
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGObjectPropertyOverride)
+
 #define LOCTEXT_NAMESPACE "PCGObjectPropertyOverride"
 
 namespace PCGObjectPropertyOverrideHelpers

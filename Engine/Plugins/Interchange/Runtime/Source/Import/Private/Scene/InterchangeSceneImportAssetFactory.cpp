@@ -15,6 +15,8 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeSceneImportAssetFactory)
+
 #define LOCTEXT_NAMESPACE "InterchangeSceneImportAssetFactory"
 
 namespace UE::Interchange::Private::InterchangeSceneImportAssetFactory

@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 
 #include "IKRigDebugRendering.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Engine/SkeletalMesh.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RunIKRigOp)
 
 #define LOCTEXT_NAMESPACE "RunIKRigSolversOp"
 

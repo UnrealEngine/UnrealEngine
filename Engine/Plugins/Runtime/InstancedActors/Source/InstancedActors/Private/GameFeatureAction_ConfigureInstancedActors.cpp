@@ -5,6 +5,8 @@
 #include "InstancedActorsSubsystem.h"
 #include "GameFeaturesSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeatureAction_ConfigureInstancedActors)
+
 
 void UGameFeatureAction_ConfigureInstancedActors::OnGameFeatureActivating(FGameFeatureActivatingContext& Context)
 {

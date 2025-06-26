@@ -3,6 +3,8 @@
 #include "HarmonixMidi/TempoMap.h"
 #include "HarmonixMidi/MidiConstants.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TempoMap)
+
 float FTempoMap::GetMsPerQuarterNoteAtTick(int32 Tick) const
 {
 	if (Points.IsEmpty())

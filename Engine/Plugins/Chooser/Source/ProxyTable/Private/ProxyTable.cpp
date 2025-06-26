@@ -6,6 +6,8 @@
 #include "Misc/StringBuilder.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyTable)
+
 DEFINE_LOG_CATEGORY_STATIC(LogProxyTable,Log,All);
 
 #if WITH_EDITORONLY_DATA

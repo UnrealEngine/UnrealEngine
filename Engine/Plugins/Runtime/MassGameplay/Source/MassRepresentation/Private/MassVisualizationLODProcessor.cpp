@@ -5,6 +5,8 @@
 #include "MassRepresentationDebug.h"
 #include "MassExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizationLODProcessor)
+
 UMassVisualizationLODProcessor::UMassVisualizationLODProcessor()
 {
 	bAutoRegisterWithProcessingPhases = false;

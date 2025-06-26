@@ -7,6 +7,8 @@
 #include "AudioWidgetsStyle.h"
 #include "Widgets/SWeakWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMaterialSlider)
+
 #define LOCTEXT_NAMESPACE "AudioWidgets"
 
 UAudioMaterialSlider::UAudioMaterialSlider(const FObjectInitializer& ObjectInitializer)

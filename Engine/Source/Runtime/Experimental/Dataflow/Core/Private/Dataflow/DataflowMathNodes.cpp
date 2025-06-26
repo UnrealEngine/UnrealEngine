@@ -7,6 +7,8 @@
 
 #include "MathUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowMathNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterDataflowMathNodes()

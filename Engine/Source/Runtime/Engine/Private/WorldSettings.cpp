@@ -40,6 +40,8 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #endif 
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldSettings)
+
 #define LOCTEXT_NAMESPACE "ErrorChecking"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWorldSettings, Log, All);

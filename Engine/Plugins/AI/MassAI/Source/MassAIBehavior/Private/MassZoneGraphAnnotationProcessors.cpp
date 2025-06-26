@@ -15,6 +15,8 @@
 //----------------------------------------------------------------------//
 //  UMassZoneGraphAnnotationTagsInitializer
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphAnnotationProcessors)
 UMassZoneGraphAnnotationTagsInitializer::UMassZoneGraphAnnotationTagsInitializer()
 	: EntityQuery(*this)
 {

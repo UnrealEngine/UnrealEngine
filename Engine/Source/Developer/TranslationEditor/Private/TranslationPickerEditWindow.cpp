@@ -41,6 +41,8 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TranslationPickerEditWindow)
+
 struct FGeometry;
 
 #define LOCTEXT_NAMESPACE "TranslationPicker"

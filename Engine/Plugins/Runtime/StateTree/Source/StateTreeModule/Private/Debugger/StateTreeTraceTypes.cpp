@@ -5,6 +5,8 @@
 #include "StateTree.h"
 #include "StateTreeNodeBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeTraceTypes)
+
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 namespace UE::StateTreeTrace

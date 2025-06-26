@@ -7,6 +7,8 @@
 #include "MassGameplaySettings.h"
 #include "MassCommonUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityEQSSpawnPointsGenerator)
+
 
 UMassEntityEQSSpawnPointsGenerator::UMassEntityEQSSpawnPointsGenerator()
 {

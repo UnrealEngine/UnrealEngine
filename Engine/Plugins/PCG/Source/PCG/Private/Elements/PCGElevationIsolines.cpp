@@ -12,6 +12,8 @@
 #include "Helpers/PCGAsync.h"
 #include "SpatialAlgo/PCGMarchingSquares.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGElevationIsolines)
+
 #define LOCTEXT_NAMESPACE "PCGElevationIsolinesElement"
 
 #if WITH_EDITOR

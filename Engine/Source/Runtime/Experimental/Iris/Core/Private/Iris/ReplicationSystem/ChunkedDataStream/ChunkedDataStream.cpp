@@ -4,6 +4,8 @@
 #include "ChunkedDataReader.h"
 #include "ChunkedDataWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChunkedDataStream)
+
 DEFINE_LOG_CATEGORY(LogIrisChunkedDataStream);
 
 bool UChunkedDataStream::EnqueuePayload(const TSharedPtr<TArray64<uint8>>& Payload)

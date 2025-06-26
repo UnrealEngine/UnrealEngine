@@ -4,6 +4,8 @@
 #include "SubtitlesAndClosedCaptionsModule.h"
 #include "Components/TextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitleTextBlock)
+
 void USubtitleTextBlock::NativeConstruct()
 {
 	Super::NativeConstruct();

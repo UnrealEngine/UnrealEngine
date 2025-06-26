@@ -15,6 +15,8 @@
 #include "Engine/Canvas.h"
 #endif // ENABLE_DRAW_DEBUG
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TargetingSelectionTask_Trace)
+
 
 UTargetingSelectionTask_Trace::UTargetingSelectionTask_Trace(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

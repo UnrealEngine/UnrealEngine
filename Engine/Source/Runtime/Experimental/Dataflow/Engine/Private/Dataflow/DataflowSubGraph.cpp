@@ -6,6 +6,8 @@
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "GraphEditAction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSubGraph)
+
 namespace UE::Dataflow::DataflowSubGraph::Private
 {
 	template<typename T>

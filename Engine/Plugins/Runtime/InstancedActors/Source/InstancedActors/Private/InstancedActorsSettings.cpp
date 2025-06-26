@@ -10,6 +10,8 @@
 //-----------------------------------------------------------------------------
 // UInstancedActorsProjectSettings
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsSettings)
 UInstancedActorsProjectSettings::UInstancedActorsProjectSettings()
 {
 	DefaultConfig.ServerActorSpawnerSubsystemClass = UServerInstancedActorsSpawnerSubsystem::StaticClass();

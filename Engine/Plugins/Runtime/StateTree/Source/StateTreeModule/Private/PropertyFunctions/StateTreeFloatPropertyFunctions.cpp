@@ -5,6 +5,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeNodeDescriptionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeFloatPropertyFunctions)
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 void FStateTreeAddFloatPropertyFunction::Execute(FStateTreeExecutionContext& Context) const

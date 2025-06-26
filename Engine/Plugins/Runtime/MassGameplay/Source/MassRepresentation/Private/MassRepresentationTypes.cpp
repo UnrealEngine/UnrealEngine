@@ -5,6 +5,8 @@
 #include "MassCommandBuffer.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationTypes)
+
 DEFINE_LOG_CATEGORY(LogMassRepresentation);
 
 namespace UE::Mass::Representation

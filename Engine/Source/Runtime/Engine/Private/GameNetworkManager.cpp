@@ -12,6 +12,8 @@
 #include "Engine/NetDriver.h"
 #include "Engine/Player.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameNetworkManager)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGameNetworkManager, Log, All);
 
 

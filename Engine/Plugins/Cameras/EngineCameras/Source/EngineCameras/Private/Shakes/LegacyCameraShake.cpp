@@ -8,6 +8,8 @@
 #include "IXRTrackingSystem.h" // for IsHeadTrackingAllowed()
 #include "MovieScene.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LegacyCameraShake)
+
 DEFINE_LOG_CATEGORY_STATIC(LogLegacyCameraShake, Warning, All);
 
 //////////////////////////////////////////////////////////////////////////

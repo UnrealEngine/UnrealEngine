@@ -24,6 +24,8 @@
 
 #endif // UE_WITH_IRIS
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetSubObjectFactory)
+
 #if UE_WITH_IRIS
 
 //$IRIS TODO: Temp cvar can be removed later

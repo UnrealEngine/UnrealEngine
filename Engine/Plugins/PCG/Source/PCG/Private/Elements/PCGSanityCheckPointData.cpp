@@ -9,6 +9,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSanityCheckPointData)
+
 #define LOCTEXT_NAMESPACE "PCGSanityCheckPointDataElement"
 
 	

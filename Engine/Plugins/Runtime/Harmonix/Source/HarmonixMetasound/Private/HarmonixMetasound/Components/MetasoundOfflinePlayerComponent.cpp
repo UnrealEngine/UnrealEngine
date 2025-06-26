@@ -5,6 +5,8 @@
 #include "MetasoundGenerator.h"
 #include "MetasoundGeneratorHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundOfflinePlayerComponent)
+
 UMetasoundOfflinePlayerComponent::UMetasoundOfflinePlayerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;

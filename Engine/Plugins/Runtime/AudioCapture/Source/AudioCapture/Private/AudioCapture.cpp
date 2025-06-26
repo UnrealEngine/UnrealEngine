@@ -5,6 +5,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioCapture)
+
 DEFINE_LOG_CATEGORY(LogAudioCapture);
 
 UAudioCapture::UAudioCapture()

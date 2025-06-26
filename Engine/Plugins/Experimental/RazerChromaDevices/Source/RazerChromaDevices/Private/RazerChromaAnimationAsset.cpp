@@ -5,6 +5,8 @@
 #include "Misc/DataValidation.h"
 #include "Misc/Paths.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RazerChromaAnimationAsset)
+
 #define LOCTEXT_NAMESPACE "RazerChromaAnimationAsset"
 
 #if WITH_EDITOR

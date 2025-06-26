@@ -9,6 +9,8 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGridDescriptor)
+
 namespace PCGGridDescriptor
 {
 	void Serialize(FArchive& Ar, const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets, TSoftObjectPtr<UHLODLayer> InHLODLayer)

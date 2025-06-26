@@ -5,6 +5,8 @@
 #include "Components/SplineComponent.h"
 #include "PhysicsMover/PathedMovement/PathedPhysicsMoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SplineMovementPathPattern)
+
 void USplineMovementPathPattern::InitializePattern()
 {
 	Super::InitializePattern();

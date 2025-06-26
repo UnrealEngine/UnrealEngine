@@ -5,6 +5,8 @@
 // UInterchangeAnimationTrackSetNode
 
 //Interchange namespace
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAnimationTrackSetNode)
 namespace UE
 {
 	namespace Interchange

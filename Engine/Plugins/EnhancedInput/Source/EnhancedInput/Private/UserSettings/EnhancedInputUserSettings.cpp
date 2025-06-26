@@ -27,6 +27,8 @@
 #include "Engine/Canvas.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedInputUserSettings)
+
 #define LOCTEXT_NAMESPACE "EnhancedInputMappableUserSettings"
 
 namespace UE::EnhancedInput

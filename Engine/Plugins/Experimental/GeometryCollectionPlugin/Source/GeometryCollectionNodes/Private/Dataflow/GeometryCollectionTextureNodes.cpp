@@ -4,6 +4,8 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "ChaosLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionTextureNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterGeometryCollectionTextureNodes()

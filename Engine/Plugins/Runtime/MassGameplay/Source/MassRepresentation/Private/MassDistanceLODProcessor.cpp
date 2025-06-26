@@ -9,6 +9,8 @@
 #include "MassEntityQuery.h"
 #include "MassRepresentationFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDistanceLODProcessor)
+
 UMassDistanceLODProcessor::UMassDistanceLODProcessor()
 {
 	bAutoRegisterWithProcessingPhases = true;

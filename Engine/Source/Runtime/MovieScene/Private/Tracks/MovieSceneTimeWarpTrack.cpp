@@ -7,6 +7,8 @@
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "Decorations/IMovieSceneDecoration.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpTrack)
+
 
 UMovieSceneTimeWarpTrack::UMovieSceneTimeWarpTrack(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

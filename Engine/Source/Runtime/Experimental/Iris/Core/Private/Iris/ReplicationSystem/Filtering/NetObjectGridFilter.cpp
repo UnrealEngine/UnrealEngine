@@ -10,6 +10,8 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectGridFilter)
+
 void UNetObjectGridFilter::OnInit(const FNetObjectFilterInitParams& Params)
 {
 	AddFilterTraits(ENetFilterTraits::Spatial);

@@ -4,6 +4,8 @@
 #include "Engine/World.h"
 #include "MassEQSSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryProcessorBase)
+
 void UMassEnvQueryProcessorBase::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	Super::InitializeInternal(Owner, EntityManager);

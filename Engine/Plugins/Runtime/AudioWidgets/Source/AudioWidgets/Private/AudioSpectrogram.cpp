@@ -7,6 +7,8 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioSpectrogram)
+
 #define LOCTEXT_NAMESPACE "FAudioSpectrogram"
 
 namespace AudioWidgets

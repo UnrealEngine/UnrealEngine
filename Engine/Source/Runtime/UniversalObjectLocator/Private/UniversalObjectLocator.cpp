@@ -8,6 +8,8 @@
 #include "UniversalObjectLocatorStringUtils.h"
 #include "UniversalObjectLocatorRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UniversalObjectLocator)
+
 #define LOCTEXT_NAMESPACE "UOL"
 
 namespace UE::UniversalObjectLocator

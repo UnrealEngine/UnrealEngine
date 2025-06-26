@@ -2,6 +2,8 @@
 
 #include "BoneControllers/AnimNode_RigidBody_Library.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RigidBody_Library)
+
 FRigidBodyAnimNodeReference UAnimNodeRigidBodyLibrary::ConvertToRigidBodyAnimNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result)
 {
 	return FAnimNodeReference::ConvertToType<FRigidBodyAnimNodeReference>(Node, Result);

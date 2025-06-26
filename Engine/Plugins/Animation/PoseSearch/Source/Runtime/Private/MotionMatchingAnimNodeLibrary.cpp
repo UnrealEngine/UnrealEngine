@@ -6,6 +6,8 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionMatchingAnimNodeLibrary)
+
 FMotionMatchingBlueprintBlendSettings::FMotionMatchingBlueprintBlendSettings()
 	: BlendTime(0.2f)
 	, BlendProfile(nullptr)

@@ -6,6 +6,8 @@
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowDebugDrawComponent)
+
 FDebugRenderSceneProxy* UDataflowDebugDrawComponent::CreateDebugSceneProxy()
 {
 	return new FDataflowDebugRenderSceneProxy(this);

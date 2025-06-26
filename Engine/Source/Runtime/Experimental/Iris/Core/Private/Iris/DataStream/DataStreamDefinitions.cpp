@@ -5,6 +5,8 @@
 #include "Iris/Core/IrisLog.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataStreamDefinitions)
+
 UDataStreamDefinitions::UDataStreamDefinitions()
 : bFixupComplete(false)
 {

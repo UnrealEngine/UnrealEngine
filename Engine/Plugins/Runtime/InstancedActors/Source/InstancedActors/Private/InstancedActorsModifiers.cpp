@@ -14,6 +14,8 @@
 //-----------------------------------------------------------------------------
 // UInstancedActorsModifierBase
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsModifiers)
 void UInstancedActorsModifierBase::ModifyAllInstances(AInstancedActorsManager& Manager, FInstancedActorsIterationContext& IterationContext)
 {
 	Manager.ForEachInstance([this](const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext)

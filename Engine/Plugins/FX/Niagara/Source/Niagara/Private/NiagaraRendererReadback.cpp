@@ -23,6 +23,8 @@
 #include "SceneTexturesConfig.h"
 #include "SceneView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraRendererReadback)
+
 #if WITH_NIAGARA_RENDERER_READBACK
 namespace NiagaraRendererReadback
 {

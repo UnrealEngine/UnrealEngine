@@ -2,6 +2,8 @@
 
 #include "Retargeter/IKRetargetOps.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetOps)
+
 #define LOCTEXT_NAMESPACE "RetargetOpBase"
 
 const UClass* FIKRetargetOpSettingsBase::GetControllerType() const

@@ -9,6 +9,8 @@
 #include "Chaos/ChaosDebugDraw.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalSpatialAccelerationPayload)
+
 FExternalSpatialAccelerationPayload::FExternalSpatialAccelerationPayload()
 {
 }

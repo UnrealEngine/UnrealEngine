@@ -15,6 +15,8 @@
 #include "Engine/Engine.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddComponent)
+
 #define LOCTEXT_NAMESPACE "PCGAddComponentElement"
 
 UPCGAddComponentSettings::UPCGAddComponentSettings(const FObjectInitializer& ObjectInitializer)

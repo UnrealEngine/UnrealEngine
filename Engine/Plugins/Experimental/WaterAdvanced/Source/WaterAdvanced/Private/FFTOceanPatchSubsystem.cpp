@@ -10,6 +10,8 @@
 #include "NiagaraComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FFTOceanPatchSubsystem)
+
 UFFTOceanPatchSubsystem::UFFTOceanPatchSubsystem()
 {
 }

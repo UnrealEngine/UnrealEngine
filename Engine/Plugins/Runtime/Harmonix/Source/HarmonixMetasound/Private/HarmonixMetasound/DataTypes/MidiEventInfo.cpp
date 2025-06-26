@@ -5,6 +5,8 @@
 #include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundOutput.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiEventInfo)
+
 REGISTER_METASOUND_DATATYPE(FMidiEventInfo, "MIDIEventInfo");
 
 uint8 FMidiEventInfo::GetChannel() const

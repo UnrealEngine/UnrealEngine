@@ -3,6 +3,8 @@
 #include "PhysicsControlLimbData.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlLimbData)
 FPhysicsControlCharacterSetupData& FPhysicsControlCharacterSetupData::operator+=(
 	const FPhysicsControlCharacterSetupData& Other)
 {

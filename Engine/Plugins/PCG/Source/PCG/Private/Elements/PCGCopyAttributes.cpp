@@ -13,6 +13,8 @@
 #include "Helpers/PCGMetadataHelpers.h"
 
 // Keep loctext namespace to its previous value to avoid to redo loc for this.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCopyAttributes)
 #define LOCTEXT_NAMESPACE "PCGMetadataElement"
 
 

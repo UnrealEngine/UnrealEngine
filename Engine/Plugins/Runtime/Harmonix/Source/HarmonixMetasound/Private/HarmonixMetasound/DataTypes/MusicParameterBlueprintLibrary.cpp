@@ -4,6 +4,8 @@
 
 #include "MetasoundParameterPack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicParameterBlueprintLibrary)
+
 #define IMPLEMENT_SET_GET_HAS(StructTypeName)                                                                                                                                                 \
 	void UMusicParameterBlueprintLibrary::Set ## StructTypeName(UMetasoundParameterPack* Target, FName ParameterName, F ## StructTypeName& Value, ESetParamResult& Result, bool OnlyIfExists) \
 	{                                                                                                                                                                                         \

@@ -6,6 +6,8 @@
 #include "AudioDevice.h"
 #include "Audio/ISoundHandleOwner.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundHandleSubsystem)
+
 bool USoundHandleSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	return Super::ShouldCreateSubsystem(Outer) && !IsRunningDedicatedServer();

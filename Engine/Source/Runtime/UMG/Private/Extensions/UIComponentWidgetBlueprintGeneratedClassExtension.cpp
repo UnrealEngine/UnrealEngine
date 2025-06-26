@@ -11,6 +11,8 @@
 #include "Extensions/UIComponentUserWidgetExtension.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UIComponentWidgetBlueprintGeneratedClassExtension)
+
 UUIComponentContainer* UUIComponentWidgetBlueprintGeneratedClassExtension::DuplicateContainer(UUserWidget* UserWidget) const
 {
 	check(ComponentContainer);

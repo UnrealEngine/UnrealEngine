@@ -8,6 +8,8 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioSpectrogramViewport)
+
 /**
  * Helper class for getting the normalized read position in the source spectrum data for a given target pixel to be rendered.
  */

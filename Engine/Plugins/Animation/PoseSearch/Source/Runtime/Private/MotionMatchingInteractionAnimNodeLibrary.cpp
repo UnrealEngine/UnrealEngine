@@ -3,6 +3,8 @@
 #include "PoseSearch/MotionMatchingInteractionAnimNodeLibrary.h"
 #include "PoseSearch/AnimNode_MotionMatchingInteraction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionMatchingInteractionAnimNodeLibrary)
+
 FMotionMatchingInteractionAnimNodeReference UMotionMatchingInteractionAnimNodeLibrary::ConvertToMotionMatchingInteractionNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result)
 {
 	return FAnimNodeReference::ConvertToType<FMotionMatchingInteractionAnimNodeReference>(Node, Result);

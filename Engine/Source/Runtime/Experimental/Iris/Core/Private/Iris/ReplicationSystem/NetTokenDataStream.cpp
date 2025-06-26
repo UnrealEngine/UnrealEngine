@@ -14,6 +14,8 @@
 #include "Net/Core/Trace/NetTrace.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetTokenDataStream)
+
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #	define UE_NET_ENABLE_NETTOKEN_LOG 0
 #else

@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Engine/SkeletalMesh.h"
 
 #include "IKRigObjectVersion.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PinBoneOp)
 
 #define LOCTEXT_NAMESPACE "PinBoneOp"
 

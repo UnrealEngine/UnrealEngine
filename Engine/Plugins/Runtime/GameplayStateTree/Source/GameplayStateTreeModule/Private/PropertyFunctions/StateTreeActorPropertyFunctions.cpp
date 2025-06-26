@@ -6,6 +6,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeNodeDescriptionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeActorPropertyFunctions)
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 void FStateTreeGetActorLocationPropertyFunction::Execute(FStateTreeExecutionContext& Context) const

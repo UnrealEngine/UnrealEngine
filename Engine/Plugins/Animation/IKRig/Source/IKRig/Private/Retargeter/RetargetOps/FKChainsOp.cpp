@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FKChainsOp)
 
 #if WITH_EDITOR
 #include "PrimitiveDrawInterface.h"

@@ -2,6 +2,8 @@
 
 #include "ObjectChooser_Asset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectChooser_Asset)
+
 UObject* FAssetChooser::ChooseObject(FChooserEvaluationContext& Context) const
 {
 	return Asset;

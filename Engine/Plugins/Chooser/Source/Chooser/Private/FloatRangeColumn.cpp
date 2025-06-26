@@ -7,6 +7,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FloatRangeColumn)
+
 bool FFloatContextProperty::SetValue(FChooserEvaluationContext& Context, double InValue) const
 {
 	return Binding.SetValue(Context, InValue);

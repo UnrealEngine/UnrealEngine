@@ -3,6 +3,8 @@
 #include "PhysicsControlData.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlData)
+
 #define SET_SPARSE_DATA(NAME) NAME = SparseData.bEnable##NAME ? SparseData.NAME : NAME
 
 #define INTERPOLATE_PARAM(NAME) Output.NAME = FMath::Lerp(A.NAME, B.NAME, Weight)

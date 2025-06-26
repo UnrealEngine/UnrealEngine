@@ -2,6 +2,8 @@
 
 #include "Iris/ReplicationSystem/NetBlob/NetBlobHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetBlobHandler)
+
 namespace UE::Net
 {
 

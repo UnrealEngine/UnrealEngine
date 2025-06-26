@@ -2,6 +2,8 @@
 
 #include "InstantMovementEffect.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstantMovementEffect)
+
 FInstantMovementEffect* FInstantMovementEffect::Clone() const
 {
 	// If child classes don't override this, saved moves will not work

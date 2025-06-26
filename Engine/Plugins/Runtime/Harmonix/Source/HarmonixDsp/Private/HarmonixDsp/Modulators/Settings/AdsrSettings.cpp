@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "HarmonixDsp/Modulators/Settings/AdsrSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AdsrSettings)
+
 void FAdsrSettings::CopyCurveTables(const FAdsrSettings& Other)
 {
 	FMemory::Memcpy(AttackCurveTable, Other.AttackCurveTable, sizeof(float) * kCurveTableSize);

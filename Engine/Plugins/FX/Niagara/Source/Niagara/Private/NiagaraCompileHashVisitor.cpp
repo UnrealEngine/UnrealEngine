@@ -3,6 +3,8 @@
 #include "NiagaraCompileHashVisitor.h"
 #include "ShaderCompilerCore.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraCompileHashVisitor)
+
 bool FNiagaraCompileHashVisitor::UpdateShaderFile(const TCHAR* ShaderFilePath)
 {
 	const FSHAHash Hash = GetShaderFileHash(ShaderFilePath, EShaderPlatform::SP_PCD3D_SM5);

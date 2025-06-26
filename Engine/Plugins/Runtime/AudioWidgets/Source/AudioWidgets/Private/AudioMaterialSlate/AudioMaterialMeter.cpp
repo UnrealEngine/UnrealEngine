@@ -12,6 +12,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/SWeakWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMaterialMeter)
+
 #define LOCTEXT_NAMESPACE "AudioWidgets"
 
 UAudioMaterialMeter::UAudioMaterialMeter()

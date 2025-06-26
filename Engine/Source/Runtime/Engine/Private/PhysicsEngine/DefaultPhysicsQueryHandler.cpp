@@ -4,6 +4,8 @@
 
 #include "Physics/GenericPhysicsInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DefaultPhysicsQueryHandler)
+
 bool UDefaultPhysicsQueryHandler::Overlap(const EQueryInfo InfoType, const EThreadQueryContext ThreadContext, const UWorld* World, const FOverlapQueryData& OverlapData, const FCommonQueryData& CommonData, TArray<FOverlapResult>& OutOverlaps)
 {
 	return Chaos::Private::FQueryInterface_Internal::Overlap(InfoType, ThreadContext, World, OverlapData, CommonData, OutOverlaps);

@@ -24,6 +24,8 @@
 #include "PortableObjectFormatDOM.h"
 #include "SourceControlHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UserGeneratedContentLocalization)
+
 #define LOCTEXT_NAMESPACE "UserGeneratedContentLocalization"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUGCLocalization, Log, All);

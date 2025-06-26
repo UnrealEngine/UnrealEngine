@@ -10,6 +10,8 @@
 #include "Helpers/PCGDataLayerHelpers.h"
 #include "Utils/PCGLogErrors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetActorDataLayers)
+
 #define LOCTEXT_NAMESPACE "PCGGetActorDataLayers"
 
 UPCGGetActorDataLayersSettings::UPCGGetActorDataLayersSettings()

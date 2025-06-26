@@ -6,6 +6,8 @@
 #include "LensFile.h"
 #include "LensTableUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(STMapTable)
+
 int32 FSTMapFocusPoint::GetNumPoints() const
 {
 	return MapBlendingCurve.GetNumKeys();

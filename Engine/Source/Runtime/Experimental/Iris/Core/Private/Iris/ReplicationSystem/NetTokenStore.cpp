@@ -11,6 +11,8 @@
 #include "Net/Core/Trace/NetTrace.h"
 #include "UObject/CoreNet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetTokenStore)
+
 namespace UE::Net
 {
 class FNetSerializationContext;

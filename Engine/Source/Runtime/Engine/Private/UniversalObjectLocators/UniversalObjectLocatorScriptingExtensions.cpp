@@ -5,6 +5,8 @@
 #include "UniversalObjectLocatorStringParams.h"
 #include "UObject/Stack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UniversalObjectLocatorScriptingExtensions)
+
 FUniversalObjectLocator UUniversalObjectLocatorScriptingExtensions::MakeUniversalObjectLocator(UObject* Object, UObject* Context)
 {
 	return FUniversalObjectLocator(Object, Context);

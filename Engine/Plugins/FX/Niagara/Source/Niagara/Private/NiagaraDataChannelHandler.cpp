@@ -6,6 +6,8 @@
 #include "Logging/StructuredLog.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelHandler)
+
 void UNiagaraDataChannelHandler::BeginDestroy()
 {
 	Super::BeginDestroy();

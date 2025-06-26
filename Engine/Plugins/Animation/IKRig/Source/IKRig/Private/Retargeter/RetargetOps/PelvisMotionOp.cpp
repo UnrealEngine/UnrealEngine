@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 
@@ -9,6 +9,8 @@
 #include "PrimitiveDrawInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PelvisMotionOp)
 
 #define LOCTEXT_NAMESPACE "PelvisMotionOp"
 

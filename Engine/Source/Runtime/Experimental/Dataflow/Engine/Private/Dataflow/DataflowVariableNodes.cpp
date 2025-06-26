@@ -7,6 +7,8 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowObjectInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowVariableNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterVariableNodes()

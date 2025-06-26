@@ -4,6 +4,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavigationFragments)
+
 const float FMassMoveTargetFragment::UnsetDistance = -1.f;
 
 void FMassMoveTargetFragment::CreateNewAction(const EMassMovementAction InAction, const UWorld& InWorld)

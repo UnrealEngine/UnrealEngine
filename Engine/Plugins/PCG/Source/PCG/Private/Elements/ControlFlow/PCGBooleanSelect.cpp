@@ -7,6 +7,8 @@
 #include "PCGPin.h"
 #include "Elements/PCGGather.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBooleanSelect)
+
 #define LOCTEXT_NAMESPACE "FPCGBooleanSelectElement"
 
 namespace PCGBooleanSelectConstants

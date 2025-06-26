@@ -2,6 +2,8 @@
 
 #include "ChaosModularVehicle/InputModifier_ModularVehicleSmooth.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InputModifier_ModularVehicleSmooth)
+
 FInputActionValue UInputModifier_ModularVehicleSmooth::ModifyRaw_Implementation(
 	const UEnhancedPlayerInput* PlayerInput, 
 	FInputActionValue CurrentValue, 

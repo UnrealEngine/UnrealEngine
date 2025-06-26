@@ -12,6 +12,8 @@
 #include "Animation/MeshDeformerGeometryReadback.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDeformerDynamicInstanceManager)
+
 void UOptimusDeformerDynamicInstanceManager::AllocateResources()
 {
 	// Typically called during recreate render state

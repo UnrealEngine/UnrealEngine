@@ -3,6 +3,8 @@
 #include "MoveLibrary/ConstrainedMoveUtils.h"
 #include "MoverLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConstrainedMoveUtils)
+
 
 void UPlanarConstraintUtils::SetPlanarConstraintEnabled(UPARAM(ref) FPlanarConstraint& Constraint, bool bEnabled)
 {

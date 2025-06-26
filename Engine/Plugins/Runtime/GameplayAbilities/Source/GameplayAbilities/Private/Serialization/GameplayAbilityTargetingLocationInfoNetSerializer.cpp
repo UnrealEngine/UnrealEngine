@@ -2,6 +2,8 @@
 
 #include "Serialization/GameplayAbilityTargetingLocationInfoNetSerializer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayAbilityTargetingLocationInfoNetSerializer)
+
 #if UE_WITH_IRIS
 
 #include "Abilities/GameplayAbilityTargetTypes.h"

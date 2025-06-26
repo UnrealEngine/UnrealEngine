@@ -4,6 +4,8 @@
 #include "MoverTypes.h"
 #include "MoverSimulationTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularMovement)
+
 
 FRotator ULinearTurnGenerator::GetTurn_Implementation(FRotator TargetOrientation, const FMoverTickStartData& FullStartState, const FMoverDefaultSyncState& MoverState, const FMoverTimeStep& TimeStep, const FProposedMove& ProposedMove, UMoverBlackboard* SimBlackboard)
 {

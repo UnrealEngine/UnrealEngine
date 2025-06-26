@@ -3,6 +3,8 @@
 #include "IMotionController.h"
 #include "InputCoreTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IMotionController)
+
 FName IMotionController::LeftHandSourceId(TEXT("Left"));
 FName IMotionController::RightHandSourceId(TEXT("Right"));
 FName IMotionController::HMDSourceId(TEXT("HMD"));

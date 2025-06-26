@@ -12,6 +12,8 @@
 #include "MassActorSubsystem.h"
 #include "MassSignalSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsInitializerProcessor)
+
 
 UInstancedActorsInitializerProcessor::UInstancedActorsInitializerProcessor()
 	: EntityQuery(*this)

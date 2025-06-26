@@ -3,6 +3,8 @@
 #include "Tests/MassEnvQueryTest.h"
 #include "MassEQSSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryTest)
+
 UMassEnvQueryTest::UMassEnvQueryTest(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

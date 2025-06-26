@@ -5,6 +5,8 @@
 #include "LensFile.h"
 #include "LensTableUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DistortionParametersTable)
+
 int32 FDistortionFocusPoint::GetNumPoints() const
 {
 	return MapBlendingCurve.GetNumKeys();

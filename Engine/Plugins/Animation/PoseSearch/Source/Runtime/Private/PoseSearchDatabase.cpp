@@ -33,6 +33,8 @@
 #include "Editor/EditorEngine.h"
 #endif //WITH_EDITOR && WITH_ENGINE
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchDatabase)
+
 struct FPoseSearchDatabaseAnimationAssetBase;
 DECLARE_STATS_GROUP(TEXT("PoseSearch"), STATGROUP_PoseSearch, STATCAT_Advanced);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Search Brute Force"), STAT_PoseSearch_BruteForce, STATGROUP_PoseSearch, );

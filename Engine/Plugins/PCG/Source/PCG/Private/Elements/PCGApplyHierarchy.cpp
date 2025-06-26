@@ -9,6 +9,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGApplyHierarchy)
+
 #define LOCTEXT_NAMESPACE "PCGApplyHierarchyElement"
 
 UPCGApplyHierarchySettings::UPCGApplyHierarchySettings()

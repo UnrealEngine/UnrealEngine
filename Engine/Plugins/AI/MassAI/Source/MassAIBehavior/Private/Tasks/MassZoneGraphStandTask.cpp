@@ -14,6 +14,8 @@
 #include "StateTreeLinker.h"
 #include "MassStateTreeDependency.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphStandTask)
+
 bool FMassZoneGraphStandTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(LocationHandle);

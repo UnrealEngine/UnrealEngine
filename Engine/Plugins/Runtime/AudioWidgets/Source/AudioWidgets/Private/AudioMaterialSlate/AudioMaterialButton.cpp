@@ -6,6 +6,8 @@
 #include "AudioMaterialSlate/SAudioMaterialButton.h"
 #include "AudioWidgetsStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMaterialButton)
+
 #define LOCTEXT_NAMESPACE "AudioWidgets"
 
 UAudioMaterialButton::UAudioMaterialButton()

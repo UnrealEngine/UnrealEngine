@@ -7,6 +7,8 @@
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapePatchUtil)
+
 void UE::Landscape::PatchUtil::CopyTextureOnRenderThread(FRHICommandListImmediate& RHICmdList, 
 	const FTextureResource& Source, FTextureResource& Destination)
 {

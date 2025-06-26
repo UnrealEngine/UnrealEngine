@@ -12,6 +12,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubdivisionBase)
+
 #define LOCTEXT_NAMESPACE "PCGSubdivisionBaseElement"
 
 namespace PCGSubdivisionBase

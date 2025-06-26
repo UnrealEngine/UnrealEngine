@@ -10,6 +10,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAttributeCast)
+
 #define LOCTEXT_NAMESPACE "PCGAttributeCastElement"
 
 TArray<FPCGPinProperties> UPCGAttributeCastSettings::OutputPinProperties() const

@@ -14,6 +14,8 @@
 #include "PropertyHandle.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchFeatureChannel_Velocity)
+
 UPoseSearchFeatureChannel_Velocity::UPoseSearchFeatureChannel_Velocity()
 {
 	bUseBlueprintQueryOverride = Cast<UBlueprintGeneratedClass>(GetClass()) != nullptr;

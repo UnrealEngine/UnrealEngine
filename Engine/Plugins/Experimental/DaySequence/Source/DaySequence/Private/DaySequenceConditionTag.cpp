@@ -2,6 +2,8 @@
 
 #include "DaySequenceConditionTag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequenceConditionTag)
+
 void UDaySequenceConditionTag::Initialize()
 {
 	SetupOnConditionValueChanged();

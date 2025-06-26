@@ -4,6 +4,8 @@
 
 // UInterchangeSceneVariantSetsNode
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeVariantSetNode)
+
 UInterchangeSceneVariantSetsNode::UInterchangeSceneVariantSetsNode()
 {
 	CustomVariantSetUids.Initialize(Attributes, TEXT("VariantSetUids"));

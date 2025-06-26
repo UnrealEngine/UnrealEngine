@@ -6,6 +6,8 @@
 #include "HierarchyTableDefaultTypes.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchyTableBlendProfile)
+
 void FBlendProfileStandaloneCachedData::UnpackCachedData()
 {
 	CurveBlendWeights.Reserve(SerializedCurveBlendWeights.Num());

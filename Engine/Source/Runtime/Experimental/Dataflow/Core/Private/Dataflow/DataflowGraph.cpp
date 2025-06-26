@@ -11,6 +11,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowGraph)
+
 DEFINE_LOG_CATEGORY_STATIC(DATAFLOW_LOG, Error, All);
 
 namespace UE::Dataflow

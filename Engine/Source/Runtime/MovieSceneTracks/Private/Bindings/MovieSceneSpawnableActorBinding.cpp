@@ -23,6 +23,8 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Systems/MovieSceneDeferredComponentMovementSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnableActorBinding)
+
 static const FName SequencerActorTag(TEXT("SequencerActor"));
 static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
 #define LOCTEXT_NAMESPACE "MovieScene"

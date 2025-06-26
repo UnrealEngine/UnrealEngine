@@ -2,6 +2,8 @@
 
 #include "Options/GLTFExportOptions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GLTFExportOptions)
+
 UGLTFExportOptions::UGLTFExportOptions(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

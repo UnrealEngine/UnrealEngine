@@ -9,6 +9,8 @@
 #include "MassSignalSubsystem.h"
 #include "MassStateTreeTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtSubsystem)
+
 namespace UE::Mass::LookAt::Private
 {
 void FlushCommands(FMassEntityManager& EntityManager, const TSharedPtr<FMassCommandBuffer>& CommandBuffer)

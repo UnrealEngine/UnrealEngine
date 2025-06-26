@@ -3,6 +3,8 @@
 #include "Generators/MassEnvQueryGenerator.h"
 #include "MassEQSSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryGenerator)
+
 UMassEnvQueryGenerator::UMassEnvQueryGenerator(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

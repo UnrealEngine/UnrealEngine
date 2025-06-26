@@ -6,6 +6,8 @@
 #include "PCGPin.h"
 #include "Data/PCGBasePointData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGApplyScaleToBounds)
+
 #define LOCTEXT_NAMESPACE "PCGApplyScaleToBoundsElement"
 
 FPCGElementPtr UPCGApplyScaleToBoundsSettings::CreateElement() const

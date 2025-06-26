@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/MassNavMeshAnimateTask.h"
 #include "StateTreeExecutionContext.h"
@@ -9,6 +9,8 @@
 #include "MassSignalSubsystem.h"
 #include "StateTreeLinker.h"
 #include "MassCommonFragments.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshAnimateTask)
 
 bool FMassNavMeshAnimateTask::Link(FStateTreeLinker& Linker)
 {

@@ -11,6 +11,8 @@
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphParametersHelpers)
+
 #define LOCTEXT_NAMESPACE "PCGGraphParametersHelpers"
 
 // Helper functions for this blueprint library

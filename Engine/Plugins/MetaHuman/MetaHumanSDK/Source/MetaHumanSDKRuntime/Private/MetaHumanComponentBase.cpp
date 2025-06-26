@@ -8,6 +8,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanComponentBase)
+
 
 UMetaHumanComponentBase::UMetaHumanComponentBase()
 	: UActorComponent()

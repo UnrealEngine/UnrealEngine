@@ -2,6 +2,8 @@
 
 #include "RigVMFunctions/Execution/RigVMFunction_Context.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_Context)
+
 FRigVMFunction_IsHostBeingDebugged_Execute()
 {
 #if WITH_EDITOR

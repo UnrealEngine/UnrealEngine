@@ -7,6 +7,8 @@
 
 #include "Algo/StableSort.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSortTags)
+
 #define LOCTEXT_NAMESPACE "PCGSortTagsElement"
 
 #if WITH_EDITOR

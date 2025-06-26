@@ -12,6 +12,8 @@
 #include "MassEntityUtils.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationSubsystem)
+
 
 uint32 UMassReplicationSubsystem::CurrentNetMassCounter = 0;
 

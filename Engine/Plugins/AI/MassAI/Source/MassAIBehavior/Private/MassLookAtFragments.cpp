@@ -5,6 +5,8 @@
 #include "ZoneGraphTypes.h"
 #include "Curves/BezierUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtFragments)
+
 FVector FMassLookAtTrajectoryFragment::GetPointAtDistanceExtrapolated(const float DistanceAlongPath) const
 {
 	if (NumPoints == 0)

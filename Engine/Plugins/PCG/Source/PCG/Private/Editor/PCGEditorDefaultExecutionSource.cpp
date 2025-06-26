@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/PCGEditorDefaultExecutionSource.h"
 
 #include "PCGSubgraph.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorDefaultExecutionSource)
 
 UPCGData* FPCGEditorDefaultExecutionState::GetSelfData() const
 {

@@ -74,6 +74,8 @@
 #include "UnrealEngine.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ShaderCompiler)
+
 #define LOCTEXT_NAMESPACE "ShaderCompiler"
 
 DEFINE_LOG_CATEGORY(LogShaderCompilers);

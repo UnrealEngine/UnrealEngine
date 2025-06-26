@@ -9,6 +9,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAccessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDuplicatePoint)
+
 #define LOCTEXT_NAMESPACE "PCGDuplicatePointElement"
 
 FPCGElementPtr UPCGDuplicatePointSettings::CreateElement() const

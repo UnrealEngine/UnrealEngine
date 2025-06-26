@@ -17,6 +17,8 @@
 #include "ZoneGraphQuery.h"
 #include "ZoneGraphSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtProcessors)
+
 namespace UE::MassBehavior
 {
 	namespace Tweakables

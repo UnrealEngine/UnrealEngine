@@ -18,6 +18,8 @@
 #include "OptimusValueContainerStruct.h"
 #include "SystemTextures.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomGuidesRead)
+
 
 FString UOptimusGroomGuidesReadDataInterface::GetDisplayName() const
 {

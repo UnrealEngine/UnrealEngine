@@ -6,6 +6,8 @@
 #include "Curve/GeneralPolygon2.h"
 #include "CompGeom/ConvexDecomposition3.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryScriptTypes)
+
 
 static FString FindCurrentBPFunction()
 {

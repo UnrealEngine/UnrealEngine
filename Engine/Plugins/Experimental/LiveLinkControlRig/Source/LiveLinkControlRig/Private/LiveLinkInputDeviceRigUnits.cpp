@@ -8,6 +8,8 @@
 #include "ILiveLinkClient.h"
 #include "Roles/LiveLinkInputDeviceTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkInputDeviceRigUnits)
+
 namespace LiveLinkInputDeviceRigUtils
 {
 

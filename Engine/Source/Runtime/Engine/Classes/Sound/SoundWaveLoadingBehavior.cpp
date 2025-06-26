@@ -21,6 +21,8 @@
 #include "Serialization/CompactBinaryWriter.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundWaveLoadingBehavior)
+
 #ifndef CASE_ENUM_TO_TEXT
 #define CASE_ENUM_TO_TEXT(TXT) case TXT: return TEXT(#TXT);
 #endif

@@ -9,6 +9,8 @@
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_LightAttributes)
+
 namespace NSMLightAttributesPrivate
 {
 	enum class EModuleAttribute

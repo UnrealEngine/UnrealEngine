@@ -21,6 +21,8 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IPCGBaseSubsystem)
+
 void IPCGBaseSubsystem::InitializeBaseSubsystem()
 {
 	check(!GraphExecutor);

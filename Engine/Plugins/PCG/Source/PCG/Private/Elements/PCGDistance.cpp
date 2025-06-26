@@ -10,6 +10,8 @@
 #include "Helpers/PCGAsync.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDistance)
+
 #define LOCTEXT_NAMESPACE "PCGDistanceElement"
 
 namespace PCGDistance

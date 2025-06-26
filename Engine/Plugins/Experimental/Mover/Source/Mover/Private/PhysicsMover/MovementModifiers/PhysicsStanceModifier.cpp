@@ -11,6 +11,8 @@
 #include "PhysicsMover/Modes/PhysicsDrivenFallingMode.h"
 #include "PhysicsMover/PhysicsMovementUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsStanceModifier)
+
 void FPhysicsStanceModifier::ApplyModifierMove(UMoverComponent* MoverComp, const FMoverSyncState& InSyncState)
 {
 	if (const UBaseMovementMode* MovementMode = MoverComp->FindMovementModeByName(InSyncState.MovementMode))

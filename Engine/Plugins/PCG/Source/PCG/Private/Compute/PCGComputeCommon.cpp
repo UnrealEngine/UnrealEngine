@@ -17,6 +17,8 @@
 #include "RHIStats.h"
 #include "RenderResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeCommon)
+
 namespace PCGComputeConstants
 {
 	/** PCG data types supported in GPU node inputs. */

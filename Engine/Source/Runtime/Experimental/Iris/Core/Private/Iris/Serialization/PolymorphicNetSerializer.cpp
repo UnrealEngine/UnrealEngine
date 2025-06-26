@@ -10,6 +10,8 @@
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PolymorphicNetSerializer)
+
 namespace UE::Net
 {
 

@@ -4,6 +4,8 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "MovieSceneSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpGetter)
+
 UMovieSceneTimeWarpGetter::UMovieSceneTimeWarpGetter()
 {
 	// Allow time-warps to be accessible across different packages so that 

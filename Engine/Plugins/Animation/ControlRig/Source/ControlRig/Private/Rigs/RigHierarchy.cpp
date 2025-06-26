@@ -21,6 +21,8 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/Compression.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchy)
+
 LLM_DEFINE_TAG(Animation_ControlRig);
 
 #if WITH_EDITOR

@@ -3,6 +3,8 @@
 #include "HarmonixMidi/MidiConstants.h"
 #include "Misc/ScopeLock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BeatMap)
+
 bool FBeatMap::operator==(const FBeatMap& Other) const
 {
 	if (TicksPerQuarterNote != Other.TicksPerQuarterNote || Points.Num() != Other.Points.Num() || Bars.Num() != Other.Bars.Num())

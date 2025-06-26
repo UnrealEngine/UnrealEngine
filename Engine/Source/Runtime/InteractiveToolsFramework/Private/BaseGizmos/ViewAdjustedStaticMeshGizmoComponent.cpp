@@ -13,6 +13,8 @@
 #include "StaticMeshSceneProxy.h"
 #include "StaticMeshSceneProxyDesc.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewAdjustedStaticMeshGizmoComponent)
+
 namespace ViewAdjustedStaticMeshGizmoComponentLocals
 {
 	// Overriding a function here is necessary to be able to properly update the used materials to include

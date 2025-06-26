@@ -8,6 +8,8 @@
 #include "PhysicsMover/MovementModifiers/PhysicsStanceModifier.h"
 #include "Backends/MoverNetworkPhysicsLiaison.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsCharacterMoverComponent)
+
 UPhysicsCharacterMoverComponent::UPhysicsCharacterMoverComponent()
 {
 	// Override with physics movement modes

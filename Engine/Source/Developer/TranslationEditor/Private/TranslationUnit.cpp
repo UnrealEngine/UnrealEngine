@@ -6,6 +6,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TranslationUnit)
+
 UTranslationUnit::UTranslationUnit( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)
 {

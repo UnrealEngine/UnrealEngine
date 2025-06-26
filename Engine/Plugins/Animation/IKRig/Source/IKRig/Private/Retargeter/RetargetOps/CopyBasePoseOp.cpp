@@ -6,6 +6,8 @@
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Engine/SkeletalMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CopyBasePoseOp)
+
 #define LOCTEXT_NAMESPACE "CopyBasePoseOp"
 
 const UClass* FIKRetargetCopyBasePoseOpSettings::GetControllerType() const

@@ -9,6 +9,8 @@
 #include "MovieScene.h"
 #include "MovieSceneTimeHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePlayRateCurve)
+
 
 UMovieScenePlayRateCurve::UMovieScenePlayRateCurve()
 {

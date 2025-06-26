@@ -8,6 +8,8 @@
 #include "PCGPin.h"
 #include "Data/PCGSpatialData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetBounds)
+
 #define LOCTEXT_NAMESPACE "PCGGetBoundsElement"
 
 #if WITH_EDITOR

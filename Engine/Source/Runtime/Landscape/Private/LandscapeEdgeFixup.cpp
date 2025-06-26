@@ -15,6 +15,8 @@
 
 // enables verbose debug spew
 //#define ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW 1
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeEdgeFixup)
 #ifdef ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW
 #define FIXUP_DEBUG_LOG(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
 #define FIXUP_DEBUG_LOG_PATCH(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)

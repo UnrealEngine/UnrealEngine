@@ -2,6 +2,8 @@
 
 #include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectPrioritizer)
+
 /**
 Have spatial prioritizers and non-spatial prioritizers. Kind of like ReplicationGraphNodes if you will.
 How many spatial prioritizers can be set per object?

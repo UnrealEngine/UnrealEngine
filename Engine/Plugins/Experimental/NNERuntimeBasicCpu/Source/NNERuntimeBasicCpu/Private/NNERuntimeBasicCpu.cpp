@@ -6,6 +6,8 @@
 #include "NNERuntimeBasicCpuModel.h"
 #include "NNEModelData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NNERuntimeBasicCpu)
+
 DEFINE_LOG_CATEGORY(LogNNERuntimeBasicCPU);
 
 // We ask for the memory to be aligned to 64 bytes since this is the

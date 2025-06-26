@@ -11,6 +11,8 @@
 #include "GameFramework/Pawn.h"
 #include "Net/UnrealNetwork.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequenceModifierVolume)
+
 namespace UE::DaySequence
 {
 	static TAutoConsoleVariable<bool> CVarModifierVolumeEnableSplitscreenSupport(

@@ -5,6 +5,8 @@
 #include "Editor/IPCGEditorModule.h"
 #include "Subsystems/PCGSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutionStateInterface)
+
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
 {
 	IPCGBaseSubsystem* Subsystem = nullptr;

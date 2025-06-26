@@ -6,6 +6,8 @@
 #include "Components/BrushComponent.h"
 #include "Engine/LevelStreaming.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelStreamingVolume)
+
 ALevelStreamingVolume::ALevelStreamingVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -11,6 +11,8 @@
 
 #include "Algo/MaxElement.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCollapsePoints)
+
 #define LOCTEXT_NAMESPACE "PCGCollapsePointsElement"
 
 namespace PCGCollapsePoints

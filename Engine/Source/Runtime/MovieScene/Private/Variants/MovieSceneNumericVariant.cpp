@@ -3,6 +3,8 @@
 #include "Variants/MovieSceneNumericVariant.h"
 #include "Variants/MovieSceneNumericVariantGetter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneNumericVariant)
+
 
 bool operator==(const FMovieSceneNumericVariant& A, const FMovieSceneNumericVariant& B)
 {

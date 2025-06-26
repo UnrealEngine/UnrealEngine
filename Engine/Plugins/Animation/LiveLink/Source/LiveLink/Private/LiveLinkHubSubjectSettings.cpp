@@ -8,6 +8,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubSubjectSettings)
+
 namespace UE::Private::Utils
 {
 	/** Notify connected clients that this subject's name has changed. */

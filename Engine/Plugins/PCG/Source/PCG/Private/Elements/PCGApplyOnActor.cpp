@@ -12,6 +12,8 @@
 #include "GameFramework/Actor.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGApplyOnActor)
+
 #define LOCTEXT_NAMESPACE "PCGApplyOnActorElement"
 
 namespace PCGApplyOnActorConstants

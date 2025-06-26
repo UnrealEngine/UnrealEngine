@@ -7,6 +7,8 @@
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstancePropertyOverrideContainer)
+
 #if WITH_EDITOR
 
 void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams& InitParams)

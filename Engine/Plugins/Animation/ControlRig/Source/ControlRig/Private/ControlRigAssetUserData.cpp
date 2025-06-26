@@ -3,6 +3,8 @@
 #include "ControlRigAssetUserData.h"
 #include "Misc/PackageName.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigAssetUserData)
+
 void UControlRigShapeLibraryLink::SetShapeLibrary(TSoftObjectPtr<UControlRigShapeLibrary> InShapeLibrary)
 {
 	InvalidateCache();

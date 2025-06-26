@@ -4,6 +4,8 @@
 #include "Misc/RuntimeErrors.h"
 #include "Algo/BinarySearch.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SectionMap)
+
 bool FSectionMap::operator==(const FSectionMap& Other) const
 {
 	if (TicksPerQuarterNote != Other.TicksPerQuarterNote || Points.Num() != Other.Points.Num())

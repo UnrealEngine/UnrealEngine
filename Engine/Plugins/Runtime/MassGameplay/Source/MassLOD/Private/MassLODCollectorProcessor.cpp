@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "MassSimulationLOD.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLODCollectorProcessor)
+
 UMassLODCollectorProcessor::UMassLODCollectorProcessor()
 {
 	bAutoRegisterWithProcessingPhases = false;

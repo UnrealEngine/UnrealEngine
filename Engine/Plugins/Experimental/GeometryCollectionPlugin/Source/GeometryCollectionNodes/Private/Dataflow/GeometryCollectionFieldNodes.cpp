@@ -47,6 +47,8 @@
 
 //#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionFieldNodes)
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionFieldNodes)
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionFieldNodes()

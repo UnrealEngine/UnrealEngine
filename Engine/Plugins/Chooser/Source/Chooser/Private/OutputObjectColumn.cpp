@@ -9,6 +9,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutputObjectColumn)
+
 FOutputObjectColumn::FOutputObjectColumn()
 {
 #if WITH_EDITOR

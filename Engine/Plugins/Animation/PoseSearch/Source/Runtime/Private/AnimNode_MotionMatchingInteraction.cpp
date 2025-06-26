@@ -20,6 +20,8 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_MotionMatchingInteraction)
+
 void FAnimNode_MotionMatchingInteraction::Reset()
 {
 	Super::Reset();

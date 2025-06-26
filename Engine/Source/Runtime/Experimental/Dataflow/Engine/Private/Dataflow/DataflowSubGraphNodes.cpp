@@ -11,6 +11,8 @@
 #include "GraphEditAction.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSubGraphNodes)
+
 namespace UE::Dataflow::SubGraphNodes::Private
 {
 	FName MakeUniqueNameForPropertyBag(FName OriginalName, const FInstancedPropertyBag& PropertyBag)

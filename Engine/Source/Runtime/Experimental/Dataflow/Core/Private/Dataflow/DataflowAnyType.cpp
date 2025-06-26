@@ -4,6 +4,8 @@
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Dataflow/DataflowConvertNodes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowAnyType)
+
 namespace UE::Dataflow
 {
 	void RegisterAnyTypes()

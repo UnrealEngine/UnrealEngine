@@ -9,6 +9,8 @@
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCullPointsOutsideActorBounds)
+
 #define LOCTEXT_NAMESPACE "PCGCullPointsOutsideActorBoundsElement"
 
 #if WITH_EDITOR

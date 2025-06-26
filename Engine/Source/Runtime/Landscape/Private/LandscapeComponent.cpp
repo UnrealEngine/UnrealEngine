@@ -6,6 +6,8 @@
 #include "LandscapeEdit.h"
 #include "LandscapeRender.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeComponent)
+
 #if WITH_EDITOR
 
 #include "LandscapeHLODBuilder.h"

@@ -8,6 +8,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSortAttributes)
+
 #define LOCTEXT_NAMESPACE "PCGSortAttributesElement"
 
 #if WITH_EDITOR

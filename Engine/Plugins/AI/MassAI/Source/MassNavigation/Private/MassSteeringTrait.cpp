@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "MassEntityUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSteeringTrait)
+
 
 void UMassSteeringTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {

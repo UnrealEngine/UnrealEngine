@@ -7,6 +7,8 @@
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineToSegment)
+
 #define LOCTEXT_NAMESPACE "PCGSegmentSplineElement"
 
 namespace PCGSplineToSegment

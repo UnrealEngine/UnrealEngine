@@ -14,6 +14,8 @@
 // UModularVehicleAnimationInstance
 /////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularVehicleAnimationInstance)
+
 UModularVehicleAnimationInstance::UModularVehicleAnimationInstance(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

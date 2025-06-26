@@ -3,6 +3,8 @@
 #include "ClientJoinManager.h"
 #include "StateGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClientJoinManager)
+
 namespace UE::ClientJoin::Name
 {
 const FName StateGraph("ClientJoin");

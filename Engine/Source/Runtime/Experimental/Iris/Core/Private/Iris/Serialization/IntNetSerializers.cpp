@@ -3,6 +3,8 @@
 #include "Iris/Serialization/IntNetSerializers.h"
 #include "Iris/Serialization/IntNetSerializerBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IntNetSerializers)
+
 namespace UE::Net
 {
 

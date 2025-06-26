@@ -19,6 +19,8 @@
 #include "MassDebugger.h"
 #include "MassNavigationDebug.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassAvoidanceProcessors)
+
 DEFINE_LOG_CATEGORY(LogAvoidance);
 DEFINE_LOG_CATEGORY(LogAvoidanceVelocities);
 DEFINE_LOG_CATEGORY(LogAvoidanceAgents);

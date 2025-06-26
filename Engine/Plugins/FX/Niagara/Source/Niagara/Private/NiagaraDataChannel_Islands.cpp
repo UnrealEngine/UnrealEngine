@@ -15,6 +15,8 @@
 
 //////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannel_Islands)
+
 namespace NDCIslands_Local
 {
 	int32 AllowAsyncLoad = 1;

@@ -5,6 +5,8 @@
 #include "LensFile.h"
 #include "LensTableUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FocalLengthTable)
+
 int32 FFocalLengthFocusPoint::GetNumPoints() const
 {
 	return Fx.GetNumKeys();

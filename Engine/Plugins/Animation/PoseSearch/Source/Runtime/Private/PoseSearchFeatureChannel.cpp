@@ -5,6 +5,8 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "Animation/Skeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchFeatureChannel)
+
 namespace UE::PoseSearch
 {
 

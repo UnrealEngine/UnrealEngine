@@ -16,6 +16,8 @@
 #include "Materials/MaterialInterface.h"
 #include "PreviewScene.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionAssetNodes)
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionEngineAssetNodes()

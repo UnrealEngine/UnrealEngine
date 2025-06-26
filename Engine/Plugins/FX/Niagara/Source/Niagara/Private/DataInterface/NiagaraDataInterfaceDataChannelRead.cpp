@@ -36,6 +36,8 @@
 
 //////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceDataChannelRead)
+
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceDataChannelRead"
 
 DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("NDIDataChannelRead Read"), STAT_NDIDataChannelRead_Read, STATGROUP_NiagaraDataChannels, EStatFlags::Verbose);

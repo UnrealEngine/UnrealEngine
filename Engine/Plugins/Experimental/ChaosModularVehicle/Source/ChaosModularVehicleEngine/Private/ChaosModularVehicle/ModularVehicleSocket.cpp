@@ -3,6 +3,8 @@
 #include "ChaosModularVehicle/ModularVehicleSocket.h"
 #include "ChaosModularVehicle/ClusterUnionVehicleComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularVehicleSocket)
+
 FModularVehicleSocket::FModularVehicleSocket()
 {
 	RelativeLocation = FVector::ZeroVector;

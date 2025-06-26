@@ -15,6 +15,8 @@
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataBinding)
+
 void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::Initialize);

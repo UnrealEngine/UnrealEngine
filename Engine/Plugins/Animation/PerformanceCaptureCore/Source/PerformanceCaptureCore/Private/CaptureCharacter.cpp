@@ -7,6 +7,8 @@
 #include "RetargetComponent.h"
 
 // Sets default values
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureCharacter)
 ACaptureCharacter::ACaptureCharacter()
 {
 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.

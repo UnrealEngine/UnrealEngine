@@ -6,6 +6,8 @@
 #include "MassCommonFragments.h"
 #include "MassExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationProcessor)
+
 namespace UE::Mass::Replication
 {
 	int32 DebugClientReplicationLOD = -1;

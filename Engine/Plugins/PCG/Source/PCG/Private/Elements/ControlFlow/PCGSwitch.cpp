@@ -6,6 +6,8 @@
 #include "PCGModule.h"
 #include "Elements/PCGGather.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSwitch)
+
 #define LOCTEXT_NAMESPACE "FPCGSwitchElement"
 
 namespace PCGSwitchConstants

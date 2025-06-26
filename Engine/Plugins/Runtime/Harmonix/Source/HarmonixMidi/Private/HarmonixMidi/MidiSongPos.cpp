@@ -6,6 +6,8 @@
 #include "HarmonixMidi/SongMaps.h"
 
 // -1 = less than, 1 = greater than, 0 = equal to
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiSongPos)
 int32 SongPosCmp(const FMidiSongPos& lhs, const FMidiSongPos& rhs)
 {
 	// can't use bar alone because of floating point. 

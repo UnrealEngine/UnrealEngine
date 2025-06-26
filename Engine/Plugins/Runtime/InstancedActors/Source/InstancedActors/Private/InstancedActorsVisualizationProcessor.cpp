@@ -4,6 +4,8 @@
 #include "MassStationaryISMSwitcherProcessor.h"
 #include "InstancedActorsTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsVisualizationProcessor)
+
 
 UInstancedActorsVisualizationProcessor::UInstancedActorsVisualizationProcessor()
 {

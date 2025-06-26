@@ -8,6 +8,8 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessExpressionColor)
+
 FInstancedStruct FNiagaraStatelessExpressionColor::Build(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const
 {
 	FInstancedStruct BuiltExpression;

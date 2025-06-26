@@ -16,6 +16,8 @@
 #include "Iris/Serialization/NetExportContext.h"
 #include "Net/Core/Trace/NetTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StringNetSerializers)
+
 static_assert(sizeof(ANSICHAR) == sizeof(uint8), "ANSICHAR is expected to be one byte.");
 
 namespace UE::Net

@@ -4,6 +4,8 @@
  #include "Animation/TrajectoryTypes.h"
  #include "MoverComponent.h"
  #include "MoveLibrary/MovementUtils.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverPoseSearchTrajectoryPredictor)
  
 void UMoverTrajectoryPredictor::Predict(FTransformTrajectory& InOutTrajectory,
 	int32 NumPredictionSamples, float SecondsPerPredictionSample, int NumHistorySamples)

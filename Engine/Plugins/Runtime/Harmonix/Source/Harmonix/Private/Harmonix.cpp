@@ -2,6 +2,8 @@
 
 #include "Harmonix.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Harmonix)
+
 void FHarmonixModule::StartupModule()
 {
 

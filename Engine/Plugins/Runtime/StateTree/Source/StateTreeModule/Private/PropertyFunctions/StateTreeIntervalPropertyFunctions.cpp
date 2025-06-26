@@ -5,6 +5,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeNodeDescriptionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeIntervalPropertyFunctions)
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 void FStateTreeMakeIntervalPropertyFunction::Execute(FStateTreeExecutionContext& Context) const

@@ -7,6 +7,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutputStructColumn)
+
 bool FStructContextProperty::SetValue(FChooserEvaluationContext& Context, const FInstancedStruct& InValue) const
 {
 	void* TargetData;

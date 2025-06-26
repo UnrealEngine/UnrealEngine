@@ -5,6 +5,8 @@
 #include "MassCommandBuffer.h"
 #include "MassSmartObjectFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSmartObjectBehaviorDefinition)
+
 void USmartObjectMassBehaviorDefinition::Activate(FMassCommandBuffer& CommandBuffer, const FMassBehaviorEntityContext& EntityContext) const
 {
 	FMassSmartObjectTimedBehaviorFragment TimedBehaviorFragment;

@@ -7,6 +7,8 @@
 #include "ChaosModularVehicle/ModularSimCollection.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularVehicleAsset)
+
 DEFINE_LOG_CATEGORY_STATIC(LogModularVehicleAssetInternal, Log, All);
 
 FModularVehicleAssetEdit::FModularVehicleAssetEdit(UModularVehicleAsset* InAsset)

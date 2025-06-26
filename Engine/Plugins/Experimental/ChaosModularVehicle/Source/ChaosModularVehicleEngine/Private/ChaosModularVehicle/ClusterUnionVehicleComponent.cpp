@@ -2,6 +2,8 @@
 
 #include "ChaosModularVehicle/ClusterUnionVehicleComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClusterUnionVehicleComponent)
+
 UClusterUnionVehicleComponent::UClusterUnionVehicleComponent(const FObjectInitializer& ObjectInitializer)
 	: UClusterUnionComponent(ObjectInitializer)
 {

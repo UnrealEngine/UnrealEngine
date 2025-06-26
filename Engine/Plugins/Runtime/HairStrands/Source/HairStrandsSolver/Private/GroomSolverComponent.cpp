@@ -5,6 +5,8 @@
 #include "Animation/MeshDeformer.h"
 #include "Animation/MeshDeformerInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomSolverComponent)
+
 namespace UE::Groom::Private
 {
 	FORCEINLINE void GatherViewLocations(const UWorld* LocalWorld, TArray<FVector>& ViewLocations)

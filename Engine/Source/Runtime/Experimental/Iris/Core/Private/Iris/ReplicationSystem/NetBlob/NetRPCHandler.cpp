@@ -6,6 +6,8 @@
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetRPCHandler)
+
 UNetRPCHandler::UNetRPCHandler()
 {
 }

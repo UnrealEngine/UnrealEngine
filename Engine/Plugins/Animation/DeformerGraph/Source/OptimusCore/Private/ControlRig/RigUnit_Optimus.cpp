@@ -13,6 +13,8 @@
 #include "OptimusHelpers.h"
 #include "OptimusVariableDescription.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_Optimus)
+
 const TCHAR* FRigUnit_AddOptimusDeformer::DeformerTraitName = TEXT("DeformerGraphAsset");
 const TCHAR* FRigUnit_AddOptimusDeformer::DeformerSettingsTraitName = TEXT("Settings");
 

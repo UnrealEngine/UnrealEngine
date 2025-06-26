@@ -6,6 +6,8 @@
 #include "Engine/Texture.h"
 #include "StereoRendering.h"
 #include "StereoLayerAdditionalFlagsManager.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StereoLayerComponent)
 #if WITH_EDITOR
 #include "PrimitiveDrawingUtils.h"
 #else

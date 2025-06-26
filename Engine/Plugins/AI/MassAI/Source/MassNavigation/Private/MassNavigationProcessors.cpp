@@ -18,6 +18,8 @@
 //  UMassOffLODNavigationProcessor
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavigationProcessors)
+
 UMassOffLODNavigationProcessor::UMassOffLODNavigationProcessor()
 	: EntityQuery_Conditional(*this)
 {

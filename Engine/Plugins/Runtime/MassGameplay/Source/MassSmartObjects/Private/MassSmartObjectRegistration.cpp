@@ -8,6 +8,8 @@
 #include "MassSignalSubsystem.h"
 #include "SmartObjectSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSmartObjectRegistration)
+
 namespace UE::Mass::Signals
 {
 	const FName SmartObjectActivationChanged = FName(TEXT("SmartObjectActivated"));

@@ -5,6 +5,8 @@
 #include "Modules/ModuleManager.h"
 #include "LandscapeEditorServices.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeSettings)
+
 #if WITH_EDITOR
 
 void ULandscapeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

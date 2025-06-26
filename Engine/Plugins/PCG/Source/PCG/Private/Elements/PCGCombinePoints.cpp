@@ -7,6 +7,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCombinePoints)
+
 #define LOCTEXT_NAMESPACE "PCGCombinePointsElement"
 
 FPCGElementPtr UPCGCombinePointsSettings::CreateElement() const

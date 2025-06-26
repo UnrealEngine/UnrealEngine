@@ -4,6 +4,8 @@
 
 #include "PCGContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGParseString)
+
 #define LOCTEXT_NAMESPACE "PCGParseStringElement"
 
 #if WITH_EDITOR

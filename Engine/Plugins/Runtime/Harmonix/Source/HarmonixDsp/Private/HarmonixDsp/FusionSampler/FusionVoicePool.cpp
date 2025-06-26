@@ -8,6 +8,8 @@
 #include "HarmonixDsp/StretcherAndPitchShifterFactory.h"
 #include "Sound/SoundWave.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FusionVoicePool)
+
 DEFINE_LOG_CATEGORY(LogFusionVoicePool);
 
 FFusionVoicePool::FPoolMap FFusionVoicePool::GVoicePools;

@@ -13,6 +13,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "RigMapperLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinition)
+
 bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) const
 {
 	bool bValid = true;

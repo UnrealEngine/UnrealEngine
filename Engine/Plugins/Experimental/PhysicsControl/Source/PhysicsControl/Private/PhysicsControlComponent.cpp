@@ -23,6 +23,8 @@
 
 #include "PrimitiveDrawingUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlComponent)
+
 DECLARE_CYCLE_STAT(TEXT("PhysicsControl UpdateTargetCaches"), STAT_PhysicsControl_UpdateTargetCaches, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("PhysicsControl UpdateControls"), STAT_PhysicsControl_UpdateControls, STATGROUP_Anim);
 

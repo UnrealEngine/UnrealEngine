@@ -9,6 +9,8 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionSkeletonToCollectionNode)
+
 void FSkeletonToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<DataType>(&Collection))

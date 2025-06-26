@@ -6,6 +6,8 @@
 #include "UObject/Package.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnableChaosCacheBinding)
+
 #define LOCTEXT_NAMESPACE "MovieScene"
 
 UObject* UMovieSceneSpawnableChaosCacheBinding::SpawnObjectInternal(UWorld* WorldContext, FName SpawnName, const FGuid& BindingId, int32 BindingIndex, UMovieScene& MovieScene, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState)

@@ -10,6 +10,8 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "RigMapperLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RigMapper)
+
 DEFINE_STAT(STAT_RigMapperEvaluateNode);
 DEFINE_STAT(STAT_RigMapperEvaluateRigs);
 DEFINE_STAT(STAT_RigMapperInitialize);

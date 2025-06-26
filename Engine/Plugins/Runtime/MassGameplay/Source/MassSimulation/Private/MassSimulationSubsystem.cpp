@@ -11,6 +11,8 @@
 #include "Editor.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSimulationSubsystem)
+
 DEFINE_LOG_CATEGORY(LogMassSim);
 
 UMassSimulationSubsystem::FOnSimulationStarted UMassSimulationSubsystem::OnSimulationStarted;

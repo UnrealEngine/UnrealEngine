@@ -44,6 +44,8 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Blueprint)
+
 #if WITH_EDITOR
 namespace UE::Private
 {

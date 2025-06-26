@@ -60,6 +60,8 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PrimitiveComponentHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PrimitiveComponent)
+
 #if WITH_EDITOR
 #include "Engine/LODActor.h"
 #include "Interfaces/ITargetPlatform.h"

@@ -7,6 +7,8 @@
 #include "MovieScene.h"
 #include "MovieSceneTimeController.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneClock)
+
 TSharedPtr<FMovieSceneTimeController> UMovieSceneClock::MakeTimeController(UObject* PlaybackContext) const
 {
 	return MakeShared<FMovieSceneTimeController_Tick>();

@@ -3,6 +3,8 @@
 #include "ZoneGraphBVTree.h"
 #include "Math/Box.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphBVTree)
+
 namespace UE::ZoneGraph::BVTree
 {
 	// Returns longest axis of the node bounds.

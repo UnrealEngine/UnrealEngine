@@ -4,6 +4,8 @@
 #include "MassClientBubbleHandler.h"
 #include "MassEntityUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassClientBubbleSerializerBase)
+
 
 void FMassClientBubbleSerializerBase::ShutDown()
 {

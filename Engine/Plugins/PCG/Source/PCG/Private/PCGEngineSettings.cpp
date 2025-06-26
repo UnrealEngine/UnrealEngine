@@ -5,6 +5,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEngineSettings)
+
 #define LOCTEXT_NAMESPACE "PCGEngineSettings"
 
 FName UPCGEngineSettings::GetCategoryName() const

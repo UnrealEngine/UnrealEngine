@@ -7,6 +7,8 @@
 #include "MassEQS.h"
 #include "MassExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryTestProcessor_MassEntityTags)
+
 
 namespace Mass::EQS::Utils
 {

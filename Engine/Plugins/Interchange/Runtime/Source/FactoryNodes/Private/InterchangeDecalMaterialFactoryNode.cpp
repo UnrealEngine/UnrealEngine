@@ -3,6 +3,8 @@
 #include "InterchangeDecalMaterialFactoryNode.h"
 #include "Materials/MaterialInstanceConstant.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeDecalMaterialFactoryNode)
+
 UClass* UInterchangeDecalMaterialFactoryNode::GetObjectClass() const
 {
 #if WITH_ENGINE

@@ -18,6 +18,8 @@
 
 #include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeHashSet)
+
 #if WITH_EDITOR
 TObjectPtr<URuntimePartition> FRuntimePartitionDesc::GetFirstSpatiallyLoadedHLODPartitionAncestor(int32 HLODSetupsIndex)
 {

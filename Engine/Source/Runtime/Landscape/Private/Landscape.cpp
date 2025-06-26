@@ -122,6 +122,8 @@ Landscape.cpp: Terrain rendering
 #include "FileHelpers.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Landscape)
+
 /** Landscape stats */
 
 DEFINE_STAT(STAT_LandscapeDynamicDrawTime);

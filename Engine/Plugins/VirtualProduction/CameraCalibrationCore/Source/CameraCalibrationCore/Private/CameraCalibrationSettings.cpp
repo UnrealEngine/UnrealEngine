@@ -8,6 +8,8 @@
 #include "Misc/CoreDelegates.h"
 #include "SphericalLensDistortionModelHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CameraCalibrationSettings)
+
 UCameraCalibrationSettings::UCameraCalibrationSettings()
 {
 	// Default materials to use for the spherical lens model

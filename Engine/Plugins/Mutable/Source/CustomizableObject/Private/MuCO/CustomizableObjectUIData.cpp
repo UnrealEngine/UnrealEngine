@@ -4,6 +4,8 @@
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectUIData)
+
 
 FArchive& operator<<(FArchive& Ar, FMutableUIMetadata& Metadata)
 {

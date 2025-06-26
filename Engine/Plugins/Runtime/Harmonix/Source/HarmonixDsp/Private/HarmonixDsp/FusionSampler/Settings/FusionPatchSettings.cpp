@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "HarmonixDsp/FusionSampler/Settings/FusionPatchSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FusionPatchSettings)
+
 FFusionPatchSettings::FFusionPatchSettings()
 	: VolumeDb(0.0f)
 	, DownPitchBendCents(-200.0f)

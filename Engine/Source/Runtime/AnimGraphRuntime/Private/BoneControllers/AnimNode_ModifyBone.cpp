@@ -9,6 +9,8 @@
 /////////////////////////////////////////////////////
 // FAnimNode_ModifyBone
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ModifyBone)
+
 FAnimNode_ModifyBone::FAnimNode_ModifyBone()
 	: Translation(FVector::ZeroVector)
 	, Rotation(FRotator::ZeroRotator)

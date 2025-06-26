@@ -24,6 +24,8 @@
 #include "VariantManagerModule.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeSceneVariantSetsFactory)
+
 #define LOCTEXT_NAMESPACE "InterchangeSceneVariantSetsFactory"
 
 #if WITH_EDITOR

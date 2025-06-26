@@ -5,6 +5,8 @@
 #include "BehaviorTree/ValueOrBBKey.h"
 #include "StructUtils/StructView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ValueOrBBKeyBlueprintUtility)
+
 bool UValueOrBBKeyBlueprintUtility::GetBool(const FValueOrBBKey_Bool& Value, const UBehaviorTreeComponent* BehaviorTreeComp)
 {
 	return Value.GetValue(BehaviorTreeComp);

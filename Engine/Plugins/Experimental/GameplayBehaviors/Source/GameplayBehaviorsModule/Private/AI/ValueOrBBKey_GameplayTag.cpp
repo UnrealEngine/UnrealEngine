@@ -3,6 +3,8 @@
 
 #include "BlackboardKeyType_GameplayTag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ValueOrBBKey_GameplayTag)
+
 FString FValueOrBBKey_GameplayTagContainer::ToString() const
 {
 	if (!Key.IsNone())

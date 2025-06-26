@@ -9,6 +9,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "SpatialAlgo/PCGOctreeQueries.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBlurElement)
+
 #define LOCTEXT_NAMESPACE "PCGBlurElement"
 
 #if WITH_EDITOR

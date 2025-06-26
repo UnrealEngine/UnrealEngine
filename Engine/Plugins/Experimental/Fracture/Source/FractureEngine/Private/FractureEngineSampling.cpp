@@ -15,6 +15,8 @@
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 #include "Sampling/MeshSurfacePointSampling.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FractureEngineSampling)
+
 void FFractureEngineSampling::ComputeUniformPointSampling(const UE::Geometry::FDynamicMesh3& InMesh,
 	const float InSamplingRadius,
 	const int32 InMaxNumSamples,

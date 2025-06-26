@@ -6,6 +6,8 @@
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Misc/DateTime.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DateTimeNetSerializer)
+
 namespace UE::Net
 {
 

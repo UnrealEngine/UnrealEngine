@@ -18,6 +18,8 @@
 #include "UObject/UnrealType.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizationTrait)
+
 #define LOCTEXT_NAMESPACE "Mass"
 
 

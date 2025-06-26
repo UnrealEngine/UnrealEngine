@@ -5,6 +5,8 @@
 
 #include "Harmonix/PropertyUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiStutterSequence)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMIDIStutterSequence, Log, All);
 
 DEFINE_AUDIORENDERABLE_ASSET(HarmonixMetasound, FStutterSequenceAsset, StutterSequenceAsset, UMidiStutterSequence)

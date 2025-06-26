@@ -11,6 +11,8 @@
 #include "Subsystems/SubsystemCollection.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassComponentHitSubsystem)
+
 namespace UE::MassComponentHit
 {
 

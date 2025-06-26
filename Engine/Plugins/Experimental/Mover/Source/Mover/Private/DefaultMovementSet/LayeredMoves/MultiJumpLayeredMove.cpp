@@ -6,6 +6,8 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MultiJumpLayeredMove)
+
 FLayeredMove_MultiJump::FLayeredMove_MultiJump()
 	: MaximumInAirJumps(1)
 	, UpwardsSpeed(800)

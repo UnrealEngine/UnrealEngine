@@ -7,6 +7,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutputGameplayTagQueryColumn)
+
 
 bool FGameplayTagQueryContextProperty::SetValue(FChooserEvaluationContext& Context, const FGameplayTagQuery& Value) const
 {

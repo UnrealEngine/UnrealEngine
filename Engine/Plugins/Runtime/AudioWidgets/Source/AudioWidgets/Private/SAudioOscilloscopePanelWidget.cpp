@@ -15,6 +15,8 @@
 #include "Editor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SAudioOscilloscopePanelWidget)
+
 #define LOCTEXT_NAMESPACE "SOscilloscopePanelWidget"
 
 namespace AudioOscilloscopePanelWidgetPrivate

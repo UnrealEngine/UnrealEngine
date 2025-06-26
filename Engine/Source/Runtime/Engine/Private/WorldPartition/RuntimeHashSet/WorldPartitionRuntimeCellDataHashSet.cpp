@@ -2,6 +2,8 @@
 
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeCellDataHashSet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCellDataHashSet)
+
 #if WITH_EDITOR
 void UWorldPartitionRuntimeCellDataHashSet::DumpStateLog(FHierarchicalLogArchive& Ar) const
 {

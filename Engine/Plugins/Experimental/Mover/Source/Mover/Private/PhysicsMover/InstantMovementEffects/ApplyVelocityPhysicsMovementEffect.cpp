@@ -9,6 +9,8 @@
 #include "MoveLibrary/MoverBlackboard.h"
 #include "PhysicsMover/PhysicsMovementUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyVelocityPhysicsMovementEffect)
+
 FApplyVelocityPhysicsEffect::FApplyVelocityPhysicsEffect()
 	: VelocityToApply(FVector::ZeroVector)
 	, bAdditiveVelocity(false)

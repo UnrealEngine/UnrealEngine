@@ -17,6 +17,8 @@
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPathfindingElement)
+
 #define LOCTEXT_NAMESPACE "PCGPathfindingElement"
 
 namespace PCGPathfindingElement

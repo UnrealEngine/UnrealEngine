@@ -4,6 +4,8 @@
 #include "AudioCaptureCore.h"
 #include "AudioThread.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioCaptureBlueprintLibrary)
+
 FAudioInputDeviceInfo::FAudioInputDeviceInfo(const Audio::FCaptureDeviceInfo& InDeviceInfo) :
 	DeviceName(InDeviceInfo.DeviceName),
 	DeviceId(InDeviceInfo.DeviceId),

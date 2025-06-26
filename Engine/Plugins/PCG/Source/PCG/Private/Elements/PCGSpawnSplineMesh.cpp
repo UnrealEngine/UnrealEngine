@@ -17,6 +17,8 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnSplineMesh)
+
 #define LOCTEXT_NAMESPACE "PCGCreateSplineMeshElement"
 
 void UPCGSpawnSplineMeshSettings::PostLoad()

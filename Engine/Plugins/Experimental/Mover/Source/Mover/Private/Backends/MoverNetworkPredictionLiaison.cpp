@@ -11,6 +11,8 @@
 #include "Misc/DataValidation.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverNetworkPredictionLiaison)
+
 
 #define LOCTEXT_NAMESPACE "Mover"
 

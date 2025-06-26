@@ -7,6 +7,8 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchResult)
+
 namespace UE::PoseSearch
 {
 

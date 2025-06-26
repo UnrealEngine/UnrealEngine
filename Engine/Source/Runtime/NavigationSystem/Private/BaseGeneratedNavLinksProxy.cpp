@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BaseGeneratedNavLinksProxy.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BaseGeneratedNavLinksProxy)
 
 UBaseGeneratedNavLinksProxy::UBaseGeneratedNavLinksProxy(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

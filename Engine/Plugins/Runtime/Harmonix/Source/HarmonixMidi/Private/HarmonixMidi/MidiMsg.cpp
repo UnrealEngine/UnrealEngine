@@ -4,6 +4,8 @@
 #include "HarmonixMidi/MidiTrack.h"
 #include "HarmonixMidi/MidiConstants.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiMsg)
+
 FMidiMsg FMidiMsg::CreateNoteOn(int32 Channel, int32 Note, int32 Velocity)
 {
 	return FMidiMsg(0x90 | (uint8)(Channel & 0xF), (uint8)Note, (uint8)Velocity);

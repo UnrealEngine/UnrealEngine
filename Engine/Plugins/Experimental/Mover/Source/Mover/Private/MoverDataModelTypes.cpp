@@ -10,6 +10,8 @@
 
 // FCharacterDefaultInputs //////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverDataModelTypes)
+
 void FCharacterDefaultInputs::SetMoveInput(EMoveInputType InMoveInputType, const FVector& InMoveInput)
 {
 	MoveInputType = InMoveInputType;

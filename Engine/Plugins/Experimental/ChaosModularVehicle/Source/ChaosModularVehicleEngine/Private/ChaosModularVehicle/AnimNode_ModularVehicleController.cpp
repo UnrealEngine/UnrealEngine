@@ -6,6 +6,8 @@
 #include "Animation/AnimStats.h"
 #include "SimModule/SimulationModuleBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ModularVehicleController)
+
 
 FAnimNode_ModularVehicleController::FAnimNode_ModularVehicleController()
 {

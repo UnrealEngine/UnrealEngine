@@ -12,6 +12,8 @@
 #include "MassStateTreeProcessors.h"
 #include "MassBehaviorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassStateTreeSubsystem)
+
 
 namespace UE::Mass::StateTree
 {

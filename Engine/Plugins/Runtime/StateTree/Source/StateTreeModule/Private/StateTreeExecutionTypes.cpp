@@ -4,6 +4,8 @@
 #include "StateTree.h"
 #include "StateTreeDelegate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeExecutionTypes)
+
 const FStateTreeExternalDataHandle FStateTreeExternalDataHandle::Invalid = FStateTreeExternalDataHandle();
 
 #if WITH_STATETREE_TRACE

@@ -3,6 +3,8 @@
 #include "Iris/Serialization/IntRangeNetSerializers.h"
 #include "Iris/Serialization/IntRangeNetSerializerUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IntRangeNetSerializers)
+
 namespace UE::Net
 {
 

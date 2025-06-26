@@ -7,6 +7,8 @@
 #include "StateTree.h"
 #include "StateTreeExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_RunStateTree)
+
 namespace UE::GameplayStateTree::Private
 {
 	const FLazyName ActorName = "Actor";

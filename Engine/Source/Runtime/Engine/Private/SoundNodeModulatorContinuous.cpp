@@ -5,6 +5,8 @@
 #include "ActiveSound.h"
 #include "IAudioParameterTransmitter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundNodeModulatorContinuous)
+
 float FModulatorContinuousParams::GetValue(const FActiveSound& ActiveSound) const
 {
 	FAudioParameter Param;

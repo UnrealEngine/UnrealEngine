@@ -8,6 +8,8 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CameraCalibrationCheckerboard)
+
 ACameraCalibrationCheckerboard::ACameraCalibrationCheckerboard() : AActor()
 {
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));

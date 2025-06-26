@@ -6,6 +6,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutputEnumColumn)
+
 FOutputEnumColumn::FOutputEnumColumn()
 {
 #if WITH_EDITOR

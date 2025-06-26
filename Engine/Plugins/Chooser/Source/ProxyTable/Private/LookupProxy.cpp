@@ -4,6 +4,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ChooserPropertyAccess.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LookupProxy)
+
 FLookupProxy::FLookupProxy()
 {
 	ProxyTable.InitializeAs(FProxyTableContextProperty::StaticStruct());

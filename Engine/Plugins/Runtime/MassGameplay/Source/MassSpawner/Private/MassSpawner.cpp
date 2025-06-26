@@ -23,6 +23,8 @@
 #include "Engine/Texture2D.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSpawner)
+
 
 namespace UE::MassSpawner
 {

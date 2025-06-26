@@ -2,6 +2,8 @@
 
 #include "MeshMerge/MeshMergingSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshMergingSettings)
+
 
 FMeshMergingSettings::FMeshMergingSettings()
 	: TargetLightMapResolution(256)

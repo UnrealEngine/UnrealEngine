@@ -7,6 +7,8 @@
 #include "MeshConstraintsUtil.h"
 #include "ConstrainedDelaunay2.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateCrossSectionOp)
+
 using namespace UE::Geometry;
 
 void FGenerateCrossSectionOp::SetTransform(const FTransformSRT3d& Transform)

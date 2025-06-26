@@ -8,6 +8,8 @@
 #include "WorldPartition/ContentBundle/ContentBundleStatus.h"
 #include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBundleClient)
+
 TSharedPtr<FContentBundleClient> FContentBundleClient::CreateClient(const UContentBundleDescriptor* InContentBundleDescriptor, FString const& InDisplayName)
 {
 	TSharedPtr<FContentBundleClient> ContentBundleClient = GEngine->GetEngineSubsystem<UContentBundleEngineSubsystem>()->RegisterContentBundle(InContentBundleDescriptor, InDisplayName);

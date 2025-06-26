@@ -3,6 +3,8 @@
 
 #include "Harmonix/HarmonixPluginSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixPluginSettings)
+
 
 #define LOCTEXT_NAMESPACE "Harmonix"
 

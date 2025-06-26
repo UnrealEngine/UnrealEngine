@@ -12,6 +12,8 @@
 #include "Editor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MapBuildDataActor)
+
 AMapBuildDataActor::AMapBuildDataActor(class FObjectInitializer const &ObjectInitializer)
 	: Super(ObjectInitializer)
 {

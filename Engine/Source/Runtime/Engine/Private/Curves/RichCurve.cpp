@@ -5,6 +5,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 // Broken - do not turn on! 
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RichCurve)
 #define MIXEDKEY_STRIPS_TANGENTS 0
 
 /* FRichCurveKey interface

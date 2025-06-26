@@ -3,6 +3,8 @@
 #include "MassMovementTypes.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovementTypes)
+
 namespace UE::MassMovement
 {
 	int32 bFreezeMovement = 0;

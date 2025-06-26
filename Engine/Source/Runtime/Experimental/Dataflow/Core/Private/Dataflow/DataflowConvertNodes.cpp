@@ -8,6 +8,8 @@
 
 #include "MathUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowConvertNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterDataflowConvertNodes()

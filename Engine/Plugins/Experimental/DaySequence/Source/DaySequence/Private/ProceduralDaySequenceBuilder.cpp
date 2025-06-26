@@ -27,6 +27,8 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Sections/MovieSceneVisibilitySection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProceduralDaySequenceBuilder)
+
 #define LOCTEXT_NAMESPACE "ProceduralDaySequenceBuilder"
 
 namespace UE::DaySequence

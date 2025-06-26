@@ -20,6 +20,8 @@
 #include "Serialization/ArchiveCrc32.h"
 #include "VT/RuntimeVirtualTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponent)
+
 UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams, FPCGContext* OptionalContext)
 {
 	check(InTargetActor && InSourceComponent);

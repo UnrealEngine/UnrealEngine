@@ -13,6 +13,8 @@
 #include "IPropertyAccessEditor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserPropertyAccess)
+
 #define LOCTEXT_NAMESPACE "ChooserPropertyAccess"
 
 TAutoConsoleVariable<bool> CVarEnableDetailedWarnings(

@@ -6,6 +6,8 @@
 #include "Dataflow/DataflowNodeColorsRegistry.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowVectorNodes)
+
 namespace UE::Dataflow
 {
 	void RegisterDataflowVectorNodes()

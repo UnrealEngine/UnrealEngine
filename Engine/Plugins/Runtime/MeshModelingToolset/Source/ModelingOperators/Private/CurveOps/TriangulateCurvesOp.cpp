@@ -15,6 +15,8 @@
 
 #include "Components/SplineComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TriangulateCurvesOp)
+
 using namespace UE::Geometry;
 
 

@@ -2,6 +2,8 @@
 
 #include "DaySequenceTime.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequenceTime)
+
 FDaySequenceTime::FDaySequenceTime(int32 InHours, int32 InMinutes, int32 InSeconds)
 : Hours(InHours)
 , Minutes(InMinutes)

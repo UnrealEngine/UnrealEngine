@@ -14,6 +14,8 @@
 #include "Components/SphereComponent.h"
 #include "Serialization/ArchiveCrc32.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCollisionShapeData)
+
 void UPCGCollisionShapeData::Initialize(UShapeComponent* InComponent)
 {
 	check(InComponent && IsSupported(InComponent));

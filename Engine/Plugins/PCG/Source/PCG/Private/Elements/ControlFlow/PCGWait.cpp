@@ -6,6 +6,8 @@
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGWait)
+
 FPCGElementPtr UPCGWaitSettings::CreateElement() const
 {
 	return MakeShared<FPCGWaitElement>();

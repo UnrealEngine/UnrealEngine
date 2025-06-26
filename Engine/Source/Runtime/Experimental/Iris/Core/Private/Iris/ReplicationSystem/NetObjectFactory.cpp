@@ -12,6 +12,8 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 
 // Define this on both client and server to add extra header information and quickly detect errors in the header serialization/deserialization code
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectFactory)
 #ifndef IRIS_CREATIONHEADER_BITGUARD
 	#define IRIS_CREATIONHEADER_BITGUARD 0
 #endif

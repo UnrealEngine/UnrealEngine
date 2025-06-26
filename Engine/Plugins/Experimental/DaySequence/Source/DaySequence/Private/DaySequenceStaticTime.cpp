@@ -4,6 +4,8 @@
 
 #include "DaySequenceModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequenceStaticTime)
+
 namespace UE::DaySequence
 {
 	void FStaticTimeManager::AddStaticTimeContributor(const FStaticTimeContributor& NewContributor)

@@ -4,6 +4,8 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMFunctions/RigVMFunctionDefines.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_CastEnum)
+
 #define LOCTEXT_NAMESPACE "RigVMDispatch_CastEnum"
 
 const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastEnumToInt::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const

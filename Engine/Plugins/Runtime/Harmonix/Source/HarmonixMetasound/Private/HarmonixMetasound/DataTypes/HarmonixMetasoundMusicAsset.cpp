@@ -4,6 +4,8 @@
 #include "HarmonixMetasound/Interfaces/HarmonixMusicInterfaces.h"
 #include "MetasoundSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixMetasoundMusicAsset)
+
 bool UHarmonixMetasoundMusicAsset::AssetIsMissingHarmoixMusicInterface(const FAssetData& AssetData)
 {
 #if WITH_EDITORONLY_DATA

@@ -34,6 +34,8 @@ SOFTWARE.
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Stats/Stats.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimPhysicsSolver)
+
 DEFINE_STAT(STAT_AnimDynamicsUpdate);
 DEFINE_STAT(STAT_AnimDynamicsLinearPre);
 DEFINE_STAT(STAT_AnimDynamicsLinearPost);

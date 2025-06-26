@@ -4,6 +4,8 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphQuery.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphNavigationFragments)
+
 
 namespace UE::MassNavigation::ZoneGraphPath
 {

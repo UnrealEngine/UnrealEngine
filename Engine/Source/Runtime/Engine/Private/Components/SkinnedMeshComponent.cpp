@@ -56,6 +56,8 @@
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "SkinnedMeshComponentHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedMeshComponent)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
 #define LOCTEXT_NAMESPACE "SkinnedMeshComponent"
 

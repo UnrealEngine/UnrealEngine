@@ -5,6 +5,8 @@
 #include "HarmonixDsp/Stretchers/SmbPitchShifterFactory.h"
 #include "Algo/Count.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StretcherAndPitchShifterFactoryConfig)
+
 UStretcherAndPitchShifterFactoryConfig::UStretcherAndPitchShifterFactoryConfig()
 	: UHarmonixDeveloperSettings()
 {

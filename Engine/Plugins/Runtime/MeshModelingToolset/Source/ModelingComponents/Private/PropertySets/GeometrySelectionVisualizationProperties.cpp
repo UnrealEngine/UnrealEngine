@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertySets/GeometrySelectionVisualizationProperties.h"
 #include "Engine/Engine.h"
 #include "ToolSetupUtil.h"
 #include "Materials/MaterialRenderProxy.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometrySelectionVisualizationProperties)
 
 void UGeometrySelectionVisualizationProperties::Initialize(UInteractiveTool* Tool)
 {

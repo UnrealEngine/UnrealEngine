@@ -3,6 +3,8 @@
 #include "MassVisualizer.h"
 #include "MassVisualizationComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizer)
+
 AMassVisualizer::AMassVisualizer()
 {
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComp"));

@@ -9,6 +9,8 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSignalSubsystem)
+
 CSV_DEFINE_CATEGORY(MassSignalsCounters, true);
 
 void UMassSignalSubsystem::Initialize(FSubsystemCollectionBase& Collection)

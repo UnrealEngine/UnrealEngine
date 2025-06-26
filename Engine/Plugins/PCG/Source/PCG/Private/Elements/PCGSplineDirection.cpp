@@ -7,6 +7,8 @@
 
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineDirection)
+
 #define LOCTEXT_NAMESPACE "PCGSplineDirectionElement"
 
 namespace PCGSplineDirection

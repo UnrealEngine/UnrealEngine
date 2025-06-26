@@ -7,6 +7,8 @@
 
 
 // 
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequentialPartialNetBlobHandler)
 USequentialPartialNetBlobHandler::USequentialPartialNetBlobHandler()
 : ReplicationSystem(nullptr)
 , Config(nullptr)

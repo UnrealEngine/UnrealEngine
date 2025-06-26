@@ -4,6 +4,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMeshProvider)
+
 #define LOCTEXT_NAMESPACE "DynamicMeshProvider"
 
 using namespace UE::Geometry;

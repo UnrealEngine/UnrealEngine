@@ -4,6 +4,8 @@
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCondition)
+
 bool UMovieSceneCondition::EvaluateCondition(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const
 {
 

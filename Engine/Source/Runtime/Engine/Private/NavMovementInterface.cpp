@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameFramework/NavMovementInterface.h"
 #include "AI/Navigation/NavAgentInterface.h"
 #include "AI/Navigation/PathFollowingAgentInterface.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavMovementInterface)
 
 void INavMovementInterface::StopActiveMovement()
 {

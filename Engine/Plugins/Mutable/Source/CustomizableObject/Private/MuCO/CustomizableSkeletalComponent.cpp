@@ -10,6 +10,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "MuCO/CustomizableObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableSkeletalComponent)
+
 
 UCustomizableSkeletalComponent::UCustomizableSkeletalComponent()
 {

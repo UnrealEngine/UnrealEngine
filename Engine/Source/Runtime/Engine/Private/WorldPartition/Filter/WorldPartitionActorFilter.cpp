@@ -6,6 +6,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionActorFilter)
+
 #if WITH_EDITORONLY_DATA
 FWorldPartitionActorFilter::FOnWorldPartitionActorFilterChanged FWorldPartitionActorFilter::OnWorldPartitionActorFilterChanged;
 #endif

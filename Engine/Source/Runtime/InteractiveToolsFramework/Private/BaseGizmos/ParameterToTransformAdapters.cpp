@@ -3,6 +3,8 @@
 #include "BaseGizmos/ParameterToTransformAdapters.h"
 #include "BaseGizmos/GizmoMath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ParameterToTransformAdapters)
+
 
 void UGizmoAxisTranslationParameterSource::SetParameter(float NewValue)
 {

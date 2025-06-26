@@ -11,6 +11,8 @@
 #include "EntitySystem/MovieSceneEntityMutations.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneEntityGroupingSystem)
+
 namespace UE::MovieScene
 {
 

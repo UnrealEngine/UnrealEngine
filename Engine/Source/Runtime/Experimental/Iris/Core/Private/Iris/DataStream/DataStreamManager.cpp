@@ -12,6 +12,8 @@
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataStreamManager)
+
 #define UE_LOG_DATASTREAM_CONN(Verbosity, Format, ...)  UE_LOG(LogIris, Verbosity, TEXT("DataStreamManager: R:%u :C%u ") Format, InitParameters.ReplicationSystemId, InitParameters.ConnectionId, ##__VA_ARGS__)
 
 class UDataStreamManager::FImpl

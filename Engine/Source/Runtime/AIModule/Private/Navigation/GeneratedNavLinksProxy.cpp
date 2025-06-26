@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Navigation/GeneratedNavLinksProxy.h"
 
@@ -11,6 +11,8 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeneratedNavLinksProxy)
 
 UGeneratedNavLinksProxy::UGeneratedNavLinksProxy(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

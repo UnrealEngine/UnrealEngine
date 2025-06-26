@@ -2,6 +2,8 @@
 
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMoverSimulationTypes)
+
 bool FFloorResultData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
 	Super::NetSerialize(Ar, Map, bOutSuccess);

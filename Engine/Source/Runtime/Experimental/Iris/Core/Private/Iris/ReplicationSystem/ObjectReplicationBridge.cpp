@@ -48,6 +48,8 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectReplicationBridge)
+
 namespace UE::Net::Private::ObjectBridgeDebugging
 {
 	extern void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPrinted, UReplicationSystem* , uint32, const FReplicationFragments&, const UObject*, const UObject*);

@@ -30,6 +30,8 @@
 
 //UE_DISABLE_OPTIMIZATION_SHIP
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ShallowWaterSubsystem)
+
 int32 GSWEnabled = 1;
 static FAutoConsoleVariableRef CVarSWEnabled(
 	TEXT("r.ShallowWater.Enabled"),

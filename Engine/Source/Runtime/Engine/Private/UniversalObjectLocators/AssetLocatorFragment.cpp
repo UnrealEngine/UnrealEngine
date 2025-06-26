@@ -11,6 +11,8 @@
 #include "IUniversalObjectLocatorModule.h"
 #include "AssetRegistry/AssetData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetLocatorFragment)
+
 UE::UniversalObjectLocator::TFragmentTypeHandle<FAssetLocatorFragment> FAssetLocatorFragment::FragmentType;
 
 FAssetLocatorFragment::FAssetLocatorFragment(const FAssetData& InAssetData)

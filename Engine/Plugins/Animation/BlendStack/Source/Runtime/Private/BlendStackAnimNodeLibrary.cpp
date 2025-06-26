@@ -5,6 +5,8 @@
 #include "BlendStack/AnimNode_BlendStackInput.h"
 #include "BlendStack/BlendStackDefines.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendStackAnimNodeLibrary)
+
 FBlendStackAnimNodeReference UBlendStackAnimNodeLibrary::ConvertToBlendStackNode(const FAnimNodeReference& Node, EAnimNodeReferenceConversionResult& Result)
 {
 	return FAnimNodeReference::ConvertToType<FBlendStackAnimNodeReference>(Node, Result);

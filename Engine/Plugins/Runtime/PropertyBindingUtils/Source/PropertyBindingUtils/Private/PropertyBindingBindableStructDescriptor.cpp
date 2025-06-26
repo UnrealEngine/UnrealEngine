@@ -2,6 +2,8 @@
 
 #include "PropertyBindingBindableStructDescriptor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingBindableStructDescriptor)
+
 FPropertyBindingBindableStructDescriptor::~FPropertyBindingBindableStructDescriptor()
 {
 }

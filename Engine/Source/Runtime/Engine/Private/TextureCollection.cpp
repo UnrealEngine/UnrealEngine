@@ -13,6 +13,8 @@
 #include "ObjectCacheContext.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextureCollection)
+
 #define LOCTEXT_NAMESPACE "UTextureCollection"
 
 FTextureCollectionResource::FTextureCollectionResource(UTextureCollection* InParent)

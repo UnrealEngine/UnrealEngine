@@ -5,6 +5,8 @@
 #include "LiveLinkInstance.h"
 
 // Sets default values for this component's properties
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PerformerComponent)
 UPerformerComponent::UPerformerComponent()
 	:bIsDirty(true)
 {

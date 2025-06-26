@@ -13,6 +13,8 @@
 #include "Algo/Count.h"
 #include "Algo/MaxElement.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAttractElement)
+
 #define LOCTEXT_NAMESPACE "PCGAttractElement"
 
 namespace PCGAttractElement

@@ -3,6 +3,8 @@
 #include "Dataflow/DataflowMesh.h"
 #include "Materials/MaterialInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowMesh)
+
 UDataflowMesh::UDataflowMesh(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, DynamicMesh(MakeUnique<UE::Geometry::FDynamicMesh3>())

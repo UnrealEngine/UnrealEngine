@@ -20,6 +20,8 @@
 #include "VerseVM/VVMGlobalProgram.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseStruct)
+
 UVerseStruct::UVerseStruct(
 	const FObjectInitializer& ObjectInitializer,
 	UScriptStruct* InSuperStruct,

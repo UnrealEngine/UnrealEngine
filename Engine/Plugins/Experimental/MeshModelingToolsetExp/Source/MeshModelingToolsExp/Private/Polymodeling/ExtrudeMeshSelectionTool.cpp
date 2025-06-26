@@ -24,6 +24,8 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "BaseGizmos/TransformProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExtrudeMeshSelectionTool)
+
 
 using namespace UE::Geometry;
 

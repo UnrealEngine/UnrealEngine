@@ -8,6 +8,8 @@
 #include "MassStateTreeExecutionContext.h"
 #include "StateTreeLinker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassFindSmartObjectTargetTask)
+
 bool FMassFindSmartObjectTargetTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(SmartObjectSubsystemHandle);

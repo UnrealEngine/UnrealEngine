@@ -23,6 +23,8 @@
 #include "Tasks/Task.h"
 #include "Trace/Trace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerSourceManager)
+
 #if WITH_AUDIO_MIXER_THREAD_COMMAND_DEBUG
 	#define AUDIO_MIXER_THREAD_COMMAND_STRING(X) (X)
 #else //WITH_AUDIO_MIXER_THREAD_COMMAND_DEBUG

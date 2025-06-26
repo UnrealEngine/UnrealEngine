@@ -19,6 +19,8 @@
 #include "MassStationaryISMSwitcherProcessor.h"
 #include "MassDebugger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsRepresentationActorManagement)
+
 
 EMassActorSpawnRequestAction UInstancedActorsRepresentationActorManagement::OnPostActorSpawn(const FMassActorSpawnRequestHandle& SpawnRequestHandle
 	, FConstStructView SpawnRequest, TSharedRef<FMassEntityManager> EntityManager) const

@@ -5,6 +5,8 @@
 #include "Variants/MovieScenePlayRateCurve.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpSection)
+
 UMovieSceneTimeWarpSection::UMovieSceneTimeWarpSection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

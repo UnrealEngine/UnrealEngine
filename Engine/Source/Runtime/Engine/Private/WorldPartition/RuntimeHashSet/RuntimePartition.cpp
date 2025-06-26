@@ -5,6 +5,8 @@
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "Algo/AllOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimePartition)
+
 URuntimePartition::URuntimePartition(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

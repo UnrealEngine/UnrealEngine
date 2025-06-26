@@ -16,6 +16,8 @@
 #include "LevelEditorViewport.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphSubsystem)
+
 UZoneGraphSubsystem::UZoneGraphSubsystem()
 	: bInitialized(false)
 {

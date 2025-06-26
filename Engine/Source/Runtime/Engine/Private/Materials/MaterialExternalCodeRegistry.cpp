@@ -3,6 +3,8 @@
 #include "MaterialExternalCodeRegistry.h"
 #include "Misc/Parse.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExternalCodeRegistry)
+
 
 /*
  * FMaterialExternalCodeEnvironmentDefine

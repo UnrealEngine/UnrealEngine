@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNode_RemapCurvesBase.h"
 
@@ -11,6 +11,8 @@
 
 
 // For reasons unknown, there's no generic GetTypeHash for TMap.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RemapCurvesBase)
 static uint32 GetTypeHash(const TMap<FName, FString>& InMap)
 {
 	uint32 Hash = GetTypeHash(InMap.Num());

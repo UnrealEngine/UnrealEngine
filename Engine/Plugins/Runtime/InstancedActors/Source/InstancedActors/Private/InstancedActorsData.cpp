@@ -36,6 +36,8 @@
 #include "Net/UnrealNetwork.h"
 #include "Misc/Crc.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsData)
+
 
 #define DO_COLLISION_INDEX_DEBUG (1 && WITH_INSTANCEDACTORS_DEBUG)
 

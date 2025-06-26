@@ -7,6 +7,8 @@
 
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicEnvironmentSubsystem)
+
 DEFINE_LOG_CATEGORY(LogMusicEnvironment);
 
 UMusicEnvironmentSubsystem& UMusicEnvironmentSubsystem::Get()

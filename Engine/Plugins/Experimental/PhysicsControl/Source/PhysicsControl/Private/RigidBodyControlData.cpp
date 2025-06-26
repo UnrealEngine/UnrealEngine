@@ -4,6 +4,8 @@
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigidBodyControlData)
 FRigidBodyControlRecord::FRigidBodyControlRecord(
 	const FPhysicsControl& InControl, ImmediatePhysics::FJointHandle* InJointHandle)
 	: Control(InControl)

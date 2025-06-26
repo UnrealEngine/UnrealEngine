@@ -11,6 +11,8 @@
 #include "MassDebugger.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshNavigationBoundaryProcessor)
+
 UMassNavMeshNavigationBoundaryProcessor::UMassNavMeshNavigationBoundaryProcessor()
 	: EntityQuery(*this)
 {

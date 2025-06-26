@@ -11,6 +11,8 @@
 #include "GameFramework/Character.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectZoneAnnotations)
+
 void USmartObjectZoneAnnotations::PostSubsystemsInitialized()
 {
 	SmartObjectSubsystem = UWorld::GetSubsystem<USmartObjectSubsystem>(GetWorld());

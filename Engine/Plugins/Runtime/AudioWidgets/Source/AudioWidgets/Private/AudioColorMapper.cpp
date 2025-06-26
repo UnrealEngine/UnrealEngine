@@ -2,6 +2,8 @@
 
 #include "AudioColorMapper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioColorMapper)
+
 FColor FAudioColorMapper::GetColorFromValue(const float Value) const
 {
 	const float ScaledValue = ValueScaling * (Value - MinValue);

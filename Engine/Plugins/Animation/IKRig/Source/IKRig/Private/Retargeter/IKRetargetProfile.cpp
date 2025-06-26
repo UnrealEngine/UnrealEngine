@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/IKRetargetProfile.h"
 
@@ -12,6 +12,8 @@
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProfile)
 
 
 FRetargetOpProfile::FRetargetOpProfile(

@@ -2,6 +2,8 @@
 
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraphFunctionHost)
+
 const FRigVMGraphFunctionData* FRigVMGraphFunctionStore::FindFunctionImpl(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic) const
 {
 	const FRigVMGraphFunctionData* Info = PublicFunctions.FindByPredicate([InLibraryPointer](const FRigVMGraphFunctionData& Info)

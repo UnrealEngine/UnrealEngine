@@ -8,6 +8,8 @@
 
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessCommon)
+
 static_assert(int(ENiagaraCoordinateSpace::Local) >= 0 && int(ENiagaraCoordinateSpace::Local) < 3, "Local space transform out of expected range");
 static_assert(int(ENiagaraCoordinateSpace::World) >= 0 && int(ENiagaraCoordinateSpace::World) < 3, "World space transform out of expected range");
 static_assert(int(ENiagaraCoordinateSpace::Simulation) >= 0 && int(ENiagaraCoordinateSpace::Simulation) < 3, "Simulation space transform out of expected range");

@@ -2,6 +2,8 @@
 
 #include "Stateless/Modules/NiagaraStatelessModule_CurlNoiseForce.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_CurlNoiseForce)
+
 void UNiagaraStatelessModule_CurlNoiseForce::BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const
 {
 	if (!IsModuleEnabled())

@@ -2,6 +2,8 @@
 
 #include "MassMovementFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovementFragments)
+
 void FMassMovementParameters::Update()
 {
 	for (FMassMovementStyleParameters& Style : MovementStyles)

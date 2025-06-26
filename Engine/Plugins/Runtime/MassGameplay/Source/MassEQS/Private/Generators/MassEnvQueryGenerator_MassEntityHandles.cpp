@@ -6,6 +6,8 @@
 #include "MassEQSSubsystem.h"
 #include "MassEQSUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryGenerator_MassEntityHandles)
+
 
 UMassEnvQueryGenerator_MassEntityHandles::UMassEnvQueryGenerator_MassEntityHandles(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

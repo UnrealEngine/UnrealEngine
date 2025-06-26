@@ -22,6 +22,8 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataLayerHelpers)
+
 #define LOCTEXT_NAMESPACE "PCGDataLayerHelpers"
 
 namespace PCGDataLayerHelpers

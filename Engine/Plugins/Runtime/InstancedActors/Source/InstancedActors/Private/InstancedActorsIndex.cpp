@@ -4,6 +4,8 @@
 #include "InstancedActorsManager.h"
 #include "InstancedActorsData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsIndex)
+
 
 FInstancedActorsInstanceHandle::FInstancedActorsInstanceHandle(UInstancedActorsData& InInstancedActorData, FInstancedActorsInstanceIndex InIndex)
 	: InstancedActorData(&InInstancedActorData)

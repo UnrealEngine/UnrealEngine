@@ -2,6 +2,8 @@
 
 #include "Tests/GraphAuthoring/PCGGraphAuthoringTestHelperSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphAuthoringTestHelperSettings)
+
 UPCGGraphAuthoringTestHelperSettings::UPCGGraphAuthoringTestHelperSettings()
 {
 #if WITH_EDITORONLY_DATA

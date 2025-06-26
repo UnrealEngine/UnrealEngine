@@ -9,6 +9,8 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverDebugComponent)
+
 UMoverDebugComponent::UMoverDebugComponent()
 {
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;

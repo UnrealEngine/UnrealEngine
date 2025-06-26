@@ -24,6 +24,8 @@
 #include "RenderGraphResources.h"
 #include "Async/ParallelFor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataForGPU)
+
 #define LOCTEXT_NAMESPACE "PCGDataForGPU"
 
 using namespace PCGComputeConstants;

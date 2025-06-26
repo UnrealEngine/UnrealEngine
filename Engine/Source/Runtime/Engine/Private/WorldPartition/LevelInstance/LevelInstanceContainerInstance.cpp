@@ -2,6 +2,8 @@
 
 #include "WorldPartition/LevelInstance/LevelInstanceContainerInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstanceContainerInstance)
+
 #if WITH_EDITOR
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "WorldPartition/ActorDescContainer.h"

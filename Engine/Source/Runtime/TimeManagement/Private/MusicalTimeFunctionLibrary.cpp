@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MusicalTimeFunctionLibrary.h"
 #include "Misc/MusicalTime.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicalTimeFunctionLibrary)
 
 bool UMusicalTimeFunctionLibrary::IsValid(const FMusicalTime& InMusicalTime)
 {

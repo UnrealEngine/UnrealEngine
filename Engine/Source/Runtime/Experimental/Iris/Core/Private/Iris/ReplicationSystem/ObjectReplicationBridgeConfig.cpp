@@ -3,6 +3,8 @@
 #include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
 #include "Containers/ArrayView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectReplicationBridgeConfig)
+
 UObjectReplicationBridgeConfig::UObjectReplicationBridgeConfig()
 : Super()
 {

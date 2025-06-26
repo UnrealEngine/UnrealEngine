@@ -7,6 +7,8 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SAudioSpectrumPlot)
+
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #define LOCTEXT_NAMESPACE "SAudioSpectrumPlot"

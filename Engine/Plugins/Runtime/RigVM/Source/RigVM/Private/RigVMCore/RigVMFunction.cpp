@@ -8,6 +8,8 @@
 #include "RigVMPropertyUtils.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction)
+
 void FRigVMFunctionArgument::Serialize_NoLock(FArchive& Ar)
 {
 	if(Ar.IsLoading())

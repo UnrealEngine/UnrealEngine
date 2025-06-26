@@ -3,6 +3,8 @@
 #include "MoveLibrary/MovementRecord.h"
 #include "MoverLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovementRecord)
+
 void FMovementRecord::Reset()
 {
 	TotalMoveDelta = FVector::ZeroVector;

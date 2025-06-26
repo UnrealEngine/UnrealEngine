@@ -5,6 +5,8 @@
 #include "MassStationaryISMSwitcherProcessor.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassStationaryVisualizationTrait)
+
 
 namespace UE::Mass::LOD::Private
 {

@@ -4,6 +4,8 @@
 #include "ZoneGraphDelegates.h"
 #include "ZoneGraphObjectCRC32.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphSettings)
+
 namespace UE::ZoneGraph
 {
 // Array of random colors

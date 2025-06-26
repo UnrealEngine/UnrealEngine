@@ -11,6 +11,8 @@
 #include "Data/PCGVolumeData.h"
 #include "Helpers/PCGConversion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGHiGenGridSize)
+
 #define LOCTEXT_NAMESPACE "PCGHiGenGridSizeElement"
 
 namespace PCGHiGenGridSizeConstants

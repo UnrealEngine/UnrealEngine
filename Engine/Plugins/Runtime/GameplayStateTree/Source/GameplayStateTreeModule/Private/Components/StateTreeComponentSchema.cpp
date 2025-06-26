@@ -15,6 +15,8 @@
 #include "VisualLogger/VisualLogger.h"
 #include "StateTreePropertyFunctionBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeComponentSchema)
+
 namespace UE::GameplayStateTree::Private
 {
 	static FLazyName Name_Actor = "Actor";

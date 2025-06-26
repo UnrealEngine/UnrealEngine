@@ -6,6 +6,8 @@
 #include "VisualLogger/VisualLogger.h"
 #include "StationaryVisualizationTraitUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassStationaryDistanceVisualizationTrait)
+
 
 UMassStationaryDistanceVisualizationTrait::UMassStationaryDistanceVisualizationTrait(const FObjectInitializer& ObjectInitializer)
 {

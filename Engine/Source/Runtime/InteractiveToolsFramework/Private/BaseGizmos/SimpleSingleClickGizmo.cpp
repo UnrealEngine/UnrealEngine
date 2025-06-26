@@ -7,6 +7,8 @@
 #include "BaseGizmos/GizmoBaseComponent.h" // IGizmoBaseComponentInterface
 #include "BaseGizmos/HitTargets.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleSingleClickGizmo)
+
 bool USimpleSingleClickGizmo::InitializeWithComponent(UPrimitiveComponent* ComponentIn)
 {
 	if (!ComponentIn)

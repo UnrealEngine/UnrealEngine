@@ -22,6 +22,8 @@
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPartitionByActorDataLayers)
+
 #define LOCTEXT_NAMESPACE "PCGPartitionByActorDataLayers"
 
 namespace PCGPartitionByActorDataLayers

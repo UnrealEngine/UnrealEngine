@@ -6,6 +6,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAttributeRemoveDuplicates)
+
 #define LOCTEXT_NAMESPACE "PCGAttributeRemoveDuplicatesElement"
 
 TArray<FPCGPinProperties> UPCGAttributeRemoveDuplicatesSettings::OutputPinProperties() const

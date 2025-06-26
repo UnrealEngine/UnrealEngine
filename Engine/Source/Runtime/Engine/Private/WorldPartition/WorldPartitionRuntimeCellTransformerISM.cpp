@@ -18,6 +18,8 @@
 
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCellTransformerISM)
+
 #define LOCTEXT_NAMESPACE "WorldPartition"
 
 UWorldPartitionRuntimeCellTransformerISM::UWorldPartitionRuntimeCellTransformerISM(const FObjectInitializer& ObjectInitializer)

@@ -4,6 +4,8 @@
 #include "UniversalObjectLocatorFragmentType.h"
 #include "UniversalObjectLocatorFragmentTypeHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UniversalObjectLocatorResolveParams)
+
 namespace UE::UniversalObjectLocator
 {
 

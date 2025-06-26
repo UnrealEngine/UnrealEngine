@@ -7,6 +7,8 @@
 #include "SceneTypes.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialAggregate)
+
 #if WITH_EDITOR
 
 EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeType(EMaterialValueType Type)

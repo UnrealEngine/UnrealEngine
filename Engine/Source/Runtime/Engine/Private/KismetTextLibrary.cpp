@@ -11,6 +11,8 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyAccessUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(KismetTextLibrary)
+
 #define LOCTEXT_NAMESPACE "Kismet"
 
 UKismetTextLibrary::UKismetTextLibrary(const FObjectInitializer& ObjectInitializer)

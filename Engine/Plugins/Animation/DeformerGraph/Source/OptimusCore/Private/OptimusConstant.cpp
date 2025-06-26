@@ -4,6 +4,8 @@
 #include "OptimusNode.h"
 #include "OptimusExpressionEvaluator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusConstant)
+
 
 FOptimusConstantIdentifier::FOptimusConstantIdentifier(const UOptimusNode* InNode,  const FName& InGroupName , const FName& InConstantName)
 {

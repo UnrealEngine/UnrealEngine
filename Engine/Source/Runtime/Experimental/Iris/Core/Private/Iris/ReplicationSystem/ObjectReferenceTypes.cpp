@@ -4,6 +4,8 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectReferenceTypes)
+
 namespace UE::Net::Private
 {
 	static int32 IrisDefaultAsyncLoadingPriority = 200;

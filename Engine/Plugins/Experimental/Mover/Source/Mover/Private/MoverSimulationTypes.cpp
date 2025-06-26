@@ -2,6 +2,8 @@
 
 #include "MoverSimulationTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverSimulationTypes)
+
 UScriptStruct* FMoverSimulationEventData::GetScriptStruct() const
 {
 	checkf(false, TEXT("%hs is being called erroneously. This must be overridden in derived types!"), __FUNCTION__);

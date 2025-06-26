@@ -17,6 +17,8 @@
 #include "EditorViewportClient.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphRenderingComponent)
+
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 #include "Engine/Canvas.h"
 #include "Debug/DebugDrawService.h"

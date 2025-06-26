@@ -4,6 +4,8 @@
 
 #include "Components/PrimitiveComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OverlapResult)
+
 int32 FOverlapResult::GetItemIndexInternal() const
 {
 	return ItemIndex;

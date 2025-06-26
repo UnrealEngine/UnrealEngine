@@ -13,6 +13,8 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "SkeletalRenderPublic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceSkinnedMeshVertexAttribute)
+
 FName UOptimusSkinnedMeshVertexAttributeDataInterface::GetAttributeNamePropertyName()
 {
 	return GET_MEMBER_NAME_CHECKED(UOptimusSkinnedMeshVertexAttributeDataInterface, AttributeName);

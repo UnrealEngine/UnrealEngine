@@ -4,6 +4,8 @@
 
 #include "LevelSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLevelSequenceFactoryNode)
+
 UInterchangeLevelSequenceFactoryNode::UInterchangeLevelSequenceFactoryNode()
 {
 	CustomAnimationTrackUids.Initialize(Attributes, TEXT("AnimationTrackUids"));

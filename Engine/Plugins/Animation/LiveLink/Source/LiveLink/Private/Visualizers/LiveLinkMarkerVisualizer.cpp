@@ -11,6 +11,8 @@
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkTransformRole.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkMarkerVisualizer)
+
 ULiveLinkMarkerVisualizer::ULiveLinkMarkerVisualizer(const FObjectInitializer& ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = true;

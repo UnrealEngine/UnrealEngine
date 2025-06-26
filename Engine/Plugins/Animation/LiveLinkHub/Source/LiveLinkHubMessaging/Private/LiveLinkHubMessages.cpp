@@ -9,6 +9,8 @@
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubMessages)
+
 const FName UE::LiveLinkHub::Private::LiveLinkHubProviderType = TEXT("LiveLinkHub");
 FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType");
 FName FLiveLinkHubMessageAnnotation::AutoConnectModeAnnotation = TEXT("AutoConnect");

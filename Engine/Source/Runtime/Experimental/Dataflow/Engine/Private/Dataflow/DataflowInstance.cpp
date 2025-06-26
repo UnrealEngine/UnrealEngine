@@ -4,6 +4,8 @@
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowObjectInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowInstance)
+
 namespace UE::Dataflow::InstanceUtils
 {
 	static const FName DataflowAssetPropertyName("DataflowAsset");

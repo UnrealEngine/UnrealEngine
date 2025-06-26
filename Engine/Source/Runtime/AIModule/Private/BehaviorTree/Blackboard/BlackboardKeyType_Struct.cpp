@@ -4,6 +4,8 @@
 
 #include "StructUtils/StructView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlackboardKeyType_Struct)
+
 const UBlackboardKeyType_Struct::FDataType UBlackboardKeyType_Struct::InvalidValue;
 
 UBlackboardKeyType_Struct::UBlackboardKeyType_Struct(const FObjectInitializer& ObjectInitializer)

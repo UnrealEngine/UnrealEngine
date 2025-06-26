@@ -17,6 +17,8 @@
 #include "UObject/RemoteObjectTransfer.h"
 #include "UObject/RemoteObjectTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectNetSerializer)
+
 namespace UE::Net
 {
 

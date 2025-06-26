@@ -5,6 +5,8 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/GeometryCollection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionProcessingNodes)
+
 
 namespace UE::Dataflow
 {

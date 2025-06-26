@@ -5,6 +5,8 @@
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/MidiConstants.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicTimeSpan)
+
 float FMusicalTimeSpan::CalcPositionInSpan(const FMidiSongPos& Position, const ISongMapEvaluator& Maps) const
 {
 	if (Position.TimeSigDenominator == 0)

@@ -5,6 +5,8 @@
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionExternalRenderInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionBlueprintLibrary)
+
 void UGeometryCollectionBlueprintLibrary::SetCustomInstanceDataByIndex(UGeometryCollectionComponent* GeometryCollectionComponent, int32 CustomDataIndex, float CustomDataValue)
 {
 	if (GeometryCollectionComponent == nullptr)

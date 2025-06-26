@@ -19,6 +19,8 @@
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "MassEntityUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationSubsystem)
+
 
 FStaticMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddStaticMeshDesc(const FStaticMeshInstanceVisualizationDesc& Desc)
 {

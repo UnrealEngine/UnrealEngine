@@ -8,6 +8,8 @@
 #include "HarmonixMetasound/Interfaces/HarmonixMusicInterfaces.h"
 #include "MetasoundSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixMusicHandle)
+
 DEFINE_LOG_CATEGORY_STATIC(LogHarmonixMusicHandle, Log, All)
 
 UHarmonixMusicHandle* UHarmonixMusicHandle::Instantiate(UHarmonixMusicAsset* Asset, UObject* PlaybackContext, UAudioComponent* OnComponent, float FromSeconds, bool bIsAudition)

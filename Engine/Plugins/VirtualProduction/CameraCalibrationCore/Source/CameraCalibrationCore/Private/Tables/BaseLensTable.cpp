@@ -3,6 +3,8 @@
 #include "Tables/BaseLensTable.h"
 #include "LensFile.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BaseLensTable)
+
 FKeyHandle FBaseFocusCurve::AddPointToCurve(FRichCurve& InCurve, float InFocus, float InValue, float InputTolerance, FKeyHandle InOptionalKeyHandle)
 {
 	const FKeyHandle ExistingKeyHandle = SetPointInCurve(InCurve, InFocus, InValue, InputTolerance);

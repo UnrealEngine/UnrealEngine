@@ -5,6 +5,8 @@
 #include "MLDeformerCurveReference.h"
 #include "BoneContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NeuralMorphInputInfo)
+
 void UNeuralMorphInputInfo::Reset()
 {
 	Super::Reset();

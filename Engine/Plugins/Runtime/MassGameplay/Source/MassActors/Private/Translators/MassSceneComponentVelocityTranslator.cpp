@@ -10,6 +10,8 @@
 //----------------------------------------------------------------------//
 //  UMassSceneComponentVelocityToMassTranslator
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSceneComponentVelocityTranslator)
 UMassSceneComponentVelocityToMassTranslator::UMassSceneComponentVelocityToMassTranslator()
 	: EntityQuery(*this)
 {

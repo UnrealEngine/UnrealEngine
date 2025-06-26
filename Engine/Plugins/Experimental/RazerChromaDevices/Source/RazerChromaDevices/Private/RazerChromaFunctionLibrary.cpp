@@ -8,6 +8,8 @@
 #include "RazerChromaSDKIncludes.h"
 #include "RazerChromaDeviceLogging.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RazerChromaFunctionLibrary)
+
 namespace UE::Razer
 {
 	/**

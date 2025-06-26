@@ -6,6 +6,8 @@
 #include "AnimNode_RigidBodyWithControl.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlBPLibrary)
 template<typename TParameterType> const TArray<FName>* FindNamesInSet(
 	const FPhysicsControlNameRecords& NameRecords, const FName SetName)
 {

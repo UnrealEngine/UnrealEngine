@@ -13,6 +13,8 @@
 #include "SceneView.h"
 #include "SystemTextures.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeCorePassMergeProxy)
+
 DECLARE_GPU_STAT_NAMED(FCompositeCoreMerge, TEXT("CompositeCore.Merge"));
 
 static TAutoConsoleVariable<int32> CVarCompositeCoreApplyPreExposure(

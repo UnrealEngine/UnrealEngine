@@ -25,6 +25,8 @@
 #include "UObject/UObjectIterator.h"
 #include "FXSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraCommon)
+
 DECLARE_CYCLE_STAT(TEXT("Niagara - Utilities - PrepareRapidIterationParameters"), STAT_Niagara_Utilities_PrepareRapidIterationParameters, STATGROUP_Niagara);
 
 //////////////////////////////////////////////////////////////////////////

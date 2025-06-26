@@ -2,6 +2,8 @@
 
 #include "ChaosModularVehicle/VehicleSimBaseComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VehicleSimBaseComponent)
+
 void UVehicleSimBaseComponent::SetTreeIndex(const int32 NewValue)
 {
 	TreeIndex = NewValue;

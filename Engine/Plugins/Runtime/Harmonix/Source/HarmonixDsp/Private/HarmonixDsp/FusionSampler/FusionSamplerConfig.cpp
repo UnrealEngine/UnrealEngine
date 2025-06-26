@@ -2,6 +2,8 @@
 
 #include "HarmonixDsp/FusionSampler/FusionSamplerConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FusionSamplerConfig)
+
 FFusionVoiceConfig UFusionSamplerConfig::GetVoiceConfigForPoolName(FName PoolName) const
 {
 	if (PoolName == NAME_None)

@@ -6,6 +6,8 @@
 
 #include "HarmonixMidi/BarMap.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TimeSignature)
+
 bool UTimeSignatureBlueprintLibrary::IsTimeSignature(const FMetaSoundOutput& Output)
 {
 	return Output.IsType<FTimeSignature>();

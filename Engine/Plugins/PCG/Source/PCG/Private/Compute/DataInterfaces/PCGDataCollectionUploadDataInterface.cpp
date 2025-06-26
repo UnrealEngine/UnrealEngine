@@ -19,6 +19,8 @@
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataCollectionUploadDataInterface)
+
 UComputeDataProvider* UPCGDataCollectionUploadDataInterface::CreateDataProvider() const
 {
 	return NewObject<UPCGDataProviderDataCollectionUpload>();

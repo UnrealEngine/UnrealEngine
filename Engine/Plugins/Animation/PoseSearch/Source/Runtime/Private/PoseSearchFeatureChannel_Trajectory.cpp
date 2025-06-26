@@ -10,6 +10,8 @@
 #include "PoseSearch/PoseSearchFeatureChannel_Position.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Velocity.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchFeatureChannel_Trajectory)
+
 #define LOCTEXT_NAMESPACE "PoseSearchFeatureChannels"
 
 UPoseSearchFeatureChannel_Trajectory::UPoseSearchFeatureChannel_Trajectory()

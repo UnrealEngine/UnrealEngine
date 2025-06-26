@@ -2,6 +2,8 @@
 
 #include "Graph/PCGPinDependencyExpression.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPinDependencyExpression)
+
 void FPCGPinDependencyExpression::AddPinDependency(FPCGPinId PinId)
 {
 	check(PinId != ConjunctionMarker && PinId != RemovedTermMarker);

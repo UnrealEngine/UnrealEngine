@@ -8,6 +8,8 @@
 #include "ServerInstancedActorsSpawnerSubsystem.h"
 #include "ClientInstancedActorsSpawnerSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsTypes)
+
 DEFINE_LOG_CATEGORY(LogInstancedActors);
 
 namespace UE::InstancedActors::Utils

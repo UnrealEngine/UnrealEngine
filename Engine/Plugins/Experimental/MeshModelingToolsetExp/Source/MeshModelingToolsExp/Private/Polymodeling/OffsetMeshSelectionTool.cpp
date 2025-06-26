@@ -20,6 +20,8 @@
 #include "Operations/PolyModeling/PolyModelingMaterialUtil.h"
 #include "Operations/PolyModeling/PolyModelingFaceUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OffsetMeshSelectionTool)
+
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UOffsetMeshSelectionTool"

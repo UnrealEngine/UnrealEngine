@@ -9,6 +9,8 @@
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnSpline)
+
 #define LOCTEXT_NAMESPACE "PCGSpawnSplineElement"
 
 #if WITH_EDITOR

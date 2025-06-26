@@ -12,6 +12,8 @@
 #include "Roles/LiveLinkLocatorRole.h"
 #include "Roles/LiveLinkTransformRole.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkDataPreviewComponent)
+
 ULiveLinkDataPreviewComponent::ULiveLinkDataPreviewComponent(const FObjectInitializer& ObjectInitializer)
 	: bEvaluateLiveLink(true)
 	, bDrawLabels(false)

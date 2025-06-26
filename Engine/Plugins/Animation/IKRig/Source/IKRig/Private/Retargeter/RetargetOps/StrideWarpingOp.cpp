@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
 
@@ -11,6 +11,8 @@
 #include "PrimitiveDrawingUtils.h"
 #include "Engine/EngineTypes.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StrideWarpingOp)
 
 #define LOCTEXT_NAMESPACE "StrideWarpingOp"
 

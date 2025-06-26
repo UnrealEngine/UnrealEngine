@@ -7,6 +7,8 @@
 //----------------------------------------------------------------------//
 // UMassNavigationSubsystem
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavigationSubsystem)
 UMassNavigationSubsystem::UMassNavigationSubsystem()
 	: AvoidanceObstacleGrid(250.f) // 2.5m grid
 {

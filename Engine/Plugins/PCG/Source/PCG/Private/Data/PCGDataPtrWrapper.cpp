@@ -5,6 +5,8 @@
 
 #include "Containers/Ticker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataPtrWrapper)
+
 FPCGDataPtrWrapper::~FPCGDataPtrWrapper()
 {
 	DecRefCount();

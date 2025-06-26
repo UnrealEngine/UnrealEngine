@@ -28,6 +28,8 @@
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalDataLayerManager)
+
 #define LOCTEXT_NAMESPACE "ExternalDataLayerManager"
 
 UExternalDataLayerManager::UExternalDataLayerManager()

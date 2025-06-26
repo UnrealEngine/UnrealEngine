@@ -4,6 +4,8 @@
 #include "SimModule/SimModulesInclude.h"
 #include "VehicleUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VehicleSimTransmissionComponent)
+
 
 UVehicleSimTransmissionComponent::UVehicleSimTransmissionComponent()
 {

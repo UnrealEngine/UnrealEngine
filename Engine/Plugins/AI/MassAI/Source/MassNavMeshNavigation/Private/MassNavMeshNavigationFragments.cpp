@@ -6,6 +6,8 @@
 #include "NavCorridor.h"
 
 // Make a new short corridor
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshNavigationFragments)
 bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorridor>& NavCorridor, const int32 InNavCorridorStartIndex, const uint8 InNumLeadingPoints,
 	const float InEndReachedDistance)
 {

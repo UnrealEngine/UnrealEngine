@@ -4,6 +4,8 @@
 #include "AudioMaterialSlate/AudioMaterialSlateTypes.h"
 #include "Styling/StyleDefaults.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMaterialSlateTypes)
+
 namespace AudioMaterialSlateTypesPrivate
 {
 	#define PLUGIN_BASE_DIR FString("/AudioWidgets/AudioMaterialSlate/")

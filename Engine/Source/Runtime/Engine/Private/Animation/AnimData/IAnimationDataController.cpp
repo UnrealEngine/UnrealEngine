@@ -3,6 +3,8 @@
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IAnimationDataController)
+
 void IAnimationDataController::ReportMessage(const UObject* ErrorObject, const FText& InMessage, ELogVerbosity::Type LogVerbosity)
 {
 #if WITH_EDITOR

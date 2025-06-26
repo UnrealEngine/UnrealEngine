@@ -8,6 +8,8 @@
 #include "Engine/Engine.h"
 #include "OnlineSubsystemUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetDriverEOS)
+
 UNetDriverEOS::UNetDriverEOS(const FObjectInitializer& ObjectInitializer)
 	:UIpNetDriver(ObjectInitializer)
 {

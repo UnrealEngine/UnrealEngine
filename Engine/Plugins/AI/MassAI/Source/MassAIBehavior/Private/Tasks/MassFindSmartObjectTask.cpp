@@ -14,6 +14,8 @@
 #include "ZoneGraphAnnotationSubsystem.h"
 #include "MassStateTreeDependency.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassFindSmartObjectTask)
+
 FMassFindSmartObjectTask::FMassFindSmartObjectTask()
 {
 	// Do not clear the request on sustained transitions.

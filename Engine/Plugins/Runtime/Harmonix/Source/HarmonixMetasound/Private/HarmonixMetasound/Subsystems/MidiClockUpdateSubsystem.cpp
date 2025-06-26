@@ -9,6 +9,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiClockUpdateSubsystem)
+
 namespace MidiClockUpdateSubsystem
 {
 	// TODO: Cleanup task - UE-205069 - Settle on one of these methods while testing Fortnite

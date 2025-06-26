@@ -3,6 +3,8 @@
 #include "ZoneGraphTypes.h"
 #include "Algo/Reverse.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphTypes)
+
 DEFINE_LOG_CATEGORY(LogZoneGraph);
 
 const FZoneHandle FZoneHandle::Invalid = FZoneHandle();

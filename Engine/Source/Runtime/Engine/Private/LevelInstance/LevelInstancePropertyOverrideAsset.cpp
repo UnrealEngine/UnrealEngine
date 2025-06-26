@@ -4,6 +4,8 @@
 
 #include "Components/StaticMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstancePropertyOverrideAsset)
+
 #if WITH_EDITOR
 
 #include "LevelInstance/LevelInstancePrivate.h"

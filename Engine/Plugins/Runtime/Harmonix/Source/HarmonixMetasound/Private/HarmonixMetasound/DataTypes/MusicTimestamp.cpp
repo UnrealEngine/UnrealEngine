@@ -4,6 +4,8 @@
 
 #include "HarmonixMidi/BarMap.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicTimestamp)
+
 bool UMusicTimestampBlueprintLibrary::IsMusicTimestamp(const FMetaSoundOutput& Output)
 {
 	return Output.IsType<FMusicTimestamp>();

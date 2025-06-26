@@ -23,6 +23,8 @@
 #if WITH_EDITOR
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendSpace)
+
 #define LOCTEXT_NAMESPACE "BlendSpace"
 
 // Logs the triangulation/segmentation search to look up the blend samples

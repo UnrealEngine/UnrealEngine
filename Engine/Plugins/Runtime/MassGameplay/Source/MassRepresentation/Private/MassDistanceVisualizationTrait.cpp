@@ -13,6 +13,8 @@
 #include "MassDistanceLODProcessor.h"
 #include "MassRepresentationProcessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDistanceVisualizationTrait)
+
 
 UMassDistanceVisualizationTrait::UMassDistanceVisualizationTrait()
 {

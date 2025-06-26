@@ -3,6 +3,8 @@
 #include "Styling/ColorGradingSpinBoxStyle.h"
 #include "Brushes/SlateNoResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ColorGradingSpinBoxStyle)
+
 FColorGradingSpinBoxStyle::FColorGradingSpinBoxStyle()
 	: ActiveBorderBrush(FSlateOptionalBrush())
 	, SelectorWidth(1.f)

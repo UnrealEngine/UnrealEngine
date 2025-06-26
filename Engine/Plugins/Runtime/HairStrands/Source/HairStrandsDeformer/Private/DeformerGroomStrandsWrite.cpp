@@ -13,6 +13,8 @@
 #include "SystemTextures.h"
 #include "HairStrandsInterpolation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomStrandsWrite)
+
 FString UOptimusGroomStrandsWriteDataInterface::GetDisplayName() const
 {
 	return TEXT("Write Groom Strands");

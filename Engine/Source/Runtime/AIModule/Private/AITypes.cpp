@@ -6,6 +6,8 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "NavFilters/NavigationQueryFilter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AITypes)
+
 const FRotator FAISystem::InvalidRotation = FRotator(FLT_MAX);
 const FQuat FAISystem::InvalidOrientation = FQuat(FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX);
 

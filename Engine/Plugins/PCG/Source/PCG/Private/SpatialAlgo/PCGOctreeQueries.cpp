@@ -2,6 +2,8 @@
 
 #include "SpatialAlgo/PCGOctreeQueries.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGOctreeQueries)
+
 namespace PCGOctreeQueries
 {
 	/** Factorize the logic for all GetClosest/GetFarthest, as the only thing that changes is the StartingDistance and the Condition. */

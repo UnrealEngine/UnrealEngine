@@ -10,6 +10,8 @@
 #include "PhysicsMover/PathedMovement/PathedMovementPatternBase.h"
 #include "PhysicsMover/PathedMovement/PathedPhysicsMoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PathedPhysicsDebugDrawComponent)
+
 TAutoConsoleVariable<int32> CVarPathedPhysicsTotalDebugDrawSteps(
 	TEXT("Mover.PathedPhysics.DebugDraw.TotalNumSteps"),
 	32,

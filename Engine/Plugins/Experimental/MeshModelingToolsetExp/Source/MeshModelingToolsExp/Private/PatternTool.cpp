@@ -44,6 +44,8 @@
 #include "ToolTargetManager.h"
 #include "Engine/StaticMeshActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PatternTool)
+
 
 using namespace UE::Geometry;
 

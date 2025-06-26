@@ -12,6 +12,8 @@
 #include "HarmonixMetasound/Common.h"
 #include "HarmonixDsp/AudioBuffer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleSamplerNode)
+
 #define LOCTEXT_NAMESPACE "HarmonixMetaSound"
 
 namespace HarmonixMetasound::SimpleSamplerNode

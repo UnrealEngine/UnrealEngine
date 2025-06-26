@@ -11,6 +11,8 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalDataLayerInstance)
+
 #define LOCTEXT_NAMESPACE "ExternalDataLayerInstance"
 
 UWorld* UExternalDataLayerInstance::GetOuterWorld() const

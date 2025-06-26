@@ -6,6 +6,8 @@
 #include "PCGPin.h"
 #include "Data/PCGBasePointData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGResetPointCenter)
+
 #define LOCTEXT_NAMESPACE "PCGResetPointCenterElement"
 
 FPCGElementPtr UPCGResetPointCenterSettings::CreateElement() const

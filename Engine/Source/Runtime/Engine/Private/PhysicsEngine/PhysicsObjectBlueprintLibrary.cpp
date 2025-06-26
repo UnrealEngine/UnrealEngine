@@ -11,6 +11,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "PhysicsEngine/ClusterUnionComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsObjectBlueprintLibrary)
+
 FClosestPhysicsObjectResult UPhysicsObjectBlueprintLibrary::GetClosestPhysicsObjectFromWorldLocation(UPrimitiveComponent* Component, const FVector& WorldLocation)
 {
 	if (!Component)

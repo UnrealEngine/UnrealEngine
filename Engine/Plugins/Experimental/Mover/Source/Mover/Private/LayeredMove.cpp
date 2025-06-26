@@ -6,6 +6,8 @@
 #include "MoverSimulationTypes.h"
 #include "MoverModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LayeredMove)
+
 const float LayeredMove_InvalidTime = -UE_BIG_NUMBER;
 
 void FLayeredMoveFinishVelocitySettings::NetSerialize(FArchive& Ar)

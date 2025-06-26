@@ -4,6 +4,8 @@
 #include "MoverComponent.h"
 #include "MoverModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovementModifier)
+
 const float MovementModifier_InvalidTime = -UE_BIG_NUMBER;
 
 void FMovementModifierHandle::GenerateHandle()

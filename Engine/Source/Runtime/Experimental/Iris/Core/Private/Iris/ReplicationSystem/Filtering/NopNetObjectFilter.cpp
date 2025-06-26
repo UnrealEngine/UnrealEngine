@@ -2,6 +2,8 @@
 
 #include "Iris/ReplicationSystem/Filtering/NopNetObjectFilter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NopNetObjectFilter)
+
 void UNopNetObjectFilter::OnInit(const FNetObjectFilterInitParams& Params)
 {
 }

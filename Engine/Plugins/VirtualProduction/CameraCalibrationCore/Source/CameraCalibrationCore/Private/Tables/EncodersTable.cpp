@@ -4,6 +4,8 @@
 #include "Tables/EncodersTable.h"
 #include "CameraCalibrationCoreLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EncodersTable)
+
 int32 FEncodersTable::GetNumFocusPoints() const
 {
 	return Focus.GetNumKeys();

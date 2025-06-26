@@ -6,6 +6,8 @@
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshNavigationTrait)
+
 void UMassNavMeshNavigationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 	BuildContext.RequireFragment<FMassMoveTargetFragment>();

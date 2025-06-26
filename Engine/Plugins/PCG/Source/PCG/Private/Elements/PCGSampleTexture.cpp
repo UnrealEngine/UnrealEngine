@@ -10,6 +10,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSampleTexture)
+
 #define LOCTEXT_NAMESPACE "PCGSampleTextureElement"
 
 TArray<FPCGPinProperties> UPCGSampleTextureSettings::InputPinProperties() const

@@ -4,6 +4,8 @@
 #include "LandscapeEditTypes.h"
 #include "Landscape.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeEditLayer)
+
 #define LOCTEXT_NAMESPACE "LandscapeEditLayer"
 
 // ----------------------------------------------------------------------------------

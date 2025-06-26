@@ -2,6 +2,8 @@
 
 #include "LiveLinkVirtualSubjectBoneAttachment.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkVirtualSubjectBoneAttachment)
+
 #define LOCTEXT_NAMESPACE "VirtualSubjectBoneAttachment"
 
 bool FLiveLinkVirtualSubjectBoneAttachment::IsValid(const TArray<FLiveLinkSubjectName>& ActiveSubjects) const

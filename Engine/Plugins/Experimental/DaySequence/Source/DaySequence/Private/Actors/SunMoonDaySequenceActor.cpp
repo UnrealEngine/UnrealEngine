@@ -9,6 +9,8 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SunMoonDaySequenceActor)
+
 ASunMoonDaySequenceActor::ASunMoonDaySequenceActor(const FObjectInitializer& Init)
 : Super(Init)
 {

@@ -10,6 +10,8 @@
 #include "Engine/Canvas.h"
 #endif // ENABLE_DRAW_DEBUG
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TargetingSortTask_Base)
+
 namespace SortTaskConstants
 {
 	const FString PreSortPrefix = TEXT("PreSort");

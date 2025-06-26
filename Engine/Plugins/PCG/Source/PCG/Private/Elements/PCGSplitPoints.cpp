@@ -8,6 +8,8 @@
 #include "Helpers/PCGAsync.h"
 #include "Metadata/PCGMetadataAccessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplitPoints)
+
 #define LOCTEXT_NAMESPACE "PCGSplitPointsElement"
 
 namespace PCGSplitPointsConstants

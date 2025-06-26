@@ -2,6 +2,8 @@
 
 #include "Models/SphericalLensModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SphericalLensModel)
+
 UScriptStruct* USphericalLensModel::GetParameterStruct() const
 {
 	return FSphericalDistortionParameters::StaticStruct();

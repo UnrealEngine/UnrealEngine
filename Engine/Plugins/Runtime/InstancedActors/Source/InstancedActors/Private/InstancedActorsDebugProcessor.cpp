@@ -2,6 +2,8 @@
 
 #include "InstancedActorsDebugProcessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsDebugProcessor)
+
 #if WITH_INSTANCEDACTORS_DEBUG
 
 #include "MassEntitySubsystem.h"

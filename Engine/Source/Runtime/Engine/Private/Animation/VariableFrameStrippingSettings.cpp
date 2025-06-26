@@ -7,6 +7,8 @@
 #include "AnimationCompression.h"
 #include "PlatformInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VariableFrameStrippingSettings)
+
 UVariableFrameStrippingSettings::UVariableFrameStrippingSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

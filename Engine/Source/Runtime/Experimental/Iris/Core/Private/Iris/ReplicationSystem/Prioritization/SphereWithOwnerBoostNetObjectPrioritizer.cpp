@@ -8,6 +8,8 @@
 #include "Misc/MemStack.h"
 #include <limits>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SphereWithOwnerBoostNetObjectPrioritizer)
+
 void USphereWithOwnerBoostNetObjectPrioritizer::Init(FNetObjectPrioritizerInitParams& Params)
 {
 	// Make sure our ConnectionId type is sufficient.

@@ -2,6 +2,8 @@
 
 #include "MusicEnvironmentClockSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicEnvironmentClockSource)
+
 void IMusicEnvironmentClockSource::GetCurrentBarBeat(float& Bar, float& BeatInBar)
 {
 	FMusicalTime MusicalTime = GetPositionMusicalTime();

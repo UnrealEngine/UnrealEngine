@@ -18,6 +18,8 @@
 // FMassUseSmartObjectTask
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassUseSmartObjectTask)
+
 FMassUseSmartObjectTask::FMassUseSmartObjectTask()
 {
 	// This task should not react to Enter/ExitState when the state is reselected.

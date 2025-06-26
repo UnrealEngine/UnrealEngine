@@ -7,6 +7,8 @@
 #include "ZoneGraphSettings.h"
 #include "MassSubsystemBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphAnnotationSubsystem)
+
 
 UZoneGraphAnnotationSubsystem::UZoneGraphAnnotationSubsystem()
 {

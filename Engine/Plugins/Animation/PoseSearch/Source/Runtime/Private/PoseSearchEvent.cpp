@@ -2,6 +2,8 @@
 
 #include "PoseSearch/PoseSearchEvent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchEvent)
+
 bool FPoseSearchEvent::IsValid() const
 {
 	// maybe we should check if TimeToEvent >= 0?

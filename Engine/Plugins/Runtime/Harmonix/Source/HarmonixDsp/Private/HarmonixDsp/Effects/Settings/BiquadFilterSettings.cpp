@@ -2,6 +2,8 @@
 #include "HarmonixDsp/Effects/Settings/BiquadFilterSettings.h"
 #include "HarmonixDsp/Effects/BiquadFilter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BiquadFilterSettings)
+
 void FBiquadFilterSettings::GetMagnitudeResponse(
 	float const* FrequenciesOfInterest, 
 	int32 NumFrequencies,

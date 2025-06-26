@@ -34,6 +34,8 @@
 #include "Modules/ModuleManager.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceDataChannelWrite)
+
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceDataChannelWrite"
 
 DECLARE_CYCLE_STAT(TEXT("NDIDataChannelWrite Write"), STAT_NDIDataChannelWrite_Write, STATGROUP_NiagaraDataChannels);

@@ -12,6 +12,8 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalDataLayerEngineSubsystem)
+
 #define LOCTEXT_NAMESPACE "ExternalDataLayerEngineSubsystem"
 
 UExternalDataLayerEngineSubsystem& UExternalDataLayerEngineSubsystem::Get()

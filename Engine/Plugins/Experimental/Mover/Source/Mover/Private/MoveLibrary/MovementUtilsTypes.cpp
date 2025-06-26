@@ -4,6 +4,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "MoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovementUtilsTypes)
+
 
 
 void FMovingComponentSet::SetFrom(USceneComponent* InUpdatedComponent)

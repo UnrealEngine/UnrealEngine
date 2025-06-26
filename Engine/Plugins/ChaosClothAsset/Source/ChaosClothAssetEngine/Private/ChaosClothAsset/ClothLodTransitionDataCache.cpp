@@ -2,6 +2,8 @@
 
 #include "ChaosClothAsset/ClothLodTransitionDataCache.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothLodTransitionDataCache)
+
 bool FChaosClothAssetLodTransitionDataCache::Serialize(FArchive& Ar)
 {
 	// Serialize normal tagged property data

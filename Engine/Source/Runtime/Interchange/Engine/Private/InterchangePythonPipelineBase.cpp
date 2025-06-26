@@ -9,6 +9,8 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePythonPipelineBase)
+
 #if WITH_EDITOR
 void UInterchangePythonPipelineBase::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {

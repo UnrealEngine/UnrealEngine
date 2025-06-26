@@ -14,6 +14,8 @@
 #include "VisualLogger/VisualLogger.h"
 #include "AI/NavigationSystemBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassVisualizationComponent)
+
 
 DECLARE_CYCLE_STAT(TEXT("Mass Visualization EndVisualChanges"), STAT_Mass_VisualizationComponent_EndVisualChanges, STATGROUP_Mass);
 DECLARE_CYCLE_STAT(TEXT("Mass Visualization HandleIDs"), STAT_Mass_VisualizationComponent_HandleChangesWithExternalIDTracking, STATGROUP_Mass);

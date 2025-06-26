@@ -10,6 +10,8 @@
 #include "VisualLogger/VisualLogger.h"
 #include "Animation/TrajectoryTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchTrajectoryTypes)
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 FPoseSearchQueryTrajectorySample::FPoseSearchQueryTrajectorySample(const FQuat& InFacing, const FVector& InPosition, float InAccumulatedSeconds)

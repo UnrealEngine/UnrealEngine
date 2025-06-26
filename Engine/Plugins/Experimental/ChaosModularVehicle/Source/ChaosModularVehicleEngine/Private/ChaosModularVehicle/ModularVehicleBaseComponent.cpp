@@ -28,6 +28,8 @@
 
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularVehicleBaseComponent)
+
 DEFINE_LOG_CATEGORY(LogModularBase);
 
 

@@ -11,6 +11,8 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimInstanceLocatorFragment)
+
 #define LOCTEXT_NAMESPACE "AnimInstanceLocatorFragment"
 
 namespace UE::UniversalObjectLocator

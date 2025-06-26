@@ -11,6 +11,8 @@
 #include "TimerManager.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDebugDrawComponent)
+
 #define LOCTEXT_NAMESPACE "PCGDebugVisuals"
 
 void UPCGDebugDrawComponent::AddDebugString(const FDebugRenderSceneProxy::FText3d& TextIn3D)

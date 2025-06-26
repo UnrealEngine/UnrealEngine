@@ -9,6 +9,8 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetExportContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PartialNetObjectAttachmentHandler)
+
 UPartialNetObjectAttachmentHandler::UPartialNetObjectAttachmentHandler()
 : USequentialPartialNetBlobHandler()
 {

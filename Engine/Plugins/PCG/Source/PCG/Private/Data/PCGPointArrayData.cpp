@@ -6,6 +6,8 @@
 
 #include "Data/PCGPointData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPointArrayData)
+
 TAutoConsoleVariable<bool> CVarPCGEnablePointArrayDataParenting(
 	TEXT("pcg.EnablePointArrayDataParenting"),
 	true,

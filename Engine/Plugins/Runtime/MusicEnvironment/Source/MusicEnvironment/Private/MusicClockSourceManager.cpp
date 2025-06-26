@@ -4,6 +4,8 @@
 
 #include "MusicEnvironmentSubsystem.h" 
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockSourceManager)
+
 TScriptInterface<IMusicEnvironmentClockSource> UMusicClockSourceManager::FindClock(const FGameplayTag& Tag, bool bExactMatch)
 {
 	CleanMap();

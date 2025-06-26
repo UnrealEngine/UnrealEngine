@@ -2,6 +2,8 @@
 
 #include "PreLoginAsyncManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PreLoginAsyncManager)
+
 namespace UE::PreLoginAsync::Name
 {
 	const FName StateGraph("PreLoginAsync");

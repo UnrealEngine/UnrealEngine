@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "HarmonixMidi/ChordMap.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChordMap)
+
 bool FChordProgressionMap::operator==(const FChordProgressionMap& Other) const
 {
 	if (TicksPerQuarterNote != Other.TicksPerQuarterNote || Points.Num() != Other.Points.Num() || ChordTrackIndex != Other.ChordTrackIndex)

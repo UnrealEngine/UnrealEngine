@@ -7,6 +7,8 @@
 #include "MassEntityView.h"
 #include "MassActorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassRepresentationActorManagement)
+
 float UMassRepresentationActorManagement::GetSpawnPriority(const FMassRepresentationLODFragment& Representation) const
 {
 	// Bump up the spawning priority on the visible entities

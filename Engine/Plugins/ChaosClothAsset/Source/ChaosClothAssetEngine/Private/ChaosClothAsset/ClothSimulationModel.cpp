@@ -11,6 +11,8 @@
 #include "Utils/ClothingMeshUtils.h"
 #include "ReferenceSkeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothSimulationModel)
+
 namespace UE::Chaos::ClothAsset::Private
 {
 	// Memory counter archive for GetResourceSizeEx

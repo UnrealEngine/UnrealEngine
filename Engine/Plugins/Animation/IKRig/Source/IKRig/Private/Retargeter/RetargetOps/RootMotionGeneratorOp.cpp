@@ -9,6 +9,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Animation/BoneReference.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RootMotionGeneratorOp)
+
 #define LOCTEXT_NAMESPACE "RootMotionGeneratorOp"
 
 #if WITH_EDITOR

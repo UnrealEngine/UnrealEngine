@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODSourceActorsFromLevel)
+
 UWorldPartitionHLODSourceActorsFromLevel::UWorldPartitionHLODSourceActorsFromLevel(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -36,6 +36,8 @@
 
 #endif //WITH_EDITORONLY_DATA
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLevelSequenceFactory)
+
 #define LOCTEXT_NAMESPACE "InterchangeLevelSequenceFactory"
 
 #if WITH_EDITOR

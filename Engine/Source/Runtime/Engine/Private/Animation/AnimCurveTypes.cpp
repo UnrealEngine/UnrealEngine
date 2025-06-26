@@ -13,6 +13,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Animation/AnimCurveUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCurveTypes)
+
 DECLARE_CYCLE_STAT(TEXT("EvalRawCurveData"), STAT_EvalRawCurveData, STATGROUP_Anim);
 
 namespace UE::Anim

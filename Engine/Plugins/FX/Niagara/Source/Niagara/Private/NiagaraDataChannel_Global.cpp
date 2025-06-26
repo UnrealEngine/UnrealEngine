@@ -4,6 +4,8 @@
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannel_Global)
+
 
 int32 GbDebugDumpDumpHandlerTick = 0;
 static FAutoConsoleVariableRef CVarDumpHandlerTick(

@@ -4,6 +4,8 @@
 #include "Audio.h"
 #include "AudioAnalytics.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioCaptureComponent)
+
 static const unsigned int MaxBufferSize = 2 * 5 * 48000;
 
 UAudioCaptureComponent::UAudioCaptureComponent(const FObjectInitializer& ObjectInitializer)

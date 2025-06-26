@@ -7,6 +7,8 @@
 //-----------------------------------------------------------------------------
 // AInstancedActorsModifierVolume
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsModifierVolume)
 AInstancedActorsModifierVolume::AInstancedActorsModifierVolume(const FObjectInitializer& ObjectInitializer)
 {
 	ModifierVolumeComponent = CreateDefaultSubobject<UInstancedActorsModifierVolumeComponent>(TEXT("ModifierVolume"));

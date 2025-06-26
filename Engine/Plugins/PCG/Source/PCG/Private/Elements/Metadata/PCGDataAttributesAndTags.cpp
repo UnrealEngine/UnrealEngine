@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "Helpers/PCGTagHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataAttributesAndTags)
+
 #define LOCTEXT_NAMESPACE "PCGDataAttributesAndTagsElement"
 
 TArray<FPCGPinProperties> UPCGDataAttributesAndTagsSettingsBase::InputPinProperties() const

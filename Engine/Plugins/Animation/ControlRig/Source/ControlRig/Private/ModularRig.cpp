@@ -10,6 +10,8 @@
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRig)
+
 #define LOCTEXT_NAMESPACE "ModularRig"
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -6,6 +6,8 @@
 #include "PhysicsMover/PathedMovement/PathedPhysicsDebugDrawComponent.h"
 #include "PhysicsMover/PathedMovement/PathedPhysicsMoverComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ArcRotationPathPattern)
+
 FVector CalcArcPoint(const FTransform& PathOriginTransform, const FVector& RotationAxis, float ArcRadius, float ArcAngleDeg)
 {
 	FTransform ArcPointTransform(FQuat(RotationAxis, FMath::DegreesToRadians(ArcAngleDeg)));

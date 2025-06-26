@@ -13,6 +13,8 @@
 #include "InterchangeLightFactoryNode.h"
 #include "Engine/Light.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLightActorFactory)
+
 UClass* UInterchangeLightActorFactory::GetFactoryClass() const
 {
 	return ALight::StaticClass();

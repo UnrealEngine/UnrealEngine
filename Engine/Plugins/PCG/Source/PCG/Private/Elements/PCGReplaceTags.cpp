@@ -9,6 +9,8 @@
 #include "PCGPin.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGReplaceTags)
+
 #define LOCTEXT_NAMESPACE "PCGReplaceTagsElement"
 
 #if WITH_EDITOR

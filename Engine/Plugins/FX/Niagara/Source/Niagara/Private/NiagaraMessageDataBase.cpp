@@ -2,6 +2,8 @@
 
 #include "NiagaraMessageDataBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraMessageDataBase)
+
 #if WITH_EDITORONLY_DATA
 bool UNiagaraMessageDataBase::Equals(const UNiagaraMessageDataBase* Other) const
 {

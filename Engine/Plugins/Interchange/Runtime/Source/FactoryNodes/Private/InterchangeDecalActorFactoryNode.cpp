@@ -7,6 +7,8 @@
 #include "Engine/DecalActor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeDecalActorFactoryNode)
+
 UClass* UInterchangeDecalActorFactoryNode::GetObjectClass() const
 {
 #if WITH_ENGINE

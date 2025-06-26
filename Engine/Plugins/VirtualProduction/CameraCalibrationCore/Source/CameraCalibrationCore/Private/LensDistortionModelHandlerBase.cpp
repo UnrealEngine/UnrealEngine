@@ -8,6 +8,8 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "MaterialShared.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LensDistortionModelHandlerBase)
+
 bool FLensDistortionState::operator==(const FLensDistortionState& Other) const
 {
 	return ((DistortionInfo.Parameters == Other.DistortionInfo.Parameters)

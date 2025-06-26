@@ -10,6 +10,8 @@
 //----------------------------------------------------------------------//
 //  FMassEntityTemplateID
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityTemplate)
 FString FMassEntityTemplateID::ToString() const
 {
 	return IsValid() ? FString::Printf(TEXT("[%s:%d]"), *ConfigGuid.ToString(EGuidFormats::DigitsLower), FlavorHash) 

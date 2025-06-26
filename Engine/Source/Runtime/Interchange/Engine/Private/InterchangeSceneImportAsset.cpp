@@ -16,6 +16,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeSceneImportAsset)
+
 UInterchangeSceneImportAsset::~UInterchangeSceneImportAsset()
 {
 #if WITH_EDITOR

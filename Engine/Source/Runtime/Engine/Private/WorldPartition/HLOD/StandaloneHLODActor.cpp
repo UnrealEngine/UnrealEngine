@@ -6,6 +6,8 @@
 #include "LevelInstance/LevelInstanceComponent.h"
 #include "WorldPartition/LevelInstance/LevelInstanceActorDesc.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StandaloneHLODActor)
+
 AWorldPartitionStandaloneHLOD::AWorldPartitionStandaloneHLOD(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, LevelInstanceActorGuid(this)

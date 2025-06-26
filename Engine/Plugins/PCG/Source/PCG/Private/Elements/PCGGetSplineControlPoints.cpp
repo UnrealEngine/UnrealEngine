@@ -8,6 +8,8 @@
 #include "PCGContext.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetSplineControlPoints)
+
 #define LOCTEXT_NAMESPACE "PCGGetSplineControlPointsElement"
 
 #if WITH_EDITOR

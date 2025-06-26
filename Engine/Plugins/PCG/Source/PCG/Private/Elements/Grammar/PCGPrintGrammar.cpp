@@ -7,6 +7,8 @@
 #include "PCGParamData.h"
 #include "Grammar/PCGGrammarParser.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPrintGrammar)
+
 #define LOCTEXT_NAMESPACE "PCGPrintGrammarElement"
 
 namespace PCGPrintGrammarConstants

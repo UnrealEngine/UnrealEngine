@@ -7,6 +7,8 @@
 
 #include "MassSignalSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassStationaryISMSwitcherProcessor)
+
 
 UMassStationaryISMSwitcherProcessor::UMassStationaryISMSwitcherProcessor(const FObjectInitializer& ObjectInitializer)
 	: EntityQuery(*this)

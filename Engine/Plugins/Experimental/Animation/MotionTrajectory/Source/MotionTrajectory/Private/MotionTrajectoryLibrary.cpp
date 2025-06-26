@@ -5,6 +5,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionTrajectoryLibrary)
+
 void FTrajectorySamplingData::Init()
 {
 	// The UI clamps these to be non-zero.

@@ -16,6 +16,8 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGLoadAssetElement)
+
 #define LOCTEXT_NAMESPACE "PCGLoadDataAssetElement"
 
 namespace PCGLoadDataAsset

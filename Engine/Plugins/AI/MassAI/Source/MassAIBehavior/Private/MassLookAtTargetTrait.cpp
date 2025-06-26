@@ -9,6 +9,8 @@
 #include "MassLookAtSettings.h"
 #include "Components/CapsuleComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtTargetTrait)
+
 void UMassLookAtTargetTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 	const UMassLookAtSettings* Settings = GetDefault<UMassLookAtSettings>();

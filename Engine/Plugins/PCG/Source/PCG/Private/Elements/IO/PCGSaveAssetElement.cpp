@@ -7,6 +7,8 @@
 
 #include "AssetRegistry/AssetData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSaveAssetElement)
+
 bool UPCGDataCollectionExporter::ExportAsset(const FString& PackageName, UPCGDataAsset* Asset)
 {
 	// Relies on default behavior to duplicate if needed

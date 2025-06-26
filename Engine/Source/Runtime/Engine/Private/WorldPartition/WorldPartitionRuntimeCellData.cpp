@@ -5,6 +5,8 @@
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
 #include "Misc/HierarchicalLogArchive.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCellData)
+
 UWorldPartitionRuntimeCellData::UWorldPartitionRuntimeCellData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, CachedMinSourcePriority(MAX_uint8)

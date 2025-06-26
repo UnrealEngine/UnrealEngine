@@ -6,6 +6,8 @@
 #include "CameraCalibrationSettings.h"
 #include "Math/NumericLimits.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SphericalLensDistortionModelHandler)
+
 void USphericalLensDistortionModelHandler::InitializeHandler()
 {
 	LensModelClass = USphericalLensModel::StaticClass();

@@ -5,6 +5,8 @@
 #include "Serialization/ArchiveObjectCrc32.h"
 #include "MassEntityTraitBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSpawnerTypes)
+
 namespace UE::MassSpawner
 {
 	uint32 HashTraits(TConstArrayView<UMassEntityTraitBase*> CombinedTraits)

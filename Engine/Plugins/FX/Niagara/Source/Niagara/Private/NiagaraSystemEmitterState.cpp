@@ -3,6 +3,8 @@
 #include "NiagaraSystemEmitterState.h"
 #include "NiagaraCustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystemEmitterState)
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraEmitterStateData::PostSerialize(const FArchive& Ar)
 {

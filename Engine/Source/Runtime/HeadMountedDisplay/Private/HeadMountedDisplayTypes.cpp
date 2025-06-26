@@ -4,6 +4,8 @@
 #include "RendererInterface.h"
 #include "CommonRenderResources.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HeadMountedDisplayTypes)
+
 DEFINE_LOG_CATEGORY(LogHMD);
 DEFINE_LOG_CATEGORY(LogLoadingSplash);
 

@@ -19,6 +19,8 @@
 
 #include <functional>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixWaveMusicAsset)
+
 namespace HarmonixWaveMusicAsset
 {
 	static const FLazyName BuilderName(TEXT("HmxWaveMusicAssetBuilder"));

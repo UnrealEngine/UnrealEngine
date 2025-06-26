@@ -16,6 +16,8 @@
 #include "ToolSetupUtil.h"
 #include "ToolTargetManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UVTransferTool)
+
 #define LOCTEXT_NAMESPACE "UUVTransferTool"
 
 namespace UVTransferToolLocals

@@ -5,6 +5,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Net/Core/NetBitArray.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModuleInput)
+
 DEFINE_LOG_CATEGORY(LogModularInput);
 
 TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData = nullptr;

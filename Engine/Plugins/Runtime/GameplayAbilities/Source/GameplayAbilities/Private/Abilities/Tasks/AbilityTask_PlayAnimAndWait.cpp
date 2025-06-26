@@ -8,6 +8,8 @@
 #include "Animation/AnimSequence.h"
 #include "AbilitySystemLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AbilityTask_PlayAnimAndWait)
+
 void UAbilityTask_PlayAnimAndWait::OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
 	if (Montage && Ability && Ability->GetCurrentMontage() == Montage)

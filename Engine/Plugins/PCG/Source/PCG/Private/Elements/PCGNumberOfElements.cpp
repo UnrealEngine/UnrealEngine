@@ -8,6 +8,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Metadata/PCGMetadata.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGNumberOfElements)
+
 #define LOCTEXT_NAMESPACE "PCGNumberOfElementsSettings"
 
 ////////////////////////////////////

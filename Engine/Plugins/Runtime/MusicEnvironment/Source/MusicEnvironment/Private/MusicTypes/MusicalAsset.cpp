@@ -3,6 +3,8 @@
 #include "MusicTypes/MusicalAsset.h"
 #include "MusicTypes/MusicHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicalAsset)
+
 
 TScriptInterface<IMusicHandle> IMusicalAsset::PrepareToPlay(UObject* PlaybackContext, UAudioComponent* OnComponent,
 	float FromSeconds, bool BecomeAuthoritativeClock, const FGameplayTag RegisterAsTaggedClock, bool IsAudition)

@@ -8,6 +8,8 @@
 #include "Helpers/Parsing/PCGParsing.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGFilterElementsByIndex)
+
 #define LOCTEXT_NAMESPACE "PCGFilterElementsByIndexElement"
 
 namespace PCGFilterElementsByIndex

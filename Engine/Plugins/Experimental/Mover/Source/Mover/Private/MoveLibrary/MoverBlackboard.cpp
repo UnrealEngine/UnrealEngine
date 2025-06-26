@@ -3,6 +3,8 @@
 
 #include "MoveLibrary/MoverBlackboard.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverBlackboard)
+
 
 
 void UMoverBlackboard::Invalidate(FName ObjName)

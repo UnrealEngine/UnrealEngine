@@ -5,6 +5,8 @@
 ////////////////////////////////////////////////////////
 // FInputDevicePropertyHandle
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InputDevicePropertyHandle)
+
 FInputDevicePropertyHandle FInputDevicePropertyHandle::InvalidHandle(0);
 
 FInputDevicePropertyHandle::FInputDevicePropertyHandle()

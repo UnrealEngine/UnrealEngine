@@ -15,6 +15,8 @@
 // UNearestNeighborOptimizedNetwork
 //--------------------------------------------------------------------------
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NearestNeighborOptimizedNetwork)
+
 namespace UE::NearestNeighborModel::Private
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

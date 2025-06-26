@@ -8,6 +8,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetAnimationHandle)
+
 FWidgetAnimationHandle::FWidgetAnimationHandle()
 {
 }

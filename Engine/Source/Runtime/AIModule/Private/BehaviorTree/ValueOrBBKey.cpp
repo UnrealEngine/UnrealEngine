@@ -17,6 +17,8 @@
 #include "BehaviorTree/BlackboardData.h"
 #include "BehaviorTree/BTNode.h" // For LogBehaviorTree
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ValueOrBBKey)
+
 namespace FBlackboard
 {
 	FConstStructView TryGetBlackboardKeyStruct(const UBlackboardComponent& Blackboard, const FName& Name, FBlackboard::FKey& InOutCachedKey, const UScriptStruct* TargetStruct)

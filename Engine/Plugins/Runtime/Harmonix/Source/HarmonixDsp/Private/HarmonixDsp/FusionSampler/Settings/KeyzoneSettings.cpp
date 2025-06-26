@@ -8,6 +8,8 @@
 
 #include "HAL/PlatformTime.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(KeyzoneSettings)
+
 DEFINE_LOG_CATEGORY(LogKeyzoneSettings);
 
 FKeyzoneSettings::FKeyzoneSettings()

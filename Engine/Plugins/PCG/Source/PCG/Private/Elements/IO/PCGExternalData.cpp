@@ -5,6 +5,8 @@
 
 #include "PCGComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExternalData)
+
 #define LOCTEXT_NAMESPACE "PCGExternalData"
 
 FPCGContext* FPCGExternalDataElement::CreateContext()

@@ -22,6 +22,8 @@
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataCollectionDataInterface)
+
 #define LOCTEXT_NAMESPACE "PCGDataCollectionDataInterface"
 
 void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const

@@ -3,6 +3,8 @@
 #include "StateTreeIndexTypes.h"
 #include "StateTreeTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeIndexTypes)
+
 bool FStateTreeIndex16::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
 	if (Tag.Type == NAME_UInt16Property)

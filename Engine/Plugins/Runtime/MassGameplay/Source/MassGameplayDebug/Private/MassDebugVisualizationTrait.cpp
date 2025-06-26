@@ -7,6 +7,8 @@
 #include "MassCommonFragments.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebugVisualizationTrait)
+
 void UMassDebugVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 #if WITH_EDITORONLY_DATA

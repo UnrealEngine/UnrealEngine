@@ -4,6 +4,8 @@
 #include "MusicClockSourceManager.h"
 #include "MusicEnvironmentSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MusicHandle)
+
 void IMusicHandle::Stop()
 {
 	RelinquishGlobalMusicClockAuthority();

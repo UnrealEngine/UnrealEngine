@@ -4,6 +4,8 @@
 #include "HarmonixMidi/MidiWriter.h"
 #include "Logging/LogMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiTrack)
+
 FMidiTrack::FMidiTrack()
 	: Sorted(true)
 	, PrimaryMidiChannel(-1)

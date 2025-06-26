@@ -4,6 +4,8 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerEngineSubsystem.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalDataLayerInjectionPolicy)
+
 #define LOCTEXT_NAMESPACE "ExternalDataLayerInjectionPolicy"
 
 #if WITH_EDITOR

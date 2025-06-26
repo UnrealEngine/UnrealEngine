@@ -2,6 +2,8 @@
 
 #include "Elements/PCGStaticMeshSpawnerContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawnerContext)
+
 void FPCGStaticMeshSpawnerContext::ResetInputIterationData()
 {
 	bCurrentInputSetup = false;

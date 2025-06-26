@@ -3,6 +3,8 @@
 #include "Engine/Engine.h"
 #include "Physics/Experimental/ChaosEventRelay.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosBlueprintLibrary)
+
 const UChaosEventRelay* UChaosBlueprintLibrary::GetEventRelayFromContext(UObject* ContextObject)
 {
 	if (GEngine && ContextObject)

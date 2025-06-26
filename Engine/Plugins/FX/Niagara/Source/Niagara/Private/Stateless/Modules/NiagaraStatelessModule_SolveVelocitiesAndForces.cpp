@@ -7,6 +7,8 @@
 #include "VectorField/VectorFieldStatic.h"
 #include "RHIStaticStates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_SolveVelocitiesAndForces)
+
 namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 {
 	float GFrequencyNormalize = 50.0f;

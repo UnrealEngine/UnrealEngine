@@ -7,6 +7,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSimCache.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSimCacheCapture)
+
 FNiagaraSimCacheCapture::~FNiagaraSimCacheCapture()
 {
 	if (TickerHandle.IsValid())

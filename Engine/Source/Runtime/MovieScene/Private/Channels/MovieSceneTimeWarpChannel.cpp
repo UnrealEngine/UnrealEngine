@@ -2,6 +2,8 @@
 
 #include "Channels/MovieSceneTimeWarpChannel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpChannel)
+
 void Dilate(FMovieSceneTimeWarpChannel* InChannel, FFrameNumber Origin, double DilationFactor)
 {
 	if (InChannel->Domain == UE::MovieScene::ETimeWarpChannelDomain::PlayRate)

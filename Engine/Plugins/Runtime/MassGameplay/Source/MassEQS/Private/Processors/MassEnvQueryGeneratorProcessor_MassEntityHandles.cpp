@@ -8,6 +8,8 @@
 #include "MassEQSSubsystem.h"
 #include "Generators/MassEnvQueryGenerator_MassEntityHandles.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryGeneratorProcessor_MassEntityHandles)
+
 
 UMassEnvQueryGeneratorProcessor_MassEntityHandles::UMassEnvQueryGeneratorProcessor_MassEntityHandles()
 	: EntityQuery(*this)

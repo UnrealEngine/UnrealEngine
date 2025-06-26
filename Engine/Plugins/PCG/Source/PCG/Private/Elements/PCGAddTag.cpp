@@ -7,6 +7,8 @@
 #include "PCGPin.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddTag)
+
 #define LOCTEXT_NAMESPACE "PCGAddTagElement"
 
 #if WITH_EDITOR

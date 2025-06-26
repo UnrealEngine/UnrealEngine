@@ -4,6 +4,8 @@
 #include "RigMapperLog.h"
 #include "RigMapperDefinition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperProcessor)
+
 DEFINE_STAT(STAT_RigMapperGetRigMapper);
 DEFINE_STAT(STAT_RigMapperLoadDefinition);
 

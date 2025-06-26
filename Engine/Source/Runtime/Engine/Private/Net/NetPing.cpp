@@ -6,6 +6,8 @@
 #include "Net/DataChannel.h"
 #include "Stats/StatsTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetPing)
+
 
 #if STATS
 DECLARE_STATS_GROUP(TEXT("Ping"), STATGROUP_Ping, STATCAT_Advanced)

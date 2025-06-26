@@ -16,6 +16,8 @@
 
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetActorProperty)
+
 #define LOCTEXT_NAMESPACE "PCGPropertyToParamDataElement"
 
 UPCGGetActorPropertySettings::UPCGGetActorPropertySettings(const FObjectInitializer& ObjectInitializer)

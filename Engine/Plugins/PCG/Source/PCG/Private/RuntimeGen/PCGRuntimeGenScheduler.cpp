@@ -36,6 +36,8 @@
 #endif
 
 // Onscreen debug messages not supported in UE in shipping & test builds.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRuntimeGenScheduler)
 #define PCG_RGS_ONSCREENDEBUGMESSAGES (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 
 namespace PCGRuntimeGenSchedulerConstants

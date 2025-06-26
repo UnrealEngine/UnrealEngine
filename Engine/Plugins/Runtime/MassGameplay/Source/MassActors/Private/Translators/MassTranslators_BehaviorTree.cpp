@@ -4,6 +4,8 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "MassEntityManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassTranslators_BehaviorTree)
+
 UMassTranslator_BehaviorTree::UMassTranslator_BehaviorTree()
 	: EntityQuery(*this)
 {

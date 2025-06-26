@@ -6,6 +6,8 @@
 #include "RetargetAnimInstance.h"
 
 // Sets default values for this component's properties
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RetargetComponent)
 URetargetComponent::URetargetComponent()
 {
 	// Set this component to be initialized when the game starts, and to be ticked every frame. 

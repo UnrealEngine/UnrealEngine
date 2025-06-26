@@ -9,6 +9,8 @@
 #include "StructUtils/PropertyBag.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectColumn)
+
 bool FObjectContextProperty::GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const
 {
 	UE::Chooser::FResolvedPropertyChainResult Result;

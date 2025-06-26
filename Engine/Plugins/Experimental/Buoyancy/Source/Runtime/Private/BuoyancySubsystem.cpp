@@ -40,6 +40,8 @@
 //
 
 // Jira to remove: PLAY-21231
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BuoyancySubsystem)
 bool bBuoyancyCallbackDataEnabled = true;
 FAutoConsoleVariableRef CVarBuoyancyCallbackDataEnabled(TEXT("p.Buoyancy.CallbackData.Enabled"), bBuoyancyCallbackDataEnabled, TEXT(""));
 

@@ -5,6 +5,8 @@
 #include "Engine/World.h"
 #include "MassZoneGraphAnnotationFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphAnnotationTrait)
+
 void UMassZoneGraphAnnotationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 	BuildContext.AddFragment<FMassZoneGraphAnnotationFragment>();

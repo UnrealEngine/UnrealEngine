@@ -12,6 +12,8 @@
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshSourceModel)
+
 USkeletalMeshDescriptionBulkData::USkeletalMeshDescriptionBulkData()
 {
 #if WITH_EDITOR

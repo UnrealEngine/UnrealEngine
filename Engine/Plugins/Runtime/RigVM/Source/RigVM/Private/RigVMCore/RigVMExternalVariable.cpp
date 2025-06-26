@@ -3,6 +3,8 @@
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExternalVariable)
+
 #if WITH_EDITOR
 
 #include "EdGraphSchema_K2.h"

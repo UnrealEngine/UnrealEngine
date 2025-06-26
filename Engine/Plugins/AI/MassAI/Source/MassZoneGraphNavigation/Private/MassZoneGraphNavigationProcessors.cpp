@@ -18,6 +18,8 @@
 #include "MassDebugger.h"
 #include "MassNavigationDebug.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphNavigationProcessors)
+
 #define WITH_ZONEGRAPH_DEBUG_DETAILED 0
 
 //----------------------------------------------------------------------//

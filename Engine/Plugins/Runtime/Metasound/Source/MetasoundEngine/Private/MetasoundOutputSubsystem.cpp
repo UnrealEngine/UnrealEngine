@@ -5,6 +5,8 @@
 #include "MetasoundTrace.h"
 #include "Components/AudioComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundOutputSubsystem)
+
 bool HandleIsValid(const TSharedPtr<Metasound::FMetasoundGeneratorHandle>& Handle)
 {
 	return Handle.IsValid() && Handle->IsValid();

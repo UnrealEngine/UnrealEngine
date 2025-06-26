@@ -8,6 +8,8 @@
 #include "UObject/ObjectKey.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverTypes)
+
 #define LOCTEXT_NAMESPACE "MoverData"
 
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_IsOnGround, "Mover.IsOnGround", "Default Mover state flag indicating character is on the ground.");

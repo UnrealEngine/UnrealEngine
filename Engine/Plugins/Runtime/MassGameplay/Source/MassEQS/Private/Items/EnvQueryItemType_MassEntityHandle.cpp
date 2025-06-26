@@ -3,6 +3,8 @@
 #include "Items/EnvQueryItemType_MassEntityHandle.h"
 #include "EnvironmentQuery/EnvQueryTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryItemType_MassEntityHandle)
+
 
 UEnvQueryItemType_MassEntityHandle::UEnvQueryItemType_MassEntityHandle()
 {

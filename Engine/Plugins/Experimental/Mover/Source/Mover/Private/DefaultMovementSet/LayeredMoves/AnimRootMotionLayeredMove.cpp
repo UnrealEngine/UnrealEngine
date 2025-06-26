@@ -10,6 +10,8 @@
 #include "MoverLog.h"
 #include "MotionWarpingComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimRootMotionLayeredMove)
+
 #if !UE_BUILD_SHIPPING
 FAutoConsoleVariable CVarLogAnimRootMotionSteps(
 	TEXT("mover.debug.LogAnimRootMotionSteps"),

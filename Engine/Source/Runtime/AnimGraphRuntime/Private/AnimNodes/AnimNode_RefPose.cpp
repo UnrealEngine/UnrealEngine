@@ -7,6 +7,8 @@
 /////////////////////////////////////////////////////
 // FAnimRefPoseNode
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RefPose)
+
 /** Helper for enum output... */
 #ifndef CASE_ENUM_TO_TEXT
 #define CASE_ENUM_TO_TEXT(txt) case txt: return TEXT(#txt);

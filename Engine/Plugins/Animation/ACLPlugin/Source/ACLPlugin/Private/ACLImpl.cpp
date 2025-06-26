@@ -3,6 +3,8 @@
 
 #include "ACLImpl.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ACLImpl)
+
 #if WITH_EDITOR
 #include "AnimationCompression.h"
 #include "AnimationUtils.h"

@@ -13,6 +13,8 @@
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "MovieSceneDynamicBindingInvoker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneReplaceableDirectorBlueprintBinding)
+
 #define LOCTEXT_NAMESPACE "MovieScene"
 
 #if WITH_EDITOR

@@ -4,6 +4,8 @@
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "WorldPartition/WorldPartitionStreamingGenerationContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimePartitionLevelStreaming)
+
 bool URuntimePartitionLevelStreaming::IsValidPartitionTokens(const TArray<FName>& InPartitionTokens) const
 {
 	return InPartitionTokens.Num() && (InPartitionTokens.Num() <= 2);

@@ -15,6 +15,8 @@
 #include "Misc/RedirectCollector.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetRegistryHelpers)
+
 namespace UE::AssetRegistry
 {
 

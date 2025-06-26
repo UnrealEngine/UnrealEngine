@@ -7,6 +7,8 @@
 //----------------------------------------------------------------------//
 // UGeometryCollectionISMPoolSubSystem
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionISMPoolSubSystem)
 UGeometryCollectionISMPoolSubSystem::UGeometryCollectionISMPoolSubSystem()
 {
 }

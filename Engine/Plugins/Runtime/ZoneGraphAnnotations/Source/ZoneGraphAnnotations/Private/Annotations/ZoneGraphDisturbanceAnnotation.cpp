@@ -11,6 +11,8 @@
 #include "Engine/Canvas.h"
 #endif // UE_ENABLE_DEBUG_DRAWING
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphDisturbanceAnnotation)
+
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable : 6385) // Disable dubious Static Analysis warning C6385 on windows. See MS TechNote Here https://developercommunity2.visualstudio.com/t/C6385-False-Positive/878703

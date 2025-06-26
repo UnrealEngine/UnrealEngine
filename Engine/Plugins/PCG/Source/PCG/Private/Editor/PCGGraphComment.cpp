@@ -2,6 +2,8 @@
 
 #include "Editor/PCGGraphComment.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphComment)
+
 #if WITH_EDITOR
 void FPCGGraphCommentNodeData::InitializeFromCommentNode(const UEdGraphNode_Comment& CommentNode)
 {

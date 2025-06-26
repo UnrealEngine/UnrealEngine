@@ -4,6 +4,8 @@
 
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)
+
 void USubtitlesBlueprintFunctionLibrary::QueueSubtitle(const USubtitleAssetUserData* Subtitle, const ESubtitleTiming Timing)
 {
 	if (!Subtitle)

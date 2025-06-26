@@ -10,6 +10,8 @@
 #include "Chaos/DebugDrawQueue.h"
 #include "VehicleUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimModuleTree)
+
 #if VEHICLE_DEBUGGING_ENABLED
 UE_DISABLE_OPTIMIZATION_SHIP
 #endif

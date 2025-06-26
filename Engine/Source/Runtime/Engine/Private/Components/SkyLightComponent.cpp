@@ -38,6 +38,8 @@
 #include "StaticMeshCompiler.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkyLightComponent)
+
 #define LOCTEXT_NAMESPACE "SkyLightComponent"
 
 void OnUpdateSkylights(UWorld* InWorld)

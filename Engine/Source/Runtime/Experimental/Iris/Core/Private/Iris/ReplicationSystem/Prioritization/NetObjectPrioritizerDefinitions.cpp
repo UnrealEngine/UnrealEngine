@@ -4,6 +4,8 @@
 #include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizer.h"
 #include "Iris/Core/IrisLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectPrioritizerDefinitions)
+
 void UNetObjectPrioritizerDefinitions::GetValidDefinitions(TArray<FNetObjectPrioritizerDefinition>& OutDefinitions) const
 {
 	OutDefinitions.Reserve(NetObjectPrioritizerDefinitions.Num());

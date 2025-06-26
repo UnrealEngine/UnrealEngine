@@ -6,6 +6,8 @@
 #include "PCGData.h"
 #include "PCGContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGElementTest)
+
 UPCGBadOutputsNodeSettings::UPCGBadOutputsNodeSettings()
 {
 #if WITH_EDITORONLY_DATA

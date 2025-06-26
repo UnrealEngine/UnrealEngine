@@ -15,6 +15,8 @@
 #include "Net/Core/NetBitArray.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosSimModuleManagerAsyncCallback)
+
 FSimModuleDebugParams GSimModuleDebugParams;
 
 DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnPreSimulate_Internal"), STAT_AsyncCallback_OnPreSimulate, STATGROUP_ChaosSimModuleManager);

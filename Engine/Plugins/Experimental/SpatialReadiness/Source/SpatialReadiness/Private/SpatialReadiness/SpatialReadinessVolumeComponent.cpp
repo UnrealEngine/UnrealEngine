@@ -4,6 +4,8 @@
 #include "SpatialReadinessSubsystem.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SpatialReadinessVolumeComponent)
+
 
 void USpatialReadinessVolumeComponent::BeginPlay()
 {

@@ -10,6 +10,8 @@
 #include "SequenceEvaluatorLibrary.h"
 #include "SequencePlayerLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimDistanceMatchingLibrary)
+
 DEFINE_LOG_CATEGORY_STATIC(LogAnimDistanceMatchingLibrary, Verbose, All);
 
 namespace UE::Anim::DistanceMatchingUtility

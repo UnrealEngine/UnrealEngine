@@ -2,6 +2,8 @@
 
 #include "BaseGizmos/ComponentBoundTransformProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentBoundTransformProxy)
+
 void UComponentBoundTransformProxy::BindToComponent(USceneComponent* Component, bool bUseOwnScaleIn)
 {
 	if (Component)

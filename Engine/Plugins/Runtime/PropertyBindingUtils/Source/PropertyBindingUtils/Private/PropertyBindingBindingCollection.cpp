@@ -11,6 +11,8 @@
 #include "PropertyBindingPath.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBindingBindingCollection)
+
 #if WITH_EDITOR
 #define PROPERTY_BINDINGS_LOG(LogOwner, Verbosity, Format, ...) \
 	if (LogOwner) \

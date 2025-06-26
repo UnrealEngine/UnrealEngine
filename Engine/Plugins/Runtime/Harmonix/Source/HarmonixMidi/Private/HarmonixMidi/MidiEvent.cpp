@@ -3,6 +3,8 @@
 #include "HarmonixMidi/MidiMsg.h"
 #include "HarmonixMidi/MidiWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiEvent)
+
 void FMidiEvent::WriteStdMidi(FMidiWriter& Writer, const FMidiTrack& Track) const
 {
 	Message.WriteStdMidi(Tick, Writer, Track);

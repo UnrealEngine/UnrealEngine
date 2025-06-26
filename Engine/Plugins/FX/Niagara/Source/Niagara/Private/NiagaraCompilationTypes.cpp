@@ -11,6 +11,8 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraCompilationTypes)
+
 #define LOCTEXT_NAMESPACE "NiagaraSystem"
 
 #if WITH_EDITORONLY_DATA

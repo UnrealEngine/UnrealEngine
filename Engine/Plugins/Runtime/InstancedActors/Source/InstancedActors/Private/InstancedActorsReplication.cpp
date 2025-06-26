@@ -3,6 +3,8 @@
 #include "InstancedActorsReplication.h"
 #include "InstancedActorsData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsReplication)
+
 
 void FInstancedActorsDeltaList::Initialize(UInstancedActorsData& InOwnerInstancedActorData)
 {

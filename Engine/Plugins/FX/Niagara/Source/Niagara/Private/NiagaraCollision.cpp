@@ -8,6 +8,8 @@
 #include "Misc/ScopeRWLock.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraCollision)
+
 DECLARE_CYCLE_STAT(TEXT("Event Emission"), STAT_NiagaraEventWrite, STATGROUP_Niagara);
 
 const FName FNiagaraDICollisionQueryBatch::CollisionTagName = FName("Niagara");

@@ -14,6 +14,8 @@
 // FLayeredMove_LinearVelocity
 // -------------------------------------------------------------------
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BasicLayeredMoves)
+
 FLayeredMove_LinearVelocity::FLayeredMove_LinearVelocity()
 	: Velocity(FVector::ZeroVector)
 	, MagnitudeOverTime(nullptr)

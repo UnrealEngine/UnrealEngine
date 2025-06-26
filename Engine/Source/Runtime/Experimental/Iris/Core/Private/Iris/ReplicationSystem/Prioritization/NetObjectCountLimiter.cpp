@@ -10,6 +10,8 @@
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformMemory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectCountLimiter)
+
 UNetObjectCountLimiter::UNetObjectCountLimiter()
 : PrioFrame(0)
 , ReplicationSystemId(UE::Net::InvalidReplicationSystemId)

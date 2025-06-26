@@ -3,6 +3,8 @@
 #include "Graph/GraphElement.h"
 #include "Graph/Graph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GraphElement)
+
 UGraphElement::UGraphElement(EGraphElementType InElementType)
 	: ElementType(InElementType)
 {

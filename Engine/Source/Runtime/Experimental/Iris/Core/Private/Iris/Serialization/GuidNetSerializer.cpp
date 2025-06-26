@@ -3,6 +3,8 @@
 #include "Iris/Serialization/GuidNetSerializer.h"
 #include "Misc/Guid.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GuidNetSerializer)
+
 namespace UE::Net
 {
 

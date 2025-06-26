@@ -39,6 +39,8 @@
 #include "AudioEditorSettings.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerDevice)
+
 #ifndef CASE_ENUM_TO_TEXT
 #define CASE_ENUM_TO_TEXT(X) case X: return TEXT(#X);
 #endif

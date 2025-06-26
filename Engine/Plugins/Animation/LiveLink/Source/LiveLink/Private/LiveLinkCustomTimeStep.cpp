@@ -7,6 +7,8 @@
 #include "ILiveLinkClient.h"
 #include "Misc/App.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkCustomTimeStep)
+
 namespace LiveLinkCustomTimeStepUtils
 {
 	static const FString NoSubjectSelected = TEXT("<NO_SUBJECT>");

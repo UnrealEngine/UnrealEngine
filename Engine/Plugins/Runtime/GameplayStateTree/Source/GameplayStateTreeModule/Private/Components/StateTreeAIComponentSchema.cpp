@@ -9,6 +9,8 @@
 #include "StateTreeExecutionContext.h"
 #include "Tasks/StateTreeAITask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeAIComponentSchema)
+
 namespace UE::GameplayStateTree::Private
 {
 	static FLazyName Name_AIController = "AIController";

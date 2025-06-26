@@ -12,6 +12,8 @@
 //-----------------------------------------------------------------------------
 // FMassSimulationLODParameters
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSimulationLOD)
 FMassSimulationLODParameters::FMassSimulationLODParameters()
 {
 	LODDistance[EMassLOD::High] = 0.0f;

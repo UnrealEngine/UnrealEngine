@@ -15,6 +15,8 @@
 #include "HarmonixMetasound/Nodes/TriggerToTransportNode.h"
 #include "HarmonixMidi/MidiConstants.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixMusicEnvironmentMetronome)
+
 namespace HarmonixMovieSceneMetronome
 {
 	static const FLazyName BuilderName(TEXT("HarmonixMovieMetronomeBuilder"));

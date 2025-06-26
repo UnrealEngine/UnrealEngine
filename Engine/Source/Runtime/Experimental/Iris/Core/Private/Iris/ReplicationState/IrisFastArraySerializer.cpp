@@ -4,6 +4,8 @@
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
 #include "Net/Core/NetBitArray.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IrisFastArraySerializer)
+
 FIrisFastArraySerializer::FIrisFastArraySerializer()
 : FFastArraySerializer()
 {

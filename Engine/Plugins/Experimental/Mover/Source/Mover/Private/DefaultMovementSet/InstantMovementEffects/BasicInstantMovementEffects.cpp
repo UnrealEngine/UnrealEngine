@@ -15,6 +15,8 @@
 // FTeleportEffect
 // -------------------------------------------------------------------
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BasicInstantMovementEffects)
+
 static int32 ShowTeleportDiffs = 0;
 static float ShowTeleportDiffsLifetimeSecs = 3.0f;
 FAutoConsoleVariableRef CVarShowTeleportDiffs(

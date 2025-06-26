@@ -6,6 +6,8 @@
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMutateSeed)
+
 #define LOCTEXT_NAMESPACE "PCGMutateSeedSettings"
 
 namespace PCGMutateSeedConstants

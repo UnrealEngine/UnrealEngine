@@ -8,6 +8,8 @@
 #include "StateTreeLinker.h"
 #include "MassStateTreeDependency.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLookAtTask)
+
 bool FMassLookAtTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(MassSignalSubsystemHandle);

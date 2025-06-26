@@ -16,6 +16,8 @@
 #include "VectorUtil.h"
 #include "Util/IndexPriorityQueue.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FractureEngineConvex)
+
 namespace
 {
 	// Local helpers for converting convex hulls to dynamic meshes, used to run geometry processing tasks on convex hulls (e.g., simplification, computing negative space)

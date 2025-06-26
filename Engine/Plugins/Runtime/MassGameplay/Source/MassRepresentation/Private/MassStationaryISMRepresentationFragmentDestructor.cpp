@@ -8,6 +8,8 @@
 //-----------------------------------------------------------------------------
 // UMassStationaryISMRepresentationFragmentDestructor
 //-----------------------------------------------------------------------------
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassStationaryISMRepresentationFragmentDestructor)
 UMassStationaryISMRepresentationFragmentDestructor::UMassStationaryISMRepresentationFragmentDestructor()
 	: EntityQuery(*this)
 {

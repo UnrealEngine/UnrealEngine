@@ -5,6 +5,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Audio.h"			// LogAudio
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StreamedAudioChunkSeekTable)
+
 namespace StreamedAudioChunkSeekTable_Private
 {
 	static void DeltaEncode(const TArray<uint32>& InValues, TArray<uint16>& OutDeltas)

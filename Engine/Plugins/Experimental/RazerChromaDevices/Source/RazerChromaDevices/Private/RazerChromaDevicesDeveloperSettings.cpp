@@ -2,6 +2,8 @@
 
 #include "RazerChromaDevicesDeveloperSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RazerChromaDevicesDeveloperSettings)
+
 
 const bool URazerChromaDevicesDeveloperSettings::ShouldUseChromaAppInfoForInit() const
 {

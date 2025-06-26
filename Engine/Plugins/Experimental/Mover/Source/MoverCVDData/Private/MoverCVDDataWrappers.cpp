@@ -2,6 +2,8 @@
 
 #include "MoverCVDDataWrappers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverCVDDataWrappers)
+
 bool FMoverCVDSimDataWrapper::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;

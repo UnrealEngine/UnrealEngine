@@ -10,6 +10,8 @@
 
 #include "Algo/Count.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSelectGrammar)
+
 #define LOCTEXT_NAMESPACE "PCGSelectGrammarElement"
 
 namespace PCGSelectGrammar

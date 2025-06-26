@@ -10,6 +10,8 @@
 #include "Templates/IsPODType.h"
 #include "UObject/SoftObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoftObjectNetSerializers)
+
 
 namespace UE::Net
 {

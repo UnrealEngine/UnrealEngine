@@ -5,6 +5,8 @@
 #include "MovieSceneTransformTypes.h"
 #include <type_traits>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpVariantPayloads)
+
 static_assert(std::is_trivially_copyable_v<FMovieSceneTimeWarpFixedFrame>, "FMovieSceneTimeWarpFixedFrame must be trivially copyable");
 static_assert(std::is_trivially_copyable_v<FMovieSceneTimeWarpFrameRate>, "FMovieSceneTimeWarpFrameRate must be trivially copyable");
 static_assert(std::is_trivially_copyable_v<FMovieSceneTimeWarpLoop>, "FMovieSceneTimeWarpLoop must be trivially copyable");

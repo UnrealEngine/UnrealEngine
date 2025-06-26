@@ -17,6 +17,8 @@
 #include "GameFramework/Actor.h"
 #include "Serialization/ArchiveCrc32.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBasePointData)
+
 #define LOCTEXT_NAMESPACE "PCGBasePointData"
 
 static TAutoConsoleVariable<bool> CVarCacheFullPointDataCrc(

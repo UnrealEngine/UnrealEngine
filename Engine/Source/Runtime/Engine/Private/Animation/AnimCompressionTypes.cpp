@@ -27,6 +27,8 @@
 #include "Animation/AttributesRuntime.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCompressionTypes)
+
 static FString GCompressionJsonOutput;
 static FAutoConsoleVariableRef CVarCompressionJsonOutput(
 	TEXT("a.Compression.CompressibleDataOutput"),

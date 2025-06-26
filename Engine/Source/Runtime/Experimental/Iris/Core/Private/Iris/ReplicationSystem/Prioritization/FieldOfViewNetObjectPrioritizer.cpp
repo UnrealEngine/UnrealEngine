@@ -6,6 +6,8 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/MemStack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FieldOfViewNetObjectPrioritizer)
+
 void UFieldOfViewNetObjectPrioritizer::Init(FNetObjectPrioritizerInitParams& Params)
 {
 	checkf(Params.Config != nullptr, TEXT("Need config to operate."));

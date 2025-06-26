@@ -6,6 +6,8 @@
 #include "PoseSearch/PoseSearchAssetSampler.h"
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchInteractionAsset)
+
 bool UPoseSearchInteractionAsset::IsLooping() const
 {
 	float CommonPlayLength = -1.f;

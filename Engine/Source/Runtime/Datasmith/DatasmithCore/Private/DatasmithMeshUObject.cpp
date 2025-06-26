@@ -2,6 +2,8 @@
 
 #include "DatasmithMeshUObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithMeshUObject)
+
 void FDatasmithMeshSourceModel::SerializeBulkData(FArchive& Ar, UObject* Owner)
 {
 	RawMeshBulkData.Serialize( Ar, Owner );

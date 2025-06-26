@@ -7,6 +7,8 @@
 /// Anim Instance 
 ///////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RetargetAnimInstance)
+
 void URetargetAnimInstance::UpdateCustomRetargetProfile(const FRetargetProfile &InRetargetProfile)
 {
 	FRetargetAnimInstanceProxy& Proxy = GetProxyOnGameThread<FRetargetAnimInstanceProxy>();

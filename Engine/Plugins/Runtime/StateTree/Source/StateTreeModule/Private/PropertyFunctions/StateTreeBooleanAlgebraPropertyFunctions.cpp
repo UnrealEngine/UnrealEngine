@@ -4,6 +4,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeNodeDescriptionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeBooleanAlgebraPropertyFunctions)
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 namespace UE::StateTree::BooleanPropertyFunctions::Internal

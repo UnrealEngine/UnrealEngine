@@ -7,6 +7,8 @@
 
 #include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCommon)
+
 namespace PCGLog
 {
 	FString GetComponentOwnerName(const UPCGComponent* InComponent, bool bUseLabel, FString InDefaultName)

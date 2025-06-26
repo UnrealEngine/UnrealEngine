@@ -11,6 +11,8 @@
 #include "StateTreeLinker.h"
 #include "MassStateTreeDependency.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassZoneGraphFindSmartObjectTarget)
+
 bool FMassZoneGraphFindSmartObjectTarget::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(LocationHandle);

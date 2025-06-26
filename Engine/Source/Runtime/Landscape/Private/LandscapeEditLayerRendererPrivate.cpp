@@ -11,6 +11,8 @@
 #include "LandscapeInfo.h"
 #include "RHIAccess.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeEditLayerRendererPrivate)
+
 
 #if WITH_EDITOR
 

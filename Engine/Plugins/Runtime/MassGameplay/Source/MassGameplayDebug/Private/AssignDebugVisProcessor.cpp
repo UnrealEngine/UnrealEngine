@@ -9,6 +9,8 @@
 //----------------------------------------------------------------------//
 // UAssignDebugVisProcessor
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssignDebugVisProcessor)
 UAssignDebugVisProcessor::UAssignDebugVisProcessor()
 	: EntityQuery(*this)
 {

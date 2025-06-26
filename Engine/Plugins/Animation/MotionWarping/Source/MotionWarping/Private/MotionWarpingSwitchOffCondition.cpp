@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionWarpingSwitchOffCondition)
+
 void FSwitchOffConditionData::SetMotionWarpingTarget(const FMotionWarpingTarget* MotionWarpingTarget)
 {
 	for (UMotionWarpingSwitchOffCondition* SwitchOffCondition : SwitchOffConditions)

@@ -8,6 +8,8 @@
 #include "Modules/ModuleManager.h"
 #include "SLiveLinkMessageBusSourceFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubMessageBusSourceFactory)
+
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubMessageBusSourceFactory"
 

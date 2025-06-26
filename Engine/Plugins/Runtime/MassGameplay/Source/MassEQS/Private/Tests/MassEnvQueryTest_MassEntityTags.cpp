@@ -5,6 +5,8 @@
 #include "MassEQSUtils.h"
 #include "MassEQSSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEnvQueryTest_MassEntityTags)
+
 
 UMassEnvQueryTest_MassEntityTags::UMassEnvQueryTest_MassEntityTags(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

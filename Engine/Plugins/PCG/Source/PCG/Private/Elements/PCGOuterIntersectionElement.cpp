@@ -7,6 +7,8 @@
 #include "PCGSettingsWithDynamicInputs.h"
 #include "Data/PCGSpatialData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGOuterIntersectionElement)
+
 #define LOCTEXT_NAMESPACE "PCGOuterIntersectionElement"
 
 TArray<FPCGPinProperties> UPCGOuterIntersectionSettings::StaticInputPinProperties() const

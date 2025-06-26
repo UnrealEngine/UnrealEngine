@@ -8,6 +8,8 @@
 #include "MassLODCollectorProcessor.h"
 #include "MassLODDistanceCollectorProcessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassLODTrait)
+
 
 namespace UE::Mass::Private
 {

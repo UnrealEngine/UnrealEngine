@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/AlignPoleVectorOp.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AlignPoleVectorOp)
 
 #define LOCTEXT_NAMESPACE "AlignPoleVectorOp"
 

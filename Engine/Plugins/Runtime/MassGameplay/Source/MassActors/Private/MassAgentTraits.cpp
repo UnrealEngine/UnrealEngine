@@ -14,6 +14,8 @@
 #include "VisualLogger/VisualLogger.h"
 #include "MassEntityView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentTraits)
+
 namespace FMassAgentTraitsHelper 
 {
 	template<typename T>

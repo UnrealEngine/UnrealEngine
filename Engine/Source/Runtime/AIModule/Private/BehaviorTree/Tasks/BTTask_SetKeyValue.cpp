@@ -5,6 +5,8 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyAllTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_SetKeyValue)
+
 namespace FBlackboard
 {
 	template <typename KeyType, typename ValueType>

@@ -11,6 +11,8 @@
 #include "Engine/LocalPlayer.h"
 #include "UnrealEngine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphAnnotationComponent)
+
 #if UE_ENABLE_DEBUG_DRAWING
 //////////////////////////////////////////////////////////////////////////
 // FZoneGraphAnnotationSceneProxy

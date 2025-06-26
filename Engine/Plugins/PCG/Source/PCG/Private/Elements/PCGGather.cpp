@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGather)
+
 #define LOCTEXT_NAMESPACE "PCGGatherElement"
 
 #if WITH_EDITOR

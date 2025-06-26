@@ -8,6 +8,8 @@
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Script.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "StateTreeFunctionLibrary"
 
 void UStateTreeFunctionLibrary::SetStateTree(FStateTreeReference& Reference, UStateTree* NewStateTree)

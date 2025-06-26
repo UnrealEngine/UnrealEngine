@@ -10,6 +10,8 @@
 #include "Compute/PCGDataForGPU.h"
 #include "Helpers/PCGConversion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGReroute)
+
 #define LOCTEXT_NAMESPACE "PCGRerouteElement"
 
 namespace PCGReroute::Constants::Conversion

@@ -2,6 +2,8 @@
 
 #include "ShallowWaterSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ShallowWaterSettings)
+
 UShallowWaterSettings::UShallowWaterSettings()
 {
 	DefaultShallowWaterNiagaraSimulation = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/WaterAdvanced/Niagara/Systems/Grid2D_SW_WaterBody.Grid2D_SW_WaterBody")));
