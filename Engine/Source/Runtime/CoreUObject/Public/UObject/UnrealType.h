@@ -2504,6 +2504,19 @@ public:
 		return ByteOffset;
 	}
 
+	/** Return the FieldSize, for debugging purposes */
+	FORCEINLINE uint8 GetBoolFieldSize() const
+	{
+		return FieldSize;
+	}
+
+	/** Return the ByteMask, for debugging purposes */
+	FORCEINLINE uint8 GetByteMask() const
+	{
+		return ByteMask;
+	}
+	
+
 	UE_API uint32 GetValueTypeHashInternal(const void* Src) const override;
 
 	virtual bool HasIntrusiveUnsetOptionalState() const override 
