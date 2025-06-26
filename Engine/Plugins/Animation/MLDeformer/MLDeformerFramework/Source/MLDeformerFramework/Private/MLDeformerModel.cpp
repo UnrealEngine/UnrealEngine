@@ -115,6 +115,8 @@ void UMLDeformerModel::Serialize(FArchive& Archive)
 
 void UMLDeformerModel::PreSave(FObjectPreSaveContext SaveContext)
 {
+	Super::PreSave(SaveContext);
+	
 #if WITH_EDITOR
 	InitVertexMap();
 #endif	
