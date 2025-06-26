@@ -59,4 +59,6 @@
 #	define UE_NO_PROFILE_ATTRIBUTE
 #endif
 
+#define CALLSITE_FORCEINLINE [[clang::always_inline]]			/* Force code to be inlined at the callsite */
+
 #endif//defined(__clang__)

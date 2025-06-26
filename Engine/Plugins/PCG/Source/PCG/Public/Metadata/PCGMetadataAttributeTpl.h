@@ -1123,14 +1123,14 @@ namespace PCGMetadataAttribute
 	}
 
 	template <typename Func, typename... Args>
-	inline decltype(auto) CallbackWithRightType(uint16 TypeId, Func Callback, Args&& ...InArgs)
+	FORCEINLINE decltype(auto) CallbackWithRightType(uint16 TypeId, Func Callback, Args&& ...InArgs)
 	{
 		using ReturnType = decltype(Callback(double{}, std::forward<Args>(InArgs)...));
 
 		switch (TypeId)
 		{
 
-#define PCG_CALLBACKWITHRIGHTTYPE_DECL(T) case (uint16)(PCG::Private::MetadataTypes<T>::Id): return Callback(T{}, std::forward<Args>(InArgs)...);
+#define PCG_CALLBACKWITHRIGHTTYPE_DECL(T) case (uint16)(PCG::Private::MetadataTypes<T>::Id): CALLSITE_FORCEINLINE return Callback(T{}, std::forward<Args>(InArgs)...);
 		PCG_FOREACH_SUPPORTEDTYPES(PCG_CALLBACKWITHRIGHTTYPE_DECL)
 #undef PCG_CALLBACKWITHRIGHTTYPE_DECL
 
