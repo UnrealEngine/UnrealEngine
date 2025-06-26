@@ -1687,6 +1687,8 @@ public:
 	{
 		LLM_SCOPE_BYNAME(TEXT("AsyncLoadPackageStore"));
 
+		FlushDeferredDeletePackagesQueue();
+
 		FWriteScopeLock ScopeLock(PackagesLock);
 		FLoadedPackageRef& PackageRef = Packages.FindOrAdd(PackageId);
 
@@ -1698,8 +1700,6 @@ public:
 			{
 				if (PackageRef.GetOriginalPackageName() != Package->GetFName())
 				{
-					FlushDeferredDeletePackagesQueue();
-
 					// Flush failed to clear the remaining references, warn since we want to know about this.
 					if (PackageRef.RefCount > 0)
 					{
@@ -4679,11 +4679,10 @@ private:
 public:
 	bool ProcessDeferredDeletePackagesQueue(int32 MaxCount = MAX_int32)
 	{
-		UE::TUniqueLock ScopeLock(DeferredDeletePackagesLock);
-
 		bool bDidSomething = false;
 		if (!DeferredDeletePackages.IsEmpty())
 		{
+			UE::TUniqueLock ScopeLock(DeferredDeletePackagesLock);
 			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessDeferredDeletePackagesQueue);
 
 			FAsyncPackage2* Package = nullptr;
