@@ -508,7 +508,7 @@ bool UText3DEditorFontSubsystem::RegisterProjectFont(UFont* InFont)
 		return false;
 	}
 
-	if (!InFont->GetCompositeFont() || InFont->GetCompositeFont()->DefaultTypeface.Fonts.IsEmpty())
+	if (!InFont->GetCompositeFont() || InFont->GetCompositeFont()->DefaultTypeface.Fonts.IsEmpty() || InFont->RuntimeFontSource != ERuntimeFontSource::Asset)
 	{
 		UE_LOG(LogText3DEditor, Log, TEXT("No composite font found for font %s"), *InFont->GetName());
 		return false;
