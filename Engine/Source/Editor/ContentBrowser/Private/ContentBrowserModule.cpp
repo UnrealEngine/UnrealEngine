@@ -85,3 +85,21 @@ void FContentBrowserModule::ContentBrowserSettingChanged(FName InName)
 
 	OnContentBrowserSettingChanged.Broadcast(InName);
 }
+
+void FContentBrowserModule::RegisterWizard(const FWizard& InWizard)
+{
+	Wizards.Add(InWizard);
+}
+
+void FContentBrowserModule::UnregisterWizard(const FName WizardIdentifier)
+{
+	Wizards.RemoveAll([WizardIdentifier](const FWizard& Wizard)
+	{
+		return Wizard.WizardIdentifier == WizardIdentifier;
+	});
+}
+
+const TArray<FContentBrowserModule::FWizard>& FContentBrowserModule::GetWizards() const
+{
+	return Wizards;
+}

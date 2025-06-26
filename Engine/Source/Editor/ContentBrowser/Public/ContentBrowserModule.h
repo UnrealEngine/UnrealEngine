@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "ContentBrowserDelegates.h"
 #include "CoreMinimal.h"
+#include "AssetTypeCategories.h"
+#include "IAssetTools.h"
 #include "Delegates/Delegate.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "HAL/PlatformCrt.h"
@@ -222,9 +224,24 @@ public:
 	{
 		return OnSetFolderColor;
 	}
-	
+
+	struct FWizard
+	{
+		FName WizardIdentifier;
+		FText DisplayName;
+		FText Description;
+		FSlateIcon Icon;
+		FAdvancedAssetCategory CategoryPath;
+		FSimpleDelegate OnOpen;
+	};
+
+	CONTENTBROWSER_API void RegisterWizard(const FWizard& InWizard);
+	CONTENTBROWSER_API void UnregisterWizard(const FName WizardIdentifier);
+	CONTENTBROWSER_API const TArray<FWizard>& GetWizards() const;
 
 private:
+	TArray<FWizard> Wizards;
+	
 	/** Handle changes to content browser settings */
 	void ContentBrowserSettingChanged(FName InName);
 	
