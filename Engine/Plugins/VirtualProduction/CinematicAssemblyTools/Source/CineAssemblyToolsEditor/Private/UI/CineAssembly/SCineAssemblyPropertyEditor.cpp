@@ -13,6 +13,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SLevelSequenceFavoriteRating.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -241,6 +242,15 @@ TSharedRef<SWidget> SCineAssemblyPropertyEditor::MakeOverviewWidget()
 							SNew(STextBlock)
 								.Text_Lambda([Schema]() { return Schema ? FText::FromString(Schema->SchemaName) : LOCTEXT("NoSchemaName", "No Schema"); })
 								.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						]
+
+					+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						[
+							SNew(SLevelSequenceFavoriteRating)
+								.LevelSequence(CineAssembly)
 						]
 				]
 		]
