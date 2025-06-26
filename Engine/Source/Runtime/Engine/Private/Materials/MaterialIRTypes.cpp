@@ -106,6 +106,9 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_LWCVector2: return FType::MakeDoubleVector(2);
 		case MCT_LWCVector3: return FType::MakeDoubleVector(3);
 		case MCT_LWCVector4: return FType::MakeDoubleVector(4);
+		case MCT_Float3x3: return FType::MakeFloat(3, 3);
+		case MCT_Float4x4: return FType::MakeFloat(4, 4);
+		case MCT_LWCMatrix: return FType::MakeDouble(4, 4);
 		default: UE_MIR_UNREACHABLE();
 	}
 }

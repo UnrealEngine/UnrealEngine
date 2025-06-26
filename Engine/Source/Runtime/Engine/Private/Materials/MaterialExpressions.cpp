@@ -24,6 +24,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "MaterialSharedPrivate.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
@@ -11314,37 +11315,11 @@ void UMaterialExpressionAbs::GetCaption(TArray<FString>& OutCaptions) const
 // UMaterialExpressionTransform
 ///////////////////////////////////////////////////////////////////////////////
 
-static EMaterialCommonBasis GetMaterialCommonBasis(EMaterialVectorCoordTransformSource X)
-{
-	static const EMaterialCommonBasis ConversionTable[TRANSFORMSOURCE_MAX] = {
-		MCB_Tangent,					// TRANSFORMSOURCE_Tangent
-		MCB_Local,						// TRANSFORMSOURCE_Local
-		MCB_World,						// TRANSFORMSOURCE_World
-		MCB_View,						// TRANSFORMSOURCE_View
-		MCB_Camera,						// TRANSFORMSOURCE_Camera
-		MCB_MeshParticle,				// TRANSFORMSOURCE_Particle
-		MCB_Instance,					// TRANSFORMSOURCE_Instance
-	};
-	return ConversionTable[X];
-}
-
-static EMaterialCommonBasis GetMaterialCommonBasis(EMaterialVectorCoordTransform X)
-{
-	static const EMaterialCommonBasis ConversionTable[TRANSFORM_MAX] = {
-		MCB_Tangent,					// TRANSFORM_Tangent
-		MCB_Local,						// TRANSFORM_Local
-		MCB_World,						// TRANSFORM_World
-		MCB_View,						// TRANSFORM_View
-		MCB_Camera,						// TRANSFORM_Camera
-		MCB_MeshParticle,				// TRANSFORM_Particle
-		MCB_Instance,					// TRANSFORM_Instance
-	};
-	return ConversionTable[X];
-}
-
 #if WITH_EDITOR
 int32 UMaterialExpressionTransform::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	using namespace UE::MaterialTranslatorUtils;
+
 	int32 Result = INDEX_NONE;
 
 	if (!Input.GetTracedInput().Expression)
@@ -11386,25 +11361,12 @@ void UMaterialExpressionTransform::GetCaption(TArray<FString>& OutCaptions) cons
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionTransformPosition
 ///////////////////////////////////////////////////////////////////////////////
-static EMaterialCommonBasis GetMaterialCommonBasis(EMaterialPositionTransformSource X)
-{
-	static const EMaterialCommonBasis ConversionTable[TRANSFORMPOSSOURCE_MAX] = {
-		MCB_Local,						// TRANSFORMPOSSOURCE_Local
-		MCB_World,						// TRANSFORMPOSSOURCE_World
-		MCB_PeriodicWorld,				// TRANSFORMPOSSOURCE_PeriodicWorld
-		MCB_TranslatedWorld,			// TRANSFORMPOSSOURCE_TranslatedWorld
-		MCB_FirstPerson,				// TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld
-		MCB_View,						// TRANSFORMPOSSOURCE_View
-		MCB_Camera,						// TRANSFORMPOSSOURCE_Camera
-		MCB_MeshParticle,				// TRANSFORMPOSSOURCE_Particle
-		MCB_Instance,					// TRANSFORMPOSSOURCE_Instance
-	};
-	return ConversionTable[X];
-}
 
 #if WITH_EDITOR
 int32 UMaterialExpressionTransformPosition::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	using namespace UE::MaterialTranslatorUtils;
+
 	if(!Input.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing Transform Position input vector"));

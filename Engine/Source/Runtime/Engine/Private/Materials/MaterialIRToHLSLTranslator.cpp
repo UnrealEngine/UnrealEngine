@@ -1444,25 +1444,39 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			
 	void LowerSubscript(const MIR::FSubscript* Subscript)
 	{
-		TOptional<MIR::FPrimitive> ArgVectorType = Subscript->Arg->Type.AsVector();
-		if (ArgVectorType && ArgVectorType->IsDouble())
+		if (TOptional<MIR::FPrimitive> ArgVectorType = Subscript->Arg->Type.AsVector())
 		{
-			FStringView LwcComponentsStr[] = { TEXTVIEW("WSGetX("), TEXTVIEW("WSGetY("), TEXTVIEW("WSGetZ("), TEXTVIEW("WSGetW(") };
-			check(Subscript->Index <= ArgVectorType->NumComponents());
-
-			Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXTVIEW(")");
-		}
-		else
-		{
-			LowerValue(Subscript->Arg);
-
-			if (ArgVectorType)
+			if (ArgVectorType->IsDouble())
 			{
+				FStringView LwcComponentsStr[] = { TEXTVIEW("WSGetX("), TEXTVIEW("WSGetY("), TEXTVIEW("WSGetZ("), TEXTVIEW("WSGetW(") };
+				check(Subscript->Index <= ArgVectorType->NumComponents());
+
+				Printer << LwcComponentsStr[Subscript->Index] << LowerValue(Subscript->Arg) << TEXTVIEW(")");
+			}
+			else
+			{
+				LowerValue(Subscript->Arg);
+				
 				FStringView ComponentsStr[] = { TEXTVIEW(".x"), TEXTVIEW(".y"), TEXTVIEW(".z"), TEXTVIEW(".w") };
 				check(Subscript->Index <= ArgVectorType->NumComponents());
 
 				Printer << ComponentsStr[Subscript->Index];
 			}
+		}
+		else if (TOptional<MIR::FPrimitive> MatrixType = Subscript->Arg->Type.AsMatrix())
+		{
+			check(!MatrixType->IsDouble()); // The emitter should have checked this
+
+			LowerValue(Subscript->Arg);
+
+			// Print matrix component swizzle, e.g. `M._m00`
+			check(Subscript->Index < MatrixType->NumComponents());
+			Printer << TEXTVIEW("._m") << (Subscript->Index % MatrixType->NumRows) << (Subscript->Index / MatrixType->NumRows);
+		}
+		else
+		{
+			// The builder should never emit subscripts of scalar types.
+			UE_MIR_UNREACHABLE();
 		}
 	}
 

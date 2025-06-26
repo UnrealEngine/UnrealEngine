@@ -2522,6 +2522,12 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 		return Value.ToPoison();
 	}
 
+	if (PrimitiveType->IsMatrix() && PrimitiveType->IsDouble())
+	{
+		Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
+		return Value.ToPoison();
+	}
+
 	// Avoid subscripting a subscript (e.g. no value.xy.x)
 	if (FSubscript* Subscript = As<FSubscript>(Value))
 	{

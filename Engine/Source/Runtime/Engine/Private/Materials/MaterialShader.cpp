@@ -657,6 +657,64 @@ int32 GetLWCTruncateMode()
 	return LWCTruncateValue;
 }
 
+EMaterialCommonBasis GetMaterialCommonBasis(EMaterialVectorCoordTransformSource X)
+{
+	static const EMaterialCommonBasis ConversionTable[] = {
+		MCB_Tangent,					// TRANSFORMSOURCE_Tangent
+		MCB_Local,						// TRANSFORMSOURCE_Local
+		MCB_World,						// TRANSFORMSOURCE_World
+		MCB_View,						// TRANSFORMSOURCE_View
+		MCB_Camera,						// TRANSFORMSOURCE_Camera
+		MCB_MeshParticle,				// TRANSFORMSOURCE_Particle
+		MCB_Instance,					// TRANSFORMSOURCE_Instance
+	};
+	static_assert(
+		EMaterialVectorCoordTransformSource::TRANSFORMSOURCE_MAX == UE_ARRAY_COUNT(ConversionTable),
+		"Mapping of enum EMaterialVectorCoordTransformSource to EMaterialCommonBasis is out of sync; ConversionTable[] array needs to be updated!");
+	return ConversionTable[X];
+}
+
+EMaterialCommonBasis GetMaterialCommonBasis(EMaterialVectorCoordTransform X)
+{
+	static const EMaterialCommonBasis ConversionTable[] = {
+		MCB_Tangent,					// TRANSFORM_Tangent
+		MCB_Local,						// TRANSFORM_Local
+		MCB_World,						// TRANSFORM_World
+		MCB_View,						// TRANSFORM_View
+		MCB_Camera,						// TRANSFORM_Camera
+		MCB_MeshParticle,				// TRANSFORM_Particle
+		MCB_Instance,					// TRANSFORM_Instance
+	};
+	static_assert(
+		EMaterialVectorCoordTransform::TRANSFORM_MAX == UE_ARRAY_COUNT(ConversionTable),
+		"Mapping of enum EMaterialVectorCoordTransform to EMaterialCommonBasis is out of sync; ConversionTable[] array needs to be updated!");
+	return ConversionTable[X];
+}
+
+EMaterialCommonBasis GetMaterialCommonBasis(EMaterialPositionTransformSource X)
+{
+	static const EMaterialCommonBasis ConversionTable[] = {
+		MCB_Local,						// TRANSFORMPOSSOURCE_Local
+		MCB_World,						// TRANSFORMPOSSOURCE_World
+		MCB_PeriodicWorld,				// TRANSFORMPOSSOURCE_PeriodicWorld
+		MCB_TranslatedWorld,			// TRANSFORMPOSSOURCE_TranslatedWorld
+		MCB_FirstPerson,				// TRANSFORMPOSSOURCE_FirstPersonTranslatedWorld
+		MCB_View,						// TRANSFORMPOSSOURCE_View
+		MCB_Camera,						// TRANSFORMPOSSOURCE_Camera
+		MCB_MeshParticle,				// TRANSFORMPOSSOURCE_Particle
+		MCB_Instance,					// TRANSFORMPOSSOURCE_Instance
+	};
+	static_assert(
+		EMaterialPositionTransformSource::TRANSFORMPOSSOURCE_MAX == UE_ARRAY_COUNT(ConversionTable),
+		"Mapping of enum EMaterialPositionTransformSource to EMaterialCommonBasis is out of sync; ConversionTable[] array needs to be updated!");
+	return ConversionTable[X];
+}
+
+bool IsFloatPowerOfTwo(float InValue)
+{
+	return ((*reinterpret_cast<int*>(&InValue)) & 0x007FFFFF) == 0; // zero mantisse
+}
+
 } // namespace UE::MaterialTranslatorUtils
 
 #endif // WITH_EDITOR

@@ -159,6 +159,15 @@ struct FType
 
 	// Returns a row-major vector type of double precision floating point values with the specified number of columns.
 	static FType MakeDoubleVector(int NumColumns) { return MakeVector(EScalarKind::Double, NumColumns); }
+	
+	// Creates an integer primitive type with given dimensions.
+	static FType MakeInt(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Int, NumRows, NumColumns); }
+
+	// Creates a single precision float primitive type with given dimensions.
+	static FType MakeFloat(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Float, NumRows, NumColumns); }
+
+	// Creates a double precision float primitive type with given dimensions.
+	static FType MakeDouble(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Double, NumRows, NumColumns); }
 
 	// Returns a primitive type with the given kind and dimensions.
 	// Double inverse matrix flag is only supported for EScalarKind::Double and 4x4 dimensions.
@@ -247,6 +256,9 @@ struct FType
 
 	// If this is a vector type, returns its primitive info. Otherwise, returns None.
 	TOptional<FPrimitive> AsVector() const { return IsVector() ? Primitive : TOptional<FPrimitive>{}; }
+
+	// If this is a matrix type, returns its primitive info. Otherwise, returns None.
+	TOptional<FPrimitive> AsMatrix() const { return IsMatrix() ? Primitive : TOptional<FPrimitive>{}; }
 
 	// If this is an aggregate type, returns a pointer to the UMaterialAggregate definition. Otherwise, returns nullptr.
 	const UMaterialAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }

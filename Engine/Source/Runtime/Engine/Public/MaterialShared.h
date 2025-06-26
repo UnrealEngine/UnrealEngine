@@ -760,7 +760,10 @@ protected:
 	LAYOUT_FIELD(FRHIUniformBufferLayoutInitializer, UniformBufferLayoutInitializer);
 };
 
-/** Stores outputs from the material compile that need to be saved. */
+/**
+Stores outputs from the material compile that need to be saved.
+Updates to layout fields in this class must be accompanied with a GUID bump to MaterialTranslationDDCVersion entry in FDevSystemGuids.
+*/
 class FMaterialCompilationOutput
 {
 	DECLARE_TYPE_LAYOUT(FMaterialCompilationOutput, NonVirtual);

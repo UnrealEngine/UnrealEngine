@@ -68,6 +68,9 @@ enum class EMaterialValueTypeBridge : uint64
 	UInt                = MCT_UInt UMETA(Hidden),
 	LWCType             = MCT_LWCType UMETA(Hidden),
 	Numeric             = MCT_Numeric UMETA(Hidden),
+	Float3x3  			= MCT_Float3x3,
+	Float4x4  			= MCT_Float4x4,
+	LWCMatrix 			= MCT_LWCMatrix,
 };
 
 /**

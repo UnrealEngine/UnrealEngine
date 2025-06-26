@@ -68,6 +68,11 @@ enum EMaterialValueType : uint64
 	MCT_TextureMeshPaint      = 1u << 30,
 	MCT_TextureMaterialCache  = 1u << 31,
 
+	/* Matrix types */
+	MCT_Float3x3              = 1ull << 32,
+	MCT_Float4x4              = 1ull << 33,
+	MCT_LWCMatrix             = 1ull << 34,
+
 	/** Reserved range for licensee modifications, any bits in the (inclusive) range is free for modifications */
 	MCT_LicenseeReservedBegin     = 1ull << 48,
 	MCT_LicenseeReservedEnd       = 1ull << 63,
