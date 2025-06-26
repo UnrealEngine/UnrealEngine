@@ -3,7 +3,6 @@
 /*=============================================================================
 	Canvas.cpp: Unreal canvas rendering.
 =============================================================================*/
-
 #include "Engine/Canvas.h"
 #include "CanvasBatchedElementRenderItem.h"
 #include "Internationalization/IBreakIterator.h"
@@ -47,6 +46,46 @@ DEFINE_STAT(STAT_Canvas_GetBatchElementsTime);
 DEFINE_STAT(STAT_Canvas_AddTileRenderTime);
 DEFINE_STAT(STAT_Canvas_AddTriangleRenderTime);
 DEFINE_STAT(STAT_Canvas_NumBatchesCreated);
+
+namespace DisplayDebugManagerCvars
+{
+	static int32 StoredDebugMenuOffset = 0;
+	static int32 LastKnownColumnCount = 0;
+	static int32 MaxColumnsCreated = 0;
+
+	static int32 ColumnOffsetIndex = 0;
+	static FAutoConsoleVariableRef DebugManagerColumnOffsetIndex(
+		TEXT("DebugManager.ColumnOffsetIndex"),
+		ColumnOffsetIndex,
+		TEXT("")
+	);
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdDebugManagerCycleToNextColumn(
+		TEXT("DebugManager.CycleToNextColumn"),
+		TEXT("Will move the text over to the next column on the debugmanager"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InParams, UWorld* World)
+			{
+				DisplayDebugManagerCvars::ColumnOffsetIndex++;
+				if (DisplayDebugManagerCvars::ColumnOffsetIndex > DisplayDebugManagerCvars::MaxColumnsCreated)
+				{
+					DisplayDebugManagerCvars::ColumnOffsetIndex = DisplayDebugManagerCvars::MaxColumnsCreated;
+				}
+			})
+	);
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdDebugManagerCycleToPreviousColumn(
+		TEXT("DebugManager.CycleToPreviousColumn"),
+		TEXT("Will move the text over to the previous column on the debugmanager"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InParams, UWorld* World)
+			{
+				DisplayDebugManagerCvars::ColumnOffsetIndex--;
+				if (DisplayDebugManagerCvars::ColumnOffsetIndex < 0)
+				{
+					DisplayDebugManagerCvars::ColumnOffsetIndex = 0;
+				}
+			})
+	);
+}
 
 class FRDGCanvasRenderTarget final : public FRenderTarget
 {
@@ -2273,9 +2312,11 @@ void FDisplayDebugManager::DrawString(const FString& InDebugString, const float&
 		DebugTextItem.Scale = FVector2D(TextScale, TextScale);
 
 		DebugTextItem.Text = FText::FromString(InDebugString);
-		Canvas->DrawItem(DebugTextItem, FVector2D(CurrentPos.X + OptionalXOffset, CurrentPos.Y));
+		Canvas->DrawItem(DebugTextItem, FVector2D((CurrentPos.X + OptionalXOffset) - DisplayDebugManagerCvars::StoredDebugMenuOffset, CurrentPos.Y));
 
-		NextColumXPos = FMath::Max(NextColumXPos, CurrentPos.X + OptionalXOffset + (DebugTextItem.DrawnSize.X / Canvas->GetDPIScale()));
+		const float EndOfStringPosX = CurrentPos.X + OptionalXOffset + (DebugTextItem.DrawnSize.X / Canvas->GetDPIScale());
+
+		NextColumXPos = FMath::Max(NextColumXPos, EndOfStringPosX);
 		CurrentPos.Y += FMath::Max(GetYStep(), (DebugTextItem.DrawnSize.Y / Canvas->GetDPIScale()));
 		AddColumnIfNeeded();
 	}
@@ -2295,6 +2336,28 @@ void FDisplayDebugManager::AddColumnIfNeeded()
 		{
 			CurrentPos.Y = InitialPos.Y;
 			CurrentPos.X = NextColumXPos + YStep * 2.f;
+
+			// Checking and storing the max amount of columns created
+			if (ColumnCount == 0)
+			{
+				DisplayDebugManagerCvars::MaxColumnsCreated = DisplayDebugManagerCvars::LastKnownColumnCount;
+			}
+			ColumnCount++;
+			DisplayDebugManagerCvars::LastKnownColumnCount = ColumnCount;
+
+
+			// Storing the targeted column offset
+			if (DisplayDebugManagerCvars::ColumnOffsetIndex > 0)
+			{
+				if (ColumnCount == DisplayDebugManagerCvars::ColumnOffsetIndex)
+				{
+					DisplayDebugManagerCvars::StoredDebugMenuOffset = CurrentPos.X;
+				}
+			}
+			else
+			{
+				DisplayDebugManagerCvars::StoredDebugMenuOffset = 0;
+			}
 		}
 	}
 }

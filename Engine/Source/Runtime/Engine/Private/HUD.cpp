@@ -445,6 +445,7 @@ void AHUD::ShowDebugInfo(float& YL, float& YPos)
 			FDisplayDebugManager& DisplayDebugManager = DebugCanvas->DisplayDebugManager;
 			DisplayDebugManager.SetDrawColor(FColor(255, 0, 0));
 			DisplayDebugManager.DrawString(FString::Printf(TEXT("Showing Debug for %s, Press [PageUp] and [PageDown] to cycle between targets."), *GetNameSafe(ShowDebugTargetActor)));
+			DisplayDebugManager.DrawString(TEXT("Press [Right Shift] or [Left Shift] to move the debug menu a column over to see more of the debug menu"));
 		}
 
 		if (IsValid(ShowDebugTargetActor))

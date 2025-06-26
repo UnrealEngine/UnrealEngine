@@ -59,7 +59,7 @@ private:
 	float MaxCharHeight;
 	FVector2f InitialPos;
 	class UCanvas* Canvas;
-
+	int32 ColumnCount;
 public:
 	FDisplayDebugManager()
 		: DebugTextItem(FCanvasTextItem(FVector2D(0, 0), FText::GetEmpty(), nullptr, FLinearColor::White))
@@ -68,6 +68,7 @@ public:
 		, MaxCharHeight(0.f)
 		, InitialPos(FVector2f::ZeroVector)
 		, Canvas(nullptr)
+		, ColumnCount(0)
 	{
 		DebugTextItem.EnableShadow(FLinearColor::Black);
 	}
@@ -79,6 +80,7 @@ public:
 		InitialPos = (FVector2f)InInitialPosition;
 		CurrentPos = InitialPos;
 		NextColumXPos = 0.f;
+		ColumnCount = 0;
 	}
 
 	void SetFont(const UFont* NewFont)
