@@ -124,6 +124,7 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], ui
 					SampleWeightSum += LightSample.Weight * NumMergedSamples;
 					WeightRatioSum += GetLightSampleWeightRatio(LightSample) * NumMergedSamples;
 					ValidSampleMask |= 1u << SampleIndex;
+					NumMergedSamples = 1;
 				}
 				else
 				{
