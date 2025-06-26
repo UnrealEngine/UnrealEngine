@@ -185,7 +185,7 @@ bool FOnlineIdentityFacebook::Login(int32 LocalUserNum, const FOnlineAccountCred
                             DeclinedPermissions.Add(permission);
                         }
 
-						[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+						[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 						{
 							// Trigger this on the game thread
 							if (bSuccessfulLogin)
@@ -228,7 +228,7 @@ bool FOnlineIdentityFacebook::Login(int32 LocalUserNum, const FOnlineAccountCred
 				if (bIsUsingClassicLogin)
 				{
 					const FString AccessToken([FBSDKAccessToken.currentAccessToken tokenString]);
-					[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+					[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 					 {
 						Login(LocalUserNum, FString(AccessToken));
 						return true;
@@ -236,7 +236,7 @@ bool FOnlineIdentityFacebook::Login(int32 LocalUserNum, const FOnlineAccountCred
 				}
 				else
 				{
-					[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+					[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 					 {
 						LoginLimited(LocalUserNum);
 						return true;
@@ -312,7 +312,7 @@ void FOnlineIdentityFacebook::OnLoginAttemptComplete(int32 LocalUserNum, bool bS
 			FBSDKLoginManager* loginManager = [[FBSDKLoginManager alloc] init];
 			[loginManager logOut];
 
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			 {
 				// Trigger this on the game thread
 				UE_LOG_ONLINE_IDENTITY(Display, TEXT("Facebook login failed: %s"), *NewErrorStr);
@@ -347,7 +347,7 @@ bool FOnlineIdentityFacebook::Logout(int32 LocalUserNum)
 			FBSDKLoginManager* loginManager = [[FBSDKLoginManager alloc] init];
 			[loginManager logOut];
 
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				// Trigger this on the game thread
 				FUniqueNetIdPtr UserId = GetUniquePlayerId(LocalUserNum);

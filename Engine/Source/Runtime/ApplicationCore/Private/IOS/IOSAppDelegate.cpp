@@ -467,7 +467,7 @@ static IOSAppDelegate* CachedDelegate = nil;
         }
 
         // drain the async task queue from the game thread
-        [FIOSAsyncTask ProcessAsyncTasks];
+        [FAppleAsyncTask ProcessAsyncTasks];
 	}
 
     dispatch_sync(dispatch_get_main_queue(),^
@@ -577,7 +577,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 		UE_CLOG(InterruptionType == AVAudioSessionInterruptionTypeBegan, LogIOSAudioSession, Log, TEXT("AudioSession interruption notification: Began"));
 		UE_CLOG(InterruptionType == AVAudioSessionInterruptionTypeEnded, LogIOSAudioSession, Log, TEXT("AudioSession interruption notification: Ended"));
 
-		[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
 			// the audio context should resume immediately after interrupt, if suspended
 			FAppEntry::ResetAudioContextResumeTime();
@@ -606,7 +606,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 	[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object : nil queue : nil usingBlock : ^ (NSNotification *notification)
 	{
 		NSUInteger RouteChangeReason = [[[notification userInfo] objectForKey:AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
-		[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
 			switch (RouteChangeReason)
 			{
@@ -1461,7 +1461,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}
 	else
 	{
-		[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
 			FIOSApplication* Application = [IOSAppDelegate GetDelegate].IOSApplication;
 			Application->OrientationChanged(Orientation);
@@ -1647,7 +1647,7 @@ FCriticalSection RenderSuspend;
         [[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
     }];
 	
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		// the audio context should resume immediately after interrupt, if suspended
 		FAppEntry::ResetAudioContextResumeTime();
@@ -1668,7 +1668,7 @@ FCriticalSection RenderSuspend;
 	/*
 	 Called as part of the transition from the background to the inactive state; here you can undo many of the changes made on entering the background.
 	 */
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		// the audio context should resume immediately after interrupt, if suspended
 		FAppEntry::ResetAudioContextResumeTime();
@@ -2090,7 +2090,7 @@ CORE_API bool IOSShowDashboardUI()
     
     // Battery level is from 0.0 to 1.0, get it in terms of 0-100
     self.BatteryLevel = ((int)([Device batteryLevel] * 100));
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		UE_LOG(LogIOS, Display, TEXT("Battery Level Changed: %d"), self.BatteryLevel);
 		return true;
@@ -2104,7 +2104,7 @@ CORE_API bool IOSShowDashboardUI()
     UIDevice* Device = [UIDevice currentDevice];
     UIDeviceBatteryState State = Device.batteryState;
     self.bBatteryState = State == UIDeviceBatteryStateUnplugged || State == UIDeviceBatteryStateUnknown;
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		UE_LOG(LogIOS, Display, TEXT("Battery State Changed: %d"), self.bBatteryState);
 		return true;
@@ -2127,7 +2127,7 @@ CORE_API bool IOSShowDashboardUI()
         case NSProcessInfoThermalStateCritical:	Severity = FCoreDelegates::ETemperatureSeverity::Critical; Level = TEXT("Critical"); break;
     }
     
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
      {
         UE_LOG(LogIOS, Display, TEXT("Temperature Changed: %s"), *Level);
         FCoreDelegates::OnTemperatureChange.Broadcast(Severity);
@@ -2139,7 +2139,7 @@ CORE_API bool IOSShowDashboardUI()
 -(void)lowPowerModeChanged:(NSNotification *)notification
 {
 #if !PLATFORM_TVOS
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
      {
         bool bInLowPowerMode = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
         UE_LOG(LogIOS, Display, TEXT("Low Power Mode Changed: %d"), bInLowPowerMode);

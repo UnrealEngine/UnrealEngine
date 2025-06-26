@@ -1021,7 +1021,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	ScreenRect.Left = FMath::TruncToInt(Frame.origin.x);
 	ScreenRect.Right = FMath::TruncToInt(Frame.origin.x + Frame.size.width);
 	
-	[FIOSAsyncTask CreateTaskWithBlock:^bool(void){
+	[FAppleAsyncTask CreateTaskWithBlock:^bool(void){
 		[IOSAppDelegate GetDelegate].IOSApplication->OnVirtualKeyboardShown().Broadcast(ScreenRect);
 		return true;
 	 }];
@@ -1030,7 +1030,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 // Called when the UIKeyboardWillHideNotification is sent
 - (void)keyboardWillBeHidden:(NSNotification*)aNotification
 {
-	[FIOSAsyncTask CreateTaskWithBlock:^bool(void){
+	[FAppleAsyncTask CreateTaskWithBlock:^bool(void){
 		[IOSAppDelegate GetDelegate].IOSApplication->OnVirtualKeyboardHidden().Broadcast();
 		return true;
 	 }];

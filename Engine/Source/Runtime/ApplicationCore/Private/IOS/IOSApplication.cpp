@@ -227,7 +227,7 @@ TSharedRef< FGenericWindow > FIOSApplication::MakeWindow()
 void FIOSApplication::OrientationChanged(UIInterfaceOrientation orientation)
 {
 	// queue up the size as we see it now all the way to the RHI 
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		__block FPlatformRect WindowRect;
 		dispatch_sync(dispatch_get_main_queue(), ^{

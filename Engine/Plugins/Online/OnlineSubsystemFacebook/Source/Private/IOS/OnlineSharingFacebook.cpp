@@ -87,7 +87,7 @@ bool FOnlineSharingFacebook::RequestNewReadPermissions(int32 LocalUserNum, EOnli
 											   completion: ^(FBSDKLoginManagerLoginResult* Result, NSError* Error)
                         {
                             UE_LOG_ONLINE_SHARING(Display, TEXT("logInFromViewController : Success - %d"), Error == nil);
-                            [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+                            [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
                             {
                                 if (Error == nil)
                                 {
@@ -161,7 +161,7 @@ bool FOnlineSharingFacebook::RequestNewPublishPermissions(int32 LocalUserNum, EO
 											   completion: ^(FBSDKLoginManagerLoginResult* Result, NSError* Error)
 						{
                             UE_LOG_ONLINE_SHARING(Display, TEXT("logInWithPublishPermissions : Success - %d"), Error == nil);
-                            [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+                            [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
                             {
                                 if (Error == nil)
                                 {

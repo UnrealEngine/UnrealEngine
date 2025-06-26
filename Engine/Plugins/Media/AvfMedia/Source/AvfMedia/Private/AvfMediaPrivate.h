@@ -17,7 +17,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogAvfMedia, Log, All);
 	#define AVF_GAME_THREAD_BLOCK bool(void)
 	#define AVF_GAME_THREAD_RETURN return true
 	#define AVF_GAME_THREAD_CALL(Block) \
-			[FIOSAsyncTask CreateTaskWithBlock: \
+			[FAppleAsyncTask CreateTaskWithBlock: \
 				Block	\
 			]
 #endif

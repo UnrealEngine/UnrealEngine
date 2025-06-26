@@ -367,7 +367,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 			TWeakPtr<FWebBrowserWindow> AsyncWebBrowserWindowPtr = WebBrowserWindowPtr;
 
 			// Notify on the game thread
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				TSharedPtr<FWebBrowserWindow> BrowserWindow = AsyncWebBrowserWindowPtr.Pin();
 				if (BrowserWindow.IsValid())
@@ -407,7 +407,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 			FString Message = InMessage;
 			TWeakPtr<FWebBrowserWindow> AsyncWebBrowserWindowPtr = WebBrowserWindowPtr;
 
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				TSharedPtr<FWebBrowserWindow> BrowserWindow = AsyncWebBrowserWindowPtr.Pin();
 				if (BrowserWindow.IsValid())
@@ -473,7 +473,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		{
 			TWeakPtr<FWebBrowserWindow> AsyncWebBrowserWindowPtr = WebBrowserWindowPtr;
 			
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				if (TSharedPtr<FWebBrowserWindow> BrowserWindow = AsyncWebBrowserWindowPtr.Pin())
 				{

@@ -43,7 +43,7 @@ void FIOSCookieManager::DeleteCookies(const FString& URL, const FString& CookieN
 		}
 		
 		// Notify on the game thread
-		[FIOSAsyncTask CreateTaskWithBlock:^bool(void)
+		[FAppleAsyncTask CreateTaskWithBlock:^bool(void)
 		 {
 			 if (Completed)
 			 {

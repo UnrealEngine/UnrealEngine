@@ -48,7 +48,7 @@
 
     // Response for SKRequest is received in a working thread. Use a task to notify from game thread
     FSKProductsRequestHelper* Helper = (FSKProductsRequestHelper*)Request;
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
     {
         if(_StoreReceiver)
         {
@@ -64,7 +64,7 @@
 
     // Response for SKRequest is received in a working thread. Use a task to notify from game thread
     FSKProductsRequestHelper* Helper = (FSKProductsRequestHelper*)Request;
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
     {
         if(_StoreReceiver)
         {

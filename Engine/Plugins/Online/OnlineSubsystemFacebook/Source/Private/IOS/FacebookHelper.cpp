@@ -58,7 +58,7 @@ THIRD_PARTY_INCLUDES_END
     FBSDKAccessToken* OldToken = [[note userInfo] objectForKey:@"FBSDKAccessTokenOld"];
 
     TWeakPtr<FIOSFacebookNotificationDelegate> CapturedOwner = Owner;
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
     {
         // Notify on the game thread
         if(auto PinnedOwner = CapturedOwner.Pin())
@@ -84,7 +84,7 @@ THIRD_PARTY_INCLUDES_END
 #endif
 
     TWeakPtr<FIOSFacebookNotificationDelegate> CapturedOwner = Owner;
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
     {
         // Notify on the game thread
         if(auto PinnedOwner = CapturedOwner.Pin())
@@ -115,7 +115,7 @@ THIRD_PARTY_INCLUDES_END
     FBSDKProfile* OldProfile = [[note userInfo] objectForKey:@"FBSDKProfileOld"];
 
     TWeakPtr<FIOSFacebookNotificationDelegate> CapturedOwner = Owner;
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
     {
         // Notify on the game thread
         if(auto PinnedOwner = CapturedOwner.Pin())

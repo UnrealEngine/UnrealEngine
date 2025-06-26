@@ -67,7 +67,7 @@ bool FOnlineIdentityIOS::Login(int32 LocalUserNum, const FOnlineAccountCredentia
 					// Game Center notified a change of state. Identify what happened and handle the change from game thread
 					FGamCenterEvent Event = GetCurrentGameCenterEvent(Error);
 					
-					[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+					[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 					{
 						HandleGamCenterEvent(Event, bLoginInProgress);
 						bLoginInProgress = false;
@@ -89,7 +89,7 @@ bool FOnlineIdentityIOS::Login(int32 LocalUserNum, const FOnlineAccountCredentia
 		{
 			// If a login request is made after authenticateHandler is set just notify the current state
 			// Game Center state updates will always be done through authenticateHandler
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				if (UniqueNetId.IsValid())
 				{

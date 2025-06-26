@@ -49,7 +49,7 @@ bool FIOSWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &Schem
 	dispatch_async(dispatch_get_main_queue(), ^ {
 		ASWebAuthenticationSession* SavedAuthSession = [[ASWebAuthenticationSession alloc] initWithURL:Url callbackURLScheme: Scheme completionHandler:^(NSURL * _Nullable callbackURL, NSError * _Nullable error)
 		{
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			 {
 				FIOSCoreDelegates::OnOpenURL.Remove(OpenUrlHandle);
 				// Response received
@@ -71,7 +71,7 @@ bool FIOSWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &Schem
 		check(PresentationContextProvider);
 		SavedAuthSession.presentationContextProvider = PresentationContextProvider;
 		
-		[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
 			OpenUrlHandle = FIOSCoreDelegates::OnOpenURL.AddLambda([this, AppScheme = FString(Scheme), SavedAuthSession](UIApplication* application, NSURL* url, NSString* sourceApplication, id annotation)
 			{
@@ -85,7 +85,7 @@ bool FIOSWebAuth::AuthSessionWithURL(const FString &UrlStr, const FString &Schem
 					[SavedAuthSession cancel];
 					[SavedAuthSession release];
 					
-					[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+					[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 					 {
 						FIOSCoreDelegates::OnOpenURL.Remove(OpenUrlHandle);
 						const char* StrCallbackURL = [url.absoluteString UTF8String];

@@ -187,7 +187,7 @@ struct FOnlinePurchaseInProgressTransactionIOS
 
 	TSharedPtr<TArray<FOnlinePurchaseTransactionIOS>> IosTransactions = [self TranslateTransactions: Transactions];
 
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		if(_PurchaseReceiver)
 		{
@@ -203,7 +203,7 @@ struct FOnlinePurchaseInProgressTransactionIOS
 	
 	TSharedPtr<TArray<FOnlinePurchaseTransactionIOS>> IosTransactions = [self TranslateTransactions: Transactions];
 	
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		if(_PurchaseReceiver)
 		{
@@ -219,7 +219,7 @@ struct FOnlinePurchaseInProgressTransactionIOS
     UE_LOG_ONLINE_PURCHASE(Log, TEXT("FStoreKitPurchaseProxy::restoreCompletedTransactionsFailedWithError %d"), (int32)CompletionState);
 
     // Notifications from SKPaymentQueue are received on main thread. Use a task to notify from game thread
-    [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+    [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
     {
         if(_PurchaseReceiver)
         {
@@ -242,7 +242,7 @@ struct FOnlinePurchaseInProgressTransactionIOS
 	TSharedPtr<TArray<FOnlinePurchaseTransactionIOS>> IosTransactions = [self TranslateTransactions: KnownTransactions];
 
 	// Notifications from SKPaymentQueue are received on main thread. Use a task to notify from game thread
-	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		if(_PurchaseReceiver)
 		{

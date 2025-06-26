@@ -513,7 +513,7 @@ void FOnlineTurnBasedIOS::OnMatchFound(FTurnBasedMatchRef Match)
 	{
 		dispatch_async(dispatch_get_main_queue(), ^
 		{
-			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 			{
 				MatchmakerDelegate.Pin()->OnMatchFound(Match);
 				return true;
@@ -527,7 +527,7 @@ void FOnlineTurnBasedIOS::OnMatchEnded(FString MatchID)
 {
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
-        [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+        [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
         {
             if (TurnBasedMatchInterfaceObject)
             {
@@ -562,7 +562,7 @@ void FOnlineTurnBasedIOS::OnMatchReceivedTurnEvent(FString MatchID, bool BecameA
 			MatchArray.Add(NewMatch);
 			dispatch_async(dispatch_get_main_queue(), ^
 						   {
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				 {
 					if (TurnBasedMatchInterfaceObject)
 					{

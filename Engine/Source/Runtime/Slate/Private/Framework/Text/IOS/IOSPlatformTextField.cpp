@@ -239,7 +239,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 												TextEntry = FText::FromString(AlertTextField.text);
 												AlertController = nil;
 											
-												FIOSAsyncTask* AsyncTask = [[FIOSAsyncTask alloc] init];
+												FAppleAsyncTask* AsyncTask = [[FAppleAsyncTask alloc] init];
 												AsyncTask.GameThreadCallback = ^ bool(void)
 												{
 													if(TextWidget.IsValid())
@@ -275,7 +275,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 												}];
 												AlertController = nil;
 											
-												FIOSAsyncTask* AsyncTask = [[FIOSAsyncTask alloc] init];
+												FAppleAsyncTask* AsyncTask = [[FAppleAsyncTask alloc] init];
 												AsyncTask.GameThreadCallback = ^ bool(void)
 												{
 													// clear the TextWidget

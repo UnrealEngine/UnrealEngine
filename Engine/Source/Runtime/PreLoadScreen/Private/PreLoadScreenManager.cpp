@@ -765,6 +765,6 @@ void FPreLoadScreenManager::Android_PlatformSpecificGameLogicFrameTick()
 void FPreLoadScreenManager::IOS_PlatformSpecificGameLogicFrameTick()
 {
 	// drain the async task queue from the game thread
-	[FIOSAsyncTask ProcessAsyncTasks];
+	[FAppleAsyncTask ProcessAsyncTasks];
 }
 #endif //PLATFORM_IOS

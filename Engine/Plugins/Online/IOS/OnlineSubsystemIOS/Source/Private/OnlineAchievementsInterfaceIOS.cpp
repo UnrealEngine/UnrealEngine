@@ -16,7 +16,7 @@ FOnlineAchievementsIOS::FOnlineAchievementsIOS(class FOnlineSubsystemIOS* InSubs
 
 void FOnlineAchievementsIOS::QueryAchievements(const FUniqueNetId& PlayerId, const FOnQueryAchievementsCompleteDelegate& Delegate)
 {
-	// Make a copy of the delegate so it won't be a reference inside the FIOSAsyncTask
+	// Make a copy of the delegate so it won't be a reference inside the FAppleAsyncTask
 	FOnQueryAchievementsCompleteDelegate CopiedDelegate = Delegate;
 
 	dispatch_async(dispatch_get_main_queue(), ^
@@ -29,7 +29,7 @@ void FOnlineAchievementsIOS::QueryAchievements(const FUniqueNetId& PlayerId, con
 			if (bSuccess)
 			{
 				// Write the achievements back to our Achievements array
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
 					UE_LOG_ONLINE_ACHIEVEMENTS(Display, TEXT("Loaded %d achievements"), [loadedAchievements count]);
 					Achievements.Empty();
@@ -54,7 +54,7 @@ void FOnlineAchievementsIOS::QueryAchievements(const FUniqueNetId& PlayerId, con
 				UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to load achievements with error [%d]"), [error code]);
 
 				// Report back to the game thread this failed.
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
 					CopiedDelegate.ExecuteIfBound(PlayerId, false);
 					return true;
@@ -79,7 +79,7 @@ void FOnlineAchievementsIOS::QueryAchievementDescriptions(const FUniqueNetId& Pl
 			if (bSuccess)
 			{				
 				// Report back to the game thread whether this succeeded.
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
 					AchievementDescriptions.Empty();
 
@@ -113,7 +113,7 @@ void FOnlineAchievementsIOS::QueryAchievementDescriptions(const FUniqueNetId& Pl
 				UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to load achievement descriptions with error [%d]"), [error code]);
 
 				// Report the failure back to the game thread
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
 					CopiedDelegate.ExecuteIfBound(PlayerId, false);
 					return true;
@@ -126,7 +126,7 @@ void FOnlineAchievementsIOS::QueryAchievementDescriptions(const FUniqueNetId& Pl
 
 void FOnlineAchievementsIOS::WriteAchievements(const FUniqueNetId& PlayerId, FOnlineAchievementsWriteRef& InWriteObject, const FOnAchievementsWrittenDelegate& Delegate)
 {
-	// Make a copy of the delegate so it won't be a reference inside the FIOSAsyncTask
+	// Make a copy of the delegate so it won't be a reference inside the FAppleAsyncTask
 	FOnAchievementsWrittenDelegate CopiedDelegate = Delegate;
 
 	// Hold a reference to the write object for the completion handler to write to.
@@ -195,7 +195,7 @@ void FOnlineAchievementsIOS::WriteAchievements(const FUniqueNetId& PlayerId, FOn
 						// Report any completed achievements to the game thread
 						if ([achievement isCompleted])
 						{
-							[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+							[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 							{
 								TriggerOnAchievementUnlockedDelegates(PlayerId, AchievementId);
 								return true;
@@ -215,7 +215,7 @@ void FOnlineAchievementsIOS::WriteAchievements(const FUniqueNetId& PlayerId, FOn
 				WriteObject->WriteState = (Error == nil) ? EOnlineAsyncTaskState::Done : EOnlineAsyncTaskState::Failed;
 
 				// Report back to the game thread whether this succeeded.
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
 					CopiedDelegate.ExecuteIfBound(PlayerId, Error == nil);
 					return true;
@@ -283,7 +283,7 @@ bool FOnlineAchievementsIOS::ResetAchievements( const FUniqueNetId& PlayerId )
 			if (bSuccess)
 			{
 				// Wipe out the achievement descriptions back on the game thread.
-				[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
 					Achievements.Empty();
 					AchievementDescriptions.Empty();

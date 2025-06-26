@@ -121,7 +121,7 @@ bool FOnlineLeaderboardsIOS::ReadLeaderboardCompletionDelegate(NSArray* players,
             }
                         
             // Report back to the game thread whether this succeeded.
-            [FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+            [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
              {
                 ReadObject->ReadState = bWasSuccessful ? EOnlineAsyncTaskState::Done : EOnlineAsyncTaskState::Failed;
                 TriggerOnLeaderboardReadCompleteDelegates(bWasSuccessful);
@@ -333,7 +333,7 @@ bool FOnlineLeaderboardsIOS::FlushLeaderboards(const FName& SessionName)
 							}
 							
 							// Report back to the game thread whether this succeeded.
-							[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+							[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 							 {
 								TriggerOnLeaderboardFlushCompleteDelegates(SessionName, bSucceeded);
 								return true;
