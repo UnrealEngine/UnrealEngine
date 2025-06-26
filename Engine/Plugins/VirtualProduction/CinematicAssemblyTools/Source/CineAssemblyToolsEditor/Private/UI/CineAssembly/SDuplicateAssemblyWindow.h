@@ -92,9 +92,9 @@ public:
 	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly);
 
 public:
-	static FName OriginalNameColumn;
-	static FName DuplicationModeColumn;
-	static FName DuplicateNameColumn;
+	static const FName OriginalNameColumn;
+	static const FName DuplicationModeColumn;
+	static const FName DuplicateNameColumn;
 
 private:
 	/** Creates the subsequences panel */
@@ -136,9 +136,18 @@ private:
 	/** Expands the input item in the subsequence tree view */
 	void ExpandTreeItem(TSharedPtr<FSequenceTreeItem> InTreeItem) const;
 
+	/** Save the duplication mode settings for each subassembly to a config file to re-use the next time an assembly with the same schema is duplicated */
+	void SaveDuplicationPreferences() const;
+
+	/** Reads the saved config and returns the most recent duplication mode for the input subassembly */
+	ECineAssemblyDuplicationMode GetDuplicationPreference(const FString& SubAssemblyName) const;
+
 private:
 	/** The original assembly being duplicated */
 	UCineAssembly* OriginalAssembly;
+
+	/** The schema of the assembly being duplicated */
+	const UCineAssemblySchema* Schema;
 
 	/** The duplicated assembly that is being configured */
 	TStrongObjectPtr<UCineAssembly> DuplicateAssembly;
@@ -166,4 +175,7 @@ private:
 
 	/** The root folder of the duplicate assembly (i.e. the asset path with the default assembly path from the schema removed) */
 	FString DuplicateAssemblyRootFolder;
+
+	/** Config section name for duplication preferences */
+	static const FString DuplicationPreferenceSection;
 };
