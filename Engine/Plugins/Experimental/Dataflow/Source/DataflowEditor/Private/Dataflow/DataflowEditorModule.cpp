@@ -27,6 +27,8 @@
 #include "Dataflow/DataflowCollectionEditSkinWeightsNode.h"
 #include "DataflowEditorTools/DataflowEditorSkinWeightsPaintTool.h"
 #include "DataflowEditorTools/DataflowEditorCorrectSkinWeightsNode.h"
+#include "Dataflow/DataflowColorRamp.h"
+#include "Dataflow/DataflowColorRampCustomization.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditor"
 
@@ -36,6 +38,7 @@ namespace UE::Dataflow::Private
 	static const FName DataflowFunctionPropertyName = TEXT("DataflowFunctionProperty");
 	static const FName DataflowVariableOverridesName = TEXT("DataflowVariableOverrides");
 	static const FName DataflowFreezeActionsName = TEXT("DataflowFreezeActions");
+	static const FName DataflowColorRampName = TEXT("DataflowColorRamp");
 
 	class FDataflowEditorWeightMapPaintToolActionCommands : public TInteractiveToolCommands<FDataflowEditorWeightMapPaintToolActionCommands>
 	{
@@ -120,6 +123,9 @@ void FDataflowEditorModule::StartupModule()
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFunctionPropertyName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFunctionPropertyCustomization::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowVariableOverridesName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataflowVariableOverridesDetails::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFreezeActionsName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFreezeActionsCustomization::MakeInstance));
+
+		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowColorRampCustomization::MakeInstance));
+
 		UE::Dataflow::RegisterAnyTypeCustomizations(*PropertyModule);
 	}
 
