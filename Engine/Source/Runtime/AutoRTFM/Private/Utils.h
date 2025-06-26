@@ -6,6 +6,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM.h"
+#include "BuildMacros.h"
 #include "ExternAPI.h"
 
 #include <cstdarg>
@@ -266,6 +267,24 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 		}; \
 		AutoRTFM::DoAssert(Lambda); \
 	}
+
+// For places where zero cost is truly important, AUTORTFM_ASSERT_DEBUG will
+// disappear entirely in Shipping and Test builds. We still evaluate the expression,
+// on the off-chance that we are given an expression with side effects, and rely on
+// the compiler to optimize away a dead expression.
+#if AUTORTFM_BUILD_SHIPPING || AUTORTFM_BUILD_TEST
+#define AUTORTFM_ASSERT_DEBUG(exp) ((void)AUTORTFM_LIKELY(static_cast<bool>(exp)))
+#else
+#define AUTORTFM_ASSERT_DEBUG(exp) \
+	if (AUTORTFM_UNLIKELY(!(exp))) \
+	{ \
+		auto Lambda = [] \
+		{ \
+			AUTORTFM_FATAL("AUTORTFM_ASSERT_DEBUG(%s) failure", #exp); \
+		}; \
+		AutoRTFM::DoAssert(Lambda); \
+	}
+#endif
 
 // Same funkiness as AUTORTFM_ASSERT, except that it doesn't cause a fatal error.
 // TODO: Maybe upgrade the Info -> Warning?
