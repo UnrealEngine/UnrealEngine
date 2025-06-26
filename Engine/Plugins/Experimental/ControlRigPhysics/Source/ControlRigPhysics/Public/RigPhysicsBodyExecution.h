@@ -18,7 +18,7 @@
  * Adds a new physics body as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta = (DisplayName = "Add Physics Body Component", Keywords = "Spawn,Construction,Create,New,Body,Skeleton", Varying))
+USTRUCT(meta = (DisplayName = "Spawn Physics Body", Keywords = "Add,Construction,Create,New,Body,Skeleton", Varying))
 struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -27,7 +27,7 @@ struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 	{
 		Owner.Type = ERigElementType::Bone;
 		Solver.PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
-		Solver.PhysicsSolverComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+		Solver.PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
 	}
 
 	RIGVM_METHOD()
@@ -63,7 +63,7 @@ struct FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 
 // Discards any existing collision data and replaces it with a box based on the joint positions.
 // Note that this must be called before the physics solver is instantiated/stepped.
-USTRUCT(meta = (DisplayName = "Automatically Calculate Collision", Varying))
+USTRUCT(meta = (DisplayName = "Calculate Physics Collision", Varying))
 struct FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()

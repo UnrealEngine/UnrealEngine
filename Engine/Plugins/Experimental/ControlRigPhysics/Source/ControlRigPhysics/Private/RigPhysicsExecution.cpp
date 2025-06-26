@@ -73,19 +73,16 @@ FRigUnit_TrackInputPose_Execute()
 	{
 		return;
 	}
-	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
 	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
+		if (bForceNumberOfFrames)
 		{
-			if (bForceNumberOfFrames)
-			{
-				SolverComponent->TrackInputCounter = NumberOfFrames;
-			}
-			else
-			{
-				SolverComponent->TrackInputCounter = FMath::Max(SolverComponent->TrackInputCounter, NumberOfFrames);
-			}
+			SolverComponent->TrackInputCounter = NumberOfFrames;
+		}
+		else
+		{
+			SolverComponent->TrackInputCounter = FMath::Max(SolverComponent->TrackInputCounter, NumberOfFrames);
 		}
 	}
 }
@@ -102,10 +99,11 @@ FRigUnit_StepPhysicsSolver_Execute()
 	{
 		return;
 	}
-	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
 	{
 		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
+			Hierarchy.FindComponent(PhysicsSolverComponentKey)))
 		{
 			FRigPhysicsSimulation* PhysicsSimulation = Cast<FRigPhysicsSimulation>(
 				ControlRig->GetPhysicsSimulation(PhysicsSolverComponentKey));
@@ -113,11 +111,12 @@ FRigUnit_StepPhysicsSolver_Execute()
 			// Make the solver and instantiate if necessary
 			if (!PhysicsSimulation)
 			{
-				TSharedPtr<FRigPhysicsSimulation> NewPhysicsSimulation = MakeShared<FRigPhysicsSimulation>(ControlRig);
+				TSharedPtr<FRigPhysicsSimulation> NewPhysicsSimulation = MakeShared<FRigPhysicsSimulation>(
+					FName(ControlRig->GetName()));
 
 				if (ControlRig->RegisterPhysicsSimulation(NewPhysicsSimulation, PhysicsSolverComponentKey))
 				{
-					NewPhysicsSimulation->Instantiate(ExecuteContext, SolverComponent);
+					NewPhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, SolverComponent);
 				}
 				PhysicsSimulation = NewPhysicsSimulation.Get();
 			}
@@ -125,7 +124,7 @@ FRigUnit_StepPhysicsSolver_Execute()
 			if (PhysicsSimulation)
 			{
 				PhysicsSimulation->StepSimulation(
-					ExecuteContext, SolverComponent, DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
+					ExecuteContext, Hierarchy, SolverComponent, DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
 				int32 VisualizationOverride = CVarControlRigPhysicsVisualizationOverride.GetValueOnAnyThread();
 				if (VisualizationOverride == 1 || (VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
 				{
@@ -146,13 +145,11 @@ FRigUnit_SetPhysicsSolverSimulationSpaceSettings_Execute()
 	{
 		return;
 	}
-	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
 	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-		{
-			SolverComponent->SimulationSpaceSettings = SimulationSpaceSettings;
-		}
+		SolverComponent->SimulationSpaceSettings = SimulationSpaceSettings;
 	}
 }
 
@@ -164,15 +161,13 @@ FRigUnit_SetPhysicsSolverExternalVelocity_Execute()
 	{
 		return;
 	}
-	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
 	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-		{
-			SolverComponent->SimulationSpaceSettings.ExternalLinearVelocity = ExternalLinearVelocity;
-			SolverComponent->SimulationSpaceSettings.ExternalAngularVelocity = ExternalAngularVelocity;
-			SolverComponent->SimulationSpaceSettings.ExternalTurbulenceVelocity = ExternalTurbulenceVelocity;
-		}
+		SolverComponent->SimulationSpaceSettings.ExternalLinearVelocity = ExternalLinearVelocity;
+		SolverComponent->SimulationSpaceSettings.ExternalAngularVelocity = ExternalAngularVelocity;
+		SolverComponent->SimulationSpaceSettings.ExternalTurbulenceVelocity = ExternalTurbulenceVelocity;
 	}
 }
 
@@ -184,16 +179,18 @@ FRigUnit_InstantiatePhysics_Execute()
 	{
 		return;
 	}
-	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+	if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
 	{
 		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
 		{
-			TSharedPtr<FRigPhysicsSimulation> PhysicsSimulation = MakeShared<FRigPhysicsSimulation>(ControlRig);
+			TSharedPtr<FRigPhysicsSimulation> PhysicsSimulation = MakeShared<FRigPhysicsSimulation>(
+				FName(ControlRig->GetName()));
 
 			if (ControlRig->RegisterPhysicsSimulation(PhysicsSimulation, PhysicsSolverComponentKey))
 			{
-				PhysicsSimulation->Instantiate(ExecuteContext, SolverComponent);
+				PhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, SolverComponent);
 			}
 		}
 	}

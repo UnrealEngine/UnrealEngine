@@ -4,7 +4,6 @@
 
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
-#include "ControlRig.h"
 
 #include "RigVMCore/RigVMDrawInterface.h"
 
@@ -25,6 +24,7 @@
 
 #include "Math/Color.h"
 
+// Danny TODO expose these in the visualization settings
 namespace RigPhysicsSolverDraw
 {
 	FLinearColor DynamicCollisionColor = FColor::Yellow;
@@ -61,7 +61,7 @@ static FLinearColor GetColor(bool bIsKinematic, bool bCollides)
 
 //======================================================================================================================
 static void DrawShapes(
-	FRigVMDrawInterface*                    DI,
+	FRigVMDrawInterface&                    DI,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const bool                              bIsKinematic,
 	const bool                              bCollides,
@@ -103,7 +103,7 @@ static void DrawShapes(
 	case ImplicitObjectType::Sphere:
 	{
 		const Chaos::FSphere* Sphere = ImplicitObject->GetObject<Chaos::FSphere>();
-		DI->DrawSphere(ShapeTransform, FTransform(FVec3(Sphere->GetCenterOfMass())), Sphere->GetRadiusf(),
+		DI.DrawSphere(ShapeTransform, FTransform(FVec3(Sphere->GetCenterOfMass())), Sphere->GetRadiusf(),
 			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
 		break;
@@ -111,7 +111,7 @@ static void DrawShapes(
 	case ImplicitObjectType::Box:
 	{
 		const TBox<FReal, 3>* Box = ImplicitObject->GetObject<TBox<FReal, 3>>();
-		DI->DrawBox(ShapeTransform, FTransform(FQuat::Identity, Box->GetCenter(), Box->Extents()),
+		DI.DrawBox(ShapeTransform, FTransform(FQuat::Identity, Box->GetCenter(), Box->Extents()),
 			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness);
 		break;
@@ -120,7 +120,7 @@ static void DrawShapes(
 	{
 		const Chaos::FCapsule* Capsule = ImplicitObject->GetObject<Chaos::FCapsule>();
 		const FQuat Q = FRotationMatrix::MakeFromZ(Capsule->GetAxis()).ToQuat();
-		DI->DrawCapsule(ShapeTransform, FTransform(Q, Capsule->GetCenterOfMass()),
+		DI.DrawCapsule(ShapeTransform, FTransform(Q, Capsule->GetCenterOfMass()),
 			Capsule->GetRadiusf(), Capsule->GetHeightf(),
 			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness);
@@ -134,7 +134,7 @@ static void DrawShapes(
 
 //======================================================================================================================
 static void DrawActor(
-	FRigVMDrawInterface*                    DI,
+	FRigVMDrawInterface&                    DI,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const FTransform&                       SpaceTransform,
 	const ImmediatePhysics::FActorHandle&   ActorHandle)
@@ -173,7 +173,7 @@ float GetLimitAngleRadians(float LimitAngle, Chaos::EJointMotionType LimitType)
 
 //======================================================================================================================
 static void DrawJoint(
-	FRigVMDrawInterface*                    DI,
+	FRigVMDrawInterface&                    DI,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const FTransform&                       SpaceTransform,
 	const ImmediatePhysics::FJointHandle&   JointHandle,
@@ -204,10 +204,10 @@ static void DrawJoint(
 
 	if (bDrawAsAxes)
 	{
-		DI->DrawAxes(
+		DI.DrawAxes(
 			FTransform(JointSettings.AngularDrivePositionTarget, JointSettings.LinearDrivePositionTarget) * LimitFrame, 
 			FTransform(), Size, VisualizationSettings.LineThickness * 2);
-		DI->DrawAxes(DialFrame, FTransform(), Size, VisualizationSettings.LineThickness);
+		DI.DrawAxes(DialFrame, FTransform(), Size, VisualizationSettings.LineThickness);
 	}
 
 	{
@@ -264,7 +264,7 @@ static void DrawJoint(
 			if (JointSettings.AngularMotionTypes[Swing1Index] == Chaos::EJointMotionType::Free && 
 				JointSettings.AngularMotionTypes[Swing2Index] == Chaos::EJointMotionType::Free)
 			{
-				DI->DrawSphere(LimitFrame, FTransform(), Size * 0.2f, FColor::White, 
+				DI.DrawSphere(LimitFrame, FTransform(), Size * 0.2f, FColor::White, 
 					VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
 			}
 			else
@@ -273,14 +273,14 @@ static void DrawJoint(
 				ConeLimitTM.SetScale3D(FVector(Size));
 				const float Swing1LimitAngle = LimitAngleRadians[Swing1Index];
 				const float Swing2LimitAngle = LimitAngleRadians[Swing2Index];
-				DI->DrawCone(
+				DI.DrawCone(
 					ConeLimitTM, FTransform(), Swing1LimitAngle, Swing2LimitAngle, VisualizationSettings.ShapeDetail, 
-					true, FColor::Green, LimitMaterialX->GetRenderProxy(), VisualizationSettings.LineThickness);
+					true, FColor::Red, LimitMaterialX->GetRenderProxy(), VisualizationSettings.LineThickness);
 			}
 			// Draw the swing Dial indicator - shows the current orientation of the child frame
 			// relative to the parent frame on the swing axis.
 			// Start the arrow at the limit position as it can be confusing if there is joint separation
-			DI->DrawArrow(FTransform(LimitFrame.GetTranslation()), 
+			DI.DrawArrow(FTransform(LimitFrame.GetTranslation()), 
 				DialFrame.GetUnitAxis(EAxis::X) * ArrowLength,
 				DialFrame.GetUnitAxis(EAxis::Y), FColor::Red, VisualizationSettings.LineThickness);
 
@@ -288,7 +288,7 @@ static void DrawJoint(
 			{
 				// Drawing a sphere seems a bit heavy... but it appears that if DrawPoint is used then they get
 				// culled when you get close!
-				DI->DrawSphere(FTransform(
+				DI.DrawSphere(FTransform(
 					DialFrame.GetRotation(),
 					LimitFrame.GetTranslation() + DialFrame.GetUnitAxis(EAxis::X) * ArrowLength),
 					FTransform(),
@@ -304,23 +304,25 @@ static void DrawJoint(
 			FTransform ConeLimitTM = LimitFrame;
 			ConeLimitTM.SetScale3D(FVector(Size));
 			const float TwistLimitAngle = LimitAngleRadians[TwistIndex];
-			DI->DrawCone(ConeLimitTM, FTransform(FQuat::MakeFromRotationVector(FVector(0, 1, 0) * -HALF_PI)),
+			DI.DrawCone(ConeLimitTM, FTransform(
+				FQuat::MakeFromRotationVector(FVector(0, 1, 0) * -HALF_PI) * 
+				FQuat::MakeFromRotationVector(FVector(0, 0, 1) * HALF_PI)),
 				TwistLimitAngle, 0.0f, VisualizationSettings.ShapeDetail, true, FColor::Green,
 				LimitMaterialYAxis->GetRenderProxy(), VisualizationSettings.LineThickness);
 
 			// Draw the twist Dial indicator - shows the current orientation of the child frame
 			// relative to the parent frame on the twist axis.
 			FQuat Rot(LimitFrame.GetUnitAxis(EAxis::X), TwistAngle);
-			FVector TwistArrow = Rot * LimitFrame.GetUnitAxis(EAxis::Z);
-			FVector TwistSideDir = FVector::CrossProduct(LimitFrame.GetUnitAxis(EAxis::X), TwistArrow);
+			FVector TwistArrow = Rot * LimitFrame.GetUnitAxis(EAxis::Y);
+			FVector TwistSideDir = FVector::CrossProduct(LimitFrame.GetUnitAxis(EAxis::Z), TwistArrow);
 
-			DI->DrawArrow(FTransform(LimitFrame.GetTranslation()),
+			DI.DrawArrow(FTransform(LimitFrame.GetTranslation()),
 				TwistArrow * ArrowLength,
-				TwistSideDir, FColor::Blue, VisualizationSettings.LineThickness);
+				TwistSideDir, FColor::Green, VisualizationSettings.LineThickness);
 
 			if (bTwistViolated)
 			{
-				DI->DrawSphere(FTransform(
+				DI.DrawSphere(FTransform(
 					DialFrame.GetRotation(),
 					LimitFrame.GetTranslation() + TwistArrow * ArrowLength),
 					FTransform(),
@@ -331,9 +333,9 @@ static void DrawJoint(
 }
 
 //======================================================================================================================
-static bool IsConstraintDriveActive(const Chaos::FPBDJointConstraintHandle* Constraint)
+static bool IsConstraintDriveActive(const Chaos::FPBDJointConstraintHandle& Constraint)
 {
-	const Chaos::FPBDJointSettings& Settings = Constraint->GetSettings();
+	const Chaos::FPBDJointSettings& Settings = Constraint.GetSettings();
 	if (Settings.bAngularSLerpPositionDriveEnabled || Settings.bAngularSwingPositionDriveEnabled || Settings.bAngularTwistPositionDriveEnabled)
 	{
 		if (Settings.AngularDriveStiffness.SizeSquared() > 0.0)
@@ -378,8 +380,7 @@ void FRigPhysicsSimulation::Draw(
 	}
 #endif
 
-	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
-	if (!DI || !Hierarchy)
+	if (!DI)
 	{
 		return;
 	}
@@ -392,7 +393,7 @@ void FRigPhysicsSimulation::Draw(
 	{
 		if (CollisionActorHandle)
 		{
-			DrawActor(DI, VisualizationSettings, SpaceTransform, *CollisionActorHandle);
+			DrawActor(*DI, VisualizationSettings, SpaceTransform, *CollisionActorHandle);
 		}
 
 		for (const TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
@@ -400,7 +401,7 @@ void FRigPhysicsSimulation::Draw(
 			const FRigBodyRecord& Record = BodyRecordPair.Value;
 			if (const ImmediatePhysics::FActorHandle* ActorHandle = Record.ActorHandle)
 			{
-				DrawActor(DI, VisualizationSettings, SpaceTransform, *ActorHandle);
+				DrawActor(*DI, VisualizationSettings, SpaceTransform, *ActorHandle);
 			}
 		}
 	}
@@ -412,7 +413,7 @@ void FRigPhysicsSimulation::Draw(
 			const FRigJointRecord& Record = JointRecordPair.Value;
 			if (const ImmediatePhysics::FJointHandle* JointHandle = Record.JointHandle)
 			{
-				DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle, false);
+				DrawJoint(*DI, VisualizationSettings, SpaceTransform, *JointHandle, false);
 			}
 		}
 	}
@@ -426,9 +427,9 @@ void FRigPhysicsSimulation::Draw(
 			{
 				if (const Chaos::FPBDJointConstraintHandle* Constraint = JointHandle->GetConstraint())
 				{
-					if (IsConstraintDriveActive(Constraint))
+					if (IsConstraintDriveActive(*Constraint))
 					{
-						DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle, true);
+						DrawJoint(*DI, VisualizationSettings, SpaceTransform, *JointHandle, true);
 					}
 				}
 			}

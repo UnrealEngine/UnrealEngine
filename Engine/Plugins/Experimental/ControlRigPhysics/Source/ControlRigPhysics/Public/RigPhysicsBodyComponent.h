@@ -60,9 +60,6 @@ public:
 	UE_API virtual const FSlateIcon& GetIconForUI() const override;
 #endif
 
-	UE_API virtual bool CanBeAddedTo(
-		const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
-
 	UE_API virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
 
 	UE_API virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) override;

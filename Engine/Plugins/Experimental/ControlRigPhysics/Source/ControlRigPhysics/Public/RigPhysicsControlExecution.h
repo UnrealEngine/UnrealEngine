@@ -16,10 +16,19 @@
  * Adds a new physics control as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Add Physics Control Component", Keywords = "Spawn,Construction,Create,New,Joint,Control,Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Spawn Physics Control", Keywords = "Add,Construction,Create,New,Control", Varying))
 struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_AddPhysicsControl()
+	{
+		Owner.Type = ERigElementType::Bone;
+		ParentBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		ParentBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+		ChildBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		ChildBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
@@ -143,7 +152,7 @@ struct FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutab
 	}
 
 	RIGVM_METHOD()
-		UE_API virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
@@ -165,7 +174,7 @@ struct FRigUnit_HierarchySetControlDataAndMultiplier : public FRigUnit_PhysicsBa
 	}
 
 	RIGVM_METHOD()
-		UE_API virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;

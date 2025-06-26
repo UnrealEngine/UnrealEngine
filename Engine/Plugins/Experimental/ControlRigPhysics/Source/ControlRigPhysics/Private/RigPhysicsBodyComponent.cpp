@@ -94,21 +94,6 @@ FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Compo
 #endif
 
 //======================================================================================================================
-bool FRigPhysicsBodyComponent::CanBeAddedTo(
-	const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
-{
-	if(InElementKey.Type != ERigElementType::Bone)
-	{
-		if(OutFailureReason)
-		{
-			*OutFailureReason = TEXT("Physics components can only be added to bones.");
-		}
-		return false;
-	}
-	return true;
-}
-
-//======================================================================================================================
 void FRigPhysicsBodyComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController)
 {
 	if (!IsProcedural())

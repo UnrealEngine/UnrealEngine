@@ -35,7 +35,7 @@ struct FRigUnit_PhysicsBase : public FRigUnit
  * Adds a new physics solver as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta=(DisplayName="Add Physics Solver Component", Keywords="Spawn,Construction,Create,New,Simulation", Varying))
+USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying))
 struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -205,7 +205,7 @@ struct FRigUnit_SetPhysicsSolverExternalVelocity : public FRigUnit_PhysicsBaseMu
 /**
  * Forces tracking of the input animation (on all physics bodies) for the next N frames
  */
-USTRUCT(meta = (DisplayName = "Track Input Pose", Keywords = "Simulate"))
+USTRUCT(meta = (DisplayName = "Track Input Pose", Keywords = "Reset,Simulate"))
 struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -235,7 +235,7 @@ struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 
 
 // Adds a set of physics components including the body, joint and controls
-USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Spawn,Construction,Create,New", Varying))
+USTRUCT(meta = (DisplayName = "Spawn Physics Components", Keywords = "Add,Construction,Create,New,Body,Joint,Control", Varying))
 struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()

@@ -18,7 +18,7 @@
  * Adds a new physics body as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta = (DisplayName = "Add Physics Joint Component", Keywords = "Spawn,Construction,Create,New,Joint,Articulation,Skeleton", Varying))
+USTRUCT(meta = (DisplayName = "Spawn Physics Joint", Keywords = "Add,Construction,Create,New,Joint,Articulation,Constraint,Skeleton", Varying))
 struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -26,6 +26,10 @@ struct FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 	FRigUnit_AddPhysicsJoint()
 	{
 		Owner.Type = ERigElementType::Bone;
+		ParentBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		ParentBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+		ChildBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		ChildBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
 	}
 
 	RIGVM_METHOD()
@@ -309,6 +313,5 @@ struct FRigUnit_MakeDriveData : public FRigUnit_PhysicsBase
 	UPROPERTY(meta = (Output))
 	FRigPhysicsDriveData DriveData;
 };
-
 
 #undef UE_API

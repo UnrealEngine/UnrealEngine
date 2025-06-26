@@ -5,8 +5,6 @@
 
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
-#include "RigVMCore/RigVMExecuteContext.h"
-#include "ControlRig.h"
 
 #include "PhysicsControlHelpers.h"
 
@@ -212,26 +210,20 @@ namespace FPerlinHelpers
 //======================================================================================================================
 // Note - don't use the space conversion functions here as the state won't have been set yet.
 FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulationSpaceStateAndCalculateData(
-	const FRigVMExecuteContext&       ExecuteContext,
-	const FRigPhysicsSolverComponent* SolverComponent, 
-	const float                       Dt)
+	const FRigVMExecuteContext&         ExecuteContext, 
+	const URigHierarchy&                Hierarchy,
+	const FRigPhysicsSolverComponent* SolverComponent,
+	const float                         Dt,
+	const double                        AbsoluteTime)
 {
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
 	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
 
-	if (const USceneComponent* OwningSceneComponent = OwningControlRig->GetOwningSceneComponent())
-	{
-		SimulationSpaceState.ComponentTM = OwningSceneComponent->GetComponentTransform();
-	}
-	else 
-	{
-		SimulationSpaceState.ComponentTM.SetIdentity();
-	}
+	SimulationSpaceState.ComponentTM = ExecuteContext.GetToWorldSpaceTransform();
 
 	if (SolverSettings.SimulationSpace == ERigPhysicsSimulationSpace::SpaceBone &&  SolverSettings.SpaceBone.IsValid())
 	{
-		URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
-		SimulationSpaceState.BoneRelComponentTM = Hierarchy->GetGlobalTransform(SolverSettings.SpaceBone);
+		SimulationSpaceState.BoneRelComponentTM = Hierarchy.GetGlobalTransform(SolverSettings.SpaceBone);
 	}
 
 	// Record the history - but avoid polluting it with zero Dt updates. What that means is - if we
@@ -332,28 +324,28 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 			UE_LOG(LogRigPhysics, Log, TEXT("Detected linear Acceleration (%f > %f) teleport in %s"),
 				SimulationSpaceData.LinearAcceleration.Length(), 
 				SimulationSpaceSettings.LinearAccelerationThresholdForTeleport,
-				*OwningControlRig->GetName());
+				*OwnerName.ToString());
 		}
 		if (bAngularAccelerationTrigger)
 		{
 			UE_LOG(LogRigPhysics, Log, TEXT("Detected angular Acceleration (%f > %f) teleport in %s"),
 				FMath::RadiansToDegrees(SimulationSpaceData.AngularAcceleration.Length()),
 				SimulationSpaceSettings.AngularAccelerationThresholdForTeleport,
-				*OwningControlRig->GetName());
+				*OwnerName.ToString());
 		}
 		if (bPositionTrigger)
 		{
 			UE_LOG(LogRigPhysics, Log, TEXT("Detected position (%f > %f) teleport in %s"),
 				SimulationSpaceData.LinearVelocity.Length() * SimulationSpaceState.Dt,
 				SimulationSpaceSettings.PositionChangeThresholdForTeleport,
-				*OwningControlRig->GetName());
+				*OwnerName.ToString());
 		}
 		if (bOrientationTrigger)
 		{
 			UE_LOG(LogRigPhysics, Log, TEXT("Detected orientation (%f > %f) teleport in %s"),
 				FMath::RadiansToDegrees(SimulationSpaceData.AngularVelocity.Length() * SimulationSpaceState.Dt),
 				SimulationSpaceSettings.OrientationChangeThresholdForTeleport,
-				*OwningControlRig->GetName());
+				*OwnerName.ToString());
 		}
 
 		// Note that a teleport detection shouldn't change the pose, or the current motion. We just
@@ -400,11 +392,10 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 
 	if (!SimulationSpaceSettings.ExternalTurbulenceVelocity.IsNearlyZero())
 	{
-		double GlobalTime = ExecuteContext.GetAbsoluteTime();
 		FVector T(
-			FPerlinHelpers::PerlinNoise1D(GlobalTime),
-			FPerlinHelpers::PerlinNoise1D(GlobalTime + 10.0),
-			FPerlinHelpers::PerlinNoise1D(GlobalTime + 20.0));
+			FPerlinHelpers::PerlinNoise1D(AbsoluteTime),
+			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 10.0),
+			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 20.0));
 
 		FVector Turbulence = T * SimulationSpaceSettings.ExternalTurbulenceVelocity;
 
@@ -413,7 +404,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		if (GEngine && CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
 		{
 			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, FColor::Yellow,
-				FString::Printf(TEXT("Sim %s Turbulence %s"), *OwningControlRig->GetName(), *Turbulence.ToString()));
+				FString::Printf(TEXT("Sim %s Turbulence %s"), *OwnerName.ToString(), *Turbulence.ToString()));
 		}
 	}
 
@@ -433,7 +424,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	{
 		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, FColor::Yellow,
 			FString::Printf(TEXT("Sim %s dt %6.2fms Space P %35s V %35s A %35s"),
-				*OwningControlRig->GetName(), Dt * 1000.0f,
+				*OwnerName.ToString(), Dt * 1000.0f,
 				*SimulationSpaceState.SimulationSpaceTM.GetLocation().ToString(),
 				*SimulationSpaceData.LinearVelocity.ToString(),
 				*SimulationSpaceData.LinearAcceleration.ToString()));
