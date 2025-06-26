@@ -39,7 +39,7 @@ namespace UE::Editor::DataStorage
 			
 		SLATE_END_ARGS()
 		
-		void Construct( const FArguments& InArgs, const FOnGetParent& InOnGetParent );
+		void Construct( const FArguments& InArgs, const FOnGetParent& InOnGetParent, RowHandle InWidgetRow );
 
 		virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 		virtual void RequestListRefresh() override;
@@ -55,6 +55,8 @@ namespace UE::Editor::DataStorage
 		protected:
 		
 		FOnGetParent OnGetParent;
+		
+		RowHandle WidgetRow = InvalidRowHandle;
 
 		// All rows that can be shown in this tree, including the full hieararchy regardless of whether it is currently expanded
 		const TArray<TableViewerItemPtr>* RowsSource = nullptr;

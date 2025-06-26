@@ -2,15 +2,22 @@
 
 #include "STedsTreeView.h"
 
+#include "Columns/SlateDelegateColumns.h"
+#include "Elements/Framework/TypedElementAttributeBinding.h"
+
 namespace UE::Editor::DataStorage
 {
-	void STedsTreeView::Construct( const FArguments& InArgs, const FOnGetParent& InOnGetParent )
+	void STedsTreeView::Construct( const FArguments& InArgs, const FOnGetParent& InOnGetParent, RowHandle InWidgetRow )
 	{
 		checkf(InOnGetParent.IsBound(), TEXT("Must provide FOnGetParent delegate."));
 		checkf(InArgs._RowsSource, TEXT("Must provide a source for the rows to be displayed."));
 
 		OnGetParent = InOnGetParent;
 		RowsSource = InArgs._RowsSource;
+		WidgetRow = InWidgetRow;
+		
+		// Attribute binder to bind widget columns to attributes on the ListView
+		FAttributeBinder Binder(WidgetRow);
 			
 		STreeView::Construct(STreeView<TableViewerItemPtr>::FArguments()
 			.HeaderRow(InArgs._HeaderRow)
@@ -18,6 +25,9 @@ namespace UE::Editor::DataStorage
 			.OnGenerateRow(InArgs._OnGenerateRow)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.SelectionMode(InArgs._SelectionMode)
+			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
+			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
+			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick))
 			.OnGetChildren(this, &STedsTreeView::GetChildren_Internal)
 			);
 	}

@@ -67,7 +67,7 @@ namespace UE::Editor::DataStorage
 		
 		AddWidgetColumns();
 
-		TreeView = SNew(STedsTreeView, STedsTreeView::FOnGetParent::CreateSP(this, &SHierarchyViewer::GetParentRow))
+		TreeView = SNew(STedsTreeView, STedsTreeView::FOnGetParent::CreateSP(this, &SHierarchyViewer::GetParentRow), GetWidgetRowHandle())
 			.HeaderRow(HeaderRowWidget)
 			.TopLevelRowsSource(&TopLevelRows)
 			.RowsSource(&Model->GetItems())
