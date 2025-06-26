@@ -98,23 +98,13 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-	FWriteLogEntry WriteLogEntry{};
-	WriteLogEntry.LogicalAddress = static_cast<std::byte*>(LogicalAddress);
-	WriteLogEntry.Data = static_cast<std::byte*>(LogicalAddress);
-	WriteLogEntry.bNoMemoryValidation = bNoMemoryValidation;
-	if (AUTORTFM_UNLIKELY(Size > FWriteLogEntry::MaxSize))
+	WriteLog.Push(FWriteLogEntry
 	{
-		WriteLogEntry.Size = FWriteLogEntry::MaxSize;
-		while (Size > FWriteLogEntry::MaxSize)
-		{
-			WriteLog.Push(WriteLogEntry);
-			WriteLogEntry.LogicalAddress += FWriteLogEntry::MaxSize;
-			WriteLogEntry.Data += FWriteLogEntry::MaxSize;
-			Size -= FWriteLogEntry::MaxSize;
-		}
-	}
-	WriteLogEntry.Size = Size;
-	WriteLog.Push(WriteLogEntry);
+		.LogicalAddress = static_cast<std::byte*>(LogicalAddress),
+		.Data = static_cast<std::byte*>(LogicalAddress),
+		.Size = Size,
+		.bNoMemoryValidation = bNoMemoryValidation
+	});
 }
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
@@ -170,12 +160,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-	FWriteLogEntry WriteLogEntry{};
-	WriteLogEntry.LogicalAddress = static_cast<std::byte*>(LogicalAddress);
-	WriteLogEntry.Data = static_cast<std::byte*>(LogicalAddress);
-	WriteLogEntry.Size = SIZE;
-
-	WriteLog.Push(WriteLogEntry);
+	WriteLog.PushSmall<SIZE>(static_cast<std::byte*>(LogicalAddress));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)

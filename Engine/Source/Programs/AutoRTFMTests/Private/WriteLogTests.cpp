@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <numeric>
+#include <random>
 #include <vector>
 
 TEST_CASE("FWriteLog")
@@ -37,7 +38,7 @@ TEST_CASE("FWriteLog")
 		std::vector<size_t> EntrySizes(NumEntries);
 		for (size_t& EntrySize : EntrySizes)
 		{
-			EntrySize = std::max<size_t>(1, Rand() & AutoRTFM::FWriteLogEntry::MaxSize);
+			EntrySize = std::uniform_int_distribution<unsigned int>(1, AutoRTFM::FWriteLog::RecordMaxSize)(Rand);
 		}
 		return EntrySizes;
 	};
@@ -108,50 +109,72 @@ TEST_CASE("FWriteLog")
 		}
 
 		REQUIRE(!WriteLog.IsEmpty());
-		REQUIRE(WriteLog.Num() <= NumEntries); // WriteLog may append back-to-back entries.
 		REQUIRE(WriteLog.TotalSize() == Data.size());
 
 		SECTION("Forwards iterator")
 		{
-			size_t EntryIndex = 0;
-			for (AutoRTFM::FWriteLogEntry Got : WriteLog)
+			AutoRTFM::FWriteLogEntry Expect;
+			ptrdiff_t EntryIndex = 0;
+			for (AutoRTFM::FWriteLog::Iterator It = WriteLog.begin(); It != WriteLog.end(); ++It)
 			{
-				size_t Offset = 0;
-				while (Offset < Got.Size)
+				AutoRTFM::FWriteLogEntry Got = *It;
+				while (Got.Size > 0)
 				{
-					const AutoRTFM::FWriteLogEntry& Expect = Entries[EntryIndex];
-					REQUIRE(Got.LogicalAddress + Offset == Expect.LogicalAddress);
+					// Move to the next expectation record when this one is fully empty.
+					if (Expect.Size == 0)
+					{
+						Expect = Entries[EntryIndex++];
+					}
+
+					// The actual write log must match the expectation's address and memory-validation.
+					REQUIRE(Got.LogicalAddress == Expect.LogicalAddress);
 					REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
-					REQUIRE(Expect.Size + Offset <= Got.Size);
-					REQUIRE(memcmp(Got.Data + Offset, Expect.Data, Expect.Size) == 0);
-					EntryIndex++;
-					Offset += Expect.Size;
+
+					// Compare the actual contents of the write log with our expectations.
+					const size_t NumBytes = std::min(Got.Size, Expect.Size);
+					REQUIRE(memcmp(Got.Data, Expect.Data, NumBytes) == 0);
+					Got.LogicalAddress += NumBytes;
+					Got.Data += NumBytes;
+					Got.Size -= NumBytes;
+					Expect.LogicalAddress += NumBytes;
+					Expect.Data += NumBytes;
+					Expect.Size -= NumBytes;
 				}
-				REQUIRE(Offset == Got.Size);
+				REQUIRE(Got.Size == 0);
 			}
 			REQUIRE(EntryIndex == Entries.size());
 		}
 
 		SECTION("Reverse iterator")
 		{
-			size_t EntryIndex = Entries.size() - 1;
+			AutoRTFM::FWriteLogEntry Expect;
+			ptrdiff_t EntryIndex = Entries.size();
 			for (AutoRTFM::FWriteLog::ReverseIterator It = WriteLog.rbegin(); It != WriteLog.rend(); ++It)
 			{
-				const AutoRTFM::FWriteLogEntry Got = *It;
-				size_t Offset = Got.Size;
-				while (Offset > 0)
+				AutoRTFM::FWriteLogEntry Got = *It;
+				while (Got.Size > 0)
 				{
-					const AutoRTFM::FWriteLogEntry& Expect = Entries[EntryIndex];
-					Offset -= Expect.Size;
-					REQUIRE(Offset < Got.Size);
-					REQUIRE(Got.LogicalAddress + Offset == Expect.LogicalAddress);
+					// Move to the previous expectation record when this one is fully empty.
+					if (Expect.Size == 0)
+					{
+						Expect = Entries[--EntryIndex];
+					}
+
+					// The actual write log must match the expectation's address and memory-validation.
+					REQUIRE(Got.LogicalAddress + Got.Size == Expect.LogicalAddress + Expect.Size);
 					REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
-					REQUIRE(Expect.Size + Offset <= Got.Size);
-					REQUIRE(memcmp(Got.Data + Offset, Expect.Data, Expect.Size) == 0);
-					EntryIndex--;
+
+					// Compare the actual contents of the write log with our expectations.
+					// Since we are reading the lists in reverse, we check the right edge of the data, and 
+					// don't need to increment pointers.
+					const size_t NumBytes = std::min(Got.Size, Expect.Size);
+					REQUIRE(memcmp(Got.Data + Got.Size - NumBytes, Expect.Data + Expect.Size - NumBytes, NumBytes) == 0);
+					Got.Size -= NumBytes;
+					Expect.Size -= NumBytes;
 				}
+				REQUIRE(Got.Size == 0);
 			}
-			REQUIRE(EntryIndex + 1 == 0);
+			REQUIRE(EntryIndex == 0);
 		}
 
 		SECTION("Reset")
@@ -186,6 +209,12 @@ TEST_CASE("FWriteLog")
 		REQUIRE(WriteLog.TotalSize() == 0u);
 	}
 
+
+	SECTION("EntrySize: RecordMaxSize-1, NumEntries: 32")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize - 1, /* NumEntries */ 32));
+	}
+
 	SECTION("EntrySize: 1, NumEntries: 32")
 	{
 		Check(FixedSize(/* EntrySize */ 1, /* NumEntries */ 32));
@@ -201,14 +230,19 @@ TEST_CASE("FWriteLog")
 		Check(FixedSize(/* EntrySize */ 1024, /* NumEntries */ 32));
 	}
 
-	SECTION("EntrySize: FWriteLogEntry::MaxSize-1, NumEntries: 32")
+	SECTION("EntrySize: RecordMaxSize, NumEntries: 32")
 	{
-		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLogEntry::MaxSize-1, /* NumEntries */ 32));
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize, /* NumEntries */ 32));
 	}
 
-	SECTION("EntrySize: FWriteLogEntry::MaxSize, NumEntries: 32")
+	SECTION("EntrySize: RecordMaxSize+1, NumEntries: 32")
 	{
-		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLogEntry::MaxSize, /* NumEntries */ 32));
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize+1, /* NumEntries */ 32));
+	}
+
+	SECTION("EntrySize: RecordMaxSize*10, NumEntries: 10")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize * 10, /* NumEntries */ 10));
 	}
 
 	SECTION("EntrySize: random, NumEntries: 32")
@@ -252,11 +286,13 @@ TEST_CASE("FWriteLog.Hash")
 		size_t Offset = AlignmentOffset;
 		while (Offset + WriteSize < Buffer.Size)
 		{
-			AutoRTFM::FWriteLogEntry Entry{};
-			Entry.LogicalAddress = Buffer.Data + Offset;
-			Entry.Data = Entry.LogicalAddress;
-			Entry.Size = WriteSize;
-			WriteLog.Push(Entry);
+			WriteLog.Push(AutoRTFM::FWriteLogEntry
+			{
+				.LogicalAddress = Buffer.Data + Offset,
+				.Data = Buffer.Data + Offset,
+				.Size = WriteSize,
+				.bNoMemoryValidation = false
+			});
 
 			Writes.push_back(FMemorySpan{Buffer.Data + Offset, WriteSize});
 
