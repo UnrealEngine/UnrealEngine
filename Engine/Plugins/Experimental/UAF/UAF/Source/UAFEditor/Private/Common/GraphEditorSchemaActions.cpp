@@ -476,7 +476,7 @@ UEdGraphNode* FAnimNextSchemaAction_PromoteToVariable::PerformAction(UEdGraph* P
 					const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(FromPin->PinType);
 					if (ParamType.IsValid() && EditorData)
 					{
-						FScopedTransaction Transaction(LOCTEXT("PromoteToVariable", "Promote to Variable"));
+						FScopedTransaction Transaction(LOCTEXT("PromoteToVariableTransaction", "Promote to Variable"));
 						
 						FString BaseName = FromPin->GetDisplayName().ToString();
 						BaseName.ReplaceCharInline(' ', '_');

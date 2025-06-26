@@ -401,7 +401,7 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 							const FText VariableNameText = FText::FromName(VariableEntry->GetVariableName());
 							const FText AssetNameText = FText::FromName(Asset->GetFName());
 							
-							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormat", "Moving {0} to {1}"), VariableNameText, AssetNameText);
+							const FText FormattedMessage = FText::Format(LOCTEXT("MoveVariableToAssetFormatTransaction", "Moving {0} to {1}"), VariableNameText, AssetNameText);
 							FScopedTransaction Transaction(FormattedMessage);
 							UncookedOnly::FUtils::MoveVariableToAsset(VariableEntry, Asset, true, true);
 
