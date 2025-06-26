@@ -18,6 +18,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerModel)
 
@@ -110,19 +111,13 @@ void UMLDeformerModel::Serialize(FArchive& Archive)
 
 	Super::Serialize(Archive);
 	Archive.UsingCustomVersion(UE::MLDeformer::FMLDeformerObjectVersion::GUID);
+}
 
-	#if WITH_EDITOR
-		if (Archive.IsSaving())
-		{
-			InitVertexMap();
-		}
-
-		if (!Archive.IsCooking() && Archive.IsLoading())
-		{
-			// This also triggers the target mesh to be loaded, don't do that while cooking.
-			UpdateCachedNumVertices();
-		}
-	#endif
+void UMLDeformerModel::PreSave(FObjectPreSaveContext SaveContext)
+{
+#if WITH_EDITOR
+	InitVertexMap();
+#endif	
 }
 
 UMLDeformerAsset* UMLDeformerModel::GetDeformerAsset() const
@@ -135,9 +130,10 @@ void UMLDeformerModel::PostLoad()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMLDeformerModel::PostLoad)
 
 	Super::PostLoad();
-
+	
 	#if WITH_EDITOR
 		InitVertexMap();
+		UpdateCachedNumVertices();
 	#endif
 
 	InitGPUData();

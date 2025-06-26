@@ -224,21 +224,6 @@ void UNeuralMorphModel::Serialize(FArchive& Archive)
 				BoneGroupMaskInfos_DEPRECATED.Empty();
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		}
-
-		// Since 5.4 (when LOD was added), we modified the way the bone masks are generated.
-		// In UE 5.3 we added some extra bones to the mask. To keep the same behavior, we will upgrade the mask to include those bones again to ensure we get the same results when training.
-		// Newer assets will not do this.
-		if (Archive.IsLoading() && 
-			Archive.CustomVer(UE::MLDeformer::FMLDeformerObjectVersion::GUID) < UE::MLDeformer::FMLDeformerObjectVersion::LODSupportAdded)
-		{
-			USkeletalMesh* SkelMesh = GetSkeletalMesh();
-			if (SkelMesh)
-			{
-				const FReferenceSkeleton& RefSkeleton = SkelMesh->GetRefSkeleton();
-				ModifyMaskInfosForBackwardCompatibility(RefSkeleton, GetBoneIncludeList(), BoneMaskInfoMap);
-				ModifyMaskInfosForBackwardCompatibility(RefSkeleton, GetBoneIncludeList(), BoneGroupMaskInfoMap);
-			}
-		}
 	#endif
 }
 
@@ -268,6 +253,24 @@ void UNeuralMorphModel::UpdateMissingGroupNames()
 void UNeuralMorphModel::PostLoad()
 {
 	Super::PostLoad();
+	
+#if WITH_EDITORONLY_DATA
+	// Since 5.4 (when LOD was added), we modified the way the bone masks are generated.
+	// In UE 5.3 we added some extra bones to the mask. To keep the same behavior, we will upgrade the mask to include those bones again to ensure we get the same results when training.
+	// Newer assets will not do this.
+	const int32 Version = GetLinkerCustomVersion(UE::MLDeformer::FMLDeformerObjectVersion::GUID);
+	if (Version < UE::MLDeformer::FMLDeformerObjectVersion::LODSupportAdded)
+	{
+		USkeletalMesh* SkelMesh = GetSkeletalMesh();
+		if (SkelMesh)
+		{
+			const FReferenceSkeleton& RefSkeleton = SkelMesh->GetRefSkeleton();
+			ModifyMaskInfosForBackwardCompatibility(RefSkeleton, GetBoneIncludeList(), BoneMaskInfoMap);
+			ModifyMaskInfosForBackwardCompatibility(RefSkeleton, GetBoneIncludeList(), BoneGroupMaskInfoMap);
+		}
+	}
+#endif
+	
 	UpdateMissingGroupNames();
 	check(SupportsGlobalModeOnly() ? Mode == ENeuralMorphMode::Global : true);
 }

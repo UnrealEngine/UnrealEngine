@@ -356,6 +356,7 @@ public:
 
 	// UObject overrides.
 	UE_API virtual void Serialize(FArchive& Archive) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsReadyForFinishDestroy() override;
