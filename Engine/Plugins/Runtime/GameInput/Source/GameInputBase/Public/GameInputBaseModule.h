@@ -5,12 +5,10 @@
 #include "Delegates/Delegate.h"		// For TMulticastDelegate
 #include "HAL/CriticalSection.h"
 #include "Modules/ModuleInterface.h"
+#include "GameInputBaseIncludes.h"
 
 #define UE_API GAMEINPUTBASE_API
 
-#if GAME_INPUT_SUPPORT
-struct IGameInput;
-#endif
 
 class FGameInputBaseModule : public IModuleInterface
 {

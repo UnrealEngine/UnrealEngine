@@ -4,6 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "Engine/PlatformSettings.h"
+#include "GameInputBaseIncludes.h"
 
 #include "GameInputDeveloperSettings.generated.h"
 
@@ -277,8 +278,6 @@ struct FGameInputDeviceConfiguration
 	UPROPERTY(EditAnywhere, Config, Category = "Device Settings|Raw Report", meta=(EditCondition="bProcessRawReportData"))
 	TMap<int32, FGameInputRawDeviceReportData> RawReportMappingData;
 };
-
-struct GameInputDeviceInfo;
 
 /**
  * Settings for Game Input that you may want to set per-platform.

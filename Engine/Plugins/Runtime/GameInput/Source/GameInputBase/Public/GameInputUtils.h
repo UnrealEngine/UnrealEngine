@@ -42,6 +42,8 @@ namespace UE::GameInput
 	*/
 	GAMEINPUTBASE_API const TArray<FGamepadKeyNames::Type>* SwitchPositionToUnrealName(const GameInputSwitchPosition ButtonMask);
 
+	GAMEINPUTBASE_API const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device);
+	
 	// Button flags assigned by GameInput
 	enum { GamingInputButtonMask = 0x3FFF };
 

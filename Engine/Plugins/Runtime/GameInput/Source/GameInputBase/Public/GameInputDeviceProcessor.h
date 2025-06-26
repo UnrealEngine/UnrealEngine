@@ -297,6 +297,8 @@ protected:
 };
 
 
+#if UE_GAMEINPUT_SUPPORTS_TOUCH
+
 /**
 * Processor for touch inputs
 */
@@ -331,6 +333,9 @@ protected:
 	int32 MaxTouchX = 1920;
 	int32 MaxTouchY = 1080;
 };
+#endif	// #if UE_GAMEINPUT_SUPPORTS_TOUCH
+
+#if UE_GAMEINPUT_SUPPORTS_RAW
 
 struct FGameInputDeviceConfiguration;
 struct FGameInputRawDeviceReportData;
@@ -443,6 +448,8 @@ protected:
 	*/
 	int32 NumReadingsProcessedThisFrame = 0;
 };
+
+#endif	// UE_GAMEINPUT_SUPPORTS_RAW
 
 /**
 * Processor for racing wheel types (GameInputKindRacingWheel)

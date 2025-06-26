@@ -105,7 +105,7 @@ void FGameInputWindowsInputDevice::HandleDeviceDisconnected(IGameInputDevice* De
 void FGameInputWindowsInputDevice::HandleDeviceConnected(IGameInputDevice* Device, uint64 Timestamp)
 {
 	// get device information
-	const GameInputDeviceInfo* Info = Device->GetDeviceInfo();
+	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
 	UE_LOG(LogGameInput, Log, TEXT("Game Input Device Connected: %s  of kind: %s"), *UE::GameInput::LexToString(Device), *UE::GameInput::LexToString(Info->supportedInput));
 	
 	FGameInputDeviceContainer* Data = GetOrCreateDeviceData(Device);

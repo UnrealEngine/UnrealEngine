@@ -26,6 +26,7 @@ IGameInputDeviceInterface::IGameInputDeviceInterface(const TSharedRef<FGenericAp
 #if GAME_INPUT_SUPPORT
 	: MessageHandler(InMessageHandler)
 	, GameInput(InGameInput)
+	, ConnectionChangeCallbackToken{}
 	, CurrentlyConnectedDeviceTypes(GameInputKindUnknown)
 	, bWasinitialized(false)
 	, bIsAppCurrentlyConstrained(false)
@@ -41,11 +42,20 @@ IGameInputDeviceInterface::~IGameInputDeviceInterface()
 	{
 		if (GameInput)
 		{
+#if GAMEINPUT_API_VERSION >= 1
+			GameInput->UnregisterCallback(ConnectionChangeCallbackToken);
+#else
 			GameInput->UnregisterCallback(ConnectionChangeCallbackToken, UINT64_MAX);
+#endif
+			
 			GameInput.Reset();
 		}
 
+#if GAMEINPUT_API_VERSION >= 1
+		ConnectionChangeCallbackToken = {};
+#else
 		ConnectionChangeCallbackToken = GAMEINPUT_INVALID_CALLBACK_TOKEN_VALUE;
+#endif
 	}
 
 	FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
@@ -285,10 +295,12 @@ GameInputKind IGameInputDeviceInterface::GetCurrentGameInputKindSupport() const
 		RegisterInputKindMask |= (GameInputKindController | GameInputKindControllerAxis | GameInputKindControllerButton | GameInputKindControllerSwitch);
 	}
 
+#if UE_GAMEINPUT_SUPPORTS_RAW
 	if (PlatformSettings->bProcessRawInput)
 	{
 		RegisterInputKindMask |= GameInputKindRawDeviceReport;
 	}
+#endif
 
 	if (PlatformSettings->bProcessGamepad)
 	{
@@ -333,8 +345,13 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 	// First, check if we are already bound to something. If so, unbind it
 	if (ConnectionChangeCallbackToken)
 	{
+#if GAMEINPUT_API_VERSION >= 1
+		GameInput->UnregisterCallback(ConnectionChangeCallbackToken);
+		ConnectionChangeCallbackToken = {};
+#else
 		GameInput->UnregisterCallback(ConnectionChangeCallbackToken, UINT64_MAX);
 		ConnectionChangeCallbackToken = GAMEINPUT_INVALID_CALLBACK_TOKEN_VALUE;
+#endif
 	}
 
 	// Hook up device callbacks 
@@ -357,7 +374,11 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 	FCoreDelegates::ApplicationHasReactivatedDelegate.AddRaw(this, &IGameInputDeviceInterface::OnAppUnconstrained);
 
 	// We are successful if the callback token is valid
+#if GAMEINPUT_API_VERSION >= 1
+	return true;
+#else
 	return ConnectionChangeCallbackToken != GAMEINPUT_INVALID_CALLBACK_TOKEN_VALUE;
+#endif
 }
 
 void IGameInputDeviceInterface::OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus)
@@ -435,7 +456,7 @@ FGameInputDeviceContainer* IGameInputDeviceInterface::GetDeviceData(IGameInputDe
 
 	// Check if we have seen this device's APP_LOCAL_DEVICE_ID before. The IGameInputDevice* could have been invalidated if the device 
 	// is being re-connected, but it will have the APP_LOCAL_DEVICE_ID would be the same.
-	const GameInputDeviceInfo* Info = InDevice->GetDeviceInfo();
+	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(InDevice);
 
 	FGameInputDeviceContainer* RetVal = nullptr;
 
@@ -493,7 +514,7 @@ void IGameInputDeviceInterface::EnumerateCurrentlyConnectedDeviceTypes()
 		{
 			if (IGameInputDevice* Device = KnownDevice->GetGameInputDevice())
 			{
-				if (const GameInputDeviceInfo* Info = Device->GetDeviceInfo())
+				if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))				
 				{
 					CurrentlyConnectedDeviceTypes |= Info->supportedInput;
 				}

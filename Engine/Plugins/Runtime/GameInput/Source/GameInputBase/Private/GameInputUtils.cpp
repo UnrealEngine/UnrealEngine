@@ -12,13 +12,20 @@ namespace UE::GameInput
 
 		if (Device)
 		{
-			const GameInputDeviceInfo* Info = Device->GetDeviceInfo();
+			const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
 			const bool bIsVirtualDevice = Info->deviceFamily == GameInputFamilyVirtual;
 
+#if GAMEINPUT_API_VERSION <= 0
 			const FString DeviceDisplayName =
 				Info->displayName ?
 				FString::Printf(TEXT("%.*hs"), Info->displayName->sizeInBytes, Info->displayName->data) :
 				TEXT("Unknown");
+#else
+			const FString DeviceDisplayName =
+				Info->displayName ?
+				FString::Printf(TEXT("%s"), ANSI_TO_TCHAR(Info->displayName)) :
+				TEXT("Unknown");
+#endif
 			
 			Result = FString::Printf(TEXT("%p   DeviceName: %s %s ProdId: %04x (%u) VendId: %04x (%u)"),
 				Device, 
@@ -45,6 +52,7 @@ namespace UE::GameInput
 		FString Result = TEXT("");
 #define DEVICE_STATUS(StatusFlag,DisplayName) if( DeviceStatus & StatusFlag ) Result += (FString(DisplayName) + TEXT("|"));
 		DEVICE_STATUS(GameInputDeviceConnected, TEXT("Connected"));
+#if UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS
 		DEVICE_STATUS(GameInputDeviceInputEnabled, TEXT("InputEnabled"));
 		DEVICE_STATUS(GameInputDeviceOutputEnabled, TEXT("OutputEnabled"));
 		DEVICE_STATUS(GameInputDeviceRawIoEnabled, TEXT("RawIoEnabled"));
@@ -53,6 +61,7 @@ namespace UE::GameInput
 		DEVICE_STATUS(GameInputDeviceSynchronized, TEXT("Synchronized"));
 		DEVICE_STATUS(GameInputDeviceWireless, TEXT("Wireless"));
 		DEVICE_STATUS(GameInputDeviceUserIdle, TEXT("UserIdle"));
+#endif
 #undef DEVICE_STATUS
 
 		Result.RemoveFromEnd(TEXT("|"));
@@ -68,15 +77,19 @@ namespace UE::GameInput
 
 		FString Result = TEXT("");
 #define INPUT_KIND_STRING(StatusFlag, DisplayName) if( InputKind & StatusFlag ) Result += (FString(DisplayName) + TEXT("|"));
+#if UE_GAMEINPUT_SUPPORTS_RAW
 		INPUT_KIND_STRING(GameInputKindRawDeviceReport, TEXT("RawDeviceReport"));
+#endif
 		INPUT_KIND_STRING(GameInputKindControllerAxis, TEXT("ControllerAxis"));
 		INPUT_KIND_STRING(GameInputKindControllerButton, TEXT("ControllerButton"));
 		INPUT_KIND_STRING(GameInputKindControllerSwitch, TEXT("ControllerSwitch"));
 		INPUT_KIND_STRING(GameInputKindController, TEXT("Controller"));
 		INPUT_KIND_STRING(GameInputKindKeyboard, TEXT("Keyboard"));
 		INPUT_KIND_STRING(GameInputKindMouse, TEXT("Mouse"));
+#if UE_GAMEINPUT_SUPPORTS_TOUCH
 		INPUT_KIND_STRING(GameInputKindTouch, TEXT("Touch"));
 		INPUT_KIND_STRING(GameInputKindMotion, TEXT("Motion"));
+#endif
 		INPUT_KIND_STRING(GameInputKindArcadeStick, TEXT("ArcadeStick"));
 		INPUT_KIND_STRING(GameInputKindFlightStick, TEXT("FlightStick"));
 		INPUT_KIND_STRING(GameInputKindGamepad, TEXT("Gamepad"));
@@ -178,6 +191,25 @@ namespace UE::GameInput
 	{
 		return GetSwitchButtonMap().Find(ButtonMask);
 	}
+
+	const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device)
+	{
+		if (!Device)
+		{
+			return nullptr;
+		}
+
+		const GameInputDeviceInfo* Info = nullptr;
+		
+#if GAMEINPUT_API_VERSION >= 1
+		Device->GetDeviceInfo(&Info);
+#else
+		Info = Device->GetDeviceInfo();
+#endif
+
+		return Info;
+	}
+	
 }
 
 #endif	// #if GAME_INPUT_SUPPORT

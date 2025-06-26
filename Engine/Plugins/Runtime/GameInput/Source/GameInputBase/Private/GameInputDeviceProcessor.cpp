@@ -56,11 +56,7 @@ IGameInputDeviceProcessor::IGameInputDeviceProcessor()
 
 const GameInputDeviceInfo* IGameInputDeviceProcessor::FGameInputEventParams::GetDeviceInfo() const
 {
-	if (Device)
-	{
-		return Device->GetDeviceInfo();
-	}
-	return nullptr;
+	return UE::GameInput::GetDeviceInfo(Device);
 }
 
 bool IGameInputDeviceProcessor::PostProcessInput(const FGameInputEventParams& Params)
@@ -1307,6 +1303,8 @@ GameInputKind FGameInputMouseDeviceProcessor::GetSupportedReadingKind() const
 ////////////////////////////////////////////////////////
 // FGameInputTouchDeviceProcessor
 
+#if UE_GAMEINPUT_SUPPORTS_TOUCH
+
 bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& Params)
 {
 	// read the new touch events
@@ -1422,6 +1420,10 @@ GameInputKind FGameInputTouchDeviceProcessor::GetSupportedReadingKind() const
 {
 	return GameInputKindTouch;
 }
+
+#endif	// #if UE_GAMEINPUT_SUPPORTS_TOUCH
+
+#if UE_GAMEINPUT_SUPPORTS_RAW
 
 constexpr float FGameInputRawDeviceProcessor::RawValueToFloatTrigger(const uint8 RawValue) const
 {
@@ -1816,6 +1818,8 @@ GameInputKind FGameInputRawDeviceProcessor::GetSupportedReadingKind() const
 {
 	return GameInputKindRawDeviceReport;
 }
+
+#endif	// UE_GAMEINPUT_SUPPORTS_RAW
 
 ///////////////////////////////////////////////////////////////////////////////////////
 // FGameInputRacingWheelProcessor

@@ -30,7 +30,7 @@ FGameInputDeviceContainer::FGameInputDeviceContainer(
 	}
 
 	// Initalize the App Local ID, which should never change on this container
-	if (const GameInputDeviceInfo* Info = InDevice->GetDeviceInfo())
+	if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))
 	{
 		LocalDeviceId = Info->deviceId;
 	}
@@ -49,7 +49,7 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors()
 	}
 
 	// Based on the GameInputKind of this device, create any processors that are supported
-	const GameInputDeviceInfo* Info = Device->GetDeviceInfo();
+	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
 
 	const GameInputKind DeviceKind = Info->supportedInput;
 
@@ -82,7 +82,7 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 	}
 
 	// Based on the GameInputKind of this device, create any processors that are supported
-	const GameInputDeviceInfo* Info = Device->GetDeviceInfo();
+	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
 
 	const GameInputKind DeviceKind = Info->supportedInput;
 
@@ -103,10 +103,12 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 	//	Processors.Emplace(MakeShared<FGameInputMouseDeviceProcessor>(FSlateApplication::Get().GetPlatformCursor()));
 	//}
 
+#if UE_GAMEINPUT_SUPPORTS_TOUCH
 	if (DeviceKind & AllowedGameInputKinds & GameInputKindTouch)
 	{
 		Processors.Emplace(MakeShared<FGameInputTouchDeviceProcessor>());
 	}
+#endif	// UE_GAMEINPUT_SUPPORTS_TOUCH
 
 	// Only allow for external controller devices have have specified configs if that is enabled
 	const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>();
@@ -134,6 +136,7 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 		}
 	}
 
+#if UE_GAMEINPUT_SUPPORTS_RAW
 	// Raw Input
 	if (DeviceKind & AllowedGameInputKinds & GameInputKindRawDeviceReport)
 	{
@@ -155,6 +158,7 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 				*UE::GameInput::LexToString(Device));
 		}
 	}
+#endif	// UE_GAMEINPUT_SUPPORTS_RAW
 
 	// Racing wheels
 	if (DeviceKind & AllowedGameInputKinds & GameInputKindRacingWheel)
@@ -337,7 +341,7 @@ void FGameInputDeviceContainer::SetGameInputDevice(IGameInputDevice* InDevice)
 		// 
 		// In this case, we would get here if the IGameInputDevice pointer was set to null upon disconnection, 
 		// and then the device was re-connected.
-		if (const GameInputDeviceInfo* Info = InDevice->GetDeviceInfo())
+		if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))
 		{
 			const bool bAppIdsAreTheSame = (FMemory::Memcmp(&Info->deviceId, &LocalDeviceId, sizeof(LocalDeviceId)) == 0);
 			ensure(bAppIdsAreTheSame);
