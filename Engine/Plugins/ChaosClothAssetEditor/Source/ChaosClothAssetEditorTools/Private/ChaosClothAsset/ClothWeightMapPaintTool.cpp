@@ -1878,12 +1878,6 @@ void UClothEditorWeightMapPaintTool::UpdateMaterialMode(EMeshEditingMaterialMode
 	}
 }
 
-void UClothEditorWeightMapPaintTool::UpdateStampPendingState()
-{
-	if (InStroke() == false) return;
-	bIsStampPending = true;
-}
-
 void UClothEditorWeightMapPaintTool::OnTick(float DeltaTime)
 {
 	UMeshSculptToolBase::OnTick(DeltaTime);

@@ -333,8 +333,6 @@ public:
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void UpdateMaterialMode(EMeshEditingMaterialModes MaterialMode) override;
 
-	UE_API virtual void UpdateStampPendingState() override;
-
 	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
