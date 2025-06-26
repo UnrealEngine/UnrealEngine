@@ -463,7 +463,7 @@ namespace UE
 
 		private DateTime LastAutomationEntryTime = DateTime.MinValue;
 
-		private float IdleTimeoutSec = 30 * 60;
+		protected float IdleTimeoutSec = 30 * 60;
 
 		/// Maximum of events display per test
 		protected virtual int MaxEventsDisplayPerTest { get; set; } = 10;
