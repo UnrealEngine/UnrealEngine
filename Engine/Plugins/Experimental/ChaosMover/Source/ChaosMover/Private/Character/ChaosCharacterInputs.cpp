@@ -81,6 +81,8 @@ void FChaosMoverCrouchInputs::Interpolate(const FMoverDataStructBase& From, cons
 
 void FChaosMoverCrouchInputs::Merge(const FMoverDataStructBase& From)
 {
+	const FChaosMoverCrouchInputs& TypedFrom = static_cast<const FChaosMoverCrouchInputs&>(From);
+	bWantsToCrouch |= TypedFrom.bWantsToCrouch;
 }
 
 bool FChaosMovementSettingsOverrides::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)

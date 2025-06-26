@@ -39,7 +39,7 @@ public:
 	// Override the movement mode settings on a mode
 	// If the name is not set it will apply to the current mode
 	UFUNCTION(BlueprintCallable, Category = "Chaos Mover")
-	void OverrideMovementSettings(const FChaosMovementSettingsOverrides Overrides);
+	CHAOSMOVER_API void OverrideMovementSettings(const FChaosMovementSettingsOverrides Overrides);
 
 	// Cancel overrides of movement mode settings
 	// If the name is not set it will apply to the current mode
