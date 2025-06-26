@@ -478,6 +478,31 @@ namespace UE::Audio::Insights
 	}
 #endif // !WITH_EDITOR
 
+	void FTraceModule::ExecuteConsoleCommand(const FString& InCommandStr)const 
+	{
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+
+		if (SessionManager.IsValid())
+		{
+#if WITH_EDITOR
+			for (const TSharedPtr<ISessionInstanceInfo>& SessionInstance : SessionManager->GetSelectedInstances())
+			{
+				if (SessionInstance.IsValid())
+				{
+					SessionInstance->ExecuteCommand(InCommandStr);
+				}
+			}
+#else
+			TSharedPtr<ISessionInstanceInfo> SessionInstance = SessionManager->GetInstance(InstanceID);
+			if (SessionInstance.IsValid())
+			{
+				SessionInstance->ExecuteCommand(InCommandStr);
+			}
+#endif // WITH_EDITOR
+		}
+	}
+
 	void FTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)
 	{
 		OutLoggers.Add(TEXT("Audio"));

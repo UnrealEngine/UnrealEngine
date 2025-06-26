@@ -27,6 +27,8 @@ public:
 
 	virtual bool AudioChannelsCanBeManuallyEnabled() const = 0;
 
+	virtual void ExecuteConsoleCommand(const FString& InCommandStr) const = 0;
+
 #if !WITH_EDITOR
 	virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) = 0;
 	virtual void RequestChannelUpdate() = 0;

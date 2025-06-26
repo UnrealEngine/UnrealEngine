@@ -51,6 +51,8 @@ namespace UE::Audio::Insights
 
 		UE_API virtual bool AudioChannelsCanBeManuallyEnabled() const override;
 
+		UE_API virtual void ExecuteConsoleCommand(const FString& InCommandStr) const override;
+
 #if !WITH_EDITOR
 		UE_API virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
 		UE_API virtual void RequestChannelUpdate() override;
