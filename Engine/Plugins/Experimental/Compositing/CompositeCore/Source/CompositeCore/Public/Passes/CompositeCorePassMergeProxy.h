@@ -15,8 +15,21 @@ enum class ECompositeCoreMergeOp : uint8
 	None,
 	Over,
 	Add,
+	Subtract,
 	Multiply,
 	Divide,
+	Min,
+	Max,
+	Screen,
+	Overlay,
+	Darken,
+	Lighten,
+	ColorDodge,
+	ColorBurn,
+	HardLight,
+	SoftLight,
+	Difference,
+	Exclusion,
 };
 
 namespace UE

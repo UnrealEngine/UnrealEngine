@@ -5,6 +5,8 @@
 #include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Private/LensDistortion.ush"
 
+#include "CompositeCoreBlending.ush"
+
 #define ESourceEncoding_None  0
 #define ESourceEncoding_Gamma 1
 #define ESourceEncoding_sRGB  2
@@ -13,11 +15,25 @@
 #define EDistortionUV_Distorted   1
 #define EDistortionUV_Undistorted 2
 
-#define ECompositeCoreMergeOp_None 0
-#define ECompositeCoreMergeOp_Over 1
-#define ECompositeCoreMergeOp_Add  2
-#define ECompositeCoreMergeOp_Mul  3
-#define ECompositeCoreMergeOp_Div  4
+#define ECompositeCoreMergeOp_None        0
+#define ECompositeCoreMergeOp_Over        1
+#define ECompositeCoreMergeOp_Add         2
+#define ECompositeCoreMergeOp_Subtract    3
+#define ECompositeCoreMergeOp_Mul         4
+#define ECompositeCoreMergeOp_Div         5
+#define ECompositeCoreMergeOp_Min         6
+#define ECompositeCoreMergeOp_Max         7
+// Advanced blending modes
+#define ECompositeCoreMergeOp_Screen      8
+#define ECompositeCoreMergeOp_Overlay     9
+#define ECompositeCoreMergeOp_Darken      10
+#define ECompositeCoreMergeOp_Lighten     11
+#define ECompositeCoreMergeOp_ColorDodge  12
+#define ECompositeCoreMergeOp_ColorBurn   13
+#define ECompositeCoreMergeOp_HardLight   14
+#define ECompositeCoreMergeOp_SoftLight   15
+#define ECompositeCoreMergeOp_Difference  16
+#define ECompositeCoreMergeOp_Exclusion   17
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input0)
 SCREEN_PASS_TEXTURE_VIEWPORT(Input1)
@@ -146,6 +162,7 @@ void MainPS(
     Color0.rgb *= Tex0_Exposure;
     Color1.rgb *= Tex1_Exposure;
     
+    BRANCH
     if(MergeOp == ECompositeCoreMergeOp_Over)
     {
         OutColor = Color0 + Color1 * (1.0 - Color0.a);
@@ -153,6 +170,10 @@ void MainPS(
     else if(MergeOp == ECompositeCoreMergeOp_Add)
     {
         OutColor = Color0 + Color1;
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Subtract)
+    {
+        OutColor = Color0 - Color1;
     }
     else if(MergeOp == ECompositeCoreMergeOp_Mul)
     {
@@ -162,6 +183,56 @@ void MainPS(
     {
         OutColor = SafeDiv(Color0, Color1);
     }
+    else if(MergeOp == ECompositeCoreMergeOp_Min)
+    {
+        OutColor = min(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Max)
+    {
+        OutColor = max(Color0, Color1);
+    }
+    //~ Start advanced blending modes
+    else if(MergeOp == ECompositeCoreMergeOp_Screen)
+    {
+        OutColor = ScreenBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Overlay)
+    {
+        OutColor = OverlayBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Darken)
+    {
+        OutColor = DarkenBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Lighten)
+    {
+        OutColor = LightenBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_ColorDodge)
+    {
+        OutColor = ColorDodgeBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_ColorBurn)
+    {
+        OutColor = ColorBurnBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_HardLight)
+    {
+        OutColor = HardLightBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_SoftLight)
+    {
+        OutColor = SoftLightBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Difference)
+    {
+        OutColor = DifferenceBlend(Color0, Color1);
+    }
+    else if(MergeOp == ECompositeCoreMergeOp_Exclusion)
+    {
+        OutColor = ExclusionBlend(Color0, Color1);
+    }
+    //~ End advanced blending modes
     else
     {
         OutColor = Color0;
