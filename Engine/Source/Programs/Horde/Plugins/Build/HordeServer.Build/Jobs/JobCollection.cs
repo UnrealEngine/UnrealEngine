@@ -923,7 +923,7 @@ namespace HordeServer.Jobs
 					EventName = "State.Job",
 					Id = newJob.Id,
 					StreamId = newJob.StreamId,
-					Arguments = newJob.Arguments,
+					Args = newJob.Arguments,
 					AutoSubmit = newJob.AutoSubmit,
 					Change = newJob.CommitId.Name,
 					CodeChange = newJob.CodeCommitId?.Name,
