@@ -1595,7 +1595,7 @@ public:
 	ENGINE_API virtual void UpdateCharacterStateAfterMovement(float DeltaSeconds);
 
 	/** Give one final chance to update the velocity right before doing the actual position change. */
-	ENGINE_API virtual void UpdateVelocityBeforeMovement(float DeltaSeconds) {}
+	virtual void UpdateVelocityBeforeMovement(float DeltaSeconds) {}
 
 	/** 
 	 * Handle start swimming functionality
