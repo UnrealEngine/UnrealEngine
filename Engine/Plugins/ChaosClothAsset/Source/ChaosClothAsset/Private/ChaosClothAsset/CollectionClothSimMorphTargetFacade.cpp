@@ -61,7 +61,7 @@ namespace UE::Chaos::ClothAsset
 		return GetNumSimMorphTargetVertices() == 0;
 	}
 
-	FCollectionClothSimMorphTargetConstFacade::FCollectionClothSimMorphTargetConstFacade(const TSharedRef<const FClothCollection>& ClothCollection, int32 InMorphTargetIndex)
+	FCollectionClothSimMorphTargetConstFacade::FCollectionClothSimMorphTargetConstFacade(const TSharedRef<const FConstClothCollection>& ClothCollection, int32 InMorphTargetIndex)
 		: ClothCollection(ClothCollection)
 		, MorphTargetIndex(InMorphTargetIndex)
 	{
@@ -190,5 +190,10 @@ namespace UE::Chaos::ClothAsset
 		SetSimMorphTargetName(FString());
 		(*GetClothCollection()->GetSimMorphTargetVerticesStart())[ElementIndex] = INDEX_NONE;
 		(*GetClothCollection()->GetSimMorphTargetVerticesEnd())[ElementIndex] = INDEX_NONE;
+	}
+
+	TSharedRef<class FClothCollection> FCollectionClothSimMorphTargetFacade::GetClothCollection()
+	{
+		return StaticCastSharedRef<class FClothCollection>(ConstCastSharedRef<class FConstClothCollection>(ClothCollection));
 	}
 }  // End namespace UE::Chaos::ClothAsset

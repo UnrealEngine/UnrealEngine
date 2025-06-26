@@ -10,11 +10,11 @@
 namespace UE::Chaos::ClothAsset
 {
 	FCollectionClothConstFacade::FCollectionClothConstFacade(const TSharedRef<const FManagedArrayCollection>& ManagedArrayCollection)
-		: ClothCollection(MakeShared<const FClothCollection>(ConstCastSharedRef<FManagedArrayCollection>(ManagedArrayCollection)))
+		: ClothCollection(MakeShared<FConstClothCollection>(ManagedArrayCollection))
 	{
 	}
 
-	FCollectionClothConstFacade::FCollectionClothConstFacade(const TSharedRef<const FClothCollection>& ClothCollection)
+	FCollectionClothConstFacade::FCollectionClothConstFacade(const TSharedRef<const FConstClothCollection>& ClothCollection)
 		:ClothCollection(ClothCollection)
 	{
 	}
@@ -635,7 +635,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	FCollectionClothFacade::FCollectionClothFacade(const TSharedRef<FManagedArrayCollection>& ManagedArrayCollection)
-		: FCollectionClothConstFacade(ManagedArrayCollection)
+		: FCollectionClothConstFacade(MakeShared<FClothCollection>(ManagedArrayCollection))
 	{
 	}
 
@@ -1441,6 +1441,11 @@ namespace UE::Chaos::ClothAsset
 			SetSolverSubSteps(FDefaultSolver::SubSteps);
 			SetSolverTimeStep(FDefaultSolver::TimeStep);
 		}
+	}
+
+	TSharedRef<class FClothCollection> FCollectionClothFacade::GetClothCollection()
+	{
+		return StaticCastSharedRef<class FClothCollection>(ConstCastSharedRef<class FConstClothCollection>(ClothCollection));
 	}
 
 } // End namespace UE::Chaos::ClothAsset

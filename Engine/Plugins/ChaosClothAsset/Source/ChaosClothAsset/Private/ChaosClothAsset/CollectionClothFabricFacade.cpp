@@ -78,7 +78,7 @@ namespace UE::Chaos::ClothAsset
 		return ClothCollection->GetFabricCollisionThickness() ? ClothCollection->GetElements(ClothCollection->GetFabricCollisionThickness())[GetElementIndex()] : FDefaultFabric::CollisionThickness;
 	}
 	
-	FCollectionClothFabricConstFacade::FCollectionClothFabricConstFacade(const TSharedRef<const FClothCollection>& ClothCollection, int32 InFabricIndex)
+	FCollectionClothFabricConstFacade::FCollectionClothFabricConstFacade(const TSharedRef<const FConstClothCollection>& ClothCollection, int32 InFabricIndex)
 		: ClothCollection(ClothCollection)
 		, FabricIndex(InFabricIndex)
 	{
@@ -141,5 +141,10 @@ namespace UE::Chaos::ClothAsset
 		Initialize(FDefaultFabric::BendingStiffness, FDefaultFabric::BucklingRatio, FDefaultFabric::BucklingStiffness,
 			FDefaultFabric::StretchStiffness, FDefaultFabric::Density, FDefaultFabric::Friction, FDefaultFabric::Damping,
 			FDefaultFabric::Pressure, FDefaultFabric::Layer, FDefaultFabric::CollisionThickness);
+	}
+
+	TSharedRef<class FClothCollection> FCollectionClothFabricFacade::GetClothCollection()
+	{
+		return StaticCastSharedRef<class FClothCollection>(ConstCastSharedRef<class FConstClothCollection>(ClothCollection));
 	}
 }  // End namespace UE::Chaos::ClothAsset

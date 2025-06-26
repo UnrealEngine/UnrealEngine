@@ -97,7 +97,7 @@ namespace UE::Chaos::ClothAsset
 		return GetNumSimFaces() == 0 && GetNumSimVertices2D() == 0;
 	}
 
-	FCollectionClothSimPatternConstFacade::FCollectionClothSimPatternConstFacade(const TSharedRef<const FClothCollection>& ClothCollection, int32 InPatternIndex)
+	FCollectionClothSimPatternConstFacade::FCollectionClothSimPatternConstFacade(const TSharedRef<const FConstClothCollection>& ClothCollection, int32 InPatternIndex)
 		: ClothCollection(ClothCollection)
 		, PatternIndex(InPatternIndex)
 	{
@@ -355,5 +355,10 @@ namespace UE::Chaos::ClothAsset
 			GetClothCollection()->GetSimVertices2DStart(),
 			GetClothCollection()->GetSimVertices2DEnd(),
 			GetElementIndex());
+	}
+
+	TSharedRef<class FClothCollection> FCollectionClothSimPatternFacade::GetClothCollection()
+	{
+		return StaticCastSharedRef<class FClothCollection>(ConstCastSharedRef<class FConstClothCollection>(ClothCollection));
 	}
 }  // End namespace UE::Chaos::ClothAsset

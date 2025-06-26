@@ -217,16 +217,16 @@ namespace UE::Chaos::ClothAsset
 			TArray<uint32>& PatternToWeldedIndices, TArray<TArray<int32>>* OptionalWeldedToPatternIndices = nullptr) const;
 
 	protected:
+		explicit FCollectionClothConstFacade(const TSharedRef<const class FConstClothCollection>& ClothCollection);
+		
 		friend class FCollectionClothFacade;
-		TSharedRef<const class FClothCollection> ClothCollection;
+		TSharedRef<const class FConstClothCollection> ClothCollection;
 
 		friend class FCollectionClothFacade;  // To enable access from a different instance
 		friend class FCollectionClothSeamFacade;
 		friend class FCollectionClothSeamConstFacade;
 		friend class FCollectionClothFabricFacade;
 		friend class FCollectionClothFabricConstFacade;
-		
-		UE_API explicit FCollectionClothConstFacade(const TSharedRef<const class FClothCollection>& ClothCollection);
 	};
 
 	/**
@@ -426,23 +426,23 @@ namespace UE::Chaos::ClothAsset
 
 	private:
 		
-		UE_API void SetDefaults();
+		void SetDefaults();
 
-		TSharedRef<class FClothCollection> GetClothCollection() { return ConstCastSharedRef<class FClothCollection>(ClothCollection); }
+		TSharedRef<class FClothCollection> GetClothCollection();
 
 		friend class FCollectionClothSeamFacade;
 		friend class FCollectionClothSimPatternFacade;
 		friend class FCollectionClothFabricFacade;
 
-		UE_API explicit FCollectionClothFacade(const TSharedRef<class FClothCollection>& InClothCollection);
+		explicit FCollectionClothFacade(const TSharedRef<class FClothCollection>& InClothCollection);
 
 		// These methods are private because they're managed by the FCollectionClothSeamFacade.
 		//~ Sim Vertices 2D Group
-		UE_API TArrayView<int32> GetSimVertex3DLookupPrivate();
+		TArrayView<int32> GetSimVertex3DLookupPrivate();
 
 		//~ Sim Vertices 3D Group
-		UE_API TArrayView<TArray<int32>> GetSeamStitchLookupPrivate();
-		UE_API TArrayView<TArray<int32>> GetSimVertex2DLookupPrivate();
+		TArrayView<TArray<int32>> GetSeamStitchLookupPrivate();
+		TArrayView<TArray<int32>> GetSimVertex2DLookupPrivate();
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

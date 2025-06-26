@@ -643,7 +643,7 @@ static FAutoConsoleVariableRef CVarEnableSeamChecks(TEXT("p.ChaosCloth.EnableSea
 #endif
 	}
 
-	FCollectionClothSeamConstFacade::FCollectionClothSeamConstFacade(const TSharedRef<const FClothCollection>& ClothCollection, int32 SeamIndex)
+	FCollectionClothSeamConstFacade::FCollectionClothSeamConstFacade(const TSharedRef<const FConstClothCollection>& ClothCollection, int32 SeamIndex)
 		: ClothCollection(ClothCollection)
 		, SeamIndex(SeamIndex)
 	{
@@ -1074,5 +1074,10 @@ static FAutoConsoleVariableRef CVarEnableSeamChecks(TEXT("p.ChaosCloth.EnableSea
 
 		(*GetClothCollection()->GetSeamStitchStart())[ElementIndex] = INDEX_NONE;
 		(*GetClothCollection()->GetSeamStitchEnd())[ElementIndex] = INDEX_NONE;
+	}
+
+	TSharedRef<class FClothCollection> FCollectionClothSeamFacade::GetClothCollection()
+	{
+		return StaticCastSharedRef<class FClothCollection>(ConstCastSharedRef<class FConstClothCollection>(ClothCollection));
 	}
 }  // End namespace UE::Chaos::ClothAsset

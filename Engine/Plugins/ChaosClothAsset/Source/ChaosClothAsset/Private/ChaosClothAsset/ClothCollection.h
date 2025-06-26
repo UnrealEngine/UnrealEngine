@@ -16,43 +16,28 @@ namespace UE::Chaos::ClothAsset
 	/**
 	 * Cloth collection facade data.
 	 */
-	class FClothCollection final
+	class FConstClothCollection
 	{
 	public:
 		static constexpr int8 MaxNumBoneInfluences = 12; // This should be <= MAX_TOTAL_INFLUENCES defined in GPUSkinPublicDefs.h 
 		static constexpr int8 MaxNumTetherAttachments = 4; // This should be <= FClothTetherDataPrivate::MaxNumAttachments
 
-		explicit FClothCollection(const TSharedRef<FManagedArrayCollection>& InManagedArrayCollection);
-		~FClothCollection() = default;
+		explicit FConstClothCollection(const TSharedRef<const FManagedArrayCollection>& InManagedArrayCollection);
+		~FConstClothCollection() = default;
 
-		FClothCollection(const FClothCollection&) = delete;
-		FClothCollection& operator=(const FClothCollection&) = delete;
-		FClothCollection(FClothCollection&&) = delete;
-		FClothCollection& operator=(FClothCollection&&) = delete;
+		FConstClothCollection(const FConstClothCollection&) = delete;
+		FConstClothCollection& operator=(const FConstClothCollection&) = delete;
+		FConstClothCollection(FConstClothCollection&&) = delete;
+		FConstClothCollection& operator=(FConstClothCollection&&) = delete;
 
 		/** Return whether the underlying collection is a valid cloth collection. */
 		bool IsValid(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None) const;
-
-		/** Make the underlying collection a cloth collection. */
-		void DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None);
 
 		/** Get the number of elements of a group. */
 		int32 GetNumElements(const FName& GroupName) const;
 
 		/** Get the number of elements of one of the sub groups that have start/end indices. */
 		int32 GetNumElements(const TManagedArray<int32>* StartArray, const TManagedArray<int32>* EndArray, int32 Index) const;
-
-		/** Set the number of elements of a group. */
-		void SetNumElements(int32 InNumElements, const FName& GroupName);
-
-		/** Set the number of elements to one of the sub groups while maintaining the correct order of the data, and return the first index of the range. */
-		int32 SetNumElements(int32 InNumElements, const FName& GroupName, TManagedArray<int32>* StartArray, TManagedArray<int32>* EndArray, int32 Index);
-
-		/** Remove Elements */
-		void RemoveElements(const FName& Group, const TArray<int32>& SortedDeletionList);
-
-		/** Remove Elements. SortedDeletionList should be global indices. */
-		void RemoveElements(const FName& GroupName, const TArray<int32>& SortedDeletionList, TManagedArray<int32>* StartArray, TManagedArray<int32>* EndArray, int32 Index);
 
 		template<typename T>
 		static inline TConstArrayView<T> GetElements(const TManagedArray<T>* ElementArray, const TManagedArray<int32>* StartArray, const TManagedArray<int32>* EndArray, int32 ArrayIndex);
@@ -135,28 +120,14 @@ namespace UE::Chaos::ClothAsset
 		TArray<FName> GetUserDefinedAttributeNames(const FName& GroupName) const;
 
 		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
-		TManagedArray<T>* FindOrAddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None);
-
-		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
-		void AddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None)
-		{
-			FindOrAddUserDefinedAttribute<T>(Name, GroupName, GroupDependency);
-		}
-
-		void RemoveUserDefinedAttribute(const FName& Name, const FName& GroupName);
-
-		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
 		bool HasUserDefinedAttribute(const FName& Name, const FName& GroupName) const;
 
 		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
 		const TManagedArray<T>* GetUserDefinedAttribute(const FName& Name, const FName& GroupName) const;
 
-		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
-		TManagedArray<T>* GetUserDefinedAttribute(const FName& Name, const FName& GroupName);
-
 		static TArray<FName> GetValidClothCollectionGroupName();
 		static bool IsValidClothCollectionGroupName(const FName& GroupName);
-		bool IsValidUserDefinedAttributeName(const FName& Name, const FName& GroupName);
+		bool IsValidUserDefinedAttributeName(const FName& Name, const FName& GroupName) const;
 
 		//~ LODs Group (There should be only one LOD per ClothCollection)
 		const TManagedArray<FString>* GetPhysicsAssetPathName() const { return PhysicsAssetPathName; }
@@ -257,211 +228,266 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<FString>* GetCustomResizingRegionSet() const { return CustomResizingRegionSet; }
 		const TManagedArray<int32>* GetCustomResizingRegionType() const { return CustomResizingRegionType; }
 
-		//~ LODs Group (There should be only one LOD per ClothCollection)
-		TManagedArray<FString>* GetPhysicsAssetPathName(){ return PhysicsAssetPathName; }
-		TManagedArray<FString>* GetSkeletalMeshPathName() { return SkeletalMeshPathName; }
-		
-		//~ Solver Group
-		TManagedArray<FVector3f>* GetSolverGravity() { return SolverGravity; }
-		TManagedArray<float>* GetSolverAirDamping() { return SolverAirDamping; }
-		TManagedArray<int32>* GetSolverSubSteps() { return SolverSubSteps; }
-		TManagedArray<float>* GetSolverTimeStep() { return SolverTimeStep; }
-		
-		//~ Fabric Group
-		TManagedArray<FVector3f>* GetFabricBendingStiffness() { return FabricBendingStiffness; }
-		TManagedArray<FVector3f>* GetFabricBucklingStiffness() { return FabricBucklingStiffness; }
-		TManagedArray<FVector3f>* GetFabricStretchStiffness() { return FabricStretchStiffness; }
-		TManagedArray<float>* GetFabricBucklingRatio() { return FabricBucklingRatio; }
-		TManagedArray<float>* GetFabricDensity() { return FabricDensity; }
-		TManagedArray<float>* GetFabricFriction() { return FabricFriction; }
-		TManagedArray<float>* GetFabricDamping() { return FabricDamping; }
-		TManagedArray<float>* GetFabricPressure() { return FabricPressure; }
-		TManagedArray<int32>* GetFabricLayer() { return FabricLayer; }
-		TManagedArray<float>* GetFabricCollisionThickness() { return FabricCollisionThickness; }
-		
-		//~ Seam Group
-		TManagedArray<int32>* GetSeamStitchStart() { return SeamStitchStart; }
-		TManagedArray<int32>* GetSeamStitchEnd() { return SeamStitchEnd; }
+	protected:
+		struct TProtectedInit {};
 
-		//~ Seam Stitches Group
-		TManagedArray<FIntVector2>* GetSeamStitch2DEndIndices() { return SeamStitch2DEndIndices; }
-		TManagedArray<int32>* GetSeamStitch3DIndex() { return SeamStitch3DIndex; }
+		template<typename T UE_REQUIRES(std::is_same_v<T, FManagedArrayCollection> || std::is_same_v<T, const FManagedArrayCollection>)>
+		FConstClothCollection(const TSharedRef<T>& InManagedArrayCollection, TProtectedInit);
 
-		//~ Sim Patterns Group
-		TManagedArray<int32>* GetSimVertices2DStart() { return SimVertices2DStart; }
-		TManagedArray<int32>* GetSimVertices2DEnd() { return SimVertices2DEnd; }
-		TManagedArray<int32>* GetSimFacesStart() { return SimFacesStart; }
-		TManagedArray<int32>* GetSimFacesEnd() { return SimFacesEnd; }
-		TManagedArray<int32>* GetSimPatternFabric() { return SimPatternFabric; }
-
-		//~ Render Patterns Group
-		TManagedArray<int32>* GetRenderVerticesStart() { return RenderVerticesStart; }
-		TManagedArray<int32>* GetRenderVerticesEnd() { return RenderVerticesEnd; }
-		TManagedArray<int32>* GetRenderFacesStart() { return RenderFacesStart; }
-		TManagedArray<int32>* GetRenderFacesEnd() { return RenderFacesEnd; }
-		TManagedArray<int32>* GetRenderDeformerNumInfluences() { return RenderDeformerNumInfluences; }
-		TManagedArray<FString>* GetRenderMaterialPathName() { return RenderMaterialPathName; }
-
-		//~ Sim Faces Group
-		TManagedArray<FIntVector3>* GetSimIndices2D() { return SimIndices2D; }
-		TManagedArray<FIntVector3>* GetSimIndices3D() { return SimIndices3D; }
-
-		//~ Sim Vertices 2D Group
-		TManagedArray<FVector2f>* GetSimPosition2D() { return SimPosition2D; }
-		TManagedArray<int32>* GetSimVertex3DLookup() { return SimVertex3DLookup; }
-
-		//~ Sim Vertices 3D Group
-		TManagedArray<FVector3f>* GetSimPosition3D() { return SimPosition3D; }
-		TManagedArray<FVector3f>* GetPreResizedSimPosition3D() { return PreResizedSimPosition3D; }
-		TManagedArray<FVector3f>* GetSimNormal() { return SimNormal; }
-		TManagedArray<TArray<int32>>* GetSimBoneIndices() { return SimBoneIndices; }
-		TManagedArray<TArray<float>>* GetSimBoneWeights() { return SimBoneWeights; }
-		TManagedArray<TArray<int32>>* GetTetherKinematicIndex() { return TetherKinematicIndex; }
-		TManagedArray<TArray<float>>* GetTetherReferenceLength() { return TetherReferenceLength; }
-		TManagedArray<TArray<int32>>* GetSimVertex2DLookup() { return SimVertex2DLookup; }
-		TManagedArray<TArray<int32>>* GetSeamStitchLookup() { return SeamStitchLookup; }
-		TManagedArray<float>* GetSimCustomResizingBlend() { return SimCustomResizingBlend; }
-
-		//~ Sim Morph Targets Group
-		TManagedArray<FString>* GetSimMorphTargetName() { return SimMorphTargetName; }
-		TManagedArray<int32>* GetSimMorphTargetVerticesStart() { return SimMorphTargetVerticesStart; }
-		TManagedArray<int32>* GetSimMorphTargetVerticesEnd() { return SimMorphTargetVerticesEnd; }
-
-		//~ Sim Morph Targets Vertices Group
-		TManagedArray<FVector3f>* GetSimMorphTargetPositionDelta() { return SimMorphTargetPositionDelta; }
-		TManagedArray<FVector3f>* GetSimMorphTargetTangentZDelta() { return SimMorphTargetTangentZDelta; }
-		TManagedArray<int32>* GetSimMorphTargetSimVertex3DIndex() { return SimMorphTargetSimVertex3DIndex; }
-
-		//~ Render Faces Group
-		TManagedArray<FIntVector3>* GetRenderIndices() { return RenderIndices; }
-
-		//~ Render Vertices Group
-		TManagedArray<FVector3f>* GetRenderPosition() { return RenderPosition; }
-		TManagedArray<FVector3f>* GetRenderNormal() { return RenderNormal; }
-		TManagedArray<FVector3f>* GetRenderTangentU() { return RenderTangentU; }
-		TManagedArray<FVector3f>* GetRenderTangentV() { return RenderTangentV; }
-		TManagedArray<TArray<FVector2f>>* GetRenderUVs() { return RenderUVs; }
-		TManagedArray<FLinearColor>* GetRenderColor() { return RenderColor; }
-		TManagedArray<TArray<int32>>* GetRenderBoneIndices() { return RenderBoneIndices; }
-		TManagedArray<TArray<float>>* GetRenderBoneWeights() { return RenderBoneWeights; }
-		TManagedArray<TArray<FVector4f>>* GetRenderDeformerPositionBaryCoordsAndDist() { return RenderDeformerPositionBaryCoordsAndDist; }
-		TManagedArray<TArray<FVector4f>>* GetRenderDeformerNormalBaryCoordsAndDist() { return RenderDeformerNormalBaryCoordsAndDist; }
-		TManagedArray<TArray<FVector4f>>* GetRenderDeformerTangentBaryCoordsAndDist() { return RenderDeformerTangentBaryCoordsAndDist; }
-		TManagedArray<TArray<FIntVector3>>* GetRenderDeformerSimIndices3D() { return RenderDeformerSimIndices3D; }
-		TManagedArray<TArray<float>>* GetRenderDeformerWeight() { return RenderDeformerWeight; }
-		TManagedArray<float>* GetRenderDeformerSkinningBlend() { return RenderDeformerSkinningBlend; }
-		TManagedArray<float>* GetRenderCustomResizingBlend() { return RenderCustomResizingBlend; }
-
-		//~ Group Resizing Group
-		TManagedArray<FString>* GetCustomResizingRegionSet() { return CustomResizingRegionSet; }
-		TManagedArray<int32>* GetCustomResizingRegionType() { return CustomResizingRegionType; }
-
-	private:
 		//~ Cloth collection
-		TSharedRef<FManagedArrayCollection> ManagedArrayCollection;
+		TSharedRef<const FManagedArrayCollection> ManagedArrayCollection;
 
 		//~ LODs Group
-		TManagedArray<FString>* PhysicsAssetPathName;
-		TManagedArray<FString>* SkeletalMeshPathName;
+		const TManagedArray<FString>* PhysicsAssetPathName;
+		const TManagedArray<FString>* SkeletalMeshPathName;
 
 		//~ Solvers group
-		TManagedArray<FVector3f>* SolverGravity;
-		TManagedArray<float>* SolverAirDamping;
-		TManagedArray<int32>* SolverSubSteps;
-		TManagedArray<float>* SolverTimeStep;
+		const TManagedArray<FVector3f>* SolverGravity;
+		const TManagedArray<float>* SolverAirDamping;
+		const TManagedArray<int32>* SolverSubSteps;
+		const TManagedArray<float>* SolverTimeStep;
 
 		//~ Fabrics Group
-		TManagedArray<FVector3f>* FabricBendingStiffness;
-		TManagedArray<FVector3f>* FabricBucklingStiffness;
-		TManagedArray<FVector3f>* FabricStretchStiffness;
-		TManagedArray<float>* FabricBucklingRatio;
-		TManagedArray<float>* FabricDensity;
-		TManagedArray<float>* FabricFriction;
-		TManagedArray<float>* FabricDamping;
-		TManagedArray<float>* FabricPressure;
-		TManagedArray<int32>* FabricLayer;
-		TManagedArray<float>* FabricCollisionThickness;
+		const TManagedArray<FVector3f>* FabricBendingStiffness;
+		const TManagedArray<FVector3f>* FabricBucklingStiffness;
+		const TManagedArray<FVector3f>* FabricStretchStiffness;
+		const TManagedArray<float>* FabricBucklingRatio;
+		const TManagedArray<float>* FabricDensity;
+		const TManagedArray<float>* FabricFriction;
+		const TManagedArray<float>* FabricDamping;
+		const TManagedArray<float>* FabricPressure;
+		const TManagedArray<int32>* FabricLayer;
+		const TManagedArray<float>* FabricCollisionThickness;
 
 		//~ Seam Group
-		TManagedArray<int32>* SeamStitchStart;
-		TManagedArray<int32>* SeamStitchEnd;
+		const TManagedArray<int32>* SeamStitchStart;
+		const TManagedArray<int32>* SeamStitchEnd;
 
 		//~ Seam Stitches Group
-		TManagedArray<FIntVector2>* SeamStitch2DEndIndices;  // Stitched 2D vertex indices pair
-		TManagedArray<int32>* SeamStitch3DIndex;  // Corresponding stitched 3D vertex
+		const TManagedArray<FIntVector2>* SeamStitch2DEndIndices;  // Stitched 2D vertex indices pair
+		const TManagedArray<int32>* SeamStitch3DIndex;  // Corresponding stitched 3D vertex
 
 		//~ Sim Patterns Group
-		TManagedArray<int32>* SimVertices2DStart;
-		TManagedArray<int32>* SimVertices2DEnd;
-		TManagedArray<int32>* SimFacesStart;
-		TManagedArray<int32>* SimFacesEnd;
-		TManagedArray<int32>* SimPatternFabric;
+		const TManagedArray<int32>* SimVertices2DStart;
+		const TManagedArray<int32>* SimVertices2DEnd;
+		const TManagedArray<int32>* SimFacesStart;
+		const TManagedArray<int32>* SimFacesEnd;
+		const TManagedArray<int32>* SimPatternFabric;
 
 		//~ Render Patterns Group
-		TManagedArray<int32>* RenderVerticesStart;
-		TManagedArray<int32>* RenderVerticesEnd;
-		TManagedArray<int32>* RenderFacesStart;
-		TManagedArray<int32>* RenderFacesEnd;
-		TManagedArray<int32>* RenderDeformerNumInfluences;  // Number of deformer mapping influences per render vertex, either 0 (no mappings), 1 or 5 (= NUM_INFLUENCES_PER_VERTEX as defined in the ush files)
-		TManagedArray<FString>* RenderMaterialPathName;
+		const TManagedArray<int32>* RenderVerticesStart;
+		const TManagedArray<int32>* RenderVerticesEnd;
+		const TManagedArray<int32>* RenderFacesStart;
+		const TManagedArray<int32>* RenderFacesEnd;
+		const TManagedArray<int32>* RenderDeformerNumInfluences;  // Number of deformer mapping influences per render vertex, either 0 (no mappings), 1 or 5 (= NUM_INFLUENCES_PER_VERTEX as defined in the ush files)
+		const TManagedArray<FString>* RenderMaterialPathName;
 
 		//~ Sim Faces Group
-		TManagedArray<FIntVector3>* SimIndices2D;
-		TManagedArray<FIntVector3>* SimIndices3D;
+		const TManagedArray<FIntVector3>* SimIndices2D;
+		const TManagedArray<FIntVector3>* SimIndices3D;
 
 		//~ Sim Vertices 2D Group
-		TManagedArray<FVector2f>* SimPosition2D;
-		TManagedArray<int32>* SimVertex3DLookup; // Lookup into corresponding 3D vertices
+		const TManagedArray<FVector2f>* SimPosition2D;
+		const TManagedArray<int32>* SimVertex3DLookup; // Lookup into corresponding 3D vertices
 
 		//~ Sim Vertices 3D Group
-		TManagedArray<FVector3f>* SimPosition3D;
-		TManagedArray<FVector3f>* SimNormal;  // Used for capture, maxdistance, backstop authoring ...etc
-		TManagedArray<TArray<int32>>* SimBoneIndices;
-		TManagedArray<TArray<float>>* SimBoneWeights;
-		TManagedArray<TArray<int32>>* TetherKinematicIndex;
-		TManagedArray<TArray<float>>* TetherReferenceLength;
-		TManagedArray<TArray<int32>>* SimVertex2DLookup; // Lookup into corresponding 2D vertices
-		TManagedArray<TArray<int32>>* SeamStitchLookup; // Lookup into any seam stitches which weld this vertex
-		TManagedArray<float>* SimCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing sim mesh resizing
-		TManagedArray<FVector3f>* PreResizedSimPosition3D;
+		const TManagedArray<FVector3f>* SimPosition3D;
+		const TManagedArray<FVector3f>* SimNormal;  // Used for capture, maxdistance, backstop authoring ...etc
+		const TManagedArray<TArray<int32>>* SimBoneIndices;
+		const TManagedArray<TArray<float>>* SimBoneWeights;
+		const TManagedArray<TArray<int32>>* TetherKinematicIndex;
+		const TManagedArray<TArray<float>>* TetherReferenceLength;
+		const TManagedArray<TArray<int32>>* SimVertex2DLookup; // Lookup into corresponding 2D vertices
+		const TManagedArray<TArray<int32>>* SeamStitchLookup; // Lookup into any seam stitches which weld this vertex
+		const TManagedArray<float>* SimCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing sim mesh resizing
+		const TManagedArray<FVector3f>* PreResizedSimPosition3D;
 
 		//~ Sim Morph Targets Group
-		TManagedArray<FString>* SimMorphTargetName;
-		TManagedArray<int32>* SimMorphTargetVerticesStart;
-		TManagedArray<int32>* SimMorphTargetVerticesEnd;
+		const TManagedArray<FString>* SimMorphTargetName;
+		const TManagedArray<int32>* SimMorphTargetVerticesStart;
+		const TManagedArray<int32>* SimMorphTargetVerticesEnd;
 
 		//~ Sim Morph Target Vertices Group
-		TManagedArray<FVector3f>* SimMorphTargetPositionDelta;
-		TManagedArray<FVector3f>* SimMorphTargetTangentZDelta;
-		TManagedArray<int32>* SimMorphTargetSimVertex3DIndex;
+		const TManagedArray<FVector3f>* SimMorphTargetPositionDelta;
+		const TManagedArray<FVector3f>* SimMorphTargetTangentZDelta;
+		const TManagedArray<int32>* SimMorphTargetSimVertex3DIndex;
 
 		//~ Render Faces Group
-		TManagedArray<FIntVector3>* RenderIndices;
+		const TManagedArray<FIntVector3>* RenderIndices;
 
 		//~ Render Vertices Group
-		TManagedArray<FVector3f>* RenderPosition;
-		TManagedArray<FVector3f>* RenderNormal;
-		TManagedArray<FVector3f>* RenderTangentU;
-		TManagedArray<FVector3f>* RenderTangentV;
-		TManagedArray<TArray<FVector2f>>* RenderUVs;
-		TManagedArray<FLinearColor>* RenderColor;
-		TManagedArray<TArray<int32>>* RenderBoneIndices;
-		TManagedArray<TArray<float>>* RenderBoneWeights;
-		TManagedArray<TArray<FVector4f>>* RenderDeformerPositionBaryCoordsAndDist;  // Barycentric coords and distance along normal for the position of the final vert
-		TManagedArray<TArray<FVector4f>>* RenderDeformerNormalBaryCoordsAndDist;  // Barycentric coords and distance along normal for the location of the unit normal endpoint
-		TManagedArray<TArray<FVector4f>>* RenderDeformerTangentBaryCoordsAndDist;  // Barycentric coords and distance along normal for the location of the unit Tangent endpoint
-		TManagedArray<TArray<FIntVector3>>* RenderDeformerSimIndices3D;  // The source mesh triangle
-		TManagedArray<TArray<float>>* RenderDeformerWeight;  // For weighted averaging of multiple triangle influences
-		TManagedArray<float>* RenderDeformerSkinningBlend;  // Render weight map. How much the vertex actually contributes, value between 0 (fully deformed) and 1 (fully skinned)
-		TManagedArray<float>* RenderCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing render mesh resizing
+		const TManagedArray<FVector3f>* RenderPosition;
+		const TManagedArray<FVector3f>* RenderNormal;
+		const TManagedArray<FVector3f>* RenderTangentU;
+		const TManagedArray<FVector3f>* RenderTangentV;
+		const TManagedArray<TArray<FVector2f>>* RenderUVs;
+		const TManagedArray<FLinearColor>* RenderColor;
+		const TManagedArray<TArray<int32>>* RenderBoneIndices;
+		const TManagedArray<TArray<float>>* RenderBoneWeights;
+		const TManagedArray<TArray<FVector4f>>* RenderDeformerPositionBaryCoordsAndDist;  // Barycentric coords and distance along normal for the position of the final vert
+		const TManagedArray<TArray<FVector4f>>* RenderDeformerNormalBaryCoordsAndDist;  // Barycentric coords and distance along normal for the location of the unit normal endpoint
+		const TManagedArray<TArray<FVector4f>>* RenderDeformerTangentBaryCoordsAndDist;  // Barycentric coords and distance along normal for the location of the unit Tangent endpoint
+		const TManagedArray<TArray<FIntVector3>>* RenderDeformerSimIndices3D;  // The source mesh triangle
+		const TManagedArray<TArray<float>>* RenderDeformerWeight;  // For weighted averaging of multiple triangle influences
+		const TManagedArray<float>* RenderDeformerSkinningBlend;  // Render weight map. How much the vertex actually contributes, value between 0 (fully deformed) and 1 (fully skinned)
+		const TManagedArray<float>* RenderCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing render mesh resizing
 
 		//~ Group Resizing Group
-		TManagedArray<FString>* CustomResizingRegionSet; // Name of the set associated with this binding type
-		TManagedArray<int32>* CustomResizingRegionType; // Actually an Enum for binding type
+		const TManagedArray<FString>* CustomResizingRegionSet; // Name of the set associated with this binding type
+		const TManagedArray<int32>* CustomResizingRegionType; // Actually an Enum for binding type
+	};
+
+	/**
+	 * Cloth collection facade data.
+	 */
+	class FClothCollection final : public FConstClothCollection
+	{
+	public:
+		explicit FClothCollection(const TSharedRef<FManagedArrayCollection>& InManagedArrayCollection);
+		~FClothCollection() = default;
+
+		FClothCollection(const FClothCollection&) = delete;
+		FClothCollection& operator=(const FClothCollection&) = delete;
+		FClothCollection(FClothCollection&&) = delete;
+		FClothCollection& operator=(FClothCollection&&) = delete;
+
+		/** Make the underlying collection a cloth collection. */
+		void DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None);
+
+		/** Set the number of elements of a group. */
+		void SetNumElements(int32 InNumElements, const FName& GroupName);
+
+		/** Set the number of elements to one of the sub groups while maintaining the correct order of the data, and return the first index of the range. */
+		int32 SetNumElements(int32 InNumElements, const FName& GroupName, TManagedArray<int32>* StartArray, TManagedArray<int32>* EndArray, int32 Index);
+
+		/** Remove Elements */
+		void RemoveElements(const FName& Group, const TArray<int32>& SortedDeletionList);
+
+		/** Remove Elements. SortedDeletionList should be global indices. */
+		void RemoveElements(const FName& GroupName, const TArray<int32>& SortedDeletionList, TManagedArray<int32>* StartArray, TManagedArray<int32>* EndArray, int32 Index);
+
+		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
+		TManagedArray<T>* FindOrAddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None);
+
+		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
+		void AddUserDefinedAttribute(const FName& Name, const FName& GroupName, const FName& GroupDependency = NAME_None)
+		{
+			FindOrAddUserDefinedAttribute<T>(Name, GroupName, GroupDependency);
+		}
+
+		void RemoveUserDefinedAttribute(const FName& Name, const FName& GroupName);
+
+		template<typename T UE_REQUIRES(TIsUserAttributeType<T>::Value)>
+		TManagedArray<T>* GetUserDefinedAttribute(const FName& Name, const FName& GroupName);
+
+		//~ LODs Group (There should be only one LOD per ClothCollection)
+		TManagedArray<FString>* GetPhysicsAssetPathName() { return const_cast<TManagedArray<FString>*>(PhysicsAssetPathName); }
+		TManagedArray<FString>* GetSkeletalMeshPathName() { return const_cast<TManagedArray<FString>*>(SkeletalMeshPathName); }
+
+		//~ Solver Group
+		TManagedArray<FVector3f>* GetSolverGravity() { return const_cast<TManagedArray<FVector3f>*>(SolverGravity); }
+		TManagedArray<float>* GetSolverAirDamping() { return const_cast<TManagedArray<float>*>(SolverAirDamping); }
+		TManagedArray<int32>* GetSolverSubSteps() { return const_cast<TManagedArray<int32>*>(SolverSubSteps); }
+		TManagedArray<float>* GetSolverTimeStep() { return const_cast<TManagedArray<float>*>(SolverTimeStep); }
+
+		//~ Fabric Group
+		TManagedArray<FVector3f>* GetFabricBendingStiffness() { return const_cast<TManagedArray<FVector3f>*>(FabricBendingStiffness); }
+		TManagedArray<FVector3f>* GetFabricBucklingStiffness() { return const_cast<TManagedArray<FVector3f>*>(FabricBucklingStiffness); }
+		TManagedArray<FVector3f>* GetFabricStretchStiffness() { return const_cast<TManagedArray<FVector3f>*>(FabricStretchStiffness); }
+		TManagedArray<float>* GetFabricBucklingRatio() { return const_cast<TManagedArray<float>*>(FabricBucklingRatio); }
+		TManagedArray<float>* GetFabricDensity() { return const_cast<TManagedArray<float>*>(FabricDensity); }
+		TManagedArray<float>* GetFabricFriction() { return const_cast<TManagedArray<float>*>(FabricFriction); }
+		TManagedArray<float>* GetFabricDamping() { return const_cast<TManagedArray<float>*>(FabricDamping); }
+		TManagedArray<float>* GetFabricPressure() { return const_cast<TManagedArray<float>*>(FabricPressure); }
+		TManagedArray<int32>* GetFabricLayer() { return const_cast<TManagedArray<int32>*>(FabricLayer); }
+		TManagedArray<float>* GetFabricCollisionThickness() { return const_cast<TManagedArray<float>*>(FabricCollisionThickness); }
+
+		//~ Seam Group
+		TManagedArray<int32>* GetSeamStitchStart() { return const_cast<TManagedArray<int32>*>(SeamStitchStart); }
+		TManagedArray<int32>* GetSeamStitchEnd() { return const_cast<TManagedArray<int32>*>(SeamStitchEnd); }
+
+		//~ Seam Stitches Group
+		TManagedArray<FIntVector2>* GetSeamStitch2DEndIndices() { return const_cast<TManagedArray<FIntVector2>*>(SeamStitch2DEndIndices); }
+		TManagedArray<int32>* GetSeamStitch3DIndex() { return const_cast<TManagedArray<int32>*>(SeamStitch3DIndex); }
+
+		//~ Sim Patterns Group
+		TManagedArray<int32>* GetSimVertices2DStart() { return const_cast<TManagedArray<int32>*>(SimVertices2DStart); }
+		TManagedArray<int32>* GetSimVertices2DEnd() { return const_cast<TManagedArray<int32>*>(SimVertices2DEnd); }
+		TManagedArray<int32>* GetSimFacesStart() { return const_cast<TManagedArray<int32>*>(SimFacesStart); }
+		TManagedArray<int32>* GetSimFacesEnd() { return const_cast<TManagedArray<int32>*>(SimFacesEnd); }
+		TManagedArray<int32>* GetSimPatternFabric() { return const_cast<TManagedArray<int32>*>(SimPatternFabric); }
+
+		//~ Render Patterns Group
+		TManagedArray<int32>* GetRenderVerticesStart() { return const_cast<TManagedArray<int32>*>(RenderVerticesStart); }
+		TManagedArray<int32>* GetRenderVerticesEnd() { return const_cast<TManagedArray<int32>*>(RenderVerticesEnd); }
+		TManagedArray<int32>* GetRenderFacesStart() { return const_cast<TManagedArray<int32>*>(RenderFacesStart); }
+		TManagedArray<int32>* GetRenderFacesEnd() { return const_cast<TManagedArray<int32>*>(RenderFacesEnd); }
+		TManagedArray<int32>* GetRenderDeformerNumInfluences() { return const_cast<TManagedArray<int32>*>(RenderDeformerNumInfluences); }
+		TManagedArray<FString>* GetRenderMaterialPathName() { return const_cast<TManagedArray<FString>*>(RenderMaterialPathName); }
+
+		//~ Sim Faces Group
+		TManagedArray<FIntVector3>* GetSimIndices2D() { return const_cast<TManagedArray<FIntVector3>*>(SimIndices2D); }
+		TManagedArray<FIntVector3>* GetSimIndices3D() { return const_cast<TManagedArray<FIntVector3>*>(SimIndices3D); }
+
+		//~ Sim Vertices 2D Group
+		TManagedArray<FVector2f>* GetSimPosition2D() { return const_cast<TManagedArray<FVector2f>*>(SimPosition2D); }
+		TManagedArray<int32>* GetSimVertex3DLookup() { return const_cast<TManagedArray<int32>*>(SimVertex3DLookup); }
+
+		//~ Sim Vertices 3D Group
+		TManagedArray<FVector3f>* GetSimPosition3D() { return const_cast<TManagedArray<FVector3f>*>(SimPosition3D); }
+		TManagedArray<FVector3f>* GetPreResizedSimPosition3D() { return const_cast<TManagedArray<FVector3f>*>(PreResizedSimPosition3D); }
+		TManagedArray<FVector3f>* GetSimNormal() { return const_cast<TManagedArray<FVector3f>*>(SimNormal); }
+		TManagedArray<TArray<int32>>* GetSimBoneIndices() { return const_cast<TManagedArray<TArray<int32>>*>(SimBoneIndices); }
+		TManagedArray<TArray<float>>* GetSimBoneWeights() { return const_cast<TManagedArray<TArray<float>>*>(SimBoneWeights); }
+		TManagedArray<TArray<int32>>* GetTetherKinematicIndex() { return const_cast<TManagedArray<TArray<int32>>*>(TetherKinematicIndex); }
+		TManagedArray<TArray<float>>* GetTetherReferenceLength() { return const_cast<TManagedArray<TArray<float>>*>(TetherReferenceLength); }
+		TManagedArray<TArray<int32>>* GetSimVertex2DLookup() { return const_cast<TManagedArray<TArray<int32>>*>(SimVertex2DLookup); }
+		TManagedArray<TArray<int32>>* GetSeamStitchLookup() { return const_cast<TManagedArray<TArray<int32>>*>(SeamStitchLookup); }
+		TManagedArray<float>* GetSimCustomResizingBlend() { return const_cast<TManagedArray<float>*>(SimCustomResizingBlend); }
+
+		//~ Sim Morph Targets Group
+		TManagedArray<FString>* GetSimMorphTargetName() { return const_cast<TManagedArray<FString>*>(SimMorphTargetName); }
+		TManagedArray<int32>* GetSimMorphTargetVerticesStart() { return const_cast<TManagedArray<int32>*>(SimMorphTargetVerticesStart); }
+		TManagedArray<int32>* GetSimMorphTargetVerticesEnd() { return const_cast<TManagedArray<int32>*>(SimMorphTargetVerticesEnd); }
+
+		//~ Sim Morph Targets Vertices Group
+		TManagedArray<FVector3f>* GetSimMorphTargetPositionDelta() { return const_cast<TManagedArray<FVector3f>*>(SimMorphTargetPositionDelta); }
+		TManagedArray<FVector3f>* GetSimMorphTargetTangentZDelta() { return const_cast<TManagedArray<FVector3f>*>(SimMorphTargetTangentZDelta); }
+		TManagedArray<int32>* GetSimMorphTargetSimVertex3DIndex() { return const_cast<TManagedArray<int32>*>(SimMorphTargetSimVertex3DIndex); }
+
+		//~ Render Faces Group
+		TManagedArray<FIntVector3>* GetRenderIndices() { return const_cast<TManagedArray<FIntVector3>*>(RenderIndices); }
+
+		//~ Render Vertices Group
+		TManagedArray<FVector3f>* GetRenderPosition() { return const_cast<TManagedArray<FVector3f>*>(RenderPosition); }
+		TManagedArray<FVector3f>* GetRenderNormal() { return const_cast<TManagedArray<FVector3f>*>(RenderNormal); }
+		TManagedArray<FVector3f>* GetRenderTangentU() { return const_cast<TManagedArray<FVector3f>*>(RenderTangentU); }
+		TManagedArray<FVector3f>* GetRenderTangentV() { return const_cast<TManagedArray<FVector3f>*>(RenderTangentV); }
+		TManagedArray<TArray<FVector2f>>* GetRenderUVs() { return const_cast<TManagedArray<TArray<FVector2f>>*>(RenderUVs); }
+		TManagedArray<FLinearColor>* GetRenderColor() { return const_cast<TManagedArray<FLinearColor>*>(RenderColor); }
+		TManagedArray<TArray<int32>>* GetRenderBoneIndices() { return const_cast<TManagedArray<TArray<int32>>*>(RenderBoneIndices); }
+		TManagedArray<TArray<float>>* GetRenderBoneWeights() { return const_cast<TManagedArray<TArray<float>>*>(RenderBoneWeights); }
+		TManagedArray<TArray<FVector4f>>* GetRenderDeformerPositionBaryCoordsAndDist() { return const_cast<TManagedArray<TArray<FVector4f>>*>(RenderDeformerPositionBaryCoordsAndDist); }
+		TManagedArray<TArray<FVector4f>>* GetRenderDeformerNormalBaryCoordsAndDist() { return const_cast<TManagedArray<TArray<FVector4f>>*>(RenderDeformerNormalBaryCoordsAndDist); }
+		TManagedArray<TArray<FVector4f>>* GetRenderDeformerTangentBaryCoordsAndDist() { return const_cast<TManagedArray<TArray<FVector4f>>*>(RenderDeformerTangentBaryCoordsAndDist); }
+		TManagedArray<TArray<FIntVector3>>* GetRenderDeformerSimIndices3D() { return const_cast<TManagedArray<TArray<FIntVector3>>*>(RenderDeformerSimIndices3D); }
+		TManagedArray<TArray<float>>* GetRenderDeformerWeight() { return const_cast<TManagedArray<TArray<float>>*>(RenderDeformerWeight); }
+		TManagedArray<float>* GetRenderDeformerSkinningBlend() { return const_cast<TManagedArray<float>*>(RenderDeformerSkinningBlend); }
+		TManagedArray<float>* GetRenderCustomResizingBlend() { return const_cast<TManagedArray<float>*>(RenderCustomResizingBlend); }
+
+		//~ Group Resizing Group
+		TManagedArray<FString>* GetCustomResizingRegionSet() { return const_cast<TManagedArray<FString>*>(CustomResizingRegionSet); }
+		TManagedArray<int32>* GetCustomResizingRegionType() { return const_cast<TManagedArray<int32>*>(CustomResizingRegionType); }
+
+	private:
+		TSharedRef<FManagedArrayCollection> GetManagedArrayCollection()
+		{
+			return ConstCastSharedRef<FManagedArrayCollection>(ManagedArrayCollection);
+		}
 	};
 
 	template<typename T>
-	inline TConstArrayView<T> FClothCollection::GetElements(const TManagedArray<T>* ElementArray, const TManagedArray<int32>* StartArray, const TManagedArray<int32>* EndArray, int32 ArrayIndex)
+	inline TConstArrayView<T> FConstClothCollection::GetElements(const TManagedArray<T>* ElementArray, const TManagedArray<int32>* StartArray, const TManagedArray<int32>* EndArray, int32 ArrayIndex)
 	{
 		if (StartArray && EndArray && ElementArray)
 		{
@@ -477,7 +503,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline TArrayView<T> FClothCollection::GetElements(TManagedArray<T>* ElementArray, const TManagedArray<int32>* StartArray, const TManagedArray<int32>* EndArray, int32 ArrayIndex)
+	inline TArrayView<T> FConstClothCollection::GetElements(TManagedArray<T>* ElementArray, const TManagedArray<int32>* StartArray, const TManagedArray<int32>* EndArray, int32 ArrayIndex)
 	{
 		if (StartArray && EndArray && ElementArray)
 		{
@@ -493,7 +519,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline TConstArrayView<T> FClothCollection::GetElements(const TManagedArray<T>* ElementArray)
+	inline TConstArrayView<T> FConstClothCollection::GetElements(const TManagedArray<T>* ElementArray)
 	{
 		if (ElementArray)
 		{
@@ -503,7 +529,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline TArrayView<T> FClothCollection::GetElements(TManagedArray<T>* ElementArray)
+	inline TArrayView<T> FConstClothCollection::GetElements(TManagedArray<T>* ElementArray)
 	{
 		if (ElementArray)
 		{
@@ -513,7 +539,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline TConstArrayView<T> FClothCollection::GetSubElements(
+	inline TConstArrayView<T> FConstClothCollection::GetSubElements(
 		const TManagedArray<T>* SubElementArray,
 		const TManagedArray<int32>* StartArray,
 		const TManagedArray<int32>* EndArray,
@@ -536,7 +562,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline TArrayView<T> FClothCollection::GetSubElements(
+	inline TArrayView<T> FConstClothCollection::GetSubElements(
 		TManagedArray<T>* SubElementArray,
 		const TManagedArray<int32>* StartArray,
 		const TManagedArray<int32>* EndArray,
@@ -559,7 +585,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline void FClothCollection::CopyArrayViewData(const TArrayView<T>& To, const TConstArrayView<T>& From)
+	inline void FConstClothCollection::CopyArrayViewData(const TArrayView<T>& To, const TConstArrayView<T>& From)
 	{
 		check(To.Num() == From.Num());
 		for (int32 Index = 0; Index < To.Num(); ++Index)
@@ -569,7 +595,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T UE_REQUIRES_DEFINITION(!std::is_array_v<T>)>
-	inline void FClothCollection::CopyArrayViewDataAndApplyOffset(const TArrayView<T>& To, const TConstArrayView<T>& From, const T Offset)
+	inline void FConstClothCollection::CopyArrayViewDataAndApplyOffset(const TArrayView<T>& To, const TConstArrayView<T>& From, const T Offset)
 	{
 		check(To.Num() == From.Num());
 		for (int32 Index = 0; Index < To.Num(); ++Index)
@@ -579,7 +605,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline void FClothCollection::CopyArrayViewDataAndApplyOffset(const TArrayView<TArray<T>>& To, const TConstArrayView<TArray<T>>& From, const T Offset)
+	inline void FConstClothCollection::CopyArrayViewDataAndApplyOffset(const TArrayView<TArray<T>>& To, const TConstArrayView<TArray<T>>& From, const T Offset)
 	{
 		check(To.Num() == From.Num());
 		for (int32 Index = 0; Index < To.Num(); ++Index)
@@ -593,7 +619,7 @@ namespace UE::Chaos::ClothAsset
 	}
 
 	template<typename T>
-	inline uint32 FClothCollection::GetElementsTypeHash(const TManagedArray<T>* ElementArray)
+	inline uint32 FConstClothCollection::GetElementsTypeHash(const TManagedArray<T>* ElementArray)
 	{
 		if (ElementArray)
 		{

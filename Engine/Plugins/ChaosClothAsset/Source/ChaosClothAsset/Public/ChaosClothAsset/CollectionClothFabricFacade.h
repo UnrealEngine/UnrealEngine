@@ -94,12 +94,12 @@ namespace UE::Chaos::ClothAsset
 	protected:
 		friend class FCollectionClothFabricFacade;  // For other instances access
 		friend class FCollectionClothConstFacade;
-		UE_API FCollectionClothFabricConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 InFabricIndex);
+		FCollectionClothFabricConstFacade(const TSharedRef<const class FConstClothCollection>& InClothCollection, int32 InFabricIndex);
 
 		static constexpr int32 GetBaseElementIndex() { return 0; }
 
 		/** Cloth collection modified by  the fabric facade */
-		TSharedRef<const class FClothCollection> ClothCollection;
+		TSharedRef<const class FConstClothCollection> ClothCollection;
 
 		/** Fabric index that will be referred in the sim patterns */
 		int32 FabricIndex;
@@ -137,16 +137,16 @@ namespace UE::Chaos::ClothAsset
 
 	private:
 		friend class FCollectionClothFacade;
-		UE_API FCollectionClothFabricFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InFabricIndex);
+		FCollectionClothFabricFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InFabricIndex);
 
 		/** Set default values to the fabric properties */
-		UE_API void SetDefaults();
+		void SetDefaults();
 
 		/** Reset the fabric values properties */
-		UE_API void Reset();
+		void Reset();
 
 		/** Get the non const cloth collection */
-		TSharedRef<class FClothCollection> GetClothCollection() { return ConstCastSharedRef<class FClothCollection>(ClothCollection); }
+		TSharedRef<class FClothCollection> GetClothCollection();
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

@@ -45,12 +45,12 @@ namespace UE::Chaos::ClothAsset
 	protected:
 		friend class FCollectionClothSeamFacade;  // For other instances access
 		friend class FCollectionClothConstFacade;
-		UE_API FCollectionClothSeamConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 SeamIndex);
+		FCollectionClothSeamConstFacade(const TSharedRef<const class FConstClothCollection>& InClothCollection, int32 SeamIndex);
 
 		static constexpr int32 GetBaseElementIndex() { return 0; }
 		int32 GetElementIndex() const { return GetBaseElementIndex() + SeamIndex; }
 
-		TSharedRef<const class FClothCollection> ClothCollection;
+		TSharedRef<const class FConstClothCollection> ClothCollection;
 		int32 SeamIndex;
 	};
 
@@ -84,19 +84,19 @@ namespace UE::Chaos::ClothAsset
 		/** Clean up references to invalid indices, including updating stitches to maintain topology. */
 		UE_API void CleanupAndCompact();
 
-private:
+	private:
 		friend class FCollectionClothFacade;
-		UE_API FCollectionClothSeamFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 SeamIndex);
+		FCollectionClothSeamFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 SeamIndex);
 
-		UE_API void SetDefaults();
+		void SetDefaults();
 
 		//~ Seam Stitches Group
 		// Indices correspond with the FCollectionClothConstFacade indices (e.g., not pattern indices)
-		UE_API void SetNumSeamStitches(const int32 NumStitches);
-		UE_API TArrayView<FIntVector2> GetSeamStitch2DEndIndices();
-		UE_API TArrayView<int32> GetSeamStitch3DIndex();
+		void SetNumSeamStitches(const int32 NumStitches);
+		TArrayView<FIntVector2> GetSeamStitch2DEndIndices();
+		TArrayView<int32> GetSeamStitch3DIndex();
 
-		TSharedRef<class FClothCollection> GetClothCollection() { return ConstCastSharedRef<class FClothCollection>(ClothCollection); }
+		TSharedRef<class FClothCollection> GetClothCollection();
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

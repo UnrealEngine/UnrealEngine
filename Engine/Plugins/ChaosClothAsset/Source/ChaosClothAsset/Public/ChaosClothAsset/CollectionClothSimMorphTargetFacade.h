@@ -48,12 +48,12 @@ namespace UE::Chaos::ClothAsset
 	protected:
 		friend class FCollectionClothSimMorphTargetFacade;  // For other instances access
 		friend class FCollectionClothConstFacade;
-		UE_API FCollectionClothSimMorphTargetConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 InPatternIndex);
+		FCollectionClothSimMorphTargetConstFacade(const TSharedRef<const class FConstClothCollection>& InClothCollection, int32 InPatternIndex);
 
 		static constexpr int32 GetBaseElementIndex() { return 0; }
 		int32 GetElementIndex() const { return GetBaseElementIndex() + MorphTargetIndex; }
 
-		TSharedRef<const class FClothCollection> ClothCollection;
+		TSharedRef<const class FConstClothCollection> ClothCollection;
 		int32 MorphTargetIndex;
 	};
 
@@ -98,13 +98,13 @@ namespace UE::Chaos::ClothAsset
 		/** Remove all morph target vertices with invalid indices. */
 		UE_API void Compact();
 
-	protected:
+	private:
 		friend class FCollectionClothFacade;
-		UE_API FCollectionClothSimMorphTargetFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InMorphTargetIndex);
+		FCollectionClothSimMorphTargetFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InMorphTargetIndex);
 
-		UE_API void SetDefaults();
+		void SetDefaults();
 
-		TSharedRef<class FClothCollection> GetClothCollection() { return ConstCastSharedRef<class FClothCollection>(ClothCollection); }
+		TSharedRef<class FClothCollection> GetClothCollection();
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

@@ -201,7 +201,7 @@ namespace UE::Chaos::ClothAsset
 		return GetNumRenderVertices() == 0 && GetNumRenderFaces() == 0;
 	}
 
-	FCollectionClothRenderPatternConstFacade::FCollectionClothRenderPatternConstFacade(const TSharedRef<const FClothCollection>& ClothCollection, int32 InPatternIndex)
+	FCollectionClothRenderPatternConstFacade::FCollectionClothRenderPatternConstFacade(const TSharedRef<const FConstClothCollection>& ClothCollection, int32 InPatternIndex)
 		: ClothCollection(ClothCollection)
 		, PatternIndex(InPatternIndex)
 	{
@@ -488,5 +488,10 @@ namespace UE::Chaos::ClothAsset
 		(*GetClothCollection()->GetRenderVerticesEnd())[ElementIndex] = INDEX_NONE;
 		(*GetClothCollection()->GetRenderFacesStart())[ElementIndex] = INDEX_NONE;
 		(*GetClothCollection()->GetRenderFacesEnd())[ElementIndex] = INDEX_NONE;
+	}
+
+	TSharedRef<class FClothCollection> FCollectionClothRenderPatternFacade::GetClothCollection()
+	{
+		return StaticCastSharedRef<class FClothCollection>(ConstCastSharedRef<class FConstClothCollection>(ClothCollection));
 	}
 }  // End namespace UE::Chaos::ClothAsset
