@@ -308,6 +308,19 @@ namespace Audio
 		
 		if (bIsInitialized)
 		{
+			// Can be called during device swap when AudioRenderEvent can be null
+			if (nullptr == AudioRenderEvent)
+			{
+				// Call BeginGeneratingAudio before StartAudioStream so that the output buffer is set up
+				// prior to the device thread starting.
+				// This will set AudioStreamInfo.StreamState to EAudioOutputStreamState::Running
+				BeginGeneratingAudio();
+			}
+			else
+			{
+				AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
+			}
+
 			if (DeviceManager.IsValid() && DeviceManager->IsInitialized())
 			{
 				bDidStartAudioStream = DeviceManager->StartAudioStream();
@@ -317,17 +330,6 @@ namespace Audio
 				check(!bIsUsingNullDevice);
 				StartRunningNullDevice();
 				bDidStartAudioStream = true;
-			}
-			
-			// Can be called during device swap when AudioRenderEvent can be null
-			if (nullptr == AudioRenderEvent)
-			{
-				// This will set AudioStreamInfo.StreamState to EAudioOutputStreamState::Running
-				BeginGeneratingAudio();
-			}
-			else
-			{
-				AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
 			}
 		}
 

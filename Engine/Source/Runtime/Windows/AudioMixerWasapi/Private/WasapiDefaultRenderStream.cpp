@@ -89,12 +89,15 @@ namespace Audio
 
 	void FWasapiDefaultRenderStream::SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames)
 	{
-		if (RenderBufferView.Num() >= InNumFrames)
+		if (InBuffer && RenderBufferView.Num() >= InNumFrames)
 		{
 			check(InNumFrames == RenderStreamParams.NumFrames);
 			const SIZE_T NumBytes = InNumFrames * AudioFormat.GetFrameSizeInBytes();
 
-			FMemory::Memcpy(RenderBufferView.GetData(), InBuffer, NumBytes);
+			if (uint8* RenderBufferPtr = RenderBufferView.GetData())
+			{
+				FMemory::Memcpy(RenderBufferPtr, InBuffer, NumBytes);
+			}
 		}
 	}
 }
