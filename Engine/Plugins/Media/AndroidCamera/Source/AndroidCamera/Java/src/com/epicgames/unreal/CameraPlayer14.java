@@ -30,8 +30,6 @@ import android.util.Range;
 import android.util.SparseIntArray;
 import android.view.Surface;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 
