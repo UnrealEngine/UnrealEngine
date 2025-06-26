@@ -5,6 +5,7 @@
 #include "PakFileUtilities.h"
 #include "IPlatformFilePak.h"
 #include "ProjectUtilities.h"
+#include "StudioTelemetry.h"
 
 IMPLEMENT_APPLICATION(UnrealPak, "UnrealPak");
 
@@ -21,7 +22,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	double StartTime = FPlatformTime::Seconds();
 
+	if (FParse::Param(FCommandLine::Get(), TEXT("Telemetry")))
+	{
+		// Only start a telemetry session if specified
+		FStudioTelemetry::Get().StartSession();
+	}
+	
 	int32 Result = ExecuteUnrealPak(FCommandLine::Get())? 0 : 1;
+
+	FStudioTelemetry::Get().EndSession();
 
 	UE_LOG(LogPakFile, Display, TEXT("UnrealPak executed in %f seconds"), FPlatformTime::Seconds() - StartTime);
 

@@ -26,6 +26,7 @@ public class IoStoreUtilities : ModuleRules
 			"RSA",
 			"SandboxFile",
 			"Sockets",
+			"StudioTelemetry",
 			"Zen",
 		});
 

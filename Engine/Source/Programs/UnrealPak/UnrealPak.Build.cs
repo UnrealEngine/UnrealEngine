@@ -19,7 +19,8 @@ public class UnrealPak : ModuleRules
 			"PakFile",
 			"PakFileUtilities",
 			"Projects", 
-			"RSA", 
+			"RSA",
+			"StudioTelemetry",
 			"TargetPlatform",
 		});
 
