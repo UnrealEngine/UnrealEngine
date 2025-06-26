@@ -818,6 +818,10 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	GetRenderViews(InViews, RenderViews);
 
 	TRDGUniformBufferBinding<FMobileBasePassUniformParameters> LastViewMobileBasePassUB;
+	if (DepthPass.IsRasterStencilDitherEnabled())
+	{
+		AddDitheredStencilFillPass(GraphBuilder, InViews, SceneTextures.Depth.Target, DepthPass);
+	}
 
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
@@ -839,7 +843,9 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 		{
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Velocity, ERenderTargetLoadAction::EClear);
 		}
-		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+		PassParameters->RenderTargets.DepthStencil = DepthPass.IsRasterStencilDitherEnabled() ?
+			FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite):
+			FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::DepthPrePass, EMobileSceneTextureSetupMode::None);
 		//if the scenecolor isn't multiview but the app is, need to render as a single-view multiview due to shaders
@@ -880,6 +886,12 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 					RenderVelocityPass(RHICmdList, View, VelocityInstanceCullingDrawParams);
 				}
 			});
+	}
+
+	// Dithered transition stencil mask clear, accounting for all active viewports
+	if (DepthPass.bDitheredLODTransitionsUseStencil)
+	{
+		AddDitheredStencilClearPass(GraphBuilder, SceneTextures.Depth.Target, ShaderPlatform, false);
 	}
 
 	for (FRenderViewContext& ViewContext : RenderViews)

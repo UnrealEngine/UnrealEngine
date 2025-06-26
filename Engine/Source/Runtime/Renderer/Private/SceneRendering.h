@@ -53,6 +53,7 @@
 #include "LightFunctionAtlas.h"
 #include "SceneExtensions.h"
 #include "PostProcess/LensDistortion.h"
+#include "DepthRendering.h"
 
 #if RHI_RAYTRACING
 #include "RayTracingInstanceBufferUtil.h"
@@ -2059,6 +2060,9 @@ private:
 class FSceneRenderer : public FSceneRendererBase
 {
 public:
+	/** Defines which objects we want to render in the EarlyZPass. */
+	FDepthPassInfo DepthPass;
+
 	/** Linear bulk allocator with a lifetime tied to the scene renderer. */
 	FSceneRenderingBulkObjectAllocator Allocator;
 

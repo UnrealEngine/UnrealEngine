@@ -29,6 +29,7 @@ bool FReadOnlyCVARCache::bMobileForwardParticleLights = false;
 bool FReadOnlyCVARCache::bMobileDeferredShadingValue = false;
 bool FReadOnlyCVARCache::bMobileEnableMovableSpotlightsShadowValue = false;
 int32 FReadOnlyCVARCache::MobileForwardDecalLightingValue = 1;
+bool FReadOnlyCVARCache::bMobileAllowDitheredLODTransitionValue = false;
 
 int32 FReadOnlyCVARCache::MobileEarlyZPassIniValue(EShaderPlatform Platform)
 {
@@ -72,6 +73,12 @@ bool FReadOnlyCVARCache::MobileEnableMovableSpotlightsShadowIniValue(EShaderPlat
 	return CVar.Get(Platform);
 }
 
+bool FReadOnlyCVARCache::MobileAllowDitheredLODTransitionValueIniValue(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> CVar(TEXT("r.Mobile.AllowDitheredLODTransition"));
+	return CVar.Get(Platform);
+}
+
 void FReadOnlyCVARCache::Initialize()
 {
 	UE_LOG(LogInit, Log, TEXT("Initializing FReadOnlyCVARCache"));
@@ -111,6 +118,7 @@ void FReadOnlyCVARCache::Initialize()
 	bMobileSupportsGPUScene = CVarMobileSupportGPUScene->GetValueOnAnyThread() != 0;
 	bMobileForwardParticleLights = MobileForwardParticleLightsIniValue(GMaxRHIShaderPlatform);
 	MobileForwardDecalLightingValue = CVarMobileForwardDecalLightingValue->GetValueOnAnyThread();
+	bMobileAllowDitheredLODTransitionValue = MobileAllowDitheredLODTransitionValueIniValue(GMaxRHIShaderPlatform);
 
 #ifdef PROJECT_CVAR_ALLOW_STATIC_LIGHTING
 	check(!!PROJECT_CVAR_ALLOW_STATIC_LIGHTING == bAllowStaticLighting);

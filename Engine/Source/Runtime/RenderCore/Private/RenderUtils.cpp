@@ -630,7 +630,7 @@ RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Plat
 
 RENDERCORE_API bool MobileUsesFullDepthPrepass(const FStaticShaderPlatform Platform)
 {
-	return MobileUsesShadowMaskTexture(Platform) || IsMobileAmbientOcclusionEnabled(Platform) || IsUsingDBuffers(Platform) || FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1;
+	return IsStencilForLODDitherEnabled(Platform) || MobileUsesShadowMaskTexture(Platform) || IsMobileAmbientOcclusionEnabled(Platform) || IsUsingDBuffers(Platform) || FReadOnlyCVARCache::MobileEarlyZPass(Platform) == 1;
 }
 
 RENDERCORE_API bool MobileSupportsSM5MaterialNodes(const FStaticShaderPlatform Platform)
@@ -650,9 +650,7 @@ RENDERCORE_API bool ShouldForceFullDepthPass(const FStaticShaderPlatform Platfor
 		const bool bNaniteEnabled = UseNanite(Platform);
 		const bool bDBufferAllowed = IsUsingDBuffers(Platform);
 		const bool bVirtualTextureEnabled = UseVirtualTexturing(Platform);
-
-		static const auto StencilLODDitherCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StencilForLODDither"));
-		const bool bStencilLODDither = StencilLODDitherCVar->GetValueOnAnyThread() != 0;
+		const bool bStencilLODDither = IsStencilForLODDitherEnabled(Platform);
 
 		static const auto AOComputeCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientOcclusion.Compute"));
 		const bool bAOCompute = AOComputeCVar->GetValueOnAnyThread() > 0;
@@ -1587,6 +1585,16 @@ bool IsMobileDistanceFieldAOEnabled(const FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<int32> MobileDistanceFieldAO(TEXT("r.Mobile.DistanceFieldAO"));
 	return MobileDistanceFieldAO.Get(Platform) > 0;
+}
+
+bool IsStencilForLODDitherEnabled(const FStaticShaderPlatform Platform)
+{
+	if (IsMobilePlatform(Platform) && !FReadOnlyCVARCache::MobileAllowDitheredLODTransition(Platform))
+	{
+		return false;
+	}
+	static FShaderPlatformCachedIniValue<bool> StencilForLODDitherIniValue(TEXT("r.StencilForLODDither"));
+	return StencilForLODDitherIniValue.Get(Platform);
 }
 
 int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform)

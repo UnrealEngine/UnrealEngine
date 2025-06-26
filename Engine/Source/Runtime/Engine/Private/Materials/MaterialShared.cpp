@@ -210,10 +210,9 @@ bool AllowDitheredLODTransition(ERHIFeatureLevel::Type FeatureLevel)
 bool AllowDitheredLODTransition(EShaderPlatform ShaderPlatform)
 {
 	// On mobile support for 'Dithered LOD Transition' has to be explicitly enabled in projects settings
-	if (IsMobilePlatform(ShaderPlatform))
+	if (IsMobilePlatform(ShaderPlatform) && !FReadOnlyCVARCache::MobileAllowDitheredLODTransition(ShaderPlatform))
 	{
-		static FShaderPlatformCachedIniValue<int32> CVarAllowDitheredLODTransition(TEXT("r.Mobile.AllowDitheredLODTransition"));
-		return (CVarAllowDitheredLODTransition.Get(ShaderPlatform) != 0) ? true : false;
+		return false;
 	}
 	return true;
 }
@@ -2721,11 +2720,7 @@ void FMaterial::SetupMaterialEnvironment(
 		SET_SHADER_DEFINE(OutEnvironment, EDITOR_PRIMITIVE_MATERIAL, 1);
 	}
 
-	if (IsFeatureLevelSupported(GetShaderPlatform(), ERHIFeatureLevel::SM5))
-	{	
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StencilForLODDither"));
-		SET_SHADER_DEFINE(OutEnvironment, USE_STENCIL_LOD_DITHER_DEFAULT, CVar->GetValueOnAnyThread() != 0 ? 1 : 0);
-	}
+	SET_SHADER_DEFINE(OutEnvironment, USE_STENCIL_LOD_DITHER_DEFAULT, IsStencilForLODDitherEnabled(GetShaderPlatform()) != 0 ? 1 : 0);
 
 	{
 		switch (GetMaterialDomain())
@@ -4639,7 +4634,7 @@ bool FMaterial::WritesEveryPixel(bool bShadowPass) const
 
 bool FMaterial::WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const
 {
-	bool bLocalStencilDitheredLOD = FeatureLevel >= ERHIFeatureLevel::SM5 && bStencilDitheredLOD;
+	bool bLocalStencilDitheredLOD = IsStencilForLODDitherEnabled(GetShaderPlatform());
 	return !IsMasked()
 		// Render dithered material as masked if a stencil prepass is not used (UE-50064, UE-49537)
 		&& !((bShadowPass || !bLocalStencilDitheredLOD) && IsDitheredLODTransition())

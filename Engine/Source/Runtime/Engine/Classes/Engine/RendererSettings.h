@@ -342,7 +342,7 @@ class URendererSettings : public UDeveloperSettings
 		ConsoleVariable="r.Mobile.AllowDitheredLODTransition", DisplayName="Allow Dithered LOD Transition",
 		ToolTip="Whether to support 'Dithered LOD Transition' material option on mobile platforms. Enabling this may degrade performance as rendering will not benefit from Early-Z optimization.",
 		ConfigRestartRequired=true))
-	uint32 bMobileAllowDitheredLODTransition:1;
+	bool bMobileAllowDitheredLODTransition;
 
 	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
 		EditCondition = "bVirtualTextures",

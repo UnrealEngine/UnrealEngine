@@ -1974,8 +1974,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 
 		{
-			static FShaderPlatformCachedIniValue<int32> CVarAllowDitheredLODTransition(TEXT("r.Mobile.AllowDitheredLODTransition"));
-			if (CVarAllowDitheredLODTransition.Get(Platform) != 0)
+			if (FReadOnlyCVARCache::MobileAllowDitheredLODTransition(Platform))
 			{
 				KeyGen.AppendSeparator();
 				KeyGen.Append(TEXT("DLODT"));
@@ -2248,15 +2247,11 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	// Is DXC shader compiler enabled for this platform?
 	KeyGen.AppendSeparator();
 	KeyGen.Append(IsDxcEnabledForPlatform(Platform) ? TEXT("DXC1") : TEXT("DXC0"));
-
-	if (IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5))
+	
+	if (IsStencilForLODDitherEnabled(Platform))
 	{
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StencilForLODDither"));
-		if (CVar && CVar->GetValueOnAnyThread() > 0)
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("SD"));
-		}
+		KeyGen.AppendSeparator();
+		KeyGen.Append(TEXT("SD"));
 	}
 
 	{

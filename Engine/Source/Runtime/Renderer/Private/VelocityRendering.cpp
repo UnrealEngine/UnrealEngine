@@ -806,12 +806,29 @@ bool FVelocityMeshProcessor::Process(
 	// When velocity is used as a depth pass we need to set a correct stencil state on mobile
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
 	{
-		extern void SetMobileBasePassDepthState(FMeshPassProcessorRenderState& DrawRenderState, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterial& Material, FMaterialShadingModelField ShadingModels, bool bUsesDeferredShading);
+		extern TOptional<uint32> GetOptionalDitheringFlag(
+			const FSceneView * SceneView,
+			const FMeshBatch & RESTRICT Mesh,
+			int32 StaticMeshId);
+
+		extern void SetMobileBasePassDepthState(
+			FMeshPassProcessorRenderState& DrawRenderState, 
+			const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+			const FMaterial& Material, 
+			FMaterialShadingModelField ShadingModels, 
+			bool bUsesDeferredShading,
+			TOptional<uint32> DitheringFlag);
 
 		// *Don't* get shading models from MaterialResource since it's for a default material
 		FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
 		bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-		SetMobileBasePassDepthState(PassDrawRenderState, PrimitiveSceneProxy, MaterialResource, ShadingModels, bUsesDeferredShading);
+		SetMobileBasePassDepthState(
+			PassDrawRenderState, 
+			PrimitiveSceneProxy, 
+			MaterialResource, 
+			ShadingModels, 
+			bUsesDeferredShading, 
+			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId));
 	}
 
 	FMeshMaterialShaderElementData ShaderElementData;

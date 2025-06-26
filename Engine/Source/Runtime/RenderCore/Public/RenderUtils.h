@@ -366,6 +366,9 @@ RENDERCORE_API bool IsWaterSeparateMainDirLightEnabled(const FStaticShaderPlatfo
 /** Returns if Mobile Distance Field AO Enabled. */
 RENDERCORE_API bool IsMobileDistanceFieldAOEnabled(const FStaticShaderPlatform Platform);
 
+/** Returns if Stencil For LOD Dither is Enabled for this ShaderPlatform. */
+RENDERCORE_API bool IsStencilForLODDitherEnabled(const FStaticShaderPlatform Platform);
+
 /** Returns shading path node material override. Returns -1 if no override. */
 RENDERCORE_API int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform);
 

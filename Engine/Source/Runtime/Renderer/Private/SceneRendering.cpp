@@ -2640,6 +2640,7 @@ FSceneRendererBase* FSceneRendererBase::GetActiveInstance(FRDGBuilder& GraphBuil
 
 FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
 :	FSceneRendererBase(*CheckPointer(CheckPointer(CheckPointer(InViewFamily)->Scene)->GetRenderScene()))
+,	DepthPass(GetDepthPassInfo(Scene))
 ,	ViewFamily(*InViewFamily)
 ,	VirtualShadowMapArray(*Scene)
 ,	bHasRequestedToggleFreeze(false)

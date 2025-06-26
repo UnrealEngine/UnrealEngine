@@ -315,8 +315,6 @@ enum class EReflectionsMethod
 class FDeferredShadingSceneRenderer : public FSceneRenderer
 {
 public:
-	/** Defines which objects we want to render in the EarlyZPass. */
-	FDepthPassInfo DepthPass;
 
 	FLumenCardRenderer LumenCardRenderer;
 

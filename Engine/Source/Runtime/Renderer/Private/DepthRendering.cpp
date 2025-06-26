@@ -94,7 +94,7 @@ FDepthPassInfo GetDepthPassInfo(const FScene* Scene)
 	FDepthPassInfo Info;
 	Info.EarlyZPassMode = Scene ? Scene->EarlyZPassMode : DDM_None;
 	Info.bEarlyZPassMovable = Scene ? Scene->bEarlyZPassMovable : false;
-	Info.bDitheredLODTransitionsUseStencil = CVarStencilForLODDither.GetValueOnAnyThread() > 0;
+	Info.bDitheredLODTransitionsUseStencil = IsStencilForLODDitherEnabled(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
 	Info.StencilDitherPassFlags = ERDGPassFlags::Raster;
 
 	if (GRHISupportsDepthUAV && !IsHMDHiddenAreaMaskActive())
@@ -231,7 +231,10 @@ FDepthStencilStateRHIRef GetDitheredLODTransitionDepthStencilState()
 		>::GetRHI();
 }
 
-void SetDepthPassDitheredLODTransitionState(const FSceneView* SceneView, const FMeshBatch& RESTRICT Mesh, int32 StaticMeshId, FMeshPassProcessorRenderState& DrawRenderState)
+TOptional<uint32> GetOptionalDitheringFlag(
+	const FSceneView* SceneView,
+	const FMeshBatch& RESTRICT Mesh,
+	int32 StaticMeshId)
 {
 	if (SceneView && StaticMeshId >= 0 && Mesh.bDitheredLODTransition)
 	{
@@ -242,15 +245,16 @@ void SetDepthPassDitheredLODTransitionState(const FSceneView* SceneView, const F
 		{
 			if (ViewInfo->StaticMeshFadeOutDitheredLODMap[StaticMeshId])
 			{
-				DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
-				DrawRenderState.SetStencilRef(STENCIL_SANDBOX_MASK);
+				return STENCIL_SANDBOX_MASK;
 			}
 			else if (ViewInfo->StaticMeshFadeInDitheredLODMap[StaticMeshId])
 			{
-				DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
+				return 0;
 			}
 		}
 	}
+
+	return TOptional<uint32>();
 }
 
 /** A pixel shader used to fill the stencil buffer with the current dithered transition mask. */
@@ -266,10 +270,6 @@ public:
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{ 
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDitheredTransitionStencilPS, "/Engine/Private/DitheredTransitionStencil.usf", "Main", SF_Pixel);
@@ -322,7 +322,9 @@ void AddDitheredStencilFillPass(FRDGBuilder& GraphBuilder, TConstArrayView<FView
 			auto* PassParameters = GraphBuilder.AllocParameters<FDitheredTransitionStencilPS::FParameters>();
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->DitheredTransitionFactor = View.GetTemporalLODTransition();
-			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+			PassParameters->RenderTargets.DepthStencil = IsMobilePlatform(View.GetShaderPlatform()) ?
+				FDepthStencilBinding(DepthTexture, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite):
+				FDepthStencilBinding(DepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, {}, PixelShader, PassParameters, View.ViewRect, nullptr, nullptr, DepthStencilState, StencilRef);
 		}
@@ -360,6 +362,49 @@ void AddDitheredStencilFillPass(FRDGBuilder& GraphBuilder, TConstArrayView<FView
 				FComputeShaderUtils::GetGroupCount(SubExtent, FComputeShaderUtils::kGolden2DGroupSize));
 		}
 	}
+}
+
+FDepthStencilStateRHIRef GetDitheredStencilClearPassDepthStencilState(bool bClearAllStencilBits)
+{
+	if (bClearAllStencilBits)
+	{
+		return TStaticDepthStencilState<false, CF_Always,
+			true, CF_Always, SO_Replace, SO_Replace, SO_Replace,
+			false, CF_Always, SO_Replace, SO_Replace, SO_Replace,
+			0xff, 0xff
+		>::GetRHI();
+	}
+	else
+	{
+		return TStaticDepthStencilState<false, CF_Always,
+			true, CF_Always, SO_Replace, SO_Replace, SO_Replace,
+			false, CF_Always, SO_Replace, SO_Replace, SO_Replace,
+			STENCIL_SANDBOX_MASK, STENCIL_SANDBOX_MASK
+		>::GetRHI();
+	}
+}
+
+void AddDitheredStencilClearPass(FRDGBuilder& GraphBuilder, FRDGTextureRef DepthTexture, EShaderPlatform ShaderPlatform, bool bClearAllStencilBits)
+{
+	auto* PassParameters = GraphBuilder.AllocParameters<TOneColorPixelShaderMRT::FParameters>();
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+	FIntPoint DepthSize = DepthTexture->Desc.Extent;
+	const auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
+	TOneColorPixelShaderMRT::FPermutationDomain PermutationVector;
+	TShaderMapRef<TOneColorPixelShaderMRT> PixelShader(ShaderMap, PermutationVector);
+	FRHIDepthStencilState* DepthStencilState = GetDitheredStencilClearPassDepthStencilState(bClearAllStencilBits);
+
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder, 
+		ShaderMap,
+		RDG_EVENT_NAME("AddDitheredStencilClearPass"),
+		PixelShader, 
+		PassParameters, 
+		FIntRect(0, 0, DepthSize.X, DepthSize.Y), 
+		nullptr, 
+		nullptr, 
+		DepthStencilState, 
+		0);
 }
 
 // GPUCULL_TODO: Move to Utils file and make templated on params and mesh pass processor
@@ -620,26 +665,7 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 	// Dithered transition stencil mask clear, accounting for all active viewports
 	if (DepthPass.bDitheredLODTransitionsUseStencil)
 	{
-		auto* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
-		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("DitherStencilClear"),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[this, InViews](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			if (InViews.Num() > 1)
-			{
-				FIntRect FullViewRect = InViews[0].ViewRect;
-				for (int32 ViewIndex = 1; ViewIndex < InViews.Num(); ++ViewIndex)
-				{
-					FullViewRect.Union(InViews[ViewIndex].ViewRect);
-				}
-				RHICmdList.SetViewport(FullViewRect.Min.X, FullViewRect.Min.Y, 0, FullViewRect.Max.X, FullViewRect.Max.Y, 1);
-			}
-			DrawClearQuad(RHICmdList, false, FLinearColor::Transparent, false, 0, true, 0);
-		});
+		AddDitheredStencilClearPass(GraphBuilder, SceneDepthTexture, ShaderPlatform, true);
 	}
 
 #if !(UE_BUILD_SHIPPING)
@@ -779,21 +805,36 @@ bool FDepthPassMeshProcessor::Process(
 	}
 
 	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
-
 	if (!bDitheredLODFadingOutMaskPass && !bShadowProjection)
 	{
-		SetDepthPassDitheredLODTransitionState(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId, DrawRenderState);
-	}
+		TOptional<uint32> DitheringFlag = GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId);
+		// Use StencilMask for DecalOutput on mobile
+		if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+		{
+			extern void SetMobileBasePassDepthState(
+				FMeshPassProcessorRenderState & DrawRenderState,
+				const FPrimitiveSceneProxy * PrimitiveSceneProxy,
+				const FMaterial & Material,
+				FMaterialShadingModelField ShadingModels,
+				bool bUsesDeferredShading,
+				TOptional<uint32> DitheringFlag);
 
-	// Use StencilMask for DecalOutput on mobile
-	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && !bShadowProjection)
-	{
-		extern void SetMobileBasePassDepthState(FMeshPassProcessorRenderState& DrawRenderState, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterial& Material, FMaterialShadingModelField ShadingModels, bool bUsesDeferredShading);
-		
-		// *Don't* get shading models from MaterialResource since it's for a default material
-		FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
-		bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-		SetMobileBasePassDepthState(DrawRenderState, PrimitiveSceneProxy, MaterialResource, ShadingModels, bUsesDeferredShading);
+			// *Don't* get shading models from MaterialResource since it's for a default material
+			FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
+			bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
+			SetMobileBasePassDepthState(
+				DrawRenderState,
+				PrimitiveSceneProxy,
+				MaterialResource,
+				ShadingModels,
+				bUsesDeferredShading,
+				DitheringFlag);
+		}
+		else if (DitheringFlag.IsSet())
+		{
+			DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
+			DrawRenderState.SetStencilRef(DitheringFlag.GetValue());
+		}
 	}
 
 	FMeshMaterialShaderElementData ShaderElementData;

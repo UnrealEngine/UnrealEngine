@@ -2064,13 +2064,6 @@ public:
 		bLoadedCookedShaderMapId(false),
 		bAllowPixelDepthOffset(true)
 	{
-		// this option affects only deferred renderer
-		static TConsoleVariableData<int32>* CVarStencilDitheredLOD;
-		if (CVarStencilDitheredLOD == nullptr)
-		{
-			CVarStencilDitheredLOD = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StencilForLODDither"));
-		}
-		bStencilDitheredLOD = (CVarStencilDitheredLOD->GetValueOnAnyThread() != 0);
 #if UE_CHECK_FMATERIAL_LIFETIME
 		bOwnerBeginDestroyed = false;
 #endif
@@ -2915,9 +2908,6 @@ private:
 	/** Shader Platform that this material is representing. */
 	EShaderPlatform ShaderPlatform;
 #endif
-
-	/** Whether tthis project uses stencil dither lod. */
-	uint32 bStencilDitheredLOD : 1;
 
 	/** 
 	 * Whether this material was loaded with shaders inlined. 

@@ -4893,6 +4893,12 @@ static bool IsLargeCameraMovement(FSceneView& View, const FMatrix& PrevViewMatri
 
 void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 {
+	// Possible stencil dither optimization approach
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		View.bAllowStencilDither = DepthPass.bDitheredLODTransitionsUseStencil;
+	}
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 	
 	if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
@@ -5772,12 +5778,7 @@ void UpdateHairResources(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 */
 void FDeferredShadingSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 {
-	// Possible stencil dither optimization approach
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-	{
-		FViewInfo& View = Views[ViewIndex];
-		View.bAllowStencilDither = DepthPass.bDitheredLODTransitionsUseStencil;
-	}
+	
 
 	FSceneRenderer::PreVisibilityFrameSetup(GraphBuilder);
 }

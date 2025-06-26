@@ -3740,7 +3740,7 @@ static TAutoConsoleVariable<int32> CVarMobileFloatPrecisionMode(
 		 "2: Force use of high precision in pixel shaders.\n"),
 	ECVF_ReadOnly);
 
-static TAutoConsoleVariable<int32> CVarMobileAllowDitheredLODTransition(
+static TAutoConsoleVariable<bool> CVarMobileAllowDitheredLODTransition(
 	TEXT("r.Mobile.AllowDitheredLODTransition"),
 	0,
 	TEXT("Whether to support 'Dithered LOD Transition' material option on mobile platforms"),
