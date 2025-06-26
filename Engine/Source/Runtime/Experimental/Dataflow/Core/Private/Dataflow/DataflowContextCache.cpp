@@ -234,6 +234,8 @@ namespace UE::Dataflow
 	{
 		if (ScriptStruct)  // Null if the array has 0 element
 		{
+			ArrayNum = Num;
+			// Note: SetNumUnsafeInternal cannot expand the array, but we use it here to make sure e.g. slack tracking is called (if enabled)
 			SetNumUnsafeInternal(Num);
 			ArrayMax = Num;
 			GetAllocatorInstance().ResizeAllocation(0, Num, GetStructureSize(), ScriptStruct->GetMinAlignment());

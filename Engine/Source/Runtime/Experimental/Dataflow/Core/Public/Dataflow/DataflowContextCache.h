@@ -473,12 +473,18 @@ namespace UE::Dataflow
 		FConstStructArrayView GetStructArrayView() const;
 
 		// Implements a FInstancedStruct for arrays (FInstancedStructContainer cannot be cast to a TArray)
-		struct FInstancedStructArray final : public TArray<uint8>
+		struct FInstancedStructArray final : private TArray<uint8>
 		{
 			explicit FInstancedStructArray(const UScriptStruct* const InScriptStruct);
 			explicit FInstancedStructArray(const FConstStructView& StructView);
 			explicit FInstancedStructArray(const FConstStructArrayView& StructArrayView);
 			~FInstancedStructArray();
+
+			// expose parts of the TArray interface that are safe to use directly
+			// Note: otherwise use Get()
+			using TArray<uint8>::IsValidIndex;
+			using TArray<uint8>::Num;
+			using TArray<uint8>::GetData;
 
 			const int32 GetStructureSize() const;
 
