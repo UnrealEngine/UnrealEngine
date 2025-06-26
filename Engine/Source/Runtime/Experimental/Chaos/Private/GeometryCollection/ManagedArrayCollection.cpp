@@ -624,14 +624,16 @@ void FManagedArrayCollection::CopyAttribute(const FManagedArrayCollection& InCol
 	FKeyType SrcKey = FManagedArrayCollection::MakeMapKey(SrcName, Group);
 	FKeyType DestKey = FManagedArrayCollection::MakeMapKey(DestName, Group);
 
+	const FValueType& SrcMapEntry = InCollection.Map[SrcKey];
+
 	if (!HasAttribute(DestName, Group))
 	{
-		FValueType NewAttribute(InCollection.Map[SrcKey]);
-		Map.Add(DestKey, MoveTemp(NewAttribute));
+		Map.Emplace(DestKey, FValueType(SrcMapEntry));
 	}
-
-	const FValueType& OriginalValue = InCollection.Map[SrcKey];
-	Map[DestKey].InitFrom(OriginalValue);
+	else
+	{
+		Map[DestKey].InitFrom(SrcMapEntry);
+	}
 }
 
 bool FManagedArrayCollection::IsConnected(FName StartingNode, FName TargetNode)
