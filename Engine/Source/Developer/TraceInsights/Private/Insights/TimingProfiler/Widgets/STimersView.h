@@ -477,6 +477,9 @@ private:
 	/** The filter collection. */
 	TSharedPtr<FTimerNodeFilterCollection> Filters;
 
+	/** Holds the enabled state of each timer type. */
+	bool bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::InvalidOrMax)];
+
 	/** Holds the visibility of each timer type. */
 	bool bTimerTypeIsVisible[static_cast<int>(ETimerNodeType::InvalidOrMax)];
 

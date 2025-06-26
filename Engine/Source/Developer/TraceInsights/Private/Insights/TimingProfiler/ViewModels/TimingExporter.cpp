@@ -282,7 +282,21 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 			const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader->GetTimer(TimerIndex));
 			StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Id);
 			Writer.AppendSeparator();
-			StringBuilder.Append(Timer.IsGpuTimer ? UTF8TEXT("GPU") : UTF8TEXT("CPU"));
+			switch (Timer.Type)
+			{
+			case TraceServices::ETimingProfilerTimerType::CPU:
+				StringBuilder.Append(UTF8TEXT("CPU"));
+				break;
+			case TraceServices::ETimingProfilerTimerType::GPU:
+				StringBuilder.Append(UTF8TEXT("GPU"));
+				break;
+			case TraceServices::ETimingProfilerTimerType::Verse:
+				StringBuilder.Append(UTF8TEXT("Verse"));
+				break;
+			default:
+				StringBuilder.Append(UTF8TEXT("Unknown"));
+				break;
+			}
 			Writer.AppendSeparator();
 			Writer.AppendString(Timer.Name);
 			Writer.AppendSeparator();

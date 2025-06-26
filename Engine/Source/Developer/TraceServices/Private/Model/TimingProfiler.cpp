@@ -46,11 +46,36 @@ FTimingProfilerProvider::~FTimingProfilerProvider()
 {
 }
 
+bool FTimingProfilerProvider::HasCpuTiming() const
+{
+	Session.ReadAccessCheck();
+
+	return bHasCpuTiming;
+}
+
+bool FTimingProfilerProvider::HasGpuTiming() const
+{
+	Session.ReadAccessCheck();
+
+	return bHasGpuTiming ||
+		Timelines[GpuTimelineIndex]->GetEventCount() > 0 ||
+		Timelines[Gpu2TimelineIndex]->GetEventCount() > 0;
+}
+
+bool FTimingProfilerProvider::HasVerseTiming() const
+{
+	Session.ReadAccessCheck();
+
+	return bHasVerseTiming ||
+		Timelines[VerseTimelineIndex]->GetEventCount() > 0;
+}
+
 uint32 FTimingProfilerProvider::AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line)
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Cpu);
+	bHasCpuTiming = true;
+	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::CPU);
 	return Timer.Id;
 }
 
@@ -58,7 +83,8 @@ uint32 FTimingProfilerProvider::AddGpuTimer(FStringView Name, const TCHAR* File,
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Gpu);
+	bHasGpuTiming = true;
+	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::GPU);
 	return Timer.Id;
 }
 
@@ -66,6 +92,7 @@ uint32 FTimingProfilerProvider::AddVerseTimer(FStringView Name, const TCHAR* Fil
 {
 	Session.WriteAccessCheck();
 
+	bHasVerseTiming = true;
 	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Verse);
 	return Timer.Id;
 }
@@ -77,8 +104,7 @@ FTimingProfilerTimer& FTimingProfilerProvider::AddTimerInternal(FStringView Name
 	Timer.Name = Session.StoreString(Name);
 	Timer.File = File ? Session.StoreString(File) : nullptr;
 	Timer.Line = Line;
-	Timer.IsGpuTimer = (TimerType == ETimingProfilerTimerType::Gpu);
-	Timer.IsVerseTimer = (TimerType == ETimingProfilerTimerType::Verse);
+	Timer.Type = TimerType;
 	return Timer;
 }
 
@@ -247,6 +273,7 @@ IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEd
 		uint32 TimelineIndex = Timelines.Num();
 		CpuThreadTimelineIndexMap.Add(ThreadId, TimelineIndex);
 		Timelines.Add(Timeline);
+		bHasCpuTiming = true;
 		return Timeline.Get();
 	}
 	else
@@ -294,6 +321,7 @@ void FTimingProfilerProvider::AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index
 		GpuQueue.WorkTimelineIndex = Timelines.Num();
 		TSharedRef<TimelineInternal> WorkTimeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
 		Timelines.Add(WorkTimeline);
+		bHasGpuTiming = true;
 	}
 }
 
@@ -314,6 +342,7 @@ void FTimingProfilerProvider::AddGpuSignalFence(uint32 QueueId, const FGpuSignal
 		}
 
 		Data.SignalFenceArray.Add(Fence);
+		bHasGpuTiming = true;
 	}
 }
 
@@ -334,6 +363,7 @@ void FTimingProfilerProvider::AddGpuWaitFence(uint32 QueueId, const FGpuWaitFenc
 		}
 
 		Data.WaitFenceArray.Add(Fence);
+		bHasGpuTiming = true;
 	}
 }
 

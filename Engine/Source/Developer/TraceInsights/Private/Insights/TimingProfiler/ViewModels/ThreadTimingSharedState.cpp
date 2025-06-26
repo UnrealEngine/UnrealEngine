@@ -496,7 +496,6 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				GpuTrackOrder += 100;
 			});
 
-#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
 			// Check if we have the Verse sampling timeline.
 			if (!VerseSamplingTrack.IsValid())
 			{
@@ -510,7 +509,6 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					InSession.AddScrollableTrack(VerseSamplingTrack);
 				}
 			}
-#endif
 
 			// Iterate through threads.
 			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(InAnalysisSession);
@@ -634,13 +632,11 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 		return;
 	}
 
-#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
 	InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
 	{
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
 	}
 	InOutMenuBuilder.EndSection();
-#endif
 
 	InOutMenuBuilder.BeginSection("CpuTracks", LOCTEXT("ContextMenu_Section_CpuTracks", "CPU Tracks"));
 	{
@@ -719,13 +715,11 @@ void FThreadTimingSharedState::BindCommands()
 		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuFencesRelations_CanExecute),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuFencesRelations_IsChecked));
 
-#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllVerseTracks,
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllVerseTracks),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllVerseTracksToggleOn));
-#endif
 
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllCpuTracks,

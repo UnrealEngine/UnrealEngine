@@ -293,7 +293,6 @@ void STimersView::Construct(const FArguments& InArgs)
 					GetToggleButtonForTimerType(ETimerNodeType::GpuScope)
 				]
 
-#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
 				// Filter by type (Verse)
 				+ SHorizontalBox::Slot()
 				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
@@ -302,7 +301,6 @@ void STimersView::Construct(const FArguments& InArgs)
 				[
 					GetToggleButtonForTimerType(ETimerNodeType::VerseScope)
 				]
-#endif
 
 				// Filter by type (CPU)
 				+ SHorizontalBox::Slot()
@@ -1548,6 +1546,11 @@ void STimersView::HandleItemToStringArray(const FTimerNodePtr& FTimerNodePtr, TA
 TSharedRef<SWidget> STimersView::GetToggleButtonForTimerType(const ETimerNodeType NodeType)
 {
 	return SNew(SCheckBox)
+		.Visibility_Lambda([this, NodeType]()
+			{
+				return static_cast<uint32>(NodeType) < static_cast<uint32>(ETimerNodeType::InvalidOrMax) &&
+					bTimerTypeIsEnabled[static_cast<uint32>(NodeType)] ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 		.Padding(FMargin(4.0f, 2.0f, 4.0f, 2.0f))
 		.HAlign(HAlign_Center)
@@ -2579,6 +2582,22 @@ void STimersView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	}
 
 	Aggregator->Tick(Session, InCurrentTime, InDeltaTime, [this]() { FinishAggregation(); });
+
+	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::GpuScope)] = TimingProfilerProvider.HasGpuTiming();
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseScope)] = TimingProfilerProvider.HasVerseTiming();
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = TimingProfilerProvider.HasCpuTiming();
+	}
+	else
+	{
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::GpuScope)] = false;
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::VerseScope)] = false;
+		bTimerTypeIsEnabled[static_cast<int>(ETimerNodeType::CpuScope)] = false;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2621,9 +2640,11 @@ void STimersView::RebuildTree(bool bResync)
 			{
 				const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader->GetTimer(TimerIndex));
 				ensure(Timer.Id == TimerIndex);
-				const ETimerNodeType Type = Timer.IsGpuTimer ?	 ETimerNodeType::GpuScope :
-											Timer.IsVerseTimer ? ETimerNodeType::VerseScope :
-																 ETimerNodeType::CpuScope;
+				const ETimerNodeType Type =
+					Timer.Type == TraceServices::ETimingProfilerTimerType::GPU ? ETimerNodeType::GpuScope :
+					Timer.Type == TraceServices::ETimingProfilerTimerType::Verse ? ETimerNodeType::VerseScope :
+					Timer.Type == TraceServices::ETimingProfilerTimerType::CPU ? ETimerNodeType::CpuScope :
+					ETimerNodeType::InvalidOrMax;
 				FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, Timer.Name, Type, false);
 				TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
 

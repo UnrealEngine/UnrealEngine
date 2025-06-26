@@ -51,6 +51,7 @@ public:
 
 	// GPU
 
+	virtual bool HasGpuTiming() const override;
 	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const override; // backward compatibility
 	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const override; // backward compatibility
 	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const override;
@@ -62,10 +63,12 @@ public:
 
 	// Verse
 
+	virtual bool HasVerseTiming() const override;
 	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const override;
 
 	// CPU
 
+	virtual bool HasCpuTiming() const override;
 	virtual bool GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const override;
 
 	// Aggregation
@@ -132,13 +135,6 @@ public:
 	TimelineInternal& EditGpu2Timeline();
 
 private:
-	enum class ETimingProfilerTimerType : uint32
-	{
-		Cpu,
-		Gpu,
-		Verse
-	};
-
 	FTimingProfilerTimer& AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, ETimingProfilerTimerType TimerType);
 
 	struct FMetadata
@@ -154,6 +150,10 @@ private:
 	TArray<TSharedRef<TimelineInternal>> Timelines;
 	TTableLayout<FTimingProfilerAggregatedStats> AggregatedStatsTableLayout;
 	double RatioOfThreadsToUse = 0.75;
+
+	bool bHasGpuTiming = false;
+	bool bHasVerseTiming = false;
+	bool bHasCpuTiming = false;
 
 	// GPU
 

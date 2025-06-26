@@ -1523,9 +1523,11 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 		return nullptr;
 	}
 
-	const ETimerNodeType Type = Node.Timer->IsGpuTimer ?   ETimerNodeType::GpuScope :
-								Node.Timer->IsVerseTimer ? ETimerNodeType::VerseScope :
-														   ETimerNodeType::CpuScope;
+	const ETimerNodeType Type =
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::GPU ? ETimerNodeType::GpuScope :
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::Verse ? ETimerNodeType::VerseScope :
+		Node.Timer->Type == TraceServices::ETimingProfilerTimerType::CPU ? ETimerNodeType::CpuScope :
+		ETimerNodeType::InvalidOrMax;
 
 	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 	const bool bIsTimerAddedToGraphs = ProfilerWindow.IsValid() ? ProfilerWindow->IsTimerAddedToGraphs(Node.Timer->Id) : false;

@@ -14,10 +14,6 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
-#ifndef UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
-#define UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED 0
-#endif
-
 namespace TraceServices
 {
 template <typename InEventType> class IEditableTimeline;
@@ -29,6 +25,13 @@ struct FMetadataSpec
 	TArray<const TCHAR*> FieldNames;
 
 	static const uint32 InvalidMetadataSpecId = (uint32)-1;
+};
+
+enum class ETimingProfilerTimerType : uint8
+{
+	CPU,
+	GPU,
+	Verse,
 };
 
 struct FTimingProfilerTimer
@@ -43,10 +46,9 @@ struct FTimingProfilerTimer
 		struct
 		{
 			uint32 Line : 24;
-			uint32 IsGpuTimer : 1;
-			uint32 IsVerseTimer : 1;
+			ETimingProfilerTimerType Type : 8;
 		};
-		uint32 LineAndFlags = 0; // used only to default initialize Line and IsGpuTimer with 0
+		uint32 LineAndType = 0; // used only to default initialize Line and Type with 0
 	};
 
 	bool HasValidMetadataSpecId() const
@@ -268,6 +270,8 @@ public:
 	//////////////////////////////////////////////////
 	// GPU
 
+	virtual bool HasGpuTiming() const { return false; }
+
 	// Only used for backward compatibility with old GPU Insights.
 	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const { return false; }
 	// Only used for backward compatibility with old GPU Insights.
@@ -284,10 +288,14 @@ public:
 	//////////////////////////////////////////////////
 	// Verse
 
+	virtual bool HasVerseTiming() const { return false; }
+
 	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const { return false; }
 
 	//////////////////////////////////////////////////
 	// CPU
+
+	virtual bool HasCpuTiming() const { return true; }
 
 	virtual bool GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const = 0;
 
