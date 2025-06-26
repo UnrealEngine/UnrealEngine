@@ -3835,6 +3835,8 @@ public:
 				for (const TPair<uint64, FShaderCodeStats::FPerTypeStats>& Pair : PlatformCodeStats.ShaderTypeStats)
 				{
 					const FShaderType* ShaderType = FindShaderTypeByName(FHashedName(Pair.Key));
+					checkf(ShaderType != nullptr, TEXT("Shader library contains a reference to an FShaderType with hash %llu which does not exist.\n"
+												       "If it has been removed or renamed, please bump CookIncrementalVersion to force a rebuild"), Pair.Key);
 					CountersByTypeName.Add(ShaderType, Pair.Value);
 				}
 				
