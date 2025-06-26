@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimAssetFindReplaceCurves.h"
 
@@ -16,6 +16,8 @@
 #include "Materials/MaterialInterface.h"
 #include "String/ParseTokens.h"
 #include "ToolMenuSection.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimAssetFindReplaceCurves)
 
 #define LOCTEXT_NAMESPACE "AnimAssetFindReplaceCurves"
 

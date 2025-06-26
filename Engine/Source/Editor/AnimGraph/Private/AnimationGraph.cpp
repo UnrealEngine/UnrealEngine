@@ -4,6 +4,8 @@
 
 #include "AnimGraphNode_LinkedInputPose.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationGraph)
+
 #define LOCTEXT_NAMESPACE "AnimationGraph"
 
 /////////////////////////////////////////////////////

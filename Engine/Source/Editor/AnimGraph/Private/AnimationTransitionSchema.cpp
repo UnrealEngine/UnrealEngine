@@ -15,6 +15,8 @@
 /////////////////////////////////////////////////////
 // UAnimationTransitionSchema
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationTransitionSchema)
+
 #define LOCTEXT_NAMESPACE "AnimationTransitionSchema"
 
 UAnimationTransitionSchema::UAnimationTransitionSchema(const FObjectInitializer& ObjectInitializer)

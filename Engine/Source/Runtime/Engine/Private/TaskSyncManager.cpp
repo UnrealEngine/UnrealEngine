@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Misc/ScopeLock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TaskSyncManager)
+
 DEFINE_LOG_CATEGORY_STATIC(LogTaskSync, Log, All);
 
 using namespace UE::Tick;

@@ -9,6 +9,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "PoseExtractorUtilityLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EncodeRootBoneModifier)
+
 #define LOCTEXT_NAMESPACE "EncodeRootBoneModifier"
 
 void UEncodeRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)

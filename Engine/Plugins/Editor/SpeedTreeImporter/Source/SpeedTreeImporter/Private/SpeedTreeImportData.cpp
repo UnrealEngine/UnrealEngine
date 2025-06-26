@@ -22,6 +22,8 @@
 #include "UObject/UnrealType.h"
 #include "Misc/ConfigCacheIni.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SpeedTreeImportData)
+
 #define LOCTEXT_NAMESPACE "SpeedTreeImportDataDetails"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSpeedTreeImportData, Log, All);

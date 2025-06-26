@@ -4,6 +4,8 @@
 #include "Animation/AnimNode_Inertialization.h"
 #include "AnimNodes/AnimNode_BlendSpaceGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendSpaceLibrary)
+
 DEFINE_LOG_CATEGORY_STATIC(LogBlendSpaceLibrary, Verbose, All);
 
 FBlendSpaceReference UBlendSpaceLibrary::ConvertToBlendSpace(const FAnimNodeReference& Node,

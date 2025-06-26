@@ -3,6 +3,8 @@
 
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TargetingFilterTask_ActorClass)
+
 
 UTargetingFilterTask_ActorClass::UTargetingFilterTask_ActorClass(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

@@ -3,6 +3,8 @@
 
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetEditorPhysicsHandleComponent)
+
 UPhysicsAssetEditorPhysicsHandleComponent::UPhysicsAssetEditorPhysicsHandleComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bAnimInstanceMode(false)

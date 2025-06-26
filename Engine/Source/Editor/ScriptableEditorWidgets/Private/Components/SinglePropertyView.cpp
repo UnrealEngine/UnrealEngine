@@ -21,6 +21,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SinglePropertyView)
+
 
 #define LOCTEXT_NAMESPACE "UMG"
 

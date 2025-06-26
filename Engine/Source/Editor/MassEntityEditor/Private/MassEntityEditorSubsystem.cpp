@@ -5,6 +5,8 @@
 #include "MassEntitySettings.h"
 #include "TickableEditorObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityEditorSubsystem)
+
 namespace UE::Mass
 {
 struct FMassEditorPhaseTickTask

@@ -12,6 +12,8 @@
 #include "K2Node_Self.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetGraphSchema)
+
 UWidgetGraphSchema::UWidgetGraphSchema(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

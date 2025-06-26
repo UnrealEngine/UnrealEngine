@@ -9,6 +9,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorRecordingSettings)
+
 FActorRecordingSettings::FActorRecordingSettings()
 {
 	CreateSettingsObjectsFromFactory();

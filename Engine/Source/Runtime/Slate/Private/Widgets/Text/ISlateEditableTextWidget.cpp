@@ -2,6 +2,8 @@
 
 #include "Widgets/Text/ISlateEditableTextWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ISlateEditableTextWidget)
+
 FMoveCursor FMoveCursor::Cardinal(ECursorMoveGranularity Granularity, FIntPoint Direction, ECursorAction Action)
 {
 	return FMoveCursor(Granularity, ECursorMoveMethod::Cardinal, Direction, 1.0f, Action);

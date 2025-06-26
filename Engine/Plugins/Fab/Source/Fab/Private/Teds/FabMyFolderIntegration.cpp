@@ -16,6 +16,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FabMyFolderIntegration)
+
 void UFabFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Table = DataStorage.RegisterTable<FFabObjectNameColumn, FFabObjectColumn, FEditorDataStorageUrlColumn>(FName("Fab"));

@@ -13,6 +13,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_TextureCube)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_TextureCubeArray"
 
 namespace MenuExtension_TextureCubeArray

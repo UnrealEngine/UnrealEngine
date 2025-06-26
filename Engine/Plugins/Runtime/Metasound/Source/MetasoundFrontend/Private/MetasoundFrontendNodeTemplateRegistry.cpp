@@ -11,6 +11,8 @@
 #include "MetasoundLog.h"
 #include "MetasoundTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundFrontendNodeTemplateRegistry)
+
 
 namespace Metasound::Frontend
 {

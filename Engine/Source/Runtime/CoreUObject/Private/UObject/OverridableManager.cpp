@@ -5,6 +5,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/PropertyNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OverridableManager)
+
 /*
  *************************************************************************************
  * Overridable serialization is experimental, not supported and use at your own risk *

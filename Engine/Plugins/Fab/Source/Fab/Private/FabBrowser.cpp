@@ -43,6 +43,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowser)
+
 #define LOCTEXT_NAMESPACE "Fab"
 
 TSharedPtr<SWebBrowser> FFabBrowser::WebBrowserInstance = nullptr;

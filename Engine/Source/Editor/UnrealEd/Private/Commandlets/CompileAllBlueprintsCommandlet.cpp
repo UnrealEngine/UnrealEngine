@@ -11,6 +11,8 @@
 #include "Engine/Engine.h"
 #include "Kismet2/KismetEditorUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompileAllBlueprintsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogCompileAllBlueprintsCommandlet, Log, All);
 
 #define KISMET_COMPILER_MODULENAME "KismetCompiler"

@@ -17,6 +17,8 @@
 #include "Widgets/SWindow.h"
 #include "HDRHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompositionGraphCaptureProtocol)
+
 
 struct FFrameCaptureViewExtension : public FSceneViewExtensionBase
 {

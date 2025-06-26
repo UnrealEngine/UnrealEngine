@@ -24,6 +24,8 @@
 #include "UObject/TopLevelAssetPath.h"
 #include "SkinnedAssetCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingAssetExporter)
+
 #define LOCTEXT_NAMESPACE "ClothingAssetExporter"
 
 void ForEachClothingAssetExporter(TFunctionRef<void(UClass*)> Function)

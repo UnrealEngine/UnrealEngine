@@ -2,6 +2,8 @@
 
 #include "PropertyStateTrackingTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyStateTrackingTest)
+
 #if WITH_TESTS && WITH_EDITORONLY_DATA
 
 #include "Logging/LogScopedVerbosityOverride.h"

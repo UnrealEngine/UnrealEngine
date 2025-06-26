@@ -17,6 +17,8 @@
 /////////////////////////////////////////////////////
 // USoundCueGraphNode_Base
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundCueGraphNode_Base)
+
 USoundCueGraphNode_Base::USoundCueGraphNode_Base(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

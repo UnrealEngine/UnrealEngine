@@ -25,6 +25,8 @@
 #include "Templates/Tuple.h"
 #include "Toolkits/IToolkitHost.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementViewportInteraction)
+
 struct FInputDeviceState;
 
 bool FTypedElementViewportInteractionCustomization::GetGizmoPivotLocation(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, FVector& OutPivotLocation)

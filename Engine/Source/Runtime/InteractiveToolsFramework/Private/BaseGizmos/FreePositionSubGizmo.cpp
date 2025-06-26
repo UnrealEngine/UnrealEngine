@@ -11,6 +11,8 @@
 #include "BaseGizmos/TransformSubGizmoUtil.h" // FTransformSubGizmoCommonParams
 #include "Components/PrimitiveComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FreePositionSubGizmo)
+
 bool UFreePositionSubGizmo::InitializeAsScreenPlaneTranslateGizmo(
 	const UE::GizmoUtil::FTransformSubGizmoCommonParams& Params,
 	UE::GizmoUtil::FTransformSubGizmoSharedState* SharedState)

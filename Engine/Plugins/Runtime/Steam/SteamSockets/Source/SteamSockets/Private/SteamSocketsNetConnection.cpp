@@ -12,6 +12,8 @@
 // Because of this, we cannot pass the value we get from Valve.
 //
 // As this value may change in a future Steam iteration without any notice, this is just set to 1024.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SteamSocketsNetConnection)
 static const int32 MAX_PACKET = 1024;
 
 void USteamSocketsNetConnection::CleanUp()

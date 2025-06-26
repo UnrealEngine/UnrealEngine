@@ -3,6 +3,8 @@
 #include "LocalizableMessage.h"
 #include "Internationalization/TextNamespaceUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LocalizableMessage)
+
 namespace UE::LocalizableMessageTextInterop
 {
 	bool TextIdToMessageKey(const FTextId& TextId, FString& OutMessageKey)

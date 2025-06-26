@@ -3,6 +3,8 @@
 #include "Decorations/MovieSceneTimeWarpDecoration.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpDecoration)
+
 
 FMovieSceneSequenceTransform UMovieSceneTimeWarpDecoration::GenerateTransform() const
 {

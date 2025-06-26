@@ -19,6 +19,8 @@
 #include "Mechanics/RectangleMarqueeMechanic.h"
 #include "Mechanics/DragAlignmentMechanic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingSelectionInteraction)
+
 using namespace UE::Geometry;
 
 void UModelingSelectionInteraction::Initialize(

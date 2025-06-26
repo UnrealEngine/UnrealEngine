@@ -4,6 +4,8 @@
 
 #include "ToolWidgetsStylePrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolWidgetsSlateTypes)
+
 namespace UE::ToolWidgets::Private
 {
 	inline FName LexToName(const EActionButtonType ActionButtonType)

@@ -8,6 +8,8 @@
 #include "Evaluation/MovieSceneEvalTemplate.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneNiagaraCacheTrack)
+
 #define LOCTEXT_NAMESPACE "MovieSceneNiagaraCacheTrack"
 
 /* UMovieSceneNiagaraCacheTrack constructor

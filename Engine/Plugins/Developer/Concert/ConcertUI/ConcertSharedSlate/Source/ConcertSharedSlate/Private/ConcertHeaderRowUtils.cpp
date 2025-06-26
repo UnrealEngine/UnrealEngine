@@ -12,6 +12,8 @@
 
 #include "Widgets/Views/SHeaderRow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConcertHeaderRowUtils)
+
 #define LOCTEXT_NAMESPACE "ConcertHeaderRowUtils"
 
 namespace UE::ConcertSharedSlate

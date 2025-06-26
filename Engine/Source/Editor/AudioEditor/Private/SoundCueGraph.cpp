@@ -8,6 +8,8 @@
 #include "SoundCueGraph/SoundCueGraphNode.h"
 #include "SoundCueGraph/SoundCueGraphNode_Root.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundCueGraph)
+
 class FSoundCueAudioEditor : public ISoundCueAudioEditor
 {
 public:

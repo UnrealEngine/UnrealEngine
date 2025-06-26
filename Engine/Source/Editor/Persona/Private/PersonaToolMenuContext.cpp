@@ -3,6 +3,8 @@
 #include "PersonaToolMenuContext.h"
 #include "IPersonaToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaToolMenuContext)
+
 USkeleton* UPersonaToolMenuContext::GetSkeleton() const
 {
 	if (HasValidToolkit())

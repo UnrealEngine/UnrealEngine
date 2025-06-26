@@ -4,6 +4,8 @@
 #include "StringTableEditorModule.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_StringTable)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_StringTable::OpenAssets(const FAssetOpenArgs& OpenArgs) const

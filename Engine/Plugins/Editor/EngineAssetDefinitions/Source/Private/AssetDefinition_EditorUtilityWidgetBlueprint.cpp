@@ -13,6 +13,8 @@
 #include "ToolMenus.h"
 #include "WidgetBlueprintEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_EditorUtilityWidgetBlueprint)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 UAssetDefinition_EditorUtilityWidgetBlueprint::UAssetDefinition_EditorUtilityWidgetBlueprint() = default;

@@ -3,6 +3,8 @@
 #include "GooglePADFunctionLibrary.h"
 #include "GooglePAD.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GooglePADFunctionLibrary)
+
 #if SUPPORTED_PLATFORM
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"

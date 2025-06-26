@@ -3,6 +3,8 @@
 #include "Types/SlateVector2.h"
 #include "UObject/ObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateVector2)
+
 namespace UE::Slate
 {
 	

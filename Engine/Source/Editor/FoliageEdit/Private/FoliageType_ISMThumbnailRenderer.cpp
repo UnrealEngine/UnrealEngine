@@ -14,6 +14,8 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FoliageType_ISMThumbnailRenderer)
+
 bool UFoliageType_ISMThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	UFoliageType_InstancedStaticMesh* FoliageType = Cast<UFoliageType_InstancedStaticMesh>(Object);

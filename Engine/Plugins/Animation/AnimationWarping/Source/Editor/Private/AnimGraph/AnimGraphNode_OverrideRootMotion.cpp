@@ -4,6 +4,8 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_OverrideRootMotion)
+
 #define LOCTEXT_NAMESPACE "AnimationWarping"
 
 UAnimGraphNode_OverrideRootMotion::UAnimGraphNode_OverrideRootMotion(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

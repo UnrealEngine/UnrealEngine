@@ -7,6 +7,8 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Templates/UnrealTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ARFilter)
+
 namespace UE::AssetRegistry
 {
 	constexpr int32 FARCompactBinaryVersion = 1;

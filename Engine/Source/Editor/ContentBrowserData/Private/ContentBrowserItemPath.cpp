@@ -5,6 +5,8 @@
 #include "Containers/StringView.h"
 #include "IContentBrowserDataModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserItemPath)
+
 FContentBrowserItemPath::FContentBrowserItemPath()
 {
 }

@@ -27,6 +27,8 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstanceEditorMode)
+
 #define LOCTEXT_NAMESPACE "LevelInstanceEditorMode"
 
 FEditorModeID ULevelInstanceEditorMode::EM_LevelInstanceEditorModeId("EditMode.LevelInstance");

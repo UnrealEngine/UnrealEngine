@@ -23,6 +23,8 @@
 
 #include "Subsystems/EditorActorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeEditorScriptLibrary)
+
 
 #define LOCTEXT_NAMESPACE "InterchangeEditorScriptLibrary"
 

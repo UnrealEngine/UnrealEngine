@@ -2,6 +2,8 @@
 
 #include "WorldBookmark/WorldBookmarkEditorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldBookmarkEditorSettings)
+
 UDeveloperSettings::FOnSettingsChanged& UWorldBookmarkEditorSettings::OnSettingsChanged()
 {
 	UWorldBookmarkEditorSettings& Settings = *GetMutableDefault<UWorldBookmarkEditorSettings>();

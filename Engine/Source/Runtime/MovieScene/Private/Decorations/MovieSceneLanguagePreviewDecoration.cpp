@@ -6,6 +6,8 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLanguagePreviewDecoration)
+
 UObject* UMovieSceneLanguagePreviewDecoration::FindLocalizedAsset(UObject* InUnlocalizedAsset, const UMovieSceneSection* Section)
 {
 	check(Section);

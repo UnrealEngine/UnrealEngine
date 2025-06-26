@@ -24,6 +24,8 @@
 #include "Camera/CameraLensEffectInterface.h"
 #include "GameDelegates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerCameraManager)
+
 DEFINE_LOG_CATEGORY_STATIC(LogPlayerCameraManager, Log, All);
 
 DECLARE_CYCLE_STAT(TEXT("ServerUpdateCamera"), STAT_ServerUpdateCamera, STATGROUP_Game);

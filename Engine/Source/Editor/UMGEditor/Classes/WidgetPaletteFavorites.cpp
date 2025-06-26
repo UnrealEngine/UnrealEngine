@@ -4,6 +4,8 @@
 
 #include "HAL/PlatformCrt.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetPaletteFavorites)
+
 UWidgetPaletteFavorites::UWidgetPaletteFavorites(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

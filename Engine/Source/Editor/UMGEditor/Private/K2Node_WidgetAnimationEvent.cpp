@@ -12,6 +12,8 @@
 #include "Animation/WidgetAnimationDelegateBinding.h"
 #include "MovieScene.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_WidgetAnimationEvent)
+
 #define LOCTEXT_NAMESPACE "UK2Node_WidgetAnimationEvent"
 
 UK2Node_WidgetAnimationEvent::UK2Node_WidgetAnimationEvent(const FObjectInitializer& ObjectInitializer)

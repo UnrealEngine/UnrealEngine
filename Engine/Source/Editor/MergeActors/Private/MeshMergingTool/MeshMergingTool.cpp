@@ -23,6 +23,8 @@
 #include "ComponentReregisterContext.h"
 #include "ObjectTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshMergingTool)
+
 #define LOCTEXT_NAMESPACE "MeshMergingTool"
 
 UMeshMergingSettingsObject* UMeshMergingSettingsObject::DefaultSettings = nullptr;

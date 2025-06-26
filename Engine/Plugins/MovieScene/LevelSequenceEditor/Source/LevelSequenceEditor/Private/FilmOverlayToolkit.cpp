@@ -2,6 +2,8 @@
 
 #include "FilmOverlayToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FilmOverlayToolkit)
+
 TMap<FName, TSharedPtr<IFilmOverlay>> UFilmOverlayToolkit::PrimaryFilmOverlays;
 TMap<FName, TSharedPtr<IFilmOverlay>> UFilmOverlayToolkit::ToggleableFilmOverlays;
 

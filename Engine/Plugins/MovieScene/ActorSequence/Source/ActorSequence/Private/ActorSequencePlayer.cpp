@@ -5,6 +5,8 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SimpleConstructionScript.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorSequencePlayer)
+
 
 UObject* UActorSequencePlayer::GetPlaybackContext() const
 {

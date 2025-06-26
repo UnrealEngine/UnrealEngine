@@ -16,6 +16,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RotationOffsetBlendSpace
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_AimOffsetLookAt)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_AimOffsetLookAt"
 
 UAnimGraphNode_AimOffsetLookAt::UAnimGraphNode_AimOffsetLookAt(const FObjectInitializer& ObjectInitializer)

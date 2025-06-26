@@ -24,6 +24,8 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorGaussianFilter)
+
 
 TArray<double> UCurveEditorGaussianFilter::CalculateKernel(int32 InKernelWidth)
 {

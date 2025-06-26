@@ -14,6 +14,8 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeHeterogeneousVolumeActorFactory)
+
 UClass* UInterchangeHeterogeneousVolumeActorFactory::GetFactoryClass() const
 {
 	return AHeterogeneousVolume::StaticClass();

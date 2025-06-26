@@ -3,6 +3,8 @@
 
 #include "Editor/Kismet/RigVMBlueprintCompilerExtension.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMBlueprintCompilerExtension)
+
 class FKismetCompilerContext;
 
 URigVMBlueprintCompilerExtension::URigVMBlueprintCompilerExtension(const FObjectInitializer& ObjectInitializer)

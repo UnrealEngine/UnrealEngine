@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_EDITOR
-
 #include "StructUtils/UserDefinedStructEditorUtils.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedStructEditorUtils)
+
+#if WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "Structure"
 

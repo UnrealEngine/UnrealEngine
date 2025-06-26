@@ -4,6 +4,8 @@
 #include "Engine/SCS_Node.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorSequenceObjectReference)
+
 FActorSequenceObjectReference FActorSequenceObjectReference::CreateForComponent(UActorComponent* InComponent)
 {
 	check(InComponent);

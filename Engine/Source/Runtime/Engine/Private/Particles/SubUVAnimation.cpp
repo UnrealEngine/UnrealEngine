@@ -14,6 +14,8 @@
 #include "RHI.h"
 #include "RHIResourceUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubUVAnimation)
+
 #define LOCTEXT_NAMESPACE "FSubUVDerivedData"
 
 #if ENABLE_COOK_STATS

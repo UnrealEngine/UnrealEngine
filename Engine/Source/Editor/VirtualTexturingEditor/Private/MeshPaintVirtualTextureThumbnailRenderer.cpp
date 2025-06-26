@@ -3,6 +3,8 @@
 #include "MeshPaintVirtualTextureThumbnailRenderer.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintVirtualTextureThumbnailRenderer)
+
 UMeshPaintVirtualTextureThumbnailRenderer::UMeshPaintVirtualTextureThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

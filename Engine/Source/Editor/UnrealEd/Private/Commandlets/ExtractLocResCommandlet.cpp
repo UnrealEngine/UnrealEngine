@@ -17,6 +17,8 @@
 #include "Templates/Tuple.h"
 #include "Trace/Detail/Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExtractLocResCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogExtractLocRes, Log, All);
 
 int32 UExtractLocResCommandlet::Main(const FString& Params)

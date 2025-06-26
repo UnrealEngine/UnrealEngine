@@ -19,6 +19,8 @@
 
 #include "Spatial/PointHashGrid3.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionProximityUtility)
+
 DEFINE_LOG_CATEGORY_STATIC(LogChaosProximity, Verbose, All);
 
 namespace UE { namespace GeometryCollectionInternal	{

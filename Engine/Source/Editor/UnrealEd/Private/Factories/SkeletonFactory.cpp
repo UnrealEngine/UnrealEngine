@@ -18,6 +18,8 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonFactory)
+
 #define LOCTEXT_NAMESPACE "SkeletonFactory"
 
 

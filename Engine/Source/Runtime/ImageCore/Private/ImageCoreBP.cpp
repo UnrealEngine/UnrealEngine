@@ -2,6 +2,8 @@
 
 #include "ImageCoreBP.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ImageCoreBP)
+
 bool USharedImageConstRefBlueprintFns::IsValid(const FSharedImageConstRefBlueprint& InSharedImage)
 {
 	return InSharedImage.Reference && InSharedImage.Reference->IsImageInfoValid();

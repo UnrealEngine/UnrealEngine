@@ -13,6 +13,8 @@
 #include "MovieScene/MovieSceneNiagaraSystemTrack.h"
 #include "Niagara/Sequencer/MovieSceneNiagaraCacheTrack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneNiagaraCacheTemplate)
+
 DECLARE_CYCLE_STAT(TEXT("Niagara Cache - Token Execute"), MovieSceneEval_NiagaraCache_TokenExecute, STATGROUP_MovieSceneEval);
 
 /** Used to set Manual Tick back to previous when outside section */

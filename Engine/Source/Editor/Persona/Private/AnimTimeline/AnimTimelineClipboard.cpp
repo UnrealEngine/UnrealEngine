@@ -12,6 +12,8 @@
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequenceBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimTimelineClipboard)
+
 FAnimationCurveIdentifier UAnimCurveBaseCopyObject::GetAnimationCurveIdentifier() const
 {
 	FAnimationCurveIdentifier OutAnimationCurveIdentifier;

@@ -15,6 +15,8 @@
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 #include "Tracks/MovieSceneTimeWarpTrack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorSequence)
+
 IMPLEMENT_MODULE(FDefaultModuleImpl, ActorSequence);
 
 #if WITH_EDITOR

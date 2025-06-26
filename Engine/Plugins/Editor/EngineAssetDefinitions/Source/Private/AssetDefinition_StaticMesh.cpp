@@ -15,6 +15,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_StaticMesh)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_StaticMesh"
 
 UThumbnailInfo* UAssetDefinition_StaticMesh::LoadThumbnailInfo(const FAssetData& InAssetData) const

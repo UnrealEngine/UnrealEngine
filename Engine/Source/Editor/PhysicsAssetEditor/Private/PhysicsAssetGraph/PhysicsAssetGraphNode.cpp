@@ -7,6 +7,8 @@
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetGraphNode)
+
 class UObject;
 
 UPhysicsAssetGraphNode::UPhysicsAssetGraphNode(const FObjectInitializer& ObjectInitializer)

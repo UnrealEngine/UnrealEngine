@@ -4,6 +4,8 @@
 
 #include "Templates/Function.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphAttributes)
+
 struct FPropertyChangedEvent;
 
 void UAnimGraphAttributes::Register(const FAnimGraphAttributeDesc& InDesc)

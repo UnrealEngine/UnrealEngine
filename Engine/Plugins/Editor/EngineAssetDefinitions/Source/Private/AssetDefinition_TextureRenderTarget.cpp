@@ -17,6 +17,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_TextureRenderTarget)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_TextureRenderTarget"
 
 namespace MenuExtension_TextureRenderTarget

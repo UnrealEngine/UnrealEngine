@@ -10,6 +10,8 @@
 #include "UObject/PackageTrailer.h"
 #include "VirtualizationExperimentalUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeneratePayloadManifestCommandlet)
+
 ENUM_CLASS_FLAGS(UGeneratePayloadManifestCommandlet::EPayloadFilter);
 
 class FSpreadSheet

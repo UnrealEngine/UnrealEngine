@@ -26,6 +26,8 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "AnimationRecorderParameters.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationRecorder)
+
 #define LOCTEXT_NAMESPACE "FAnimationRecorder"
 
 

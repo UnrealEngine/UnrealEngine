@@ -5,6 +5,8 @@
 #include "DataWrappers/ChaosVDDataSerializationMacros.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDJointDataWrappers)
+
 
 bool FChaosVDJointStateDataWrapper::Serialize(FArchive& Ar)
 {

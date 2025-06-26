@@ -9,6 +9,8 @@
 #include "Misc/DateTime.h"
 #include "Misc/Timespan.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InternationalizationSettingsModel)
+
 /* UInternationalizationSettingsModel interface
  *****************************************************************************/
 

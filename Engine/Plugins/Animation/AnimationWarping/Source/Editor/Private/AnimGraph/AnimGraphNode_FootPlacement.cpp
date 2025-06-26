@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_FootPlacement
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_FootPlacement)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_FootPlacement"
 
 UAnimGraphNode_FootPlacement::UAnimGraphNode_FootPlacement(const FObjectInitializer& ObjectInitializer)

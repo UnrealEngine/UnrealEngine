@@ -21,6 +21,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "UObject/SavePackage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ImportAssetsCommandlet)
+
 void UImportAssetsCommandlet::PrintUsage()
 {
 	UE_LOG(LogAutomatedImport, Display, TEXT("LogAutomatedImport Usage: LogAutomatedImport {arglist}"));

@@ -49,6 +49,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothPaintTools)
+
 class FEditorViewportClient;
 class FSceneView;
 class FViewport;

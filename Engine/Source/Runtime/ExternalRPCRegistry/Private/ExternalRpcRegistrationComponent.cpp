@@ -8,6 +8,8 @@
 
 #include "Interfaces/IHttpRequest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalRpcRegistrationComponent)
+
 
 #ifndef WITH_RPC_REGISTRY
 #define WITH_RPC_REGISTRY (USE_RPC_REGISTRY_IN_SHIPPING || !UE_BUILD_SHIPPING )

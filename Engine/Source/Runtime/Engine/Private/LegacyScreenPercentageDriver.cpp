@@ -6,6 +6,8 @@
 #include "DynamicResolutionState.h"
 #include "Scalability.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LegacyScreenPercentageDriver)
+
 
 static TAutoConsoleVariable<float> CVarScreenPercentageDefault(
 	TEXT("r.ScreenPercentage.Default"), 100.f,

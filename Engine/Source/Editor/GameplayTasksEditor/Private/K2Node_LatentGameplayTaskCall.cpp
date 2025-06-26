@@ -42,6 +42,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_LatentGameplayTaskCall)
+
 
 #define LOCTEXT_NAMESPACE "K2Node"
 

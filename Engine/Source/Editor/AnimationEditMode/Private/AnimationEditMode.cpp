@@ -10,6 +10,8 @@
 #include "Tools/UEdMode.h"
 #include "UObject/ObjectHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationEditMode)
+
 class FText;
 class IPersonaPreviewScene;
 

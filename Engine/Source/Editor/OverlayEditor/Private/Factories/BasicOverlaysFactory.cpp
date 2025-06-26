@@ -10,6 +10,8 @@
 #include "EditorFramework/AssetImportData.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BasicOverlaysFactory)
+
 
 /* UBasicOverlaysFactory structors
  *****************************************************************************/

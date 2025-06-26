@@ -3,6 +3,8 @@
 #include "NiagaraSimStageExecutionData.h"
 #include "NiagaraCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSimStageExecutionData)
+
 #if WITH_EDITORONLY_DATA
 bool FNiagaraSimStageExecutionData::Build(TConstArrayView<FSimulationStageMetaData> InSimStageMetaData, TConstArrayView<FNiagaraSimStageExecutionLoopEditorData> EditorExecutionLoops)
 {

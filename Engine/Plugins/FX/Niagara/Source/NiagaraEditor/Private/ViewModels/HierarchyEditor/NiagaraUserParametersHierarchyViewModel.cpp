@@ -11,6 +11,8 @@
 #include "Customizations/NiagaraScriptVariableCustomization.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraUserParametersHierarchyViewModel)
+
 #define LOCTEXT_NAMESPACE "NiagaraUserParametersHierarchyEditor"
 
 void UNiagaraHierarchyUserParameter::Initialize(UNiagaraScriptVariable& InUserParameterScriptVariable)

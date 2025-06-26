@@ -11,6 +11,8 @@
 #include "Internationalization/Regex.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokens)
+
 #define LOCTEXT_NAMESPACE "NamingTokens"
 
 UNamingTokens::UNamingTokens()

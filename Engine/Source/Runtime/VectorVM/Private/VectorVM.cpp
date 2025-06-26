@@ -8,6 +8,8 @@
 #include "UObject/Class.h"
 #include "VectorVMTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VectorVM)
+
 IMPLEMENT_MODULE(FDefaultModuleImpl, VectorVM);
 
 DECLARE_STATS_GROUP(TEXT("VectorVM"), STATGROUP_VectorVM, STATCAT_Advanced);

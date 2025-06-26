@@ -12,6 +12,8 @@
 #include "UObject/ObjectInstancingGraph.h"
 #include "WidgetBlueprintEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UIComponentWidgetBlueprintExtension)
+
 #define LOCTEXT_NAMESPACE "UIComponentWidgetBlueprintExtension"
 
 const FName UUIComponentWidgetBlueprintExtension::MD_ComponentVariable = "GeneratedForComponent";

@@ -3,6 +3,8 @@
 #include "Input/NavigationMethodProximity.h"
 #include "Styling/CoreStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationMethodProximity)
+
 static bool GNavigationSearchFromCorners = false;
 static FAutoConsoleVariableRef CVarNavigationSearchFromCorners(
 	TEXT("Slate.Navigation.SearchFromCorners"),

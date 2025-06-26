@@ -14,6 +14,8 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PathViews.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorValidator_PluginAssetReferences)
+
 bool UEditorValidator_PluginAssetReferences::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InObject, FDataValidationContext& InContext) const
 {
     if (UDataValidationChangelist* Changelist = Cast<UDataValidationChangelist>(InObject))

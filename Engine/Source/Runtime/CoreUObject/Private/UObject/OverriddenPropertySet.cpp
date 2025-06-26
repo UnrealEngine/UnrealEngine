@@ -12,6 +12,8 @@
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/UObjectThreadContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OverriddenPropertySet)
+
 /*
  *************************************************************************************
  * Overridable serialization is experimental, not supported and use at your own risk *

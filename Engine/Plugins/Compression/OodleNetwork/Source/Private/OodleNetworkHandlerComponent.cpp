@@ -23,6 +23,8 @@
 
 #include "Net/Core/Connection/NetCloseResult.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OodleNetworkHandlerComponent)
+
 DEFINE_LOG_CATEGORY(OodleNetworkHandlerComponentLog);
 
 #ifndef OODLE_HANDLER_VERBOSE_LOG

@@ -19,6 +19,8 @@
 #include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationAttributeBlueprintLibrary)
+
 class UObject;
 
 #define LOCTEXT_NAMESPACE "AnimationAttributeBlueprintLibrary"

@@ -4,6 +4,8 @@
 
 #include "Misc/App.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GlobalNamingTokens)
+
 #define LOCTEXT_NAMESPACE "GlobalNamingTokens"
 
 FString UGlobalNamingTokens::GlobalNamespace = TEXT("g");

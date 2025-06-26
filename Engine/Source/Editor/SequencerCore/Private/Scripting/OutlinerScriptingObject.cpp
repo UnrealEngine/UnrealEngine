@@ -22,6 +22,8 @@
 
 #include "SequencerCoreLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerScriptingObject)
+
 #define LOCTEXT_NAMESPACE "SequencerOutlinerScriptingObject"
 
 void USequencerOutlinerScriptingObject::Initialize(UE::Sequencer::TViewModelPtr<UE::Sequencer::FOutlinerViewModel> InOutliner)

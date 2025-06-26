@@ -5,6 +5,8 @@
 #include "Algo/Unique.h"
 #include "Containers/Queue.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChunkDependencyInfo)
+
 DEFINE_LOG_CATEGORY_STATIC(LogChunkDependencyInfo, Log, All);
 
 namespace ChunkDependencyInfo

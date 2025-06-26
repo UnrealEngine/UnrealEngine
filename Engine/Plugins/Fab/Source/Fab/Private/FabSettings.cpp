@@ -7,6 +7,8 @@
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FabSettings)
+
 UFabSettings::UFabSettings()
 {
 	#if WITH_EDITOR

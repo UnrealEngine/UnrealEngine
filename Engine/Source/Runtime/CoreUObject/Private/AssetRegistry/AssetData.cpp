@@ -26,6 +26,8 @@
 #include "UObject/UObjectHash.h"
 #include "VerseVM/VVMVerseClass.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetData)
+
 DEFINE_LOG_CATEGORY(LogAssetData);
 
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", ARFilter);

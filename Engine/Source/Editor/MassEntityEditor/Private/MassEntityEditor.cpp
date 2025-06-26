@@ -4,6 +4,8 @@
 #include "Logging/MessageLog.h"
 #include "Framework/Docking/TabManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityEditor)
+
 #define LOCTEXT_NAMESPACE "Mass"
 
 void FMassEditorNotification::Show()

@@ -3,6 +3,8 @@
 // Must include its own header first
 #include "VerseVM/VVMProfilingLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VVMProfilingLibrary)
+
 FVerseBeginProfilingEventHandler FVerseProfilingDelegates::OnBeginProfilingEvent;
 FVerseEndProfilingEventHandler FVerseProfilingDelegates::OnEndProfilingEvent;
 

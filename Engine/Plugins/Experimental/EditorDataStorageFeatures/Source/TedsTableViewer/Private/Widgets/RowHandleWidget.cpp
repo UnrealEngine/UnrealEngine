@@ -6,6 +6,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RowHandleWidget)
+
 #define LOCTEXT_NAMESPACE "RowHandleWidget"
 
 namespace UE::Editor::DataStorage

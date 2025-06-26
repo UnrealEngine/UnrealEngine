@@ -6,6 +6,8 @@
 #include "Types/NavigationMetaData.h"
 #include "Math/UnrealMathUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationRouting)
+
 
 TSharedPtr<SWidget> FNavigationRouting::RouteNavigationFocus(const FNavigationRoutingParams& Params)
 {

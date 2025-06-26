@@ -58,6 +58,8 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Curves/CurveLinearColor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialPropertyHelpers)
+
 #define LOCTEXT_NAMESPACE "MaterialPropertyHelper"
 
 FText FMaterialPropertyHelpers::LayerID = LOCTEXT("LayerID", "Layer Asset");

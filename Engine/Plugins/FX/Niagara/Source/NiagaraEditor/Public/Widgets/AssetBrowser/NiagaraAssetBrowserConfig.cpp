@@ -2,6 +2,8 @@
 
 #include "NiagaraAssetBrowserConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAssetBrowserConfig)
+
 TObjectPtr<UNiagaraAssetBrowserConfig> UNiagaraAssetBrowserConfig::Instance = nullptr;
 
 void UNiagaraAssetBrowserConfig::Initialize()

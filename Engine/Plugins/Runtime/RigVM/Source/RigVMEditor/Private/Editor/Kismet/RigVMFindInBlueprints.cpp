@@ -94,6 +94,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "RigVMBlueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprints)
+
 class ITableRow;
 class SWidget;
 class UActorComponent;

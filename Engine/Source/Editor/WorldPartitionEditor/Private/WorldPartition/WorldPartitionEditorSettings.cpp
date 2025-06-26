@@ -3,6 +3,8 @@
 #include "WorldPartition/WorldPartitionEditorSettings.h"
 #include "WorldPartition/WorldPartition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionEditorSettings)
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 UWorldPartitionEditorSettings::UWorldPartitionEditorSettings()

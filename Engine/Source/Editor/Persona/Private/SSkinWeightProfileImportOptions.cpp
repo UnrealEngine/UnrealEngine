@@ -16,6 +16,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SSkinWeightProfileImportOptions)
+
 #define LOCTEXT_NAMESPACE "SkinWeightProfileImportOptions"
 
 void FSkinWeightImportOptionsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

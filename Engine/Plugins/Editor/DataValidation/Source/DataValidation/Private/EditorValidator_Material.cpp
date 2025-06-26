@@ -11,6 +11,8 @@
 #include "Misc/DataValidation.h"
 #include "Widgets/Input/SComboBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorValidator_Material)
+
 #define LOCTEXT_NAMESPACE "MaterialValidator"
 
 static TAutoConsoleVariable<bool> bCVarEdAllowMaterialValidator(

@@ -9,6 +9,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Font)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_Font"
 
 EAssetCommandResult UAssetDefinition_Font::OpenAssets(const FAssetOpenArgs& OpenArgs) const

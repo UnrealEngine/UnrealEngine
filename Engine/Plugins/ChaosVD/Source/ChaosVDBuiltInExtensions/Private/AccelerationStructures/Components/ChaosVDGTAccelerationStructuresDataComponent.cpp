@@ -5,6 +5,8 @@
 #include "ChaosVDRecording.h"
 #include "Algo/Copy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDGTAccelerationStructuresDataComponent)
+
 UChaosVDGTAccelerationStructuresDataComponent::UChaosVDGTAccelerationStructuresDataComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;

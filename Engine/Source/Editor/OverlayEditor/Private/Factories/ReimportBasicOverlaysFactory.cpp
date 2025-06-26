@@ -8,6 +8,8 @@
 #include "EditorFramework/AssetImportData.h"
 #endif	// WITH_EDITORONLY_DATA
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReimportBasicOverlaysFactory)
+
 UReimportBasicOverlaysFactory::UReimportBasicOverlaysFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

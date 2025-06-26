@@ -4,6 +4,8 @@
 #include "ActiveSound.h"
 #include "Sound/SoundWave.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundSimple)
+
 void USoundSimple::CacheValues()
 {
 	MaxDistance = 0.0f;

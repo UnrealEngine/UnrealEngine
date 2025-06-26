@@ -35,6 +35,8 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserDataSubsystem)
+
 class FSubsystemCollectionBase;
 class UObject;
 struct FAssetData;

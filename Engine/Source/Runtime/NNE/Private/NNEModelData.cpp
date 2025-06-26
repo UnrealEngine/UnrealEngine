@@ -7,6 +7,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/WeakInterfacePtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NNEModelData)
+
 namespace UE::NNE::ModelData
 {
 	enum Version : uint32

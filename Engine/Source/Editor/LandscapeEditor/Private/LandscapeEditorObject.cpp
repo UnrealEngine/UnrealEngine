@@ -21,6 +21,8 @@
 #include "Misc/MessageDialog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeEditorObject)
+
 static TAutoConsoleVariable<bool> CVarLandscapeSimulateAlphaBrushTextureLoadFailure(
 	TEXT("landscape.SimulateAlphaBrushTextureLoadFailure"),
 	false,

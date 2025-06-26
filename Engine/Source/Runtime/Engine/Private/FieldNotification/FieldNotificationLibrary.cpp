@@ -8,6 +8,8 @@
 #include "UObject/Script.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FieldNotificationLibrary)
+
 #define LOCTEXT_NAMESPACE "FieldNotificationLibrary"
 
 namespace UE::FieldNotification::Private

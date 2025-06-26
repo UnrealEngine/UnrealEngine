@@ -8,6 +8,8 @@
 #include "UObject/Class.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextBuffer)
+
 
 /* UTextBuffer constructors
  *****************************************************************************/

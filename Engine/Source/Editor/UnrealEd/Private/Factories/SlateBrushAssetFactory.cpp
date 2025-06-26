@@ -6,6 +6,8 @@
 #include "Engine/Texture2D.h"
 #include "Slate/SlateBrushAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateBrushAssetFactory)
+
 #define LOCTEXT_NAMESPACE "SlateBrushAssetFactory"
 
 USlateBrushAssetFactory::USlateBrushAssetFactory( const FObjectInitializer& ObjectInitializer )

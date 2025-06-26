@@ -17,6 +17,8 @@
 #include "ToolDataVisualizer.h"
 #include "Util/ColorConstants.h" // UE::Geometry::LinearColors
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FreeRotationSubGizmo)
+
 namespace FreeRotationSubGizmoLocals
 {
 	FLinearColor CircleColor = UE::Geometry::LinearColors::Gray3f();

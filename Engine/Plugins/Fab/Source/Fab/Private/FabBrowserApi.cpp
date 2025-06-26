@@ -16,6 +16,8 @@
 #include "Workflows/MetaHumanImportWorkflow.h"
 #include "Workflows/QuixelDragDropWorkflow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowserApi)
+
 void UFabBrowserApi::CompleteWorkflow(const FString& Id)
 {
 	TSharedPtr<IFabWorkflow> CompletedWorkflow;

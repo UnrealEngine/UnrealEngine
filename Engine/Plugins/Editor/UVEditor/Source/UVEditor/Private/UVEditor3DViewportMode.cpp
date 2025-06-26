@@ -2,6 +2,8 @@
 
 #include "UVEditor3DViewportMode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditor3DViewportMode)
+
 #define LOCTEXT_NAMESPACE "UUVEditor3DViewportMode"
 
 const FEditorModeID UUVEditor3DViewportMode::EM_ModeID = TEXT("EM_UVEditor3DViewportModeId");

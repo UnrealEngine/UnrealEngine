@@ -12,6 +12,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ApplyAdditive
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ApplyAdditive)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_ApplyAdditive::UAnimGraphNode_ApplyAdditive(const FObjectInitializer& ObjectInitializer)

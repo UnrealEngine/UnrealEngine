@@ -9,6 +9,8 @@
 #include "EditorClassUtils.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldFactory)
+
 #define LOCTEXT_NAMESPACE "WorldFactory"
 
 UWorldFactory::UWorldFactory(const FObjectInitializer& ObjectInitializer)

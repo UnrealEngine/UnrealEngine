@@ -15,6 +15,8 @@
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundClassGraphNode)
+
 #define LOCTEXT_NAMESPACE "SoundClassGraphNode"
 
 /////////////////////////////////////////////////////

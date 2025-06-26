@@ -3,6 +3,8 @@
 #include "NNETypes.h"
 #include "NNE.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NNETypes)
+
 namespace UE::NNE::TypesUtils
 {
 	template <class T> bool AreShapeEqual(const T& lhs, const T& rhs)

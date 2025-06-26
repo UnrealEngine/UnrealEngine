@@ -7,6 +7,8 @@
 #include "SocketSubsystemSteam.h"
 #include "OnlineSubsystemNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SteamNetDriver)
+
 USteamNetDriver::USteamNetDriver(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer),
 	bIsPassthrough(false)

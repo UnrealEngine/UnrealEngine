@@ -14,6 +14,8 @@
 #include "Styling/AppStyle.h"
 #include "Internationalization/Internationalization.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneReplaceableBinding)
+
 #define LOCTEXT_NAMESPACE "FPossessableModel"
 
 namespace UE::MovieScene::ReplaceableBinding

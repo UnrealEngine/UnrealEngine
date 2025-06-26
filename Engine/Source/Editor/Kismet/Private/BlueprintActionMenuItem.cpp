@@ -27,6 +27,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintActionMenuItem)
+
 class UBlueprint;
 struct FSlateBrush;
 

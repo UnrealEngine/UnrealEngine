@@ -22,6 +22,8 @@
 #include "FindSourceFileInExplorer.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataTable)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 static const FName NAME_RowStructure(TEXT("RowStructure"));

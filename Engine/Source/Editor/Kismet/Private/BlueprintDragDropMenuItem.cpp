@@ -24,6 +24,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintDragDropMenuItem)
+
 class FDragDropOperation;
 class UEdGraphPin;
 struct FBlueprintActionContext;

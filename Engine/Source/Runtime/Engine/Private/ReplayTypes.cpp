@@ -4,6 +4,8 @@
 #include "Misc/NetworkVersion.h"
 #include "Net/NetworkGranularMemoryLogging.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReplayTypes)
+
 const FGuid FReplayCustomVersion::Guid = FGuid(0x8417998A, 0xBBC043EC, 0x81B3D119, 0x072D2722);
 FCustomVersionRegistration GRegisterReplayCustomVersion(FReplayCustomVersion::Guid, FReplayCustomVersion::LatestVersion, TEXT("Replay"));
 

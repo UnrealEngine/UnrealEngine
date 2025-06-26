@@ -11,6 +11,8 @@
 #include <steam/isteamnetworkingsockets.h>
 #include <steam/steamclientpublic.h>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SteamSocketsNetDriver)
+
 void USteamSocketsNetDriver::PostInitProperties()
 {
 	Super::PostInitProperties();

@@ -2,6 +2,8 @@
 
 #include "BlueprintCompilerExtension.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintCompilerExtension)
+
 class FKismetCompilerContext;
 
 UBlueprintCompilerExtension::UBlueprintCompilerExtension(const FObjectInitializer& ObjectInitializer)

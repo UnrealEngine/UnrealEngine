@@ -3,6 +3,8 @@
 #include "TestGameInstance.h"
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TestGameInstance)
+
 UTestGameInstance::UTestGameInstance(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {

@@ -35,6 +35,8 @@
 #include "MessageLogModule.h"
 #include "AutoReimport/AssetSourceFilenameCache.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutoReimportManager)
+
 #define LOCTEXT_NAMESPACE "AutoReimportManager"
 
 enum class EStateMachineNode { CallOnce, CallMany };

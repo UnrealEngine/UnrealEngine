@@ -4,6 +4,8 @@
 #include "AudioAnalytics.h"
 #include "ITDSpatializationSourceSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ITDSpatializationSourceSettingsFactory)
+
 FText FAssetTypeActions_ITDSpatializationSettings::GetName() const
 {
 	return NSLOCTEXT("Spatialization", "FAssetTypeActions_ITDSpatializationSettings", "ITD Source Spatialization Settings");

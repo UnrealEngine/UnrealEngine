@@ -16,6 +16,8 @@
 #include "AnimGraphNodeBinding.h"
 
 // Set used to refresh extensions. Checks that an extension has a reference from an anim node for each refresh.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension)
 static TSet<TSubclassOf<UAnimBlueprintExtension>> RefreshSet;
 static bool GIsRefreshingExtensions = false;
 

@@ -34,6 +34,8 @@
 #include "UObject/ArchiveCookContext.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioDerivedData)
+
 DEFINE_LOG_CATEGORY_STATIC(LogAudioDerivedData, Log, All);
 
 static int32 AllowAsyncCompression = 1;

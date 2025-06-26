@@ -7,6 +7,8 @@
 #include "WidgetPreview.h"
 #include "WidgetPreviewEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_WidgetPreview)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 UAssetDefinition_WidgetPreview::UAssetDefinition_WidgetPreview() = default;

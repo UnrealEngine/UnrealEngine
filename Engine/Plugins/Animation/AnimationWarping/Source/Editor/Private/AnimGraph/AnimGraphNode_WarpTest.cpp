@@ -2,6 +2,8 @@
 
 #include "AnimGraph/AnimGraphNode_WarpTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_WarpTest)
+
 #define LOCTEXT_NAMESPACE "AnimationWarping"
 
 UAnimGraphNode_WarpTest::UAnimGraphNode_WarpTest(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

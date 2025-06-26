@@ -18,6 +18,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserDataSource)
+
 #define LOCTEXT_NAMESPACE "ContentBrowserDataSource"
 
 FName UContentBrowserDataSource::GetModularFeatureTypeName()

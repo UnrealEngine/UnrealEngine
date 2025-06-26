@@ -5,6 +5,8 @@
 #include "IAssetTools.h"
 #include "Misc/AssetFilterData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_AssetTypeActionsProxy)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_AssetTypeActionsProxy"
 
 void UAssetDefinition_AssetTypeActionsProxy::Initialize(const TSharedRef<IAssetTypeActions>& NewActions)

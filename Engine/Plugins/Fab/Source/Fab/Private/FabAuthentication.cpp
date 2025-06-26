@@ -11,6 +11,8 @@
 
 #include "Misc/CommandLine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FabAuthentication)
+
 namespace FabAuthentication
 {
 	void Init()

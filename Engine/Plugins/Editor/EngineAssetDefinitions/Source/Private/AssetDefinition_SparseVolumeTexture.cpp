@@ -8,6 +8,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SparseVolumeTexture)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_SparseVolumeTexture"
 
 namespace MenuExtension_SparseVolumeTexture

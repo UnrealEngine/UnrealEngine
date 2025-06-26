@@ -17,6 +17,8 @@
 #include "StructUtils/UserDefinedStructEditorUtils.h"
 #endif //WITH_EDITORONLY_DATA
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedStruct)
+
 FUserStructOnScopeIgnoreDefaults::FUserStructOnScopeIgnoreDefaults(const UUserDefinedStruct* InUserStruct)
 {
 	// Can't call super constructor because we need to call our overridden initialize

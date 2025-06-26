@@ -2,6 +2,8 @@
 
 #include "AnimationTransitionGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationTransitionGraph)
+
 #define LOCTEXT_NAMESPACE "AnimationStateGraph"
 
 /////////////////////////////////////////////////////

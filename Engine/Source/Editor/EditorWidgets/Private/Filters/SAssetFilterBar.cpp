@@ -2,6 +2,8 @@
 
 #include "Filters/SAssetFilterBar.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SAssetFilterBar)
+
 #define LOCTEXT_NAMESPACE "FilterBar"
 
 namespace UE::Editor::Widgets

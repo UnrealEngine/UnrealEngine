@@ -60,6 +60,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintActionMenuUtils)
+
 class UEdGraph;
 
 #define LOCTEXT_NAMESPACE "BlueprintActionMenuUtils"

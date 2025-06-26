@@ -6,6 +6,8 @@
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/Selection/SequencerCoreSelection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerScriptingLayer)
+
 
 void USequencerScriptingLayer::Initialize(TSharedPtr<UE::Sequencer::FEditorViewModel> InViewModel)
 {

@@ -2,6 +2,8 @@
 
 #include "Curves/RealCurve.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RealCurve)
+
 void FRealCurve::CycleTime(float MinTime, float MaxTime, float& InTime, int& CycleCount)
 {
 	float InitTime = InTime;

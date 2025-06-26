@@ -5,6 +5,8 @@
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(QuixelAssetTypes)
+
 TTuple<FString, FString> FQuixelAssetTypes::ExtractMeta(const FString& JsonFile, const FString& GltfFile)
 {
 	FString FileContent;

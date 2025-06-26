@@ -9,6 +9,8 @@
 #include "Misc/Paths.h"
 #include "UObject/PackageTrailer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CheckForVirtualizedContentCommandlet)
+
 UCheckForVirtualizedContentCommandlet::UCheckForVirtualizedContentCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

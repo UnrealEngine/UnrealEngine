@@ -7,6 +7,8 @@
 #include "EngineLogs.h"
 #include "Misc/ScopedSlowTask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CopyBonesModifier)
+
 #define LOCTEXT_NAMESPACE "CopyBonesModifier"
 
 UCopyBonesModifier::UCopyBonesModifier()

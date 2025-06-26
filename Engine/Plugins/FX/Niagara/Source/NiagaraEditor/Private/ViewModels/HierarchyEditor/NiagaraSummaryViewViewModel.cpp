@@ -20,6 +20,8 @@
 #include "ToolMenu.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSummaryViewViewModel)
+
 #define LOCTEXT_NAMESPACE "NiagaraSummaryViewHierarchyEditor"
 
 bool GetIsFromBaseEmitter(const FVersionedNiagaraEmitter& Emitter, FHierarchyElementIdentity SummaryItemIdentity)

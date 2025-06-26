@@ -8,6 +8,8 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(JsonObjectGraphFunctionLibrary)
+
 namespace UE::Private 
 {
 

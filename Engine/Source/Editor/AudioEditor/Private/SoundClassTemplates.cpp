@@ -5,6 +5,8 @@
 #include "Sound/SoundEffectSource.h"
 #include "Sound/SoundEffectSubmix.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundClassTemplates)
+
 USoundEffectSourcePresetClassTemplate::USoundEffectSourcePresetClassTemplate(const FObjectInitializer& ObjectInitializer)
 	: UClassTemplate(ObjectInitializer)
 {

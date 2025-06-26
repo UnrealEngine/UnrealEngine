@@ -2,6 +2,8 @@
 
 #include "Input/NavigationMethod.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationMethod)
+
 #define LOCTEXT_NAMESPACE "NavigationMethod"
 
 #if WITH_SLATE_DEBUGGING

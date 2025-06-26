@@ -43,6 +43,8 @@
 #include "AnimationEditorUtils.h"
 #include "Settings/AnimBlueprintSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationGraphSchema)
+
 #define LOCTEXT_NAMESPACE "AnimationGraphSchema"
 
 namespace UE::Anim::BP::Editor

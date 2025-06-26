@@ -4,6 +4,8 @@
 #include "SequenceRecorder.h"
 #include "ActorRecording.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequenceRecorderActorGroup)
+
 void USequenceRecorderActorGroup::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);

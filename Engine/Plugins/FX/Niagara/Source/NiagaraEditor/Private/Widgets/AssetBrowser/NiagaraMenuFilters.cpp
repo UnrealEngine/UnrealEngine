@@ -2,6 +2,8 @@
 
 #include "Widgets/AssetBrowser/NiagaraMenuFilters.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraMenuFilters)
+
 #define LOCTEXT_NAMESPACE "NiagaraMenuFilters"
 
 void UNiagaraTagsContentBrowserFilterData::AddTagGuid(const FGuid& InGuid)

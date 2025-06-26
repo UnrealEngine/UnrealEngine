@@ -2,6 +2,8 @@
 
 #include "AssetDefinition_Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Actor)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_Actor::OpenAssets(const FAssetOpenArgs& OpenArgs) const

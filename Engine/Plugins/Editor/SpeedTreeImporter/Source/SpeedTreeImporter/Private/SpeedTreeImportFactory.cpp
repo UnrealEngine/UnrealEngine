@@ -72,6 +72,8 @@
 #include "StaticMeshAttributes.h"
 #include "RenderMath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SpeedTreeImportFactory)
+
 #if WITH_SPEEDTREE
 
 THIRD_PARTY_INCLUDES_START

@@ -5,6 +5,8 @@
 #include "Misc/LazySingleton.h"
 #include "Online/CoreOnlinePrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CoreOnline)
+
 #define UE_ONLINE_ONLINESERVICES_MAX_LENGTH 16
 
 namespace UE::Online {

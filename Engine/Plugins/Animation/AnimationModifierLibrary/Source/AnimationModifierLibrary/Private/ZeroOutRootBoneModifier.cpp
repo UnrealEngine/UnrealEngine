@@ -10,6 +10,8 @@
 #include "EngineLogs.h"
 #include "Misc/ScopedSlowTask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZeroOutRootBoneModifier)
+
 #define LOCTEXT_NAMESPACE "ZeroOutRootBoneModifier"
 
 UZeroOutRootBoneModifier::UZeroOutRootBoneModifier()

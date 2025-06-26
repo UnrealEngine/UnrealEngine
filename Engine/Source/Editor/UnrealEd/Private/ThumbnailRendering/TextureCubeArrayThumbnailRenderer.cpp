@@ -3,6 +3,8 @@
 #include "Factories/TextureCubeArrayThumbnailRenderer.h"
 #include "Engine/TextureCubeArray.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextureCubeArrayThumbnailRenderer)
+
 UTextureCubeArrayThumbnailRenderer::UTextureCubeArrayThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

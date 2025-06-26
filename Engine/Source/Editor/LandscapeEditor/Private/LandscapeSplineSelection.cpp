@@ -14,6 +14,8 @@
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeSplineSelection)
+
 #define LOCTEXT_NAMESPACE "LandscapeSplineSelection"
 
 ULandscapeSplineSelection::ULandscapeSplineSelection(const FObjectInitializer& ObjectInitializer)

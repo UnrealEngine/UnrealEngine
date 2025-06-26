@@ -12,6 +12,8 @@
 #include "Math/NumericLimits.h"
 #include "Widgets/SNullWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDataStorageUiInterface)
+
 #define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor"
 
 //

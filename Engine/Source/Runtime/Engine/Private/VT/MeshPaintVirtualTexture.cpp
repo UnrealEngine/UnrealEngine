@@ -13,6 +13,8 @@
 #include "VirtualTexturing.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintVirtualTexture)
+
 static TAutoConsoleVariable<bool> CVarMeshPaintVirtualTextureSupport(
 	TEXT("r.MeshPaintVirtualTexture.Support"),
 	true,

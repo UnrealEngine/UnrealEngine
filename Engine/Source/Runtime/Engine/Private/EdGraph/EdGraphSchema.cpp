@@ -14,6 +14,8 @@
 #include "String/ParseTokens.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema)
+
 #define LOCTEXT_NAMESPACE "EdGraph"
 
 void FEdGraphSchemaAction::CosmeticUpdateCategory(FText NewCategory)

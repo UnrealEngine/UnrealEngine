@@ -11,6 +11,8 @@
 #include "WidgetPreviewFactory.h"
 #include "WidgetPreviewToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetPreviewEditor)
+
 void UWidgetPreviewEditor::Initialize(const TObjectPtr<UWidgetPreview>& InWidgetPreview)
 {
 	WidgetPreview = InWidgetPreview;

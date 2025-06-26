@@ -11,6 +11,8 @@
 #include "WidgetPreviewTypesPrivate.h"
 #include "Widgets/SWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetPreview)
+
 FPreviewableWidgetVariant::FPreviewableWidgetVariant(const TSubclassOf<UUserWidget>& InWidgetType)
 	: ObjectPath(InWidgetType)
 {

@@ -3,6 +3,8 @@
 #include "TargetingSystem/TargetingSubsystem.h"
 #include "Types/TargetingSystemLogs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AbilityTask_PerformTargeting)
+
 void UAbilityTask_PerformTargeting::Activate()
 {
 	if (AActor* SourceActor = GetAvatarActor())

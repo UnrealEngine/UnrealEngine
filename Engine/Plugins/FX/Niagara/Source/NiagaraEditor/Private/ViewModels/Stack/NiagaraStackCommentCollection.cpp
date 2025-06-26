@@ -9,6 +9,8 @@
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackCommentCollection)
+
 void UNiagaraStackCommentCollection::Initialize(FRequiredEntryData InRequiredEntryData)
 {
 	const FString StackKey = TEXT("CommentCollection");

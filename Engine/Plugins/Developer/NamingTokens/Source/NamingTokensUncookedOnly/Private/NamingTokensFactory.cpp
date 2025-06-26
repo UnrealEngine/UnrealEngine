@@ -11,6 +11,8 @@
 #include "K2Node_Event.h"
 #include "Kismet2/KismetEditorUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokensFactory)
+
 UNamingTokensFactory::UNamingTokensFactory()
 {
 	SupportedClass = UNamingTokens::StaticClass();

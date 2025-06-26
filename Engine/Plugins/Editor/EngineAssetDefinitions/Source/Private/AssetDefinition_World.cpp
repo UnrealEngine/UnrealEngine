@@ -13,6 +13,8 @@
 #include "Engine/Level.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_World)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_World"
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_World::GetAssetCategories() const

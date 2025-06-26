@@ -2,6 +2,8 @@
 
 #include "Tasks/CollisionQueryTaskData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CollisionQueryTaskData)
+
 DEFINE_TARGETING_DATA_STORE(FCollisionQueryTaskData)
 
 void FCollisionQueryTaskData::AddStructReferencedObjects(class FReferenceCollector& Collector)

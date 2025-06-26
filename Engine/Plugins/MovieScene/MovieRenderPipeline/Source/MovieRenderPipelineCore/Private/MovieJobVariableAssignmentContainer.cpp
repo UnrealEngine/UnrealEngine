@@ -6,6 +6,8 @@
 #include "Graph/MovieGraphConfig.h"
 
 // The prefix for property descriptions that are in charge of variable assignment EditCondition enable/disable state
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieJobVariableAssignmentContainer)
 static const TCHAR* EditConditionPrefix = TEXT("bOverride_");
 
 void UMovieJobVariableAssignmentContainer::SetGraphConfig(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfig)

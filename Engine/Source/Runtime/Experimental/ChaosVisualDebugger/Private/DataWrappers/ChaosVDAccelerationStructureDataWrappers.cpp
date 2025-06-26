@@ -6,6 +6,8 @@
 
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDAccelerationStructureDataWrappers)
+
 
 bool FChaosVDBVCellElementDataWrapper::Serialize(FArchive& Ar)
 {

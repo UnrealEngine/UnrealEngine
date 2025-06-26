@@ -24,6 +24,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Blueprint)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_Blueprint"
 
 FText UAssetDefinition_Blueprint::GetAssetDisplayName(const FAssetData& AssetData) const

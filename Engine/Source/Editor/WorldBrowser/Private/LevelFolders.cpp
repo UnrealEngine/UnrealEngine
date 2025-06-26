@@ -13,6 +13,8 @@
 
 #include "IWorldTreeItem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelFolders)
+
 #define LOCTEXT_NAMESPACE "LevelFolders"
 
 /** Utility function to get a hashed filename for a level model */

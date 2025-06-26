@@ -5,6 +5,8 @@
 #include "AnimationBlueprintLibrary.h"
 #include "EngineLogs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OrientationWarpingModifier)
+
 #define LOCTEXT_NAMESPACE "OrientationWarpingModifier"
 
 void UOrientationWarpingModifier::OnApply_Implementation(UAnimSequence* Animation)

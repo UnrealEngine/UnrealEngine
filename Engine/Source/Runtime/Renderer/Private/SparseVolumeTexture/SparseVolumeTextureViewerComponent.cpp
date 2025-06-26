@@ -18,6 +18,8 @@
 #include "ObjectEditorUtils.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTextureViewerComponent)
+
 #define LOCTEXT_NAMESPACE "SparseVolumeTextureViewerComponent"
 
 constexpr int32 SVTViewerDefaultVolumeResolution = 128;

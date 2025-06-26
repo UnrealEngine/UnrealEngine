@@ -6,6 +6,8 @@
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Engine/Texture2DArray.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Texture2DArrayFactory)
+
 
 #define LOCTEXT_NAMESPACE "Texture2DArrayFactory"
 

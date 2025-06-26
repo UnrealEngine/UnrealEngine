@@ -5,6 +5,8 @@
 #include "Misc/OutputDeviceNull.h"
 #include "UObject/PropertyPortFlags.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetBundleData)
+
 UE_IMPLEMENT_STRUCT("/Script/CoreUObject", AssetBundleData);
 
 

@@ -13,6 +13,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ApplyAdditive
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ApplyMeshSpaceAdditive)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_ApplyMeshSpaceAdditive::UAnimGraphNode_ApplyMeshSpaceAdditive(const FObjectInitializer& ObjectInitializer)

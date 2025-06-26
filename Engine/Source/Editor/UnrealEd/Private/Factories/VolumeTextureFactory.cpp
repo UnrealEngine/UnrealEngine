@@ -5,6 +5,8 @@
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Engine/VolumeTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VolumeTextureFactory)
+
 #define LOCTEXT_NAMESPACE "VolumeTextureFactory"
 
 UVolumeTextureFactory::UVolumeTextureFactory( const FObjectInitializer& ObjectInitializer )

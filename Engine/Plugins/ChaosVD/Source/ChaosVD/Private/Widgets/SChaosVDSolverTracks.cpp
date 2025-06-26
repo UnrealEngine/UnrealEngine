@@ -19,6 +19,8 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSeparator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SChaosVDSolverTracks)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 void SChaosVDSolverTracks::Construct(const FArguments& InArgs, TWeakPtr<FChaosVDPlaybackController> InPlaybackController, TWeakPtr<SChaosVDMainTab> MainTab)

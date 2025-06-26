@@ -6,6 +6,8 @@
 #include "SmartObjectDefinition.h"
 #include "SmartObjectEditorStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SmartObjectDefinition)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_SmartObjectDefinition::GetAssetDisplayName() const

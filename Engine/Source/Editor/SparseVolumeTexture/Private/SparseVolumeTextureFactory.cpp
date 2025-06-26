@@ -5,6 +5,8 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTextureData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTextureFactory)
+
 #if WITH_EDITOR
 
 #include "SparseVolumeTextureOpenVDB.h"

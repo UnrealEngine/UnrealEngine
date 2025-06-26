@@ -6,6 +6,8 @@
 #include "MovieGraphObjectIdPass.h"
 #include "MoviePipelineTelemetry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphObjectIdNode)
+
 FEngineShowFlags UMovieGraphObjectIdNode::GetShowFlags() const
 {
 	FEngineShowFlags Flags(ESFIM_Game);

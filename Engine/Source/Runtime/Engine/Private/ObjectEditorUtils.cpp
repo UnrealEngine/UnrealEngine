@@ -4,6 +4,8 @@
 #include "Internationalization/TextKey.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectEditorUtils)
+
 #if WITH_EDITOR
 #include "EditorCategoryUtils.h"
 

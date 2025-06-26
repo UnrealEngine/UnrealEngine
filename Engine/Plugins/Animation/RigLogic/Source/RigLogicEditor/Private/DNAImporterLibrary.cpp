@@ -3,6 +3,8 @@
 #include "DNAImporterLibrary.h"
 #include "DNAAssetImportFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DNAImporterLibrary)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDNAImporterLibrary, Log, All);
 
 #define LOCTEXT_NAMESPACE "RigLogicEditor"

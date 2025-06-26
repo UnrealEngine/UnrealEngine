@@ -10,6 +10,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ForceFeedbackEffect)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_ForceFeedbackEffect"
 
 FText UAssetDefinition_ForceFeedbackEffect::GetAssetDisplayName() const

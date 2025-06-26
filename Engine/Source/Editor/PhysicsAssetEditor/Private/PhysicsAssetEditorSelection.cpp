@@ -8,6 +8,8 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetEditorSelection)
+
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorSelection"
 
 // File Scope Utility Functions //

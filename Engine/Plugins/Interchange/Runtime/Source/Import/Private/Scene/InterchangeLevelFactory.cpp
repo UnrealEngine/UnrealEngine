@@ -23,6 +23,8 @@
 #include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
 #include "WorldPartition/WorldPartition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeLevelFactory)
+
 #define LOCTEXT_NAMESPACE "InterchangeLevelFactory"
 
 namespace UE::Interchange::Private::InterchangeLevelFactory

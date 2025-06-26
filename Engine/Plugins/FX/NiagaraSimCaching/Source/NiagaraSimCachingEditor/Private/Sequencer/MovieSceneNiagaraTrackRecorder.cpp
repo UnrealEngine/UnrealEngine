@@ -14,6 +14,8 @@
 #include "Niagara/Sequencer/MovieSceneNiagaraCacheTrack.h"
 #include "Recorder/TakeRecorderParameters.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneNiagaraTrackRecorder)
+
 #define LOCTEXT_NAMESPACE "MovieSceneNiagaraTrackRecorder"
 
 bool FMovieSceneNiagaraTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const

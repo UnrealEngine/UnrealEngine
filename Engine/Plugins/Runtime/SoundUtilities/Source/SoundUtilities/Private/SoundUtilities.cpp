@@ -3,6 +3,8 @@
 #include "SoundUtilities.h"
 #include "DSP/Dsp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundUtilities)
+
 static constexpr int32 MIDI_MIN = 0;
 static constexpr int32 MIDI_MAX = 127;
 

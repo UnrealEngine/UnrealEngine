@@ -4,6 +4,8 @@
 #include "AnimationEditorPreviewScene.h"
 #include "DetailCategoryBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaPreviewSceneController)
+
 IDetailPropertyRow* UPersonaPreviewSceneController::AddPreviewControllerPropertyToDetails(const TSharedRef<IPersonaToolkit>& PersonaToolkit, IDetailLayoutBuilder& DetailBuilder, IDetailCategoryBuilder& Category, const FProperty* Property, const EPropertyLocation::Type PropertyLocation)
 {
 	TArray<UObject*> ListOfPreviewController{ this };

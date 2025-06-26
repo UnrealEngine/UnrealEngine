@@ -7,6 +7,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldTileDetails)
+
 
 #define LOCTEXT_NAMESPACE "WorldBrowser"
 

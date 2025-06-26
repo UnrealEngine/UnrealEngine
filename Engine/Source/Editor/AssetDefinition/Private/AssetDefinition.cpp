@@ -5,6 +5,8 @@
 #include "Misc/AssetFilterData.h"
 #include "EditorFramework/AssetImportData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition"
 
 FAssetCategoryPath EAssetCategoryPaths::Basic(LOCTEXT("Basic", "Basic"));

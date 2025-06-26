@@ -4,6 +4,8 @@
 #include "SocketSubsystemSteam.h"
 #include "SteamNetDriver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SteamNetConnection)
+
 USteamNetConnection::USteamNetConnection(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer),
 	bIsPassthrough(false)

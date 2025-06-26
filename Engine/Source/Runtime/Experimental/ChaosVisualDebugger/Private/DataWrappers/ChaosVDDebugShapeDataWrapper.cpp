@@ -4,6 +4,8 @@
 
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDDebugShapeDataWrapper)
+
 void FChaosVDDebugDrawShapeBase::SerializeBase_Internal(FArchive& Ar)
 {
 	Ar << SolverID;

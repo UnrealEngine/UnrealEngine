@@ -11,6 +11,8 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SDeleteReferencedActorDialog)
+
 #define LOCTEXT_NAMESPACE "DeleteReferencedActorDialog"
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION

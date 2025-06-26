@@ -5,6 +5,8 @@
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraScript.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceDataChannelCommon)
+
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceDataChannelCommon"
 
 

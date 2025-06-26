@@ -4,6 +4,8 @@
 
 #include "DataWrappers/ChaosVDDataSerializationMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDCharacterGroundConstraintDataWrappers)
+
 bool FChaosVDCharacterGroundConstraintStateDataWrapper::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;

@@ -6,6 +6,8 @@
 #include "AnimationTransitionGraph.h"
 #include "AnimStateConduitNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationConduitGraphSchema)
+
 #define LOCTEXT_NAMESPACE "AnimationConduitSchema"
 
 /////////////////////////////////////////////////////

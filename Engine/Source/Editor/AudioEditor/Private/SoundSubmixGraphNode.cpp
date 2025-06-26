@@ -31,6 +31,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundSubmixGraphNode)
+
 class SWidget;
 class UWorld;
 

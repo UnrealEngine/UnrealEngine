@@ -7,6 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FoliageType_ActorThumbnailRenderer)
+
 bool UFoliageType_ActorThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	UFoliageType_Actor* FoliageType = Cast<UFoliageType_Actor>(Object);

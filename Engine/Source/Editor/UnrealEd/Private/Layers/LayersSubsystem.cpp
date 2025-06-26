@@ -14,6 +14,8 @@
 #include "ActorEditorUtils.h"
 #include "Model.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LayersSubsystem)
+
 class FLayersBroadcast
 {
 public:

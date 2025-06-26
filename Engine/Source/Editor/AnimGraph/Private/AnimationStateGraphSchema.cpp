@@ -4,6 +4,8 @@
 #include "AnimationStateGraph.h"
 #include "AnimStateNode.h"
 #include "AnimGraphNode_StateResult.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationStateGraphSchema)
 #define LOCTEXT_NAMESPACE "AnimationStateGraphSchema"
 
 

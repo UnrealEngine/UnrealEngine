@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IPersonaEditorModeManager.h"
 
@@ -8,6 +8,8 @@
 #include "Slate/SceneViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IPersonaEditorModeManager)
 
 IPersonaEditorModeManager* UPersonaEditorModeManagerContext::GetPersonaEditorModeManager() const
 {

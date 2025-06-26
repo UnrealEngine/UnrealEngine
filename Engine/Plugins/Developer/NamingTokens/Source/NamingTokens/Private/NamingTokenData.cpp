@@ -2,6 +2,8 @@
 
 #include "NamingTokenData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokenData)
+
 FNamingTokenData::FNamingTokenData(const FString& InTokenKey)
 {
 	TokenKey = InTokenKey;

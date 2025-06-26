@@ -10,6 +10,8 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EngineLogs.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphPin)
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h"
 #include "Editor/Transactor.h"

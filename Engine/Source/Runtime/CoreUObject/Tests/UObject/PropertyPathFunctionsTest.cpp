@@ -2,6 +2,8 @@
 
 #include "PropertyPathFunctionsTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyPathFunctionsTest)
+
 #if WITH_TESTS
 
 #include "Misc/StringBuilder.h"

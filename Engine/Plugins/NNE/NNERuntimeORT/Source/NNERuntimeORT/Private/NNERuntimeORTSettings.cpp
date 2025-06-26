@@ -2,6 +2,8 @@
 
 #include "NNERuntimeORTSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NNERuntimeORTSettings)
+
 UNNERuntimeORTSettings::UNNERuntimeORTSettings(const FObjectInitializer& ObjectInitlaizer)
 	: Super(ObjectInitlaizer)
 {

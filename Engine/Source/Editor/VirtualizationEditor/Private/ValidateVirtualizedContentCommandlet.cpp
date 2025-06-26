@@ -6,6 +6,8 @@
 #include "UObject/PackageTrailer.h"
 #include "Virtualization/VirtualizationSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ValidateVirtualizedContentCommandlet)
+
 namespace UE
 {
 

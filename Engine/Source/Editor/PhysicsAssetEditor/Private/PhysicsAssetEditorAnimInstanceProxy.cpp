@@ -10,6 +10,8 @@
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetEditorAnimInstanceProxy)
+
 FPhysicsAssetEditorAnimInstanceProxy::FPhysicsAssetEditorAnimInstanceProxy()
 	: TargetActor(nullptr)
 	, HandleActor(nullptr)

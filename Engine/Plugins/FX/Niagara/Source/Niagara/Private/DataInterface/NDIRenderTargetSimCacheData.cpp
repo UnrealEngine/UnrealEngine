@@ -9,6 +9,8 @@
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NDIRenderTargetSimCacheData)
+
 namespace NDIRenderTargetSimCacheDataPrivate
 {
 	bool CanConvertPixelFormat(EPixelFormat Format)

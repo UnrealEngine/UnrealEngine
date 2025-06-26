@@ -5,6 +5,8 @@
 #include "ArchVisCharMovementComponent.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ArchVisCharacter)
+
 AArchVisCharacter::AArchVisCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UArchVisCharMovementComponent>(ACharacter::CharacterMovementComponentName))
 {

@@ -10,6 +10,8 @@
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RehydrateProjectCommandlet)
+
 URehydrateProjectCommandlet::URehydrateProjectCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

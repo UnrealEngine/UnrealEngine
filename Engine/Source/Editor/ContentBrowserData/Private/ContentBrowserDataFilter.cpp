@@ -5,6 +5,8 @@
 #include "ContentBrowserDataSubsystem.h"
 #include "Templates/Casts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserDataFilter)
+
 FContentBrowserDataFilterList::FContentBrowserDataFilterList(const FContentBrowserDataFilterList& InOther)
 {
 	SetTo(InOther);

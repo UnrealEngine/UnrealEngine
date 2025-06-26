@@ -8,6 +8,8 @@
 #include "EngineLogs.h"
 #include "MotionExtractorTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MotionExtractorUtilities)
+
 namespace UE::Anim::MotionExtractorUtility
 {
 	// Returns the ranges (X/Start to Y/End) in the specified animation sequence where the passes the specified criterion

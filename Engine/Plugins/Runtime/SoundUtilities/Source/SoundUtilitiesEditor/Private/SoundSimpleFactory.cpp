@@ -5,6 +5,8 @@
 #include "Sound/SoundWave.h"
 #include "SoundSimple.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundSimpleFactory)
+
 USoundSimpleFactory::USoundSimpleFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

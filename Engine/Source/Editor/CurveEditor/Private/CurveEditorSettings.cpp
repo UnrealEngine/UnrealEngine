@@ -4,6 +4,8 @@
 
 #include "HAL/PlatformCrt.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorSettings)
+
 UCurveEditorSettings::UCurveEditorSettings()
 {
 	bAutoFrameCurveEditor = true;

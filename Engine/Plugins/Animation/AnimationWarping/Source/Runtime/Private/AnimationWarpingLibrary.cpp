@@ -4,6 +4,8 @@
 #include "BoneControllers/AnimNode_OffsetRootBone.h"
 #include "Animation/AnimMontage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationWarpingLibrary)
+
 FTransform UAnimationWarpingLibrary::GetOffsetRootTransform(const FAnimNodeReference& Node)
 {
 	FTransform Transform(FTransform::Identity);

@@ -19,6 +19,8 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "TextureAssetActions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Texture)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_Texture"
 
 EAssetCommandResult UAssetDefinition_Texture::OpenAssets(const FAssetOpenArgs& OpenArgs) const

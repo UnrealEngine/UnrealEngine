@@ -11,6 +11,8 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionNoise)
+
 #define LOCTEXT_NAMESPACE "MaterialExpressionNoise"
 
 

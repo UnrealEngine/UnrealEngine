@@ -8,6 +8,8 @@
 #include "Animation/Skeleton.h"
 #include "EngineLogs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReOrientRootBoneModifier)
+
 #define LOCTEXT_NAMESPACE "ReOrientRootBoneModifier"
 
 UReOrientRootBoneModifier::UReOrientRootBoneModifier()

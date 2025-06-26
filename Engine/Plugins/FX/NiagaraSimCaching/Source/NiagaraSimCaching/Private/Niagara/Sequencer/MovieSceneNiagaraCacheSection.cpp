@@ -2,6 +2,8 @@
 
 #include "Niagara/Sequencer/MovieSceneNiagaraCacheSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneNiagaraCacheSection)
+
 FMovieSceneNiagaraCacheParams::FMovieSceneNiagaraCacheParams() : FMovieSceneBaseCacheParams()
 {
 	SimCache = nullptr;

@@ -71,6 +71,8 @@
 #include "Materials/MaterialSourceTemplate.h"
 #include "Materials/MaterialInsights.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialShared)
+
 #define LOCTEXT_NAMESPACE "MaterialShared"
 
 DEFINE_LOG_CATEGORY(LogMaterial);

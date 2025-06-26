@@ -7,6 +7,8 @@
 
 #include <limits>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundParameterPack)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMetasoundParamPack, Log, All);
 
 REGISTER_METASOUND_DATATYPE(FMetasoundParameterStorageWrapper, "MetasoundParameterPack", Metasound::ELiteralType::UObjectProxy, UMetasoundParameterPack);

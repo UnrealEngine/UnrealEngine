@@ -11,6 +11,8 @@
 #include "SceneView.h"
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDGTAccelerationStructureDataComponentVisualizer)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 class AChaosVDSolverInfoActor;

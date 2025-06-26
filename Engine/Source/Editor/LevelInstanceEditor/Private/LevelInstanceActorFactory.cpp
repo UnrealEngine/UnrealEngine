@@ -5,6 +5,8 @@
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstanceActorFactory)
+
 ULevelInstanceActorFactory::ULevelInstanceActorFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

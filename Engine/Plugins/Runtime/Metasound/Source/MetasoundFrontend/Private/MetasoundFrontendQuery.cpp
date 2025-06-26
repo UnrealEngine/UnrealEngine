@@ -15,6 +15,8 @@
 #include "Traits/IsContiguousContainer.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundFrontendQuery)
+
 
 namespace Metasound::Frontend
 {

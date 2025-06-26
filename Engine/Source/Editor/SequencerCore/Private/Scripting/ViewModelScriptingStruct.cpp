@@ -3,6 +3,8 @@
 #include "Scripting/ViewModelScriptingStruct.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewModelScriptingStruct)
+
 FSequencerViewModelScriptingStruct::FSequencerViewModelScriptingStruct()
 {
 	Type = "null";

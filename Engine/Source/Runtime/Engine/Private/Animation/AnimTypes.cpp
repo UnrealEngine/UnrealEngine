@@ -8,6 +8,8 @@
 #include "Animation/MirrorDataTable.h"
 #include "UObject/AnimObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimTypes)
+
 #define NOTIFY_TRIGGER_OFFSET UE_KINDA_SMALL_NUMBER
 
 float GetTriggerTimeOffsetForType(EAnimEventTriggerOffsets::Type OffsetType)

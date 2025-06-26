@@ -7,6 +7,8 @@
 #include "Styling/SlateIconFinder.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorFilterBase)
+
 #define LOCTEXT_NAMESPACE "CurveEditorFilterBase"
 
 FText UCurveEditorFilterBase::GetLabel(const TSubclassOf<UCurveEditorFilterBase>& InClass)

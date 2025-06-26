@@ -6,6 +6,8 @@
 #include "Editor/EditorEngine.h"
 #include "EditorConfigSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorConfigBase)
+
 bool UEditorConfigBase::LoadEditorConfig()
 {
 	if (GEditor)

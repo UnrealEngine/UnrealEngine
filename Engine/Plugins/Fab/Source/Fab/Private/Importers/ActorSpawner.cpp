@@ -22,6 +22,8 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorSpawner)
+
 UFabPlaceholderSpawner::UFabPlaceholderSpawner(const FObjectInitializer& Initializer)
 	: Super(Initializer)
 {

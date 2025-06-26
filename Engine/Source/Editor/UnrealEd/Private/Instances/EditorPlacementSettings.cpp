@@ -15,6 +15,8 @@
 #include "Subsystems/PlacementSubsystem.h"
 #include "LevelEditorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorPlacementSettings)
+
 void UEditorInstancedPlacementSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

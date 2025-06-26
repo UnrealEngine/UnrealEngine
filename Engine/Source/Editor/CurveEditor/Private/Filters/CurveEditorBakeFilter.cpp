@@ -20,6 +20,8 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorBakeFilter)
+
 
 void UCurveEditorBakeFilter::InitializeFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {

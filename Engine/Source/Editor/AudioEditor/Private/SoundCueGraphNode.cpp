@@ -27,6 +27,8 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundCueGraphNode)
+
 #define LOCTEXT_NAMESPACE "SoundCueGraphNode"
 
 /////////////////////////////////////////////////////

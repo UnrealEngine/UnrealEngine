@@ -61,6 +61,8 @@
 #include "Application/ThrottleManager.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFindInBlueprintManager)
+
 DEFINE_LOG_CATEGORY(LogRigVMFindInBlueprint);
 CSV_DEFINE_CATEGORY(RigVMFindInBlueprint, false);
 

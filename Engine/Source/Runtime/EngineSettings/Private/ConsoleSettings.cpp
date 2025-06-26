@@ -2,6 +2,8 @@
 
 #include "ConsoleSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleSettings)
+
 TArray<FString> UConsoleSettings::GetFilteredManualAutoCompleteCommands(FStringView Substring) const
 {
 	// We reserve some arbitrary size here, we could use more complex heuristics later on

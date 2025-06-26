@@ -6,6 +6,8 @@
 #include "AssetRegistry/AssetDataToken.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataValidation)
+
 EDataValidationResult CombineDataValidationResults(EDataValidationResult Result1, EDataValidationResult Result2)
 {
 	/**

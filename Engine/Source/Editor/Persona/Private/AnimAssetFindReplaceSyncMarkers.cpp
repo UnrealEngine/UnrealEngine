@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimAssetFindReplaceSyncMarkers.h"
 
@@ -10,6 +10,8 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "String/ParseTokens.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimAssetFindReplaceSyncMarkers)
 
 #define LOCTEXT_NAMESPACE "AnimAssetFindReplaceSyncMarkers"
 

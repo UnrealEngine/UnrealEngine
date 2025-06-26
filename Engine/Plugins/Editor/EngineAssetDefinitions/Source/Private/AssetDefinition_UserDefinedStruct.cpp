@@ -6,6 +6,8 @@
 #include "Kismet2/StructureEditorUtils.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_UserDefinedStruct)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_UserDefinedStruct"
 
 EAssetCommandResult UAssetDefinition_UserDefinedStruct::OpenAssets(const FAssetOpenArgs& OpenArgs) const

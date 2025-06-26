@@ -4,6 +4,8 @@
 
 #include "ChaosVDRecording.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDGenericDebugDrawDataComponent)
+
 UChaosVDGenericDebugDrawDataComponent::UChaosVDGenericDebugDrawDataComponent()
 {
 	SetCanEverAffectNavigation(false);

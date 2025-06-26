@@ -6,6 +6,8 @@
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItemPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserItem)
+
 #define LOCTEXT_NAMESPACE "ContentBrowserData"
 
 FContentBrowserItem::FContentBrowserItem(FContentBrowserItemData&& InItem)

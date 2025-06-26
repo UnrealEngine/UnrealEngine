@@ -4,6 +4,8 @@
 #include "BlueprintEditorModule.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_UserDefinedEnum)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_UserDefinedEnum"
 
 FText UAssetDefinition_UserDefinedEnum::GetAssetDescription(const FAssetData& AssetData) const

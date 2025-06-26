@@ -3,6 +3,8 @@
 #include "SequenceRecorderBlueprintLibrary.h"
 #include "SequenceRecorder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequenceRecorderBlueprintLibrary)
+
 void USequenceRecorderBlueprintLibrary::StartRecordingSequence(const TArray<AActor*>& ActorsToRecord)
 {
 	FSequenceRecorder::Get().ClearQueuedRecordings();

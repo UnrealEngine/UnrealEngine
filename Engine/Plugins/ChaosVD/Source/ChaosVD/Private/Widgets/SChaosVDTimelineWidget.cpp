@@ -10,6 +10,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SChaosVDTimelineWidget)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 void SChaosVDTimelineWidget::Construct(const FArguments& InArgs)

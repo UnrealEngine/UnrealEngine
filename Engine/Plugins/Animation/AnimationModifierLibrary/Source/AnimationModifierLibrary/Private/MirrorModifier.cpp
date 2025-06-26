@@ -7,6 +7,8 @@
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "EngineLogs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MirrorModifier)
+
 #define LOCTEXT_NAMESPACE "MirrorModifier"
 
 UMirrorModifier::UMirrorModifier()

@@ -43,6 +43,8 @@
 #include "Editor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTexture)
+
 #define LOCTEXT_NAMESPACE "USparseVolumeTexture"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSparseVolumeTexture, Log, All);

@@ -34,6 +34,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_PropertyAccess)
+
 #define LOCTEXT_NAMESPACE "UAnimBlueprintExtension_PropertyAccess"
 
 const FName UAnimBlueprintExtension_PropertyAccess::ContextId_Automatic(NAME_None);

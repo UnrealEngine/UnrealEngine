@@ -11,6 +11,8 @@
 #include "Preferences/PersonaOptions.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaAssetFamily)
+
 #define LOCTEXT_NAMESPACE "PersonaAssetFamily"
 
 FPersonaAssetFamily::FPersonaAssetFamily(const UObject* InFromObject)

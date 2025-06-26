@@ -10,6 +10,8 @@
 #include "Types/TargetingSystemLogs.h"
 #include "Types/TargetingSystemTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncAction_PerformTargeting)
+
 
 UAsyncAction_PerformTargeting::UAsyncAction_PerformTargeting(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

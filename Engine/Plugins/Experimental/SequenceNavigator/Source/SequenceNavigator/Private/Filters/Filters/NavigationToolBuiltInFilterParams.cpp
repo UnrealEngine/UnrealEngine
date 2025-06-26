@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/NavigationToolBuiltInFilterParams.h"
 #include "Filters/NavigationToolFilterCommands.h"
@@ -13,6 +13,8 @@
 #include "LevelSequenceActor.h"
 #include "NavigationToolItemTypeId.h"
 #include "Styling/SlateIconFinder.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationToolBuiltInFilterParams)
 
 #define LOCTEXT_NAMESPACE "NavigationToolBuiltInFilterParams"
 

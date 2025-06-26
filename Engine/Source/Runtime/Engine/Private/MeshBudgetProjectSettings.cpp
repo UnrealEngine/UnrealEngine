@@ -2,6 +2,8 @@
 
 #include "MeshBudgetProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshBudgetProjectSettings)
+
 #if WITH_EDITOR
 #include "Engine/StaticMesh.h"
 #include "Interfaces/ITargetPlatform.h"

@@ -11,6 +11,8 @@
 #include "Widgets/SNullWidget.h"
 #include "Toolkits/IToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetEditorModeUILayer)
+
 #define LOCTEXT_NAMESPACE "SLevelEditorToolBox"
 
 const FName UAssetEditorUISubsystem::TopLeftTabID(TEXT("TopLeftModeTab"));

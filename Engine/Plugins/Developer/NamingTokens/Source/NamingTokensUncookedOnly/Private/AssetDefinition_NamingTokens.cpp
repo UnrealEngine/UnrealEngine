@@ -5,6 +5,8 @@
 #include "NamingTokens.h"
 #include "NamingTokensStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NamingTokens)
+
 TSoftClassPtr<UObject> UAssetDefinition_NamingTokens::GetAssetClass() const
 {
 	return UNamingTokens::StaticClass();

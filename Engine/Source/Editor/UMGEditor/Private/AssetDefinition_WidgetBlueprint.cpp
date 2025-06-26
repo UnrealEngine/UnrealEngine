@@ -6,6 +6,8 @@
 #include "Misc/MessageDialog.h"
 #include "SBlueprintDiff.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_WidgetBlueprint)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 UAssetDefinition_WidgetBlueprint::UAssetDefinition_WidgetBlueprint() = default;

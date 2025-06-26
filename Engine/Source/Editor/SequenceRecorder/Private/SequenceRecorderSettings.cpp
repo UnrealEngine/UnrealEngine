@@ -9,6 +9,8 @@
 #include "SequenceRecorder.h"
 #include "CineCameraComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequenceRecorderSettings)
+
 USequenceRecorderSettings::USequenceRecorderSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

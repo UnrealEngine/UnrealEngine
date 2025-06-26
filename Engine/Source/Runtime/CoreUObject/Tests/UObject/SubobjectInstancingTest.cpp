@@ -7,6 +7,8 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubobjectInstancingTest)
+
 USubobjectInstancingTestOuterObject::USubobjectInstancingTestOuterObject(const FObjectInitializer& ObjectInitializer)
 	:Super(ObjectInitializer)
 {

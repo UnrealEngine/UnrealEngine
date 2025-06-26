@@ -4,6 +4,8 @@
 #include "Roles/LiveLinkInputDeviceRole.h"
 #include "Roles/LiveLinkInputDeviceTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkInputDeviceRole)
+
 #define LOCTEXT_NAMESPACE "LiveLinkInputDeviceRole"
 
 UScriptStruct* ULiveLinkInputDeviceRole::GetStaticDataStruct() const

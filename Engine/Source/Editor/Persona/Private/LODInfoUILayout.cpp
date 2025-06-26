@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "SkeletalMeshTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LODInfoUILayout)
+
 ULODInfoUILayout::ULODInfoUILayout(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

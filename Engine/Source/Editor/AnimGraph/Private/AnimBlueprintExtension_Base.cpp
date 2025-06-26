@@ -34,6 +34,8 @@
 #include "Animation/ExposedValueHandler.h"
 #include "AnimGraphNodeBinding_Base.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_Base)
+
 #define LOCTEXT_NAMESPACE "AnimBlueprintExtension_Base"
 
 DECLARE_CYCLE_STAT(TEXT("Create Evaluation Handler"), EAnimBlueprintCompilerStats_CreateEvaluationHandler, STATGROUP_KismetCompiler )

@@ -53,6 +53,8 @@
 #include "SPrimaryButton.h"
 #include "Templates/Greater.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetEditorSharedData)
+
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorShared"
 
 namespace SharedDataConstants

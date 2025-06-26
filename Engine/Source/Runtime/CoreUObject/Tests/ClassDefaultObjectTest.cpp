@@ -9,6 +9,8 @@
 #include "Tasks/Task.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClassDefaultObjectTest)
+
 TEST_CASE("UE::CoreUObject::GetDefaultObjectRace", "[CoreUObject][GetDefaultObjectRace]")
 {
 	for (int32 Index = 0; Index < 1000; ++Index)

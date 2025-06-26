@@ -15,6 +15,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundCueGraphNode_Root)
+
 #define LOCTEXT_NAMESPACE "SoundCueGraphNode_Root"
 
 /////////////////////////////////////////////////////

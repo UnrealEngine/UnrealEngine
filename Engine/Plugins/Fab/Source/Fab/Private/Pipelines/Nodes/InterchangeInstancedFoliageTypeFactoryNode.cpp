@@ -4,6 +4,8 @@
 
 #include "FoliageType_InstancedStaticMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeInstancedFoliageTypeFactoryNode)
+
 FString UInterchangeInstancedFoliageTypeFactoryNode::GetNodeUidFromStaticMeshFactoryUid(const FString& StaticMeshFactoryUid)
 {
 	return UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TEXT("InstancedFoliageType") + StaticMeshFactoryUid);

@@ -7,6 +7,8 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_OffsetRootBone)
+
 #define LOCTEXT_NAMESPACE "AnimationWarping"
 
 UAnimGraphNode_OffsetRootBone::UAnimGraphNode_OffsetRootBone(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

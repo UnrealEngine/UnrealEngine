@@ -2,6 +2,8 @@
 
 #include "Online/CoreOnlinePrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CoreOnlinePrivate)
+
 namespace UE::Online {
 
 FString FOnlineForeignAccountIdRegistry::ToString(const FAccountId& AccountId) const

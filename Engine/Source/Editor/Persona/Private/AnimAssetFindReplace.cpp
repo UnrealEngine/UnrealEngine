@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimAssetFindReplace.h"
 
@@ -14,6 +14,8 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ToolMenuSection.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimAssetFindReplace)
 
 #define LOCTEXT_NAMESPACE "AnimAssetFindReplace"
 

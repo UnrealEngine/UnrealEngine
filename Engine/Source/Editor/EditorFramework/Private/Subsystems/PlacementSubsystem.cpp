@@ -12,6 +12,8 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PlacementSubsystem)
+
 class FSubsystemCollectionBase;
 
 void UPlacementSubsystem::Initialize(FSubsystemCollectionBase& Collection)

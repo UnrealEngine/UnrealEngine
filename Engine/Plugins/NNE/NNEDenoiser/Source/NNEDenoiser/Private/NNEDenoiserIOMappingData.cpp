@@ -2,6 +2,8 @@
 
 #include "NNEDenoiserIOMappingData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NNEDenoiserIOMappingData)
+
 namespace UE::NNEDenoiser
 {
 	

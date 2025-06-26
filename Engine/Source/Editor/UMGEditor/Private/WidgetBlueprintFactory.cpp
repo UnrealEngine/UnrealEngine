@@ -17,6 +17,8 @@
 #include "ClassViewerFilter.h"
 #include "Components/CanvasPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetBlueprintFactory)
+
 #define LOCTEXT_NAMESPACE "UWidgetBlueprintFactory"
 
 /*------------------------------------------------------------------------------

@@ -19,6 +19,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Texture2D)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_Texture2D"
 
 namespace MenuExtension_Texture2D

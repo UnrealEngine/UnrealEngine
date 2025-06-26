@@ -16,6 +16,8 @@
 #include "HAL/PlatformFileManager.h"
 #include "UObject/Linker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataAsset)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_DataAsset"
 
 namespace MenuExtension_DataAsset

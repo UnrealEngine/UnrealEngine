@@ -5,6 +5,8 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetGraphNode_Constraint)
+
 #define LOCTEXT_NAMESPACE "UPhysicsAssetGraphNode_Constraint"
 
 void UPhysicsAssetGraphNode_Constraint::SetupConstraintNode(UPhysicsConstraintTemplate* InConstraint, int32 InConstraintIndex, UPhysicsAsset* InPhysicsAsset)

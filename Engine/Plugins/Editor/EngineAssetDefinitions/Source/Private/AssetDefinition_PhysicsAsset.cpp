@@ -5,6 +5,8 @@
 #include "PhysicsAssetEditorModule.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PhysicsAsset)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 UThumbnailInfo* UAssetDefinition_PhysicsAsset::LoadThumbnailInfo(const FAssetData& InAsset) const

@@ -12,6 +12,8 @@
 #include "LandscapeEditorObject.h"
 #include "Classes/LandscapePlaceholder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFactoryLandscape)
+
 #define LOCTEXT_NAMESPACE "Landscape"
 
 UActorFactoryLandscape::UActorFactoryLandscape(const FObjectInitializer& ObjectInitializer)

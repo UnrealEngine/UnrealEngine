@@ -6,6 +6,8 @@
 #include "DistanceFieldImage.h"
 #include "SvgDistanceFieldGenerate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SvgDistanceFieldGenerator)
+
 #if WITH_EDITORONLY_DATA
 UTexture2D* USvgDistanceFieldGenerator::GenerateTextureFromSvgFile(const FString& SvgFilePath, const FSvgDistanceFieldConfiguration& Configuration)
 {

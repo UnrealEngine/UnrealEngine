@@ -19,6 +19,8 @@
 #include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlWindows)
+
 #if SOURCE_CONTROL_WITH_SLATE
 
 #define LOCTEXT_NAMESPACE "SourceControlWindows"

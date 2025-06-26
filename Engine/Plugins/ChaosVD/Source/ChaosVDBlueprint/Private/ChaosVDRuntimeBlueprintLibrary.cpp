@@ -7,6 +7,8 @@
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "PBDRigidsSolver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDRuntimeBlueprintLibrary)
+
 IMPLEMENT_MODULE(FDefaultModuleImpl, ChaosVDBlueprint);
 
 void UChaosVDRuntimeBlueprintLibrary::RecordDebugDrawBox(const UObject* WorldContext, const FBox& InBox, FName Tag, FLinearColor Color)

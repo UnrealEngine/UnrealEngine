@@ -2,6 +2,8 @@
 
 #include "AnimGraph/AnimGraphNode_SlopeWarping.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SlopeWarping)
+
 #define LOCTEXT_NAMESPACE "AnimationWarping"
 
 UAnimGraphNode_SlopeWarping::UAnimGraphNode_SlopeWarping(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

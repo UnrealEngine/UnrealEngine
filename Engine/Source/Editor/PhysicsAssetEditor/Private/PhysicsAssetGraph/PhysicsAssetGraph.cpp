@@ -12,6 +12,8 @@
 #include "Algo/Transform.h"
 #include "BoneProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetGraph)
+
 UPhysicsAssetGraph::UPhysicsAssetGraph(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bRefreshLayout(false)

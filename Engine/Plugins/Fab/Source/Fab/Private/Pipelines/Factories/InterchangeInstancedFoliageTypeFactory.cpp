@@ -10,6 +10,8 @@
 
 #include "Pipelines/Nodes/InterchangeInstancedFoliageTypeFactoryNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeInstancedFoliageTypeFactory)
+
 UClass* UInterchangeInstancedFoliageTypeFactory::GetFactoryClass() const
 {
 	return UFoliageType_InstancedStaticMesh::StaticClass();

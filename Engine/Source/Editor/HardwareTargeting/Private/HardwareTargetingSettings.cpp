@@ -2,6 +2,8 @@
 
 #include "HardwareTargetingSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HardwareTargetingSettings)
+
 
 UHardwareTargetingSettings::UHardwareTargetingSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

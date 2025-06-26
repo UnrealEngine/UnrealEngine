@@ -9,6 +9,8 @@
 #include "Misc/DataValidation.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataValidationTestActor)
+
 #define LOCTEXT_NAMESPACE "AssetValidation"
 
 ADataValidationTestActor::ADataValidationTestActor(const FObjectInitializer& ObjectInitializer)

@@ -2,6 +2,8 @@
 
 #include "Input/NavigationMethodOrthogonal.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationMethodOrthogonal)
+
 #define LOCTEXT_NAMESPACE "NavigationMethodOrthogonal"
 
 template<typename TCompareFunc, typename TSourceSideFunc, typename TDestSideFunc>

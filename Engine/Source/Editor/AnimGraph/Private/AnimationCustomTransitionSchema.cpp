@@ -7,6 +7,8 @@
 #include "AnimStateTransitionNode.h"
 #include "AnimationCustomTransitionGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationCustomTransitionSchema)
+
 #define LOCTEXT_NAMESPACE "AnimationCustomTransitionSchema"
 
 /////////////////////////////////////////////////////

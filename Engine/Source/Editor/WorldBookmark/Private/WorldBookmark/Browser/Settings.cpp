@@ -4,6 +4,8 @@
 
 #include "WorldBookmark/Browser/Columns.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Settings)
+
 TObjectPtr<UWorldBookmarkBrowserSettings> UWorldBookmarkBrowserSettings::Instance = nullptr;
 
 UWorldBookmarkBrowserSettings& UWorldBookmarkBrowserSettings::Get()

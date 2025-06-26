@@ -6,6 +6,8 @@
 //----------------------------------------------------------------------//
 // USmartObjectTestSubsystem
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectTestTypes)
 USmartObjectTestSubsystem::USmartObjectTestSubsystem(const FObjectInitializer& ObjectInitializer)
 {
 	// for testing we want to directly control the moment and parameters of InitializeRuntime call

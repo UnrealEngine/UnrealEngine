@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ApplyLimits
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ApplyLimits)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_ApplyLimits::UAnimGraphNode_ApplyLimits(const FObjectInitializer& ObjectInitializer)

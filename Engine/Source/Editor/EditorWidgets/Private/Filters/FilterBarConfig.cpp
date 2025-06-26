@@ -2,6 +2,8 @@
 
 #include "Filters/FilterBarConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FilterBarConfig)
+
 TObjectPtr<UFilterBarConfig> UFilterBarConfig::Instance = nullptr;
 
 void UFilterBarConfig::Initialize()

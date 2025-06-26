@@ -58,6 +58,8 @@
 #include "Tests/AutomationEditorCommon.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialUtilities)
+
 
 IMPLEMENT_MODULE(FMaterialUtilities, MaterialUtilities);
 

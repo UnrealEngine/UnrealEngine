@@ -20,6 +20,8 @@
 #include "Logging/StructuredLog.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataHierarchyViewModelBase)
+
 #define LOCTEXT_NAMESPACE "DataHierarchyEditor"
 
 FName UDataHierarchyViewModelBase::AllSectionHierarchyObjectName = "AllSection_Hierarchy";

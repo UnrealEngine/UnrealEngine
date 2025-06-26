@@ -3,6 +3,8 @@
 #include "HLOD/HLODSetup.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODSetup)
+
 
 FHierarchicalSimplification::FHierarchicalSimplification()
 	: TransitionScreenSize(0.315f)

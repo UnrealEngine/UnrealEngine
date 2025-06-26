@@ -4,6 +4,8 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GarbageCollectionTesting)
+
 /*
 	TODO additional features for a future changeset:
 	- gc.GenerateReachabilityStressData should have extra arg

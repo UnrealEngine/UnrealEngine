@@ -18,6 +18,8 @@
 #include "String/Find.h"
 #include "AutoRTFM.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoftObjectPath)
+
 namespace SoftObjectPath
 {
 static bool bResolveCoreRedirects = true;

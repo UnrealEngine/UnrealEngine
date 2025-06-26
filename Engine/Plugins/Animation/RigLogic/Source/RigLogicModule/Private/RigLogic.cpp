@@ -11,6 +11,8 @@
 
 #include "riglogic/RigLogic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigLogic)
+
 #if STATS
 
 DEFINE_STAT(STAT_RigLogic_CalculationType);

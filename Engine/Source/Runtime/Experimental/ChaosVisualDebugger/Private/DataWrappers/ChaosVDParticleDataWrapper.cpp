@@ -9,6 +9,8 @@
 // than normal UStruct serialization in unversioned mode. As we do this at runtime when tracing in development builds, this is important.
 // One of the downside is that this will be more involved to maintain as any versioning needs to be done by hand.
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParticleDataWrapper)
+
 bool FChaosVDFRigidParticleControlFlags::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteSeasonBranchObjectVersion::GUID);

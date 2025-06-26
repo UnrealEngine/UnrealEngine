@@ -2,6 +2,8 @@
 
 #include "MeshReductionSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshReductionSettings)
+
 FMeshReductionSettings::FMeshReductionSettings()
 	: PercentTriangles(1.0f)
 	, MaxNumOfTriangles(MAX_uint32)

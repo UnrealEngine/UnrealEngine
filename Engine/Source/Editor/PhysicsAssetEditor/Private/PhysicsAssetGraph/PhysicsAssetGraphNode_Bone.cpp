@@ -6,6 +6,8 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetGraphNode_Bone)
+
 #define LOCTEXT_NAMESPACE "UPhysicsAssetGraphNode_Bone"
 
 void UPhysicsAssetGraphNode_Bone::SetupBoneNode(USkeletalBodySetup* InBodySetup, int32 InBodyIndex, UPhysicsAsset* InPhysicsAsset)

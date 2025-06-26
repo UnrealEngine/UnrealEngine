@@ -12,6 +12,8 @@
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneScalingAnchors)
+
 #if 0
 uint32 UMovieSceneScalingAnchors::DefaultTimeWarpEntityID = MAX_uint32;
 #endif

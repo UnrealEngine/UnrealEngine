@@ -6,6 +6,8 @@
 #include "Misc/FileHelper.h"
 #include "Internationalization/PackageLocalizationUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DetectOrphanedLocalizedAssetsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDetectOrphanedLocalizedAssetsCommandlet, Log, All);
 
 /**

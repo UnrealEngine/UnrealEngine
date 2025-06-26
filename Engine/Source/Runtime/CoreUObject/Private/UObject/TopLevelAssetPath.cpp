@@ -15,6 +15,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectThreadContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TopLevelAssetPath)
+
 void FTopLevelAssetPath::AppendString(FWideStringBuilderBase& Builder) const
 {
 	if (!IsNull())

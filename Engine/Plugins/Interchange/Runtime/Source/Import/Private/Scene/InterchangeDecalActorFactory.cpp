@@ -12,6 +12,8 @@
 #include "Misc/PackageName.h"
 #include "InterchangeImportLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeDecalActorFactory)
+
 UClass* UInterchangeDecalActorFactory::GetFactoryClass() const
 {
 	return ADecalActor::StaticClass();

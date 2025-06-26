@@ -6,6 +6,8 @@
 #include "UVEditorUXSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditor2DViewportContext)
+
 #define LOCTEXT_NAMESPACE "UVEditor2DViewportToolbar"
 
 UUVEditor2DViewportContext::UUVEditor2DViewportContext()

@@ -21,6 +21,8 @@
 #include "ScopedTransaction.h"
 #include "MeshMergeModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshInstancingTool)
+
 #define LOCTEXT_NAMESPACE "MeshInstancingTool"
 
 bool UMeshInstancingSettingsObject::bInitialized = false;

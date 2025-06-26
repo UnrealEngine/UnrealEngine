@@ -7,6 +7,8 @@
 #include "Animation/AnimInstance.h"
 #include "AnimGraphNode_Base.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintPostCompileValidation)
+
 UAnimBlueprintPostCompileValidation::UAnimBlueprintPostCompileValidation(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

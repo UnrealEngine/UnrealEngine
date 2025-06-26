@@ -4,6 +4,8 @@
 #include "VT/VirtualTexture.h"
 #include "VT/VirtualTextureBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VirtualTextureBuilderThumbnailRenderer)
+
 UVirtualTextureBuilderThumbnailRenderer::UVirtualTextureBuilderThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

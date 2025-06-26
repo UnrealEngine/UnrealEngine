@@ -8,6 +8,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ComponentReregisterContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneUtils)
+
 DEFINE_LOG_CATEGORY(LogSceneUtils);
 
 static int32 GCustomDepthMode = 1;

@@ -3,6 +3,8 @@
 #include "LocationServicesBPLibrary.h"
 #include "LocationServicesImpl.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LocationServicesBPLibrary)
+
 ULocationServicesImpl* ULocationServices::ImplInstance = NULL;
 
 ULocationServices::ULocationServices(const class FObjectInitializer& ObjectInitializer)

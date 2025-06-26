@@ -3,6 +3,8 @@
 #include "Tasks/SimpleTargetingSelectionTask.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleTargetingSelectionTask)
+
 void USimpleTargetingSelectionTask::Execute(const FTargetingRequestHandle& TargetingHandle) const
 {
 	Super::Execute(TargetingHandle);

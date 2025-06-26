@@ -15,6 +15,8 @@
 #include "SceneView.h"
 #include "StaticMeshResources.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomMeshComponent)
+
 /** Scene proxy */
 class FCustomMeshSceneProxy final : public FPrimitiveSceneProxy
 {

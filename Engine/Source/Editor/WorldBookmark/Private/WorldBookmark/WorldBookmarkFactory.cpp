@@ -5,6 +5,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldBookmarkFactory)
+
 
 UWorldBookmarkFactory::UWorldBookmarkFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

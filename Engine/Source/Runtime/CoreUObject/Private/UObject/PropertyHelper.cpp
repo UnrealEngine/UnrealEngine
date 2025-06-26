@@ -19,6 +19,8 @@
 #include "UObject/PropertyTypeName.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyHelper)
+
 void SkipWhitespace(const TCHAR*& Str)
 {
 	while(FChar::IsWhitespace(*Str))

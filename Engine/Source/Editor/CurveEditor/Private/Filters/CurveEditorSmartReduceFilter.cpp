@@ -26,6 +26,8 @@
 
 
 // cache of times and positions based on the frame rate.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorSmartReduceFilter)
 struct FCurveCache
 {
 	double Step = 0.1;

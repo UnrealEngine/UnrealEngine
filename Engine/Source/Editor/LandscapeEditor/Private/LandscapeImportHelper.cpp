@@ -9,6 +9,8 @@
 #include "Misc/Paths.h"
 #include "LandscapeEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeImportHelper)
+
 #define LOCTEXT_NAMESPACE "LandscapeImportHelper"
 
 bool FLandscapeImportHelper::ExtractCoordinates(const FString& BaseFilename, FIntPoint& OutCoord, FString& OutBaseFilePattern)

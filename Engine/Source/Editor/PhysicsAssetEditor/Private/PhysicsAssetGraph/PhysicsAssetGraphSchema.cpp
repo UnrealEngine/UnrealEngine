@@ -11,6 +11,8 @@
 #include "PhysicsAssetEditor.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetGraphSchema)
+
 #define LOCTEXT_NAMESPACE "PhysicsAssetGraphSchema"
 
 UPhysicsAssetGraphSchema::UPhysicsAssetGraphSchema(const FObjectInitializer& ObjectInitializer)

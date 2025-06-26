@@ -6,6 +6,8 @@
 #include "BoneControllers/AnimNode_OffsetRootBone.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_WarpTest)
+
 void FAnimNode_WarpTest::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	Super::Initialize_AnyThread(Context);

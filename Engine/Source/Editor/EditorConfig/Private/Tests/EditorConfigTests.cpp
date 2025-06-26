@@ -8,6 +8,8 @@
 #include "Engine/StaticMesh.h"
 #include "Misc/AutomationTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorConfigTests)
+
 bool FEditorConfigTestSimpleStruct::operator==(const FEditorConfigTestSimpleStruct& Other) const
 {
 	return Bool == Other.Bool &&

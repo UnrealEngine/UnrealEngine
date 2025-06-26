@@ -5,6 +5,8 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/GameEngine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DebugGarbageCollectionGraph)
+
 /*
 	TODO additional features for a future changeset:
 	- compute and display the all-time (not windowed) average

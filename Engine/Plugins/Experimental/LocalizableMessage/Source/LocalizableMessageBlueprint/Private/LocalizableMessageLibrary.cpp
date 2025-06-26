@@ -8,6 +8,8 @@
 #include "LocalizableMessageProcessor.h"
 #include "LocalizationContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LocalizableMessageLibrary)
+
 FText ULocalizableMessageLibrary::Conv_LocalizableMessageToText(UObject* WorldContextObject, const FLocalizableMessage& Message)
 {
 	FLocalizationContext LocContext(WorldContextObject);

@@ -3,6 +3,8 @@
 #include "Animation/MeshDeformerCollection.h"
 #include "Animation/MeshDeformer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshDeformerCollection)
+
 TArray<TSoftObjectPtr<UMeshDeformer>> UMeshDeformerCollection::GetMeshDeformers() const
 {
 	TSet<TObjectPtr<const UMeshDeformerCollection>> VisitedCollection;

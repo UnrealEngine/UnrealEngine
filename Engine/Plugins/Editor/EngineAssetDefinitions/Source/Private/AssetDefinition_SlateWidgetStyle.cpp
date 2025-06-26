@@ -3,6 +3,8 @@
 #include "AssetDefinition_SlateWidgetStyle.h"
 #include "Toolkits/SimpleAssetEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SlateWidgetStyle)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_SlateWidgetStyle"
 
 EAssetCommandResult UAssetDefinition_SlateWidgetStyle::OpenAssets(const FAssetOpenArgs& OpenArgs) const

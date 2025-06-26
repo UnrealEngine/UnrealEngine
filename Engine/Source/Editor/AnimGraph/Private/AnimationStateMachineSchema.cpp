@@ -30,6 +30,8 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Framework/Commands/GenericCommands.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationStateMachineSchema)
+
 #define LOCTEXT_NAMESPACE "AnimationStateMachineSchema"
 
 /////////////////////////////////////////////////////

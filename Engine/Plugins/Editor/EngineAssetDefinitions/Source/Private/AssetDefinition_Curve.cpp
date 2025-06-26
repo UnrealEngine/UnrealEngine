@@ -17,6 +17,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Curve)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_Curve"
 
 EAssetCommandResult UAssetDefinition_Curve::OpenAssets(const FAssetOpenArgs& OpenArgs) const

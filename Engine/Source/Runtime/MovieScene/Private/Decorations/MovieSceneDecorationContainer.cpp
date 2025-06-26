@@ -6,6 +6,8 @@
 #include "MovieSceneTrack.h"
 #include "MovieSceneSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDecorationContainer)
+
 
 UObject* FMovieSceneDecorationContainer::FindDecoration(const TSubclassOf<UObject>& InClass) const
 {

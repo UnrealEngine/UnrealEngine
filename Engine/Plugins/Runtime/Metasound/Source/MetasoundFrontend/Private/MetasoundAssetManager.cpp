@@ -8,6 +8,8 @@
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendRegistryKey.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundAssetManager)
+
 
 namespace Metasound::Frontend
 {

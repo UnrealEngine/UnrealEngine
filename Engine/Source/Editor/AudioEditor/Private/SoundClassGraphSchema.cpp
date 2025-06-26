@@ -21,6 +21,8 @@
 #include "ToolMenuSection.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundClassGraphSchema)
+
 #define LOCTEXT_NAMESPACE "SoundClassSchema"
 
 UEdGraphNode* FSoundClassGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)

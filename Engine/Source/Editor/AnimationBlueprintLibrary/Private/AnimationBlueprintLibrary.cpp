@@ -62,6 +62,8 @@
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "AnimPose.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationBlueprintLibrary)
+
 #define LOCTEXT_NAMESPACE "AnimationBlueprintLibrary"
 
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 
 #if WITH_EDITOR
@@ -8,6 +8,8 @@
 #include "AnimationBlueprintLibrary.h"
 #include "AnimPose.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FootstepAnimEventsModifier)
 
 #define LOCTEXT_NAMESPACE "FootstepAnimEventsModifierBase"
 

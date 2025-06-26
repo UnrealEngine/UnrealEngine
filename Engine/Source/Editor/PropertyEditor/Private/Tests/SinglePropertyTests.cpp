@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SinglePropertyTests.h"
 #include "ISinglePropertyView.h"
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyHandle.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SinglePropertyTests)
 
 #if WITH_DEV_AUTOMATION_TESTS
 

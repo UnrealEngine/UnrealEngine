@@ -2,6 +2,8 @@
 
 #include "ModelingToolsEditablePaletteConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingToolsEditablePaletteConfig)
+
 TObjectPtr<UModelingModeEditableToolPaletteConfig> UModelingModeEditableToolPaletteConfig::Instance = nullptr;
 
 void UModelingModeEditableToolPaletteConfig::Initialize()

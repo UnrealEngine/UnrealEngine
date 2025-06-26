@@ -6,6 +6,8 @@
 #include "Engine/StaticMesh.h"
 #include "Factories.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReimportSpeedTreeFactory)
+
 
 
 #define LOCTEXT_NAMESPACE "EditorFactories"

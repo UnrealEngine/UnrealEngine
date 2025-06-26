@@ -12,6 +12,8 @@
 #include "UObject/Class.h"
 #include "UObject/Field.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorMetadataOverrides)
+
 UEditorMetadataOverrides::UEditorMetadataOverrides()
 {
 }

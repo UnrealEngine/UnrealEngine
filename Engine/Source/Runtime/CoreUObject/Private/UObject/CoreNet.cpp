@@ -10,6 +10,8 @@
 #include "UObject/RemoteObjectTransfer.h"
 #include "Misc/EngineNetworkCustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CoreNet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogCoreNet, Log, All);
 
 /*-----------------------------------------------------------------------------

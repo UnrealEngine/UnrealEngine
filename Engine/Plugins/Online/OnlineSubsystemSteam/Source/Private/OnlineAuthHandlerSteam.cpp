@@ -5,6 +5,8 @@
 #include "OnlineAuthInterfaceUtilsSteam.h"
 #include <steam/isteamuser.h>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OnlineAuthHandlerSteam)
+
 enum class ESteamAuthMsgType : uint8
 {
 	None = 0,

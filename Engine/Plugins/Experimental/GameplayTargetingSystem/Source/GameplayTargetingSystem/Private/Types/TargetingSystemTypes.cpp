@@ -7,6 +7,8 @@
 #include "Types/TargetingSystemLogs.h"
 #include "Types/TargetingSystemDataStores.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TargetingSystemTypes)
+
 
 /** @struct FTargetingRequestHandle */
 

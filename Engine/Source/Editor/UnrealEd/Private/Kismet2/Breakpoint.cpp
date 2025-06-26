@@ -2,6 +2,8 @@
 
 #include "Kismet2/Breakpoint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Breakpoint)
+
 FBlueprintBreakpoint::FBlueprintBreakpoint()
 {
 	bEnabled = false;

@@ -9,6 +9,8 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_OrientationWarping)
+
 #define LOCTEXT_NAMESPACE "AnimationWarping"
 
 UAnimGraphNode_OrientationWarping::UAnimGraphNode_OrientationWarping(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

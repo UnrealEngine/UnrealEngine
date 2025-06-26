@@ -6,6 +6,8 @@
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassSubsystemBase)
+
 namespace UE::Mass
 {
 	namespace Subsystems

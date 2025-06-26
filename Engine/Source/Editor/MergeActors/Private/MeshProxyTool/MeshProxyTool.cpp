@@ -26,6 +26,8 @@
 
 #include "MeshProxyTool/SMeshProxyDialog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshProxyTool)
+
 #define LOCTEXT_NAMESPACE "MeshProxyTool"
 
 bool UMeshProxySettingsObject::bInitialized = false;

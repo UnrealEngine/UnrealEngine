@@ -20,6 +20,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "StructUtils/UserDefinedStruct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2_AnimationAttributeNodes)
+
 #define LOCTEXT_NAMESPACE "K2Node_AnimationAttributeNodes"
 
 FName UK2Node_BaseAttributeActionNode::ValuePinName(TEXT("Value"));

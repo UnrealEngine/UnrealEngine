@@ -17,6 +17,8 @@
 #include "MeshQueries.h"
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionConvexUtility)
+
 bool UseVolumeToComputeRelativeSize = false;
 FAutoConsoleVariableRef CVarUseVolumeToComputeRelativeSize(TEXT("p.gc.UseVolumeToComputeRelativeSize"), UseVolumeToComputeRelativeSize, TEXT("Use Volume To Compute RelativeSize instead of the side of the cubic volume (def: false)"));
 

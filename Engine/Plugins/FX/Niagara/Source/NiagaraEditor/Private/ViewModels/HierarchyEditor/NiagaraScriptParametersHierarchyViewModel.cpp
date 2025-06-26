@@ -10,6 +10,8 @@
 #include "Logging/StructuredLog.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptParametersHierarchyViewModel)
+
 #define LOCTEXT_NAMESPACE "NiagaraScriptParameterHierarchyEditor"
 
 void UNiagaraHierarchyScriptParameter::Initialize(const UNiagaraScriptVariable& InParameterScriptVariable)

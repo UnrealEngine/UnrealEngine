@@ -10,6 +10,8 @@
 #include "ScopedTransaction.h"
 #include "Animation/DebugSkelMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BoneProxy)
+
 #define LOCTEXT_NAMESPACE "BoneProxy"
 
 UBoneProxy::UBoneProxy()

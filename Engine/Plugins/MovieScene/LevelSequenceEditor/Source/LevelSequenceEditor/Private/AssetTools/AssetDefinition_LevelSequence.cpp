@@ -4,6 +4,8 @@
 #include "LevelSequenceEditorToolkit.h"
 #include "LevelSequenceEditorStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_LevelSequence)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FAssetOpenSupport UAssetDefinition_LevelSequence::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const

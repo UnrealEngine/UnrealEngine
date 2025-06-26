@@ -9,6 +9,8 @@
 #include "UObject/PackageTrailer.h"
 #include "VirtualizationExperimentalUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateMountPointPayloadManifestCommandlet)
+
 #if 1
 #define UE_OUTPUTBYTES(x) ((double)x / (1024.0 * 1024.0 * 1024.0))
 #else

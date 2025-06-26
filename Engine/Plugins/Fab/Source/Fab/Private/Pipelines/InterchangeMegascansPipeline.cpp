@@ -28,6 +28,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeMegascansPipeline)
+
 #define MEGASCAN_BASE_KEY									TEXT("Megascan")
 
 #define MEGASCAN_MATERIAL_KEY							    MEGASCAN_BASE_KEY TEXT(".Material")

@@ -14,6 +14,8 @@
 #include "ToolMenus.h"
 #include "Algo/RemoveIf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_EditorUtilityBlueprint)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_EditorUtilityBlueprint::GetAssetDisplayName() const

@@ -36,6 +36,8 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimPose)
+
 DEFINE_LOG_CATEGORY_STATIC(LogAnimationPoseScripting, Verbose, All);
 
 void FAnimPose::Init(const FBoneContainer& InBoneContainer)

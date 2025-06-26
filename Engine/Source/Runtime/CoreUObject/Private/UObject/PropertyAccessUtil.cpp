@@ -8,6 +8,8 @@
 #include "UObject/Class.h"
 #include "Misc/DefaultValueHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyAccessUtil)
+
 namespace UE::PropertyAccessUtil::Private
 {
 

@@ -6,6 +6,8 @@
 #include "NiagaraEditorUtilities.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSemanticTagsFrontEndFilterExtension)
+
 #define LOCTEXT_NAMESPACE "NiagaraSemanticUNiagaraSemanticTagsFrontEndFilterExtension"
 
 bool FFrontendFilter_NiagaraTag::PassesFilter(const FContentBrowserItem& InItem) const

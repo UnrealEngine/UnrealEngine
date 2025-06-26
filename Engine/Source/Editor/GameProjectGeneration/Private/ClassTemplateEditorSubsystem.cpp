@@ -18,6 +18,8 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClassTemplateEditorSubsystem)
+
 #define LOCTEXT_NAMESPACE "ClassTemplateSubsystem"
 
 

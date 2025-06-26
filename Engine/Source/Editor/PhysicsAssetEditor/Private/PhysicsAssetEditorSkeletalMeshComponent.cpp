@@ -27,6 +27,8 @@
 #include "Chaos/Levelset.h"
 #include "Chaos/MLLevelset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetEditorSkeletalMeshComponent)
+
 namespace
 {
 	bool bDebugViewportClicks = false;

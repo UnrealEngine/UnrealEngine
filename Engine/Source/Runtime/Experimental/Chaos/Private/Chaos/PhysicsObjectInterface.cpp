@@ -10,6 +10,8 @@
 #include "Math/Transform.h"
 #include "Chaos/ChaosEngineInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsObjectInterface)
+
 namespace PhysicsObjectInterfaceCVars
 {
 	static float StrainModifier = 200;

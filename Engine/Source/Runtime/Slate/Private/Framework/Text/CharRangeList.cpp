@@ -2,6 +2,8 @@
 
 #include "Framework/Text/CharRangeList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CharRangeList)
+
 namespace CharRangeConstants
 {
 	static const FString EscapedCharacters = TEXT("-\\");

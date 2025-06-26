@@ -11,6 +11,8 @@
 #include "Toolkits/SimpleAssetEditor.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_FontFace)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_FontFace"
 
 EAssetCommandResult UAssetDefinition_FontFace::OpenAssets(const FAssetOpenArgs& OpenArgs) const

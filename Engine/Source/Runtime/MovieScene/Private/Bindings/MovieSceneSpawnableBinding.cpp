@@ -16,6 +16,8 @@
 #include "Sections/MovieSceneBoolSection.h"
 #include "MovieSceneSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnableBinding)
+
 #define LOCTEXT_NAMESPACE "FPossessableModel"
 
 static TAutoConsoleVariable<int32> CVarEnableReadableActorLabelsForSpawnables(

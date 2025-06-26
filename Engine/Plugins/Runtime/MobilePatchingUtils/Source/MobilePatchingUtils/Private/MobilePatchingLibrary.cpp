@@ -16,6 +16,8 @@
 #include "Math/UnitConversion.h"
 #include "Misc/ScopeExit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MobilePatchingLibrary)
+
 #define LOCTEXT_NAMESPACE "MobilePatchingUtils"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMobilePatchingUtils, Log, All);

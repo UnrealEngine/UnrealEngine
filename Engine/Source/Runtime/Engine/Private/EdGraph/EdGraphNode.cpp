@@ -11,6 +11,8 @@
 #include "Textures/SlateIcon.h"
 #include "EngineLogs.h"
 #include "HAL/IConsoleManager.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphNode)
 #if WITH_EDITOR
 #include "CookerSettings.h"
 #include "Kismet2/BlueprintEditorUtils.h"

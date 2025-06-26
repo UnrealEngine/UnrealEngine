@@ -10,6 +10,8 @@
 #include "Misc/CString.h"
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TemplateProjectDefs)
+
 FText FLocalizedTemplateString::GetLocalizedText(const TArray<FLocalizedTemplateString>& LocalizedStrings)
 {
 	auto FindLocalizedStringForCulture = [&LocalizedStrings](const FString& InCulture)

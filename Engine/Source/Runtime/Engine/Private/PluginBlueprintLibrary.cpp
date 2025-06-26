@@ -11,6 +11,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PluginBlueprintLibrary)
+
 
 TArray<FString> UPluginBlueprintLibrary::GetAdditionalPluginSearchPaths()
 {

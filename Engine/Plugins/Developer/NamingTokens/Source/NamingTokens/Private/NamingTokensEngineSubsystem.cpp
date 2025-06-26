@@ -14,6 +14,8 @@
 #include "Internationalization/Regex.h"
 #include "Misc/PackageName.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokensEngineSubsystem)
+
 TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
 {
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");

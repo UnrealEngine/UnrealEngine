@@ -31,6 +31,8 @@
 #include "SPositiveActionButton.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SAnimCurveMetadataEditor)
+
 #define LOCTEXT_NAMESPACE "SAnimCurveMetadataEditor"
 
 namespace CurveMetadataEditorColumns

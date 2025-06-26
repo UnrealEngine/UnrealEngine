@@ -3,6 +3,8 @@
 #include "CQTestSettings.h"
 #include "Tests/AutomationCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CQTestSettings)
+
 namespace CQTestConsoleVariables 
 {
 static TAutoConsoleVariable<float> CVarCommandTimeout(

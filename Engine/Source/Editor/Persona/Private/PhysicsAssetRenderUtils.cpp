@@ -20,6 +20,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Internationalization/TextKey.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetRenderUtils)
+
 #define LOCTEXT_NAMESPACE "PhysicsAssetRenderUtils"
 
 // How large to make the constraint arrows.
