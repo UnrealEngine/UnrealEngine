@@ -127,7 +127,8 @@ public:
 		int32 InOctaveNumber,
 		float InPointSpacing,
 		bool InAddSamplesForCollision,
-		float InCollisionSampleSpacing);
+		float InCollisionSampleSpacing,
+		TConstArrayView<FTransform> InCutPlaneTransforms = TConstArrayView<FTransform>());
 
 	static UE_API void GenerateSliceTransforms(TArray<FTransform>& InOutCuttingPlaneTransforms,
 		const FBox& InBoundingBox,

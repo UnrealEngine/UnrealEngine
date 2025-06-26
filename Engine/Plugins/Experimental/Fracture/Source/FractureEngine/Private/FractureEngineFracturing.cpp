@@ -515,13 +515,14 @@ int32 FFractureEngineFracturing::PlaneCutter(FManagedArrayCollection& InOutColle
 	int32 InOctaveNumber,
 	float InPointSpacing,
 	bool InAddSamplesForCollision,
-	float InCollisionSampleSpacing)
+	float InCollisionSampleSpacing,
+	TConstArrayView<FTransform> InCutPlaneTransforms)
 {
 
 	if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InOutCollection.NewCopy<FGeometryCollection>()))
 	{
 		TArray<FPlane> CuttingPlanes;
-		TArray<FTransform> CuttingPlaneTransforms;
+		TArray<FTransform> CuttingPlaneTransforms(InCutPlaneTransforms);
 
 		FFractureEngineFracturing::GenerateSliceTransforms(InBoundingBox, InRandomSeed, InNumPlanes, CuttingPlaneTransforms);
 

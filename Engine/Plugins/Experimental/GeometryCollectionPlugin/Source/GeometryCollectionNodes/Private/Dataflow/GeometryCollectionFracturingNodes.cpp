@@ -674,6 +674,7 @@ void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, cons
 		}
 
 		const int32 InNumPlanes = GetValue(Context, &NumPlanes);
+		const TArray<FTransform>& InCutPlaneTransforms = GetValue(Context, &CutPlanes);
 
 		if (InTransformSelection.AnySelected())
 		{
@@ -693,7 +694,8 @@ void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, cons
 				GetValue(Context, &OctaveNumber),
 				GetValue(Context, &PointSpacing),
 				AddSamplesForCollision,
-				GetValue(Context, &CollisionSampleSpacing));
+				GetValue(Context, &CollisionSampleSpacing),
+				InCutPlaneTransforms);
 
 			FDataflowTransformSelection NewSelection;
 			FDataflowTransformSelection OriginalSelection;
@@ -773,7 +775,7 @@ void FPlaneCutterDataflowNode_v2::DebugDraw(UE::Dataflow::FContext& Context, IDa
 
 		const int32 InRandomSeed = GetValue<int32>(Context, &RandomSeed);
 
-		TArray<FTransform> PlaneTransforms;
+		TArray<FTransform> PlaneTransforms = GetValue(Context, &CutPlanes);
 
 		FFractureEngineFracturing::GenerateSliceTransforms(InBoundingBox, InRandomSeed, InNumPlanes, PlaneTransforms);
 
