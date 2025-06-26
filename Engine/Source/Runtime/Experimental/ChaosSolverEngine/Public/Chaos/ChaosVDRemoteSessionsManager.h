@@ -260,6 +260,16 @@ public:
 
 
 	/**
+	 * Starts sending ping requests that potential targets (client, servers or other editors) can answer to and report themselves as available
+	 */
+	CHAOSSOLVERENGINE_API void StartSessionDiscovery();
+	
+	/**
+     * Stop sending ping requests to potential targets (client, servers or other editors).
+     */
+	CHAOSSOLVERENGINE_API void StopSessionDiscovery();
+
+	/**
 	 * Issues a command to the provided address that will start a CVD recording
 	 * @param InDestinationAddress Message bus address that will execute the command
 	 * @param RecordingStartCommandParams Desired parameters to be used to start the recording 
@@ -411,7 +421,14 @@ private:
 	void HandleFullSessionStateRequestMessage(const FChaosVDFullSessionInfoRequestMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleFullSessionStateResponseMessage(const FChaosVDFullSessionInfoResponseMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
 
-	void RemoveExpiredSessions();
+	enum class ERemoveSessionOptions : uint8
+	{
+		None = 0,
+		ForceRemoveAll = 1 << 0
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ERemoveSessionOptions)
+
+	void RemoveExpiredSessions(ERemoveSessionOptions Options = ERemoveSessionOptions::None);
 
 	/** Holds the time at which the last ping was sent. */
     FDateTime LastPingTime;

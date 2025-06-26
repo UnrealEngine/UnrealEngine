@@ -8,6 +8,7 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "Misc/App.h"
 
 const FGuid FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID = FGuid::NewGuid();
@@ -177,9 +178,6 @@ void FChaosVDRemoteSessionsManager::Initialize()
 	ActiveSessionsByInstanceId.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
 	ActiveSessionsByInstanceId.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
 	ActiveSessionsByInstanceId.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
-
-	constexpr float TickInterval = 1.0f;
-	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDRemoteSessionsManager::Tick), TickInterval);
 }
 
 void FChaosVDRemoteSessionsManager::Shutdown()
@@ -196,8 +194,28 @@ void FChaosVDRemoteSessionsManager::Shutdown()
 		MessageEndpoint->Unsubscribe<FChaosVDFullSessionInfoResponseMessage>();
 		MessageEndpoint->Unsubscribe<FChaosVDChannelStateChangeResponseMessage>();
 	}
+}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+void FChaosVDRemoteSessionsManager::StartSessionDiscovery()
+{
+	if (TickHandle.IsValid())
+	{
+		UE_LOG(LogChaosVDRemoteSession, Warning, TEXT("[%hs] Session discovery already started"), __func__);
+		return;
+	}
+	
+	constexpr float TickInterval = 1.0f;
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDRemoteSessionsManager::Tick), TickInterval);
+}
+
+void FChaosVDRemoteSessionsManager::StopSessionDiscovery()
+{
+	if (TickHandle.IsValid())
+	{
+		RemoveExpiredSessions(ERemoveSessionOptions::ForceRemoveAll);
+		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		TickHandle = FTSTicker::FDelegateHandle();
+	}
 }
 
 void FChaosVDRemoteSessionsManager::PublishRecordingStatusUpdate(const FChaosVDRecordingStatusMessage& UpdateMessage)
@@ -537,7 +555,7 @@ void FChaosVDRemoteSessionsManager::HandleFullSessionStateResponseMessage(const 
 	}
 }
 
-void FChaosVDRemoteSessionsManager::RemoveExpiredSessions()
+void FChaosVDRemoteSessionsManager::RemoveExpiredSessions(ERemoveSessionOptions Options)
 {
 	bool bAnySessionRemoved = false;
 	FDateTime CurrentTime = FDateTime::UtcNow();
@@ -561,7 +579,7 @@ void FChaosVDRemoteSessionsManager::RemoveExpiredSessions()
 		// A session goes into busy state if we are attempting to issue a command that might stall the target, currently that only happens on recording start commands of complex maps
 		// In these cases, we need to allow more time between pings. If a recording command failed, it is expected the state to be changed to Ready again
 		const float MaxAllowedTimeBetweenPings = SessionInfoPtr->ReadyState == EChaosVDRemoteSessionReadyState::Busy ? 3.0f : 60.0f;
-		if (ElapsedTime > FTimespan::FromSeconds(MaxAllowedTimeBetweenPings))
+		if (EnumHasAnyFlags(Options, ERemoveSessionOptions::ForceRemoveAll) || ElapsedTime > FTimespan::FromSeconds(MaxAllowedTimeBetweenPings))
 		{
 			DeRegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
 			RemoveIterator.RemoveCurrent();
