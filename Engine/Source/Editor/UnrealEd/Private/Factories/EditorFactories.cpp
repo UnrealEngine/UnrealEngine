@@ -5151,7 +5151,7 @@ UObject* UFontFileImportFactory::FactoryCreateBinary(UClass* InClass, UObject* I
 			Font->FontCacheType = EFontCacheType::Runtime;
 
 			// Add a default typeface referencing the newly created font face
-			FTypefaceEntry& DefaultTypefaceEntry = Font->CompositeFont.DefaultTypeface.Fonts[Font->CompositeFont.DefaultTypeface.Fonts.AddDefaulted()];
+			FTypefaceEntry& DefaultTypefaceEntry = Font->GetMutableInternalCompositeFont().DefaultTypeface.Fonts.AddDefaulted_GetRef();
 			DefaultTypefaceEntry.Name = "Default";
 			DefaultTypefaceEntry.Font = FFontData(FontFace);
 

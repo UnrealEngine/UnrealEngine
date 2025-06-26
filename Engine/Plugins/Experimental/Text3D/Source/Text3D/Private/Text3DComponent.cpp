@@ -115,7 +115,7 @@ int32 UText3DComponent::GetTypeFaceIndex() const
 
 	if (Font)
 	{
-		TArray<FTypefaceEntry>& Fonts = Font->CompositeFont.DefaultTypeface.Fonts;
+		TArrayView<const FTypefaceEntry> Fonts = GetAvailableTypefaces();
 
 		for (int32 Index = 0; Index < Fonts.Num(); Index++)
 		{
@@ -134,13 +134,13 @@ const FTypefaceEntry* UText3DComponent::GetTypeFaceEntry() const
 {
 	if (Font)
 	{
-		TArray<FTypefaceEntry>& TypefaceEntries = Font->CompositeFont.DefaultTypeface.Fonts;
+		TArrayView<const FTypefaceEntry> Fonts = GetAvailableTypefaces();
 
-		for (int32 Index = 0; Index < TypefaceEntries.Num(); Index++)
+		for (int32 Index = 0; Index < Fonts.Num(); Index++)
 		{
-			if (Typeface == TypefaceEntries[Index].Name)
+			if (Typeface == Fonts[Index].Name)
 			{
-				return &TypefaceEntries[Index];
+				return &Fonts[Index];
 			}
 		}
 	}
@@ -161,11 +161,14 @@ bool UText3DComponent::IsTypefaceAvailable(FName InTypeface) const
 	return false;
 }
 
-TArray<FTypefaceEntry> UText3DComponent::GetAvailableTypefaces() const
+TArrayView<const FTypefaceEntry> UText3DComponent::GetAvailableTypefaces() const
 {
 	if (Font)
 	{
-		return Font->CompositeFont.DefaultTypeface.Fonts;
+		if (const FCompositeFont* CompositeFont = Font->GetCompositeFont())
+		{
+			return CompositeFont->DefaultTypeface.Fonts;
+		}
 	}
 
 	return {};
@@ -175,7 +178,7 @@ void UText3DComponent::RefreshTypeface()
 {
 	if (Font)
 	{
-		TArray<FTypefaceEntry>& Fonts = Font->CompositeFont.DefaultTypeface.Fonts;
+		TArrayView<const FTypefaceEntry> Fonts = GetAvailableTypefaces();
 		for (int32 Index = 0; Index < Fonts.Num(); Index++)
 		{
 			if (Typeface == Fonts[Index].Name)
@@ -1089,7 +1092,7 @@ TArray<FName> UText3DComponent::GetTypefaceNames() const
 
 	if (Font)
 	{
-		for (const FTypefaceEntry& TypeFaceFont : Font->CompositeFont.DefaultTypeface.Fonts)
+		for (const FTypefaceEntry& TypeFaceFont : GetAvailableTypefaces())
 		{
 			TypefaceNames.Add(TypeFaceFont.Name);
 		}

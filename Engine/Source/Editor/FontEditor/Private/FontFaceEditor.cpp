@@ -601,17 +601,18 @@ void FFontFaceEditor::MakePreviewFont(TObjectPtr<UObject>& TargetObject, UFontFa
 	}
 	if (UFont* TargetFont = CastChecked<UFont>(TargetObject))
 	{
-		if (TargetFont->CompositeFont.DefaultTypeface.Fonts.IsEmpty())
+		FCompositeFont& MutableInternalCompositeFont = TargetFont->GetMutableInternalCompositeFont();
+		if (MutableInternalCompositeFont.DefaultTypeface.Fonts.IsEmpty())
 		{
 			FTypefaceEntry FontTypeface;
 			FontTypeface.Name = TEXT("Regular");
 			FontTypeface.Font = FFontData(Face);
 			TargetFont->FontCacheType = EFontCacheType::Runtime;
-			TargetFont->CompositeFont.DefaultTypeface.Fonts.Add(MoveTemp(FontTypeface));
+			MutableInternalCompositeFont.DefaultTypeface.Fonts.Add(MoveTemp(FontTypeface));
 		}
 		else
 		{
-			TargetFont->CompositeFont.DefaultTypeface.Fonts[0].Font = FFontData(Face);
+			MutableInternalCompositeFont.DefaultTypeface.Fonts[0].Font = FFontData(Face);
 		}
 		TargetFont->PostEditChange();
 	}

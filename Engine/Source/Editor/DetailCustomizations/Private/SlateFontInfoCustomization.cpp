@@ -323,7 +323,8 @@ bool FSlateFontInfoStructCustomization::OnFilterFontAsset(const FAssetData& InAs
 void FSlateFontInfoStructCustomization::OnFontChanged(const FAssetData& InAssetData)
 {
 	const UFont* const FontAsset = Cast<const UFont>(InAssetData.GetAsset());
-	const FName FirstFontName = (FontAsset && FontAsset->CompositeFont.DefaultTypeface.Fonts.Num()) ? FontAsset->CompositeFont.DefaultTypeface.Fonts[0].Name : NAME_None;
+	const FCompositeFont* CompositeFont = FontAsset ? FontAsset->GetCompositeFont() : nullptr;
+	const FName FirstFontName = (CompositeFont && CompositeFont->DefaultTypeface.Fonts.Num()) ? CompositeFont->DefaultTypeface.Fonts[0].Name : NAME_None;
 
 	TArray<FSlateFontInfo*> SlateFontInfoStructs = GetFontInfoBeingEdited();
 	for(FSlateFontInfo* FontInfo : SlateFontInfoStructs)
@@ -396,14 +397,17 @@ void FSlateFontInfoStructCustomization::OnFontEntryComboOpening()
 		const FName ActiveFontEntry = GetActiveFontEntry();
 		TSharedPtr<FName> SelectedNamePtr;
 
-		for(const FTypefaceEntry& TypefaceEntry : FontObject->CompositeFont.DefaultTypeface.Fonts)
+		if (const FCompositeFont* CompositeFont = FontObject->GetCompositeFont())
 		{
-			TSharedPtr<FName> NameEntryPtr = MakeShareable(new FName(TypefaceEntry.Name));
-			FontEntryComboData.Add(NameEntryPtr);
-
-			if(!TypefaceEntry.Name.IsNone() && TypefaceEntry.Name == ActiveFontEntry)
+			for (const FTypefaceEntry& TypefaceEntry : CompositeFont->DefaultTypeface.Fonts)
 			{
-				SelectedNamePtr = NameEntryPtr;
+				TSharedPtr<FName> NameEntryPtr = MakeShareable(new FName(TypefaceEntry.Name));
+				FontEntryComboData.Add(NameEntryPtr);
+
+				if (!TypefaceEntry.Name.IsNone() && TypefaceEntry.Name == ActiveFontEntry)
+				{
+					SelectedNamePtr = NameEntryPtr;
+				}
 			}
 		}
 
@@ -461,9 +465,12 @@ FName FSlateFontInfoStructCustomization::GetActiveFontEntry() const
 		const UFont* const FontObject = Cast<const UFont>(FirstSlateFontInfo->FontObject);
 		if(FontObject)
 		{
-			return (FirstSlateFontInfo->TypefaceFontName.IsNone() && FontObject->CompositeFont.DefaultTypeface.Fonts.Num())
-				? FontObject->CompositeFont.DefaultTypeface.Fonts[0].Name
-				: FirstSlateFontInfo->TypefaceFontName;
+			if (const FCompositeFont* CompositeFont = FontObject->GetCompositeFont())
+			{
+				return (FirstSlateFontInfo->TypefaceFontName.IsNone() && CompositeFont->DefaultTypeface.Fonts.Num())
+					? CompositeFont->DefaultTypeface.Fonts[0].Name
+					: FirstSlateFontInfo->TypefaceFontName;
+			}
 		}
 	}
 

@@ -36,7 +36,8 @@ void UFontThumbnailRenderer::GetThumbnailSize(UObject* Object, float Zoom, uint3
 			break;
 
 		case EFontCacheType::Runtime:
-			if(Font->CompositeFont.DefaultTypeface.Fonts.Num() > 0)
+			if (const FCompositeFont* CompositeFont = Font->GetCompositeFont();
+				CompositeFont && CompositeFont->DefaultTypeface.Fonts.Num() > 0)
 			{
 				OutWidth = OutHeight = static_cast<uint32>(Zoom * 256.0f);
 			}
@@ -68,7 +69,8 @@ void UFontThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Widt
 			break;
 
 		case EFontCacheType::Runtime:
-			if(Font->CompositeFont.DefaultTypeface.Fonts.Num() > 0)
+			if (const FCompositeFont* CompositeFont = Font->GetCompositeFont();
+				CompositeFont && CompositeFont->DefaultTypeface.Fonts.Num() > 0)
 			{
 				static const int32 FontSize = 28;
 				static const float FontScale = 1.0f;
@@ -80,7 +82,7 @@ void UFontThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Widt
 
 				// Draw the object name using each of the default fonts
 				FVector2D CurPos(X, Y);
-				for(const FTypefaceEntry& TypefaceEntry : Font->CompositeFont.DefaultTypeface.Fonts)
+				for(const FTypefaceEntry& TypefaceEntry : CompositeFont->DefaultTypeface.Fonts)
 				{
 					FSlateFontInfo FontInfo(Font, FontSize, TypefaceEntry.Name);
 					FShapedGlyphSequenceRef FontNameShapedText = FontCache->ShapeBidirectionalText(FontName, FontInfo, FontScale, FontNameBaseTextDirection, ETextShapingMethod::Auto);

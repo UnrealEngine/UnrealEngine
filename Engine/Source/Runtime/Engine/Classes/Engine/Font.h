@@ -23,6 +23,15 @@ enum class EFontCacheType : uint8
 	Runtime,
 };
 
+UENUM()
+enum class ERuntimeFontSource : uint8
+{
+	/** The runtime composite font data is embedded into this Font asset */
+	Asset,
+
+	/** The runtime composite font is taken from FCoreStyle::GetDefaultFont() */
+	CoreStyleDefault,
+};
 
 /** This struct is serialized using native serialization so any changes to it require a package version bump. */
 USTRUCT()
@@ -106,6 +115,10 @@ class UFont : public UObject, public IFontProviderInterface
 	UPROPERTY(EditAnywhere, Category=Font)
 	EFontCacheType FontCacheType;
 
+	/** Where is the runtime font data for this Font stored? */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=RuntimeFont)
+	ERuntimeFontSource RuntimeFontSource = ERuntimeFontSource::Asset;
+
 	/** List of characters in the font.  For a MultiFont, this will include all characters in all sub-fonts!  Thus,
 		the number of characters in this array isn't necessary the number of characters available in the font */
 	UPROPERTY(EditAnywhere, Category=OfflineFont)
@@ -169,6 +182,7 @@ class UFont : public UObject, public IFontProviderInterface
 	FName LegacyFontName;
 
 	/** Embedded composite font data */
+	UE_DEPRECATED(5.7, "Public access to CompositeFont is deprecated. Use GetCompositeFont(), GetInternalCompositeFont(), or GetMutableInternalCompositeFont() instead.")
 	UPROPERTY(EditAnywhere, Category = RuntimeFont)
 	FCompositeFont CompositeFont;
 
@@ -181,9 +195,27 @@ public:
 	TMap<uint16,uint16> CharRemap;
 
 	/** IFontProviderInterface */
-	virtual const FCompositeFont* GetCompositeFont() const override
+	ENGINE_API virtual const FCompositeFont* GetCompositeFont() const override;
+
+	inline const FCompositeFont& GetInternalCompositeFont() const
 	{
-		return (FontCacheType == EFontCacheType::Runtime) ? &CompositeFont : nullptr;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return CompositeFont;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	inline FCompositeFont& GetMutableInternalCompositeFont()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return CompositeFont;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	static FName GetInternalCompositeFontPropertyName()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GET_MEMBER_NAME_CHECKED(UFont, CompositeFont);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Get the info needed to use this UFont with Slate, using the fallback data for legacy Canvas APIs */

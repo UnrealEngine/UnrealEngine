@@ -298,13 +298,13 @@ UFont* SCompositeFontEditor::GetFontObject() const
 FCompositeFont* SCompositeFontEditor::GetCompositeFont() const
 {
 	UFont* const FontObject = GetFontObject();
-	return (FontObject) ? &FontObject->CompositeFont : nullptr;
+	return (FontObject) ? &FontObject->GetMutableInternalCompositeFont() : nullptr;
 }
 
 FTypeface* SCompositeFontEditor::GetDefaultTypeface() const
 {
 	UFont* const FontObject = GetFontObject();
-	return (FontObject) ? &FontObject->CompositeFont.DefaultTypeface : nullptr;
+	return (FontObject) ? &FontObject->GetMutableInternalCompositeFont().DefaultTypeface : nullptr;
 }
 
 const FTypeface* SCompositeFontEditor::GetConstDefaultTypeface() const
@@ -315,7 +315,7 @@ const FTypeface* SCompositeFontEditor::GetConstDefaultTypeface() const
 FTypeface* SCompositeFontEditor::GetFallbackTypeface() const
 {
 	UFont* const FontObject = GetFontObject();
-	return (FontObject) ? &FontObject->CompositeFont.FallbackTypeface.Typeface : nullptr;
+	return (FontObject) ? &FontObject->GetMutableInternalCompositeFont().FallbackTypeface.Typeface : nullptr;
 }
 
 const FTypeface* SCompositeFontEditor::GetConstFallbackTypeface() const
@@ -326,7 +326,7 @@ const FTypeface* SCompositeFontEditor::GetConstFallbackTypeface() const
 FCompositeFallbackFont* SCompositeFontEditor::GetFallbackFont() const
 {
 	UFont* const FontObject = GetFontObject();
-	return (FontObject) ? &FontObject->CompositeFont.FallbackTypeface : nullptr;
+	return (FontObject) ? &FontObject->GetMutableInternalCompositeFont().FallbackTypeface : nullptr;
 }
 
 void SCompositeFontEditor::UpdateSubTypefaceList()

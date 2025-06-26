@@ -35,7 +35,7 @@ void UFont::BeginDestroy()
 		if (SlateRenderer)
 		{
 			TSharedRef<FSlateFontCache> FontCache = SlateRenderer->GetFontCache();
-			FontCache->FlushCompositeFont(CompositeFont);
+			FontCache->FlushCompositeFont(GetInternalCompositeFont());
 			FontCache->FlushObject(this);
 		}
 	}
@@ -97,12 +97,13 @@ void UFont::PostLoad()
 		};
 
 		int32 TypefaceIndex = 0;
-		for (FTypefaceEntry& TypefaceEntry : CompositeFont.DefaultTypeface.Fonts)
+		FCompositeFont& MutableInternalCompositeFont = GetMutableInternalCompositeFont();
+		for (FTypefaceEntry& TypefaceEntry : MutableInternalCompositeFont.DefaultTypeface.Fonts)
 		{
 			UpgradeLegacyData(TypefaceIndex, TypefaceEntry.Name, TypefaceEntry.Font);
 		}
 
-		for (FCompositeSubFont& SubFont : CompositeFont.SubTypefaces)
+		for (FCompositeSubFont& SubFont : MutableInternalCompositeFont.SubTypefaces)
 		{
 			++TypefaceIndex;
 			for (FTypefaceEntry& TypefaceEntry : SubFont.Typeface.Fonts)
@@ -380,10 +381,32 @@ void UFont::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 		};
 
 		// Sum the contained font data sizes
-		GetTypefaceResourceSize(CompositeFont.DefaultTypeface);
-		for (const FCompositeSubFont& SubTypeface : CompositeFont.SubTypefaces)
+		const FCompositeFont& InternalCompositeFont = GetInternalCompositeFont();
+		GetTypefaceResourceSize(InternalCompositeFont.DefaultTypeface);
+		for (const FCompositeSubFont& SubTypeface : InternalCompositeFont.SubTypefaces)
 		{
 			GetTypefaceResourceSize(SubTypeface.Typeface);
 		}
 	}
+}
+
+const FCompositeFont* UFont::GetCompositeFont() const
+{
+	if (FontCacheType == EFontCacheType::Runtime)
+	{
+		switch (RuntimeFontSource)
+		{
+			case ERuntimeFontSource::Asset:
+				return &GetInternalCompositeFont();
+
+			case ERuntimeFontSource::CoreStyleDefault:
+				// Note: Returning this as a raw pointer is safe (for use on the stack), as FLegacySlateFontInfoCache keeps the FCompositeFont alive as long as Slate is initialized
+				return &FCoreStyle::GetDefaultFont().Get();
+
+			default:
+				break;
+		}
+	}
+
+	return nullptr;
 }

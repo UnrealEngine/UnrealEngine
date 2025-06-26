@@ -263,8 +263,14 @@ void FFontEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 			FVector2D CurPos = StartPos * FontScale;
 			int32 WidestName = 0;
 
+			TArrayView<const FTypefaceEntry> TypefaceEntries;
+			if (const FCompositeFont* CompositeFont = Font->GetCompositeFont())
+			{
+				TypefaceEntries = CompositeFont->DefaultTypeface.Fonts;
+			}
+
 			// Draw and measure each name so we can work out where to start drawing the preview text column
-			for (const FTypefaceEntry& TypefaceEntry : Font->CompositeFont.DefaultTypeface.Fonts)
+			for (const FTypefaceEntry& TypefaceEntry : TypefaceEntries)
 			{
 				FSlateFontInfo FontInfo(Font, Font->LegacyFontSize, TypefaceEntry.Name);
 				FontInfo.FontFallback = EFontFallback::FF_NoFallback;
@@ -283,7 +289,7 @@ void FFontEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 			CurPos = FVector2D(WidestName + (12.0f * FontScale), StartPos.Y * FontScale);
 
 			// Draw the preview text using each of the default fonts
-			for (const FTypefaceEntry& TypefaceEntry : Font->CompositeFont.DefaultTypeface.Fonts)
+			for (const FTypefaceEntry& TypefaceEntry : TypefaceEntries)
 			{
 				FSlateFontInfo FontInfo(Font, Font->LegacyFontSize, TypefaceEntry.Name);
 				FontInfo.FontFallback = EFontFallback::FF_NoFallback;

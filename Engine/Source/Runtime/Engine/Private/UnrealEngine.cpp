@@ -3396,9 +3396,9 @@ void UEngine::InitializeObjectReferences()
 		{
 			UFont* FontPtr = NewObject<UFont>(GetTransientPackage(), InObjectName, RF_Transient);
 			FontPtr->FontCacheType = EFontCacheType::Runtime;
+			FontPtr->RuntimeFontSource = ERuntimeFontSource::CoreStyleDefault;
 			FontPtr->LegacyFontName = InLegacyFontName;
 			FontPtr->LegacyFontSize = InLegacyFontSize;
-			FontPtr->CompositeFont = *FCoreStyle::GetDefaultFont();
 			return FontPtr;
 		};
 

@@ -497,7 +497,7 @@ private:
 	void Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCache);
 
 	bool IsTypefaceAvailable(FName InTypeface) const;
-	TArray<FTypefaceEntry> GetAvailableTypefaces() const;
+	TArrayView<const FTypefaceEntry> GetAvailableTypefaces() const;
 	void RefreshTypeface();
 
 	void UpdateStatistics();
