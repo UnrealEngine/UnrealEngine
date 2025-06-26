@@ -2158,7 +2158,7 @@ namespace mu
 		FMeshTask BaseTask,
 		FGuid BaseSurfaceGuid,
 		const void* ErrorContext,
-		const NodeMeshConstant* OriginalMeshNode)
+		const NodeMesh* OriginalMeshNode)
 	{
 		FMeshTask LastMeshTask = BaseTask;
 		FMeshTask PreModifiersTask = BaseTask;
@@ -2422,9 +2422,11 @@ namespace mu
 
 				// Request morphed skeletal mesh
 				TSharedPtr< TSharedPtr<FMesh> > ResolveMorphedMesh = MakeShared<TSharedPtr<FMesh>>();
+
 				UE::Tasks::FTask TargetMeshTask;
+				if (OriginalMeshNode->GetType() == NodeMeshConstant::GetStaticType())
 				{
-					FMesh* OriginalMesh = OriginalMeshNode->Value.Get();
+					FMesh* OriginalMesh = static_cast<const NodeMeshConstant*>(OriginalMeshNode)->Value.Get();
 					check(OriginalMesh->IsReference());
 					uint32 OriginalMeshID = OriginalMesh->GetReferencedMesh();
 
@@ -2435,6 +2437,13 @@ namespace mu
 						ResolveMorphedMesh, 
 						bRunImmediatlyIfPossible );
 				}
+				else
+				{
+					check(OriginalMeshNode->GetType() == NodeMeshParameter::GetStaticType())
+					TargetMeshTask = UE::Tasks::MakeCompletedTask<void>();
+				}
+
+				check(TargetMeshTask.IsValid())
 
 				// Factor
 				Ptr<ASTOp> FactorOp;
@@ -2454,59 +2463,77 @@ namespace mu
 					FactorOp = ChildResult.op;
 				}
 
-				Ptr<const NodeMeshConstant> OriginalMeshCopy = OriginalMeshNode;
+				Ptr<const NodeMesh> OriginalMeshCopy = OriginalMeshNode;
 				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMorphModifier"),
 					[TargetMeshTask, LastMeshTask, PreModifiersTask, Edit, Modifier, ResolveMorphedMesh, FactorOp, CompilerOptions=CompilerOptions, OriginalMeshCopy]() mutable
 					{
 						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
 						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 
-						TSharedPtr<FMesh> TargetMesh = *ResolveMorphedMesh;
-						if (!TargetMesh)
 						{
-							return LastMeshResults;
-						}
+							Ptr<ASTOpMeshMorph> MorphOp; 
+							if (OriginalMeshCopy->GetType() == NodeMeshConstant::GetStaticType())
+							{
+								// Target mesh
+								TSharedPtr<FMesh> TargetMesh = *ResolveMorphedMesh;
+								if (!TargetMesh)
+								{
+									return LastMeshResults;
+								}
 
-						// Target mesh
-						Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
-						TargetMeshOp->Type = EOpType::ME_CONSTANT;
-						TargetMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
-						TargetMeshOp->SourceDataDescriptor = OriginalMeshCopy->SourceDataDescriptor;
+								// Morph generation through mesh diff
+								Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
+								TargetMeshOp->Type = EOpType::ME_CONSTANT;
+								TargetMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
+								TargetMeshOp->SourceDataDescriptor = static_cast<const NodeMeshConstant*>(OriginalMeshCopy.get())->SourceDataDescriptor;
+				
+								Ptr<ASTOpMeshDifference> DiffOp;
+								{
+									DiffOp = new ASTOpMeshDifference();
+									DiffOp->Base = BaseResults.BaseMeshOp;
+									DiffOp->Target = TargetMeshOp;
 
-						// Morph generation through mesh diff
-						Ptr<ASTOpMeshDifference> DiffOp;
-						{
-							DiffOp = new ASTOpMeshDifference();
-							DiffOp->Base = BaseResults.BaseMeshOp;
-							DiffOp->Target = TargetMeshOp;
+									// Morphing tex coords here is not supported:
+									// Generating the homogoneous UVs is difficult since we don't have the base
+									// layout yet.                       
+									DiffOp->bIgnoreTextureCoords = true;
+								}
+								
+								MorphOp = new ASTOpMeshMorph();
+								// Morph operation
+								{
+									MorphOp->Base = LastMeshResults.MeshOp;
+									MorphOp->Target = DiffOp;
+									MorphOp->Factor = FactorOp;
+									//MorphOp->Name = FName(*Edit->MeshMorph);
+								}
+							}
+							else
+							{
+								check(OriginalMeshCopy->GetType() == NodeMeshParameter::GetStaticType());
 
-							// Morphing tex coords here is not supported:
-							// Generating the homogoneous UVs is difficult since we don't have the base
-							// layout yet.                       
-							DiffOp->bIgnoreTextureCoords = true;
-						}
+								MorphOp = new ASTOpMeshMorph();
+								
+								MorphOp->Base = LastMeshResults.MeshOp;
+								MorphOp->Target = nullptr;
+								MorphOp->Factor = FactorOp;
+								MorphOp->Name = FName(*Edit->MeshMorph);
+							}
 
-						// Morph operation
-						Ptr<ASTOpMeshMorph> MorphOp = new ASTOpMeshMorph();
-						{
-							MorphOp->Base = LastMeshResults.MeshOp;
-							MorphOp->Target = DiffOp;
-							MorphOp->Factor = FactorOp;
-						}
-
-						// Condition to apply the morph
-						if (Modifier.FinalCondition)
-						{
-							Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-							ConditionalOp->type = EOpType::ME_CONDITIONAL;
-							ConditionalOp->no = LastMeshResults.MeshOp;
-							ConditionalOp->yes = MorphOp;
-							ConditionalOp->condition = Modifier.FinalCondition;
-							LastMeshResults.MeshOp = ConditionalOp;
-						}
-						else
-						{
-							LastMeshResults.MeshOp = MorphOp;
+							// Condition to apply the morph
+							if (Modifier.FinalCondition)
+							{
+								Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+								ConditionalOp->type = EOpType::ME_CONDITIONAL;
+								ConditionalOp->no = LastMeshResults.MeshOp;
+								ConditionalOp->yes = MorphOp;
+								ConditionalOp->condition = Modifier.FinalCondition;
+								LastMeshResults.MeshOp = ConditionalOp;
+							}
+							else
+							{
+								LastMeshResults.MeshOp = MorphOp;
+							}
 						}
 
 						return LastMeshResults;
@@ -2526,7 +2553,7 @@ namespace mu
 				continue;
 			}
 
-			if (Modifier.Node->GetType()== NodeModifierMeshClipWithMesh::GetStaticType())
+			if (Modifier.Node->GetType() == NodeModifierMeshClipWithMesh::GetStaticType())
 			{
 				const NodeModifierMeshClipWithMesh* TypedClipNode = static_cast<const NodeModifierMeshClipWithMesh*>(Modifier.Node);
 
@@ -2586,9 +2613,11 @@ namespace mu
 				check(OriginalMeshNode);
 
 				TSharedPtr< TSharedPtr<FMesh> > ResolveOriginalMesh = MakeShared<TSharedPtr<FMesh>>();
+
 				UE::Tasks::FTask TargetMeshTask;
+				if (OriginalMeshNode->GetType() == NodeMeshConstant::GetStaticType())
 				{
-					FMesh* OriginalMesh = OriginalMeshNode->Value.Get();
+					FMesh* OriginalMesh = static_cast<const NodeMeshConstant*>(OriginalMeshNode)->Value.Get();
 					check(OriginalMesh->IsReference());
 					uint32 OriginalMeshID = OriginalMesh->GetReferencedMesh();
 
@@ -2600,6 +2629,13 @@ namespace mu
 						ResolveOriginalMesh,
 						bRunImmediatlyIfPossible);
 				}
+				else
+				{
+					check(OriginalMeshNode->GetType() == NodeMeshParameter::GetStaticType())
+					TargetMeshTask = UE::Tasks::MakeCompletedTask<void>();
+				}
+
+				check(TargetMeshTask.IsValid())
 
 				const NodeModifierMeshClipWithUVMask* TypedClipNode = static_cast<const NodeModifierMeshClipWithUVMask*>(Modifier.Node);
 
@@ -2624,63 +2660,72 @@ namespace mu
 					Layout = GenerateLayout(TypedClipNode->ClipLayout, 0);
 				}
 
-				Ptr<const NodeMeshConstant> OriginalMeshCopy = OriginalMeshNode;
+				Ptr<const NodeMesh> OriginalMeshCopy = OriginalMeshNode;
 				LastMeshTask = UE::Tasks::Launch(TEXT("MutableModifier"),
 					[Layout, MaskImage, ResolveOriginalMesh, LastMeshTask, PreModifiersTask, Modifier, TypedClipNode, CompilerOptions = CompilerOptions, ErrorLog = ErrorLog, ErrorContext, OriginalMeshCopy]() mutable
 					{
-						TSharedPtr<FMesh> TargetMesh = *ResolveOriginalMesh;
-						if (!TargetMesh)
-						{
-							return FMeshGenerationResult();
-						}
 						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
 						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
-
-						Ptr<ASTOpConstantResource> UVMeshOp = new ASTOpConstantResource;
-						UVMeshOp->Type = EOpType::ME_CONSTANT;
-						UVMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
-						UVMeshOp->SourceDataDescriptor = OriginalMeshCopy->SourceDataDescriptor;
-
-						Ptr<ASTOpMeshMaskClipUVMask> MeshMaskAt = new ASTOpMeshMaskClipUVMask();
-						MeshMaskAt->Source = BaseResults.BaseMeshOp;
-						MeshMaskAt->UVSource = UVMeshOp;
-						MeshMaskAt->LayoutIndex = TypedClipNode->LayoutIndex;
-
-						if (TypedClipNode->ClipMask)
+						
+						if (OriginalMeshCopy->GetType() == NodeMeshConstant::GetStaticType())
 						{
-							MeshMaskAt->MaskImage = MaskImage;
-							if (!MeshMaskAt->MaskImage)
+							TSharedPtr<FMesh> TargetMesh = *ResolveOriginalMesh;
+							if (!TargetMesh)
 							{
-								ErrorLog->Add("Clip UV mask has not been generated", ELMT_ERROR, ErrorContext);
+								return FMeshGenerationResult();
+							}
+
+							Ptr<ASTOpConstantResource> UVMeshOp = new ASTOpConstantResource;
+							UVMeshOp->Type = EOpType::ME_CONSTANT;
+							UVMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
+							UVMeshOp->SourceDataDescriptor = static_cast<const NodeMeshConstant*>(OriginalMeshCopy.get())->SourceDataDescriptor;
+
+							Ptr<ASTOpMeshMaskClipUVMask> MeshMaskAt = new ASTOpMeshMaskClipUVMask();
+							MeshMaskAt->Source = BaseResults.BaseMeshOp;
+							MeshMaskAt->UVSource = UVMeshOp;
+							MeshMaskAt->LayoutIndex = TypedClipNode->LayoutIndex;
+
+							if (TypedClipNode->ClipMask)
+							{
+								MeshMaskAt->MaskImage = MaskImage;
+								if (!MeshMaskAt->MaskImage)
+								{
+									ErrorLog->Add("Clip UV mask has not been generated", ELMT_ERROR, ErrorContext);
+									return LastMeshResults;
+								}
+							}
+
+							else if (TypedClipNode->ClipLayout)
+							{
+								Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource();
+								LayoutOp->Type = EOpType::LA_CONSTANT;
+								LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
+								MeshMaskAt->MaskLayout = LayoutOp;
+							}
+
+							else
+							{
+								// No mask or layout specified to clip. Don't clip anything.
 								return LastMeshResults;
 							}
-						}
 
-						else if (TypedClipNode->ClipLayout)
-						{
-							Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource();
-							LayoutOp->Type = EOpType::LA_CONSTANT;
-							LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
-							MeshMaskAt->MaskLayout = LayoutOp;
-						}
+							if (MeshMaskAt)
+							{
+								Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
+								RemoveOp->source = LastMeshResults.MeshOp;
+								RemoveOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
+								RemoveOp->AddRemove(Modifier.FinalCondition, MeshMaskAt);
 
-						else
-						{
-							// No mask or layout specified to clip. Don't clip anything.
+								LastMeshResults.MeshOp = RemoveOp;
+							}
+
 							return LastMeshResults;
 						}
-
-						if (MeshMaskAt)
+						else
 						{
-							Ptr<ASTOpMeshRemoveMask> RemoveOp = new ASTOpMeshRemoveMask();
-							RemoveOp->source = LastMeshResults.MeshOp;
-							RemoveOp->FaceCullStrategy = TypedClipNode->FaceCullStrategy;
-							RemoveOp->AddRemove(Modifier.FinalCondition, MeshMaskAt);
-
-							LastMeshResults.MeshOp = RemoveOp;
+							ErrorLog->Add("NodeModifierMeshClipWithUVMask is not supported with mesh parameters, ignoring operation.", ELMT_WARNING, ErrorContext);
+							return LastMeshResults;
 						}
-
-						return LastMeshResults;
 					},
 					UE::Tasks::Prerequisites(TargetMeshTask, LastMeshTask)
 				);
@@ -2713,7 +2758,7 @@ namespace mu
 						// Morph to an ellipse
 						{
 							FShape MorphShape;
-							MorphShape.type = (uint8_t)FShape::Type::Ellipse;
+							MorphShape.type = (uint8)FShape::Type::Ellipse;
 							MorphShape.position = TypedNode->Parameters.Origin;
 							MorphShape.up = TypedNode->Parameters.Normal;
 							// TODO: Move rotation to ellipse rotation reference base instead of passing it directly

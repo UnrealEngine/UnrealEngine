@@ -195,12 +195,23 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 		AdditionalPhysicsBodies = From.AdditionalPhysicsBodies;
 	}
 
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphData))
+	{
+		Morph = From.Morph;
+		MorphDataBuffer = From.MorphDataBuffer;	
+	}
 }
 
 
 uint32 FMesh::GetId() const
 {
     return InternalId;
+}
+
+
+bool FMesh::HasMorphs() const
+{
+	return Morph.NumTotalBatches != 0;
 }
 
 

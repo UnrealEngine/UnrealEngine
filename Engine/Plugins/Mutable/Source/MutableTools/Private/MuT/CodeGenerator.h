@@ -933,7 +933,7 @@ namespace mu
 			FMeshTask BaseTask,
 			FGuid SharedSurfaceId,
 			const void* ErrorContext,
-			const NodeMeshConstant* OriginalMeshNode);
+			const NodeMesh* OriginalMeshNode);
 
 		Ptr<ASTOp> ApplyImageBlockModifiers(
 			const TArray<FirstPassGenerator::FModifier>&, 

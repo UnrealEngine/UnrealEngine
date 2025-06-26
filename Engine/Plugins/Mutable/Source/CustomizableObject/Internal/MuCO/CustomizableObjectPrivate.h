@@ -1640,6 +1640,8 @@ enum class ECustomizableObjectVersions : int32
 
 	CompactBindingDataStructure,
 
+	MorphMeshParameters,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

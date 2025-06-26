@@ -1381,6 +1381,10 @@ namespace mu
         {
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
+			OP::ADDRESS NameAt = 0;
+			FMemory::Memcpy(&NameAt, Data, sizeof(OP::ADDRESS)); 
+			Data += sizeof(OP::ADDRESS);
+				
 			OP::ADDRESS FactorAt = 0;
 			FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
 			Data += sizeof(OP::ADDRESS);
@@ -1446,7 +1450,6 @@ namespace mu
 					// The Morph, partial or full
 					else
 					{
-						// We will need the base again
 						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
 							FScheduledOp(BaseAt, Item),
 							FScheduledOp(TargetAt, Item));
@@ -1468,34 +1471,37 @@ namespace mu
 
 				if (BaseMesh)
 				{
-					// No morph
 					if (FMath::IsNearlyZero(Factor))
 					{
 						StoreMesh(Item, BaseMesh);
 					}
-					// The Morph, partial or full
 					else 
 					{
 						TSharedPtr<const FMesh> MorphMesh = LoadMesh(FCacheAddress(TargetAt, Item));
 						
-						if (MorphMesh)
+						TSharedPtr<FMesh> Result = CloneOrTakeOver(BaseMesh);
+						if (Result->HasMorphs())
 						{
-							TSharedPtr<FMesh> Result = CloneOrTakeOver(BaseMesh);
+							// Morph data from the Base Mesh
+							FName Name(Program.ConstantStrings[NameAt]);
+							MeshMorph(Result.Get(), Name, Factor);
+						
+						}
+						else if (MorphMesh)
+						{
 							MeshMorph(Result.Get(), MorphMesh.Get(), Factor);
+						}
 
-							Release(MorphMesh);
-							StoreMesh(Item, Result);
-						}
-						else
-						{
-							StoreMesh(Item, BaseMesh);
-						}
+						StoreMesh(Item, Result);
+						Release(MorphMesh);
 					}
 				}
 				else
 				{
 					StoreMesh(Item, nullptr);
 				}
+
+
                 break;
             }
 

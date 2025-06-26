@@ -2920,13 +2920,18 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 	USkeletalMesh* SkeletalMesh = nullptr;
 	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(BaseSourcePin->GetOwningNode());
 
-	if (const ICustomizableObjectNodeMeshInterface* TypedNodeSkeletalMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
+	if (Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
+	{
+		// Do not generate the morphed mesh. Deltas will be included in the Mesh Parameter.
+	}
+
+	else if (const ICustomizableObjectNodeMeshInterface* TypedNodeSkeletalMesh = Cast<ICustomizableObjectNodeMeshInterface>(Node))
 	{
 		int32 LayoutIndex;
 		TypedNodeSkeletalMesh->GetPinSection(*BaseSourcePin, LODIndexConnected, SectionIndexConnected, LayoutIndex);
 		SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(TypedNodeSkeletalMesh->GetMesh()));
 	}
-
+	
 	else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(Node))
 	{
 		UDataTable* DataTable = GetDataTable(TypedNodeTable, GenerationContext);
@@ -3041,6 +3046,10 @@ TArray<TTuple<USkeletalMesh*, TSoftClassPtr<UAnimInstance>>> GetSkeletalMeshesIn
 		{
 			SkeletalMeshesInfo.Emplace(SkeletalMeshNode->SkeletalMesh.Get(), SkeletalMeshNode->AnimInstance);
 		}
+	}
+	else if (const UCustomizableObjectNodeSkeletalMeshParameter* SkeletalMeshParameterNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(SkeletalMeshOrTableNode))
+	{
+		// Nothing
 	}
 	else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SkeletalMeshOrTableNode))
 	{
@@ -3487,6 +3496,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	
 	// Factor
 	//GenerateMorphFactor(MorphNode, , GenerationContext, Result);
+	Result->Name = FName(TypedNodeMorphs[MorphIndex].MorphTargetName);
 	Result->Factor = TypedNodeMorphs[MorphIndex].FactorNode;
 
 	// Base
@@ -3569,11 +3579,10 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	else
 	{
 		MorphedSourceMesh = BuildMorphedMutableMesh(Pin, TypedNodeMorphs[MorphIndex].MorphTargetName, GenerationContext, bOnlyConnectedLOD);
+		bSuccess = true;
 
 		if (MorphedSourceMesh)
 		{
-			bSuccess = true;
-
 			mu::Ptr<mu::NodeMeshConstant> MorphedSourceMeshNode = new mu::NodeMeshConstant;
 			MorphedSourceMeshNode->Value = MorphedSourceMesh;
 			MorphedSourceMeshNode->SetMessageContext(MorphNode);

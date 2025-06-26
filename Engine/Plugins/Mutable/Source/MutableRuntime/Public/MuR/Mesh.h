@@ -93,6 +93,21 @@ namespace mu
 	};
 
 
+	struct FMeshMorph 
+	{
+		TArray<FName> Names;
+		
+		TArray<FVector4f> MaximumValuePerMorph;
+		TArray<FVector4f> MinimumValuePerMorph;
+		TArray<uint32> BatchStartOffsetPerMorph;
+		TArray<uint32> BatchesPerMorph;
+		
+		uint32 NumTotalBatches = 0;
+		float PositionPrecision = 0.0f; // TODO MORPHS Due to merging, this must be per block
+		float TangentZPrecision = 0.0f; // TODO MORPHS Due to merging, this must be per block
+	};
+
+	
 	/** Fill an array with the indices of all triangles belonging to the same UV island as InFirstTriangle.
 	*/
 	MUTABLERUNTIME_API void GetUVIsland(TArray<FTriangleInfo>& InTriangles,
@@ -168,6 +183,7 @@ namespace mu
 		WithSkeletonIDs = 1 << 14,
 		WithAdditionalPhysics = 1 << 15,
 		WithStreamedResources = 1 << 16,
+		WithMorphData = 1 << 17,
 
 		AllFlags = 0xFFFFFFFF
 	};
@@ -410,6 +426,7 @@ namespace mu
 		 */
         UE_API uint32 GetId() const;
 
+    	UE_API bool HasMorphs() const;
     
 	public:
 
@@ -443,12 +460,16 @@ namespace mu
 		FMeshBufferSet VertexBuffers;
 
 		FMeshBufferSet IndexBuffers;
+    	
+    	TArray<uint32> MorphDataBuffer;
 
 		/** Additional buffers used for temporary or custom data in different algorithms. */
 		TArray<TPair<EMeshBufferType, FMeshBufferSet>> AdditionalBuffers;
 
 		TArray<FMeshSurface> Surfaces;
 
+    	FMeshMorph Morph;
+    	
 		/** Externally provided SkeletonIDs of the skeletons required by this mesh. */
 		TArray<uint32> SkeletonIDs;
 
@@ -458,7 +479,7 @@ namespace mu
 		 */
 		TSharedPtr<const FSkeleton> Skeleton;
 		TSharedPtr<const FPhysicsBody> PhysicsBody;
-
+    	
 		/** Additional physics bodies referenced by the mesh that don't merge. */
 		TArray<TSharedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
 

@@ -9,6 +9,8 @@
 #include "MuR/MutableTrace.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/MorphTargetVertexCodec.h"
+
 #include "UObject/StrongObjectPtr.h"
 
 namespace mu
@@ -19,6 +21,240 @@ namespace mu
 		TSharedPtr<FMesh> FirstReformat;
 		TSharedPtr<FMesh> SecondReformat;
 	};
+
+	inline void FixMorphIndices(FMesh& Result, int32 VertexIndexOffset)
+	{
+        MUTABLE_CPUPROFILER_SCOPE(CompressedMorphs_Merge_FixMorphIndices)
+
+		using namespace UE::MorphTargetVertexCodec;
+
+		if (VertexIndexOffset == 0)
+		{
+			return;
+		}
+
+		int32 NumMorphs = Result.Morph.Names.Num();
+		for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
+		{
+			TArrayView<uint32> MorphHeadersDataView = TArrayView<uint32>(
+					Result.MorphDataBuffer.GetData() + Result.Morph.BatchStartOffsetPerMorph[MorphIndex],
+					Result.Morph.BatchesPerMorph[MorphIndex]);
+
+			int32 NumBatches = Result.Morph.BatchesPerMorph[MorphIndex];
+			for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
+			{
+				TArrayView<uint32> HeaderDataView = TArrayView<uint32>(
+						MorphHeadersDataView.GetData() + BatchIndex*NumBatchHeaderDwords,
+						NumBatchHeaderDwords);
+
+				FDeltaBatchHeader BatchHeader;
+				ReadHeader(BatchHeader, HeaderDataView);
+
+				BatchHeader.IndexMin += VertexIndexOffset;
+
+				WriteHeader(BatchHeader, HeaderDataView);
+			}
+		}
+	}
+
+	inline void MergeMorphs(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB)
+	{
+        MUTABLE_CPUPROFILER_SCOPE(CompressedMorphs_Merge_Merge)
+
+		using namespace UE::MorphTargetVertexCodec;
+		
+		// Compute memory requirements.	
+		Result.Morph.Names.Reserve(MeshA.Morph.Names.Num() + MeshB.Morph.Names.Num());
+		Result.Morph.Names.Append(MeshA.Morph.Names);
+
+		TArray<int32, TInlineAllocator<128>> ResultToBMorphNameMap; 
+		ResultToBMorphNameMap.Init(-1, MeshB.Morph.Names.Num() + MeshA.Morph.Names.Num());
+
+		// MeshA morphs map is the identity, compute only the MorphB morphs map.
+		for (int32 Index = 0; Index < MeshB.Morph.Names.Num(); ++Index)
+		{
+			int32 MappedIndex = Result.Morph.Names.AddUnique(MeshB.Morph.Names[Index]);
+			ResultToBMorphNameMap[MappedIndex] = Index;
+		}
+	
+		const uint32 MergedDataBufferSizeInDwords = MeshA.MorphDataBuffer.Num() + MeshB.MorphDataBuffer.Num();  
+		
+		Result.MorphDataBuffer.SetNum(MergedDataBufferSizeInDwords);
+		Result.Morph.MinimumValuePerMorph.SetNumUninitialized(Result.Morph.Names.Num());
+		Result.Morph.MaximumValuePerMorph.SetNumUninitialized(Result.Morph.Names.Num());
+		Result.Morph.BatchesPerMorph.SetNumUninitialized(Result.Morph.Names.Num());
+		Result.Morph.BatchStartOffsetPerMorph.SetNumUninitialized(Result.Morph.Names.Num());
+		
+		Result.Morph.PositionPrecision = MeshA.Morph.PositionPrecision;
+		Result.Morph.TangentZPrecision = MeshA.Morph.TangentZPrecision;
+
+		const int32 MeshANumMorphs = MeshA.Morph.Names.Num();
+		const int32 ResultNumMorphs = Result.Morph.Names.Num();
+
+		// Merge headers.
+		int32 BatchAccumulatedOffsetInDwords = 0;
+		int32 MorphIndex = 0;
+		for (; MorphIndex < MeshANumMorphs; ++MorphIndex)
+		{
+			Result.Morph.MaximumValuePerMorph[MorphIndex] = MeshA.Morph.MaximumValuePerMorph[MorphIndex];
+			Result.Morph.MinimumValuePerMorph[MorphIndex] = MeshA.Morph.MinimumValuePerMorph[MorphIndex];
+
+			Result.Morph.BatchStartOffsetPerMorph[MorphIndex] = BatchAccumulatedOffsetInDwords / NumBatchHeaderDwords;
+			Result.Morph.BatchesPerMorph[MorphIndex] = MeshA.Morph.BatchesPerMorph[MorphIndex];
+
+			FMemory::Memcpy(
+					Result.MorphDataBuffer.GetData() + BatchAccumulatedOffsetInDwords, 
+					MeshA.MorphDataBuffer.GetData() + MeshA.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
+					MeshA.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords*sizeof(uint32));
+
+			BatchAccumulatedOffsetInDwords += MeshA.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords;
+			
+			int32 MeshBMorphIndex = ResultToBMorphNameMap[MorphIndex];
+			if (MeshBMorphIndex >= 0)
+			{
+				Result.Morph.BatchesPerMorph[MorphIndex] += MeshB.Morph.BatchesPerMorph[MeshBMorphIndex];
+
+				const FVector4f& SourceMaxValue = MeshB.Morph.MaximumValuePerMorph[MeshBMorphIndex];
+				const FVector4f& SourceMinValue = MeshB.Morph.MaximumValuePerMorph[MeshBMorphIndex];
+
+				Result.Morph.MaximumValuePerMorph[MorphIndex] = 
+						SourceMaxValue.ComponentMax(Result.Morph.MaximumValuePerMorph[MorphIndex]);
+				Result.Morph.MinimumValuePerMorph[MorphIndex] = 
+						SourceMinValue.ComponentMin(Result.Morph.MinimumValuePerMorph[MorphIndex]);
+
+				FMemory::Memcpy(
+						Result.MorphDataBuffer.GetData() + BatchAccumulatedOffsetInDwords, 
+						MeshB.MorphDataBuffer.GetData() + MeshB.Morph.BatchStartOffsetPerMorph[MeshBMorphIndex]*NumBatchHeaderDwords,
+						MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords*sizeof(uint32));
+				
+				BatchAccumulatedOffsetInDwords += MeshB.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords;
+			}
+		}
+
+		for (; MorphIndex < ResultNumMorphs; ++MorphIndex)
+		{
+			int32 MeshBMorphIndex = ResultToBMorphNameMap[MorphIndex];
+			
+			Result.Morph.BatchesPerMorph[MorphIndex] = MeshB.Morph.BatchesPerMorph[MeshBMorphIndex]; 
+			Result.Morph.BatchStartOffsetPerMorph[MorphIndex] = BatchAccumulatedOffsetInDwords / NumBatchHeaderDwords;
+
+			Result.Morph.MaximumValuePerMorph[MorphIndex] = MeshB.Morph.MaximumValuePerMorph[MeshBMorphIndex];
+			Result.Morph.MinimumValuePerMorph[MorphIndex] = MeshB.Morph.MinimumValuePerMorph[MeshBMorphIndex];
+
+			FMemory::Memcpy(
+					Result.MorphDataBuffer.GetData() + BatchAccumulatedOffsetInDwords, 
+					MeshB.MorphDataBuffer.GetData() + MeshB.Morph.BatchStartOffsetPerMorph[MeshBMorphIndex]*NumBatchHeaderDwords,
+					MeshB.Morph.BatchesPerMorph[MeshBMorphIndex] * NumBatchHeaderDwords*sizeof(uint32));
+
+			BatchAccumulatedOffsetInDwords += Result.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords;
+		}
+
+		// Merge morph data and fix up headers.
+
+		const uint32 MeshANumVertices = MeshA.GetVertexCount();
+
+		// Add Morphs in MeshA and common morphs with MeshB.
+		MorphIndex = 0;
+		for (; MorphIndex < MeshANumMorphs; ++MorphIndex)
+		{		
+			TArrayView<uint32> MorphHeadersDataView = TArrayView<uint32>(
+					Result.MorphDataBuffer.GetData() + Result.Morph.BatchStartOffsetPerMorph[MorphIndex]*NumBatchHeaderDwords,
+					Result.Morph.BatchesPerMorph[MorphIndex] * NumBatchHeaderDwords);
+
+			int32 BatchIndex = 0;
+			{
+				int32 NumBatches = MeshA.Morph.BatchesPerMorph[MorphIndex];
+				for ( ; BatchIndex < NumBatches; ++BatchIndex)
+				{
+					TArrayView<uint32> HeaderDataView = TArrayView<uint32>(
+							MorphHeadersDataView.GetData() + BatchIndex*NumBatchHeaderDwords,
+							NumBatchHeaderDwords);
+
+					FDeltaBatchHeader BatchHeader;
+					ReadHeader(BatchHeader, HeaderDataView);
+
+					const int32 SourceDataOffset = BatchHeader.DataOffset;
+					BatchHeader.DataOffset = BatchAccumulatedOffsetInDwords * sizeof(uint32);
+
+					WriteHeader(BatchHeader, HeaderDataView);
+
+					const int32 NumBatchDwords = CalculateBatchDwords(BatchHeader);
+					FMemory::Memcpy(
+							Result.MorphDataBuffer.GetData() + BatchHeader.DataOffset / sizeof(uint32),
+							MeshA.MorphDataBuffer.GetData() + SourceDataOffset / sizeof(uint32),
+							NumBatchDwords * sizeof(uint32));
+
+					BatchAccumulatedOffsetInDwords += NumBatchDwords;
+				}
+			}
+
+			int32 MeshBMorphIndex = ResultToBMorphNameMap[MorphIndex];
+			if (MeshBMorphIndex >= 0)
+			{
+				int32 NumBatches = MeshB.Morph.BatchesPerMorph[MeshBMorphIndex];
+
+				for (; BatchIndex < NumBatches; ++BatchIndex)
+				{
+					TArrayView<uint32> HeaderDataView = TArrayView<uint32>(
+							MorphHeadersDataView.GetData() + BatchIndex*NumBatchHeaderDwords,
+							NumBatchHeaderDwords);
+
+					FDeltaBatchHeader BatchHeader;
+					ReadHeader(BatchHeader, HeaderDataView);
+
+					const int32 SourceDataOffset = BatchHeader.DataOffset;
+					BatchHeader.DataOffset = BatchAccumulatedOffsetInDwords * sizeof(uint32);
+					BatchHeader.IndexMin += MeshANumVertices;
+
+					WriteHeader(BatchHeader, HeaderDataView);
+
+					const int32 NumBatchDwords = CalculateBatchDwords(BatchHeader);
+					FMemory::Memcpy(
+							Result.MorphDataBuffer.GetData() + BatchHeader.DataOffset / sizeof(uint32),
+							MeshB.MorphDataBuffer.GetData() + SourceDataOffset / sizeof(uint32),
+							NumBatchDwords * sizeof(uint32));
+					
+					BatchAccumulatedOffsetInDwords += NumBatchDwords;
+				}
+			}
+		}
+
+		// Add Morphs in MeshB that are not present in MeshA.
+		for (; MorphIndex < ResultNumMorphs; ++MorphIndex)
+		{
+			TArrayView<uint32> MorphHeadersDataView = TArrayView<uint32>(
+					Result.MorphDataBuffer.GetData() + Result.Morph.BatchStartOffsetPerMorph[MorphIndex],
+					Result.Morph.BatchesPerMorph[MorphIndex]);
+
+			int32 BatchIndex = 0;
+			{
+				int32 NumBatches = MeshB.Morph.BatchesPerMorph[MorphIndex];
+				for (; BatchIndex < NumBatches; ++BatchIndex)
+				{
+					TArrayView<uint32> HeaderDataView = TArrayView<uint32>(
+							MorphHeadersDataView.GetData() + BatchIndex*NumBatchHeaderDwords,
+							NumBatchHeaderDwords);
+
+					FDeltaBatchHeader BatchHeader;
+					ReadHeader(BatchHeader, HeaderDataView);
+
+					const int32 SourceDataOffset = BatchHeader.DataOffset;
+					BatchHeader.DataOffset = BatchAccumulatedOffsetInDwords * sizeof(uint32);
+					BatchHeader.IndexMin += MeshANumVertices;
+
+					WriteHeader(BatchHeader, HeaderDataView);
+
+					const int32 NumBatchDwords = CalculateBatchDwords(BatchHeader);
+					FMemory::Memcpy(
+							Result.MorphDataBuffer.GetData() + BatchHeader.DataOffset / sizeof(uint32),
+							MeshA.MorphDataBuffer.GetData() + SourceDataOffset / sizeof(uint32),
+							NumBatchDwords * sizeof(uint32));
+
+					BatchAccumulatedOffsetInDwords += NumBatchDwords;
+				}
+			}
+		}
+	}
 
 	//---------------------------------------------------------------------------------------------
 	//! Merge two meshes into one new mesh
@@ -1116,6 +1352,25 @@ namespace mu
 		for (int32 Index = 0; Index < NumSkeletalMeshes; ++Index)
 		{
 			Result->SkeletalMeshes.AddUnique(pSecond->SkeletalMeshes[Index]);
+		}
+
+		// Mesh morphs.
+		
+		if (pFirst->HasMorphs() && !pSecond->HasMorphs())
+		{
+			Result->Morph = pFirst->Morph;
+			Result->MorphDataBuffer = pFirst->MorphDataBuffer;
+		}
+		else if (!pFirst->HasMorphs() && pSecond->HasMorphs())
+		{
+			Result->Morph = pSecond->Morph;
+			Result->MorphDataBuffer = pSecond->MorphDataBuffer;
+
+			FixMorphIndices(*Result, pFirst->GetVertexCount());
+		}
+		else if (pFirst->HasMorphs() && pSecond->HasMorphs())
+		{
+			MergeMorphs(*Result, *pFirst, *pSecond);	
 		}
 	}
 	

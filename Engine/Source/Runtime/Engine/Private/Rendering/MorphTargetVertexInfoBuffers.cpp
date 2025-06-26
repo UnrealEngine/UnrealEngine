@@ -4,6 +4,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MorphTarget.h"
+#include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIResourceUtils.h"
 
@@ -128,44 +129,6 @@ FArchive& operator<<(FArchive& Ar, FMorphTargetVertexInfoBuffers& MorphTargetVer
 	return Ar;
 }
 
-class FDwordBitWriter
-{
-public:
-	FDwordBitWriter(TArray<uint32>& Buffer) :
-		Buffer(Buffer),
-		PendingBits(0ull),
-		NumPendingBits(0)
-	{
-	}
-
-	void PutBits(uint32 Bits, uint32 NumBits)
-	{
-		check((uint64)Bits < (1ull << NumBits));
-		PendingBits |= (uint64)Bits << NumPendingBits;
-		NumPendingBits += NumBits;
-
-		while (NumPendingBits >= 32)
-		{
-			Buffer.Add((uint32)PendingBits);
-			PendingBits >>= 32;
-			NumPendingBits -= 32;
-		}
-	}
-
-	void Flush()
-	{
-		if (NumPendingBits > 0)
-			Buffer.Add((uint32)PendingBits);
-		PendingBits = 0;
-		NumPendingBits = 0;
-	}
-
-private:
-	TArray<uint32>& Buffer;
-	uint64 			PendingBits;
-	int32 			NumPendingBits;
-};
-
 void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<UMorphTarget*>& MorphTargets, int32 NumVertices, int32 LODIndex, float TargetPositionErrorTolerance)
 {
 	check(!IsRHIInitialized());
@@ -217,15 +180,13 @@ void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(const TArray<FSk
 
 void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance)
 {
-	constexpr uint32 NumBatchHeaderDwords = 10u;
-	
 	using namespace UE::MorphTargetVertexCodec;
 	
 	PositionPrecision = ComputePositionPrecision(TargetPositionErrorTolerance);
 	TangentZPrecision = ComputeTangentPrecision();
 
 	MorphData.Empty();
-
+	
 	BatchStartOffsetPerMorph.Empty(MorphTargets.Num());
 	BatchesPerMorph.Empty(MorphTargets.Num());
 	MaximumValuePerMorph.Empty(MorphTargets.Num());
@@ -246,7 +207,7 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 			}
 		}
 	}
-
+	
 	// Populate the arrays to be filled in later in the render thread
 	TArray<FDeltaBatchHeader> BatchHeaders;
 	TArray<uint32> BitstreamData;
@@ -275,10 +236,11 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 		else
 		{
 			const FMorphTargetDelta* MorphDeltas = MorphModel->Vertices.GetData();
-
-			for (int32 DeltaIndex = 0; DeltaIndex < NumSrcDeltas; DeltaIndex++)
+			
+			for (int32 DeltaIndex = 0; DeltaIndex < NumSrcDeltas; ++DeltaIndex)
 			{
-				const auto& MorphDelta = MorphDeltas[DeltaIndex];
+				const FMorphTargetDelta& MorphDelta = MorphDeltas[DeltaIndex];
+			
 				const FVector3f TangentZDelta = (VertexNeedsTangents.IsValidIndex(MorphDelta.SourceIdx) && VertexNeedsTangents[MorphDelta.SourceIdx]) ? MorphDelta.TangentZDelta : FVector3f::ZeroVector;
 
 				// when import, we do check threshold, and also when adding weight, we do have threshold for how smaller weight can fit in
@@ -308,30 +270,19 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 	NumTotalBatches = BatchHeaders.Num();
 
 	// Write packed batch headers
-	for (const FDeltaBatchHeader& BatchHeader : BatchHeaders)
+	for (FDeltaBatchHeader& BatchHeader : BatchHeaders)
 	{
-		const uint32 DataOffset = BatchHeader.DataOffset + BatchHeaders.Num() * NumBatchHeaderDwords * sizeof(uint32);
+		BatchHeader.DataOffset += BatchHeaders.Num() * NumBatchHeaderDwords * sizeof(uint32);
 
-		MorphData.Add(DataOffset);
-		MorphData.Add(BatchHeader.IndexBits |
-			(BatchHeader.PositionBits.X << 5) | (BatchHeader.PositionBits.Y << 10) | (BatchHeader.PositionBits.Z << 15) |
-			(BatchHeader.bTangents ? (1u << 20) : 0u) |
-			(BatchHeader.NumElements << 21));
-		MorphData.Add(BatchHeader.IndexMin);
-		MorphData.Add(BatchHeader.PositionMin.X);
-		MorphData.Add(BatchHeader.PositionMin.Y);
-		MorphData.Add(BatchHeader.PositionMin.Z);
-
-		MorphData.Add(BatchHeader.TangentZBits.X | (BatchHeader.TangentZBits.Y << 5) | (BatchHeader.TangentZBits.Z << 10));
-		MorphData.Add(BatchHeader.TangentZMin.X);
-		MorphData.Add(BatchHeader.TangentZMin.Y);
-		MorphData.Add(BatchHeader.TangentZMin.Z);
+		TStaticArray<uint32, NumBatchHeaderDwords> HeaderData;
+		WriteHeader(BatchHeader, HeaderData);
+		MorphData.Append(HeaderData);
 	}
 
 	// Append bitstream data
 	MorphData.Append(BitstreamData);
 
-	if(MorphData.Num() > 0)
+	if (MorphData.Num() > 0)
 	{
 		// Pad to make sure it is always safe to access the data with load4s.
 		MorphData.Add(0u);

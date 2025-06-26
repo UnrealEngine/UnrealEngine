@@ -11,8 +11,19 @@
 namespace UE::MorphTargetVertexCodec
 {
 
-static constexpr uint32 BatchSizeBits = 6;
-static constexpr uint32 BatchSize = 1 << BatchSizeBits;
+constexpr uint32 IndexMaxBits = 31u;
+constexpr uint32 PositionMaxBits = 28u;				// Probably more than we need, but let's just allow it to go this high to be safe for now.
+// For larger deltas this can even be more precision than what was in the float input data!
+// Maybe consider float-like or exponential encoding of large values?
+constexpr float PositionMinValue = -134217728.0f;	// -2^(MaxBits-1)
+constexpr float PositionMaxValue = 134217720.0f;	// Largest float smaller than 2^(MaxBits-1)-1
+// Using 134217727.0f would NOT work as it would be rounded up to 134217728.0f, which is
+// outside the range.
+
+constexpr uint32 TangentZMaxBits = 16u;
+constexpr float TangentZMinValue = -32768.0f;		// -2^(MaxBits-1)
+constexpr float TangentZMaxValue = 32767.0f;		//  2^(MaxBits-1)-1
+
 
 class FDwordBitWriter
 {
@@ -51,6 +62,49 @@ private:
 	uint64 			PendingBits;
 	int32 			NumPendingBits;
 };
+
+class FDwordViewBitWriter
+{
+public:
+	FDwordViewBitWriter(TArrayView<uint32> Buffer) :
+		Buffer(Buffer),
+		PendingBits(0ull),
+		NumPendingBits(0),
+		NumElements(0)
+	{
+	}
+
+	void PutBits(uint32 Bits, uint32 NumBits)
+	{
+		check(static_cast<uint64>(Bits) < (1ull << NumBits));
+		PendingBits |= static_cast<uint64>(Bits) << NumPendingBits;
+		NumPendingBits += NumBits;
+
+		while (NumPendingBits >= 32)
+		{
+			Buffer[NumElements++] = static_cast<uint32>(PendingBits);
+			PendingBits >>= 32;
+			NumPendingBits -= 32;
+		}
+	}
+
+	void Flush()
+	{
+		if (NumPendingBits > 0)
+		{
+			Buffer[NumElements++] = (static_cast<uint32>(PendingBits));
+		}
+		PendingBits = 0;
+		NumPendingBits = 0;
+	}
+
+private:
+	TArrayView<uint32> Buffer;
+	uint64 			PendingBits;
+	int32 			NumPendingBits;
+	int32           NumElements;
+};
+
 
 class FDwordBitReader
 {
@@ -106,7 +160,6 @@ private:
 	uint32 Offset = 0;
 };
 
-
 void Encode(
 	TConstArrayView<FMorphTargetDelta> InMorphDeltas,
 	const TBitArray<>* InVertexNeedsTangents,
@@ -131,25 +184,6 @@ void Encode(
 	const float RcpPositionPrecision = 1.0f / InPositionPrecision;
 	const float RcpTangentZPrecision = 1.0f / InTangentZPrecision;
 
-	constexpr uint32 IndexMaxBits = 31u;
-	constexpr uint32 PositionMaxBits = 28u;				// Probably more than we need, but let's just allow it to go this high to be safe for now.
-	// For larger deltas this can even be more precision than what was in the float input data!
-	// Maybe consider float-like or exponential encoding of large values?
-	constexpr float PositionMinValue = -134217728.0f;	// -2^(MaxBits-1)
-	constexpr float PositionMaxValue = 134217720.0f;	// Largest float smaller than 2^(MaxBits-1)-1
-	// Using 134217727.0f would NOT work as it would be rounded up to 134217728.0f, which is
-	// outside the range.
-
-	constexpr uint32 TangentZMaxBits = 16u;
-	constexpr float TangentZMinValue = -32768.0f;		// -2^(MaxBits-1)
-	constexpr float TangentZMaxValue = 32767.0f;		//  2^(MaxBits-1)-1
-
-	struct FQuantizedDelta
-	{
-		FIntVector	Position;
-		FIntVector	TangentZ;
-		uint32		Index;
-	};
 	TArray<FQuantizedDelta> QuantizedDeltas;
 	QuantizedDeltas.Reserve(InMorphDeltas.Num());
 
@@ -285,7 +319,6 @@ void Encode(
 	}
 }
 
-
 static FMorphTargetDelta DecodeMorphTargetDelta(
 	const FDeltaBatchHeader& InHeader,
 	FDwordBitReader& InReader,
@@ -395,6 +428,173 @@ bool IterativeDecode(
 	}
 	
 	return true;	
+}
+
+
+void WriteHeader(const FDeltaBatchHeader& InBatchHeader, TArrayView<uint32> OutData)
+{
+	FDwordViewBitWriter BitWriter(OutData);
+				
+	BitWriter.PutBits(InBatchHeader.DataOffset,    32);
+	BitWriter.PutBits(InBatchHeader.IndexBits,      5);
+	BitWriter.PutBits(InBatchHeader.PositionBits.X, 5);
+	BitWriter.PutBits(InBatchHeader.PositionBits.Y, 5);
+	BitWriter.PutBits(InBatchHeader.PositionBits.Z, 5);
+	BitWriter.PutBits(InBatchHeader.bTangents,      1);
+	BitWriter.PutBits(InBatchHeader.NumElements,   11);
+	BitWriter.PutBits(InBatchHeader.IndexMin,      32);
+	BitWriter.PutBits(InBatchHeader.PositionMin.X, 32);
+	BitWriter.PutBits(InBatchHeader.PositionMin.Y, 32);
+	BitWriter.PutBits(InBatchHeader.PositionMin.Z, 32);
+	BitWriter.PutBits(InBatchHeader.TangentZBits.X, 5);
+	BitWriter.PutBits(InBatchHeader.TangentZBits.Y, 5);
+	BitWriter.PutBits(InBatchHeader.TangentZBits.Z, 5);
+	BitWriter.PutBits(0,                           17); // Padding
+	BitWriter.PutBits(InBatchHeader.TangentZMin.X, 32);
+	BitWriter.PutBits(InBatchHeader.TangentZMin.Y, 32);
+	BitWriter.PutBits(InBatchHeader.TangentZMin.Z, 32);
+	
+	BitWriter.Flush();
+}
+
+void ReadHeader(FDeltaBatchHeader& OutBatchHeader, TConstArrayView<uint32> InData)
+{
+	FDwordBitReader BitReader(InData);
+	
+	OutBatchHeader.DataOffset     = BitReader.GetBits(32);
+	OutBatchHeader.IndexBits      = BitReader.GetBits(5);
+	OutBatchHeader.PositionBits.X = BitReader.GetBits(5);
+	OutBatchHeader.PositionBits.Y = BitReader.GetBits(5);
+	OutBatchHeader.PositionBits.Z = BitReader.GetBits(5);
+	OutBatchHeader.bTangents      = static_cast<bool>(BitReader.GetBits(1));
+	OutBatchHeader.NumElements    = BitReader.GetBits(11);
+	OutBatchHeader.IndexMin       = BitReader.GetBits(32);
+	OutBatchHeader.PositionMin.X  = BitReader.GetBits(32);
+	OutBatchHeader.PositionMin.Y  = BitReader.GetBits(32);
+	OutBatchHeader.PositionMin.Z  = BitReader.GetBits(32);
+	OutBatchHeader.TangentZBits.X = BitReader.GetBits(5);
+	OutBatchHeader.TangentZBits.Y = BitReader.GetBits(5);
+	OutBatchHeader.TangentZBits.Z = BitReader.GetBits(5);
+									BitReader.GetBits(17); // Padding
+	OutBatchHeader.TangentZMin.X  = BitReader.GetBits(32);
+	OutBatchHeader.TangentZMin.Y  = BitReader.GetBits(32);
+	OutBatchHeader.TangentZMin.Z  = BitReader.GetBits(32);
+}
+
+void WriteQuantizedDeltas(
+		TConstArrayView<FQuantizedDelta> InQuantizedDeltas, 
+		const FDeltaBatchHeader& InBatchHeader, 
+		TArrayView<uint32> OutData)
+{ 
+	FDwordViewBitWriter BitWriter(OutData);
+	
+	const int32 NumElements = static_cast<int32>(InBatchHeader.NumElements);
+
+	check(NumElements <= InQuantizedDeltas.Num());
+	for (int32 LocalElementIndex = 0; LocalElementIndex < NumElements; ++LocalElementIndex)
+	{
+		const FQuantizedDelta& Delta = InQuantizedDeltas[LocalElementIndex];
+		
+		BitWriter.PutBits(Delta.Index - LocalElementIndex - InBatchHeader.IndexMin, InBatchHeader.IndexBits);
+		BitWriter.PutBits(uint32(Delta.Position.X - InBatchHeader.PositionMin.X), InBatchHeader.PositionBits.X);
+		BitWriter.PutBits(uint32(Delta.Position.Y - InBatchHeader.PositionMin.Y), InBatchHeader.PositionBits.Y);
+		BitWriter.PutBits(uint32(Delta.Position.Z - InBatchHeader.PositionMin.Z), InBatchHeader.PositionBits.Z);
+
+		if (InBatchHeader.bTangents)
+		{
+			BitWriter.PutBits(uint32(Delta.TangentZ.X - InBatchHeader.TangentZMin.X), InBatchHeader.TangentZBits.X);
+			BitWriter.PutBits(uint32(Delta.TangentZ.Y - InBatchHeader.TangentZMin.Y), InBatchHeader.TangentZBits.Y);
+			BitWriter.PutBits(uint32(Delta.TangentZ.Z - InBatchHeader.TangentZMin.Z), InBatchHeader.TangentZBits.Z);
+		}
+	}
+
+	BitWriter.Flush();
+}
+
+void ReadQuantizedDeltas(
+		TArrayView<FQuantizedDelta> OutQuantizedDeltas, 
+		const FDeltaBatchHeader& InBatchHeader, 
+		TConstArrayView<uint32> InData)
+{
+	check(OutQuantizedDeltas.Num() >= (int32)InBatchHeader.NumElements)	
+
+	FDwordBitReader BitReader(InData);
+	
+	const int32 NumBatchElems = (int32)InBatchHeader.NumElements;
+	for (int32 LocalElementIndex = 0; LocalElementIndex < NumBatchElems; ++LocalElementIndex)
+	{
+		FQuantizedDelta& QuantizedDelta = OutQuantizedDeltas[LocalElementIndex];
+		
+		QuantizedDelta.Index = BitReader.GetBits(InBatchHeader.IndexBits) + LocalElementIndex + InBatchHeader.IndexMin;
+		QuantizedDelta.Position.X = BitReader.GetBits(InBatchHeader.PositionBits.X) + InBatchHeader.PositionMin.X;
+		QuantizedDelta.Position.Y = BitReader.GetBits(InBatchHeader.PositionBits.Y) + InBatchHeader.PositionMin.Y;
+		QuantizedDelta.Position.Z = BitReader.GetBits(InBatchHeader.PositionBits.Z) + InBatchHeader.PositionMin.Z;
+
+		if (InBatchHeader.bTangents)
+		{
+			QuantizedDelta.TangentZ.X = BitReader.GetBits(InBatchHeader.TangentZBits.X) + InBatchHeader.TangentZMin.X;
+			QuantizedDelta.TangentZ.Y = BitReader.GetBits(InBatchHeader.TangentZBits.Y) + InBatchHeader.TangentZMin.Y;
+			QuantizedDelta.TangentZ.Z = BitReader.GetBits(InBatchHeader.TangentZBits.Z) + InBatchHeader.TangentZMin.Z;
+		}
+
+		OutQuantizedDeltas[LocalElementIndex] = QuantizedDelta;
+	}
+}
+
+uint32 CalculateBatchDwords(const FDeltaBatchHeader& InBatchHeader)
+{
+	const uint32 ElementSize = InBatchHeader.IndexBits +
+		InBatchHeader.PositionBits.X + InBatchHeader.PositionBits.Y + InBatchHeader.PositionBits.Z +
+		(InBatchHeader.bTangents ? InBatchHeader.TangentZBits.X + InBatchHeader.TangentZBits.Y + InBatchHeader.TangentZBits.Z : 0);
+
+	return FMath::DivideAndRoundUp(ElementSize * InBatchHeader.NumElements, 32u);
+}
+
+void QuantizeDelta(
+	const FMorphTargetDelta& InDelta, 
+	const bool bInNeedsTangent, 
+	FQuantizedDelta& OutQuantizedDelta, 
+	const float InPositionPrecision, 
+	const float InTangentZPrecision)
+{
+	const float RcpPositionPrecision = 1.0f / InPositionPrecision;
+	const float RcpTangentZPrecision = 1.0f / InTangentZPrecision;
+
+	const FVector3f& PositionDelta = InDelta.PositionDelta;
+	OutQuantizedDelta.Position.X = FMath::RoundToInt(FMath::Clamp(PositionDelta.X * RcpPositionPrecision, PositionMinValue, PositionMaxValue));
+	OutQuantizedDelta.Position.Y = FMath::RoundToInt(FMath::Clamp(PositionDelta.Y * RcpPositionPrecision, PositionMinValue, PositionMaxValue));
+	OutQuantizedDelta.Position.Z = FMath::RoundToInt(FMath::Clamp(PositionDelta.Z * RcpPositionPrecision, PositionMinValue, PositionMaxValue));
+
+	const FVector3f TangentZDelta = bInNeedsTangent ? InDelta.TangentZDelta : FVector3f::ZeroVector;
+	OutQuantizedDelta.TangentZ.X = FMath::RoundToInt(FMath::Clamp(TangentZDelta.X * RcpTangentZPrecision, TangentZMinValue, TangentZMaxValue));
+	OutQuantizedDelta.TangentZ.Y = FMath::RoundToInt(FMath::Clamp(TangentZDelta.Y * RcpTangentZPrecision, TangentZMinValue, TangentZMaxValue));
+	OutQuantizedDelta.TangentZ.Z = FMath::RoundToInt(FMath::Clamp(TangentZDelta.Z * RcpTangentZPrecision, TangentZMinValue, TangentZMaxValue));
+
+	OutQuantizedDelta.Index = InDelta.SourceIdx;
+}
+
+void DequantizeDelta(
+	FMorphTargetDelta& OutDelta, 
+	const bool bInNeedsTangent, 
+	const FQuantizedDelta& InQuantizedDelta, 
+	const float InPositionPrecision, 
+	const float InTangentZPrecision)
+{
+	OutDelta.SourceIdx = InQuantizedDelta.Index;
+	OutDelta.PositionDelta.X = InQuantizedDelta.Position.X * InPositionPrecision;
+	OutDelta.PositionDelta.Y = InQuantizedDelta.Position.Y * InPositionPrecision;
+	OutDelta.PositionDelta.Z = InQuantizedDelta.Position.Z * InPositionPrecision;
+
+	if (bInNeedsTangent)
+	{
+		OutDelta.TangentZDelta.X = InQuantizedDelta.TangentZ.X * InTangentZPrecision;
+		OutDelta.TangentZDelta.Y = InQuantizedDelta.TangentZ.Y * InTangentZPrecision;
+		OutDelta.TangentZDelta.Z = InQuantizedDelta.TangentZ.Z * InTangentZPrecision;
+	}
+	else
+	{
+		OutDelta.TangentZDelta = FVector3f::ZeroVector;
+	}
 }
 
 } // namespace UE::MorphTargetVertexCodec

@@ -135,7 +135,7 @@ namespace mu
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
         }        
 
-		if (!Node->Morph)
+		if (Node->Name.IsNone() && !Node->Morph)
 		{
 			return BaseTask;
 		}
@@ -170,6 +170,7 @@ namespace mu
 				FMeshGenerationResult TargetResult = TargetTask.GetResult();
 
 				Ptr<ASTOpMeshMorph> OpMorph = new ASTOpMeshMorph();
+				OpMorph->Name = Node->Name;
 				OpMorph->Factor = FactorOp;
 				OpMorph->Base = BaseTask.GetResult().MeshOp;
 				OpMorph->Target = TargetTask.GetResult().MeshOp;
@@ -1387,7 +1388,15 @@ namespace mu
 			InOptions
 		);
 
-		return MeshParamTask;
+		// Apply the modifier for the pre-normal operations stage.
+		TArray<FirstPassGenerator::FModifier> Modifiers;
+		constexpr bool bModifiersForBeforeOperations = true;
+		this->GetModifiersFor(StaticOptions.ComponentId, StaticOptions.ActiveTags, bModifiersForBeforeOperations, Modifiers);
+
+		// This task does the necessary processing of the mesh when it is available
+		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshParamTask, FGuid(), Node->GetMessageContext(), Node);
+
+		return ApplyModifiersTask;
 	}
 
 }

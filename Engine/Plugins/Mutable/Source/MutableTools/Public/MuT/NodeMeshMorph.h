@@ -19,6 +19,7 @@ namespace mu
 	{
 	public:
 
+		FName Name;
 		Ptr<NodeScalar> Factor;
 		Ptr<NodeMesh> Base;
 		Ptr<NodeMesh> Morph;

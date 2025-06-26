@@ -14,6 +14,21 @@ class FDefaultBitArrayAllocator;
 namespace UE::MorphTargetVertexCodec
 {
 
+constexpr uint32 BatchSizeBits = 6u;
+constexpr uint32 BatchSize = 1u << BatchSizeBits;
+
+constexpr uint32 NumBatchHeaderDwords = 10u;
+
+
+struct FQuantizedDelta
+{
+	FIntVector	Position;
+	FIntVector	TangentZ;
+	uint32		Index;
+
+	bool operator==(const FQuantizedDelta&) const = default; 
+};
+
 struct FDeltaBatchHeader
 {
 	uint32		DataOffset;
@@ -27,6 +42,8 @@ struct FDeltaBatchHeader
 	uint32		IndexMin;
 	FIntVector	PositionMin;
 	FIntVector	TangentZMin;
+
+	bool operator==(const FDeltaBatchHeader&) const = default; 
 
 	friend FArchive& operator<<(FArchive& Ar, FDeltaBatchHeader& InHeader)
 	{
@@ -83,15 +100,6 @@ ENGINE_API void Encode(
 	TArray<uint32>& OutCompressedVertices
 	);
 
-ENGINE_API void Encode(
-	TConstArrayView<FMorphTargetDelta> InMorphDeltas,
-	const TBitArray<>* InVertexNeedsTangents,
-	const float InPositionPrecision,
-	const float InTangentZPrecision,
-	TArray<FDeltaBatchHeader>& OutBatchHeaders,
-	TArray<uint32>& OutCompressedVertices
-	);
-
 /** Decode all the vertices given by the two arrays. */ 
 ENGINE_API void Decode(
 	TConstArrayView<FDeltaBatchHeader> InBatchHeaders,
@@ -110,6 +118,51 @@ ENGINE_API bool IterativeDecode(
 	const float InPositionPrecision,
 	const float InTangentZPrecision,
 	FMorphTargetDelta& OutMorphTargetDelta
+	);
+
+/** Reads and decodes OutBatchHeader bits from InData. */
+ENGINE_API void ReadHeader(FDeltaBatchHeader& OutBatchHeader, const TArrayView<const uint32> InData);
+
+/** Encodes and writes InBatchHeader bits to OutData. */
+ENGINE_API void WriteHeader(const FDeltaBatchHeader& InBatchHeader, TArrayView<uint32> OutData);
+
+/** Encodes and writes the batch quantized data from InQuantizeDeletas to OutData. 
+ *  OutData must be sufficiently large to hold the number of Dwords specified by InBatchHeader. 
+ */
+ENGINE_API void WriteQuantizedDeltas(
+	TConstArrayView<FQuantizedDelta> InQuantizedDeltas, 
+	const FDeltaBatchHeader& InBatchHeader, 
+	TArrayView<uint32> OutData
+	);
+
+/** Reads and decodes the batch quantized data from InData to OutQuantizeDeletas.
+ *  InData must be sufficiently large to hold the number of Dwords specified by InBatchHeader. 
+ */
+ENGINE_API void ReadQuantizedDeltas(
+	TArrayView<FQuantizedDelta> OutQuantizedDeltas, 
+	const FDeltaBatchHeader& InBatchHeader, 
+	TConstArrayView<uint32> InData
+	);
+
+/** Calculates the number of Dwords the batch data has from BatchHeader. */
+ENGINE_API uint32 CalculateBatchDwords(const FDeltaBatchHeader& BatchHeader);
+
+/** Quantize FMorphTargetDelta using the given precision. */
+ENGINE_API void QuantizeDelta(
+	const FMorphTargetDelta& InDelta, 
+	const bool bInNeedsTangent, 
+	FQuantizedDelta& OutQuantizedDelta, 
+	const float InPositionPrecision, 
+	const float InTangentZPrecision
+	);
+
+/* Dequantize FMorphTargetDelta using the given precision. */
+ENGINE_API void DequantizeDelta(
+	FMorphTargetDelta& OutDelta, 
+	const bool bInNeedsTangent, 
+	const FQuantizedDelta& InQuantizedDelta, 
+	const float InPositionPrecision, 
+	const float InTangentZPrecision
 	);
 
 }

@@ -18,7 +18,8 @@ namespace mu
 	class ASTOpMeshMorph final : public ASTOp
 	{
 	public:
-
+		FName Name;
+		
 		//! Factor selecting what morphs to apply and with what weight.
 		ASTChild Factor;
 

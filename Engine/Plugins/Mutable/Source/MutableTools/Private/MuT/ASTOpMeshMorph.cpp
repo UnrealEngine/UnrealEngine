@@ -43,6 +43,7 @@ namespace mu
 	mu::Ptr<ASTOp> ASTOpMeshMorph::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpMeshMorph> n = new ASTOpMeshMorph();
+		n->Name = Name;
 		n->Factor = mapChild(Factor.child());
 		n->Base = mapChild(Base.child());
 		n->Target = mapChild(Target.child());
@@ -62,7 +63,8 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	uint64 ASTOpMeshMorph::Hash() const
 	{
-		uint64 res = std::hash<ASTOp*>()(Factor.child().get());
+		uint64 res = GetTypeHash(Name);
+		hash_combine(res, Factor.child().get());
 		hash_combine(res, Base.child().get());
 		hash_combine(res, Target.child().get());
 		return res;
@@ -80,6 +82,9 @@ namespace mu
 			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
 			AppendCode(program.ByteCode, EOpType::ME_MORPH);
 
+			OP::ADDRESS NameAt = program.AddConstant(Name.ToString());
+			AppendCode(program.ByteCode, NameAt);
+			
 			OP::ADDRESS FactorAt = Factor ? Factor->linkedAddress : 0;
 			AppendCode(program.ByteCode, FactorAt);
 

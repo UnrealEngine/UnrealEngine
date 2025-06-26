@@ -72,11 +72,16 @@ public:
 		return TangentZPrecision;
 	}
 
+	const uint32* GetData() const
+	{
+		return MorphData.GetData();
+	}
+	
 	uint64 GetMorphDataSizeInBytes() const 
 	{ 
 		return MorphData.Num() * sizeof(uint32);
 	}
-
+	
 	static ENGINE_API bool IsPlatformShaderSupported(EShaderPlatform ShaderPlatform);
 
 	FBufferRHIRef MorphDataBuffer;
@@ -89,11 +94,12 @@ protected:
 	ENGINE_API void Serialize(FArchive& Ar);
 
 	void Compress(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance);
-	
+
 	// Transient data. Gets deleted as soon as the GPU resource has been initialized (unless excplicitly disabled by bEmptyMorphCPUDataOnInitRHI).
 	TResourceArray<uint32> MorphData;
 
-	//x,y,y separate for position and shared w for tangent
+	//x,y,z separate for position and shared w for tangent
+
 	TArray<FVector4f> MaximumValuePerMorph;
 	TArray<FVector4f> MinimumValuePerMorph;
 	TArray<uint32> BatchStartOffsetPerMorph;
