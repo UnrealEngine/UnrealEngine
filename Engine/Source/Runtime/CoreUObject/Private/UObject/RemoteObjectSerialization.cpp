@@ -814,7 +814,7 @@ public:
 	{
 		FObjectPtr Value;
 		ReadObjectReference(Value);
-		check(Value.IsResolved());
+		check(!Value.IsRemote());
 		Obj = Value.Get();
 		return *this;
 	}
@@ -841,7 +841,7 @@ public:
 		FObjectPtr Ptr;
 		ReadObjectReference(Ptr);
 
-		if (Ptr.IsResolved())
+		if (!Ptr.IsRemote())
 		{
 			Value = Ptr.Get();
 		}
@@ -895,7 +895,7 @@ public:
 
 	virtual FArchive& operator<<(FObjectPtr& Value) override
 	{
-		if (!Value.IsResolved())
+		if (Value.IsRemote())
 		{
 			PatchObjectReference(Value);
 		}
@@ -961,7 +961,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 	UClass* Class = CastChecked<UClass>(Header.Class.Get());
 	UObject* Outer = nullptr;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (Header.Outer.IsResolved())
+	if (!Header.Outer.IsRemote())
 	{
 		Outer = Header.Outer.Get();
 	}

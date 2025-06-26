@@ -877,7 +877,7 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Verifying the object class will result in resolving remote objects and we don't want that.
 	// However, since remote objects are guarnteed to have compatible binaries it's not required to validate objects.
-	if (!Object.IsResolved())
+	if (Object.IsRemote())
 	{
 		return;
 	}
