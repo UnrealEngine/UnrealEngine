@@ -90,7 +90,7 @@ void UNeuralMorphModelInstance::FillNetworkInputs()
 		// Write the curve values for all curve groups.
 		const int32 NumFloatsPerCurve = MorphNetwork->GetNumFloatsPerCurve();
 		const int32 NumCurveGroups = CurveGroupIndices.Num();
-		for (int32 Index = 0; Index < CurveGroupIndices.Num(); ++Index)
+		for (int32 Index = 0; Index < NumCurveGroups; ++Index)
 		{
 			const int32 CurveIndex = CurveGroupIndices[Index];
 			if (CurveIndex != INDEX_NONE)

@@ -149,6 +149,9 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 		return false;
 	}
 
+	// Update the number of floats per curve.
+	SetNumFloatsPerCurve(GetModel()->GetNumFloatsPerCurve());
+	
 	// Sample all the frames.
 	const double StartTime = FPlatformTime::Seconds();
 	for (int32 SampleIndex = 0; SampleIndex < NumFrames; SampleIndex++)

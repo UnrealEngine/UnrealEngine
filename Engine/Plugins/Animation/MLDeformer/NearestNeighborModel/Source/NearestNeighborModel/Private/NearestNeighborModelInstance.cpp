@@ -166,9 +166,9 @@ FString UNearestNeighborModelInstance::CheckCompatibility(USkeletalMeshComponent
 	// If we're not compatible, generate a compatibility string.
 	USkeletalMesh* const SkelMesh = InSkelMeshComponent ? InSkelMeshComponent->GetSkeletalMeshAsset() : nullptr;
 	UMLDeformerInputInfo* const InputInfo = Model->GetInputInfo();
-	if (SkelMesh && !InputInfo->IsCompatible(SkelMesh) && Model->GetDeformerAsset())
+	if (SkelMesh && !InputInfo->IsCompatible(InSkelMeshComponent) && Model->GetDeformerAsset())
 	{
-		ErrorText += InputInfo->GenerateCompatibilityErrorString(SkelMesh);
+		ErrorText += InputInfo->GenerateCompatibilityErrorString(InSkelMeshComponent);
 		ErrorText += "\n";
 		if (LogIssues)
 		{

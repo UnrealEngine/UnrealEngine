@@ -280,10 +280,6 @@ void UNeuralMorphModel::SetNeuralMorphNetwork(UNeuralMorphNetwork* Net)
 
 int32 UNeuralMorphModel::GetNumFloatsPerCurve() const
 {
-	if (NeuralMorphNetwork)
-	{
-		return NeuralMorphNetwork->GetNumFloatsPerCurve();
-	}
 	return (Mode == ENeuralMorphMode::Local) ? 6 : 1;
 }
 

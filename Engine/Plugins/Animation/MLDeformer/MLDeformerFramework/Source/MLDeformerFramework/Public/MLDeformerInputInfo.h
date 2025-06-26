@@ -39,11 +39,20 @@ public:
 
 	/**
 	 * Check whether the current inputs are compatible with a given skeletal mesh.
+	 * For a more extensive check, please use IsCompatible that takes a USkeletalMeshComponent as parameter.
 	 * @param InSkeletalMesh The skeletal mesh to check compatibility with. This may not be a nullptr.
 	 * @return Returns true when we can safely apply the ML Deformer to a character using this skeletal mesh, otherwise false is returned.
 	 * @note Use GenerateCompatibilityErrorString to get the error report.
 	 */
 	UE_API virtual bool IsCompatible(USkeletalMesh* InSkeletalMesh) const;
+
+	/**
+	 * Check whether the current inputs are compatible with a given skeletal mesh component.
+	 * @param InSkeletalMeshComponent The skeletal mesh to check compatibility with. This may not be a nullptr.
+	 * @return Returns true when we can safely apply the ML Deformer to a character using this skeletal mesh, otherwise false is returned.
+	 * @note Use GenerateCompatibilityErrorString to get the error report.
+	 */
+	UE_API virtual bool IsCompatible(const USkeletalMeshComponent* InSkeletalMeshComponent) const;
 
 	/**
 	 * Clear all contents.
@@ -57,7 +66,16 @@ public:
 	 * @return Returns an empty string in case there are no compatibility issues, otherwise it contains a string that describes the issue(s).
 	 *         In case a nullptr is passed as SkeletalMesh parameter, an empty string is returned.
 	 */
+	UE_DEPRECATED(5.7, "Please use the GenerateCompatibilityErrorString that takes a USkeletalMeshComponent as parameter instead.")
 	UE_API virtual FString GenerateCompatibilityErrorString(USkeletalMesh* InSkeletalMesh) const;
+	
+	/**
+	 * Get the compatibility error report.
+	 * @param InSkeletalMeshComponent The skeletal mesh component to check compatibility with.
+	 * @return Returns an empty string in case there are no compatibility issues, otherwise it contains a string that describes the issue(s).
+	 *         In case a nullptr is passed as SkeletalMeshComponent parameter, an empty string is returned.
+	 */
+	UE_API virtual FString GenerateCompatibilityErrorString(const USkeletalMeshComponent* InSkeletalMeshComponent) const;
 
 	/**
 	 * Check whether we have any training inputs or not.
