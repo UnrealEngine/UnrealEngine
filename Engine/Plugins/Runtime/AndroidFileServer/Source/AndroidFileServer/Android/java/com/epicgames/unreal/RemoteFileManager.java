@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -53,7 +54,7 @@ import java.net.SocketException;
 public class RemoteFileManager implements Runnable
 {
 	private String TAG = "UEFS";
-	private static final int SERVER_VERSION = 100;
+	private static final int SERVER_VERSION = 101;
 	private static final int ACCEPT_TIMEOUT = 2000;		// milliseconds
 
 	private static final int MAX_OVERFLOW_FILES = 32;
@@ -79,6 +80,7 @@ public class RemoteFileManager implements Runnable
 	private static final int Command_FileRead = 24;
 	private static final int Command_FileWrite = 25;
 	private static final int Command_FileWriteCompressed = 26;
+	private static final int Command_FileWriteHandshake = 27;
 
 	private String externalPackageDir;
 	private String internalPackageDir;
@@ -866,14 +868,13 @@ public class RemoteFileManager implements Runnable
 			if (filesize == 0 && path.toString().startsWith("/proc/"))
 			{
 				ClearResponse();
-				try {
-					BufferedReader reader = new BufferedReader(new FileReader(new File(path.toString())));
+				try (BufferedReader reader = new BufferedReader(new FileReader(new File(path.toString()))))
+				{
 					String line;
 					while ((line = reader.readLine()) != null)
 					{
 						AppendResponse(line + "\n");
 					}
-					reader.close();
 				}
 				catch (IOException ie)
 				{
@@ -931,12 +932,11 @@ public class RemoteFileManager implements Runnable
 
 		while (true)
 		{
-			try
+			try (OutputStream writer = Files.newOutputStream(path))
 			{
 				int bufferSize = 65536 * 16;
 				byte[] buffer = new byte[bufferSize];
 
-				OutputStream writer = Files.newOutputStream(path);
 				while (filesize > 0)
 				{
 					int chunk = filesize < bufferSize ? (int)filesize : bufferSize;
@@ -954,7 +954,6 @@ public class RemoteFileManager implements Runnable
 						dataRemaining -= readBytes;
 					}
 				}
-				writer.close();
 				break;
 			}
 			catch (NoSuchFileException fe)
@@ -978,6 +977,143 @@ public class RemoteFileManager implements Runnable
 		}
 
 //		SendResponse("true");
+	}
+
+	public void CommandFileWriteHandshake(byte[] timestamp, String params)
+	{
+		String fixedFilename = FixupPathLastDir(params, false);
+		Path path = Paths.get(fixedFilename);
+//Log.d(TAG, "FileWriteHandshake: " + path.toString());
+		long filesize = dataRemaining;
+
+		if (Files.isDirectory(path))
+		{
+			Log.d(TAG, "FileWriteHandshake failed: " + path.toString());
+			SendSize(-1);
+			return;
+		}
+
+		// make sure the directory exists if file doesn't
+		int lastIndex = path.getNameCount();
+		Path basedir = path.subpath(0, lastIndex - 1);
+		if (!Files.isDirectory(basedir))
+		{
+			if (!DirCreateRecursive(basedir.toString()))
+			{
+				SendSize(-1);
+				return;
+			}
+		}
+
+		int bufferSize = 65536 * 16;
+		byte[] buffer = new byte[bufferSize];
+
+		// check for inprogress file to resume
+		Path inprogressDataPath = Paths.get(fixedFilename+"_inprogress_.data");
+		Path inprogressTimePath = Paths.get(fixedFilename+"_inprogress_.time");
+		long currentSize = 0;
+		try (InputStream reader = Files.newInputStream(inprogressTimePath))
+		{
+			currentSize = Files.size(inprogressDataPath);
+
+			// validate timestamp to confirm attempting to resume same file
+			int readBytes = reader.read(buffer, 0, 8);
+
+			if (readBytes != 8 || buffer[0] != timestamp[0] || buffer[1] != timestamp[1] && buffer[2] != timestamp[2] || buffer[3] != timestamp[3] ||
+				buffer[4] != timestamp[4] || buffer[5] != timestamp[5] || buffer[6] != timestamp[6] || buffer[7] != timestamp[7])
+			{
+				currentSize = 0;
+			}
+		}
+		catch (Exception e)
+		{
+			currentSize = 0;
+		}
+
+		// write timestamp file if new
+		if (currentSize == 0)
+		{
+			try (OutputStream writer = Files.newOutputStream(inprogressTimePath))
+			{
+				writer.write(timestamp, 0, 8);
+			}
+			catch (Exception e)
+			{
+				Log.d(TAG, "FileWriteHandshake failed: " + path.toString(), e);
+				SendSize(-1);
+				return;
+			}
+		}
+
+		// request data from currentSize (0 for full file)
+		dataRemaining = filesize - currentSize;
+		SendSize(currentSize);
+
+		OutputStream writer = null;
+		try
+		{
+			if (currentSize == 0)
+			{
+				writer = Files.newOutputStream(inprogressDataPath);
+			}
+			else
+			{
+				writer = Files.newOutputStream(inprogressDataPath, StandardOpenOption.APPEND);
+			}
+			
+			while (dataRemaining > 0)
+			{
+				int chunk = dataRemaining < bufferSize ? (int)dataRemaining : bufferSize;
+				int readBytes = inputStream.read(buffer, 0, chunk);
+				if (readBytes == -1)
+				{
+					writer.close();
+					ioException = true;
+					SendResponse("false");
+					return;
+				}
+				if (readBytes > 0)
+				{
+					writer.write(buffer, 0, readBytes);
+					dataRemaining -= readBytes;
+				}
+			}
+			writer.close();
+		}
+		catch (Exception e)
+		{
+			// clean up so start over next time
+			try
+			{
+				if (writer != null)
+				{
+					writer.close();
+				}
+				Files.delete(inprogressTimePath);
+				Files.delete(inprogressDataPath);
+			}
+			catch (Exception e2)
+			{
+			}
+
+			IgnoreData(dataRemaining);
+			Log.d(TAG, "FileWriteHandshake failed: " + path.toString(), e);
+			SendResponse("false");
+			return;
+		}
+
+		// finalize file (delete timestamp and move in progress data to correct filename)
+		try
+		{
+			Files.delete(inprogressTimePath);
+			Files.move(inprogressDataPath, path, StandardCopyOption.REPLACE_EXISTING);
+		}
+		catch (Exception e)
+		{
+			SendResponse("false");
+			return;
+		}
+		SendResponse("true");
 	}
 
 	public void CommandFileWriteCompressedOodle(String params)
@@ -1372,6 +1508,26 @@ public class RemoteFileManager implements Runnable
 				params = readString();
 				if (ioException) break;
 				CommandFileWriteCompressed(params);
+				return true;
+
+			case Command_FileWriteHandshake:
+				{
+					byte[] timestampData = new byte[8];
+					int readBytes = 0;
+					try
+					{
+						readBytes = inputStream.read(timestampData, 0, 8);
+					}
+					catch (IOException e)
+					{
+						ioException = true;
+					}
+					if (ioException || readBytes != 8) break;
+					dataRemaining -= 8;
+					params = readString();
+					if (ioException) break;
+					CommandFileWriteHandshake(timestampData, params);
+				}
 				return true;
 		}
 		return false;

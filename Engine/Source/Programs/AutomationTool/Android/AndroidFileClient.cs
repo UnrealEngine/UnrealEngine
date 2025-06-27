@@ -35,7 +35,9 @@ namespace AutomationTool
 		private const bool TimeBatching = false;
 
 		private const int DefaultPort = 57099;
-		private const int ServerVersion = 100;
+		private const int ServerVersion_Min = 100;
+		private const int ServerVersion_Max = 101;
+		private const int ServerVersion_Handshake = 101;
 		private const int FILE_BUFFERSIZE = 65536 * 16;
 		private const int SOCKET_READBUFFER = 625 * 1024;
 		private const int SOCKET_SENDBUFFER = 625 * 1024;
@@ -45,6 +47,11 @@ namespace AutomationTool
 		private string Device;
 		private int ServerPort;
 		private int HostPort;
+
+		private string ActivePackageName = "";
+		private string ActiveToken = "";
+		private string ActiveIPAddress = "127.0.0.1";
+		private int ActiveVersion = 0;
 
 		private static OptimalADB adb = new OptimalADB();
 		static string LastListenDevice = "";
@@ -83,6 +90,7 @@ namespace AutomationTool
 		private static int Command_FileRead = 24;
 		private static int Command_FileWrite = 25;
 		private static int Command_FileWriteCompressed = 26;
+		private static int Command_FileWriteHandshake = 27;
 
 		// ------------------ Helpers to deal with ADB ------------------ 
 
@@ -1071,8 +1079,37 @@ namespace AutomationTool
 				int byteRecv = SocketReceive(false, sizePacket);
 				if (byteRecv == 8)
 				{
-					Result = sizePacket[0] + (sizePacket[1] << 8) + (sizePacket[2] << 16) + (sizePacket[3] << 24) +
-							(sizePacket[4] << 32) + ((long)sizePacket[5] << 40) + ((long)sizePacket[6] << 48) + ((long)sizePacket[7] << 56);
+					Result = (long)sizePacket[0] + ((long)sizePacket[1] << 8) + ((long)sizePacket[2] << 16) + ((long)sizePacket[3] << 24) +
+							((long)sizePacket[4] << 32) + ((long)sizePacket[5] << 40) + ((long)sizePacket[6] << 48) + ((long)sizePacket[7] << 56);
+				}
+			}
+			catch (Exception e)
+			{
+				Logger.LogError("Unexpected Exception: {Arg0}", e.ToString());
+				CloseConnection();
+			}
+			return Result;
+		}
+
+		private string GetStringResult()
+		{
+			string Result = null;
+			try
+			{
+				int resultSize = (int)ResultSize();
+				if (resultSize > 0)
+				{
+					byte[] buffer = new byte[resultSize < FILE_BUFFERSIZE ? resultSize : FILE_BUFFERSIZE];
+
+					Result = "";
+					long remaining = resultSize;
+					while (remaining > 0)
+					{
+						int readSize = remaining > FILE_BUFFERSIZE ? FILE_BUFFERSIZE : (int)remaining;
+						int bytesRecv = SocketReceive(true, buffer, readSize);
+						remaining -= bytesRecv;
+						Result += Encoding.UTF8.GetString(buffer, 0, bytesRecv);
+					}
 				}
 			}
 			catch (Exception e)
@@ -1100,22 +1137,7 @@ namespace AutomationTool
 			{
 				int bytesSent = SocketSend(false, commandMessage);
 				bytesSent = SocketSend(false, paramMessage);
-
-				int resultSize = (int)ResultSize();
-				if (resultSize > 0)
-				{
-					byte[] buffer = new byte[resultSize < FILE_BUFFERSIZE ? resultSize : FILE_BUFFERSIZE];
-
-					Result = "";
-					long remaining = resultSize;
-					while (remaining > 0)
-					{
-						int readSize = remaining > FILE_BUFFERSIZE ? FILE_BUFFERSIZE : (int)remaining;
-						int bytesRecv = SocketReceive(true, buffer, readSize);
-						remaining -= bytesRecv;
-						Result += Encoding.UTF8.GetString(buffer, 0, bytesRecv);
-					}
-				}
+				Result = GetStringResult();
 			}
 			catch (Exception e)
 			{
@@ -1245,6 +1267,13 @@ namespace AutomationTool
 			return ServerPort;
 		}
 
+		public void SetActive(String PackageName, String Token, String Address)
+		{
+			ActivePackageName = PackageName;
+			ActiveToken = Token;
+			ActiveIPAddress = Address;
+		}
+
 		public bool OpenConnection(String Address = "127.0.0.1")
 		{
 			int UsePort = ServerPort;
@@ -1297,8 +1326,9 @@ namespace AutomationTool
 					if (bytesRecv == resultSize)
 					{
 						int version = message[0] + (message[1] << 8);
-						if (version == ServerVersion)
+						if (version >= ServerVersion_Min && version <= ServerVersion_Max)
 						{
+							ActiveVersion = version;
 							Logger.LogInformation("Connected to RemoteFileManager");
 							return true;
 						}
@@ -1936,6 +1966,11 @@ namespace AutomationTool
 					{
 						if (OpenConnection(IPAddress))
 						{
+							// remember if needed to reestablish connection for retries
+							ActivePackageName = PackageName;
+							ActiveToken = Token;
+							ActiveIPAddress = IPAddress;
+
 							return true;
 						}
 					}
@@ -1961,6 +1996,11 @@ namespace AutomationTool
 
 				if (OpenConnection(IPAddress))
 				{
+					// remember if needed to reestablish connection for retries
+					ActivePackageName = PackageName;
+					ActiveToken = Token;
+					ActiveIPAddress = IPAddress;
+
 					return true;
 				}
 
@@ -2220,28 +2260,61 @@ namespace AutomationTool
 			// with network error, try reconnect
 			// with reconnect error, retry reconnect
 			// with reconnect success, try filesystem IO process
+			int TryNum = 0;
 			bool HasNetError = false;
-			for (int TryNum = 0; TryNum < RetriesMax; ++TryNum)
+			while (true)
 			{
-				if (HasNetError)
-				{
-					Logger.LogInformation($"Retry {TryNum + 1}/{RetriesMax} writing file {DestPath} because of network error");
-					Thread.Sleep(RetryMillisecondsDelay);
-					HasNetError = !OpenConnection();
-					continue;
-				}
-
-				(bool Result, HasNetError) = FileWriteInternal(SourcePath, DestPath, bLog);
 				if (!HasNetError)
 				{
-					return Result;
+					(bool Result, HasNetError) = FileWriteInternal(SourcePath, DestPath, bLog);
+					if (!HasNetError)
+					{
+						return Result;
+					}
 				}
+
+				if (TryNum++ == RetriesMax)
+				{
+					Logger.LogInformation($"Too many retries writing {DestPath}; giving up");
+					break;
+				}
+
+				Logger.LogInformation($"Retry {TryNum}/{RetriesMax} writing file {DestPath} because of network error");
+				if (!ClientSocket.Connected)
+				{
+					try
+					{
+						ClientSocket.Close();
+						ClientSocket.Dispose();
+					}
+					catch (Exception)
+					{
+					}
+					ClientSocket = null;
+				}
+				Thread.Sleep(RetryMillisecondsDelay);
+
+				bool bUSB;
+				bool bWifi;
+				string WifiAddress;
+				if (GetListenStatus(Device, ServerPort, out bUSB, out bWifi, out WifiAddress))
+				{
+					bool bIsUSB = (ActiveIPAddress == null || ActiveIPAddress == "" || ActiveIPAddress == "127.0.0.1");
+					if ((bUSB && bIsUSB) || (bWifi && !bIsUSB))
+					{
+						HasNetError = !OpenConnection();
+						continue;
+					}
+					HasNetError = !StartServer(ActivePackageName, ActiveToken, ActiveIPAddress);
+					continue;
+				}
+				HasNetError = !OpenConnection();
 			}
 
 			return false;
 		}
 
-		private (bool Result, bool HasNetworkError) FileWriteInternal(string SourcePath, string DestPath, int bLog = 0)
+		private (bool Result, bool HasNetworkError) FileWriteInternal_Normal(string SourcePath, string DestPath, int bLog = 0)
 		{
 			bool Result = false;
 			bool HasNetError = false;
@@ -2301,6 +2374,7 @@ namespace AutomationTool
 					}
 					else
 					{
+						// legacy file write support
 						// reduce the number of SocketSends if not batching
 						byte[] commandMessage = new byte[8 + headerSize];
 						commandMessage[0] = (byte)(Command_FileWrite & 255);
@@ -2325,6 +2399,122 @@ namespace AutomationTool
 					fileStream.Close();
 				}
 				Result = true;
+			}
+			catch (IOException)
+			{
+				// file not found
+			}
+			catch (SocketException e)
+			{
+				HasNetError = true;
+				Logger.LogWarning("{bLog}> Network Exception: {Arg1}", bLog, e.ToString());
+				CloseConnection();
+			}
+			catch (Exception e)
+			{
+				Logger.LogError("{bLog}> Unexpected Exception: {Arg1}", bLog, e.ToString());
+				CloseConnection();
+			}
+			return (Result, HasNetError);
+		}
+
+		private (bool Result, bool HasNetworkError) FileWriteInternal(string SourcePath, string DestPath, int bLog = 0)
+		{
+			if (BatchBuffer != null || ActiveVersion < ServerVersion_Handshake)
+			{
+				return FileWriteInternal_Normal(SourcePath, DestPath, bLog);
+			}
+
+			bool Result = false;
+			bool HasNetError = false;
+			try
+			{
+				using (FileStream fileStream = new FileStream(SourcePath, FileMode.Open, FileAccess.Read, FileShare.None, 4096, FileOptions.SequentialScan))
+				{
+					// deal with LastBaseDir substitution
+					DestPath = OptimizePath(DestPath);
+					if (bLog > 0)
+					{
+						Logger.LogInformation("{bLog}> Writing {DestPath}", bLog, DestPath);
+					}
+
+					long fileSize = fileStream.Length;
+					if (fileSize <= FILE_BUFFERSIZE)
+					{
+						// just start over as full transfer if smaller file
+						return FileWriteInternal_Normal(SourcePath, DestPath, bLog);
+					}
+
+					// get timestamp of file to use for validating resume
+					long Timestamp = File.GetLastWriteTimeUtc(SourcePath).ToBinary();
+
+					int BytesRead;
+					int BytesSent = 0;
+					byte[] buffer = new byte[FILE_BUFFERSIZE];
+
+					// send file size and timestamp
+					byte[] paramMessage = Encoding.UTF8.GetBytes(DestPath + "\0");
+					int headerSize = paramMessage.Length;
+					long paramSize = headerSize + 8 + fileSize;
+
+					// reduce the number of SocketSends
+					byte[] commandMessage = new byte[8 + 8 + headerSize];
+					commandMessage[0] = (byte)(Command_FileWriteHandshake & 255);
+					commandMessage[1] = (byte)((Command_FileWriteHandshake >> 8) & 255);
+					commandMessage[2] = (byte)(paramSize & 255);
+					commandMessage[3] = (byte)((paramSize >> 8) & 255);
+					commandMessage[4] = (byte)((paramSize >> 16) & 255);
+					commandMessage[5] = (byte)((paramSize >> 24) & 255);
+					commandMessage[6] = (byte)((paramSize >> 32) & 255);
+					commandMessage[7] = (byte)((paramSize >> 40) & 255);
+					commandMessage[8] = (byte)(Timestamp & 255);
+					commandMessage[9] = (byte)((Timestamp >> 8) & 255);
+					commandMessage[10] = (byte)((Timestamp >> 16) & 255);
+					commandMessage[11] = (byte)((Timestamp >> 24) & 255);
+					commandMessage[12] = (byte)((Timestamp >> 32) & 255);
+					commandMessage[13] = (byte)((Timestamp >> 40) & 255);
+					commandMessage[14] = (byte)((Timestamp >> 48) & 255);
+					commandMessage[15] = (byte)((Timestamp >> 56) & 255);
+					Buffer.BlockCopy(paramMessage, 0, commandMessage, 16, headerSize);
+					int bytesSent = SocketSend(false, commandMessage);
+
+					// wait for return (error, full file, or place to resume transfer)
+					long resultSize = ResultSize();
+					if (resultSize == -1)
+					{
+						// error with file
+						Result = false;
+					}
+					else if (resultSize == 0)
+					{
+						// send full file
+						Stats_FilesWrite++;
+						while ((BytesRead = fileStream.Read(buffer, 0, FILE_BUFFERSIZE)) != 0)
+						{
+							BytesSent = SocketSend(true, buffer, BytesRead);
+							Stats_CompressedBytesSent += BytesSent;
+						}
+						fileStream.Close();
+						Result = GetStringResult() == "true";
+					}
+					else
+					{
+						// may already be the same size
+						if (resultSize < fileSize)
+						{
+							// send from end of file on device (append)
+							Stats_FilesWrite++;
+							fileStream.Seek(resultSize, SeekOrigin.Begin);
+							while ((BytesRead = fileStream.Read(buffer, 0, FILE_BUFFERSIZE)) != 0)
+							{
+								BytesSent = SocketSend(true, buffer, BytesRead);
+								Stats_CompressedBytesSent += BytesSent;
+							}
+						}
+						fileStream.Close();
+						Result = GetStringResult() == "true";
+					}
+				}
 			}
 			catch (IOException)
 			{

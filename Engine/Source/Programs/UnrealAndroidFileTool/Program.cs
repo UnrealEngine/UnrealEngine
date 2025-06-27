@@ -18,7 +18,7 @@ namespace UnrealAndroidFileTool
 {
 	class Program
 	{
-		private static string AppVersion = "1.0.7";
+		private static string AppVersion = "1.0.8";
 		private static ILogger Logger = Log.Logger;
 
 		static void ShowHelp(string command)
@@ -1144,6 +1144,8 @@ namespace UnrealAndroidFileTool
 			AndroidFileClient? client = new AndroidFileClient(Device, Port);
 			if (client != null)
 			{
+				bool bSetActive = false;
+
 				if (!client.OpenConnection(IPAddress))
 				{
 					if (PackageName == "")
@@ -1159,6 +1161,7 @@ namespace UnrealAndroidFileTool
 							Logger.LogError("Unable to connect to " + Device);
 							return null;
 						}
+						bSetActive = true;
 					}
 				}
 
@@ -1177,11 +1180,18 @@ namespace UnrealAndroidFileTool
 					client.TerminateServer();
 
 					Logger.LogInformation("Trying to start file server {0}", PackageName);
-					if (!client.StartServer(PackageName))
+					if (!client.StartServer(PackageName, Token, IPAddress))
 					{
 						Logger.LogError("Failed to start server");
 						return null;
 					}
+					bSetActive = true;
+				}
+
+				// remember active state for retries
+				if (!bSetActive)
+				{
+					client.SetActive(PackageName, Token, IPAddress);
 				}
 				return client;
 			}
