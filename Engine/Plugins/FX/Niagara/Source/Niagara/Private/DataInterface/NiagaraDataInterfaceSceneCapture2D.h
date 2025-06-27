@@ -95,6 +95,12 @@ public:
 	bool bManagedCaptureOnMovement = false;
 
 	UPROPERTY(EditAnywhere, Category = "SceneCaptureManaged", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISceneCapture2DSourceMode::Managed"))
+	bool bManagedHideAttachComponent = true;
+
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureManaged", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISceneCapture2DSourceMode::Managed"))
+	TArray<TObjectPtr<AActor>> ManagedHidenActors;
+
+	UPROPERTY(EditAnywhere, Category = "SceneCaptureManaged", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISceneCapture2DSourceMode::Managed"))
 	TArray<TObjectPtr<AActor>> ManagedShowOnlyActors;
 
 	/** Used to track changes from BP for managed components */

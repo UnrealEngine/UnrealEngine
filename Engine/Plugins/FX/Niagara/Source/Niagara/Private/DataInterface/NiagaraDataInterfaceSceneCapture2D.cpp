@@ -341,7 +341,9 @@ bool UNiagaraDataInterfaceSceneCapture2D::CopyToInternal(UNiagaraDataInterface* 
 	Destination->ManagedOrthoWidth = ManagedOrthoWidth;
 	Destination->bManagedCaptureEveryFrame = bManagedCaptureEveryFrame;
 	Destination->bManagedCaptureOnMovement = bManagedCaptureOnMovement;
+	Destination->bManagedHideAttachComponent = bManagedHideAttachComponent;
 	Destination->ManagedShowOnlyActors = ManagedShowOnlyActors;
+	Destination->ManagedHidenActors = ManagedHidenActors;
 	Destination->bAutoMoveWithComponent = bAutoMoveWithComponent;
 	Destination->AutoMoveOffsetLocationMode = AutoMoveOffsetLocationMode;
 	Destination->AutoMoveOffsetLocation = AutoMoveOffsetLocation;
@@ -369,7 +371,9 @@ bool UNiagaraDataInterfaceSceneCapture2D::Equals(const UNiagaraDataInterface* In
 		Other->ManagedOrthoWidth == ManagedOrthoWidth &&
 		Other->bManagedCaptureEveryFrame == bManagedCaptureEveryFrame &&
 		Other->bManagedCaptureOnMovement == bManagedCaptureOnMovement &&
+		Other->bManagedHideAttachComponent == bManagedHideAttachComponent &&
 		Other->ManagedShowOnlyActors == ManagedShowOnlyActors &&
+		Other->ManagedHidenActors == ManagedHidenActors &&
 		Other->bAutoMoveWithComponent == bAutoMoveWithComponent &&
 		Other->AutoMoveOffsetLocationMode == AutoMoveOffsetLocationMode &&
 		Other->AutoMoveOffsetLocation == AutoMoveOffsetLocation &&
@@ -624,6 +628,17 @@ bool UNiagaraDataInterfaceSceneCapture2D::PerInstanceTick(void* PerInstanceData,
 			{
 				CaptureComponent->ShowOnlyActors = ManagedShowOnlyActors;
 				CaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+			}
+			else
+			{
+				CaptureComponent->HiddenActors = ManagedHidenActors;
+				if (bManagedHideAttachComponent)
+				{
+					if (UPrimitiveComponent* SceneComponent = Cast<UPrimitiveComponent>(SystemInstance->GetAttachComponent()))
+					{
+						CaptureComponent->HiddenComponents.Add(SceneComponent);
+					}
+				}
 			}
 
 			CaptureComponent->RegisterComponentWithWorld(SystemInstance->GetWorld());
