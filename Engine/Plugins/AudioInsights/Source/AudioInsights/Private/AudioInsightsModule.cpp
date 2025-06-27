@@ -44,6 +44,11 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);
 
+			AudioInsightsComponent = FAudioInsightsComponent::CreateInstance();
+
+			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+			UnrealInsightsModule.RegisterComponent(AudioInsightsComponent);
+
 			TSharedRef<FSoundDashboardViewFactory> SoundsDashboard = MakeShared<FSoundDashboardViewFactory>();
 			TSharedRef<FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<FSoundPlotsDashboardViewFactory>();
 
@@ -52,11 +57,6 @@ namespace UE::Audio::Insights
 			DashboardFactory->RegisterViewFactory(PlotsDashboard);
 
 			PlotsDashboard->InitPlots(SoundsDashboard);
-			
-			AudioInsightsComponent = FAudioInsightsComponent::CreateInstance();
-
-			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-			UnrealInsightsModule.RegisterComponent(AudioInsightsComponent);
 #endif // !WITH_EDITOR
 
 			FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]

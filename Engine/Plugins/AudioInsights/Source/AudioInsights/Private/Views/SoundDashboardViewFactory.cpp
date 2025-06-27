@@ -996,6 +996,9 @@ namespace UE::Audio::Insights
 	{
 #if WITH_EDITOR
 		FSoundDashboardSettings::OnRequestReadSettings.Broadcast();
+#else
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged);
 #endif // WITH_EDITOR
 
 		return SNew(SVerticalBox)
@@ -2723,6 +2726,11 @@ namespace UE::Audio::Insights
 
 		return Objects;
 	}
+#else
+	void FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
+	{
+		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+	}
 #endif // WITH_EDITOR
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
@@ -2856,6 +2864,10 @@ namespace UE::Audio::Insights
 				SetShowPlot(Entry, bShowPlot);
 			}
 		}
+
+#if !WITH_EDITOR
+		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+#endif // !WITH_EDITOR
 	}
 
 	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)

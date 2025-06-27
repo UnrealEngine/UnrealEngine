@@ -54,6 +54,10 @@ namespace UE::Audio::Insights
 		PlotsWidget = MakeShared<FSoundPlotsWidgetView>(MoveTemp(ColumnInfo), [](const IDashboardDataTreeViewEntry& InEntry) -> bool { return CastEntry(InEntry).bIsPlotActive; });
 
 		OnProcessPlotData = SoundsDashboard->OnProcessPlotData.AddSP(this, &FSoundPlotsDashboardViewFactory::ProcessPlotData);
+
+#if !WITH_EDITOR
+		OnUpdatePlotVisibility = SoundsDashboard->OnUpdatePlotVisibility.AddSP(this, &FSoundPlotsDashboardViewFactory::UpdatePlotVisibility);
+#endif // !WITH_EDITOR
 	}
 
 	void FSoundPlotsDashboardViewFactory::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
@@ -63,5 +67,15 @@ namespace UE::Audio::Insights
 			PlotsWidget->ProcessPlotData(DataViewEntries);
 		}
 	}
+
+#if !WITH_EDITOR
+	void FSoundPlotsDashboardViewFactory::UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
+	{
+		if (PlotsWidget.IsValid())
+		{
+			PlotsWidget->UpdatePlotVisibility(DataViewEntries);
+		}
+	}
+#endif // !WITH_EDITOR
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

@@ -8,6 +8,8 @@
 
 #define UE_API AUDIOINSIGHTS_API
 
+template <typename ItemType> class SComboBox;
+
 namespace UE::Audio::Insights
 {
 	class FSoundPlotsWidgetView : public TSharedFromThis<FSoundPlotsWidgetView>
@@ -24,11 +26,12 @@ namespace UE::Audio::Insights
 			const TFunction<FVector2f()> GetDefaultYDataRangeFunc;
 		};
 
-		UE_API FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunctionRef<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc);
+		UE_API FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunction<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc);
 		UE_API virtual ~FSoundPlotsWidgetView();
 
 		UE_API TSharedRef<SWidget> MakeWidget();
 		UE_API void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+		UE_API void UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
 
 	private:
 		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
@@ -51,9 +54,12 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		TSharedRef<SWidget> MakePlotsWidget();
+		void ConstructPlotsWidgetContents();
 
 		void CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, bool& bOutHasNewMetadata);
 		void ResetPlots();
+
+		void UpdatePlotVisibilityRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
 		// Column information used by plot widgets, keyed by column name. These keys should be a subset of the keys in GetColumns(). 
 		const TFunction<const ::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InEntry)> GetPlotColumnDataFunc(const FName& ColumnName);
@@ -63,6 +69,8 @@ namespace UE::Audio::Insights
 		const FText GetPlotColumnDisplayName(const FName& ColumnName);
 
 		TRange<double> GetViewRange();
+
+		bool GetIsPlotEnabledForEntry(const IDashboardDataTreeViewEntry& InEntry) const;
 
 		// Maximum amount of data history kept for plots (in seconds)
 		inline static constexpr double MaxPlotHistorySeconds = 5.0;
@@ -84,7 +92,7 @@ namespace UE::Audio::Insights
 		const TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> ColumnInfo;
 
 		// Func to enquire whether plotting is enabled for an entry
-		const TFunctionRef<bool(const IDashboardDataTreeViewEntry& InEntry)> IsPlotEnabledForEntryFunc;
+		const TFunction<bool(const IDashboardDataTreeViewEntry& InEntry)> IsPlotEnabledForEntryFunc;
 
 		double BeginTimestamp = TNumericLimits<double>::Max();
 		double CurrentTimestamp = TNumericLimits<double>::Lowest();
@@ -93,17 +101,24 @@ namespace UE::Audio::Insights
 		{
 			Running,
 			Stopped,
-			Paused
+			Paused,
+#if !WITH_EDITOR
+			LoadingTraceFile,
+			ControlledByTimemarker
+#endif
 		};
 
 		EGameState GameState = EGameState::Stopped;
 
 		TSharedPtr<SAudioCurveView> PlotWidget;
+		TSharedPtr<SComboBox<FName>> ComboBox;
 		FName SelectedPlotColumnName;
 
 #if !WITH_EDITOR
 		double PreviousTime = 0.0;
 		double CurrentRangeUpperBound = 0.0;
+
+		bool bTimeMarkerMoved = false;
 #endif // !WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights

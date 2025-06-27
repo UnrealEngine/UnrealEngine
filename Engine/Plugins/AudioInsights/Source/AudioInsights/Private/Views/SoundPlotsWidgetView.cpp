@@ -17,12 +17,26 @@
 
 namespace UE::Audio::Insights
 {
-	FSoundPlotsWidgetView::FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunctionRef<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc)
+	FSoundPlotsWidgetView::FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunction<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc)
 		: ColumnInfo(InColumnInfo)
 		, IsPlotEnabledForEntryFunc(InIsPlotEnabledForEntryFunc)
 	{
 		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 		AudioInsightsTraceModule.OnAnalysisStarting.AddRaw(this, &FSoundPlotsWidgetView::OnAnalysisStarting);
+
+#if !WITH_EDITOR
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid())
+		{
+			AudioInsightsComponent->OnSessionAnalysisCompleted.AddRaw(this, &FSoundPlotsWidgetView::OnSessionAnalysisCompleted);
+
+			if (!AudioInsightsComponent->GetIsLiveSession())
+			{
+				GameState = EGameState::LoadingTraceFile;
+			}
+		}
+#endif // !WITH_EDITOR
 	}
 
 	FSoundPlotsWidgetView::~FSoundPlotsWidgetView()
@@ -31,6 +45,15 @@ namespace UE::Audio::Insights
 		{
 			FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 			TraceModule.OnAnalysisStarting.RemoveAll(this);
+
+#if !WITH_EDITOR
+			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+			const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
+			if (AudioInsightsComponent.IsValid())
+			{
+				AudioInsightsComponent->OnSessionAnalysisCompleted.RemoveAll(this);
+			}
+#endif // !WITH_EDITOR
 		}
 	}
 
@@ -52,7 +75,6 @@ namespace UE::Audio::Insights
 		if (AudioInsightsComponent.IsValid())
 		{
 			AudioInsightsComponent->OnTabSpawn.AddSP(this, &FSoundPlotsWidgetView::OnAudioInsightsComponentTabSpawn);
-			AudioInsightsComponent->OnSessionAnalysisCompleted.AddSP(this, &FSoundPlotsWidgetView::OnSessionAnalysisCompleted);
 		}
 #endif // WITH_EDITOR
 
@@ -61,9 +83,27 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
 	{
-		if (!PlotWidgetMetadataPerCurve.IsValid() || DataViewEntries.IsEmpty() || GameState == EGameState::Paused)
+#if !WITH_EDITOR
+		if (GameState == EGameState::ControlledByTimemarker && !bTimeMarkerMoved)
 		{
 			return;
+		}
+#endif // !WITH_EDITOR
+
+		if (DataViewEntries.IsEmpty() || GameState == EGameState::Paused)
+		{
+			return;
+		}
+
+		if (!PlotWidgetMetadataPerCurve.IsValid())
+		{
+#if WITH_EDITOR
+			return;
+#else
+			// In standalone, we still want to process any plot data while the .utrace file is loading in
+			// Ensure we create the plot widget and start collecting data from the point we start receiving data
+			ConstructPlotsWidgetContents();
+#endif // WITH_EDITOR
 		}
 
 		// Process new data
@@ -80,34 +120,72 @@ namespace UE::Audio::Insights
 		}
 
 		// Remove old points and set curve data for each widget
+		const double PlotDrawMinLimitTimestamp = CurrentTimestamp - BeginTimestamp - (MaxPlotHistorySeconds + 0.2 /* extra grace time to avoid curve cuts being displayed */);
 #if WITH_EDITOR
-		const double PlotDrawLimitTimestamp = CurrentTimestamp - BeginTimestamp - (MaxPlotHistorySeconds + 0.2 /* extra grace time to avoid curve cuts being displayed */);
+		
+		const TSharedPtr<FPointDataPerCurveMap> CurveDataMapPtr = *PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumnName);
+#else
+		// Take a deep copy of the curve data in standalone - we need to retain the original data and filter which points to process
+		const TSharedPtr<FPointDataPerCurveMap> CurveDataMapPtr = MakeShared<FPointDataPerCurveMap>(*(*PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumnName)).Get());
+		const double PlotDrawMaxLimitTimestamp = CurrentTimestamp + 0.2 /* extra grace time to avoid curve cuts being displayed */;
 #endif // WITH_EDITOR
 
-		const TSharedPtr<FPointDataPerCurveMap> CurveDataMapPtr = *PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumnName);
 		if (CurveDataMapPtr.IsValid())
 		{
-#if WITH_EDITOR
 			// Remove points that are older than max history limit from the most recent timestamp
 			for (auto& [CurveId, CurvePoints] : *CurveDataMapPtr)
 			{
-				const int32 FoundIndex = CurvePoints.IndexOfByPredicate([&PlotDrawLimitTimestamp](const FDataPoint& InDataPoint)
+				const int32 FoundMinIndex = CurvePoints.IndexOfByPredicate([&PlotDrawMinLimitTimestamp](const FDataPoint& InDataPoint)
 				{
-					return InDataPoint.Key >= PlotDrawLimitTimestamp;
+					return InDataPoint.Key >= PlotDrawMinLimitTimestamp;
 				});
 
-				if (FoundIndex > 0)
+				if (FoundMinIndex > 0)
 				{
-					CurvePoints.RemoveAt(0, FoundIndex, EAllowShrinking::No);
+					CurvePoints.RemoveAt(0, FoundMinIndex, EAllowShrinking::No);
 				}
+
+#if !WITH_EDITOR
+				// In standalone, also remove any points that are beyond the current timestamp
+				const int32 FoundMaxIndex = CurvePoints.IndexOfByPredicate([&PlotDrawMaxLimitTimestamp](const FDataPoint& InDataPoint)
+				{
+					return InDataPoint.Key >= PlotDrawMaxLimitTimestamp;
+				});
+
+				if (FoundMaxIndex > 0)
+				{
+					CurvePoints.RemoveAt(FoundMaxIndex, CurvePoints.Num() - FoundMaxIndex - 1, EAllowShrinking::No);
+				}
+#endif // !WITH_EDITOR
 			}
-#endif // WITH_EDITOR
 
 			if (!CurveDataMapPtr->IsEmpty())
 			{
 				PlotWidget->SetCurvesPointData(CurveDataMapPtr);
 				PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(SelectedPlotColumnName));
 			}
+		}
+
+#if !WITH_EDITOR
+		bTimeMarkerMoved = false;
+#endif // !WITH_EDITOR
+	}
+
+	void FSoundPlotsWidgetView::UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
+	{
+		if (!PlotWidgetMetadataPerCurve.IsValid() || DataViewEntries.IsEmpty())
+		{
+			return;
+		}
+
+		for (auto& [ID, PlotMetaData] : *PlotWidgetMetadataPerCurve)
+		{
+			PlotMetaData.CurveColor.A = 0.0f;
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			UpdatePlotVisibilityRecursive(Entry);
 		}
 	}
 
@@ -149,31 +227,82 @@ namespace UE::Audio::Insights
 	void FSoundPlotsWidgetView::OnAudioInsightsComponentTabSpawn()
 	{
 		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid())
+		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
 		{
-			GameState = AudioInsightsComponent->GetIsLiveSession() ? EGameState::Running : EGameState::Stopped;
+			GameState = EGameState::Running;
 		}
 	}
 
 	void FSoundPlotsWidgetView::OnSessionAnalysisCompleted()
 	{
-		GameState = EGameState::Stopped;
+		if (GameState == EGameState::LoadingTraceFile && PlotWidgetMetadataPerCurve.IsValid())
+		{
+			for (auto& [SourceID, MetaData] : *PlotWidgetMetadataPerCurve)
+			{
+				MetaData.CurveColor.A = 0.0f;
+			}
+
+			if (PlotWidget.IsValid())
+			{
+				PlotWidget->SetCurvesMetadata(PlotWidgetMetadataPerCurve);
+			}
+
+			GameState = EGameState::ControlledByTimemarker;
+		}
+		else
+		{
+			GameState = EGameState::Stopped;
+		}
 	}
 
 	void FSoundPlotsWidgetView::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
 		CurrentTimestamp = InTimeMarker;
+		GameState = EGameState::ControlledByTimemarker;
+		bTimeMarkerMoved = true;
 	}
 #endif // WITH_EDITOR
 
 	TSharedRef<SWidget> FSoundPlotsWidgetView::MakePlotsWidget()
+	{
+		if (!PlotWidget.IsValid() || !ComboBox.IsValid())
+		{
+			ConstructPlotsWidgetContents();
+		}
+
+		return SNew(SVerticalBox)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Fill)
+			[
+				SNew(SSimpleTimeSlider)
+				.ViewRange_Lambda([this]() { return GetViewRange(); })
+				.ClampRangeHighlightSize(0.0f) // Hide clamp range
+				.ScrubPosition_Lambda([]() { return TNumericLimits<double>::Lowest(); }) // Hide scrub
+				.PixelSnappingMethod(EWidgetPixelSnapping::Disabled)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Fill)
+			[
+				ComboBox.ToSharedRef()
+			]
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			[
+				PlotWidget.ToSharedRef()
+			];
+	}
+
+	void FSoundPlotsWidgetView::ConstructPlotsWidgetContents()
 	{
 		// Initialize column options and initially selected column
 		ColumnInfo.GenerateKeyArray(ColumnNames);
 
 		if (ColumnNames.IsEmpty())
 		{
-			return SNullWidget::NullWidget;
+			return;
 		}
 
 		SelectedPlotColumnName = ColumnNames[0];
@@ -197,60 +326,36 @@ namespace UE::Audio::Insights
 		PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(SelectedPlotColumnName));
 		PlotWidget->SetInitYAxisRange(GetPlotColumnDefaultYRange(SelectedPlotColumnName));
 
-		// Create plot column combo box widgets  
-		auto CreatePlotColumnComboBoxWidget = [this]()
-		{
-			return SNew(SComboBox<FName>)
-				.ToolTipText(LOCTEXT("SoundPlotsWidgetView_SelectPlotColumnDescription", "Select a column from the table to plot."))
-				.OptionsSource(&ColumnNames)
-				.OnGenerateWidget_Lambda([this](const FName& ColumnName)
+		SAssignNew(ComboBox, SComboBox<FName>)
+			.ToolTipText(LOCTEXT("SoundPlotsWidgetView_SelectPlotColumnDescription", "Select a column from the table to plot."))
+			.OptionsSource(&ColumnNames)
+			.OnGenerateWidget_Lambda([this](const FName& ColumnName)
+			{
+				return SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Text(GetPlotColumnDisplayName(ColumnName));
+			})
+			.OnSelectionChanged_Lambda([this](FName NewColumnName, ESelectInfo::Type)
+			{
+				SelectedPlotColumnName = NewColumnName;
+				if (TSharedPtr<FPointDataPerCurveMap>* DataMap = PlotWidgetCurveIdToPointDataMapPerColumn.Find(NewColumnName))
 				{
-					return SNew(STextBlock)
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.Text(GetPlotColumnDisplayName(ColumnName));
-				})
-				.OnSelectionChanged_Lambda([this](FName NewColumnName, ESelectInfo::Type)
-				{
-					SelectedPlotColumnName = NewColumnName;
-					if (TSharedPtr<FPointDataPerCurveMap>* DataMap = PlotWidgetCurveIdToPointDataMapPerColumn.Find(NewColumnName))
-					{
-						PlotWidget->SetCurvesPointData(*DataMap);
-						PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(NewColumnName));
-						PlotWidget->SetInitYAxisRange(GetPlotColumnDefaultYRange(NewColumnName));
-					}
-				})
-				[
-					SNew(STextBlock)
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.Text_Lambda([this]()
-					{
-						return GetPlotColumnDisplayName(SelectedPlotColumnName);
-					})
-				];
-		};
+					PlotWidget->SetCurvesPointData(*DataMap);
+					PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(NewColumnName));
+					PlotWidget->SetInitYAxisRange(GetPlotColumnDefaultYRange(NewColumnName));
 
-		return SNew(SVerticalBox)
-			.Clipping(EWidgetClipping::ClipToBounds)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.HAlign(HAlign_Fill)
+#if !WITH_EDITOR
+					bTimeMarkerMoved = true;
+#endif
+				}
+			})
 			[
-				SNew(SSimpleTimeSlider)
-				.ViewRange_Lambda([this]() { return GetViewRange(); })
-				.ClampRangeHighlightSize(0.0f) // Hide clamp range
-				.ScrubPosition_Lambda([]() { return TNumericLimits<double>::Lowest(); }) // Hide scrub
-				.PixelSnappingMethod(EWidgetPixelSnapping::Disabled)
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.HAlign(HAlign_Fill)
-			[
-				CreatePlotColumnComboBoxWidget()
-			]
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Fill)
-			[
-				PlotWidget.ToSharedRef()
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Text_Lambda([this]()
+				{
+					return GetPlotColumnDisplayName(SelectedPlotColumnName);
+				})
 			];
 	}
 
@@ -262,7 +367,7 @@ namespace UE::Audio::Insights
 		}
 
 		const uint32 SourceId = Entry->GetEntryID();
-		const bool bPlotIsEnabled = IsPlotEnabledForEntryFunc(*Entry);
+		const bool bPlotIsEnabled = GetIsPlotEnabledForEntry(*Entry);
 
 		if (SourceId == INDEX_NONE || !bPlotIsEnabled)
 		{
@@ -322,11 +427,15 @@ namespace UE::Audio::Insights
 					}
 				}
 
-				CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
-
 #if WITH_EDITOR
+				CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 				const double DataPointTime = Timestamp - BeginTimestamp;
 #else
+				if (GameState != EGameState::ControlledByTimemarker)
+				{
+					CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
+				}
+
 				const double DataPointTime = Timestamp;
 #endif // WITH_EDITOR
 				DataPoints->Emplace(DataPointTime, UnitConversionFunc.IsSet() ? UnitConversionFunc(Value) : Value);
@@ -367,6 +476,24 @@ namespace UE::Audio::Insights
 
 		BeginTimestamp = TNumericLimits<double>::Max();
 		CurrentTimestamp = TNumericLimits<double>::Lowest();
+	}
+
+	void FSoundPlotsWidgetView::UpdatePlotVisibilityRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		if (FPlotCurveMetadata* PlotMetaData = PlotWidgetMetadataPerCurve->Find(Entry->GetEntryID()))
+		{
+			PlotMetaData->CurveColor.A = GetIsPlotEnabledForEntry(*Entry) ? 1.0f : 0.0f;
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+		{
+			UpdatePlotVisibilityRecursive(Child);
+		}
 	}
 
 	const TFunction<const::Audio::TCircularAudioBuffer<FDataPoint>& (const IDashboardDataTreeViewEntry& InData)> FSoundPlotsWidgetView::GetPlotColumnDataFunc(const FName& ColumnName)
@@ -461,6 +588,15 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		return TRange<double>(RangeUpperBound - MaxPlotHistorySeconds, RangeUpperBound);
+	}
+
+	bool FSoundPlotsWidgetView::GetIsPlotEnabledForEntry(const IDashboardDataTreeViewEntry& InEntry) const
+	{
+#if WITH_EDITOR
+		return IsPlotEnabledForEntryFunc.IsSet() && IsPlotEnabledForEntryFunc(InEntry);
+#else
+		return GameState == EGameState::LoadingTraceFile || (IsPlotEnabledForEntryFunc.IsSet() && IsPlotEnabledForEntryFunc(InEntry));
+#endif // WITH_EDITOR
 	}
 } // namespace UE::Audio::Insights
 

@@ -30,6 +30,12 @@ namespace UE::Audio::Insights
 
 		void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
 
+#if !WITH_EDITOR
+		void UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+
+		FDelegateHandle OnUpdatePlotVisibility;
+#endif // !WITH_EDITOR
+
 		FDelegateHandle OnProcessPlotData;
 	};
 } // namespace UE::Audio::Insights
