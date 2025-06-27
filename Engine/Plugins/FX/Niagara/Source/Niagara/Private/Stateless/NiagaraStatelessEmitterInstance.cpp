@@ -694,11 +694,12 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 	for (FActiveSpawnRate& SpawnInfo : ActiveSpawnRates)
 	{
 		// Unlike stateful emitters we evaluate the spawn probability & rate per loop
+		float SpawnProbability = 1.0f;
 		if (SpawnInfo.SpawnProbability.IsSet())
 		{
-			float SpawnProbability = EvaluateDistribution(SpawnInfo.SpawnProbability.GetValue(), RandomStream, RendererBindings, DefaultSpawnProbability);
+			SpawnProbability = EvaluateDistribution(SpawnInfo.SpawnProbability.GetValue(), RandomStream, RendererBindings, DefaultSpawnProbability);
 			SpawnProbability = FMath::Clamp(SpawnProbability, 0.0f, 1.0f);
-			if (SpawnProbability < RandomStream.FRand())
+			if (FMath::IsNearlyZero(SpawnProbability))
 			{
 				continue;
 			}
@@ -733,8 +734,9 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 				if ( (ExistingInfo.Type == ENiagaraStatelessSpawnInfoType::Rate) &&
 					 (ExistingInfo.Rate == SpawnRate) &&
 					 (ExistingInfo.SpawnTimeEnd == SpawnAgeStart) &&
-					 (ExistingInfo.LifetimeMin == LifetimeMin) &&
-					 (ExistingInfo.LifetimeMax == LifetimeMax)
+					 FMath::IsNearlyEqual(ExistingInfo.Probability, SpawnProbability) &&
+					 FMath::IsNearlyEqual(ExistingInfo.LifetimeMin, LifetimeMin) &&
+					 FMath::IsNearlyEqual(ExistingInfo.LifetimeMax, LifetimeMax)
 				)
 				{
 					if (ExistingInfo.UniqueOffset + ExistingInfo.Amount == UniqueIndexOffset)
@@ -756,6 +758,7 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 				NewSpawnInfo.SpawnTimeEnd	= SpawnAgeEnd;
 				NewSpawnInfo.Rate			= SpawnRate;
 				NewSpawnInfo.Amount			= NumSpawned;
+				NewSpawnInfo.Probability	= SpawnProbability;	
 				NewSpawnInfo.LifetimeMin	= LifetimeMin;
 				NewSpawnInfo.LifetimeMax	= LifetimeMax;
 			}

@@ -178,6 +178,7 @@ namespace NiagaraStateless
 					const uint32 SpawnInfoUniqueOffset		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_UniqueOffset, GpuSpawnIndex);
 					const float  SpawnInfoTime				= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_Time, GpuSpawnIndex);
 					const float  SpawnInfoRate				= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_Rate, GpuSpawnIndex);
+					const float  SpawnInfoProbability		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_Probability, GpuSpawnIndex);
 					const float  SpawnInfoLifetimeScale		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_LifetimeScale, GpuSpawnIndex);
 					const float  SpawnInfoLifetimeBias		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_LifetimeBias, GpuSpawnIndex);
 					if (SpawnInfoIndex < SpawnInfoNumActive)
@@ -189,7 +190,8 @@ namespace NiagaraStateless
 						// Write unique index as it's needed for the random operation
 						GetParticleUniqueID()[NumInstances] = Particle_UniqueID;
 
-						Particle_Lifetime		= RandomScaleBiasFloat(NumInstances, 0, SpawnInfoLifetimeScale, SpawnInfoLifetimeBias);
+						Particle_Lifetime = RandomScaleBiasFloat(NumInstances, 0, SpawnInfoLifetimeScale, SpawnInfoLifetimeBias);
+						Particle_Lifetime = RandomFloat(NumInstances, 2) <= SpawnInfoProbability ? Particle_Lifetime : -1.0f;
 						break;
 					}
 
