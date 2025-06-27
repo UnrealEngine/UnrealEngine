@@ -1084,7 +1084,7 @@ void UClothingAssetCommon::PostLoad()
 		// and to unify all cached data invalidations, while the InvalidateCachedData method is also deprecated from ClothingAssetBase.
 		if (SkeletalMesh->GetLinkerCustomVersion(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::CachedClothInverseMasses)
 		{
-			ClothingCachedDataFlags |= EClothingCachedDataFlagsCommon::InverseMasses;
+			ClothingCachedDataFlags |= EClothingCachedDataFlagsCommon::All;
 		}
 	}
 
