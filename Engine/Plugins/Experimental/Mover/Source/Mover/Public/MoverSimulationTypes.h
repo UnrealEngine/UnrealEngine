@@ -171,7 +171,8 @@ public:
 	bool ShouldReconcile(const FMoverSyncState& AuthorityState) const
 	{
 		return (MovementMode != AuthorityState.MovementMode) || 
-			   SyncStateCollection.ShouldReconcile(AuthorityState.SyncStateCollection);
+			   SyncStateCollection.ShouldReconcile(AuthorityState.SyncStateCollection) ||
+			   MovementModifiers.ShouldReconcile(AuthorityState.MovementModifiers);
 	}
 
 	void Interpolate(const FMoverSyncState* From, const FMoverSyncState* To, float Pct)

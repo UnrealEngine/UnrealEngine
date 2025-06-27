@@ -264,6 +264,9 @@ struct FMovementModifierGroup
 
 	// Clears active and queued modifiers
 	UE_API void Reset();
+
+	// Whether this modifier should reconcile with the authority state
+	UE_API bool ShouldReconcile(const FMovementModifierGroup& Other) const;
 	
 protected:
 	/** Movement modifiers that are currently active in this group */
