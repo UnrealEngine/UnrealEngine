@@ -51,6 +51,7 @@ enum class EMaterialExpressionOperatorKind
 	Sqrt,
 	Tan,
 	Tanh,
+	Transpose,
 	Truncate,
 
 	// Binary

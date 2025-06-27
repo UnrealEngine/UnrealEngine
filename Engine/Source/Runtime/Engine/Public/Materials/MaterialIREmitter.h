@@ -180,10 +180,15 @@ public:
 	// Note; that this may cause a loss of data when casting from int to float.
 	// It returns the common type if it exists, nullptr otherwise.
 	FType TryGetCommonType(FType A, FType B);
-
+	
 	// Gets the common type between A and B and reports an error if no such type exists.
 	// See TryGetCommonType()
 	FType GetCommonType(FType A, FType B);
+		
+	// Gets the common type between the specified values types. Note that values in this array
+	// are allowed to be null/poison.
+	// See GetCommonType(FType A, FType B)
+	FType GetCommonType(TConstArrayView<FValueRef> Values);
 
 	// Returns the type of the i-th attribute in the given material aggregate.
 	FType GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
@@ -444,6 +449,11 @@ public:
 	// The argument value must be a scalar or vector type. If the operation is invalid on
 	// given argument and mask it reports an error and returns poison.
 	FValueRef Swizzle(FValueRef Value, FSwizzleMask Mask);
+
+	// Transposes the given MxN primitive value into the NxM result.
+	// Note if Value is a row-vector, returns a column-vector and viceversa.
+	// If Value is not a primitive type, reports an error and returns poison.
+	FValueRef Transpose(FValueRef Value);
 
 	// Emits a stage switch instruction. Use this instruction to select a different value
 	// in each execution stage.

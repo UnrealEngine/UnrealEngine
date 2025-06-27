@@ -72,6 +72,9 @@ struct FPrimitive
 	
 	// Returns whether this primitive type is a column vector (rows > 1, columns = 1).
 	bool IsRowVector() const { return NumRows == 1 && NumColumns > 1; }
+
+	// Returns whether this primitive type is a row vector (rows = 1, columns > 1).
+	bool IsColumnVector() const { return NumRows > 1 && NumColumns == 1; }
 	
 	// Returns whether this primitive type is a matrix (rows > 1, columns > 1).
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }

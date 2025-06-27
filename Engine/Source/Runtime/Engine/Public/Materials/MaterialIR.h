@@ -700,8 +700,9 @@ enum EOperator
 	UO_Sqrt,
 	UO_Tan,
 	UO_Tanh,
+	UO_Transpose,
 	UO_Truncate,
-
+	
 	BO_FirstBinaryOperator,
 
 	// Binary comparisons

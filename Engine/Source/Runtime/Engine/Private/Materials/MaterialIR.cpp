@@ -720,6 +720,7 @@ const TCHAR* LexToString(EOperator Op)
 		case UO_Sqrt: return TEXT("Sqrt");
 		case UO_Tan: return TEXT("Tan");
 		case UO_Tanh: return TEXT("Tanh");
+		case UO_Transpose: return TEXT("Transpose");
 		case UO_Truncate: return TEXT("Truncate");
 
 		/* Binary operators */
