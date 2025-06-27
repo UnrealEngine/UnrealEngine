@@ -565,8 +565,6 @@ void FEXRImageWriteTask::PreProcess()
 	}
 }
 
-#endif // WITH_UNREALEXR
-
 namespace UE
 {
 	namespace MoviePipeline
@@ -830,3 +828,5 @@ void UMoviePipelineImageSequenceOutput_EXR::OnReceiveImageDataImpl(FMoviePipelin
 	GetPipeline()->AddFrameToOutputMetadata(ClipName, FinalImageSequenceFileName, InMergedOutputFrame->FrameOutputState, Extension, bRequiresTransparentOutput);
 #endif
 }
+
+#endif // WITH_UNREALEXR

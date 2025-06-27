@@ -202,7 +202,9 @@ public:
 		bMultipart = false;
 	}
 
+#if WITH_UNREALEXR
 	MOVIERENDERPIPELINERENDERPASSES_API virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
+#endif // WITH_UNREALEXR
 	virtual bool IsAlphaAllowed() const override { return true; }
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 

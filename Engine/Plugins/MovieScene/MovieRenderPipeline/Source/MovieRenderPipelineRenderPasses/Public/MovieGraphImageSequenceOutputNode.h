@@ -107,7 +107,10 @@ public:
 		Compression = EEXRCompressionFormat::PIZ;
 	}
 
+#if WITH_UNREALEXR
 	UE_API virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
+#endif // WITH_UNREALEXR
+
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 	
 #if WITH_EDITOR
@@ -149,6 +152,8 @@ public:
 
 protected:
 
+#if WITH_UNREALEXR
+
 	/** Convenience function to create a new EXR image write task, given a file name and compression format. */
 	UE_API TUniquePtr<FEXRImageWriteTask> CreateImageWriteTask(
 		FString InFileName,
@@ -172,6 +177,8 @@ protected:
 		const FString& InLayerName = {},
 		const TMap<FString, FString>& InResolvedOCIOContext = {}
 	) const;
+
+#endif // WITH_UNREALEXR
 };
 
 
@@ -197,7 +204,10 @@ public:
 		return EMovieGraphBranchRestriction::Globals;
 	}
 
+#if WITH_UNREALEXR
 	UE_API virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) override;
+#endif // WITH_UNREALEXR
+
 	virtual bool ShouldCropOverscanImpl() const override { return false; }
 	
 #if WITH_EDITOR
