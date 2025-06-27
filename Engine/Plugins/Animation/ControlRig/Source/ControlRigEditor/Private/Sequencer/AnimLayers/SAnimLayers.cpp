@@ -1790,6 +1790,11 @@ void SAnimLayers::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 		if (LastMovieSceneSig != CurrentMovieSceneSig)
 		{
 			LastMovieSceneSig = CurrentMovieSceneSig;
+			if (UAnimLayers* AnimLayersPtr = UAnimLayers::GetAnimLayers(Sequencer))
+			{
+				AnimLayersPtr->AnimLayerListChanged().AddRaw(AnimLayerController.Get(), &FAnimLayerController::HandleOnAnimLayerListChanged);
+				AnimLayers = AnimLayersPtr;
+			}
 			AnimLayerController->RefreshSelectionData();
 		}
 	}
