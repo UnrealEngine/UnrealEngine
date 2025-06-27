@@ -84,7 +84,7 @@ FSlateIcon UK2Node_CastByteToEnum::GetIconAndTint(FLinearColor& OutColor) const
 
 FText UK2Node_CastByteToEnum::GetCompactNodeTitle() const
 {
-	return NSLOCTEXT("K2Node", "CastSymbol", "\x2022");
+	return NSLOCTEXT("K2Node", "CastSymbol", "\u2022");
 }
 
 FName UK2Node_CastByteToEnum::GetFunctionName() const

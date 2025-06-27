@@ -53,7 +53,7 @@ FText UK2Node_GetEnumeratorName::GetNodeTitle(ENodeTitleType::Type TitleType) co
 
 FText UK2Node_GetEnumeratorName::GetCompactNodeTitle() const
 {
-	return NSLOCTEXT("K2Node", "CastSymbol", "\x2022");
+	return NSLOCTEXT("K2Node", "CastSymbol", "\u2022");
 }
 
 UEnum* UK2Node_GetEnumeratorName::GetConnectedEnum() const
