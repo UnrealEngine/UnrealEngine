@@ -455,6 +455,13 @@ bool FOptimusSkinWeightsAsVertexMaskDataProviderProxy::IsValid(FValidationData c
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+
+	// this mismatch can happen during map load for one frame sometimes, when predicted lod != actual lod
+	// TODO: avoid the mismatch in the first place, use actual lod to query NumInvocations
+	if (LodRenderData->RenderSections.Num() != InValidationData.NumInvocations)
+	{
+		return false;
+	}
 	
 	FSkinWeightVertexBuffer const* WeightBuffer = LodRenderData->GetSkinWeightVertexBuffer();
 	if (LodRenderData->SkinWeightProfilesData.ContainsProfile(SkinWeightProfile))
