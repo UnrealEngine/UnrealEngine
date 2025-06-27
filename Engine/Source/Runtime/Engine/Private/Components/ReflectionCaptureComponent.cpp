@@ -826,7 +826,10 @@ void UReflectionCaptureComponent::PostInitProperties()
 	Super::PostInitProperties();
 
 	// Gets overwritten with saved value (if being loaded from disk)
-	FPlatformMisc::CreateGuid(MapBuildDataId);
+	if(!IsTemplate())
+	{
+		FPlatformMisc::CreateGuid(MapBuildDataId);
+	}
 #if WITH_EDITOR
 	bMapBuildDataIdLoaded = false;
 #endif

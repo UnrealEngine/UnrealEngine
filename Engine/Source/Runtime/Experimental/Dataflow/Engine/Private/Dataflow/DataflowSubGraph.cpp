@@ -38,7 +38,7 @@ FDataflowSubGraphDelegates::FOnDataflowSubGraphLoaded FDataflowSubGraphDelegates
 
 UDataflowSubGraph::UDataflowSubGraph(class FObjectInitializer const& ObjectInitializer)
 	: UEdGraph(ObjectInitializer)
-	, SubGraphGuid(FGuid::NewGuid())
+	, SubGraphGuid(IsTemplate() ? FGuid() : FGuid::NewGuid())
 	, bIsLoaded(false)
 {}
 

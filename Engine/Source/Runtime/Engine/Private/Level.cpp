@@ -648,7 +648,10 @@ void ULevel::PostInitProperties()
 	Super::PostInitProperties();
 
 	// Initialize LevelBuildDataId to something unique, in case this is a new ULevel
-	LevelBuildDataId = FGuid::NewGuid();
+	if(!IsTemplate())
+	{
+		LevelBuildDataId = FGuid::NewGuid();
+	}
 }
 
 void ULevel::Serialize( FArchive& Ar )

@@ -442,6 +442,14 @@ namespace
 	};
 }
 
+ULocalizationTarget::ULocalizationTarget(const FObjectInitializer& ObjectInitializer)
+{
+	if(IsTemplate())
+	{
+		Settings.Guid = FGuid();
+	}
+}
+
 #if WITH_EDITOR
 void ULocalizationTarget::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

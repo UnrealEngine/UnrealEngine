@@ -19885,7 +19885,7 @@ bool UMaterialExpressionNamedRerouteDeclaration::GetRerouteInput(FExpressionInpu
 void UMaterialExpressionNamedRerouteDeclaration::UpdateVariableGuid(bool bForceGeneration, bool bAllowMarkingPackageDirty)
 {
 	// If we are in the editor, and we don't have a valid GUID yet, generate one.
-	if (GIsEditor && !FApp::IsGame())
+	if (GIsEditor && !FApp::IsGame() && !IsTemplate())
 	{
 		if (bForceGeneration || !VariableGuid.IsValid())
 		{

@@ -514,6 +514,8 @@ class ULocalizationTarget : public UObject
 	GENERATED_BODY()
 
 public:
+	UE_API ULocalizationTarget(const FObjectInitializer& ObjectInitializer);
+
 	UPROPERTY(EditAnywhere, Category = "Target", meta=(ShowOnlyInnerProperties))
 	FLocalizationTargetSettings Settings;
 
