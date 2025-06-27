@@ -12,10 +12,11 @@ if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
 	set TARGET_ARCH=arm64
 	set TARGET_PLATFORM=WinArm64
 ) else (
-	if "%1"=="-clang" (
-		set TOOLSET=ClangCL
-	) else (
+	REM Default to clang for improved runtime performance (inc PGO)
+	if "%1"=="-msvc" (
 		set TOOLSET=host=x64
+	) else (
+		set TOOLSET=ClangCL
 	)
 
 	set CMAKE_ARGS=-T !TOOLSET!
