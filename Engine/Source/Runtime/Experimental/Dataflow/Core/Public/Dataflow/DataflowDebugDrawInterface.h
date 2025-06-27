@@ -42,6 +42,7 @@ public:
 	virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) = 0;
 	virtual void DrawPoint(const FVector& Position) = 0;
 	virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
+	virtual void DrawText3d(const FString& String, const FVector& Location) const = 0;
 
 	struct IDebugDrawMesh
 	{

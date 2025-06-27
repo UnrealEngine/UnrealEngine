@@ -217,6 +217,11 @@ void FDataflowDebugDraw::DrawCapsule(const FVector& Center, const double& Radius
 	DebugRenderSceneProxy->Capsules.Add(FDebugRenderSceneProxy::FCapsule(Center, Radius, XAxis, YAxis, ZAxis, HalfHeight, ColorWithTranslucency, DrawType));
 }
 
+void FDataflowDebugDraw::DrawText3d(const FString& String, const FVector& Location) const
+{
+	DebugRenderSceneProxy->Texts.Add(FDebugRenderSceneProxy::FText3d(String, Location, Color));
+}
+
 void FDataflowDebugDraw::DrawOverlayText(const FString& InString)
 {
 	OverlayStrings.Add(InString);
