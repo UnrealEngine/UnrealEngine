@@ -49,6 +49,9 @@ class UAnimNextModule_EditorData : public UAnimNextSharedVariables_EditorData
 	friend class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
 	friend class FAnimationAnimNextEditorTest_GraphManifest;
 
+public:
+	static inline FName DefaultEventGraphName = TEXT("EventGraph");
+
 private:
 	// UAnimNextRigVMAssetEditorData interface
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }

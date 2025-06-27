@@ -10,6 +10,7 @@
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
+#include "Module/AnimNextModule_EditorData.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -161,17 +162,17 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 			UAnimNextEventGraphEntry* EventGraphEntry = nullptr;
 			if(TestSetting.bExpectExistingEventGraph)
 			{
-				EventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(TEXT("PrePhysics")));
+				EventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UAnimNextModule_EditorData::DefaultEventGraphName));
 				UE_RETURN_ON_ERROR(EventGraphEntry != nullptr, TEXT("Could not find existing event graph."));
 			}
 			else
 			{
-				EventGraphEntry = EditorData->AddEventGraph(TEXT("PrePhysics"), FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+				EventGraphEntry = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 				UE_RETURN_ON_ERROR(EventGraphEntry != nullptr, TEXT("Could not add event graph."));
 			}
 
 			URigVMGraph* RigVMGraph = EventGraphEntry->GetRigVMGraph();
-			UE_RETURN_ON_ERROR(RigVMGraph->GetNodes().Num() == 1, TEXT("Unexpected number of nodes in new event graph."));
+			UE_RETURN_ON_ERROR(RigVMGraph->GetNodes().Num() == 2, TEXT("Unexpected number of nodes in new event graph.")); // Initialize & PrePhysics
 
 			{
 				FScopedTransaction Transaction(FText::GetEmpty());
@@ -181,13 +182,13 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 
 			GEditor->UndoTransaction();
 
-			UAnimNextEventGraphEntry* FoundEventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(TEXT("PrePhysics")));
+			UAnimNextEventGraphEntry* FoundEventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UAnimNextModule_EditorData::DefaultEventGraphName));
 			UE_RETURN_ON_ERROR(FoundEventGraphEntry != nullptr, "FEditor_Graphs -> Could not find event graph post-undo.");
 		}
 		else
 		{
 			AddExpectedError(TEXT("Cannot add an event graph to this asset - entry is not allowed"));
-			UAnimNextEventGraphEntry* EventGraphEntry = EditorData->AddEventGraph(TEXT("PrePhysics"), FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+			UAnimNextEventGraphEntry* EventGraphEntry = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 		}
 	}
 

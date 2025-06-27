@@ -35,7 +35,7 @@ UObject* UAnimNextModuleFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
-	UAnimNextEventGraphEntry* GraphEntry = EditorData->AddEventGraph(TEXT("EventGraph"), FRigUnit_AnimNextInitializeEvent::StaticStruct());
+	UAnimNextEventGraphEntry* GraphEntry = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextInitializeEvent::StaticStruct());
 
 	URigVMController* Controller = EditorData->GetController(GraphEntry->Graph);
 	Controller->AddUnitNode(FRigUnit_AnimNextPrePhysicsEvent::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, 200.0f), FString(), false);
