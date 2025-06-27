@@ -118,9 +118,57 @@ namespace UE::Editor::DataStorage
 				return DynamicColumnType;
 			}
 
-			float GetDeltaTimeSeconds() const 
+			float GetDeltaTimeSeconds() const
 			{
 				return Context.GetDeltaTimeSeconds();
+			}
+
+			void PushCommand(void (*CommandFunction)(void*), void* InCommandData) const
+			{
+				if (!ensure(CommandFunction))
+				{
+					return;
+				}
+				const FEnvironment::FEnvironmentCommand Command
+				{
+					.CommandFunction = CommandFunction,
+					.CommandData = InCommandData
+				};
+				Environment.PushCommands(MakeConstArrayView(&Command, 1));
+			}
+
+			void* EmplaceObjectInScratch(size_t ObjectSize, size_t Alignment, void(* Construct)(void*, void*), void(* Destroy)(void*), void* SourceCommandContext) const
+			{
+				struct FDestructor final
+				{
+					using DestroyFnType = decltype(Destroy);
+					FDestructor(DestroyFnType InDestroyFn, void* InObjectPtr)
+						: DestroyFn(InDestroyFn)
+						, ObjectPtr(InObjectPtr)
+					{
+					}
+					~FDestructor()
+					{
+						DestroyFn(ObjectPtr);
+					}
+					DestroyFnType DestroyFn;
+					void* ObjectPtr;
+				};
+
+				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
+				
+				void* ObjectMemory = ScratchBuffer.AllocateUninitialized(ObjectSize, Alignment);
+				Construct(ObjectMemory, SourceCommandContext);
+
+				// The presence of a Destroy function implies that the objects that was just added to the scratch buffer
+				// is not trivially destructible, hence needs its destructor called.
+				// The API for the scratch buffer's internal memory allocator needs us to emplace a non-trivially destructible object
+				// of some type. FDestructor is used to fulfill that role to destroy the object that was just constructed.
+				if (Destroy)
+				{
+					ScratchBuffer.Emplace<FDestructor>(Destroy, ObjectMemory);	
+				}
+				return ObjectMemory;
 			}
 		};
 
@@ -930,54 +978,25 @@ namespace UE::Editor::DataStorage
 				}
 			}
 
-			void PushCommand(void (*CommandFunction)(void*), void* InCommandData)
+			template<typename ContextType>
+			void SetParent(ContextType& Context, RowHandle Target, RowHandle Parent) const
 			{
-				if (!ensure(CommandFunction))
+				if (HierarchyAccessInterface)
 				{
-					return;
+					HierarchyAccessInterface->SetParentRow(Context, Target, Parent);
 				}
-				const FEnvironment::FEnvironmentCommand Command
-				{
-					.CommandFunction = CommandFunction,
-					.CommandData = InCommandData
-				};
-				Environment.PushCommands(MakeConstArrayView(&Command, 1));
 			}
 
-			void* EmplaceObjectInScratch(size_t ObjectSize, size_t Alignment, void(* Construct)(void*, void*), void(* Destroy)(void*), void* SourceCommandContext)
+			template<typename ContextType>
+			RowHandle GetParent(ContextType& Context, RowHandle Target) const
 			{
-				struct FDestructor final
+				if (HierarchyAccessInterface)
 				{
-					using DestroyFnType = decltype(Destroy);
-					FDestructor(DestroyFnType InDestroyFn, void* InObjectPtr)
-						: DestroyFn(InDestroyFn)
-						, ObjectPtr(InObjectPtr)
-					{
-					}
-					~FDestructor()
-					{
-						DestroyFn(ObjectPtr);
-					}
-					DestroyFnType DestroyFn;
-					void* ObjectPtr;
-				};
-
-				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
-				
-				void* ObjectMemory = ScratchBuffer.AllocateUninitialized(ObjectSize, Alignment);
-				Construct(ObjectMemory, SourceCommandContext);
-
-				// The presence of a Destroy function implies that the objects that was just added to the scratch buffer
-				// is not trivially destructible, hence needs its destructor called.
-				// The API for the scratch buffer's internal memory allocator needs us to emplace a non-trivially destructible object
-				// of some type. FDestructor is used to fulfill that role to destroy the object that was just constructed.
-				if (Destroy)
-				{
-					ScratchBuffer.Emplace<FDestructor>(Destroy, ObjectMemory);	
+					return HierarchyAccessInterface->GetParentRow(Context, Target);
 				}
-				return ObjectMemory;
+				return InvalidRowHandle;
 			}
-
+			
 			struct FAddedColumns
 			{
 				FMassArchetypeCompositionDescriptor AddDescriptor;
@@ -1078,13 +1097,17 @@ namespace UE::Editor::DataStorage
 			TChunkedArray<FRemovedColumnsBatch*> RemovedColumnsBatchQueue;
 			TChunkedArray<FAddRow> AddedRowsQueue;
 			TChunkedArray<RowHandle> RemovedRowsQueue;
+			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
 		struct FMassDirectContextForwarder final : public IDirectQueryContext
 		{
-			FMassDirectContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment)
+			FMassDirectContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
 				: Implementation(InContext, InEnvironment)
-			{}
+			{
+				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
+				HierarchyAccessInterface = InEnvironment.GetHierarchyRegistrar().GetAccessInterface(Handle);
+			}
 	
 			uint32 GetRowCount() const override { return Implementation.GetRowCount(); }
 			TConstArrayView<RowHandle> GetRowHandles() const override { return Implementation.GetRowHandles(); }
@@ -1096,17 +1119,33 @@ namespace UE::Editor::DataStorage
 			bool HasColumn(RowHandle Row, const UScriptStruct* ColumnType) const override { return Implementation.HasColumn(Row, ColumnType); }
 			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override { return Implementation.FindDynamicColumnType(Description); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
+			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { if (HierarchyAccessInterface) { HierarchyAccessInterface->SetParentRow(*static_cast<IDirectQueryContext*>(this), Target, Parent); } }
+			virtual RowHandle GetParentRow(RowHandle Target) const override { return HierarchyAccessInterface ? HierarchyAccessInterface->GetParentRow(*static_cast<const IDirectQueryContext*>(this), Target) : InvalidRowHandle; }
+			virtual void PushCommand(void(* CommandFunction)(void*), void* InCommandData) override  { return Implementation.PushCommand(CommandFunction, InCommandData); }
+		
+		protected:
+			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
+
+		public:
 
 			FMassContextCommon Implementation;
+			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
 		struct FMassSubqueryContextForwarder  : public ISubqueryContext
 		{
-			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, bool bInBatchDeferredCommands)
-				: Implementation(InContext, InEnvironment, bInBatchDeferredCommands)
-			{}
+			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
+				: Implementation(InContext, InEnvironment, Description.bShouldBatchModifications)
+			{
+				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
+				Implementation.HierarchyAccessInterface = InEnvironment.GetHierarchyRegistrar().GetAccessInterface(Handle);
+			}
 
 			~FMassSubqueryContextForwarder() override = default;
+			void SetHierarchyAccessInterface(const FTedsHierarchyAccessInterface* InHierarchyAccessInterface)
+			{
+				Implementation.HierarchyAccessInterface = InHierarchyAccessInterface;
+			}
 			uint32 GetRowCount() const override { return Implementation.GetRowCount(); }
 			TConstArrayView<RowHandle> GetRowHandles() const override { return Implementation.GetRowHandles(); }
 			const void* GetColumn(const UScriptStruct* ColumnType) const override { return Implementation.GetColumn(ColumnType); }
@@ -1133,10 +1172,12 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
 			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override { return Implementation.FindDynamicColumnType(Description); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
+			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<ISubqueryContext*>(this), Target, Parent); }
+			virtual RowHandle GetParentRow(RowHandle Target) const override { return Implementation.GetParent(*static_cast<const ISubqueryContext*>(this), Target); }
 			void PushCommand(void (*CommandFunction)(void*), void* CommandData) override { return Implementation.PushCommand(CommandFunction, CommandData); }
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
-
+			
 			FMassWithEnvironmentContextCommon Implementation;
 		};
 
@@ -1151,7 +1192,8 @@ namespace UE::Editor::DataStorage
 				, QueryDescription(InQueryDescription)
 				, QueryStore(InQueryStore)
 			{
-		
+				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(InQueryDescription.Hierarchy);
+				HierarchyAccessInterface = InEnvironment.GetHierarchyRegistrar().GetAccessInterface(Handle);
 			}
 
 			~FMassQueryContextImplementation() = default;
@@ -1254,7 +1296,8 @@ namespace UE::Editor::DataStorage
 				FExtendedQueryStore& InQueryStore,
 				FEnvironment& InEnvironment)
 					: Implementation(InQueryDescription, InContext, InQueryStore, InEnvironment)
-			{}
+			{
+			}
 	
 			uint32 GetRowCount() const override { return Implementation.GetRowCount(); }
 			TConstArrayView<RowHandle> GetRowHandles() const override { return Implementation.GetRowHandles(); }
@@ -1282,6 +1325,8 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
 			const UScriptStruct* FindDynamicColumnType(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override { return Implementation.FindDynamicColumnType(Description); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
+			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<IQueryContext*>(this), Target, Parent); }
+			virtual RowHandle GetParentRow(RowHandle Target) const override { return Implementation.GetParent(*static_cast<const IQueryContext*>(this), Target); }
 			void PushCommand(void (*CommandFunction)(void*), void* Context) override { return Implementation.PushCommand(CommandFunction, Context); }
 
 			const UObject* GetDependency(const UClass* DependencyClass) override { return Implementation.GetDependency(DependencyClass); }
@@ -1292,10 +1337,11 @@ namespace UE::Editor::DataStorage
 			FQueryResult RunSubquery(int32 SubqueryIndex) override { return Implementation.RunSubquery(SubqueryIndex); }
 			FQueryResult RunSubquery(int32 SubqueryIndex, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Callback); }
 			FQueryResult RunSubquery(int32 SubqueryIndex, RowHandle Row, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Row, Callback); }
-	
+
 protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
-			
+		
+		protected:
 			FMassQueryContextImplementation Implementation;
 		};
 	} // namespace Processors::Private
@@ -1544,8 +1590,9 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		FMassExecutionContext Context(EntityManager);
 		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
 			{
+				using namespace Processors::Private;
 				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
-				UE::Editor::DataStorage::Processors::Private::FMassDirectContextForwarder QueryContext(Context, Environment);
+				FMassDirectContextForwarder QueryContext(Context, Environment, Description);
 				Callback(Description, QueryContext);
 				Result.Count += Context.GetNumEntities();
 			};
@@ -1561,6 +1608,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		{
 			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 		}
+		Context.FlushDeferred();
 	}
 	else
 	{
@@ -1592,8 +1640,9 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	NativeQuery.ForEachEntityChunk(Context,
 		[&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
 		{
+			using namespace Processors::Private;
 			// No need to cache any subsystem dependencies as these are not accessible from a subquery.
-			UE::Editor::DataStorage::Processors::Private::FMassSubqueryContextForwarder QueryContext(Context, Environment, Description.bShouldBatchModifications);
+			FMassSubqueryContextForwarder QueryContext(Context, Environment, Description);
 			Callback(Description, QueryContext);
 			Result.Count += Context.GetNumEntities();
 		}
@@ -1626,12 +1675,22 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		Context.SetEntityCollection(FMassArchetypeEntityCollection(NativeArchetype, { NativeEntity }, FMassArchetypeEntityCollection::NoDuplicates));
 		Context.SetDeferredCommandBuffer(ParentContext.GetSharedDeferredCommandBuffer());
 		Context.SetFlushDeferredCommands(false);
+		
+		const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
+		if (!Description.Hierarchy.IsNone())
+		{
+			FHierarchyHandle Handle = Environment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
+			HierarchyAccessInterface = Environment.GetHierarchyRegistrar().GetAccessInterface(Handle);
+		}
 
 		NativeQuery.ForEachEntityChunk(Context,
-			[&Result, &Callback, &Description, &Environment, &EntityManager, RowHandle](FMassExecutionContext& Context)
+			[&Result, &Callback, &Description, &Environment,  HierarchyAccessInterface](FMassExecutionContext& Context)
 			{
+				using namespace Processors::Private;
 				// No need to cache any subsystem dependencies as these are not accessible from a subquery.
-				Processors::Private::FMassSubqueryContextForwarder QueryContext(Context, Environment, Description.bShouldBatchModifications);
+				FMassSubqueryContextForwarder QueryContext(Context, Environment, Description);
+				QueryContext.SetHierarchyAccessInterface(HierarchyAccessInterface);
+				
 				Callback(Description, QueryContext);
 				Result.Count += Context.GetNumEntities();
 			}

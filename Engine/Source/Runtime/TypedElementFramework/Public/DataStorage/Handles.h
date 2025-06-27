@@ -17,6 +17,11 @@ namespace UE::Editor::DataStorage
 
 	using QueryHandle = uint64;
 	static constexpr QueryHandle InvalidQueryHandle = TNumericLimits<QueryHandle>::Max();
+
+	struct FHierarchyHandle
+	{
+		uint64 Reserved = 0;
+	};
 } // namespace UE::Editor::DataStorage
 
 /*

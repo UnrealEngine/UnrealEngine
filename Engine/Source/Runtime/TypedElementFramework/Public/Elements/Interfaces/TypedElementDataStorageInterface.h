@@ -51,6 +51,11 @@ struct TTypedElementColumnTypeList
 	operator TConstArrayView<const UScriptStruct*>() const { return ColumnTypes; }
 };
 
+struct FHierarchyRegistrationParams
+{
+	FName Name;
+};
+	
 class ICoreProvider : public IModularFeature
 {
 public:
@@ -357,6 +362,48 @@ public:
 	template<TDynamicColumnTemplate DynamicColumnTemplateType>
 	void ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const;
 
+	// Hierarchy Interface
+	//-----------------------
+	
+	virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) = 0;
+	virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const = 0;
+	virtual bool IsValidHierachyHandle(FHierarchyHandle) const = 0;
+
+		// Gets the tag type indicating the row is a child in this hierarchy and thus has a parent
+	virtual const UScriptStruct* GetChildTagType(FHierarchyHandle InHierarchyHandle) const = 0;
+	// Gets the tag type indicating the row is a parent in this hierarchy and thus has a child
+	virtual const UScriptStruct* GetParentTagType(FHierarchyHandle InHierarchyHandle) const = 0;
+	// Gets the column type storing the hierarchy data. Note that the format of this type is opaque
+	// and is used internally.  It is the caller's responsibility to provide at least Read access
+	// to this column type in query requirements in order to use the HierarchyAccessInterface on the row
+	virtual const UScriptStruct* GetHierarchyDataColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+
+	// CoreProvider Context API
+	// =========================
+
+	// Establishes a parent relationship between the Target and the Parent
+	virtual void SetParentRow(
+		FHierarchyHandle InHierarchyHandle,
+		RowHandle Target,
+		RowHandle Parent) = 0;
+
+	// Gets the parent of a target, if there is one
+	virtual RowHandle GetParentRow(FHierarchyHandle InHierarchyHandle, RowHandle Target) const = 0;
+	
+	// Returns a callable which will extract the parent row from the hierarchy's HierarchyDataColumn
+	// Note that the second parameter must be the same as what is returned by GetHierarchyDataColumn()
+	// and the first parameter should point to a struct of that type
+	virtual TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction(FHierarchyHandle InHierarchyHandle) const = 0; 
+	
+	virtual bool HasChildren(FHierarchyHandle InHierarchyHandle, RowHandle Row) const = 0;
+
+	// Iterates depth first from the passed in Row, calling the VisitFn on each row
+	// The Row passed in will have VisitFn called on it
+	virtual void WalkDepthFirst(
+		FHierarchyHandle InHierarchyHandle,
+		RowHandle Row,
+		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn) const = 0;
+	
 	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.
 	 */

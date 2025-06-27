@@ -140,6 +140,28 @@ public:
 	UE_API virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) override;
 	UE_API virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const override;
 
+	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) override;
+	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const override;
+	UE_API virtual bool IsValidHierachyHandle(UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual const UScriptStruct* GetChildTagType(
+		UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual const UScriptStruct* GetParentTagType(
+		UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual const UScriptStruct* GetHierarchyDataColumnType(
+		UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual void SetParentRow(
+		UE::Editor::DataStorage::FHierarchyHandle, UE::Editor::DataStorage::RowHandle Target,	UE::Editor::DataStorage::RowHandle Parent) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetParentRow(
+		UE::Editor::DataStorage::FHierarchyHandle, UE::Editor::DataStorage::RowHandle Target) const override;
+	UE_API virtual TFunction<UE::Editor::DataStorage::RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction(
+		UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual bool HasChildren(
+		UE::Editor::DataStorage::FHierarchyHandle, UE::Editor::DataStorage::RowHandle Row) const override;
+	UE_API virtual void WalkDepthFirst(
+		UE::Editor::DataStorage::FHierarchyHandle,
+		UE::Editor::DataStorage::RowHandle Row, 
+		TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn) const override;
+
 	UE_API void RegisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
 	UE_API void UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase);
 
@@ -187,7 +209,10 @@ private:
 	UE_API void Reset();
 
 	UE_API int32 GetTableChunkSize(FName TableName) const;
-	
+
+public:
+
+private:
 	struct FFactoryTypePair
 	{
 		// Used to find the factory by type without needing to dereference each one

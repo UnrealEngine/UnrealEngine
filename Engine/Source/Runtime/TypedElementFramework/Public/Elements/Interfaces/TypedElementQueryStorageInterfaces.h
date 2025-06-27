@@ -104,8 +104,50 @@ namespace UE::Editor::DataStorage
 		template<TDynamicColumnTemplate TemplateType>
 		const UScriptStruct* FindDynamicColumnType(const FName& Identifier) const;
 
+		// Sets the Target's Parent if the query has a configured Hierarchy
+		virtual void SetParentRow(
+			RowHandle Target,
+			RowHandle Parent) = 0;
+
+		// Gets the Target's Parent if the query has a configured Hierarchy
+		virtual RowHandle GetParentRow(
+			RowHandle Target) const = 0;
+
 		/** Returns the amount of time now and the last update in seconds. */
 		virtual float GetDeltaTimeSeconds() const = 0;
+
+		/**
+		 * Creates a command that will run at the termination of an execution context.
+		 * Intended to be used for cases where the query callback requires doing some work that needs to be serialized
+		 * with respect to other callback invocations.
+		 * Note that commands will be executed in order with respect to the thread that pushed them and will be executed
+		 * on the query exection thread serially.
+		 *
+		 * Usage:
+		 *  Define a command struct with a mutable operator() overload
+		 *  struct FMyCommand
+		 *  {
+		 *      void operator()() { DoSomethingWithSideEffects(MyActor) };
+		 *      TWeakObjectPtr<AActor> MyActor;
+		 *  };
+		 *
+		 *  Context.PushCommand(FMyCommand{ .MyActor = Actor });
+		 */
+		template<typename T>
+		void PushCommand(T CommandContext);
+		
+		virtual void PushCommand(void (*CommandFunction)(void* /*CommandData*/), void* InCommandData) = 0;
+	protected:
+		struct FEmplaceObjectParams
+		{
+			size_t ObjectSize;
+			size_t Alignment;
+			void (*Construct)(void*, void*);
+			void(*Destroy)(void*);
+			void* SourceObject;
+		};
+		// Required as the interface doesn't have direct access to any temporary handling of memory in the backend.
+		virtual void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) = 0;
 	};
 
 	struct ICommonQueryWithEnvironmentContext : public ICommonQueryContext
@@ -278,39 +320,6 @@ namespace UE::Editor::DataStorage
 		 * tick group.
 		 */
 		virtual void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) = 0;
-		
-		/**
-		 * Creates a command that will run immediately after all processors have completed.
-		 * Intended to be used for cases where the query callback calls into something that cannot run while
-		 * the TEDS processors are running.
-		 * Note that commands will be executed in order with respect to the thread that pushed them and will be executed
-		 * on the game thread.
-		 *
-		 * Usage:
-		 *  Define a command struct with a mutable operator() overload
-		 *  struct FMyCommand
-		 *  {
-		 *      void operator()() { DoSomethingWithSideEffects(MyActor) };
-		 *      TWeakObjectPtr<AActor> MyActor;
-		 *  };
-		 *
-		 *  Context.PushCommand(FMyCommand{ .MyActor = Actor });
-		 */
-		template<typename T>
-		void PushCommand(T CommandContext);
-		
-		virtual void PushCommand(void (*CommandFunction)(void* /*CommandData*/), void* InCommandData) = 0;
-	protected:
-		struct FEmplaceObjectParams
-		{
-			size_t ObjectSize;
-			size_t Alignment;
-			void (*Construct)(void*, void*);
-			void(*Destroy)(void*);
-			void* SourceObject;
-		};
-		// Required as the interface doesn't not have direct access to any temporary handling of memory in the backend.
-		virtual void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) = 0;
 	};
 
 	enum class EDirectQueryExecutionFlags : uint32
@@ -358,6 +367,7 @@ namespace UE::Editor::DataStorage
 		virtual const UObject* GetDependency(const UClass* DependencyClass) = 0;
 		/** Returns a mutable instance of the requested dependency or a nullptr if not found. */
 		virtual UObject* GetMutableDependency(const UClass* DependencyClass) = 0;
+		
 		/**
 		 * Returns a list of dependencies or nullptrs if a dependency wasn't found. Mutable versions are return and it's up to the
 		 * caller to not change immutable dependencies.
@@ -396,6 +406,8 @@ namespace UE::Editor::DataStorage
 		inline RowHandle FindIndexedRow(IndexHash Index) const;
 		UE_DEPRECATED(5.7, "Use the version of this 'LookupMappedRow' that uses a domain.")
 		inline RowHandle LookupMappedRow(const FMapKeyView& Index) const;*/
+
+		
 	};
 } // namespace UE::Editor::DataStorage
 
@@ -643,7 +655,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	template <typename T>
-	void ICommonQueryWithEnvironmentContext::PushCommand(T CommandContext)
+	void ICommonQueryContext::PushCommand(T CommandContext)
 	{
 		if constexpr(std::is_empty_v<T>)
 		{

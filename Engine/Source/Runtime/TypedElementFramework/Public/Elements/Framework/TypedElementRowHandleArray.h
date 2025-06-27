@@ -138,6 +138,8 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API bool IsUnique() const;
 		/** Whether or not there are any values in the view. */
 		TYPEDELEMENTFRAMEWORK_API bool IsEmpty() const;
+		/** Whether or not the two arrays contain the same values. */
+		TYPEDELEMENTFRAMEWORK_API bool IsSame(const FRowHandleArray& Other) const;
 
 	private:
 		void SortedMergeInternal(FRowHandleArrayView AddedRows);

@@ -90,8 +90,8 @@ namespace UE::Editor::DataStorage
 		
 		TEDSTABLEVIEWER_API void Construct(
 			const FArguments& InArgs,
-			UScriptStruct* InHierarchyDataColumnType,
-			TFunction<RowHandle(const void*, UScriptStruct*)> InGetRowHandleFn);
+			const UScriptStruct* InHierarchyDataColumnType,
+			TFunction<RowHandle(const void*, const UScriptStruct*)> InGetRowHandleFn);
 
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns);
@@ -169,10 +169,10 @@ namespace UE::Editor::DataStorage
 		TArray<TableViewerItemPtr> TopLevelRows;
 
 		// Column type that holds hierarchy information for the row
-		UScriptStruct* HierarchyColumnType = nullptr;
+		const UScriptStruct* HierarchyColumnType = nullptr;
 
 		// Function to get the parent from a the HierarchyColumnType of the row
-		TFunction<RowHandle(const void*, UScriptStruct*)> GetParentFromColumnFn;
+		TFunction<RowHandle(const void*, const UScriptStruct*)> GetParentFromColumnFn;
 
 	};
 }

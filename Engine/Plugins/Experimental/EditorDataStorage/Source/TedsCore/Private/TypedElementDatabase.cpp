@@ -1057,6 +1057,98 @@ void UEditorDataStorage::ForEachDynamicColumn(const UScriptStruct& Template, TFu
 	return Environment->ForEachDynamicColumn(Template, Callback);
 }
 
+UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::RegisterHierarchy(
+	const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params)
+{
+	return Environment->GetHierarchyRegistrar().RegisterHierarchy(this, Params);
+}
+
+UE::Editor::DataStorage::FHierarchyHandle UEditorDataStorage::FindHierarchyByName(const FName& Name) const
+{
+	return Environment->GetHierarchyRegistrar().FindHierarchyByName(Name);
+}
+
+bool UEditorDataStorage::IsValidHierachyHandle(UE::Editor::DataStorage::FHierarchyHandle Handle) const
+{
+	return Environment->GetHierarchyRegistrar().GetAccessInterface(Handle) != nullptr;
+}
+
+const UScriptStruct* UEditorDataStorage::GetChildTagType(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetChildTagType();
+	}
+	return nullptr;
+}
+
+const UScriptStruct* UEditorDataStorage::GetParentTagType(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetParentTagType();
+	}
+	return nullptr;
+}
+
+const UScriptStruct* UEditorDataStorage::GetHierarchyDataColumnType(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetHierarchyDataColumnType();
+	}
+	return nullptr;
+}
+
+void UEditorDataStorage::SetParentRow(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, UE::Editor::DataStorage::RowHandle Target,
+	UE::Editor::DataStorage::RowHandle Parent)
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		AccessInterface->SetParentRow(this, Target, Parent);
+	}
+}
+
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetParentRow(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
+	UE::Editor::DataStorage::RowHandle Target) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->GetParentRow(this, Target);
+	}
+	return UE::Editor::DataStorage::InvalidRowHandle;
+}
+
+TFunction<UE::Editor::DataStorage::RowHandle(const void*, const UScriptStruct*)> UEditorDataStorage::CreateParentExtractionFunction(
+	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->CreateParentExtractionFunction();
+	}
+	return [](const void*, const UScriptStruct*) { return UE::Editor::DataStorage::InvalidRowHandle; };
+}
+
+bool UEditorDataStorage::HasChildren(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, UE::Editor::DataStorage::RowHandle Row) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->HasChildren(*this, Row);
+	}
+	return false;
+}
+
+void UEditorDataStorage::WalkDepthFirst(
+	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
+	UE::Editor::DataStorage::RowHandle Row,
+	TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->WalkDepthFirst(*this, Row, MoveTemp(VisitFn));
+	}
+}
+
 void UEditorDataStorage::RegisterTickGroup(
 	FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode)
 {

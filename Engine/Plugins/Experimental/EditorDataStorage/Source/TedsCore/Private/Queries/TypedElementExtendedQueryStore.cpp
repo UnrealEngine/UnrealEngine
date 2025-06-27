@@ -156,6 +156,7 @@ namespace UE::Editor::DataStorage
 		FMassEntityQuery& NativeQuery = SetupNativeQuery(StoredQuery.Description, StoredQuery, Environment);
 
 		bool bContinueSetup =              SetupDynamicColumns(StoredQuery.Description, Environment);
+		bContinueSetup = bContinueSetup && SetupHierarchyDependencies(StoredQuery.Description, Environment);
 		bContinueSetup = bContinueSetup && SetupSelectedColumns(StoredQuery.Description, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupChunkFilters(Result, StoredQuery.Description, Environment, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupConditions(StoredQuery.Description, Environment, NativeQuery);
@@ -644,6 +645,32 @@ namespace UE::Editor::DataStorage
 			}
 		}
 
+		return true;
+	}
+
+	bool FExtendedQueryStore::SetupHierarchyDependencies(FQueryDescription& Query, FEnvironment& Environment)
+	{
+		if (!Query.Hierarchy.IsNone())
+		{
+			FHierarchyHandle Handle = Environment.GetHierarchyRegistrar().FindHierarchyByName(Query.Hierarchy);
+			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = Environment.GetHierarchyRegistrar().GetAccessInterface(Handle);
+			ensureMsgf(
+				HierarchyAccessInterface,
+				TEXT("Hierarchy named '%s' not registered. Query will return no hierarchy information. Register query after registering hierarchy"),
+				*Query.Hierarchy.ToString());
+			if (HierarchyAccessInterface)
+			{
+				// Must bind the HierarchyDataColumn for Read to allow for GetParent
+				// Note: It would be better to do late binding to avoid the order dependency on query creation and hierarchy registration
+				// but this would require resetting a query's requirements after it has been bound to Mass or swapping out a new query
+				// when the hierarchy is registered
+				// Note: Optional used to allow a query to match rows that are not currently participating in a relationship (ie. childless root objects)
+				const UScriptStruct* DataColumnType = HierarchyAccessInterface->GetHierarchyDataColumnType();
+				Query.SelectionTypes.Emplace(DataColumnType);
+				Query.SelectionAccessTypes.Emplace(EQueryAccessType::OptionalReadOnly);
+				Query.SelectionMetaData.Emplace(FColumnMetaData(DataColumnType, FColumnMetaData::EFlags::None));
+			}
+		}
 		return true;
 	}
 

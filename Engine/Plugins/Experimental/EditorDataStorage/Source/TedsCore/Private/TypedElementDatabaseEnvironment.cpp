@@ -79,6 +79,16 @@ namespace UE::Editor::DataStorage
 		return MassEntityManager;
 	}
 
+	FTedsHierarchyRegistrar& FEnvironment::GetHierarchyRegistrar()
+	{
+		return HierarchyInterface;
+	}
+
+	const FTedsHierarchyRegistrar& FEnvironment::GetHierarchyRegistrar() const
+	{
+		return HierarchyInterface;
+	}
+
 	FMassArchetypeHandle FEnvironment::LookupMassArchetype(TableHandle Table) const
 	{
 		return DataStorage.LookupArchetype(Table);

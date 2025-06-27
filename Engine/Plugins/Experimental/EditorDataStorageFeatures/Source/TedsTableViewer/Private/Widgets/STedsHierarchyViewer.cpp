@@ -20,8 +20,8 @@ namespace UE::Editor::DataStorage
 {
 	void SHierarchyViewer::Construct(
 		const FArguments& InArgs,
-		UScriptStruct* InHierarchyDataColumnType,
-		TFunction<RowHandle(const void*, UScriptStruct*)> InGetRowHandleFn)
+		const UScriptStruct* InHierarchyDataColumnType,
+		TFunction<RowHandle(const void*, const UScriptStruct*)> InGetRowHandleFn)
 	{
 		checkf(InHierarchyDataColumnType != nullptr, TEXT("Nullptr ParentColumnType"));
 		HierarchyColumnType = InHierarchyDataColumnType;

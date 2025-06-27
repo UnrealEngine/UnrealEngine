@@ -131,6 +131,8 @@ namespace UE::Editor::DataStorage
 		TArray<QueryHandle> Subqueries;
 		FMetaData MetaData;
 
+		FName Hierarchy;
+
 		EActionType Action;
 		bool bShouldBatchModifications = false;
 	};

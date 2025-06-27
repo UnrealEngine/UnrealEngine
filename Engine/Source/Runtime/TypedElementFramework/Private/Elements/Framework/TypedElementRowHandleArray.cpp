@@ -421,6 +421,64 @@ namespace UE::Editor::DataStorage
 		return Rows.IsEmpty();
 	}
 
+	bool FRowHandleArray::IsSame(const FRowHandleArray& Rhs) const
+	{
+		if (this == &Rhs)
+		{
+			return true;
+		}
+
+		if (Rows.Num() == Rhs.Num())
+		{
+			const bool bRhsIsSorted = Rhs.IsSorted();
+			if (bIsSorted && bRhsIsSorted)
+			{
+				// If both lists are sorted do a fast memory compare.
+				const SIZE_T CompareByteCount = static_cast<SIZE_T>(Rows.NumBytes());
+				int32 Result = FMemory::Memcmp(Rows.GetData(), Rhs.GetRows().GetData(), CompareByteCount); 
+				return Result == 0;
+			}
+			else if (bRhsIsSorted)
+			{
+				// If the right side is sorted (meaning the left side isn't) prefer to search in the right side
+				// as it allows a binary search.
+				for (RowHandle Row : Rows)
+				{
+					if (Algo::BinarySearch(Rhs.Rows, Row) < 0)
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+			else if (bIsSorted)
+			{
+				// Same as the previous but now prefer the left as that's the sorted list.
+				for (RowHandle RhsRow : Rhs.GetRows())
+				{
+					if (Algo::BinarySearch(Rows, RhsRow) < 0)
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+			else
+			{
+				// Both lists are unsorted so do a linear search through one of them.
+				for (RowHandle RhsRow : Rhs.GetRows())
+				{
+					if (Algo::IndexOf(Rows, RhsRow) < 0)
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void FRowHandleArray::SortedMergeInternal(FRowHandleArrayView AddedRows)
 	{
 		// There are two paths, one is an in-place addition if the added rows fit within the existing array

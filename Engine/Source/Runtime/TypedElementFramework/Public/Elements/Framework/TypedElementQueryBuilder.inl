@@ -228,7 +228,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	void FQueryContextForwarder::PushCommand(void(* CommandFunction)(void*), void* CommandData)
 	{
-    		return ParentContext.PushCommand(CommandFunction, CommandData);
+		return ParentContext.PushCommand(CommandFunction, CommandData);
 	}
 
 	//

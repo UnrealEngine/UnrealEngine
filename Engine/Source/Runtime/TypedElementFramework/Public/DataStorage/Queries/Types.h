@@ -94,7 +94,9 @@ namespace UE::Editor::DataStorage
 		/** Provide read-only access, but do not include when finding matching tables. */
 		OptionalReadOnly,
 		/** Provide read and write access. */
-		ReadWrite
+		ReadWrite,
+		/**/
+		NUM
 	};
 
 	enum class EQueryDependencyFlags : uint8

@@ -44,7 +44,7 @@ namespace UE::Editor::DataStorage::Picker
 		// Using the Teds Outliner Purpose for matching customization for now
 		IUiProvider::FPurposeID PurposeId = IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID();
 
-		auto ParentExtractionFunction = [](const void* Column, UScriptStruct*)->RowHandle
+		auto ParentExtractionFunction = [](const void* Column, const UScriptStruct*)->RowHandle
 		{
 			const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn*>(Column);
 			return ParentColumn->Parent;

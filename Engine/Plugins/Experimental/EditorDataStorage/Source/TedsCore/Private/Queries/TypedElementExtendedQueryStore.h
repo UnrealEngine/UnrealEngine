@@ -186,6 +186,7 @@ namespace UE::Editor::DataStorage
 
 		FMassEntityQuery& SetupNativeQuery(FQueryDescription& Query, FExtendedQuery& StoredQuery, FEnvironment& Environment);
 		bool SetupDynamicColumns(FQueryDescription& Query, FEnvironment& Environment);
+		bool SetupHierarchyDependencies(FQueryDescription& Query, FEnvironment& Environment);
 		bool SetupSelectedColumns(FQueryDescription& Query, FMassEntityQuery& NativeQuery);
 		bool SetupConditions(FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery);
 		bool SetupChunkFilters(Handle QueryHandle, FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery);

@@ -521,6 +521,12 @@ namespace UE::Editor::DataStorage::Queries
 		return FDependency{ &Query };
 	}
 
+	Select& Select::AccessesHierarchy(const FName& HierachyName)
+	{
+		Query.Hierarchy = HierachyName;
+		return *this;
+	}
+
 	FQueryConditionQuery Select::Where(const Queries::FConditions& Condition)
 	{
 		Query.Conditions.Emplace(Condition);
