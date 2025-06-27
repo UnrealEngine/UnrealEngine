@@ -414,11 +414,22 @@ void FVulkanGPUProfiler::EndFrame()
 #endif // (RHI_NEW_GPU_PROFILER == 0)
 
 #if NV_AFTERMATH
-void ConditionallyAddShader(const FVulkanShader* Value, TArray<const FVulkanShader*>& Shaders, TSet<const FVulkanShader*>& ShaderSet)
+struct FShaderPair
+{
+	const FRHIShader*    RHIShader = nullptr;
+	const FVulkanShader* VulkanShader = nullptr;
+};
+
+template<typename T>
+void ConditionallyAddShader(const T* Value, TArray<FShaderPair>& Shaders, TSet<const FRHIShader*>& ShaderSet)
 {
 	if (Value && !ShaderSet.Contains(Value))
 	{
-		Shaders.Add(Value);
+		Shaders.Add(FShaderPair {
+			static_cast<const FRHIShader*>(Value),
+			static_cast<const FVulkanShader*>(Value),
+		});
+		
 		ShaderSet.Add(Value);
 	}
 }
@@ -436,8 +447,8 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 
 	UE_LOG(LogVulkanRHI, Log, TEXT("Starting late shader associations..."));
 
-	TArray<const FVulkanShader*> Shaders;
-	TSet<const FVulkanShader*>   ShaderSet;
+	TArray<FShaderPair>     Shaders;
+	TSet<const FRHIShader*> ShaderSet;
 
 	uint32_t IgnoredPipelines = 0;
 
@@ -532,21 +543,30 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 		{
 			UE_CALL_ONCE([Elapsed]
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Late shader associations timed out at %f.5ms"), Elapsed);
+				UE_LOG(LogVulkanRHI, Warning, TEXT("Late shader associations timed out at %.0fs"), Elapsed);
 			});
 			return;
 		}
 
-		const FVulkanShader*      Shader = Shaders[Index];
-		FVulkanShader::FSpirvCode Code   = Shader->GetSpirvCode();
+		FShaderPair               Shader = Shaders[Index];
+		FVulkanShader::FSpirvCode Code   = Shader.VulkanShader->GetSpirvCode();
 
-		ANSICHAR EntryPointName[1024];
-		Shader->GetEntryPoint(EntryPointName, 1024);
-
+		FString DebugName;
+		if (Shader.RHIShader->HasShaderName())
+		{
+			DebugName = Shader.RHIShader->GetShaderName();	
+		}
+		else
+		{
+			ANSICHAR AnsiName[1024];
+			Shader.VulkanShader->GetEntryPoint(AnsiName, 1024);
+			DebugName = AnsiName;
+		}
+		
 		UE::RHICore::Nvidia::Aftermath::RegisterShaderBinary(
 			Code.GetCodeView().GetData(),
 			Code.GetCodeView().Num() * sizeof(uint32_t),
-			FString(EntryPointName)
+			DebugName
 		);
 	});
 	

@@ -136,8 +136,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	struct FShaderDebugInfo
 	{
-		FString HashName;
 		FString DebugName;
+		ShaderBinaryUtilities::FShaderDebugData DebugData;
 	};
 	
 	struct FShaderRegistration
@@ -330,14 +330,24 @@ namespace UE::RHICore::Nvidia::Aftermath
 			return;
 		}
 
-		if (!Candidate->HashName.IsEmpty())
-		{
-			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tDXIL Hash = %s"), *Candidate->HashName);
-		}
-
 		if (!Candidate->DebugName.IsEmpty())
 		{
-			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tDXIL DebugName = '%s'"), *Candidate->DebugName);
+			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tDebugName = '%s'"), *Candidate->DebugName);
+		}
+
+		if (!Candidate->DebugData.FunctionName.IsEmpty())
+		{
+			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tFunction = %s"), *Candidate->DebugData.FunctionName);
+		}
+
+		if (!Candidate->DebugData.PDBName.IsEmpty())
+		{
+			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tShader PDB = %s"), *Candidate->DebugData.PDBName);
+		}
+
+		if (!Candidate->DebugData.Hash.IsEmpty())
+		{
+			CrashResult.OutputLog += FString::Printf(TEXT("\n\t\t\tShader Hash = %s"), *Candidate->DebugData.Hash);
 		}
 	}
 
@@ -919,7 +929,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			case 'CBXD': // DXBC container header
 			{
-				ShaderBinaryUtilities::GetShaderBinaryDebugHashDXBC(ShaderBinary, ByteSize, DebugInfo.HashName);
+				ShaderBinaryUtilities::GetShaderBinaryDebugHashDXBC(ShaderBinary, ByteSize, DebugInfo.DebugData);
 					
 #ifdef __d3d12_h__
 				D3D12_SHADER_BYTECODE ByteCode;

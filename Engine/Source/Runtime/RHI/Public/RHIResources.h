@@ -864,6 +864,8 @@ public:
 		FString ShaderName;
 		TArray<FName> UniformBufferNames;
 	} Debug;
+	
+	bool HasShaderName() const { return !Debug.ShaderName.IsEmpty(); } 
 
 	const TCHAR* GetShaderName() const
 	{
@@ -886,6 +888,7 @@ public:
 
 #else
 
+	bool HasShaderName() const { return false; }
 	const TCHAR* GetShaderName() const { return TEXT("<unknown>"); }
 	FString GetUniformBufferName(uint32 Index) const { return TEXT("<unknown>"); }
 

@@ -7,6 +7,13 @@
 
 namespace UE::ShaderBinaryUtilities
 {
+	struct FShaderDebugData
+	{
+		FString FunctionName;
+		FString PDBName;
+		FString Hash;
+	};
+	
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 #pragma pack(push, 1)
 #endif // PLATFORM_SUPPORTS_PRAGMA_PACK
@@ -40,6 +47,12 @@ namespace UE::ShaderBinaryUtilities
 			uint32 Flags;
 			uint8  Digest[16];
 		};
+
+		struct FPSVRevision3Info
+		{
+			uint8  Ignore[48];
+			uint32 EntryNameOffset;
+		};
 	}
 
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
@@ -51,6 +64,18 @@ namespace UE::ShaderBinaryUtilities
 		FParseContext(const void* Start, const uint64 ByteSize) : Start(static_cast<const uint8*>(Start)), ByteSize(ByteSize)
 		{
 			
+		}
+
+		template<typename T>
+		T Get()
+		{
+			if (Offset + sizeof(T) > ByteSize)
+			{
+				checkf(false, TEXT("Parsing beyond EOS"));
+				return T{};
+			}
+			
+			return *reinterpret_cast<const T*>(Start + Offset);
 		}
 
 		template<typename T>
@@ -74,6 +99,11 @@ namespace UE::ShaderBinaryUtilities
 			return ctx;
 		}
 
+		void Skip(uint64 InOffset)
+		{
+			Offset += InOffset;
+		}
+
 		uint64 PendingBytes() const
 		{
 			return ByteSize - Offset;
@@ -89,12 +119,12 @@ namespace UE::ShaderBinaryUtilities
 		uint64 Offset = 0;
 	};
 	
-	static bool GetShaderBinaryDebugHashDXBC(const void* ShaderBinary, uint32 ByteSize, FString& OutDebugHash)
+	static void GetShaderBinaryDebugHashDXBC(const void* ShaderBinary, uint32 ByteSize, FShaderDebugData& OutData)
 	{
 		if (ByteSize < sizeof(DXBC::FHeader))
 		{
 			UE_LOG(LogRHICore, Error, TEXT("Shader byte size too small"));
-			return false;
+			return;
 		}
 
 		FParseContext Ctx(ShaderBinary, ByteSize);
@@ -123,16 +153,16 @@ namespace UE::ShaderBinaryUtilities
 					if (DXILDebugInfo.NameLength != HashLength)
 					{
 						UE_LOG(LogRHICore, Display, TEXT("DXIL name length not the expected hash"));
-						return false;
+						continue;
 					}
 
 					if (ChunkCtx.PendingBytes() < HashLength)
 					{
 						UE_LOG(LogRHICore, Display, TEXT("ILDN block corrupt"));
-						return false;
+						continue;
 					}
 
-					OutDebugHash = FString::ConstructFromPtrSize(static_cast<const ANSICHAR*>(ChunkCtx.Data()), HashLength);
+					OutData.PDBName = FString::ConstructFromPtrSize(static_cast<const ANSICHAR*>(ChunkCtx.Data()), HashLength);
 					break;
 				}
 				case 'HSAH':
@@ -143,15 +173,38 @@ namespace UE::ShaderBinaryUtilities
 					FUInt128 HashBytes;
 					FMemory::Memcpy(&HashBytes, DXILDebugInfo.Digest, sizeof(HashBytes));
 
-					OutDebugHash = BytesToHex(reinterpret_cast<const uint8*>(&HashBytes), sizeof(FUInt128));
+					OutData.Hash = BytesToHex(reinterpret_cast<const uint8*>(&HashBytes), sizeof(FUInt128));
+					break;
+				}
+				case '0VSP':
+				{
+					uint32 RevisionByteSize  = ChunkCtx.Consume<uint32>();
+					
+					if (RevisionByteSize >= sizeof(DXIL::FPSVRevision3Info))
+					{
+						DXIL::FPSVRevision3Info PSVInfo = ChunkCtx.Get<DXIL::FPSVRevision3Info>();
+						ChunkCtx.Skip(RevisionByteSize);
+
+						if (uint32 ResourceCount = ChunkCtx.Consume<uint32>())
+						{
+							uint32 BindInfoByteCount  = ChunkCtx.Consume<uint32>();
+							ChunkCtx.Skip(BindInfoByteCount * ResourceCount);
+						}
+						
+						uint32 StringTableSize  = ChunkCtx.Consume<uint32>();
+						if (StringTableSize <= PSVInfo.EntryNameOffset)
+						{
+							UE_LOG(LogRHICore, Error, TEXT("Pipeline state validation string table too small"));
+							continue;
+						}
+
+						ChunkCtx.Skip(PSVInfo.EntryNameOffset);
+						OutData.FunctionName = static_cast<const char*>(ChunkCtx.Data());
+					}
+						
 					break;
 				}
 			}
-			
-			return true;
 		}
-
-		// No relevant chunk found
-		return false;
 	}
 }
