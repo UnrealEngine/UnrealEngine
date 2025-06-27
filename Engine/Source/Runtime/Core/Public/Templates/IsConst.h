@@ -4,7 +4,7 @@
 
 // HEADER_UNIT_SKIP - Deprecated
 
-UE_DEPRECATED_HEADER(5.7, "IsConst.h has been deprecated- please include <type_traits> and use std::is_const instead.")
+//UE_DEPRECATED_HEADER(5.7, "IsConst.h has been deprecated- please include <type_traits> and use std::is_const instead.")
 
 /**
  * Traits class which tests if a type is const.
