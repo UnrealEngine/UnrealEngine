@@ -64,6 +64,10 @@ FRigUnit_ResolveArrayConnector_Execute()
 	if(Result.Num() == 1)
 	{
 		bIsConnected = Result[0] != Connector;
+		if (!bIsConnected)
+		{
+			Result.Reset();
+		}
 	}
 	else if(Result.Num() > 1)
 	{
