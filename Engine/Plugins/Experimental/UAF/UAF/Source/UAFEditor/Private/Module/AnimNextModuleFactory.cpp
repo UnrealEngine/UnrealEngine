@@ -5,6 +5,7 @@
 #include "Module/AnimNextModule_EditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Entries/AnimNextEventGraphEntry.h"
 
 UAnimNextModuleFactory::UAnimNextModuleFactory()
 {
@@ -34,7 +35,10 @@ UObject* UAnimNextModuleFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
-	EditorData->AddEventGraph(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+	UAnimNextEventGraphEntry* GraphEntry = EditorData->AddEventGraph(TEXT("EventGraph"), FRigUnit_AnimNextInitializeEvent::StaticStruct());
+
+	URigVMController* Controller = EditorData->GetController(GraphEntry->Graph);
+	Controller->AddUnitNode(FRigUnit_AnimNextPrePhysicsEvent::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, 200.0f), FString(), false);
 
 	// Compile the initial skeleton
 	EditorData->RecompileVM();

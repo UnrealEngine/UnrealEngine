@@ -35,6 +35,7 @@ class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNe
 
 	friend class UAnimNextRigVMAssetEditorData;
 	friend class UAnimNextModule_EditorData;
+	friend class UAnimNextModuleFactory;
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;

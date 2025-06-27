@@ -700,17 +700,17 @@ void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEv
 		FRigUnit_AnimNextUserEvent Defaults;
 		Defaults.Name = InEventName;
 		Defaults.SortOrder = InEventName.GetNumber();
-		InController->AddUnitNodeWithDefaults(InEventStruct, Defaults, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
+		InController->AddUnitNodeWithDefaults(InEventStruct, Defaults, FRigVMStruct::ExecuteName, FVector2D(0.0f, 0.0f), FString(), false);
 	}
 	else if (InEventStruct == FRigVMFunction_UserDefinedEvent::StaticStruct())
 	{
 		FRigVMFunction_UserDefinedEvent Defaults;
 		Defaults.EventName = InEventName;
-		InController->AddUnitNodeWithDefaults(InEventStruct, Defaults, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
+		InController->AddUnitNodeWithDefaults(InEventStruct, Defaults, FRigVMStruct::ExecuteName, FVector2D(0.0f, 0.0f), FString(), false);
 	}
 	else
 	{
-		InController->AddUnitNode(InEventStruct, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
+		InController->AddUnitNode(InEventStruct, FRigVMStruct::ExecuteName, FVector2D(0.0f, 0.0f), FString(), false);
 	}
 }
 
