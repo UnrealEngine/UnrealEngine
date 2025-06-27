@@ -13,3 +13,14 @@ void AAvaDataLinkActor::ExecuteDataLinkInstances()
 		}
 	}
 }
+
+void AAvaDataLinkActor::StopDataLinkInstances()
+{
+	for (UAvaDataLinkInstance* DataLinkInstance: DataLinkInstances)
+	{
+		if (DataLinkInstance)
+		{
+			DataLinkInstance->Stop();
+		}
+	}
+}

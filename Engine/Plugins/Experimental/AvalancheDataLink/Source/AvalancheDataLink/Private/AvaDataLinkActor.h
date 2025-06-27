@@ -16,6 +16,9 @@ public:
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Motion Design Data Link")
 	void ExecuteDataLinkInstances();
 
+	UFUNCTION(BlueprintCallable, CallInEditor, Category="Motion Design Data Link")
+	void StopDataLinkInstances();
+
 	UPROPERTY(EditAnywhere, Instanced, Category="Motion Design Data Link")
 	TArray<TObjectPtr<UAvaDataLinkInstance>> DataLinkInstances;
 };
