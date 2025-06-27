@@ -2,7 +2,7 @@
 
 #include "STemplatePicker.h"
 
-#include "AnimNextStyle.h"
+#include "UAFStyle.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetThumbnail.h" 
 #include "DetailsViewArgs.h"
@@ -249,7 +249,7 @@ namespace UE::UAF::Editor
 									.Padding(FMargin(4, 0, 0, 0))
 									[
 										SNew(SImage)
-										.Image(FAnimNextStyle::Get().GetBrush("AssetWizard.OpenExternal"))
+										.Image(FUAFStyle::Get().GetBrush("AssetWizard.OpenExternal"))
 										.ColorAndOpacity(FLinearColor(0.2f, 0.4f, 1.0f))
 									]
 								]
@@ -544,12 +544,12 @@ namespace UE::UAF::Editor
 				.AutoWidth()
 				[
 					SNew(SBorder)
-					.BorderImage(FAnimNextStyle::Get().GetBrush("AssetWizard.TemplateTag.OuterBorder"))
+					.BorderImage(FUAFStyle::Get().GetBrush("AssetWizard.TemplateTag.OuterBorder"))
 					.BorderBackgroundColor(FLinearColor::White)
 					.Padding(1.0f)
 					[
 						SNew(SBorder)
-						.BorderImage(FAnimNextStyle::Get().GetBrush("AssetWizard.TemplateTag.InnerBorder"))
+						.BorderImage(FUAFStyle::Get().GetBrush("AssetWizard.TemplateTag.InnerBorder"))
 						.Padding(12.0f, 2.0f)
 						[
 							SNew(STextBlock)
@@ -619,7 +619,7 @@ namespace UE::UAF::Editor
 								.VAlign(VAlign_Center)
 								[
 									SNew(SImage)
-									.Image(FAnimNextStyle::Get().GetBrush("AssetWizard.Template"))
+									.Image(FUAFStyle::Get().GetBrush("AssetWizard.Template"))
 								]
 							]
 						]

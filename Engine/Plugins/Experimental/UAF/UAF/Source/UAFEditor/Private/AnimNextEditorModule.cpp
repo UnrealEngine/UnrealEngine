@@ -34,7 +34,6 @@
 #include "Param/ObjectPropertyLocatorEditor.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNextEditorContext.h"
-#include "AnimNextStyle.h"
 #include "AssetCompilationHandler.h"
 #include "ContentBrowserModule.h"
 #include "ContextObjectStore.h"
@@ -72,8 +71,8 @@
 #include "RewindDebugger/AnimNextModuleTrack.h"
 #include "RewindDebugger/AnimNextTraceModule.h"
 #include "Variables/VariableReferencePropertyCustomization.h"
-#include "AnimNextEditorStyle.h"
 #include "AnimNextSharedVariableNode.h"
+#include "UAFStyle.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
@@ -101,7 +100,7 @@ void FAnimNextEditorModule::StartupModule()
 	FRigVMCommands::Register();
 	FAnimNextRigVMAssetCommands::Register();
 	FVariablesOutlinerCommands::Register();
-	FAnimNextEditorStyle::Get();
+	FUAFStyle::Get();
 
 	// Register settings for user editing
 	ISettingsModule& SettingsModule = FModuleManager::Get().LoadModuleChecked<ISettingsModule>("Settings");

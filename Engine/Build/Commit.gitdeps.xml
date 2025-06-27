@@ -77244,13 +77244,15 @@
     <File Name="Engine/Plugins/Experimental/TextToSpeech/Source/ThirdParty/Flite/lib/WinArm64/VS2019/Release/libFlite.lib" Hash="07e5374228d1f1a2c4c8de63764d637ef312cd93" />
     <File Name="Engine/Plugins/Experimental/ToolPresets/Content/Icons/Primitive_40x.png" Hash="bbb12cf257bce70c4340288c76558ae993158740" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Slate/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
-    <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Slate/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/AG_DefaultCharacter.uasset" Hash="856ebee7aaacb6991346f075ddf347ab534a3715" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/DA_DefaultCharacter.uasset" Hash="979969b94b59db129100b168aa7e17eb3d6f8d22" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/M_DefaultCharacter.uasset" Hash="1973f8767c53e2e13cd948a318aa793a56a848dd" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/T_DefaultCharacter.uasset" Hash="6edf5eafb79a6e4b7f53c95ee5c9baeac9dfb7d7" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/W_DefaultCharacter.uasset" Hash="f4acea907a80a4f1a8d0b9c00e148dba0e64733c" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Wizard/OpenExternal.svg" Hash="ed2de05b74df079f98fa1a52ffa02a5fc43207cf" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Wizard/Template.svg" Hash="3a34d5b4fa6b4b5c7be0aa6237f8b68d7ed40a70" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Source/UAF/UAF.natvis" Hash="5a7a99721471220ca949d4328db43c7999867875" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Materials/M_UI_DefaultLoading.uasset" Hash="d2ef4fc214370ce968d9d023db634bbcac92f1d7" />
     <File Name="Engine/Plugins/Experimental/UIFramework/Content/Materials/T_Icon_Warning_32.uasset" Hash="f5dc921e2ea3e0f72e203462c496bf724a21848f" />
@@ -133114,6 +133116,7 @@
     <Blob Hash="3a3029d68f21a338803a525a52c154e38f4521ad" Size="93908" PackHash="7b96636f68f537d8c5c4f575a46199b90c5d827f" PackOffset="8" />
     <Blob Hash="3a30a75d14176929b0caae74e6bcbf80b3e1b36b" Size="334" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="405646" />
     <Blob Hash="3a3402ca2d3531ab8352c818ea1181288bd78c72" Size="259568" PackHash="c7c36c373a77d946ec3f2503a4defeb98f5a1281" PackOffset="8" />
+    <Blob Hash="3a34d5b4fa6b4b5c7be0aa6237f8b68d7ed40a70" Size="4137" PackHash="7a24f00cc39c32696391505d748dc983fe4e7fe1" PackOffset="8" />
     <Blob Hash="3a359d91cc76cc3ec4f7631eee1d20496d5939b9" Size="90112" PackHash="e4cbed6c886d0ccf239bb69c46d53e6574c434a4" PackOffset="837128" />
     <Blob Hash="3a35c2a64de3f051590ccd548e9556a3e10b8abe" Size="827" PackHash="566d79b10ad701be8af44ed6b70087bf325e05d8" PackOffset="867587" />
     <Blob Hash="3a36cc7a20c49cc8b157e4b5ca3dda81a042cf2f" Size="24972" PackHash="516195070571ed96c1aee3b024a46438f43ff639" PackOffset="2067415" />
@@ -195691,6 +195694,7 @@
     <Pack Hash="7a18ae0ddc35d152cd68a02731bb29a58b820e53" Size="2097157" CompressedSize="797185" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7a18e3d9e61caf5ebd54657d123ac9c6f3494bd1" Size="307781" CompressedSize="29087" RemotePath="UnrealEngine-33071794" />
     <Pack Hash="7a1b53e5471fa45020485c130bc3980aefdfc1e4" Size="12235" CompressedSize="2538" RemotePath="UnrealEngine-41275425" />
+    <Pack Hash="7a24f00cc39c32696391505d748dc983fe4e7fe1" Size="4145" CompressedSize="1443" RemotePath="UnrealEngine-43910022" />
     <Pack Hash="7a2f909bb4a6663c8da32fae02babd52092e15db" Size="346288" CompressedSize="110637" RemotePath="UnrealEngine-43736161" />
     <Pack Hash="7a33c2681e7f3c647c1ff9c216858354775786af" Size="12380" CompressedSize="3291" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7a45f908e50548787ea3a2cb529c854b265ff128" Size="2097090" CompressedSize="559748" RemotePath="UnrealEngine-30299535" />

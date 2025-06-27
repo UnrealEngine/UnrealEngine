@@ -10,7 +10,7 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "IWorkspaceEditor.h"
 #include "AnimNextEditorModule.h"
-#include "AnimNextEditorStyle.h"
+#include "UAFStyle.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
@@ -794,7 +794,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					SubMenuBuilder.AddWidget(Widget.ToSharedRef(), FText::GetEmpty(), true);
 				}),
 				false,
-				FSlateIcon(FAnimNextEditorStyle::Get().GetStyleSetName(), "ClassIcon.AnimNextSharedVariables")
+				FSlateIcon(FUAFStyle::Get().GetStyleSetName(), "ClassIcon.AnimNextSharedVariables")
 			);
 
 

@@ -2,7 +2,7 @@
 
 #include "AnimNextFactoryParamsDetails.h"
 
-#include "AnimNextStyle.h"
+#include "UAFStyle.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
@@ -298,10 +298,10 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 					[
 						SNew(SBorder)
 						.Padding(FMargin(6.0f, 2.0f))
-						.BorderImage(FAnimNextStyle::Get().GetBrush("AnimNext.TraitDetails.Background"))
+						.BorderImage(FUAFStyle::Get().GetBrush("AnimNext.TraitDetails.Background"))
 						[
 							SNew(STextBlock)
-							.TextStyle(FAnimNextStyle::Get(), "AnimNext.TraitDetails.Label")
+							.TextStyle(FUAFStyle::Get(), "AnimNext.TraitDetails.Label")
 							.ColorAndOpacity(FStyleColors::Foreground)
 							.Text(CommonType.GetValue()->GetDisplayNameText())
 						]
@@ -367,10 +367,10 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 				[
 					SNew(SBorder)
 					.Padding(FMargin(6.0f, 2.0f))
-					.BorderImage(FAnimNextStyle::Get().GetBrush("AnimNext.TraitDetails.Background"))
+					.BorderImage(FUAFStyle::Get().GetBrush("AnimNext.TraitDetails.Background"))
 					[
 						SNew(STextBlock)
-						.TextStyle(FAnimNextStyle::Get(), "AnimNext.TraitDetails.Label")
+						.TextStyle(FUAFStyle::Get(), "AnimNext.TraitDetails.Label")
 						.ColorAndOpacity(FStyleColors::Foreground)
 						.Text(DefaultStruct.GetScriptStruct()->GetDisplayNameText())
 					]
@@ -412,7 +412,7 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 			SNew(SComboButton)
 			.ToolTipText(LOCTEXT("AddTraitTooltip", "Add a trait to modify how this asset is played"))
 			.HasDownArrow(false)
-			.ComboButtonStyle(FAnimNextStyle::Get(), "AnimNext.TraitDetails.AddButton")
+			.ComboButtonStyle(FUAFStyle::Get(), "AnimNext.TraitDetails.AddButton")
 			.ButtonContent()
 			[
 				SNew(SHorizontalBox)
@@ -430,7 +430,7 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 				.Padding(0.0f, 2.0f)
 				[
 					SNew(STextBlock)
-					.TextStyle(FAnimNextStyle::Get(), "AnimNext.TraitDetails.Label")
+					.TextStyle(FUAFStyle::Get(), "AnimNext.TraitDetails.Label")
 					.ColorAndOpacity(FStyleColors::Foreground)
 					.Text(LOCTEXT("AddTraitButton", "Add"))
 				]

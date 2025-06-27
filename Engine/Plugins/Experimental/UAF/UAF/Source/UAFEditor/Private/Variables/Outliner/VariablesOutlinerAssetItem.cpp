@@ -7,7 +7,7 @@
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
 #include "SceneOutlinerStandaloneTypes.h"
-#include "AnimNextEditorStyle.h"
+#include "UAFStyle.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AssetToolsModule.h"
@@ -163,7 +163,7 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 				const FString SharedVariablesAssetName = SharedVariablesPath.GetAssetName();
 				const FLinearColor BackgroundColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(SharedVariablesAssetName)).Desaturate(0.4f);
 
-				const FButtonStyle& CloseButtonStyle = FAnimNextEditorStyle::Get().GetWidgetStyle<FButtonStyle>("VariablesOutliner.SharedVariablesPill.CloseButton");
+				const FButtonStyle& CloseButtonStyle = FUAFStyle::Get().GetWidgetStyle<FButtonStyle>("VariablesOutliner.SharedVariablesPill.CloseButton");
 				TSharedPtr<SBorder> SharedVariablesBorderWidget;
 				ImplementedSharedVariablesHBox->AddSlot()
 				.VAlign(VAlign_Center)
@@ -171,7 +171,7 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 				.AutoWidth()
 				[
 					SAssignNew(SharedVariablesBorderWidget, SBorder)
-					.BorderImage(FAnimNextEditorStyle::Get().GetBrush("VariablesOutliner.SharedVariablesPill.Border"))
+					.BorderImage(FUAFStyle::Get().GetBrush("VariablesOutliner.SharedVariablesPill.Border"))
 					.BorderBackgroundColor(BackgroundColor)
 					.ToolTipText( FText::FromString(SharedVariablesAssetName))
 					.VAlign(VAlign_Center)
@@ -184,7 +184,7 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 						.VAlign(VAlign_Center)
 						[
 							SNew(STextBlock)
-							.TextStyle(FAnimNextEditorStyle::Get(), "VariablesOutliner.SharedVariablesPill.Text")
+							.TextStyle(FUAFStyle::Get(), "VariablesOutliner.SharedVariablesPill.Text")
 							.Text(FText::FromString(SharedVariablesAssetName))
 							.HighlightText(SceneOutliner.GetFilterHighlightText())
 							.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
