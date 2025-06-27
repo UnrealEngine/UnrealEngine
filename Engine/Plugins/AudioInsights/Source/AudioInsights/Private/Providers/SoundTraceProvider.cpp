@@ -1042,6 +1042,7 @@ namespace UE::Audio::Insights
 			FSoundDashboardEntry& EntryRef = *ActiveSoundEntry->Get();
 			EntryRef.SetName(*StartCachedMessage.Name);
 			EntryRef.EntryType = StartCachedMessage.EntryType;
+			EntryRef.bForceKeepEntryAlive = false;
 
 			if (!EntryRef.bIsPlotActive)
 			{
@@ -1077,6 +1078,7 @@ namespace UE::Audio::Insights
 			ChildEntry->Timestamp = SoundWaveStartCachedMessage.Timestamp;
 			ChildEntry->SetName(*SoundWaveStartCachedMessage.Name);
 			ChildEntry->EntryType = SoundWaveStartCachedMessage.EntryType;
+			ChildEntry->bForceKeepEntryAlive = false;
 
 			if (!ChildEntry->bIsPlotActive)
 			{
@@ -1099,21 +1101,13 @@ namespace UE::Audio::Insights
 
 			if (ActiveSoundEntry && ActiveSoundEntry->IsValid() && (*ActiveSoundEntry)->Timestamp < StopCachedMessage.Timestamp)
 			{
-				RemoveActiveSoundEntry(StopCachedMessage.DeviceId, *ActiveSoundEntry);
-			}
-		}
-
-		// Re-run through start messages after stop messages have been processed
-		// Any entries found with timestamps higher than the current time marker need to be cleared out too.
-		for (const FSoundStartMessage& StartCachedMessage : SessionCachedMessages->StartCachedMessages)
-		{
-			if (StartCachedMessage.Timestamp > TimeMarker)
-			{
-				TSharedPtr<FSoundDashboardEntry>* FoundSoundEntry = GetActiveSoundEntryFromStartMessage(StartCachedMessage);
-
-				if (FoundSoundEntry && FoundSoundEntry->IsValid())
+				if ((*ActiveSoundEntry)->bIsPlotActive)
 				{
-					RemoveActiveSoundEntry(StartCachedMessage.DeviceId, *FoundSoundEntry);
+					(*ActiveSoundEntry)->bForceKeepEntryAlive = true;
+				}
+				else
+				{
+					RemoveActiveSoundEntry(StopCachedMessage.DeviceId, *ActiveSoundEntry);
 				}
 			}
 		}
@@ -1226,6 +1220,10 @@ namespace UE::Audio::Insights
 				{
 					continue;
 				}
+
+				// Once we have gathered all of the plot data, we are only interested in the closest value to the time marker to display inside the Sounds Dashboard
+				// Changing our data buffers to single points helps avoid issues with ordering data while moving the timemarker back and forth
+				SoundEntry->SwitchBuffersToSingleValues();
 
 				SoundEntry->PriorityDataPoints.Push({ CachedEntryInfo.PriorityMessage.Timestamp, CachedEntryInfo.PriorityMessage.Priority });
 				SoundEntry->DistanceDataPoints.Push({ CachedEntryInfo.DistanceMessage.Timestamp, CachedEntryInfo.DistanceMessage.Distance });

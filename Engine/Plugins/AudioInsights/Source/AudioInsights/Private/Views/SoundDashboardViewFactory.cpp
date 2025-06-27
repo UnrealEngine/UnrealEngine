@@ -102,7 +102,12 @@ namespace UE::Audio::Insights
 		bool IsVisible(const IDashboardDataTreeViewEntry& InEntry, const bool bShowRecentlyStoppedSounds)
 		{
 			const FSoundDashboardEntry& SoundEntry = CastEntry(InEntry);
+
+#if WITH_EDITOR
 			return SoundEntry.bIsVisible && (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT);
+#else
+			return SoundEntry.bIsVisible && ((bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT) || SoundEntry.bForceKeepEntryAlive);
+#endif // WITH_EDITOR
 		}
 
 		FSlateColor GetIconColor(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
@@ -1299,7 +1304,11 @@ namespace UE::Audio::Insights
 			.RenderOpacity_Lambda([Item]
 			{
 				const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
+#if WITH_EDITOR
 				return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? 1.0f : 0.25f;
+#else
+				return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT && !SoundDashboardEntry.bForceKeepEntryAlive ? 1.0f : 0.25f;
+#endif // WITH_EDITOR
 			})
 			.Visibility_Lambda([this, Item]()
 			{
@@ -1321,7 +1330,11 @@ namespace UE::Audio::Insights
 				const int32 NumUnpinnedChildren = GetNumChildrenWithoutPinEntryType(*Item, FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry, bShowRecentlyStoppedSounds);
 
 				const bool bRowShouldBeVisible = SoundEntry.bIsVisible 
+#if WITH_EDITOR
 												&& (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT)
+#else
+												&& ((bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT) || SoundEntry.bForceKeepEntryAlive)
+#endif // WITH_EDITOR
 												&& SoundEntry.PinnedEntryType != FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry 
 												&& (!IsCategoryItem(*Item) || (NumUnpinnedChildren > 0));
 

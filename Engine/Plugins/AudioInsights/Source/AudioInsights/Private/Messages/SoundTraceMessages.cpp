@@ -75,4 +75,38 @@ namespace UE::Audio::Insights
 		PitchDataPoints.SetCapacity(DataPointsCapacity);
 		RelativeRenderCostDataPoints.SetCapacity(DataPointsCapacity);
 	}
+
+#if !WITH_EDITOR
+	void FSoundDashboardEntry::SwitchBuffersToSingleValues()
+	{
+		constexpr uint32 DataPointsCapacity = 1;
+
+		PriorityDataPoints.Empty();
+		PriorityDataPoints.SetCapacity(DataPointsCapacity);
+
+		DistanceDataPoints.Empty();
+		DistanceDataPoints.SetCapacity(DataPointsCapacity);
+
+		DistanceAttenuationDataPoints.Empty();
+		DistanceAttenuationDataPoints.SetCapacity(DataPointsCapacity);
+
+		LPFFreqDataPoints.Empty();
+		LPFFreqDataPoints.SetCapacity(DataPointsCapacity);
+
+		HPFFreqDataPoints.Empty();
+		HPFFreqDataPoints.SetCapacity(DataPointsCapacity);
+
+		AmplitudeDataPoints.Empty();
+		AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
+
+		VolumeDataPoints.Empty();
+		VolumeDataPoints.SetCapacity(DataPointsCapacity);
+
+		PitchDataPoints.Empty();
+		PitchDataPoints.SetCapacity(DataPointsCapacity);
+
+		RelativeRenderCostDataPoints.Empty();
+		RelativeRenderCostDataPoints.SetCapacity(DataPointsCapacity);
+	}
+#endif // !WITH_EDITOR
 }

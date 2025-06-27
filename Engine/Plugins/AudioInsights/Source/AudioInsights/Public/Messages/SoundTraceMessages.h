@@ -202,6 +202,10 @@ namespace UE::Audio::Insights
 		virtual bool HasSetInitExpansion() const override { return bHasSetInitExpansion; }
 		virtual void ResetHasSetInitExpansion() override { bHasSetInitExpansion = true; }
 
+#if !WITH_EDITOR
+		void SwitchBuffersToSingleValues();
+#endif // !WITH_EDITOR
+
 		enum class EPinnedEntryType : uint8
 		{
 			None = 0,
@@ -220,6 +224,9 @@ namespace UE::Audio::Insights
 		bool bHasSetInitExpansion = false;
 		bool bIsVisible = false;
 		bool bIsPlotActive = false;
+#if !WITH_EDITOR
+		bool bForceKeepEntryAlive = false;
+#endif // !WITH_EDITOR
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;
