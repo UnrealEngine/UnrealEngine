@@ -17,8 +17,10 @@
 #include "Misc/Guid.h"
 #include "Misc/LazySingleton.h"
 #include "Misc/Parse.h"
+#include "Misc/PathViewsPrivate.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/PathViews.h"
+#include "String/Find.h"
 #include "String/ParseTokens.h"
 #include "UObject/NameTypes.h"
 
@@ -116,12 +118,13 @@ namespace UE4Paths_Private
 		return GetSavedDirSuffix(FPaths::EngineUserDir(), TEXT("-enginesaveddirsuffix="));
 	}
 
-	FString ConvertRelativePathToFullInternal(FString&& BasePath, FString&& InPath)
+	template <typename BasePathAsStringOrStringView>
+	FString ConvertRelativePathToFullInternal(BasePathAsStringOrStringView&& BasePath, FString&& InPath)
 	{
 		FString FullyPathed;
 		if ( FPaths::IsRelative(InPath) )
 		{
-			FullyPathed  = MoveTemp(BasePath);
+			FullyPathed  = MoveTempIfPossible(BasePath);
 			FullyPathed /= MoveTemp(InPath);
 		}
 		else
@@ -1265,86 +1268,11 @@ void FPaths::NormalizeDirectoryName(FString& InPath)
 	FPlatformMisc::NormalizePath(InPath);
 }
 
-bool FPaths::CollapseRelativeDirectories(FString& InPath)
+bool FPaths::CollapseRelativeDirectories(FString& InPath, bool bCollapseAllPossible)
 {
-	const auto& ParentDir = TEXT("/..");
-	const int32 ParentDirLength = UE_ARRAY_COUNT( ParentDir ) - 1; // To avoid hardcoded values
-
-	for (;;)
-	{
-		// An empty path is finished
-		if (InPath.IsEmpty())
-		{
-			break;
-		}
-
-		// Consider empty paths or paths which start with .. or /.. as invalid
-		if (InPath.StartsWith(TEXT(".."), ESearchCase::CaseSensitive) || InPath.StartsWith(ParentDir))
-		{
-			return false;
-		}
-
-		// If there are no "/.."s left then we're done
-		int32 Index = InPath.Find(ParentDir, ESearchCase::CaseSensitive);
-		if (Index == -1)
-		{
-			break;
-		}
-
-		// Ignore folders beginning with dots
-		for (;;)
-		{
-			if (InPath.Len() <= Index + ParentDirLength || InPath[Index + ParentDirLength] == TEXT('/'))
-			{
-				break;
-			}
-
-			Index = InPath.Find(ParentDir, ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + ParentDirLength);
-			if (Index == -1)
-			{
-				break;
-			}
-		}
-
-		if (Index == -1)
-		{
-			break;
-		}
-
-		int32 PreviousSeparatorIndex = Index;
-		for (;;)
-		{
-			// Find the previous slash
-			PreviousSeparatorIndex = FMath::Max(0, InPath.Find( TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, PreviousSeparatorIndex - 1));
-
-			// Stop if we've hit the start of the string
-			if (PreviousSeparatorIndex == 0)
-			{
-				break;
-			}
-
-			// Stop if we've found a directory that isn't "/./"
-			if ((Index - PreviousSeparatorIndex) > 1 && (InPath[PreviousSeparatorIndex + 1] != TEXT('.') || InPath[PreviousSeparatorIndex + 2] != TEXT('/')))
-			{
-				break;
-			}
-		}
-
-		// If we're attempting to remove the drive letter, that's illegal
-		int32 Colon = InPath.Find(TEXT(":"), ESearchCase::CaseSensitive, ESearchDir::FromStart, PreviousSeparatorIndex);
-		if (Colon >= 0 && Colon < Index)
-		{
-			return false;
-		}
-
-		InPath.RemoveAt(PreviousSeparatorIndex, Index - PreviousSeparatorIndex + ParentDirLength, EAllowShrinking::No);
-	}
-
-	InPath.ReplaceInline(TEXT("./"), TEXT(""), ESearchCase::CaseSensitive);
-
-	InPath.TrimToNullTerminator();
-
-	return true;
+	bool bAllCollapsed;
+	UE4PathViews_Private::CollapseRelativeDirectoriesImpl(InPath, bCollapseAllPossible, bAllCollapsed);
+	return bAllCollapsed;
 }
 
 FString FPaths::RemoveDuplicateSlashes(const FString& InPath)
@@ -1425,14 +1353,37 @@ FString FPaths::CreateStandardFilename(const FString& InPath)
 		return InPath;
 	}
 
-	// make an absolute path
-	FString Standardized = FPaths::ConvertRelativePathToFull(WithSlashes);
-
 	// remove duplicate slashes
-	FPaths::RemoveDuplicateSlashes(Standardized);
-	// make it relative to Engine\Binaries\Platform
-	Standardized.ReplaceInline(RootDirectory, *FPaths::GetRelativePathToRoot());
-	return Standardized;
+	FPaths::RemoveDuplicateSlashes(WithSlashes);
+
+	// If the path starts with RelativePathToRoot, it is done, already in standard relative-to-root form.
+	const FString& RelativePathToRoot = FPaths::GetRelativePathToRoot();
+	if (WithSlashes.StartsWith(RelativePathToRoot))
+	{
+		NormalizeFilename(WithSlashes);
+		CollapseRelativeDirectories(WithSlashes, true /* bCollapseAllPossible */);
+		return WithSlashes;
+	}
+
+	// Make it an absolute path and then make that absolute path a subdirectory of the RelativePathToRoot.
+	// This standardizes both incoming absolute paths, and relative paths that are relative to a subdirectory of
+	// root rather than starting with the full relative to root path.
+	// d:\root\Engine\Content                            -> ..\..\..\Engine\Content
+	// ..\..\Content                                     -> ..\..\..\Engine\Content
+	// d:\root\Engine\Binaries\Platform\UnrealEditor.exe -> ..\..\..\Engine\Binaries\Platform\UnrealEditor.exe
+	// UnrealEditor.exe                                  -> ..\..\..\Engine\Binaries\Platform\UnrealEditor.exe
+	FString FullPath = FPaths::ConvertRelativePathToFull(WithSlashes);
+	if (FullPath.StartsWith(RootDirectoryView))
+	{
+		WithSlashes.Reset();
+		WithSlashes += RelativePathToRoot;
+		WithSlashes += FStringView(FullPath).RightChop(RootDirectoryView.Len());
+		return WithSlashes;
+	}
+	UE_LOG(LogPaths, Display, TEXT("CreateStandardFilename: Unexpected: %s does not start with %.*s."),
+		*FullPath, RootDirectoryView.Len(), RootDirectoryView.GetData());
+	FullPath.ReplaceInline(RootDirectory, *RelativePathToRoot);
+	return FullPath;
 }
 
 void FPaths::MakeStandardFilename(FString& InPath)
@@ -1511,22 +1462,22 @@ bool FPaths::MakePathRelativeTo( FString& InPath, const TCHAR* InRelativeTo )
 
 FString FPaths::ConvertRelativePathToFull(const FString& InPath)
 {
-	return UE4Paths_Private::ConvertRelativePathToFullInternal(FString(FPlatformProcess::BaseDir()), FString(InPath));
+	return UE4Paths_Private::ConvertRelativePathToFullInternal(FStringView(FPlatformProcess::BaseDir()), FString(InPath));
 }
 
 FString FPaths::ConvertRelativePathToFull(FString&& InPath)
 {
-	return UE4Paths_Private::ConvertRelativePathToFullInternal(FString(FPlatformProcess::BaseDir()), MoveTemp(InPath));
+	return UE4Paths_Private::ConvertRelativePathToFullInternal(FStringView(FPlatformProcess::BaseDir()), MoveTemp(InPath));
 }
 
 FString FPaths::ConvertRelativePathToFull(const FString& BasePath, const FString& InPath)
 {
-	return UE4Paths_Private::ConvertRelativePathToFullInternal(CopyTemp(BasePath), CopyTemp(InPath));
+	return UE4Paths_Private::ConvertRelativePathToFullInternal(BasePath, CopyTemp(InPath));
 }
 
 FString FPaths::ConvertRelativePathToFull(const FString& BasePath, FString&& InPath)
 {
-	return UE4Paths_Private::ConvertRelativePathToFullInternal(CopyTemp(BasePath), MoveTemp(InPath));
+	return UE4Paths_Private::ConvertRelativePathToFullInternal(BasePath, MoveTemp(InPath));
 }
 
 FString FPaths::ConvertRelativePathToFull(FString&& BasePath, const FString& InPath)

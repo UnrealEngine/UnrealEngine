@@ -577,8 +577,12 @@ public:
 	 *	BaseDirectory/SomeDirectory/../SomeOtherDirectory/Filename.ext
 	 * and converts it to:
 	 *	BaseDirectory/SomeOtherDirectory/Filename.ext
+	 * @param bCollapseAllPossible If false, and there are leading .. that are uncollapsible, the function
+	 *        early exits and does not modify .. or . that occur later in the path. If true, the function
+	 *        collapses all . and .. that can be collapsed. Return value is the same in either case.
+	 * @return true if all directories were collapsed, else false.
 	 */
-	static CORE_API bool CollapseRelativeDirectories(FString& InPath);
+	static CORE_API bool CollapseRelativeDirectories(FString& InPath, bool bCollapseAllPossible = false);
 
 	/**
 	 * Removes duplicate slashes in paths.
