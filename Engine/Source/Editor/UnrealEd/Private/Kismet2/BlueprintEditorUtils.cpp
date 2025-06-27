@@ -5046,6 +5046,25 @@ bool FBlueprintEditorUtils::VerifyUserWantsVariableTypeChanged(const FName& InVa
 	return RetCode == FSuppressableWarningDialog::Confirm || RetCode == FSuppressableWarningDialog::Suppressed;
 }
 
+bool FBlueprintEditorUtils::VerifyUserWantsToSearch(FText Reason, const FString& SearchString)
+{
+	const UBlueprintEditorSettings* LocalSettings = GetDefault<UBlueprintEditorSettings>();
+	// if the user has requested search operations on variable type changes then trigger the 
+	// search operation
+	 if(LocalSettings->bSearchForReferencesWhenVariableTypeChanged)
+	 {
+		return true;
+	 }
+
+	// else just log the search string so the user can search themself if they care to:
+	FText LocalizedMessage = FText::Format( 
+		LOCTEXT( "SearchSkipped", "{0} - search skipped as requested by editor settings, consider searching \"{1}\""),
+		Reason, FText::FromString(SearchString));
+	UE_LOG(LogBlueprint, Warning, TEXT("%s"), *LocalizedMessage.ToString());
+	
+	return false;
+}
+
 bool FBlueprintEditorUtils::VerifyUserWantsRepNotifyVariableNameChanged(const FName& InVarName, const FName& InFuncName)
 {
 	FFormatNamedArguments Args;
@@ -5134,7 +5153,8 @@ void FBlueprintEditorUtils::ChangeMemberVariableType(UBlueprint* Blueprint, cons
 					bBreakingVariableConnections = true;
 				}
 
-				const FScopedTransaction Transaction( LOCTEXT("ChangeVariableType", "Change Variable Type") );
+				FText OperationIdentifier = LOCTEXT("ChangeVariableType", "Change Variable Type");
+				const FScopedTransaction Transaction( OperationIdentifier );
 				Blueprint->Modify();
 
 				/** Only change the variable type if type selection is valid, some unloaded Blueprints will turn out to be bad */
@@ -5246,13 +5266,18 @@ void FBlueprintEditorUtils::ChangeMemberVariableType(UBlueprint* Blueprint, cons
 									break;
 								}
 							}
-
+							
 							if (FirstVariableNode)
 							{
-								constexpr bool bSetFindWithinBlueprint = false;
-								constexpr bool bSelectFirstResult = false;
 								constexpr EGetFindReferenceSearchStringFlags Flags = EGetFindReferenceSearchStringFlags::UseSearchSyntax;
-								BlueprintEditor->SummonSearchUI(bSetFindWithinBlueprint, FirstVariableNode->GetFindReferenceSearchString(Flags), bSelectFirstResult);
+								const FString SearchString = FirstVariableNode->GetFindReferenceSearchString(Flags);
+								// At scale indexing is slow, allow the user to disable it:
+								if(VerifyUserWantsToSearch(OperationIdentifier, SearchString))
+								{
+									constexpr bool bSetFindWithinBlueprint = false;
+									constexpr bool bSelectFirstResult = false;
+									BlueprintEditor->SummonSearchUI(bSetFindWithinBlueprint, SearchString, bSelectFirstResult);
+								}
 							}
 						}
 					}
@@ -5704,7 +5729,8 @@ void FBlueprintEditorUtils::ChangeLocalVariableType(UBlueprint* InBlueprint, con
 					}
 				}
 
-				const FScopedTransaction Transaction( LOCTEXT("ChangeLocalVariableType", "Change Local Variable Type") );
+				FText OperationIdentifier = LOCTEXT("ChangeLocalVariableType", "Change Local Variable Type");
+				const FScopedTransaction Transaction( OperationIdentifier );
 				InBlueprint->Modify();
 				FunctionEntry->Modify();
 
@@ -5761,12 +5787,18 @@ void FBlueprintEditorUtils::ChangeLocalVariableType(UBlueprint* InBlueprint, con
 						}
 					}
 
+					// At scale indexing is slow, allow the user to disable it:
 					if (FirstVariableNode)
 					{
-						constexpr bool bSetFindWithinBlueprint = true;
-						constexpr bool bSelectFirstResult = false;
 						constexpr EGetFindReferenceSearchStringFlags Flags = EGetFindReferenceSearchStringFlags::UseSearchSyntax;
-						BlueprintEditor->SummonSearchUI(bSetFindWithinBlueprint, VariableNodes[0]->GetFindReferenceSearchString(Flags), bSelectFirstResult);
+						const FString SearchString = VariableNodes[0]->GetFindReferenceSearchString(Flags);
+						// At scale indexing is slow, allow the user to disable it:
+						if(VerifyUserWantsToSearch(OperationIdentifier, SearchString))
+						{
+							constexpr bool bSetFindWithinBlueprint = true;
+							constexpr bool bSelectFirstResult = false;
+							BlueprintEditor->SummonSearchUI(bSetFindWithinBlueprint, SearchString, bSelectFirstResult);
+						}
 					}
 				}
 			}

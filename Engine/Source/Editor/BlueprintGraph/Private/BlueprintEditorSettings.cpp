@@ -73,6 +73,7 @@ UBlueprintEditorSettings::UBlueprintEditorSettings(const FObjectInitializer& Obj
 	, NodeTemplateCacheCapMB(20.f)
 	// Find-in-Blueprints Settings
 	, AllowIndexAllBlueprints(EFiBIndexAllPermission::LoadOnly)
+	, bSearchForReferencesWhenVariableTypeChanged(false)
 	// No category
 	, bShowInheritedVariables(false)
 	, bAlwaysShowInterfacesInOverrides(true)

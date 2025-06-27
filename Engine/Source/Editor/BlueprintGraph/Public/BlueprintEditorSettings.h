@@ -283,7 +283,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = FindInBlueprints)
 	EFiBIndexAllPermission AllowIndexAllBlueprints;
 
-public:
+	/** If true we'll automatically search for references to a variable when its type is changed */
+	UPROPERTY(EditAnywhere, config, Category = FindInBlueprints)
+	bool bSearchForReferencesWhenVariableTypeChanged;
+
 	/** If set we'll show the inherited variables in the My Blueprint view. */
 	UPROPERTY(config)
 	bool bShowInheritedVariables;
