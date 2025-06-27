@@ -834,3 +834,21 @@ TEST_CASE("TransactionallySafeMutex.Locked Mutex In Destructed Object")
 		REQUIRE(!Mine);
 	});
 }
+
+TEST_CASE("TransactionallySafeMutex.Closed Lock Then Open Unlock")
+{
+	// TODO(SOL-8282): Mutex.Unlock() causes the memory validator to fail.
+
+/*
+	UE::FTransactionallySafeMutex Mutex;
+	AutoRTFM::Testing::Commit([&]
+	{
+		Mutex.Lock();
+
+		AutoRTFM::Open([&]
+		{
+			Mutex.Unlock();
+		});
+	});
+*/
+} 
