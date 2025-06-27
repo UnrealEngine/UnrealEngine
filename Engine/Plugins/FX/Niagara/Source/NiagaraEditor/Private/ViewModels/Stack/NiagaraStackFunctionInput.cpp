@@ -2274,11 +2274,11 @@ void UNiagaraStackFunctionInput::SetLocalValue(TSharedRef<FStructOnScope> InLoca
 	}
 }
 
-void UNiagaraStackFunctionInput::SetDataInterfaceValue(const UNiagaraDataInterface& InDataInterface)
+void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType)
 {
-	checkf(InDataInterface.GetClass() == InputType.GetClass(), TEXT("Can not set an input to an unrelated type."));
+	checkf(InDataInterfaceType->IsChildOf(InputType.GetClass()), TEXT("Can not set an input to an unrelated type."));
 
-	if (InputValues.Mode == EValueMode::Data && InputValues.DataObject->Equals(&InDataInterface))
+	if (InputValues.Mode == EValueMode::Data && InputValues.DataObject->Equals(GetDefault<UNiagaraDataInterface>(InDataInterfaceType)))
 	{
 		// The value matches the current value so noop.
 		return;
@@ -2302,8 +2302,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValue(const UNiagaraDataInterfa
 	}
 
 	UNiagaraDataInterface* InputDataInterface = nullptr;
-	FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(*OverridePin, InDataInterface.GetClass(), AliasedInputParameterHandle.GetParameterHandleString().ToString(), InputDataInterface);
-
+	FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(*OverridePin, InDataInterfaceType, AliasedInputParameterHandle.GetParameterHandleString().ToString(), InputDataInterface);
 }
 
 bool UNiagaraStackFunctionInput::CanReset() const

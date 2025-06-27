@@ -228,8 +228,8 @@ public:
 	/** Sets this input's local value. */
 	NIAGARAEDITOR_API void SetLocalValue(TSharedRef<FStructOnScope> InLocalValue);
 
-	/** Sets this input's data interface value. */
-	NIAGARAEDITOR_API void SetDataInterfaceValue(const UNiagaraDataInterface& InDataInterface);
+	/** Sets this input's data interface value by creating a new default Data Interface. */
+	NIAGARAEDITOR_API void SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType);
 	
 	/** Returns whether or not the value or handle of this input has been overridden and can be reset. */
 	NIAGARAEDITOR_API bool CanReset() const;

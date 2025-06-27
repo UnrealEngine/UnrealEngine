@@ -16,6 +16,7 @@
 
 #define UE_API NIAGARAEDITOR_API
 
+class UNiagaraStackFunctionInput;
 class UNiagaraClipboardContent;
 class UNiagaraNodeInput;
 class UNiagaraNodeOutput;
@@ -294,11 +295,33 @@ namespace FNiagaraEditorUtilities
 	 * @returns Bool for whether adding the parameter succeeded.
 	 */
 	bool AddParameter(FNiagaraVariable& NewParameterVariable, FNiagaraParameterStore& TargetParameterStore, UObject& ParameterStoreOwner, UNiagaraStackEditorData* StackEditorData);
+
+	struct FVariableAttributeBindingInfo
+	{
+		/** The actual binding that was found during traversal */
+		FNiagaraVariableAttributeBinding* Binding = nullptr;
+		/** The default binding as provided by the CDO. */
+		FNiagaraVariableAttributeBinding* DefaultBinding = nullptr;
+		ENiagaraRendererSourceDataMode SourceDataMode = ENiagaraRendererSourceDataMode::Particles;
+		/** Immediate owning object, used to call Modify() */
+		UObject* Owner = nullptr;
+		/** The owning emitter, if it exists. */
+		FVersionedNiagaraEmitter OwningEmitter;
+	};
+
+	/** Config struct to set what an action should be targeting. Can target the system, all emitters, or a specific emitter.
+	 * If SpecificEmitterGuid is set, bIncludeEmitters should be true also.  */
+	struct FNiagaraActionScopeConfig
+	{
+		FNiagaraActionScopeConfig() = default;
+		FNiagaraActionScopeConfig(FGuid InSpecificEmitterGuid);
+		
+		bool bIncludeSystem = true;
+		bool bIncludeEmitters = true;
+		TOptional<FGuid> SpecificEmitterGuid;
+	};
 	
-	TArray<FNiagaraVariable> GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel);
-	TArray<UNiagaraNodeParameterMapGet*> GetParameterMapGetNodesWithUserParameter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel, FNiagaraVariable UserParameter);
-	TArray<FNiagaraUserParameterBinding*> GetUserParameterBindingsForUserParameter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel, FNiagaraVariable UserParameter);
-	TArray<TPair<FNiagaraVariableAttributeBinding*, ENiagaraRendererSourceDataMode>> GetVariableAttributeBindingsForParameter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel, FNiagaraVariable Parameter);
+	TArray<FVariableAttributeBindingInfo> GetVariableAttributeBindingsForParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable Parameter, const FNiagaraActionScopeConfig& Config);
 
 	NIAGARAEDITOR_API bool AddEmitterContextMenuActions(FMenuBuilder& MenuBuilder, const TSharedPtr<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel);
 
@@ -434,10 +457,26 @@ namespace FNiagaraEditorUtilities
 	namespace UserParameters
 	{
 		FNiagaraVariable DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System);
+
+		TArray<FNiagaraVariable> GetReferencedUserParametersFromEmitter(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel);
+		
+		TArray<UNiagaraNodeParameterMapGet*> GetParameterMapGetNodesWithUserParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameter, const FNiagaraActionScopeConfig& Config);
+
+		struct FUserParameterBindingInfo
+		{
+			FNiagaraUserParameterBinding* Binding = nullptr;
+			UObject* Owner = nullptr;
+		};
+		
+		TArray<FUserParameterBindingInfo> GetUserParameterBindingsForUserParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameter, const FNiagaraActionScopeConfig& Config);
+		TArray<UNiagaraStackFunctionInput*> GetStackFunctionInputsWithLinkedParameter(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable Parameter, const FNiagaraActionScopeConfig& Config);
+		
 		NIAGARAEDITOR_API TObjectPtr<UNiagaraScriptVariable> GetScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, TSharedPtr<FNiagaraSystemViewModel> SystemViewModel);
 		NIAGARAEDITOR_API TObjectPtr<UNiagaraScriptVariable> GetScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, UNiagaraSystem& System);
 		NIAGARAEDITOR_API const UNiagaraScriptVariable* FindScriptVariableForUserParameter(const FGuid& UserParameterGuid, const UNiagaraSystem& System);
-		void ReplaceUserParameterReferences(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter);
+		
+		void ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config);
+		void DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config);
 	}
 
 	namespace Preview

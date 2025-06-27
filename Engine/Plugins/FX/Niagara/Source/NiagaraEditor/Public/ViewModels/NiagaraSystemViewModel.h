@@ -495,6 +495,8 @@ public:
 	/** Rename a parameter within the RenameScope and update associated tracking metadata such as Parameter Definition synchronization. */
 	bool RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode);
 
+	bool DeleteParameter(const FNiagaraVariableBase Parameter);
+
 	const TSharedPtr<FNiagaraSystemGraphSelectionViewModel>& GetSystemGraphSelectionViewModel() const { return SystemGraphSelectionViewModel; };
 
 	TSharedPtr<FNiagaraUserParameterPanelViewModel> GetUserParameterPanelViewModel() const { return UserParameterPanelViewModel; }

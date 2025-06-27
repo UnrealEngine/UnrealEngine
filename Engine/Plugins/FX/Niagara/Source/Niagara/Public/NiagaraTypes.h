@@ -1322,7 +1322,7 @@ struct FNiagaraVariableBase
 		return Name;
 	}
 
-	void SetNamespacedName(const FString& InNamespace, FName InVariableName);
+	NIAGARA_API void SetNamespacedName(const FString& InNamespace, FName InVariableName);
 
 	void SetType(const FNiagaraTypeDefinition& InTypeDef)
 	{

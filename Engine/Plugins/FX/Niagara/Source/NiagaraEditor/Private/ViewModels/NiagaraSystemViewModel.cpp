@@ -800,7 +800,7 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 		}
 		
 		TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = GetEmitterHandleViewModelById(Element.Key);
-		TArray<FNiagaraVariable> ReferencedUserParameters = FNiagaraEditorUtilities::GetReferencedUserParametersFromEmitter(EmitterHandleViewModel->GetEmitterViewModel());
+		TArray<FNiagaraVariable> ReferencedUserParameters = FNiagaraEditorUtilities::UserParameters::GetReferencedUserParametersFromEmitter(EmitterHandleViewModel->GetEmitterViewModel());
 
 		UNiagaraSystem* OriginalSystem = Element.Value;
 		
@@ -834,13 +834,15 @@ void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate
 					FNiagaraVariable NewUserParameter = FNiagaraVariable(UserParameter.GetType(), FNiagaraUtilities::GetUniqueName(UserParameter.GetName(), ExistingUserParameterNames));
 					TargetParameterStore.AddParameter(NewUserParameter);
 					OriginalSystem->GetExposedParameters().CopyParameterData(TargetParameterStore, UserParameter, NewUserParameter);
-					FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(EmitterHandleViewModel->GetEmitterViewModel(), UserParameter, NewUserParameter);
+					FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config(Element.Key);
+					FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), UserParameter, NewUserParameter, Config);
 					RenamedUserParameters.Add(UserParameter, NewUserParameter);
 				}
 				else
 				{
 					FNiagaraVariable RenamedUserParameter = RenamedUserParameters[UserParameter];
-					FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(EmitterHandleViewModel->GetEmitterViewModel(), UserParameter, RenamedUserParameter);
+					FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config(Element.Key);
+					FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), UserParameter, RenamedUserParameter, Config);
 				}
 			}
 			// if the parameter doesn't exist at all, we just add it, copy the data and we're done
@@ -1423,10 +1425,12 @@ bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParam
 
 		FNiagaraVariable NewVariable = TargetParameter;
 		NewVariable.SetName(NewName);
-		for(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : GetEmitterHandleViewModels())
-		{
-			FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(EmitterHandleViewModel->GetEmitterViewModel(), TargetParameter, NewVariable);
-		}
+
+		FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config;
+		Config.bIncludeSystem = true;
+		Config.bIncludeEmitters = true;
+		FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), TargetParameter, NewVariable, Config);
+		
 		bExposedParametersRename = true;
 	}
 
@@ -1498,6 +1502,28 @@ bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParam
 	}
 
 	return false;
+}
+
+bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Parameter)
+{
+	FScopedTransaction RenameParameterTransaction(LOCTEXT("DeleteParameter", "Delete parameter"));
+
+	System->Modify();
+
+	// Delete the parameter if it's in the parameter store for user parameters.
+	if (System->GetExposedParameters().IndexOf(Parameter) != INDEX_NONE)
+	{
+		FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config;
+		Config.bIncludeSystem = true;
+		Config.bIncludeEmitters = true;
+		FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(AsShared(), Parameter, Config);
+		
+		System->GetExposedParameters().RemoveParameter(Parameter);
+	}
+
+	System->HandleVariableRemoved(Parameter, true);
+
+	return true;
 }
 
 TArray<UNiagaraGraph*> FNiagaraSystemViewModel::GetAllGraphs()

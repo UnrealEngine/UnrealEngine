@@ -329,20 +329,18 @@ FReply FNiagaraSystemUserParameterBuilder::SummonHierarchyEditor() const
 
 void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserParameter)
 {
+	// We re-add the User namespace if necessary
+	if(!UserParameter.IsInNameSpace(FNiagaraConstants::UserNamespace))
+	{
+		UserParameter.SetNamespacedName(FNiagaraConstants::UserNamespaceString, UserParameter.GetName());
+	}
+	
 	FScopedTransaction Transaction(LOCTEXT("DeleteParameterTransaction", "Deleted user parameter"));
 	System->Modify();
 	
-	// UserParameter does not contain the User. namespace at this point
-	if(System->GetExposedParameters().IndexOf(UserParameter) != INDEX_NONE)
-	{
-		System->GetExposedParameters().RemoveParameter(UserParameter);		
-	}
-
 	Cast<UNiagaraSystemEditorData>(System->GetEditorData())->UserParameterHierarchy->Modify();
 
-	// Make sure we are in the User. namespace
-	FNiagaraUserRedirectionParameterStore::MakeUserVariable(UserParameter);
-	System->HandleVariableRemoved(UserParameter, true);
+	SystemViewModel.Pin()->DeleteParameter(UserParameter);
 
 	UserParamToWidgetMap.Empty();
 	

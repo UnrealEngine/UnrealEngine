@@ -534,8 +534,7 @@ void SNiagaraStackFunctionInputValue::SetToLocalValue()
 {
 	if (FunctionInput->GetInputType().IsDataInterface())
 	{
-		const UNiagaraDataInterface* DefaultDataInterfaceValue = GetDefault<UNiagaraDataInterface>(FunctionInput->GetInputType().GetClass());
-		FunctionInput->SetDataInterfaceValue(*DefaultDataInterfaceValue);
+		FunctionInput->SetDataInterfaceValue(FunctionInput->GetInputType().GetClass());
 	}
 	else if (FunctionInput->GetInputType().IsUObject() == false)
 	{
