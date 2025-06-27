@@ -4,7 +4,6 @@
 #include "Catch2Includes.h"
 #include "Containers/TransactionallySafeSpscQueue.h"
 
-#include <string>
 #include <thread>
 
 // Test loosely based on code from Containers/ConcurrentQueuesTest.cpp.
@@ -73,9 +72,9 @@ TEST_CASE("TransactionallySafeSpscQueue")
 {
 	// Non-transactional, trivial and complex types
 	TestSpscQueueCorrectness<TTransactionallySafeSpscQueue<int>>(10000, /*bTransact=*/false);
-	TestSpscQueueCorrectness<TTransactionallySafeSpscQueue<std::string>>(10000, /*bTransact=*/false);
+	TestSpscQueueCorrectness<TTransactionallySafeSpscQueue<FString>>(10000, /*bTransact=*/false);
 
 	// Transactional, trivial and complex types
 	TestSpscQueueCorrectness<TTransactionallySafeSpscQueue<int>>(10000, /*bTransact=*/true);
-	TestSpscQueueCorrectness<TTransactionallySafeSpscQueue<std::string>>(10000, /*bTransact=*/true);
+	TestSpscQueueCorrectness<TTransactionallySafeSpscQueue<FString>>(10000, /*bTransact=*/true);
 }
