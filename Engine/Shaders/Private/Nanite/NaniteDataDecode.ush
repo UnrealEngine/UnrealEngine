@@ -1179,11 +1179,7 @@ void StoreCompressedBoneTransform(RWByteAddressBuffer DstBuffer, uint BaseOffset
 	const uint Address = BaseOffset + BoneIndex * (uint)sizeof(float3x4);
 	
 	const float3x4 Tmp = transpose(BoneTransform);
-#if COMPILER_SUPPORTS_TYPEDSTORE
-	DstBuffer.TypedStore<float3x4>(Address, Tmp);
-#else
 	DstBuffer.Store<float3x4>(Address, Tmp);
-#endif
 }
 
 #endif

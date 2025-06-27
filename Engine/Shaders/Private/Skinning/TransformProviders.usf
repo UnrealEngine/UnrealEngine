@@ -42,10 +42,6 @@ void RefPoseProviderCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInd
 		Transforms.Current  = Identity;
 		Transforms.Previous = Identity;
 
-	#if COMPILER_SUPPORTS_TYPEDSTORE
-		TransformBuffer.TypedStore<FPrimitiveTransforms>(TransformOffset, Transforms);
-	#else
 		TransformBuffer.Store<FPrimitiveTransforms>(TransformOffset, Transforms);
-	#endif
 	}
 }
