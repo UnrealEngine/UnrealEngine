@@ -82,6 +82,11 @@ bool UAvaBroadcastRenderTargetMediaCapture::PostInitializeCaptureRenderTarget(UT
 	return StartNewCapture(FIntPoint(InRenderTarget->SizeX, InRenderTarget->SizeY), InRenderTarget->GetFormat());
 }
 
+bool UAvaBroadcastRenderTargetMediaCapture::PostInitializeCaptureRHIResource(const FRHICaptureResourceDescription& InResourceDescription)
+{
+	return StartNewCapture(InResourceDescription.ResourceSize, InResourceDescription.PixelFormat);
+}
+
 void UAvaBroadcastRenderTargetMediaCapture::StopCaptureImpl(bool /*bAllowPendingFrameToBeProcess*/)
 {
 	TRACE_BOOKMARK(TEXT("UAvaBroadcastRenderTargetMediaCapture::StopCapture"));
