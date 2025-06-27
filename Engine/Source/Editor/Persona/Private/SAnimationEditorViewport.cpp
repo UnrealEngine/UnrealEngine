@@ -30,6 +30,7 @@
 #include "TabSpawners.h"
 #include "ShowFlagMenuCommands.h"
 #include "BufferVisualizationMenuCommands.h"
+#include "NaniteVisualizationMenuCommands.h"
 #include "UICommandList_Pinnable.h"
 #include "IPersonaEditorModeManager.h"
 #include "PreviewProfileController.h"
@@ -345,6 +346,7 @@ void SAnimationEditorViewport::BindCommands()
 
 	FShowFlagMenuCommands::Get().BindCommands(*CommandList, Client);
 	FBufferVisualizationMenuCommands::Get().BindCommands(*CommandList, Client);
+	FNaniteVisualizationMenuCommands::Get().BindCommands(*CommandList, Client);
 
 	if (TSharedPtr<SAnimationEditorViewportTabBody> TabBody = TabBodyPtr.Pin())
 	{
@@ -490,6 +492,11 @@ FText SAnimationEditorViewportTabBody::GetDisplayString() const
 		else if (Component->GetSkeletalMeshAsset() == NULL && TargetSkeletonName != NAME_None)
 		{
 			DefaultText = FText::Format(LOCTEXT("NoMeshFound", "No skeletal mesh found for skeleton '{0}'"), FText::FromName(TargetSkeletonName));
+		}
+
+		if (Component->IsDisplayingNaniteFallback())
+		{
+			DefaultText = ConcatenateLine(LOCTEXT("ShowingFallbackWarning", "<TextBlock.ShadowedTextWarning>(Showing Fallback)</>"), DefaultText);
 		}
 	}
 
@@ -995,6 +1002,13 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::ToggleShowPreviewMesh),
 		FCanExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::CanShowPreviewMesh),
 		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsShowPreviewMeshEnabled));
+
+	
+	CommandList.MapAction(
+		ViewportShowMenuCommands.ShowNaniteFallback,
+		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::ToggleShowNaniteFallback),
+		FCanExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::CanShowNaniteFallback),
+		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsShowNaniteFallbackEnabled));
 
 	CommandList.MapAction(
 		ViewportShowMenuCommands.ShowMorphTargets,
@@ -1871,6 +1885,34 @@ bool SAnimationEditorViewportTabBody::IsShowPreviewMeshEnabled() const
 	for (UDebugSkelMeshComponent* PreviewMeshComponent : PreviewMeshComponents)
 	{
 		if(PreviewMeshComponent && PreviewMeshComponent->IsVisible())
+		{
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+void SAnimationEditorViewportTabBody::ToggleShowNaniteFallback()
+{
+	const bool bCurrentlyEnabled = IsShowNaniteFallbackEnabled();
+	ForEachDebugMesh([bCurrentlyEnabled](UDebugSkelMeshComponent* PreviewMeshComponent)
+	{
+		PreviewMeshComponent->SetDisplayNaniteFallback(!bCurrentlyEnabled);
+	});
+}
+
+bool SAnimationEditorViewportTabBody::CanShowNaniteFallback() const
+{
+	return GetPreviewScene()->GetPreviewMesh()->IsNaniteEnabled();
+}
+
+bool SAnimationEditorViewportTabBody::IsShowNaniteFallbackEnabled() const
+{
+	TArray<UDebugSkelMeshComponent*> PreviewMeshComponents = GetPreviewScene()->GetAllPreviewMeshComponents();
+	for (const UDebugSkelMeshComponent* PreviewMeshComponent : PreviewMeshComponents)
+	{
+		if(PreviewMeshComponent && PreviewMeshComponent->IsDisplayingNaniteFallback())
 		{
 			return true;
 		}

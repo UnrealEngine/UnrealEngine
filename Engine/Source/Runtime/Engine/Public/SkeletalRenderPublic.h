@@ -30,6 +30,10 @@ class FMeshDeformerGeometry;
 class FRayTracingGeometry;
 class FRHICommandList;
 class FRDGBuilder;
+namespace Nanite
+{
+	struct FMaterialAudit;
+}
 
 namespace UE::SkeletalRender::Settings
 {
@@ -141,6 +145,11 @@ public:
 	 * Returns true if this mesh is an FSkeletalMeshObjectNanite
 	 */
 	virtual bool IsNaniteMesh() const { return false; }
+
+	/**
+	 * Returns a valid object if IsNaniteMesh() == true
+	 */
+	virtual const Nanite::FMaterialAudit* GetNaniteMaterials() const { return nullptr; }
 
 	/** 
 	 *	Get the array of component-space bone transforms. May include transforms that are inherited by follower components.

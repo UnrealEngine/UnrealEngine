@@ -12,6 +12,7 @@
 #include "AnimationEditorWidgets.h"
 #include "BoneSelectionWidget.h"
 #include "BufferVisualizationMenuCommands.h"
+#include "NaniteVisualizationMenuCommands.h"
 #include "ClothingSystemEditorInterfaceModule.h"
 #include "ContentBrowserModule.h"
 #include "EditorViewportCommands.h"
@@ -528,14 +529,19 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 		FNewToolMenuDelegate::CreateLambda(
 			[bInShowViewportStatsToggle](UToolMenu* InMenu)
 			{
+				FToolMenuSection& UnnamedSection = InMenu->AddSection(NAME_None);
+				
+				UnnamedSection.AddMenuEntry(FAnimViewportShowCommands::Get().ShowNaniteFallback);
+				
 				if (bInShowViewportStatsToggle)
 				{
-					FToolMenuSection& UnnamedSection = InMenu->AddSection(NAME_None);
 					UnnamedSection.AddSeparator(NAME_None);
 					UnnamedSection.AddMenuEntry(
 						FEditorViewportCommands::Get().ToggleStats, LOCTEXT("ViewportStatsLabel", "Viewport Stats")
 					);
 				}
+				
+				UnnamedSection.AddSeparator(NAME_None);
 
 				// Only include helpful show flags.
 				static const FShowFlagFilter ShowFlagFilter =
@@ -1251,7 +1257,7 @@ void UE::AnimationEditor::ExtendViewModesSubmenu(FName InViewModesSubmenuName)
 							{
 								if (const TSharedPtr<SAnimationEditorViewportTabBody> Viewport = WeakTab.Pin())
 								{
-									FEditorViewportClient& ViewportClient = Viewport->GetViewportClient();
+									const FEditorViewportClient& ViewportClient = Viewport->GetViewportClient();
 									return ViewportClient.IsViewModeEnabled(VMI_VisualizeBuffer);
 								}
 
@@ -1262,6 +1268,31 @@ void UE::AnimationEditor::ExtendViewModesSubmenu(FName InViewModesSubmenuName)
 					EUserInterfaceActionType::RadioButton,
 					/* bInOpenSubMenuOnClick = */ false,
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeBufferMode")
+				);
+				Section.AddSubMenu(
+					"VisualizeNanite",
+					LOCTEXT("VisualizeNaniteDisplayName", "Nanite Visualization"),
+					LOCTEXT("NaniteVisualizationMenu_ToolTip", "Select a mode for Nanite visualization"),
+					FNewMenuDelegate::CreateStatic(&FNaniteVisualizationMenuCommands::BuildVisualisationSubMenu),
+					FUIAction(
+						FExecuteAction(),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda(
+							[WeakTab = ViewportTab.ToWeakPtr()]()
+							{
+								if (const TSharedPtr<SAnimationEditorViewportTabBody> Viewport = WeakTab.Pin())
+								{
+									FEditorViewportClient& ViewportClient = Viewport->GetViewportClient();
+									return ViewportClient.IsViewModeEnabled(VMI_VisualizeNanite);
+								}
+
+								return false;
+							}
+						)
+					),
+					EUserInterfaceActionType::RadioButton,
+					/* bInOpenSubMenuOnClick = */ false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeNaniteMode")
 				);
 			}
 		)

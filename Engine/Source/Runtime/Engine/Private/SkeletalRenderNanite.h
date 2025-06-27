@@ -142,6 +142,7 @@ public:
 	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override;
 
 	virtual bool IsNaniteMesh() const override { return true; }
+	virtual const Nanite::FMaterialAudit* GetNaniteMaterials() const override { return &NaniteMaterials; }
 
 	virtual FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const;
 

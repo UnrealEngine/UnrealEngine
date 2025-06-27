@@ -439,6 +439,11 @@ private:
 	bool CanShowPreviewMesh() const;
 	bool IsShowPreviewMeshEnabled() const;
 
+	/** Called to toggle showing the Nanite fallback of the current preview mesh */
+	void ToggleShowNaniteFallback();
+	bool CanShowNaniteFallback() const;
+	bool IsShowNaniteFallbackEnabled() const;
+
 	/** Run a lambda function on each preview mesh in the scene */
 	FORCEINLINE_DEBUGGABLE void ForEachDebugMesh(TFunction<void (UDebugSkelMeshComponent*)> PerMeshFunction)
 	{

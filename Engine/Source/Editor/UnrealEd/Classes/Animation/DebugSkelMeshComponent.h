@@ -10,6 +10,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Delegates/DelegateCombinations.h"
 #include "SkeletalMeshSceneProxy.h"
+#include "NaniteSceneProxy.h"
 #include "DebugSkelMeshComponent.generated.h"
 
 class Error;
@@ -127,25 +128,26 @@ public:
 };
 
 /**
-* A skeletal mesh component scene proxy with additional debugging options.
-*/
-class FDebugSkelMeshSceneProxy : public FSkeletalMeshSceneProxy
+ * Data and interface common to both Nanite and non-Nanite scene proxies
+ */
+class FDebugSkelMeshSceneProxyCommon
 {
 public:
-	SIZE_T GetTypeHash() const override;
+	void GetDynamicMeshElements(const FPrimitiveSceneProxy* SceneProxy, const FSkeletalMeshObject* MeshObject, const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const;
 
-	/**
-	* Constructor.
-	* @param	Component - skeletal mesh primitive being added
-	*/
+	FDebugSkelMeshDynamicData* DynamicData = nullptr;
+};
+
+/**
+* A skeletal mesh component scene proxy with additional debugging options.
+*/
+class FDebugSkelMeshSceneProxy : public FSkeletalMeshSceneProxy, public FDebugSkelMeshSceneProxyCommon
+{
+public:
 	FDebugSkelMeshSceneProxy(const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
-
-	virtual ~FDebugSkelMeshSceneProxy()
-	{}
-
+	virtual ~FDebugSkelMeshSceneProxy()	{}
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
-
-	FDebugSkelMeshDynamicData* DynamicData;
+	SIZE_T GetTypeHash() const override;
 
 	SIZE_T GetAllocatedSize() const
 	{
@@ -156,10 +158,25 @@ public:
 	{
 		return sizeof(*this) + GetAllocatedSize();
 	}
+};
 
-private:
+class FDebugSkelMeshSceneProxyNanite : public Nanite::FSkinnedSceneProxy, public FDebugSkelMeshSceneProxyCommon
+{
+public:
+	FDebugSkelMeshSceneProxyNanite(const Nanite::FMaterialAudit& Materials, const UDebugSkelMeshComponent* InComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, FLinearColor InWireframeOverlayColor = FLinearColor::White);
+	virtual ~FDebugSkelMeshSceneProxyNanite()	{}
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	SIZE_T GetTypeHash() const override;
 
-	bool bSelectable;
+	SIZE_T GetAllocatedSize() const
+	{
+		return Nanite::FSkinnedSceneProxy::GetAllocatedSize();
+	}
+
+	virtual uint32 GetMemoryFootprint() const override
+	{
+		return sizeof(*this) + GetAllocatedSize();
+	}
 };
 
 /** Generic modes used to render debug skeletons depending on editor-specific context */
@@ -708,6 +725,25 @@ public:
 
 		return FTransform::Identity;
 	}
+
+	/** Whether this component renders the Nanite fallback for previewing */
+	bool IsDisplayingNaniteFallback() const
+	{
+		return bDisplayNaniteFallback;
+	}
+
+	/** Sets whether this component should render the Nanite fallback for previewing */
+	void SetDisplayNaniteFallback(bool bValue)
+	{
+		if (bValue != bDisplayNaniteFallback)
+		{
+			bDisplayNaniteFallback = bValue;
+			MarkRenderStateDirty();
+		}
+	}
+
+private:
+	bool bDisplayNaniteFallback = false;
 };
 
 

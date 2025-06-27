@@ -70,6 +70,9 @@ public:
 	/** Show/hide the preview mesh */
 	TSharedPtr< FUICommandInfo > ShowPreviewMesh;
 
+	/** Show/hide the preview mesh */
+	TSharedPtr< FUICommandInfo > ShowNaniteFallback;
+
 	/** Show Morphtarget */
 	TSharedPtr< FUICommandInfo > ShowMorphTargets;
 
