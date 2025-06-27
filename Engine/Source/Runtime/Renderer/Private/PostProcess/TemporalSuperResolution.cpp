@@ -997,6 +997,7 @@ class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, CurrentCoverageTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ReprojectedHistoryCoverageTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DecimateMaskTexture)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, R8Output)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryCoverageOutput)
@@ -1577,6 +1578,13 @@ bool NeedTSRAntiFlickeringPass(const FViewInfo& View)
 {
 	// Need to also check PostProcessing flag, as scene captures may run with temporal AA jitter matching the main view, but post processing disabled.
 	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && View.Family->EngineShowFlags.PostProcessing;
+}
+
+bool NeedTSRThinGeometryDetectionPass(const FViewInfo& View)
+{
+	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && 
+		CVarTSRThinGeometryDetection.GetValueOnRenderThread() != 0 &&
+		View.Family->EngineShowFlags.PostProcessing;
 }
 
 bool ShouldAddTSRMainFlickeringLumaPass()
@@ -2625,6 +2633,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->ErrorMultiplier = PassConfig.ThinGeometryErrorMultiplier;
 			PassParameters->MaxRelaxationWeight = FMath::Clamp(CVarTSRThinGeometryCoverageMaxRelaxationWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->SceneDepthTexture = PassInputs.SceneDepth.Texture;
+			PassParameters->DecimateMaskTexture = DecimateMaskTexture;
 
 			// Coverage texture
 			{

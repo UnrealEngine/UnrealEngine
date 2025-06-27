@@ -140,6 +140,11 @@ void UEReportAssertWithPayload(uint AssertID, uint4 Payload)
 		{
 			InterlockedAdd(Dest[Coord], Value);
 		}
+
+		void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongType Value)
+		{
+			InterlockedOr(Dest[Coord], Value);
+		}
 	#endif
 #endif
 

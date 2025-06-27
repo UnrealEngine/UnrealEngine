@@ -9,6 +9,9 @@
 #include "/Engine/Generated/VertexFactory.ush"
 #include "VelocityCommon.ush"
 
+#ifndef VELOCITY_CLIPPED_DEPTH_PASS
+#define VELOCITY_CLIPPED_DEPTH_PASS 0
+#endif
 // Move all geometry a little bit towards the camera to not get z fighting with existing depth
 // buffer of the same meshes rendered with slightly different float computations.
 // This is a positive number as our z buffer is inverted for better precision.
@@ -170,8 +173,37 @@ void MainPixelShader(
 	const float MaterialOpacity = GetMaterialOpacity(PixelMaterialInputs);
 #endif
 
+#if VELOCITY_CLIPPED_DEPTH_PASS && (!TRANSLUCENCY_VELOCITY_FROM_DEPTH)
+	// Set a bit for those BeforeDoF translucent pixels without writing velocity
+	#if MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE || MATERIALBLENDING_MODULATE || SUBSTRATE_TRANSLUCENT_MATERIAL
+        #if COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS
+        // We set the bit for those with Opacity value < Opacity Mask Clip Value.
+		ClipLODTransition(MaterialParameters);
+		float ActualMaterialOpacity = bThinTranslucentMaterial ? 1.0f : MaterialOpacity;
+		const bool bWriteFlag = (ActualMaterialOpacity > 0 && ActualMaterialOpacity < (1.0 / 255.0 + GetMaterialOpacityMaskClipValue()));
+		clip(select(bWriteFlag, 1.0f, -1.0f));
+
+		uint2 Position = uint2(SvPosition.xy - 0.5f) + View.ViewRectMin.xy;
+        
+        // Only consider if the current translucent pixel is in front.	
+		float OpaqueDepth = CalcSceneDepth(Position);
+
+		float CurrentTranslucencyDepth = 0;
+		ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, CurrentTranslucencyDepth);
+		CurrentTranslucencyDepth = ConvertFromDeviceZ(CurrentTranslucencyDepth); 
+
+		uint WriteFlag = select(CurrentTranslucencyDepth < OpaqueDepth, 1u, 0);
+		const uint2 EncodedOutputBit = uint2(0u, WriteFlag << 16u); // Mask the lowest bit of alpha.
+		ImageInterlockedOrUInt64(VelocityClippedDepth.RWVelocity, Position, PackUlongType(EncodedOutputBit));
+		#endif
+	#endif
+	
+	clip(-1);
+#else 
 	GetMaterialClippingVelocity(MaterialParameters, PixelMaterialInputs, bThinTranslucentMaterial, MaterialOpacity);
-#endif
+#endif //VELOCITY_CLIPPED_DEPTH_PASS
+
+#endif //MATERIALBLENDING_MASKED_USING_COVERAGE
 
 #if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
 	// 3d velocity, includes camera an object motion
@@ -181,5 +213,5 @@ void MainPixelShader(
 #else
 	// We only want velocity generated from camera movement and depth so write zero which is the special clear color value.
 	OutColor = 0;
-#endif
+#endif 
 }

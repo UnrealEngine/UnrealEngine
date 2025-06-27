@@ -38,6 +38,11 @@ void ImageInterlockedAddUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTy
 {
 	InterlockedAdd(Dest[Coord], Value);
 }
+
+void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongType Value)
+{
+	InterlockedOr(Dest[Coord], Value);
+}
 #endif
 
 #if UE_BINDLESS_ENABLED

@@ -24,6 +24,9 @@ enum class EVelocityPass : uint32
 	// Renders a separate velocity / depth pass for translucency AFTER the translucent pass.
 	Translucent,
 
+	// Renders a secondary translucent velocity / depth pass for pixels that are clipped by opacity mask clip value (e.g., write has pixel animation mask).
+	TranslucentClippedDepth,
+
 	Count
 };
 
@@ -94,6 +97,7 @@ protected:
 
 protected:
 	EDepthDrawingMode EarlyZPassMode = DDM_None;
+	EMeshPass::Type MeshPassType = EMeshPass::Type::Num;
 };
 
 /**
@@ -152,7 +156,8 @@ public:
 		ERHIFeatureLevel::Type FeatureLevel,
 		const FSceneView* InViewIfDynamicMeshCommand,
 		const FMeshPassProcessorRenderState& InPassDrawRenderState,
-		FMeshPassDrawListContext* InDrawListContext);
+		FMeshPassDrawListContext* InDrawListContext,
+		EMeshPass::Type Meshpass);
 
 	/** Returns true if the object is capable of having velocity for any frame. */
 	static bool PrimitiveCanHaveVelocity(EShaderPlatform ShaderPlatform, const FPrimitiveSceneProxy* PrimitiveSceneProxy);

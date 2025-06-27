@@ -39,6 +39,7 @@ float MaxRelaxationWeight;
 Texture2D<float> SceneDepthTexture;
 Texture2D<tsr_half> CurrentCoverageTexture;
 Texture2D<tsr_half> ReprojectedHistoryCoverageTexture;
+Texture2D<tsr_half2> DecimateMaskTexture;
 
 RWTexture2DArray<tsr_half> HistoryCoverageOutput;
 RWTexture2DArray<uint> R8Output;
@@ -97,6 +98,7 @@ void FetchInput(
 	,out tsr_tensor_half DeviceZThinGeometryDetectionError
 	,out tsr_tensor_half CurrentCoverage
 	,out tsr_tensor_half ReprojectedHistoryCoverage
+	,out tsr_tensor_bool bHasPixelAnimation
 	)
 {
 	tsr_tensor_float DepthCache;
@@ -118,6 +120,8 @@ void FetchInput(
 #if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 		ReprojectionOffset.SetElement(ElementIndex, DecodeReprojectionOffset(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
 #endif
+		tsr_ushort BitMask = tsr_ushort(DecimateMaskTexture[ClampedFetchPixelPos].r * tsr_half(255.0));
+		bHasPixelAnimation.SetElement(ElementIndex,(BitMask & tsr_ushort(0x4)) != tsr_ushort(0));
 	}
 
 #if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
@@ -286,11 +290,13 @@ void MainCS(
 	tsr_tensor_half DeviceZThinGeometryDetectionError;
 	tsr_tensor_half CurrentCoverage;
 	tsr_tensor_half ReprojectedHistoryCoverage;
+	tsr_tensor_bool bHasPixelAnimation;
 	FetchInput(PixelPos,
 		DeviceZ, 
 		DeviceZThinGeometryDetectionError
 		,CurrentCoverage
 		,ReprojectedHistoryCoverage
+		,bHasPixelAnimation
 	);
 	
 	//Debug[0].SetComponent(0, DeviceZ);
@@ -344,11 +350,11 @@ void MainCS(
 
 		// Sample weight for coverage update.
 		{
-			// Reject history coverage if history is not valid or absolute match.
+			// Reject history coverage if history is not valid or absolute match or has pixel animation.
 			// TODO: Absolute coverage match might has similar color, then no need to reset history coverage.
 			// e.g., 5x5 flat surface disappear and 5x5 flat surface appear. This is uncommon in thin geometry
 			// yet need to address to be less aggressive.
-			tsr_tensor_bool AcceptHistory = and(ValidCurrentThinGeometryRegion, and(bSameDistribution, NotAbsoluteMatch));
+			tsr_tensor_bool AcceptHistory = and(ValidCurrentThinGeometryRegion, and(bSameDistribution, and(NotAbsoluteMatch, not(bHasPixelAnimation))));
 			NewSampleWeight = select(AcceptHistory, NewSampleWeight, tsr_tensor_half::Const(1.0));
 
 			// Update reprojected history and use it for weight calculation.
@@ -376,10 +382,9 @@ void MainCS(
 			Deconcatenate(WeightedAvg3x3(Concatenate(ThinGeometryEdge,HistoryRelaxationWeight),float3(0.8, 1.0, 0.8)),ThinGeometryEdge,HistoryRelaxationWeight);
 			HistoryRelaxationWeight = saturate(WeightedAvg3x3(saturate(HistoryRelaxationWeight * tsr_half(MaxRelaxationWeight)), float3(0.5, 1.0, 0.5)));
 
-			// Not similar patches should reset relaxation weight to 0
+			// Not similar patches or has pixel animation should reset relaxation weight to 0
 			// to use more strict history clamping.
-			HistoryRelaxationWeight = select(bSameDistribution, HistoryRelaxationWeight, tsr_tensor_half::Const(0));
-			
+			HistoryRelaxationWeight = select(and(bSameDistribution, not(bHasPixelAnimation)), HistoryRelaxationWeight, tsr_tensor_half::Const(0));
 			//Debug[0].SetComponent(2,HistoryRelaxationWeight);
 		}
 
