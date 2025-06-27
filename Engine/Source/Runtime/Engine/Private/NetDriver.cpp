@@ -964,7 +964,7 @@ FNetworkObjectInfo* UNetDriver::FindNetworkObjectInfo(const AActor* InActor)
 #if UE_WITH_IRIS
 	if (ReplicationSystem)
 	{
-		if (UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
+		if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
 		{
 			const UE::Net::FNetRefHandle ActorRefHandle = Bridge->GetReplicatedRefHandle(InActor);
 			
@@ -6828,6 +6828,7 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 			}
 			else
 			{
+				UpdateGroupFilterStatusForAllLevelsForAllConnections();				
 				UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorldForNetDriver(InWorld, this);
 			}
 		}
@@ -6873,13 +6874,6 @@ void UNetDriver::ResetGameWorldState()
 	{
 		ReplicationDriver->ResetGameWorldState();
 	}
-
-#if UE_WITH_IRIS
-	if (ReplicationSystem)
-	{
-		ReplicationSystem->ResetGameWorldState();
-	}
-#endif // UE_WITH_IRIS
 }
 
 void UNetDriver::CleanPackageMaps()
@@ -6953,10 +6947,16 @@ void UNetDriver::CleanupWorldForSeamlessTravel()
 
 void UNetDriver::PreSeamlessTravelGarbageCollect()
 {
+	// Destruction of our current World is imminent. Reset anything tied to it.
 	ResetGameWorldState();
 
 	// Clear out the network objects list, the traveling actors are in SeamlessTravelingObjects
 	NetworkObjects->Reset();
+
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->PreSeamlessTravelGarbageCollect();
+	}
 }
 
 void UNetDriver::PostSeamlessTravelGarbageCollect()
@@ -6964,6 +6964,11 @@ void UNetDriver::PostSeamlessTravelGarbageCollect()
 	CleanPackageMaps();
 
 	NetworkObjects->OnPostSeamlessTravel();
+
+	if (ReplicationSystem)
+	{
+		ReplicationSystem->PostSeamlessTravelGarbageCollect();
+	}
 }
 
 void UNetDriver::SetReplicationDriver(UReplicationDriver* NewReplicationDriver)
@@ -7087,14 +7092,101 @@ void UNetDriver::UpdateGroupFilterStatusForLevel(const ULevel* Level, UE::Net::F
 	// Build connection mask
 	FNetBitArray ConnectionMask(ReplicationSystem->GetMaxConnectionCount());
 		
-	for (UNetConnection* Connection : ClientConnections)
+	for (const UNetConnection* Connection : ClientConnections)
 	{
-		const bool bIsVisible = (bIsPersistentLevel && WorldPackageName == Connection->GetClientWorldPackageName()) || Connection->ClientVisibleLevelNames.Contains(LevelPackageName);
+		// For a level to be visible the client world need to match ours. 
+		const bool bIsSameWorld = (WorldPackageName == Connection->GetClientWorldPackageName());
+		// If the world matches then the level is loaded if it's persistent or if the client has streamed it in.
+		const bool bIsVisible = bIsSameWorld && (bIsPersistentLevel || Connection->ClientVisibleLevelNames.Contains(LevelPackageName));
 		ConnectionMask.SetBitValue(Connection->GetConnectionHandle().GetParentConnectionId(), bIsVisible);
 	}
 
 	// Set group filter status
 	ReplicationSystem->SetGroupFilterStatus(LevelGroupHandle, ConnectionMask, ENetFilterStatus::Allow);
+}
+
+void UNetDriver::DisallowReplicationOfAllLevelGroupsForConnection(UE::Net::FConnectionHandle ConnectionHandle)
+{
+	if (!ConnectionHandle.IsValid() || ConnectionHandle.IsChildConnection())
+	{
+		return;
+	}
+
+	const UReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
+	if (Bridge == nullptr)
+	{
+		return;
+	}
+
+	const uint32 ConnectionId = ConnectionHandle.GetParentConnectionId();
+	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelGroups = Bridge->GetAllLevelGroups();
+	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& LevelAndGroup : LevelGroups)
+	{
+		ReplicationSystem->SetGroupFilterStatus(LevelAndGroup.Value, ConnectionId, UE::Net::ENetFilterStatus::Disallow);
+	}
+}
+
+void UNetDriver::UpdateGroupFilterStatusForAllLevelsForConnection(UE::Net::FConnectionHandle ConnectionHandle)
+{
+	if (!ConnectionHandle.IsValid() || ConnectionHandle.IsChildConnection())
+	{
+		return;
+	}
+
+	const UReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
+	if (Bridge == nullptr)
+	{
+		return;
+	}
+
+	const UNetConnection* Connection = GetConnectionByHandle(ConnectionHandle);
+	if (!ensureMsgf(Connection, TEXT("Unknown connection with parent ID %u child ID %u"), ConnectionHandle.GetParentConnectionId(), ConnectionHandle.GetChildConnectionId()))
+	{
+		return;
+	}
+
+	// If client and server are in different worlds we disallow replication of world objects.
+	if (GetWorldPackage()->GetFName() != Connection->GetClientWorldPackageName())
+	{
+		DisallowReplicationOfAllLevelGroupsForConnection(ConnectionHandle);
+		return;
+	}
+
+	const uint32 ConnectionId = ConnectionHandle.GetParentConnectionId();
+	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelGroups = Bridge->GetAllLevelGroups();
+	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& LevelAndGroup : LevelGroups)
+	{
+		if (const ULevel* Level = Cast<ULevel>(LevelAndGroup.Key.ResolveObjectPtr()))
+		{
+			const bool bIsVisible = (Level->IsPersistentLevel() || Connection->ClientVisibleLevelNames.Contains(Level->GetOutermost()->GetFName()));
+			ReplicationSystem->SetGroupFilterStatus(LevelAndGroup.Value, ConnectionId, bIsVisible ? UE::Net::ENetFilterStatus::Allow : UE::Net::ENetFilterStatus::Disallow);
+		}
+	}
+}
+
+void UNetDriver::UpdateGroupFilterStatusForAllLevelsForAllConnections()
+{
+	using namespace UE::Net;
+
+	if (ClientConnections.IsEmpty())
+	{
+		return;
+	}
+
+	const UReplicationBridge* Bridge = ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr;
+	if (Bridge == nullptr)
+	{
+		return;
+	}
+
+	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelGroups = Bridge->GetAllLevelGroups();
+	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& LevelAndGroup : LevelGroups)
+	{
+		if (const ULevel* Level = Cast<ULevel>(LevelAndGroup.Key.ResolveObjectPtr()))
+		{
+			UpdateGroupFilterStatusForLevel(Level, LevelAndGroup.Value);
+		}
+	}
 }
 
 void UNetDriver::SetReplicationSystem(UReplicationSystem* InReplicationSystem)

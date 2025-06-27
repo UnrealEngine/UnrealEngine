@@ -763,8 +763,13 @@ private:
 private:
 	friend UNetDriver;
 
-	IRISCORE_API void ResetGameWorldState();
 	IRISCORE_API void NotifyStreamingLevelUnload(const UObject* Level);
+
+	/** Called just prior to garbage collecting/destroying the previous world tied to a NetDriver during seamless travel, but after ResetGameWorldState. */
+	IRISCORE_API void PreSeamlessTravelGarbageCollect();
+
+	/** Called just after garbage collecting/destroying the previous world tied to a NetDriver during seamless travel. */
+	IRISCORE_API void PostSeamlessTravelGarbageCollect();
 
 	void SetPIEInstanceID(int32 InPIEInstanceID) { PIEInstanceID = InPIEInstanceID; }
 

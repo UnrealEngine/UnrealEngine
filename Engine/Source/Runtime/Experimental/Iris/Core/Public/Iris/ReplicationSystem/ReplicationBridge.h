@@ -132,6 +132,9 @@ public:
 	/** Get the group associated with the level in order to control connection filtering for it. */
 	IRISCORE_API UE::Net::FNetObjectGroupHandle GetLevelGroup(const UObject* Level) const;
 
+	/** Get all level groups. The object key is to a ULevel. The TMap must be processed immediately or copied- DO NOT CACHE. */
+	IRISCORE_API const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& GetAllLevelGroups() const;
+
 	/** Returns true when we are in the middle of processing incoming data. */
 	bool IsInReceiveUpdate() const { return bInReceiveUpdate; }
 
@@ -208,6 +211,12 @@ protected:
 	/** Returns if the bridge is allowed to create new destruction info at this moment. */
 	virtual bool CanCreateDestructionInfo() const { return true; }
 
+	/** Called just prior to garbage collecting/destroying the previous world tied to a NetDriver during seamless travel. Subclasses can implement virtual method OnPreSeamlessTravelGarbageCollect. */
+	void PreSeamlessTravelGarbageCollect();
+
+	/** Called just after garbage collecting/destroying the previous world tied to a NetDriver during seamless travel. Subclasses can implement virtual method OnPostSeamlessTravelGarbageCollect. */
+	void PostSeamlessTravelGarbageCollect();
+
 protected:
 
 	// Forward calls to internal operations that we allow replication bridges to access
@@ -257,6 +266,12 @@ protected:
 	/** Tell the remote connection that we detected a reading error with a specific replicated object */
 	virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId) {}
 	virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraNetRefHandle) {}
+
+	/** Called from PreSeamlessTravelGarbageCollect. */
+	IRISCORE_API virtual void OnPreSeamlessTravelGarbageCollect();
+
+	/** Called from PostSeamlessTravelGarbageCollect. */
+	IRISCORE_API virtual void OnPostSeamlessTravelGarbageCollect();
 
 private:
 

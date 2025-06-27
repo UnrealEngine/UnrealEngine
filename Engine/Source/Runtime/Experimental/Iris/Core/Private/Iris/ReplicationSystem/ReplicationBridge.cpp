@@ -1199,6 +1199,11 @@ UE::Net::FNetObjectGroupHandle UReplicationBridge::GetLevelGroup(const UObject* 
 	return (LevelGroupHandle != nullptr ? *LevelGroupHandle : UE::Net::FNetObjectGroupHandle());
 }
 
+const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& UReplicationBridge::GetAllLevelGroups() const
+{
+	return LevelGroups;
+}
+
 void UReplicationBridge::DestroyGlobalNetHandle(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex)
 {
 	using namespace UE::Net;
@@ -1232,4 +1237,30 @@ void UReplicationBridge::ClearNetPushIds(UE::Net::Private::FInternalNetRefIndex 
 FString UReplicationBridge::PrintObjectFromNetRefHandle(FNetRefHandle RefHandle) const
 {
 	return NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle);
+}
+
+void UReplicationBridge::PreSeamlessTravelGarbageCollect()
+{
+	RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle());
+
+	for (const TPair<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelAndGroup : LevelGroups)
+	{
+		ReplicationSystem->DestroyGroup(LevelAndGroup.Value);
+	}
+	LevelGroups.Empty();
+
+	OnPreSeamlessTravelGarbageCollect();
+}
+
+void UReplicationBridge::OnPreSeamlessTravelGarbageCollect()
+{
+}
+
+void UReplicationBridge::PostSeamlessTravelGarbageCollect()
+{
+	OnPostSeamlessTravelGarbageCollect();
+}
+
+void UReplicationBridge::OnPostSeamlessTravelGarbageCollect()
+{
 }

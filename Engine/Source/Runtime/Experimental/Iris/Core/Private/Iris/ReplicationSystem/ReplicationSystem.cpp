@@ -1100,14 +1100,22 @@ void UReplicationSystem::CollectGarbage()
 	bDoCollectGarbage = 0;
 }
 
-void UReplicationSystem::ResetGameWorldState()
-{
-	Impl->ReplicationSystemInternal.GetReplicationBridge()->RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle());
-}
-
 void UReplicationSystem::NotifyStreamingLevelUnload(const UObject* Level)
 {
 	Impl->ReplicationSystemInternal.GetReplicationBridge()->NotifyStreamingLevelUnload(Level);
+}
+
+void UReplicationSystem::PreSeamlessTravelGarbageCollect()
+{
+	UE_LOG(LogIris, Verbose, TEXT("UReplicationSystem::PreSeamlessTravelGarbageCollect IsServer: %d"), IsServer());
+	Impl->ReplicationSystemInternal.PreSeamlessTravelGarbageCollect();
+}
+
+void UReplicationSystem::PostSeamlessTravelGarbageCollect()
+{
+	UE_LOG(LogIris, Verbose, TEXT("UReplicationSystem::PostSeamlessTravelGarbageCollect IsServer: %d"), IsServer());
+	CollectGarbage();
+	Impl->ReplicationSystemInternal.PostSeamlessTravelGarbageCollect();
 }
 
 void UReplicationSystem::AddConnection(uint32 ConnectionId)

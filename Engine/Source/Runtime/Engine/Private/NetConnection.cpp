@@ -1970,7 +1970,16 @@ void UNetConnection::SetClientWorldPackageName(FName NewClientWorldPackageName)
 {
 	ClientWorldPackageName = NewClientWorldPackageName;
 	
-	UpdateAllCachedLevelVisibility();
+#if UE_WITH_IRIS
+	if (Driver->IsUsingIrisReplication())
+	{
+		Driver->UpdateGroupFilterStatusForAllLevelsForConnection(GetConnectionHandle());
+	}
+	else
+#endif
+	{
+		UpdateAllCachedLevelVisibility();
+	}
 }
 
 void UNetConnection::ValidateSendBuffer()

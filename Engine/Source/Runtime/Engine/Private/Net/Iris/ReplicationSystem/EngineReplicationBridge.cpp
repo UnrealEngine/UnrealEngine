@@ -67,6 +67,13 @@ extern bool GDefaultUseSubObjectReplicationList;
 namespace UE::Net::Private
 {
 
+static bool bAlwaysCreateLevelFilteringGroupsForPersistentLevels = true;
+static FAutoConsoleVariableRef CVarAlwaysCreateLevelFilteringGroupsForPersistentLevels(
+	TEXT("net.Iris.AlwaysCreateLevelFilteringGroupsForPersistentLevels"),
+	bAlwaysCreateLevelFilteringGroupsForPersistentLevels,
+	TEXT("When true a world's persistent level will have a filter group created such that replication of objects therein can be enabled and disabled at any point in time. This is required for seamless travel but otherwise an unnecessary overhead.")
+);
+
 static bool bEnableActorLevelChanges = true;
 static FAutoConsoleVariableRef CVarEnableActorLevelChanges(
 	TEXT("net.Iris.EnableActorLevelChanges"),
@@ -187,6 +194,12 @@ void UEngineReplicationBridge::Deinitialize()
 	}
 	Super::Deinitialize();
 	ObjectReferencePackageMap = nullptr;
+}
+
+void UEngineReplicationBridge::OnPreSeamlessTravelGarbageCollect()
+{
+	Super::OnPreSeamlessTravelGarbageCollect();
+	ensureMsgf(UE::Net::Private::bAlwaysCreateLevelFilteringGroupsForPersistentLevels, TEXT("Seamless travel requires setting cvar net.Iris.AlwaysCreateLevelFilteringGroupsForPersistentLevels to true"));
 }
 
 UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* Actor, const FActorReplicationParams& ActorParams )
@@ -850,9 +863,7 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 	}
 
 	// Remove from previous level group
-	const bool bPreviousLevelIsPersistentLevel = PreviousLevel && (PreviousLevel->IsPersistentLevel() || (PreviousLevel == NetDriver->GetWorld()->PersistentLevel));
-	
-	if (PreviousLevel && !bPreviousLevelIsPersistentLevel)
+	if (PreviousLevel)
 	{
 		const UPackage* const PreviousLevelPackage = PreviousLevel->GetOutermost();
 		const FName PreviousLevelPackageName = PreviousLevelPackage->GetFName();
@@ -864,7 +875,7 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("ActorChangedLevel: removing %s from GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousLevelGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
 			GetReplicationSystem()->RemoveFromGroup(PreviousLevelGroup, ActorRefHandle);
 		}
-		else
+		else if (PreviousLevelGroup.IsValid())
 		{
 			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("ActorChangedLevel: %s not found in GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousLevelGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
 		}
@@ -893,8 +904,8 @@ void UEngineReplicationBridge::AddRootObjectToLevelGroup(const UObject* RootObje
 		return;
 	}
 	
-	// Don't filter out actors in the persistent level
-	if (Level && (!Level->IsPersistentLevel() || (Level != NetDriver->GetWorld()->PersistentLevel)))
+	// For seamless travel we need to maintain a level group for all kinds of levels, including persistent ones.
+	if (Level && (UE::Net::Private::bAlwaysCreateLevelFilteringGroupsForPersistentLevels || !Level->IsPersistentLevel() || (Level != NetDriver->GetWorld()->PersistentLevel)))
 	{
 		const UPackage* const LevelPackage = Level->GetOutermost();
 		const FName PackageName = LevelPackage->GetFName();

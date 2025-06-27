@@ -1987,6 +1987,9 @@ public:
 	inline UReplicationSystem* GetReplicationSystem() const { return ReplicationSystem; }
 
 	void UpdateGroupFilterStatusForLevel(const ULevel* Level, UE::Net::FNetObjectGroupHandle LevelGroupHandle);
+	void DisallowReplicationOfAllLevelGroupsForConnection(UE::Net::FConnectionHandle Handle);
+	void UpdateGroupFilterStatusForAllLevelsForConnection(UE::Net::FConnectionHandle Handle);
+	void UpdateGroupFilterStatusForAllLevelsForAllConnections();
 
 	/** Returns NetTokenStore that is required to create and serialize NetTokens */
 	const UE::Net::FNetTokenStore* GetNetTokenStore() const { return NetTokenStore.Get(); }

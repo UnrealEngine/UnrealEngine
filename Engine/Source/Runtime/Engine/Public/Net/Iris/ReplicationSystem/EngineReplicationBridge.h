@@ -130,6 +130,8 @@ public:
 	UE::Net::FNetObjectFactoryId GetSubObjectFactoryId() const { return SubObjectFactoryId; }
 
 protected:
+	// UReplicationBridge
+	virtual void OnPreSeamlessTravelGarbageCollect() override;
 
 	// UObjectReplicationBridge
 	virtual void Initialize(UReplicationSystem* ReplicationSystem) override;

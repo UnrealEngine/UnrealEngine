@@ -162,6 +162,16 @@ public:
 		return bIsInParallelPhase;
 	}
 
+	void PreSeamlessTravelGarbageCollect()
+	{
+		GetReplicationBridge()->PreSeamlessTravelGarbageCollect();
+	}
+
+	void PostSeamlessTravelGarbageCollect()
+	{
+		GetReplicationBridge()->PostSeamlessTravelGarbageCollect();
+	}
+
 private:
 	FReplicationProtocolManager ReplicationProtocolManager;
 	FNetRefHandleManager NetRefHandleManager;
