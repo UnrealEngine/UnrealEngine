@@ -139,9 +139,12 @@ void FSimulationEditorExtender::ExtendViewportShowMenu(FMenuBuilder& MenuBuilder
 	MenuBuilder.EndSection();
 }
 
-void FSimulationEditorExtender::DebugDrawSimulation(const IClothingSimulation* Simulation, USkeletalMeshComponent* /*OwnerComponent*/, FPrimitiveDrawInterface* PDI)
+void FSimulationEditorExtender::DebugDrawSimulation(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI)
 {
-	if (!ensure(Simulation)) { return; }
+	if (!ensure(Simulation) || (OwnerComponent && OwnerComponent->bDisableClothSimulation))  // Can't debug draw when the simulation is disabled
+	{
+		return;
+	}
 
 	const FClothingSimulation* const ChaosSimulation = static_cast<const FClothingSimulation*>(Simulation);
 
@@ -155,9 +158,12 @@ void FSimulationEditorExtender::DebugDrawSimulation(const IClothingSimulation* S
 	}
 }
 
-void FSimulationEditorExtender::DebugDrawSimulationTexts(const IClothingSimulation* Simulation, USkeletalMeshComponent* /*OwnerComponent*/, FCanvas* Canvas, const FSceneView* SceneView)
+void FSimulationEditorExtender::DebugDrawSimulationTexts(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView)
 {
-	if (!ensure(Simulation)) { return; }
+	if (!ensure(Simulation) || (OwnerComponent && OwnerComponent->bDisableClothSimulation))  // Can't debug draw when the simulation is disabled
+	{
+		return;
+	}
 
 	const FClothingSimulation* const ChaosSimulation = static_cast<const FClothingSimulation*>(Simulation);
 
