@@ -364,12 +364,14 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 		}
 	}
 
+	Notify(EModularRigNotification::ConnectionChanged, Module);
+	
 #if WITH_EDITOR
 	if (UControlRig* RigCDO = Module->Class->GetDefaultObject<UControlRig>())
 	{
 		if (ModularRig)
 		{
-			TGuardValue<bool> NotificationsGuard(bSuspendNotifications, true);
+			//TGuardValue<bool> NotificationsGuard(bSuspendNotifications, true);
 
 			if (URigHierarchy* Hierarchy = ModularRig->GetHierarchy())
 			{

@@ -6308,7 +6308,7 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 							{
 								if(UModularRigController* ModularRigController = RigBlueprint->ModularRigModel.GetController())
 								{
-									(void)ModularRigController->ConnectConnectorToElement(PrimaryConnector->GetKey(), RootBone->GetKey(), false);
+									(void)ModularRigController->ConnectConnectorToElement(PrimaryConnector->GetKey(), RootBone->GetKey(), false, false, false);
 								}
 							}
 						}
@@ -6324,7 +6324,7 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 							{
 								if(UModularRigController* ModularRigController = RigBlueprint->ModularRigModel.GetController())
 								{
-									(void)ModularRigController->ConnectConnectorToElement(PrimaryConnector->GetKey(), RootBone->GetKey(), false);
+									(void)ModularRigController->ConnectConnectorToElement(PrimaryConnector->GetKey(), RootBone->GetKey(), false, false, false);
 								}
 							}
 						}
