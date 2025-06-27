@@ -354,6 +354,45 @@ FInstallManagerBundleReport::ECombinedStatus FInstallManagerBundleReport::GetCom
 	return ECombinedStatus::Updating;
 }
 
+TOptional<FString> FInstallManagerBundleReport::GetLowestCurrentBundleVersion() const
+{
+	TOptional<FString> Lowest;
+	for (const FInstallBundleSourceReport& SourceReport : SourceReports)
+	{
+		for (const FInstallBundleReport& BundleReport : SourceReport.Bundles)
+		{
+			if (!BundleReport.SourceVersion.IsSet() || BundleReport.SourceVersion.GetValue().IsEmpty())
+			{
+				return {};
+			}
+			if (!Lowest.IsSet() || BundleReport.SourceVersion.GetValue() < Lowest.GetValue())
+			{
+				Lowest = BundleReport.SourceVersion.GetValue();
+			}
+		}
+	}
+	return Lowest;
+}
+
+TOptional<FString> FInstallManagerBundleReport::GetHighestCurrentBundleVersion() const
+{
+	TOptional<FString> Highest;
+	for (const FInstallBundleSourceReport& SourceReport : SourceReports)
+	{
+		for (const FInstallBundleReport& BundleReport : SourceReport.Bundles)
+		{
+			if (BundleReport.SourceVersion.IsSet())
+			{
+				if (!Highest.IsSet() || BundleReport.SourceVersion.GetValue() > Highest.GetValue())
+				{
+					Highest = BundleReport.SourceVersion.GetValue();
+				}
+			}
+		}
+	}
+	return Highest;
+}
+
 FInstallManagerBundleReportCache::FInstallManagerBundleReportCache(TArray<TUniquePtr<InstallBundleUtil::FInstallBundleTask>>& AsyncTasks)
 	: AsyncTasks(AsyncTasks)
 	, ReportFilename(FPaths::Combine(FPlatformMisc::GamePersistentDownloadDir(), TEXT("InstallBundleManagerReportCache.json"))) {

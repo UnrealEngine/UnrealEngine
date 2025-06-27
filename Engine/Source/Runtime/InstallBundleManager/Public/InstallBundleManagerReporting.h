@@ -223,6 +223,13 @@ struct FInstallManagerBundleReport : public FJsonSerializable
 
 	// Returns a combined status of all bundles
 	INSTALLBUNDLEMANAGER_API ECombinedStatus GetCombinedStatus() const;
+
+	// Returns the lowest current versions of any bundle. If any bundle has no such version (in other words, nothing is installed),
+	// or if there are no bundles, this returns an empty optional.
+	INSTALLBUNDLEMANAGER_API TOptional<FString> GetLowestCurrentBundleVersion() const;
+
+	// Returns the highest current versions of any bundle. If not a single bundle has a version set, this returns an empty optional.
+	INSTALLBUNDLEMANAGER_API TOptional<FString> GetHighestCurrentBundleVersion() const;
 };
 
 DECLARE_DELEGATE(FInstallManagerBundleReportCacheDoneLoadingDelegate);
