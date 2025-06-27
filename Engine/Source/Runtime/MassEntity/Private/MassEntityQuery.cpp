@@ -447,6 +447,11 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 						// lazily creating the command buffer to ensure we create it in the same thread it's going to be used in
 						CommandBuffer = MakeShared<FMassCommandBuffer>();
 					}
+					else
+					{
+						// force-updating the thread ID because ParallelFor can move workers between threads.
+						CommandBuffer->ForceUpdateCurrentThreadID();
+					}
 					return CommandBuffer;
 				}
 			private:

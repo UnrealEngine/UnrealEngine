@@ -252,10 +252,17 @@ struct FMassCommandBuffer
 		return OwnerThreadId == FPlatformTLS::GetCurrentThreadId();
 	}
 
+	/**
+	 * Updates the OwnerThreadId which indicates that the given command buffer instance is being
+	 * used in a different thread now. Use this with extreme caution, it's not a tool to be used
+	 * every time we get "Commands can be pushed only in the same thread where the command buffer was created."
+	 * error. It's meant to be used when there's a possibility the code owning the buffer has been
+	 * moved to another thread (like in ParallelFor).
+	 */
+	void ForceUpdateCurrentThreadID();
+
 private:
 	friend FMassEntityManager;
-
-	void ForceUpdateCurrentThreadID();
 
 	template<typename T>
 	T& CreateOrAddCommand()
