@@ -125,11 +125,14 @@ FBoxSphereBounds FRenderAssetInstanceView::FRenderAssetLinkConstIterator::GetBou
 void FRenderAssetInstanceView::FRenderAssetLinkConstIterator::OutputToLog(float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix) const
 {
 #if !UE_BUILD_SHIPPING
-	const UPrimitiveComponent* Component = GetComponent();
 	FBoxSphereBounds Bounds = GetBounds();
-	float TexelFactor = GetTexelFactor();
-	bool bForceLoad = GetForceLoad();
+	FRenderAssetInstanceView::OutputToLog(Bounds, GetBoundsIndex(), State.Bounds4, GetTexelFactor(), GetForceLoad(), MaxNormalizedSize, MaxNormalizedSize_VisibleOnly, Prefix, GetComponent());
+#endif
+}
 
+void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const UPrimitiveComponent* Component)
+{
+#if !UE_BUILD_SHIPPING
 	// Log the component reference.
 	if (Component)
 	{
@@ -149,19 +152,18 @@ void FRenderAssetInstanceView::FRenderAssetLinkConstIterator::OutputToLog(float 
 	{
 		if (GIsEditor) // In editor, visibility information is unreliable and we only consider the max.
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Size=%f, BoundIndex=%d"), TexelFactor * FMath::Max(MaxNormalizedSize, MaxNormalizedSize_VisibleOnly), GetBoundsIndex());
+			UE_LOG(LogContentStreaming, Log, TEXT("    Size=%f, BoundIndex=%d"), TexelFactor * FMath::Max(MaxNormalizedSize, MaxNormalizedSize_VisibleOnly), BoundsIndex);
 		}
 		else if (MaxNormalizedSize_VisibleOnly > 0)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    OnScreenSize=%f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize_VisibleOnly, GetBoundsIndex());
+			UE_LOG(LogContentStreaming, Log, TEXT("    OnScreenSize=%f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize_VisibleOnly, BoundsIndex);
 		}
 		else
 		{
-			const int32 BoundIndex = GetBoundsIndex();
-			if (State.Bounds4.IsValidIndex(BoundIndex / 4))
+			if (Bounds4.IsValidIndex(BoundsIndex / 4))
 			{
-				float LastRenderTime = State.Bounds4[BoundIndex / 4].LastRenderTime[BoundIndex % 4];
-				UE_LOG(LogContentStreaming, Log, TEXT("    OffScreenSize=%f, LastRenderTime= %.3f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize, LastRenderTime, BoundIndex);
+				float LastRenderTime = Bounds4[BoundsIndex / 4].LastRenderTime[BoundsIndex % 4];
+				UE_LOG(LogContentStreaming, Log, TEXT("    OffScreenSize=%f, LastRenderTime= %.3f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize, LastRenderTime, BoundsIndex);
 			}
 			else
 			{

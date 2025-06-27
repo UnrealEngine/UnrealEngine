@@ -646,7 +646,12 @@ void FSimpleStreamableAssetManager::GetRenderAssetScreenSize_Impl(
 					const bool bForcedLODs = AssetBoundElement.bForceLOD;
 					FRenderAssetInstanceAsyncView::ProcessElement(AssetType, BoundsViewInfo, TexelFactor, bForcedLODs, MaxSize, MaxSize_VisibleOnly, MaxNumForcedLODs);
 
-					if (MaxSize_VisibleOnly >= MaxAssetSize || MaxNumForcedLODs >= MaxAllowedMip)
+					if (LogPrefix)
+					{
+						FBoxSphereBounds Bounds = GetBounds(ObjectRegistrationIndex);
+						FRenderAssetInstanceView::OutputToLog(Bounds, ObjectRegistrationIndex, ObjectBounds4, TexelFactor, bForcedLODs, BoundsViewInfo.MaxNormalizedSize, BoundsViewInfo.MaxNormalizedSize_VisibleOnly, LogPrefix);
+					}
+					else if (MaxSize_VisibleOnly >= MaxAssetSize || MaxNumForcedLODs >= MaxAllowedMip)
 					{
 						return;
 					}
