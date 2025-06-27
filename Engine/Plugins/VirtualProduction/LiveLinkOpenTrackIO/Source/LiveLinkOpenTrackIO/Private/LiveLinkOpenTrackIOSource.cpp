@@ -106,20 +106,6 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 #endif
 }
 
-/**
- * Makes the Multicast Endpoint to use per the opentrackio spec.
- * Source Number will be clamped to 1..200 per opentrackio.org.
- * 
- * @param InSourceNumber  OpenTrackIO Source Number to encode into the fourth octet.
- * @param InPortNumber    UDP multicast port number.
- *
- * @return FIPv4Endpoint  The multicast address (235.135.1.<SourceNumber>:<PortNumber>).
- */
-FIPv4Endpoint MakeMulticastAddressFromSourceNumber(uint8 InSourceNumber, uint16 InPortNumber = 55555)
-{
-	const uint8 SourceNumber = FMath::Clamp(InSourceNumber, 1, 200);
-	return FIPv4Endpoint(FIPv4Address(235, 135, 1, SourceNumber), InPortNumber);
-}
 }
 
 FLiveLinkOpenTrackIOSource::FLiveLinkOpenTrackIOSource(FLiveLinkOpenTrackIOConnectionSettings InConnectionSettings)
@@ -272,34 +258,85 @@ void FLiveLinkOpenTrackIOSource::Update()
 bool FLiveLinkOpenTrackIOSource::ParseEndpointFromSourceSettings()
 {
 	check(IsValid(SavedSourceSettings));
-	
+
 	using namespace UE::LiveLinkOpenTrackIO::Private;
 
-	TOptional<FIPv4Endpoint> InUniEndpoint = ParseEndpoint(SavedSourceSettings->UnicastEndpoint);
-
-	if (!InUniEndpoint.IsSet())
-	{
-		return false;
-	}
-
-	UnicastEndpoint = *InUniEndpoint;
+	// Unicast settings
 
 	// Note: The Unicast port number is not used when using multicast, only the address (which is used as an interface address to bind to).
 	UnicastEndpoint.Port = ConnectionSettings.UnicastPort;
 
-	MulticastEndpoint = MakeMulticastAddressFromSourceNumber(ConnectionSettings.SourceNumber, SavedSourceSettings->MulticastPort);
+	TOptional<FIPv4Endpoint> UniEndpoint = ParseEndpoint(SavedSourceSettings->UnicastEndpoint);
+
+	if (UniEndpoint.IsSet())
+	{
+		UnicastEndpoint = *UniEndpoint;
+	}
+
+	// Multicast Settings
+
+	TOptional<FIPv4Endpoint> MultiEndpoint = ParseEndpoint(SavedSourceSettings->MulticastEndpoint);
+
+	if (MultiEndpoint.IsSet())
+	{
+		MulticastEndpoint = *MultiEndpoint;
+	}
+
+	switch (SavedSourceSettings->Protocol)
+	{
+	case ELiveLinkOpenTrackIONetworkProtocol::Unicast:
+
+		if (!UniEndpoint.IsSet())
+		{
+			return false;
+		}
+		break;
+
+	case ELiveLinkOpenTrackIONetworkProtocol::Multicast:
+
+		if (!UniEndpoint.IsSet() || !MultiEndpoint.IsSet() || !MultiEndpoint->Address.IsMulticastAddress())
+		{
+			return false;
+		}
+		break;
+
+	default:
+		return false;
+	}
 
 	return true;
 }
 
 void FLiveLinkOpenTrackIOSource::InitializeSettings(ULiveLinkSourceSettings* Settings)
 {
+	using namespace UE::LiveLinkOpenTrackIO::Private;
+
 	ILiveLinkSource::InitializeSettings(Settings);
 
 	if (ULiveLinkOpenTrackIOSourceSettings* OpenTrackIOSettings = Cast<ULiveLinkOpenTrackIOSourceSettings>(Settings))
 	{
 		// Cache this for details to properties with the right context.
 		OpenTrackIOSettings->Protocol = ConnectionSettings.Protocol;
+
+		// Multicast
+		{
+			FIPv4Endpoint Endpoint;
+
+			FIPv4Address::Parse(ConnectionSettings.MulticastGroup, Endpoint.Address);
+			Endpoint.Port = ConnectionSettings.MulticastPort;
+
+			OpenTrackIOSettings->MulticastEndpoint = Endpoint.ToString();
+		}
+
+		// Unicast
+		{
+			FIPv4Endpoint Endpoint;
+
+			FIPv4Address::Parse(ConnectionSettings.LocalInterface, Endpoint.Address);
+			Endpoint.Port = ConnectionSettings.UnicastPort;
+
+			OpenTrackIOSettings->UnicastEndpoint = Endpoint.ToString();
+		}
 
 		SavedSourceSettings = OpenTrackIOSettings;
 
@@ -311,29 +348,6 @@ void FLiveLinkOpenTrackIOSource::InitializeSettings(ULiveLinkSourceSettings* Set
 	}
 }
 
-void FLiveLinkOpenTrackIOSource::OnSettingsChanged(ULiveLinkSourceSettings* Settings, const FPropertyChangedEvent& PropertyChangedEvent)
-{
-	ILiveLinkSource::OnSettingsChanged(Settings, PropertyChangedEvent);
-
-	const FProperty* const MemberProperty = PropertyChangedEvent.MemberProperty;
-	const FProperty* const Property = PropertyChangedEvent.Property;
-	if (Property && MemberProperty && (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive))
-	{
-		if (ensureMsgf(IsValid(SavedSourceSettings), TEXT("The LiveLinkOpenTrackIO source settings have become invalid.  Please re-create the source.")))
-		{
-			// If the user has changed the endpoint addresses then we need to reset the socket connection and re-establish receivers. 
-			const FName PropertyName = Property->GetFName();
-			const FName MemberPropertyName = MemberProperty->GetFName();
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, UnicastEndpoint)
-				|| PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, MulticastPort))
-			{
-				// Start the reset process.
-				bResetRequested = true;
-			}
-		}
-	}
-}
-	
 void FLiveLinkOpenTrackIOSource::HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& InData, const FIPv4Endpoint& InSender)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::HandleInboundData);
@@ -639,7 +653,7 @@ bool FLiveLinkOpenTrackIOSource::OpenUnicastSocket()
 
 bool FLiveLinkOpenTrackIOSource::OpenSockets()
 {
-	switch (ConnectionSettings.Protocol)
+	switch (SavedSourceSettings->Protocol)
 	{
 	case ELiveLinkOpenTrackIONetworkProtocol::Unicast:
 	{

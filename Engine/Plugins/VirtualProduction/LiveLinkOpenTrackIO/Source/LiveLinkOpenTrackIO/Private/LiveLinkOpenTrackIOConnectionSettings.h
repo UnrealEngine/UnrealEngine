@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "LiveLinkSourceSettings.h"
 
 #include "LiveLinkOpenTrackIOConnectionSettings.generated.h"
@@ -31,24 +32,31 @@ struct LIVELINKOPENTRACKIO_API FLiveLinkOpenTrackIOConnectionSettings
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	ELiveLinkOpenTrackIONetworkProtocol Protocol = ELiveLinkOpenTrackIONetworkProtocol::Multicast;
 
-	/**
-	 * The Source Number will be used as the last octet of the multicast address 235.135.1.[SourceNumber], per the opentrackio.org spec.
-	 * Use values in the range [1,200].
-	 */
+	/** Multicast Group. The last octet is the SourceNumber and should stay within the range [1,200], per the OpenTrackIO spec. */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (
 		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Multicast",
-		EditConditionHides,
-		ClampMin = "1", ClampMax = "200",
-		UIMin = "1", UIMax = "200"
+		EditConditionHides
 		))
-	uint8 SourceNumber = 1;
+	FString MulticastGroup = TEXT("239.135.1.1");
 
-	/** Unicast port number. 0 will self assign, so it is suggested to pick a port that can be used in your system. */
+	/** Multicast Port. */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (
-		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Unicast",
+		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Multicast",
 		EditConditionHides,
 		ClampMin = "1", ClampMax = "65535",
 		UIMin = "1", UIMax = "65535"
 		))
+	uint16 MulticastPort = 55555;
+
+	/** Local interface (used in both Unicast and Multicast protocols). */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString LocalInterface = TEXT("0.0.0.0");
+
+	/** Unicast Port. 0 means self-assign. Use a port number available in your system. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (
+		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Unicast",
+		EditConditionHides
+		))
 	uint16 UnicastPort = 0;
+
 };

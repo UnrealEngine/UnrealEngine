@@ -24,19 +24,19 @@ class LIVELINKOPENTRACKIO_API ULiveLinkOpenTrackIOSourceSettings : public ULiveL
 public:
 
 	/** Protocol being used for the connection. */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Transport)
 	ELiveLinkOpenTrackIONetworkProtocol Protocol = ELiveLinkOpenTrackIONetworkProtocol::Multicast;
 
 	/**
-	 * The Multicast port to receive packets on.
+	 * The Multicast endpoint to receive packets on.
 	 *
-	 * The default value 55555 per OpenTrackIO specifications.
+	 * The default value is 239.135.1.1:55555 per OpenTrackIO specifications.
 	 */
-	UPROPERTY(EditAnywhere, Category = Transport, meta = (
+	UPROPERTY(VisibleAnywhere, Category = Transport, meta = (
 		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Multicast",
 		EditConditionHides
 	))
-	uint16 MulticastPort = 55555;
+	FString MulticastEndpoint = TEXT("239.135.1.1:55555");
 
 	/**
 	 * The IP endpoint to listen to and send packets from.  
@@ -46,7 +46,7 @@ public:
 	 * and all available network adapters on other operating systems.
 	 *
 	 */
-	UPROPERTY(EditAnywhere, Category=Transport)
+	UPROPERTY(VisibleAnywhere, Category=Transport)
 	FString UnicastEndpoint = TEXT("0.0.0.0:0");
 
 	/**

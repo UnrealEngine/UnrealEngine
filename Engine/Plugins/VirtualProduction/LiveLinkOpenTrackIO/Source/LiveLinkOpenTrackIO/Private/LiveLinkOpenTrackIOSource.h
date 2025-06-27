@@ -60,7 +60,6 @@ public:
 	// Begin ILiveLinkSource Interface
 	virtual void ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid) override;
 	virtual void InitializeSettings(ULiveLinkSourceSettings* Settings) override;
-	virtual void OnSettingsChanged(ULiveLinkSourceSettings* Settings, const FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	virtual bool IsSourceStillValid() const override;
 
