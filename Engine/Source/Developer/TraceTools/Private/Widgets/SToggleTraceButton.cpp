@@ -28,10 +28,12 @@ SLATE_IMPLEMENT_WIDGET(SToggleTraceButton)
 void SToggleTraceButton::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "IsTraceRunning", IsTraceRunningAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "DynamicToolTipText", DynamicToolTipTextAttribute, EInvalidateWidgetReason::Paint);
 }
 
 SToggleTraceButton::SToggleTraceButton()
 	: IsTraceRunningAttribute(*this)
+	, DynamicToolTipTextAttribute(*this)
 {
 }
 
@@ -44,6 +46,7 @@ void SToggleTraceButton::Construct(const FArguments& InArgs)
 {
 	OnToggleTraceRequested = InArgs._OnToggleTraceRequested;
 	IsTraceRunningAttribute.Assign(*this, InArgs._IsTraceRunning);
+	DynamicToolTipTextAttribute.Assign(*this, InArgs._DynamicToolTipText);
 	ButtonSize = InArgs._ButtonSize;
 
 	ChildSlot
@@ -132,12 +135,18 @@ FSlateColor SToggleTraceButton::GetRecordingButtonOutlineColor() const
 
 FText SToggleTraceButton::GetRecordingButtonTooltipText() const
 {
-	if (!IsTraceRunningAttribute.Get())
+	FText ToolTipText = DynamicToolTipTextAttribute.Get();
+	if (ToolTipText.IsEmpty())
 	{
-		return LOCTEXT("StartTracing", "Start tracing. The trace destination is set from the menu.");
+		if (!IsTraceRunningAttribute.Get())
+		{
+			return LOCTEXT("StartTracing", "Start tracing. The trace destination is set from the menu.");
+		}
+
+		return LOCTEXT("StopTracing", "Stop Tracing.");
 	}
 
-	return LOCTEXT("StopTracing", "Stop Tracing.");
+	return ToolTipText;
 }
 
 void SToggleTraceButton::ToggleTrace_OnClicked() const

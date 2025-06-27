@@ -37,6 +37,9 @@ public:
 	
 	/* Specifies if trace is running at the moment of call. */
 	SLATE_ATTRIBUTE(bool, IsTraceRunning)
+
+	/* Specifies the tooltip text that should change based on trace status. */
+	SLATE_ATTRIBUTE(FText, DynamicToolTipText)
 	
 	/* Specifies the size of the button from a few presets. */
 	SLATE_ARGUMENT(EButtonSize, ButtonSize)
@@ -70,6 +73,7 @@ private:
 	mutable double ConnectionStartTime = 0.0f;
 
 	TSlateAttribute<bool> IsTraceRunningAttribute;
+	TSlateAttribute<FText> DynamicToolTipTextAttribute;
 	EButtonSize ButtonSize;
 };
 

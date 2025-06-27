@@ -89,7 +89,7 @@ void FInsightsEditorModule::StartupModule()
 
 	UnrealInsightsModule.OnMajorTabCreated().AddLambda([this](const FName& InMajorTabId, TSharedPtr<FTabManager> InTabManager)
 		{
-			if (InMajorTabId != FInsightsManagerTabs::MemoryProfilerTabId)
+			if (bStartAnalysisOnInsightsWindowCreated && InMajorTabId != FInsightsManagerTabs::MemoryProfilerTabId)
 			{
 				StartTraceAnalysis();
 			}

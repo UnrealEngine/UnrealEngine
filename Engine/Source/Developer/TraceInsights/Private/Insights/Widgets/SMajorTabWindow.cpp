@@ -281,7 +281,11 @@ void SMajorTabWindow::Construct(const FArguments& InArgs, const TSharedRef<SDock
 			.Padding(8.0f)
 			[
 				SNew(STextBlock)
+#if WITH_EDITOR
+				.Text(LOCTEXT("NoTraceOverlayText", "No trace data available."))
+#else
 				.Text(LOCTEXT("SelectTraceOverlayText", "Please select a trace."))
+#endif
 			]
 		]
 	];

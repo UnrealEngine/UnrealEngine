@@ -263,6 +263,11 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		true);
 	RightToolbar.EndSection();
 
+	for (Timing::ITimingViewExtender* Extender : GetExtenders())
+	{
+		Extender->ExtendMenuToolbars(*this, LeftToolbar, RightToolbar);
+	}
+
 	//////////////////////////////////////////////////
 
 	ChildSlot
@@ -742,14 +747,18 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	if (Session)
+	// Tick plugin extenders.
+	// Each extender can add/remove tracks and/or change order of tracks.
+	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
-		// Tick plugin extenders.
-		// Each extender can add/remove tracks and/or change order of tracks.
-		for (Timing::ITimingViewExtender* Extender : GetExtenders())
+		if (Session || Extender->ShouldAlwaysTick())
 		{
 			Extender->Tick(*this, *Session.Get());
 		}
+	}
+
+	if (Session)
+	{
 #if UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		::Insights::ITimingViewSession* CurrentTimingViewSession = (::Insights::ITimingViewSession*)(Timing::ITimingViewSession*)this;

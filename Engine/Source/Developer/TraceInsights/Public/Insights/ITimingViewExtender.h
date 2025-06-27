@@ -13,6 +13,7 @@
 #endif
 
 class FMenuBuilder;
+class FToolBarBuilder;
 
 namespace TraceServices { class IAnalysisSession; }
 namespace UE::Insights { class FFilterConfigurator; }
@@ -53,6 +54,12 @@ public:
 
 	/** Allows extender to add filters to the Quick Find widget. */
 	virtual void AddQuickFindFilters(TSharedPtr<FFilterConfigurator> FilterConfigurator) {}
+
+	/** Allows extender to add functionality to the menu toolbars. */
+	virtual void ExtendMenuToolbars(ITimingViewSession& InSession, FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar) {}
+
+	/** Allows extender to specify if they should receive calls to Tick() even if session is not loaded. */
+	virtual bool ShouldAlwaysTick() { return false; }
 };
 
 } // namespace UE::Insights::Timing

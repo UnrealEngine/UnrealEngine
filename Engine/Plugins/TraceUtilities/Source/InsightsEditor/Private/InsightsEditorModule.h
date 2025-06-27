@@ -16,9 +16,13 @@ public:
 	//~ Begin IInsightsEditorModule Interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+	virtual void SetStartAnalysisOnInsightsWindowCreated(bool InValue) { bStartAnalysisOnInsightsWindowCreated = InValue; };
 	//~ End IInsightsEditorModule Interface
 
 private:
 	void StartTraceAnalysis();
+
+private:
+	bool bStartAnalysisOnInsightsWindowCreated = true;
 };
 } // namespace UE::InsightsEditor
