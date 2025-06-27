@@ -15,7 +15,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/Char.h"
-#include "Misc/PathViewsPrivate.h"
 #include "Misc/StringBuilder.h"
 #include "String/Find.h"
 #include "String/ParseTokens.h"
@@ -611,194 +610,53 @@ static void RemoveAll(FStringBuilderBase& String, FStringView Substring)
 	}
 }
 
-namespace UE4PathViews_Private
+bool FPathViews::CollapseRelativeDirectories(FStringBuilderBase& InOutPath)
 {
-
-void CollapseRemoveAt(FStringBuilderBase& Builder, int32 Index, int32 Count)
-{
-	Builder.RemoveAt(Index, Count);
-}
-
-void CollapseRemoveAt(FString& String, int32 Index, int32 Count)
-{
-	String.RemoveAt(Index, Count, EAllowShrinking::No);
-}
-
-template<typename WritableStringType>
-void CollapseRelativeDirectoriesImplTemplate(WritableStringType& InOutPath,
-	bool bCollapseAllPossible, bool& bOutAllCollapsed)
-{
-	constexpr FStringView DotDot(TEXTVIEW(".."));
-	constexpr FStringView SlashDot(TEXTVIEW("/."));
-	constexpr FStringView DotSlash(TEXTVIEW("./"));
-	constexpr FStringView SlashDotDot(TEXTVIEW("/.."));
-
-	bOutAllCollapsed = true;
-	int32 StartOfCollapsibleDirs = 0;
-
-	// If the path has a colon before the first slash, move past it
-	FStringView Path = FStringView(InOutPath);
-	int32 FirstSlashOrColonIndex = UE::String::FindFirstOfAnyChar(Path, { ':', '/' });
-	if (FirstSlashOrColonIndex != INDEX_NONE && Path[FirstSlashOrColonIndex] == ':')
+	while (InOutPath.Len())
 	{
-		StartOfCollapsibleDirs = FirstSlashOrColonIndex + 1;
-	}
+		FStringView Path = InOutPath.ToView();
 
-	// We look for extraneous '.' paths by searching for "/." That will not handle a string with
-	// a leading "./" or "D:./"; collapse that now.
-	FStringView PathAfterColon = Path.RightChop(StartOfCollapsibleDirs);
-	if (PathAfterColon.StartsWith(DotSlash, ESearchCase::CaseSensitive))
-	{
-		CollapseRemoveAt(InOutPath, StartOfCollapsibleDirs, DotSlash.Len());
-	}
-	// Searching for /. also incorrectly makes the string empty if the string is exactly "/.". Skip over it if so.
-	else if (PathAfterColon == SlashDot)
-	{
-		StartOfCollapsibleDirs += SlashDot.Len();
-	}
-
-	int32 NextScanIndex = StartOfCollapsibleDirs;
-
-	for (;;)
-	{
-		Path = FStringView(InOutPath);
-		// When NextScanIndex == Path.Len we are finished
-		if (NextScanIndex == Path.Len())
+		// Consider paths which start with .. or /.. as invalid
+		const FStringView ParentDir = TEXTVIEW("/..");
+		if (Path.StartsWith(TEXTVIEW("..")) || Path.StartsWith(ParentDir))
 		{
-			break;
+			return false;
+		}
+	
+		int32 Index = UE::String::FindFirst(Path, ParentDir);
+
+		// Ignore folders beginning with dots
+		while (Index != INDEX_NONE && Index + ParentDir.Len() < Path.Len() && Path[Index + ParentDir.Len()] != '/')
+		{
+			Index = FindNext(Path, Index + ParentDir.Len(), ParentDir);
 		}
 
-		// If remaining text after StartOfCollapsibleDirs starts with .. mark that we could not convert it
-		// and move past it so we do not try to collapse it in the following .. 
-		if (NextScanIndex == StartOfCollapsibleDirs)
-		{
-			FStringView CollapsibleText = Path.RightChop(StartOfCollapsibleDirs);
-			if (CollapsibleText.StartsWith(DotDot, ESearchCase::CaseSensitive) &&
-				// But don't mark that we could not convert it if it is a directory name that starts with ..,
-				// such as "..whodoesthis/".
-				(CollapsibleText.Len() == DotDot.Len() || CollapsibleText[DotDot.Len()] == '/'))
-			{
-				StartOfCollapsibleDirs += DotDot.Len();
-				bOutAllCollapsed = false;
-				if (!bCollapseAllPossible)
-				{
-					return;
-				}
-				continue;
-			}
-		}
-
-		// If there are no "/."s left then we're done
-		FStringView ScanText = Path.RightChop(NextScanIndex);
-		int32 Index = UE::String::FindFirst(ScanText, SlashDot, ESearchCase::CaseSensitive);
+		// If there are no "/.."s left then we're done
 		if (Index == INDEX_NONE)
 		{
 			break;
 		}
-		Index += NextScanIndex;
 
-		// If we have found /./, or a trailing /., remove the spurious /.
-		if (Index + SlashDot.Len() == Path.Len() || Path[Index + SlashDot.Len()] == '/')
+		// Find previous directory, stop if we've found a directory that isn't "/./"
+		int32 PreviousSeparatorIndex = Index;
+		while (Path.Left(PreviousSeparatorIndex).FindLastChar(TEXT('/'), /* Out */ PreviousSeparatorIndex) &&
+				Path.Mid(PreviousSeparatorIndex + 1, 2) == TEXTVIEW("./"));
+
+		PreviousSeparatorIndex = FMath::Max(0, PreviousSeparatorIndex);
+		
+		// If we're attempting to remove the drive letter, that's illegal
+		int32 RemoveLen = Index - PreviousSeparatorIndex + ParentDir.Len();
+		if (Contains(Path.Mid(PreviousSeparatorIndex, RemoveLen), TEXT(':')))
 		{
-			CollapseRemoveAt(InOutPath, Index, SlashDot.Len());
-			continue;
+			return false;
 		}
 
-		// If we have found a folder beginning with a dot (/.gitignore/) move past it
-		if (Path[Index + SlashDot.Len()] != '.')
-		{
-			NextScanIndex = Index + SlashDot.Len() + 1;
-			continue;
-		}
-
-		// If we have found a folder beginning with a pair of dots (/..whodoesthis/) move past it
-		if (Index + SlashDotDot.Len() < Path.Len() && Path[Index + SlashDotDot.Len()] != '/')
-		{
-			NextScanIndex = Index + SlashDotDot.Len() + 1;
-			continue;
-		}
-
-		// We have now found a substring starting at Index that is /../ or a trailing /..
-
-		// If our discovered /../ is at StartOfCollapsibleDirs we cannot convert it; move past it
-		if (Index == StartOfCollapsibleDirs)
-		{
-			StartOfCollapsibleDirs = Index + SlashDotDot.Len();
-			NextScanIndex = StartOfCollapsibleDirs;
-			bOutAllCollapsed = false;
-			if (!bCollapseAllPossible)
-			{
-				return;
-			}
-			continue;
-		}
-
-		// If there was no previous slash, handle the case "d:foo/../child" by removing "foo/../"
-		// If there was a previous slash, handle the case "d:/before/foo/../child" by removing "/foo/.."
-		// Find the previous slash before the slash at Index.
-		bool bHasLeadingSlash = true;
-		int32 PreviousSeparatorIndex = -1;
-		int32 RemovalStart = 0;
-		FStringView PreviousText = Path.Left(Index);
-		if (PreviousText.FindLastChar('/', PreviousSeparatorIndex))
-		{
-			RemovalStart = PreviousSeparatorIndex;
-		}
-		else
-		{
-			// If there is no previous slash in the string, then remove all text from start of string, after the
-			// initial colon. We use StartOfCollapsibleDirs as our first index after colon. We can rely on that,
-			// even though other causes move StartOfCollapsibleDirs, because all of those other causes occur only
-			// when there is a slash earlier in the string.
-			RemovalStart = StartOfCollapsibleDirs;
-			bHasLeadingSlash = false;
-		}
-
-		// The first index of InOutPath we are allowed to remove, given that we might have moved past some leading text,
-		// is StartOfCollapsibleDirs. If RemovalStart < StartOfCollapsibleDirs then it includes text we cannot convert.
-		if (RemovalStart < StartOfCollapsibleDirs)
-		{
-			StartOfCollapsibleDirs = Index + SlashDotDot.Len();
-			NextScanIndex = StartOfCollapsibleDirs;
-			bOutAllCollapsed = false;
-			if (!bCollapseAllPossible)
-			{
-				return;
-			}
-			continue;
-		}
-
-		// We now have a trailing "/foo/.." or "/foo/../", or "^foo/.." or "^foo/../" (^ == start of text)
-		// starting at RemovalStart, with the second slash at Index. Remove "/foo/.." or "foo/.." or "^foo/../"
-		int32 RemoveLength = Index - RemovalStart + SlashDotDot.Len();
-		if (!bHasLeadingSlash && RemovalStart + RemoveLength < Path.Len())
-		{
-			// If the removed text starts at beginning of path with no leading slash, also remove the slash after ..
-			++RemoveLength;
-		}
-		CollapseRemoveAt(InOutPath, RemovalStart, RemoveLength);
-		NextScanIndex = RemovalStart;
+		InOutPath.RemoveAt(PreviousSeparatorIndex, RemoveLen);
 	}
-}
 
-void CollapseRelativeDirectoriesImpl(FStringBuilderBase& InOutPath, bool bCollapseAllPossible, bool& bOutAllCollapsed)
-{
-	CollapseRelativeDirectoriesImplTemplate(InOutPath, bCollapseAllPossible, bOutAllCollapsed);
-}
+	RemoveAll(InOutPath, TEXTVIEW("./"));
 
-void CollapseRelativeDirectoriesImpl(FString& InOutPath, bool bCollapseAllPossible, bool& bOutAllCollapsed)
-{
-	CollapseRelativeDirectoriesImplTemplate(InOutPath, bCollapseAllPossible, bOutAllCollapsed);
-	InOutPath.TrimToNullTerminator();
-}
-
-}
-
-bool FPathViews::CollapseRelativeDirectories(FStringBuilderBase& InOutPath, bool bCollapseAllPossible)
-{
-	bool bAllCollapsed;
-	UE4PathViews_Private::CollapseRelativeDirectoriesImpl(InOutPath, bCollapseAllPossible, bAllCollapsed);
-	return bAllCollapsed;
+	return true;
 }
 
 void FPathViews::RemoveDuplicateSlashes(FStringBuilderBase& InOutPath)

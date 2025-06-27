@@ -3,19 +3,14 @@
 #if WITH_TESTS
 
 #include "PathTests.h"
-
-#include "Containers/UnrealString.h"
 #include "CoreTypes.h"
-#include "HAL/PlatformProcess.h"
 #include "Misc/AssertionMacros.h"
+#include "Containers/UnrealString.h"
 #include "Misc/Paths.h"
-#include "Misc/PathViews.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
 #endif
-
-void TestCreateStandardFilename();
 
 const FStringView PathTest::BaseDir = TEXTVIEW("/root");
 
@@ -36,7 +31,6 @@ const PathTest::FTestPair PathTest::ExpectedRelativeToAbsolutePaths[10] =
 TEST_CASE_NAMED(FPathTests, "System::Core::Misc::Paths", "[ApplicationContextMask][SmokeFilter]")
 {
 	TestCollapseRelativeDirectories<FPaths, FString>();
-	TestCreateStandardFilename();
 
 	// Extension texts
 	{
@@ -208,140 +202,6 @@ TEST_CASE_NAMED(FPathTests, "System::Core::Misc::Paths", "[ApplicationContextMas
 	// A few other banned characters from FPaths::GetInvalidFileSystemChars
 	RunValidatePathTest(TEXT("C:\\Path\\Dir&"), false);
 	RunValidatePathTest(TEXT("C:\\Path\\Dir^"), false);
-}
-
-void TestCreateStandardFilename()
-{
-	auto NormalizeDirForTest = [](FString& Dir)
-		{
-			while (!Dir.IsEmpty() && FPathViews::IsSeparator(Dir[Dir.Len() - 1]))
-			{
-				Dir.LeftChopInline(1);
-			}
-		};
-	FString RootDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
-	FString BaseDirectory = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-	FString RootRelative = FPaths::GetRelativePathToRoot();
-	NormalizeDirForTest(RootDirectory);
-	NormalizeDirForTest(BaseDirectory);
-	NormalizeDirForTest(RootRelative);
-
-	FStringView RelPathToBase;
-	if (RootDirectory.IsEmpty() || !FPathViews::TryMakeChildPathRelativeTo(BaseDirectory, RootDirectory, RelPathToBase))
-	{
-		// In the case where the base path (expected <root>/Engine/Binaries/Win64) is not a subdirectory of <root>,
-		// we don't know how to verify the results.
-		// Skip the test.
-		return;
-	}
-	FString RootDirectoryWithSlash = RootDirectory + TEXT("/");
-	FString StandardPathOfBase = FPaths::Combine(RootRelative, RelPathToBase);
-	FStringView StandardPathOfBaseParent = FPathViews::GetPath(StandardPathOfBase);
-	FStringView StandardPathOfBaseParent2 = FPathViews::GetPath(StandardPathOfBaseParent);
-	FStringView StandardPathOfBaseParent3 = FPathViews::GetPath(StandardPathOfBaseParent2);
-	if (StandardPathOfBaseParent.EndsWith(TEXT("..") || StandardPathOfBaseParent.IsEmpty())
-		|| StandardPathOfBaseParent2.EndsWith(TEXT("..") || StandardPathOfBaseParent2.IsEmpty())
-		|| StandardPathOfBaseParent3.EndsWith(TEXT("..") || StandardPathOfBaseParent3.IsEmpty()))
-	{
-		// We expect StandardPathOfBase == ../../../Engine/Binaries/Win64
-		// We want to be able to use this to know that ".." -> "../../../Engine/Binaries" and
-		// similar for ../.. and ../../..
-		// If we don't have a parent directory, or the "parent directory" is a ".." directory,
-		// then we don't know what the value for these directories in standard form should be.
-		// Skip the test.
-		return;
-	}
-	if (RootDirectory.StartsWith(TEXT("X:")))
-	{
-		// We use X: as the root of absolute paths that aren't under root and so standard path will be their
-		// absolute path. If we're running on a workspace that is under the X: drive, skip the test since
-		// it will create different answers for those paths.
-		return;
-	}
-	
-	auto Run = [&RootRelative](const TCHAR* Path, FStringView Expected)
-		{
-			// Run test
-			FString Actual = FPaths::CreateStandardFilename(Path);
-			if (!Expected.Equals(Actual, ESearchCase::CaseSensitive))
-			{
-				FAIL_CHECK(FString::Printf(TEXT("Path '%s' failed CreateStandardFilename (got '%s', expected '%s')."),
-					Path, *Actual, *FString(Expected)));
-			}
-		};
-
-	Run(TEXT(".."), StandardPathOfBaseParent);
-	Run(TEXT("/.."), TEXT("/.."));
-	Run(TEXT("./"), StandardPathOfBase + TEXT("/")); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("./file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("file.txt")));
-	Run(TEXT("/."), TEXT("/."));
-	Run(TEXT("Folder"), FPaths::Combine(StandardPathOfBase, TEXT("Folder")));
-	Run(TEXT("/Folder"), TEXT("/Folder"));
-	Run(TEXT("X:/Folder"), TEXT("X:/Folder"));
-	// Current contract is that paths that cannot be standardized do not CollapseRelativeDirectories; they remain unchanged
-	Run(TEXT("X:/Folder/.."), TEXT("X:/Folder/..")); // cannot be standardized
-	Run(TEXT("X:/Folder/../"), TEXT("X:/Folder/../")); // cannot be standardized
-	Run(TEXT("X:/Folder/../file.txt"), TEXT("X:/Folder/../file.txt")); // cannot be standardized
-	Run(TEXT("Folder/.."), StandardPathOfBase);
-	Run(TEXT("Folder/../"), StandardPathOfBase + TEXT("/")); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("Folder/../file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("file.txt")));
-	Run(TEXT("/Folder/.."), TEXT("/Folder/..")); // cannot be standardized
-	Run(TEXT("/Folder/../"), TEXT("/Folder/../")); // cannot be standardized
-	Run(TEXT("/Folder/../file.txt"), TEXT("/Folder/../file.txt")); // cannot be standardized
-	Run(TEXT("Folder/../.."), StandardPathOfBaseParent);
-	Run(TEXT("Folder/../../"), FString(StandardPathOfBaseParent) + TEXT("/")); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("Folder/../../file.txt"), FPaths::Combine(StandardPathOfBaseParent, TEXT("file.txt")));
-	Run(TEXT("X:/.."), TEXT("X:/.."));
-	Run(TEXT("X:/."), TEXT("X:/.")); // cannot be standardized
-	Run(TEXT("X:/./"), TEXT("X:/./")); // cannot be standardized
-	Run(TEXT("X:/./file.txt"), TEXT("X:/./file.txt")); // cannot be standardized
-	Run(TEXT("X:/Folder1/../Folder2"), TEXT("X:/Folder1/../Folder2")); // cannot be standardized
-	Run(TEXT("Folder1/../Folder2"), FPaths::Combine(StandardPathOfBase, TEXT("Folder2")));
-	Run(TEXT("Folder1/../Folder2/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder2/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("Folder1/../Folder2/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder2/file.txt")));
-	Run(TEXT("Folder1/../Folder2/../.."), StandardPathOfBaseParent);
-	Run(TEXT("Folder1/../Folder2/../Folder3"), FPaths::Combine(StandardPathOfBase, TEXT("Folder3")));
-	Run(TEXT("Folder1/../Folder2/../Folder3/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder3/")));
-	Run(TEXT("Folder1/../Folder2/../Folder3/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder3/file.txt")));
-	Run(TEXT("Folder1/Folder2/../../Folder3"), FPaths::Combine(StandardPathOfBase, TEXT("Folder3")));
-	Run(TEXT("Folder1/Folder2/../../Folder3/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder3/")));
-	Run(TEXT("Folder1/Folder2/../../Folder3/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder3/file.txt")));
-	Run(TEXT("Folder1/Folder2/../../Folder3/../Folder4"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4")));
-	Run(TEXT("Folder1/Folder2/../../Folder3/../Folder4/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("Folder1/Folder2/../../Folder3/../Folder4/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4/file.txt")));
-	Run(TEXT("Folder1/Folder2/../Folder3/../../Folder4"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4")));
-	Run(TEXT("Folder1/Folder2/../Folder3/../../Folder4/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("Folder1/Folder2/../Folder3/../../Folder4/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4/file.txt")));
-	Run(TEXT("Folder1/Folder2/.././../Folder4"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4")));
-	Run(TEXT("Folder1/Folder2/.././../Folder4/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("Folder1/Folder2/.././../Folder4/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder4/file.txt")));
-	Run(TEXT("A/B/.././../C"), FPaths::Combine(StandardPathOfBase, TEXT("C")));
-	Run(TEXT("A/B/.././../C/"), FPaths::Combine(StandardPathOfBase, TEXT("C/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("A/B/.././../C/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("C/file.txt")));
-	Run(TEXT(".svn"), FPaths::Combine(StandardPathOfBase, TEXT(".svn")));
-	Run(TEXT("/.svn"), TEXT("/.svn"));
-	Run(TEXT("./Folder/.svn"), FPaths::Combine(StandardPathOfBase, TEXT("Folder/.svn")));
-	Run(TEXT("./.svn/../.svn"), FPaths::Combine(StandardPathOfBase, TEXT(".svn")));
-	Run(TEXT(".svn/./.svn/.././../.svn"), FPaths::Combine(StandardPathOfBase, TEXT(".svn")));
-	Run(TEXT("Folder1/./Folder2/..Folder3"), FPaths::Combine(StandardPathOfBase, TEXT("Folder1/Folder2/..Folder3")));
-	Run(TEXT("Folder1/./Folder2/..Folder3/Folder4"), FPaths::Combine(StandardPathOfBase, TEXT("Folder1/Folder2/..Folder3/Folder4")));
-	Run(TEXT("Folder1/./Folder2/..Folder3/..Folder4"), FPaths::Combine(StandardPathOfBase, TEXT("Folder1/Folder2/..Folder3/..Folder4")));
-	Run(TEXT("Folder1/./Folder2/..Folder3/Folder4/../Folder5"), FPaths::Combine(StandardPathOfBase, TEXT("Folder1/Folder2/..Folder3/Folder5")));
-	Run(TEXT("Folder1/..Folder2/Folder3/..Folder4/../Folder5"), FPaths::Combine(StandardPathOfBase, TEXT("Folder1/..Folder2/Folder3/Folder5")));
-	Run(TEXT("../../../Dir/Dir"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/Dir")));
-	Run(TEXT("../../../Dir/Dir/"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/Dir/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("../../../Dir/Dir/../../Dir/Dir/../../Dir/Dir/File"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/Dir/File")));
-	Run(TEXT("../../../Dir/Dir/File.ext"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/Dir/File.ext")));
-	Run(TEXT("../../../Dir/Dir/File"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/Dir/File")));
-	Run(TEXT("../../../Dir/"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
-	Run(TEXT("../../../Dir/Binaries/Win64/File.Ext"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/Binaries/Win64/File.Ext")));
-	Run(TEXT("../../../Dir/Binaries/Win64/../../File.Ext"), FPaths::Combine(StandardPathOfBaseParent3, TEXT("Dir/File.Ext")));
-	Run(TEXT("../../Dir/Dir/File"), FPaths::Combine(StandardPathOfBaseParent2, TEXT("Dir/Dir/File")));
-	// Run(*RootDirectory, RootRelative); // Not currently handled without the slash
-	Run(*RootDirectoryWithSlash, RootRelative + TEXT("/")); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories 
-	Run(*FPaths::Combine(RootDirectory, TEXT("Dir/Dir/File.ext")), FPaths::Combine(RootRelative, TEXT("Dir/Dir/File.ext")));
-	Run(*FPaths::Combine(RootDirectory, TEXT("Engine/Dir/File.ext")), FPaths::Combine(RootRelative, TEXT("Engine/Dir/File.ext")));
-	Run(*(RootDirectory + TEXT("\\Dir\\File")), FPaths::Combine(RootRelative, TEXT("/Dir/File")));
 }
 
 #endif //WITH_TESTS

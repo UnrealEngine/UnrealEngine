@@ -385,7 +385,7 @@ public:
 	static CORE_API void NormalizeDirectoryName(FStringBuilderBase& InOutPath);
 
 	/** Collapses redundant paths like "/./" and "SkipDir/..". FPaths::CollapseRelativeDirectories() equivalent. */
-	static CORE_API bool CollapseRelativeDirectories(FStringBuilderBase& InOutPath, bool bCollapseAllPossible = false);
+	static CORE_API bool CollapseRelativeDirectories(FStringBuilderBase& InOutPath);
 
 	/** Removes duplicate forward slashes, e.g. "a/b//c////f.e" -> "a/b/c/f.e" */
 	static CORE_API void RemoveDuplicateSlashes(FStringBuilderBase& InOutPath);
