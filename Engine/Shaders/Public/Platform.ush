@@ -926,6 +926,10 @@ precise float4 MakePrecise(in precise float4 v) { precise float4 pv = v; return 
 #define CALL_SITE_DEBUGLOC
 #endif
 
+#ifndef NO_LICM
+#define NO_LICM
+#endif
+
 #ifndef SCHEDULER_MIN_PRESSURE
 #define SCHEDULER_MIN_PRESSURE
 #endif

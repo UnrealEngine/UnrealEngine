@@ -479,6 +479,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 
 	uint DispatchedThreads = ThreadCount * GroupCount;
 	uint IterationCount = (RayAllocator[0] + DispatchedThreads - 1) / DispatchedThreads;
+
+	NO_LICM
 	for (uint Iteration = 0; Iteration < IterationCount; ++Iteration)
 	{
 		uint IterationIndex = Iteration * DispatchedThreads + GroupIndex * ThreadCount + ThreadIndex;
