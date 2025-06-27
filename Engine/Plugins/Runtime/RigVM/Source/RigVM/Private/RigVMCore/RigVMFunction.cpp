@@ -148,8 +148,10 @@ const TArray<TRigVMTypeIndex>& FRigVMFunction::GetArgumentTypeIndices_NoLock(FRi
 				}
 			}
 		}
-		else if(const FRigVMTemplate* Template = GetTemplate_NoLock(InRegistry))
+		else if(InRegistry->GetTemplates_NoLock().IsValidIndex(TemplateIndex))
 		{
+			const FRigVMTemplate* Template = &InRegistry->GetTemplates_NoLock()[TemplateIndex];
+			
 			check(PermutationIndex != INDEX_NONE);
 			check(PermutationIndex == Template->FindPermutation_NoLock(this, InRegistry));
 

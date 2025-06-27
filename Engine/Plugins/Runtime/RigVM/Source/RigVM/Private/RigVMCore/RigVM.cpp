@@ -2639,8 +2639,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired(bool bForce)
 		// flatten the argument infos to the permutations used only
 		TArray<FRigVMTemplateArgumentInfo> TemporaryArgumentInfos;
 		{
-			FRigVMRegistryReadLock ReadLock;
-			const TArray<FRigVMTemplateArgumentInfo> FlattenedArgumentInfos = Factory->GetTemplate_NoLock(ReadLock)->GetFlattenedArgumentInfosForFunctions_NoLock(Pair.Value, ReadLock);
+			FRigVMRegistryReadLock ReadLock;const TArray<FRigVMTemplateArgumentInfo> FlattenedArgumentInfos = Factory->GetTemplate_NoLock(ReadLock)->GetFlattenedArgumentInfosForFunctions_NoLock(Pair.Value, ReadLock);
 			TemporaryArgumentInfos.Reserve(FlattenedArgumentInfos.Num());
 
 			for(const FRigVMTemplateArgumentInfo& ArgumentInfo : FlattenedArgumentInfos)
@@ -2651,8 +2650,11 @@ bool URigVM::CreateLocalizedRegistryIfRequired(bool bForce)
 					const FRigVMTemplateArgumentType Type = ReadLock.GetRegistry().GetType_NoLock(TypeIndices[TypeIndex]);
 					TypeIndices[TypeIndex] = TemporaryRegistry.FindOrAddType_NoLock(Type);
 					check(TypeIndices[TypeIndex] != INDEX_NONE);
+
+					const FRigVMTemplateArgumentType TemporaryType = TemporaryRegistry.GetType_NoLock(TypeIndices[TypeIndex]);
+					check(Type == TemporaryType);
 				}
-				TemporaryArgumentInfos.Emplace(ArgumentInfo.Name, ArgumentInfo.Direction, TypeIndices);
+				TemporaryArgumentInfos.Add(FRigVMTemplateArgumentInfo::MakeFlattenedFromTypeIndices(ArgumentInfo.Name, ArgumentInfo.Direction, TypeIndices));
 			}
 		}
 

@@ -813,7 +813,6 @@ FRigVMTemplateArgumentInfo::FRigVMTemplateArgumentInfo(
 FRigVMTemplateArgumentInfo::FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection)
 	: Name(InName)
 	, Direction(InDirection)
-	, FactoryCallback([](const FName InName, ERigVMPinDirection InDirection, const FRigVMRegistryHandle&){ return FRigVMTemplateArgument(InName, InDirection); })
 {}
 
 FRigVMTemplateArgumentInfo::FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, ArgumentCallback&& InCallback)
@@ -822,6 +821,13 @@ FRigVMTemplateArgumentInfo::FRigVMTemplateArgumentInfo(const FName InName, ERigV
 	, FactoryCallback(InCallback)
 {}
 
+FRigVMTemplateArgumentInfo FRigVMTemplateArgumentInfo::MakeFlattenedFromTypeIndices(const FName InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices)
+{
+	FRigVMTemplateArgumentInfo Info(InName, InDirection);
+	Info.TypeIndices = InTypeIndices;
+	return Info;
+}
+
 FRigVMTemplateArgument FRigVMTemplateArgumentInfo::GetArgument() const
 {
 	return GetArgument_NoLock(FRigVMRegistryReadLock());
@@ -829,6 +835,12 @@ FRigVMTemplateArgument FRigVMTemplateArgumentInfo::GetArgument() const
 
 FRigVMTemplateArgument FRigVMTemplateArgumentInfo::GetArgument_NoLock(const FRigVMRegistryHandle& InRegistry) const
 {
+	if (!TypeIndices.IsEmpty())
+	{
+		return FRigVMTemplateArgument(Name, Direction, TypeIndices, InRegistry);
+	}
+	
+	check (FactoryCallback)
 	FRigVMTemplateArgument Argument = FactoryCallback(Name, Direction, InRegistry);
 	return MoveTemp(Argument);
 }
@@ -2645,59 +2657,71 @@ TArray<FRigVMTemplateArgumentInfo> FRigVMTemplate::GetFlattenedArgumentInfos_NoL
 {
 	check(InRegistry.GetRegistry() == OwnerRegistry);
 
-	TArray<int32> PermutationIndices;
-	PermutationIndices.Reserve(Permutations.Num());
-	for(int32 PermutationIndex = 0; PermutationIndex < Permutations.Num(); PermutationIndex++)
+	TArray<FRigVMTemplateArgumentInfo> Infos;
+	for (const FRigVMTemplateArgument& Argument : Arguments)
 	{
-		PermutationIndices.Add(PermutationIndex);
+		TArray<TRigVMTypeIndex> TypeIndices;
+		Argument.GetAllTypes_NoLock(TypeIndices, InRegistry);
+		check(!TypeIndices.IsEmpty());
+		
+		if (Argument.IsSingleton_NoLock({}, InRegistry))
+		{
+			Infos.Add(FRigVMTemplateArgumentInfo::MakeFlattenedFromTypeIndices(Argument.Name, Argument.Direction, {TypeIndices[0]}));
+		}
+		else
+		{
+			Infos.Add(FRigVMTemplateArgumentInfo::MakeFlattenedFromTypeIndices(Argument.Name, Argument.Direction, TypeIndices));
+		}
 	}
-	return GetFlattenedArgumentInfosForPermutations_NoLock(PermutationIndices, InRegistry);
+	return Infos;
 }
 
 TArray<FRigVMTemplateArgumentInfo> FRigVMTemplate::GetFlattenedArgumentInfosForFunctions_NoLock(const TArray<const FRigVMFunction*>& InFunctions, FRigVMRegistryHandle& InRegistry) const
 {
 	check(InRegistry.GetRegistry() == OwnerRegistry);
 
-	TArray<int32> PermutationIndices;
-	PermutationIndices.Reserve(InFunctions.Num());
+	TMap<FName, TArray<TRigVMTypeIndex>> TypeIndices;
+	
 	for(const FRigVMFunction* Function : InFunctions)
 	{
 		check(Function->OwnerRegistry == this->OwnerRegistry);
 		check(Function->TemplateIndex == this->Index);
-		PermutationIndices.Add(Function->PermutationIndex);
-	}
-	return GetFlattenedArgumentInfosForPermutations_NoLock(PermutationIndices, InRegistry);
-}
 
-TArray<FRigVMTemplateArgumentInfo> FRigVMTemplate::GetFlattenedArgumentInfosForPermutations_NoLock(const TArray<int32>& InPermutations, FRigVMRegistryHandle& InRegistry) const
-{
-	if(InPermutations.IsEmpty())
-	{
-		return {};
-	}
-	
-	FRigVMTemplateTypeMap Types;
-	TMap<FName, TArray<TRigVMTypeIndex>> TypeIndices;
-	
-	for(const int32& PermutationIndex : InPermutations)
-	{
-		Types = GetTypesForPermutation_NoLock(PermutationIndex, InRegistry);
-		for(const TPair<FName, TRigVMTypeIndex>& Pair : Types)
+		const TArray<TRigVMTypeIndex>& TypeIndicesForFunction = Function->GetArgumentTypeIndices_NoLock(InRegistry);
+		for (int32 ArgumentIndex = 0; ArgumentIndex < Function->Arguments.Num(); ArgumentIndex++)
 		{
-			TypeIndices.FindOrAdd(Pair.Key).Add(Pair.Value);
+			TypeIndices.FindOrAdd(Function->Arguments[ArgumentIndex].Name).Add(TypeIndicesForFunction[ArgumentIndex]);
 		}
 	}
 
 	TArray<FRigVMTemplateArgumentInfo> Infos;
 	for(const FRigVMTemplateArgument& Argument : Arguments)
 	{
-		if(Argument.IsSingleton_NoLock(InPermutations, InRegistry))
+		TArray<TRigVMTypeIndex> ArgumentTypeIndices = TypeIndices.FindChecked(Argument.Name);
+		check(!ArgumentTypeIndices.IsEmpty());
+
+		bool bIsSingleton = false;
+		if(ArgumentTypeIndices.Num() > 1)
 		{
-			Infos.Emplace(Argument.Name, Argument.Direction, TypeIndices.FindChecked(Argument.Name)[0]);
+			bIsSingleton = true;
+			const TRigVMTypeIndex FirstTypeIndex = ArgumentTypeIndices[0];
+			for (const TRigVMTypeIndex& TypeIndex : ArgumentTypeIndices)
+			{
+				if (FirstTypeIndex != TypeIndex)
+				{
+					bIsSingleton = false;
+					break;
+				}
+			}
+		}
+	
+		if(bIsSingleton)
+		{
+			Infos.Add(FRigVMTemplateArgumentInfo::MakeFlattenedFromTypeIndices(Argument.Name, Argument.Direction, {ArgumentTypeIndices[0]}));
 		}
 		else
 		{
-			Infos.Emplace(Argument.Name, Argument.Direction, TypeIndices.FindChecked(Argument.Name));
+			Infos.Add(FRigVMTemplateArgumentInfo::MakeFlattenedFromTypeIndices(Argument.Name, Argument.Direction, ArgumentTypeIndices));
 		}
 	}
 

@@ -370,18 +370,23 @@ private:
 
 struct FRigVMTemplateArgumentInfo
 {
+public:
+	
 	using ArgumentCallback = TFunction<FRigVMTemplateArgument(const FName /*InName*/, ERigVMPinDirection /*InDirection*/, const FRigVMRegistryHandle& /*InContext*/)>;
 	using TypeFilterCallback = TFunction<bool(const TRigVMTypeIndex& /*InNewType*/, const FRigVMRegistryHandle& /*InContext*/)>;
 	
 	FName Name = NAME_None;
 	ERigVMPinDirection Direction = ERigVMPinDirection::Invalid;
 	ArgumentCallback FactoryCallback = [](const FName, ERigVMPinDirection, const FRigVMRegistryHandle&) { return FRigVMTemplateArgument(); };
+	TArray<TRigVMTypeIndex> TypeIndices;
 	
 	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, TRigVMTypeIndex InTypeIndex);
 	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices);
 	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, const TArray<FRigVMTemplateArgument::ETypeCategory>& InTypeCategories, TypeFilterCallback InTypeFilter = nullptr);
 	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection);
 	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, ArgumentCallback&& InCallback);
+
+	RIGVM_API static FRigVMTemplateArgumentInfo MakeFlattenedFromTypeIndices(const FName InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices);
 
 	RIGVM_API FRigVMTemplateArgument GetArgument() const;
 	RIGVM_API FRigVMTemplateArgument GetArgument_NoLock(const FRigVMRegistryHandle& InRegistry) const;
@@ -398,7 +403,6 @@ struct FRigVMTemplateArgumentInfo
     	const TArray<FRigVMTemplateArgument::ETypeCategory>& InTypeCategories,
     	const FRigVMTemplateArgument::FTypeFilter& InTypeFilter,
     	const FRigVMRegistryHandle& InRegistry);
-
 };
 
 /**
@@ -591,7 +595,6 @@ public:
 
 	RIGVM_API TArray<FRigVMTemplateArgumentInfo> GetFlattenedArgumentInfos_NoLock(FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API TArray<FRigVMTemplateArgumentInfo> GetFlattenedArgumentInfosForFunctions_NoLock(const TArray<const FRigVMFunction*>& InFunctions, FRigVMRegistryHandle& InRegistry) const;
-	RIGVM_API TArray<FRigVMTemplateArgumentInfo> GetFlattenedArgumentInfosForPermutations_NoLock(const TArray<int32>& InPermutations, FRigVMRegistryHandle& InRegistry) const;
 
 private:
 
