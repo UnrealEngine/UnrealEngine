@@ -58,6 +58,86 @@ enum class ESoundDashboardAutoExpandOptions : uint8
 };
 
 USTRUCT()
+struct FSoundDashboardVisibleColumns
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bMute = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bSolo = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bPlot = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bName = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bPlayOrder = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bPriority = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bDistance = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bDistanceAttenuation = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (DisplayName = "Amp (Peak)"))
+	bool bAmplitude = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bVolume = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (DisplayName = "LPF Freq"))
+	bool bLPFFreq = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (DisplayName = "HPF Freq"))
+	bool bHPFFreq = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bPitch = true;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bRelativeRenderCost = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bActor = false;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	bool bCategory = false;
+
+	bool GetIsVisible(FName ColumnId) const
+	{
+		const FName PropertyName(TEXT("b") + ColumnId.ToString());
+		if (const FProperty* Property = StaticStruct()->FindPropertyByName(PropertyName))
+		{
+			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+			{
+				return BoolProperty->GetPropertyValue_InContainer(this);
+			}
+		}
+
+		return false;
+	}
+
+	void SetIsVisible(FName ColumnId, bool bIsVisible)
+	{
+		const FName PropertyName(TEXT("b") + ColumnId.ToString());
+		if (const FProperty* Property = StaticStruct()->FindPropertyByName(PropertyName))
+		{
+			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+			{
+				BoolProperty->SetPropertyValue_InContainer(this, bIsVisible);
+			}
+		}
+	}
+};
+
+USTRUCT()
 struct FSoundDashboardSettings
 {
 	GENERATED_BODY()
@@ -76,6 +156,9 @@ struct FSoundDashboardSettings
 
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ClampMin = "0", DisplayName = "Recently Stopped Sounds Timeout"))
 	float StoppedSoundTimeoutTime = 3.0f;
+
+	UPROPERTY(EditAnywhere, config, Category = SoundDashboard)
+	FSoundDashboardVisibleColumns VisibleColumns;
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadSoundDashboardSettings, const FSoundDashboardSettings&);

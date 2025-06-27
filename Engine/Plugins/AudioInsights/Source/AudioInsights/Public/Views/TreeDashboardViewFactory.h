@@ -100,6 +100,7 @@ namespace UE::Audio::Insights
 		UE_API virtual void RefreshFilteredEntriesListView();
 
 		virtual const TMap<FName, FHeaderRowColumnData>& GetHeaderRowColumns() const = 0;
+		virtual void OnHiddenColumnsListChanged() {};
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
 
 		virtual void ProcessEntries(EProcessReason Reason) = 0;

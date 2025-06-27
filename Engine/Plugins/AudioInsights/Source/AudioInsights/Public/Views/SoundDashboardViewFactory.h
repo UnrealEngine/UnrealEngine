@@ -138,6 +138,7 @@ namespace UE::Audio::Insights
 		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const override;
 
 		UE_API virtual const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData>& GetHeaderRowColumns() const override;
+		UE_API virtual void OnHiddenColumnsListChanged() override;
 		UE_API virtual const TMap<FName, FTraceTreeDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		UE_API virtual void SortTable() override;
@@ -243,6 +244,7 @@ namespace UE::Audio::Insights
 		bool bShowRecentlyStoppedSounds = false;
 		bool bTreeViewModeChanged = false;
 		bool bDisplayAmpPeakInDb = true;
+		TOptional<FSoundDashboardVisibleColumns> VisibleColumnSettings;
 	};
 } // namespace UE::Audio::Insights
 

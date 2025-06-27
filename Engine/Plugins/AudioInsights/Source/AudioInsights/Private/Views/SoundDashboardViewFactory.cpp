@@ -1574,6 +1574,13 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
+		FSoundDashboardVisibleColumns VisibleColumns;
+		if (VisibleColumnSettings.IsSet())
+		{
+			// Use the values loaded from the settings:
+			VisibleColumns = VisibleColumnSettings.GetValue();
+		}
+
 		static const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData> HeaderRowColumnData =
 		{
 #if WITH_EDITOR
@@ -1583,7 +1590,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = MuteColumnDisplayName,
 					.IconName         = "AudioInsights.Icon.SoundDashboard.Mute",
 					.bShowDisplayName = false,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bMute,
 					.FillWidth        = 0.05f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
@@ -1594,7 +1601,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = SoloColumnDisplayName,
 					.IconName         = "AudioInsights.Icon.SoundDashboard.Solo",
 					.bShowDisplayName = false,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bSolo,
 					.FillWidth        = 0.05f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
@@ -1606,7 +1613,7 @@ namespace UE::Audio::Insights
 					.DisplayName = PlotColumnDisplayName,
 					.IconName = "AudioInsights.Icon.SoundDashboard.Plots",
 					.bShowDisplayName = false,
-					.bDefaultHidden = false,
+					.bDefaultHidden = !VisibleColumns.bPlot,
 					.FillWidth = 0.05f,
 					.Alignment = EHorizontalAlignment::HAlign_Center
 				}
@@ -1617,7 +1624,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = NameColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bName,
 					.FillWidth        = 0.5f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
@@ -1628,7 +1635,7 @@ namespace UE::Audio::Insights
 					.DisplayName	  = PlayOrderColumnDisplayName,
 					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = true,
+					.bDefaultHidden   = !VisibleColumns.bPlayOrder,
 					.FillWidth		  = 0.1f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
@@ -1639,7 +1646,7 @@ namespace UE::Audio::Insights
 					.DisplayName	  = PriorityColumnDisplayName,
 					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden	  = false,
+					.bDefaultHidden	  = !VisibleColumns.bPriority,
 					.FillWidth		  = 0.08f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
@@ -1650,7 +1657,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = DistanceColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bDistance,
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
@@ -1661,7 +1668,7 @@ namespace UE::Audio::Insights
 					.DisplayName	  = DistanceAttenuationColumnDisplayName,
 					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = true,
+					.bDefaultHidden   = !VisibleColumns.bDistanceAttenuation,
 					.FillWidth		  = 0.1f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
@@ -1672,7 +1679,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = AmplitudeColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bAmplitude,
 					.FillWidth        = 0.12f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
@@ -1683,7 +1690,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = VolumeColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bVolume,
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
@@ -1694,7 +1701,7 @@ namespace UE::Audio::Insights
 					.DisplayName	  = LPFFreqColumnDisplayName,
 					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = true,
+					.bDefaultHidden   = !VisibleColumns.bLPFFreq,
 					.FillWidth		  = 0.1f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
@@ -1705,7 +1712,7 @@ namespace UE::Audio::Insights
 					.DisplayName	  = HPFFreqColumnDisplayName,
 					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = true,
+					.bDefaultHidden   = !VisibleColumns.bHPFFreq,
 					.FillWidth		  = 0.1f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
@@ -1716,7 +1723,7 @@ namespace UE::Audio::Insights
 					.DisplayName      = PitchColumnDisplayName,
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.bPitch,
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
@@ -1727,7 +1734,7 @@ namespace UE::Audio::Insights
 					.DisplayName = RelativeRenderCostColumnDisplayName,
 					.IconName = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
+					.bDefaultHidden = !VisibleColumns.bRelativeRenderCost,
 					.FillWidth = 0.1f,
 					.Alignment = EHorizontalAlignment::HAlign_Left
 				}
@@ -1739,7 +1746,7 @@ namespace UE::Audio::Insights
 					.DisplayName = ActorColumnDisplayName,
 					.IconName = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
+					.bDefaultHidden = !VisibleColumns.bActor,
 					.FillWidth = 0.1f,
 					.Alignment = EHorizontalAlignment::HAlign_Left
 				}
@@ -1751,7 +1758,7 @@ namespace UE::Audio::Insights
 					.DisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category"),
 					.IconName = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = true,
+					.bDefaultHidden = !VisibleColumns.bCategory,
 					.FillWidth = 0.1f,
 					.Alignment = EHorizontalAlignment::HAlign_Left
 				}
@@ -1759,6 +1766,22 @@ namespace UE::Audio::Insights
 		};
 
 		return HeaderRowColumnData;
+	}
+
+	void FSoundDashboardViewFactory::OnHiddenColumnsListChanged()
+	{
+		// Update and save settings to reload it on the next Editor sessions
+		if (VisibleColumnSettings && HeaderRowWidget)
+		{
+			for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+			{
+				VisibleColumnSettings->SetIsVisible(Column.ColumnId, Column.bIsVisible);
+			}
+
+#if WITH_EDITOR
+			FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+		}
 	}
 
 	const TMap<FName, FTraceTreeDashboardViewFactory::FColumnData>& FSoundDashboardViewFactory::GetColumns() const
@@ -2558,6 +2581,24 @@ namespace UE::Audio::Insights
 		bShowRecentlyStoppedSounds = InSettings.bShowStoppedSounds;
 		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
 
+		// If HeaderRowWidget is already created, update it with the desired visible columns:
+		if (HeaderRowWidget)
+		{
+			// Null our VisibleColumnSettings TOptional while updating HeaderRowWidget so that we ignore OnHiddenColumnsListChanged callbacks:
+			VisibleColumnSettings.Reset();
+
+			for (const SHeaderRow::FColumn& Column : HeaderRowWidget->GetColumns())
+			{
+				const bool bShowColumn = InSettings.VisibleColumns.GetIsVisible(Column.ColumnId);
+				if (Column.bIsVisible != bShowColumn)
+				{
+					HeaderRowWidget->SetShowGeneratedColumn(Column.ColumnId, bShowColumn);
+				}
+			}
+		}
+
+		VisibleColumnSettings = InSettings.VisibleColumns;
+
 		if (RecentlyStoppedSoundTimeout != InSettings.StoppedSoundTimeoutTime)
 		{
 			RecentlyStoppedSoundTimeout = InSettings.StoppedSoundTimeoutTime;
@@ -2572,6 +2613,11 @@ namespace UE::Audio::Insights
 		OutSettings.AutoExpandMode = AutoExpandMode;
 		OutSettings.bShowStoppedSounds = bShowRecentlyStoppedSounds;
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
+
+		if (VisibleColumnSettings)
+		{
+			OutSettings.VisibleColumns = VisibleColumnSettings.GetValue();
+		}
 
 		if (OutSettings.StoppedSoundTimeoutTime != RecentlyStoppedSoundTimeout)
 		{

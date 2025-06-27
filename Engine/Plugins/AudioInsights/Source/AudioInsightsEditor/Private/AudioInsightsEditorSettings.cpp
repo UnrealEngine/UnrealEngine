@@ -26,7 +26,11 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 	Super::PostInitProperties();
 
 	OnRequestReadSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this]() { FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
-	OnRequestWriteSettingsHandle = FSoundDashboardSettings::OnRequestWriteSettings.AddLambda([this]() { FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings); });
+	OnRequestWriteSettingsHandle = FSoundDashboardSettings::OnRequestWriteSettings.AddLambda([this]()
+		{
+			FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings);
+			SaveConfig();
+		});
 }
 
 void UAudioInsightsEditorSettings::BeginDestroy()

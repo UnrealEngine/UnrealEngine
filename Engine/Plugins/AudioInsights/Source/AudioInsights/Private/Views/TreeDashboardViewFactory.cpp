@@ -171,7 +171,8 @@ namespace UE::Audio::Insights
 			[](const TPair<FName, FHeaderRowColumnData>& ColumnInfo) { return ColumnInfo.Key; });
 
 		SAssignNew(HeaderRowWidget, SHeaderRow)
-		.CanSelectGeneratedColumn(true); // Allows for showing/hiding columns
+		.CanSelectGeneratedColumn(true) // Allows for showing/hiding columns
+		.OnHiddenColumnsListChanged(this, &FTraceTreeDashboardViewFactory::OnHiddenColumnsListChanged);
 
 		// This only works if header row columns are added with slots and not programmatically
 		// check in SHeaderRow::Construct: for ( FColumn* const Column : InArgs.Slots ) for more info
