@@ -30,7 +30,6 @@ namespace UnrealBuildTool.Rules
 				"Engine",
 				"InputCore",
 				"Json",
-				"LevelEditor",
 				"LiveLinkInterface",
 				"Networking",
 				"RHI",
@@ -48,6 +47,7 @@ namespace UnrealBuildTool.Rules
 			// Can't package non-editor targets (e.g. games) with UnrealEd, so this dependency should only be added in editor.
 			if (Target.bBuildEditor)
 			{
+				PrivateDependencyModuleNames.Add("LevelEditor");
 				PrivateDependencyModuleNames.Add("UnrealEd");
 			}
 

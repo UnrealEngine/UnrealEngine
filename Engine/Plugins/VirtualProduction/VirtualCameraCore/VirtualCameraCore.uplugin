@@ -25,7 +25,7 @@
 		},
 		{
 			"Name": "PixelStreamingVCam",
-			"Type": "Editor",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PostDefault",
 			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
 			"TargetDenyList": [ "Server" ]

@@ -477,8 +477,12 @@ namespace UE::PixelStreamingVCam
 		if (This->GetUMGWidget())
 		{
 			TSharedPtr<SVirtualWindow> InputWindow;
+
 			// If we are rendering from a ComposureOutputProvider, we need to get the InputWindow from that UMG, not the one in the PixelStreamingOutputProvider
-			if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(This->GetOtherOutputProviderByIndex(This->FromComposureOutputProviderIndex)))
+
+			UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(This->GetOtherOutputProviderByIndex(This->FromComposureOutputProviderIndex));
+
+			if (ComposureProvider && ComposureProvider->IsActive())
 			{
 				if (UVPFullScreenUserWidget* ComposureUMGWidget = ComposureProvider->GetUMGWidget())
 				{
@@ -501,10 +505,13 @@ namespace UE::PixelStreamingVCam
 				UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
 			}
 
-			MediaOutput->GetStreamer()->SetTargetWindow(InputWindow);
-			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
+			if (ensure(MediaOutput))
+			{
+				MediaOutput->GetStreamer()->SetTargetWindow(InputWindow);
+				MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
+			}
 		}
-		else
+		else if (ensure(MediaOutput))
 		{
 			MediaOutput->GetStreamer()->SetTargetWindow(This->GetTargetInputWindow());
 			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
