@@ -416,6 +416,11 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 							SelectedNode->SetEnabledState(DataflowNode->IsActive(bCheckIsActiveFlagOnly) ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
 						}
 					}
+					else
+					{
+						// make sure the ditable values are up-to-date with the changes
+						SelectedNode->UpdatePinsDefaultValuesFromNode();
+					}
 					if (DataflowNode->ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent))
 					{
 						// Invalidate the node and reset the editor timestamp

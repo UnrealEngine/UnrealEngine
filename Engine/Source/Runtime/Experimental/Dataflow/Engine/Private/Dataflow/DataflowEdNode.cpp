@@ -134,6 +134,18 @@ TSharedPtr<const FDataflowNode> UDataflowEdNode::GetDataflowNode() const
 	return TSharedPtr<FDataflowNode>(nullptr);
 }
 
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+UEdGraphPin* UDataflowEdNode::CreateEdPin(const UE::Dataflow::FPin& Pin)
+{
+	UEdGraphPin* const EdPin = CreatePin(UE::Dataflow::Private::DataflowDirectionToEdPinDirection(Pin.Direction), Pin.Type, Pin.Name);
+	EdPin->bHidden = Pin.bHidden;
+	if (FDataflowArrayTypePolicy::SupportsTypeStatic(Pin.Type))
+	{
+		EdPin->PinType.ContainerType = EPinContainerType::Array;
+	}
+	return EdPin;
+}
+#endif
 
 void UDataflowEdNode::AllocateDefaultPins()
 {
@@ -149,12 +161,13 @@ void UDataflowEdNode::AllocateDefaultPins()
 			{
 				for (const UE::Dataflow::FPin& Pin : DataflowNode->GetPins())
 				{
-					UEdGraphPin* const EdPin = CreatePin(UE::Dataflow::Private::DataflowDirectionToEdPinDirection(Pin.Direction), Pin.Type, Pin.Name);
-					EdPin->bHidden = Pin.bHidden;
+					CreateEdPin(Pin);
 				}
 			}
 		}
 	}
+
+	UpdatePinsDefaultValuesFromNode();
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 }
 
@@ -221,12 +234,10 @@ void UDataflowEdNode::UpdatePinsFromDataflowNode()
 				for (const UE::Dataflow::FPin& Pin : DataflowNode->GetPins())
 				{
 					const EEdGraphPinDirection EdDirection = UE::Dataflow::Private::DataflowDirectionToEdPinDirection(Pin.Direction);
-					UEdGraphPin* EdPin = FindPin(Pin.Name, EdDirection);
-					if (!EdPin)
+					if (nullptr == FindPin(Pin.Name, EdDirection))
 					{
-						EdPin = CreatePin(EdDirection, Pin.Type, Pin.Name);
+						CreateEdPin(Pin);
 					}
-					EdPin->bHidden = Pin.bHidden;
 				}
 
 				// reorder the pins 
@@ -256,6 +267,9 @@ void UDataflowEdNode::UpdatePinsFromDataflowNode()
 			}
 		}
 	}
+
+	UpdatePinsDefaultValuesFromNode();
+
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 }
 
@@ -354,6 +368,74 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 }
 
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+bool UDataflowEdNode::SupportsEditablePinType(const UEdGraphPin& Pin)
+{
+	if (const FDataflowConnection* Connection = GetConnectionFromPin(&Pin))
+	{
+		// todo(dataflow): Add support for anytype in the future 
+		if (!Connection->IsAnyType())
+		{
+			const FName Pintype = Pin.PinType.PinCategory;
+			if (Pin.PinType.IsArray())
+			{
+				return false;
+			}
+			return (Pintype == TDataflowPolicyTypeName<bool>::GetName())
+				|| (Pintype == TDataflowPolicyTypeName<int>::GetName())
+				|| (Pintype == TDataflowPolicyTypeName<float>::GetName())
+				|| (Pintype == TDataflowPolicyTypeName<FString>::GetName())
+				;
+		}
+	}
+	return false;
+}
+#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+
+void UDataflowEdNode::UpdatePinsDefaultValuesFromNode()
+{
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (!DataflowGraph || !DataflowNodeGuid.IsValid())
+	{
+		return;
+	}
+	TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(DataflowNodeGuid);
+	if (!DataflowNode)
+	{
+		return;
+	}
+
+	if (bEditablePinReentranceGuard)
+	{
+		return; // 
+	}
+
+	bEditablePinReentranceGuard = true;
+
+	for (UEdGraphPin* Pin : GetAllPins())
+	{
+		if (ensure(Pin) && Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+		{
+			if (SupportsEditablePinType(*Pin))
+			{
+				if (const FDataflowInput* DataflowInput = DataflowNode->FindInput(Pin->GetFName()))
+				{
+					if (const FProperty* Property = DataflowInput->GetProperty())
+					{
+						Pin->DefaultValue.Empty();
+						const void* SourceValue = DataflowInput->RealAddress();
+						//const void* SourceValue = Property->ContainerPtrToValuePtr<void>(DataflowNode.Get());
+						Property->ExportText_Direct(Pin->DefaultValue, SourceValue, SourceValue, nullptr, PPF_None);
+					}
+				}
+			}
+		}
+	}
+
+	bEditablePinReentranceGuard = false;
+#endif
+}
+
 void UDataflowEdNode::AddOptionPin()
 {
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -370,7 +452,7 @@ void UDataflowEdNode::AddOptionPin()
 				{
 				case UE::Dataflow::FPin::EDirection::INPUT:
 				case UE::Dataflow::FPin::EDirection::OUTPUT:
-					CreatePin(UE::Dataflow::Private::DataflowDirectionToEdPinDirection(Pin.Direction), Pin.Type, Pin.Name);
+					CreateEdPin(Pin);
 					ReconstructNode();
 					break;
 				default:
@@ -894,6 +976,76 @@ void UDataflowEdNode::PostEditUndo()
 	for (UEdGraphPin* const Pin : GetAllPins())
 	{
 		PinConnectionListChanged(Pin);
+	}
+}
+
+void UDataflowEdNode::PinDefaultValueChanged(UEdGraphPin* Pin)
+{
+	if (bEditablePinReentranceGuard)
+	{
+		return; // we are setting the values from UpdatePinsDefaultValuesFromNode
+	}
+
+	if (Pin && SupportsEditablePinType(*Pin))
+	{
+		if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNode())
+		{
+			if (const FDataflowInput* Input = DataflowNode->FindInput(Pin->PinName))
+			{
+				if (FProperty* Property = const_cast<FProperty*>(Input->GetProperty()))
+				{
+					bEditablePinReentranceGuard = true;
+
+					const FName PropertyType = FDataflowConnection::GetTypeNameFromProperty(Property);
+					const FString PinStringValue = Pin->GetDefaultAsString();
+					if (PropertyType == Pin->PinType.PinCategory)
+					{
+						//void* TargetAddress = Property->ContainerPtrToValuePtr<void>(DataflowNode.Get());
+						void* TargetAddress = Input->RealAddress();
+						if (PropertyType == TDataflowPolicyTypeName<bool>::GetName())
+						{
+							const bool bValue = PinStringValue.ToBool();
+							Property->CopyCompleteValue(TargetAddress, &bValue);
+						}
+						else if (PropertyType == TDataflowPolicyTypeName<int>::GetName())
+						{
+							const int32 IntValue = (PinStringValue.IsNumeric()) ? FCString::Atoi(*PinStringValue) : 0;
+							Property->CopyCompleteValue(TargetAddress, &IntValue);
+						}
+						else if (PropertyType == TDataflowPolicyTypeName<float>::GetName())
+						{
+							const float FloatValue = (PinStringValue.IsNumeric()) ? FCString::Atof(*PinStringValue) : 0;
+							Property->CopyCompleteValue(TargetAddress, &FloatValue);
+						}
+						else if (PropertyType == TDataflowPolicyTypeName<FString>::GetName())
+						{
+							Property->CopyCompleteValue(TargetAddress, &PinStringValue);
+						}
+
+						bEditablePinReentranceGuard = false;
+
+						// we cannot invalidate the node right away becasue invalidation cause delegate to invalidate the pin 
+						// we are already receiving a notification from causing ensure in the EdGraphPin code 
+						// so we schedule an invalidation for later 
+						ScheduleNodeInvalidation();
+					}
+				}
+			}
+		}
+	}
+}
+
+void UDataflowEdNode::ScheduleNodeInvalidation()
+{
+	if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNode())
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakNode = DataflowNode.ToWeakPtr()]()
+			{
+				if (TSharedPtr<FDataflowNode> DataflowNode = WeakNode.Pin())
+				{
+					DataflowNode->Invalidate();
+				}
+			});
 	}
 }
 

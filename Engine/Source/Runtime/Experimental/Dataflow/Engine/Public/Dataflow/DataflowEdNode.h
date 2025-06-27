@@ -51,6 +51,7 @@ public:
 	DATAFLOWENGINE_API virtual void OnPinRemoved(UEdGraphPin* InRemovedPin) override;
 	DATAFLOWENGINE_API virtual bool ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const override;
 	DATAFLOWENGINE_API virtual void PostEditUndo() override;
+	DATAFLOWENGINE_API virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
 #endif // WITH_EDITOR
 	// End of UEdGraphNode interface
 
@@ -66,6 +67,7 @@ public:
 
 	DATAFLOWENGINE_API void UpdatePinsFromDataflowNode();
 	DATAFLOWENGINE_API void UpdatePinsConnectionsFromDataflowNode();
+	DATAFLOWENGINE_API void UpdatePinsDefaultValuesFromNode();
 
 	FGuid GetDataflowNodeGuid() const { return DataflowNodeGuid; }
 	DATAFLOWENGINE_API void SetDataflowNodeGuid(FGuid InGuid);
@@ -117,7 +119,20 @@ public:
 	DATAFLOWENGINE_API static TSharedPtr<FDataflowNode> GetDataflowNodeFromEdNode(UEdGraphNode* EdNode);
 	DATAFLOWENGINE_API static TSharedPtr<const FDataflowNode> GetDataflowNodeFromEdNode(const UEdGraphNode* EdNode);
 
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	DATAFLOWENGINE_API static bool SupportsEditablePinType(const UEdGraphPin& Pin);
+#endif
+
 private:
+
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	UEdGraphPin* CreateEdPin(const UE::Dataflow::FPin& Pin);
+#endif
+
+	void ScheduleNodeInvalidation();
+
+	/** used to avoid update loops setting and editing the editable pins */
+	bool bEditablePinReentranceGuard = false;
 
 	UPROPERTY(Transient)
 	bool bRenderInAssetEditor = false;

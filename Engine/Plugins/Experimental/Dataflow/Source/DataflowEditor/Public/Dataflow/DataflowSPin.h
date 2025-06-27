@@ -4,6 +4,9 @@
 
 #include "SGraphPin.h"
 
+class UEdGraphPin;
+struct FDataflowNode;
+
 /**
 * class used to for all dataflow node pins 
 */
@@ -23,8 +26,28 @@ public:
 	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
 
 	virtual FSlateColor GetPinColor() const override;
+	virtual TSharedRef<SWidget> GetDefaultValueWidget() override;
 
 private:
+	TSharedPtr<FDataflowNode> GetDataflowNode() const;
+
+	ECheckBoxState GetBoolValue() const;
+	void SetBoolValue(ECheckBoxState InIsChecked);
+	TSharedRef<SWidget> MakeBoolWidget(const UEdGraphPin& Pin);
+
+	TSharedRef<SWidget>	MakeIntWidget(const UEdGraphPin& Pin);
+	TOptional<int32> GetIntValue() const;
+	void SetIntValue(int32 InValue, ETextCommit::Type CommitType);
+
+	TSharedRef<SWidget>	MakeFloatWidget(const UEdGraphPin& Pin);
+	TOptional<float> GetFloatValue() const;
+	void SetFloatValue(float InValue, ETextCommit::Type CommitType);
+
+	TSharedRef<SWidget>	MakeStringWidget(const UEdGraphPin& Pin);
+	FText GetStringValue() const;
+	void SetStringValue(const FText& NewTypeInValue, ETextCommit::Type /*CommitInfo*/);
+
+
 	TAttribute<bool> bIsPinInvalid;
 	TAttribute<FLinearColor> PinColorOverride;
 	TAttribute<bool> bIsPinColorOverriden;

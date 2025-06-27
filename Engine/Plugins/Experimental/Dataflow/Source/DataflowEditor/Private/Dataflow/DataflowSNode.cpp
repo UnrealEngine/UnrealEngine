@@ -140,21 +140,6 @@ TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 							DataflowNode->LastModifiedTimestamp.IsInvalid() ||
 							!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->LastModifiedTimestamp);
 						PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-						if (FDataflowArrayTypePolicy::SupportsTypeStatic(Output->GetType()))
-						{
-							Pin->PinType.ContainerType = EPinContainerType::Array;
-						}
-					}
-				}
-			}
-			else if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
-			{
-				if (FDataflowInput* Input = DataflowNode->FindInput(Pin->GetFName()))
-				{
-					if (FDataflowArrayTypePolicy::SupportsTypeStatic(Input->GetType()))
-					{
-						Pin->PinType.ContainerType = EPinContainerType::Array;
 					}
 				}
 			}
