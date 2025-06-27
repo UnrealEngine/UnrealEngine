@@ -45,7 +45,7 @@ public:
 		else
 		{
 			// Free list is empty. Allocate another item.
-			Memory = Allocator.Allocate(EntrySize, EntryAlignment);
+			Memory = Allocator.Allocate(EntrySize, EntryAlignment).Data;
 			NumAllocated++;
 		}
 
