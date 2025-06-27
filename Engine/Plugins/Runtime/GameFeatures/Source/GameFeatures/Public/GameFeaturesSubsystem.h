@@ -918,7 +918,6 @@ private:
 	TSet<FString> DebugStateChangedForPlugins;
 #endif
 	FDelegateHandle GetExplanationForUnavailablePackageDelegateHandle;
-	FDelegateHandle OnPluginUnmountedDelegateHandle;
 
 	bool bInitializedPolicyManager = false;
 };
