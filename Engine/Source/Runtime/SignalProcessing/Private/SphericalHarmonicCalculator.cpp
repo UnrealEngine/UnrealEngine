@@ -1096,9 +1096,12 @@ void FSphericalHarmonicCalculator::NormalizeGains(TArrayView<float> Gains)
 	{
 		SumSqr+=Gains[i]*Gains[i];
 	}
-	const float InverseLength = 1.0f / FMath::Sqrt(SumSqr);
-	for (int32 i = 0; i < Gains.Num(); ++i)
+	if (!FMath::IsNearlyZero(SumSqr))
 	{
-		Gains[i]*=InverseLength;
+		const float InverseLength = 1.0f / FMath::Sqrt(SumSqr);
+		for (int32 i = 0; i < Gains.Num(); ++i)
+		{
+			Gains[i]*=InverseLength;
+		}
 	}
 }

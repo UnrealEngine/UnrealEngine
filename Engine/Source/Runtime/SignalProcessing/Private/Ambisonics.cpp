@@ -23,7 +23,7 @@ void EncodeMonoAmbisonicMixIn(
 void DecodeMonoAmbisonicMixIn(
 	TArrayView<const float*> Src, TArrayView<float> Dst, TArrayView<const float> AmbisonicGains)
 {
-	checkSlow(Dst.Num() == AmbisonicGains.Num());
+	checkSlow(Src.Num() == AmbisonicGains.Num());
 			
 	const int32 NumFrames = Dst.Num();
 	const int32 NumAmbisonicChannels = Src.Num();
