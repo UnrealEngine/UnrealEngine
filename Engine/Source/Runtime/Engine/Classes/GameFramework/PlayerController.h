@@ -523,7 +523,7 @@ public:
 	ENGINE_API void SetDeprecatedInputRollScale(float NewValue);
 
 	/** Whether the mouse cursor should be displayed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MouseInterface)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter=SetShowMouseCursor, Category=MouseInterface)
 	uint32 bShowMouseCursor:1;
 
 	/** Whether actor/component click events should be generated. */
