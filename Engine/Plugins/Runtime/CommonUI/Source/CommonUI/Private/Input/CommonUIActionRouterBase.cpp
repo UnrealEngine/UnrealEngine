@@ -575,7 +575,7 @@ ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEven
 		return bHandled;
 	};
 
-	const auto ProcessInputOnActionRouter = [&ProcessHoldInputFunc, &ProcessNormalInputFunc, InputEvent](const UCommonUIActionRouterBase& ActionRouter)
+	const auto ProcessInputOnActionRouter = [&ProcessHoldInputFunc, &ProcessNormalInputFunc, &Key, InputEvent](const UCommonUIActionRouterBase& ActionRouter)
 	{
 		EProcessHoldActionResult ProcessHoldResult = ProcessHoldInputFunc(ActionRouter);
 		if (ProcessHoldResult == EProcessHoldActionResult::Handled)
@@ -586,7 +586,17 @@ ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEven
 		if (ProcessHoldResult == EProcessHoldActionResult::GeneratePress)
 		{
 			// A hold action was in progress but quickly aborted, so we want to generate a press action now for any normal bindings that are interested
-			ProcessNormalInputFunc(ActionRouter, IE_Pressed);
+			if (!ProcessNormalInputFunc(ActionRouter, IE_Pressed))
+			{
+				if (Key == EKeys::Virtual_Accept && ActionRouter.AnalogCursor.IsValid())
+				{
+					// If Virtual_Accept is bound to a Hold action, the Pressed event for it will not trigger a simulated click
+					// but when a hold action is canceled fast enough, we want to trigger any "normal" actions bound to the same key
+					// so we give the analog cursor a chance to trigger the simulated click here
+					// This allows users to bind Hold actions to Virtual_Accept while still triggering focused button widgets with quick virtual_accept presses
+					ActionRouter.AnalogCursor->OnVirtualAcceptHoldCanceled();
+				}
+			}
 		}
 
 		// Even if no widget cares about this input, we don't want to let anything through to the actual game while we're in menu mode

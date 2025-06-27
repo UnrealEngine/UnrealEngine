@@ -209,10 +209,10 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 										ScrollAmount,
 										FModifierKeysState());
 
-									UCommonInputSubsystem& InputSubsytem = ActionRouter.GetInputSubsystem();
-									InputSubsytem.SetIsGamepadSimulatedClick(true);
+									UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+									InputSubsystem.SetIsGamepadSimulatedClick(true);
 									SlateApp.ProcessMouseWheelOrGestureEvent(MouseEvent, nullptr);
-									InputSubsytem.SetIsGamepadSimulatedClick(false);
+									InputSubsystem.SetIsGamepadSimulatedClick(false);
 								}
 							}
 						}
@@ -264,10 +264,10 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 		else if (!bIsVirtualAccept || ShouldVirtualAcceptSimulateMouseButton(InKeyEvent, IE_Pressed))
 		{
 			// There is no awareness on a mouse event of whether it's real or not, so mark that here.
-			UCommonInputSubsystem& InputSubsytem = ActionRouter.GetInputSubsystem();
-			InputSubsytem.SetIsGamepadSimulatedClick(bIsVirtualAccept);
+			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+			InputSubsystem.SetIsGamepadSimulatedClick(bIsVirtualAccept);
 			bool bReturnValue = FAnalogCursor::HandleKeyDownEvent(SlateApp, InKeyEvent);
-			InputSubsytem.SetIsGamepadSimulatedClick(false);
+			InputSubsystem.SetIsGamepadSimulatedClick(false);
 
 			return bReturnValue;
 		}
@@ -287,6 +287,8 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 		if (PressedKey == EKeys::Gamepad_RightTrigger) { ShoulderButtonStatus ^= EShoulderButtonFlags::RightTrigger; }
 #endif
 
+		TGuardValue<TOptional<FKeyEvent>> KeyUpEventGuard(ActiveKeyUpEvent, TOptional<FKeyEvent>(InKeyEvent));
+		
 		// We support binding actions to the virtual accept key, so it's a special flower that gets processed right now
 		const bool bIsVirtualAccept = InKeyEvent.GetKey() == EKeys::Virtual_Accept;
 		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled)
@@ -413,6 +415,17 @@ void FCommonAnalogCursor::ShouldHandleRightAnalog(bool bInShouldHandleRightAnalo
 bool FCommonAnalogCursor::ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent& InKeyEvent, EInputEvent InputEvent) const
 {
 	return CVarShouldVirtualAcceptSimulateMouseButton.GetValueOnGameThread();
+}
+
+void FCommonAnalogCursor::OnVirtualAcceptHoldCanceled()
+{
+	if (ActiveKeyUpEvent.IsSet() && ActiveKeyUpEvent->GetKey() == EKeys::Virtual_Accept && ShouldVirtualAcceptSimulateMouseButton(ActiveKeyUpEvent.GetValue(), IE_Pressed))
+	{
+		UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+		InputSubsystem.SetIsGamepadSimulatedClick(true);
+		FAnalogCursor::HandleKeyDownEvent(FSlateApplication::Get(), ActiveKeyUpEvent.GetValue());
+		InputSubsystem.SetIsGamepadSimulatedClick(false);
+	}
 }
 
 //void FCommonAnalogCursor::SetCursorMovementStick(EAnalogStick InCursorMovementStick)
