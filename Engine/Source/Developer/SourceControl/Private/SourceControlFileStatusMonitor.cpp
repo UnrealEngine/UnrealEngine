@@ -324,7 +324,6 @@ bool FSourceControlFileStatusMonitor::Tick(float DeltaTime)
 		LastSourceControlCheckSecs = NowSecs;
 
 		TSharedRef<FUpdateStatus> UpdateStatusRequest = ISourceControlOperation::Create<FUpdateStatus>();
-		UpdateStatusRequest->SetForceUpdate(true);
 
 		ISourceControlModule::Get().GetProvider().Execute(UpdateStatusRequest, RequestedStatusFiles, EConcurrency::Asynchronous,
 			FSourceControlOperationComplete::CreateSP(this, &FSourceControlFileStatusMonitor::OnSourceControlStatusUpdate));
