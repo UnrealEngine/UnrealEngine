@@ -1369,13 +1369,13 @@ namespace {
         {
             return &NormalType.GetProgram()._anyType;
         }
-        if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
-        {
-            return &SemanticTypeUtils::Canonicalize(CastableType->SuperType());
-        }
         if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
         {
-            return &SemanticTypeUtils::Canonicalize(ConcreteType->SuperType());
+            return &ConcreteType->GetProgram().GetOrCreateConcreteType(ConcreteType->SuperType());
+        }
+        if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
+        {
+            return &CastableType->GetProgram().GetOrCreateCastableType(CastableType->SuperType());
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
@@ -4926,6 +4926,10 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     {
         return IsEditableClassType(TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>().PositiveType());
     }
+	else if (const CConcreteType* ConcreteVariable = NormalType.AsNullable<CConcreteType>())
+	{
+		return IsEditableClassType(&ConcreteVariable->SuperType().GetNormalType());
+	}
 
     return EIsEditable::NotEditableType;
 }

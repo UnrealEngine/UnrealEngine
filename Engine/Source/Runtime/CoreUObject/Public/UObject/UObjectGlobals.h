@@ -3827,6 +3827,27 @@ namespace UECodeGen_Private
 #endif
 	};
 
+	struct FVerseClassPropertyParams // : FClassPropertyParams
+	{
+		const char* NameUTF8;
+		const char* RepNotifyFuncUTF8;
+		EPropertyFlags      PropertyFlags;
+		EPropertyGenFlags   Flags;
+		EObjectFlags     ObjectFlags;
+		SetterFuncPtr  SetterFunc;
+		GetterFuncPtr  GetterFunc;
+		uint16           ArrayDim;
+		uint16           Offset;
+		UClass* (*ClassFunc)();
+		UClass* (*MetaClassFunc)();
+		bool			bRequiresConcrete;
+		bool			bRequiresCastable;
+#if WITH_METADATA
+		uint16                              NumMetaData;
+		const FMetaDataPairParam* MetaDataArray;
+#endif
+	};
+
 	struct FSoftClassPropertyParams // : FObjectPropertyParamsWithoutClass
 	{
 		const char*      NameUTF8;

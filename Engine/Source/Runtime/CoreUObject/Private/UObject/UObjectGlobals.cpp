@@ -88,6 +88,7 @@
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/RemoteObjectSerialization.h"
+#include "UObject/VerseClassProperty.h"
 #include "UObject/VerseStringProperty.h"
 #include "VerseVM/VVMVerseClass.h"
 #if WITH_VERSE_BPVM
@@ -6380,9 +6381,6 @@ namespace UECodeGen_Private
 			break;
 
 			case EPropertyGenFlags::Class:
-#if WITH_VERSE_BPVM
-			case EPropertyGenFlags::VerseType:
-#endif
 			{
 				NewProp = NewFProperty<FClassProperty, FClassPropertyParams>(Outer, *PropBase);
 				if (EnumHasAllFlags(PropBase->Flags, EPropertyGenFlags::ObjectPtr))
@@ -6391,6 +6389,14 @@ namespace UECodeGen_Private
 				}
 			}
 			break;
+
+#if WITH_VERSE_BPVM
+			case EPropertyGenFlags::VerseType:
+			{
+				NewProp = NewFProperty<FVerseClassProperty, FVerseClassPropertyParams>(Outer, *PropBase);
+			}
+			break;
+#endif
 
 			case EPropertyGenFlags::SoftClass:
 			{
@@ -6520,7 +6526,7 @@ namespace UECodeGen_Private
 #if !WITH_VERSE_BPVM
 			case EPropertyGenFlags::VerseType:
 			{
-				NewProp = NewFProperty<FVRestValueProperty, FClassPropertyParams>(Outer, *PropBase);
+				NewProp = NewFProperty<FVRestValueProperty, FVerseClassPropertyParams>(Outer, *PropBase);
 			}
 			break;
 #endif

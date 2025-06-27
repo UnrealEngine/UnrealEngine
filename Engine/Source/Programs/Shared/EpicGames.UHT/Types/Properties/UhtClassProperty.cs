@@ -119,7 +119,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FClassPropertyParams");
+			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, IsVerseClassType(CppForm) ? "FVerseClassPropertyParams" : "FClassPropertyParams");
 		}
 
 		/// <inheritdoc/>
@@ -150,11 +150,33 @@ namespace EpicGames.UHT.Types
 				_
 					=> throw new NotImplementedException(),
 			};
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FClassPropertyParams", paramsGenFlags);
+
+			bool isVerseClassTypeProperty = IsVerseClassType(CppForm);
+			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, isVerseClassTypeProperty ? "FVerseClassPropertyParams" : "FClassPropertyParams", paramsGenFlags);
 			AppendMemberDefRef(builder, context, Class, false);
 			AppendMemberDefRef(builder, context, MetaClass, false);
+
+			if (isVerseClassTypeProperty)
+			{
+				string requiresConcreteValue = CppForm == UhtObjectCppForm.VerseConcreteType || CppForm == UhtObjectCppForm.VerseConcreteSubtype ? "true" : "false";
+				string requiresCastableValue = CppForm == UhtObjectCppForm.VerseCastableType || CppForm == UhtObjectCppForm.VerseCastableSubtype ? "true" : "false";
+				builder.Append($"{requiresConcreteValue}, ");
+				builder.Append($"{requiresCastableValue}, ");
+			}
+
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
 			return builder;
+		}
+
+		private static bool IsVerseClassType(UhtObjectCppForm cppForm)
+		{
+			return cppForm == UhtObjectCppForm.VerseConcreteType
+				|| cppForm == UhtObjectCppForm.VerseConcreteSubtype
+				|| cppForm == UhtObjectCppForm.VerseCastableType
+				|| cppForm == UhtObjectCppForm.VerseCastableSubtype
+				|| cppForm == UhtObjectCppForm.VerseType
+				|| cppForm == UhtObjectCppForm.VerseSubtype;
+
 		}
 
 		/// <inheritdoc/>

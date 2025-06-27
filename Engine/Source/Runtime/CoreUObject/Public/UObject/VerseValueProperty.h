@@ -156,7 +156,7 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
-	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop);
+	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop);
 
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual ~FVRestValueProperty();

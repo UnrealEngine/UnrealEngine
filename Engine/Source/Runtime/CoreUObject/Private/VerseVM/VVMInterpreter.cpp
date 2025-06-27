@@ -2094,6 +2094,14 @@ class FInterpreter
 				}
 			}
 		}
+		else if (VConcreteType* ConcreteType = Type.DynamicCast<VConcreteType>())
+		{
+			return RequireConcreteFieldLayout(ConcreteType->SuperType.Follow());
+		}
+		else if (VCastableType* CastableType = Type.DynamicCast<VCastableType>())
+		{
+			return RequireConcreteFieldLayout(ConcreteType->SuperType.Follow());
+		}
 		else if (VArrayType* ArrayType = Type.DynamicCast<VArrayType>())
 		{
 			return RequireConcreteFieldLayout(ArrayType->ElementType.Follow());

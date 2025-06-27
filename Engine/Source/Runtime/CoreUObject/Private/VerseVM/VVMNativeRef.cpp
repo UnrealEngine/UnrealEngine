@@ -4,6 +4,7 @@
 #include "VerseVM/VVMNativeRef.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/VerseClassProperty.h"
 #include "UObject/VerseStringProperty.h"
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMCellInline.h"
@@ -96,11 +97,11 @@ FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FPr
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
-		// VerseVM does not use FClassProperty- fall through to legacy conversion.
+		// VerseVM does not use FClassProperty or FVerseClassProperty- fall through to legacy conversion.
 	}
-	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
+	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 	{
-		const TNonNullPtr<UObject>* NativeValue = ClassProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
+		const TNonNullPtr<UObject>* NativeValue = ObjectProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, NativeValue->Get()));
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -390,7 +391,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
-		// VerseVM does not use FClassProperty- fall through to legacy conversion.
+		// VerseVM does not use FClassProperty or FVerseClassProperty- fall through to legacy conversion.
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{

@@ -53,8 +53,8 @@ FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_
 {
 }
 
-FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop)
-	: Super(InOwner, Prop)
+FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
+	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FClassPropertyParams&>(Prop))
 #if WITH_EDITORONLY_DATA
 	, NativeProperty(nullptr)
 #endif
