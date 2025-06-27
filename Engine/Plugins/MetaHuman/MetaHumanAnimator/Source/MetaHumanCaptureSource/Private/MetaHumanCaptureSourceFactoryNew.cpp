@@ -4,6 +4,8 @@
 #include "MetaHumanCaptureSource.h"
 #include "MetaHumanCaptureSourceSync.h"
 
+#define LOCTEXT_NAMESPACE "MetaHumanCaptureSourceFactory"
+
 UMetaHumanCaptureSourceFactoryNew::UMetaHumanCaptureSourceFactoryNew()
 {
 	bCreateNew = true;
@@ -14,6 +16,18 @@ UMetaHumanCaptureSourceFactoryNew::UMetaHumanCaptureSourceFactoryNew()
 UObject* UMetaHumanCaptureSourceFactoryNew::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn)
 {
 	return NewObject<UMetaHumanCaptureSource>(InParent, InClass, InName, InFlags);
+}
+
+FText UMetaHumanCaptureSourceFactoryNew::GetToolTip() const
+{
+	return LOCTEXT("MetaHumanCaptureSourceFactory_ToolTip",
+		"MetaHuman Capture Source Asset\n"
+		"\nAn asset representing a physical device or an archive\n"
+		"that can be used to import the footage data into Unreal Editor.\n"
+		"\nA footage of live performance, in combination with a Skeletal Mesh\n"
+		"obtained through MetaHuman Identity asset toolkit.Used in MetaHuman\n"
+		"Performance asset to generate an Animation Sequence by automatically\n"
+		"tracking facial features of the actor in the performance.");
 }
 
 UMetaHumanCaptureSourceSyncFactoryNew::UMetaHumanCaptureSourceSyncFactoryNew()
@@ -27,3 +41,5 @@ UObject* UMetaHumanCaptureSourceSyncFactoryNew::FactoryCreateNew(UClass* InClass
 {
 	return NewObject<UMetaHumanCaptureSourceSync>(InParent, InClass, InName, InFlags);
 }
+
+#undef LOCTEXT_NAMESPACE

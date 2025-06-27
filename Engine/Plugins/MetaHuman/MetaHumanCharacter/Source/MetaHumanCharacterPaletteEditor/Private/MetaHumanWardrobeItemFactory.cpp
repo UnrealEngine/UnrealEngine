@@ -4,6 +4,8 @@
 
 #include "MetaHumanWardrobeItem.h"
 
+#define LOCTEXT_NAMESPACE "MetaHumanWardrobeItemFactory"
+
 UMetaHumanWardrobeItemFactory::UMetaHumanWardrobeItemFactory()
 {
 	bCreateNew = true;
@@ -17,3 +19,10 @@ UObject* UMetaHumanWardrobeItemFactory::FactoryCreateNew(UClass* InClass, UObjec
 
 	return NewWardrobeItem;
 }
+
+FText UMetaHumanWardrobeItemFactory::GetToolTip() const
+{
+	return LOCTEXT("MetaHumanWardrobeItemFactory_ToolTip", "MetaHuman Wardrobe Item");
+}
+
+#undef LOCTEXT_NAMESPACE

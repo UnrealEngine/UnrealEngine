@@ -7,7 +7,7 @@
 
 #include "MetaHumanCaptureSourceFactoryNew.generated.h"
 
-UCLASS(HideCategories=Object)
+UCLASS(HideCategories = Object)
 class UMetaHumanCaptureSourceFactoryNew
 	: public UFactory
 {
@@ -16,8 +16,10 @@ class UMetaHumanCaptureSourceFactoryNew
 public:
 	UMetaHumanCaptureSourceFactoryNew();
 
-	//~ UFactory interface
-	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn) override;
+	//~Begin UFactory interface
+	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* Context, FFeedbackContext* Warn) override;
+	virtual FText GetToolTip() const override;
+	//~End UFactory interface
 };
 
 UCLASS(HideCategories = Object)

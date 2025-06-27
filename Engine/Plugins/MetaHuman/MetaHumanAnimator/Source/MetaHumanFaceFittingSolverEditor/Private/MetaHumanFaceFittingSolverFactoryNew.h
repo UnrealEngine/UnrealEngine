@@ -20,7 +20,8 @@ public:
 
 	UMetaHumanFaceFittingSolverFactoryNew();
 
-	//~Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InWarn) override;
-	//~End UFactory Interface
+	//~Begin UFactory interface
+	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* Context, FFeedbackContext* Warn) override;
+	virtual FText GetToolTip() const override;
+	//~End UFactory interface
 };

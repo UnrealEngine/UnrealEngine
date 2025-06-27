@@ -8,6 +8,8 @@
 
 extern UNREALED_API UEditorEngine* GEditor;
 
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+
 UMetaHumanCharacterFactoryNew::UMetaHumanCharacterFactoryNew()
 {
 	bCreateNew = true;
@@ -27,3 +29,15 @@ UObject* UMetaHumanCharacterFactoryNew::FactoryCreateNew(UClass* InClass, UObjec
 
 	return NewMetaHumanCharacter;
 }
+
+FText UMetaHumanCharacterFactoryNew::GetToolTip() const
+{
+	return LOCTEXT("MetaHumanCharacterFactory_ToolTip", 
+		"MetaHuman Character Asset\n"
+		"\nThe MetaHuman Character Asset holds all the information required build a MetaHuman.\n"
+		"Any data that needs to be serialized for a MetaHuman should be stored in this class\n"
+		"This class relies on the UMetaHumanCharacterEditorSubsystem to have its properties\n"
+		"initialized and its basically a container for data associated with a MetaHuman");
+}
+
+#undef LOCTEXT_NAMESPACE

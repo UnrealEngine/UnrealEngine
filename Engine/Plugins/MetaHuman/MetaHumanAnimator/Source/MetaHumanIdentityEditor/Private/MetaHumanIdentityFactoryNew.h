@@ -16,10 +16,12 @@ class UMetaHumanIdentityFactoryNew
 	GENERATED_BODY()
 
 public:
-	//~ UFactory Interface
 	UE_API UMetaHumanIdentityFactoryNew();
 	
+	//~Begin UFactory interface
 	UE_API virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual FText GetToolTip() const override;
+	//~End UFactory interface
 };
 
 #undef UE_API

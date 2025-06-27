@@ -8,6 +8,8 @@
 //////////////////////////////////////////////////////////////////////////
 // UMetaHumanFaceFittingSolverFactoryNew
 
+#define LOCTEXT_NAMESPACE "MetaHumanFaceFittingSolverFactory"
+
 UMetaHumanFaceFittingSolverFactoryNew::UMetaHumanFaceFittingSolverFactoryNew()
 {
 	bCreateNew = true;
@@ -19,3 +21,12 @@ UObject* UMetaHumanFaceFittingSolverFactoryNew::FactoryCreateNew(UClass* InClass
 {
 	return NewObject<UMetaHumanFaceFittingSolver>(InParent, InClass, InName, InFlags);
 }
+
+FText UMetaHumanFaceFittingSolverFactoryNew::GetToolTip() const
+{
+	return LOCTEXT("MetaHumanFaceFittingSolverFactory_ToolTip",
+		"MetaHuman Face Fitting Solver\n"
+		"\nHolds configuration info used by the solver.");
+}
+
+#undef LOCTEXT_NAMESPACE
