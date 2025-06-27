@@ -56,7 +56,7 @@ void FPlatformElectraDecodersWindows::Startup()
 		&& FPlatformProcess::GetDllHandle(TEXT("msmpeg2vdec.dll"))
 		&& FPlatformProcess::GetDllHandle(TEXT("MSAudDecMFT.dll"))))
 	{
-		UE_LOG(LogElectraDecoders, Error, TEXT("Could not load Media Foundation"));
+		UE_LOG(LogElectraDecoders, Warning, TEXT("Could not load Media Foundation. One or more of these dlls not found - mf.dll, mfplat.dll, msmpeg2vdec.dll, MSAudDecMFT.dll. Usually this indicators running on a Windows Server OS."));
 		return;
 	}
 	HRESULT Result = MFStartup(MF_VERSION);
