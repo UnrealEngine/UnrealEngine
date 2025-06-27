@@ -52,6 +52,7 @@ public:
 	PURE_VIRTUAL(UClothingAssetBase::UpdateAllLODBiasMappings,);
 
 	/** Add a new LOD class instance. */
+	UE_DEPRECATED(5.7, "Use UClothingAssetCommone::AddNewLod() instead.")
 	virtual int32 AddNewLod()
 	PURE_VIRTUAL(UClothingAssetBase::AddNewLod(), return INDEX_NONE;);
 
@@ -60,6 +61,7 @@ public:
 	*	When we transition between LODs we skin the incoming mesh to the outgoing mesh
 	*	in exactly the same way the render mesh is skinned to create a smooth swap
 	*/
+	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::BuildLodTransitionData() instead.")
 	virtual void BuildLodTransitionData()
 	PURE_VIRTUAL(UClothingAssetBase::BuildLodTransitionData(), );
 #endif
@@ -69,6 +71,7 @@ public:
 	 * Called on the clothing asset when the base data (physical mesh, config etc.)
 	 * has changed, so any intermediate generated data can be regenerated.
 	 */
+	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::InvalidateAllCachedData() instead.")
 	virtual void InvalidateAllCachedData()
 	PURE_VIRTUAL(UClothingAssetBase::InvalidateAllCachedData(),);
 #endif // WITH_EDITORONLY_DATA

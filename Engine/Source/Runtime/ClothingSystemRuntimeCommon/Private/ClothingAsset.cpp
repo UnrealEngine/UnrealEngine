@@ -1077,6 +1077,17 @@ void UClothingAssetCommon::PostLoad()
 	}
 
 	EClothingCachedDataFlagsCommon ClothingCachedDataFlags = EClothingCachedDataFlagsCommon::None;
+
+	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
+	{
+		// Use the skeletal mesh version here to prevent a circular dependency between ClothingAssetCommon and Engine/SkeletalMesh
+		// and to unify all cached data invalidations, while the InvalidateCachedData method is also deprecated from ClothingAssetBase.
+		if (SkeletalMesh->GetLinkerCustomVersion(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::CachedClothInverseMasses)
+		{
+			ClothingCachedDataFlags |= EClothingCachedDataFlagsCommon::InverseMasses;
+		}
+	}
+
 	if (AnimPhysCustomVersion < FAnimPhysObjectVersion::CacheClothMeshInfluences)
 	{
 		ClothingCachedDataFlags |= EClothingCachedDataFlagsCommon::NumInfluences;

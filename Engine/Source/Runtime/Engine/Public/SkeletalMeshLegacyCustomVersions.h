@@ -55,7 +55,7 @@ struct FSkeletalMeshCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	ENGINE_API const static FGuid GUID;
 
 private:
 	FSkeletalMeshCustomVersion() {}
