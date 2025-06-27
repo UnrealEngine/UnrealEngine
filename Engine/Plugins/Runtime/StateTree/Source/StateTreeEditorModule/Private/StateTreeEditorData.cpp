@@ -92,8 +92,6 @@ void UStateTreeEditorData::PostInitProperties()
 #if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UStateTreeEditorData::OnObjectsReinstanced);
-		OnUserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddUObject(this, &UStateTreeEditorData::OnUserDefinedStructReinstanced);
 		OnParametersChangedHandle = UE::StateTree::Delegates::OnParametersChanged.AddUObject(this, &UStateTreeEditorData::OnParametersChanged);
 		OnStateParametersChangedHandle = UE::StateTree::Delegates::OnStateParametersChanged.AddUObject(this, &UStateTreeEditorData::OnStateParametersChanged);
 	}
@@ -111,16 +109,6 @@ void UStateTreeEditorData::Serialize(FArchive& Ar)
 
 void UStateTreeEditorData::BeginDestroy()
 {
-	if (OnObjectsReinstancedHandle.IsValid())
-	{
-		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
-		OnObjectsReinstancedHandle.Reset();
-	}
-	if (OnUserDefinedStructReinstancedHandle.IsValid())
-	{
-		UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.Remove(OnUserDefinedStructReinstancedHandle);
-		OnUserDefinedStructReinstancedHandle.Reset();
-	}
 	if (OnParametersChangedHandle.IsValid())
 	{
 		UE::StateTree::Delegates::OnParametersChanged.Remove(OnParametersChangedHandle);
@@ -133,71 +121,6 @@ void UStateTreeEditorData::BeginDestroy()
 	}
 	
 	Super::BeginDestroy();
-}
-
-void UStateTreeEditorData::OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap)
-{
-	if (ObjectMap.IsEmpty())
-	{
-		return;
-	}
-	
-	TSet<const UStruct*> Structs;
-	for (TMap<UObject*, UObject*>::TConstIterator It(ObjectMap); It; ++It)
-	{
-		if (const UObject* ObjectToBeReplaced = It->Value)
-		{
-			Structs.Add(ObjectToBeReplaced->GetClass());
-		}
-	}
-
-	bool bShouldUpdate = false;
-	VisitAllNodes([&Structs, &bShouldUpdate](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
-	{
-		if (Structs.Contains(Value.GetStruct()))
-		{
-			bShouldUpdate = true;
-			return EStateTreeVisitor::Break; 
-		}
-		return EStateTreeVisitor::Continue;
-	});
-
-	if (!bShouldUpdate)
-	{
-		bShouldUpdate = EditorBindings.ContainsAnyStruct(Structs);
-	}
-	
-	if (bShouldUpdate)
-	{
-		UpdateBindingsInstanceStructs();
-	}
-}
-
-void UStateTreeEditorData::OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct)
-{
-	TSet<const UStruct*> Structs;
-	Structs.Add(&UserDefinedStruct);
-
-	bool bShouldUpdate = false;
-	VisitAllNodes([&Structs, &bShouldUpdate](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
-	{
-		if (Structs.Contains(Value.GetStruct()))
-		{
-			bShouldUpdate = true;
-			return EStateTreeVisitor::Break; 
-		}
-		return EStateTreeVisitor::Continue;
-	});
-
-	if (!bShouldUpdate)
-	{
-		bShouldUpdate = EditorBindings.ContainsAnyStruct(Structs);
-	}
-	
-	if (bShouldUpdate)
-	{
-		UpdateBindingsInstanceStructs();
-	}
 }
 
 void UStateTreeEditorData::OnParametersChanged(const UStateTree& StateTree)

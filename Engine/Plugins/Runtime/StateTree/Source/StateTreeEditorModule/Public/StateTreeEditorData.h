@@ -23,6 +23,10 @@ namespace UE::StateTree::Editor
 	extern STATETREEEDITORMODULE_API const FString PropertyFunctionStateName;
 }
 
+namespace UE::StateTree::Compiler::Private
+{
+	class FCompilerManagerImpl;
+}
 
 USTRUCT()
 struct FStateTreeEditorBreakpoint
@@ -106,9 +110,6 @@ public:
 	UE_API FText GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const;
 
 #if WITH_EDITOR
-	using FReplacementObjectMap = TMap<UObject*, UObject*>;
-	UE_API void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
-	UE_API void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
 	UE_API void OnParametersChanged(const UStateTree& StateTree);
 	UE_API void OnStateParametersChanged(const UStateTree& StateTree, const FGuid StateID);
 	UE_API virtual void BeginDestroy() override;
@@ -335,8 +336,6 @@ private:
 	UE_API void CallPostLoadOnNodes();
 
 #if WITH_EDITORONLY_DATA
-	FDelegateHandle OnObjectsReinstancedHandle;
-	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FDelegateHandle OnParametersChangedHandle;
 	FDelegateHandle OnStateParametersChangedHandle;
 #endif
@@ -398,6 +397,7 @@ public:
 	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDispatchers;
 
 	friend class FStateTreeEditorDataDetails;
+	friend class UE::StateTree::Compiler::Private::FCompilerManagerImpl;
 };
 
 

@@ -5,6 +5,7 @@
 #include "StateTreeCompilerLog.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeEditingSubsystem.h"
+#include "StateTreeEditorData.h"
 
 #include "Editor.h"
 #include "StructUtilsDelegates.h"
@@ -26,13 +27,12 @@ public:
 
 private:
 	bool HandleCompileStateTree(UStateTree& StateTree);
+	void UpdateBindingsInstanceStructsIfNeeded(TSet<const UStruct*>& Structs, TNotNull<UStateTreeEditorData*> EditorData);
 
-#if WITH_EDITOR
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
 	void HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
 	void HandlePreBeginPIE(bool bIsSimulating);
 	void HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
-#endif
 
 private:
 	FDelegateHandle ObjectsReinstancedHandle;
@@ -55,6 +55,30 @@ FCompilerManagerImpl::~FCompilerManagerImpl()
 	UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.Remove(UserDefinedStructReinstancedHandle);
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
 	UE::StateTree::Delegates::OnRequestCompile.Unbind();
+}
+
+void FCompilerManagerImpl::UpdateBindingsInstanceStructsIfNeeded(TSet<const UStruct*>& Structs, TNotNull<UStateTreeEditorData*> EditorData)
+{
+	bool bShouldUpdate = false;
+	EditorData->VisitAllNodes([&Structs, &bShouldUpdate](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+		{
+			if (Structs.Contains(Value.GetStruct()))
+			{
+				bShouldUpdate = true;
+				return EStateTreeVisitor::Break;
+			}
+			return EStateTreeVisitor::Continue;
+		});
+
+	if (!bShouldUpdate)
+	{
+		bShouldUpdate = EditorData->GetEditorPropertyBindings()->ContainsAnyStruct(Structs);
+	}
+
+	if (bShouldUpdate)
+	{
+		EditorData->UpdateBindingsInstanceStructs();
+	}
 }
 
 bool FCompilerManagerImpl::HandleCompileStateTree(UStateTree& StateTree)
@@ -102,6 +126,12 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 		{
 			Structs.Add(ObjectToBeReplaced->GetClass());
 		}
+	}
+
+	for (TObjectIterator<UStateTreeEditorData> It; It; ++It)
+	{
+		UStateTreeEditorData* StateTreeEditorData = *It;
+		UpdateBindingsInstanceStructsIfNeeded(Structs, StateTreeEditorData);
 	}
 
 	for (TObjectIterator<UStateTree> It; It; ++It)
@@ -165,6 +195,12 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 {
 	TSet<const UStruct*> Structs;
 	Structs.Add(&UserDefinedStruct);
+
+	for (TObjectIterator<UStateTreeEditorData> It; It; ++It)
+	{
+		UStateTreeEditorData* StateTreeEditorData = *It;
+		UpdateBindingsInstanceStructsIfNeeded(Structs, StateTreeEditorData);
+	}
 
 	for (TObjectIterator<UStateTree> It; It; ++It)
 	{
