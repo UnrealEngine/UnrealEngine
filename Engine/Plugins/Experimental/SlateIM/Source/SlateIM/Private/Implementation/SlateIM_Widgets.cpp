@@ -590,6 +590,7 @@ namespace SlateIM
 			ComboWidget =
 				SNew(STextComboBox)
 				.OptionsSource(&WidgetIMData->Data)
+				.InitiallySelectedItem(WidgetIMData->Data.IsValidIndex(InOutSelectedItemIndex) ? WidgetIMData->Data[InOutSelectedItemIndex] : nullptr)
 				.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
 				{
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
