@@ -47,6 +47,7 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
+		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
 		TUniquePtr<FSoundSessionCachedMessages> SessionCachedMessages;
 #endif // !WITH_EDITOR
@@ -67,6 +68,7 @@ namespace UE::Audio::Insights
 		TMap<uint32, SoundEntryKeys> ActiveSoundToEntryKeysMap;
 		TArray<SoundMessageIDs> EntriesTimingOut;
 		TSet<uint32> SoundsStoppedBeforeStart;
+		TSet<uint32> PlottingSoundEntries;
 
 		double DashboardTimeoutTime = 3.0;
 
