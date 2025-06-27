@@ -89,6 +89,9 @@ public:
 	
 	/** Removes any unused nodes */
 	TSharedPtr< FUICommandInfo > CleanUnusedExpressions;
+
+	/** Fixes up broken sampler nodes */
+	TSharedPtr<FUICommandInfo> FixupMismatchedSamplers;
 	
 	/** Shows or hides unused connectors */
 	TSharedPtr< FUICommandInfo > ShowHideConnectors;

@@ -936,6 +936,11 @@ private:
 	void CleanUnusedExpressions();
 
 	/**
+	* Fixes up the samplers for all broken texture sample expressions.
+	*/
+	void FixupMismatchedSamplerExpressions();
+
+	/**
 	 * Cleans up any referenced resources.
 	 */
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);

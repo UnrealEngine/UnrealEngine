@@ -2098,6 +2098,7 @@ void FMaterialEditor::RegisterToolBar()
 					FToolMenuSection& Section = InSubMenu->FindOrAddSection("General");
 					Section.AddEntry(FToolMenuEntry::InitMenuEntry(FMaterialEditorCommands::Get().CleanUnusedExpressions));
 					Section.AddEntry(FToolMenuEntry::InitMenuEntry(FMaterialEditorCommands::Get().ShowHideConnectors));
+					Section.AddEntry(FToolMenuEntry::InitMenuEntry(FMaterialEditorCommands::Get().FixupMismatchedSamplers));
 				}),
 			LOCTEXT("GraphCleanup_Label", "Clean Graph"),
 			LOCTEXT("GraphCleanup_Tooltip", "Tools to help clean up graph nodes and connections"),
@@ -3574,6 +3575,11 @@ void FMaterialEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.CleanUnusedExpressions,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::CleanUnusedExpressions),
+		FCanExecuteAction() );
+
+	ToolkitCommands->MapAction(
+		Commands.FixupMismatchedSamplers,
+		FExecuteAction::CreateSP(this, &FMaterialEditor::FixupMismatchedSamplerExpressions),
 		FCanExecuteAction() );
 
 	ToolkitCommands->MapAction(
@@ -8037,6 +8043,48 @@ void FMaterialEditor::CleanUnusedExpressions()
 		}
 
 		SetMaterialDirty();
+	}
+}
+
+void FMaterialEditor::FixupMismatchedSamplerExpressions()
+{
+	// Find all expressions that need to be fixed.
+	TArray<UMaterialExpressionTextureBase*> ExpressionsToFix;
+	for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	{
+		if (UMaterialExpressionTextureBase* TextureBase = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
+		{
+			FString SamplerTypeError;
+			if (!UMaterialExpressionTextureBase::VerifySamplerType(GEditor->PreviewPlatform.GetShaderPlatform(), nullptr, TextureBase->Texture, TextureBase->SamplerType, SamplerTypeError))
+			{
+				ExpressionsToFix.Add(TextureBase);
+			}
+		}
+	}
+
+	if (ExpressionsToFix.Num() > 0)
+	{
+		if (EAppReturnType::Yes != FMessageDialog::Open(EAppMsgType::YesNo,
+														FText::Format(
+															NSLOCTEXT("UnrealEd", "Prompt_MaterialEditorFixupTextureSamplers", "There are \"{0}\" texture sampler(s) with the incorrect sampler picked for their texture.\nWould you like to automatically fix them up?"),
+															ExpressionsToFix.Num())))
+		{
+			return;
+		}
+
+		const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "MaterialEditorFixupSamplerExpressions", "Material Editor: Fixup Sampler Expressions"));
+			
+		{
+			ModifyMaterial();
+
+			for (UMaterialExpressionTextureBase* TextureBase : ExpressionsToFix)
+			{
+				TextureBase->Modify();
+				TextureBase->AutoSetSampleType();
+			}
+		}
+
+		UpdateMaterialAfterGraphChange();
 	}
 }
 
