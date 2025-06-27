@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if WITH_EDITOR
+
+#include "CoreMinimal.h"
+#include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
+
+class UAnimNextSharedVariables_EditorData;
+class URigVMGraph;
+
+struct FRigVMCompileSettings;
+struct FRigVMClient;
+
+/**
+ * Helper struct to contain info needed to compile RigVM Variables
+ */
+struct UAFSTATETREE_API FAnimNextStateTreeProgrammaticFunctionHeaderParams
+{
+	FAnimNextStateTreeProgrammaticFunctionHeaderParams(UAnimNextSharedVariables_EditorData* InEditorData, const FRigVMCompileSettings& InSettings, FRigVMClient& InRigVMClient, FAnimNextGetFunctionHeaderCompileContext& InOutCompileContext)
+		: EditorData(InEditorData)
+		, Settings(InSettings)
+		, RigVMClient(InRigVMClient)
+		, OutCompileContext(InOutCompileContext)
+	{
+	}
+
+	UAnimNextSharedVariables_EditorData* EditorData;
+	const FRigVMCompileSettings& Settings;
+	FRigVMClient& RigVMClient;
+	FAnimNextGetFunctionHeaderCompileContext& OutCompileContext;
+};
+
+#endif // WITH_EDITOR

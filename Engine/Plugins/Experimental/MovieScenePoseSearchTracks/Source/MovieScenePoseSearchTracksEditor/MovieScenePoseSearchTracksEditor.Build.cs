@@ -19,7 +19,7 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime",
 					"UAF",
 					"UAFAnimGraph",
-					"AnimNextPoseSearch",
+					"UAFPoseSearch",
 					"Sequencer",
 					"SequencerCore",
 					"SlateCore",

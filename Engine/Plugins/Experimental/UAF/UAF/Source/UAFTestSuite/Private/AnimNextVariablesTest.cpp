@@ -331,7 +331,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	BindingDataA.Type = FAnimNextUniversalObjectLocatorBindingType::Property;
 	BindingDataA.Property = UAnimNextTestFuncLib::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAnimNextTestFuncLib, ValueA));
 	UE_RETURN_ON_ERROR(BindingDataA.Property != nullptr, TEXT("Could not find property."));
-	UE::UniversalObjectLocator::FParseStringResult ResultA = BindingDataA.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/AnimNextTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
+	UE::UniversalObjectLocator::FParseStringResult ResultA = BindingDataA.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/UAFTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
 	UE_RETURN_ON_ERROR(ResultA.bSuccess, TEXT("Could not parse UOL."));
 	PropertyEntry->SetBinding(MoveTemp(BindingA));
 
@@ -342,7 +342,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	BindingDataB.Type = FAnimNextUniversalObjectLocatorBindingType::Function;
 	BindingDataB.Function = UAnimNextTestFuncLib::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UAnimNextTestFuncLib, GetValueB));
 	UE_RETURN_ON_ERROR(BindingDataB.Function != nullptr, TEXT("Could not find function."));
-	UE::UniversalObjectLocator::FParseStringResult ResultB = BindingDataB.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/AnimNextTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
+	UE::UniversalObjectLocator::FParseStringResult ResultB = BindingDataB.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/UAFTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
 	UE_RETURN_ON_ERROR(ResultB.bSuccess, TEXT("Could not parse UOL."));
 	ObjectAccessorEntry->SetBinding(MoveTemp(BindingB));
 
@@ -353,7 +353,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	BindingDataC.Type = FAnimNextUniversalObjectLocatorBindingType::HoistedFunction;
 	BindingDataC.Function = UAnimNextTestFuncLib::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UAnimNextTestFuncLib, GetValueC));
 	UE_RETURN_ON_ERROR(BindingDataC.Function != nullptr, TEXT("Could not find function."));
-	UE::UniversalObjectLocator::FParseStringResult ResultC = BindingDataC.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/AnimNextTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
+	UE::UniversalObjectLocator::FParseStringResult ResultC = BindingDataC.Locator.TryParseString(TEXT("uobj://animobjfunc?&payload0=/Script/UAFTestSuite.AnimNextTestFuncLib:GetObj"), ParseStringParams);
 	UE_RETURN_ON_ERROR(ResultC.bSuccess, TEXT("Could not parse UOL."));
 	HoistedAccessorEntry->SetBinding(MoveTemp(BindingC));
 

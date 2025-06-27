@@ -22,7 +22,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "AnimNextPoseSearch",
+			"Name": "UAFPoseSearch",
 			"Enabled": true
 		}
 	],
