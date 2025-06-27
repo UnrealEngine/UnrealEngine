@@ -41,6 +41,7 @@
 #include "Engine/InheritableComponentHandler.h"
 
 #if WITH_EDITORONLY_DATA
+#include "HAL/IConsoleManager.h"
 #include "Kismet2/KismetDebugUtilities.h"
 #endif
 
@@ -189,14 +190,17 @@ void FBPVariableDescription::RemoveMetaData(const FName Key)
 // UBlueprintCore
 
 #if WITH_EDITORONLY_DATA
-namespace
+namespace BlueprintLocalization
 {
-	void GatherBlueprintForLocalization(const UObject* const Object, FPropertyLocalizationDataGatherer& PropertyLocalizationDataGatherer, const EPropertyLocalizationGathererTextFlags GatherTextFlags)
+	static bool bSkipGraphProperties = true;
+	static FAutoConsoleVariableRef CVarSkipGraphProperties(TEXT("Localization.SkipBlueprintGraphProperties"), bSkipGraphProperties, TEXT("True to skip BP graph properties from the localization gather, or false to mark them as editor-only"));
+
+	void GatherForLocalization(const UObject* const Object, FPropertyLocalizationDataGatherer& PropertyLocalizationDataGatherer, const EPropertyLocalizationGathererTextFlags GatherTextFlags)
 	{
 		const UBlueprintCore* const BlueprintCore = CastChecked<UBlueprintCore>(Object);
 
 		// Blueprint assets never exist at runtime, so treat all of their properties as editor-only, but allow their script (which is available at runtime) to be gathered by a game
-		EPropertyLocalizationGathererTextFlags BlueprintGatherFlags = GatherTextFlags | EPropertyLocalizationGathererTextFlags::ForceEditorOnlyProperties;
+		EPropertyLocalizationGathererTextFlags BlueprintGatherFlags = GatherTextFlags | (bSkipGraphProperties ? EPropertyLocalizationGathererTextFlags::SkipProperties : EPropertyLocalizationGathererTextFlags::ForceEditorOnlyProperties);
 
 #if WITH_EDITOR
 		if (const UBlueprint* const Blueprint = Cast<UBlueprint>(Object))
@@ -274,7 +278,7 @@ UBlueprintCore::UBlueprintCore(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 #if WITH_EDITORONLY_DATA
-	{ static const FAutoRegisterLocalizationDataGatheringCallback AutomaticRegistrationOfLocalizationGatherer(UBlueprintCore::StaticClass(), &GatherBlueprintForLocalization); }
+	{ static const FAutoRegisterLocalizationDataGatheringCallback AutomaticRegistrationOfLocalizationGatherer(UBlueprintCore::StaticClass(), &BlueprintLocalization::GatherForLocalization); }
 #endif
 
 	bLegacyNeedToPurgeSkelRefs = true;

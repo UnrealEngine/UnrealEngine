@@ -47,8 +47,11 @@ FPropertyLocalizationDataGatherer::FPropertyLocalizationDataGatherer(TArray<FGat
 	// Iterate any bytecode containing objects
 	for (const FObjectAndGatherFlags& BytecodeToGather : BytecodePendingGather)
 	{
-		const UStruct* Struct = CastChecked<UStruct>(BytecodeToGather.Object);
-		GatherScriptBytecode(Struct->GetPathName(), Struct->Script, !!(BytecodeToGather.GatherTextFlags & EPropertyLocalizationGathererTextFlags::ForceEditorOnlyScriptData));
+		if (!EnumHasAnyFlags(BytecodeToGather.GatherTextFlags, EPropertyLocalizationGathererTextFlags::SkipScriptData))
+		{
+			const UStruct* Struct = CastChecked<UStruct>(BytecodeToGather.Object);
+			GatherScriptBytecode(Struct->GetPathName(), Struct->Script, !!(BytecodeToGather.GatherTextFlags & EPropertyLocalizationGathererTextFlags::ForceEditorOnlyScriptData));
+		}
 	}
 	BytecodePendingGather.Reset();
 }
@@ -412,7 +415,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromChildTextPrope
 			{
 				MarkDefaultTextInstance(*TextElementValueAddress);
 			}
-			else
+			else if (!EnumHasAnyFlags(GatherTextFlags, EPropertyLocalizationGathererTextFlags::SkipProperties))
 			{
 				UPackage* const PropertyPackage = TextProperty->GetOutermost();
 				if (FTextInspector::GetFlags(*TextElementValueAddress) & ETextFlag::ConvertedProperty)

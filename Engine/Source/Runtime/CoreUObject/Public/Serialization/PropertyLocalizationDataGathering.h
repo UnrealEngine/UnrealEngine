@@ -59,9 +59,20 @@ enum class EPropertyLocalizationGathererTextFlags : uint8
 	ForceIsDefaultValue = 1<<3,
 
 	/**
+	 * Don't process text gathered from object properties.
+	 * @note Does not apply to properties gathered from script data (see SkipScriptData).
+	 */
+	SkipProperties = 1<<4,
+
+	/**
+	 * Don't process text gathered from script data.
+	 */
+	SkipScriptData = 1<<5,
+
+	/**
 	 * Don't process any sub-objects (either inner objects or object pointers).
 	 */
-	SkipSubObjects = 1<<4,
+	SkipSubObjects = 1<<6,
 };
 ENUM_CLASS_FLAGS(EPropertyLocalizationGathererTextFlags);
 
