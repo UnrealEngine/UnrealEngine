@@ -45,7 +45,7 @@ public:
     operator const CUTF8String&() const { return _FilePath; } // For set/map lookup
 
     void ClearLineIndexCache() { _LineIndexCache.SetNumZeroed(1, false); }
-    void TruncateLineIndexCache(int32_t DeadLine) { if (DeadLine < _LineIndexCache.Num()) _LineIndexCache.SetNum(DeadLine, false); }
+    void TruncateLineIndexCache(int32_t DeadLine) { DeadLine = std::max(DeadLine, 1); if (DeadLine < _LineIndexCache.Num()) _LineIndexCache.SetNum(DeadLine, false); }
 
     TOptional<SIndexedSourceText> GetIndexedSourceText();
 
