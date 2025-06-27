@@ -1380,7 +1380,7 @@ FString FPaths::CreateStandardFilename(const FString& InPath)
 		WithSlashes += FStringView(FullPath).RightChop(RootDirectoryView.Len());
 		return WithSlashes;
 	}
-	UE_LOG(LogPaths, Display, TEXT("CreateStandardFilename: Unexpected: %s does not start with %.*s."),
+	UE_LOG(LogPaths, Verbose, TEXT("CreateStandardFilename: Unexpected: %s does not start with %.*s."),
 		*FullPath, RootDirectoryView.Len(), RootDirectoryView.GetData());
 	FullPath.ReplaceInline(RootDirectory, *RelativePathToRoot);
 	return FullPath;
