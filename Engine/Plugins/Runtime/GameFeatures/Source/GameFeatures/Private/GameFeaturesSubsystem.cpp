@@ -2500,6 +2500,17 @@ FString UGameFeaturesSubsystem::GetPluginFilenameFromPluginURL(const FString& Pl
 	return PluginFilename;
 }
 
+FString UGameFeaturesSubsystem::GetPluginNameFromPluginURL(const FString& PluginURL) const
+{
+	const UGameFeaturePluginStateMachine* GFSM = FindGameFeaturePluginStateMachine(PluginURL);
+	if (GFSM == nullptr)
+	{
+		UE_LOG(LogGameFeatures, Error, TEXT("UGameFeaturesSubsystem could not get the plugin name from the plugin URL. URL:%s "), *PluginURL);
+		return FString();
+	}
+	return GFSM->GetPluginName();
+}
+
 void UGameFeaturesSubsystem::FixPluginPackagePath(FString& PathToFix, const FString& PluginRootPath, bool bMakeRelativeToPluginRoot)
 {
 	if (bMakeRelativeToPluginRoot)

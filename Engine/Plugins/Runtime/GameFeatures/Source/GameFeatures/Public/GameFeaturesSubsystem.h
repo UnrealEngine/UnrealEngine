@@ -621,6 +621,9 @@ public:
 	/** Get the plugin path from the plugin URL */
 	UE_API FString GetPluginFilenameFromPluginURL(const FString& PluginURL) const;
 
+	/** Get the plugin name from the plugin URL */
+	UE_API FString GetPluginNameFromPluginURL(const FString& PluginURL) const;
+
 	/** Fixes a package path/directory to either be relative to plugin root or not. Paths relative to different roots will not be modified */
 	static UE_API void FixPluginPackagePath(FString& PathToFix, const FString& PluginRootPath, bool bMakeRelativeToPluginRoot);
 
