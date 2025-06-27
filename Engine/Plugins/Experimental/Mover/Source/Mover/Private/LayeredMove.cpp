@@ -8,7 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LayeredMove)
 
-const float LayeredMove_InvalidTime = -UE_BIG_NUMBER;
+const double LayeredMove_InvalidTime = -UE_BIG_NUMBER;
 
 void FLayeredMoveFinishVelocitySettings::NetSerialize(FArchive& Ar)
 {
@@ -41,13 +41,13 @@ FLayeredMoveBase::FLayeredMoveBase() :
 }
 
 
-void FLayeredMoveBase::StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+void FLayeredMoveBase::StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
 {
 	StartSimTimeMs = CurrentSimTimeMs;
 	OnStart(MoverComp, SimBlackboard);
 }
 
-void FLayeredMoveBase::StartMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+void FLayeredMoveBase::StartMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
 {
 	StartSimTimeMs = CurrentSimTimeMs;
 	OnStart_Async(SimBlackboard);
@@ -59,21 +59,21 @@ bool FLayeredMoveBase::GenerateMove_Async(const FMoverTickStartData& StartState,
 	return false;
 }
 
-bool FLayeredMoveBase::IsFinished(float CurrentSimTimeMs) const
+bool FLayeredMoveBase::IsFinished(double CurrentSimTimeMs) const
 {
-	const bool bHasStarted = (StartSimTimeMs >= 0.f);
+	const bool bHasStarted = (StartSimTimeMs >= 0.0);
 	const bool bTimeExpired = bHasStarted && (DurationMs > 0.f) && (StartSimTimeMs + DurationMs <= CurrentSimTimeMs);
 	const bool bDidTickOnceAndExpire = bHasStarted && (DurationMs == 0.f);
 
 	return bTimeExpired || bDidTickOnceAndExpire;
 }
 
-void FLayeredMoveBase::EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+void FLayeredMoveBase::EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
 {
 	OnEnd(MoverComp, SimBlackboard, CurrentSimTimeMs);
 }
 
-void FLayeredMoveBase::EndMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+void FLayeredMoveBase::EndMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
 {
 	OnEnd_Async(SimBlackboard, CurrentSimTimeMs);
 }

@@ -136,10 +136,10 @@ void UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FVector Up
 void UMovementMixer::ResetMixerState()
 {
 	CurrentHighestPriority = 0;
-	CurrentLayeredMoveStartTime = TNumericLimits<float>::Max();
+	CurrentLayeredMoveStartTime = TNumericLimits<double>::Max();
 }
 
-bool UMovementMixer::CheckPriority(const FLayeredMoveBase* LayeredMove, uint8& InOutHighestPriority, float& InOutCurrentLayeredMoveStartTimeMs)
+bool UMovementMixer::CheckPriority(const FLayeredMoveBase* LayeredMove, uint8& InOutHighestPriority, double& InOutCurrentLayeredMoveStartTimeMs)
 {
 	if (LayeredMove->Priority > InOutHighestPriority)
 	{

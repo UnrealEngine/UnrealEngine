@@ -35,13 +35,13 @@ protected:
 	uint8 CurrentHighestPriority;
 
 	// Earliest start time of the layered move with highest priority. Used to help break ties of moves with same priority. Note: Currently only used for mixing layered moves
-	float CurrentLayeredMoveStartTime;
+	double CurrentLayeredMoveStartTime;
 	
 	/**
 	 * Helper function for layered move mixing to check priority and start time if priority is the same.
 	 * Returns true if this layered move should take priority given current HighestPriority and CurrentLayeredMoveStartTimeMs
 	 */
-	static UE_API bool CheckPriority(const FLayeredMoveBase* LayeredMove, uint8& InOutHighestPriority, float& InOutCurrentLayeredMoveStartTimeMs);
+	static UE_API bool CheckPriority(const FLayeredMoveBase* LayeredMove, uint8& InOutHighestPriority, double& InOutCurrentLayeredMoveStartTimeMs);
 };
 
 #undef UE_API

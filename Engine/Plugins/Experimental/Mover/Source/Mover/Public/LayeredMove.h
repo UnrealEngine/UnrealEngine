@@ -113,9 +113,9 @@ struct FLayeredMoveBase
 	}
 	
 	// Kicks off this move, allowing any initialization to occur.
-	UE_API void StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	UE_API void StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
 	// Async version of the above
-	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
 
 	// Called when this layered move starts.
 	virtual void OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard) {}
@@ -129,17 +129,17 @@ struct FLayeredMoveBase
 	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove);
 
 	// Runtime query whether this move is finished and can be destroyed. The default implementation is based on DurationMs.
-	UE_API virtual bool IsFinished(float CurrentSimTimeMs) const;
+	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const;
 
 	// Ends this move, allowing any cleanup to occur.
-	UE_API void EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	UE_API void EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
 	// Async version of the above
-	UE_API void EndMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	UE_API void EndMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
 	
 	// Called when this layered move ends.
-	virtual void OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs) {}
+	virtual void OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
 	// Async version of the above
-	virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs) {}
+	virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
 
 	// @return newly allocated copy of this FLayeredMoveBase. Must be overridden by child classes
 	UE_API virtual FLayeredMoveBase* Clone() const;

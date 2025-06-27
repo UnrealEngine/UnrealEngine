@@ -39,7 +39,7 @@ bool FLayeredMove_MultiJump::GenerateMove(const FMoverTickStartData& StartState,
 	FFloorCheckResult FloorHitResult;
 	bool bValidBlackboard = SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, OUT FloorHitResult);
 
-	if (StartSimTimeMs == TimeStep.BaseSimTimeMs)
+	if (FMath::IsNearlyEqual(StartSimTimeMs, TimeStep.BaseSimTimeMs))
 	{
 		JumpsInAirRemaining = MaximumInAirJumps;
 	}

@@ -24,7 +24,7 @@ void FTestCustomLayeredMove::OnStart(const UMoverComponent* MoverComp, UMoverBla
 	UE_LOG(LogMover, Log, TEXT("Custom test layered move started!"));
 }
 
-void FTestCustomLayeredMove::OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+void FTestCustomLayeredMove::OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
 {
 	UE_LOG(LogMover, Log, TEXT("Custom test layered move ended!"));
 }
