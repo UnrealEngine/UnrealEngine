@@ -193,11 +193,7 @@ namespace EpicGames.Core
 		/// <returns>False if the names represent the same object, true otherwise</returns>
 		public static bool operator !=(DirectoryReference? a, DirectoryReference? b) => !(a == b);
 
-		/// <summary>
-		/// Compares against another object for equality.
-		/// </summary>
-		/// <param name="obj">other instance to compare.</param>
-		/// <returns>True if the names represent the same object, false otherwise</returns>
+		/// <inheritdoc/>
 		public override bool Equals(object? obj) => (obj is DirectoryReference dir) && dir == this;
 
 		/// <summary>
@@ -207,11 +203,8 @@ namespace EpicGames.Core
 		/// <returns>True if the names represent the same object, false otherwise</returns>
 		public bool Equals(DirectoryReference? obj) => obj == this;
 
-		/// <summary>
-		/// Returns a hash code for this object
-		/// </summary>
-		/// <returns></returns>
-		public override int GetHashCode() => Comparer.GetHashCode(FullName);
+		/// <inheritdoc/>
+		public override int GetHashCode() => base.GetHashCode();
 
 		/// <inheritdoc/>
 		public int CompareTo(DirectoryReference? other) => Comparer.Compare(FullName, other?.FullName);
@@ -232,27 +225,27 @@ namespace EpicGames.Core
 		/// Moves a directory from one location to another
 		/// </summary>
 		/// <param name="sourceDir">The source directory</param>
-		/// <param name="destDir">The destination directory</param>
-		public static void Move(DirectoryReference sourceDir, DirectoryReference destDir)
-			=> Directory.Move(sourceDir.FullName, destDir.FullName);
+		/// <param name="destinationDir">The destination directory</param>
+		public static void Move(DirectoryReference sourceDir, DirectoryReference destinationDir)
+			=> Directory.Move(sourceDir.FullName, destinationDir.FullName);
 		
 		/// <summary>
 		/// Copies a directory from one location to another
 		/// </summary>
 		/// <param name="sourceDir">The source directory</param>
-		/// <param name="destDir">The destination directory</param>
-		public static void Copy(DirectoryReference sourceDir, DirectoryReference destDir)
+		/// <param name="destinationDir">The destination directory</param>
+		public static void Copy(DirectoryReference sourceDir, DirectoryReference destinationDir)
 		{
-			CreateDirectory(destDir);
+			CreateDirectory(destinationDir);
 			
 			foreach (string file in Directory.GetFiles(sourceDir.FullName))
 			{
-				File.Copy(file, Path.Combine(destDir.FullName, Path.GetFileName(file)), true);
+				File.Copy(file, Path.Combine(destinationDir.FullName, Path.GetFileName(file)), true);
 			}
 			
 			foreach (string directory in Directory.GetDirectories(sourceDir.FullName))
 			{
-				Copy(new DirectoryReference(directory), Combine(destDir, Path.GetFileName(directory)));
+				Copy(new DirectoryReference(directory), Combine(destinationDir, Path.GetFileName(directory)));
 			}
 		}
 		

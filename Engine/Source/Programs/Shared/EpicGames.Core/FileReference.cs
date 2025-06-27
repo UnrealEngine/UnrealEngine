@@ -188,11 +188,7 @@ namespace EpicGames.Core
 		/// <returns>False if the names represent the same object, true otherwise</returns>
 		public static bool operator !=(FileReference? a, FileReference? b) => !(a == b);
 
-		/// <summary>
-		/// Compares against another object for equality.
-		/// </summary>
-		/// <param name="obj">other instance to compare.</param>
-		/// <returns>True if the names represent the same object, false otherwise</returns>
+		/// <inheritdoc/>
 		public override bool Equals(object? obj) => obj is FileReference file && file == this;
 
 		/// <summary>
@@ -202,11 +198,8 @@ namespace EpicGames.Core
 		/// <returns>True if the names represent the same object, false otherwise</returns>
 		public bool Equals(FileReference? obj) => obj == this;
 
-		/// <summary>
-		/// Returns a hash code for this object
-		/// </summary>
-		/// <returns></returns>
-		public override int GetHashCode() => Comparer.GetHashCode(FullName);
+		/// <inheritdoc/>
+		public override int GetHashCode() => base.GetHashCode();
 
 		/// <inheritdoc/>
 		public int CompareTo(FileReference? other) => Comparer.Compare(FullName, other?.FullName);

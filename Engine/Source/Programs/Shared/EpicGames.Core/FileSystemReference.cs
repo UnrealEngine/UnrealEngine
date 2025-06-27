@@ -33,7 +33,19 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Direct constructor for a path
 		/// </summary>
-		protected FileSystemReference(string fullName) => FullName = fullName;
+		protected FileSystemReference(string fullName)
+		{
+			FullName = fullName;
+			_hashCode = new(() => Comparer.GetHashCode(FullName));
+		}
+
+		/// <inheritdoc/>
+		public override int GetHashCode() => _hashCode.Value;
+
+		/// <summary>
+		/// Lazy initialized hash code
+		/// </summary>
+		private readonly Lazy<int> _hashCode;
 
 		static readonly ThreadLocal<StringBuilder> s_combineStringsStringBuilder = new ThreadLocal<StringBuilder>(() => new StringBuilder(260));
 
@@ -134,7 +146,7 @@ namespace EpicGames.Core
 		/// Checks to see if this exists as either a file or directory
 		/// This is helpful for Mac, because a binary may be a .app which is a directory
 		/// </summary>
-		/// <param name="location">FileSsytem object to check</param>
+		/// <param name="location">FileSystem object to check</param>
 		/// <returns>True if a file or a directory exists</returns>
 		public static bool Exists(FileSystemReference location) => File.Exists(location.FullName) || Directory.Exists(location.FullName);
 
@@ -215,7 +227,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Appens a relative path to a string builder
+		/// Appends a relative path to a string builder
 		/// </summary>
 		/// <param name="directory"></param>
 		/// <param name="result"></param>
