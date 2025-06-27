@@ -863,7 +863,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		{
 			return { EFastGeoTransform::Discard };
 		}
-		return { EFastGeoTransform::Reject, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s class %s is not allowed"), *FastGeo::GetComponentShortName(PrimitiveComponent), *PrimitiveComponent->GetClass()->GetName()); } };
+		return { EFastGeoTransform::Reject, [InComponent] { return FString::Printf(TEXT("Component %s class %s is not allowed"), *FastGeo::GetComponentShortName(InComponent), *InComponent->GetClass()->GetName()); } };
 	}
 
 	FFastGeoTransformResult AllowedComponentClassResult = IsAllowedComponentClass(InComponent);
