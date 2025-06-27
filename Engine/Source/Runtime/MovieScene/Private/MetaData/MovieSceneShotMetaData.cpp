@@ -62,24 +62,29 @@ bool UMovieSceneShotMetaData::GetFavoriteRatingByAssetData(const FAssetData& InA
 
 void UMovieSceneShotMetaData::ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
+	auto BoolToYesNoString = [](bool bInValue) -> FString
+		{
+			return bInValue ? TEXT("Yes") : TEXT("No");
+		};
+
 	Context.AddTag(FAssetRegistryTag(
-		AssetRegistryTag_bIsNoGood, bIsNoGood.IsSet() ? FString::FromInt(*bIsNoGood) : TEXT("Unset"),
+		AssetRegistryTag_bIsNoGood, bIsNoGood.IsSet() ? BoolToYesNoString(*bIsNoGood) : TEXT(""),
 		FAssetRegistryTag::ETagType::TT_Numerical, FAssetRegistryTag::TD_None
 	));
 	Context.AddTag(FAssetRegistryTag(
-		AssetRegistryTag_bIsFlagged, bIsFlagged.IsSet() ? FString::FromInt(*bIsFlagged) : TEXT("Unset"),
+		AssetRegistryTag_bIsFlagged, bIsFlagged.IsSet() ? BoolToYesNoString(*bIsFlagged) : TEXT(""),
 		FAssetRegistryTag::ETagType::TT_Numerical, FAssetRegistryTag::TD_None
 	));
 	Context.AddTag(FAssetRegistryTag(
-		AssetRegistryTag_bIsRecorded, bIsRecorded.IsSet() ? FString::FromInt(*bIsRecorded) : TEXT("Unset"),
+		AssetRegistryTag_bIsRecorded, bIsRecorded.IsSet() ? BoolToYesNoString(*bIsRecorded) : TEXT(""),
 		FAssetRegistryTag::ETagType::TT_Numerical, FAssetRegistryTag::TD_None
 	));
 	Context.AddTag(FAssetRegistryTag(
-		AssetRegistryTag_bIsSubSequence, bIsSubSequence.IsSet() ? FString::FromInt(*bIsSubSequence) : TEXT("Unset"),
+		AssetRegistryTag_bIsSubSequence, bIsSubSequence.IsSet() ? BoolToYesNoString(*bIsSubSequence) : TEXT(""),
 		FAssetRegistryTag::ETagType::TT_Numerical, FAssetRegistryTag::TD_None
 	));
 	Context.AddTag(FAssetRegistryTag(
-		AssetRegistryTag_FavoriteRating, FavoriteRating.IsSet() ? FString::FromInt(*FavoriteRating) : TEXT("Unset"),
+		AssetRegistryTag_FavoriteRating, FavoriteRating.IsSet() ? FString::FromInt(*FavoriteRating) : TEXT(""),
 		FAssetRegistryTag::ETagType::TT_Alphabetical, FAssetRegistryTag::TD_None
 	));
 }

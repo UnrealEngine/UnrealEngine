@@ -7,6 +7,7 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequenceActorSpawner.h"
 #include "LevelSequencePlayer.h"
+#include "MetaData/MovieSceneShotMetaData.h"
 #include "MovieSceneMetaData.h"
 #include "UObject/UObjectBaseUtility.h"
 #include "IUniversalObjectLocatorModule.h"
@@ -31,6 +32,8 @@ void FLevelSequenceModule::StartupModule()
 	// asset registry tooltips show up in the editor
 	UMovieSceneMetaData* MetaData = GetMutableDefault<ULevelSequence>()->FindOrAddMetaData<UMovieSceneMetaData>();
 	MetaData->SetFlags(RF_Transient);
+	UMovieSceneShotMetaData* ShotMetaData = GetMutableDefault<ULevelSequence>()->FindOrAddMetaData<UMovieSceneShotMetaData>();
+	ShotMetaData->SetFlags(RF_Transient);
 
 	LevelSequenceCDO = GetMutableDefault<ULevelSequence>();
 #endif
@@ -41,6 +44,7 @@ void FLevelSequenceModule::ShutdownModule()
 #if WITH_EDITOR
 	if (ULevelSequence* CDO = LevelSequenceCDO.Get())
 	{
+		CDO->RemoveMetaData<UMovieSceneShotMetaData>();
 		CDO->RemoveMetaData<UMovieSceneMetaData>();
 	}
 #endif
