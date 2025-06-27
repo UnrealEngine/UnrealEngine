@@ -75,7 +75,7 @@ protected:
 	bool IsBlueprintActorWithLogic(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const;
 	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
-	FFastGeoTransformResult CanTransformComponent(UPrimitiveComponent* InComponent) const;
+	FFastGeoTransformResult CanTransformComponent(UActorComponent* InComponent) const;
 	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
 	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
 	bool CanAlwaysIgnoreActor(AActor* InActor) const;
