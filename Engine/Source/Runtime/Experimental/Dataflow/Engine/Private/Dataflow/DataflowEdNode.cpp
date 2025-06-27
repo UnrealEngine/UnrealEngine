@@ -368,7 +368,7 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 }
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 bool UDataflowEdNode::SupportsEditablePinType(const UEdGraphPin& Pin)
 {
 	if (const FDataflowConnection* Connection = GetConnectionFromPin(&Pin))
@@ -390,7 +390,7 @@ bool UDataflowEdNode::SupportsEditablePinType(const UEdGraphPin& Pin)
 	}
 	return false;
 }
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 
 void UDataflowEdNode::UpdatePinsDefaultValuesFromNode()
 {
