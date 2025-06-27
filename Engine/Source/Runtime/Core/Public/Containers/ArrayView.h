@@ -941,9 +941,3 @@ inline TArray<InElementType, InAllocatorType>& TArray<InElementType, InAllocator
 	CopyToEmpty(Other.GetData(), Other.Num(), ArrayMax);
 	return *this;
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/IsConst.h"
-#include "Templates/IsSigned.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
-#endif

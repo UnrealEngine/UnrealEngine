@@ -2,17 +2,21 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - Deprecated
+
+UE_DEPRECATED_HEADER(5.7, "IsConst.h has been deprecated- please include <type_traits> and use std::is_const instead.")
+
 /**
  * Traits class which tests if a type is const.
  */
 template <typename T>
-struct TIsConst
+struct UE_DEPRECATED(5.7, "TIsConst has been deprecated - please use std::is_const instead.") TIsConst
 {
 	static constexpr bool Value = false;
 };
 
 template <typename T>
-struct TIsConst<const T>
+struct UE_DEPRECATED(5.7, "TIsConst has been deprecated - please use std::is_const instead.") TIsConst<const T>
 {
 	static constexpr bool Value = true;
 };

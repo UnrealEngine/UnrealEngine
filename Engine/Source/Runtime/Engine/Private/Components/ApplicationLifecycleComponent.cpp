@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// ApplicationLifecycleComponent.cpp: Component to handle receiving notifications from the OS about application state (activated, suspended, termination, etc)
+// ApplicationLifecycleComponent.cpp: Component 
+// handle receiving notifications from the OS about application state (activated, suspended, termination, etc)
 
 #include "Components/ApplicationLifecycleComponent.h"
-#include "Templates/IsConst.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ApplicationLifecycleComponent)
 
@@ -42,3 +42,6 @@ void UApplicationLifecycleComponent::OnUnregister()
 	FCoreDelegates::OnLowPowerMode.RemoveAll(this);
 }
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Templates/IsConst.h"
+#endif
