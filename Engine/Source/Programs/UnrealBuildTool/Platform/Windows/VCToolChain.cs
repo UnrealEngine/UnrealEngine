@@ -1156,7 +1156,7 @@ namespace UnrealBuildTool
 
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-feliminate-unused-debug-types
 					// Intel ICX 2024.2 does not have this option, but reports Clang 19, so turn it off here
-					if (ClangVersion >= new VersionNumber(19) && !Target.WindowsPlatform.Compiler.IsIntel())
+					if (ClangVersion >= new VersionNumber(19) && !Target.WindowsPlatform.Compiler.IsIntel() && !CompileEnvironment.bDebugLineTablesOnly)
 					{
 						Arguments.Add("-fno-eliminate-unused-debug-types");
 					}
