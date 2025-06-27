@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// The directory containing this file
 		/// </summary>
-		DirectoryItem? CachedDirectory;
+		Lazy<DirectoryItem> CachedDirectory;
 
 		/// <summary>
 		/// Location of this file
@@ -34,7 +35,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
 		/// </summary>
-		static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = new ConcurrentDictionary<FileReference, FileItem>();
+		static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = [];
 
 		/// <summary>
 		/// Constructor
@@ -44,19 +45,16 @@ namespace UnrealBuildBase
 		private FileItem(FileReference Location, FileInfo Info)
 		{
 			this.Location = Location;
-			if (OperatingSystem.IsWindows())
-			{
-				this.Info = new Lazy<FileInfo>(Info);
-			}
-			else
-			{
-				// For some reason we need to call an extra Refresh on linux/mac to not get wrong results from "Exists"
-				this.Info = new Lazy<FileInfo>(() =>
+			CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory));
+
+			// For some reason we need to call an extra Refresh on Linux/Mac to not get wrong results from "Exists"
+			this.Info = OperatingSystem.IsWindows()
+				? new(Info)
+				: new(() =>
 				{
 					Info.Refresh();
 					return Info;
 				});
-			}			
 		}
 
 		/// <summary>
@@ -77,17 +75,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Gets the directory that this file is in
 		/// </summary>
-		public DirectoryItem Directory
-		{
-			get
-			{
-				if (CachedDirectory == null)
-				{
-					CachedDirectory = DirectoryItem.GetItemByDirectoryReference(Location.Directory);
-				}
-				return CachedDirectory;
-			}
-		}
+		public DirectoryItem Directory => CachedDirectory.Value;
 
 		/// <summary>
 		/// Whether the file exists.
@@ -119,19 +107,13 @@ namespace UnrealBuildBase
 		/// </summary>
 		/// <param name="Extension">The extension to check for</param>
 		/// <returns>True if the file has the given extension, false otherwise</returns>
-		public bool HasExtension(string Extension)
-		{
-			return Location.HasExtension(Extension);
-		}
+		public bool HasExtension(string Extension) => Location.HasExtension(Extension);
 
 		/// <summary>
 		/// Gets the directory containing this file
 		/// </summary>
 		/// <returns>DirectoryItem for the directory containing this file</returns>
-		public DirectoryItem GetDirectoryItem()
-		{
-			return Directory;
-		}
+		public DirectoryItem GetDirectoryItem() => Directory;
 
 		/// <summary>
 		/// Updates the cached directory for this file. Used by DirectoryItem when enumerating files, to avoid having to look this up later.
@@ -140,7 +122,7 @@ namespace UnrealBuildBase
 		public void UpdateCachedDirectory(DirectoryItem Directory)
 		{
 			Debug.Assert(Directory.Location == Location.Directory);
-			CachedDirectory = Directory;
+			CachedDirectory = new(Directory);
 		}
 
 		/// <summary>
@@ -148,25 +130,14 @@ namespace UnrealBuildBase
 		/// </summary>
 		/// <param name="FilePath">Path for the FileItem</param>
 		/// <returns>The FileItem that represents the given file path.</returns>
-		public static FileItem GetItemByPath(string FilePath)
-		{
-			return GetItemByFileReference(new FileReference(FilePath));
-		}
+		public static FileItem GetItemByPath(string FilePath) => GetItemByFileReference(new(FilePath));
 
 		/// <summary>
 		/// Gets a FileItem for a given path
 		/// </summary>
 		/// <param name="Info">Information about the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
-		public static FileItem GetItemByFileInfo(FileInfo Info)
-		{
-			FileReference Location = new FileReference(Info);
-			if (UniqueSourceFileMap.TryGetValue(Location, out FileItem? Result)) // 99.9% reads, so faster to front with a TryGet before GetOrAdd
-			{
-				return Result;
-			}
-			return UniqueSourceFileMap.GetOrAdd(Location, new FileItem(Location, Info));
-		}
+		public static FileItem GetItemByFileInfo(FileInfo Info) => GetItemByFileReference(new(Info));
 
 		/// <summary>
 		/// Gets a FileItem for a given path
@@ -174,13 +145,9 @@ namespace UnrealBuildBase
 		/// <param name="Location">Location of the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
 		public static FileItem GetItemByFileReference(FileReference Location)
-		{
-			if (UniqueSourceFileMap.TryGetValue(Location, out FileItem? Result)) // 99.9% reads, so faster to front with a TryGet before GetOrAdd
-			{
-				return Result;
-			}
-			return UniqueSourceFileMap.GetOrAdd(Location, new FileItem(Location, Location.ToFileInfo()));
-		}
+			=> UniqueSourceFileMap.TryGetValue(Location, out FileItem? Result)
+				? Result
+				: UniqueSourceFileMap.GetOrAdd(Location, new FileItem(Location, Location.ToFileInfo()));
 
 		/// <summary>
 		/// Deletes the file.
@@ -203,7 +170,7 @@ namespace UnrealBuildBase
 				try
 				{
 					// Delete the destination file if it exists
-					FileInfo DeletedFileInfo = new FileInfo(AbsolutePath);
+					FileInfo DeletedFileInfo = new(AbsolutePath);
 					if (DeletedFileInfo.Exists)
 					{
 						DeletedFileInfo.IsReadOnly = false;
@@ -234,7 +201,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public void ResetCachedInfo()
 		{
-			Info = new Lazy<FileInfo>(() =>
+			Info = new(() =>
 			{
 				FileInfo Info = Location.ToFileInfo();
 				Info.Refresh();
@@ -247,7 +214,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void ResetCachedInfo(string Path)
 		{
-			if (UniqueSourceFileMap.TryGetValue(new FileReference(Path), out FileItem? Result))
+			if (UniqueSourceFileMap.TryGetValue(new(Path), out FileItem? Result))
 			{
 				Result.ResetCachedInfo();
 			}
@@ -258,32 +225,23 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void ResetAllCachedInfo_SLOW()
 		{
-			foreach (FileItem Item in UniqueSourceFileMap.Values)
-			{
-				Item.ResetCachedInfo();
-			}
+			UniqueSourceFileMap.Values.AsParallel().ForAll(Item => Item.ResetCachedInfo());
 		}
 
 		/// <summary>
 		/// Return the path to this FileItem to debugging
 		/// </summary>
 		/// <returns>Absolute path to this file item</returns>
-		public override string ToString()
-		{
-			return AbsolutePath;
-		}
+		public override string ToString() => Location.ToString();
 
 		#region IComparable, IEquatbale
-		public int CompareTo(FileItem? other)
-		{
-			return FullName.CompareTo(other?.FullName);
-		}
+		/// <inheritdoc/>
+		public int CompareTo(FileItem? other) => Location.CompareTo(other?.Location);
 
-		public bool Equals(FileItem? other)
-		{
-			return FullName.Equals(other?.FullName);
-		}
+		/// <inheritdoc/>
+		public bool Equals(FileItem? other) => Location.Equals(other?.Location);
 
+		/// <inheritdoc/>
 		public override bool Equals(object? obj)
 		{
 			if (ReferenceEquals(this, obj))
@@ -299,10 +257,8 @@ namespace UnrealBuildBase
 			return Equals(obj as FileItem);
 		}
 
-		public override int GetHashCode()
-		{
-			return FullName.GetHashCode();
-		}
+		/// <inheritdoc/>
+		public override int GetHashCode() => Location.GetHashCode();
 
 		public static bool operator ==(FileItem? left, FileItem? right)
 		{
@@ -353,7 +309,7 @@ namespace UnrealBuildBase
 		/// <returns>Instance of the serialized file item</returns>
 		public static FileItem? ReadFileItem(this BinaryArchiveReader Reader)
 		{
-			return Reader.ReadObjectReference<FileItem>((BinaryArchiveReader Reader) => FileItem.GetItemByFileReference(Reader.ReadFileReference()));
+			return Reader.ReadObjectReference(Reader => FileItem.GetItemByFileReference(Reader.ReadFileReference()));
 		}
 
 		/// <summary>
@@ -363,7 +319,7 @@ namespace UnrealBuildBase
 		/// <param name="FileItem">File item to write</param>
 		public static void WriteFileItem(this BinaryArchiveWriter Writer, FileItem? FileItem)
 		{
-			Writer.WriteObjectReference<FileItem>(FileItem!, () => Writer.WriteFileReference(FileItem!.Location));
+			Writer.WriteObjectReference(FileItem!, () => Writer.WriteFileReference(FileItem!.Location));
 		}
 
 		/// <summary>
@@ -390,7 +346,7 @@ namespace UnrealBuildBase
 		public static FileItem ReadCompactFileItem(this BinaryArchiveReader Reader)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			return Reader.ReadObjectReference<FileItem>((BinaryArchiveReader Reader) => ReadCompactFileItemData(Reader))!;
+			return Reader.ReadObjectReference(ReadCompactFileItemData)!;
 		}
 
 		/// <summary>
@@ -401,7 +357,7 @@ namespace UnrealBuildBase
 		public static void WriteCompactFileItem(this BinaryArchiveWriter Writer, FileItem FileItem)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			Writer.WriteObjectReference<FileItem>(FileItem, (BinaryArchiveWriter Writer, FileItem FileItem) =>
+			Writer.WriteObjectReference<FileItem>(FileItem, (Writer, FileItem) =>
 			{
 				Writer.WriteDirectoryItem(FileItem.GetDirectoryItem());
 				Writer.WriteString(FileItem.Name);
