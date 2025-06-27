@@ -850,8 +850,10 @@ namespace UE::NeuralMorphModel
 		for (const FName BoneName : Names)
 		{
 			const int32 InputBoneIndex = EditorModel->GetEditorInputInfo()->GetBoneNames().Find(BoneName);
-			check(InputBoneIndex != INDEX_NONE);
-			NeuralEditorModel->GenerateBoneMaskInfo(InputBoneIndex, HierarchyDepth);
+			if (InputBoneIndex != INDEX_NONE)
+			{
+				NeuralEditorModel->GenerateBoneMaskInfo(InputBoneIndex, HierarchyDepth);
+			}
 		}
 		if (BoneGroupsWidget.IsValid())
 		{
