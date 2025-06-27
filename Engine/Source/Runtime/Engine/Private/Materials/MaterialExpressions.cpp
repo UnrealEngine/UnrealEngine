@@ -24238,7 +24238,11 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 		return Compiler->Errorf(TEXT("Missing input TextureObject"));
 	}
 	const int32 TextureCodeIndex = TextureObject.Compile(Compiler);
-	
+	if (TextureCodeIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
 	if (!Coordinates.GetTracedInput().Expression)
 	{
 		return Compiler->Errorf(TEXT("Missing input UV Coordinates"));
