@@ -1063,7 +1063,10 @@ void FAssetSourceControlContextMenuState::ExecuteSCCRefresh() const
 	TArray<FString> PackageNames;
 	GetSelectedPackageNames(PackageNames);
 
-	ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUpdateStatus>(), SourceControlHelpers::PackageFilenames(PackageNames), EConcurrency::Asynchronous);
+	TSharedPtr<FUpdateStatus, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FUpdateStatus>();
+	Operation->SetForceUpdate(true);
+
+	ISourceControlModule::Get().GetProvider().Execute(Operation.ToSharedRef(), SourceControlHelpers::PackageFilenames(PackageNames), EConcurrency::Asynchronous);
 }
 
 void FAssetSourceControlContextMenuState::ExecuteSCCCopyPaths() const

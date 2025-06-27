@@ -621,7 +621,10 @@ void FFileSourceControlContextMenuState::ExecuteSCCSync() const
 
 void FFileSourceControlContextMenuState::ExecuteSCCRefresh() const
 {
-	ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FUpdateStatus>(), SelectedFiles, EConcurrency::Asynchronous);
+	TSharedPtr<FUpdateStatus, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FUpdateStatus>();
+	Operation->SetForceUpdate(true);
+
+	ISourceControlModule::Get().GetProvider().Execute(Operation.ToSharedRef(), SelectedFiles, EConcurrency::Asynchronous);
 }
 
 bool FFileSourceControlContextMenuState::CanExecuteSCCCheckOut() const
