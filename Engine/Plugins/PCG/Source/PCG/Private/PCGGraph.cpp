@@ -2309,6 +2309,24 @@ FString UPCGGraph::GetGraphDescriptionJson() const
 
 	return JsonString;
 }
+
+void UPCGGraph::SetHiddenFlagInputNode(bool bHidden)
+{
+	if (InputNode && InputNode->bHidden != bHidden)
+	{
+		InputNode->Modify();
+		InputNode->bHidden = bHidden;
+	}
+}
+
+void UPCGGraph::SetHiddenFlagOutputNode(bool bHidden)
+{
+	if (OutputNode && OutputNode->bHidden != bHidden)
+	{
+		OutputNode->Modify();
+		OutputNode->bHidden = bHidden;
+	}
+}
 #endif // WITH_EDITOR
 
 /****************************

@@ -410,6 +410,9 @@ public:
 	UE_API double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
 #if WITH_EDITOR
+	/** Can be overriden by child class to disable debug globally on all settings. */
+	virtual bool ShouldDisplayDebuggingProperties() const { return true; };
+	
 	UE_API void DisableNotificationsForEditor();
 	UE_API void EnableNotificationsForEditor();
 	UE_API void ToggleUserPausedNotificationsForEditor();
@@ -465,6 +468,12 @@ public:
 protected:
 #if WITH_EDITOR
 	virtual bool IsTemplatePropertyEnabled() const override { return IsAsset(); }
+
+	/** Mark the input node hidden/not hidden. */
+	PCG_API void SetHiddenFlagInputNode(bool bHidden);
+	
+	/** Mark the output node hidden/not hidden. */
+	PCG_API void SetHiddenFlagOutputNode(bool bHidden); 
 #endif
 
 	/** Internal function to react to add/remove nodes. bNotify can be set to false to not notify the world. */

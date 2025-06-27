@@ -204,8 +204,18 @@ public:
 
 	UPROPERTY(meta = (PCGNoHash))
 	uint8 bCommentBubbleVisible : 1;
+
+private:
+	/** Will be hidden in the Editor, but will still exist in the backend. Not exposed and mainly used to hide the input/output node. */
+	UPROPERTY(meta = (PCGNoHash))
+	uint8 bHidden : 1;
 #endif // WITH_EDITORONLY_DATA
 
+public:
+#if WITH_EDITOR
+	bool IsHidden() const { return bHidden;}
+#endif // WITH_EDITOR
+	
 protected:
 	/** Updates pins based on node settings. Attempts to migrate pins via matching. Broadcasts node change events for affected nodes. */
 	UE_API EPCGChangeType UpdatePins();
