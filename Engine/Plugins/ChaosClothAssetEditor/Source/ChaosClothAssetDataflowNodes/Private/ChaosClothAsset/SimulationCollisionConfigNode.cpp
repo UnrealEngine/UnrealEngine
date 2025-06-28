@@ -13,7 +13,7 @@ FChaosClothAssetSimulationCollisionConfigNode::FChaosClothAssetSimulationCollisi
 	RegisterInputConnection(&FrictionCoefficientWeighted.WeightMap)
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);
-	RegisterInputConnection(&ClothCollisionThicknessImported.WeightMap)
+	RegisterInputConnection(&ClothCollisionThickness.WeightMap)
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);
 }
@@ -36,7 +36,7 @@ void FChaosClothAssetSimulationCollisionConfigNode::AddProperties(FPropertyHelpe
 			return FabricFacade.GetFriction();
 		}, {});
 
-	PropertyHelper.SetFabricPropertyWeighted(FName(TEXT("ClothCollisionThickness")), ClothCollisionThicknessImported,
+	PropertyHelper.SetFabricPropertyWeighted(FName(TEXT("SoftBodyCollisionThickness")), ClothCollisionThickness,
 		[](const UE::Chaos::ClothAsset::FCollectionClothFabricFacade& FabricFacade)-> float
 		{
 			return FabricFacade.GetCollisionThickness();
@@ -77,8 +77,6 @@ void FChaosClothAssetSimulationCollisionConfigNode::Serialize(FArchive& Ar)
 			FrictionCoefficientWeighted.bImportFabricBounds = true;
 			FrictionCoefficientImported.bUseImportedValue = false;
 		}
-		
-		// Intentionally not upgrading ClothCollisionThickness. This property was using the incorrect string and was unused.
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 	}

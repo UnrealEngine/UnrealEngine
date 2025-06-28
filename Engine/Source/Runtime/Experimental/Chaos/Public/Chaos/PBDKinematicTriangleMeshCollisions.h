@@ -43,16 +43,6 @@ namespace Chaos::Softs
 		{
 			TriangleMesh = &InTriangleMesh;
 			Positions = InPositions;
-			PAndInvM = TConstArrayView<FPAndInvM>();
-			Velocities = InVelocities;
-			SpatialHash = &InSpatialHash;
-		}
-
-		void SetGeometry(const FTriangleMesh& InTriangleMesh, const TConstArrayView<FSolverVec3>& InPositions, const TConstArrayView<FPAndInvM>& InPAndInvM, const TConstArrayView<FSolverVec3>& InVelocities, const FTriangleMesh::TSpatialHashType<FSolverReal>& InSpatialHash)
-		{
-			TriangleMesh = &InTriangleMesh;
-			Positions = InPositions;
-			PAndInvM = InPAndInvM;
 			Velocities = InVelocities;
 			SpatialHash = &InSpatialHash;
 		}
@@ -74,7 +64,7 @@ namespace Chaos::Softs
 		const TArray<int32>& GetCollidingParticles() const { return CollidingParticles; }
 		const TArray<TVector<int32, MaxKinematicConnectionsPerPoint>>& GetCollidingElements() const { return CollidingElements; }
 		const TArray<TMap<int32, FSolverReal>>& GetTimers() const { return Timers; }
-		const FTriangleMesh* GetTriangleMesh() const { return TriangleMesh; }
+
 	protected:
 		int32 NumParticles;
 		const FPBDFlatWeightMap& Thickness;
@@ -84,8 +74,7 @@ namespace Chaos::Softs
 		FSolverReal ColliderThickness;
 
 		const FTriangleMesh* TriangleMesh = nullptr;
-		TConstArrayView<FSolverVec3> Positions; 
-		TConstArrayView<FPAndInvM> PAndInvM;
+		TConstArrayView<FSolverVec3> Positions;
 		TConstArrayView<FSolverVec3> Velocities;
 		const FTriangleMesh::TSpatialHashType<FSolverReal>* SpatialHash = nullptr;
 

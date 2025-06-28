@@ -49,8 +49,8 @@ public:
 	bool bUseSelfCollisionSubstepsForSkinnedTriangleMeshes = true;
 
 	/** Thickness added to the cloth when colliding against collision shapes. Currently only Skinned Triangle Meshes use the weighted value. All other collisions only use the Low value. */
-	UPROPERTY(EditAnywhere, Category = "Collision Properties", Meta = (InteractorName = "ClothCollisionThickness"))
-	FChaosClothAssetWeightedValue ClothCollisionThicknessImported = { true, UE::Chaos::ClothAsset::FDefaultFabric::ClothCollisionThickness,
+	UPROPERTY(EditAnywhere, Category = "Collision Properties", Meta = (InteractorName = "SoftBodyCollisionThickness"))
+	FChaosClothAssetWeightedValue ClothCollisionThickness = { true, UE::Chaos::ClothAsset::FDefaultFabric::ClothCollisionThickness,
 		UE::Chaos::ClothAsset::FDefaultFabric::ClothCollisionThickness, TEXT("ClothCollisionThickness"), true };
 
 	/** Stiffness for proximity repulsion forces (Force-based solver only). Units = kg cm/ s^2 (same as XPBD springs)*/
@@ -68,10 +68,6 @@ public:
 	UE_DEPRECATED(5.6, "Use FrictionCoefficientWeighted instead.")
 	UPROPERTY()
 	FChaosClothAssetImportedFloatValue FrictionCoefficientImported = { UE::Chaos::ClothAsset::FDefaultFabric::Friction };
-
-	UE_DEPRECATED(5.7, "Use ClothCollisionThicknessImported instead.")
-	UPROPERTY()
-	float ClothCollisionThickness = 0.;
 
 	FChaosClothAssetSimulationCollisionConfigNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 

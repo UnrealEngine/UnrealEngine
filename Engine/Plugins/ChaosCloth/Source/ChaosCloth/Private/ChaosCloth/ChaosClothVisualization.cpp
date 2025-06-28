@@ -2638,36 +2638,33 @@ namespace Chaos
 
 				const TArray<int32>& KinematicCollidingParticles = SelfCollisionConstraints->GetKinematicCollidingParticles();
 				const TArray<TMap<int32, Softs::FSolverReal>>& KinematicColliderTimers = SelfCollisionConstraints->GetKinematicColliderTimers();
-				if (const FTriangleMesh* TriangleMesh = SelfCollisionConstraints->GetKinematicColliderTriangleMesh())
+				const FTriangleMesh& TriangleMesh = SelfCollisionConstraints->GetTriangleMesh();
+				for (int32 Index1 : KinematicCollidingParticles)
 				{
+					const FVector P = GetWorldPosition(*Solver, Positions[Index1]);
 
-					for (int32 Index1 : KinematicCollidingParticles)
+					static const FLinearColor Orange(0.3f, 0.15f, 0.f);
+					DrawPoint(PDI, P, Orange, nullptr, 2.f);
+
+					const TMap<int32, Softs::FSolverReal>& Timers = KinematicColliderTimers[Index1 - Offset];
+					for (const TPair<int32, Softs::FSolverReal>& ElemAndTimer : Timers)
 					{
-						const FVector P = GetWorldPosition(*Solver, Positions[Index1]);
+						const int32 Index2 = TriangleMesh.GetElements()[ElemAndTimer.Get<0>()][0];
+						const int32 Index3 = TriangleMesh.GetElements()[ElemAndTimer.Get<0>()][1];
+						const int32 Index4 = TriangleMesh.GetElements()[ElemAndTimer.Get<0>()][2];
 
-						static const FLinearColor Orange(0.3f, 0.15f, 0.f);
-						DrawPoint(PDI, P, Orange, nullptr, 2.f);
+						const Softs::FSolverVec3& P1 = Positions[Index1];
+						const Softs::FSolverVec3& P2 = Positions[Index2];
+						const Softs::FSolverVec3& P3 = Positions[Index3];
+						const Softs::FSolverVec3& P4 = Positions[Index4];
+						Softs::FSolverVec3 Bary;
+						const FVector Pos1 = GetWorldPosition(*Solver, FindClosestPointAndBaryOnTriangle(P2, P3, P4, P1, Bary));
 
-						const TMap<int32, Softs::FSolverReal>& Timers = KinematicColliderTimers[Index1 - Offset];
-						for (const TPair<int32, Softs::FSolverReal>& ElemAndTimer : Timers)
-						{
-							const int32 Index2 = TriangleMesh->GetElements()[ElemAndTimer.Get<0>()][0];
-							const int32 Index3 = TriangleMesh->GetElements()[ElemAndTimer.Get<0>()][1];
-							const int32 Index4 = TriangleMesh->GetElements()[ElemAndTimer.Get<0>()][2];
-
-							const Softs::FSolverVec3& P1 = Positions[Index1];
-							const Softs::FSolverVec3& P2 = Positions[Index2];
-							const Softs::FSolverVec3& P3 = Positions[Index3];
-							const Softs::FSolverVec3& P4 = Positions[Index4];
-							Softs::FSolverVec3 Bary;
-							const FVector Pos1 = GetWorldPosition(*Solver, FindClosestPointAndBaryOnTriangle(P2, P3, P4, P1, Bary));
-
-							static const FLinearColor LtRed(0.6f, 0.f, 0.f);
-							static const FLinearColor DkRed(0.3f, 0.f, 0.f);
-							const FLinearColor& Color = ElemAndTimer.Get<1>() > 0.f ? LtRed : DkRed;
-							DrawPoint(PDI, Pos1, Color, nullptr, 2.f);
-							DrawLine(PDI, Pos1, P, Color);
-						}
+						static const FLinearColor LtRed(0.6f, 0.f, 0.f);
+						static const FLinearColor DkRed(0.3f, 0.f, 0.f);
+						const FLinearColor& Color = ElemAndTimer.Get<1>() > 0.f ? LtRed : DkRed;
+						DrawPoint(PDI, Pos1, Color, nullptr, 2.f);
+						DrawLine(PDI, Pos1, P, Color);
 					}
 				}
 			}
