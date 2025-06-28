@@ -349,6 +349,8 @@ public:
 
 	UE_API void SetDataflowContextObject(TObjectPtr<UDataflowContextObject> InDataflowContextObject);
 
+	virtual void SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior) override;
+
 private:
 
 	// Initialization support

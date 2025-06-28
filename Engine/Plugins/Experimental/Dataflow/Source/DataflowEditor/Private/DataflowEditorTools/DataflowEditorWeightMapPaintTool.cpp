@@ -4,6 +4,7 @@
 
 #include "Async/ParallelFor.h"
 #include "Async/Async.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "CanvasTypes.h"
 #include "CanvasItem.h"
@@ -161,6 +162,30 @@ void UDataflowEditorUpdateWeightMapProperties::PostEditChangeProperty(FPropertyC
 /*
  * Tool
  */
+
+void UDataflowEditorWeightMapPaintTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior) 
+{
+	// map the horizontal behavior to change the brush size
+	UMeshSculptToolBase::MapHorizontalBrushEditBehaviorToBrushSize(OutBehavior);
+
+	// map the vertical ehavior to change the attribiute value
+	OutBehavior.VerticalProperty.GetValueFunc = [this]()
+		{
+			return FilterProperties->AttributeValue;
+		};
+
+	OutBehavior.VerticalProperty.SetValueFunc = [this](float NewValue)
+		{
+			FilterProperties->AttributeValue = FMath::Min(1.0f, FMath::Max(NewValue, 0.f));
+#if WITH_EDITOR
+			FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDataflowEditorWeightMapPaintBrushFilterProperties, AttributeValue)));
+			FilterProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+		};
+	OutBehavior.VerticalProperty.Name = LOCTEXT("AttributeValue", "Attribute Value");
+	OutBehavior.VerticalProperty.EditRate = 0.005f;
+	OutBehavior.VerticalProperty.bEnabled = true;
+}
 
 void UDataflowEditorWeightMapPaintTool::Setup()
 {

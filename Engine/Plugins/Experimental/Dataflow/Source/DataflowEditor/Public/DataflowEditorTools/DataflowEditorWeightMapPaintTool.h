@@ -296,6 +296,8 @@ public:
 	UE_API void SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject);
 	void SetEditorMode(UDataflowEditorMode* InMode) { Mode = InMode; }
 
+	virtual void SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior) override;
+
 	//~ UObject interface
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

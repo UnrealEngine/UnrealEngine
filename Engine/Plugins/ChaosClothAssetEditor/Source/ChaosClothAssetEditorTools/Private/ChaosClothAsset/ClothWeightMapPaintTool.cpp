@@ -21,6 +21,7 @@
 #include "Polygon2.h"
 #include "Intersection/IntrLine2Line2.h"
 #include "Intersection/IntrSegment2Segment2.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 
 #include "Changes/MeshVertexChange.h"
 #include "Changes/BasicChanges.h"
@@ -106,6 +107,31 @@ void UClothEditorMeshWeightMapPaintToolShowHideProperties::PostAction(EClothEdit
 /*
  * Tool
  */
+
+void UClothEditorWeightMapPaintTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
+{
+	// map the horizontal behavior to change the brush size
+	UMeshSculptToolBase::MapHorizontalBrushEditBehaviorToBrushSize(OutBehavior);
+
+	// map the vertical ehavior to change the attribiute value
+	OutBehavior.VerticalProperty.GetValueFunc = [this]()
+		{
+			return FilterProperties->AttributeValue;
+		};
+
+	OutBehavior.VerticalProperty.SetValueFunc = [this](float NewValue)
+		{
+			FilterProperties->AttributeValue = FMath::Min(1.0f, FMath::Max(NewValue, 0.f));
+#if WITH_EDITOR
+			FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UClothEditorWeightMapPaintBrushFilterProperties, AttributeValue)));
+			FilterProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+		};
+	OutBehavior.VerticalProperty.Name = LOCTEXT("AttributeValue", "Attribute Value");
+	OutBehavior.VerticalProperty.EditRate = 0.005f;
+	OutBehavior.VerticalProperty.bEnabled = true;
+}
+
 
 void UClothEditorWeightMapPaintTool::Setup()
 {

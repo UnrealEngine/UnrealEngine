@@ -635,6 +635,10 @@ protected:
 	UE_API virtual void SetIndicatorVisibility(bool bVisible);
 	UE_API virtual bool GetIndicatorVisibility() const;
 
+	UE_API virtual void SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior);
+
+	UE_API void MapHorizontalBrushEditBehaviorToBrushSize(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior);
+
 protected:
 	UPROPERTY()
 	TObjectPtr<UBrushStampIndicator> BrushIndicator;

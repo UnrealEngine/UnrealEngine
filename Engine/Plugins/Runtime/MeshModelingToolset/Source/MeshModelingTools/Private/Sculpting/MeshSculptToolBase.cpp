@@ -103,7 +103,6 @@ void UMeshSculptToolBase::SetWorld(UWorld* World)
 	this->TargetWorld = World;
 }
 
-
 void UMeshSculptToolBase::Setup()
 {
 	UMeshSurfacePointTool::Setup();
@@ -169,40 +168,7 @@ void UMeshSculptToolBase::Setup()
     {
         BrushEditBehavior = NewObject<ULocalTwoAxisPropertyEditInputBehavior>(this);
 		
-        BrushEditBehavior->HorizontalProperty.GetValueFunc = [this]()
-        {
-        	if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
-        	{
-        		return BrushProperties->BrushSize.AdaptiveSize;
-        	}
-            else
-            {
-                return BrushProperties->BrushSize.WorldRadius;
-            }
-        };
-        BrushEditBehavior->HorizontalProperty.SetValueFunc = [this](float NewValue)
-        {
-        	if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
-        	{
-        		BrushProperties->BrushSize.AdaptiveSize = FMath::Clamp(NewValue, 0.f, 1.f);
-        	}
-        	else
-        	{
-        		BrushProperties->BrushSize.WorldRadius = FMath::Max(NewValue, 0.01f);
-        	}
-        	
-#if WITH_EDITOR
-        	FPropertyChangedEvent PropertyChangedEvent(USculptBrushProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USculptBrushProperties, BrushSize)));
-        	BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
-#endif
-        };
-		BrushEditBehavior->HorizontalProperty.MutateDeltaFunc = [this](float Delta)
-		{
-			// Scale delta if brush size is in world units.
-			return Delta * (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::World ? (CameraState.Position - LastBrushFrameWorld.Origin).Length() : 1.f);
-		};
-		BrushEditBehavior->HorizontalProperty.Name = LOCTEXT("BrushRadius", "Radius");
-		BrushEditBehavior->HorizontalProperty.bEnabled = true;
+		SetupBrushEditBehaviorSetup(*BrushEditBehavior);
     	
         BrushEditBehavior->OnDragUpdated.AddWeakLambda(this, [this]()
         {
@@ -215,6 +181,48 @@ void UMeshSculptToolBase::Setup()
     }
 }
 
+void UMeshSculptToolBase::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
+{
+	MapHorizontalBrushEditBehaviorToBrushSize(OutBehavior);
+}
+
+void UMeshSculptToolBase::MapHorizontalBrushEditBehaviorToBrushSize(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
+{
+	OutBehavior.HorizontalProperty.GetValueFunc = [this]()
+		{
+			if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+			{
+				return BrushProperties->BrushSize.AdaptiveSize;
+			}
+			else
+			{
+				return BrushProperties->BrushSize.WorldRadius;
+			}
+		};
+	OutBehavior.HorizontalProperty.SetValueFunc = [this](float NewValue)
+		{
+			if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+			{
+				BrushProperties->BrushSize.AdaptiveSize = FMath::Clamp(NewValue, 0.f, 1.f);
+			}
+			else
+			{
+				BrushProperties->BrushSize.WorldRadius = FMath::Max(NewValue, 0.01f);
+			}
+
+#if WITH_EDITOR
+			FPropertyChangedEvent PropertyChangedEvent(USculptBrushProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USculptBrushProperties, BrushSize)));
+			BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+		};
+	OutBehavior.HorizontalProperty.MutateDeltaFunc = [this](float Delta)
+		{
+			// Scale delta if brush size is in world units.
+			return Delta * (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::World ? (CameraState.Position - LastBrushFrameWorld.Origin).Length() : 1.f);
+		};
+	OutBehavior.HorizontalProperty.Name = LOCTEXT("BrushRadius", "Radius");
+	OutBehavior.HorizontalProperty.bEnabled = true;
+}
 
 void UMeshSculptToolBase::OnCompleteSetup()
 {
