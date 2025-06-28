@@ -66,14 +66,12 @@ public:
 	 * Return the actual source camera, e.g. the camera component of the referenced cine camera.
 	 * Use GetCameraView() function to get viewinfo with actual camera position, postprocess and ICVFX postprocess
 	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "ICVFX Camera")
 	UCineCameraComponent* GetActualCineCameraComponent();
 
-	// Returns true if this camera is active
-	UE_DEPRECATED(5.4, "This function has been deprecated. Please use 'GetCameraSettingsICVFX().IsICVFXEnabled()'.")
-	bool IsICVFXEnabled() const
-	{
-		return false;
-	}
+	/** Returns true if this camera is active in the current node. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "ICVFX Camera")
+	bool IsICVFXEnabled() const;
 
 	// Return unique camera name
 	FString GetCameraUniqueId() const;
