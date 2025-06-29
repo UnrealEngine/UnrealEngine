@@ -233,14 +233,23 @@ class UnrealPluginManager:
 
         start_time = time.perf_counter()
 
-        found_plugins: list[Path] = []
+        # We don't expect to find plugins in the following folders, so we can prune those subtrees.
+        skip_dirs = {'content'} 
 
-        for dirpath, dirs, files in os.walk(in_path):
-            for file in files:
-                if file.casefold().endswith('.uplugin'):
-                    found_plugins.append(Path(dirpath) / file)
-                    dirs.clear()  # Plugins don't nest; don't descend this tree
-                    continue
+        found_plugins: list[Path] = []
+        suffix = '.uplugin'
+
+        for dirpath, dirs, files in os.walk(in_path, topdown=True):
+            # prune subtrees whose name is in skip_dirs
+            dirs[:] = [d for d in dirs if d.lower() not in skip_dirs]
+
+            for fname in files:
+                if fname.lower().endswith(suffix):
+                    found_plugins.append(Path(dirpath) / fname)
+
+                     # Plugins don't nest; don't descend this tree
+                    dirs.clear()
+                    break
 
         end_time = time.perf_counter()
 

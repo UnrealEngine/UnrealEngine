@@ -3342,7 +3342,7 @@ class Config(object):
             try:
                 umaps = get_umap_files(maps_path)
             except FileNotFoundError:
-                LOGGER.error(f"Could not get levels from {maps_path}")
+                LOGGER.info(f"Could not get levels from {maps_path}")
                 continue
 
             for umap in umaps:
