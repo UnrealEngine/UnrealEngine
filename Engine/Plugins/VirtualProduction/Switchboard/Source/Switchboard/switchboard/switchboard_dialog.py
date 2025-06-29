@@ -353,7 +353,16 @@ class SwitchboardDialog(QtCore.QObject):
         self.refresh_levels_button.setProperty("frameless", True)
         self.refresh_levels_button.setToolTip("Refresh level list")
 
+        self.browse_to_level_button = sb_widgets.ControlQPushButton()
+        self.browse_to_level_button.setMaximumSize(18, 22)
+        self.browse_to_level_button.setText('...')
+        font = self.browse_to_level_button.font()
+        font.setBold(True)
+        self.browse_to_level_button.setFont(font)
+        self.browse_to_level_button.setToolTip("Browse to level")
+
         self.window.horizontalLayout_7.addWidget(self.level_combo_box)
+        self.window.horizontalLayout_7.addWidget(self.browse_to_level_button)
         self.window.horizontalLayout_7.addWidget(self.refresh_levels_button)
 
         self.shoot = 'Default'
@@ -417,6 +426,7 @@ class SwitchboardDialog(QtCore.QObject):
         self.window.sequence_line_edit.textChanged.connect(self._set_sequence)
         self.level_combo_box.currentIndexChanged.connect(self._on_selected_level_changed)
         self.refresh_levels_button.clicked.connect(self.refresh_levels_incremental)
+        self.browse_to_level_button.clicked.connect(self.browse_to_level_and_add_it)
         self.window.project_cl_combo_box.currentTextChanged.connect(self._set_project_changelist)
         self.window.engine_cl_combo_box.currentIndexChanged.connect(
             lambda _: self._set_engine_changelist(self.window.engine_cl_combo_box.currentText()))
@@ -2285,6 +2295,53 @@ class SwitchboardDialog(QtCore.QObject):
     def get_current_level_list(self):
         level_combo = self.level_combo_box
         return [self._get_level_from_combo_box(i) for i in range(1, level_combo.count())] # skip DEFAULT_MAP_TEXT
+
+    def browse_to_level_and_add_it(self) -> Optional[Path]:
+        """
+        Show a file‐open dialog for .umap files, then add & select the chosen level.
+
+        Returns:
+            The gamepath to the chosen .umap if one was picked, otherwise None.
+        """
+
+        maps_path = os.path.normpath(
+            os.path.join(
+                CONFIG.get_project_content_dir(),
+                CONFIG.MAPS_PATH.get_value())
+        )
+        
+        file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            parent=None,
+            caption="Browse to Level",
+            dir=maps_path,
+            filter="Unreal Level Files (*.umap)",
+            selectedFilter="",
+            options=QtWidgets.QFileDialog.Options()
+        )
+
+        if not file_path:
+            return None
+
+        umap_filepath = Path(file_path)
+        
+        # Check extension
+        if umap_filepath.suffix.lower() != ".umap":
+            LOGGER.warning(f"Selected file isn’t a .umap: {umap_filepath}")
+            return None
+
+        umap_gamepath = CONFIG.deduce_umap_gamepath_from_filepath(umap_filepath)
+
+        if not umap_gamepath:
+            return None
+
+        levels = CONFIG.add_single_level(umap_gamepath)
+
+        # Update the UI
+
+        self.refresh_levels(levels)
+        self.level = umap_gamepath  # saves the CONFIG if the level changed.
+
+        return umap_gamepath
 
     def refresh_levels_incremental(self):
         ''' Wrapper around `refresh_levels` with the following differences:
