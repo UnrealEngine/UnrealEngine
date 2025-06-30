@@ -149,7 +149,7 @@ namespace UE::Interchange::ActorHelper
 
 			if (ParentActor || !SpawnedActor->IsAttachedTo(ParentActor))
 			{
-				SpawnedActor->AttachToActor(ParentActor, FAttachmentTransformRules::KeepWorldTransform);
+				SpawnedActor->AttachToActor(ParentActor, FAttachmentTransformRules::KeepRelativeTransform);
 			}
 		}
 
