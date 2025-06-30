@@ -488,32 +488,33 @@ namespace UE::InterchangeUsdPipeline::Private
 		using namespace UE::Interchange;
 		using namespace UE::Interchange::USD;
 
-		TMap<const UInterchangeSceneNode*, const UInterchangeVolumeNode*> SceneNodeToFirstVolume;
+		TSet<const UInterchangeSceneNode*> VolumeSceneNodes;
 		TMap<const UInterchangeVolumeNode*, UInterchangeSparseVolumeTextureFactoryNode*> FirstVolumeToFactoryNode;
 
-		// Collect all the node pairings we need
-		NodeContainer.IterateNodesOfType<UInterchangeSparseVolumeTextureFactoryNode>(
-			[&SceneNodeToFirstVolume,
-			 &NodeContainer,
-			 &FirstVolumeToFactoryNode](const FString& FactoryNodeUid, UInterchangeSparseVolumeTextureFactoryNode* FactoryNode)
+		NodeContainer.IterateNodes(
+			[&NodeContainer, &FirstVolumeToFactoryNode, &VolumeSceneNodes](const FString& FactoryNodeUid, UInterchangeBaseNode* BaseNode)
 			{
-				FString FirstVolumeUid = UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(FactoryNodeUid);
-
-				const UInterchangeVolumeNode* FirstVolume = Cast<const UInterchangeVolumeNode>(NodeContainer.GetNode(FirstVolumeUid));
-				ensure(FirstVolume);
-
-				FirstVolumeToFactoryNode.Add(FirstVolume, FactoryNode);
-
-				// Find our scene node too
-				TArray<FString> TargetNodeUids;
-				FirstVolume->GetTargetNodeUids(TargetNodeUids);
-				for (const FString& TargetNodeUid : TargetNodeUids)
+				if (UInterchangeSparseVolumeTextureFactoryNode* VolumeFactoryNode = Cast<UInterchangeSparseVolumeTextureFactoryNode>(BaseNode))
 				{
-					const UInterchangeBaseNode* BaseNode = NodeContainer.GetNode(TargetNodeUid);
-					if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(BaseNode))
+					FString FirstVolumeUid = UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(FactoryNodeUid);
+
+					const UInterchangeVolumeNode* FirstVolume = Cast<const UInterchangeVolumeNode>(NodeContainer.GetNode(FirstVolumeUid));
+					ensure(FirstVolume);
+
+					FirstVolumeToFactoryNode.Add(FirstVolume, VolumeFactoryNode);
+				}
+				else if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
+				{
+					TArray<FString> TargetAssetUids;
+					SceneNode->GetTargetNodeUids(TargetAssetUids);
+
+					for (const FString& TargetUid : TargetAssetUids)
 					{
-						SceneNodeToFirstVolume.Add(SceneNode, FirstVolume);
-						break;
+						if (const UInterchangeVolumeNode* Volume = Cast<const UInterchangeVolumeNode>(NodeContainer.GetNode(TargetUid)))
+						{
+							VolumeSceneNodes.Add(SceneNode);
+							break;
+						}
 					}
 				}
 			}
@@ -526,9 +527,8 @@ namespace UE::InterchangeUsdPipeline::Private
 			MoveCustomAttributesToVolumeFactoryNode(VolumeNode, FactoryNode);
 		}
 
-		for (const TPair<const UInterchangeSceneNode*, const UInterchangeVolumeNode*>& Pair : SceneNodeToFirstVolume)
+		for (const UInterchangeSceneNode* SceneNode : VolumeSceneNodes)
 		{
-			const UInterchangeSceneNode* SceneNode = Pair.Key;
 			ProcessHeterogeneousVolumeSceneNode(SceneNode, NodeContainer);
 		}
 	}
