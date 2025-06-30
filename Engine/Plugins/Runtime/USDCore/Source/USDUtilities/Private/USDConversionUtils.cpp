@@ -1451,6 +1451,30 @@ bool UsdUtils::GetAnimatedBoundsTimeSamples(
 	return bHasAnimatedBounds;
 }
 
+TArray<UE::FUsdAttribute> UsdUtils::GetAnimatedAttributes(const pxr::UsdPrim& Prim)
+{
+	if (!Prim || !Prim.IsActive())
+	{
+		return {};
+	}
+
+	TUsdStore<std::vector<pxr::UsdAttribute>> UsdAttributes = Prim.GetAttributes();
+
+	TArray<UE::FUsdAttribute> Attributes;
+	Attributes.Reserve(UsdAttributes->size());
+
+	for (const pxr::UsdAttribute& UsdAttribute : *UsdAttributes)
+	{
+		TUsdStore<std::vector<double>> TimeSamples;
+		if (UsdAttribute.GetTimeSamples(&TimeSamples.Get()) && TimeSamples->size() > 0)
+		{
+			Attributes.Add(UE::FUsdAttribute{UsdAttribute});
+		}
+	}
+
+	return Attributes;
+}
+
 bool UsdUtils::HasAuthoredKind(const pxr::UsdPrim& Prim)
 {
 	FScopedUsdAllocs Allocs;

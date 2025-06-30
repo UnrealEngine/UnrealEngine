@@ -327,17 +327,19 @@ namespace UsdToUnreal
 	 * Warning: UAnimSequence must be previously set with a USkeleton generated from the skeletal data of the same UsdSkelSkeletonQuery.
 	 * @param InUsdSkeletonQuery - SkinningQuery with the data to convert
 	 * @param InSkinningTargets - Skinned meshes that use the skeleton of InUsdSkeletonQuery. Required to fetch the blend shape ordering of each mesh.
-	 *Optional (can be nullptr to ignore)
+	 * Optional (can be nullptr to ignore)
 	 * @param InBlendShapes - Converted blend shape data that will be used to interpret blend shape weights as morph target weight float curves.
-	 *Optional (can be nullptr to ignore)
+	 * Optional (can be nullptr to ignore)
 	 * @param InInterpretLODs - Whether we try parsing animation data from all LODs of skinning meshes that are inside LOD variant sets
 	 * @param RootMotionPrim - Optional prim whose transform animation will be concatenaded into the root bone's regular joint animation
 	 * @param OutSkeletalAnimationAsset - Output parameter that will be filled with the converted data
 	 * @param OutStartOffsetSeconds - Optional output parameter that will be filled with the offset in seconds of when this UAnimSequence asset should
-	 *be played since the start of its layer to match the intended composed animation. The baked UAnimSequence will only contain the range between the
-	 *first and last joint and/or blend shape timeSamples, and so the offset is needed to properly position the animation on the stage's timeline.
-	 *This is in seconds because the main use case is to use this offset when animating USkeletalMeshComponents, and those drive their UAnimSequences
-	 *with seconds.
+	 * be played since the start of the stage to match the intended composed animation. The baked UAnimSequence will only contain the range between the
+	 * first and last joint and/or blend shape timeSamples, and so the offset is needed to properly position the animation on the stage's timeline.
+	 * This is in seconds because the main use case is to use this offset when animating USkeletalMeshComponents, and those drive their UAnimSequences
+	 * with seconds.
+	 * @param OutScaleSeconds - Optional output parameter that will be filled with the total scale difference between the playback speed of the 
+	 * baked AnimSequence and the stage
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertSkelAnim(
@@ -347,7 +349,8 @@ namespace UsdToUnreal
 		bool bInInterpretLODs,
 		const pxr::UsdPrim& RootMotionPrim,
 		UAnimSequence* OutSkeletalAnimationAsset,
-		float* OutStartOffsetSeconds = nullptr
+		float* OutStartOffsetSeconds = nullptr,
+		float* OutScaleSeconds = nullptr
 	);
 
 	/**

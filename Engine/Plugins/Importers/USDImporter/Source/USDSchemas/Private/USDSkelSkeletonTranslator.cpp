@@ -1833,7 +1833,8 @@ namespace UsdSkelSkeletonTranslatorImpl
 					&bAnimSequenceIsNew
 				);
 
-				TOptional<float> LayerStartOffsetSeconds;
+				TOptional<float> StageStartOffsetSeconds;
+				TOptional<float> StageScaleSeconds;
 				if (bAnimSequenceIsNew || AnimSequence->GetSkeleton() != SkeletalMesh->GetSkeleton())
 				{
 					FScopedUnrealAllocs UEAllocs;
@@ -1844,7 +1845,8 @@ namespace UsdSkelSkeletonTranslatorImpl
 					AnimSequence->SetSkeleton(SkeletalMesh->GetSkeleton());
 
 					TUsdStore<pxr::VtArray<pxr::UsdSkelSkinningQuery>> SkinningTargets = SkeletonBinding.Get().GetSkinningTargets();
-					LayerStartOffsetSeconds = 0.0f;
+					StageStartOffsetSeconds = 0.0f;
+					StageScaleSeconds = 1.0f;
 					bool bSuccess = UsdToUnreal::ConvertSkelAnim(
 						SkeletonQuery.Get(),
 						&SkinningTargets.Get(),
@@ -1852,7 +1854,8 @@ namespace UsdSkelSkeletonTranslatorImpl
 						Context->bAllowInterpretingLODs,
 						RootMotionPrim,
 						AnimSequence,
-						&LayerStartOffsetSeconds.GetValue()
+						&StageStartOffsetSeconds.GetValue(),
+						&StageScaleSeconds.GetValue()
 					);
 
 					if (!bSuccess
@@ -1870,13 +1873,17 @@ namespace UsdSkelSkeletonTranslatorImpl
 				{
 					UserData->PrimPaths.AddUnique(SkelAnimationPrimPath);
 
-					// It should be fine that we won't fetch/set this again in case we're reusing an AnimSequence from the asset cache
-					// because the LayerStartOffsetSeconds value is influenced by the animation start time codes, which should always
-					// affect the asset hash. This means that if the correct value for this were to change, we'd end up generating a
-					// new AnimSequence and computing it anyway
-					if (LayerStartOffsetSeconds.IsSet())
+					// It should be fine that we won't fetch/set these again in case we're reusing an AnimSequence from the asset cache
+					// because they are influenced by the animation start/end time codes, which should always affect the asset hash.
+					// This means that if the correct value for this were to change, we'd end up generating a new AnimSequence and computing 
+					// it anyway
+					if (StageStartOffsetSeconds.IsSet())
 					{
-						UserData->LayerStartOffsetSeconds = LayerStartOffsetSeconds.GetValue();
+						UserData->StageStartOffsetSeconds = StageStartOffsetSeconds.GetValue();
+					}
+					if (StageScaleSeconds.IsSet())
+					{
+						UserData->StageScaleSeconds = StageScaleSeconds.GetValue();
 					}
 
 					if (Context->MetadataOptions.bCollectMetadata)
@@ -2152,32 +2159,23 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 	{
 		if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(SkeletalMeshComponent->AnimationData.AnimToPlay.Get()))
 		{
-			UE::FSdfLayerOffset CombinedOffset;
-			if (SkelAnimPrim)
-			{
-				CombinedOffset = UsdUtils::GetPrimToStageOffset(SkelAnimPrim);
-			}
-
-			double LayerStartOffsetSeconds = 0.0f;
+			double StageStartOffsetSeconds = 0.0f;
+			double StageScaleSeconds = 1.0f;
 			if (UUsdAnimSequenceAssetUserData* UserData = AnimSequence->GetAssetUserData<UUsdAnimSequenceAssetUserData>())
 			{
-				LayerStartOffsetSeconds = UserData->LayerStartOffsetSeconds;
+				StageStartOffsetSeconds = UserData->StageStartOffsetSeconds;
+				StageScaleSeconds = UserData->StageScaleSeconds;
 			}
 
 			// Always change the mode here because the sequencer will change it back to AnimationCustomMode when animating
 			SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 
-			// Part of the CombinedOffset will be due to a framerate difference. We don't care about that part here though, so remove it
-			const double TimeCodesPerSecondDifference = Context->Stage.GetTimeCodesPerSecond() / AnimSequence->ImportFileFramerate;
-			CombinedOffset.Scale /= TimeCodesPerSecondDifference;
-
-			// Always use the sequence's framerate here because we need to sample the UAnimSequence with in seconds, and that
+			// Always use the sequence's framerate here because we need to sample the UAnimSequence with seconds, and that
 			// asset may have been created when the stage had a different framesPerSecond (and was reused by the assets cache)
 			// Use the import framerate here because we will need to change the sampling framerate of the sequence in order to get it
 			// to match the target duration in seconds and the number of source frames.
-			const double LayerTimeCode = ((Context->Time - CombinedOffset.Offset) / CombinedOffset.Scale);
-			const double AnimSequenceTime = LayerTimeCode / AnimSequence->ImportFileFramerate;
-			SkeletalMeshComponent->SetPosition(AnimSequenceTime - LayerStartOffsetSeconds);
+			const double AnimSequenceTime = Context->Time / AnimSequence->ImportFileFramerate;
+			SkeletalMeshComponent->SetPosition((AnimSequenceTime - StageStartOffsetSeconds) / StageScaleSeconds);
 
 			SkeletalMeshComponent->TickAnimation(0.f, false);
 			SkeletalMeshComponent->RefreshBoneTransforms();

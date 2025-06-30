@@ -3,6 +3,7 @@
 #include "USDLayerUtils.h"
 
 #include "UnrealUSDWrapper.h"
+#include "USDAttributeUtils.h"
 #include "USDErrorUtils.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
@@ -22,7 +23,6 @@
 #endif	  // WITH_EDITOR
 
 #if USE_USD_SDK
-
 #include "USDIncludesStart.h"
 #include "pxr/usd/pcp/layerStack.h"
 #include "pxr/usd/sdf/fileFormat.h"
@@ -517,7 +517,7 @@ UE::FSdfLayer UsdUtils::FindLayerForAttribute(const pxr::UsdAttribute& Attribute
 
 	for (const pxr::SdfPropertySpecHandle& PropertySpec : Attribute.GetPropertyStack(TimeCode))
 	{
-		if (PropertySpec->HasDefaultValue() || PropertySpec->GetLayer()->GetNumTimeSamplesForPath(PropertySpec->GetPath()) > 0)
+		if (PropertySpec)
 		{
 			return UE::FSdfLayer(PropertySpec->GetLayer());
 		}

@@ -1633,7 +1633,9 @@ namespace UsdSkelRootTranslatorImpl
 									TEXT("USDAssetUserData")
 								);
 								UserData->PrimPaths = {SkelAnimationPrimPath};
+								PRAGMA_DISABLE_DEPRECATION_WARNINGS
 								UserData->LayerStartOffsetSeconds = LayerStartOffsetSeconds;
+								PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 								AnimSequence->AddAssetUserData(UserData);
 

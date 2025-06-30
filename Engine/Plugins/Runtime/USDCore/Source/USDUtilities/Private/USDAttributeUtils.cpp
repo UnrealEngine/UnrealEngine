@@ -9,8 +9,10 @@
 #include "USDProjectSettings.h"
 #include "USDTypesConversion.h"
 
+#include "UsdWrappers/PcpPrimIndex.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/SdfPath.h"
+#include "UsdWrappers/SdfPrimSpec.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdStage.h"
@@ -507,6 +509,154 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 
 	return false;
 }
+
+UE::FUsdAttribute UsdUtils::GetStrongestAttribute(const TArray<UE::FUsdAttribute>& Attributes, double TimeCode)
+{
+	if (Attributes.Num() == 0)
+	{
+		return {};
+	}
+
+	TMap<UE::FSdfLayer, TArray<UE::FUsdAttribute>> LayerToAttribute;
+	LayerToAttribute.Reserve(Attributes.Num());
+
+	UE::FUsdPrim CommonPrim = Attributes[0].GetPrim();
+
+	// Collect the layers where we have prim stacks
+	TArray<UE::FSdfPrimSpec> SpecStack = CommonPrim.GetPrimStack();
+	TArray<UE::FSdfLayer> PrimStackLayers;
+	PrimStackLayers.Reserve(SpecStack.Num());
+	for (const UE::FSdfPrimSpec& Spec : SpecStack)
+	{
+		if (!Spec)
+		{
+			continue;
+		}
+
+		UE::FSdfLayer Layer = Spec.GetLayer();
+		if (!Layer)
+		{
+			continue;
+		}
+
+		PrimStackLayers.Add(Layer);
+		LayerToAttribute.Add(Layer);
+	}
+
+	// Collect all the layers where we have attribute specs, and in which layers those attributes have their strongest specs
+	for (const UE::FUsdAttribute& Attribute : Attributes)
+	{
+		UE::FUsdPrim Prim = Attributes[0].GetPrim();
+		if (Prim != CommonPrim)
+		{
+			USD_LOG_WARNING(
+				TEXT("Found different prims '%s' and '%s' when trying to collect strongest attributes"),
+				*Prim.GetPrimPath().GetString(),
+				*CommonPrim.GetPrimPath().GetString()
+			);
+			return {};
+		}
+
+		FScopedUsdAllocs UsdAllocs;
+
+		TArray<UE::FSdfLayer> AttributeStackLayers;
+		std::vector<pxr::SdfPropertySpecHandle> PropertyStack = pxr::UsdAttribute{Attribute}.GetPropertyStack(TimeCode);
+		for (const pxr::SdfPropertySpecHandle& PropertySpec : PropertyStack)
+		{
+			if (!PropertySpec)
+			{
+				continue;
+			}
+
+			if (!PropertySpec->HasDefaultValue() && PropertySpec->GetLayer()->GetNumTimeSamplesForPath(PropertySpec->GetPath()) == 0)
+			{
+				continue;
+			}
+
+			pxr::SdfLayerHandle SpecLayer = PropertySpec->GetLayer();
+			if (!SpecLayer)
+			{
+				continue;
+			}
+
+			AttributeStackLayers.Add(UE::FSdfLayer{SpecLayer});
+		}
+		if (AttributeStackLayers.Num() == 0)
+		{
+			continue;
+		}
+
+		if (TArray<UE::FUsdAttribute>* FoundAttributes = LayerToAttribute.Find(AttributeStackLayers[0]))
+		{
+			FoundAttributes->Add(Attribute);
+		}
+		else
+		{
+			// In the general case if we have an attribute spec for something, we'll have a prim spec for its prim in the
+			// same layer. For value clips this seems to not be the case: We can have an attribute spec without an owning
+			// prim spec in the same layer somehow...
+			//
+			// Here we try to work around that by merging the layers we know about: If we find an attribute spec layer that we
+			// don't know about, we pretend we have a corresponding prim spec with the same strength
+			for (int32 AttributeIndex = 0, PrimIndex = 0; AttributeIndex < AttributeStackLayers.Num(); ++AttributeIndex, ++PrimIndex)
+			{
+				if (!ensure(PrimStackLayers.IsValidIndex(PrimIndex)))
+				{
+					// Shouldn't ever happen but it's hard to predict all USD scenarios
+					break;
+				}
+
+				const UE::FSdfLayer& AttributeLayer = AttributeStackLayers[AttributeIndex];
+				const UE::FSdfLayer& PrimLayer = PrimStackLayers[PrimIndex];
+
+				if (LayerToAttribute.Contains(AttributeLayer))
+				{
+					// We already have this layer in the prim stack, resync our indices here so we continue traversing
+					// prim and layer stacks in tandem until the next different layer
+					if (PrimLayer != AttributeLayer)
+					{
+						AttributeIndex = PrimStackLayers.IndexOfByKey(PrimLayer);
+					}
+					continue;
+				}
+				else
+				{
+					PrimStackLayers.Insert(AttributeLayer, PrimIndex);
+					LayerToAttribute.FindOrAdd(AttributeLayer).Add(Attribute);
+
+					// We only really care about the strongest spec anyway
+					break;
+				}
+			}
+		}
+	}
+
+	// Early out here in case all our attributes come from the same layer anyway
+	if (LayerToAttribute.Num() == 1)
+	{
+		const TArray<UE::FUsdAttribute>& FoundAttrs = (LayerToAttribute.CreateIterator())->Value;
+		if (FoundAttrs.Num() > 0)
+		{
+			// Defer to the order the attributes were in the Attributes array in case of ties
+			return FoundAttrs[0];
+		}
+
+		return {};
+	}
+
+	// Return the attribute that has a spec on our strongest prim spec layer
+	for (const UE::FSdfLayer& Layer : PrimStackLayers)
+	{
+		TArray<UE::FUsdAttribute>* FoundAttribute = LayerToAttribute.Find(Layer);
+		if (FoundAttribute && FoundAttribute->Num() > 0)
+		{
+			return (*FoundAttribute)[0];
+		}
+	}
+
+	return {};
+}
+
 #endif	  // #if USE_USD_SDK
 
 #undef LOCTEXT_NAMESPACE

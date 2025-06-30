@@ -526,6 +526,9 @@ namespace UsdUtils
 
 	USDUTILITIES_API void GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FString& PrimPath, int32& OutStartFrame, int32& OutEndFrame);
 
+	/** Returns all of the Prim UsdGeomMesh-related attributes (points, faceVertexIndices, etc.) that contain timeSamples */
+	USDUTILITIES_API TArray<UE::FUsdAttribute> GetAnimatedMeshAttributes(const pxr::UsdPrim& Prim);
+
 	/** Mesh topology variance as defined by Alembic's MeshTopologyVariance */
 	enum class EMeshTopologyVariance : uint8
 	{

@@ -2062,7 +2062,8 @@ bool UsdToUnreal::ConvertSkelAnim(
 	bool bInInterpretLODs,
 	const pxr::UsdPrim& RootMotionPrim,
 	UAnimSequence* OutSkeletalAnimationAsset,
-	float* OutStartOffsetSeconds
+	float* OutStartOffsetSeconds,
+	float* OutScaleSeconds
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::ConvertSkelAnim);
@@ -2186,23 +2187,23 @@ bool UsdToUnreal::ConvertSkelAnim(
 	// which is important because later our composition of tracks and subsections within a LevelSequence will reapply analogous
 	// offsets and scalings anyway
 
-	const double StageStartTimeCode = FMath::Min(
+	const double StartTimeCodeInStage = FMath::Min(
 		FirstJointSampleTimeCode.Get(TNumericLimits<double>::Max()),
 		FMath::Min(FirstBlendShapeSampleTimeCode.Get(TNumericLimits<double>::Max()), FirstRootMotionTimeCode.Get(TNumericLimits<double>::Max()))
 	);
-	const double StageEndTimeCode = FMath::Max(
+	const double EndTimeCodeInStage = FMath::Max(
 		LastJointSampleTimeCode.Get(TNumericLimits<double>::Lowest()),
 		FMath::Max(LastBlendShapeSampleTimeCode.Get(TNumericLimits<double>::Lowest()), LastRootMotionTimeCode.Get(TNumericLimits<double>::Lowest()))
 	);
-	const double StageStartSeconds = StageStartTimeCode / StageTimeCodesPerSecond;
-	const double StageSequenceLengthTimeCodes = StageEndTimeCode - StageStartTimeCode;
-	const double LayerSequenceLengthTimeCodes = StageSequenceLengthTimeCodes / Offset.Scale;
-	const double LayerSequenceLengthSeconds = FMath::Max<double>(LayerSequenceLengthTimeCodes / LayerTimeCodesPerSecond, MINIMUM_ANIMATION_LENGTH);
-	const double LayerStartTimeCode = (StageStartTimeCode - Offset.Offset) / Offset.Scale;
-	const double LayerStartSeconds = LayerStartTimeCode / LayerTimeCodesPerSecond;
+	const double StartSecondsInStage = StartTimeCodeInStage / StageTimeCodesPerSecond;
+	const double SequenceLengthTimeCodesInStage = EndTimeCodeInStage - StartTimeCodeInStage;
+	const double SequenceLengthTimeCodesInLayer = SequenceLengthTimeCodesInStage / Offset.Scale;
+	const double SequenceLengthSecondsInLayer = FMath::Max<double>(SequenceLengthTimeCodesInLayer / LayerTimeCodesPerSecond, MINIMUM_ANIMATION_LENGTH);
+	const double StartTimeCodeInLayer = (StartTimeCodeInStage - Offset.Offset) / Offset.Scale;
+	const double StartSecondsInLayer = StartTimeCodeInLayer / LayerTimeCodesPerSecond;
 
 	// Just bake each time code in the source layer as a frame
-	const int32 NumBakedFrames = FMath::RoundToInt(FMath::Max(LayerSequenceLengthSeconds * LayerTimeCodesPerSecond + 1.0, 1.0));
+	const int32 NumBakedFrames = FMath::RoundToInt(FMath::Max(SequenceLengthSecondsInLayer * LayerTimeCodesPerSecond + 1.0, 1.0));
 	const double StageBakeIntervalTimeCodes = 1.0 * Offset.Scale;
 
 	IAnimationDataController& Controller = OutSkeletalAnimationAsset->GetController();
@@ -2240,7 +2241,7 @@ bool UsdToUnreal::ConvertSkelAnim(
 		pxr::VtArray<pxr::GfMatrix4d> UsdJointTransforms;
 		for (int32 FrameIndex = 0; FrameIndex < NumBakedFrames; ++FrameIndex)
 		{
-			const double StageFrameTimeCodes = StageStartTimeCode + FrameIndex * StageBakeIntervalTimeCodes;
+			const double StageFrameTimeCodes = StartTimeCodeInStage + FrameIndex * StageBakeIntervalTimeCodes;
 
 			InUsdSkeletonQuery.ComputeJointLocalTransforms(&UsdJointTransforms, StageFrameTimeCodes);
 			for (int32 BoneIndex = 0; BoneIndex < NumBonesInUE; ++BoneIndex)
@@ -2319,9 +2320,9 @@ bool UsdToUnreal::ConvertSkelAnim(
 			pxr::VtArray<float> WeightsForFrame;
 			for (int32 FrameIndex = 0; FrameIndex < NumBakedFrames; ++FrameIndex)
 			{
-				const double StageFrameTimeCodes = StageStartTimeCode + FrameIndex * StageBakeIntervalTimeCodes;
+				const double StageFrameTimeCodes = StartTimeCodeInStage + FrameIndex * StageBakeIntervalTimeCodes;
 				const double LayerFrameTimeCodes = (StageFrameTimeCodes - Offset.Offset) / Offset.Scale;
-				const double LayerFrameSeconds = LayerFrameTimeCodes / LayerTimeCodesPerSecond - LayerStartSeconds;
+				const double LayerFrameSeconds = LayerFrameTimeCodes / LayerTimeCodesPerSecond - StartSecondsInLayer;
 
 				UsdAnimQuery.ComputeBlendShapeWeights(&WeightsForFrame, pxr::UsdTimeCode(StageFrameTimeCodes));
 
@@ -2497,7 +2498,7 @@ bool UsdToUnreal::ConvertSkelAnim(
 
 	const FFrameRate FrameRate(LayerTimeCodesPerSecond, 1);
 	Controller.SetFrameRate(FrameRate, bShouldTransact);
-	const FFrameNumber FrameNumber = FrameRate.AsFrameNumber(LayerSequenceLengthSeconds);
+	const FFrameNumber FrameNumber = FrameRate.AsFrameNumber(SequenceLengthSecondsInLayer);
 	Controller.SetNumberOfFrames(FrameNumber, bShouldTransact);
 	Controller.NotifyPopulated();	 // This call is important to get the controller to not use the sampling frequency as framerate
 	Controller.CloseBracket(bShouldTransact);
@@ -2507,11 +2508,12 @@ bool UsdToUnreal::ConvertSkelAnim(
 
 	if (OutStartOffsetSeconds)
 	{
-		// We don't want to store just StartSeconds here, because part of that may be because the layer itself
-		// has an offset/scale within the stage. In OutStartOffsetSeconds we need to store the start of the animation
-		// in seconds *with respect to its own layer*. The layer's offset/scale can be retrieved later at any time by
-		// just looking at the FSdfLayerOffset for the SkelAnimation prim (like what is done in FUsdSkelSkeletonTranslator::UpdateComponents)
-		*OutStartOffsetSeconds = LayerStartSeconds;
+		*OutStartOffsetSeconds = StartSecondsInStage;
+	}
+
+	if (OutScaleSeconds)
+	{
+		*OutScaleSeconds = Offset.Scale;
 	}
 
 	return true;

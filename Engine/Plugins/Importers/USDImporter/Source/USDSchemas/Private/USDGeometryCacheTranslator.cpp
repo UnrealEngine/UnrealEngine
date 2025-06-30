@@ -382,6 +382,8 @@ namespace UsdGeometryCacheTranslatorImpl
 		FString RootPrimPath = RootPrim.GetPrimPath().GetString();
 		FReadMeshDataArgs Args(GetReadMeshDataArgs(Context, RootPrimPath));
 
+		StartOffsetTime = static_cast<float>(Args.StartFrame) / Args.FramesPerSecond;
+
 		// Compute the asset hash from the merged mesh description
 		FSHA1 SHA1;
 		FSHAHash MeshHash = FStaticMeshOperations::ComputeSHAHash(MeshDescription);
@@ -464,11 +466,7 @@ namespace UsdGeometryCacheTranslatorImpl
 					}
 				);
 			}
-			if (!bIsImporting)
-			{
-				// StartOffsetTime is the offset applied to the GeometryCache section on the sequencer track, so not relevant when importing
-				StartOffsetTime = static_cast<float>(Args.StartFrame) / Args.FramesPerSecond;
-			}
+
 			GeometryCache->SetFrameStartEnd(Args.StartFrame, Args.EndFrame - 1);
 
 			// Create a track for each mesh to be processed and add it to the GeometryCache
@@ -861,8 +859,10 @@ void FGeometryCacheCreateAssetsTaskChain::SetupTasks()
 				);
 				if (UserData)
 				{
+					// TODO: We're overwriting some data even if we reuse the asset from the asset cache,
+					// but then again we do that for the other asset types too...
 					UserData->PrimvarToUVIndex = LODIndexToMaterialInfo[0].PrimvarToUVIndex;	// We use the same primvar mapping for all LODs
-					UserData->LayerStartOffsetSeconds = StartTimeOffset;
+					UserData->StageStartOffsetSeconds = StartTimeOffset;
 					UserData->PrimPaths.AddUnique(PrimPath.GetString());
 
 					if (Context->MetadataOptions.bCollectMetadata)
@@ -1111,19 +1111,19 @@ void FUsdGeometryCacheTranslator::UpdateComponents(USceneComponent* SceneCompone
 			const bool bIsLooping = false;
 			GeometryCacheComponent->SetLooping(bIsLooping);
 
-			float LayerStartOffsetSeconds = 0.0f;
+			float StageStartOffsetSeconds = 0.0f;
 			if (GeometryCache)
 			{
 				if (UUsdGeometryCacheAssetUserData* UserData = GeometryCache->GetAssetUserData<UUsdGeometryCacheAssetUserData>())
 				{
-					LayerStartOffsetSeconds = UserData->LayerStartOffsetSeconds;
+					StageStartOffsetSeconds = UserData->StageStartOffsetSeconds;
 				}
 			}
 
 			// The Time from the stage has to be adjusted to be relative to the time range of the geometry cache
 			// by applying the start offset. Thus, the adjusted time has to be clamped between 0 and the duration.
 			const double FramesPerSecond = Context->Stage.GetTimeCodesPerSecond();
-			float AdjustedTime = static_cast<float>(TimeCode / FramesPerSecond - LayerStartOffsetSeconds);
+			float AdjustedTime = static_cast<float>(TimeCode / FramesPerSecond - StageStartOffsetSeconds);
 			if (GeometryCache)
 			{
 				const float Duration = GeometryCache->CalculateDuration();

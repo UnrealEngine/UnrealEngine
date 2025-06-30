@@ -20,6 +20,7 @@
 #include "USDTypesConversion.h"
 
 #include "UsdWrappers/SdfPath.h"
+#include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdStage.h"
 
@@ -7028,12 +7029,41 @@ void UsdUtils::GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FStrin
 		return;
 	}
 
-	FScopedUsdAllocs Allocs;
-
-	pxr::UsdPrim UsdPrim = pxr::UsdPrim(Stage.GetPrimAtPath(UE::FSdfPath(*PrimPath)));
+	UE::FUsdPrim UsdPrim = (Stage.GetPrimAtPath(UE::FSdfPath(*PrimPath)));
 	if (!UsdPrim)
 	{
 		return;
+	}
+
+	TArray<UE::FUsdAttribute> Attributes = UsdUtils::GetAnimatedMeshAttributes(UsdPrim);
+
+	TOptional<double> MinStartTimeCode;
+	TOptional<double> MaxEndTimeCode;
+
+	for (const UE::FUsdAttribute& Attribute : Attributes)
+	{
+		TArray<double> TimeSamples;
+		if (Attribute.GetTimeSamples(TimeSamples) && TimeSamples.Num() > 0)
+		{
+			MinStartTimeCode = FMath::Min(MinStartTimeCode.Get(TNumericLimits<double>::Max()), TimeSamples[0]);
+			MaxEndTimeCode = FMath::Max(MaxEndTimeCode.Get(TNumericLimits<double>::Lowest()), TimeSamples[TimeSamples.Num() - 1]);
+		}
+	}
+
+	if (MinStartTimeCode.IsSet() && MaxEndTimeCode.IsSet())
+	{
+		OutStartFrame = FMath::FloorToInt(MinStartTimeCode.GetValue());
+		OutEndFrame = FMath::CeilToInt(MaxEndTimeCode.GetValue());
+	}
+}
+
+TArray<UE::FUsdAttribute> UsdUtils::GetAnimatedMeshAttributes(const pxr::UsdPrim& Prim)
+{
+	FScopedUsdAllocs Allocs;
+
+	if (!Prim)
+	{
+		return {};
 	}
 
 	constexpr bool bIncludeInherited = false;
@@ -7043,27 +7073,22 @@ void UsdUtils::GetAnimatedMeshTimeCodes(const UE::FUsdStage& Stage, const FStrin
 	GeomMeshAttributeNames.reserve(GeomMeshAttributeNames.size() + GeomPointBasedAttributeNames.size());
 	GeomMeshAttributeNames.insert(GeomMeshAttributeNames.end(), GeomPointBasedAttributeNames.begin(), GeomPointBasedAttributeNames.end());
 
-	TOptional<double> MinStartTimeCode;
-	TOptional<double> MaxEndTimeCode;
+	TArray<UE::FUsdAttribute> AnimatedAttributes;
+	AnimatedAttributes.Reserve(GeomMeshAttributeNames.size());
 
 	for (const pxr::TfToken& AttributeName : GeomMeshAttributeNames)
 	{
-		if (const pxr::UsdAttribute& Attribute = UsdPrim.GetAttribute(AttributeName))
+		if (const pxr::UsdAttribute& Attribute = Prim.GetAttribute(AttributeName))
 		{
 			std::vector<double> TimeSamples;
 			if (Attribute.GetTimeSamples(&TimeSamples) && TimeSamples.size() > 0)
 			{
-				MinStartTimeCode = FMath::Min(MinStartTimeCode.Get(TNumericLimits<double>::Max()), TimeSamples[0]);
-				MaxEndTimeCode = FMath::Max(MaxEndTimeCode.Get(TNumericLimits<double>::Lowest()), TimeSamples[TimeSamples.size() - 1]);
+				AnimatedAttributes.Add(UE::FUsdAttribute{Attribute});
 			}
 		}
 	}
 
-	if (MinStartTimeCode.IsSet() && MaxEndTimeCode.IsSet())
-	{
-		OutStartFrame = FMath::FloorToInt(MinStartTimeCode.GetValue());
-		OutEndFrame = FMath::CeilToInt(MaxEndTimeCode.GetValue());
-	}
+	return AnimatedAttributes;
 }
 
 #undef LOCTEXT_NAMESPACE

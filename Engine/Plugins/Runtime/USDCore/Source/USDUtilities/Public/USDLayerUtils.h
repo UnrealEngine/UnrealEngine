@@ -125,6 +125,7 @@ namespace UsdUtils
 	USDUTILITIES_API UE::FSdfLayer FindLayerForAttribute(const pxr::UsdAttribute& Attribute, double TimeCode);
 
 	/** Finds the strongest layer that contributes to a set of attributes. Assumes these attributes are on the same stage */
+	UE_DEPRECATED(5.7, "Use UsdUtils::GetStrongestAttribute() and then UsdUtils::FindLayerForAttribute()")
 	USDUTILITIES_API UE::FSdfLayer FindLayerForAttributes(
 		const TArray<UE::FUsdAttribute>& Attributes,
 		double TimeCode,

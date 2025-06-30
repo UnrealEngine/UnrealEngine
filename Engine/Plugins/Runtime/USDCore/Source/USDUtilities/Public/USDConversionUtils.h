@@ -312,6 +312,9 @@ namespace UsdUtils
 		bool bInIgnoreVisibility = false
 	);
 
+	/** Returns all of the Prim attributes that contain timeSamples */
+	USDUTILITIES_API TArray<UE::FUsdAttribute> GetAnimatedAttributes(const pxr::UsdPrim& Prim);
+
 	/** Returns true if this prim has any authored opinion for prim kind */
 	USDUTILITIES_API bool HasAuthoredKind(const pxr::UsdPrim& Prim);
 

@@ -56,5 +56,8 @@ namespace UsdUtils
 	 * This will show a warning and return true if Prim is an instance, letting us avoid those scenarios
 	 */
 	USDUTILITIES_API bool NotifyIfInstanceProxy(const pxr::UsdPrim& Prim);
+
+	/** Returns the attribute that has the strongest spec, acrosss the provided Attributes array */
+	USDUTILITIES_API UE::FUsdAttribute GetStrongestAttribute(const TArray<UE::FUsdAttribute>& Attributes, double TimeCode);
 #endif	  // USE_USD_SDK
 }

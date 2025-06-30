@@ -84,7 +84,7 @@ protected:
 	virtual void PostLoad() override;
 	virtual void Serialize(FArchive& Ar) override;
 
-private:
+public:
 
 	//~ UObject interface
 

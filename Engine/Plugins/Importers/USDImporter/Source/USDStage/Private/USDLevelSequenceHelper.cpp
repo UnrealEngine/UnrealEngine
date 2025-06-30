@@ -20,13 +20,21 @@
 #include "USDTypesConversion.h"
 #include "USDValueConversion.h"
 
+#include "UsdWrappers/PcpLayerStack.h"
+#include "UsdWrappers/PcpLayerStackIdentifier.h"
+#include "UsdWrappers/PcpMapExpression.h"
+#include "UsdWrappers/PcpNodeRef.h"
 #include "UsdWrappers/SdfChangeBlock.h"
 #include "UsdWrappers/SdfLayer.h"
+#include "UsdWrappers/SdfPayloadsProxy.h"
+#include "UsdWrappers/SdfPrimSpec.h"
+#include "UsdWrappers/SdfReferencesProxy.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdEditContext.h"
 #include "UsdWrappers/UsdGeomBBoxCache.h"
 #include "UsdWrappers/UsdGeomXformable.h"
 #include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/UsdResolveInfo.h"
 #include "UsdWrappers/UsdStage.h"
 #include "UsdWrappers/UsdTyped.h"
 
@@ -780,18 +788,20 @@ public:
 	void Clear();
 
 private:
-	struct FLayerOffsetInfo
-	{
-		FString LayerIdentifier;
-		UE::FSdfLayerOffset LayerOffset;
-	};
-
 	struct FLayerTimeInfo
 	{
 		FString Identifier;
 		FString FilePath;
 
-		TArray<FLayerOffsetInfo> SubLayersOffsets;
+		// Time offsets for LevelSequence subsections that correspond to sublayers
+		TMap<FString, UE::FSdfLayerOffset> SublayerIdentifierToOffsets;
+
+		// Time offsets for LevelSequence subsections that correspond to prim reference composition arcs
+		// TODO: Instead of layer identifier, use a struct with layer identifier + referencer prim path
+		TMap<FString, UE::FSdfLayerOffset> ReferenceIdentifierToOffsets;
+
+		// Time offsets for LevelSequence subsections that correspond to prim payload composition arcs
+		TMap<FString, UE::FSdfLayerOffset> PayloadIdentifierToOffsets;
 
 		TOptional<double> StartTimeCode;
 		TOptional<double> EndTimeCode;
@@ -813,8 +823,7 @@ protected:
 	// Sequences handling
 public:
 
-	/** Creates a Level Sequence and its SubSequenceSection for each layer in the local layer stack (root layer and sub layers) */
-	void CreateLocalLayersSequences();
+	void CreateSequencesForLayerStack(const UE::FSdfLayer& RootLayer);
 	void BindToUsdStageActor(AUsdStageActor* InStageActor);
 	void UnbindFromUsdStageActor();
 	EUsdRootMotionHandling GetRootMotionHandling() const;
@@ -842,11 +851,19 @@ public:
 		return OnSkelAnimationBaked;
 	}
 
+	void DirtySequenceHierarchyCache();
+	const FMovieSceneSequenceTransform& GetSubsequenceTransform(const ULevelSequence* Sequence);
+
 private:
-	ULevelSequence* FindSequenceForAttribute(const UE::FUsdAttribute& Attribute);
 	ULevelSequence* FindOrAddSequenceForAttribute(const UE::FUsdAttribute& Attribute, UE::FSdfLayer* OutSequenceLayer = nullptr);
-	ULevelSequence* FindSequenceForIdentifier(const FString& SequenceIdentitifer);
-	ULevelSequence* FindOrAddSequenceForLayer(const UE::FSdfLayer& Layer, const FString& SequenceIdentifier, const FString& SequenceDisplayName);
+
+	// WARNING: These two functions will not create the required parent LevelSequences and SubSequence sections, and are only 
+	// meant for edge cases/exceptions or internal use
+	ULevelSequence* FindSequenceForIdentifier(const FString& SequenceIdentitifer) const;
+	ULevelSequence* FindOrAddSequenceForLayer(const UE::FSdfLayer& Layer, bool* bOutCreatedNew = nullptr);
+
+	ULevelSequence* CreateSequenceAndParentsRecursively(const UE::FPcpNodeRef& PcpNode, const UE::FSdfLayer& Layer);
+
 	UE::FSdfLayer FindEditTargetForSubsequence(ULevelSequence* Sequence);
 
 	/** Removes PrimTwin as a user of Sequence. If Sequence is now unused, remove its subsection and itself. */
@@ -859,9 +876,12 @@ private:
 
 	TSet<FName> LocalLayersSequences;							 // List of sequences associated with sublayers
 
-	FMovieSceneSequenceHierarchy SequenceHierarchyCache;		 // Cache for the hierarchy of level sequences and subsections
+	bool bSequenceHierarchyCacheIsDirty = false;
+	FMovieSceneSequenceHierarchy SequenceHierarchyCache;		 // Cache for the hierarchy of level sequences and subsections. Go through GetSubsequenceTransform()
+																 // instead of using this directly.
 	TMap<ULevelSequence*, FMovieSceneSequenceID> SequencesID;	 // Tracks the FMovieSceneSequenceID for each Sequence in the hierarchy. We assume
 																 // that each Sequence is only present once in the hierarchy.
+																 // TODO: This will need to change if we support multiple subsections for the same sequence
 
 	// Sequence Name to Layer Identifier Map. Relationship: N Sequences to 1 Layer.
 	TMap<FString, FString> LayerIdentifierByLevelSequenceName;
@@ -870,7 +890,7 @@ private:
 private:
 	/** Returns the UMovieSceneSubSection associated with SubSequence on the Sequence UMovieSceneSubTrack if it exists */
 	UMovieSceneSubSection* FindSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& SubSequence);
-	void CreateSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& Subsequence);
+	void CreateSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& Subsequence, const UE::FSdfLayerOffset& SubLayerOffset);
 	void RemoveSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& SubSequence);
 
 	/**
@@ -917,7 +937,8 @@ public:
 	void UpdateControlRigTracks(UUsdPrimTwin& PrimTwin);
 
 private:
-	// Sequence Name to Prim Path. Relationship: 1 Sequence to N Prim Path.
+	// Used to track which LevelSequences are being used by which prim.
+	// TODO: This was mostly used by a legacy way of guessing reference/payload offsets, and could maybe be removed?
 	TMultiMap<FName, FString> PrimPathByLevelSequenceName;
 
 	struct FPrimTwinBindings
@@ -1059,14 +1080,19 @@ FUsdLevelSequenceHelperImpl::~FUsdLevelSequenceHelperImpl()
 ULevelSequence* FUsdLevelSequenceHelperImpl::Init(const UE::FUsdStage& InUsdStage)
 {
 	UsdStage = InUsdStage;
+	const UE::FSdfLayer RootLayer = UsdStage.GetRootLayer();
 
 	Clear();
 
-	CreateLocalLayersSequences();
+	// Set this first as we'll need our MainLevelSequence setup before our call to CreateSubSequenceSection, as
+	// that involves calling UMovieSceneCompiledDataManager::CompileHierarchy() with it
+	MainLevelSequence = FindOrAddSequenceForLayer(RootLayer);
+
+	CreateSequencesForLayerStack(RootLayer);
 
 	// We call Init with a default (invalid) stage to "clear", so only subscribe to these events
 	// if we've actually been given a valid stage
-	if (InUsdStage)
+	if (UsdStage)
 	{
 		SubscribeToEditorEvents();
 	}
@@ -1092,12 +1118,6 @@ bool FUsdLevelSequenceHelperImpl::Serialize(FArchive& Ar)
 	Ar << PrimTwinToBindings;
 	Ar << RootMotionHandling;
 	Ar << StageActorBinding;
-
-	// Always keep SequenceHierarchyCache up-to-date given that it can't be serialized itself
-	if (Ar.IsLoading() && MainLevelSequence && MainLevelSequence->GetMovieScene())
-	{
-		UMovieSceneCompiledDataManager::CompileHierarchy(MainLevelSequence, &SequenceHierarchyCache, EMovieSceneServerClientMask::All);
-	}
 
 	return true;
 }
@@ -1171,66 +1191,67 @@ void FUsdLevelSequenceHelperImpl::AddReferencedObjects(FReferenceCollector& Coll
 	Collector.AddReferencedObjects(LevelSequencesByIdentifier);
 }
 
-void FUsdLevelSequenceHelperImpl::CreateLocalLayersSequences()
+void FUsdLevelSequenceHelperImpl::CreateSequencesForLayerStack(const UE::FSdfLayer& RootLayer)
 {
 	if (!UsdStage)
 	{
 		return;
 	}
 
-	UE::FSdfLayer RootLayer = UsdStage.GetRootLayer();
-	const FLayerTimeInfo& RootLayerInfo = FindOrAddLayerTimeInfo(RootLayer);
-
-	// Create main level sequence for root layer
-	MainLevelSequence = FindOrAddSequenceForLayer(RootLayer, RootLayer.GetIdentifier(), RootLayer.GetDisplayName());
-	if (!MainLevelSequence)
+	ULevelSequence* RootSequence = FindOrAddSequenceForLayer(RootLayer);
+	if (!RootSequence)
 	{
 		return;
 	}
 
-	UMovieScene* MovieScene = MainLevelSequence->GetMovieScene();
-	if (!MovieScene)
+	LocalLayersSequences.Add(RootSequence->GetFName());
+
+	TFunction<void(const UE::FSdfLayer&, ULevelSequence&)> RecursivelyCreateSequencesForLayer;
+	RecursivelyCreateSequencesForLayer = [&RecursivelyCreateSequencesForLayer, this](const UE::FSdfLayer& Layer, ULevelSequence& Sequence)
 	{
-		return;
-	}
-
-	SequencesID.Add(MainLevelSequence) = MovieSceneSequenceID::Root;
-
-	LocalLayersSequences.Add(MainLevelSequence->GetFName());
-
-	TFunction<void(const FLayerTimeInfo* LayerTimeInfo, ULevelSequence& ParentSequence)> RecursivelyCreateSequencesForLayer;
-	RecursivelyCreateSequencesForLayer =
-		[&RecursivelyCreateSequencesForLayer, this](const FLayerTimeInfo* LayerTimeInfo, ULevelSequence& ParentSequence)
-	{
-		if (!LayerTimeInfo)
+		UMovieScene* MovieScene = Sequence.GetMovieScene();
+		if (!MovieScene)
 		{
 			return;
 		}
 
-		if (UE::FSdfLayer Layer = UE::FSdfLayer::FindOrOpen(*LayerTimeInfo->Identifier))
+		for (const FString& SubLayerPath : Layer.GetSubLayerPaths())
 		{
-			for (const FString& SubLayerPath : Layer.GetSubLayerPaths())
+			UE::FSdfLayer SubLayer = UsdUtils::FindLayerForSubLayerPath(Layer, SubLayerPath);
+			if (!SubLayer)
 			{
-				if (UE::FSdfLayer SubLayer = UsdUtils::FindLayerForSubLayerPath(Layer, SubLayerPath))
-				{
-					if (ULevelSequence* SubSequence = FindOrAddSequenceForLayer(SubLayer, SubLayer.GetIdentifier(), SubLayer.GetDisplayName()))
-					{
-						if (!LocalLayersSequences.Contains(SubSequence->GetFName()))	// Make sure we don't parse an already parsed layer
-						{
-							LocalLayersSequences.Add(SubSequence->GetFName());
-
-							CreateSubSequenceSection(ParentSequence, *SubSequence);
-
-							RecursivelyCreateSequencesForLayer(FindLayerTimeInfo(SubLayer), *SubSequence);
-						}
-					}
-				}
+				continue;
 			}
+
+			ULevelSequence* SubSequence = FindOrAddSequenceForLayer(SubLayer);
+			if (!SubSequence)
+			{
+				continue;
+			}
+
+			// Make sure we don't parse an already parsed layer
+			if (LocalLayersSequences.Contains(SubSequence->GetFName()))
+			{
+				continue;
+			}
+			LocalLayersSequences.Add(SubSequence->GetFName());
+
+			// We can't reuse these between calls as we may invalidate these two pointers with the recursive calls
+			const FLayerTimeInfo* LayerTimeInfo = FindLayerTimeInfo(Layer);
+			const UE::FSdfLayerOffset* Offset = LayerTimeInfo->SublayerIdentifierToOffsets.Find(SubLayer.GetIdentifier());
+			if (!Offset)
+			{
+				continue;
+			}
+
+			CreateSubSequenceSection(Sequence, *SubSequence, *Offset);
+
+			RecursivelyCreateSequencesForLayer(SubLayer, *SubSequence);
 		}
 	};
 
 	// Create level sequences for all sub layers (accessible via the main level sequence but otherwise hidden)
-	RecursivelyCreateSequencesForLayer(&RootLayerInfo, *MainLevelSequence);
+	RecursivelyCreateSequencesForLayer(RootLayer, *RootSequence);
 }
 
 void FUsdLevelSequenceHelperImpl::BindToUsdStageActor(AUsdStageActor* InStageActor)
@@ -1385,71 +1406,85 @@ void FUsdLevelSequenceHelperImpl::UnsubscribeToEditorEvents()
 #endif	  // WITH_EDITOR
 }
 
-ULevelSequence* FUsdLevelSequenceHelperImpl::FindSequenceForAttribute(const UE::FUsdAttribute& Attribute)
+void FUsdLevelSequenceHelperImpl::DirtySequenceHierarchyCache()
 {
-	if (!Attribute || !Attribute.GetPrim())
+	bSequenceHierarchyCacheIsDirty = true;
+}
+
+const FMovieSceneSequenceTransform& FUsdLevelSequenceHelperImpl::GetSubsequenceTransform(const ULevelSequence* Sequence)
+{
+	const static FMovieSceneSequenceTransform IdentityTransform;
+
+	if (!Sequence)
 	{
-		return nullptr;
+		return IdentityTransform;
 	}
 
-	if (!UsdStage)
+	if (bSequenceHierarchyCacheIsDirty)
 	{
-		return nullptr;
+		bSequenceHierarchyCacheIsDirty = false;
+
+		SequenceHierarchyCache = FMovieSceneSequenceHierarchy();
+		UMovieSceneCompiledDataManager::CompileHierarchy(MainLevelSequence, &SequenceHierarchyCache, EMovieSceneServerClientMask::All);
+
+		SequencesID.Reset();
+		SequencesID.Add(MainLevelSequence) = MovieSceneSequenceID::Root;
+		for (const TTuple<FMovieSceneSequenceID, FMovieSceneSubSequenceData>& Pair : SequenceHierarchyCache.AllSubSequenceData())
+		{
+			if (ULevelSequence* LevelSequence = Cast<ULevelSequence>(Pair.Value.GetSequence()))
+			{
+				SequencesID.Add(LevelSequence, Pair.Key);
+			}
+		}
 	}
 
-	UE::FSdfLayer AttributeLayer = UsdUtils::FindLayerForAttribute(Attribute, 0.0);
+	// Early out here to also catch the case where we just have MainLevelSequence and no subsequences. In that case our SequencesID
+	// will be empty (as we never created a subsection) and so will our SequenceHierarchyCache
+	if (Sequence == MainLevelSequence)
+	{
+		return IdentityTransform;
+	}
+
+	FMovieSceneSequenceID SequenceID = SequencesID.FindRef(Sequence);
+	if (const FMovieSceneSubSequenceData* FoundData = SequenceHierarchyCache.FindSubData(SequenceID))
+	{
+		return FoundData->RootToSequenceTransform;
+	}
+	else
+	{
+		// If our main LevelSequence doesn't have any subsequence sections, the SequenceHierarchyCache will be fully empty and we will fail.
+		// Even in that case though, don't show a warning when returning the request for the root as that is meant to be the identity transform
+		// anyway.
+		USD_LOG_WARNING(TEXT("Failed to find LevelSequence '%s' in SequenceHierarchyCache"), *Sequence->GetPathName());
+	}
+
+	return IdentityTransform;
+}
+
+ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForAttribute(const UE::FUsdAttribute& Attribute, UE::FSdfLayer* OutSequenceLayer)
+{
+	using namespace UE;
+
+	// Get layer with strongest attribute spec
+	FSdfLayer AttributeLayer = UsdUtils::FindLayerForAttribute(Attribute, UsdUtils::GetEarliestTimeCode());
 	if (!AttributeLayer)
 	{
 		return nullptr;
 	}
 
-	UE::FUsdPrim Prim = Attribute.GetPrim();
+	// This gets the leafmost composition arc node for the strongest opinion, corresponding to the opinion that also led us to AttributeLayer
+	FUsdResolveInfo ResolveInfo = Attribute.GetResolveInfo(UsdUtils::GetEarliestTimeCode());
+	FPcpNodeRef Node = ResolveInfo.GetNode();
 
-	ULevelSequence* Sequence = nullptr;
-
-	// If the attribute is on the Root or a SubLayer, return the Sequence associated with that layer
-	if (AttributeLayer.HasSpec(Prim.GetPrimPath()) && UsdStage.HasLocalLayer(AttributeLayer))
+	ULevelSequence* AttributeSequence = CreateSequenceAndParentsRecursively(Node, AttributeLayer);
+	if (AttributeSequence && OutSequenceLayer)
 	{
-		Sequence = FindSequenceForIdentifier(AttributeLayer.GetIdentifier());
+		*OutSequenceLayer = AttributeLayer;
 	}
-	// The prim should have its own sequence, return that
-	else
-	{
-		Sequence = FindSequenceForIdentifier(Prim.GetPrimPath().GetString());
-	}
-
-	return Sequence;
+	return AttributeSequence;
 }
 
-ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForAttribute(const UE::FUsdAttribute& Attribute, UE::FSdfLayer* OutSequenceLayer)
-{
-	if (!Attribute || !Attribute.GetPrim())
-	{
-		return nullptr;
-	}
-
-	ULevelSequence* Sequence = FindSequenceForAttribute(Attribute);
-	if (!Sequence)
-	{
-		if (UE::FSdfLayer AttributeLayer = UsdUtils::FindLayerForAttribute(Attribute, 0.0))
-		{
-			const FString SequenceIdentifier = AttributeLayer.GetIdentifier();
-			Sequence = FindOrAddSequenceForLayer(AttributeLayer, SequenceIdentifier, SequenceIdentifier);
-			if (OutSequenceLayer)
-			{
-				*OutSequenceLayer = AttributeLayer;
-			}
-		}
-	}
-
-	return Sequence;
-}
-
-ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
-	const UE::FSdfLayer& Layer,
-	const FString& SequenceIdentifier,
-	const FString& SequenceDisplayName
-)
+ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(const UE::FSdfLayer& Layer, bool* bOutCreatedNew)
 {
 	using namespace UsdUnreal::ObjectUtils;
 
@@ -1458,7 +1493,10 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 		return nullptr;
 	}
 
-	ULevelSequence* Sequence = FindSequenceForIdentifier(SequenceIdentifier);
+	const FString LayerIdentifier = Layer.GetIdentifier();
+	const FString LayerDisplayName = Layer.GetDisplayName();
+
+	ULevelSequence* Sequence = FindSequenceForIdentifier(LayerIdentifier);
 
 	if (!Sequence)
 	{
@@ -1478,13 +1516,13 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 		// We still never want the LevelSequences to collide *within the same import* however, as we'd just end up stomping the same LevelSequences
 		// we're currently importing (see UE-283920), so here we use GetUniqueName instead
 		FName UniqueSequenceName = bIsImporting ? *GetUniqueName(
-													*SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName)),
+													*SanitizeObjectName(FPaths::GetBaseFilename(LayerDisplayName)),
 													LayerIdentifierByLevelSequenceName
 												)
 												: MakeUniqueObjectName(
 													GetTransientPackage(),
 													ULevelSequence::StaticClass(),
-													*SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
+													*SanitizeObjectName(FPaths::GetBaseFilename(LayerDisplayName))
 												);
 
 		Sequence = NewObject<ULevelSequence>(GetTransientPackage(), UniqueSequenceName, FUsdLevelSequenceHelperImpl::DefaultObjFlags);
@@ -1496,20 +1534,208 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 			return nullptr;
 		}
 
-		LayerIdentifierByLevelSequenceName.Add(Sequence->GetName(), Layer.GetIdentifier());
-		LevelSequencesByIdentifier.Add(SequenceIdentifier, Sequence);
-		IdentifierByLevelSequence.Add(Sequence, SequenceIdentifier);
+		LayerIdentifierByLevelSequenceName.Add(Sequence->GetName(), LayerIdentifier);
+		LevelSequencesByIdentifier.Add(LayerIdentifier, Sequence);
+		IdentifierByLevelSequence.Add(Sequence, LayerIdentifier);
 
 		// Here we abuse the FScopedReadOnlyDisable so that we can use the code in its destructor to set
 		// Sequence to ReadOnly if Layer doesn't belong to UsdStage's local layer stack
 		UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable SetToReadOnly{MovieScene, Layer, UsdStage};
 
-		const FLayerTimeInfo LayerTimeInfo = FindOrAddLayerTimeInfo(Layer);
-
+		const FLayerTimeInfo& LayerTimeInfo = FindOrAddLayerTimeInfo(Layer);
 		UpdateMovieSceneTimeRanges(*MovieScene, LayerTimeInfo);
+
+		if (bOutCreatedNew)
+		{
+			*bOutCreatedNew = true;
+		}
 	}
 
 	return Sequence;
+}
+
+ULevelSequence* FUsdLevelSequenceHelperImpl::CreateSequenceAndParentsRecursively(const UE::FPcpNodeRef& CurrentNode, const UE::FSdfLayer& CurrentLayer)
+{
+	using namespace UE;
+
+	bool bIsNewSequence = false;
+	ULevelSequence* CurrentSequence = FindOrAddSequenceForLayer(CurrentLayer, &bIsNewSequence);
+	if (!bIsNewSequence)
+	{
+		// For now we still assume a layer only shows up once in the whole layer stack, so if its LevelSequence was created
+		// before, it was also already added as a subsequence to another LevelSequence somewhere, and we're fully done here
+		//
+		// TODO: Support multiple subsections of the same LevelSequence, which can happen e.g. when we have two referencer
+		// prims may reference the same layer with different offset/scale
+		return CurrentSequence;
+	}
+
+	FPcpLayerStack NodeStack = CurrentNode.GetLayerStack();
+	TArray<FSdfLayer> NodeStackLayers = NodeStack.GetLayers();
+	FPcpLayerStackIdentifier LayerStackIdentifier = NodeStack.GetIdentifier();
+	FSdfLayer NodeStackRootLayer = LayerStackIdentifier.RootLayer();
+	FString NodeStackRootLayerIdentifier = NodeStackRootLayer.GetIdentifier();
+
+	// This means the site we're chasing is not the immediately referenced/payload layer, but something that is part
+	// of its internal composition, and we must dig further to connect our LevelSequences
+	if (NodeStackRootLayer != CurrentLayer)
+	{
+		// Note that at this point these LevelSequences are not necessarily added to the main LevelSequence
+		// tree of the stage's root layer. We'll do that next, when we find the proper referencer layer
+		// to recurse upwards with
+		CreateSequencesForLayerStack(NodeStackRootLayer);
+	}
+
+	// Find next composition arc to climb up
+	FPcpNodeRef ChildNode = CurrentNode;
+	FPcpNodeRef ParentNode = CurrentNode.GetParentNode();
+	while (ParentNode && ParentNode.GetLayerStack() == NodeStack)
+	{
+		ChildNode = ParentNode;
+		ParentNode = ParentNode.GetParentNode();
+	}
+
+	// If we have no parent node there is no composition arc between us and the root,
+	// and so CurrentLayer is part of the local layer stack and must have already been created at Init().
+	// This means we should have found our CurrentSequence via the FindOrAddSequenceForLayer call at
+	// the top of this function, and something went wrong
+	if (!ensure(ParentNode))
+	{
+		return CurrentSequence;
+	}
+
+	FPcpLayerStack ParentStack = ParentNode.GetLayerStack();
+	FSdfPath PrimPathInParent = ParentNode.GetPath();
+
+	auto HandleReferenceOrPayload = [&ParentStack,
+									 &PrimPathInParent,
+									 &NodeStackRootLayer,
+									 this,
+									 &NodeStackRootLayerIdentifier,
+									 &ParentNode,
+									 CurrentSequence,
+									 &NodeStackLayers,
+									 &CurrentLayer]<typename ProxyType>()
+	{
+		// Need to find the strongest spec in the parent stack that authors an additive reference Op to our child stack layer,
+		// as that is the layer where we want to add our subsequence section for our LocalSequence
+		FSdfLayer FoundReferencerLayer;
+		FSdfLayerOffset ReferencedLayerOffset;
+
+		for (const FSdfLayer& ParentLayer : ParentStack.GetLayers())
+		{
+			// Check for a spec in this layer
+			FSdfPath ParentPath = PrimPathInParent;
+			FSdfPrimSpec SpecInParentLayer = ParentLayer.GetPrimAtPath(ParentPath);
+			while (!SpecInParentLayer && !ParentPath.IsAbsoluteRootPath())
+			{
+				// It could be that we don't have a spec for this exact prim in this layer but it was instead
+				// a parent prim that authored the reference, so let's climb up.
+				// This is probably safe to do as we're hunting for an exact reference to NodeStackRootLayer anyway
+				ParentPath = ParentPath.GetParentPath();
+				SpecInParentLayer = ParentLayer.GetPrimAtPath(ParentPath);
+			}
+			if (!SpecInParentLayer)
+			{
+				continue;
+			}
+
+			ProxyType ReferenceOrPayloadProxy;
+			if constexpr (std::is_same_v<ProxyType, FSdfReferencesProxy>)
+			{
+				ReferenceOrPayloadProxy = SpecInParentLayer.GetReferenceList();
+			}
+			else
+			{
+				ReferenceOrPayloadProxy = SpecInParentLayer.GetPayloadList();
+			}
+
+			for (const auto& ReferenceOrPayload : ReferenceOrPayloadProxy.GetAppliedItems())
+			{
+				FString ReferenceTarget = ReferenceOrPayload.AssetPath;
+
+				// TODO: Use asset resolver here to fetch a real filesystem path. For now we're assuming ReferenceTarget already is one
+
+				if (FPaths::IsRelative(ReferenceTarget))
+				{
+					ReferenceTarget = FPaths::ConvertRelativePathToFull(FPaths::GetPath(ParentLayer.GetRealPath()), ReferenceTarget);
+				}
+
+				FSdfLayer TargetLayer = FSdfLayer::FindOrOpen(*ReferenceTarget);
+
+				// The target of the reference we want is always the root layer of the referenced layer stack
+				if (TargetLayer == NodeStackRootLayer)
+				{
+					FoundReferencerLayer = ParentLayer;
+					ReferencedLayerOffset = ReferenceOrPayload.LayerOffset;
+					break;
+				}
+			}
+
+			if (FoundReferencerLayer)
+			{
+				break;
+			}
+		}
+
+		if (FoundReferencerLayer)
+		{
+			// Store our offset into our FLayerOffsetInfo structs
+			FLayerTimeInfo& ParentInfo = FindOrAddLayerTimeInfo(FoundReferencerLayer);
+			if constexpr (std::is_same_v<ProxyType, FSdfReferencesProxy>)
+			{
+				ParentInfo.ReferenceIdentifierToOffsets.Add(NodeStackRootLayerIdentifier, ReferencedLayerOffset);
+			}
+			else
+			{
+				ParentInfo.PayloadIdentifierToOffsets.Add(NodeStackRootLayerIdentifier, ReferencedLayerOffset);
+			}
+
+			ULevelSequence* ParentSequence = CreateSequenceAndParentsRecursively(ParentNode, FoundReferencerLayer);
+			ULevelSequence* ChildSequence = FindSequenceForIdentifier(NodeStackRootLayerIdentifier);
+			if (!ensure(ParentSequence && ChildSequence))
+			{
+				return;
+			}
+
+			// Our parent referencer is always referencing the root of our layer stack: Not necessarily our current layer
+			CreateSubSequenceSection(*ParentSequence, *ChildSequence, ReferencedLayerOffset);
+
+			// This is a failsafe case: It seems that for value clips the assetPaths layers don't count as sublayers,
+			// payloads, references, or any other composition arc... We'll still have to handle LevelSequences created
+			// for these layers however, as FindOrAddSequenceForLayer() and friends will actually end up finding the attribute
+			// specs inside of them. Luckily they don't have any sort of offset or scale, so here we'll just add the assetPath
+			// sequence to its referencer layer LevelSequence with a subsection starting at zero
+			if (!NodeStackLayers.Contains(CurrentLayer))
+			{
+				UE::FSdfLayerOffset NoOffset;
+				CreateSubSequenceSection(*ChildSequence, *CurrentSequence, NoOffset);
+			}
+		}
+	};
+
+	switch (ChildNode.GetArcType())
+	{
+		case EPcpArcType::PcpArcTypeReference:
+		{
+			// Weird syntax but we're just calling the lamda specifying the template type here
+			HandleReferenceOrPayload.template operator()<FSdfReferencesProxy>();
+			break;
+		}
+		case EPcpArcType::PcpArcTypePayload:
+		{
+			HandleReferenceOrPayload.template operator()<FSdfPayloadsProxy>();
+			break;
+		}
+		default:
+		{
+			// Reference and payload arcs are the only composition arcs that can jump to a different layer stack, so they're the
+			// only ones we care about for now
+			break;
+		}
+	}
+
+	return CurrentSequence;
 }
 
 UE::FSdfLayer FUsdLevelSequenceHelperImpl::FindEditTargetForSubsequence(ULevelSequence* Sequence)
@@ -1558,7 +1784,7 @@ UMovieSceneSubSection* FUsdLevelSequenceHelperImpl::FindSubSequenceSection(ULeve
 	}
 }
 
-void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& SubSequence)
+void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& SubSequence, const UE::FSdfLayerOffset& SubLayerOffset)
 {
 	if (&Sequence == &SubSequence)
 	{
@@ -1586,54 +1812,15 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 
 	const FString* LayerIdentifier = LayerIdentifierByLevelSequenceName.Find(Sequence.GetName());
 	const FString* SubLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence.GetName());
-
 	if (!LayerIdentifier || !SubLayerIdentifier)
 	{
 		return;
 	}
 
-	FLayerTimeInfo* LayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*LayerIdentifier);
-	FLayerTimeInfo* SubLayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*SubLayerIdentifier);
-
-	if (!LayerTimeInfo || !SubLayerTimeInfo)
-	{
-		return;
-	}
-
-	UE::FSdfLayerOffset SubLayerOffset;
-
 	UE::FSdfLayer Layer = UE::FSdfLayer::FindOrOpen(**LayerIdentifier);
 	UE::FSdfLayer SubLayer = UE::FSdfLayer::FindOrOpen(**SubLayerIdentifier);
 
-	TArray<FString> PrimPathsForSequence;
-	PrimPathByLevelSequenceName.MultiFind(SubSequence.GetFName(), PrimPathsForSequence);
-
-	if (PrimPathsForSequence.Num() > 0)
-	{
-		if (UE::FUsdPrim SequencePrim = UsdStage.GetPrimAtPath(UE::FSdfPath(*PrimPathsForSequence[0])))
-		{
-			TArray<UE::FUsdAttribute> Attrs = UsdUtils::GetAttributesForProperty(SequencePrim, UnrealIdentifiers::TransformPropertyName);
-			if (Attrs.Num() > 0)
-			{
-				SubLayerOffset = UsdUtils::GetLayerToStageOffset(Attrs[0]);
-			}
-		}
-	}
-	else if (UsdStage.HasLocalLayer(SubLayer))
-	{
-		const FLayerOffsetInfo* SubLayerOffsetPtr = Algo::FindByPredicate(
-			LayerTimeInfo->SubLayersOffsets,
-			[&SubLayerIdentifier](const FLayerOffsetInfo& Other)
-			{
-				return (Other.LayerIdentifier == *SubLayerIdentifier);
-			}
-		);
-
-		if (SubLayerOffsetPtr)
-		{
-			SubLayerOffset = SubLayerOffsetPtr->LayerOffset;
-		}
-	}
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, Layer, UsdStage};
 
 	const double TimeCodesPerSecond = Layer.GetTimeCodesPerSecond();
 	const bool bIsAlembicSublayer = SubLayerIdentifier->EndsWith(TEXT(".abc"));
@@ -1698,6 +1885,7 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 			SubSectionRange.Size<FFrameNumber>().Value,
 			RowIndex
 		);
+		DirtySequenceHierarchyCache();
 	}
 
 	const double TimeCodesPerSecondDifference = TimeCodesPerSecond / SubLayer.GetTimeCodesPerSecond();
@@ -1711,23 +1899,6 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 	// These will be edited together by the Sequencer (so e.g. if a user drags the inner playback range it will also update the start frame offset),
 	// we just have to set them up properly the first time around it seems.
 	SubSection->Parameters.StartFrameOffset = -SubSequence.GetMovieScene()->GetPlaybackRange().GetLowerBoundValue();
-
-	if (MainLevelSequence)
-	{
-		UMovieSceneCompiledDataManager::CompileHierarchy(MainLevelSequence, &SequenceHierarchyCache, EMovieSceneServerClientMask::All);
-
-		for (const TTuple<FMovieSceneSequenceID, FMovieSceneSubSequenceData>& Pair : SequenceHierarchyCache.AllSubSequenceData())
-		{
-			if (UMovieSceneSequence* CachedSubSequence = Pair.Value.GetSequence())
-			{
-				if (CachedSubSequence == &SubSequence)
-				{
-					SequencesID.Add(&SubSequence, Pair.Key);
-					break;
-				}
-			}
-		}
-	}
 }
 
 void FUsdLevelSequenceHelperImpl::RemoveSubSequenceSection(ULevelSequence& Sequence, ULevelSequence& SubSequence)
@@ -1736,14 +1907,10 @@ void FUsdLevelSequenceHelperImpl::RemoveSubSequenceSection(ULevelSequence& Seque
 	{
 		if (UMovieSceneSection* SubSection = FindSubSequenceSection(Sequence, SubSequence))
 		{
-			SequencesID.Remove(&SubSequence);
 			SubTrack->Modify();
 			SubTrack->RemoveSection(*SubSection);
 
-			if (MainLevelSequence)
-			{
-				UMovieSceneCompiledDataManager::CompileHierarchy(MainLevelSequence, &SequenceHierarchyCache, EMovieSceneServerClientMask::All);
-			}
+			DirtySequenceHierarchyCache();
 		}
 	}
 }
@@ -1792,71 +1959,78 @@ void FUsdLevelSequenceHelperImpl::UpdateSubSectionTimeRanges(bool bShowResizedSe
 		double TimeCodesPerSecond = GetTimeCodesPerSecond();
 		const FFrameNumber StageEndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, StageEndTimeSeconds);
 
-		FLayerTimeInfo* LayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*IdentifierAndSeq.Key);
+		FLayerTimeInfo* LayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(IdentifierAndSeq.Key);
 
 		for (UMovieSceneSection* Section : SubTrack->GetAllSections())
 		{
-			if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+			UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
+			if (!SubSection)
 			{
-				UMovieSceneSequence* SubSequence = SubSection->GetSequence();
-				if (!SubSequence)
-				{
-					continue;
-				}
-
-				FString* SubLayerIdentifier = IdentifierByLevelSequence.Find(Cast<ULevelSequence>(SubSequence));
-				if (!SubLayerIdentifier)
-				{
-					continue;
-				}
-
-				UE::FSdfLayer SubLayer = UE::FSdfLayer::FindOrOpen(**SubLayerIdentifier);
-				if (!SubLayer)
-				{
-					continue;
-				}
-
-				// Find our current sublayer offset for this sublayer
-				FLayerOffsetInfo* SubLayerOffset = Algo::FindByPredicate(
-					LayerTimeInfo->SubLayersOffsets,
-					[SubLayerIdentifier](const FLayerOffsetInfo& Other)
-					{
-						return Other.LayerIdentifier == *SubLayerIdentifier;
-					}
-				);
-				if (!SubLayerOffset)
-				{
-					continue;
-				}
-
-				SubSection->Modify();
-
-				// StartFrameOffset: Should match the sublayer's playback range start so that the inner sequence starts playing at its zero
-				SubSection->Parameters.StartFrameOffset = -SubSequence->GetMovieScene()->GetPlaybackRange().GetLowerBoundValue();
-
-				// TimeScale: Should match the sublayer's scale (or the inverse of it, rather)
-				const double TimeCodesPerSecondDifference = TimeCodesPerSecond / SubLayer.GetTimeCodesPerSecond();
-				SubSection->Parameters.TimeScale = FMath::IsNearlyZero(SubLayerOffset->LayerOffset.Scale)
-													   ? 0.f
-													   : 1.f / (SubLayerOffset->LayerOffset.Scale / TimeCodesPerSecondDifference);
-
-				// Section start/end: The start should match the sublayer's offset, and the end should always clip to the stage's endTimeCode
-				TRange<FFrameNumber> Range = SubSection->GetRange();
-				FFrameNumber NewLower = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(
-					TickResolution,
-					SubLayerOffset->LayerOffset.Offset / TimeCodesPerSecond
-				);
-				FFrameNumber NewUpper = FMath::Max(StageEndFrame, NewLower);
-				if (NewLower == Range.GetLowerBoundValue() && NewUpper == Range.GetUpperBoundValue())
-				{
-					continue;
-				}
-				Range.SetLowerBoundValue(NewLower);
-				Range.SetUpperBoundValue(NewUpper);
-				SubSection->SetRange(Range);
-
-				bChangedSectionSize = true;
+				continue;
 			}
+
+			UMovieSceneSequence* SubSequence = SubSection->GetSequence();
+			if (!SubSequence)
+			{
+				continue;
+			}
+
+			FString* SubSequenceLayerIdentifier = IdentifierByLevelSequence.Find(Cast<ULevelSequence>(SubSequence));
+			if (!SubSequenceLayerIdentifier)
+			{
+				continue;
+			}
+
+			// TODO: This will likely fail in edge cases where a layer is both a sublayer and a reference (or a reference and a payload, etc.)
+			// We need to better track the actual sections to know what they represent purely on the UE side (maybe some metadata, or tracking the
+			// pointers?)
+			UE::FSdfLayerOffset* SubLayerOffset = LayerTimeInfo->SublayerIdentifierToOffsets.Find(*SubSequenceLayerIdentifier);
+			if (!SubLayerOffset)
+			{
+				SubLayerOffset = LayerTimeInfo->ReferenceIdentifierToOffsets.Find(*SubSequenceLayerIdentifier);
+			}
+			if (!SubLayerOffset)
+			{
+				SubLayerOffset = LayerTimeInfo->PayloadIdentifierToOffsets.Find(*SubSequenceLayerIdentifier);
+			}
+			if (!SubLayerOffset)
+			{
+				continue;
+			}
+
+			UE::FSdfLayer SubSequenceLayer = UE::FSdfLayer::FindOrOpen(**SubSequenceLayerIdentifier);
+			if (!SubSequenceLayer)
+			{
+				continue;
+			}
+
+			SubSection->Modify();
+
+			// StartFrameOffset: Should match the sublayer's playback range start so that the inner sequence starts playing at its zero
+			SubSection->Parameters.StartFrameOffset = -SubSequence->GetMovieScene()->GetPlaybackRange().GetLowerBoundValue();
+
+			// TimeScale: Should match the sublayer's scale (or the inverse of it, rather)
+			const double TimeCodesPerSecondDifference = TimeCodesPerSecond / SubSequenceLayer.GetTimeCodesPerSecond();
+			SubSection->Parameters.TimeScale = FMath::IsNearlyZero(SubLayerOffset->Scale)
+												   ? 0.f
+												   : 1.f / (SubLayerOffset->Scale / TimeCodesPerSecondDifference);
+
+			// Section start/end: The start should match the sublayer's offset, and the end should always clip to the stage's endTimeCode
+			TRange<FFrameNumber> Range = SubSection->GetRange();
+			FFrameNumber NewLower = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(
+				TickResolution,
+				SubLayerOffset->Offset / TimeCodesPerSecond
+			);
+			FFrameNumber NewUpper = FMath::Max(StageEndFrame, NewLower);
+			if (NewLower == Range.GetLowerBoundValue() && NewUpper == Range.GetUpperBoundValue())
+			{
+				continue;
+			}
+			Range.SetLowerBoundValue(NewLower);
+			Range.SetUpperBoundValue(NewUpper);
+			SubSection->SetRange(Range);
+
+			bChangedSectionSize = true;
 		}
 	}
 
@@ -2047,9 +2221,6 @@ void FUsdLevelSequenceHelperImpl::AddCommonTracks(const UUsdPrimTwin& PrimTwin, 
 		return;
 	}
 
-	UE::FSdfLayer PrimLayer = UsdUtils::FindLayerForPrim(Prim);
-	ULevelSequence* PrimSequence = FindSequenceForIdentifier(PrimLayer.GetIdentifier());
-
 	UE::FUsdGeomXformable Xformable(Prim);
 
 	// If this xformable has an op to reset the xform stack and one of its ancestors is animated, then we need to make
@@ -2144,28 +2315,23 @@ void FUsdLevelSequenceHelperImpl::AddCommonTracks(const UUsdPrimTwin& PrimTwin, 
 			}
 		}
 
-		// Find the strongest layer where any of these is authored. The TimeCode here is only for handling Value Clips, which
-		// we largely don't support anyway
-		const double TimeCode = 0.0;
-		const bool bIncludeSessionLayers = false;
-		UE::FSdfLayer Layer = UsdUtils::FindLayerForAttributes(Attrs, TimeCode, bIncludeSessionLayers);
+		UE::FUsdAttribute StrongestAttr = UsdUtils::GetStrongestAttribute(Attrs, UsdUtils::GetEarliestTimeCode());
+
+		UE::FSdfLayer Layer;
+		ULevelSequence* AttributeSequence = FindOrAddSequenceForAttribute(StrongestAttr, &Layer);
 
 		// If we're creating a brand new transform track to compensate resetXformOp we may not have any animated attribute
 		// already, but we still need to do this
-		if (!Layer && bNeedTrackToCompensateResetXformOp)
+		if (!AttributeSequence && bNeedTrackToCompensateResetXformOp)
 		{
 			Layer = UsdUtils::FindLayerForPrim(Prim);
+			AttributeSequence = FindOrAddSequenceForLayer(Layer);
 		}
 
 		// Get the Subsequence where we should create our track according to that Layer
-		if (ULevelSequence* AttributeSequence = FindOrAddSequenceForLayer(Layer, Layer.GetIdentifier(), Layer.GetDisplayName()))
+		if (AttributeSequence)
 		{
-			FMovieSceneSequenceTransform SequenceTransform;
-			FMovieSceneSequenceID SequenceID = SequencesID.FindRef(AttributeSequence);
-			if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-			{
-				SequenceTransform = SubSequenceData->RootToSequenceTransform;
-			}
+			const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(AttributeSequence);
 
 			if (UMovieScene* MovieScene = AttributeSequence->GetMovieScene())
 			{
@@ -2274,13 +2440,6 @@ void FUsdLevelSequenceHelperImpl::AddCommonTracks(const UUsdPrimTwin& PrimTwin, 
 				{
 					const bool bIsMuted = UsdUtils::IsAttributeMuted(AttributeForSequence, UsdStage);
 
-					FMovieSceneSequenceTransform SequenceTransform;
-					FMovieSceneSequenceID SequenceID = SequencesID.FindRef(AttributeSequence);
-					if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-					{
-						SequenceTransform = SubSequenceData->RootToSequenceTransform;
-					}
-
 					if (UMovieScene* MovieScene = AttributeSequence->GetMovieScene())
 					{
 						UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
@@ -2293,6 +2452,7 @@ void FUsdLevelSequenceHelperImpl::AddCommonTracks(const UUsdPrimTwin& PrimTwin, 
 								bIsMuted
 							))
 						{
+							const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(AttributeSequence);
 							UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(
 								Prim,
 								UnrealIdentifiers::HiddenInGamePropertyName
@@ -2383,8 +2543,10 @@ void FUsdLevelSequenceHelperImpl::AddBoundsTracks(const UUsdPrimTwin& PrimTwin, 
 		// For these tracks however we may not have any authored `extent` or `extentsHint` yet (and would only author them on-demand), so
 		// we may need to create tracks that correspond purely to computed, non-authored values in USD.
 		// If the user manually modifies these, we'll author these as `extent` or `extentsHint` depending on the prim, but only on-demand.
+		//
+		// TODO: These may not be connected to the LevelSequence hierarchy in edge cases
 		UE::FSdfLayer PrimLayer = UsdUtils::FindLayerForPrim(Prim);
-		TargetSequence = FindSequenceForIdentifier(PrimLayer.GetIdentifier());
+		TargetSequence = FindOrAddSequenceForLayer(PrimLayer);
 		TargetLayer = PrimLayer;
 	}
 	if (!TargetSequence)
@@ -2392,12 +2554,7 @@ void FUsdLevelSequenceHelperImpl::AddBoundsTracks(const UUsdPrimTwin& PrimTwin, 
 		return;
 	}
 
-	FMovieSceneSequenceTransform SequenceTransform;
-	FMovieSceneSequenceID SequenceID = SequencesID.FindRef(TargetSequence);
-	if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-	{
-		SequenceTransform = SubSequenceData->RootToSequenceTransform;
-	}
+	const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(TargetSequence);
 
 	UMovieScene* MovieScene = TargetSequence->GetMovieScene();
 	if (!MovieScene)
@@ -2503,13 +2660,6 @@ void FUsdLevelSequenceHelperImpl::AddCameraTracks(const UUsdPrimTwin& PrimTwin, 
 		{
 			const bool bIsMuted = UsdUtils::IsAttributeMuted(Attr, UsdStage);
 
-			FMovieSceneSequenceTransform SequenceTransform;
-			FMovieSceneSequenceID SequenceID = SequencesID.FindRef(AttributeSequence);
-			if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-			{
-				SequenceTransform = SubSequenceData->RootToSequenceTransform;
-			}
-
 			UMovieScene* MovieScene = AttributeSequence->GetMovieScene();
 			if (!MovieScene)
 			{
@@ -2527,6 +2677,7 @@ void FUsdLevelSequenceHelperImpl::AddCameraTracks(const UUsdPrimTwin& PrimTwin, 
 			if (UMovieSceneFloatTrack* FloatTrack = AddTrack<
 					UMovieSceneFloatTrack>(PropertyName, PrimTwin, *ComponentToBind, *AttributeSequence, bIsMuted))
 			{
+				const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(AttributeSequence);
 				UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, PropertyName);
 				UsdToUnreal::ConvertFloatTimeSamples(UsdStage, TimeSamples, Reader.FloatReader, *FloatTrack, SequenceTransform);
 			}
@@ -2596,13 +2747,6 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 		}
 	}
 
-	UE::FSdfLayer PrimLayer = UsdUtils::FindLayerForPrim(Prim);
-	ULevelSequence* PrimSequence = FindSequenceForIdentifier(PrimLayer.GetIdentifier());
-	if (!PrimSequence)
-	{
-		return;
-	}
-
 	for (const TPair<FName, ETrackType>& Pair : PropertyPathToTrackType)
 	{
 		const FName& PropertyPath = Pair.Key;
@@ -2638,20 +2782,22 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 			continue;
 		}
 
-		FMovieSceneSequenceTransform SequenceTransform;
-		FMovieSceneSequenceID SequenceID = SequencesID.FindRef(PrimSequence);
-		if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
+		UE::FSdfLayer AttributeLayer;
+		ULevelSequence* AttributeSequence = FindOrAddSequenceForAttribute(MainAttr, &AttributeLayer);
+		if (!AttributeSequence)
 		{
-			SequenceTransform = SubSequenceData->RootToSequenceTransform;
+			return;
 		}
 
-		UMovieScene* MovieScene = PrimSequence->GetMovieScene();
+		UMovieScene* MovieScene = AttributeSequence->GetMovieScene();
 		if (!MovieScene)
 		{
 			continue;
 		}
 
-		UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
+		UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, AttributeLayer, UsdStage};
+
+		const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(AttributeSequence);
 
 		UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, PropertyPath);
 
@@ -2660,7 +2806,7 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 			case ETrackType::Bool:
 			{
 				if (UMovieSceneBoolTrack* BoolTrack = AddTrack<
-						UMovieSceneBoolTrack>(PropertyPath, PrimTwin, *ComponentToBind, *PrimSequence, bIsMuted))
+						UMovieSceneBoolTrack>(PropertyPath, PrimTwin, *ComponentToBind, *AttributeSequence, bIsMuted))
 				{
 					UsdToUnreal::ConvertBoolTimeSamples(UsdStage, UnionedTimeSamples, Reader.BoolReader, *BoolTrack, SequenceTransform);
 				}
@@ -2669,7 +2815,7 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 			case ETrackType::Float:
 			{
 				if (UMovieSceneFloatTrack* FloatTrack = AddTrack<
-						UMovieSceneFloatTrack>(PropertyPath, PrimTwin, *ComponentToBind, *PrimSequence, bIsMuted))
+						UMovieSceneFloatTrack>(PropertyPath, PrimTwin, *ComponentToBind, *AttributeSequence, bIsMuted))
 				{
 					UsdToUnreal::ConvertFloatTimeSamples(UsdStage, UnionedTimeSamples, Reader.FloatReader, *FloatTrack, SequenceTransform);
 				}
@@ -2678,7 +2824,7 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 			case ETrackType::Color:
 			{
 				if (UMovieSceneColorTrack* ColorTrack = AddTrack<
-						UMovieSceneColorTrack>(PropertyPath, PrimTwin, *ComponentToBind, *PrimSequence, bIsMuted))
+						UMovieSceneColorTrack>(PropertyPath, PrimTwin, *ComponentToBind, *AttributeSequence, bIsMuted))
 				{
 					UsdToUnreal::ConvertColorTimeSamples(UsdStage, UnionedTimeSamples, Reader.ColorReader, *ColorTrack, SequenceTransform);
 				}
@@ -2688,7 +2834,7 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 				continue;
 		}
 
-		PrimPathByLevelSequenceName.AddUnique(PrimSequence->GetFName(), Prim.GetPrimPath().GetString());
+		PrimPathByLevelSequenceName.AddUnique(AttributeSequence->GetFName(), Prim.GetPrimPath().GetString());
 	}
 }
 
@@ -2731,22 +2877,17 @@ void FUsdLevelSequenceHelperImpl::AddSkeletalTracks(const UUsdPrimTwin& PrimTwin
 	UE::FUsdAttribute ScalesAttr = SkelAnimationPrim.GetAttribute(TEXT("scales"));
 	UE::FUsdAttribute BlendShapeWeightsAttr = SkelAnimationPrim.GetAttribute(TEXT("blendShapeWeights"));
 
-	const bool bIncludeSessionLayers = false;
-	UE::FSdfLayer SkelAnimationLayer = UsdUtils::FindLayerForAttributes(
+	UE::FUsdAttribute StrongestAttribute = UsdUtils::GetStrongestAttribute(
 		{TranslationsAttr, RotationsAttr, ScalesAttr, BlendShapeWeightsAttr},
-		0.0,
-		bIncludeSessionLayers
+		UsdUtils::GetEarliestTimeCode()
 	);
-	if (!SkelAnimationLayer)
+	if (!StrongestAttribute)
 	{
 		return;
 	}
 
-	ULevelSequence* SkelAnimationSequence = FindOrAddSequenceForLayer(
-		SkelAnimationLayer,
-		SkelAnimationLayer.GetIdentifier(),
-		SkelAnimationLayer.GetDisplayName()
-	);
+	UE::FSdfLayer SkelAnimationLayer;
+	ULevelSequence* SkelAnimationSequence = FindOrAddSequenceForAttribute(StrongestAttribute, &SkelAnimationLayer);
 	if (!SkelAnimationSequence)
 	{
 		return;
@@ -2771,19 +2912,27 @@ void FUsdLevelSequenceHelperImpl::AddSkeletalTracks(const UUsdPrimTwin& PrimTwin
 	if (UMovieSceneSkeletalAnimationTrack* SkeletalTrack = AddTrack<
 			UMovieSceneSkeletalAnimationTrack>(SkelAnimationPrim.GetName(), PrimTwin, *ComponentToBind, *SkelAnimationSequence, bIsMuted))
 	{
-		double LayerStartOffsetSeconds = 0.0f;
+		UE::FUsdResolveInfo Info = StrongestAttribute.GetResolveInfo(UsdUtils::GetEarliestTimeCode());
+		UE::FPcpNodeRef PcpNode = Info.GetNode();
+		UE::FPcpMapExpression MapToRoot = PcpNode.GetMapToRoot();
+		UE::FSdfLayerOffset TotalOffset = MapToRoot.GetTimeOffset();
+
+		double StartSecondsInStage = 0.0f;
 		if (UUsdAnimSequenceAssetUserData* UserData = Sequence->GetAssetUserData<UUsdAnimSequenceAssetUserData>())
 		{
-			LayerStartOffsetSeconds = UserData->LayerStartOffsetSeconds;
+			StartSecondsInStage = UserData->StageStartOffsetSeconds;
 		}
 
-		FFrameNumber StartOffsetTick = FFrameTime::FromDecimal(LayerStartOffsetSeconds * MovieScene->GetTickResolution().AsDecimal()).RoundToFrame();
+		const double StartTimeCodeInStage = StartSecondsInStage * UsdStage.GetTimeCodesPerSecond();
+		const double StartTimeCodeInLayer = (StartTimeCodeInStage - TotalOffset.Offset) / TotalOffset.Scale;
+		const double StartSecondsInLayer = StartTimeCodeInLayer / SkelAnimationLayer.GetTimeCodesPerSecond();
+		FFrameNumber StartTickInLayer = FFrameTime::FromDecimal(StartSecondsInLayer * MovieScene->GetTickResolution().AsDecimal()).RoundToFrame();
 
 		SkeletalTrack->Modify();
 		SkeletalTrack->RemoveAllAnimationData();
 
 		UMovieSceneSkeletalAnimationSection* NewSection = Cast<UMovieSceneSkeletalAnimationSection>(
-			SkeletalTrack->AddNewAnimation(StartOffsetTick, Sequence)
+			SkeletalTrack->AddNewAnimation(StartTickInLayer, Sequence)
 		);
 		NewSection->EvalOptions.CompletionMode = EMovieSceneCompletionMode::KeepState;
 	}
@@ -2813,18 +2962,12 @@ void FUsdLevelSequenceHelperImpl::AddGeometryCacheTracks(const UUsdPrimTwin& Pri
 		return;
 	}
 
-	UE::FSdfLayer GeometryCacheLayer = UsdUtils::FindLayerForPrim(Prim);
-	if (!GeometryCacheLayer)
-	{
-		return;
-	}
+	TArray<UE::FUsdAttribute> AnimatedMeshAttributes = UsdUtils::GetAnimatedMeshAttributes(Prim);
+	UE::FUsdAttribute StrongestAttribute = UsdUtils::GetStrongestAttribute(AnimatedMeshAttributes, UsdUtils::GetEarliestTimeCode());
 
-	ULevelSequence* GeometryCacheSequence = FindOrAddSequenceForLayer(
-		GeometryCacheLayer,
-		GeometryCacheLayer.GetIdentifier(),
-		GeometryCacheLayer.GetDisplayName()
-	);
-	if (!GeometryCacheSequence)
+	UE::FSdfLayer GeometryCacheLayer;
+	ULevelSequence* GeometryCacheSequence = FindOrAddSequenceForAttribute(StrongestAttribute, &GeometryCacheLayer);
+	if (!ensure(GeometryCacheSequence)) // We should always be able to find a place to put our section
 	{
 		return;
 	}
@@ -2841,26 +2984,48 @@ void FUsdLevelSequenceHelperImpl::AddGeometryCacheTracks(const UUsdPrimTwin& Pri
 	if (UMovieSceneGeometryCacheTrack* GeometryCacheTrack = AddTrack<
 			UMovieSceneGeometryCacheTrack>(Prim.GetName(), PrimTwin, *ComponentToBind, *GeometryCacheSequence, bIsMuted))
 	{
+		UE::FUsdResolveInfo Info = StrongestAttribute.GetResolveInfo(UsdUtils::GetEarliestTimeCode());
+		UE::FPcpNodeRef PcpNode = Info.GetNode();
+		UE::FPcpMapExpression MapToRoot = PcpNode.GetMapToRoot();
+		UE::FSdfLayerOffset TotalOffset = MapToRoot.GetTimeOffset();
+
+		double StartSecondsInStage = 0;
+		if (UUsdGeometryCacheAssetUserData* UserData = GeometryCache->GetAssetUserData<UUsdGeometryCacheAssetUserData>())
+		{
+			StartSecondsInStage = UserData->StageStartOffsetSeconds;
+		}
+
+		const double StartTimeCodeInStage = StartSecondsInStage * UsdStage.GetTimeCodesPerSecond();
+		const double StartTimeCodeInLayer = (StartTimeCodeInStage - TotalOffset.Offset) / TotalOffset.Scale;
+		const double StartSecondsInLayer = StartTimeCodeInLayer / GeometryCacheLayer.GetTimeCodesPerSecond();
+		FFrameNumber StartTickInLayer = FFrameTime::FromDecimal(StartSecondsInLayer * MovieScene->GetTickResolution().AsDecimal()).RoundToFrame();
+
 		GeometryCacheTrack->Modify();
 		GeometryCacheTrack->RemoveAllAnimationData();
 
-		double LayerStartOffsetSeconds = 0;
-		if (GeometryCacheSequence == MainLevelSequence)
-		{
-			// The LayerStartOffset needs to be applied only for the track in the main sequence. For subsequences, it's the subsequence section that
-			// is offset.
-			if (UUsdGeometryCacheAssetUserData* UserData = GeometryCache->GetAssetUserData<UUsdGeometryCacheAssetUserData>())
-			{
-				LayerStartOffsetSeconds = UserData->LayerStartOffsetSeconds;
-			}
-		}
-
-		const FFrameNumber StartOffsetTick = FFrameTime::FromDecimal(LayerStartOffsetSeconds * MovieScene->GetTickResolution().AsDecimal())
-												 .RoundToFrame();
 		UMovieSceneGeometryCacheSection* NewSection = Cast<UMovieSceneGeometryCacheSection>(
-			GeometryCacheTrack->AddNewAnimation(StartOffsetTick, ComponentToBind)
+			GeometryCacheTrack->AddNewAnimation(StartTickInLayer, ComponentToBind)
 		);
 		NewSection->EvalOptions.CompletionMode = EMovieSceneCompletionMode::KeepState;
+
+		// The geometry cache assumes a playback rate respective to the stage, but we need to make this work with a playback
+		// rate respective to the LevelSequence the section is being placed in, as we'll end up putting timeScale on
+		// our parent sequences. E.g. if we have a sublayer with a scale of 2.0, we'll put a timeScale of 0.5 on the
+		// subsequence section, and here we'll set PlayRate to 2.0 as well: When playing the parent LevelSequence
+		// we'll see the "native" playback rate of the geometry cache, but if we played the child LevelSequence alone
+		// we'd see the geometry cache in the rate that matches the actual layer (even though the asset was produced for the 
+		// stage as a whole)
+		if (!FMath::IsNearlyEqual(TotalOffset.Scale, 1.0))
+		{
+			NewSection->Params.PlayRate = TotalOffset.Scale;
+
+			// See UMovieSceneGeometryCacheSection::PostEditChangeProperty
+			FPropertyChangedEvent PropertyChangeEvent{
+				FMovieSceneGeometryCacheParams::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMovieSceneGeometryCacheParams, PlayRate))
+			};
+			NewSection->Modify();
+			NewSection->PostEditChangeProperty(PropertyChangeEvent);
+		}
 	}
 
 	PrimPathByLevelSequenceName.AddUnique(GeometryCacheSequence->GetFName(), PrimPath.GetString());
@@ -2894,13 +3059,11 @@ void FUsdLevelSequenceHelperImpl::AddGroomTracks(const UUsdPrimTwin& PrimTwin, c
 		return;
 	}
 
-	UE::FSdfLayer GroomLayer = UsdUtils::FindLayerForPrim(Prim);
-	if (!GroomLayer)
-	{
-		return;
-	}
+	TArray<UE::FUsdAttribute> AnimatedAttributes = UsdUtils::GetAnimatedAttributes(Prim);
+	UE::FUsdAttribute StrongestAttribute = UsdUtils::GetStrongestAttribute(AnimatedAttributes, UsdUtils::GetEarliestTimeCode());
 
-	ULevelSequence* GroomAnimationSequence = FindOrAddSequenceForLayer(GroomLayer, GroomLayer.GetIdentifier(), GroomLayer.GetDisplayName());
+	UE::FSdfLayer GroomLayer;
+	ULevelSequence* GroomAnimationSequence = FindOrAddSequenceForAttribute(StrongestAttribute, &GroomLayer);
 	if (!GroomAnimationSequence)
 	{
 		return;
@@ -2939,21 +3102,6 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 		return;
 	}
 
-	UE::FSdfLayer PrimLayer = UsdUtils::FindLayerForPrim(Prim);
-	ULevelSequence* PrimSequence = FindSequenceForIdentifier(PrimLayer.GetIdentifier());
-	if (!PrimSequence)
-	{
-		return;
-	}
-
-	UMovieScene* MovieScene = PrimSequence->GetMovieScene();
-	if (!MovieScene)
-	{
-		return;
-	}
-
-	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
-
 	const FName PropertyPath = GET_MEMBER_NAME_CHECKED(UHeterogeneousVolumeComponent, Frame);
 
 	// Here we'll just get *any* of the filePath attrs from this Volume prim to check for the
@@ -2966,6 +3114,21 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 	}
 	UE::FUsdAttribute MainAttr = Attrs[0];
 	const bool bIsMuted = MainAttr && MainAttr.GetNumTimeSamples() > 0 && UsdUtils::IsAttributeMuted(MainAttr, UsdStage);
+
+	UE::FSdfLayer PrimLayer;
+	ULevelSequence* FrameAttributeSequence = FindOrAddSequenceForAttribute(MainAttr, &PrimLayer);
+	if (!FrameAttributeSequence)
+	{
+		return;
+	}
+
+	UMovieScene* MovieScene = FrameAttributeSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
 
 	UUsdSparseVolumeTextureAssetUserData* UserData = nullptr;
 	const int32 ElementIndex = 0;
@@ -3042,19 +3205,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 
 	// We still have a Sequence transform though, as that converts the TimeSamples from being global
 	// to the stage to the particular subsequence where they are going to be added to.
-	//
-	// This may seem like it undoes the calculation in ConvertedTimeSamples, and it really does: For cases
-	// where we have a sublayer with an offset and scale, we'll end up adding the layer-local time samples
-	// to the subsequence, like we want. Using the CombinedOffset AND the SequenceTransform is needed for
-	// a different case however: Prim references with sublayer and offsets. In that case the prim itself
-	// may have a sublayer and offset, but its track will be placed in the levelsequence for the *referencer*
-	// layer: This means we want to see the keys on that layer instead, at times relative to it
-	FMovieSceneSequenceTransform SequenceTransform;
-	FMovieSceneSequenceID SequenceID = SequencesID.FindRef(PrimSequence);
-	if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-	{
-		SequenceTransform = SubSequenceData->RootToSequenceTransform;
-	}
+	const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(FrameAttributeSequence);
 
 	// Unlike the other cases we can create our Reader right here, because the only thing we need to generate
 	// the track are the TimeSamples
@@ -3079,7 +3230,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 		return static_cast<float>(TargetIndex);
 	};
 
-	if (UMovieSceneFloatTrack* FloatTrack = AddTrack<UMovieSceneFloatTrack>(PropertyPath, PrimTwin, *VolumeComponent, *PrimSequence, bIsMuted))
+	if (UMovieSceneFloatTrack* FloatTrack = AddTrack<UMovieSceneFloatTrack>(PropertyPath, PrimTwin, *VolumeComponent, *FrameAttributeSequence, bIsMuted))
 	{
 		// The component won't really linearly interpolate anything and will just do the analogous of constant interpolation,
 		// so it would be nice if our keys showed that too
@@ -3094,7 +3245,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 		);
 	}
 
-	PrimPathByLevelSequenceName.AddUnique(PrimSequence->GetFName(), Prim.GetPrimPath().GetString());
+	PrimPathByLevelSequenceName.AddUnique(FrameAttributeSequence->GetFName(), Prim.GetPrimPath().GetString());
 }
 
 namespace UE::USDLevelSequenceHelper::Private
@@ -3266,12 +3417,7 @@ void FUsdLevelSequenceHelperImpl::AddAudioTracks(const UUsdPrimTwin& PrimTwin, c
 		TOptional<FFrameNumber> EndFrameNumber;
 		FFrameNumber MediaFrameNumberOffset;
 		{
-			FMovieSceneSequenceTransform SequenceTransform;
-			FMovieSceneSequenceID SequenceID = SequencesID.FindRef(AttributeSequence);
-			if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-			{
-				SequenceTransform = SubSequenceData->RootToSequenceTransform;
-			}
+			const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(AttributeSequence);
 
 			const FFrameRate Resolution = MovieScene->GetTickResolution();
 			const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
@@ -3360,17 +3506,11 @@ void FUsdLevelSequenceHelperImpl::AddAudioTracks(const UUsdPrimTwin& PrimTwin, c
 							}
 						}
 
-						FMovieSceneSequenceTransform SequenceTransform;
-						FMovieSceneSequenceID SequenceID = SequencesID.FindRef(AttributeSequence);
-						if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-						{
-							SequenceTransform = SubSequenceData->RootToSequenceTransform;
-						}
-
 						// Parse time-sampled animation into the volume channel
 						TArray<double> TimeSamples;
 						if (GainAttr.GetTimeSamples(TimeSamples) && TimeSamples.Num() > 0)
 						{
+							const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(AttributeSequence);
 							UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, TEXT("Volume"));
 							UsdToUnreal::ConvertFloatTimeSamples(
 								UsdStage,
@@ -3420,38 +3560,11 @@ void FUsdLevelSequenceHelperImpl::AddPrim(UUsdPrimTwin& PrimTwin, bool bForceVis
 		return;
 	}
 
-	UE::FSdfPath PrimPath(*PrimTwin.PrimPath);
-	UE::FUsdPrim UsdPrim(UsdStage.GetPrimAtPath(PrimPath));
-
-	UE::FSdfLayer PrimLayer = UsdUtils::FindLayerForPrim(UsdPrim);
-	ULevelSequence* PrimSequence = FindSequenceForIdentifier(PrimLayer.GetIdentifier());
-
-	// PrimSequence is needed for a subsequence section to be created so fall back to the main sequence
-	if (!PrimSequence)
+	UE::FSdfPath PrimPath{*PrimTwin.PrimPath};
+	UE::FUsdPrim UsdPrim{UsdStage.GetPrimAtPath(PrimPath)};
+	if (!UsdPrim)
 	{
-		PrimSequence = MainLevelSequence;
-	}
-
-	TArray<UE::FUsdAttribute> PrimAttributes = UsdPrim.GetAttributes();
-
-	for (const UE::FUsdAttribute& PrimAttribute : PrimAttributes)
-	{
-		if (PrimAttribute.GetNumTimeSamples() > 0)
-		{
-			if (ULevelSequence* AttributeSequence = FindOrAddSequenceForAttribute(PrimAttribute))
-			{
-				PrimPathByLevelSequenceName.AddUnique(AttributeSequence->GetFName(), PrimTwin.PrimPath);
-
-				if (!SequencesID.Contains(AttributeSequence))
-				{
-					if (PrimSequence)
-					{
-						// Create new subsequence section for this referencing prim
-						CreateSubSequenceSection(*PrimSequence, *AttributeSequence);
-					}
-				}
-			}
-		}
+		return;
 	}
 
 	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.DisableGeoCacheTracks"));
@@ -3682,11 +3795,7 @@ void FUsdLevelSequenceHelperImpl::UpdateControlRigTracks(UUsdPrimTwin& PrimTwin)
 	UE::FUsdAttribute ScalesAttr = SkelAnimationPrim.CreateAttribute(TEXT("scales"), TEXT("half3[]"));
 	UE::FUsdAttribute BlendShapeWeightsAttr = SkelAnimationPrim.GetAttribute(TEXT("blendShapeWeights"));
 
-	ULevelSequence* SkelAnimationSequence = FindOrAddSequenceForLayer(
-		SkelAnimationLayer,
-		SkelAnimationLayer.GetIdentifier(),
-		SkelAnimationLayer.GetDisplayName()
-	);
+	ULevelSequence* SkelAnimationSequence = FindOrAddSequenceForAttribute(JointsAttr, &SkelAnimationLayer);
 	if (!SkelAnimationSequence)
 	{
 		return;
@@ -3823,7 +3932,7 @@ void FUsdLevelSequenceHelperImpl::RemoveSequenceForPrim(ULevelSequence& Sequence
 
 			LevelSequencesByIdentifier.Remove(PrimTwin.PrimPath);
 			IdentifierByLevelSequence.Remove(&Sequence);
-			SequencesID.Remove(&Sequence);
+			DirtySequenceHierarchyCache();
 		}
 	}
 }
@@ -3926,24 +4035,24 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 	}
 
 	const FString* LayerIdentifier = LayerIdentifierByLevelSequenceName.Find(Sequence->GetName());
-	const FString* SubLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence->GetName());
+	const FString* SubSequenceLayerIdentifier = LayerIdentifierByLevelSequenceName.Find(SubSequence->GetName());
 
-	if (!LayerIdentifier || !SubLayerIdentifier)
+	if (!LayerIdentifier || !SubSequenceLayerIdentifier)
 	{
 		return;
 	}
 
 	FLayerTimeInfo* LayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*LayerIdentifier);
-	FLayerTimeInfo* SubLayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*SubLayerIdentifier);
+	FLayerTimeInfo* SubSequenceLayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*SubSequenceLayerIdentifier);
 
-	if (!LayerTimeInfo || !SubLayerTimeInfo)
+	if (!LayerTimeInfo || !SubSequenceLayerTimeInfo)
 	{
 		return;
 	}
 
 	const double TimeCodesPerSecond = GetTimeCodesPerSecond();
-	const double SubStartTimeCode = SubLayerTimeInfo->StartTimeCode.Get(0.0);
-	const double SubEndTimeCode = SubLayerTimeInfo->EndTimeCode.Get(0.0);
+	const double SubStartTimeCode = SubSequenceLayerTimeInfo->StartTimeCode.Get(0.0);
+	const double SubEndTimeCode = SubSequenceLayerTimeInfo->EndTimeCode.Get(0.0);
 
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
 	FFrameNumber ModifiedStartFrame = Section->GetInclusiveStartFrame();
@@ -3972,13 +4081,13 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 
 	// Prevent twins from being rebuilt when we update the layer offsets
 	TOptional<FScopedBlockNoticeListening> BlockNotices;
-
 	if (StageActor.IsValid())
 	{
 		BlockNotices.Emplace(StageActor.Get());
 	}
 
-	if (LocalLayersSequences.Contains(SubSequence->GetFName()))
+	// Check if we have a subsection due to a sublayer
+	if (UE::FSdfLayerOffset* SublayerOffset = LayerTimeInfo->SublayerIdentifierToOffsets.Find(*SubSequenceLayerIdentifier))
 	{
 		UE::FSdfLayer Layer = UE::FSdfLayer::FindOrOpen(*LayerTimeInfo->Identifier);
 		if (!Layer)
@@ -3987,17 +4096,25 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 			return;
 		}
 
-		int32 SubLayerIndex = INDEX_NONE;
-		FLayerOffsetInfo* SubLayerOffset = Algo::FindByPredicate(
-			LayerTimeInfo->SubLayersOffsets,
-			[&SubLayerIndex, &SubLayerIdentifier = SubLayerTimeInfo->Identifier](const FLayerOffsetInfo& Other)
-			{
-				bool bFound = (Other.LayerIdentifier == SubLayerIdentifier);
-				++SubLayerIndex;
+		const TArray<FString>& SubLayerPaths = Layer.GetSubLayerPaths();
+		const TArray<UE::FSdfLayerOffset>& SubLayerOffsets = Layer.GetSubLayerOffsets();
+		if (SubLayerPaths.Num() != SubLayerOffsets.Num())
+		{
+			return;
+		}
 
-				return bFound;
+		int32 SubLayerIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < SubLayerPaths.Num(); ++Index)
+		{
+			if (UE::FSdfLayer SubLayer = UsdUtils::FindLayerForSubLayerPath(Layer, SubLayerPaths[Index]))
+			{
+				if (SubLayer.GetIdentifier() == *SubSequenceLayerIdentifier)
+				{
+					SubLayerIndex = Index;
+					break;
+				}
 			}
-		);
+		}
 
 		if (SubLayerIndex != INDEX_NONE)
 		{
@@ -4005,15 +4122,19 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 			UpdateLayerTimeInfoFromLayer(*LayerTimeInfo, Layer);
 		}
 	}
-	else
+	// Check if we have a subsection due to a reference
+	else if (UE::FSdfLayerOffset* ReferencedOffset = LayerTimeInfo->ReferenceIdentifierToOffsets.Find(*SubSequenceLayerIdentifier))
 	{
-		TArray<FString> PrimPathsForSequence;
-		PrimPathByLevelSequenceName.MultiFind(Section->GetSequence()->GetFName(), PrimPathsForSequence);
-
-		for (const FString& PrimPath : PrimPathsForSequence)
-		{
-			UsdUtils::SetRefOrPayloadLayerOffset(UsdStage.GetPrimAtPath(UE::FSdfPath(*PrimPath)), NewLayerOffset);
-		}
+		// TODO: Handle updates to subsections created due to references and payloads. We'd need the referencer prim path at this
+		// point, which we do not record
+		return;
+	}
+	// Check if we have a subsection due to a payload
+	else if (UE::FSdfLayerOffset* PayloadOffset = LayerTimeInfo->PayloadIdentifierToOffsets.Find(*SubSequenceLayerIdentifier))
+	{
+		// TODO: Handle updates to subsections created due to references and payloads. We'd need the referencer prim path at this
+		// point, which we do not record
+		return;
 	}
 }
 
@@ -4314,7 +4435,11 @@ FGuid FUsdLevelSequenceHelperImpl::GetOrCreateComponentBinding(
 
 	FPrimTwinBindings& Bindings = PrimTwinToBindings.FindOrAdd(&PrimTwin);
 
-	ensure(Bindings.Sequence == nullptr || Bindings.Sequence == &Sequence);
+	// TODO: Better support having multiple bindings for the same same on different sequences.
+	// We used to ensure "Bindings.Sequence == &Sequence" here, but we shouldn't do that as it's very simple and valid to
+	// construct a stage where a prim's strongest opinion for two animated attributes comes from different layers, and it
+	// would have triggered this ensure
+
 	Bindings.Sequence = &Sequence;
 
 	if (FGuid* ExistingGuid = Bindings.ObjectClassToBindingGuid.Find(ComponentToBind.GetClass()))
@@ -4751,12 +4876,7 @@ void FUsdLevelSequenceHelperImpl::HandleControlRigSectionChange(UMovieSceneContr
 		}
 	}
 
-	FMovieSceneSequenceTransform SequenceTransform;
-	FMovieSceneSequenceID SequenceID = SequencesID.FindRef(LevelSequence);
-	if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(SequenceID))
-	{
-		SequenceTransform = SubSequenceData->RootToSequenceTransform;
-	}
+	const FMovieSceneSequenceTransform& SequenceTransform = GetSubsequenceTransform(LevelSequence);
 
 	// Actually bake inside the UsdUtilities module as we need to manipulate USD arrays a lot
 	const UsdUtils::FBlendShapeMap& BlendShapeMap = StageActorValue->GetBlendShapeMap();
@@ -5002,16 +5122,6 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 		}
 		else
 		{
-			FMovieSceneSequenceTransform SequenceTransform;
-
-			if (const FMovieSceneSequenceID* SequenceID = SequencesID.Find(Sequence))
-			{
-				if (FMovieSceneSubSequenceData* SubSequenceData = SequenceHierarchyCache.FindSubData(*SequenceID))
-				{
-					SequenceTransform = SubSequenceData->RootToSequenceTransform;
-				}
-			}
-
 			// Right now we don't write out changes to SkeletalAnimation tracks, and only property tracks... the UAnimSequence
 			// asset can't be modified all that much in UE anyway. Later on we may want to enable writing it out anyway though,
 			// and pick up on changes to the section offset or play rate and bake out the UAnimSequence again
@@ -5020,6 +5130,8 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 #if WITH_EDITOR
 				UE::USDLevelSequenceHelper::Private::ShowVisibilityWarningIfNeeded(PropertyTrack, UsdPrim);
 #endif
+
+				FMovieSceneSequenceTransform SequenceTransform = GetSubsequenceTransform(Sequence);
 
 				TSet<FName> PropertyPathsToRefresh;
 				UnrealToUsd::FPropertyTrackWriter
@@ -5186,28 +5298,26 @@ void FUsdLevelSequenceHelperImpl::UpdateLayerTimeInfoFromLayer(FLayerTimeInfo& L
 	}
 
 	const TArray<FString>& SubLayerPaths = Layer.GetSubLayerPaths();
-	LayerTimeInfo.SubLayersOffsets.Empty(SubLayerPaths.Num());
-
-	int32 SubLayerIndex = 0;
-	for (const UE::FSdfLayerOffset& SubLayerOffset : Layer.GetSubLayerOffsets())
+	const TArray<UE::FSdfLayerOffset>& SubLayerOffsets = Layer.GetSubLayerOffsets();
+	if (SubLayerPaths.Num() != SubLayerOffsets.Num())
 	{
-		if (SubLayerPaths.IsValidIndex(SubLayerIndex))
+		return;
+	}
+
+	LayerTimeInfo.SublayerIdentifierToOffsets.Empty(SubLayerPaths.Num());
+	for (int32 Index = 0; Index < SubLayerPaths.Num(); ++Index)
+	{
+		const FString& SubLayerPath = SubLayerPaths[Index];
+		const UE::FSdfLayerOffset& SubLayerOffset = SubLayerOffsets[Index];
+
+		if (UE::FSdfLayer SubLayer = UsdUtils::FindLayerForSubLayerPath(Layer, SubLayerPath))
 		{
-			if (UE::FSdfLayer SubLayer = UsdUtils::FindLayerForSubLayerPath(Layer, SubLayerPaths[SubLayerIndex]))
-			{
-				FLayerOffsetInfo SubLayerOffsetInfo;
-				SubLayerOffsetInfo.LayerIdentifier = SubLayer.GetIdentifier();
-				SubLayerOffsetInfo.LayerOffset = SubLayerOffset;
-
-				LayerTimeInfo.SubLayersOffsets.Add(MoveTemp(SubLayerOffsetInfo));
-			}
+			LayerTimeInfo.SublayerIdentifierToOffsets.Add(SubLayer.GetIdentifier(), SubLayerOffset);
 		}
-
-		++SubLayerIndex;
 	}
 }
 
-ULevelSequence* FUsdLevelSequenceHelperImpl::FindSequenceForIdentifier(const FString& SequenceIdentitifer)
+ULevelSequence* FUsdLevelSequenceHelperImpl::FindSequenceForIdentifier(const FString& SequenceIdentitifer) const
 {
 	ULevelSequence* Sequence = nullptr;
 	if (auto* FoundSequence = LevelSequencesByIdentifier.Find(SequenceIdentitifer))
