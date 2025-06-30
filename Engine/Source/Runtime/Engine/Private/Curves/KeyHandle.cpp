@@ -253,6 +253,16 @@ void FKeyHandleLookupTable::DeallocateHandle(int32 Index)
 	}
 }
 
+void FKeyHandleLookupTable::ReplaceHandle(int32 Index, FKeyHandle HandleToReplace)
+{
+	if (KeyHandles.IsValidIndex(Index) && !KeyHandlesToIndices.Contains(HandleToReplace))
+	{
+		KeyHandlesToIndices.Remove(KeyHandles[Index]);
+		KeyHandlesToIndices.Add(HandleToReplace, Index);
+		KeyHandles[Index] = HandleToReplace;
+	}
+}
+
 void FKeyHandleLookupTable::Reset()
 {
 	KeyHandles.Reset();

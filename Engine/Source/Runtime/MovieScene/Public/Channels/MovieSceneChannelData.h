@@ -227,6 +227,13 @@ protected:
 	 */
 	MOVIESCENE_API int32 AddKeyInternal(FFrameNumber InTime);
 
+	/**
+	 * Replaces the key handle at the given Index with NewHandle. Fails if the handle is already in use.
+	 *
+	 * @param KeyIndices	The index of the key to replace
+	 * @param NewHandles	The key handle instance that should be at the given index.
+	 */
+	MOVIESCENE_API void ReplaceKeyHandlesInternal(TConstArrayView<int32> KeyIndices, TConstArrayView<FKeyHandle> NewHandles);
 
 protected:
 
@@ -460,6 +467,27 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 				}
 			}
 		}
+	}
+
+	/**
+	 * Replaces the key handle at the given Index with NewHandle. Fails if the handle is already in use.
+	 *
+	 * @param KeyIndex	The index of the key to replace
+	 * @param NewHandle	The key handle instance that should be at the given index.
+	 */
+	void ReplaceKeyHandle(int32 KeyIndex, FKeyHandle NewHandle)
+	{
+		ReplaceKeyHandles(TConstArrayView<int32>(&KeyIndex, 1), TConstArrayView<FKeyHandle>(&NewHandle, 1));
+	}
+	/**
+	 * Replaces the key handles at the given KeyIndices with NewHandles. Handles already in use are skipped.
+	 *
+	 * @param KeyIndices	The indidces of the keys to replace
+	 * @param NewHandles	The key handle instances that should be at the given indices.
+	 */
+	void ReplaceKeyHandles(TConstArrayView<int32> KeyIndices, TConstArrayView<FKeyHandle> NewHandles)
+	{
+		ReplaceKeyHandlesInternal(KeyIndices, NewHandles);
 	}
 
 	/**

@@ -178,6 +178,14 @@ public:
 	ENGINE_API void DeallocateHandle(int32 Index);
 
 	/**
+	 *  Replaces the key handle at Index with HandleToReplace.
+	 *  
+	 * @param Index				The index at which to replace the handle
+	 * @param HandleToReplace	The key handle to set at the index. Fails if this handle already is in the table.
+	 */
+	ENGINE_API void ReplaceHandle(int32 Index, FKeyHandle HandleToReplace);
+
+	/**
 	 * Reset this lookup table, forgetting all key handles and indices
 	 */
 	ENGINE_API void Reset();

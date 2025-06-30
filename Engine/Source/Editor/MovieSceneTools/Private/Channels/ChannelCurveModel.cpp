@@ -274,10 +274,6 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 		FFrameRate   TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 		FFrameNumber KeyOffset      = 0;
 
-		const int32 LastIndex = Times.Num()-1;
-		const FFrameNumber FirstTime = Times[0];
-		const FFrameNumber LastTime = Times[LastIndex];
-
 		// Expand to frame first, then offset
 		if (InKeyPositions.Num() > 0)
 		{
@@ -319,13 +315,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 			}
 		}
 		
-		Channel->PostEditChange();
-		if(WeakSequencer.IsValid())
-		{ 
-			WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
-		}
-		CurveModifiedDelegate.Broadcast();
-
+		InvokePostChangeCallbacks(Channel, Section);
 		SignedOwner->MarkAsChanged();
 	}
 }
@@ -474,8 +464,6 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 
 	if (Channel && MetaData && Section && !IsReadOnly())
 	{
-		SignedOwner->Modify();
-
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
 		FFrameRate TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 
@@ -515,12 +503,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 		// We reuse SetKeyAttributes here as there is complex logic determining which parts of the attributes are valid to set.
 		// For now we need to duplicate the new key handle array due to API mismatch. This will auto calculate tangents if needed.
 		SetKeyAttributes(NewKeyHandles, InKeyAttributes);
-		Channel->PostEditChange();
-		if (WeakSequencer.IsValid())
-		{
-			WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
-		}
-		CurveModifiedDelegate.Broadcast();
+		InvokePostChangeCallbacks(Channel, Section);
 	}
 }
 
@@ -538,8 +521,6 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 
 	if (Channel && Section && !IsReadOnly())
 	{
-		SignedOwner->Modify();
-
 		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();		
 		double CurrentValue = 0.0;
 		Evaluate(InCurrentTime, CurrentValue);
@@ -559,13 +540,41 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 			Channel->SetDefault(ValueAsCurveValue);
 		}
 
-		Channel->PostEditChange();
-		if (WeakSequencer.IsValid())
+		InvokePostChangeCallbacks(Channel, Section);
+	}
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ReplaceKeyHandles(
+	TConstArrayView<FKeyHandle> InCurrentHandles, TConstArrayView<FKeyHandle> InNewHandles
+	)
+{
+	if (!ensure(InCurrentHandles.Num() == InNewHandles.Num()))
+	{
+		return;
+	}
+
+	ChannelType* Channel = ChannelHandle.Get();
+	UMovieSceneSection* Section = WeakSection.Get();
+	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
+
+	if (Channel && MetaData && Section && !IsReadOnly())
+	{
+		TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
+		for (int32 Index = 0; Index < InCurrentHandles.Num(); ++Index)
 		{
-			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
-			WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
+			const int32 KeyIndex = ChannelData.GetIndex(InCurrentHandles[Index]);
+
+			// Skip remapping to keys that are already in use.
+			const bool bCannotReplace = KeyIndex == INDEX_NONE || ChannelData.GetIndex(InNewHandles[Index]) != INDEX_NONE;
+			if (bCannotReplace)
+			{
+				continue;
+			}
+
+			ChannelData.ReplaceKeyHandle(KeyIndex, InNewHandles[Index]);
+			InvokePostChangeCallbacks(Channel, Section);
 		}
-		CurveModifiedDelegate.Broadcast();
 	}
 }
 
@@ -624,6 +633,22 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveColorObject
 		// Just call base if it doesn't work
 		FCurveModel::GetCurveColorObjectAndName(OutObject, OutName);
 	}
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChangeCallbacks(ChannelType* Channel, UMovieSceneSection* Section)
+{
+	LastSignature.Invalidate();
+	
+	Channel->PostEditChange();
+	
+	if (WeakSequencer.IsValid())
+	{
+		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
+		WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
+	}
+	
+	CurveModifiedDelegate.Broadcast();
 }
 
 

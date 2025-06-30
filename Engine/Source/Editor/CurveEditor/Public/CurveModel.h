@@ -139,6 +139,28 @@ public:
 	 */
 	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) = 0;
 
+	/** Adds the given keys if they are not yet present, or overwrites their current data if already present. */
+	UE_API virtual void PutKeys(TConstArrayView<FKeyHandle> InKeys, TConstArrayView<FKeyPosition> InKeyPositions, TConstArrayView<FKeyAttributes> InAttributes);
+
+	/**
+	 * Remaps InNewHandles to reference the keys that InCurrentHandles reference.
+	 * After this function concludes, the FKeyHandle InCurrentHandles no longer reference any keys in this curve.
+	 *
+	 * This operation is needed if you have to add keys that are mapped to specific FKeyHandle instances.
+	 * A use case for this is undo / redo. Suppose the following user action sequence: 1. Move FKeyHandle(42), 2. Delete FKeyHandle(42), 3. Undo.
+	 * In step 3, we must add the key back. Calling FCurveEditor::AddKeys generates a new FKeyHandle, but we need to add it back as FKeyHandle(42);
+	 * otherwise step 1's reference to FKeyHandle(42) breaks and undoing the movement action would not work.
+	 *
+	 * FKeyHandle in InNewHandles that are already mapped to a key are skipped..
+	 * The corresponding InCurrentHandles is left unchanged and continues to reference the same key as before the call.
+	 * 
+	 * FKeyHandles in InCurrentHandles that reference no keys are skipped.
+	 *
+	 * @param InCurrentHandles Key handles that are currentl in the curve model
+	 * @param InNewHandles The key handles to remap to. Each index corresponds to the same index in InCurrentHandles.
+	 */
+	virtual void ReplaceKeyHandles(TConstArrayView<FKeyHandle> InCurrentHandles, TConstArrayView<FKeyHandle> InNewHandles) {}
+
 	/**
 	 * Retrieve all key positions that pertain to the specified input key handles
 	 *
@@ -154,7 +176,7 @@ public:
 	 * @param InKeyPositions         Array of desired key positions to be applied to each of the corresponding key handles
 	 */
 	virtual void SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified) = 0;
-
+	
 	/**
 	 * Populate the specified draw info structure with data describing how to draw the specified point type
 	 *

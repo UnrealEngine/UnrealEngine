@@ -61,8 +61,11 @@ public:
 	virtual int32 GetNumKeys() const override;
 	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override;
 	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
+	
 	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
 	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
+
+	virtual void ReplaceKeyHandles(TConstArrayView<FKeyHandle> InCurrentHandles, TConstArrayView<FKeyHandle> InNewHandles) override;
 
 	virtual FTransform2d GetCurveTransform() const override;
 	virtual bool IsReadOnly() const override;
@@ -100,6 +103,9 @@ protected:
 
 	virtual double GetKeyValue(TArrayView<const ChannelValue> Values, int32 Index) const = 0;
 	virtual void SetKeyValue(int32 Index, double KeyValue) const = 0;
+
+	/** Calls PostEditChange, OnCurvesModified, notifies Sequencer's OnChannelChanged(), and ensures that LastSignature is invalidated. */
+	virtual void InvokePostChangeCallbacks(ChannelType* Channel, UMovieSceneSection* Section);
 
 public:
 
