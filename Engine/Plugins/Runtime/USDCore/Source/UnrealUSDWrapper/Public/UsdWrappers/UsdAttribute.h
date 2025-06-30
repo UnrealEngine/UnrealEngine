@@ -22,6 +22,7 @@ namespace UE
 	class FSdfPath;
 	class FUsdPrim;
 	class FVtValue;
+	class FUsdResolveInfo;
 
 	namespace Internal
 	{
@@ -90,6 +91,9 @@ namespace UE
 		bool ValueMightBeTimeVarying() const;
 
 		bool Get(UE::FVtValue& Value, TOptional<double> Time = {}) const;
+
+		FUsdResolveInfo GetResolveInfo(double Time) const;
+
 		bool Set(const UE::FVtValue& Value, TOptional<double> Time = {}) const;
 
 		template <typename T>

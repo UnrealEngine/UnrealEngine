@@ -22,8 +22,10 @@ PXR_NAMESPACE_CLOSE_SCOPE
 
 namespace UE
 {
-	class FSdfPath;
 	class FSdfAttributeSpec;
+	class FSdfPath;
+	class FSdfPayloadsProxy;
+	class FSdfReferencesProxy;
 
 	namespace Internal
 	{
@@ -91,6 +93,9 @@ namespace UE
 		bool RemoveNameChild(const FSdfPrimSpec& Child);
 
 		UE::FSdfAttributeSpec GetAttributeAtPath(const UE::FSdfPath& Path) const;
+
+		FSdfPayloadsProxy GetPayloadList() const;
+		FSdfReferencesProxy GetReferenceList() const;
 
 		FName GetTypeName() const;
 		FName GetName() const;

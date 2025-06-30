@@ -7,11 +7,14 @@
 #include "UsdWrappers/SdfAttributeSpec.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/SdfPath.h"
+#include "UsdWrappers/SdfPayloadsProxy.h"
+#include "UsdWrappers/SdfReferencesProxy.h"
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
 #include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/layer.h"
 #include "USDIncludesEnd.h"
 #endif	  // #if USE_USD_SDK
 
@@ -25,15 +28,42 @@ namespace UE
 			FSdfPrimSpecImpl() = default;
 
 #if USE_USD_SDK
+
+#if ENABLE_USD_DEBUG_PATH
+			FString DebugPath;
+			FString DebugLayerPath;
+#endif
+
 			explicit FSdfPrimSpecImpl(const pxr::SdfPrimSpecHandle& InSdfPrimSpec)
 				: PxrSdfPrimSpec(InSdfPrimSpec)
 			{
+#if ENABLE_USD_DEBUG_PATH
+				SetupDebugMembers();
+#endif
 			}
 
 			explicit FSdfPrimSpecImpl(pxr::SdfPrimSpecHandle&& InSdfPrimSpec)
 				: PxrSdfPrimSpec(MoveTemp(InSdfPrimSpec))
 			{
+#if ENABLE_USD_DEBUG_PATH
+				SetupDebugMembers();
+#endif
 			}
+
+#if ENABLE_USD_DEBUG_PATH
+			void SetupDebugMembers()
+			{
+				if (pxr::SdfPrimSpecHandle ValidSpec = PxrSdfPrimSpec.Get())
+				{
+					DebugPath = FString{UTF8_TO_TCHAR(ValidSpec->GetPath().GetString().c_str())};
+
+					if (pxr::SdfLayerHandle ValidLayer = ValidSpec->GetLayer())
+					{
+						DebugLayerPath = FString{UTF8_TO_TCHAR(ValidLayer->GetIdentifier().c_str())};
+					}
+				}
+			}
+#endif
 
 			TUsdStore<pxr::SdfPrimSpecHandle> PxrSdfPrimSpec;
 #endif	  // #if USE_USD_SDK
@@ -206,6 +236,24 @@ namespace UE
 		return UE::FSdfAttributeSpec{Impl->PxrSdfPrimSpec.Get()->GetAttributeAtPath(Path)};
 #else
 		return UE::FSdfAttributeSpec{};
+#endif	  // #if USE_USD_SDK
+	}
+
+	FSdfPayloadsProxy FSdfPrimSpec::GetPayloadList() const
+	{
+#if USE_USD_SDK
+		return UE::FSdfPayloadsProxy{Impl->PxrSdfPrimSpec.Get()->GetPayloadList()};
+#else
+		return UE::FSdfPayloadsProxy{};
+#endif	  // #if USE_USD_SDK
+	}
+
+	FSdfReferencesProxy FSdfPrimSpec::GetReferenceList() const
+	{
+#if USE_USD_SDK
+		return UE::FSdfReferencesProxy{Impl->PxrSdfPrimSpec.Get()->GetReferenceList()};
+#else
+		return UE::FSdfReferencesProxy{};
 #endif	  // #if USE_USD_SDK
 	}
 

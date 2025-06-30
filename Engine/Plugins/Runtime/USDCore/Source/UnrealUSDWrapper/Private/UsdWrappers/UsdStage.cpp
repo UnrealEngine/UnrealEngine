@@ -21,20 +21,53 @@ namespace UE
 {
 	namespace Internal
 	{
+#if ENABLE_USD_DEBUG_PATH
+		// The only purpose of this class is so that we can cast the UsdStage impl to this type in the Unreal.natvis debug
+		// visualizers, allowing us to inspect these FUsdStage and FUsdStageWeak variables in the debugger.
+		//
+		// Unlike the other wrapper types, we need these for FUsdStage because it is templated, and we can't express templated
+		// type cast on the .natvis files very well.
+		class UNREALUSDWRAPPER_API FUsdStageDebugImpl
+		{
+			FString DebugRootLayerIdentifier;
+			FString DebugSessionLayerIdentifier;
+			TUsdStore<int> FakePointer;
+		};
+#endif	  // ENABLE_USD_DEBUG_PATH
+
 		template<typename PtrType>
 		class FUsdStageImpl
 		{
 		public:
 			FUsdStageImpl() = default;
 
+#if ENABLE_USD_DEBUG_PATH
+			FString DebugRootLayerIdentifier;
+			FString DebugSessionLayerIdentifier;
+#endif
+
 			explicit FUsdStageImpl(const PtrType& InUsdPtr)
 				: UsdPtr(InUsdPtr)
 			{
+#if ENABLE_USD_DEBUG_PATH
+				if (const PtrType& Ptr = GetInner())
+				{
+					DebugRootLayerIdentifier = FString{UTF8_TO_TCHAR(Ptr->GetRootLayer()->GetIdentifier().c_str())};
+					DebugSessionLayerIdentifier = FString{UTF8_TO_TCHAR(Ptr->GetSessionLayer()->GetIdentifier().c_str())};
+				}
+#endif
 			}
 
 			explicit FUsdStageImpl(PtrType&& InUsdPtr)
 				: UsdPtr(MoveTemp(InUsdPtr))
 			{
+#if ENABLE_USD_DEBUG_PATH
+				if (const PtrType& Ptr = GetInner())
+				{
+					DebugRootLayerIdentifier = FString{UTF8_TO_TCHAR(Ptr->GetRootLayer()->GetIdentifier().c_str())};
+					DebugSessionLayerIdentifier = FString{UTF8_TO_TCHAR(Ptr->GetSessionLayer()->GetIdentifier().c_str())};
+				}
+#endif
 			}
 
 			PtrType& GetInner()
@@ -49,7 +82,7 @@ namespace UE
 
 			TUsdStore<PtrType> UsdPtr;
 		};
-	}
+	}	 // namespace Internal
 
 	template<typename PtrType>
 	FUsdStageBase<PtrType>::FUsdStageBase()

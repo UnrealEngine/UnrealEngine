@@ -19,20 +19,49 @@ namespace UE
 {
 	namespace Internal
 	{
+#if ENABLE_USD_DEBUG_PATH
+		// The only purpose of this class is so that we can cast the UsdStage impl to this type in the Unreal.natvis debug
+		// visualizers, allowing us to inspect these FUsdStage and FUsdStageWeak variables in the debugger.
+		//
+		// Unlike the other wrapper types, we need these for FUsdStage because it is templated, and we can't express templated
+		// type cast on the .natvis files very well.
+		class UNREALUSDWRAPPER_API FSdfLayerDebugImpl
+		{
+			FString DebugIdentifier;
+			TUsdStore<int> FakePointer;
+		};
+#endif	  // ENABLE_USD_DEBUG_PATH
+
 		template<typename PtrType>
 		class FSdfLayerImpl
 		{
 		public:
 			FSdfLayerImpl() = default;
 
+#if ENABLE_USD_DEBUG_PATH
+			FString DebugIdentifier;
+#endif
+
 			explicit FSdfLayerImpl(const PtrType& InUsdPtr)
 				: UsdPtr(InUsdPtr)
 			{
+#if ENABLE_USD_DEBUG_PATH
+				if (const PtrType& Ptr = GetInner())
+				{
+					DebugIdentifier = FString{UTF8_TO_TCHAR(Ptr->GetIdentifier().c_str())};
+				}
+#endif
 			}
 
 			explicit FSdfLayerImpl(PtrType&& InUsdPtr)
 				: UsdPtr(MoveTemp(InUsdPtr))
 			{
+#if ENABLE_USD_DEBUG_PATH
+				if (const PtrType& Ptr = GetInner())
+				{
+					DebugIdentifier = FString{UTF8_TO_TCHAR(Ptr->GetIdentifier().c_str())};
+				}
+#endif
 			}
 
 			PtrType& GetInner()
@@ -47,7 +76,7 @@ namespace UE
 
 			TUsdStore<PtrType> UsdPtr;
 		};
-	}
+	}	 // namespace Internal
 
 	template<typename PtrType>
 	FSdfLayerBase<PtrType>::FSdfLayerBase()

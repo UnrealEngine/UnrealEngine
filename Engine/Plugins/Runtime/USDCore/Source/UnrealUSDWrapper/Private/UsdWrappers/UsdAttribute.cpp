@@ -4,6 +4,7 @@
 
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/UsdResolveInfo.h"
 #include "UsdWrappers/VtValue.h"
 
 #include "USDMemory.h"
@@ -24,24 +25,32 @@ namespace UE
 			FUsdAttributeImpl() = default;
 
 #if USE_USD_SDK
+
+#if ENABLE_USD_DEBUG_PATH
+			FString DebugPath;
+#endif
+
 			explicit FUsdAttributeImpl(const pxr::UsdAttribute& InUsdAttribute)
 				: PxrUsdAttribute(InUsdAttribute)
 			{
+#if ENABLE_USD_DEBUG_PATH
+				DebugPath = FString{UTF8_TO_TCHAR(PxrUsdAttribute.Get().GetPath().GetString().c_str())};
+#endif
 			}
 
 			explicit FUsdAttributeImpl(pxr::UsdAttribute&& InUsdAttribute)
 				: PxrUsdAttribute(MoveTemp(InUsdAttribute))
 			{
+#if ENABLE_USD_DEBUG_PATH
+				DebugPath = FString{UTF8_TO_TCHAR(PxrUsdAttribute.Get().GetPath().GetString().c_str())};
+#endif
 			}
 
 			TUsdStore<pxr::UsdAttribute> PxrUsdAttribute;
 #endif	  // #if USE_USD_SDK
 		};
-	}
-}
+	}	 // namespace Internal
 
-namespace UE
-{
 	FUsdAttribute::FUsdAttribute()
 	{
 		FScopedUnrealAllocs UnrealAllocs;
@@ -299,6 +308,16 @@ namespace UE
 		return Impl->PxrUsdAttribute.Get().Get(&Value.GetUsdValue(), TimeCode);
 #else
 		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	FUsdResolveInfo FUsdAttribute::GetResolveInfo(double Time) const
+	{
+#if USE_USD_SDK
+		FScopedUsdAllocs UsdAllocs;
+		return FUsdResolveInfo{Impl->PxrUsdAttribute.Get().GetResolveInfo(Time)};
+#else
+		return {};
 #endif	  // #if USE_USD_SDK
 	}
 

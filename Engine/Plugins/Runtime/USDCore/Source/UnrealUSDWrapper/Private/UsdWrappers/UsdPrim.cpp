@@ -4,7 +4,9 @@
 
 #include "USDMemory.h"
 
+#include "UsdWrappers/PcpPrimIndex.h"
 #include "UsdWrappers/SdfPath.h"
+#include "UsdWrappers/SdfPrimSpec.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPayloads.h"
 #include "UsdWrappers/UsdReferences.h"
@@ -34,13 +36,13 @@ namespace UE
 #if USE_USD_SDK
 
 #if ENABLE_USD_DEBUG_PATH
-			FSdfPath DebugPath;
+			FString DebugPath;
 #endif
 			explicit FUsdPrimImpl(const pxr::UsdPrim& InUsdPrim)
 				: PxrUsdPrim(InUsdPrim)
 			{
 #if ENABLE_USD_DEBUG_PATH
-				DebugPath = PxrUsdPrim.Get().GetPrimPath();
+				DebugPath = FString{UTF8_TO_TCHAR(PxrUsdPrim.Get().GetPrimPath().GetString().c_str())};
 #endif
 			}
 
@@ -48,7 +50,7 @@ namespace UE
 				: PxrUsdPrim(MoveTemp(InUsdPrim))
 			{
 #if ENABLE_USD_DEBUG_PATH
-				DebugPath = PxrUsdPrim.Get().GetPrimPath();
+				DebugPath = FString{UTF8_TO_TCHAR(PxrUsdPrim.Get().GetPrimPath().GetString().c_str())};
 #endif
 			}
 
@@ -668,6 +670,41 @@ namespace UE
 		return Impl->PxrUsdPrim.Get().HasAuthoredReferences();
 #else
 		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	TArray<FSdfPrimSpec> FUsdPrim::GetPrimStack() const
+	{
+		TArray<FSdfPrimSpec> Result;
+
+#if USE_USD_SDK
+		TUsdStore<std::vector<pxr::SdfPrimSpecHandle>> UsdSpecStack = Impl->PxrUsdPrim.Get().GetPrimStack();
+
+		Result.Reserve(UsdSpecStack->size());
+		for (const pxr::SdfPrimSpecHandle& Handle : *UsdSpecStack)
+		{
+			Result.Add(FSdfPrimSpec{Handle});
+		}
+#endif	  // USE_USD_SDK
+
+		return Result;
+	}
+
+	FPcpPrimIndex FUsdPrim::GetPrimIndex() const
+	{
+#if USE_USD_SDK
+		return FPcpPrimIndex{Impl->PxrUsdPrim.Get().GetPrimIndex()};
+#else
+		return {};
+#endif	  // #if USE_USD_SDK
+	}
+
+	FPcpPrimIndex FUsdPrim::ComputeExpandedPrimIndex() const
+	{
+#if USE_USD_SDK
+		return FPcpPrimIndex{Impl->PxrUsdPrim.Get().ComputeExpandedPrimIndex()};
+#else
+		return {};
 #endif	  // #if USE_USD_SDK
 	}
 

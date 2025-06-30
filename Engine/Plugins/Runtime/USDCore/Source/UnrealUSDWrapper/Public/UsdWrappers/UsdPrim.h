@@ -22,13 +22,15 @@ PXR_NAMESPACE_CLOSE_SCOPE
 
 namespace UE
 {
+	class FPcpPrimIndex;
 	class FSdfPath;
+	class FSdfPrimSpec;
 	class FUsdAttribute;
 	class FUsdPayloads;
 	class FUsdReferences;
+	class FUsdRelationship;
 	class FUsdVariantSet;
 	class FUsdVariantSets;
-	class FUsdRelationship;
 	class FVtValue;
 
 	namespace Internal
@@ -147,6 +149,11 @@ namespace UE
 
 		FUsdReferences GetReferences() const;
 		bool HasAuthoredReferences() const;
+
+		TArray<FSdfPrimSpec> GetPrimStack() const;
+
+		FPcpPrimIndex GetPrimIndex() const;
+		FPcpPrimIndex ComputeExpandedPrimIndex() const;
 
 		bool RemoveProperty(FName PropName) const;
 

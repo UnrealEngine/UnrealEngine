@@ -272,6 +272,11 @@ public:
 		return *this;
 	}
 
+	explicit operator bool() const
+	{
+		return StoredUsdObject.IsSet();
+	}
+
 	~TUsdStore()
 	{
 		FScopedUsdAllocs UsdAllocs;
