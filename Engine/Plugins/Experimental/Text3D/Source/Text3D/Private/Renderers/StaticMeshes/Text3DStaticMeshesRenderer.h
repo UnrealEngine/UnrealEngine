@@ -53,9 +53,17 @@ protected:
 	virtual void OnDestroy() override;
 	virtual FName GetFriendlyName() const override;
 	virtual FBox OnCalculateBounds() const override;
+#if WITH_EDITOR
+	virtual void OnDebugModeEnabled() override;
+	virtual void OnDebugModeDisabled() override;
+#endif
 	//~ End UText3DRendererBase
 
 	void AllocateComponents(int32 InCount);
+
+#if WITH_EDITOR
+	void SetDebugMode(bool bEnabled);
+#endif
 
 	/** Holds all character components */
 	UPROPERTY(VisibleAnywhere, Category="Renderer", meta=(EditCondition="false", EditConditionHides))

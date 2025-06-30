@@ -121,6 +121,7 @@ void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 
 	static const TSet<FName> PropertyNames
 	{
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, DefaultMaterial),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FallbackFont),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FallbackFontFace),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, FontDirectory),
@@ -128,9 +129,12 @@ void UText3DProjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyMonospaced),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyBold),
 		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bShowOnlyItalic),
+		GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode),
 	};
 
-	if (PropertyNames.Contains(InChangeEvent.GetMemberPropertyName()))
+	const FName MemberName = InChangeEvent.GetMemberPropertyName();
+
+	if (PropertyNames.Contains(MemberName))
 	{
 		Save();
 	}
@@ -197,6 +201,16 @@ void UText3DProjectSettings::SetShowOnlyItalic(bool bInShowOnlyItalic)
 		bShowOnlyItalic = bInShowOnlyItalic;
 		Save();
 	}
+}
+
+FName UText3DProjectSettings::GetDebugModePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode);
+}
+
+bool UText3DProjectSettings::GetDebugMode() const
+{
+	return bDebugMode;
 }
 
 void UText3DProjectSettings::OpenEditorSettingsWindow() const

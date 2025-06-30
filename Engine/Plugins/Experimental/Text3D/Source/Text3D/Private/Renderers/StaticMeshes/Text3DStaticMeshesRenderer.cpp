@@ -30,6 +30,11 @@ void UText3DStaticMeshesRenderer::OnCreate()
 		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
 		TextRoot->SetupAttachment(TextComponent);
 	}
+
+	for (const TObjectPtr<UStaticMeshComponent>& CharacterMesh : CharacterMeshes)
+	{
+		CharacterMesh->RegisterComponent();
+	}
 }
 
 void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
@@ -229,13 +234,11 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			{
 				const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(TEXT("CharacterMesh")));
 				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
-				MeshComponent->OnComponentCreated();
 				CharacterMeshes.Add(MeshComponent);
 			}
 
 			MeshComponent->RegisterComponent();
 			MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
-			Actor->AddInstanceComponent(MeshComponent);
 			Actor->AddOwnedComponent(MeshComponent);
 		}
 	}
@@ -295,6 +298,46 @@ void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
 	else
 	{
 		UE_LOG(LogText3D, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *Owner->GetActorNameOrLabel())
+	}
+}
+
+void UText3DStaticMeshesRenderer::OnDebugModeEnabled()
+{
+	Super::OnDebugModeEnabled();
+	SetDebugMode(true);
+}
+
+void UText3DStaticMeshesRenderer::OnDebugModeDisabled()
+{
+	Super::OnDebugModeDisabled();
+	SetDebugMode(false);
+}
+
+void UText3DStaticMeshesRenderer::SetDebugMode(bool bEnabled)
+{
+	// Since we are dealing with class FProperty, no need to run this for each instance, do it once
+	static bool bDebugModeEnabled = true;
+
+	if (bDebugModeEnabled != bEnabled)
+	{
+		bDebugModeEnabled = bEnabled;
+
+		FProperty* TextRootProperty = FindFProperty<FProperty>(UText3DStaticMeshesRenderer::StaticClass(), GET_MEMBER_NAME_CHECKED(UText3DStaticMeshesRenderer, TextRoot));
+		FArrayProperty* CharacterMeshesProperty = FindFProperty<FArrayProperty>(UText3DStaticMeshesRenderer::StaticClass(), GET_MEMBER_NAME_CHECKED(UText3DStaticMeshesRenderer, CharacterMeshes));
+
+		// Here we toggle the CPF_Edit flag to hide/show property in the details panel component editor tree / outliner
+		// @see FComponentEditorUtils::GetPropertyForEditableNativeComponent
+		// todo : implement a custom debug view widget for text or add a property editor metadata to control the component visibility in the component editor tree / outliner
+		if (bEnabled)
+		{
+			TextRootProperty->SetPropertyFlags(CPF_Edit);
+			CharacterMeshesProperty->SetPropertyFlags(CPF_Edit);
+		}
+		else
+		{
+			TextRootProperty->ClearPropertyFlags(CPF_Edit);
+			CharacterMeshesProperty->ClearPropertyFlags(CPF_Edit);
+		}
 	}
 }
 #endif

@@ -10,7 +10,49 @@
 #include "Extensions/Text3DRenderingExtensionBase.h"
 #include "GameFramework/Actor.h"
 #include "Logs/Text3DLogs.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "Text3DComponent.h"
+
+#if WITH_EDITOR
+void UText3DRendererBase::BindDebugDelegate()
+{
+	if (UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::GetMutable())
+	{
+		Text3DSettings->OnSettingChanged().AddUObject(this, &UText3DRendererBase::OnTextSettingsChanged);
+	}
+}
+
+void UText3DRendererBase::UnbindDebugDelegate()
+{
+	if (UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::GetMutable())
+	{
+		Text3DSettings->OnSettingChanged().RemoveAll(this);
+	}
+}
+
+void UText3DRendererBase::OnTextSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent)
+{
+	if (InEvent.GetMemberPropertyName() == UText3DProjectSettings::GetDebugModePropertyName())
+	{
+		OnDebugModeChanged();
+	}
+}
+
+void UText3DRendererBase::OnDebugModeChanged()
+{
+	if (const UText3DProjectSettings* TextSettings = UText3DProjectSettings::Get())
+	{
+		if (TextSettings->GetDebugMode())
+		{
+			OnDebugModeEnabled();
+		}
+		else
+		{
+			OnDebugModeDisabled();
+		}
+	}
+}
+#endif
 
 UText3DComponent* UText3DRendererBase::GetText3DComponent() const
 {
@@ -36,6 +78,12 @@ void UText3DRendererBase::Create()
 	}
 
 	OnCreate();
+
+#if WITH_EDITOR
+	BindDebugDelegate();
+	OnDebugModeChanged();
+#endif
+
 	bInitialized = true;
 	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Created"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetFriendlyName().ToString())
 }
@@ -171,6 +219,11 @@ void UText3DRendererBase::Destroy()
 
 	OnDestroy();
 	CachedBounds.Reset();
+
+#if WITH_EDITOR
+	UnbindDebugDelegate();
+#endif
+
 	bInitialized = false;
 
 	const AActor* Owner = Text3DComponent->GetOwner();

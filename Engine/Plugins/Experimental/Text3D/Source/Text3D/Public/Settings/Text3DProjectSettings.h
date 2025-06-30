@@ -24,6 +24,10 @@ public:
 	static TEXT3D_API const UText3DProjectSettings* Get();
 	static TEXT3D_API UText3DProjectSettings* GetMutable();
 
+#if WITH_EDITOR
+	static FName GetDebugModePropertyName();
+#endif
+
 	struct FMaterialParameters
 	{
 		static const FLazyName Mode;
@@ -78,6 +82,8 @@ public:
 	TEXT3D_API void SetShowOnlyMonospaced(bool InShowOnlyMonospaced);
 	TEXT3D_API void SetShowOnlyBold(bool InShowOnlyBold);
 	TEXT3D_API void SetShowOnlyItalic(bool InShowOnlyItalic);
+
+	bool GetDebugMode() const;
 #endif
 
 protected:
@@ -127,6 +133,10 @@ protected:
 	/** System font names retrieved from the current platform */
 	UPROPERTY(VisibleAnywhere, Transient, AdvancedDisplay, Category="Text3D")
 	TArray<FString> SystemFontNames;
+
+	/** Debug Text3D components tree hierarchy */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D")
+	bool bDebugMode = false;
 #endif
 
 	/** Base parent material */

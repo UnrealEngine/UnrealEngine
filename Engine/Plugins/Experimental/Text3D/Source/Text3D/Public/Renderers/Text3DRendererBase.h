@@ -52,6 +52,19 @@ protected:
 	/** Calculate the bounds of the rendered text */
 	virtual FBox OnCalculateBounds() const PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCalculateBounds, return FBox(ForceInitToZero); );
 
+#if WITH_EDITOR
+	void BindDebugDelegate();
+	void UnbindDebugDelegate();
+	void OnTextSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent);
+	void OnDebugModeChanged();
+
+	/** Called when entering debug mode in editor */
+	virtual void OnDebugModeEnabled() {}
+
+	/** Called when exiting debug mode in editor */
+	virtual void OnDebugModeDisabled() {}
+#endif
+
 	UText3DComponent* GetText3DComponent() const;
 
 	/** Recalculates bounds when a layout or geometry change happened */
