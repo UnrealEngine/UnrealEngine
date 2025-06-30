@@ -1071,7 +1071,9 @@ class DevicenDisplay(DeviceUnreal):
             "GameViewportClientClassName="
             "/Script/DisplayCluster.DisplayClusterViewportClient"
             ",[/Script/Engine.UserInterfaceSettings]:"
-            "bAllowHighDPIInGameMode=True")
+            "bAllowHighDPIInGameMode=True"
+            ",[/Script/Engine.UserInterfaceSettings]:"
+            "bAllowHighDpiWhenUnattended=True")
 
         ini_game = (
             "-ini:Game:"

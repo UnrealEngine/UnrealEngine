@@ -11,6 +11,7 @@
 #include "Math/Color.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Windows/WindowsPlatformOutputDevices.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
@@ -197,6 +198,10 @@ void FWindowsPlatformApplicationMisc::SetHighDPIMode()
 {
 	if (IsHighDPIAwarenessEnabled())
 	{
+		// Enable HighDPIMode for an application running unattended.
+		bool bAllowHighDpiWhenUnattended = false;
+		GConfig->GetBool(TEXT("/Script/Engine.UserInterfaceSettings"), TEXT("bAllowHighDpiWhenUnattended"), bAllowHighDpiWhenUnattended, GEngineIni);
+
 		if (void* ShCoreDll = FPlatformProcess::GetDllHandle(TEXT("shcore.dll")))
 		{
 			typedef enum _PROCESS_DPI_AWARENESS {
@@ -212,7 +217,7 @@ void FWindowsPlatformApplicationMisc::SetHighDPIMode()
 			typedef HRESULT(STDAPICALLTYPE *GetProcessDpiAwarenessProc)(HANDLE hProcess, PROCESS_DPI_AWARENESS* Value);
 			GetProcessDpiAwarenessProc GetProcessDpiAwareness = (GetProcessDpiAwarenessProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("GetProcessDpiAwareness"));
 
-			if (SetProcessDpiAwareness && GetProcessDpiAwareness && !IsRunningCommandlet() && !FApp::IsUnattended())
+			if (SetProcessDpiAwareness && GetProcessDpiAwareness && !IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
 			{
 				PROCESS_DPI_AWARENESS CurrentAwareness = PROCESS_DPI_UNAWARE;
 
@@ -237,7 +242,7 @@ void FWindowsPlatformApplicationMisc::SetHighDPIMode()
 			typedef BOOL(WINAPI *SetProcessDpiAwareProc)(void);
 			SetProcessDpiAwareProc SetProcessDpiAware = (SetProcessDpiAwareProc)FPlatformProcess::GetDllExport(User32Dll, TEXT("SetProcessDPIAware"));
 
-			if (SetProcessDpiAware && !IsRunningCommandlet() && !FApp::IsUnattended())
+			if (SetProcessDpiAware && !IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
 			{
 				UE_LOG(LogInit, Log, TEXT("Setting process to DPI aware"));
 
