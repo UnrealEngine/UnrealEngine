@@ -25,91 +25,275 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-struct FTaskData
+namespace UE::InterchangeTaskParsing::Private
 {
-	FString UniqueID;
-	int32 SourceIndex = INDEX_NONE;
-	bool bIsSceneNode = false;
-	TArray<FString> Dependencies;
-	uint64 GraphEventRef;
-	TArray<uint64> Prerequisites;
-	const UClass* FactoryClass;
-
-	TArray<UInterchangeFactoryBaseNode*, TInlineAllocator<1>> Nodes; // For scenes, we can group multiple nodes into a single task as they are usually very light
-};
-
-/**
- * For the Dependency sort to work the predicate must be transitive ( A > B > C implying A > C).
- * That means we must take into account the whole dependency chain, not just the immediate dependencies.
- * 
- * This is a helper struct to quickly create the dependencies chain of a node using a cache.
- */
-struct FNodeDependencyCache
-{
-	void CacheAccumulatedDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const TArray<FTaskData>& SourceTaskDatas)
+	struct FTaskParsingRenameInfo
 	{
-		CachedDependencies.Reset();
-		for (const FTaskData& TaskData : SourceTaskDatas)
-		{
-			TSet<FString> NodeStack;
-			GetAccumulatedDependencies(NodeContainer, TaskData.UniqueID, NodeStack);
-		}
-	}
+		UInterchangeFactoryBaseNode* FactoryNode = nullptr;
+		int32 SourceIndex = INDEX_NONE;
+		FString OriginalName = FString();
+		FString NewName = FString();
+	};
 
-	const TSet<FString>& GetAccumulatedDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const FString& NodeID)
+	struct FTaskData
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FNodeDependencyCache::GetAccumulatedDependencies)
-		ensure(CachedDependencies.Find(NodeID));
-		TSet<FString> NodeStack;
-		return GetAccumulatedDependencies(NodeContainer, NodeID, NodeStack);
-	}
+		FString UniqueID;
+		int32 SourceIndex = INDEX_NONE;
+		bool bIsSceneNode = false;
+		TArray<FString> Dependencies;
+		uint64 GraphEventRef;
+		TArray<uint64> Prerequisites;
+		const UClass* FactoryClass;
 
-private:
+		TArray<UInterchangeFactoryBaseNode*, TInlineAllocator<1>> Nodes; // For scenes, we can group multiple nodes into a single task as they are usually very light
+	};
 
-	const TSet<FString>& GetAccumulatedDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const FString& NodeID, TSet<FString>& NodeStack)
+	/**
+	* For the Dependency sort to work the predicate must be transitive ( A > B > C implying A > C).
+	* That means we must take into account the whole dependency chain, not just the immediate dependencies.
+	* 
+	* This is a helper struct to quickly create the dependencies chain of a node using a cache.
+	*/
+	struct FNodeDependencyCache
 	{
-		if (const TSet<FString>* DependenciesPtr = CachedDependencies.Find(NodeID))
+		void CacheAccumulatedDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const TArray<FTaskData>& SourceTaskDatas)
 		{
-			return *DependenciesPtr;
-		}
-
-		TSet<FString> Dependencies;
-		AccumulateDependencies(NodeContainer, NodeID, Dependencies, NodeStack);
-		return CachedDependencies.Add(NodeID, MoveTemp(Dependencies));
-	}
-
-	void AccumulateDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const FString& NodeID, TSet<FString>& OutDependenciesSet, TSet<FString>& NodeStack)
-	{
-		const UInterchangeFactoryBaseNode* FactoryNode = NodeContainer->GetFactoryNode(NodeID);
-		if (!FactoryNode)
-		{
-			return;
-		}
-
-		bool bAlreadyInSet = false;
-		NodeStack.Add(NodeID, &bAlreadyInSet);
-		if (ensureMsgf(!bAlreadyInSet, TEXT("FNodeDependencyCache::AccumulateDependencies - Node \"%s\" is in a circular dependency, assets may not be imported properly."), *NodeID))
-		{
-			TArray<FString> FactoryDependencies;
-			FactoryNode->GetFactoryDependencies(FactoryDependencies);
-			OutDependenciesSet.Reserve(OutDependenciesSet.Num() + FactoryDependencies.Num());
-			for (const FString& DependencyID : FactoryDependencies)
+			CachedDependencies.Reset();
+			for (const FTaskData& TaskData : SourceTaskDatas)
 			{
-				bAlreadyInSet = false;
-				OutDependenciesSet.Add(DependencyID, &bAlreadyInSet);
-				// Avoid infinite recursion.
-				if (!bAlreadyInSet)
+				TSet<FString> NodeStack;
+				GetAccumulatedDependencies(NodeContainer, TaskData.UniqueID, NodeStack);
+			}
+		}
+
+		const TSet<FString>& GetAccumulatedDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const FString& NodeID)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FNodeDependencyCache::GetAccumulatedDependencies)
+			ensure(CachedDependencies.Find(NodeID));
+			TSet<FString> NodeStack;
+			return GetAccumulatedDependencies(NodeContainer, NodeID, NodeStack);
+		}
+
+	private:
+
+		const TSet<FString>& GetAccumulatedDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const FString& NodeID, TSet<FString>& NodeStack)
+		{
+			if (const TSet<FString>* DependenciesPtr = CachedDependencies.Find(NodeID))
+			{
+				return *DependenciesPtr;
+			}
+
+			TSet<FString> Dependencies;
+			AccumulateDependencies(NodeContainer, NodeID, Dependencies, NodeStack);
+			return CachedDependencies.Add(NodeID, MoveTemp(Dependencies));
+		}
+
+		void AccumulateDependencies(const UInterchangeBaseNodeContainer* NodeContainer, const FString& NodeID, TSet<FString>& OutDependenciesSet, TSet<FString>& NodeStack)
+		{
+			const UInterchangeFactoryBaseNode* FactoryNode = NodeContainer->GetFactoryNode(NodeID);
+			if (!FactoryNode)
+			{
+				return;
+			}
+
+			bool bAlreadyInSet = false;
+			NodeStack.Add(NodeID, &bAlreadyInSet);
+			if (ensureMsgf(!bAlreadyInSet, TEXT("FNodeDependencyCache::AccumulateDependencies - Node \"%s\" is in a circular dependency, assets may not be imported properly."), *NodeID))
+			{
+				TArray<FString> FactoryDependencies;
+				FactoryNode->GetFactoryDependencies(FactoryDependencies);
+				OutDependenciesSet.Reserve(OutDependenciesSet.Num() + FactoryDependencies.Num());
+				for (const FString& DependencyID : FactoryDependencies)
 				{
-					OutDependenciesSet.Append(GetAccumulatedDependencies(NodeContainer, DependencyID, NodeStack));
+					bAlreadyInSet = false;
+					OutDependenciesSet.Add(DependencyID, &bAlreadyInSet);
+					// Avoid infinite recursion.
+					if (!bAlreadyInSet)
+					{
+						OutDependenciesSet.Append(GetAccumulatedDependencies(NodeContainer, DependencyID, NodeStack));
+					}
+				}
+				NodeStack.Remove(NodeID);
+			}
+		}
+
+		TMap<FString, TSet<FString>> CachedDependencies;
+	};
+
+	uint64 CreateTasksFromData(
+		FTaskData& InTaskData,
+		const TSharedPtr<Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& InAsyncHelper,
+		TMap<FString, FTaskParsingRenameInfo>& OutRenameAssets,
+		TSet<FString>& OutCreatedTasksAssetNames
+	)
+	{
+		LLM_SCOPE_BYNAME(TEXT("Interchange"));
+		TRACE_CPUPROFILER_EVENT_SCOPE(CreateTasksFromData::CreateTasksFromData);
+
+		using namespace UE::Interchange;
+
+		// We expect 1 node per asset task
+		if (!ensure(InTaskData.Nodes.Num() == 1))
+		{
+			for (TObjectPtr<UInterchangeTranslatorBase> Translator : InAsyncHelper->Translators)
+			{
+				if (!Translator || InAsyncHelper->bCancel)
+				{
+					continue;
+				}
+
+				UInterchangeResultWarning_Generic* WarningResult = NewObject<UInterchangeResultWarning_Generic>(
+					GetTransientPackage(),
+					UInterchangeResultWarning_Generic::StaticClass()
+				);
+				WarningResult->Text = NSLOCTEXT("InterchangeTaskParsing", "TranslatorNoAssetImported", "Found multiple nodes in an asset task.");
+				Translator->AddMessage(WarningResult);
+			}
+
+			constexpr uint64 EmptyGraphEvent = 0;
+			return EmptyGraphEvent;
+		}
+
+		const int32 SourceIndex = InTaskData.SourceIndex;
+		const UClass* const FactoryClass = InTaskData.FactoryClass;
+		UInterchangeFactoryBaseNode* FactoryNode = InTaskData.Nodes[0];
+
+		if (InTaskData.bIsSceneNode)
+		{
+			TSharedPtr<UE::Interchange::FTaskCreateSceneObjects_GameThread, ESPMode::ThreadSafe> TaskCreateSceneObjects = MakeShared<UE::Interchange::FTaskCreateSceneObjects_GameThread, ESPMode::ThreadSafe>(InAsyncHelper->ContentBasePath
+				, SourceIndex
+				, InAsyncHelper
+				, InTaskData.Nodes
+				, FactoryClass);
+
+			return InAsyncHelper->SceneTasks.Add_GetRef(UE::Interchange::FInterchangeTaskSystem::Get().AddTask(TaskCreateSceneObjects, InTaskData.Prerequisites));
+		}
+		else
+		{
+			FString PackageSubPath;
+			FactoryNode->GetCustomSubPath(PackageSubPath);
+
+			FString AssetFullPath = FPaths::Combine(InAsyncHelper->ContentBasePath, PackageSubPath, FactoryNode->GetAssetName());
+
+			// Make sure there is no duplicate name full path as we'll need to create a new asset
+			bool bCheckForNameClash = FactoryNode->IsEnabled();
+			if (bCheckForNameClash)
+			{
+				uint32 NameIndex = 1;
+				FString NewName = AssetFullPath;
+				while (OutCreatedTasksAssetNames.Contains(NewName))
+				{
+					NewName = AssetFullPath + FString::FromInt(NameIndex++);
+				}
+
+				// If we renamed anything
+				if (NameIndex != 1)
+				{
+					FTaskParsingRenameInfo& RenameInfo = OutRenameAssets.FindOrAdd(AssetFullPath);
+					RenameInfo.FactoryNode = FactoryNode;
+					RenameInfo.OriginalName = AssetFullPath;
+					RenameInfo.NewName = NewName;
+					RenameInfo.SourceIndex = SourceIndex;
+
+					const FString NameIndexString = FString::FromInt(NameIndex);
+					FactoryNode->SetDisplayLabel(FactoryNode->GetDisplayLabel() + NameIndexString);
+					if (FactoryNode->HasAttribute(UE::Interchange::FBaseNodeStaticData::AssetNameKey()))
+					{
+						//TextureFactorNodes automatically set up the AssetNames which then are used for asset creation:
+						FactoryNode->SetAssetName(FactoryNode->GetDisplayLabel());
+					}
+
+					AssetFullPath = NewName;
 				}
 			}
-			NodeStack.Remove(NodeID);
+
+			if (!FactoryNode->IsEnabled() || ensureMsgf(!OutCreatedTasksAssetNames.Contains(AssetFullPath),
+				TEXT("Found multiple task data with the same asset name (%s). Only one will be executed."), *AssetFullPath))
+			{
+				LLM_SCOPE_BYNAME(TEXT("Interchange"));
+
+				// Create factory
+				UInterchangeFactoryBase* Factory = NewObject<UInterchangeFactoryBase>(GetTransientPackage(), FactoryClass);
+				Factory->SetResultsContainer(InAsyncHelper->AssetImportResult->GetResults());
+				InAsyncHelper->AddCreatedFactory(FactoryNode->GetUniqueID(), Factory);
+
+				//If the factory wants to get async payloads it can add the task here so the payloads are in the dependency graph
+				TArray<uint64> ImportObjectQueryPayloadsTasksPrerequistes;
+				{
+					TArray<TSharedPtr<FInterchangeTaskBase>> PayloadTasks;
+					UInterchangeFactoryBase::FImportAssetObjectParams ImportAssetObjectParams;
+					ImportAssetObjectParams.AssetName = FactoryNode->GetDisplayLabel();
+					ImportAssetObjectParams.AssetNode = FactoryNode;
+					ImportAssetObjectParams.NodeContainer = InAsyncHelper->BaseNodeContainers[SourceIndex].Get();
+					ImportAssetObjectParams.SourceData = InAsyncHelper->SourceDatas[SourceIndex];
+					ImportAssetObjectParams.Translator = InAsyncHelper->Translators[SourceIndex];
+					bool bAsyncPayloads = !InAsyncHelper->bRunSynchronous;
+					if (!ImportAssetObjectParams.Translator || !ImportAssetObjectParams.Translator->IsThreadSafe())
+					{
+						//Translator not thread safe cannot get payloads asynchronously
+						bAsyncPayloads = false;
+					}
+
+					if (!InAsyncHelper->bRuntimeOrPIE || FactoryNode->IsRuntimeImportAllowed())
+					{
+						//Only create payloads if it's allowed.
+						Factory->CreatePayloadTasks(ImportAssetObjectParams, bAsyncPayloads, PayloadTasks);
+					}
+
+					if (!PayloadTasks.IsEmpty())
+					{
+						for (TSharedPtr<FInterchangeTaskBase> PayloadTask : PayloadTasks)
+						{
+							int32 ImportObjectQueryPayloadsTaskIndex = InAsyncHelper->ImportObjectQueryPayloadsTasks.Add(FInterchangeTaskSystem::Get().AddTask(PayloadTask, InTaskData.Prerequisites));
+							ImportObjectQueryPayloadsTasksPrerequistes.Add(InAsyncHelper->ImportObjectQueryPayloadsTasks[ImportObjectQueryPayloadsTaskIndex]);
+						}
+					}
+					else
+					{
+						ImportObjectQueryPayloadsTasksPrerequistes = InTaskData.Prerequisites;
+					}
+				}
+
+				TArray<uint64> ImportObjectTasksPrerequistes;
+				TSharedPtr<FTaskImportObject_GameThread, ESPMode::ThreadSafe> TaskImportObject_GameThread = MakeShared<FTaskImportObject_GameThread, ESPMode::ThreadSafe>(InAsyncHelper->ContentBasePath
+					, SourceIndex
+					, InAsyncHelper
+					, FactoryNode
+					, FactoryClass);
+				int32 BeginImportObjectTaskIndex = InAsyncHelper->BeginImportObjectTasks.Add(FInterchangeTaskSystem::Get().AddTask(TaskImportObject_GameThread, ImportObjectQueryPayloadsTasksPrerequistes));
+				ImportObjectTasksPrerequistes.Add(InAsyncHelper->BeginImportObjectTasks[BeginImportObjectTaskIndex]);
+
+				TSharedPtr<FTaskImportObject_Async, ESPMode::ThreadSafe> TaskImportObject_Async = MakeShared<FTaskImportObject_Async, ESPMode::ThreadSafe>(InAsyncHelper->ContentBasePath
+					, SourceIndex
+					, InAsyncHelper
+					, FactoryNode);
+				int32 ImportObjectTaskIndex = InAsyncHelper->ImportObjectTasks.Add(FInterchangeTaskSystem::Get().AddTask(TaskImportObject_Async, ImportObjectTasksPrerequistes));
+
+				TArray<uint64> FinalizeImportObjectTasksPrerequistes;
+				FinalizeImportObjectTasksPrerequistes.Add(InAsyncHelper->ImportObjectTasks[ImportObjectTaskIndex]);
+
+				TSharedPtr<FTaskImportObjectFinalize_GameThread, ESPMode::ThreadSafe> TaskImportObjectFinalize_GameThread = MakeShared<FTaskImportObjectFinalize_GameThread, ESPMode::ThreadSafe>(InAsyncHelper->ContentBasePath
+					, SourceIndex
+					, InAsyncHelper
+					, FactoryNode);
+				int32 FinalizeCreateTaskIndex = InAsyncHelper->FinalizeImportObjectTasks.Add(FInterchangeTaskSystem::Get().AddTask(TaskImportObjectFinalize_GameThread, FinalizeImportObjectTasksPrerequistes));
+
+				//Only add the name if the factory node is enabled
+				if (FactoryNode->IsEnabled())
+				{
+					OutCreatedTasksAssetNames.Add(AssetFullPath);
+				}
+
+				return InAsyncHelper->FinalizeImportObjectTasks[FinalizeCreateTaskIndex];
+			}
+			else
+			{
+				constexpr uint64 EmptyGraphEvent = 0;
+				return EmptyGraphEvent;
+			}
 		}
 	}
-
-	TMap<FString, TSet<FString>> CachedDependencies;
-};
-
+}
 
 void UE::Interchange::FTaskParsing::Execute()
 {
@@ -118,6 +302,8 @@ void UE::Interchange::FTaskParsing::Execute()
 	INTERCHANGE_TRACE_ASYNCHRONOUS_TASK(ParsingGraph)
 #endif
 	LLM_SCOPE_BYNAME(TEXT("Interchange"));
+
+	using namespace UE::InterchangeTaskParsing::Private;
 
 	TOptional<FGCScopeGuard> GCScopeGuard;
 	if (!IsInGameThread())
@@ -206,160 +392,8 @@ void UE::Interchange::FTaskParsing::Execute()
 		}
 	}
 
-	struct FTaskParsingRenameInfo
-	{
-		UInterchangeFactoryBaseNode* FactoryNode = nullptr;
-		int32 SourceIndex = INDEX_NONE;
-		FString OriginalName = FString();
-		FString NewName = FString();
-	};
-
 	TMap<FString, FTaskParsingRenameInfo> RenameAssets;
 	TSet<FString> CreatedTasksAssetNames; // Tracks for which asset name we have created a task so that we don't have 2 tasks for the same asset name
-	TFunction<uint64(FTaskData&)> CreateTasksFromData = [this, &AsyncHelper, &RenameAssets, &CreatedTasksAssetNames](FTaskData& TaskData)
-	{
-		LLM_SCOPE_BYNAME(TEXT("Interchange"));
-		check(TaskData.Nodes.Num() == 1); //We expect 1 node per asset task
-
-		const int32 SourceIndex = TaskData.SourceIndex;
-		const UClass* const FactoryClass = TaskData.FactoryClass;
-		UInterchangeFactoryBaseNode* FactoryNode = TaskData.Nodes[0];
-
-		if (TaskData.bIsSceneNode)
-		{
-			TSharedPtr<UE::Interchange::FTaskCreateSceneObjects_GameThread, ESPMode::ThreadSafe> TaskCreateSceneObjects = MakeShared<UE::Interchange::FTaskCreateSceneObjects_GameThread, ESPMode::ThreadSafe>(AsyncHelper->ContentBasePath
-				, SourceIndex
-				, WeakAsyncHelper
-				, TaskData.Nodes
-				, FactoryClass);
-
-			return AsyncHelper->SceneTasks.Add_GetRef(UE::Interchange::FInterchangeTaskSystem::Get().AddTask(TaskCreateSceneObjects, TaskData.Prerequisites));
-		}
-		else
-		{
-			FString PackageSubPath;
-			FactoryNode->GetCustomSubPath(PackageSubPath);
-
-			FString AssetFullPath = FPaths::Combine(AsyncHelper->ContentBasePath, PackageSubPath, FactoryNode->GetAssetName());
-
-			//Make sure there is no duplicate name full path
-			uint32 NameIndex = 1;
-			FString NewName = AssetFullPath;
-			bool NameClash = FactoryNode->IsEnabled();
-			
-			while (NameClash)
-			{
-				if (CreatedTasksAssetNames.Contains(NewName))
-				{
-					const FString NameIndexString = FString::FromInt(NameIndex++);
-					NewName = AssetFullPath + NameIndexString;
-					FTaskParsingRenameInfo& RenameInfo = RenameAssets.FindOrAdd(AssetFullPath);
-					RenameInfo.FactoryNode = FactoryNode;
-					RenameInfo.OriginalName = AssetFullPath;
-					RenameInfo.NewName = NewName;
-					RenameInfo.SourceIndex = SourceIndex;
-					FactoryNode->SetDisplayLabel(FactoryNode->GetDisplayLabel() + NameIndexString);
-					if (FactoryNode->HasAttribute(UE::Interchange::FBaseNodeStaticData::AssetNameKey()))
-					{
-						//TextureFactorNodes automatically set up the AssetNames which then are used for asset creation:
-						FactoryNode->SetAssetName(FactoryNode->GetDisplayLabel());
-					}
-				}
-				else
-				{
-					AssetFullPath = NewName;
-					NameClash = false;
-				}
-			}
-
-			if (!FactoryNode->IsEnabled() || ensureMsgf(!CreatedTasksAssetNames.Contains(AssetFullPath),
-				TEXT("Found multiple task data with the same asset name (%s). Only one will be executed."), *AssetFullPath))
-			{
-				LLM_SCOPE_BYNAME(TEXT("Interchange"));
-				
-				// Create factory
-				UInterchangeFactoryBase* Factory = NewObject<UInterchangeFactoryBase>(GetTransientPackage(), FactoryClass);
-				Factory->SetResultsContainer(AsyncHelper->AssetImportResult->GetResults());
-				AsyncHelper->AddCreatedFactory(FactoryNode->GetUniqueID(), Factory);
-
-				//If the factory wants to get async payloads it can add the task here so the payloads are in the dependency graph
-				TArray<uint64> ImportObjectQueryPayloadsTasksPrerequistes;
-				{
-					TArray<TSharedPtr<FInterchangeTaskBase>> PayloadTasks;
-					UInterchangeFactoryBase::FImportAssetObjectParams ImportAssetObjectParams;
-					ImportAssetObjectParams.AssetName = FactoryNode->GetDisplayLabel();
-					ImportAssetObjectParams.AssetNode = FactoryNode;
-					ImportAssetObjectParams.NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();
-					ImportAssetObjectParams.SourceData = AsyncHelper->SourceDatas[SourceIndex];
-					ImportAssetObjectParams.Translator = AsyncHelper->Translators[SourceIndex];
-					bool bAsyncPayloads = !AsyncHelper->bRunSynchronous;
-					if (!ImportAssetObjectParams.Translator || !ImportAssetObjectParams.Translator->IsThreadSafe())
-					{
-						//Translator not thread safe cannot get payloads asynchronously
-						bAsyncPayloads = false;
-					}
-
-					if (!AsyncHelper->bRuntimeOrPIE || FactoryNode->IsRuntimeImportAllowed())
-					{
-						//Only create payloads if it's allowed.
-						Factory->CreatePayloadTasks(ImportAssetObjectParams, bAsyncPayloads, PayloadTasks);
-					}
-					
-					if (!PayloadTasks.IsEmpty())
-					{
-						for (TSharedPtr<FInterchangeTaskBase> PayloadTask : PayloadTasks)
-						{
-							int32 ImportObjectQueryPayloadsTaskIndex = AsyncHelper->ImportObjectQueryPayloadsTasks.Add(FInterchangeTaskSystem::Get().AddTask(PayloadTask, TaskData.Prerequisites));
-							ImportObjectQueryPayloadsTasksPrerequistes.Add(AsyncHelper->ImportObjectQueryPayloadsTasks[ImportObjectQueryPayloadsTaskIndex]);
-						}
-					}
-					else
-					{
-						ImportObjectQueryPayloadsTasksPrerequistes = TaskData.Prerequisites;
-					}
-				}
-
-				TArray<uint64> ImportObjectTasksPrerequistes;
-				TSharedPtr<FTaskImportObject_GameThread, ESPMode::ThreadSafe> TaskImportObject_GameThread = MakeShared<FTaskImportObject_GameThread, ESPMode::ThreadSafe>(AsyncHelper->ContentBasePath
-					, SourceIndex
-					, WeakAsyncHelper
-					, FactoryNode
-					, FactoryClass);
-				int32 BeginImportObjectTaskIndex = AsyncHelper->BeginImportObjectTasks.Add(FInterchangeTaskSystem::Get().AddTask(TaskImportObject_GameThread, ImportObjectQueryPayloadsTasksPrerequistes));
-				ImportObjectTasksPrerequistes.Add(AsyncHelper->BeginImportObjectTasks[BeginImportObjectTaskIndex]);
-
-				TSharedPtr<FTaskImportObject_Async, ESPMode::ThreadSafe> TaskImportObject_Async = MakeShared<FTaskImportObject_Async, ESPMode::ThreadSafe>(AsyncHelper->ContentBasePath
-					, SourceIndex
-					, WeakAsyncHelper
-					, FactoryNode);
-				int32 ImportObjectTaskIndex = AsyncHelper->ImportObjectTasks.Add(FInterchangeTaskSystem::Get().AddTask(TaskImportObject_Async, ImportObjectTasksPrerequistes));
-				
-				TArray<uint64> FinalizeImportObjectTasksPrerequistes;
-				FinalizeImportObjectTasksPrerequistes.Add(AsyncHelper->ImportObjectTasks[ImportObjectTaskIndex]);
-
-				
-				
-				TSharedPtr<FTaskImportObjectFinalize_GameThread, ESPMode::ThreadSafe> TaskImportObjectFinalize_GameThread = MakeShared<FTaskImportObjectFinalize_GameThread, ESPMode::ThreadSafe>(AsyncHelper->ContentBasePath
-					, SourceIndex
-					, WeakAsyncHelper
-					, FactoryNode);
-				int32 FinalizeCreateTaskIndex = AsyncHelper->FinalizeImportObjectTasks.Add(FInterchangeTaskSystem::Get().AddTask(TaskImportObjectFinalize_GameThread, FinalizeImportObjectTasksPrerequistes));
-
-				//Only add the name if the factory node is enabled
-				if (FactoryNode->IsEnabled())
-				{
-					CreatedTasksAssetNames.Add(AssetFullPath);
-				}
-
-				return AsyncHelper->FinalizeImportObjectTasks[FinalizeCreateTaskIndex];
-			}
-			else
-			{
-				constexpr uint64 EmptyGraphEvent = 0;
-				return EmptyGraphEvent;
-			}
-		}
-	};
 
 	//If we find nothing to import, we notify the user
 	if (TaskDatas.Num() == 0)
@@ -406,7 +440,7 @@ void UE::Interchange::FTaskParsing::Execute()
 			TaskData.Prerequisites.Append(GroupPrerequistes);
 			GroupPrerequistes.Reset();
 		}
-		TaskData.GraphEventRef = CreateTasksFromData(TaskData);
+		TaskData.GraphEventRef = CreateTasksFromData(TaskData, AsyncHelper, RenameAssets, CreatedTasksAssetNames);
 		GroupPrerequistes.Add(TaskData.GraphEventRef);
 	}
 	CompletionPrerequistes.Append(GroupPrerequistes);
