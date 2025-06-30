@@ -701,4 +701,14 @@ namespace UsdUtils
 
 	/** Parses and stores primary Stage metadata key-info pairs in the MetadataMap */
 	USDUTILITIES_API void ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& OutMetaDataMap);
+
+	// Whether or not instancing-aware translation is enabled
+	USDUTILITIES_API bool IsInstancingAwareTranslationEnabled();
+
+	// Retrieves the equivalent of this prim in the prototype it's referenced from, where applicable
+	USDUTILITIES_API UE::FUsdPrim GetPrototypePrim(const UE::FUsdPrim& Prim);
+	
+	// Retrieves the prototype path for the prim
+	USDUTILITIES_API UE::FSdfPath GetPrototypePrimPath(const UE::FUsdPrim& Prim);
+
 }	 // namespace UsdUtils

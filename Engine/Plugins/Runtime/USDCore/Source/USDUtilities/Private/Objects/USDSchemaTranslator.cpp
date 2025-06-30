@@ -7,6 +7,7 @@
 #include "USDMaterialUtils.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
+#include "USDConversionUtils.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdTyped.h"
 
@@ -27,15 +28,6 @@
 #define LOCTEXT_NAMESPACE "USDSchemaTranslator"
 
 int32 FRegisteredSchemaTranslatorHandle::CurrentSchemaTranslatorId = 0;
-
-static bool GInstancingAwareTranslation = true;
-static FAutoConsoleVariableRef CVarInstancingAwareTranslation(
-	TEXT("USD.InstancingAwareTranslation"),
-	GInstancingAwareTranslation,
-	TEXT(
-		"Enabling this lets the USDImporter skip some extra steps during translation when it encounters multiple instance prims of the same (static) Mesh prototype prim."
-	)
-);
 
 FUsdSchemaTranslatorRegistry& FUsdSchemaTranslatorRegistry::Get()
 {
@@ -284,30 +276,12 @@ bool FUsdSchemaTranslator::IsCollapsed(ECollapsingType CollapsingType) const
 
 UE::FSdfPath FUsdSchemaTranslator::GetPrototypePrimPath() const
 {
-	if (!GInstancingAwareTranslation)
-	{
-		return PrimPath;
-	}
-
-	UE::FUsdPrim Prim = GetPrim();
-	if (Prim)
-	{
-		if (Prim.IsInstance())
-		{
-			return Prim.GetPrototype().GetPrimPath();
-		}
-		else if (Prim.IsInstanceProxy())
-		{
-			return Prim.GetPrimInPrototype().GetPrimPath();
-		}
-	}
-
-	return PrimPath;
+	return UsdUtils::GetPrototypePrimPath(GetPrim());
 }
 
 bool FUsdSchemaTranslator::ShouldSkipInstance() const
 {
-	if (!GInstancingAwareTranslation)
+	if (!UsdUtils::IsInstancingAwareTranslationEnabled())
 	{
 		return false;
 	}

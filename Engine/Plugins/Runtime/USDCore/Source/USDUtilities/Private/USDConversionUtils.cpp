@@ -137,6 +137,15 @@ static FAutoConsoleVariableRef CVarRemoveDuplicates(
 	)
 );
 
+static bool GInstancingAwareTranslation = true;
+static FAutoConsoleVariableRef CVarInstancingAwareTranslation(
+	TEXT("USD.InstancingAwareTranslation"),
+	GInstancingAwareTranslation,
+	TEXT(
+		"Enabling this lets the USDImporter skip some extra steps during translation when it encounters multiple instance prims of the same (static) Mesh prototype prim."
+	)
+);
+
 namespace USDConversionUtilsImpl
 {
 	/** Show some warnings if the UVSet primvars show some unsupported/problematic behavior */
@@ -4240,6 +4249,37 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		}
 	}
 #endif
+}
+
+bool UsdUtils::IsInstancingAwareTranslationEnabled()
+{
+#if USE_USD_SDK
+	return GInstancingAwareTranslation;
+#else
+	return true;
+#endif
+}
+
+UE::FUsdPrim UsdUtils::GetPrototypePrim(const UE::FUsdPrim& Prim)
+{
+	if (!IsInstancingAwareTranslationEnabled())
+	{
+		return Prim;
+	}
+	if (Prim.IsInstance())
+	{
+		return Prim.GetPrototype();
+	}
+	else if (Prim.IsInstanceProxy())
+	{
+		return Prim.GetPrimInPrototype();
+	}
+	return Prim;
+}
+
+UE::FSdfPath UsdUtils::GetPrototypePrimPath(const UE::FUsdPrim& Prim)
+{
+	return GetPrototypePrim(Prim).GetPrimPath();
 }
 
 #if USE_USD_SDK

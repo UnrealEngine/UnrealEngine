@@ -6,6 +6,7 @@
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMaterialInstanceNode.h"
+#include "InterchangeMeshActorFactoryNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
@@ -823,9 +824,10 @@ namespace UE::InterchangeUsdPipeline::Private
 	// Makes sure that all materials in the MeshNode's SlotDependencies array are primvar-compatible
 	// with the primvar to UV index mapping of the mesh, creating new materials and reassigning them to the
 	// SlotDependencies custom attribute if needed.
+	template<typename NodeType>
 	void GeneratePrimvarCompatibleMaterials(
 		const UInterchangeMeshNode* InMeshNode,
-		UInterchangeMeshFactoryNode* InMeshFactoryNode,
+		NodeType* InMeshFactoryNode,
 		UInterchangeBaseNodeContainer* InNodeContainer,
 		TMap<FString, FMaterialPrimvarInfo>& InOutFactoryNodeUidToInfo
 	)
@@ -951,10 +953,11 @@ namespace UE::InterchangeUsdPipeline::Private
 
 		// Collect the nodes in a separate container because GeneratePrimvarCompatibleMaterials may add additional nodes
 		// to the node container itself, which we can't do while we iterate over it
-		TMap<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*> MeshNodeToFactoryNode;
+		TMap<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*> MeshNodeToMeshFactoryNode;
+		TMap<const UInterchangeMeshNode*, UInterchangeMeshActorFactoryNode*> MeshNodeToMeshActorFactoryNode;
 
 		NodeContainer->IterateNodesOfType<UInterchangeMeshNode>(
-			[NodeContainer, &MeshNodeToFactoryNode, ImportPrimvar](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+			[NodeContainer, &MeshNodeToMeshFactoryNode, ImportPrimvar](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 			{
 				const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
 				UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
@@ -962,13 +965,11 @@ namespace UE::InterchangeUsdPipeline::Private
 				{
 					return;
 				}
-
-				MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
-
-				MeshNodeToFactoryNode.Add(MeshNode, MeshFactoryNode);
+				MeshNodeToMeshFactoryNode.Add(MeshNode, MeshFactoryNode);
 
 #if WITH_EDITORONLY_DATA
-				if(ImportPrimvar != EInterchangeUsdPrimvar::Standard)
+				MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
+				if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
 				{
 					AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
 				}
@@ -978,12 +979,50 @@ namespace UE::InterchangeUsdPipeline::Private
 
 		if (bGenerateCompatibleMaterials)
 		{
-			// Build this map to prevent us from reparsing the same material in case multiple meshes
-			// are using them
+			// Also search through our mesh actor factory nodes: We may have added material overrides that also need to be made compatible.
+			//
+			// Two passes through the node container is not ideal, but at least we can turn off this whole pass by disabling
+			// bGenerateCompatibleMaterials, as opposed to having the collection of these nodes always running on the above pass
+			NodeContainer->IterateNodesOfType<UInterchangeMeshActorFactoryNode>(
+				[NodeContainer, &MeshNodeToMeshActorFactoryNode](const FString& NodeUid, UInterchangeMeshActorFactoryNode* MeshActorFactoryNode)
+				{
+					TMap<FString, FString> MaterialDependencies;
+					MeshActorFactoryNode->GetSlotMaterialDependencies(MaterialDependencies);
+					if (MaterialDependencies.Num() == 0)
+					{
+						return;
+					}
+
+					FString MeshFactoryNodeUid;
+					MeshActorFactoryNode->GetCustomInstancedAssetFactoryNodeUid(MeshFactoryNodeUid);
+					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(MeshFactoryNodeUid));
+					if (!MeshFactoryNode)
+					{
+						return;
+					}
+
+					TArray<FString> MeshFactoryNodeTargetUids;
+					MeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
+					for (const FString& TargetUid : MeshFactoryNodeTargetUids)
+					{
+						if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(TargetUid)))
+						{
+							MeshNodeToMeshActorFactoryNode.Add(MeshNode, MeshActorFactoryNode);
+						}
+					}
+				}
+			);
+
+			// Build this map to prevent us from reparsing the same material in case multiple meshes are using them
 			TMap<FString, FMaterialPrimvarInfo> MaterialFactoryNodeUidToInfo;
-			for (const TPair<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*>& MeshPair : MeshNodeToFactoryNode)
+
+			for (const TPair<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*>& MeshPair : MeshNodeToMeshFactoryNode)
 			{
 				GeneratePrimvarCompatibleMaterials(MeshPair.Key, MeshPair.Value, NodeContainer, MaterialFactoryNodeUidToInfo);
+			}
+			for (const TPair<const UInterchangeMeshNode*, UInterchangeMeshActorFactoryNode*>& ActorPair : MeshNodeToMeshActorFactoryNode)
+			{
+				GeneratePrimvarCompatibleMaterials(ActorPair.Key, ActorPair.Value, NodeContainer, MaterialFactoryNodeUidToInfo);
 			}
 		}
 	}

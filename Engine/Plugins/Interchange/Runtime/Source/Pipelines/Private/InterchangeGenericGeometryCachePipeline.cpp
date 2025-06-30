@@ -13,36 +13,60 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 {
 	check(CommonMeshesProperties.IsValid());
 
-	if (bImportGeometryCaches && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
+	if (!bImportGeometryCaches || CommonMeshesProperties->ForceAllMeshAsType != EInterchangeForceMeshType::IFMT_None)
 	{
-		// If there's an animated mesh, combine all meshes into a single Geometry Cache
-		TArray<FString> MeshInstanceUids;
-		PipelineMeshesUtilities->GetAllGeometryCacheInstance(MeshInstanceUids);
+		return;
+	}
 
-		TArray<FString> MeshUids;
-		for (const FString& MeshUid : MeshInstanceUids)
+	// If there's an animated mesh, combine all meshes into a single Geometry Cache
+	TArray<FString> MeshInstanceUids;
+	PipelineMeshesUtilities->GetAllGeometryCacheInstance(MeshInstanceUids);
+
+	TSet<FString> VisitedMeshAssetUids;
+
+	TArray<FString> MeshUids;
+	for (const FString& MeshUid : MeshInstanceUids)
+	{
+		const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(MeshUid);
+
+		// Only look at lod 0 since GeometryCache don't support LODs
+		const int32 LodIndex = 0;
+		FInterchangeLodSceneNodeContainer EmptySceneNodeContainer;
+		const FInterchangeLodSceneNodeContainer& SceneNodeContainer = MeshInstance.SceneNodePerLodIndex.Contains(LodIndex) ?
+			MeshInstance.SceneNodePerLodIndex.FindChecked(LodIndex) : EmptySceneNodeContainer;
+
+		for (const UInterchangeSceneNode* SceneNode : SceneNodeContainer.SceneNodes)
 		{
-			const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(MeshUid);
-
-			// Only look at lod 0 since GeometryCache don't support LODs
-			const int32 LodIndex = 0;
-			FInterchangeLodSceneNodeContainer EmptySceneNodeContainer;
-			const FInterchangeLodSceneNodeContainer& SceneNodeContainer = MeshInstance.SceneNodePerLodIndex.Contains(LodIndex) ?
-				MeshInstance.SceneNodePerLodIndex.FindChecked(LodIndex) : EmptySceneNodeContainer;
-
-			for (const UInterchangeSceneNode* SceneNode : SceneNodeContainer.SceneNodes)
+			if (CommonMeshesProperties->bBakeMeshes)
 			{
+				// If we're baking, always add all scene nodes: We may be trying to bake multiple instances of the same mesh node
+				// into a single big geometry cache asset
 				MeshUids.Add(SceneNode->GetUniqueID());
 			}
-		}
-
-		// If we got some instances, create a geometry cache factory node
-		if (MeshUids.Num() > 0)
-		{
-			UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = CreateGeometryCacheFactoryNode(MeshUids);
-			GeometryCacheFactoryNodes.Add(GeometryCacheFactoryNode);
+			else
+			{
+				// If not baking, only add a single scene node per each mesh asset: This prevents us from ending up with multiple copies
+				// of the same mesh on top of itself (as we won't bake transforms), and it also allows us to instance geometry caches
+				// by just making several scene nodes that reference the same animated mesh node: Only one of the "instances" will end
+				// up on the geometry cache asset, and we'll reuse the asset for all the scene nodes
+				FString AssetUid;
+				SceneNode->GetCustomAssetInstanceUid(AssetUid);
+				if (!VisitedMeshAssetUids.Contains(AssetUid))
+				{
+					VisitedMeshAssetUids.Add(AssetUid);
+					MeshUids.Add(SceneNode->GetUniqueID());
+				}
+			}
 		}
 	}
+
+	if (MeshUids.Num() == 0)
+	{
+		return;
+	}
+
+	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = CreateGeometryCacheFactoryNode(MeshUids);
+	GeometryCacheFactoryNodes.Add(GeometryCacheFactoryNode);
 }
 
 UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeometryCacheFactoryNode(const TArray<FString>& MeshUids)
