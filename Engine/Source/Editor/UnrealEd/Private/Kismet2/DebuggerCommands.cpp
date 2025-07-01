@@ -937,7 +937,7 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 					"Simulate",
 					FPlayWorldCommands::Get().Simulate->GetLabel(),
 					FPlayWorldCommands::Get().Simulate->GetDescription(),
-					FPlayWorldCommands::Get().Simulate->GetIcon(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.PlaySimulate"),
 					FExecuteAction::CreateLambda(
 						[]()
 						{
