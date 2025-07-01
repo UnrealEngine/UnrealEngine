@@ -64,10 +64,13 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InParams.MediaStream, NAME_None, RF_Transactional);
 	const FMediaPlayerOptions Options = MediaStreamPlayer->GetPlayerConfig().CreateOptions(MediaStreamPlayer->GetRequestedSeekTime());
 
-	if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
+	if (!IsRunningCommandlet())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
-		return nullptr;
+		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
+		{
+			UE_LOG(LogMediaStream, Error, TEXT("Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+			return nullptr;
+		}
 	}
 
 	return MediaPlayer;

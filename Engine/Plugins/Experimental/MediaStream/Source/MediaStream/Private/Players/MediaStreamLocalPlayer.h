@@ -10,6 +10,8 @@
 
 #include "MediaStreamLocalPlayer.generated.h"
 
+class FMediaStreamLocalPlayerClockSink;
+
 /**
  * Media Stream Local Player. Plays a media source using a UMediaPlayer.
  */
@@ -45,8 +47,6 @@ public:
 	{
 		SetPlaylistIndex(InIndex);
 	}
-
-	void LoadSource();
 
 	//~ Begin IMediaStreamPlayer
 	virtual UMediaStream* GetMediaStream() const override;
@@ -142,6 +142,13 @@ protected:
 	bool bIsPIE = false;
 #endif
 
+	friend FMediaStreamLocalPlayerClockSink;
+	
+	/** 
+	 * Holds our clock sink if available. 
+	 */
+	TSharedPtr<FMediaStreamLocalPlayerClockSink> ClockSink;
+	
 	/**
 	 * Initializes all of the components of the Media Stream.
 	 */
