@@ -254,6 +254,12 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetViewAlignAxialAngleTol(float InMaxAngleTol);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetViewAlignAxialAngleTol() const;
 
+	// Additional view-space offset to apply to the element, affecting both visuals and the hit geometry. Greater values are further away from the camera.
+	// An example use case: A large sphere and view-facing rectangle are both at the origin, but the rectangle should draw on top of the sphere.
+	// The sphere would otherwise overlap the rectangle.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetViewDepthOffset(float InViewDepthOffset);
+	INTERACTIVETOOLSFRAMEWORK_API virtual float GetViewDepthOffset() const;
+
 	// Pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing. */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetPixelHitDistanceThreshold() const;
@@ -528,6 +534,12 @@ protected:
 	UPROPERTY()
 	float PixelHitDistanceThreshold = 7.0;
 
+private:
+
+	// Additional view-space offset to apply to the element, affecting both visuals and the hit geometry.
+	UPROPERTY()
+	float ViewDepthOffset = 0.0;
+
 protected:
 
 	// Return whether element is currently visible.
@@ -563,6 +575,10 @@ protected:
 	// Return whether this element has a view alignment rotation based on input view parameters and view-dependent alignment settings.
 	// @param OutAlignRot the rotation to align this element in local space, should be prepended to the local-to-world transform.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetViewAlignRot(const FVector& InViewLocation, const FVector& InViewDirection, const FVector& InViewUp, bool bInPerspectiveView, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter, FQuat& OutAlignRot) const;
+
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, FTransform& InOutTransform) const;
+	
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, const double& InViewDepthOffset, FTransform& InOutTransform) const;
 
 	// Get mesh render state material attribute's value. 
 	INTERACTIVETOOLSFRAMEWORK_API UMaterialInterface* GetMaterial();

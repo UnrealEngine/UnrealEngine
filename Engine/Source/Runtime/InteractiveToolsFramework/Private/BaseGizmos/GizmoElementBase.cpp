@@ -154,6 +154,43 @@ bool UGizmoElementBase::GetViewAlignRot(const FVector& InViewLocation, const FVe
 	return true;
 }
 
+void UGizmoElementBase::ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, FTransform& InOutTransform) const
+{
+	ApplyViewDepthOffset(InViewLocation, InViewDirection, ViewDepthOffset, InOutTransform);
+}
+
+void UGizmoElementBase::ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, const double& InViewDepthOffset, FTransform& InOutTransform) const
+{
+	const FVector ObjectLocation = InOutTransform.GetLocation();
+
+	FVector CameraToObject = ObjectLocation - InViewLocation;
+	const double DistanceToObject = CameraToObject.Length();
+
+	if (DistanceToObject < UE_KINDA_SMALL_NUMBER)
+	{
+		// Object is at or behind the camera - move along the forward vector without accounting for scale
+		InOutTransform.SetLocation(InViewLocation + InViewDirection * InViewDepthOffset);
+		return;
+	}
+
+	double TargetDistance = DistanceToObject + InViewDepthOffset;
+	if (TargetDistance <= UE_KINDA_SMALL_NUMBER)
+	{
+		// Prevent negative/zero
+		TargetDistance = UE_KINDA_SMALL_NUMBER;
+	}
+
+	// Calculate scale factor to maintain constant visual size
+	const double ScaleFactor = TargetDistance / DistanceToObject;
+
+	// Calculate the new position that maintains the same apparent position in view
+	CameraToObject.Normalize(); // Normalize the vector to get direction
+
+	// Update the transform with new location and scale
+	InOutTransform.SetLocation(InViewLocation + CameraToObject * TargetDistance);
+	InOutTransform.SetScale3D(InOutTransform.GetScale3D() * ScaleFactor);
+}
+
 bool UGizmoElementBase::VerifyUniformScale(const FVector& Scale) const
 {
 	if (!FMath::IsNearlyEqual(Scale.X, Scale.Y, KINDA_SMALL_NUMBER) || !FMath::IsNearlyEqual(Scale.X, Scale.Z, KINDA_SMALL_NUMBER))
@@ -278,6 +315,12 @@ bool UGizmoElementBase::UpdateRenderState(IToolsContextRenderAPI* RenderAPI, con
 	{
 		bOutHasAlignRot = GetViewAlignRot(View, InOutRenderState.LocalToWorldTransform, InLocalCenter, OutAlignRot);
 		InOutRenderState.LocalToWorldTransform = FTransform(OutAlignRot, InLocalCenter) * InOutRenderState.LocalToWorldTransform;
+
+		if (!FMath::IsNearlyZero(ViewDepthOffset))
+		{
+			ApplyViewDepthOffset(View->ViewLocation, View->GetViewDirection(), InOutRenderState.LocalToWorldTransform);
+		}
+	
 		return true;
 	}
 
@@ -600,6 +643,16 @@ void UGizmoElementBase::SetViewAlignAxialAngleTol(float InAngleTol)
 float UGizmoElementBase::GetViewAlignAxialAngleTol() const
 {
 	return ViewAlignAxialAngleTol;
+}
+
+void UGizmoElementBase::SetViewDepthOffset(float InViewDepthOffset)
+{
+	ViewDepthOffset = InViewDepthOffset;
+}
+
+float UGizmoElementBase::GetViewDepthOffset() const
+{
+	return ViewDepthOffset;
 }
 
 void UGizmoElementBase::SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold)
