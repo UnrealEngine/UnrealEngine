@@ -19,6 +19,8 @@ class UGizmoElementCircleBase : public UGizmoElementLineBase
 {
 	GENERATED_BODY()
 
+	friend class FGizmoElementAccessor;
+
 public:
 
 	// CircleBase center.
@@ -37,6 +39,22 @@ public:
 	// Circle radius.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetRadius(double InRadius);
 	INTERACTIVETOOLSFRAMEWORK_API virtual double GetRadius() const;
+
+	// Multiplier applied to the circle radius when hovering
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetHoverRadiusMultiplier(double InHoverRadiusMultiplier);
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetHoverRadiusMultiplier() const;
+
+	// Multiplier applied to the circle radius when interacting
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetInteractRadiusMultiplier(double InInteractRadiusMultiplier);
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetInteractRadiusMultiplier() const;
+
+	// Multiplier applied to the circle radius when selected
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSelectRadiusMultiplier(double InSelectRadiusMultiplier);
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetSelectRadiusMultiplier() const;
+
+	// Multiplier applied to the circle radius when subdued
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSubdueRadiusMultiplier(double InSubdueRadiusMultiplier);
+	INTERACTIVETOOLSFRAMEWORK_API virtual double GetSubdueRadiusMultiplier() const;
 
 	// Number of segments for rendering circle.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetNumSegments(int32 InNumSegments);
@@ -79,6 +97,10 @@ protected:
 	UPROPERTY()
 	double Radius = 100.0;
 
+	// Optional radius multipliers to apply when hovering, interacting, selected or subdued.
+	UPROPERTY()
+	FGizmoPerStateValueDouble RadiusMultiplier;
+
 	// Number of segments for rendering arc.
 	UPROPERTY()
 	int32 NumSegments = 64;
@@ -102,6 +124,9 @@ protected:
 
 protected:
 
+	// Returns the current radius based on the current interaction state.
+	INTERACTIVETOOLSFRAMEWORK_API double GetCurrentRadius() const;
+
 	// Returns whether element should be partial based on current view
 	INTERACTIVETOOLSFRAMEWORK_API bool IsPartial(const FSceneView* View, const FVector& InWorldCenter, const FVector& InWorldNormal);
 
@@ -112,4 +137,5 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API bool IsPartial(const FVector& InWorldCenter, const FVector& InWorldNormal,
 		const FVector& InViewLocation, const FVector& InViewDirection,
 		const bool bIsPerspectiveProjection);
+
 };

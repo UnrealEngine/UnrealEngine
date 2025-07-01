@@ -94,3 +94,108 @@ enum class EGizmoElementDrawType : uint8
 	FillAndLine = Fill | Line
 };
 ENUM_CLASS_FLAGS(EGizmoElementDrawType)
+
+/**
+ * Used to store per-state (double) values for gizmo elements.
+ * ie. line thickness multipliers.
+ */
+USTRUCT(MinimalAPI, meta = (DisplayName = "Per-State Value (Double)"))
+struct FGizmoPerStateValueDouble
+{
+	GENERATED_BODY()
+
+	/**
+	 * Default value, used when the Interaction State is "None".
+	 * Optional to allow explicit un-setting, implying inheritance or some other value source.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<double> Default;
+
+	/** Value used when hovering. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<double> Hover;
+
+	/** Value used when interacting. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<double> Interact;
+
+	/** Value used when selected. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<double> Select;
+
+	/** Value used when subdued. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<double> Subdue;
+
+	/** Get the value for the given Interaction State, or Default if not set. */
+	INTERACTIVETOOLSFRAMEWORK_API double GetValueForState(const EGizmoElementInteractionState InState) const;
+
+	/** Get the Default value if set, otherwise "ValueDefault" */
+	double GetDefaultValue() const { return Default.Get(ValueDefault); }
+
+	/** Get the Hover value, or Default if not set. */
+	double GetHoverValue() const { return Hover.Get(GetDefaultValue()); }
+
+	/** Get the Interact value, or Default if not set. */
+	double GetInteractValue() const { return Interact.Get(GetDefaultValue()); }
+
+	/** Get the Select value, or Default if not set. */
+	double GetSelectValue() const { return Select.Get(GetDefaultValue()); }
+
+	/** Get the Subdue value, or Default if not set. */
+	double GetSubdueValue() const { return Subdue.Get(GetDefaultValue()); }
+
+private:
+	static constexpr double ValueDefault = 1.0;
+};
+
+/**
+ * Used to store per-state (Linear Color) values for gizmo elements.
+ * ie. vertex color.
+ */
+USTRUCT(MinimalAPI, meta = (DisplayName = "Per-State Value (LinearColor)"))
+struct FGizmoPerStateValueLinearColor
+{
+	GENERATED_BODY()
+
+	/**
+	 * Default value, used when the Interaction State is "None".
+	 * Optional to allow explicit un-setting, implying inheritance or some other value source.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<FLinearColor> Default;
+
+	/** Value used when hovering. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<FLinearColor> Hover;
+
+	/** Value used when interacting. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<FLinearColor> Interact;
+
+	/** Value used when selected. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<FLinearColor> Select;
+
+	/** Value used when subdued. */
+	UPROPERTY(EditAnywhere, Category = "Value")
+	TOptional<FLinearColor> Subdue;
+
+	/** Get the value for the given Interaction State, or Default if not set. */
+	INTERACTIVETOOLSFRAMEWORK_API FLinearColor GetValueForState(const EGizmoElementInteractionState InState) const;
+
+	/** Get the Default value if set, otherwise FLinearColor::Transparent. */
+	FLinearColor GetDefaultValue() const { return Default.Get(FLinearColor::Transparent); }
+
+	/** Get the Hover value, or Default if not set. */
+	FLinearColor GetHoverValue() const { return Hover.Get(GetDefaultValue()); }
+
+	/** Get the Interact value, or Default if not set. */
+	FLinearColor GetInteractValue() const { return Interact.Get(GetDefaultValue()); }
+
+	/** Get the Select value, or Default if not set. */
+	FLinearColor GetSelectValue() const { return Select.Get(GetDefaultValue()); }
+
+	/** Get the Subdue value, or Default if not set. */
+	FLinearColor GetSubdueValue() const { return Subdue.Get(GetDefaultValue()); }
+};

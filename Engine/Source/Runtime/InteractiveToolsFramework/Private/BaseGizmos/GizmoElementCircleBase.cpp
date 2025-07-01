@@ -1,14 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "BaseGizmos/GizmoElementCircleBase.h"
-#include "BaseGizmos/GizmoRenderingUtil.h"
-#include "BaseGizmos/GizmoMath.h"
-#include "InputState.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveDrawingUtils.h"
-#include "VectorUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementCircleBase)
+
+double UGizmoElementCircleBase::GetCurrentRadius() const
+{
+	auto GetMultipliedRadius = [this](const float InMultiplier) -> float
+	{
+		return (Radius > UE_SMALL_NUMBER ? Radius * InMultiplier : InMultiplier);
+	};
+
+	return GetMultipliedRadius(RadiusMultiplier.GetValueForState(ElementInteractionState));
+}
 
 bool UGizmoElementCircleBase::IsPartial(const FSceneView* View, const FVector& InWorldCenter, const FVector& InWorldNormal)
 {
@@ -88,6 +94,46 @@ void UGizmoElementCircleBase::SetRadius(double InRadius)
 double UGizmoElementCircleBase::GetRadius() const
 {
 	return Radius;
+}
+
+void UGizmoElementCircleBase::SetHoverRadiusMultiplier(double InHoverRadiusMultiplier)
+{
+	RadiusMultiplier.Hover = InHoverRadiusMultiplier;
+}
+
+double UGizmoElementCircleBase::GetHoverRadiusMultiplier() const
+{
+	return RadiusMultiplier.GetHoverValue();
+}
+
+void UGizmoElementCircleBase::SetInteractRadiusMultiplier(double InInteractRadiusMultiplier)
+{
+	RadiusMultiplier.Interact = InInteractRadiusMultiplier;
+}
+
+double UGizmoElementCircleBase::GetInteractRadiusMultiplier() const
+{
+	return RadiusMultiplier.GetInteractValue();
+}
+
+void UGizmoElementCircleBase::SetSelectRadiusMultiplier(double InSelectRadiusMultiplier)
+{
+	RadiusMultiplier.Select = InSelectRadiusMultiplier;
+}
+
+double UGizmoElementCircleBase::GetSelectRadiusMultiplier() const
+{
+	return RadiusMultiplier.GetSelectValue();
+}
+
+void UGizmoElementCircleBase::SetSubdueRadiusMultiplier(double InSubdueRadiusMultiplier)
+{
+	RadiusMultiplier.Subdue = InSubdueRadiusMultiplier;
+}
+
+double UGizmoElementCircleBase::GetSubdueRadiusMultiplier() const
+{
+	return RadiusMultiplier.GetSubdueValue();
 }
 
 void UGizmoElementCircleBase::SetNumSegments(int32 InNumSegments)

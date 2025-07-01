@@ -21,7 +21,6 @@ void UGizmoElementTorus::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 		if (const UMaterialInterface* UseMaterial = CurrentRenderState.GetCurrentMaterial())
 		{
 			const FVector WorldCenter = CurrentRenderState.LocalToWorldTransform.GetLocation();
-			const FVector WorldAxis0 = CurrentRenderState.LocalToWorldTransform.TransformVectorNoScale(Axis0);
 			const FVector Normal = Axis0 ^ Axis1; 
 			const FVector WorldNormal = CurrentRenderState.LocalToWorldTransform.TransformVectorNoScale(Normal);
 
@@ -39,8 +38,10 @@ void UGizmoElementTorus::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 			FVector TorusSideAxis = Normal ^ BeginAxis;
 			TorusSideAxis.Normalize();
 
-			DrawTorus(PDI, CurrentRenderState.LocalToWorldTransform.ToMatrixWithScale(), 
-				BeginAxis, TorusSideAxis, Radius, InnerRadius, NumSegments, NumInnerSlices,  
+			const FColor Color = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
+
+			DrawTorus(PDI, CurrentRenderState.LocalToWorldTransform.ToMatrixWithScale(),
+				BeginAxis, TorusSideAxis, Color, GetCurrentRadius(), GetCurrentInnerRadius(), NumSegments, NumInnerSlices,  
 				UseMaterial->GetRenderProxy(), SDPG_Foreground, bPartial, PartialAngle, bEndCaps);
 		}
 	}
@@ -62,8 +63,8 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 	if (bHittableViewDependent)
 	{
 		const double PixelHitThresholdAdjust = CurrentLineTraceState.PixelToWorldScale * PixelHitDistanceThreshold;
-		const double WorldOuterRadius = Radius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
-		const double WorldInnerRadius = InnerRadius * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
+		const double WorldOuterRadius = GetCurrentRadius() * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
+		const double WorldInnerRadius = GetCurrentInnerRadius() * CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
 		const FVector WorldCenter = CurrentLineTraceState.LocalToWorldTransform.GetLocation();
 		const FVector WorldAxis0 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis0);
 		const FVector WorldAxis1 = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Axis1);
@@ -219,6 +220,16 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 	return FInputRayHit();
 }
 
+double UGizmoElementTorus::GetCurrentInnerRadius() const
+{
+	auto GetMultipliedInnerRadius = [this](const float InMultiplier) -> float
+	{
+		return (InnerRadius > UE_SMALL_NUMBER ? InnerRadius * InMultiplier : InMultiplier);
+	};
+
+	return GetMultipliedInnerRadius(InnerRadiusMultiplier.GetValueForState(ElementInteractionState));
+}
+
 bool UGizmoElementTorus::IsGlancingAngle(const UGizmoViewContext* View, const FVector& InWorldCenter, const FVector& InWorldNormal)
 {
 	check(View);
@@ -250,6 +261,46 @@ void UGizmoElementTorus::SetInnerRadius(double InInnerRadius)
 double UGizmoElementTorus::GetInnerRadius() const
 {
 	return InnerRadius;
+}
+
+void UGizmoElementTorus::SetHoverInnerRadiusMultiplier(double InHoverInnerRadiusMultiplier)
+{
+	InnerRadiusMultiplier.Hover = InHoverInnerRadiusMultiplier;
+}
+
+double UGizmoElementTorus::GetHoverInnerRadiusMultiplier() const
+{
+	return InnerRadiusMultiplier.GetHoverValue();
+}
+
+void UGizmoElementTorus::SetInteractInnerRadiusMultiplier(double InInteractInnerRadiusMultiplier)
+{
+	InnerRadiusMultiplier.Interact = InInteractInnerRadiusMultiplier;
+}
+
+double UGizmoElementTorus::GetInteractInnerRadiusMultiplier() const
+{
+	return InnerRadiusMultiplier.GetInteractValue();
+}
+
+void UGizmoElementTorus::SetSelectInnerRadiusMultiplier(double InSelectInnerRadiusMultiplier)
+{
+	InnerRadiusMultiplier.Select = InSelectInnerRadiusMultiplier;
+}
+
+double UGizmoElementTorus::GetSelectInnerRadiusMultiplier() const
+{
+	return InnerRadiusMultiplier.GetSelectValue();
+}
+
+void UGizmoElementTorus::SetSubdueInnerRadiusMultiplier(double InSubdueInnerRadiusMultiplier)
+{
+	InnerRadiusMultiplier.Subdue = InSubdueInnerRadiusMultiplier;
+}
+
+double UGizmoElementTorus::GetSubdueInnerRadiusMultiplier() const
+{
+	return InnerRadiusMultiplier.GetSubdueValue();
 }
 
 void UGizmoElementTorus::SetNumInnerSlices(int32 InNumInnerSlices)
