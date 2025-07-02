@@ -400,9 +400,9 @@ public:
 	inline TVector<T> GetClosestPointTo( const TVector<T>& Point ) const;
 
 	/**
-	 * Gets the extents of this box.
+	 * Gets the (half) extents of this box.
 	 *
-	 * @return The box extents.
+	 * @return The box (half) extents.
 	 * @see GetCenter, GetCenterAndExtents, GetSize, GetVolume
 	 */
 	inline TVector<T> GetExtent() const
