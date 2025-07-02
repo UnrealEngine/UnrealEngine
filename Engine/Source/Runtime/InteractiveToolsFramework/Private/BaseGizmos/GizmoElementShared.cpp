@@ -37,7 +37,7 @@ double FGizmoPerStateValueDouble::GetValueForState(const EGizmoElementInteractio
 	return UE::InteractiveToolsFramework::Private::GizmoElementSharedLocals::GetValueForState<FGizmoPerStateValueDouble, double>(*this, InState);
 }
 
-FLinearColor FGizmoPerStateValueLinearColor::GetValueForState(const EGizmoElementInteractionState InState) const
+const FLinearColor& FGizmoPerStateValueLinearColor::GetValueForState(const EGizmoElementInteractionState InState) const
 {
-	return UE::InteractiveToolsFramework::Private::GizmoElementSharedLocals::GetValueForState<FGizmoPerStateValueLinearColor, FLinearColor>(*this, InState);
+	return UE::InteractiveToolsFramework::Private::GizmoElementSharedLocals::GetValueForState<FGizmoPerStateValueLinearColor, const FLinearColor&>(*this, InState);
 }
