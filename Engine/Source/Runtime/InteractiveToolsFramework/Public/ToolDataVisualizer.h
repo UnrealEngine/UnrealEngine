@@ -22,6 +22,8 @@ public:
 	FLinearColor LineColor;   // = Red
 	/** Default thickness used for drawing lines */
 	float LineThickness = 1.0f;
+	/** Default size used for drawing arrow heads */
+	float ArrowHeadSize = 4.0f;
 
 	/** Default color used for drawing points */
 	FLinearColor PointColor;   // = Red
@@ -100,6 +102,7 @@ public:
 	{
 		LineColor = Color;
 		LineThickness = Thickness;
+		ArrowHeadSize = InArrowHeadSize;
 	}
 
 	/** Update the default point color and size */
@@ -142,6 +145,35 @@ public:
 	{
 		InternalDrawTransformedLine(TransformP((FVector)A), TransformP((FVector)B), Color, LineThicknessIn, bDepthTestedIn);
 	}
+
+	/** Draw an arrow with default parameters */
+	template<typename PointType>
+	void DrawDirectionalArrow(const PointType& A, const PointType& B, const FVector& InNormal)
+	{
+		InternalDrawDirectionalArrow(TransformP((FVector)A), TransformP((FVector)B), TransformN(InNormal), LineColor, ArrowHeadSize, LineThickness, bDepthTested);
+	}
+
+	/** Draw a line with the given Color, otherwise use default parameters */
+	template<typename PointType>
+	void DrawDirectionalArrow(const PointType& A, const PointType& B, const FVector& InNormal, const FLinearColor& Color)
+	{
+		InternalDrawDirectionalArrow(TransformP((FVector)A), TransformP((FVector)B), TransformN(InNormal), Color, ArrowHeadSize, LineThickness, bDepthTested);
+	}
+
+	/** Draw a line with the given Color and Thickness, otherwise use default parameters */
+	template<typename PointType>
+	void DrawDirectionalArrow(const PointType& A, const PointType& B, const FVector& InNormal, const FLinearColor& Color, float InArrowHeadSize, float LineThicknessIn)
+	{
+		InternalDrawDirectionalArrow(TransformP((FVector)A), TransformP((FVector)B), TransformN(InNormal), Color, InArrowHeadSize, LineThicknessIn, bDepthTested);
+	}
+
+	/** Draw a line with the given parameters */
+	template<typename PointType>
+	void DrawDirectionalArrow(const PointType& A, const PointType& B, const FVector& InNormal, const FLinearColor& Color, float InArrowHeadSize, float LineThicknessIn, bool bDepthTestedIn)
+	{
+		InternalDrawDirectionalArrow(TransformP((FVector)A), TransformP((FVector)B), TransformN(InNormal), Color, InArrowHeadSize, LineThicknessIn, bDepthTestedIn);
+	}
+
 
 	/** Draw a point with default parameters */
 	template<typename PointType>
@@ -250,6 +282,12 @@ public:
 		InternalDrawGrid(Center, Normal, Size, Color, LineThicknessIn, bDepthTestedIn);
 	}
 
+	template<typename PointType>
+	void DrawGrid(const PointType& Center, const PointType& Normal,  const PointType& Up, const PointType& Side, const PointType& Size, const FLinearColor& Color, float LineThicknessIn, bool bDepthTestedIn)
+	{
+		InternalDrawGrid(Center, Normal, Up, Side, Size, Color, LineThicknessIn, bDepthTestedIn);
+	}
+
 	/** Draw a 3D disc at given position/normal with the given parameters. Tangent axes are defined internally */
 	template<typename PointType>
 	void DrawDisc(const PointType& Position, const PointType& Normal, float Radius, int Steps, const FColor& Color, FMaterialRenderProxy* RenderProxy, bool bDepthTestedIn)
@@ -274,6 +312,8 @@ protected:
 
 	// actually does the line drawing; assumes A and B are already transformed
 	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawTransformedLine(const FVector& A, const FVector& B, const FLinearColor& Color, float LineThickness, bool bDepthTested);
+	// actually does the arrow drawing; assumes A and B are already transformed
+	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawDirectionalArrow(const FVector& A, const FVector& B, const FVector& InNormal, const FLinearColor& Color, const float InHeadSize, float LineThickness, bool bDepthTested);
 	// actually does the point drawing; assumes Position is already transformed
 	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawTransformedPoint(const FVector& Position, const FLinearColor& Color, float PointSize, bool bDepthTested);
 
@@ -294,6 +334,8 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawSquare(const FVector& Center, const FVector& SideA, const FVector& SideB, const FLinearColor& Color, float LineThickness, bool bDepthTested);
 	// actually does the grid drawing
 	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawGrid(const FVector& Center, const FVector& Normal, const FVector& Size, const FLinearColor& Color, float LineThickness, bool bDepthTested);
+	// actually does the grid drawing
+	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawGrid(const FVector& Center, const FVector& Normal, const FVector& Up, const FVector& Side, const FVector& Size, const FLinearColor& Color, float LineThickness, bool bDepthTested);
 	// actually does the X drawing
 	INTERACTIVETOOLSFRAMEWORK_API virtual void InternalDrawViewFacingX(const FVector& Position, float Width, const FLinearColor& Color, float LineThickness, bool bDepthTested);
 	// actually does the disc drawing

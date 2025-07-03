@@ -92,6 +92,59 @@ void FToolDataVisualizer::InternalDrawTransformedLine(const FVector& A, const FV
 		LineThicknessIn * PDISizeScale, DepthBias, true);
 }
 
+void FToolDataVisualizer::InternalDrawDirectionalArrow(const FVector& A, const FVector& B, const FVector& InNormal, const FLinearColor& Color, const float InHeadSize, float InLineThickness, bool bInDepthTested)
+{
+	FVector Direction = B - A;
+	Direction.Normalize();
+
+	FVector Up = FVector::UpVector;
+	FVector Right = Direction ^ Up;
+
+	if (!Right.IsNormalized())
+	{
+		Direction.FindBestAxisVectors(Up, Right);
+	}
+
+	FMatrix Transform = FMatrix::Identity;
+	Transform.SetAxes(&Direction, &Right, &Up, &B);
+	
+	CurrentPDI->DrawLine(
+		A,
+		B,
+		Color,
+		uint8( (bInDepthTested) ? SDPG_World : SDPG_Foreground),
+		InLineThickness * PDISizeScale,
+		DepthBias,
+		true);
+
+	const float ArrowSqrt = FMath::Sqrt(InHeadSize);
+
+	const FVector ArrowPos0 = FVector(-ArrowSqrt, +ArrowSqrt, +ArrowSqrt);
+	const FVector ArrowPos1 = FVector(-ArrowSqrt, +ArrowSqrt, -ArrowSqrt);
+	const FVector ArrowPos2 = FVector(-ArrowSqrt, -ArrowSqrt, +ArrowSqrt);
+	const FVector ArrowPos3 = FVector(-ArrowSqrt, -ArrowSqrt, -ArrowSqrt);
+
+	auto DrawHeadLine = [&](const FVector& InB)
+	{
+		const FVector HeadA = Transform.TransformPosition(FVector::ZeroVector);
+		const FVector HeadB = Transform.TransformPosition(InB);
+		
+		CurrentPDI->DrawLine(
+			HeadA,
+			HeadB,
+			Color,
+			uint8( (bInDepthTested) ? SDPG_World : SDPG_Foreground),
+			InLineThickness * PDISizeScale,
+			DepthBias,
+			true);
+	};
+
+	DrawHeadLine(ArrowPos0);
+	DrawHeadLine(ArrowPos1);
+	DrawHeadLine(ArrowPos2);
+	DrawHeadLine(ArrowPos3);
+}
+
 
 void FToolDataVisualizer::InternalDrawTransformedPoint(const FVector& Position, const FLinearColor& ColorIn, float PointSizeIn, bool bDepthTestedIn)
 {
@@ -169,14 +222,19 @@ void FToolDataVisualizer::InternalDrawSquare(const FVector& Center, const FVecto
 // @note: This is taken from MeshDebugDraw::DrawSimpleGrid
 void FToolDataVisualizer::InternalDrawGrid(const FVector& Center, const FVector& Normal, const FVector& Size, const FLinearColor& Color, float LineThicknessIn, bool bDepthTestedIn)
 {
-	const ESceneDepthPriorityGroup DepthPriority = (bDepthTestedIn) ? SDPG_World : SDPG_Foreground;
-
 	FVector Tan1, Tan2;
 	GizmoMath::MakeNormalPlaneBasis(Normal, Tan1, Tan2);
 
+	InternalDrawGrid(Center, Normal, Tan1, Tan2, Size, Color, LineThicknessIn, bDepthTestedIn);
+}
+
+void FToolDataVisualizer::InternalDrawGrid(const FVector& Center, const FVector& Normal, const FVector& Up, const FVector& Side, const FVector& Size, const FLinearColor& Color, float LineThicknessIn, bool bDepthTestedIn)
+{
+	const ESceneDepthPriorityGroup DepthPriority = (bDepthTestedIn) ? SDPG_World : SDPG_Foreground;
+
 	const FVector CC = TransformP(Center);
-	const FVector SA = TransformV(Tan1);
-	const FVector SB = TransformV(Tan2);
+	const FVector SA = TransformV(Up);
+	const FVector SB = TransformV(Side);
 
 	// Always odd
 	constexpr int32 NumGridLines = (FMath::DivideAndRoundUp(16, 2) * 2) + 1;
