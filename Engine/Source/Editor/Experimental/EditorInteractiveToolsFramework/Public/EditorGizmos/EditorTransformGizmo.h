@@ -25,6 +25,7 @@ class UEditorTransformGizmo : public UTransformGizmo
 
 	/**  UTransformGizmo override */
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 	
 protected:
 

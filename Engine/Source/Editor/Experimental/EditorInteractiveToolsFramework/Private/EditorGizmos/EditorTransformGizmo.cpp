@@ -30,6 +30,22 @@ void UEditorTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
+void UEditorTransformGizmo::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+{
+	const FSceneView* SceneView = RenderAPI ? RenderAPI->GetSceneView() : nullptr;
+	const FSceneViewFamily* SceneViewFamily = SceneView ? SceneView->Family : nullptr;
+	if (!SceneViewFamily)
+	{
+		return;
+	}
+
+	const bool bEngineShowFlagsModeWidget = SceneViewFamily->EngineShowFlags.ModeWidgets && !SceneViewFamily->EngineShowFlags.Game;
+	if (bEngineShowFlagsModeWidget)
+	{
+		Super::DrawHUD(Canvas, RenderAPI);
+	}
+}
+
 void UEditorTransformGizmo::ApplyTranslateDelta(const FVector& InTranslateDelta)
 {
 	check(ActiveTarget);
