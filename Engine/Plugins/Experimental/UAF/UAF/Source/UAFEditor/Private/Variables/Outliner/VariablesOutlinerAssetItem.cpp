@@ -523,7 +523,7 @@ class SVariablesOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SComp
 					
 					const FSlateBrush* ErrorSymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 					const FText SingleFormattedMessage = FText::Format(LOCTEXT("ExistingSharedVariablesInAsset", "{0} already references {1}"), AssetNameText, FText::FromName(PreexistingSharedVariableAssetNames[0]));
-					const FText MultiFormattedMessage = FText::Format(LOCTEXT("ExistingSharedVariablesInAsset", "{0} already references assets"), AssetNameText);
+					const FText MultiFormattedMessage = FText::Format(LOCTEXT("ExistingSharedVariablesInAssets", "{0} already references assets"), AssetNameText);
 
 					WorkspaceDragDrop->SetToolTip(bMultipleAssets ? MultiFormattedMessage : SingleFormattedMessage, ErrorSymbol);
 				}

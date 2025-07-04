@@ -146,7 +146,7 @@ namespace UE::InterchangeTaskParsing::Private
 					GetTransientPackage(),
 					UInterchangeResultWarning_Generic::StaticClass()
 				);
-				WarningResult->Text = NSLOCTEXT("InterchangeTaskParsing", "TranslatorNoAssetImported", "Found multiple nodes in an asset task.");
+				WarningResult->Text = NSLOCTEXT("InterchangeTaskParsing", "TranslatorNoAssetImported_MultipleNodes", "Found multiple nodes in an asset task.");
 				Translator->AddMessage(WarningResult);
 			}
 

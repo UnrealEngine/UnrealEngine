@@ -67,7 +67,7 @@ namespace UE::Audio::Insights
 		static const FText BookmarkLabelText = LOCTEXT("AudioDashboard_BookmarkLabelTitle_Text", "Audio Insights Bookmark");
 		static const FText SaveBookmarkNotificationText = LOCTEXT("AudioDashboard_BookmarkButton_NotificationText", "Audio Insights Bookmark created.");
 		static const FText SaveBookmarkNotificationDirectTraceSubText = LOCTEXT("AudioDashboard_BookmarkButton_NotificationSubText", "bookmark has been added to the Audio Insights Snapshot.");
-		static const FText SaveBookmarkNotificationLiveTraceSubText = LOCTEXT("AudioDashboard_BookmarkButton_NotificationSubText", "bookmark has been added to the live .utrace file on your trace server.");
+		static const FText SaveBookmarkNotificationLiveTraceSubText = LOCTEXT("AudioDashboard_BookmarkButton_LiveTrace_NotificationSubText", "bookmark has been added to the live .utrace file on your trace server.");
 
 		static const FText WorldFilterText = LOCTEXT("AudioDashboard_WorldFilter_Text", "World Filter:");
 		static const FText WorldFilterTooltipText = LOCTEXT("AudioDashboard_WorldFilter_TooltipText", "Select world(s) to monitor (worlds may share audio output).");
