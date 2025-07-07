@@ -36,8 +36,8 @@ public:
 
 	TSharedPtr<SNavigationToolTreeView> GetTreeView() const { return TreeView; }
 
-	/** Rebuilds the entire widget. Called when the filter bar layout is changed. */
-	void RebuildWidget();
+	/** Rebuilds the entire widget. Needs to be called when the filter bar layout changes. */
+	void RebuildWidget(const bool bInReconstructColumns = false);
 
 	void ReconstructColumns();
 

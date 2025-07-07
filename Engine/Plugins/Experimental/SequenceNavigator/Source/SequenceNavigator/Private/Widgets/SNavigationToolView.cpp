@@ -122,7 +122,7 @@ void SNavigationToolView::Construct(const FArguments& InArgs, const TSharedRef<F
 		FilterBar->OnFiltersChanged().AddSP(this, &SNavigationToolView::OnFiltersChanged);
 	}
 
-	RebuildWidget();
+	RebuildWidget(true);
 }
 
 SNavigationToolView::~SNavigationToolView()
@@ -137,7 +137,7 @@ SNavigationToolView::~SNavigationToolView()
 	}
 }
 
-void SNavigationToolView::RebuildWidget()
+void SNavigationToolView::RebuildWidget(const bool bInReconstructColumns)
 {
 	bIsEnterLastKeyPressed = false;
 
@@ -155,7 +155,10 @@ void SNavigationToolView::RebuildWidget()
 		}
 	}
 
-	ReconstructColumns();
+	if (bInReconstructColumns)
+	{
+		ReconstructColumns();
+	}
 
 	ChildSlot
 	[
@@ -353,7 +356,7 @@ void SNavigationToolView::ReconstructColumns()
 
 	HeaderRowWidget->ClearColumns();
 
-	// Add the Columns allocated by the Owning Instance
+	// Add the columns allocated by the owning instance
 	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Pair : ToolView->GetColumns())
 	{
 		OwnerTool->ForEachProvider([this, &ToolView, &OwnerTool, &Pair]
