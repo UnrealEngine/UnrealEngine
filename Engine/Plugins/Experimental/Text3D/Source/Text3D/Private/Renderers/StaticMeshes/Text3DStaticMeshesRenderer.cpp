@@ -12,6 +12,7 @@
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
 #include "Logs/Text3DLogs.h"
+#include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
 #include "Utilities/Text3DUtilities.h"
@@ -49,10 +50,10 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 
 		TextComponent->ForEachCharacter([this, GeometryExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
-			UStaticMesh* CachedMesh = GeometryExtension->FindOrLoadGlyphMesh(InCharacter);
+			const FText3DCachedMesh* CachedMesh = GeometryExtension->FindOrLoadGlyphMesh(InCharacter);
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh);
+				CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh->StaticMesh);
 			}
 			else
 			{

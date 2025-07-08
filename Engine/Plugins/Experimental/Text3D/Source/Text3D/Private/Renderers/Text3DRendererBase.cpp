@@ -126,19 +126,23 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 	});
 
 	uint8 Flag = 1 << 0;
+	uint8 FlagsLeft = static_cast<uint8>(InFlags);
 
 	while (Flag < static_cast<uint8>(EText3DRendererFlags::All))
 	{
 		const EText3DRendererFlags FlagCasted = static_cast<EText3DRendererFlags>(Flag);
 
-		const FUpdateParameters Parameters
-		{
-			.UpdateFlags = InFlags,
-			.CurrentFlag = FlagCasted
-		};
-
 		if (EnumHasAnyFlags(InFlags, FlagCasted))
 		{
+			FlagsLeft -= Flag;
+
+			const FUpdateParameters Parameters
+			{
+				.UpdateFlags = InFlags,
+				.CurrentFlag = FlagCasted,
+				.bIsLastFlag = FlagsLeft == 0
+			};
+
 			for (int32 Index = Extensions.Num() - 1; Index >= 0; --Index)
 			{
 				if (UText3DExtensionBase* Extension = Extensions[Index])

@@ -14,12 +14,11 @@ class UText3DComponent;
 /**
  * Legacy/default renderer for Text3D
  * Each text character is rendered as a StaticMesh within its own StaticMeshComponent
- * Kerning is done through a scene component containing the current character
  * Text3DComponent
  * - Text3DRoot (Root)
  * --- Text3DStaticMeshComponent (Character)
  *
- * Eg: The text "Hello" will be rendered using 5 SceneComponents and 5 StaticMeshComponents
+ * Eg: The text "Hello" will be rendered using 5 StaticMeshComponents
  */
 UCLASS(DisplayName="StaticMeshesRenderer", ClassGroup="Text3D", HideCategories=(Renderer))
 class UText3DStaticMeshesRenderer : public UText3DRendererBase

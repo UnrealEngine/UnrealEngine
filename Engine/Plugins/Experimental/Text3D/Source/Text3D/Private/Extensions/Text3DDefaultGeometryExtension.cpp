@@ -137,13 +137,13 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 }
 #endif
 
-UStaticMesh* UText3DDefaultGeometryExtension::FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
+const FText3DCachedMesh* UText3DDefaultGeometryExtension::FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 {
 	if (const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(InCharacter->GetGlyphIndex(), GlyphMeshParameters))
 	{
 		InCharacter->SetMeshBounds(GlyphMesh->MeshBounds);
 		InCharacter->SetMeshOffset(GlyphMesh->MeshOffset);
-		return GlyphMesh->Mesh;
+		return GlyphMesh;
 	}
 
 	return nullptr;

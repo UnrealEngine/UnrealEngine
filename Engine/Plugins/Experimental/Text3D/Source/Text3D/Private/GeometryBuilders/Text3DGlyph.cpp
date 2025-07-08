@@ -3,11 +3,17 @@
 #include "GeometryBuilders/Text3DGlyph.h"
 
 #include "Engine/StaticMesh.h"
+#include "GeometryScript/GeometryScriptTypes.h"
+#include "GeometryScript/MeshAssetFunctions.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
 #include "Text3DInternalTypes.h"
+#include "UDynamicMesh.h"
+#include "Subsystems/Text3DEngineSubsystem.h"
 
-FText3DGlyph::FText3DGlyph() :
-	StaticMeshAttributes(MeshDescription)
+FText3DGlyph::FText3DGlyph()
+	: StaticMeshAttributes(MeshDescription)
 {
 	StaticMeshAttributes.Register();
 	Groups.SetNum(static_cast<int32>(EText3DGroupType::TypeCount));
@@ -19,11 +25,12 @@ FText3DGlyph::FText3DGlyph() :
 	}
 }
 
-void FText3DGlyph::Build(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial)
+void FText3DGlyph::Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial)
 {
-	check(StaticMesh);
+	checkf(InMesh.StaticMesh, TEXT("Invalid static mesh object provided to the build function"));
+	checkf(InMesh.DynamicMesh, TEXT("Invalid dynamic mesh object provided to the build function"));
 
-	auto AddMaterial = [](UStaticMesh* InMesh, UMaterial* InMaterial, int32 InIndex)
+	auto AddMaterial = [](UStaticMesh* InMesh, UMaterialInterface* InMaterial, int32 InIndex)
 	{
 		using namespace UE::Text3D::Materials;
 
@@ -47,18 +54,39 @@ void FText3DGlyph::Build(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial)
 		const FPolygonGroupID PolyGroup(Index);
 		if (MeshDescription.GetNumPolygonGroupTriangles(PolyGroup) != 0)
 		{
-			StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[PolyGroup] = AddMaterial(StaticMesh, DefaultMaterial, Index);
+			StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[PolyGroup] = AddMaterial(InMesh.StaticMesh, InDefaultMaterial, Index);
 		}
 	}
 
-	TArray<const FMeshDescription*> MeshDescriptions;
-	MeshDescriptions.Add(&MeshDescription);
+	{
+		TArray<const FMeshDescription*> MeshDescriptions;
+		MeshDescriptions.Add(&MeshDescription);
 
-	UStaticMesh::FBuildMeshDescriptionsParams Params;
-	Params.bCommitMeshDescription = true;
-	Params.bFastBuild = true;
-	Params.bAllowCpuAccess = true;
-	StaticMesh->BuildFromMeshDescriptions(MeshDescriptions, Params);
+		UStaticMesh::FBuildMeshDescriptionsParams BuildParams;
+		BuildParams.bCommitMeshDescription = true;
+		BuildParams.bFastBuild = true;
+		BuildParams.bAllowCpuAccess = true;
+
+		InMesh.StaticMesh->bAllowCPUAccess = true;
+		InMesh.StaticMesh->BuildFromMeshDescriptions(MeshDescriptions, BuildParams);
+	}
+
+	{
+		static constexpr FGeometryScriptMeshReadLOD StaticMeshLOD
+		{
+			.LODType = EGeometryScriptLODType::SourceModel
+		};
+
+		static constexpr FGeometryScriptCopyMeshFromAssetOptions ConversionParams
+		{
+			.bApplyBuildSettings = false,
+			.bRequestTangents = false,
+			.bIgnoreRemoveDegenerates = false,
+		};
+
+		EGeometryScriptOutcomePins OutResult;
+		UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMesh(InMesh.StaticMesh, InMesh.DynamicMesh, ConversionParams, StaticMeshLOD, OutResult);
+	}
 }
 
 FMeshDescription& FText3DGlyph::GetMeshDescription()

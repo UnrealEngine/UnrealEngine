@@ -10,7 +10,9 @@ class FText3DGlyphContourList;
 class FText3DGlyphData;
 class FText3DGlyph;
 class UMaterial;
+class UMaterialInterface;
 class UStaticMesh;
+struct FText3DCachedMesh;
 
 /** Creates the glyph mesh from glyph data */
 class FText3DGlyphMeshBuilder final
@@ -35,7 +37,8 @@ public:
 	/** Move the mesh pivot based on pivot ratio 0-1 */
 	void MovePivot(const FVector& InNewPivot);
 
-	void BuildMesh(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial);
+	/** Creates the actual mesh */
+	void BuildMesh(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial);
 
 	/** Get actual glyph bounds once built */
 	FBox GetMeshBounds() const;

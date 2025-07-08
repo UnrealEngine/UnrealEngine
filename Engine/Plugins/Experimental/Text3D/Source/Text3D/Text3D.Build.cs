@@ -22,6 +22,8 @@ public class Text3D : ModuleRules
 			"DeveloperSettings",
 			"GeometryAlgorithms",
 			"GeometryCore",
+			"GeometryFramework",
+			"GeometryScriptingCore",
             "ICU",
             "MeshDescription",
             "Slate",

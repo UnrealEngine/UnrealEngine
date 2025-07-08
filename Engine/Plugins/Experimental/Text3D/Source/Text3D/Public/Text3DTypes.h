@@ -20,6 +20,7 @@ enum class EText3DRendererFlags : uint8
 	/** Update everything */
 	All = Geometry | Layout | Visibility | Material
 };
+ENUM_CLASS_FLAGS(EText3DRendererFlags);
 
 UENUM()
 enum class EText3DMaterialStyle : uint8 
@@ -244,6 +245,9 @@ namespace UE::Text3D
 
 			/** Current flag being updated */
 			EText3DRendererFlags CurrentFlag = EText3DRendererFlags::None;
+
+			/** Whether CurrentFlag is the last flag of UpdateFlags */
+			bool bIsLastFlag = false;
 		};
 	}
 }

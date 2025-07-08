@@ -9,6 +9,7 @@
 class FFreeTypeFace;
 class UStaticMesh;
 class UText3DCharacterBase;
+struct FText3DCachedMesh;
 struct FTypefaceFontData;
 
 /** Extension that handles geometry data for Text3D */
@@ -22,7 +23,7 @@ public:
 		: UText3DExtensionBase(/** Priority */1)
 	{}
 
-	virtual UStaticMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
+	virtual const FText3DCachedMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 	{
 		return nullptr;
 	}

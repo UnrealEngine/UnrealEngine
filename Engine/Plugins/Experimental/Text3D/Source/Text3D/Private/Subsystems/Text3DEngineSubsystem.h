@@ -11,6 +11,7 @@
 #include "Text3DEngineSubsystem.generated.h"
 
 class FFreeTypeFace;
+class UDynamicMesh;
 class UFont;
 class UMaterial;
 class UStaticMesh;
@@ -67,7 +68,10 @@ struct FText3DCachedMesh
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TObjectPtr<UStaticMesh> Mesh;
+	TObjectPtr<UStaticMesh> StaticMesh;
+
+	UPROPERTY()
+	TObjectPtr<UDynamicMesh> DynamicMesh;
 
 	UPROPERTY()
 	FBox MeshBounds = FBox(ForceInitToZero);

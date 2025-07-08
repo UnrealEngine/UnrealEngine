@@ -398,6 +398,9 @@ protected:
 
 	/** Legacy : used to resolve font by their names */
 	TEXT3D_API void SetFontByName(const FString& InFontName);
+
+	UFUNCTION(CallInEditor, Category="Utilities")
+	void ForceUpdateText();
 #endif
 
 	/** Get the type faces supported for the current font */

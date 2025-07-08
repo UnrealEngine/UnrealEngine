@@ -8,7 +8,9 @@
 #include "Text3DTypes.h"
 
 class UMaterial;
+class UMaterialInterface;
 class UStaticMesh;
+struct FText3DCachedMesh;
 
 struct FText3DPolygonGroup
 {
@@ -23,7 +25,7 @@ class FText3DGlyph
 public:
 	FText3DGlyph();
 
-	void Build(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial);
+	void Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial);
 
 	FMeshDescription& GetMeshDescription();
 	FStaticMeshAttributes& GetStaticMeshAttributes();

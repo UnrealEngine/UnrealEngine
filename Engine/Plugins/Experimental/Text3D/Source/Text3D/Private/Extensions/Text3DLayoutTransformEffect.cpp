@@ -251,7 +251,7 @@ void UText3DLayoutTransformEffect::ApplyEffect(uint32 InGlyphIndex, uint32 InGly
 	{
 		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, ScaleOrder, ScaleProgress, ScaleEaseCurve);
 		const FVector Scale = ScaleBegin + (ScaleEnd - ScaleBegin) * Effect;
-		CharacterTransform.MultiplyScale3D(Scale);
+		CharacterTransform.MultiplyScale3D(Scale.ComponentMax(FVector(UE_KINDA_SMALL_NUMBER)));
 	}
 
 	if (bRotationEnabled)

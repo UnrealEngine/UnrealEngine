@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Text3DEngineSubsystem.h"
+
 #include "Containers/Ticker.h"
+#include "UDynamicMesh.h"
 #include "Engine/Font.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -315,7 +317,7 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	uint32 HashGroup = 0;
 	HashGroup = HashCombine(HashGroup, GetTypeHash(Font));
 	HashGroup = HashCombine(HashGroup, GetTypeHash(InGlyphIndex));
-	const FString StaticMeshName = FString::Printf(TEXT("Text3D_Char_%u_%u"), HashGroup, HashParameters);
+	const FString MeshName = FString::Printf(TEXT("Text3D_Char_%u_%u"), HashGroup, HashParameters);
 
 	const TText3DGlyphContourNodeShared Root = GetGlyphContours(InGlyphIndex, TypefaceIndex);
 	if (!Root || Root->Children.IsEmpty())
@@ -323,22 +325,26 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 		return nullptr;
 	}
 
-	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
-	const FName StrokeShapeUniqueName = MakeUniqueObjectName(Subsystem, UStaticMesh::StaticClass(), FName(*StaticMeshName));
+	UText3DEngineSubsystem* TextSubsystem = UText3DEngineSubsystem::Get();
+	if (!TextSubsystem)
+	{
+		return nullptr;
+	}
 
 	FText3DCachedMesh& CachedMesh = CachedMeshes.Glyphs.FindOrAdd(InGlyphIndex);
-	CachedMesh.Mesh = NewObject<UStaticMesh>(Subsystem, StrokeShapeUniqueName, RF_Transient | RF_Public);
+
+	const FName StaticMeshName = MakeUniqueObjectName(TextSubsystem, UStaticMesh::StaticClass(), FName(*MeshName));
+	CachedMesh.StaticMesh = NewObject<UStaticMesh>(TextSubsystem, StaticMeshName, RF_Transient | RF_Public);
+
+	const FName DynamicMeshName = MakeUniqueObjectName(TextSubsystem, UDynamicMesh::StaticClass(), FName(*MeshName));
+	CachedMesh.DynamicMesh = NewObject<UDynamicMesh>(TextSubsystem, DynamicMeshName, RF_Transient | RF_Public);
 
 	FText3DGlyphMeshBuilder MeshCreator;
 	MeshCreator.CreateMeshes(Root, InParameters.Extrude, InParameters.Bevel, InParameters.BevelType, InParameters.BevelSegments, InParameters.bOutline, InParameters.OutlineExpand);
 	MeshCreator.SetFrontAndBevelTextureCoordinates(InParameters.Bevel);
 	MeshCreator.MirrorGroups(InParameters.Extrude);
 	MeshCreator.MovePivot(InParameters.PivotOffset);
-
-	MeshCreator.BuildMesh(CachedMesh.Mesh, Subsystem->DefaultMaterial);
-
-	CachedMesh.MeshBounds = MeshCreator.GetMeshBounds();
-	CachedMesh.MeshOffset = MeshCreator.GetMeshOffset();
+	MeshCreator.BuildMesh(CachedMesh, TextSubsystem->DefaultMaterial);
 
 	return &CachedMesh;
 }

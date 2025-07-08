@@ -7,6 +7,7 @@
 #include "GeometryBuilders/Text3DGlyphContourList.h"
 #include "GeometryBuilders/Text3DGlyphData.h"
 #include "GeometryBuilders/Text3DGlyphPart.h"
+#include "Subsystems/Text3DEngineSubsystem.h"
 
 using namespace UE::Geometry;
 
@@ -128,9 +129,11 @@ void FText3DGlyphMeshBuilder::MovePivot(const FVector& InNewPivot)
 	}
 }
 
-void FText3DGlyphMeshBuilder::BuildMesh(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial)
+void FText3DGlyphMeshBuilder::BuildMesh(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial)
 {
-	Glyph->Build(StaticMesh, DefaultMaterial);
+	Glyph->Build(InMesh, InDefaultMaterial);
+	InMesh.MeshBounds = GetMeshBounds();
+	InMesh.MeshOffset = GetMeshOffset();
 }
 
 FBox FText3DGlyphMeshBuilder::GetMeshBounds() const

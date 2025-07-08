@@ -344,6 +344,23 @@ void UText3DComponent::PostEditImport()
 {
 	Super::PostEditImport();
 
+	// Clear renderer after duplication to avoid duplicated characters
+	TArray<UObject*> OwnedObjects;
+	GetObjectsWithOuter(this, OwnedObjects, false);
+
+	for (UObject* OwnedObject : OwnedObjects)
+	{
+		if (UText3DRendererBase* Renderer = Cast<UText3DRendererBase>(OwnedObject))
+		{
+			if (Renderer != TextRenderer)
+			{
+				Renderer->Clear();
+				Renderer->Destroy();
+				Renderer->MarkAsGarbage();
+			}
+		}
+	}
+
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
@@ -412,6 +429,13 @@ void UText3DComponent::SetFontByName(const FString& InFontName)
 			SetFont(ResolvedFont);
 		}
 	}
+}
+
+void UText3DComponent::ForceUpdateText()
+{
+	const FText PrevText = GetText();
+	SetText(FText::GetEmpty());
+	SetText(PrevText);
 }
 #endif
 
@@ -982,7 +1006,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags, bool bCleanCa
 
 	if (!bInitialized)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("[%s] Rebuild called with update flags (%u) while text is not initialized yet."), *GetReadableName(), InUpdateFlags);
+		UE_LOG(LogText3D, Verbose, TEXT("[%s] Rebuild called with update flags (%u) while text is not initialized yet."), *GetReadableName(), InUpdateFlags);
 		InUpdateFlags = EText3DRendererFlags::All;
 		bInitialized = true;
 	}

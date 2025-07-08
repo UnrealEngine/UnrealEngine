@@ -30,7 +30,11 @@ protected:
 	virtual bool IsModifierReady() const override;
 	virtual void SavePreState() override;
 	virtual void RestorePreState() override;
+	virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
+	virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;
 	//~ End UActorModifierCoreBase
+
+	void OnMeshChanged();
 
 	/** Gets the cached dynamic mesh component. If null, find the first attached and caches it */
 	UDynamicMeshComponent* GetMeshComponent() const;
