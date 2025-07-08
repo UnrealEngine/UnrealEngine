@@ -96,6 +96,7 @@ protected:
 
 	//~ Begin USubsystem
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 	//~ End USubsystem
 
 	//~ Begin FTickableGameObject

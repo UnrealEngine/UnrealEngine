@@ -17,6 +17,7 @@
 #include "Logs/CEClonerLogs.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/EnumerateRange.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Settings/CEClonerEffectorSettings.h"
@@ -302,9 +303,9 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 			}
 
 			// Update actors baked static mesh
-			for (int32 Idx = 0; Idx < This->ClonerTree.RootActors.Num(); Idx++)
+			for (const FCEClonerAttachmentRootItem& RootItem : This->ClonerTree.RootItemAttachments)
 			{
-				const UStaticMesh* RootStaticMesh = This->ClonerTree.MergedBakedMeshes[Idx].Get();
+				const UStaticMesh* RootStaticMesh = RootItem.MergedBakedMesh.Get();
 
 				if (!RootStaticMesh)
 				{
@@ -314,7 +315,7 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 						break;
 					}
 
-					AActor* RootActor = This->ClonerTree.RootActors[Idx].Get();
+					AActor* RootActor = RootItem.RootActor.Get();
 					This->UpdateActorStaticMesh(RootActor);
 				}
 			}
@@ -393,16 +394,16 @@ void UCEClonerComponent::UpdateActorStaticMesh(AActor* InRootActor)
 		return;
 	}
 
-	const int32 RootIdx = ClonerTree.RootActors.Find(InRootActor);
+	FCEClonerAttachmentRootItem* RootItem = ClonerTree.RootItemAttachments.FindByKey(InRootActor);
 
-	if (RootIdx == INDEX_NONE)
+	if (!RootItem)
 	{
 		return;
 	}
 
-	const FCEClonerAttachmentItem* RootAttachmentItem = ClonerTree.ItemAttachmentMap.Find(InRootActor);
+	const FCEClonerAttachmentItem* ActorAttachmentItem = ClonerTree.ItemAttachmentMap.Find(InRootActor);
 
-	if (!RootAttachmentItem)
+	if (!ActorAttachmentItem)
 	{
 		return;
 	}
@@ -440,7 +441,10 @@ void UCEClonerComponent::UpdateActorStaticMesh(AActor* InRootActor)
 	ClonerTree.bItemAttachmentsDirty = MeshBuilder.BuildStaticMesh(Mesh, MeshMaterials);
 	MeshBuilder.Reset();
 
-	ClonerTree.MergedBakedMeshes[RootIdx] = Mesh;
+	RootItem->MergedBakedMesh = Mesh;
+#if WITH_EDITORONLY_DATA
+	RootItem->MeshSize = ClonerTree.GetAttachmentBounds(InRootActor, /** IncludeChildren */true).GetSize();
+#endif
 
 	UE_LOG(LogCECloner, Log, TEXT("%s : Updated actor static mesh : %s - %i - %i"), *ClonerActor->GetActorNameOrLabel(), *InRootActor->GetActorNameOrLabel(), Mesh->GetNumTriangles(/** LOD */0), AttachmentItems.Num());
 }
@@ -471,9 +475,9 @@ void UCEClonerComponent::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	Super::GetPreloadDependencies(OutDeps);
 
-	for (UStaticMesh* BakedMesh : ClonerTree.MergedBakedMeshes)
+	for (const FCEClonerAttachmentRootItem& RootItem : ClonerTree.RootItemAttachments)
 	{
-		if (BakedMesh)
+		if (UStaticMesh* BakedMesh = RootItem.MergedBakedMesh.Get())
 		{
 			OutDeps.Add(BakedMesh);
 		}
@@ -1445,22 +1449,23 @@ void UCEClonerComponent::UpdateClonerMeshes()
 		return;
 	}
 
-	bool bMeshChanged = MeshRenderer->Meshes.Num() != ClonerTree.MergedBakedMeshes.Num();
+	bool bMeshChanged = MeshRenderer->Meshes.Num() != ClonerTree.RootItemAttachments.Num();
 
 	if (ClonerTree.bItemAttachmentsDirty)
 	{
 		// Resize mesh array properly
-		if (MeshRenderer->Meshes.Num() > ClonerTree.MergedBakedMeshes.Num())
+		if (MeshRenderer->Meshes.Num() > ClonerTree.RootItemAttachments.Num())
 		{
-			MeshRenderer->Meshes.SetNum(ClonerTree.MergedBakedMeshes.Num());
+			MeshRenderer->Meshes.SetNum(ClonerTree.RootItemAttachments.Num());
 		}
 
 		// Set baked meshes in mesh renderer array
-		for (int32 Idx = 0; Idx < ClonerTree.MergedBakedMeshes.Num(); Idx++)
+		for (TConstEnumerateRef<FCEClonerAttachmentRootItem> RootItem : EnumerateRange(ClonerTree.RootItemAttachments))
 		{
-			UStaticMesh* StaticMesh = ClonerTree.MergedBakedMeshes[Idx].Get();
+			UStaticMesh* StaticMesh = RootItem->MergedBakedMesh.Get();
+			const int32 Index = RootItem.GetIndex();
 
-			FNiagaraMeshRendererMeshProperties& MeshProperties = !MeshRenderer->Meshes.IsValidIndex(Idx) ? MeshRenderer->Meshes.AddDefaulted_GetRef() : MeshRenderer->Meshes[Idx];
+			FNiagaraMeshRendererMeshProperties& MeshProperties = !MeshRenderer->Meshes.IsValidIndex(Index) ? MeshRenderer->Meshes.AddDefaulted_GetRef() : MeshRenderer->Meshes[Index];
 			bMeshChanged |= MeshProperties.Mesh != StaticMesh;
 
 			if (StaticMesh && StaticMesh->GetNumTriangles(0) > 0)
@@ -1472,12 +1477,12 @@ void UCEClonerComponent::UpdateClonerMeshes()
 				MeshProperties.Mesh = nullptr;
 			}
 
-			if (ClonerTree.RootActors.IsValidIndex(Idx))
+			if (const AActor* RootActor = RootItem->RootActor.Get())
 			{
-				if (const AActor* RootActor = ClonerTree.RootActors[Idx].Get())
+				if (const USceneComponent* SceneComponent = RootActor->GetRootComponent())
 				{
-					MeshProperties.Rotation = GlobalRotation + RootActor->GetActorRotation();
-					MeshProperties.Scale = GlobalScale * RootActor->GetActorScale3D();
+					MeshProperties.Rotation = GlobalRotation + SceneComponent->GetRelativeRotation();
+					MeshProperties.Scale = GlobalScale * SceneComponent->GetRelativeScale3D();
 				}
 			}
 		}
@@ -1491,11 +1496,11 @@ void UCEClonerComponent::UpdateClonerMeshes()
 	}
 
 	// Extensions could override mesh renderer meshes array
-	bMeshChanged |= ClonerTree.MergedBakedMeshes.Num() != MeshRenderer->Meshes.Num();
+	bMeshChanged |= ClonerTree.RootItemAttachments.Num() != MeshRenderer->Meshes.Num();
 
 	if (bMeshChanged)
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.MergedBakedMeshes.Num(), MeshRenderer->Meshes.Num())
+		UE_LOG(LogCECloner, Log, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshRenderer->Meshes.Num())
 	}
 
 	// Set new number of meshes in renderer

@@ -504,6 +504,11 @@ UCEClonerComponent* UCEClonerSubsystem::CreateClonerWithActors(UWorld* InWorld, 
 					Actor->Modify();
 #endif
 
+					if (USceneComponent* RootComponent = Actor->GetRootComponent())
+					{
+						RootComponent->SetMobility(EComponentMobility::Type::Movable);
+					}
+
 					Actor->AttachToActor(NewClonerActor, FAttachmentTransformRules::KeepWorldTransform);
 				}
 			}

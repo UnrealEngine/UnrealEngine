@@ -144,10 +144,9 @@ void FCEClonerAttachmentGroupBehavior::InvalidateMesh(FCEClonerAttachmentTree& I
 	{
 		if (FoundItem->bRootItem || !FoundItem->ParentActor.IsValid())
 		{
-			const int32 RootIdx = InTree.RootActors.Find(InActor);
-			if (InTree.MergedBakedMeshes.IsValidIndex(RootIdx))
+			if (FCEClonerAttachmentRootItem* RootItem = InTree.RootItemAttachments.FindByKey(InActor))
 			{
-				InTree.MergedBakedMeshes[RootIdx] = nullptr;
+				RootItem->Reset();
 				InTree.bItemAttachmentsDirty = true;
 			}
 		}
@@ -169,24 +168,40 @@ void FCEClonerAttachmentGroupBehavior::OnItemAttached(FCEClonerAttachmentTree& I
 		// Ensure cached mesh bounds matches with attachment bounds
 		if (InItem.bRootItem)
 		{
-			AActor* ItemActor = InItem.ItemActor.Get();
+			const TOptional<FVector> BakedMeshSize = InTree.GetRootCachedMeshSize(Actor);
 
-			const FBox BakedMeshBounds = InTree.GetCacheBounds(ItemActor);
-			const FBox AttachmentBounds = InTree.GetAttachmentBounds(ItemActor, /** IncludeChildren */true);
-
-			if (BakedMeshBounds.IsValid
-				&& AttachmentBounds.IsValid
-				&& !BakedMeshBounds.GetSize().Equals(AttachmentBounds.GetSize(), 1.f))
+			// Refresh cloner attachment when mesh size is not set
+			if (!BakedMeshSize.IsSet())
 			{
-				const AActor* ClonerActor = InTree.GetAttachmentRoot();
-
-				UE::ClonerEffector::Utilities::ShowWarning(FText::Format(
-					LOCTEXT("AttachmentCachedBoundsMismatch", "Cloner {0} : {1} cached bounds vs actor bounds mismatch, see logs"),
-					FText::FromString(ClonerActor->GetActorNameOrLabel()),
-					FText::FromString(Actor->GetActorNameOrLabel())));
-
-				UE_LOG(LogCECloner, Warning, TEXT("%s : %s bounds mismatch, cached bounds (%s) vs actor bounds (%s), verify attached actor"), *ClonerActor->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel(), *BakedMeshBounds.ToString(), *AttachmentBounds.ToString());
+				InItem.MeshStatus = ECEClonerAttachmentStatus::Outdated;
+				InvalidateMesh(InTree, Actor);
+				InTree.DirtyItemAttachments.Add(Actor);
+				InTree.MarkAttachmentOutdated();
+				return;
 			}
+
+			// Leave the opportunity to dynamic mesh to initialize and build their geometry
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this, &InTree, BakedMeshSize, Actor](float)->bool
+			{
+				if (IsValid(Actor))
+				{
+					const FVector AttachmentSize = InTree.GetAttachmentBounds(Actor, /** IncludeChildren */true).GetSize();
+
+					if (!BakedMeshSize->Equals(AttachmentSize, 1.f))
+					{
+						const AActor* ClonerActor = InTree.GetAttachmentRoot();
+
+						UE::ClonerEffector::Utilities::ShowWarning(FText::Format(
+							LOCTEXT("AttachmentCachedBoundsMismatch", "Cloner {0} : {1} cached size vs actor size mismatch, see logs"),
+							FText::FromString(ClonerActor->GetActorNameOrLabel()),
+							FText::FromString(Actor->GetActorNameOrLabel())));
+
+						UE_LOG(LogCECloner, Warning, TEXT("%s : %s bounds mismatch, cached size (%s) vs actor size (%s), verify attached actor"), *ClonerActor->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel(), *BakedMeshSize->ToString(), *AttachmentSize.ToString());
+					}
+				}
+
+				return false;
+			}));
 		}
 #endif
 	}

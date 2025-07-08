@@ -79,6 +79,13 @@ void UCEEffectorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	});
 }
 
+void UCEEffectorSubsystem::Deinitialize()
+{
+	Super::Deinitialize();
+
+	FWorldDelegates::OnWorldTickStart.RemoveAll(this);
+}
+
 bool UCEEffectorSubsystem::RegisterChannelEffector(UCEEffectorComponent* InEffector)
 {
 	if (!IsValid(InEffector) || !InEffector->GetOwner())

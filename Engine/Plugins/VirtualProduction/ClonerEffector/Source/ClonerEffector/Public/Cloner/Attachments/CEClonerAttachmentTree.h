@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CEClonerAttachmentItem.h"
+#include "CEClonerAttachmentRootItem.h"
 #include "CEClonerAttachmentTypes.h"
 #include "Components/SceneComponent.h"
 #include "Containers/Array.h"
@@ -83,23 +84,18 @@ struct FCEClonerAttachmentTree
 	/** Get the attachment bounds based on tree hierarchy */
 	FBox GetAttachmentBounds(AActor* InActor, bool bInIncludeChildren) const;
 
-	/** Get cached bounds for a root actor */
-	FBox GetCacheBounds(AActor* InActor) const;
+#if WITH_EDITOR
+	/** Get cached size of root mesh, -1,-1,-1 when invalid */
+	TOptional<FVector> GetRootCachedMeshSize(AActor* InActor) const;
+#endif
 
 	/** All cloner attached actor items */
 	UPROPERTY()
 	TMap<TWeakObjectPtr<AActor>, FCEClonerAttachmentItem> ItemAttachmentMap;
 
-	/** Actors directly attached to the cloner actor, order is important here */
+	/** Root items directly attached to the cloner actor, order is important here */
 	UPROPERTY()
-	TArray<TWeakObjectPtr<AActor>> RootActors;
-
-	/**
-	 * Merged static meshes corresponding to the root actors for niagara,
-	 * result of merging dynamic meshes together
-	 */
-	UPROPERTY()
-	TArray<TObjectPtr<UStaticMesh>> MergedBakedMeshes;
+	TArray<FCEClonerAttachmentRootItem> RootItemAttachments;
 
 	/** Status of the cloner tree */
 	UPROPERTY(Transient)
@@ -127,6 +123,7 @@ private:
 	/** Called when tree item is detached */
 	FOnAttachmentChanged OnItemDetachedDelegate;
 
+	UPROPERTY(Transient)
 	TObjectPtr<AActor> AttachmentRoot;
 
 	TSharedPtr<ICEClonerAttachmentTreeBehavior> BehaviorImplementation;

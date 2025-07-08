@@ -54,8 +54,7 @@ void FCEClonerAttachmentTree::Cleanup()
 void FCEClonerAttachmentTree::Reset()
 {
 	ItemAttachmentMap.Reset();
-	RootActors.Reset();
-	MergedBakedMeshes.Reset();
+	RootItemAttachments.Reset();
 	DirtyItemAttachments.Reset();
 	Status = ECEClonerAttachmentStatus::Outdated;
 }
@@ -128,9 +127,9 @@ AActor* FCEClonerAttachmentTree::FindRootActor(AActor* InActor)
 TArray<AActor*> FCEClonerAttachmentTree::GetRootActors() const
 {
 	TArray<AActor*> Actors;
-	Algo::Transform(RootActors, Actors, [](const TWeakObjectPtr<AActor>& InActorWeak)->AActor*
+	Algo::Transform(RootItemAttachments, Actors, [](const FCEClonerAttachmentRootItem& InRootAttachment)->AActor*
 	{
-		return InActorWeak.Get();
+		return InRootAttachment.RootActor.Get();
 	});
 	return Actors;
 }
@@ -160,8 +159,10 @@ void FCEClonerAttachmentTree::DetachItem(AActor* InActor)
 bool FCEClonerAttachmentTree::IsCacheAvailable(bool bInAllowInvalid) const
 {
 	// Check cached meshes are not async loading
-	for (const TObjectPtr<UStaticMesh>& BakedMesh : MergedBakedMeshes)
+	for (const FCEClonerAttachmentRootItem& RootItem : RootItemAttachments)
 	{
+		const UStaticMesh* BakedMesh = RootItem.MergedBakedMesh.Get();
+
 		if (!IsValid(BakedMesh))
 		{
 			if (!bInAllowInvalid)
@@ -242,26 +243,22 @@ FBox FCEClonerAttachmentTree::GetAttachmentBounds(AActor* InActor, bool bInInclu
 	return Bounds;
 }
 
-FBox FCEClonerAttachmentTree::GetCacheBounds(AActor* InActor) const
+#if WITH_EDITOR
+TOptional<FVector> FCEClonerAttachmentTree::GetRootCachedMeshSize(AActor* InActor) const
 {
-	FBox Bounds(ForceInitToZero);
-	const int32 Index = RootActors.Find(InActor);
+	TOptional<FVector> MeshSize;
+	const FCEClonerAttachmentRootItem* RootItem = RootItemAttachments.FindByKey(InActor);
 
-	if (Index == INDEX_NONE)
+	if (!RootItem || !RootItem->MergedBakedMesh.Get())
 	{
-		return Bounds;
+		return MeshSize;
 	}
 
-	if (!MergedBakedMeshes.IsValidIndex(Index) || !MergedBakedMeshes[Index])
-	{
-		return Bounds;
-	}
+	MeshSize = RootItem->MeshSize;
 
-	Bounds = MergedBakedMeshes[Index]->GetBounds().GetBox();
-	Bounds.IsValid = true;
-
-	return Bounds;
+	return MeshSize;
 }
+#endif
 
 bool FCEClonerAttachmentTree::UpdateAttachmentsInternal()
 {
@@ -275,10 +272,8 @@ bool FCEClonerAttachmentTree::UpdateAttachmentsInternal()
 	TArray<AActor*> RootChildren;
 	BehaviorImplementation->GetOrderedChildrenActors(*this, AttachmentRoot, RootChildren);
 
-	TArray<TObjectPtr<UStaticMesh>> NewCombinesMeshes;
-	TArray<TWeakObjectPtr<AActor>> NewRootActors;
-	NewRootActors.Reserve(RootChildren.Num());
-	NewCombinesMeshes.Reserve(RootChildren.Num());
+	TArray<FCEClonerAttachmentRootItem> NewRootItems;
+	NewRootItems.Reserve(RootChildren.Num());
 	for (int32 RootIdx = 0; RootIdx < RootChildren.Num(); RootIdx++)
 	{
 		AActor* RootChild = RootChildren[RootIdx];
@@ -292,24 +287,27 @@ bool FCEClonerAttachmentTree::UpdateAttachmentsInternal()
 		UpdateAttachment(RootChild, nullptr, RootTransform);
 
 		// Lets find the old root idx
-		const int32 OldIdx = RootActors.Find(RootChild);
-		TObjectPtr<UStaticMesh> CombineBakedMesh = nullptr;
-		if (MergedBakedMeshes.IsValidIndex(OldIdx))
+		if (const FCEClonerAttachmentRootItem* RootItem = RootItemAttachments.FindByKey(RootChild))
 		{
-			CombineBakedMesh = MergedBakedMeshes[OldIdx].Get();
+			const int32 OldIdx = RootItemAttachments.Find(*RootItem);
 
 			// Did we rearrange stuff ?
 			if (RootIdx != OldIdx)
 			{
 				bItemAttachmentsDirty = true;
 			}
+
+			NewRootItems.Add(*RootItem);
 		}
-		NewCombinesMeshes.Add(CombineBakedMesh);
-		NewRootActors.Add(RootChild);
+		else
+		{
+			FCEClonerAttachmentRootItem NewRootItem(RootChild);
+			NewRootItems.Add(NewRootItem);
+		}
 	}
 
 	// Did we remove any root actors ?
-	if (RootActors.Num() != NewRootActors.Num())
+	if (RootItemAttachments.Num() != NewRootItems.Num())
 	{
 		bItemAttachmentsDirty = true;
 	}
@@ -356,8 +354,8 @@ bool FCEClonerAttachmentTree::UpdateAttachmentsInternal()
 		bItemAttachmentsDirty = true;
 	}
 
-	RootActors = NewRootActors;
-	MergedBakedMeshes = NewCombinesMeshes;
+	RootItemAttachments = NewRootItems;
+
 	return bItemAttachmentsDirty;
 }
 
