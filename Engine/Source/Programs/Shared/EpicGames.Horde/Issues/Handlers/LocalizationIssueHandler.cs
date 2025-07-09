@@ -36,8 +36,8 @@ namespace EpicGames.Horde.Issues.Handlers
 		}
 
 		readonly IssueHandlerContext _context;
+		readonly IssueEventGroup _issuesWithoutClearSuspects;
 		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
-		readonly IssueEventGroup _issuesWithoutClearFiles = new IssueEventGroup("Localization", "Localization {Severity}", IssueChangeFilter.All);
 
 		/// <inheritdoc/>
 		public override int Priority => 10;
@@ -48,6 +48,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		public LocalizationIssueHandler(IssueHandlerContext context)
 		{
 			_context = context;
+			_issuesWithoutClearSuspects = CreateNewIssueGroup();
 		}
 
 		/// <summary>
@@ -68,6 +69,25 @@ namespace EpicGames.Horde.Issues.Handlers
 		static bool IsMaskedEventId(EventId eventId)
 		{
 			return eventId == KnownLogEvents.ExitCode;
+		}
+
+		private IssueEventGroup CreateNewIssueGroup()
+		{
+			string localizationIssueGroup = "Localization";
+			string localizationSummaryTemplate = (!System.String.IsNullOrEmpty(_context.NodeName) ? "{Meta:Node}: " : "") + "Localization {Severity}" + (!System.String.IsNullOrEmpty(_context.StreamId.ToString()) ? " in {Meta:Stream}" : "");
+
+			IssueEventGroup newIssueGroup = new IssueEventGroup(localizationIssueGroup, localizationSummaryTemplate, IssueChangeFilter.All);
+
+			if (!System.String.IsNullOrEmpty(_context.NodeName))
+			{
+				newIssueGroup.Metadata.Add("Node", _context.NodeName);
+			}
+			if (!System.String.IsNullOrEmpty(_context.StreamId.ToString()))
+			{
+				newIssueGroup.Metadata.Add("Stream", _context.StreamId.ToString());
+			}
+
+			return newIssueGroup;
 		}
 
 		/// <summary>
@@ -235,20 +255,14 @@ namespace EpicGames.Horde.Issues.Handlers
 					if(data.HasAnyFile())
 					{
 						// Create a new issue group (might be grouped later based on keys)
-						string localizationIssueGroup = "Localization";
-						string localizationSummaryTemplate = (!System.String.IsNullOrEmpty(_context.NodeName) ? "{Meta:Node}: " : "") + "Localization {Severity} in {Files}";
-						issueGroup = new IssueEventGroup(localizationIssueGroup, localizationSummaryTemplate, IssueChangeFilter.All);
-						if (!System.String.IsNullOrEmpty(_context.NodeName))
-						{
-							issueGroup.Metadata.Add("Node", _context.NodeName);
-						}
+						issueGroup = CreateNewIssueGroup();
 					}
 					else
 					{
 						// If we have no idea on the file an issue is associated with, then we won't be able to narrow down a suspect.
 						// If we can't narrow down a suspect. There is no gain to split the issues amongst different issueGroup.
 						// Actually, there is only a risk of creating thousands of issue group if localization is in a weird/broken state.
-						issueGroup = _issuesWithoutClearFiles;
+						issueGroup = _issuesWithoutClearSuspects;
 					}
 
 					// Add current event to the chosen issueGroup
