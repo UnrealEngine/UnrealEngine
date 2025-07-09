@@ -2,6 +2,8 @@
 
 #include "Behaviour/Builtin/RCBehaviourOnValueChangedNode.h"
 
+#include "Behaviour/RCBehaviour.h"
+#include "Controller/RCController.h"
 #include "StructUtils/PropertyBag.h"
 
 URCBehaviourOnValueChangedNode::URCBehaviourOnValueChangedNode()
@@ -18,21 +20,24 @@ bool URCBehaviourOnValueChangedNode::Execute_Implementation(URCBehaviour* InBeha
 
 bool URCBehaviourOnValueChangedNode::IsSupported_Implementation(URCBehaviour* InBehaviour) const
 {
-	static TArray<TPair<EPropertyBagPropertyType, UObject*>> SupportedPropertyBagTypes =
+	static TArray<EPropertyBagPropertyType> SupportedPropertyBagTypes =
 	{
-		{ EPropertyBagPropertyType::Bool, nullptr },
-		{ EPropertyBagPropertyType::Byte, nullptr },
-		{ EPropertyBagPropertyType::Int32, nullptr },
-		{ EPropertyBagPropertyType::Float, nullptr },
-		{ EPropertyBagPropertyType::Double, nullptr },
-		{ EPropertyBagPropertyType::Name, nullptr },
-		{ EPropertyBagPropertyType::String, nullptr },
-		{ EPropertyBagPropertyType::Text, nullptr },
-		{ EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get() },
-		{ EPropertyBagPropertyType::Struct, TBaseStructure<FVector2D>::Get() },
-		{ EPropertyBagPropertyType::Struct, TBaseStructure<FColor>::Get() },
-		{ EPropertyBagPropertyType::Struct, TBaseStructure<FRotator>::Get() }
+		EPropertyBagPropertyType::Bool,
+		EPropertyBagPropertyType::Byte,
+		EPropertyBagPropertyType::Int32,
+		EPropertyBagPropertyType::Float,
+		EPropertyBagPropertyType::Double,
+		EPropertyBagPropertyType::Name,
+		EPropertyBagPropertyType::String,
+		EPropertyBagPropertyType::Text,
+		EPropertyBagPropertyType::Struct,
+		EPropertyBagPropertyType::Enum
 	};
 	
-	return SupportedPropertyBagTypes.ContainsByPredicate(GetIsSupportedCallback(InBehaviour));
+	if (const URCController* RCController = InBehaviour->ControllerWeakPtr.Get())
+	{
+		return SupportedPropertyBagTypes.Contains(RCController->GetValueType());
+	}
+	
+	return false;
 }

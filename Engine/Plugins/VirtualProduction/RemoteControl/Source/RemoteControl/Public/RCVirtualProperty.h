@@ -177,6 +177,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Remote Control Behaviour")
 	bool GetValueByte(uint8& OutByte) const;
 
+	/** Get raw Enum value from Virtual Property */
+	UFUNCTION(BlueprintCallable, Category = "Remote Control Behaviour")
+	bool GetValueEnum(uint8& OutByte) const;
+
 	/** Get Int16 value from Virtual Property */
 	UFUNCTION()
 	bool GetValueInt16(int16& OutInt16) const;

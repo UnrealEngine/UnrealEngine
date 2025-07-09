@@ -34,7 +34,14 @@ TFunction<bool(const TPair<EPropertyBagPropertyType, UObject*>)> URCBehaviourNod
 	{
 		if (const URCController* RCController = InBehaviour->ControllerWeakPtr.Get())
 		{
-			return RCController->GetValueType() == InPair.Key && RCController->GetValueTypeObjectWeakPtr() == InPair.Value;
+			EPropertyBagPropertyType ValueType = RCController->GetValueType();
+
+			if (ValueType == EPropertyBagPropertyType::Enum && InPair.Key == EPropertyBagPropertyType::Enum)
+			{
+				return true;
+			}
+
+			return ValueType == InPair.Key && RCController->GetValueTypeObjectWeakPtr() == InPair.Value;
 		}
 		
 		return false;
