@@ -4,6 +4,8 @@
 
 #include "MovieScene/MovieSceneLensComponentSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLensComponentTrack)
+
 #define LOCTEXT_NAMESPACE "MovieSceneLensComponentTrack"
 
 bool UMovieSceneLensComponentTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const

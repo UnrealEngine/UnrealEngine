@@ -6,6 +6,8 @@
 #include "ChaosVDScene.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSceneQueryDataComponent)
+
 UChaosVDSceneQueryDataComponent::UChaosVDSceneQueryDataComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;

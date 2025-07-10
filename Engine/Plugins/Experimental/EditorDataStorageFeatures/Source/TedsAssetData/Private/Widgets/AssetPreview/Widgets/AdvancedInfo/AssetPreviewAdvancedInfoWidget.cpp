@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetPreviewAdvancedInfoWidget.h"
 
@@ -12,6 +12,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SRowDetails.h"
 #include "Widgets/Text/STextBlock.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetPreviewAdvancedInfoWidget)
 
 #define LOCTEXT_NAMESPACE "AssetPreviewAdvancedInfoWidget"
 

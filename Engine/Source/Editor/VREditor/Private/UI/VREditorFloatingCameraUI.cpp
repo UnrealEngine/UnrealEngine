@@ -13,6 +13,8 @@
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorFloatingCameraUI)
+
 #define LOCTEXT_NAMESPACE "AVREditorFloatingCameraUI"
 
 AVREditorFloatingCameraUI::AVREditorFloatingCameraUI(const FObjectInitializer& ObjectInitializer)

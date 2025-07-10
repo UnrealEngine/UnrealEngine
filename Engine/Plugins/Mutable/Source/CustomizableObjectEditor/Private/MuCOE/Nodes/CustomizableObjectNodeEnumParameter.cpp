@@ -6,6 +6,8 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeEnumParameter)
+
 
 class UCustomizableObjectNodeRemapPins;
 

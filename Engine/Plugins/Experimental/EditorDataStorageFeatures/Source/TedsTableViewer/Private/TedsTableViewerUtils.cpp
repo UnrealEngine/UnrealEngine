@@ -11,6 +11,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsTableViewerUtils)
+
 namespace UE::Editor::DataStorage::TableViewerUtils
 {
 	static FName TableViewerWidgetTableName("Editor_TableViewerWidgetTable");

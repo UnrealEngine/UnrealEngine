@@ -5,6 +5,8 @@
 #include "Toolkits/NiagaraParameterCollectionToolkit.h"
 #include "NiagaraEditorStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraParameterCollectionInstance)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_NiagaraParameterCollectionInstance"
 
 FLinearColor UAssetDefinition_NiagaraParameterCollectionInstance::GetAssetColor() const

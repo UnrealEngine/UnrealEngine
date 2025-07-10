@@ -21,6 +21,8 @@
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GetInputVectorAxisValue)
+
 UK2Node_GetInputVectorAxisValue::UK2Node_GetInputVectorAxisValue(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

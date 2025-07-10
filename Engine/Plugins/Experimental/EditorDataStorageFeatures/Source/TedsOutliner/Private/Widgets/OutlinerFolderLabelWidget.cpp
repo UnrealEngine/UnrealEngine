@@ -22,6 +22,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerFolderLabelWidget)
+
 #define LOCTEXT_NAMESPACE "FOutlinerFolderLabelWidgetConstructor"
 
 

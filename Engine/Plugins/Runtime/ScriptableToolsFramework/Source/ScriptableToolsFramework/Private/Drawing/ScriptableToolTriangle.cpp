@@ -4,6 +4,8 @@
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolTriangle)
+
 UScriptableToolTriangle::UScriptableToolTriangle()
 {
 	TriangleDescription.Material = UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);

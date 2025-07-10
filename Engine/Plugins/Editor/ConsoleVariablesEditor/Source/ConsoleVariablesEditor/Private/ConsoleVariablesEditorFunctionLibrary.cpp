@@ -12,6 +12,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "Widgets/Input/SCheckBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleVariablesEditorFunctionLibrary)
+
 UConsoleVariablesAsset* UConsoleVariablesEditorFunctionLibrary::GetCurrentlyLoadedPreset()
 {
 	const FConsoleVariablesEditorModule& ConsoleVariablesEditorModule = FConsoleVariablesEditorModule::Get();

@@ -53,6 +53,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ShaderPipelineCacheToolsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogShaderPipelineCacheTools, Log, All);
 
 const TCHAR* STABLE_CSV_EXT = TEXT("stablepc.csv");

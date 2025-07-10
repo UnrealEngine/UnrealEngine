@@ -9,6 +9,8 @@
 
 #include "Engine/Texture2D.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMK2Node_SetSoftTextureParameter)
+
 #define LOCTEXT_NAMESPACE "MVVMK2Node_SetSoftTextureParameter"
 
 namespace UE::MVVM::Private

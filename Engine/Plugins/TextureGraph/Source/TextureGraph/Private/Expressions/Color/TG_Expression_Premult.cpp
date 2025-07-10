@@ -6,6 +6,8 @@
 #include "Transform/Expressions/T_Color.h"
 #include "TextureGraphEngine/Helper/ColorUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Premult)
+
 void UTG_Expression_Premult::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

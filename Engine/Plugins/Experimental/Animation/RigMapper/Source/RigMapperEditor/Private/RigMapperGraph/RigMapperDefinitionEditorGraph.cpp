@@ -6,6 +6,8 @@
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperDefinitionEditorGraphSchema.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraph)
+
 URigMapperDefinitionEditorGraph::URigMapperDefinitionEditorGraph(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	Schema = URigMapperDefinitionEditorGraphSchema::StaticClass();

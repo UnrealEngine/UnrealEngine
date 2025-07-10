@@ -29,6 +29,8 @@
 #include "Math/NumericLimits.h"
 
 // Disable user import
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundFactory)
 static int32 EnableUserSoundwaveImportCvar = 1;
 FAutoConsoleVariableRef CVarEnableUserSoundwaveImport(
 	TEXT("au.EnableUserSoundwaveImport"),

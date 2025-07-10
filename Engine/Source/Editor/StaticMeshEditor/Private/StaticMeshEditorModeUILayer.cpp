@@ -7,6 +7,8 @@
 #include "StaticMeshEditor.h"
 #include "StaticMeshEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshEditorModeUILayer)
+
 void UStaticMeshEditorUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	IStaticMeshEditorModule& StaticMeshEditorModule = FModuleManager::GetModuleChecked<IStaticMeshEditorModule>("StaticMeshEditor");

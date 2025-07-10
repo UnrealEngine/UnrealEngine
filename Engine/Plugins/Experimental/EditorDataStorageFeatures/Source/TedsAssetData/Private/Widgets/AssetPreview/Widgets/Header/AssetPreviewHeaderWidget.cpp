@@ -17,6 +17,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetPreviewHeaderWidget)
+
 #define LOCTEXT_NAMESPACE "FAssetPreviewHeaderWidgetConstructor"
 
 void UAssetPreviewHeaderWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const

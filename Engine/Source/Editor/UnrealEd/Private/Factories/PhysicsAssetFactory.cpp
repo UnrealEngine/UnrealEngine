@@ -19,6 +19,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "PhysicsAssetGenerationSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetFactory)
+
 #define LOCTEXT_NAMESPACE "PhysicsAssetFactory"
 
 UPhysicsAssetFactory::UPhysicsAssetFactory(const FObjectInitializer& ObjectInitializer)

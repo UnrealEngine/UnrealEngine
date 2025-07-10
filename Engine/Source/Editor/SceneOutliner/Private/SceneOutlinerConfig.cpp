@@ -2,6 +2,8 @@
 
 #include "SceneOutlinerConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneOutlinerConfig)
+
 TObjectPtr<UOutlinerConfig> UOutlinerConfig::Instance = nullptr;
 
 void UOutlinerConfig::Initialize()

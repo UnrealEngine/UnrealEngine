@@ -9,6 +9,8 @@
 #include "TextureResource.h"
 #include "UnrealClient.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphUIRendererNode)
+
 const FString UMovieGraphUIRendererNode::RendererName = FString("UI Renderer");
 
 #if WITH_EDITOR

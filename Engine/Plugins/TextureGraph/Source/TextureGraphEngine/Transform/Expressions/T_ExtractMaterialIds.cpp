@@ -13,6 +13,8 @@
 #include "Runtime/Core/Public/Async/ParallelFor.h"
 #include "Data/RawBuffer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_ExtractMaterialIds)
+
 static bool IsAlreadyInList(TArray<FLinearColor> UniqueColors, FLinearColor Color, FIntVector3 Hsv, HSVBucket* Bucket)
 {
 	int SrcBucket = (int)(Hsv.X / HSVBucket::HCount);

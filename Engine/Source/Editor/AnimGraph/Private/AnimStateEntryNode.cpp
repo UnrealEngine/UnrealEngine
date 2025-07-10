@@ -14,6 +14,8 @@
 #include "Internationalization/Internationalization.h"
 #include "Misc/AssertionMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimStateEntryNode)
+
 #define LOCTEXT_NAMESPACE "AnimStateEntryNode"
 
 /////////////////////////////////////////////////////

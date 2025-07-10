@@ -12,6 +12,8 @@
 #include "Templates/Casts.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorGraphCommentNode)
+
 class UEdGraphPin;
 
 #define LOCTEXT_NAMESPACE "MetasoundEditor"

@@ -12,6 +12,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsTypedElementActorHandleFactory)
+
 void UTypedElementActorHandleDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::PreRegister(DataStorage);

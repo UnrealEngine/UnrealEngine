@@ -30,6 +30,8 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StallLogSubsystem)
+
 #define LOCTEXT_NAMESPACE "StallLogSubsystem"
 
 class FStallLogSubsystemModule : public IModuleInterface {

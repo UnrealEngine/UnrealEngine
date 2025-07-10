@@ -14,6 +14,8 @@
 #include "Expressions/TG_Expression.h"
 #include "Expressions/Procedural/TG_Expression_Pattern.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Var)
+
 template <> FString TG_Var_LogValue(uint8& Value)
 {
 	FString LogMessage = FString::FromInt(Value);

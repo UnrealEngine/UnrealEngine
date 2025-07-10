@@ -14,6 +14,8 @@
 
 #include "SGraphNodeKnot.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphNodeReroute)
+
 #define LOCTEXT_NAMESPACE "PCGEditorGraphNodeReroute"
 
 class SPCGEditorGraphNodeKnot : public SGraphNodeKnot

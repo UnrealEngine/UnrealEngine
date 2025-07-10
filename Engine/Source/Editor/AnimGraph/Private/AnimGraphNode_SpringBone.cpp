@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_SpringBone
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SpringBone)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_SpringBone::UAnimGraphNode_SpringBone(const FObjectInitializer& ObjectInitializer)

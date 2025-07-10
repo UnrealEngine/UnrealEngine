@@ -30,6 +30,8 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GeneratedBoundEvent)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 FText UK2Node_GeneratedBoundEvent::GetNodeTitle(ENodeTitleType::Type TitleType) const

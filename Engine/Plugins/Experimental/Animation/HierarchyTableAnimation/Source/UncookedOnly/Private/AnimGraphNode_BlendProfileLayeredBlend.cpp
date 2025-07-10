@@ -14,6 +14,8 @@
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "BlendProfileStandalone.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendProfileLayeredBlend)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_BlendProfileLayeredBlend"
 
 UAnimGraphNode_BlendProfileLayeredBlend::UAnimGraphNode_BlendProfileLayeredBlend(const FObjectInitializer& ObjectInitializer)

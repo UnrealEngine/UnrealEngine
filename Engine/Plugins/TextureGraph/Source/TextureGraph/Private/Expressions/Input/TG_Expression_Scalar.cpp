@@ -2,6 +2,8 @@
 
 #include "Expressions/Input/TG_Expression_Scalar.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Scalar)
+
 
 void UTG_Expression_Scalar::Evaluate(FTG_EvaluationContext* InContext)
 {

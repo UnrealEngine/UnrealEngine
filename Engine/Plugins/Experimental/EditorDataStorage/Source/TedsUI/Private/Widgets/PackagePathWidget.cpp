@@ -11,6 +11,8 @@
 // UPackagePathWidgetFactory
 //
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PackagePathWidget)
+
 void UPackagePathWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {

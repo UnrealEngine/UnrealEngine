@@ -6,6 +6,8 @@
 
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanGenerateDepthWindowOptions)
+
 const FString UMetaHumanGenerateDepthWindowOptions::ImageSequenceDirectoryName = TEXT("GeneratedDepthData");
 
 #if WITH_EDITOR

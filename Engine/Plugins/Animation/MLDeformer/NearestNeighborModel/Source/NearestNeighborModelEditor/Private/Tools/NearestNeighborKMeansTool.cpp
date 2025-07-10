@@ -20,6 +20,8 @@
 #include "PropertyEditorModule.h"
 #include "Widgets/Input/SButton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NearestNeighborKMeansTool)
+
 #define LOCTEXT_NAMESPACE "NearestNeighborKMeansData"
 
 namespace UE::NearestNeighborModel

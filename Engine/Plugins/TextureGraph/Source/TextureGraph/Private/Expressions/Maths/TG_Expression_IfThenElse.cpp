@@ -3,6 +3,8 @@
 #include "Expressions/Maths/TG_Expression_IfThenElse.h"
 #include "FxMat/MaterialManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_IfThenElse)
+
 typedef bool (*CmpFunc)(float, float);
 
 static bool CmpGT(float LHS, float RHS) { return LHS > RHS; }

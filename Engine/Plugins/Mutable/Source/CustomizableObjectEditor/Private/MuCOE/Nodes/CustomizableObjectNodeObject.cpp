@@ -25,6 +25,8 @@
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "Settings/EditorStyleSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObject)
+
 class UCustomizableObjectNodeRemapPins;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"

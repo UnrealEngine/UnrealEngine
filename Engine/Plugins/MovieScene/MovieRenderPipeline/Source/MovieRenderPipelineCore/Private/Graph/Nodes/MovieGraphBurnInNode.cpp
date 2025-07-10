@@ -11,6 +11,8 @@
 #include "Styling/AppStyle.h"
 #include "TextureResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphBurnInNode)
+
 const FString UMovieGraphBurnInNode::RendererName = FString("BurnIn");
 const FString UMovieGraphBurnInNode::DefaultBurnInWidgetAsset = TEXT("/MovieRenderPipeline/Blueprints/Graph/DefaultGraphBurnIn.DefaultGraphBurnIn_C");
 

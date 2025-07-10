@@ -17,6 +17,8 @@
 #include "Widgets/SlateControlledConstruction.h"
 #include "Widgets/STedsWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabaseUI)
+
 DEFINE_LOG_CATEGORY(LogEditorDataStorageUI);
 
 #define LOCTEXT_NAMESPACE "TypedElementDatabaseUI"

@@ -9,6 +9,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_Fabrik 
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_Fabrik)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_Fabrik"
 
 UAnimGraphNode_Fabrik::UAnimGraphNode_Fabrik(const FObjectInitializer& ObjectInitializer)

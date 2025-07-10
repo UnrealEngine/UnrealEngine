@@ -10,6 +10,8 @@
 #include "Model/Mix/MixInterface.h"
 #include "Model/Mix/MixSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_PatternMask)
+
 IMPLEMENT_GLOBAL_SHADER(FSH_PatternMask, "/Plugin/TextureGraph/Mask/PatternMask.usf", "FSH_PatternMask", SF_Pixel);
 
 T_PatternMask::T_PatternMask()

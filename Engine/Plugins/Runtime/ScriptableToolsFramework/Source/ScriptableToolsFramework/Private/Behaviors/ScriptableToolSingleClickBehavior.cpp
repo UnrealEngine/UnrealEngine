@@ -5,6 +5,8 @@
 #include "BaseTools/ScriptableModularBehaviorTool.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolSingleClickBehavior)
+
 void UScriptableToolSingleClickBehavior::Init(
 	TObjectPtr<UScriptableModularBehaviorTool> BehaviorHostIn,
 	FMouseBehaviorModiferCheckDelegate ModifierCheckFuncIn,

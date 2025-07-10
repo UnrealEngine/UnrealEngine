@@ -9,6 +9,8 @@
 #include "Templates/Casts.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetToolsContext)
+
 class FPaintArgs;
 class FSlateRect;
 class FSlateWindowElementList;

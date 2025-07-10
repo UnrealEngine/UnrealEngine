@@ -29,6 +29,8 @@
 #include "WorldPartition/WorldPartitionMiniMapVolume.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionMiniMapBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionMiniMapBuilder, All, All);
 
 UWorldPartitionMiniMapBuilder::UWorldPartitionMiniMapBuilder(const FObjectInitializer& ObjectInitializer)

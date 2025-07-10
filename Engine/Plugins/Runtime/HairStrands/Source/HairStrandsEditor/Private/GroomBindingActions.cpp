@@ -14,6 +14,8 @@
 
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomBindingActions)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FLinearColor UAssetDefinition_GroomBindingAsset::GetAssetColor() const

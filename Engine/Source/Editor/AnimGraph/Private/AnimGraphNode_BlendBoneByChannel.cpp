@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendBoneByChannel
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendBoneByChannel)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_BlendBoneByChannel"
 
 UAnimGraphNode_BlendBoneByChannel::UAnimGraphNode_BlendBoneByChannel(const FObjectInitializer& ObjectInitializer)

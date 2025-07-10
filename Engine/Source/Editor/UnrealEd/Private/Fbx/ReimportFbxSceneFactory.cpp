@@ -63,6 +63,8 @@
 #include "SSceneReimportNodeTreeView.h"
 #include "SSceneBaseMeshListView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReimportFbxSceneFactory)
+
 #define LOCTEXT_NAMESPACE "FBXSceneReImportFactory"
 
 UFbxSceneImportData *GetFbxSceneImportData(UObject *Obj)

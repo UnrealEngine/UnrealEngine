@@ -20,6 +20,8 @@
 #include "Engine/StaticMesh.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAppendMeshesFromPoints)
+
 #define LOCTEXT_NAMESPACE "PCGAppendMeshesFromPointsElement"
 
 namespace PCGAppendMeshesFromPoints

@@ -4,6 +4,8 @@
 #include "Components/PanelSlot.h"
 #include "WidgetBlueprintEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetSlotPair)
+
 UWidgetSlotPair::UWidgetSlotPair()
 {
 }

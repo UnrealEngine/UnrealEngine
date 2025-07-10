@@ -5,6 +5,8 @@
 #include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/UICommandList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UICommandsScriptingSubsystem)
+
 DEFINE_LOG_CATEGORY(LogCommandsScripting)
 
 

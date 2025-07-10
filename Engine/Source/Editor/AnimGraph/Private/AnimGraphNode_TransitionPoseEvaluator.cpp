@@ -13,6 +13,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_TransitionPoseEvaluator
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_TransitionPoseEvaluator)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_TransitionPoseEvaluator"
 
 UAnimGraphNode_TransitionPoseEvaluator::UAnimGraphNode_TransitionPoseEvaluator(const FObjectInitializer& ObjectInitializer)

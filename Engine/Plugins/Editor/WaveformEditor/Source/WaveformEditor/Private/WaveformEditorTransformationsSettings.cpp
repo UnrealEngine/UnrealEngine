@@ -2,6 +2,8 @@
 
 #include "WaveformEditorTransformationsSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformEditorTransformationsSettings)
+
 
 FName UWaveformEditorTransformationsSettings::GetCategoryName() const
 {

@@ -3,6 +3,8 @@
 #include "MidiStepSequenceFactory.h"
 #include "HarmonixMetasound/DataTypes/MidiStepSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiStepSequenceFactory)
+
 UMidiStepSequenceFactory::UMidiStepSequenceFactory()
 {
 	SupportedClass = UMidiStepSequence::StaticClass();

@@ -14,6 +14,8 @@
 #include "MuCOE/GraphTraversal.h"
 #include "Materials/MaterialParameters.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierEditMeshSection)
+
 class FCustomizableObjectNodeParentedMaterial;
 class UCustomizableObjectNodeRemapPins;
 

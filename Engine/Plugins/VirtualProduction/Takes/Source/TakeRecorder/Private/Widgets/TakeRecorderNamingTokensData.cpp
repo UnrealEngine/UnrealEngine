@@ -2,6 +2,8 @@
 
 #include "TakeRecorderNamingTokensData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderNamingTokensData)
+
 TArray<FString>& UTakeRecorderNamingTokensData::FindOrAddTokenKeysForField(const FString& InFieldName)
 {
 	if (FTakeRecorderNamingTokensFieldMapping* Match = FieldToUndefinedKeys.FindByPredicate([&InFieldName](const FTakeRecorderNamingTokensFieldMapping& Fields)

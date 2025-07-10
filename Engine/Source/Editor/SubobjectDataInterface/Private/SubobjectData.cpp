@@ -12,6 +12,8 @@
 #include "Engine/InheritableComponentHandler.h"
 #include "Engine/SCS_Node.h"		// #TODO_BH  We need to remove this when the actual subobject refactor happens
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubobjectData)
+
 #define LOCTEXT_NAMESPACE "SubobjectData"
 
 FSubobjectData::FSubobjectData()

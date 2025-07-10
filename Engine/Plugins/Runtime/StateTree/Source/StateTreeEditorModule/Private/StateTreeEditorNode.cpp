@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeEditorNode.h"
 
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
 #include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorNode)
 
 FName FStateTreeEditorNode::GetName() const
 {

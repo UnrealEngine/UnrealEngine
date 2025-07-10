@@ -6,6 +6,8 @@
 #include "Animation/Skeleton.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SplineIK)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 void UAnimGraphNode_SplineIK::Serialize(FArchive& Ar)

@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // APlacedEditorUtilityBase
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PlacedEditorUtilityBase)
+
 ADEPRECATED_PlacedEditorUtilityBase::ADEPRECATED_PlacedEditorUtilityBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -19,6 +19,8 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode_SubtreeTask)
+
 UBehaviorTreeGraphNode_SubtreeTask::UBehaviorTreeGraphNode_SubtreeTask(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	SubtreeVersion = 0;

@@ -5,6 +5,8 @@
 #include "Serialization/Archive.h"
 #include "UObject/AnimPhysObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneThumbnailInfo)
+
 
 USceneThumbnailInfo::USceneThumbnailInfo(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

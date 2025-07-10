@@ -14,6 +14,8 @@
 
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialResult.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Root)
+
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_Root"
 
 /////////////////////////////////////////////////////

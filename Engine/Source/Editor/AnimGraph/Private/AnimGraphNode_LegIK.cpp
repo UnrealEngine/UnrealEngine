@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_LegIK
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LegIK)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_LegIK::UAnimGraphNode_LegIK(const FObjectInitializer& ObjectInitializer)

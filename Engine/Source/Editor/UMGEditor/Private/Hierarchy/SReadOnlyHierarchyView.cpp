@@ -8,6 +8,8 @@
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/SSearchBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SReadOnlyHierarchyView)
+
 #define LOCTEXT_NAMESPACE "SReadOnlyHierarchyView"
 
 void SReadOnlyHierarchyView::Construct(const FArguments& InArgs, const UWidgetBlueprint* InWidgetBlueprint)

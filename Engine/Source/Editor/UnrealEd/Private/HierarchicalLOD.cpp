@@ -53,6 +53,8 @@
 
 #include "Materials/Material.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchicalLOD)
+
 DEFINE_LOG_CATEGORY_STATIC(LogLODGenerator, Log, All);
 
 #define LOCTEXT_NAMESPACE "HierarchicalLOD"

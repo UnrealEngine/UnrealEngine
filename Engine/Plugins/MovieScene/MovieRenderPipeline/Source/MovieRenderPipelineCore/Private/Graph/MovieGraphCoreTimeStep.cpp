@@ -19,6 +19,8 @@
 #include "MoviePipelineUtils.h"
 #include "Graph/Nodes/MovieGraphSamplingMethodNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphCoreTimeStep)
+
 UMovieGraphCoreTimeStep::UMovieGraphCoreTimeStep()
 {
 	// This set up our internal state to pick up on the first temporal sub-sample in the pattern

@@ -3,6 +3,8 @@
 #include "MidiStutterSequenceFactory.h"
 #include "HarmonixMetasound/DataTypes/MidiStutterSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiStutterSequenceFactory)
+
 UMidiStutterSequenceFactory::UMidiStutterSequenceFactory()
 {
 	SupportedClass = UMidiStutterSequence::StaticClass();

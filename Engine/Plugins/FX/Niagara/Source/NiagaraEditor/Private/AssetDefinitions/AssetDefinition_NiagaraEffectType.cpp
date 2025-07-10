@@ -5,6 +5,8 @@
 #include "SDetailsDiff.h"
 #include "Toolkits/SimpleAssetEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraEffectType)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions_NiagaraEffectType"
 
 FLinearColor UAssetDefinition_NiagaraEffectType::GetAssetColor() const

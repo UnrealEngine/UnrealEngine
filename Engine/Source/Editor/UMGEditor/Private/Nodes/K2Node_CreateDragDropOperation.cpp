@@ -10,6 +10,8 @@
 #include "KismetCompilerMisc.h"
 #include "KismetCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CreateDragDropOperation)
+
 #define LOCTEXT_NAMESPACE "UMG"
 
 UK2Node_CreateDragDropOperation::UK2Node_CreateDragDropOperation(const FObjectInitializer& ObjectInitializer)

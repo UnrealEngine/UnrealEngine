@@ -18,6 +18,8 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InternationalizationConditioningCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogInternationalizationConditioningCommandlet, Log, All);
 
 

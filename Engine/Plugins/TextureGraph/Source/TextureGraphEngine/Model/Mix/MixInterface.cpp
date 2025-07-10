@@ -5,6 +5,8 @@
 #include "MixManager.h"
 #include <GameFramework/Actor.h>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MixInterface)
+
 const TMap<FString, FString> UMixInterface::s_uriAlias = UMixInterface::InitURIAlias();
 const TMap<FString, FString> UMixInterface::s_uriAliasDecryptor = UMixInterface::InitURIAliasDecryptor();
 

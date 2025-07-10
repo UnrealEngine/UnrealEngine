@@ -21,6 +21,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_SequenceEvaluator
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SequenceEvaluator)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_SequenceEvaluator"
 
 UAnimGraphNode_SequenceEvaluator::UAnimGraphNode_SequenceEvaluator(const FObjectInitializer& ObjectInitializer)

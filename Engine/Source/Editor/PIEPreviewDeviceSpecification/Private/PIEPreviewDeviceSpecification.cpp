@@ -4,6 +4,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PIEPreviewDeviceSpecification)
+
 class FPIEPreviewDeviceSpecificationModule
 	: public IModuleInterface
 {

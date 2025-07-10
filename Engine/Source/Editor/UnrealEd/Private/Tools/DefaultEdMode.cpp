@@ -7,6 +7,8 @@
 #include "LevelEditorViewport.h"
 #include "Elements/Framework/TypedElementList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DefaultEdMode)
+
 class FLevelEditorSelectModeWidgetHelper : public FLegacyEdModeWidgetHelper
 {
 public:

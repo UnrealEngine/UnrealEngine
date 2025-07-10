@@ -9,6 +9,8 @@
 
 #include "EdGraph/EdGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphSchema)
+
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorGraphSchema"
 

@@ -11,6 +11,8 @@
 #include "Misc/TVariant.h"
 #include "Widgets/SMediaViewer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaImageViewer)
+
 namespace UE::MediaViewer
 {
 

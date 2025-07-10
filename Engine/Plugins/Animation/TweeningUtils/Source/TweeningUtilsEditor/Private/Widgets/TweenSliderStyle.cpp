@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/TweenSliderStyle.h"
 
@@ -7,6 +7,8 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/SlateColor.h"
 #include "Styling/StyleColors.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TweenSliderStyle)
 
 const FName FTweenSliderStyle::TypeName( TEXT("FTweenSliderStyle") );
 

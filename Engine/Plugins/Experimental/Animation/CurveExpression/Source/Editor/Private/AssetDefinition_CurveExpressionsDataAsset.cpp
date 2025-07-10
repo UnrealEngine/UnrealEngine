@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinition_CurveExpressionsDataAsset.h"
 
 #include "AssetDefinitionRegistry.h"
 #include "SDetailsDiff.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_CurveExpressionsDataAsset)
 
 
 EAssetCommandResult UAssetDefinition_CurveExpressionsDataAsset::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const

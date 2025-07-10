@@ -6,6 +6,8 @@
 
 
 // This function is called when new key is created via sequencer. We want the value of bool to be false, unless there's one already created at that frame
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMovieSceneChannel)
 bool FMetaHumanMovieSceneChannel::Evaluate(FFrameTime InTime, bool& OutValue) const
 {
 	if (Times.Num() && Times.Contains(InTime.FrameNumber))

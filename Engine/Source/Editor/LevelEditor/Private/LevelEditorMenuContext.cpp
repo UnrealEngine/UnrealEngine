@@ -6,6 +6,8 @@
 #include "SLevelEditor.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorMenuContext)
+
 TWeakPtr<ILevelEditor> ULevelEditorMenuContext::GetLevelEditor() const
 {
 	return LevelEditor;

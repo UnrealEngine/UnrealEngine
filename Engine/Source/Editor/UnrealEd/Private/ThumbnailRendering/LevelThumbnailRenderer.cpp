@@ -9,6 +9,8 @@
 #include "SceneViewExtension.h"
 #include "Engine/LevelBounds.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelThumbnailRenderer)
+
 ULevelThumbnailRenderer::ULevelThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

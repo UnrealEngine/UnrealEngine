@@ -4,6 +4,8 @@
 #include "FxMat/MaterialManager.h"
 #include "Job/JobBatch.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Gradient)
+
 void UTG_Expression_Gradient::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

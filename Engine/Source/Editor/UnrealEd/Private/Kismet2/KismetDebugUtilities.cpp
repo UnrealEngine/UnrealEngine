@@ -46,6 +46,8 @@
 #include "BlueprintEditorSettings.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(KismetDebugUtilities)
+
 #define LOCTEXT_NAMESPACE "BlueprintDebugging"
 
 enum class EKismetDebuggingMode : uint8

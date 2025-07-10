@@ -3,6 +3,8 @@
 #include "AnimBlueprintExtension_BlendSpaceGraph.h"
 #include "Animation/BlendSpace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_BlendSpaceGraph)
+
 void UAnimBlueprintExtension_BlendSpaceGraph::HandleStartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
 {
 	Subsystem.BlendSpaces.Empty();

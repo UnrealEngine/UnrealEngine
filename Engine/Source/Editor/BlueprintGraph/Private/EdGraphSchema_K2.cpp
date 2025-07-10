@@ -106,6 +106,8 @@
 //////////////////////////////////////////////////////////////////////////
 
 // How to display PC_Real pin types to users
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_K2)
 enum class EBlueprintRealDisplayMode : uint8
 {
 	Real,

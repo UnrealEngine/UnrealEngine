@@ -3,6 +3,8 @@
 #include "MeshProcessingNodes/MeshThickenNode.h"
 #include "Operations/DisplaceMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshThickenNode)
+
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;
 

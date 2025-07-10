@@ -11,6 +11,8 @@
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolBuilder)
+
 bool UBaseScriptableToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
 	return ToolClass.IsValid();

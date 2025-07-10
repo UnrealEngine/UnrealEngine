@@ -9,6 +9,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeComponentMeshAddTo)
+
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 

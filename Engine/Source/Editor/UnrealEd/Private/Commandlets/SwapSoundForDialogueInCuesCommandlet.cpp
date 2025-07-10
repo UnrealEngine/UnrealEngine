@@ -16,6 +16,8 @@
 #include "LocalizedAssetUtil.h"
 #include "LocalizationSourceControlUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SwapSoundForDialogueInCuesCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSwapSoundForDialogueInCuesCommandlet, Log, All);
 
 int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)

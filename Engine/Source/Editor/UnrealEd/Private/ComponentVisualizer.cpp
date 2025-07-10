@@ -14,6 +14,8 @@
 #include "UObject/Field.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentVisualizer)
+
 IMPLEMENT_HIT_PROXY(HComponentVisProxy, HHitProxy);
 
 namespace ComponentVisualizers

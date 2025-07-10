@@ -93,6 +93,8 @@
 #include "SourceControlHelpers.h"
 #include "InterchangeProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FileHelpers)
+
 DEFINE_LOG_CATEGORY_STATIC(LogFileHelpers, Log, All);
 
 

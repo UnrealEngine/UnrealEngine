@@ -14,6 +14,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypeInfoWidget)
+
 #define LOCTEXT_NAMESPACE "TypeInfoWidget"
 
 namespace UE::Editor::DataStorage
@@ -33,6 +35,7 @@ namespace UE::Editor::DataStorage
 		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Column.TypeInfo->GetName()));
 	}
 }
+
 
 void UTypeInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const

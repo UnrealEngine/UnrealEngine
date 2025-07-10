@@ -7,6 +7,8 @@
 #include "Sound/SoundSubmix.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundSubmixFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

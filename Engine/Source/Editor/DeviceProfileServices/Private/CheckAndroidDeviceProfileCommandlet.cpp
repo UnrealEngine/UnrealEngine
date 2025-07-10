@@ -30,6 +30,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CheckAndroidDeviceProfileCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogCheckAndroidDeviceProfile, Log, All);
 
 EPlatformMemorySizeBucket DetermineDeviceMemorySizeBucket(int32 TotalPhysicalMemoryGB)

@@ -18,6 +18,8 @@
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Commands/GenericCommands.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphNode)
+
 #define LOCTEXT_NAMESPACE "MoviePipelineEdGraphNodeBase"
 
 void UMoviePipelineEdGraphNodeBase::Construct(UMovieGraphNode* InRuntimeNode)

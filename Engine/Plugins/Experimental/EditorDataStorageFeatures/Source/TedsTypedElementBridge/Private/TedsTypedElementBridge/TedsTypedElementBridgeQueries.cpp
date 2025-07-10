@@ -12,6 +12,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsTypedElementBridgeQueries)
+
 namespace UE::Editor::DataStorage::Compatibility::Private
 {
 	bool bBridgeEnabled = false;

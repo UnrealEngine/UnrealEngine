@@ -36,6 +36,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_SpawnActorFromClass)
+
 struct FLinearColor;
 
 struct FK2Node_SpawnActorFromClassHelper

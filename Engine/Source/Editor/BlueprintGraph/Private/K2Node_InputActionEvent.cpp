@@ -8,6 +8,8 @@
 #include "HAL/PlatformCrt.h"
 #include "Templates/Casts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputActionEvent)
+
 class UClass;
 
 UK2Node_InputActionEvent::UK2Node_InputActionEvent(const FObjectInitializer& ObjectInitializer)

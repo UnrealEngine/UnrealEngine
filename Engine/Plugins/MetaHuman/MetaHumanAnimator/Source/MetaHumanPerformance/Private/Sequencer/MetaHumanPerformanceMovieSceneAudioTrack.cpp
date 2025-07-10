@@ -3,6 +3,8 @@
 #include "MetaHumanPerformanceMovieSceneAudioTrack.h"
 #include "MetaHumanPerformanceMovieSceneAudioSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceMovieSceneAudioTrack)
+
 
 UMetaHumanPerformanceMovieSceneAudioTrack::UMetaHumanPerformanceMovieSceneAudioTrack(const FObjectInitializer& InObjectInitializer)
 	: Super{ InObjectInitializer }

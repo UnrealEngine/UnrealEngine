@@ -2,6 +2,8 @@
 
 #include "Graph/MovieEdGraphOutputNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphOutputNode)
+
 #define LOCTEXT_NAMESPACE "MoviePipelineGraph"
 
 FText UMoviePipelineEdGraphNodeOutput::GetNodeTitle(ENodeTitleType::Type TitleType) const

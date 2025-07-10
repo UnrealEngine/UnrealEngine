@@ -9,6 +9,8 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/StaticMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMInstanceElementDetailsProxyObject)
+
 #define LOCTEXT_NAMESPACE "SMInstanceElementDetails"
 
 void USMInstanceElementDetailsProxyObject::Initialize(const FSMInstanceElementId& InSMInstanceElementId)

@@ -26,6 +26,8 @@
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_Copy)
+
 class FKismetCompilerContext;
 struct FBPTerminal;
 

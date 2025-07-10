@@ -6,6 +6,8 @@
 #include "OptimusComponentSource.h"
 #include "OptimusDeformer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDeformerFactory)
+
 
 UOptimusDeformerFactory::UOptimusDeformerFactory()
 {

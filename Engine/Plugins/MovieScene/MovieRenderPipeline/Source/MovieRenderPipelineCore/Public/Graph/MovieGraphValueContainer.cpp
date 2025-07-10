@@ -5,6 +5,8 @@
 #include "MovieGraphCommon.h"
 
 // The property bag has one "default" property in it
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphValueContainer)
 const FName UMovieGraphValueContainer::PropertyBagDefaultPropertyName("Value");
 
 UMovieGraphValueContainer::UMovieGraphValueContainer()

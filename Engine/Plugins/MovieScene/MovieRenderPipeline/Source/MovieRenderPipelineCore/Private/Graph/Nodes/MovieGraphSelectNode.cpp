@@ -7,6 +7,8 @@
 #include "Graph/MovieGraphUtils.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSelectNode)
+
 namespace UE::MovieGraph::SelectNode
 {
 	static const FName SelectedOption("Selected Option");

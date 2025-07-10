@@ -5,6 +5,8 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphRemoveRenderSettingNode)
+
 TArray<FMovieGraphPinProperties> UMovieGraphRemoveRenderSettingNode::GetInputPinProperties() const
 {
 	TArray<FMovieGraphPinProperties> Properties;

@@ -6,6 +6,8 @@
 #include "EngineAnalytics.h"
 #include "Misc/CoreDelegates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnalyticsPrivacySettings)
+
 #define LOCTEXT_NAMESPACE "AnalyticsPrivacySettings"
 
 UAnalyticsPrivacySettings::UAnalyticsPrivacySettings(const FObjectInitializer& ObjectInitializer)

@@ -4,6 +4,8 @@
 
 #include "CoreGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SavePackageUtilitiesCommandlet)
+
 USavePackageUtilitiesCommandlet::USavePackageUtilitiesCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

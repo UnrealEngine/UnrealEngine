@@ -16,6 +16,8 @@
 #include "BehaviorTree/BehaviorTree.h"
 #include "GraphDiffControl.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode)
+
 #define LOCTEXT_NAMESPACE "BehaviorTreeEditor"
 
 UBehaviorTreeGraphNode::UBehaviorTreeGraphNode(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

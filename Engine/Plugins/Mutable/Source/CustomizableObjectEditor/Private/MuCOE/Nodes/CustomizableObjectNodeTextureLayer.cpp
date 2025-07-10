@@ -6,6 +6,8 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTextureLayer)
+
 class UCustomizableObjectNodeRemapPins;
 class UEdGraph;
 

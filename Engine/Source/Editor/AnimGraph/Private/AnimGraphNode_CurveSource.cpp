@@ -3,6 +3,8 @@
 #include "AnimGraphNode_CurveSource.h"
 #include "Animation/AnimAttributes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_CurveSource)
+
 #define LOCTEXT_NAMESPACE "ExternalCurve"
 
 FString UAnimGraphNode_CurveSource::GetNodeCategory() const

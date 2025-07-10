@@ -37,6 +37,8 @@
 
 #include "SMeshApproximationDialog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshApproximationTool)
+
 #define LOCTEXT_NAMESPACE "MeshApproximationTool"
 
 bool UMeshApproximationSettingsObject::bInitialized = false;

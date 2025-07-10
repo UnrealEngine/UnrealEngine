@@ -7,6 +7,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ModularVehicleController
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ModularVehicleController)
+
 #define LOCTEXT_NAMESPACE "ModularVehicle"
 
 UAnimGraphNode_ModularVehicleController::UAnimGraphNode_ModularVehicleController(const FObjectInitializer& ObjectInitializer)

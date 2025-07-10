@@ -15,6 +15,8 @@
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "SkeletalMeshAttributes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerPaintMode)
+
 #define LOCTEXT_NAMESPACE "MLDeformerPaintMode"
 
 const FEditorModeID UMLDeformerPaintMode::Id("MLDeformerPaintMode");

@@ -2,6 +2,8 @@
 
 #include "ChaosVDSolverDataSelection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSolverDataSelection)
+
 void FChaosVDSolverDataSelectionHandle::SetOwner(const TSharedPtr<FChaosVDSolverDataSelection>& InOwner)
 {
 	Owner = InOwner;

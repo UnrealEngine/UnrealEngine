@@ -11,6 +11,8 @@
 #include "Behaviors/ScriptableToolSingleClickOrDragBehavior.h"
 #include "Behaviors/ScriptableToolKeyInputBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableModularBehaviorTool)
+
 void UScriptableModularBehaviorTool::AddSingleClickBehavior(
 	const FTestIfHitByClickDelegate TestIfHitByClickDelegate,
 	const FOnHitByClickDelegate OnHitByClickDelegate,

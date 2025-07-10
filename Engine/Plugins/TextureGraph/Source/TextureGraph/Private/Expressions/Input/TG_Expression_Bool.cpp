@@ -2,6 +2,8 @@
 
 #include "Expressions/Input/TG_Expression_Bool.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Bool)
+
 
 
 void UTG_Expression_Bool::Evaluate(FTG_EvaluationContext* InContext)

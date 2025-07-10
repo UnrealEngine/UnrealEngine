@@ -30,6 +30,8 @@
 #include "Misc/NamePermissionList.h"
 #include "BoneWeights.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsAssetUtils)
+
 namespace FPhysicsAssetUtils
 {
 

@@ -12,6 +12,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/VerticalBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetEditingProjectSettings)
+
 UWidgetEditingProjectSettings::UWidgetEditingProjectSettings()
 {
 	Version = 0;

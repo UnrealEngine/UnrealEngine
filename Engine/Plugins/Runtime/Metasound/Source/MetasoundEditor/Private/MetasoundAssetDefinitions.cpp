@@ -38,6 +38,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SOverlay.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundAssetDefinitions)
+
 
 #define LOCTEXT_NAMESPACE "MetaSoundEditor"
 

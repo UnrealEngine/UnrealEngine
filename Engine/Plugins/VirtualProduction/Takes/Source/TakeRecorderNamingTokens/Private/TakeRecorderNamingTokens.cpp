@@ -19,6 +19,8 @@
 #include "Misc/Paths.h"
 #include "MovieSceneToolsProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderNamingTokens)
+
 #define LOCTEXT_NAMESPACE "TakeRecorderNamingTokens"
 
 UTakeRecorderNamingTokens::UTakeRecorderNamingTokens()

@@ -3,6 +3,8 @@
 #include "FrameAnimationData.h"
 #include "MetaHumanCoreCustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FrameAnimationData)
+
 
 bool FFrameAnimationData::ContainsData() const
 {

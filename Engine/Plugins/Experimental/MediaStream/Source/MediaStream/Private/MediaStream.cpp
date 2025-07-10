@@ -10,6 +10,8 @@
 #include "Players/MediaStreamLocalPlayer.h"
 #include "Players/MediaStreamProxyPlayer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStream)
+
 FName UMediaStream::GetSourcePropertyName()
 {
 	return GET_MEMBER_NAME_CHECKED(UMediaStream, Source);

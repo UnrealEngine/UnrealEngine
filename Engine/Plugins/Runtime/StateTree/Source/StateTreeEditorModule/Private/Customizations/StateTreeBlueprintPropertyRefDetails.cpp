@@ -8,6 +8,8 @@
 #include "IDetailChildrenBuilder.h"
 #include "DetailLayoutBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeBlueprintPropertyRefDetails)
+
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 namespace UE::StateTree::BlueprintPropertyRef

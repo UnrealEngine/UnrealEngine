@@ -4,6 +4,8 @@
 #include "InterchangePipelineBase.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeTestPlanPipelineSettings)
+
 void FInterchangeTestPlanPipelineSettings::UpdatePipelines(const TArray<UInterchangePipelineBase*>& InPipelines, bool bTransactional /*= true*/)
 {
 	if (ensure(ParentTestStep))

@@ -26,6 +26,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Engine/Selection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorBrushBuilder)
+
 #define LOCTEXT_NAMESPACE "BrushBuilder"
 
 /*-----------------------------------------------------------------------------

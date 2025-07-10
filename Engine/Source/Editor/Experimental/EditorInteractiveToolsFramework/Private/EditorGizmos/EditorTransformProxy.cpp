@@ -10,6 +10,8 @@
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTransformProxy)
+
 
 #define LOCTEXT_NAMESPACE "UEditorTransformProxy"
 

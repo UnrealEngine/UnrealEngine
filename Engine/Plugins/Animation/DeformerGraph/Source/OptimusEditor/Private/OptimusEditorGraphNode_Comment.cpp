@@ -3,6 +3,8 @@
 #include "OptimusEditorGraphNode_Comment.h"
 #include "OptimusNode_Comment.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusEditorGraphNode_Comment)
+
 #define LOCTEXT_NAMESPACE "OptimusEditorGraphNode_Comment"
 
 

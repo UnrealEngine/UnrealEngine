@@ -21,6 +21,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_MakeArray)
+
 class FKismetCompilerContext;
 struct FLinearColor;
 

@@ -34,6 +34,8 @@
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDepthGenerator)
+
 #define LOCTEXT_NAMESPACE "MetaHumanDepthGenerator"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanDepthGeneration, Log, All);

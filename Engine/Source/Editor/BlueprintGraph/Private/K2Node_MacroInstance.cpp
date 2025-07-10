@@ -33,6 +33,8 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_MacroInstance)
+
 #define LOCTEXT_NAMESPACE "K2Node_MacroInstance"
 
 UK2Node_MacroInstance::UK2Node_MacroInstance(const FObjectInitializer& ObjectInitializer)

@@ -30,6 +30,8 @@
 #include "Editor/MaterialEditor/Public/MaterialEditingLibrary.h"
 #endif	  // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDDrawModeComponent)
+
 static bool GUseWholeExtentsToDetectSelection = true;
 static FAutoConsoleVariableRef CVarUseWholeExtentsToDetectSelection(
 	TEXT("USD.Bounds.UseWholeExtentsToDetectSelection"),

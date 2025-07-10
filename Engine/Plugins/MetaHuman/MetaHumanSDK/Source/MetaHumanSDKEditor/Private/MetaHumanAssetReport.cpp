@@ -7,6 +7,8 @@
 #include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAssetReport)
+
 #define LOCTEXT_NAMESPACE "MetaHumanAssetReport"
 
 void UMetaHumanAssetReport::SetSubject(const FString& InSubject)

@@ -18,6 +18,8 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDStageAssetImportFactory)
+
 #define LOCTEXT_NAMESPACE "USDStageAssetImportFactory"
 
 UUsdStageAssetImportFactory::UUsdStageAssetImportFactory(const FObjectInitializer& ObjectInitializer)

@@ -12,6 +12,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDTestsBlueprintLibrary)
+
 bool USDTestsBlueprintLibrary::RecompileBlueprintStageActor(AUsdStageActor* BlueprintDerivedStageActor)
 {
 #if WITH_EDITOR

@@ -20,6 +20,8 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/MetaData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAssetSubsystem)
+
 DEFINE_LOG_CATEGORY_STATIC(LogEditorAssetSubsystem, Log, All);
 
 namespace UE::Editor::Private

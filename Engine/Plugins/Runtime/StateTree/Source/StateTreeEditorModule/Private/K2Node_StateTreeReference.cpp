@@ -21,6 +21,8 @@
 #include "SGraphPin.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_StateTreeReference)
+
 #define LOCTEXT_NAMESPACE "K2Node_StateTreeReference"
 
 namespace UE::StateTreeEditor::Private

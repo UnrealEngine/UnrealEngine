@@ -7,6 +7,8 @@
 #include "AnimationBlendSpaceSampleGraph.h"
 #include "BlendSpaceGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendSpaceSampleResult)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_BlendSpaceSampleResult"
 
 FLinearColor UAnimGraphNode_BlendSpaceSampleResult::GetNodeTitleColor() const

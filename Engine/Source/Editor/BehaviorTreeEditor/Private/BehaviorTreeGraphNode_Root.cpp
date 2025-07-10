@@ -16,6 +16,8 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode_Root)
+
 UBehaviorTreeGraphNode_Root::UBehaviorTreeGraphNode_Root(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	bIsReadOnly = true;

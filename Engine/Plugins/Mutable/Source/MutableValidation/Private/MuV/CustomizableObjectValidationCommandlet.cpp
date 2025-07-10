@@ -21,6 +21,8 @@
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 #include "Serialization/MemoryWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectValidationCommandlet)
+
 
 int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 {

@@ -2,6 +2,8 @@
 
 #include "Tags/ScriptableToolGroupSet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolGroupSet)
+
 void FScriptableToolGroupSet::SanitizeGroups()
 {
 	FGroupSet GroupSetCopy = Groups;

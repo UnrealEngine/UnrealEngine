@@ -5,6 +5,8 @@
 #include "DaySequenceEditorStyle.h"
 #include "DaySequenceEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DaySequence)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FAssetOpenSupport UAssetDefinition_DaySequence::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const

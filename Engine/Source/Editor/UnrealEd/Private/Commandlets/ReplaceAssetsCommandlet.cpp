@@ -14,6 +14,8 @@
 #include "AssetRegistry/ARFilter.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReplaceAssetsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogReplaceAssetsCommandlet, Log, All);
 
 UReplaceAssetsCommandlet::UReplaceAssetsCommandlet(const FObjectInitializer& ObjectInitializer)

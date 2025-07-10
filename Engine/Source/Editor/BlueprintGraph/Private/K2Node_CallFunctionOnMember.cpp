@@ -19,6 +19,8 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CallFunctionOnMember)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 UK2Node_CallFunctionOnMember::UK2Node_CallFunctionOnMember(const FObjectInitializer& ObjectInitializer)

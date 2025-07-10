@@ -5,6 +5,8 @@
 #include "PoseSearchInteractionAssetEditor.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchAssetDefinitions)
+
 namespace UE::PoseSearch
 {
 

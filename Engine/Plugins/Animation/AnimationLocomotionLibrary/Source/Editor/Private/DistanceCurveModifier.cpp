@@ -9,6 +9,8 @@
 //  * It could detect pivot points by change in direction.
 //  * It should also account for clips that have multiple stop/pivot points.
 //  * It should handle distance traveled for the ends of looping animations.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DistanceCurveModifier)
 void UDistanceCurveModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)

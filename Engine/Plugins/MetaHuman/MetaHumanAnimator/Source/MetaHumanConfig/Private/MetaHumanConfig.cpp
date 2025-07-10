@@ -26,6 +26,8 @@
 #include "Features/IModularFeatures.h"
 #include "TrackerOpticalFlowConfiguration.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanConfig)
+
 #define LOCTEXT_NAMESPACE "MetaHumanConfig"
 #define USE_BASE_CONFIG_DATA "UseBaseConfigData"
 

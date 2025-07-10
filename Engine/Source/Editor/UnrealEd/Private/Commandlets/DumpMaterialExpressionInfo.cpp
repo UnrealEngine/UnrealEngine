@@ -16,6 +16,8 @@
 #include "String/ParseTokens.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpMaterialExpressionInfo)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDumpMaterialExpressionInfo, Log, All);
 
 UDumpMaterialExpressionInfoCommandlet::UDumpMaterialExpressionInfoCommandlet(const FObjectInitializer& ObjectInitializer)

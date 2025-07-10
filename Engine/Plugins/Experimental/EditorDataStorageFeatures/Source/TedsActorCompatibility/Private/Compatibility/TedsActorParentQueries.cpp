@@ -9,6 +9,8 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorParentQueries)
+
 namespace UE::Editor::DataStorage::Queries::Private
 {
 	static bool bAddParentColumnToActors = false;

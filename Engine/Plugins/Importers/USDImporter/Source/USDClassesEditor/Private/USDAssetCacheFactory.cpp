@@ -4,6 +4,8 @@
 
 #include "USDAssetCache3.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCacheFactory)
+
 UUsdAssetCacheFactory::UUsdAssetCacheFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

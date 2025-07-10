@@ -22,6 +22,8 @@
 #include "TypedElementUtils.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabase)
+
 const FName UEditorDataStorage::TickGroupName_Default(TEXT("Default"));
 const FName UEditorDataStorage::TickGroupName_PreUpdate(TEXT("PreUpdate"));
 const FName UEditorDataStorage::TickGroupName_Update(TEXT("Update"));

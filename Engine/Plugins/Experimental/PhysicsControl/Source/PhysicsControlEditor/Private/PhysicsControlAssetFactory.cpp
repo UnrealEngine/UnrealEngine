@@ -4,6 +4,8 @@
 #include "PhysicsControlAsset.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlAssetFactory)
 UPhysicsControlAssetFactory::UPhysicsControlAssetFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -18,6 +18,8 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialComposite.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Composite)
+
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_Composite"
 
 /////////////////////////////////////////////////////

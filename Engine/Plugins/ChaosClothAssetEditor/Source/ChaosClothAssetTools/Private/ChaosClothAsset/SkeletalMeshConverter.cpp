@@ -14,6 +14,8 @@
 #include "SkeletalMeshAttributes.h"
 #include "StaticToSkeletalMeshConverter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshConverter)
+
 bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosClothAssetBase& ClothAssetBase, USkeletalMesh& SkeletalMesh) const
 {
 	using namespace UE::Chaos::ClothAsset;

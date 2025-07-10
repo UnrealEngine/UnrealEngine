@@ -6,6 +6,8 @@
 
 #include "Misc/ScopeLock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCache)
+
 UUsdAssetCache::UUsdAssetCache()
 	: bAllowPersistentStorage(true)
 {

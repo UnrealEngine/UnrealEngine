@@ -26,6 +26,8 @@
 #include "Styling/AppStyle.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlAssetEditorSkeletalMeshComponent)
+
 UPhysicsControlAssetEditorSkeletalMeshComponent::UPhysicsControlAssetEditorSkeletalMeshComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, BoneUnselectedColor(170, 155, 225)

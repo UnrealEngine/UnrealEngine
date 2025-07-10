@@ -5,6 +5,8 @@
 #include "Channels/MovieSceneByteChannel.h"
 #include "HAL/PlatformCrt.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ByteChannelKeyProxy)
+
 struct FPropertyChangedEvent;
 
 void UByteChannelKeyProxy::Initialize(FKeyHandle InKeyHandle, TMovieSceneChannelHandle<FMovieSceneByteChannel> InChannelHandle, TWeakObjectPtr<UMovieSceneSection> InWeakSection)

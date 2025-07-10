@@ -12,6 +12,8 @@
 #include "SKMMorphTargetBackedTarget.h"
 #include "SkeletalMesh/SkeletalMeshEditionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IMorphTargetEditingToolInterface)
+
 void IMorphTargetEditingToolInterface::SetupMorphEditingToolCommon()
 {
 	// Only support single selection tools at the moment

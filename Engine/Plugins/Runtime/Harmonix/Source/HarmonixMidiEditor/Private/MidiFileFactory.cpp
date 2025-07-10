@@ -9,6 +9,8 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "IPropertyTypeCustomization.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MidiFileFactory)
+
 #define LOCTEXT_NAMESPACE "HarmonixMIDIEditor"
 
 UMidiFileFactory::UMidiFileFactory(const FObjectInitializer& ObjectInitializer)

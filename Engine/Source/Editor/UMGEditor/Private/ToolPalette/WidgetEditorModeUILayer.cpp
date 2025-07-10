@@ -7,6 +7,8 @@
 #include "Toolkits/IToolkit.h"
 #include "TabFactory/DesignerTabSummoner.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetEditorModeUILayer)
+
 void UWidgetEditorModeUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	IUMGEditorModule& UMGEditorModule = FModuleManager::GetModuleChecked<IUMGEditorModule>("UMGEditor");

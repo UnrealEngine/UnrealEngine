@@ -30,6 +30,8 @@
 #include "EditorState/EditorStateSubsystem.h"
 #include "LevelEditorCameraEditorState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorSubsystem)
+
 DEFINE_LOG_CATEGORY_STATIC(LevelEditorSubsystem, Log, All);
 
 #define LOCTEXT_NAMESPACE "LevelEditorSubsystem"

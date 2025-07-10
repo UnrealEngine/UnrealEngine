@@ -3,6 +3,8 @@
 #include "HarmonixWaveMusicFactory.h"
 #include "HarmonixMetasound/DataTypes/HarmonixWaveMusicAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixWaveMusicFactory)
+
 UHarmonixWaveMusicFactory::UHarmonixWaveMusicFactory()
 {
 	SupportedClass = UHarmonixWaveMusicAsset::StaticClass();

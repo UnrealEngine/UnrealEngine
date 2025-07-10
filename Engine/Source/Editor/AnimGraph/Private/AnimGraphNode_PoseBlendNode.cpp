@@ -13,6 +13,8 @@
 #include "BlueprintNodeSpawner.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_PoseBlendNode)
+
 #define LOCTEXT_NAMESPACE "PoseBlendNode"
 
 // Action to add a pose asset blend node to the graph

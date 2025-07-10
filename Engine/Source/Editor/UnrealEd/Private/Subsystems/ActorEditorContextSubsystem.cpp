@@ -11,6 +11,8 @@
 #include "EditorState/EditorStateSubsystem.h"
 #include "EditorState/ActorEditorContextEditorState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorEditorContextSubsystem)
+
 #define LOCTEXT_NAMESPACE "ActorEditorContext"
 
 UActorEditorContextSubsystem* UActorEditorContextSubsystem::Get()

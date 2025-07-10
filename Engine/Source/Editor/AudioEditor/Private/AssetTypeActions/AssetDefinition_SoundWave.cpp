@@ -36,6 +36,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "ContentBrowserMenuContexts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SoundWave)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_SoundWave"
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundWave::GetAssetCategories() const

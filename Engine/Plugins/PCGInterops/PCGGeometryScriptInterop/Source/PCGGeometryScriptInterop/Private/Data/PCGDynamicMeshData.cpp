@@ -15,6 +15,8 @@
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDynamicMeshData)
+
 UPCGDynamicMeshData::UPCGDynamicMeshData(const FObjectInitializer& ObjectInitializer)
 	: UPCGSpatialData(ObjectInitializer)
 {

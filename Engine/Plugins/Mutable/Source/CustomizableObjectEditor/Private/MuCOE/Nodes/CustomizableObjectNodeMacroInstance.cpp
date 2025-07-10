@@ -8,6 +8,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMacroInstance)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectNodeMacroInstance"
 
 

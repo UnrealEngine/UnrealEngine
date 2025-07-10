@@ -4,6 +4,8 @@
 #include "MetaHumanPerformanceEditorToolkit.h"
 #include "MetaHumanPerformance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceEditor)
+
 void UMetaHumanPerformanceEditor::GetObjectsToEdit(TArray<UObject*>& InObjectsToEdit)
 {
 	InObjectsToEdit.Add(ObjectToEdit);

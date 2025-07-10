@@ -4,6 +4,8 @@
 
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolPresetSettings)
+
 TObjectPtr<UToolPresetUserSettings> UToolPresetUserSettings::Instance = nullptr;
 
 void UToolPresetUserSettings::Initialize()

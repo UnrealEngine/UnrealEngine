@@ -4,6 +4,8 @@
 
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxTextureImportData)
+
 class FProperty;
 
 UFbxTextureImportData::UFbxTextureImportData(const FObjectInitializer& ObjectInitializer)

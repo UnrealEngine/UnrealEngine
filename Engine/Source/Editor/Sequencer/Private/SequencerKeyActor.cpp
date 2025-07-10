@@ -16,6 +16,8 @@
 #include "MovieScene.h"
 #include "Channels/MovieSceneChannelProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerKeyActor)
+
 ASequencerKeyActor::ASequencerKeyActor()
 	: Super()
 {

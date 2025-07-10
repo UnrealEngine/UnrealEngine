@@ -4,6 +4,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorSubsystemBlueprintLibrary)
+
 /*static*/ UEditorSubsystem* UEditorSubsystemBlueprintLibrary::GetEditorSubsystem(TSubclassOf<UEditorSubsystem> Class)
 {
 	return GEditor->GetEditorSubsystemBase(Class);

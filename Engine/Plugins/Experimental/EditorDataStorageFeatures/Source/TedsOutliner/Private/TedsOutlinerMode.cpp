@@ -15,6 +15,8 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
+
 #define LOCTEXT_NAMESPACE "TedsOutlinerMode"
 
 namespace UE::Editor::Outliner

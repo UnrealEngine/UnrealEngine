@@ -22,6 +22,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SCustomizableObjectEditorTextureAnalyzer)
+
 class SWidget;
 struct FGeometry;
 

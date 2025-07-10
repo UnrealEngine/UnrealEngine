@@ -22,6 +22,8 @@
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphConfig)
+
 #define LOCTEXT_NAMESPACE "MovieGraphConfig"
 
 UMovieGraphConfig* UMovieGraphMember::GetOwningGraph() const

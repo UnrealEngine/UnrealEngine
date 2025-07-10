@@ -9,6 +9,8 @@
 //////////////////////////////////////////////////////////////////////////
 /// RGB2HSV Correction
 //////////////////////////////////////////////////////////////////////////
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_HSV)
 FTG_Texture UTG_Expression_RGB2HSV::EvaluateTexture(FTG_EvaluationContext* InContext)
 {
 	const RenderMaterial_FXPtr RenderMaterial = TextureGraphEngine::GetMaterialManager()->CreateMaterial_FX<VSH_Simple, FSH_RGB2HSV>(TEXT("T_RGB2HSV"));

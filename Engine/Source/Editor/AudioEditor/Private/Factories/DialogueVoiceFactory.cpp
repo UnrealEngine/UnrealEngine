@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DialogueVoiceFactory)
+
 class FFeedbackContext;
 class UClass;
 

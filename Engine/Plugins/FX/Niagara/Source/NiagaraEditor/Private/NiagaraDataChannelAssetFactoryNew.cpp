@@ -6,6 +6,8 @@
 #include "NiagaraSettings.h"
 #include "NiagaraDataChannel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelAssetFactoryNew)
+
 UNiagaraDataChannelAssetFactoryNew::UNiagaraDataChannelAssetFactoryNew(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

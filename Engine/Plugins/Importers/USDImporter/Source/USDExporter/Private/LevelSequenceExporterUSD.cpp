@@ -57,6 +57,8 @@
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelSequenceExporterUSD)
+
 #define LOCTEXT_NAMESPACE "LevelSequenceExporterUSD"
 
 static bool bExportAnimationsFromAllComponents = true;

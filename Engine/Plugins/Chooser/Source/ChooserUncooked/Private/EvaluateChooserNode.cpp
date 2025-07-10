@@ -30,6 +30,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "K2Node_Self.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EvaluateChooserNode)
+
 #define LOCTEXT_NAMESPACE "EvaluateChooserNode"
 
 /////////////////////////////////////////////////////

@@ -21,6 +21,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/ScriptInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTransformGizmoBuilder)
+
 UInteractiveGizmo* UEditorTransformGizmoBuilder::BuildGizmo(const FToolBuilderState& SceneState) const
 {
 	UGizmoViewContext* GizmoViewContext = SceneState.ToolManager->GetContextObjectStore()->FindContext<UGizmoViewContext>();

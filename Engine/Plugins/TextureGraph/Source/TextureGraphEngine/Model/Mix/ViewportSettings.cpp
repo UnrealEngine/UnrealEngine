@@ -5,6 +5,8 @@
 #include "FxMat/MaterialManager.h"
 #include "Materials/Material.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportSettings)
+
 FName FViewportSettings::GetMaterialMappingInfo(const FName MaterialInput)
 {
 	for(const FMaterialMappingInfo& MappingInfo : MaterialMappingInfos)

@@ -18,6 +18,8 @@
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSolverCollisionDataComponentVisualizer)
+
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 

@@ -2,6 +2,8 @@
 
 #include "ClothGeneratorComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothGeneratorComponent)
+
 namespace UE::Chaos::ClothGenerator
 {
     FClothGeneratorProxy::FClothGeneratorProxy(const UChaosClothComponent& InClothComponent)

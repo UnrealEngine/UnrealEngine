@@ -48,6 +48,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Notifications/SNotificationList.h" // for FNotificationInfo
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GetArrayItem)
+
 class SWidget;
 struct FLinearColor;
 

@@ -19,6 +19,8 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectMixerEditorListMenuContext)
+
 #define LOCTEXT_NAMESPACE "ObjectMixerEditor"
 
 bool UObjectMixerEditorListMenuContext::DoesSelectionHaveType(const FObjectMixerEditorListMenuContextData& InData, UClass* Type)

@@ -16,6 +16,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SRigConnectorTargetWidget)
+
 #define LOCTEXT_NAMESPACE "SRigConnectorTargetWidget"
 
 SRigConnectorTargetComboButton::~SRigConnectorTargetComboButton()

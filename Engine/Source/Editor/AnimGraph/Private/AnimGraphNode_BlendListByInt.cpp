@@ -11,6 +11,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendListByInt
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendListByInt)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_BlendListByInt::UAnimGraphNode_BlendListByInt(const FObjectInitializer& ObjectInitializer)

@@ -5,6 +5,8 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetViewerSettings)
+
 FName UDefaultEditorProfiles::DefaultProfileName = FName("Epic Headquarters");
 FName UDefaultEditorProfiles::EditingProfileName = FName("Grey Wireframe");
 FName UDefaultEditorProfiles::GreyAmbientProfileName = FName("Grey Ambient");

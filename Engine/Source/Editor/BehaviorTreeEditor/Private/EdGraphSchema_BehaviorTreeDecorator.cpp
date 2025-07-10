@@ -18,6 +18,8 @@
 #include "ScopedTransaction.h"
 #include "Framework/Commands/GenericCommands.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_BehaviorTreeDecorator)
+
 #define LOCTEXT_NAMESPACE "BehaviorTreeDecoratorSchema"
 
 namespace DecoratorSchema

@@ -9,6 +9,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SSpacer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerLabelWidget)
+
 #define LOCTEXT_NAMESPACE "OutlinerLabelWidget"
 
 void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,

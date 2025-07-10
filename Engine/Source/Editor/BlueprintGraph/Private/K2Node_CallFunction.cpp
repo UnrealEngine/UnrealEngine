@@ -53,6 +53,8 @@
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "ToolMenu.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CallFunction)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 namespace UE::K2NodeCallFunction::Private

@@ -83,6 +83,8 @@
 
 #include "Algo/RemoveIf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FractureEditorModeToolkit)
+
 #define LOCTEXT_NAMESPACE "FFractureEditorModeToolkit"
 
 TArray<UClass*> FindFractureToolClasses()

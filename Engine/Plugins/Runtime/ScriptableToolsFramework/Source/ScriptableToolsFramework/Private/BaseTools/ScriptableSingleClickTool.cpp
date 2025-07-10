@@ -4,6 +4,8 @@
 #include "BaseBehaviors/SingleClickBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableSingleClickTool)
+
 
 #define LOCTEXT_NAMESPACE "UScriptableSingleClickTool"
 

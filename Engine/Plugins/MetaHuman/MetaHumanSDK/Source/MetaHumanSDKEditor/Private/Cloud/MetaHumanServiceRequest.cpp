@@ -24,6 +24,8 @@
 #include "JsonDomBuilder.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanServiceRequest)
+
 
 #define LOCTEXT_NAMESPACE "MetaHumanServiceClient"
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanServiceClient, Log, All)

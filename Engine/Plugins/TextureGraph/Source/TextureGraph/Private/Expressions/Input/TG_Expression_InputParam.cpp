@@ -2,6 +2,8 @@
 
 #include "Expressions/Input/TG_Expression_InputParam.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_InputParam)
+
 
 #if WITH_EDITOR
 void UTG_Expression_InputParam::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

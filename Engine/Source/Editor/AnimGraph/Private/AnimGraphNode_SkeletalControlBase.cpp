@@ -16,6 +16,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_SkeletalControlBase
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SkeletalControlBase)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_SkeletalControlBase::UAnimGraphNode_SkeletalControlBase(const FObjectInitializer& ObjectInitializer)

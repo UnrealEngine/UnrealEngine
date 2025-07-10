@@ -5,6 +5,8 @@
 #include "UObject/Package.h"
 #include "Internationalization/Regex.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FusionPatchImportOptions)
+
 #if WITH_EDITOR
 
 struct FMidiScale

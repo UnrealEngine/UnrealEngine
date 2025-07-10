@@ -9,6 +9,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchyTableTypeHandler)
+
 FSlateIcon UHierarchyTable_TableTypeHandler::GetEntryIcon(const int32 EntryIndex) const
 {
 	return FSlateIcon();

@@ -8,6 +8,8 @@
 #include "Misc/ITransaction.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorDynamicMeshUtilityFunctions)
+
 
 namespace UE
 {

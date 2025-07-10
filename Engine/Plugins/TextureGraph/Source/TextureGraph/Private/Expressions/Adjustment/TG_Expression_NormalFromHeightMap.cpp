@@ -3,6 +3,8 @@
 #include "Expressions/Adjustment/TG_Expression_NormalFromHeightMap.h"
 #include "Transform/Expressions/T_Conversions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_NormalFromHeightMap)
+
 void UTG_Expression_NormalFromHeightMap::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

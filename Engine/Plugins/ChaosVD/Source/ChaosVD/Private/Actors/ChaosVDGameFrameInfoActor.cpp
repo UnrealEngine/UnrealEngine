@@ -4,6 +4,8 @@
 
 #include "Components/ChaosVDSceneQueryDataComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDGameFrameInfoActor)
+
 AChaosVDGameFrameInfoActor::AChaosVDGameFrameInfoActor()
 {
 	PrimaryActorTick.bCanEverTick = false;

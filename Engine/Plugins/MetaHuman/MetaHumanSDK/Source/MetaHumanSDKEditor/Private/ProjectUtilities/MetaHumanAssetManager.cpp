@@ -32,6 +32,8 @@
 #include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
 #include "Verification/MetaHumanCharacterVerification.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAssetManager)
+
 using namespace UE::MetaHuman;
 #define LOCTEXT_NAMESPACE "MetaHumanAssetManager"
 

@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HarmonixMetasoundFunctionalTestAction.h"
 #include "Components/AudioComponent.h"
 #include "FunctionalTest.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HAL/FileManager.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarmonixMetasoundFunctionalTestAction)
 
 void UHarmonixMetasoundFunctionalTestActionSetAudioParameter::OnStart_Implementation(AFunctionalTest* Test)
 {

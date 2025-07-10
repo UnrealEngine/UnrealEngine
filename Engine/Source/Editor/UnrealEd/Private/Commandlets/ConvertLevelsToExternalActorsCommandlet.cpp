@@ -23,6 +23,8 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConvertLevelsToExternalActorsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogConvertLevelsToExternalActorsCommandlet, All, All);
 
 UConvertLevelsToExternalActorsCommandlet::UConvertLevelsToExternalActorsCommandlet(const FObjectInitializer& ObjectInitializer)

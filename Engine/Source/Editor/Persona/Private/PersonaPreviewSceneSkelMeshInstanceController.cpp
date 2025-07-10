@@ -11,6 +11,8 @@
 #include "Selection.h"
 #include "Widgets/Layout/SGridPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaPreviewSceneSkelMeshInstanceController)
+
 #define LOCTEXT_NAMESPACE "UPersonaPreviewSceneSkelMeshInstanceController"
 
 AActor* FSkeletalMeshDebugInstance::GetActor() const

@@ -11,6 +11,8 @@
 #include "AssetViewUtils.h"
 #include "AssetContextMenu.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserMenuContexts)
+
 FName UContentBrowserToolbarMenuContext::GetCurrentPath() const
 {
 	if (TSharedPtr<SContentBrowser> Browser = ContentBrowser.Pin())

@@ -18,6 +18,8 @@
 #include "BlueprintNodeTemplateCache.h"
 #include "Animation/AnimNode_AssetPlayerBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_AssetPlayerBase)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_AssetPlayerBase"
 
 void UAnimGraphNode_AssetPlayerBase::Serialize(FArchive& Ar)

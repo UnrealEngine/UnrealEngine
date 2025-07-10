@@ -50,6 +50,8 @@
 #include "Sampling/MeshPropertyMapEvaluator.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintModeHelpers)
+
 
 void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMode, EMeshPaintDataColorViewMode ColorViewMode, FEditorViewportClient* ViewportClient, UInteractiveTool const* ActiveTool)
 {

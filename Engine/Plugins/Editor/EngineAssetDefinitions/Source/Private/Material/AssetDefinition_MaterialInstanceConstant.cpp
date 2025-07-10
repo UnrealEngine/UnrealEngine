@@ -9,6 +9,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MaterialInstanceConstant)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_MaterialInstanceConstant::OpenAssets(const FAssetOpenArgs& OpenArgs) const

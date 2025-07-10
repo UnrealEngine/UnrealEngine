@@ -31,6 +31,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "K2Node_Self.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EvaluateProxyNode)
+
 
 #define LOCTEXT_NAMESPACE "EvaluateProxyNode"
 

@@ -9,6 +9,8 @@
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphVariableNode)
+
 #define LOCTEXT_NAMESPACE "MoviePipelineGraph"
 
 FText UMoviePipelineEdGraphVariableNode::GetNodeTitle(ENodeTitleType::Type TitleType) const

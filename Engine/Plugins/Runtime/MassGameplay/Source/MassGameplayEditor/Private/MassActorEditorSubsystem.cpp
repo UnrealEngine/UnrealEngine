@@ -10,6 +10,8 @@
 //----------------------------------------------------------------------//
 //  UMassActorEditorSubsystem
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassActorEditorSubsystem)
 void UMassActorEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	UMassEntityEditorSubsystem* MassEditorEditorSubsystem = Collection.InitializeDependency<UMassEntityEditorSubsystem>();

@@ -7,6 +7,8 @@
 #include "MeshBoundaryLoops.h"
 #include "Operations/SimpleHoleFiller.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshMakeCleanGeometryNode)
+
 
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;

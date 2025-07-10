@@ -19,6 +19,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_GeometryCollection)
+
 #define LOCTEXT_NAMESPACE "AssetActions_GeometryCollection"
 
 bool bCanEditGeometryCollection = true;

@@ -8,6 +8,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectGraph)
+
 class UObject;
 
 

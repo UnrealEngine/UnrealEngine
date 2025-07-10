@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
 
@@ -12,6 +12,8 @@
 #include "EditorViewportClient.h"
 #include "LevelEditorViewport.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphApplyViewportLookNode)
 
 EMovieGraphBranchRestriction UMovieGraphApplyViewportLookNode::GetBranchRestriction() const
 {

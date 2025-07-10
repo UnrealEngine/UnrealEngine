@@ -31,6 +31,8 @@
 #include "InterchangeManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeFbxAssetImportDataConverter)
+
 namespace UE::Interchange::Private
 {
 	//Create a generic asset pipeline, use the one from the project settings if its valid

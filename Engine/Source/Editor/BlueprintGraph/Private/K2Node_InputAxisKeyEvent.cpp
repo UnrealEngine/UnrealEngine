@@ -28,6 +28,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAxisKeyEvent)
+
 struct FLinearColor;
 
 #define LOCTEXT_NAMESPACE "UK2Node_InputAxisKeyEvent"

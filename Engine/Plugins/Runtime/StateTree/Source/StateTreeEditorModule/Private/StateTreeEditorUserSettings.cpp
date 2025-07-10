@@ -2,6 +2,8 @@
 
 #include "StateTreeEditorUserSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorUserSettings)
+
 void UStateTreeEditorUserSettings::SetStatesViewDisplayNodeType(EStateTreeEditorUserSettingsNodeType Value)
 {
 	if (StatesViewDisplayNodeType != Value)

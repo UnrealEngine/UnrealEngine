@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Component/ComponentElementEditorCopyAndPaste.h"
 
@@ -12,6 +12,8 @@
 #include "Elements/SMInstance/SMInstanceElementData.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "UnrealEdGlobals.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentElementEditorCopyAndPaste)
 
 namespace UE::ComponentEditorUtils
 {

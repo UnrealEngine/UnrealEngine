@@ -12,6 +12,8 @@
 #include "ScopedTransaction.h"
 #include "BlueprintNodeHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AIGraphNode)
+
 #define LOCTEXT_NAMESPACE "AIGraph"
 
 UAIGraphNode::UAIGraphNode(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

@@ -6,6 +6,8 @@
 
 #include "Animation/EditorAnimCurveBoneLinks.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAnimCurveBoneLinks)
+
 #define LOCTEXT_NAMESPACE "UEditorAnimCurveBoneLinks"
 
 UEditorAnimCurveBoneLinks::UEditorAnimCurveBoneLinks(const FObjectInitializer& ObjectInitializer)

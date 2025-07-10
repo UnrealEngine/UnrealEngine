@@ -15,6 +15,8 @@
 #include "Components/ChaosVDSolverJointConstraintDataComponent.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSolverInfoActor)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 AChaosVDSolverInfoActor::AChaosVDSolverInfoActor()

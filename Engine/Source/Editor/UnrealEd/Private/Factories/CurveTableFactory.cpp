@@ -5,6 +5,8 @@
 #include "Editor.h"
 #include "SCurveTableOptions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveTableFactory)
+
 #define LOCTEXT_NAMESPACE "CurveTableFactory"
 
 UCurveTableFactory::UCurveTableFactory(const FObjectInitializer& ObjectInitializer)

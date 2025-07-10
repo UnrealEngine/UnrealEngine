@@ -12,6 +12,8 @@
 #include "EditorModeManager.h"
 #include "EditorModeTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LegacyEdMode)
+
 ULegacyEdModeWrapper::ULegacyEdModeWrapper()
 {
 }

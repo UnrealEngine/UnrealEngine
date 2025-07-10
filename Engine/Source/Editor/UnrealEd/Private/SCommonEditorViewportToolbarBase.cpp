@@ -27,6 +27,8 @@
 #include "ShowFlagMenuCommands.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SCommonEditorViewportToolbarBase)
+
 #define LOCTEXT_NAMESPACE "SCommonEditorViewportToolbarBase"
 
 namespace UE::UnrealEd::Private

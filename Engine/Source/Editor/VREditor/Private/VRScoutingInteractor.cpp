@@ -14,6 +14,8 @@
 #include "Engine/Selection.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VRScoutingInteractor)
+
 #define LOCTEXT_NAMESPACE "UVRScoutingInteractor"
 
 UVRScoutingInteractor::UVRScoutingInteractor() :

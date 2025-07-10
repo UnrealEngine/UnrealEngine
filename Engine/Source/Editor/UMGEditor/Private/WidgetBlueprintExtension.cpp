@@ -4,6 +4,8 @@
 #include "Engine/Blueprint.h"
 #include "WidgetBlueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetBlueprintExtension)
+
 
 UWidgetBlueprintExtension* UWidgetBlueprintExtension::RequestExtension(UWidgetBlueprint* InBlueprint, TSubclassOf<UWidgetBlueprintExtension> InExtensionType)
 {

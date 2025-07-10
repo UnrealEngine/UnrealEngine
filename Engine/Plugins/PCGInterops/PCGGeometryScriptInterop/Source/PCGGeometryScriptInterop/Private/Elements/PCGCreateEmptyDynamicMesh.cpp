@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "Data/PCGDynamicMeshData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateEmptyDynamicMesh)
+
 #define LOCTEXT_NAMESPACE "PCGCreateEmptyDynamicMeshElement"
 
 #if WITH_EDITOR

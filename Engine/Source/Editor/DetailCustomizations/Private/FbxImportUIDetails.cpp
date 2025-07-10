@@ -61,6 +61,8 @@
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxImportUIDetails)
+
 class SWidget;
 struct FSlateBrush;
 

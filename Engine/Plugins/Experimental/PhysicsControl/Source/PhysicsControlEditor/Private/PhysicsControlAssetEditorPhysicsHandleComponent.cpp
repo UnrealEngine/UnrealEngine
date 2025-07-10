@@ -4,6 +4,8 @@
 #include "PhysicsControlAssetEditorSkeletalMeshComponent.h"
 
 //======================================================================================================================
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlAssetEditorPhysicsHandleComponent)
 UPhysicsControlAssetEditorPhysicsHandleComponent::UPhysicsControlAssetEditorPhysicsHandleComponent(
 	const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

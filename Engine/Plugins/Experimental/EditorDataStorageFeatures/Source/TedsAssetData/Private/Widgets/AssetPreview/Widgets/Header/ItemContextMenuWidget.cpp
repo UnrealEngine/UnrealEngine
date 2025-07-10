@@ -15,6 +15,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ItemContextMenuWidget)
+
 #define LOCTEXT_NAMESPACE "ItemContextMenuWidget"
 
 void UItemContextMenuWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const

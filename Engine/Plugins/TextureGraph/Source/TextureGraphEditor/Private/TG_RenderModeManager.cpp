@@ -13,6 +13,8 @@
 #include "Materials/Material.h"
 #include "Model/Mix/ViewportSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_RenderModeManager)
+
 TG_RenderModeManager::TG_RenderModeManager()
 {
 }

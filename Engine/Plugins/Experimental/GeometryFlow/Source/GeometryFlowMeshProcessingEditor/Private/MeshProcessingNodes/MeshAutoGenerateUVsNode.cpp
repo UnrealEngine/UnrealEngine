@@ -4,6 +4,8 @@
 
 #include "ParameterizationOps/ParameterizeMeshOp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshAutoGenerateUVsNode)
+
 
 using namespace UE::GeometryFlow;
 

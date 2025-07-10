@@ -17,6 +17,8 @@
 #include "UObject/Linker.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MergeUtils)
+
 #define LOCTEXT_NAMESPACE "MergeUtils"
 
 struct FScopedMergeResolveTransaction

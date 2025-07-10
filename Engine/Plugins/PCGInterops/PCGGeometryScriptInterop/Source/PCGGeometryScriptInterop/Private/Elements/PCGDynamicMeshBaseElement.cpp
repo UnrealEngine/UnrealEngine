@@ -7,6 +7,8 @@
 #include "PCGGraphExecutionInspection.h"
 #include "Data/PCGDynamicMeshData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDynamicMeshBaseElement)
+
 #define LOCTEXT_NAMESPACE "PCGDynamicMeshBaseElement"
 
 namespace PCGDynamicMeshBaseElement

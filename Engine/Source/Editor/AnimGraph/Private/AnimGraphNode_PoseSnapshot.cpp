@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_LocalCachePose
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_PoseSnapshot)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_PoseSnapshot::UAnimGraphNode_PoseSnapshot(const FObjectInitializer& ObjectInitializer)

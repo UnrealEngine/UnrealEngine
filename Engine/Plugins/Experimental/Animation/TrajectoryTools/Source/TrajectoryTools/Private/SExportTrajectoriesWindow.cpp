@@ -29,6 +29,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Logging/StructuredLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SExportTrajectoriesWindow)
+
 #define LOCTEXT_NAMESPACE "SExportTrajectoriesWindow"
 
 int32 GetSampleIndexFromTime(const FFrameRate& InFrameRate, double InTime, int32 InSampleNum)

@@ -5,6 +5,8 @@
 #include "Graph/Renderers/MovieGraphDeferredPass.h"
 #include "MoviePipelineTelemetry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDeferredPassNode)
+
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphDeferredRenderPassNode::CreateInstance() const
 {
 	return MakeUnique<UE::MovieGraph::Rendering::FMovieGraphDeferredPass>();

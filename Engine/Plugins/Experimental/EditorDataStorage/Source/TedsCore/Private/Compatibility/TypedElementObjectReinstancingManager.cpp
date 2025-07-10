@@ -9,6 +9,8 @@
 #include "TypedElementDatabaseCompatibility.h"
 #include "TypedElementDatabaseEnvironment.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementObjectReinstancingManager)
+
 DECLARE_LOG_CATEGORY_CLASS(LogTedsObjectReinstancing, Log, Log)
 
 UTedsObjectReinstancingManager::UTedsObjectReinstancingManager()

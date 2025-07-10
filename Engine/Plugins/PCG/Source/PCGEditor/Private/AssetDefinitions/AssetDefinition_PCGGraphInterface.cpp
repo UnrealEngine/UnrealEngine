@@ -16,6 +16,8 @@
 #include "ToolMenus.h"
 #include "Misc/DelayedAutoRegister.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PCGGraphInterface)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_PCGGraphInterface"
 
 FText UAssetDefinition_PCGGraphInterface::GetAssetDisplayName() const

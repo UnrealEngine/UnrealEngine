@@ -14,6 +14,8 @@
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserDetails)
+
 #define LOCTEXT_NAMESPACE "ChooserDetails"
 
 bool UChooserRowDetails::ResultAssetFilter(const FAssetData& AssetData)

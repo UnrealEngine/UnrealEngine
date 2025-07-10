@@ -35,6 +35,8 @@
 #include "UObject/UnrealNames.h"
 #include "EditorUtilityWidgetProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityWidgetBlueprintFactory)
+
 class FFeedbackContext;
 
 #define LOCTEXT_NAMESPACE "UEditorUtilityWidgetBlueprintFactory"

@@ -16,6 +16,8 @@
 
 #endif	// WITH_OPENCV
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OpenCVHelper)
+
 
 DEFINE_LOG_CATEGORY_STATIC(LogOpenCVHelper, Log, All);
 

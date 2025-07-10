@@ -7,6 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlackboardDataFactory)
+
 class FFeedbackContext;
 class UObject;
 

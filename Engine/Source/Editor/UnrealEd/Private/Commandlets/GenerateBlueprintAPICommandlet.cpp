@@ -44,6 +44,8 @@
 #include "BlueprintActionMenuUtils.h"
 #include "EditorCategoryUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateBlueprintAPICommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintAPIGenerate, Log, All);
 
 /*******************************************************************************

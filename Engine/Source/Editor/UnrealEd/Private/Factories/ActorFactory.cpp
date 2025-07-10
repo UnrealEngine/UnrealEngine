@@ -145,6 +145,8 @@ ActorFactory.cpp:
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFactory)
+
 DEFINE_LOG_CATEGORY(LogActorFactory);
 
 #define LOCTEXT_NAMESPACE "ActorFactory"

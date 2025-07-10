@@ -20,6 +20,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetValidator_CustomizableObjects)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectsValidator"
 
 UAssetValidator_CustomizableObjects::UAssetValidator_CustomizableObjects() : Super()

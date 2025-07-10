@@ -22,6 +22,8 @@
 
 
 // TODO: This is a copy-extract from Identity toolkit footage flow. Unify as part of scripting mesh flow
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PromotedFrameUtils)
 bool UPromotedFrameUtils::InitializeContourDataForFootageFrame(UMetaHumanIdentityPose* InPose, UMetaHumanIdentityFootageFrame* InFootageFrame)
 {
 	bool bInitalized = false;

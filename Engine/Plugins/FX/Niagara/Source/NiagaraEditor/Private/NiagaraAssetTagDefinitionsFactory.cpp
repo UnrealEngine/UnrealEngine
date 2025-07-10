@@ -4,6 +4,8 @@
 
 #include "NiagaraAssetTagDefinitions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAssetTagDefinitionsFactory)
+
 UNiagaraAssetTagDefinitionsFactory::UNiagaraAssetTagDefinitionsFactory()
 {
 	SupportedClass = UNiagaraAssetTagDefinitions::StaticClass();

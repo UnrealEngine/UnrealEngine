@@ -8,6 +8,8 @@
 #include "RigMapperDefinitionEditorGraph.h"
 #include "EdGraph/EdGraphPin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphNode)
+
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorGraphNode"
 
 TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateNode(UEdGraphNode* Node) const

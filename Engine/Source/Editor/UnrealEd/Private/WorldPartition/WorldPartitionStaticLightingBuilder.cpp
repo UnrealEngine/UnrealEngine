@@ -41,6 +41,8 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionStaticLightingBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionStaticLightingBuilder, All, All);
 
 static const FString StaticLightingMappingsWorkingDirName = TEXT("StaticLightingMappingsTemp");

@@ -4,6 +4,8 @@
 
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeneralWidgetRegistrationFactory)
+
 #define LOCTEXT_NAMESPACE "TypedElementsUI_GeneralRegistration"
 
 const FName UGeneralWidgetRegistrationFactory::LargeCellPurpose(TEXT("General.Cell.Large"));

@@ -11,6 +11,8 @@
 #include "Misc/AssertionMacros.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Manipulator)
+
 class UActorComponent;
 class UViewportInteractor;
 struct FHitResult;

@@ -8,6 +8,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Widgets/SChaosVDEnumFlagsMenu.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDStaticMeshComponent)
+
 
 uint32 UChaosVDStaticMeshComponent::GetGeometryKey() const
 {

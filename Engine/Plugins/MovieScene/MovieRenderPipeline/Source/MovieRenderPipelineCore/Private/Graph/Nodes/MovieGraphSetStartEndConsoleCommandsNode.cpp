@@ -5,6 +5,8 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSetStartEndConsoleCommandsNode)
+
 void UMovieGraphStartEndConsoleCommands::Merge(const IMovieGraphTraversableObject* InSourceObject)
 {
 	const UMovieGraphStartEndConsoleCommands* InConsoleCommands = Cast<UMovieGraphStartEndConsoleCommands>(InSourceObject);

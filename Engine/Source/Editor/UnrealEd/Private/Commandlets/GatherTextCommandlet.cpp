@@ -16,6 +16,8 @@
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandlet, Log, All);
 namespace GatherTextCommandlet
 {

@@ -26,6 +26,8 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UnrealUSDWrapper)
+
 #define LOCTEXT_NAMESPACE "UnrealUSDWrapper"
 
 #if USE_USD_SDK

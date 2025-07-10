@@ -18,6 +18,8 @@
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphBlueprintLibrary)
+
 FFrameRate UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(UMovieGraphGlobalOutputSettingNode* InNode, const FFrameRate& InDefaultRate)
 {
 	if (InNode && InNode->bOverride_OutputFrameRate)

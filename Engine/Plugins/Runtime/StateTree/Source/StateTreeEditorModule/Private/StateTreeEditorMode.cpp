@@ -25,6 +25,8 @@
 #include "StateTreeEditingSubsystem.h"
 #include "Customizations/StateTreeBindingExtension.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorMode)
+
 #define LOCTEXT_NAMESPACE "UStateTreeEditorMode"
 
 class FUObjectToken;

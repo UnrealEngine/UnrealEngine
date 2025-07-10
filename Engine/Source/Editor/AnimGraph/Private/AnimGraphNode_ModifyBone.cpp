@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ModifyBone
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ModifyBone)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_ModifyBone::UAnimGraphNode_ModifyBone(const FObjectInitializer& ObjectInitializer)

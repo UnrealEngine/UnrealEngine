@@ -5,6 +5,8 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorNotifyObject)
+
 UEditorNotifyObject::UEditorNotifyObject(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

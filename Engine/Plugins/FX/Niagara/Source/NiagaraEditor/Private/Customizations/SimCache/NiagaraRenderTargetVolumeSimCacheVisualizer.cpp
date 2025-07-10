@@ -30,6 +30,8 @@
 #include "IAssetTools.h"
 #include "SEnumCombo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraRenderTargetVolumeSimCacheVisualizer)
+
 #define LOCTEXT_NAMESPACE "NiagaraVolumeTextureViewport"
 
 class SNiagaraVolumeTextureViewport : public SEditorViewport, public ICommonEditorViewportToolbarInfoProvider

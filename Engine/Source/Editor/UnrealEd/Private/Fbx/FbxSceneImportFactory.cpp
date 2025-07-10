@@ -67,6 +67,8 @@
 #include "ComponentReregisterContext.h"
 #include "Animation/Skeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxSceneImportFactory)
+
 #define LOCTEXT_NAMESPACE "FBXSceneImportFactory"
 
 using namespace UnFbx;

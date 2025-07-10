@@ -7,6 +7,8 @@
 #include "Engine/SpecularProfile.h"
 #include "CanvasTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SpecularProfileRenderer)
+
 USpecularProfileRenderer::USpecularProfileRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

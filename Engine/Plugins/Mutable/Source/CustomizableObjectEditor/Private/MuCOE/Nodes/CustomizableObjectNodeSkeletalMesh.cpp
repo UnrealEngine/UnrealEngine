@@ -19,6 +19,8 @@
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "Widgets/Input/SCheckBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeSkeletalMesh)
+
 class UCustomizableObjectNodeRemapPinsByName;
 class UObject;
 struct FSlateBrush;

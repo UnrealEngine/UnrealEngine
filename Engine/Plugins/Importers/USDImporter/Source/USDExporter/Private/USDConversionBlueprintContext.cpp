@@ -25,6 +25,8 @@
 #include "RHI.h"
 #include "StaticMeshAttributes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDConversionBlueprintContext)
+
 #define LOCTEXT_NAMESPACE "USDConversionBlueprintContext"
 
 namespace UE::USDExporter::Private

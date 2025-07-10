@@ -20,6 +20,8 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectBaseUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeDecoratorGraphNode_Decorator)
+
 UBehaviorTreeDecoratorGraphNode_Decorator::UBehaviorTreeDecoratorGraphNode_Decorator(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	NodeInstance = NULL;

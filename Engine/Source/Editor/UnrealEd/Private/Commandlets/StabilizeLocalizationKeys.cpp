@@ -22,6 +22,8 @@
 #include "LocalizedAssetUtil.h"
 #include "LocalizationSourceControlUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StabilizeLocalizationKeys)
+
 DEFINE_LOG_CATEGORY_STATIC(LogStabilizeLocalizationKeys, Log, All);
 
 #if USE_STABLE_LOCALIZATION_KEYS

@@ -5,6 +5,8 @@
 #include "PCGEditorCommon.h"
 #include "PCGSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PCGSettings)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_PCGSettings"
 
 FText UAssetDefinition_PCGSettings::GetAssetDisplayName() const

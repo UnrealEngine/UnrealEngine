@@ -5,6 +5,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "StructUtils/PropertyBag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementMementoTranslators)
+
 
 const UScriptStruct* UTedsDefaultMementoTranslator::GetMementoType() const
 {

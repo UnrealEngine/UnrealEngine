@@ -16,6 +16,8 @@
 #include "ToolMenus.h"
 #include "Widgets/Input/SCheckBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioEditorSettings)
+
 #define LOCTEXT_NAMESPACE "FAudioOutputDevicePropertyCustomization"
 
 

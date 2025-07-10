@@ -12,6 +12,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectElementEditorSelectionInterface)
+
 class FObjectElementTransactedElement : public ITypedElementTransactedElement
 {
 private:

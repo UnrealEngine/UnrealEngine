@@ -17,6 +17,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorElementEditorCopyAndPaste)
+
 #define LOCTEXT_NAMESPACE "ActorElementCopyAndPaste"
 
 UActorElementsExporterT3D::UActorElementsExporterT3D(const FObjectInitializer& ObjectInitializer)

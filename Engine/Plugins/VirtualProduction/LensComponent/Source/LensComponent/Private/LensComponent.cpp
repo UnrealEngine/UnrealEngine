@@ -16,6 +16,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LensComponent)
+
 DEFINE_LOG_CATEGORY_STATIC(LogLensComponent, Log, All);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

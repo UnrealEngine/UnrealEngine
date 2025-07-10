@@ -5,6 +5,8 @@
 #include "BaseTools/ScriptableModularBehaviorTool.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolClickDragBehavior)
+
 
 void UScriptableToolClickDragBehavior::Init(TObjectPtr<UScriptableModularBehaviorTool> BehaviorHostIn,
 	FMouseBehaviorModiferCheckDelegate ModifierCheckFuncIn,

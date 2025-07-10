@@ -16,6 +16,8 @@
 #include "Templates/Function.h"
 #include "UVEditorUXSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditorBrushSelectTool)
+
 #define LOCTEXT_NAMESPACE "UUVEditorBrushSelectTool"
 
 namespace UVEditorBrushSelectToolLocals

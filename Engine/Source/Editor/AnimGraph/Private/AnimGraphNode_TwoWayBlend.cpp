@@ -9,6 +9,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_TwoWayBlend
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_TwoWayBlend)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_TwoWayBlend"
 
 UAnimGraphNode_TwoWayBlend::UAnimGraphNode_TwoWayBlend(const FObjectInitializer& ObjectInitializer)

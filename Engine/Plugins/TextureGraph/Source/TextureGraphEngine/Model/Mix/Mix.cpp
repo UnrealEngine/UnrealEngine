@@ -5,6 +5,8 @@
 #include "XmlFile.h"
 #include "Profiling/StatGroup.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Mix)
+
 UMix*				UMix::GNullMix = nullptr;
 const FString		UMix::GRootSectionName = "Mix";
 

@@ -45,6 +45,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_Event)
+
 const FName UK2Node_Event::DelegateOutputName(TEXT("OutputDelegate"));
 
 bool UK2Node_Event::IsCosmeticTickEvent() const

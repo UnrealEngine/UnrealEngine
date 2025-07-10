@@ -23,6 +23,8 @@ DiffFilesCommandlet.cpp: Commandlet used for comparing two packages.
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DiffFilesCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDiffFilesCommandlet, Log, All);
 
 UDiffFilesCommandlet::UDiffFilesCommandlet(const FObjectInitializer& ObjectInitializer)

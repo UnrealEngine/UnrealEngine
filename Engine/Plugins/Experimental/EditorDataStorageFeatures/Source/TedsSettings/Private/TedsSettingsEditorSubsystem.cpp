@@ -6,6 +6,8 @@
 #include "TedsSettingsLog.h"
 #include "TedsSettingsManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsSettingsEditorSubsystem)
+
 namespace UE::Editor::Settings::Private
 {
 	static TAutoConsoleVariable<bool> CVarTedsSettingsEnable(

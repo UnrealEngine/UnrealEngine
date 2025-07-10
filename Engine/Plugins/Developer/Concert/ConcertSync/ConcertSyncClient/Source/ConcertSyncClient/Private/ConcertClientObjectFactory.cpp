@@ -2,6 +2,8 @@
 
 #include "ConcertClientObjectFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConcertClientObjectFactory)
+
 class FConcertClientObjectFactoryCache
 {
 public:

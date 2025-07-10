@@ -2,6 +2,8 @@
 
 #include "Expressions/Filter/TG_Expression_Warp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Warp)
+
 void UTG_Expression_Warp::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

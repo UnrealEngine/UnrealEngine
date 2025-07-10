@@ -4,6 +4,8 @@
 #include "Chaos/ImplicitObject.h"
 #include "ChaosVisualDebugger/ChaosVDSerializedNameTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDRecording)
+
 FName FChaosVDCustomUserDataHandle::GetTypeName() const
 {
 	const UStruct* Struct = DataStruct->GetStruct();

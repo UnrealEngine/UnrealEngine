@@ -15,6 +15,8 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "AnimGraphNodeBinding.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_CustomProperty)
+
 #define LOCTEXT_NAMESPACE "CustomPropNode"
 
 void UAnimGraphNode_CustomProperty::Serialize(FArchive& Ar)

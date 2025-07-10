@@ -10,6 +10,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/Casts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTransformGizmo)
+
 #define LOCTEXT_NAMESPACE "UEditorTransformGizmo"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorTransformGizmo, Log, All);

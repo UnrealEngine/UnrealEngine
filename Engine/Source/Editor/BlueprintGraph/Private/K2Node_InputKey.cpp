@@ -17,6 +17,8 @@
 #include "Editor.h"								// for FEditorDelegates::OnEnableGestureRecognizerChanged
 #include "Blueprint/UserWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputKey)
+
 #define LOCTEXT_NAMESPACE "UK2Node_InputKey"
 
 UK2Node_InputKey::UK2Node_InputKey(const FObjectInitializer& ObjectInitializer)

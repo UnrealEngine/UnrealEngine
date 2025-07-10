@@ -26,6 +26,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMaterial)
+
 class SGraphNode;
 class SWidget;
 class UCustomizableObjectLayout;

@@ -13,6 +13,8 @@
 #include "TG_InstanceFactory.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_TextureGraphInstance)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_TextureGraphInstance"
 
 EAssetCommandResult UAssetDefinition_TextureGraphInstance::OpenAssets(const FAssetOpenArgs& OpenArgs) const

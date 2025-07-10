@@ -13,6 +13,8 @@
 #include "GroomBindingAsset.h"
 #include "Misc/RuntimeErrors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanGroom)
+
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanGroom"
 
 namespace UE::MetaHuman::Private

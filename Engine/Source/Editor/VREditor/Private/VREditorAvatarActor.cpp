@@ -24,6 +24,8 @@
 #include "VREditorAssetContainer.h"
 #include "VRModeSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorAvatarActor)
+
 namespace VREd
 {
 	static FAutoConsoleVariable GridMovementTolerance( TEXT( "VREd.GridMovementTolerance" ), 0.1f, TEXT( "Tolerance for movement when the grid must disappear" ) );

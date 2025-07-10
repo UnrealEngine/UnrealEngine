@@ -4,6 +4,8 @@
 #include "Graph/Renderers/MovieGraphDeferredPanoramicPass.h"
 #include "MoviePipelineTelemetry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDeferredPanoramicPassNode)
+
 UMovieGraphDeferredPanoramicNode::UMovieGraphDeferredPanoramicNode()
 	: NumHorizontalSteps(8)
 	, NumVerticalSteps(3)

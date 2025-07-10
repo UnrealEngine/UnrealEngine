@@ -14,6 +14,8 @@
 #include "SampleBuffer.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphMP4EncoderNode)
+
 
 UMovieGraphMP4EncoderNode::UMovieGraphMP4EncoderNode()
 {

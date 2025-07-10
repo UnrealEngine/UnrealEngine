@@ -8,6 +8,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxSceneImportData)
+
 UFbxSceneImportData::UFbxSceneImportData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

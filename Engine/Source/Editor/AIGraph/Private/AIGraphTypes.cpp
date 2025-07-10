@@ -17,6 +17,8 @@
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AIGraphTypes)
+
 #define LOCTEXT_NAMESPACE "AIGraph"
 
 FGraphNodeClassData::FGraphNodeClassData(UClass* InClass, const FString& InDeprecatedMessage) :

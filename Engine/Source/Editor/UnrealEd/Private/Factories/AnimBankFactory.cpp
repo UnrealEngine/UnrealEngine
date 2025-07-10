@@ -13,6 +13,8 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBankFactory)
+
 #define LOCTEXT_NAMESPACE "AnimBankFactory"
 
 UAnimBankFactory::UAnimBankFactory(const FObjectInitializer& ObjectInitializer)

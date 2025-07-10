@@ -10,6 +10,8 @@
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Settings/ChaosVDCharacterConstraintsVisualizationSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSolverCharacterGroundConstraintDataComponent)
+
 void UChaosVDSolverCharacterGroundConstraintDataComponent::HandleSceneUpdated()
 {
 	if (const UChaosVDCharacterConstraintsVisualizationSettings* CharacterConstraintsVisualizationSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDCharacterConstraintsVisualizationSettings>())

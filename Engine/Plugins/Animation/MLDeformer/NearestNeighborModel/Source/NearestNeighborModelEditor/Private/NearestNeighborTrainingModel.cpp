@@ -11,6 +11,8 @@
 #include "Tools/NearestNeighborKMeansTool.h"
 #include "Tools/NearestNeighborStatsTool.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NearestNeighborTrainingModel)
+
 #define LOCTEXT_NAMESPACE "NearestNeighborTrainingModel"
 
 using UE::NearestNeighborModel::FNearestNeighborEditorModel;

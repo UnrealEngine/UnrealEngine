@@ -71,6 +71,8 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SToolTip.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SChaosVDMainTab)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEngine> InChaosVDEngine)

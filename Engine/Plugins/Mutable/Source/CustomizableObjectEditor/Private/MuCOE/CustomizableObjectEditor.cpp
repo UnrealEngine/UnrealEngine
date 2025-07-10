@@ -62,6 +62,8 @@
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectInstanceFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
+
 class FAdvancedPreviewScene;
 class FWorkspaceItem;
 class IToolkitHost;

@@ -16,6 +16,8 @@
 // IWYU pragma: end_keep
 #endif	// WITH_OPENCV
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OpenCVBlueprintFunctionLibrary)
+
 DEFINE_LOG_CATEGORY(LogOpenCVBlueprintFunctionLibrary);
 
 int32 UOpenCVBlueprintFunctionLibrary::OpenCVChessboardDetectCorners(const UTextureRenderTarget2D* InRenderTarget, const FIntPoint InPatternSize, const bool bDebugDrawCorners, UTexture2D*& OutDebugTexture, TArray<FVector2D>& OutDetectedCorners)

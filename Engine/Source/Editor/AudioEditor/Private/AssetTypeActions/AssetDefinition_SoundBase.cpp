@@ -20,6 +20,8 @@
 #include "Widgets/Images/SImage.h"
 #include "AssetDefinitionRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SoundBase)
+
 #define LOCTEXT_NAMESPACE "AudioEditor"
 
 namespace UE::AudioEditor

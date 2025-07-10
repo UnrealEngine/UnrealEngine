@@ -8,6 +8,8 @@
 #include "Job/JobBatch.h"
 #include "Helper/GraphicsUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_Maths_TwoInputs)
+
 IMPLEMENT_GLOBAL_SHADER(FSH_Multiply, "/Plugin/TextureGraph/Expressions/Expression_Maths_TwoInputs.usf", "FSH_Multiply", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_Divide, "/Plugin/TextureGraph/Expressions/Expression_Maths_TwoInputs.usf", "FSH_Divide", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_Add, "/Plugin/TextureGraph/Expressions/Expression_Maths_TwoInputs.usf", "FSH_Add", SF_Pixel);

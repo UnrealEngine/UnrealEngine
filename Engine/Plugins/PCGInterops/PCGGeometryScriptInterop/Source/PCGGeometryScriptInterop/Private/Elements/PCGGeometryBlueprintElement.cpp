@@ -8,6 +8,8 @@
 #include "EdGraph/EdGraph.h"
 #include "Engine/Blueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGeometryBlueprintElement)
+
 #define LOCTEXT_NAMESPACE "PCGGeometryBlueprintElement"
 
 UPCGGeometryBlueprintElement::UPCGGeometryBlueprintElement()

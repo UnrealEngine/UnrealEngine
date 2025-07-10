@@ -19,6 +19,8 @@
 #include "ContentBrowserModule.h"
 #include "Animation/AnimComposite.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCompositeFactory)
+
 #define LOCTEXT_NAMESPACE "AnimCompositeFactory"
 
 UAnimCompositeFactory::UAnimCompositeFactory(const FObjectInitializer& ObjectInitializer)

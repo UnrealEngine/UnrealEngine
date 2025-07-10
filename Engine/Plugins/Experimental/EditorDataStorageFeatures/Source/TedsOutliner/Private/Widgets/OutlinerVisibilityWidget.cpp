@@ -20,6 +20,8 @@
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerVisibilityWidget)
+
 #define LOCTEXT_NAMESPACE "OutlinerVisibilityWidget"
 
 //

@@ -12,6 +12,8 @@
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaTextureImageViewer)
+
 #define LOCTEXT_NAMESPACE "MediaTextureImageViewer"
 
 namespace UE::MediaViewer::Private

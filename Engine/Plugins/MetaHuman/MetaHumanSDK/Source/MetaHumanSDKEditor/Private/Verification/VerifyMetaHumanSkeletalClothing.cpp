@@ -14,6 +14,8 @@
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanSkeletalClothing)
+
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanClothing"
 
 namespace UE::MetaHuman::Private

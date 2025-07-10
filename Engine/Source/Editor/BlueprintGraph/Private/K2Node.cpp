@@ -32,6 +32,8 @@
 
 #include "Kismet2/WatchedPin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 // File-Scoped Globals

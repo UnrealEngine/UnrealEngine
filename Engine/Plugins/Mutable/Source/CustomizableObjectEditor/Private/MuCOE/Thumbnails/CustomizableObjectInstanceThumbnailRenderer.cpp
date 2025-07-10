@@ -13,6 +13,8 @@
 #include "MuCO/CustomizableSkeletalComponentPrivate.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceThumbnailRenderer)
+
 class FRenderTarget;
 class USkeletalMesh;
 

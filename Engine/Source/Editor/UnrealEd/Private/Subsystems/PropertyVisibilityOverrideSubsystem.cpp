@@ -5,6 +5,8 @@
 #include "Editor.h"
 #include "UObject/PropertyNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyVisibilityOverrideSubsystem)
+
 bool UE::PropertyVisibility::ConsiderPropertyForOverriddenState(TNotNull<const FProperty*> Property)
 {
 	// @Todo: find a better way to do this.
@@ -30,6 +32,7 @@ bool UE::PropertyVisibility::ConsiderPropertyForOverriddenState(TNotNull<const F
 
 	return true;
 }
+
 
 UPropertyVisibilityOverrideSubsystem* UPropertyVisibilityOverrideSubsystem::Get()
 {

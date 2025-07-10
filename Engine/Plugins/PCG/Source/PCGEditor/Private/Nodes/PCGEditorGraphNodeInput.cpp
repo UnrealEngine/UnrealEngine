@@ -5,6 +5,8 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphNodeInput)
+
 #define LOCTEXT_NAMESPACE "PCGEditorGraphNodeInput"
 
 FText UPCGEditorGraphNodeInput::GetNodeTitle(ENodeTitleType::Type TitleType) const

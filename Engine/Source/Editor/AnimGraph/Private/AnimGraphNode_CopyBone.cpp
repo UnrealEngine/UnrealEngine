@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_CopyBoneSkeletalControl
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_CopyBone)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_CopyBone::UAnimGraphNode_CopyBone(const FObjectInitializer& ObjectInitializer)

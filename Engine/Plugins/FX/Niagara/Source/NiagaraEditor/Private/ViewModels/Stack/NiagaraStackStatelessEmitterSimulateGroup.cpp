@@ -19,6 +19,8 @@
 #include "ViewModels/Stack/NiagaraStackItemPropertyHeaderValueShared.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackStatelessEmitterSimulateGroup)
+
 #define LOCTEXT_NAMESPACE "NiagaraEmitterStatelessSimulateGroup"
 
 namespace NiagaraStackStatelessEmitterSimulateGroupPrivate

@@ -15,6 +15,8 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeDnaTranslator)
+
 DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
 #define LOCTEXT_NAMESPACE "InterchangeDNATranslator"
 

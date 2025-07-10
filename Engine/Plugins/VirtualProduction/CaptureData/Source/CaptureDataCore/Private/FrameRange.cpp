@@ -2,6 +2,8 @@
 
 #include "FrameRange.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FrameRange)
+
 bool FFrameRange::operator==(const FFrameRange& InOther) const
 {
 	return (Name == InOther.Name && StartFrame == InOther.StartFrame && EndFrame == InOther.EndFrame);

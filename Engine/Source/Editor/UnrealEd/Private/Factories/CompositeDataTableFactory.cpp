@@ -5,6 +5,8 @@
 #include "Engine/CompositeDataTable.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeDataTableFactory)
+
 class UDataTable;
 class UObject;
 

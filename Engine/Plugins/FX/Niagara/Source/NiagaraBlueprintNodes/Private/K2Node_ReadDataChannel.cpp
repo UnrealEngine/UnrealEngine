@@ -15,6 +15,8 @@
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CastByteToEnum.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_ReadDataChannel)
+
 #define LOCTEXT_NAMESPACE "K2Node_ReadDataChannel"
 
 UK2Node_ReadDataChannel::UK2Node_ReadDataChannel()

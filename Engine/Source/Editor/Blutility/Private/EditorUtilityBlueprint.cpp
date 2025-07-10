@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UEditorUtilityBlueprint
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityBlueprint)
+
 UEditorUtilityBlueprint::UEditorUtilityBlueprint(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

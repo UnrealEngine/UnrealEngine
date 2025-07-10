@@ -7,6 +7,8 @@
 #include "Misc/ConsoleVariables.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerSettings)
+
 USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitializer )
 	: Super( ObjectInitializer )
 {

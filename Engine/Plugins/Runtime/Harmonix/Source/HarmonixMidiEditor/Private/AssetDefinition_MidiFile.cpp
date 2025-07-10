@@ -14,6 +14,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MidiFile)
+
 #define LOCTEXT_NAMESPACE "Harmonix_Midi"
 
 FString UAssetDefinition_MidiFile::LastMidiExportFolder;

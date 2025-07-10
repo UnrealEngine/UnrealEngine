@@ -12,6 +12,8 @@
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "Materials/MaterialInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetDynamicMeshData)
+
 #define LOCTEXT_NAMESPACE "PCGGetDynamicMeshDataElement"
 
 #if WITH_EDITOR

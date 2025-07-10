@@ -16,6 +16,8 @@
 #include "Engine/World.h"
 #include "Misc/FileHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateAssetManifestCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGenerateAssetManifestCommandlet, Log, All);
 
 UGenerateAssetManifestCommandlet::UGenerateAssetManifestCommandlet(const FObjectInitializer& ObjectInitializer)

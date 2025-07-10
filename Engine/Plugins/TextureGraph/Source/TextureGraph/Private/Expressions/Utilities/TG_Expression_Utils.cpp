@@ -9,6 +9,8 @@
 #include "Transform/Utility/T_CombineTiledBlob.h"
 #include "Transform/Utility/T_SplitToTiles.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Utils)
+
 #if 0
 void UTG_Expression_Utils_GetWidth::Evaluate(FTG_EvaluationContext* InContext)
 {

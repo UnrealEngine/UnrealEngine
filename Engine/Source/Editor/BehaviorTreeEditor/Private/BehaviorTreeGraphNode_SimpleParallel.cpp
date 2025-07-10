@@ -13,6 +13,8 @@
 #include "Misc/AssertionMacros.h"
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode_SimpleParallel)
+
 #define LOCTEXT_NAMESPACE "BehaviorTreeEditor"
 
 UBehaviorTreeGraphNode_SimpleParallel::UBehaviorTreeGraphNode_SimpleParallel(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

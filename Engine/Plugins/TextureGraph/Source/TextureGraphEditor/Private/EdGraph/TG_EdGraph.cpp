@@ -10,6 +10,8 @@
 #include "TG_Graph.h"
 #include "Transform/Layer/T_Thumbnail.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_EdGraph)
+
 void UTG_EdGraph::InitializeFromTextureGraph(UTextureGraph* InTextureGraph, TWeakPtr<FTG_Editor> InTGEditor)
 {
 	TextureGraph = InTextureGraph;

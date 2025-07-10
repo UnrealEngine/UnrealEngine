@@ -4,6 +4,8 @@
 #include "FxMat/MaterialManager.h"
 #include "Job/JobBatch.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Maths_OneInput)
+
 typedef float (*TrigFunc)(float);
 
 static constexpr TrigFunc TrigFunctions[(int32)ETrigFunction::ATan + 1] = { sin, cos, tan, asin, acos, atan };

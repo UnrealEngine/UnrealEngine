@@ -5,6 +5,8 @@
 #include "EnvironmentQueryEditorModule.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_EnvironmentQuery)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_EnvironmentQuery::GetAssetDisplayName() const

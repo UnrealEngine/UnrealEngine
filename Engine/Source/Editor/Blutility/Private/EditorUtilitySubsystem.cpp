@@ -42,6 +42,8 @@
 #include "UObject/UObjectBaseUtility.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilitySubsystem)
+
 class FOutputDevice;
 class FSubsystemCollectionBase;
 class UWorld;

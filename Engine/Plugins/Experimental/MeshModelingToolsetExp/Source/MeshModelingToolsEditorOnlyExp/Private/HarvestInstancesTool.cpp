@@ -22,6 +22,8 @@
 #include "Engine/World.h"
 #include "Editor/EditorEngine.h"		// for FActorLabelUtilities
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HarvestInstancesTool)
+
 
 using namespace UE::Geometry;
 

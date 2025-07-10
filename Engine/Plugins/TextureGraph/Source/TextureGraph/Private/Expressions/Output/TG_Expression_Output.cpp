@@ -9,6 +9,8 @@
 #include "TG_Graph.h"
 #include "Transform/Expressions/T_FlatColorTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Output)
+
 void UTG_Expression_Output::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

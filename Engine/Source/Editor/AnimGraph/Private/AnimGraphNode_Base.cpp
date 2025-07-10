@@ -45,6 +45,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "AnimGraphNodeBinding_Base.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_Base)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_Base"
 
 /////////////////////////////////////////////////////

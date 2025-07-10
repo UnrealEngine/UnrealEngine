@@ -32,6 +32,8 @@
 #include "Materials/MaterialInterface.h"
 #include "RendererInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDefaultRenderer)
+
 void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
 {
 

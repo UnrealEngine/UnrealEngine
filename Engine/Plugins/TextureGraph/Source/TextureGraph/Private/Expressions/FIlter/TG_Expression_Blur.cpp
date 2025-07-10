@@ -3,6 +3,8 @@
 #include "Expressions/Filter/TG_Expression_Blur.h"
 
 #include "Transform/Expressions/T_Blur.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Blur)
 #if WITH_EDITOR
 bool UTG_Expression_Blur::CanEditChange(const FProperty* InProperty) const
 {

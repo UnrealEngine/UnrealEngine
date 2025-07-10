@@ -2,6 +2,8 @@
 
 #include "Config/NiagaraFavoriteActionsConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraFavoriteActionsConfig)
+
 TStrongObjectPtr<UNiagaraFavoriteActionsConfig> UNiagaraFavoriteActionsConfig::Instance = nullptr;
 
 bool FNiagaraFavoriteActionsProfile::IsFavorite(FNiagaraFavoritesActionData InAction)

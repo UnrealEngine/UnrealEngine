@@ -18,6 +18,8 @@
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "NiagaraClipboard.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackStatelessEmitterSpawnGroup)
+
 #define LOCTEXT_NAMESPACE "NiagaraEmitterStatelessSpawnGroup"
 
 namespace NiagaraStackStatelessEmitterSpawnGroupPrivate

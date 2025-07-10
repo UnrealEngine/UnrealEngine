@@ -3,6 +3,8 @@
 #include "ViewportTransformer.h"
 #include "ViewportWorldInteraction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportTransformer)
+
 
 void UViewportTransformer::Init( UViewportWorldInteraction* InitViewportWorldInteraction )
 {

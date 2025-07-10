@@ -4,6 +4,8 @@
 #include "MetaHumanMovieSceneMediaSection.h"
 #include "MovieScene.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMovieSceneMediaTrack)
+
 UMetaHumanMovieSceneMediaTrack::UMetaHumanMovieSceneMediaTrack(const FObjectInitializer& InObjectInitializer)
 	: Super{ InObjectInitializer }
 {

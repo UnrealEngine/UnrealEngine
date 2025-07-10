@@ -11,6 +11,8 @@
 #include "Framework/Docking/TabManager.h"
 #include "Toolkits/ToolkitManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_TakePreset)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FAssetOpenSupport UAssetDefinition_TakePreset::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const

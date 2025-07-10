@@ -10,6 +10,8 @@
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCameraCalibrationImporterFactory)
+
 #define LOCTEXT_NAMESPACE "MetaHuman Camera Calibration Importer"
 
 UMetaHumanCameraCalibrationImporterFactory::UMetaHumanCameraCalibrationImporterFactory(const FObjectInitializer& InObjectInitializer)

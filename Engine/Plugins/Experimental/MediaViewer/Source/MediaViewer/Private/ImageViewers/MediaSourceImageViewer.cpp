@@ -24,6 +24,8 @@
 #include "Widgets/SMediaSourceOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSourceImageViewer)
+
 #define LOCTEXT_NAMESPACE "MediaSourceImageViewer"
 
 namespace UE::MediaViewer::Private

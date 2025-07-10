@@ -10,6 +10,8 @@
 #include "Serialization/JsonSerializerMacros.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityAssetPrototype)
+
 const FName AssetActionUtilityTags::BlutilityTagVersion(TEXT("BlutilityTagVersion"));
 const FName AssetActionUtilityTags::SupportedClasses(TEXT("SupportedClasses"));
 const FName AssetActionUtilityTags::IsActionForBlueprint(TEXT("IsActionForBlueprint"));

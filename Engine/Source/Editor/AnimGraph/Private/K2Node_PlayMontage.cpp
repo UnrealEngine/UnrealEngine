@@ -11,6 +11,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_PlayMontage)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 UK2Node_PlayMontage::UK2Node_PlayMontage(const FObjectInitializer& ObjectInitializer)

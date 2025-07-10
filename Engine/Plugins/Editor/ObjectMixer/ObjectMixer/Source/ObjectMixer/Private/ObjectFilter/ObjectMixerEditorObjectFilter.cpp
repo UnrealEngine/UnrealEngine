@@ -4,6 +4,8 @@
 
 #include "ObjectMixerEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectMixerEditorObjectFilter)
+
 void UObjectMixerObjectFilter::PostCDOCompiled(const FPostCDOCompiledContext& Context)
 {
 	UObject::PostCDOCompiled(Context);

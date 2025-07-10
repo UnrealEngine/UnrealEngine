@@ -5,6 +5,8 @@
 #include "AnimGraphNode_Base.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_PoseSearchHistoryCollector)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_PoseSearchHistoryCollector"
 
 /////////////////////////////////////////////////////

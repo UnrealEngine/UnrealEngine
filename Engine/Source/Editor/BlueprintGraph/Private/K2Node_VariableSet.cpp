@@ -26,6 +26,8 @@
 #include "UObject/UnrealType.h"
 #include "VariableSetHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_VariableSet)
+
 #define LOCTEXT_NAMESPACE "K2Node_VariableSet"
 
 namespace K2Node_VariableSetImpl

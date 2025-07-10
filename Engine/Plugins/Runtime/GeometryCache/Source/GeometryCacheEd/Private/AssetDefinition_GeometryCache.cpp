@@ -6,6 +6,8 @@
 #include "GeometryCache.h"
 #include "GeometryCacheAssetEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_GeometryCache)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_GeometryCache::GetAssetDisplayName() const

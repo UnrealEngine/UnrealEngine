@@ -6,6 +6,8 @@
 #include "Components/ChaosVDSolverDataComponent.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDDataContainerBaseActor)
+
 AChaosVDDataContainerBaseActor::AChaosVDDataContainerBaseActor()
 {
 	PrimaryActorTick.bCanEverTick = false;

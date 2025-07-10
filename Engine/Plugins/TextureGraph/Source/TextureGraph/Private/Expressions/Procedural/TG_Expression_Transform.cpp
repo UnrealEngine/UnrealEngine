@@ -3,6 +3,8 @@
 #include "FxMat/MaterialManager.h"
 #include "Transform/Expressions/T_Transform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Transform)
+
 void UTG_Expression_Transform::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

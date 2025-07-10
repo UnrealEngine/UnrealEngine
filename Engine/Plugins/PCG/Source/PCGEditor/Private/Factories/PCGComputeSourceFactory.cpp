@@ -4,6 +4,8 @@
 
 #include "Compute/PCGComputeSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeSourceFactory)
+
 UPCGComputeSourceFactory::UPCGComputeSourceFactory()
 {
 	SupportedClass = UPCGComputeSource::StaticClass();

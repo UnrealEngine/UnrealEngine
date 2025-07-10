@@ -6,6 +6,8 @@
 #include "MoviePipelineUtils.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphGlobalGameOverrides)
+
 UMovieGraphGlobalGameOverridesNode::UMovieGraphGlobalGameOverridesNode()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	: GameModeOverride(nullptr)

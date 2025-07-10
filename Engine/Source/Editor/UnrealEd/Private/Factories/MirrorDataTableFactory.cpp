@@ -20,6 +20,8 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/SWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MirrorDataTableFactory)
+
 #define LOCTEXT_NAMESPACE "MirrorDataTableFactory"
 
 DECLARE_DELEGATE_FourParams(FOnMirrorTableConfigureUserAction, bool /*bCreate*/, USkeleton* /*InSkeleton*/, UMirrorTableFindReplaceExpressions* /*InRegularExpressions*/, const UScriptStruct* /*InPoseNames*/);

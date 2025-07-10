@@ -12,6 +12,8 @@
 #include "Engine/Selection.h"
 #include "InteractiveToolQueryInterfaces.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BaseCharacterFXEditorMode)
+
 #define LOCTEXT_NAMESPACE "UBaseCharacterFXEditorMode"
 
 void UBaseCharacterFXEditorMode::Enter()

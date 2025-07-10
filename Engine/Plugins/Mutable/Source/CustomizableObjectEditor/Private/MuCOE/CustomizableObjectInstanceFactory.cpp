@@ -13,6 +13,8 @@
 #include "MuCO/CustomizableSkeletalMeshActorPrivate.h"
 #include "MuCO/LoadUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceFactory)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectInstanceFactory"
 
 

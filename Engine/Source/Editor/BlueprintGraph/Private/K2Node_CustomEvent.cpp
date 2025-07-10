@@ -38,6 +38,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CustomEvent)
+
 struct FLinearColor;
 
 #define LOCTEXT_NAMESPACE "K2Node_CustomEvent"

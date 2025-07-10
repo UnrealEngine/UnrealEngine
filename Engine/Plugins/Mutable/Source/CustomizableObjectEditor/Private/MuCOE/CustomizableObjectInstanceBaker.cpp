@@ -7,6 +7,8 @@
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceBaker)
+
 
 void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig, const TSharedPtr<const FOnBakerFinishedWork> InOnBakerFinishedWork)
 {

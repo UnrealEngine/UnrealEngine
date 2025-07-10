@@ -4,6 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubobjectDataBlueprintFunctionLibrary)
+
 void USubobjectDataBlueprintFunctionLibrary::GetData(const FSubobjectDataHandle& DataHandle, FSubobjectData& OutData)
 {
 	// Copy the underlying subobject data - probably to the stack so that script can manipulate it

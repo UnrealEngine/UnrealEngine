@@ -32,6 +32,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExportPakDependencies)
+
 struct FPackage
 {
 public:

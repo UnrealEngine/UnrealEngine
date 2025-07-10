@@ -4,6 +4,8 @@
 
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportDragOperation)
+
 UViewportDragOperationComponent::UViewportDragOperationComponent() : 
 	Super(),
 	DragOperation(nullptr)

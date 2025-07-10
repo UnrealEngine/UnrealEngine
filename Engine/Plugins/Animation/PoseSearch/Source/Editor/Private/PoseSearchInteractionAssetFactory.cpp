@@ -3,6 +3,8 @@
 #include "PoseSearchInteractionAssetFactory.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchInteractionAssetFactory)
+
 #define LOCTEXT_NAMESPACE "PoseSearchInteractionAssetFactory"
 
 UPoseSearchInteractionAssetFactory::UPoseSearchInteractionAssetFactory(const FObjectInitializer& ObjectInitializer)

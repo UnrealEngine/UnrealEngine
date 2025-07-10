@@ -11,6 +11,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SChaosBrowseTraceFileSourceModal)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 void SChaosBrowseTraceFileSourceModal::Construct(const FArguments& InArgs)

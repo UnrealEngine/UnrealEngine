@@ -19,6 +19,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SVirtualWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateBrushThumbnailRenderer)
+
 USlateBrushThumbnailRenderer::USlateBrushThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bIsLastFrequencyRealTime(false)

@@ -4,6 +4,8 @@
 #include "NormalFlowRemesher.h"
 #include "DynamicMesh/MeshNormals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshNormalFlowNode)
+
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;
 

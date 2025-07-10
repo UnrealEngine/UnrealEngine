@@ -24,6 +24,8 @@
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonEditingTool)
+
 #define LOCTEXT_NAMESPACE "USkeletonEditingTool"
 
 namespace SkeletonEditingTool

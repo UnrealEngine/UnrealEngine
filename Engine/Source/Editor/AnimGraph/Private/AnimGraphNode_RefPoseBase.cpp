@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RefPoseBase
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RefPoseBase)
+
 UAnimGraphNode_RefPoseBase::UAnimGraphNode_RefPoseBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

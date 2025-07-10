@@ -13,6 +13,8 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanFaceFittingSolver)
+
 
 
 #if WITH_EDITOR

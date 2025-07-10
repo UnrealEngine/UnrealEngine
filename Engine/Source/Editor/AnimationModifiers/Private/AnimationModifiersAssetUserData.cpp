@@ -10,6 +10,8 @@
 #include "UObject/ObjectPtr.h"
 #include "Animation/AnimSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationModifiersAssetUserData)
+
 UAnimationModifiersAssetUserData::UAnimationModifiersAssetUserData(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_Transactional))

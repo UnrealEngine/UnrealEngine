@@ -31,6 +31,8 @@
 
 #include "UObject/EnumProperty.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableInteractiveTool)
+
 #define LOCTEXT_NAMESPACE "UScriptableInteractiveTool"
 
 namespace ScriptableInteractiveToolLocals

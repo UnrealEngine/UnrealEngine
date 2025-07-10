@@ -26,6 +26,8 @@
 #include "Misc/Attribute.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SLevelEditorToolBox)
+
 #define LOCTEXT_NAMESPACE "SLevelEditorToolBox"
 
 void ULevelEditorUISubsystem::Initialize(FSubsystemCollectionBase& Collection)

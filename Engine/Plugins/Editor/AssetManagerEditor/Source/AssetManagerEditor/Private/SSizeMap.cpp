@@ -25,6 +25,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Input/SComboBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SSizeMap)
+
 #define LOCTEXT_NAMESPACE "SizeMap"
 
 SSizeMap::SSizeMap()

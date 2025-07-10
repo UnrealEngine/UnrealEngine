@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_RemapCurves.h"
 
@@ -8,6 +8,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RemapCurves)
 
 
 #define LOCTEXT_NAMESPACE "AnimGraphNode_RemapCurves"

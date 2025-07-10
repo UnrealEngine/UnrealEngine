@@ -6,6 +6,8 @@
 
 #include "Editor/TemplateMapMetadata.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TemplateMapMetadata)
+
 /*-----------------------------------------------------------------------------
 	UTemplateMapMetadata.
 -----------------------------------------------------------------------------*/

@@ -23,6 +23,8 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCache2)
+
 static bool GOnDemandCachedAssetLoading = true;
 static FAutoConsoleVariableRef COnDemandCachedAssetLoading(
 	TEXT("USD.OnDemandCachedAssetLoading"),

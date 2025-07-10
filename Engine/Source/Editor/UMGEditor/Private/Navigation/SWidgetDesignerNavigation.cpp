@@ -26,6 +26,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SVirtualWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SWidgetDesignerNavigation)
+
 
 #define LOCTEXT_NAMESPACE "UMG"
 

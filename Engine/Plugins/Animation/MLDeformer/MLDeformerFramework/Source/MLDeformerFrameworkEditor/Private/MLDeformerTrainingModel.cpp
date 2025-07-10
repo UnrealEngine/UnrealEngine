@@ -10,6 +10,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Misc/FileHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerTrainingModel)
+
 FName UMLDeformerTrainingModel::DefaultMaskName = FName("MLD_DefaultMask");
 
 UMLDeformerModel* UMLDeformerTrainingModel::GetModel() const

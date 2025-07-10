@@ -14,6 +14,8 @@
 #include "Sound/SoundEffectSubmix.h"
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundSubmixEffectFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

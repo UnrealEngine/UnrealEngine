@@ -44,6 +44,8 @@
 
 //#define ENABLE_DEBUG_PRINTING
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdModeInteractiveToolsContext)
+
 DEFINE_LOG_CATEGORY_STATIC(LogInteractiveToolsContext, Log, All);
 
 #define LOCTEXT_NAMESPACE "EdModeInteractiveToolsContext"

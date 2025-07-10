@@ -2,6 +2,8 @@
 
 #include "Drawing/ScriptableToolPoint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolPoint)
+
 
 void UScriptableToolPoint::SetPointID(int32 PointIDIn)
 {

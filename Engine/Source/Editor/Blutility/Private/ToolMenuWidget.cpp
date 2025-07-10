@@ -8,6 +8,8 @@
 #include "EditorUtilityWidget.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolMenuWidget)
+
 
 
 UToolMenuWidget::UToolMenuWidget(const FObjectInitializer& ObjectInitializer)

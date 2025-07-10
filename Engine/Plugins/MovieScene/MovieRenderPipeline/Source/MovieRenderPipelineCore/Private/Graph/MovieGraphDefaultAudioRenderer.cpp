@@ -16,6 +16,8 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "Graph/MovieGraphPipeline.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDefaultAudioRenderer)
+
 void UMovieGraphDefaultAudioRenderer::StartAudioRecording()
 {
 	AudioState.bIsRecordingAudio = true;

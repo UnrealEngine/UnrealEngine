@@ -45,6 +45,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_BaseAsyncTask)
+
 struct FStringFormatArg;
 
 #define LOCTEXT_NAMESPACE "UK2Node_BaseAsyncTask"

@@ -21,6 +21,8 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SPCGBuilderDialog)
+
 #define LOCTEXT_NAMESPACE "PCGBulderDialog"
 
 const FVector2D SPCGBuilderDialog::DEFAULT_WINDOW_SIZE = FVector2D(600, 180);

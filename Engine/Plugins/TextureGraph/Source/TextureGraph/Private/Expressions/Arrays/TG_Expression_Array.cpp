@@ -6,6 +6,8 @@
 #include "2D/TextureHelper.h"
 #include "Model/StaticImageResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Array)
+
 void UTG_Expression_Array4::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

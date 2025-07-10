@@ -13,6 +13,8 @@
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowOutlinerFactory)
+
 namespace UE::Dataflow::Private
 {
 	/** Command to set visibility onto the actors */

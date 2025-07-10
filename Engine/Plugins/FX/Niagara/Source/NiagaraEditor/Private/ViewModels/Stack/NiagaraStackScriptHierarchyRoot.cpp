@@ -11,6 +11,8 @@
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackInputCategory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackScriptHierarchyRoot)
+
 #define LOCTEXT_NAMESPACE "NiagaraStack"
 
 const FText UNiagaraStackScriptHierarchyRoot::AllSectionName = LOCTEXT("AllSectionName", "All");

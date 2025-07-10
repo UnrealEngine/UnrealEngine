@@ -9,6 +9,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMeshMorphStackApplication)
+
 class UCustomizableObjectNodeRemapPins;
 
 

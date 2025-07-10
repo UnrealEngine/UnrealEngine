@@ -13,6 +13,8 @@
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphEditorTestUtilities)
+
 namespace UE::MovieGraph::Private::Tests
 {
 	UMovieGraphConfig* CreateNewMovieGraphConfig(const FName InName)

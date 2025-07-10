@@ -3,6 +3,8 @@
 #include "PersonaPreviewSceneDefaultController.h"
 #include "AnimationEditorPreviewScene.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaPreviewSceneDefaultController)
+
 void UPersonaPreviewSceneDefaultController::InitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const
 {
 	PreviewScene->ShowDefaultMode();

@@ -4,6 +4,8 @@
 #include "NiagaraEditorStyle.h"
 #include "SDetailsDiff.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraValidationRuleSet)
+
 FLinearColor UAssetDefinition_NiagaraValidationRuleSet::GetAssetColor() const
 {
 	return FNiagaraEditorStyle::Get().GetColor("NiagaraEditor.AssetColors.ValidationRuleSet");

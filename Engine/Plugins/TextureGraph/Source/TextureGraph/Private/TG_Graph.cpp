@@ -11,6 +11,8 @@
 #include "Expressions/Input/TG_Expression_OutputSettings.h"
 #include "UObject/ObjectSaveContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Graph)
+
 #if WITH_EDITOR
 void UTG_Graph::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

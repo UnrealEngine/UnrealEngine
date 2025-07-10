@@ -7,6 +7,8 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialXTestFunctions)
+
 namespace UE::Interchange::Tests::Private
 {
 	void GetMaterialFunctionConnectedInputs(const UMaterial& Material, TArray<FString>& InputNames)

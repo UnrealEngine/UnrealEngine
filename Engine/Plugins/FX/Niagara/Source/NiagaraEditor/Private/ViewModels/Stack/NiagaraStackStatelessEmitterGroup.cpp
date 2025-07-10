@@ -12,6 +12,8 @@
 #include "Styling/AppStyle.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackStatelessEmitterGroup)
+
 #define LOCTEXT_NAMESPACE "NiagaraEmitterStatelessGroup"
 
 namespace NiagaraStackStatelessEmitterGroupPrivate

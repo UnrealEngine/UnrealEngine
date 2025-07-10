@@ -15,6 +15,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/WildcardNodeUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_SetForEach)
+
 #define LOCTEXT_NAMESPACE "K2Node_SetForEach"
 
 const FName UK2Node_SetForEach::SetPinName(TEXT("SetPin"));

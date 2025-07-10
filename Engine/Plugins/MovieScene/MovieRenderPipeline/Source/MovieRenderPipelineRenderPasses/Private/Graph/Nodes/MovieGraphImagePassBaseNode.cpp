@@ -3,6 +3,8 @@
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h" 
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphImagePassBaseNode)
+
 
 static TAutoConsoleVariable<bool> CVarMoviePipelineFlushRenderingPerLayerHack(
 	TEXT("MoviePipeline.FlushLayersDebug"),

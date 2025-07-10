@@ -7,6 +7,8 @@
 #include "Elements/Framework/TypedElementCommonActions.h"
 #include "Toolkits/IToolkitHost.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetEditorContextObject)
+
 const UTypedElementSelectionSet* UAssetEditorContextObject::GetSelectionSet() const
 {
 	if (GetToolkitHost())

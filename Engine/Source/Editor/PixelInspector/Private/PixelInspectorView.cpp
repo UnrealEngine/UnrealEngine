@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "PixelInspectorResult.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelInspectorView)
+
 
 UPixelInspectorView::UPixelInspectorView(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

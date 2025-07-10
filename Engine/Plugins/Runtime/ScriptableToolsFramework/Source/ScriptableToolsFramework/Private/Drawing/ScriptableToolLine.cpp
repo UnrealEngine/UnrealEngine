@@ -2,6 +2,8 @@
 
 #include "Drawing/ScriptableToolLine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolLine)
+
 
 void UScriptableToolLine::SetLineID(int32 LineIDIn)
 {

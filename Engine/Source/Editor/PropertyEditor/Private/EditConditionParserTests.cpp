@@ -6,6 +6,8 @@
 #include "ObjectPropertyNode.h"
 #include "Misc/AutomationTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditConditionParserTests)
+
 UEditConditionTestObject::UEditConditionTestObject(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

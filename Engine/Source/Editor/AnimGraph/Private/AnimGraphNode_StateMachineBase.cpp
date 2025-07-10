@@ -35,6 +35,8 @@
 /////////////////////////////////////////////////////
 // FAnimStateMachineNodeNameValidator
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_StateMachineBase)
+
 class FAnimStateMachineNodeNameValidator : public FStringSetNameValidator
 {
 public:

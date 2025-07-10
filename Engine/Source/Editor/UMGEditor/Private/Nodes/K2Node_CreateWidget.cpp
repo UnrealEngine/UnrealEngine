@@ -15,6 +15,8 @@
 #include "EditorCategoryUtils.h"
 #include "Widgets/SGraphNodeCreateWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CreateWidget)
+
 
 #define LOCTEXT_NAMESPACE "UMG"
 

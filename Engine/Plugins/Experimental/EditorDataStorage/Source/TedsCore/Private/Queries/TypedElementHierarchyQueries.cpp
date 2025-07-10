@@ -5,6 +5,8 @@
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementHierarchyQueries)
+
 void UTypedElementHiearchyQueriesFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;

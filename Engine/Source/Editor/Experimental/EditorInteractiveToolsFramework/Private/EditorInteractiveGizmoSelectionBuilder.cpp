@@ -15,6 +15,8 @@
 #include "ToolContextInterfaces.h"
 #include "Tools/AssetEditorContextInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorInteractiveGizmoSelectionBuilder)
+
 class USceneComponent;
 
 UTransformProxy* FEditorGizmoSelectionBuilderHelper::CreateTransformProxyForSelection(const FToolBuilderState& SceneState)

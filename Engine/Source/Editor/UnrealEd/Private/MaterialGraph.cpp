@@ -31,6 +31,8 @@
 
 #include "Kismet2/BlueprintEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraph)
+
 #define LOCTEXT_NAMESPACE "MaterialGraph"
 
 UMaterialGraph::UMaterialGraph(const FObjectInitializer& ObjectInitializer)

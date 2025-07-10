@@ -17,6 +17,8 @@
 #include "Engine/World.h"
 #include "SceneOutlinerHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFolderFactory)
+
 namespace UE::TedsActorFolderFactory::Local
 {
 	static const FName TableName("Editor_ActorFolderTable");

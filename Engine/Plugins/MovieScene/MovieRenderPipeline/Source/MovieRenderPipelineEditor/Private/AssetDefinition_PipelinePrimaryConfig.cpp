@@ -8,6 +8,8 @@
 #include "IMovieRenderPipelineEditorModule.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PipelinePrimaryConfig)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_PipelinePrimaryConfig::OpenAssets(const FAssetOpenArgs& OpenArgs) const

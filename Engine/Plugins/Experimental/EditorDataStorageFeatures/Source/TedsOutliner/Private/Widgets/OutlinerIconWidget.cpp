@@ -9,6 +9,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SLayeredImage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerIconWidget)
+
 #define LOCTEXT_NAMESPACE "OutlinerIconWidget"
 
 namespace UE::OutlinerIconWidget::Local

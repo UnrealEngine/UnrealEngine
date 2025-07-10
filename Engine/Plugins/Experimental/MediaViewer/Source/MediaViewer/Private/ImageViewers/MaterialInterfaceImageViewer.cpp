@@ -17,6 +17,8 @@
 #include "Misc/TVariant.h"
 #include "Widgets/StrongSlateImageBrush.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInterfaceImageViewer)
+
 #define LOCTEXT_NAMESPACE "MaterialInterfaceImageViewer"
 
 namespace UE::MediaViewer::Private

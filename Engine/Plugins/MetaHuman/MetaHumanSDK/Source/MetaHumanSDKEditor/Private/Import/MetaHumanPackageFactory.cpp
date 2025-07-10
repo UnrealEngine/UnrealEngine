@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanPackageFactory.h"
 
@@ -18,6 +18,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Misc/Paths.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPackageFactory)
 
 #define LOCTEXT_NAMESPACE "MetaHumanPackageFactory"
 

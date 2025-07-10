@@ -6,6 +6,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendListByBool
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendListByBool)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_BlendListByBool::UAnimGraphNode_BlendListByBool(const FObjectInitializer& ObjectInitializer)

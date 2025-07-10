@@ -10,6 +10,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_MultiWayBlend
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_MultiWayBlend)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_MultiWayBlend"
 
 UAnimGraphNode_MultiWayBlend::UAnimGraphNode_MultiWayBlend(const FObjectInitializer& ObjectInitializer)

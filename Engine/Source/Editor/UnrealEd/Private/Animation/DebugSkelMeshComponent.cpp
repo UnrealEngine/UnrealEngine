@@ -32,6 +32,8 @@
 //////////////////////////////////////////////////////////////////////////
 // UDebugSkelMeshComponent
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DebugSkelMeshComponent)
+
 UDebugSkelMeshComponent::UDebugSkelMeshComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

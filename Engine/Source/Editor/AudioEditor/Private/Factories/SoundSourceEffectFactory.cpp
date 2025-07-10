@@ -14,6 +14,8 @@
 #include "Sound/SoundEffectSource.h"
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundSourceEffectFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

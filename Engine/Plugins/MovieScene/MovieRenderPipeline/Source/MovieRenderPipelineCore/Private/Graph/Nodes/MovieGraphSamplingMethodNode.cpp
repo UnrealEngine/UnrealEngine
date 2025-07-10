@@ -7,6 +7,8 @@
 #include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSamplingMethodNode)
+
 UMovieGraphSamplingMethodNode::UMovieGraphSamplingMethodNode()
 	: SamplingMethodClass(UMovieGraphLinearTimeStep::StaticClass())
 	, TemporalSampleCount(1)

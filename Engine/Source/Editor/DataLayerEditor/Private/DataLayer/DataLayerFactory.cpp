@@ -7,6 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataLayerFactory)
+
 UDataLayerFactory::UDataLayerFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

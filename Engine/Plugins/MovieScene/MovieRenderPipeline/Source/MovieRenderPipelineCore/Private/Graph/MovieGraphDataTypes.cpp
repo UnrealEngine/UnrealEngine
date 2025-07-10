@@ -6,6 +6,8 @@
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphDefaultAudioRenderer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDataTypes)
+
 FMovieGraphInitConfig::FMovieGraphInitConfig()
 {
 	RendererClass = UMovieGraphDefaultRenderer::StaticClass();

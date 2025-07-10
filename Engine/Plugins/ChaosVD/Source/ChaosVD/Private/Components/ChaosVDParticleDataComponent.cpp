@@ -20,6 +20,8 @@
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "TEDS/ChaosVDTedsUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParticleDataComponent)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 namespace ChaosVDSceneUIOptions

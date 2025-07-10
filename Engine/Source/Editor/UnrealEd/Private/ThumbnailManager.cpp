@@ -21,6 +21,8 @@
 #include "ImageUtils.h"
 #include "AssetThumbnail.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ThumbnailManager)
+
 
 DEFINE_LOG_CATEGORY_STATIC(LogThumbnailManager, Log, All);
 

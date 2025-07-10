@@ -13,6 +13,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Sound/DialogueVoice.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExportDialogueScriptCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogExportDialogueScriptCommandlet, Log, All);
 
 namespace

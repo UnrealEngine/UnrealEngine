@@ -9,6 +9,8 @@
 #include "ViewportDragOperation.h"
 #include "VIGizmoHandleMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VIBaseTransformGizmo)
+
 namespace VREd
 {
 	static FAutoConsoleVariable GizmoSelectionAnimationDuration( TEXT( "VI.GizmoSelectionAnimationDuration" ), 0.15f, TEXT( "How long to animate the gizmo after objects are selected" ) );

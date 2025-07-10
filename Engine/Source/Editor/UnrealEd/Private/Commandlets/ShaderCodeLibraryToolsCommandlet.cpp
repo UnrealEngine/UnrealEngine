@@ -12,6 +12,8 @@
 #include "ShaderCodeLibrary.h"
 #include "Trace/Detail/Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ShaderCodeLibraryToolsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogShaderCodeLibraryTools, Log, All);
 
 UShaderCodeLibraryToolsCommandlet::UShaderCodeLibraryToolsCommandlet(const FObjectInitializer& ObjectInitializer)

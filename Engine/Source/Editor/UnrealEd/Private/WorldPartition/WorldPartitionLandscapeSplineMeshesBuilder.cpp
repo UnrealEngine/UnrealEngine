@@ -35,6 +35,8 @@
 #include "Rendering/ColorVertexBuffer.h"
 #include "EngineUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionLandscapeSplineMeshesBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionLandscapeSplineMeshBuilder, All, All);
 
 static const FName CreatedFromBuilderTag(TEXT("CreatedFromWorldPartitionLandscapeSplineMeshBuilder"));

@@ -6,6 +6,8 @@
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeFloatVariation)
+
 
 void UCustomizableObjectNodeFloatVariation::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {

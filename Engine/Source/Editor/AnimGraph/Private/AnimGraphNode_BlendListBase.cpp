@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendListBase
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendListBase)
+
 UAnimGraphNode_BlendListBase::UAnimGraphNode_BlendListBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, RemovedPinArrayIndex(INDEX_NONE)

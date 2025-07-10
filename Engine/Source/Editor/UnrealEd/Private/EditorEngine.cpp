@@ -281,6 +281,8 @@
 
 #include "AudioEditorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorEngine)
+
 DEFINE_LOG_CATEGORY_STATIC(LogEditor, Log, All);
 
 #define LOCTEXT_NAMESPACE "UnrealEd.Editor"

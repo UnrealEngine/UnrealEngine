@@ -13,6 +13,8 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditorActions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Comment)
+
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_Comment"
 
 /////////////////////////////////////////////////////

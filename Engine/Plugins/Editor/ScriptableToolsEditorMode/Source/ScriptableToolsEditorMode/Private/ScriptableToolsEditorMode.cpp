@@ -38,6 +38,8 @@
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolsEditorMode)
+
 
 
 #define LOCTEXT_NAMESPACE "UScriptableToolsEditorMode"

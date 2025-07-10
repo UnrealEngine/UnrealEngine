@@ -11,6 +11,8 @@
 #include "MuCO/LoadUtils.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_CustomizableObjectInstance)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectInstance"
 
 EAssetCommandResult UAssetDefinition_CustomizableObjectInstance::OpenAssets(const FAssetOpenArgs& OpenArgs) const

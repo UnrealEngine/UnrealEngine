@@ -14,6 +14,8 @@
 #include "PropertyBagDetails.h"
 #include "StructUtils/PropertyBag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowGraphSchemaAction)
+
 
 #define LOCTEXT_NAMESPACE "DataflowGraphSchemaAction"
 

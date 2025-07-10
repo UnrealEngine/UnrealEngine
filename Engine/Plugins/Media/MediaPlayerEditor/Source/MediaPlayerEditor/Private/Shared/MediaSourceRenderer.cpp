@@ -7,6 +7,8 @@
 #include "MediaTexture.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSourceRenderer)
+
 UMediaTexture* UMediaSourceRenderer::Open(UMediaSource* InMediaSource)
 {
 	if ((InMediaSource != nullptr) && (InMediaSource->Validate()))

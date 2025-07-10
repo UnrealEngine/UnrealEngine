@@ -18,6 +18,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendSpacePlayer
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendSpacePlayer)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_BlendSpacePlayer"
 
 UAnimGraphNode_BlendSpacePlayer::UAnimGraphNode_BlendSpacePlayer(const FObjectInitializer& ObjectInitializer)

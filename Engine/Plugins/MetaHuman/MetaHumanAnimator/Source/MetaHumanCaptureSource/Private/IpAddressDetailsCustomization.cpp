@@ -4,6 +4,8 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IpAddressDetailsCustomization)
+
 #define LOCTEXT_NAMESPACE "IpAddressDetailsCustomization"
 
 FIpAddressDetailsCustomization::FIpAddressDetailsCustomization()

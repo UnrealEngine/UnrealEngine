@@ -2,6 +2,8 @@
 
 #include "OpenColorIOSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOSettings)
+
 UOpenColorIOSettings::UOpenColorIOSettings()
 	: bUseLegacyProcessor(false)
 	, bUse32fLUT(false)

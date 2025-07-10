@@ -5,6 +5,8 @@
 #include "GraphEditorSettings.h"
 #include "IAnimBlueprintCompilationContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_StateResult)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 /////////////////////////////////////////////////////

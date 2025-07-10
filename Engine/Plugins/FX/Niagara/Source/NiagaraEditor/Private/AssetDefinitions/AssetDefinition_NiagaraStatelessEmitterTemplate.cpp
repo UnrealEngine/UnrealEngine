@@ -13,6 +13,8 @@
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraStatelessEmitterTemplate)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_NiagaraStatelessEmitterTemplate"
 
 FText UAssetDefinition_NiagaraStatelessEmitterTemplate::GetAssetDisplayName() const

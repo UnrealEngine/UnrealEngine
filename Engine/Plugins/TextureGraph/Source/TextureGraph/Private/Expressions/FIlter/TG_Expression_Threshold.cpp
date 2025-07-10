@@ -5,6 +5,8 @@
 #include "Job/JobBatch.h"
 #include "Transform/Expressions/T_Color.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Threshold)
+
 
 void UTG_Expression_Threshold::Evaluate(FTG_EvaluationContext* InContext)
 {

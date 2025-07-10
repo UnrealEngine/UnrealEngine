@@ -6,6 +6,8 @@
 #include "UObject/Package.h"
 #include "UObject/EditorObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxSkeletalMeshImportData)
+
 UFbxSkeletalMeshImportData::UFbxSkeletalMeshImportData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bImportMeshesInBoneHierarchy(true)

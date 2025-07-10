@@ -6,6 +6,8 @@
 
 #include "WorldPartitionBuilder/PCGBuilderSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PCGBuilderSettings)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_PCGBuilderSettings"
 
 FText UAssetDefinition_PCGBuilderSettings::GetAssetDisplayName() const

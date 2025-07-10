@@ -10,6 +10,8 @@
 #include "DetailLayoutBuilder.h"
 #include "AnimNodeEditModes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ObserveBone)
+
 #define LOCTEXT_NAMESPACE "ObserveBone"
 
 /////////////////////////////////////////////////////

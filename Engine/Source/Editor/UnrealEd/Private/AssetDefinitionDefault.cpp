@@ -12,6 +12,8 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Toolkits/SimpleAssetEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinitionDefault)
+
 #define LOCTEXT_NAMESPACE "AssetDefinitionDefault"
 
 namespace UE::AssetDefinitionDefault::Status

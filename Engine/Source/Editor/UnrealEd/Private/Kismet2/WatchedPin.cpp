@@ -6,6 +6,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WatchedPin)
+
 FBlueprintWatchedPin::FBlueprintWatchedPin()
 {
 }

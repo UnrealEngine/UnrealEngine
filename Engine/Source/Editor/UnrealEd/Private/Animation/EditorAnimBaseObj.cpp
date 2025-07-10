@@ -7,6 +7,8 @@
 #include "Animation/EditorAnimBaseObj.h"
 #include "Animation/AnimSequenceBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAnimBaseObj)
+
 #define LOCTEXT_NAMESPACE "SSkeletonTree"
 
 UEditorAnimBaseObj::UEditorAnimBaseObj(const FObjectInitializer& ObjectInitializer)

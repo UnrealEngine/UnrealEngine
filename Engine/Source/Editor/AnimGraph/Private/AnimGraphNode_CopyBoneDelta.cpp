@@ -2,6 +2,8 @@
 
 #include "AnimGraphNode_CopyBoneDelta.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_CopyBoneDelta)
+
 #define LOCTEXT_NAMESPACE "CopyBoneDeltaNode"
 
 UAnimGraphNode_CopyBoneDelta::UAnimGraphNode_CopyBoneDelta(const FObjectInitializer& ObjectInitializer)

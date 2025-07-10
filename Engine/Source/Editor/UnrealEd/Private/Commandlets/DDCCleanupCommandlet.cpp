@@ -10,6 +10,8 @@
 #include "HAL/ThreadManager.h"
 #include "Misc/OutputDeviceRedirector.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DDCCleanupCommandlet)
+
 int32 UDDCCleanupCommandlet::Main(const FString& Params)
 {
 	using namespace UE::DerivedData;

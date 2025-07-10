@@ -22,6 +22,8 @@
 #include "GeometryScript/MeshSimplifyFunctions.h"
 #include "GeometryScript/SceneUtilityFunctions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPrimitiveCrossSection)
+
 #define LOCTEXT_NAMESPACE "PCGPrimitiveCrossSectionElement"
 
 namespace PCGPrimitiveCrossSection::Constants

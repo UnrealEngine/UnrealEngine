@@ -4,6 +4,8 @@
 
 #include "NiagaraBakerRendererOutputStaticMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraBakerFunctionLibrary)
+
 void UNiagaraBakerFunctionLibrary::CaptureNiagaraToStaticMesh(UNiagaraComponent* ComponentToCapture, UStaticMesh* StaticMeshOutput, FNiagaraRendererReadbackParameters ReadbackParameters)
 {
 #if WITH_NIAGARA_RENDERER_READBACK

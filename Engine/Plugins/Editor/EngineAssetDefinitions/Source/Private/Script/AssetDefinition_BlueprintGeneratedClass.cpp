@@ -16,6 +16,8 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_BlueprintGeneratedClass)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 TWeakPtr<IClassTypeActions> UAssetDefinition_BlueprintGeneratedClass::GetClassTypeActions(const FAssetData& AssetData) const

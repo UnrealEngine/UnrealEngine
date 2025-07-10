@@ -3,6 +3,8 @@
 #include "Graph/Renderers/MovieGraphShowFlags.h"
 #include "MovieRenderPipelineCoreModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphShowFlags)
+
 UMovieGraphShowFlags::UMovieGraphShowFlags()
 	: ShowFlags(ESFIM_Game)
 {

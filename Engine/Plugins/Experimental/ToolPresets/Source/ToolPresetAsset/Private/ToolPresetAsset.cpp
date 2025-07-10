@@ -3,6 +3,8 @@
 #include "ToolPresetAsset.h"
 #include "JsonObjectConverter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolPresetAsset)
+
 void FInteractiveToolPresetDefinition::SetStoredPropertyData(TArray<UObject*>& Properties)
 {
 	FJsonObjectWrapper JsonWrapper;

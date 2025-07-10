@@ -9,6 +9,8 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExportedTextWidget)
+
 #define LOCTEXT_NAMESPACE "TedsUI_ExportedTextWidget"
 
 //

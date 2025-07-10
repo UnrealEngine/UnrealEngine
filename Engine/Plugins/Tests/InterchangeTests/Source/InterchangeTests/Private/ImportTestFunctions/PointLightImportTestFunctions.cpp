@@ -4,6 +4,8 @@
 #include "Engine/PointLight.h"
 #include "Components/PointLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PointLightImportTestFunctions)
+
 UClass* UPointLightImportTestFunctions::GetAssociatedAssetType() const
 {
 	return APointLight::StaticClass();

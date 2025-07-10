@@ -9,6 +9,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConfigPropertyHelper)
+
 class ISourceControlProvider;
 
 void UPropertyConfigFileDisplayRow::InitWithConfigAndProperty(const FString& InConfigFileName, FProperty* InEditProperty)

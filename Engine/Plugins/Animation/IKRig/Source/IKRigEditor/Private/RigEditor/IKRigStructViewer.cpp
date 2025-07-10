@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "RigEditor/IKRigStructViewer.h"
 
 #include "Editor.h"
 #include "IKRig.h"
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargetOps.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigStructViewer)
 
 #define LOCTEXT_NAMESPACE "IKRigStructViewer"
 

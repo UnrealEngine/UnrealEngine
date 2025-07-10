@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Replication/Messages/ReplicationActivity.h"
 
 #include "Internationalization/Text.h"
 
 #include <type_traits>
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReplicationActivity)
 
 #define LOCTEXT_NAMESPACE "ReplicationActivity"
 

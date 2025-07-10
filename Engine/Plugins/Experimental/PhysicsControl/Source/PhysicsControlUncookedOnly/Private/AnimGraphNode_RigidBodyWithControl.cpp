@@ -25,6 +25,8 @@
 
 // Use this CVar to enable/disable the viewer for control/modifier sets. It's not really functional/correct enough
 // yet for general use and visibility
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RigidBodyWithControl)
 bool bRBANWithControl_EnableControlSetViewer = false;
 FAutoConsoleVariableRef CVarRigidBodyWithControlEnableControlSetViewer(
 	TEXT("p.RigidBodyWithControl.EnableControlSetViewer"), 

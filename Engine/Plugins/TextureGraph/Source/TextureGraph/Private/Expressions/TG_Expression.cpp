@@ -3,6 +3,8 @@
 #include "Expressions/TG_Expression.h"
 #include "TG_Graph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression)
+
 const FName TG_Category::Default = "Default";
 const FName TG_Category::Output = "Output";
 const FName TG_Category::Input = "Input";

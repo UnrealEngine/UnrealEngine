@@ -32,6 +32,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_AnimNodeReference)
+
 class UEdGraph;
 struct FSearchTagDataPair;
 

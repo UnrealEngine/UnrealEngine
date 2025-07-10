@@ -4,6 +4,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDMetadataExportOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const FUsdMetadataExportOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
 {
 	InOutAttributes.Emplace(TEXT("ExportAssetInfo"), Options.bExportAssetInfo);

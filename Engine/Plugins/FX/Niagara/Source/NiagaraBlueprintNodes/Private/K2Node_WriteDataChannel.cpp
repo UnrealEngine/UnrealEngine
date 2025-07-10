@@ -12,6 +12,8 @@
 #include "NiagaraDataChannelAccessor.h"
 #include "Kismet/KismetSystemLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_WriteDataChannel)
+
 #define LOCTEXT_NAMESPACE "K2Node_WriteDataChannel"
 
 UK2Node_WriteDataChannel::UK2Node_WriteDataChannel()

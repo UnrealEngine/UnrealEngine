@@ -9,6 +9,8 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Blueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorElementEditorAssetDataInterface)
+
 TArray<FAssetData> UActorElementEditorAssetDataInterface::GetAllReferencedAssetDatas(const FTypedElementHandle& InElementHandle, const FTypedElementAssetDataReferencedOptions& InOptions)
 {
 	TArray<FAssetData> AssetDatas;

@@ -11,6 +11,8 @@
 #include "Model/Mix/MixSettings.h"
 #include "T_Gradient.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_Gradient)
+
 IMPLEMENT_GLOBAL_SHADER(FSH_GradientLinear_1, "/Plugin/TextureGraph/Expressions/Expression_Gradient.usf", "FSH_GradientLinear_1", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_GradientLinear_2, "/Plugin/TextureGraph/Expressions/Expression_Gradient.usf", "FSH_GradientLinear_2", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_GradientRadial, "/Plugin/TextureGraph/Expressions/Expression_Gradient.usf", "FSH_GradientRadial", SF_Pixel);

@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODLayerFactory)
+
 
 UHLODLayerFactory::UHLODLayerFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

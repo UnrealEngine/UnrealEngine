@@ -6,6 +6,8 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMSchema)
+
 TAutoConsoleVariable<bool> CVarRigVMEnableNodeLayouts(TEXT("RigVM.EnableNodeLayouts"), false, TEXT("Set to true to turn on support for node layouts"));
 
 URigVMSchema::URigVMSchema()

@@ -15,6 +15,8 @@
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "RigEditor/IKRigStructViewer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetOpDetails)
+
 #define LOCTEXT_NAMESPACE "IKRetargetOpDetails"
 
 bool FIKRetargetOpBaseSettingsCustomization::LoadAndValidateStructToCustomize(

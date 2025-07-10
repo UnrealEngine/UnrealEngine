@@ -5,6 +5,8 @@
 #include "ChaosVDSettingsManager.h"
 #include "Utils/ChaosVDUserInterfaceUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDJointConstraintVisualizationSettings)
+
 
 void UChaosVDJointConstraintsVisualizationSettings::SetDataVisualizationFlags(EChaosVDJointsDataVisualizationFlags NewFlags)
 {

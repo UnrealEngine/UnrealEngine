@@ -6,6 +6,8 @@
 #include "TG_Graph.h"
 #include "TG_CustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Pin)
+
 
 UTG_Node* UTG_Pin::GetNodePtr() const { return Cast<UTG_Node>(GetOuter()); }
 

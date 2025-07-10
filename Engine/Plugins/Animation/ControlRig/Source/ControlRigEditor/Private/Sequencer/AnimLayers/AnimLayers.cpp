@@ -45,6 +45,7 @@
 #include "LevelEditorViewport.h"
 #include "EulerTransform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimLayers)
 #define LOCTEXT_NAMESPACE "AnimLayers"
 
 

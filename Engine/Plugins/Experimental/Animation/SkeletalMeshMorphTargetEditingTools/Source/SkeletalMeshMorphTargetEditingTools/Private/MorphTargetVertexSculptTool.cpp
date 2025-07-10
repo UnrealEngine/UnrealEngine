@@ -25,6 +25,8 @@
 #include "EraseMorphTargetBrushOps.h"
 #include "SkeletalMeshAttributes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MorphTargetVertexSculptTool)
+
 #define LOCTEXT_NAMESPACE "MorphTargetVertexSculptTool"
 
 

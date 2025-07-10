@@ -17,6 +17,8 @@
 #include "ToolMenuSection.h"
 #include "UnrealEdGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Class)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 

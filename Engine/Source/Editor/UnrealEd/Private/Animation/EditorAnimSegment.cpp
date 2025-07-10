@@ -8,6 +8,8 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/Skeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAnimSegment)
+
 
 
 UEditorAnimSegment::UEditorAnimSegment(const FObjectInitializer& ObjectInitializer)

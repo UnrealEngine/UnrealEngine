@@ -14,6 +14,8 @@
 #include "DataStorage/Features.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorCompatibilityFactory)
+
 #define LOCTEXT_NAMESPACE "TedsActorFactory"
 
 void UTedsActorCompatibilityFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)

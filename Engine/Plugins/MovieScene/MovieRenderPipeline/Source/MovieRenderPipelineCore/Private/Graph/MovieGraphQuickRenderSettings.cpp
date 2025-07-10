@@ -13,6 +13,8 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphQuickRenderSettings)
+
 UMovieGraphQuickRenderModeSettings* UMovieGraphQuickRenderSettings::GetSavedQuickRenderModeSettings(const EMovieGraphQuickRenderMode SettingsMode)
 {
 	// Some modes share the same settings, so here we map the mode to an internal settings grouping. Each settings group shares the same settings.

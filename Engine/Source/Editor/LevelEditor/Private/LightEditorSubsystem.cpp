@@ -13,6 +13,8 @@
 #include "Editor.h"
 #include "Subsystems/EditorActorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LightEditorSubsystem)
+
 #define LOCTEXT_NAMESPACE "EditorLightSubsystem"
 
 void FLightEditingCommands::RegisterCommands()

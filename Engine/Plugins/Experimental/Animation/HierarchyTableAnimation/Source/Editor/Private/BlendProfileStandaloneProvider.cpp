@@ -8,6 +8,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "HierarchyTableBlendProfile.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendProfileStandaloneProvider)
+
 void UBlendProfileStandaloneProvider::Initialize(TObjectPtr<UBlendProfileStandalone> InBlendProfile)
 {
 	BlendProfile = InBlendProfile;

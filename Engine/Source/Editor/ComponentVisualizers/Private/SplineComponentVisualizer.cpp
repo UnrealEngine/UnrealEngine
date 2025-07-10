@@ -37,6 +37,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Views/SListView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SplineComponentVisualizer)
+
 IMPLEMENT_HIT_PROXY(HSplineVisProxy, HComponentVisProxy);
 IMPLEMENT_HIT_PROXY(HSplineKeyProxy, HSplineVisProxy);
 IMPLEMENT_HIT_PROXY(HSplineAttributeKeyProxy, HSplineVisProxy);

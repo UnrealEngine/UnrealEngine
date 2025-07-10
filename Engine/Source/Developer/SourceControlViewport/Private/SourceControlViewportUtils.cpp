@@ -4,6 +4,8 @@
 #include "Settings/EditorStyleSettings.h"
 #include "LevelEditorViewport.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlViewportUtils)
+
 namespace SourceControlViewportUtils
 {
 

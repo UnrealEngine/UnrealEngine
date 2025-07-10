@@ -5,6 +5,8 @@
 #include "BaseTools/ScriptableModularBehaviorTool.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolKeyInputBehavior)
+
 void UScriptableToolKeyInputBehavior::Init(
 	TObjectPtr<UScriptableModularBehaviorTool> BehaviorHostIn,
 	FMouseBehaviorModiferCheckDelegate ModifierCheckFuncIn,

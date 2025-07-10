@@ -2,6 +2,8 @@
 
 #include "AssetImportTask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetImportTask)
+
 DEFINE_LOG_CATEGORY(LogAssetImportTask);
 
 UAssetImportTask::UAssetImportTask()

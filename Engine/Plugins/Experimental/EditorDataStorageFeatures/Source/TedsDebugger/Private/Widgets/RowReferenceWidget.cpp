@@ -16,6 +16,8 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RowReferenceWidget)
+
 #define LOCTEXT_NAMESPACE "RowReferenceWidget"
 
 namespace UE::Editor::DataStorage::Debug::Private

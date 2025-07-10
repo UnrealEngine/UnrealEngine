@@ -4,6 +4,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshExporterUSDOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const UStaticMeshExporterUSDOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
 {
 	UsdUtils::AddAnalyticsAttributes(Options.StageOptions, InOutAttributes);

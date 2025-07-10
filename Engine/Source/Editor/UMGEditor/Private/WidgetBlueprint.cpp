@@ -45,6 +45,8 @@
 #include "WidgetBlueprintExtension.h"
 #include "WidgetEditingProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetBlueprint)
+
 #define LOCTEXT_NAMESPACE "UMG"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS;

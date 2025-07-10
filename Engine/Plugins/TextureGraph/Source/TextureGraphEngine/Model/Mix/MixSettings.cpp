@@ -11,6 +11,8 @@
 #include "3D/MeshInfo.h"
 #include "3D/RenderMesh_EditorScene.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MixSettings)
+
 UMixSettings::~UMixSettings()
 {
 	FreeTargets();

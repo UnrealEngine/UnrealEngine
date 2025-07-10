@@ -3,6 +3,8 @@
 #include "Expressions/Filter/TG_Expression_EdgeDetect.h"
 #include "Transform/Expressions/T_Filter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_EdgeDetect)
+
 void UTG_Expression_EdgeDetect::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

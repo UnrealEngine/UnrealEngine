@@ -21,6 +21,8 @@
 #include "Modules/ModuleManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraEmitter)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_NiagaraEmitter"
 
 FLinearColor UAssetDefinition_NiagaraEmitter::GetAssetColor() const

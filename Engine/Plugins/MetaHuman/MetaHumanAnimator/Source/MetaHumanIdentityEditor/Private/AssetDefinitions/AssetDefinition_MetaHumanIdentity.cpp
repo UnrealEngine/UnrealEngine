@@ -18,6 +18,8 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MetaHumanIdentity)
+
 #define LOCTEXT_NAMESPACE "MetaHuman"
 
 static void UpdateImageSequencePathChecker(

@@ -6,6 +6,8 @@
 #include "NeuralMorphInputInfo.h"
 #include "MLDeformerSampler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NeuralMorphTrainingModel)
+
 void UNeuralMorphTrainingModel::Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel)
 {
 	Super::Init(InEditorModel);

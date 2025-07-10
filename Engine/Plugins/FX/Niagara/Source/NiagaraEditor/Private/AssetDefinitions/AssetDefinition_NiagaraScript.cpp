@@ -8,6 +8,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraScript)
+
 #define LOCTEXT_NAMESPACE "NiagaraScriptAssetTypeActions"
 
 const FName UAssetDefinition_NiagaraScript::FunctionScriptName = "Niagara Function Script";

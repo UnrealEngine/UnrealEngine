@@ -29,6 +29,8 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGLevelToAsset)
+
 extern PCG_API TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData;
 
 void UPCGLevelToAsset::CreateOrUpdatePCGAssets(const TArray<FAssetData>& WorldAssets, const FPCGAssetExporterParameters& InParameters, TSubclassOf<UPCGLevelToAsset> ExporterSubclass)

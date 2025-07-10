@@ -9,6 +9,8 @@
 #include "Animation/AimOffsetBlendSpace1D.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendSpaceGraph)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_BlendSpaceGraph"
 
 FText UAnimGraphNode_BlendSpaceGraph::GetNodeTitle(ENodeTitleType::Type TitleType) const

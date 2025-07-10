@@ -12,6 +12,8 @@
 #include "Misc/TVariant.h"
 #include "TextureResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Texture2DImageViewer)
+
 #define LOCTEXT_NAMESPACE "Texture2DImageViewer"
 
 namespace UE::MediaViewer::Private

@@ -57,6 +57,8 @@ EditorLevelUtils.cpp: Editor-specific level management routines
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorLevelUtils)
+
 DEFINE_LOG_CATEGORY(LogLevelTools);
 
 #define LOCTEXT_NAMESPACE "EditorLevelUtils"

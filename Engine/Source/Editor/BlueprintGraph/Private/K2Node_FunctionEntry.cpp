@@ -56,6 +56,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_FunctionEntry)
+
 #define LOCTEXT_NAMESPACE "K2Node_FunctionEntry"
 
 //////////////////////////////////////////////////////////////////////////

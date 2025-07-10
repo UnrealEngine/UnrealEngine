@@ -3,6 +3,8 @@
 #include "AnimGraphNode_BlendStackResult.h"
 #include "AnimGraphNode_BlendStackInput.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendStackResult)
+
 bool UAnimGraphNode_BlendStackResult::IsNodeRootSet() const
 {
 	if (!Pins.IsEmpty() && !Pins[0]->LinkedTo.IsEmpty())

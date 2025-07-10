@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 
 #include "Graph/MovieGraphConfig.h"
 #include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphRenderLayerNode)
 
 UMovieGraphRenderLayerNode::UMovieGraphRenderLayerNode()
 {

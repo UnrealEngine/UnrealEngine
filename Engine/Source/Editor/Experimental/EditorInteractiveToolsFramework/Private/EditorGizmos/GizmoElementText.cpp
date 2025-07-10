@@ -7,6 +7,8 @@
 
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementText)
+
 void UGizmoElementText::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
 {
 	// Empty, work done in DrawHUD

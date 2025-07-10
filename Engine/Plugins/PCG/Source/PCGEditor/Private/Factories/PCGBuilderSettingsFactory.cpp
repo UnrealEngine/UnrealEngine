@@ -3,6 +3,8 @@
 #include "PCGBuilderSettingsFactory.h"
 #include "WorldPartitionBuilder/PCGBuilderSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBuilderSettingsFactory)
+
 UPCGBuilderSettingsFactory::UPCGBuilderSettingsFactory()
 {
 	SupportedClass = UPCGBuilderSettings::StaticClass();

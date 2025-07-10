@@ -58,6 +58,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Application/ThrottleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FindInBlueprintManager)
+
 DEFINE_LOG_CATEGORY(LogFindInBlueprint);
 CSV_DEFINE_CATEGORY(FindInBlueprint, false);
 

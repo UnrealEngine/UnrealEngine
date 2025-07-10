@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "Model.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshLightingInfo)
+
 #define LOCTEXT_NAMESPACE "Editor.StatsViewer"
 
 UStaticMeshLightingInfo::UStaticMeshLightingInfo(const FObjectInitializer& ObjectInitializer)

@@ -46,6 +46,8 @@
 #include "Settings/BlueprintEditorProjectSettings.h"
 #include "ToolMenu.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_Variable)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 UK2Node_Variable::UK2Node_Variable(const FObjectInitializer& ObjectInitializer)

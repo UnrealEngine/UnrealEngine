@@ -5,6 +5,8 @@
 #include "Styling/DefaultStyleCache.h"
 #include "Styling/UMGCoreStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityWidgetComponents)
+
 UEditorUtilityButton::UEditorUtilityButton(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

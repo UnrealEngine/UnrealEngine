@@ -7,6 +7,8 @@
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "Dataflow/DataflowInputOutput.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SimulationBaseConfigNode)
+
 #define LOCTEXT_NAMESPACE "ChaosClothAssetSimulationBaseConfigNode"
 
 namespace UE::Chaos::ClothAsset::Private

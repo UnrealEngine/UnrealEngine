@@ -8,6 +8,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelExporterUSDOptions)
+
 TArray<FString> ULevelExporterUSDOptions::GetUsdExtensions()
 {
 	TArray<FString> Extensions = UnrealUSDWrapper::GetNativeFileFormats();

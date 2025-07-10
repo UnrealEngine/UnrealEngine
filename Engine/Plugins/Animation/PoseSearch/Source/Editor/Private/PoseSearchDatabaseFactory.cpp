@@ -8,6 +8,8 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "Widgets/Layout/SBorder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchDatabaseFactory)
+
 #define LOCTEXT_NAMESPACE "PoseSearchEditor"
 
 UPoseSearchDatabaseFactory::UPoseSearchDatabaseFactory(const FObjectInitializer& ObjectInitializer)

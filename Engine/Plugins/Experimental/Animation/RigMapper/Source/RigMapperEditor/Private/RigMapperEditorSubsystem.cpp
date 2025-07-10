@@ -18,6 +18,8 @@
 #include "RigMapperEditorLog.h"
 #include "RigMapperProcessor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperEditorSubsystem)
+
 #define LOCTEXT_NAMESPACE "RigMapperEditorSubsystem"
 
 UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Path, USkeletalMesh* TargetMesh)

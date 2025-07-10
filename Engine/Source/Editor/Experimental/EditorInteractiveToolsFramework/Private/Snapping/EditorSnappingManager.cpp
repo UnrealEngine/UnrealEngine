@@ -11,6 +11,8 @@
 #include "VectorUtil.h"
 #include "ViewportSnappingModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorSnappingManager)
+
 namespace UE::Editor::Gizmos
 {
 	namespace EditorSnappingManagerLocals

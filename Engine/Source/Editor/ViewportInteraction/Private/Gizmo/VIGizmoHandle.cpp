@@ -10,6 +10,8 @@
 #include "ViewportInteractionAssetContainer.h"
 #include "VIGizmoHandleMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VIGizmoHandle)
+
 UGizmoHandleGroup::UGizmoHandleGroup()
 	: Super(),
 	GizmoMaterial(nullptr),

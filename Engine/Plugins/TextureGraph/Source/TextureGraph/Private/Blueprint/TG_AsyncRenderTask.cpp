@@ -14,6 +14,8 @@
 #include "GameDelegates.h"
 #include "Job/Scheduler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_AsyncRenderTask)
+
 UTG_AsyncRenderTaskBase::UTG_AsyncRenderTaskBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -9,6 +9,8 @@
 /////////////////////////////////////////////////////////////
 /// Array concatenation
 /////////////////////////////////////////////////////////////
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_ArrayOps)
 void UTG_Expression_ArrayConcat::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

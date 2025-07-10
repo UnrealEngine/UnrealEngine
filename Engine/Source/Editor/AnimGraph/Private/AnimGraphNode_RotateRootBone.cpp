@@ -6,6 +6,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RotateRootBone
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RotateRootBone)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_RotateRootBone::UAnimGraphNode_RotateRootBone(const FObjectInitializer& ObjectInitializer)

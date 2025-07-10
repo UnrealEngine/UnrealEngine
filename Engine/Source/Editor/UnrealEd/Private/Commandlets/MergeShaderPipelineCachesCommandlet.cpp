@@ -9,6 +9,8 @@
 #include "PipelineFileCache.h"
 #include "Trace/Detail/Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MergeShaderPipelineCachesCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMergeShaderPipelineCachesCommandlet, Log, All);
 
 UMergeShaderPipelineCachesCommandlet::UMergeShaderPipelineCachesCommandlet(const FObjectInitializer& ObjectInitializer)

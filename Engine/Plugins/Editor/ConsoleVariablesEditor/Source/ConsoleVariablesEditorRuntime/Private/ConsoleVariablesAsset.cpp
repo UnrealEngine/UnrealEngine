@@ -6,6 +6,8 @@
 #include "ConsoleVariablesEditorRuntimeLog.h"
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleVariablesAsset)
+
 void UConsoleVariablesAsset::SetVariableCollectionDescription(const FString& InVariableCollectionDescription)
 {
 	VariableCollectionDescription = InVariableCollectionDescription;

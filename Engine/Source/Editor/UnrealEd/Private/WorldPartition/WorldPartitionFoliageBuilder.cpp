@@ -18,6 +18,8 @@
 #include "ActorPartition/ActorPartitionSubsystem.h"
 #include "UObject/SavePackage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionFoliageBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionFoliageBuilder, All, All);
 
 UWorldPartitionFoliageBuilder::UWorldPartitionFoliageBuilder(const FObjectInitializer& ObjectInitializer)

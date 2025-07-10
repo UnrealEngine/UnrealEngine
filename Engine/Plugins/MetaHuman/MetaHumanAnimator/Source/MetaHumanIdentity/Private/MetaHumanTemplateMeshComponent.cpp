@@ -18,6 +18,8 @@
 #include "MaterialDomain.h"
 #include "InterchangeDnaTranslator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanTemplateMeshComponent)
+
 static inline TSet<int32> GetObjToUEVertexMapping(const FString& InObjFileName)
 {
 	const FString PluginContentDir = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir();

@@ -4,6 +4,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSequenceExporterUSDOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const UAnimSequenceExporterUSDOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
 {
 	UsdUtils::AddAnalyticsAttributes(Options.StageOptions, InOutAttributes);

@@ -8,6 +8,8 @@
 #include "GameFramework/Actor.h"
 #include "EditorScriptingHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UnrealEditorSubsystem)
+
 namespace InternalUnrealEditorSubsystemLibrary
 {
 	UWorld* GetEditorWorld()

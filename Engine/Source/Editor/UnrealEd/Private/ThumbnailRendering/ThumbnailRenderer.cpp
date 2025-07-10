@@ -8,6 +8,8 @@
 #include "SceneViewExtension.h"
 #include "LegacyScreenPercentageDriver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ThumbnailRenderer)
+
 UThumbnailRenderer::UThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

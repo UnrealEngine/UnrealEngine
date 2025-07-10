@@ -10,6 +10,8 @@
 #include "Engine/World.h"
 #include "IPythonScriptPlugin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelExporterUSD)
+
 ULevelExporterUSD::ULevelExporterUSD()
 {
 #if USE_USD_SDK

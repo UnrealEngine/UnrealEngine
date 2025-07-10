@@ -7,6 +7,8 @@
 #include "Transform/Utility/T_LoadStaticResource.h"
 #include "Misc/PackageName.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticImageResource)
+
 UStaticImageResource::~UStaticImageResource()
 {
 }

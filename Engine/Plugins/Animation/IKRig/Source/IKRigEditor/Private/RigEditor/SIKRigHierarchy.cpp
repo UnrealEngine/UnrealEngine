@@ -21,6 +21,8 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SIKRigHierarchy)
+
 #define LOCTEXT_NAMESPACE "SIKRigHierarchy"
 
 static const FName IKRigElementColumnName(TEXT("ElementName"));

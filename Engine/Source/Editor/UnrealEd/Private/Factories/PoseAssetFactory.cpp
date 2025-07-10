@@ -24,6 +24,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSeparator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseAssetFactory)
+
 #define LOCTEXT_NAMESPACE "PoseAssetFactory"
 
 DECLARE_DELEGATE_ThreeParams(FOnPoseConfigureUserAction, bool /*bCreate*/, UAnimSequence* /*InSequence*/, const TArray<FString>& /*InPoseNames*/);

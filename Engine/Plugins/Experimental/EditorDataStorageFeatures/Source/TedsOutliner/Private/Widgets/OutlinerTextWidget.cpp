@@ -12,6 +12,8 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerTextWidget)
+
 #define LOCTEXT_NAMESPACE "OutlinerTextWidget"
 
 void UOutlinerTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,

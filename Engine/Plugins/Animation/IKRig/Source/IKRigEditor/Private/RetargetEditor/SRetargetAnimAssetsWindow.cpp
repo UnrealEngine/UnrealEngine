@@ -37,6 +37,8 @@
 #include "UObject/SavePackage.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SRetargetAnimAssetsWindow)
+
 #define LOCTEXT_NAMESPACE "RetargetAnimAssetWindow"
 
 void SBatchExportPathDialog::Construct(const FArguments& InArgs)

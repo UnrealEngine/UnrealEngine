@@ -19,6 +19,8 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/NavigationData/NavigationDataChunkActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionNavigationDataBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionNavigationDataBuilder, Log, All);
 
 UWorldPartitionNavigationDataBuilder::UWorldPartitionNavigationDataBuilder(const FObjectInitializer& ObjectInitializer)

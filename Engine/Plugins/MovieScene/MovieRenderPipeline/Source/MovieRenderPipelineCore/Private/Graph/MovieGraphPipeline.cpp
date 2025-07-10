@@ -32,6 +32,8 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPipeline)
+
 FString UMovieGraphPipeline::DefaultPreviewWidgetAsset = TEXT("/MovieRenderPipeline/Blueprints/UI_MovieGraphPipelineScreenOverlay.UI_MovieGraphPipelineScreenOverlay_C");
 
 UMovieGraphPipeline::UMovieGraphPipeline()

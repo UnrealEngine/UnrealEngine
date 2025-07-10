@@ -8,6 +8,8 @@
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSubsystemImplementation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSubsystem)
+
 #define LOCTEXT_NAMESPACE "TakeRecorderSubsystem"
 
 void UTakeRecorderSubsystem::Initialize(FSubsystemCollectionBase& Collection)

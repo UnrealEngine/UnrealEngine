@@ -7,6 +7,8 @@
 #include "K2Node_EnhancedInputAction.h"
 #include "WidgetBlueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedInputUserWidgetValidator)
+
 namespace UE::Input
 {
 	static bool bShouldValidateWidgetBlueprintSettings = true;

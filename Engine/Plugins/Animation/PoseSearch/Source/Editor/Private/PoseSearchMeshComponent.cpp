@@ -3,6 +3,8 @@
 #include "PoseSearchMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchMeshComponent)
+
 void UPoseSearchMeshComponent::Initialize(const FTransform& InComponentToWorld)
 {
 	SetComponentToWorld(InComponentToWorld);

@@ -11,6 +11,8 @@
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "MovieRenderPipelineCoreModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPin)
+
 #if WITH_EDITOR
 bool UMovieGraphPin::Modify(bool bAlwaysMarkDirty)
 {

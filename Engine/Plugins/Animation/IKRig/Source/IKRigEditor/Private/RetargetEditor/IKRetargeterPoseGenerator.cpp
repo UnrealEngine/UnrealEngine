@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 
@@ -14,6 +14,8 @@
 #include "Async/ParallelFor.h"
 
 #include "Templates/SharedPointer.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargeterPoseGenerator)
 
 #define LOCTEXT_NAMESPACE "RetargetPoseGenerator"
 

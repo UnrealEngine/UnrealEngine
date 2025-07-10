@@ -3,6 +3,8 @@
 #include "MeshProcessingNodes/GenerateConvexHullMeshNode.h"
 #include "Operations/MeshConvexHull.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateConvexHullMeshNode)
+
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;
 

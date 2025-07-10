@@ -28,6 +28,8 @@
 #include "UObject/UObjectIterator.h"
 #include "UnrealExporter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DiffAssetsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDiffAssetsCommandlet, Log, All);
 
 UDiffAssetsCommandlet::UDiffAssetsCommandlet(const FObjectInitializer& ObjectInitializer)

@@ -17,6 +17,8 @@
 #include "Styling/AppStyle.h"
 #include "Input/Reply.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataTableFactory)
+
 #define LOCTEXT_NAMESPACE "DataTableFactory"
 
 UDataTableFactory::UDataTableFactory(const FObjectInitializer& ObjectInitializer)

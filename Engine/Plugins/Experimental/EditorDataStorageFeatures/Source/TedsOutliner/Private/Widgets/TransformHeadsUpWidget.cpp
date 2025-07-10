@@ -14,6 +14,8 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TransformHeadsUpWidget)
+
 #define LOCTEXT_NAMESPACE "TedsTransformHeadsUpWidget"
 
 namespace UE::Editor::DataStorage::Widgets::Private

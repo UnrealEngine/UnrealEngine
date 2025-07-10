@@ -6,6 +6,8 @@
 #include "ChaosVDScene.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDAdditionalGTDataRouterComponent)
+
 void UChaosVDAdditionalGTDataRouterComponent::UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
 {
 	if (!EnumHasAnyFlags(InSolverFrameData.GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute))

@@ -3,6 +3,8 @@
 #include "PoseSearchNormalizationSetFactory.h"
 #include "PoseSearch/PoseSearchNormalizationSet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchNormalizationSetFactory)
+
 #define LOCTEXT_NAMESPACE "PoseSearchNormalizationSetFactory"
 
 UPoseSearchNormalizationSetFactory::UPoseSearchNormalizationSetFactory(const FObjectInitializer& ObjectInitializer)

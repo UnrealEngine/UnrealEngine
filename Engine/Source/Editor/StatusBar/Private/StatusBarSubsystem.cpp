@@ -28,6 +28,8 @@
 #include "SOneTimeIndustryQuery.h"
 #include "Types/SlateAttributeMetaData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StatusBarSubsystem)
+
 #define LOCTEXT_NAMESPACE "StatusBar"
 
 DEFINE_LOG_CATEGORY_STATIC(LogStatusBar, Log, All);

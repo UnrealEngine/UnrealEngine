@@ -7,6 +7,8 @@
 #include "Model.h"
 #include "Lightmass/LightmappedSurfaceCollection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LightingBuildInfo)
+
 ULightingBuildInfo::ULightingBuildInfo(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

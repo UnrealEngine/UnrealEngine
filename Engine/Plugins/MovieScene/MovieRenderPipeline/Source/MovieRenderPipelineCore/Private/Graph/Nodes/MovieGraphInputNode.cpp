@@ -6,6 +6,8 @@
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphInputNode)
+
 UMovieGraphInputNode::UMovieGraphInputNode()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))

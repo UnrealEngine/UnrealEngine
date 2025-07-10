@@ -9,6 +9,8 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectMixerFilterFactory)
+
 #define LOCTEXT_NAMESPACE "ObjectMixerEditor"
 
 UObjectMixerBlueprintFilterFactory::UObjectMixerBlueprintFilterFactory()

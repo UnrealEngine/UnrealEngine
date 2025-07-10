@@ -5,6 +5,8 @@
 #include "GuiToRawControlsUtils.h"
 #include "Math/TransformCalculus3D.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanRealtimeSmoothing)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanRealtimeSmoothing, Log, All)
 
 

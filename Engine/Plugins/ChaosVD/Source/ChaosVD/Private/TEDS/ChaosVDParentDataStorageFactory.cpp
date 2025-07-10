@@ -17,6 +17,8 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParentDataStorageFactory)
+
 namespace Chaos::VD::ParentDataStorageUtils::Private
 {
 	using namespace UE::Editor::DataStorage::Queries;

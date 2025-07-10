@@ -11,6 +11,8 @@
 #include "BlueprintNodeSpawner.h"
 #include "Kismet2/CompilerResultsLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_Mirror)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_MirrorPose"
 
 

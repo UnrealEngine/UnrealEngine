@@ -9,6 +9,8 @@
 #include "Algo/MaxElement.h"
 #include "MeterFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformTransformationNormalize)
+
 namespace WaveformTransformNormalizeHelpers
 {
 	float GetRMSPeak(const Audio::FAlignedFloatBuffer& InputAudio, float SampleRate, int32 NumChannels)

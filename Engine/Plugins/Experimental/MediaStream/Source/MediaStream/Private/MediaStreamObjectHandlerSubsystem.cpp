@@ -6,6 +6,8 @@
 #include "MediaStreamModule.h"
 #include "MediaStreamObjectHandlerManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamObjectHandlerSubsystem)
+
 UMediaStreamObjectHandlerSubsystem* UMediaStreamObjectHandlerSubsystem::Get()
 {
 	if (!UObjectInitialized())

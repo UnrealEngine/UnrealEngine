@@ -5,6 +5,8 @@
 #include "Job/JobBatch.h"
 #include "Transform/Expressions/T_Clamp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Clamp)
+
 float UTG_Expression_Clamp::EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const ValuePtr, size_t Count)
 {
 	check(ValuePtr && Count == 3);

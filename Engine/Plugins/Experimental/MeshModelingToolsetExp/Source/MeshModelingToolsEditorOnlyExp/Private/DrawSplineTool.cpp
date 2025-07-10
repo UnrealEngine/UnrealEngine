@@ -28,6 +28,8 @@
 #include "ToolBuilderUtil.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DrawSplineTool)
+
 #define LOCTEXT_NAMESPACE "UDrawSplineTool"
 
 using namespace UE::Geometry;

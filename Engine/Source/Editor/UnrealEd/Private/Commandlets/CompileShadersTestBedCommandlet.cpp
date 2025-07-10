@@ -16,6 +16,8 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "ShaderCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompileShadersTestBedCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogCompileShadersTestBedCommandlet, Log, All);
 
 UCompileShadersTestBedCommandlet::UCompileShadersTestBedCommandlet(const FObjectInitializer& ObjectInitializer)

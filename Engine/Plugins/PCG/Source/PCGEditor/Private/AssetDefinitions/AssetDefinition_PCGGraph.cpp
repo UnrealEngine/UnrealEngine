@@ -7,6 +7,8 @@
 
 #include "SDetailsDiff.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PCGGraph)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_PCGGraph"
 
 FText UAssetDefinition_PCGGraph::GetAssetDisplayName() const

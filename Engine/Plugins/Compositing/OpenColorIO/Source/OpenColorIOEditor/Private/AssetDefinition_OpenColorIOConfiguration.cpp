@@ -4,6 +4,8 @@
 
 #include "OpenColorIOConfiguration.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_OpenColorIOConfiguration)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_OpenColorIOConfiguration"
 
 

@@ -23,6 +23,8 @@
 #include "AnimGraphNode_BlendSpaceGraphBase.h"
 #include "AnimationBlendSpaceSampleGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_Attributes)
+
 void UAnimBlueprintExtension_Attributes::HandlePostProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
 {	
 	using FNodeAttributeMap = TMap<UAnimGraphNode_Base*, UAnimGraphNode_Base::FNodeAttributeArray>;

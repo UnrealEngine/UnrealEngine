@@ -25,6 +25,8 @@
 #include "UObject/UnrealType.h"
 #include "initializer_list"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintEditorSettings)
+
 UBlueprintEditorSettings::UBlueprintEditorSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	// Style Settings

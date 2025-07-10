@@ -19,6 +19,8 @@
 
 #endif
 #include "RenderMesh_Procedural.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RenderMesh)
 THIRD_PARTY_INCLUDES_START
 #include "continuable/continuable-base.hpp"
 THIRD_PARTY_INCLUDES_END

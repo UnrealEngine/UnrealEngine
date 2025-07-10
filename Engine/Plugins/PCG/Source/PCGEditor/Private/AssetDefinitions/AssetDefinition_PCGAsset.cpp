@@ -5,6 +5,8 @@
 #include "PCGDataAsset.h"
 #include "PCGEditorCommon.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PCGAsset)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_PCGAsset"
 
 FText UAssetDefinition_PCGAsset::GetAssetDisplayName() const

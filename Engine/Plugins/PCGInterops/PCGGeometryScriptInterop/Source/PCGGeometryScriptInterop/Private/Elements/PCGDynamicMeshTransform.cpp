@@ -8,6 +8,8 @@
 #include "UDynamicMesh.h"
 #include "DynamicMesh/MeshTransforms.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDynamicMeshTransform)
+
 #define LOCTEXT_NAMESPACE "PCGDynamicMeshTransformElement"
 
 #if WITH_EDITOR

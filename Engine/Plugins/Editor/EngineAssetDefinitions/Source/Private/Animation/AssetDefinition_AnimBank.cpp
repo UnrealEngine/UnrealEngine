@@ -24,6 +24,8 @@
 #include "BlueprintEditorSettings.h"
 #include "Logging/MessageLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_AnimBank)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 TSharedPtr<SWidget> UAssetDefinition_AnimBank::GetThumbnailOverlay(const FAssetData& AssetData) const

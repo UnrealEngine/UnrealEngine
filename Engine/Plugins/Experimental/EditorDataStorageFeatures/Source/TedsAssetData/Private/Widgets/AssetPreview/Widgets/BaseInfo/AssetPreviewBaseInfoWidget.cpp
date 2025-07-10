@@ -16,6 +16,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetPreviewBaseInfoWidget)
+
 #define LOCTEXT_NAMESPACE "AssetPreviewBaseInfoWidget"
 
 void UAssetPreviewBaseInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,

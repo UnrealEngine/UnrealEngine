@@ -5,6 +5,8 @@
 #include "Sound/AudioBus.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioBusFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

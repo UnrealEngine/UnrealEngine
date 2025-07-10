@@ -18,6 +18,8 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LightWeightInstanceFactory)
+
 #define LOCTEXT_NAMESPACE "LightWeightInstanceFactory"
 
 class FLWIFilter : public IClassViewerFilter

@@ -2,6 +2,8 @@
 
 #include "MetaHumanAudioTrack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAudioTrack)
+
 
 UMetaHumanAudioTrack::UMetaHumanAudioTrack(const FObjectInitializer& InObjectInitializer)
 	: Super{ InObjectInitializer }

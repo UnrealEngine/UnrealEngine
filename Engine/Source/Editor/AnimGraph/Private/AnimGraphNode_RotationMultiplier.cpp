@@ -4,6 +4,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RotationMultiplier
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RotationMultiplier)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_RotationMultiplier::UAnimGraphNode_RotationMultiplier(const FObjectInitializer& ObjectInitializer)

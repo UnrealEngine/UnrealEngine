@@ -38,6 +38,8 @@
 /////////////////////////////////////////////////////
 // UK2Node_TransitionRuleGetter
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_TransitionRuleGetter)
+
 #define LOCTEXT_NAMESPACE "TransitionRuleGetter"
 
 UK2Node_TransitionRuleGetter::UK2Node_TransitionRuleGetter(const FObjectInitializer& ObjectInitializer)

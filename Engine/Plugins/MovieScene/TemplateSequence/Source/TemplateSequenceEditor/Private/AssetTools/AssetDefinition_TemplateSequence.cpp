@@ -4,6 +4,8 @@
 #include "TemplateSequenceEditorToolkit.h"
 #include "Styles/TemplateSequenceEditorStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_TemplateSequence)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FAssetOpenSupport UAssetDefinition_TemplateSequence::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const

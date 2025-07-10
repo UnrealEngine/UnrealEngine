@@ -12,6 +12,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/GraphTraversal.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierRemoveMeshBlocks)
+
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 

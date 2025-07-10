@@ -27,6 +27,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/TakeRecorderNamingTokensData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSubsystemImplementation)
+
 #define LOCTEXT_NAMESPACE "TakeRecorderSubsystemImplementation"
 
 #define WITH_OWNING_SUBSYSTEM(CALL)                                               \

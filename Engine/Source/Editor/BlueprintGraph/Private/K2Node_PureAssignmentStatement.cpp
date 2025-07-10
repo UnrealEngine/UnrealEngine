@@ -18,6 +18,8 @@
 #include "UObject/NameTypes.h"
 #include "VariableSetHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_PureAssignmentStatement)
+
 struct FBPTerminal;
 
 #define LOCTEXT_NAMESPACE "K2Node_PureAssignmentStatement"

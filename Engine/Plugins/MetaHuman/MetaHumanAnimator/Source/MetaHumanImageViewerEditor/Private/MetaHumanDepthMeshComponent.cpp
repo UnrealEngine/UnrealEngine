@@ -7,6 +7,8 @@
 
 #include "OpenCVHelperLocal.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDepthMeshComponent)
+
 static void AddVertex(float InX, float InY, float InWidth, float InHeight,
 					  TArray<FVector>& OutVertices, TArray<int32>& OutTriangles, TArray<FVector>& OutNormals, TArray<FVector2D>& OutUV0)
 {

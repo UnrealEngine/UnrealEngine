@@ -24,6 +24,8 @@
 #include "Logging/TokenizedMessage.h"
 #include "ToolMenu.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusEditorGraphNode)
+
 
 #define LOCTEXT_NAMESPACE "OptimusEditorGraphNode"
 

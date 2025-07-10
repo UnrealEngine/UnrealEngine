@@ -8,6 +8,8 @@
 #include "Animation/AnimComposite.h"
 #include "Animation/Skeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAnimCompositeSegment)
+
 
 
 UEditorAnimCompositeSegment::UEditorAnimCompositeSegment(const FObjectInitializer& ObjectInitializer)

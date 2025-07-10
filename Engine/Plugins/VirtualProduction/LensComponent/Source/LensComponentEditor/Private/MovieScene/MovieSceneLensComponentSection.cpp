@@ -9,6 +9,8 @@
 #include "MovieSceneExecutionToken.h"
 #include "MovieSceneTimeHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLensComponentSection)
+
 #define LOCTEXT_NAMESPACE "MovieSceneLensComponentSection"
 
 struct FPreAnimatedLensFileTokenProducer : IMovieScenePreAnimatedTokenProducer

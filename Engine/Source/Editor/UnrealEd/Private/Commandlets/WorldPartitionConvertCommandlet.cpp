@@ -57,6 +57,8 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "ActorFolder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionConvertCommandlet)
+
 DEFINE_LOG_CATEGORY(LogWorldPartitionConvertCommandlet);
 
 class FArchiveGatherPrivateImports : public FArchiveUObject

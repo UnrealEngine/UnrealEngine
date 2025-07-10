@@ -10,6 +10,8 @@
 #include "MetaHumanMinSpec.h"
 #include "Misc/MessageDialog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MetaHumanPerformance)
+
 #define LOCTEXT_NAMESPACE "MetaHumanPerformance"
 
 FText UAssetDefinition_MetaHumanPerformance::GetAssetDisplayName() const

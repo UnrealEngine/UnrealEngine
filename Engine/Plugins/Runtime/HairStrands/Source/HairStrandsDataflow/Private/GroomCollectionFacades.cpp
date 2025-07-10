@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomCollectionFacades.h"
 #include "GeometryCollection/GeometryCollection.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomCollectionFacades)
 
 namespace UE::Groom
 {

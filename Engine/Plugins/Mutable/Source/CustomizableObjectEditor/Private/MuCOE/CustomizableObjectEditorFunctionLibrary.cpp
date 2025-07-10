@@ -14,6 +14,8 @@
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "UObject/SavePackage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditorFunctionLibrary)
+
 
 ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::CompileCustomizableObjectSynchronously(
 	UCustomizableObject* CustomizableObject,

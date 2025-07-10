@@ -5,6 +5,8 @@
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PrimitiveStats)
+
 UPrimitiveStats::UPrimitiveStats(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

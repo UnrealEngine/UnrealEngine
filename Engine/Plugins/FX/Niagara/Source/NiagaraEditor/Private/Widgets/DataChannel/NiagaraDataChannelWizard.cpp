@@ -27,6 +27,8 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SCheckBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelWizard)
+
 
 using namespace UE::Niagara::Wizard;
 

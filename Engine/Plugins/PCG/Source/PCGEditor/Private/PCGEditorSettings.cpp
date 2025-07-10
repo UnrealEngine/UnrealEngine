@@ -6,6 +6,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "PCGSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorSettings)
+
 UPCGEditorProjectSettings::UPCGEditorProjectSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

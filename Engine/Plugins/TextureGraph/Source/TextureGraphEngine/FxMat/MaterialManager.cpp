@@ -5,6 +5,8 @@
 #include "Engine/Canvas.h"
 #include "Materials/Material.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialManager)
+
 UMaterialManager::UMaterialManager()
 {
 }

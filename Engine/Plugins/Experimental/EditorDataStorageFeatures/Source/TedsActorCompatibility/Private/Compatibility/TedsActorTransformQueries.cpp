@@ -8,6 +8,8 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorTransformQueries)
+
 namespace UE::Editor::DataStorage::ActorTransformQueries::Private
 {
 	static bool bSyncActorTransformsToWorld = false;

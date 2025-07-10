@@ -4,6 +4,8 @@
 #include "AssetTypeCategories.h"
 #include "Animation/MeshDeformerCollection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshDeformerCollectionFactory)
+
 
 #define LOCTEXT_NAMESPACE "MeshDeformerCollectionFactory"
 

@@ -13,6 +13,8 @@
 #include "UObject/Package.h"
 #include "Verification/MetaHumanCharacterVerification.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanPackageSource)
+
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanPackageSource"
 
 enum class EDependencyState: int8

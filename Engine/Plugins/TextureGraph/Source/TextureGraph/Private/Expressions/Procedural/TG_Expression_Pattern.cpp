@@ -6,6 +6,8 @@
 #include "Helper/GraphicsUtil.h"
 #include "Job/JobBatch.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Pattern)
+
 void UTG_Expression_Pattern::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

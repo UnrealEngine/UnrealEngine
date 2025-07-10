@@ -3,6 +3,8 @@
 #include "Factories/FbxAnimSequenceImportData.h"
 #include "Animation/AnimSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxAnimSequenceImportData)
+
 UFbxAnimSequenceImportData::UFbxAnimSequenceImportData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bImportMeshesInBoneHierarchy(true)

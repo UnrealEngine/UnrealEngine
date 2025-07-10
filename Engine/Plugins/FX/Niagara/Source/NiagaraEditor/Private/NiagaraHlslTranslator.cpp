@@ -44,6 +44,8 @@
 #include "NiagaraShader.h"
 #include "HAL/Platform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraHlslTranslator)
+
 #define LOCTEXT_NAMESPACE "NiagaraCompiler"
 
 DECLARE_CYCLE_STAT(TEXT("Niagara - HlslTranslator - Translate"), STAT_NiagaraEditor_HlslTranslator_Translate, STATGROUP_NiagaraEditor);

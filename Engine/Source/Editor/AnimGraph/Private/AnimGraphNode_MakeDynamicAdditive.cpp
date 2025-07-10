@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_MakeDynamicAdditive
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_MakeDynamicAdditive)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_MakeDynamicAdditive::UAnimGraphNode_MakeDynamicAdditive(const FObjectInitializer& ObjectInitializer)

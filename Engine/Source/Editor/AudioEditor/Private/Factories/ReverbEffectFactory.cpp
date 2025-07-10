@@ -5,6 +5,8 @@
 #include "Sound/ReverbEffect.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReverbEffectFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

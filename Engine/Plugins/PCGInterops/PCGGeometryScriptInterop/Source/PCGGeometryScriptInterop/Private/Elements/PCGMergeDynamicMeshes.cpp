@@ -10,6 +10,8 @@
 #include "GeometryScript/MeshBasicEditFunctions.h"
 #include "Helpers/PCGGeometryHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMergeDynamicMeshes)
+
 #define LOCTEXT_NAMESPACE "PCGMergeDynamicMeshesElement"
 
 #if WITH_EDITOR

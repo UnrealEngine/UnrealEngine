@@ -3,6 +3,8 @@
 #include "WaveformTransformationTrimFade.h"
 #include "Sound/SoundWave.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformTransformationTrimFade)
+
 const TMap<EWaveEditorFadeMode, float> UWaveformTransformationTrimFade::FadeModeToCurveValueMap =
 {
 	{EWaveEditorFadeMode::Linear, 1.0f},

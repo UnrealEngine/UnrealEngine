@@ -9,6 +9,8 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintFieldNodeSpawner)
+
 class UObject;
 
 #define LOCTEXT_NAMESPACE "BlueprintFieldNodeSpawner"

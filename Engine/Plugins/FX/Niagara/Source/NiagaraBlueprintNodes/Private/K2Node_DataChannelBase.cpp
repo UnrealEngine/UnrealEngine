@@ -6,6 +6,8 @@
 
 #include "NiagaraDataChannelPublic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_DataChannelBase)
+
 #define LOCTEXT_NAMESPACE "K2Node_DataChannelBase"
 
 UNiagaraDataChannel* UK2Node_DataChannelBase::GetDataChannel() const

@@ -3,6 +3,8 @@
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Engine/StaticMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxStaticMeshImportData)
+
 UFbxStaticMeshImportData::UFbxStaticMeshImportData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

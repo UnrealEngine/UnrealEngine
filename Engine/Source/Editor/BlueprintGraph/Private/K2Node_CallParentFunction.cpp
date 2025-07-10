@@ -21,6 +21,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Script.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CallParentFunction)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 UK2Node_CallParentFunction::UK2Node_CallParentFunction(const FObjectInitializer& ObjectInitializer)

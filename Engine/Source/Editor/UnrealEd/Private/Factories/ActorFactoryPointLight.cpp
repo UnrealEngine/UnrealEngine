@@ -9,6 +9,8 @@
 #include "Components/PointLightComponent.h"
 #include "Components/RectLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFactoryPointLight)
+
 void UActorFactoryPointLight::PostSpawnActor(UObject* Asset, AActor* NewActor)
 {
 	// Make all spawned actors use the candela units.

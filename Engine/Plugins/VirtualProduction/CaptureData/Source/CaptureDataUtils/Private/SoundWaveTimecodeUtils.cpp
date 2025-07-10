@@ -5,6 +5,8 @@
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveTimecodeInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundWaveTimecodeUtils)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSoundWaveTimecodeUtils, Log, All);
 
 void USoundWaveTimecodeUtils::SetTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InFrameRate, USoundWave* OutSoundWave)

@@ -17,6 +17,8 @@
 #include "Elements/Columns/TypedElementViewportColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorPreviewSceneBase)
+
 #define LOCTEXT_NAMESPACE "FDataflowPreviewSceneBase"
 
 

@@ -5,6 +5,8 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MakeBinaryConfigCommandlet)
+
 
 UMakeBinaryConfigCommandlet::UMakeBinaryConfigCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

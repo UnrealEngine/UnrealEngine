@@ -9,6 +9,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_DynamicCast.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMConversionFunctionGraphSchema)
+
 
 bool UMVVMConversionFunctionGraphSchema::TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) const
 {

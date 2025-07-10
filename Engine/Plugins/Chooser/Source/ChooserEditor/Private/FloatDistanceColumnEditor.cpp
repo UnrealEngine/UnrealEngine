@@ -13,6 +13,8 @@
 #include "GraphEditorSettings.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FloatDistanceColumnEditor)
+
 #define LOCTEXT_NAMESPACE "FloatDistanceColumnEditor"
 
 namespace UE::ChooserEditor

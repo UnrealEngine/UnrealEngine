@@ -5,6 +5,8 @@
 #include "Styling/AppStyle.h"
 #include "Animation/AnimInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNotifyEventNodeSpawner)
+
 #define LOCTEXT_NAMESPACE "AnimNotifyEventNodeSpawner"
 
 UAnimNotifyEventNodeSpawner* UAnimNotifyEventNodeSpawner::Create(const FSoftObjectPath& InSkeletonObjectPath, FName InNotifyName)

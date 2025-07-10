@@ -6,6 +6,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "String/ParseTokens.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserFindProperties)
+
 #define LOCTEXT_NAMESPACE "ChooserFindProperties"
 
 FString UChooserFindProperties::GetFindResultStringFromAssetData(const FAssetData& InAssetData) const

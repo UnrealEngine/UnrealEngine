@@ -16,6 +16,8 @@
 
 #include "EdGraph/EdGraphNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusEditorGraphSchemaActions)
+
 
 UEdGraphNode* FOptimusGraphSchemaAction_NewNode::PerformAction(
 	UEdGraph* InParentGraph, 

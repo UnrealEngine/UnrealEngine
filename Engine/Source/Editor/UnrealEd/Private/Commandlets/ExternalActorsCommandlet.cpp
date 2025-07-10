@@ -11,6 +11,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "PackageHelperFunctions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalActorsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogExternalActorsCommandlet, All, All);
 
 UExternalActorsCommandlet::UExternalActorsCommandlet(const FObjectInitializer& ObjectInitializer)

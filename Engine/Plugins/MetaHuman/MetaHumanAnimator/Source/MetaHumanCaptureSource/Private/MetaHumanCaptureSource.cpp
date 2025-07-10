@@ -2,6 +2,8 @@
 
 #include "MetaHumanCaptureSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCaptureSource)
+
 void FMetaHumanCaptureVoidResult::SetResult(TResult<void, FMetaHumanCaptureError> InResult)
 {
 	bIsValid = InResult.IsValid();

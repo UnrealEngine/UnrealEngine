@@ -24,6 +24,8 @@
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_ExecutionSequence)
+
 #define LOCTEXT_NAMESPACE "K2Node_MultiGate"
 
 //////////////////////////////////////////////////////////////////////////

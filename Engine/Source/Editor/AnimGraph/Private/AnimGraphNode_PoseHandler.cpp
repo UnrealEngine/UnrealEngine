@@ -6,6 +6,8 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "IAnimBlueprintNodeOverrideAssetsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_PoseHandler)
+
 UAnimGraphNode_PoseHandler::UAnimGraphNode_PoseHandler(const FObjectInitializer& ObjectInitializer)
 	:Super(ObjectInitializer)
 {

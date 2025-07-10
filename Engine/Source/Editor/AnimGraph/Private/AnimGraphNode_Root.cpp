@@ -10,6 +10,8 @@
 /////////////////////////////////////////////////////
 // FPoseLinkMappingRecord
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_Root)
+
 void FPoseLinkMappingRecord::PatchLinkIndex(uint8* DestinationPtr, int32 LinkID, int32 SourceLinkID) const
 {
 	checkSlow(IsValid());

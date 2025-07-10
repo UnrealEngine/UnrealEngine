@@ -11,6 +11,8 @@
 #include "Misc/Paths.h"
 #include "VectorTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CameraCalibration)
+
 void UCameraCalibration::PostInitProperties()
 {
 	Super::PostInitProperties();

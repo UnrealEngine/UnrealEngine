@@ -19,6 +19,8 @@
 #include "Templates/SharedPointer.h"
 #include "Trace/Detail/Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateGatherArchiveCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGenerateArchiveCommandlet, Log, All);
 namespace GenerateGatherArchiveCommandlet
 {

@@ -13,6 +13,8 @@
 /////////////////////////////////////////////////////
 // UMaterialGraphNode_Base
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Base)
+
 UMaterialGraphNode_Base::UMaterialGraphNode_Base(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

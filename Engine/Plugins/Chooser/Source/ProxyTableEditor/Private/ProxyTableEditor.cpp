@@ -38,6 +38,8 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyTableEditor)
+
 #define LOCTEXT_NAMESPACE "ProxyTableEditor"
 
 namespace UE::ProxyTableEditor

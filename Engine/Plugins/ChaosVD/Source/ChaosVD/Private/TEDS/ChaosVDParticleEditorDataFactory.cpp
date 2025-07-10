@@ -19,6 +19,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParticleEditorDataFactory)
+
 void UChaosVDParticleEditorDataFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility)
 {
 	Super::RegisterTables(DataStorage, DataStorageCompatibility);

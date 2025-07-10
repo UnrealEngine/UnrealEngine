@@ -4,6 +4,8 @@
 
 #include "Math/UnrealMathSSE.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DefaultSizedThumbnailRenderer)
+
 class UObject;
 
 UDefaultSizedThumbnailRenderer::UDefaultSizedThumbnailRenderer(const FObjectInitializer& ObjectInitializer)

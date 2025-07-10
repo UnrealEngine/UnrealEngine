@@ -15,6 +15,8 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_Knot)
+
 #define LOCTEXT_NAMESPACE "K2Node_Knot"
 
 /////////////////////////////////////////////////////

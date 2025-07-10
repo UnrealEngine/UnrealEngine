@@ -21,6 +21,8 @@
 #include "UObject/PackageReload.h"
 #include "EditorReimportHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothEditorPreviewScene)
+
 #define LOCTEXT_NAMESPACE "UChaosClothEditorPreviewScene"
 
 namespace UE::Chaos::ClothAsset::Private

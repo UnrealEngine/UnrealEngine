@@ -8,6 +8,8 @@
 #include "Job/JobBatch.h"
 #include "Helper/GraphicsUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_Maths_OneInput)
+
 IMPLEMENT_GLOBAL_SHADER(FSH_Sin, "/Plugin/TextureGraph/Expressions/Expression_Maths_OneInput.usf", "FSH_Sin", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_Cos, "/Plugin/TextureGraph/Expressions/Expression_Maths_OneInput.usf", "FSH_Cos", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_Tan, "/Plugin/TextureGraph/Expressions/Expression_Maths_OneInput.usf", "FSH_Tan", SF_Pixel);

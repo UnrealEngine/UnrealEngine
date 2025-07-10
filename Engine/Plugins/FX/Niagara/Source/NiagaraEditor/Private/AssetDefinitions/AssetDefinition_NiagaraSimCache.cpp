@@ -14,6 +14,8 @@
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraSimCache)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_NiagaraSimCache"
 
 FLinearColor UAssetDefinition_NiagaraSimCache::GetAssetColor() const

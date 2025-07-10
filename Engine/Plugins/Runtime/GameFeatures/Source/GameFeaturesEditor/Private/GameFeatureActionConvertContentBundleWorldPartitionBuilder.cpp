@@ -25,6 +25,8 @@
 #include "IAssetTools.h"
 #include "Algo/Find.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeatureActionConvertContentBundleWorldPartitionBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogConvertContentBundleBuilder, All, All);
 
 UGameFeatureActionConvertContentBundleWorldPartitionBuilder::UGameFeatureActionConvertContentBundleWorldPartitionBuilder(const FObjectInitializer& ObjectInitializer)

@@ -4,6 +4,8 @@
 
 #include "Math/MathFwd.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxSceneImportOptions)
+
 
 UFbxSceneImportOptions::UFbxSceneImportOptions(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

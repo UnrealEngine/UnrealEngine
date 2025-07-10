@@ -28,6 +28,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_LoadAsset)
+
 #define LOCTEXT_NAMESPACE "K2Node_LoadAsset"
 
 void UK2Node_LoadAsset::AllocateDefaultPins()

@@ -16,6 +16,8 @@
 #include "AnimationRuntime.h"
 #include "SkeletalMeshEditorSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SKMMorphTargetToolTarget)
+
 UE::Geometry::FDynamicMesh3 USkeletalMeshMorphTargetToolTarget::GetDynamicMesh()
 {
 	FGetMeshParameters Params;

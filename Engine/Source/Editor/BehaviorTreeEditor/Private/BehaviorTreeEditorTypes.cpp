@@ -4,6 +4,8 @@
 
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeEditorTypes)
+
 const FName UBehaviorTreeEditorTypes::PinCategory_MultipleNodes("MultipleNodes");
 const FName UBehaviorTreeEditorTypes::PinCategory_SingleComposite("SingleComposite");
 const FName UBehaviorTreeEditorTypes::PinCategory_SingleTask("SingleTask");

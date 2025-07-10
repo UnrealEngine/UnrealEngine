@@ -30,6 +30,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalCookOnTheFlyServer)
+
 FExternalCookOnTheFlyServer::FExternalCookOnTheFlyServer()
 	: CookOnTheFlyModule(FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")))
 	, AssetRegistry(FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get())

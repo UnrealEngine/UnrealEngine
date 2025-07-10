@@ -12,6 +12,8 @@
 #include "Trace/ChaosVDCombinedTraceFile.h"
 #include "Trace/ChaosVDTraceManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDEngine)
+
 void FChaosVDEngine::Initialize()
 {
 	if (bIsInitialized)

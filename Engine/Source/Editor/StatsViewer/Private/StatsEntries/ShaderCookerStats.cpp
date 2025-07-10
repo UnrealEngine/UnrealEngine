@@ -2,6 +2,8 @@
 
 #include "ShaderCookerStats.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ShaderCookerStats)
+
 UShaderCookerStats::UShaderCookerStats(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer)
 {

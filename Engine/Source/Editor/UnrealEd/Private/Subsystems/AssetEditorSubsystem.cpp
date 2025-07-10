@@ -38,6 +38,8 @@
 
 #include "Elements/SMInstance/SMInstanceElementData.h" // For SMInstanceElementDataUtil::SMInstanceElementsEnabled
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetEditorSubsystem)
+
 
 #define LOCTEXT_NAMESPACE "AssetEditorSubsystem"
 

@@ -51,6 +51,8 @@
 #include "RenderUtils.h"
 #include "MaterialEditorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphSchema)
+
 #define LOCTEXT_NAMESPACE "MaterialGraphSchema"
 
 int32 UMaterialGraphSchema::CurrentCacheRefreshID = 0;

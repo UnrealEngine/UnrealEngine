@@ -30,6 +30,8 @@
 #include "GeometryScript/SceneUtilityFunctions.h"
 #include "Sampling/MeshSurfacePointSampling.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMeshSampler)
+
 #define LOCTEXT_NAMESPACE "PCGMeshSampler"
 
 namespace PCGMeshSampler

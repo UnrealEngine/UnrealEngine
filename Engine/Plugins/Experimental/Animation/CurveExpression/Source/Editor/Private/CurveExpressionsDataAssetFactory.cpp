@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CurveExpressionsDataAssetFactory.h"
 
 #include "CurveExpressionsDataAsset.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CurveExpressionsDataAssetFactory)
 
 UCurveExpressionsDataAssetFactory::UCurveExpressionsDataAssetFactory()
 {

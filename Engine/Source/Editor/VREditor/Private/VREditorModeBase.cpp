@@ -14,6 +14,8 @@
 #include "SLevelViewport.h"
 #include "RenderCore.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorModeBase)
+
 
 namespace VREd
 {

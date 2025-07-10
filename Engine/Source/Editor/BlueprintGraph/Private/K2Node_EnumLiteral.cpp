@@ -25,6 +25,8 @@
 #include "UObject/Field.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_EnumLiteral)
+
 class UBlueprintNodeSpawner;
 class UEdGraph;
 struct FLinearColor;

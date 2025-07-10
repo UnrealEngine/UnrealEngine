@@ -12,6 +12,8 @@
 #include "UObject/ObjectMacros.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicAssetDataColumnBaseWidget)
+
 namespace UE::DynamicColumn::Utilities
 {
 	FAssetData GetAssetData(const FString& InRawPath)

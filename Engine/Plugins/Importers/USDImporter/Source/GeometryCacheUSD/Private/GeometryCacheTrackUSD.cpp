@@ -11,6 +11,8 @@
 #include "HAL/IConsoleManager.h"
 #include "IGeometryCacheStreamer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCacheTrackUSD)
+
 static bool GDisableGeoCacheTracks = false;
 static FAutoConsoleVariableRef CVarDisableGeoCacheTracks(
 	TEXT("USD.DisableGeoCacheTracks"),

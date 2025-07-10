@@ -13,6 +13,8 @@
 #include "Misc/FileHelper.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataflowAsset)
+
 
 #define LOCTEXT_NAMESPACE "AssetActions_DataflowAsset"
 

@@ -3,6 +3,8 @@
 #include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphWarmUpSettingNode)
+
 UMovieGraphWarmUpSettingNode::UMovieGraphWarmUpSettingNode()
 	: NumWarmUpFrames(0)
 	, bEmulateMotionBlur(false)

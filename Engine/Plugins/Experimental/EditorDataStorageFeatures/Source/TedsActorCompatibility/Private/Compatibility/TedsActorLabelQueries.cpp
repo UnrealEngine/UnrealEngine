@@ -11,6 +11,8 @@
 #include "Hash/CityHash.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorLabelQueries)
+
 #define LOCTEXT_NAMESPACE "TedsCore"
 
 void UActorLabelDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)

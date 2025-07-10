@@ -8,6 +8,8 @@
 #include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelSequenceExporterUSDOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const ULevelSequenceExporterUsdOptions& Options, TArray<struct FAnalyticsEventAttribute>& InOutAttributes)
 {
 	InOutAttributes.Emplace(TEXT("TimeCodesPerSecond"), LexToString(Options.TimeCodesPerSecond));

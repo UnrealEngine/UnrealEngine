@@ -30,6 +30,8 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_ComponentBoundEvent)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 static TAutoConsoleVariable<bool> CVarBPEnableDeprecatedWarningForComponentDelegateNodes(

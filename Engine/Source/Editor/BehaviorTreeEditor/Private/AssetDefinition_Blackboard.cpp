@@ -5,6 +5,8 @@
 #include "BehaviorTree/BlackboardData.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Blackboard)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_Blackboard::GetAssetDisplayName() const

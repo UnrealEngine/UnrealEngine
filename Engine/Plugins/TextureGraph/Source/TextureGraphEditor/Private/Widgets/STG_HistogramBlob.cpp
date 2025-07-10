@@ -7,6 +7,8 @@
 #include "Engine/Texture2D.h"
 #include "Transform/Layer/T_Thumbnail.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(STG_HistogramBlob)
+
 #define LOCTEXT_NAMESPACE "TextureGraphEditor"
 
 void STG_HistogramBlob::AddReferencedObjects(FReferenceCollector& Collector)

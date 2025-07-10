@@ -7,6 +7,8 @@
 //////////////////////////////////////////////////////////////////////////
 // UAssetDefinition_MeshCaptureData
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_CaptureData)
+
 FText UAssetDefinition_MeshCaptureData::GetAssetDisplayName() const
 {
 	return NSLOCTEXT("CaptureData", "MeshCaptureDataAssetName", "Capture Data (Mesh)");

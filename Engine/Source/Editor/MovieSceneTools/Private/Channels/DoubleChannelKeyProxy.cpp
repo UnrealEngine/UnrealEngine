@@ -5,6 +5,8 @@
 
 #include "HAL/PlatformCrt.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DoubleChannelKeyProxy)
+
 struct FPropertyChangedEvent;
 
 void UDoubleChannelKeyProxy::Initialize(FKeyHandle InKeyHandle, TMovieSceneChannelHandle<FMovieSceneDoubleChannel> InChannelHandle, TWeakObjectPtr<UMovieSceneSignedObject> InWeakSignedObject)

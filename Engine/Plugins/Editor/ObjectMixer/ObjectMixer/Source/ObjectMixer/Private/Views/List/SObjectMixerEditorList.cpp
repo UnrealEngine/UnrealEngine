@@ -38,6 +38,8 @@
 #include "WorldPartition/ContentBundle/ContentBundleEngineSubsystem.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SObjectMixerEditorList)
+
 #define LOCTEXT_NAMESPACE "SObjectMixerEditorList"
 
 const FName SObjectMixerEditorList::ItemNameColumnName(TEXT("Builtin_Name"));

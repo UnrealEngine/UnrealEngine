@@ -3,6 +3,8 @@
 #include "AnimGraphSettings.h"
 #include "BlueprintActionDatabase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphSettings)
+
 #define LOCTEXT_NAMESPACE "AnimGraphSettings"
 
 FName UAnimGraphSettings::GetContainerName() const

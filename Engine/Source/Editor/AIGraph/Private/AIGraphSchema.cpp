@@ -14,6 +14,8 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "EdGraphNode_Comment.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AIGraphSchema)
+
 #define LOCTEXT_NAMESPACE "AIGraph"
 
 namespace

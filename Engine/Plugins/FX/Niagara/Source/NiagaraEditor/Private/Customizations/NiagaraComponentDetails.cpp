@@ -29,6 +29,8 @@
 #include "UserParameters/NiagaraComponentUserParametersBuilder.h"
 #include "UserParameters/NiagaraSystemUserParametersBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraComponentDetails)
+
 #define LOCTEXT_NAMESPACE "NiagaraComponentDetails"
 
 TSharedRef<IDetailCustomization> FNiagaraSystemUserParameterDetails::MakeInstance()

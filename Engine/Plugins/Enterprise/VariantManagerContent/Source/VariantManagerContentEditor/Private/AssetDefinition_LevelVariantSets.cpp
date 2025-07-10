@@ -8,6 +8,8 @@
 #include "VariantManagerContentEditorModule.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_LevelVariantSets)
+
 #define LOCTEXT_NAMESPACE "LevelVariantSetAssetActions"
 
 FText UAssetDefinition_LevelVariantSets::GetAssetDisplayName() const

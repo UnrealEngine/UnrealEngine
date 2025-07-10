@@ -6,6 +6,8 @@
 
 #include "RHIResources.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VIGizmoHandleMeshComponent)
+
 class FGimzoHandleSceneProxy final : public FStaticMeshSceneProxy
 {
 public:

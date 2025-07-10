@@ -4,6 +4,8 @@
 
 #include "USDAssetCache3.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_USDAssetCache)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_UsdAssetCache::GetAssetDisplayName() const

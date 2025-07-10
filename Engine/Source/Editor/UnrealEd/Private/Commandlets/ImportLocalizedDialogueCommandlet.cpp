@@ -17,6 +17,8 @@
 #include "AudioEditorModule.h"
 #include "AudioCompressionSettingsUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ImportLocalizedDialogueCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogImportLocalizedDialogueCommandlet, Log, All);
 
 namespace

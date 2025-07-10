@@ -23,6 +23,8 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "AssetToolsModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionResaveActorsBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionResaveActorsBuilder, All, All);
 
 UWorldPartitionResaveActorsBuilder::UWorldPartitionResaveActorsBuilder(const FObjectInitializer& ObjectInitializer)

@@ -8,6 +8,8 @@
 
 #include "Graph/Nodes/MovieGraphSamplingMethodNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphLinearTimeStep)
+
 static TAutoConsoleVariable<int32> CVarNumWarmUpFramesWithTemporalSampling(
 	TEXT("MovieRenderPipeline.NumWarmUpFramesWithTemporalSampling"),
 	5,

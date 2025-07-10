@@ -5,6 +5,8 @@
 #include "ValidationUtils.h"
 #include "Misc/CommandLine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CacheAssetRegistryCommandlet)
+
 int32 UCacheAssetRegistryCommandlet::Main(const FString& Params)
 {
 	// Ensure we are not running this commandlet in vain as we want the cache to be filled

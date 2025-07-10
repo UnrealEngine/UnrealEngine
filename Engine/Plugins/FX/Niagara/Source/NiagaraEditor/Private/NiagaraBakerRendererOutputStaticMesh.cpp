@@ -16,6 +16,8 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraBakerRendererOutputStaticMesh)
+
 UNiagaraBakerStaticMeshFactoryNew::UNiagaraBakerStaticMeshFactoryNew()
 {
 	SupportedClass = UStaticMesh::StaticClass();

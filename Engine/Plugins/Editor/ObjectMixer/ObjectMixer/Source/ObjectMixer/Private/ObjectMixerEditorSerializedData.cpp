@@ -7,6 +7,8 @@
 #include "Algo/RemoveIf.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectMixerEditorSerializedData)
+
 #define LOCTEXT_NAMESPACE "ObjectMixerEditor"
 
 FName UObjectMixerEditorSerializedData::AllCollectionName = TEXT("All");

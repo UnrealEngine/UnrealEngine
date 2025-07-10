@@ -19,6 +19,8 @@
 #include "Dataflow/DataflowSNode.h"
 #include "Toolkits/SimpleAssetEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ClothAsset)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_ClothAsset"
 
 namespace UE::Chaos::ClothAsset::Private

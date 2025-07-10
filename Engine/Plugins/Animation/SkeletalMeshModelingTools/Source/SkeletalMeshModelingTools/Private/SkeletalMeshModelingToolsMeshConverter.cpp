@@ -14,6 +14,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshModelingToolsMeshConverter)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshModelingToolsMeshConverter, Log, All)
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsMeshConverter"

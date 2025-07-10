@@ -6,6 +6,8 @@
 #include "Job/JobBatch.h"
 #include "TextureGraphEngine/Helper/MathUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Maths_TwoInputs)
+
 typedef std::function<TiledBlobPtr(MixUpdateCyclePtr /* Cycle */, BufferDescriptor DesiredOutputDesc, int32 /*TargetId*/, TiledBlobPtr /*Operand1*/, TiledBlobPtr /*Operand2*/)> MathOpFunc;
 
 FORCEINLINE TiledBlobPtr GenericMathOp(FTG_EvaluationContext* InContext, MathOpFunc Func, BufferDescriptor DesiredOutputDesc, const FTG_Texture& Operand1, const FTG_Texture& Operand2)

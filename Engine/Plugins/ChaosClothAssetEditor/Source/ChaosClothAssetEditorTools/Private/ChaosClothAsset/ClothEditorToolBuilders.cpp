@@ -20,6 +20,8 @@
 
 // ------------------- Weight Map Paint Tool -------------------
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothEditorToolBuilders)
+
 void UClothEditorWeightMapPaintToolBuilder::GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const
 {
 	using namespace UE::Chaos::ClothAsset;

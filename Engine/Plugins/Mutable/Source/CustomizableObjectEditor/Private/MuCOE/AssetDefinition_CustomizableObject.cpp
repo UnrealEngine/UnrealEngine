@@ -20,6 +20,8 @@
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CompileRequest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_CustomizableObject)
+
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 

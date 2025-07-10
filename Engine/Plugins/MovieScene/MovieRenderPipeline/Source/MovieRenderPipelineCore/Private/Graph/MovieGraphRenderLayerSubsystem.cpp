@@ -58,6 +58,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphRenderLayerSubsystem)
+
 #define LOCTEXT_NAMESPACE "MovieGraph"
 
 namespace UE::MovieGraph::Private

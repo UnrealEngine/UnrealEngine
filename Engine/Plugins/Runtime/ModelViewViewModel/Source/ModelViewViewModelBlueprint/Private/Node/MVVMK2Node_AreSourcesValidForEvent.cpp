@@ -17,6 +17,8 @@
 #include "K2Node_IfThenElse.h"
 #include "K2Node_Self.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMK2Node_AreSourcesValidForEvent)
+
 #define LOCTEXT_NAMESPACE "MVVMK2Node_AreSourcesValidForEvent"
 
 //////////////////////////////////////////////////////////////////////////

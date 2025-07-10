@@ -7,6 +7,8 @@
 #include "Actors/ChaosVDGeometryContainer.h"
 #include "Widgets/SChaosVDPlaybackViewport.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDInstancedStaticMeshComponent)
+
 
 void UChaosVDInstancedStaticMeshComponent::UpdateVisibilityForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {

@@ -16,6 +16,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_UseCachedPose
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_UseCachedPose)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_UseCachedPose::UAnimGraphNode_UseCachedPose(const FObjectInitializer& ObjectInitializer)

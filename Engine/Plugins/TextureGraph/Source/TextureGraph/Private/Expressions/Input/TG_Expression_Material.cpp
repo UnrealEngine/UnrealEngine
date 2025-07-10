@@ -4,6 +4,8 @@
 #include "UObject/ObjectSaveContext.h"
 #include "Misc/TransactionObjectEvent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Material)
+
 #if WITH_EDITOR
 void UTG_Expression_Material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

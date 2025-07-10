@@ -8,6 +8,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_Skeleton)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_Skeleton::OpenAssets(const FAssetOpenArgs& OpenArgs) const

@@ -20,6 +20,8 @@
 #include "Transform/Mix/T_InvalidateTiles.h"
 #include "Transform/Mix/T_UpdateTargets.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextureGraph)
+
 /** ---------------------------------------
  *	Texture Graph Instance implementation
  * ---------------------------------------**/

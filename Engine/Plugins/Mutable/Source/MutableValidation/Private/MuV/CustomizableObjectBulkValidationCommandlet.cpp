@@ -10,6 +10,8 @@
 #include "MuCO/LoadUtils.h"
 #include "MuCO/LogBenchmarkUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectBulkValidationCommandlet)
+
 
 int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 {

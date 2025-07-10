@@ -6,6 +6,8 @@
 #include "Expressions/TG_Expression.h"
 #include "TG_CustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Node)
+
 UTG_Graph* UTG_Node::GetGraph() const { return Cast<UTG_Graph>(GetOuter()); }
 
 bool UTG_Node::Validate(MixUpdateCyclePtr Cycle)

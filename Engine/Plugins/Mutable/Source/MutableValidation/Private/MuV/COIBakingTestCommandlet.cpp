@@ -17,6 +17,8 @@
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(COIBakingTestCommandlet)
+
 
 /** Flag useful to know if we are currently updating an instance or not */
 bool bIsInstanceBeingUpdated = false;

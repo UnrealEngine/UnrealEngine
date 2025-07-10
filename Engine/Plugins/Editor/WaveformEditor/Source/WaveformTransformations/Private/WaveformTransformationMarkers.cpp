@@ -3,6 +3,8 @@
 #include "WaveformTransformationMarkers.h"
 #include "Sound/SoundWave.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformTransformationMarkers)
+
 DEFINE_LOG_CATEGORY(LogWaveformTransformationMarkers);
 
 FWaveTransformationMarkers::FWaveTransformationMarkers(double InStartLoopTime, double InEndLoopTime)

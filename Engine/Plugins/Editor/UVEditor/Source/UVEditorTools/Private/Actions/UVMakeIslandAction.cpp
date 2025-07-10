@@ -13,6 +13,8 @@
 #include "ToolTargets/UVEditorToolMeshInput.h"
 #include "UVEditorUXSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UVMakeIslandAction)
+
 #define LOCTEXT_NAMESPACE "UUVMakeIslandAction"
 
 namespace UVMakeIslandActionLocals

@@ -10,6 +10,8 @@
 #include "NearestNeighborTrainingModel.h"
 #include "Widgets/Input/SButton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NearestNeighborStatsTool)
+
 #define LOCTEXT_NAMESPACE "NearestNeighborStatsData"
 
 namespace UE::NearestNeighborModel

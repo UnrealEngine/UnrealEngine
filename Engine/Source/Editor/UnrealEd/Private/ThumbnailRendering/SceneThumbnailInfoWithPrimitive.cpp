@@ -6,6 +6,8 @@
 #include "Serialization/Archive.h"
 #include "UObject/EditorObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneThumbnailInfoWithPrimitive)
+
 USceneThumbnailInfoWithPrimitive::USceneThumbnailInfoWithPrimitive(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

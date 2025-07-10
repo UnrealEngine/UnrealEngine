@@ -13,6 +13,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FrameTimeCustomization)
+
 #define LOCTEXT_NAMESPACE "FrameTimeCustomization"
 
 namespace UE::ChooserEditor

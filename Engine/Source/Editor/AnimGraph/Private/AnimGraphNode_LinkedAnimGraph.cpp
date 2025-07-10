@@ -13,6 +13,8 @@
 #include "KismetCompiler.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LinkedAnimGraph)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_LinkedAnimGraph"
 
 void UAnimGraphNode_LinkedAnimGraph::PostPasteNode()

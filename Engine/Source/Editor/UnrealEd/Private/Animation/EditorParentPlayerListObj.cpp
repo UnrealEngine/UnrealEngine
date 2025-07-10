@@ -5,6 +5,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorParentPlayerListObj)
+
 UEditorParentPlayerListObj::UEditorParentPlayerListObj(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, AnimBlueprint(NULL)

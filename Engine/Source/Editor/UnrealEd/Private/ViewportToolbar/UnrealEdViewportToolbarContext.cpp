@@ -7,6 +7,8 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ToolMenuContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UnrealEdViewportToolbarContext)
+
 #define LOCTEXT_NAMESPACE "UnrealEdViewportToolbar"
 
 TSharedPtr<SEditorViewport> UUnrealEdViewportToolbarContext::GetEditorViewport(const FToolMenuContext& Context)

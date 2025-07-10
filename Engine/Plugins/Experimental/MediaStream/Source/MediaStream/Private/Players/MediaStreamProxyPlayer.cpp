@@ -6,6 +6,8 @@
 #include "SchemeHandlers/MediaStreamAssetSchemeHandler.h"
 #include "UObject/ScriptInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamProxyPlayer)
+
 UMediaStreamProxyPlayer::~UMediaStreamProxyPlayer()
 {
 	Deinitialize();

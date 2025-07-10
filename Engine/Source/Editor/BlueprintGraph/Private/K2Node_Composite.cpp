@@ -22,6 +22,8 @@
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_Composite)
+
 class UObject;
 
 #define LOCTEXT_NAMESPACE "K2Node"

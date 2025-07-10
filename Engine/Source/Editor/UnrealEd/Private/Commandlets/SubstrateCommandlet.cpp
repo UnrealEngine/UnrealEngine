@@ -11,6 +11,8 @@
 #include "MaterialDomain.h"
 #include "ShaderCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubstrateCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSubstrateCommandlet, Log, All);
 
 #define SUBSTRATER_COMMANDLET_SHADER_COMPILATION 0

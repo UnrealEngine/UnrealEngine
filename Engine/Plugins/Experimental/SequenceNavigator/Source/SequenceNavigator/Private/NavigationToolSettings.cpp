@@ -3,6 +3,8 @@
 #include "NavigationToolSettings.h"
 #include "ISettingsModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationToolSettings)
+
 UNavigationToolSettings::UNavigationToolSettings()
 {
 	CategoryName = TEXT("Sequencer");

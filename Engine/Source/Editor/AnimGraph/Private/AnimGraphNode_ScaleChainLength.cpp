@@ -6,6 +6,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_ScaleChainLength
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ScaleChainLength)
+
 #define LOCTEXT_NAMESPACE "AnimGraph_ScaleChainLength"
 
 UAnimGraphNode_ScaleChainLength::UAnimGraphNode_ScaleChainLength(const FObjectInitializer& ObjectInitializer)

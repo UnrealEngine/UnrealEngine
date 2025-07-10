@@ -3,6 +3,8 @@
 #include "K2Node_PlayAnimation.h"
 #include "Animation/WidgetAnimationPlayCallbackProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_PlayAnimation)
+
 #define LOCTEXT_NAMESPACE "UMG"
 
 UK2Node_PlayAnimation::UK2Node_PlayAnimation(const FObjectInitializer& ObjectInitializer)

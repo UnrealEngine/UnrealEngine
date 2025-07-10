@@ -11,6 +11,8 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuT/NodeModifier.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierBase)
+
 
 FLinearColor UCustomizableObjectNodeModifierBase::GetNodeTitleColor() const
 {

@@ -25,6 +25,8 @@
 #include "TransformGizmoEditorSettings.h"
 #include "EditorGizmos/TransformGizmo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorInteractiveGizmoManager)
+
 class FCanvas;
 
 #define LOCTEXT_NAMESPACE "UEditorInteractiveGizmoManager"

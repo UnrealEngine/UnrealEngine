@@ -16,6 +16,8 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "AnimBlueprintExtension_Base.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNodeBinding_Base)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNodeBinding_Base"
 
 UScriptStruct* UAnimGraphNodeBinding_Base::GetAnimNodeHandlerStruct() const

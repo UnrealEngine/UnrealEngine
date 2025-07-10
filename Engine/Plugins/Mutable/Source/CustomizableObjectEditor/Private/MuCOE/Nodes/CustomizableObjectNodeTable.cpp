@@ -29,6 +29,8 @@
 #include "UObject/LinkerLoad.h"
 #include "PropertyEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTable)
+
 class ICustomizableObjectEditor;
 class UCustomizableObjectNodeRemapPins;
 

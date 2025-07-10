@@ -7,6 +7,8 @@
 #include "TedsAssetDataHelper.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetLabelWidget)
+
 #define LOCTEXT_NAMESPACE "FAssetLabelWidgetConstructor"
 
 void UAssetLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,

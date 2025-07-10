@@ -5,6 +5,8 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSetMetadataAttributesNode)
+
 void UMovieGraphMetadataAttributeCollection::Merge(const IMovieGraphTraversableObject* InSourceObject)
 {
 	const UMovieGraphMetadataAttributeCollection* MovieGraphMetadataAttributeCollection = Cast<UMovieGraphMetadataAttributeCollection>(InSourceObject);

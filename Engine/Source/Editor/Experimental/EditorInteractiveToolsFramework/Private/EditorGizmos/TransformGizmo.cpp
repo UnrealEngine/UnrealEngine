@@ -24,6 +24,8 @@
 #include "SceneQueries/SceneSnappingManager.h"
 #include "ToolDataVisualizer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TransformGizmo)
+
 #define LOCTEXT_NAMESPACE "UTransformGizmo"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTransformGizmo, Log, All);

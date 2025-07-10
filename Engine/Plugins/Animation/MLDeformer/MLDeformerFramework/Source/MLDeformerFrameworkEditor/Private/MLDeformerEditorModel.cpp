@@ -54,6 +54,8 @@
 #include "Async/ParallelFor.h"
 #include "Misc/TransactionObjectEvent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerEditorModel)
+
 #define LOCTEXT_NAMESPACE "MLDeformerEditorModel"
 
 namespace UE::MLDeformer

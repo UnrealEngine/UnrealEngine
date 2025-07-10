@@ -4,6 +4,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDMetadataImportOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const FUsdMetadataImportOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
 {
 	InOutAttributes.Emplace(TEXT("CollectMetadata"), Options.bCollectMetadata);

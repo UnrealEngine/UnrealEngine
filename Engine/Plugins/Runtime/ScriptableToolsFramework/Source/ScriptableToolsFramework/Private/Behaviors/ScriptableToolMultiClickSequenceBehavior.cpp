@@ -5,6 +5,8 @@
 #include "BaseTools/ScriptableModularBehaviorTool.h"
 #include "BaseBehaviors/MultiClickSequenceInputBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolMultiClickSequenceBehavior)
+
 void UScriptableToolClickSequenceBehavior::Init(TObjectPtr<UScriptableModularBehaviorTool> BehaviorHostIn,
 	FMouseBehaviorModiferCheckDelegate ModifierCheckFuncIn,
 	FMouseBehaviorModiferCheckDelegate HoverModifierCheckFuncIn,

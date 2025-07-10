@@ -10,6 +10,8 @@
 #include "Internationalization/Internationalization.h"
 #include "Templates/Casts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode_Service)
+
 UBehaviorTreeGraphNode_Service::UBehaviorTreeGraphNode_Service(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -4,6 +4,8 @@
 
 #include "Parameterization/MeshUVPacking.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshRepackUVsNode)
+
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;
 

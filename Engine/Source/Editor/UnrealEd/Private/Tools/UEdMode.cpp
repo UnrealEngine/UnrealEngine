@@ -19,6 +19,8 @@
 //////////////////////////////////
 // UEdMode
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UEdMode)
+
 UEdMode::UEdMode()
 	: Owner(nullptr)
 {

@@ -13,6 +13,8 @@
 #include "MuR/MutableTrace.h"
 #include "Materials/MaterialParameters.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierEditMeshSectionBase)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 

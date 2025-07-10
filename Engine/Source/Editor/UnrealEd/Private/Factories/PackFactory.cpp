@@ -43,6 +43,8 @@
 #include "ILiveCodingModule.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PackFactory)
+
 DEFINE_LOG_CATEGORY_STATIC(LogPackFactory, Log, All);
 
 UPackFactory::UPackFactory(const FObjectInitializer& PCIP)

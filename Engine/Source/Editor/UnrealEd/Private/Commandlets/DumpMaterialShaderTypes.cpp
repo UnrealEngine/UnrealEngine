@@ -23,6 +23,8 @@
 #include "Misc/EngineVersion.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpMaterialShaderTypes)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDumpMaterialShaderTypesCommandlet, Log, All);
 
 class FShaderStatsGatheringContext

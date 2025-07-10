@@ -4,6 +4,8 @@
 #include "SceneManagement.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneToolsUserSettings)
+
 
 UMovieSceneUserThumbnailSettings::UMovieSceneUserThumbnailSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)

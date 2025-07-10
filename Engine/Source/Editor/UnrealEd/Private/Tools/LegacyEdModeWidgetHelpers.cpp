@@ -13,6 +13,8 @@
 #include "CanvasItem.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LegacyEdModeWidgetHelpers)
+
 const FName FLegacyEdModeWidgetHelper::MD_MakeEditWidget(TEXT("MakeEditWidget"));
 const FName FLegacyEdModeWidgetHelper::MD_ValidateWidgetUsing(TEXT("ValidateWidgetUsing"));
 

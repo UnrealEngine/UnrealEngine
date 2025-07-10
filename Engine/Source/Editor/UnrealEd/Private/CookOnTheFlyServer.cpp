@@ -171,6 +171,8 @@
 #include "ZenCookArtifactReader.h"
 #include "ZenStoreWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CookOnTheFlyServer)
+
 #define LOCTEXT_NAMESPACE "Cooker"
 
 LLM_DEFINE_TAG(Cooker);

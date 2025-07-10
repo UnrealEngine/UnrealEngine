@@ -20,6 +20,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_EditorPropertyAccess)
+
 #define LOCTEXT_NAMESPACE "K2Node_EditorPropertyAccess"
 
 void UK2Node_EditorPropertyAccessBase::AllocateDefaultPins()

@@ -8,6 +8,8 @@
 // Paint Brush
 //
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothWeightMapPaintBrushOps)
+
 void FWeightMapPaintBrushOp::ApplyStampByVertices(
 	const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp,

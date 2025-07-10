@@ -9,6 +9,8 @@
 
 #include "GroomAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomAssetThumbnailRenderer)
+
 bool UGroomAssetThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(Object))

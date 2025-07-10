@@ -4,6 +4,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDStageOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const FUsdStageOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
 {
 	InOutAttributes.Emplace(TEXT("MetersPerUnit"), LexToString(Options.MetersPerUnit));

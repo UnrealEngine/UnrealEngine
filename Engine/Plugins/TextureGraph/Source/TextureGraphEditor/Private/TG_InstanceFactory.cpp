@@ -4,6 +4,8 @@
 #include "Model/ModelObject.h"
 #include "TextureGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_InstanceFactory)
+
 UTG_InstanceFactory::UTG_InstanceFactory()
 {
 	SupportedClass = UTextureGraphInstance::StaticClass();

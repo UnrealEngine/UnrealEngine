@@ -4,6 +4,8 @@
 
 #include "AnalyticsEventAttribute.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExporterUSDOptions)
+
 void UsdUtils::AddAnalyticsAttributes(const UMaterialExporterUSDOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
 {
 	UsdUtils::AddAnalyticsAttributes(Options.MaterialBakingOptions, InOutAttributes);

@@ -14,6 +14,8 @@
 #include "VariantObjectBinding.h"
 #include "VariantSet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VariantManagerBlueprintLibrary)
+
 
 TUniquePtr<FVariantManager> UVariantManagerBlueprintLibrary::VariantManager;
 

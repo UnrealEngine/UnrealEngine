@@ -20,6 +20,8 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AIGraph)
+
 UAIGraph::UAIGraph(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	bLockUpdates = false;

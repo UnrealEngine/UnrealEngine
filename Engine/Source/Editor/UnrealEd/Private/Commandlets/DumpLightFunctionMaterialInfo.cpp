@@ -11,6 +11,8 @@
 #include "MaterialDomain.h"
 #include "ShaderCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpLightFunctionMaterialInfo)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDumpLightFunctionMaterialInfo, Log, All);
 
 UDumpLightFunctionMaterialInfoCommandlet::UDumpLightFunctionMaterialInfoCommandlet(const FObjectInitializer& ObjectInitializer)

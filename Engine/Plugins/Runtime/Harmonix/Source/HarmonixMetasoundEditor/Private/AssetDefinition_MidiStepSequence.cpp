@@ -3,6 +3,8 @@
 #include "AssetDefinition_MidiStepSequence.h"
 #include "HarmonixMetasound/DataTypes/MidiStepSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MidiStepSequence)
+
 TSoftClassPtr<UObject> UAssetDefinition_MidiStepSequence::GetAssetClass() const
 {
 	return UMidiStepSequence::StaticClass();

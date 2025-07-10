@@ -9,6 +9,8 @@
 #include "ToolMenus.h"
 #include "ContentBrowserMenuContexts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PoseAsset)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 // Menu Extensions

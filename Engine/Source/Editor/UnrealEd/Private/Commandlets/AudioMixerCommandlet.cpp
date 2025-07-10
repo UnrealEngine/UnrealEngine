@@ -12,6 +12,8 @@
 #include "UObject/Package.h"
 #include "ActiveSound.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerCommandlet)
+
 #define ENABLE_AUDIO_MIXER_COMMANDLET (PLATFORM_WINDOWS)
 
 #if ENABLE_AUDIO_MIXER_COMMANDLET

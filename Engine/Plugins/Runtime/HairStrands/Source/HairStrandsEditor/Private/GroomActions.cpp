@@ -42,6 +42,8 @@
 
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomActions)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FLinearColor UAssetDefinition_GroomAsset::GetAssetColor() const

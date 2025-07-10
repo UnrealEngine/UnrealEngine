@@ -3,6 +3,8 @@
 #include "AnimBlueprintExtension_CallFunction.h"
 #include "AnimGraphNode_Base.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_CallFunction)
+
 void UAnimBlueprintExtension_CallFunction::HandleStartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
 {
 	Counter = 0;

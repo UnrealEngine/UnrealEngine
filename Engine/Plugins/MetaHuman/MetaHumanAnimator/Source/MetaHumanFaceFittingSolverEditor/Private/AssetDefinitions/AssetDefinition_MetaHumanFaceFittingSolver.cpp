@@ -4,6 +4,8 @@
 #include "MetaHumanFaceFittingSolver.h"
 #include "MetaHumanCoreEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MetaHumanFaceFittingSolver)
+
 FText UAssetDefinition_MetaHumanFaceFittingSolver::GetAssetDisplayName() const
 {
 	return NSLOCTEXT("MetaHuman", "MetaHumanFaceFittingSolverAssetName", "Face Fitting Solver");

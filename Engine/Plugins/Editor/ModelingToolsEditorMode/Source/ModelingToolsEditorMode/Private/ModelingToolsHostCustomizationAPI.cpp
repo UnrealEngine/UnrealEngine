@@ -6,6 +6,8 @@
 #include "InteractiveToolsContext.h"
 #include "ModelingToolsEditorModeToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModelingToolsHostCustomizationAPI)
+
 bool UModelingToolsHostCustomizationAPI::RequestAcceptCancelButtonOverride(FAcceptCancelButtonOverrideParams& Params)
 {
 	if (TSharedPtr<FModelingToolsEditorModeToolkit> ToolkitPinned = Toolkit.Pin())

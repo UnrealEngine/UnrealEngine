@@ -39,6 +39,8 @@
 //////////////////////////////////////////////////////////////////////////
 // FKCHandler_VariableGet
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_VariableGet)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 class FKCHandler_VariableGet : public FNodeHandlingFunctor

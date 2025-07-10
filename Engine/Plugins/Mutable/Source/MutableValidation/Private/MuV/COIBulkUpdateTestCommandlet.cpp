@@ -16,6 +16,8 @@
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(COIBulkUpdateTestCommandlet)
+
 
 int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 {

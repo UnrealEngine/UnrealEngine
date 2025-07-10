@@ -13,6 +13,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "FbxImporter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxAssetImportData)
+
 UFbxAssetImportData::UFbxAssetImportData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ImportTranslation(0)

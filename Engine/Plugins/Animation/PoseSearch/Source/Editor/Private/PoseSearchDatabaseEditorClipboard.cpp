@@ -16,6 +16,8 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/StringOutputDevice.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchDatabaseEditorClipboard)
+
 void UPoseSearchDatabaseEditorClipboardContent::CopyDatabaseItem(const FPoseSearchDatabaseAnimationAssetBase* InItem)
 {
 	check(InItem != nullptr)

@@ -19,6 +19,8 @@
 #include "Templates/SubclassOf.h"
 #include "WidgetBlueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityLibrary)
+
 #define LOCTEXT_NAMESPACE "BlutilityLevelEditorExtensions"
 
 UEditorUtilityBlueprintAsyncActionBase::UEditorUtilityBlueprintAsyncActionBase(const FObjectInitializer& ObjectInitializer)

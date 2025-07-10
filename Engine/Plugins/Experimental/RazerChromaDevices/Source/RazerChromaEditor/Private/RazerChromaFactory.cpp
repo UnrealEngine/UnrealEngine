@@ -12,6 +12,8 @@
 #include "CoreMinimal.h"
 #include "Misc/FeedbackContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RazerChromaFactory)
+
 URazerChromaFactory::URazerChromaFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

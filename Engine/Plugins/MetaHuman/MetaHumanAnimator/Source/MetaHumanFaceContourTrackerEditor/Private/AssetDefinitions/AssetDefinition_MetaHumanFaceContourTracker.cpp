@@ -6,6 +6,8 @@
 #include "MetaHumanAuthoringObjects.h"
 #include "Misc/MessageDialog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MetaHumanFaceContourTracker)
+
 #define LOCTEXT_NAMESPACE "MetaHumanAuthoringObjects"
 
 FText UAssetDefinition_MetaHumanFaceContourTracker::GetAssetDisplayName() const

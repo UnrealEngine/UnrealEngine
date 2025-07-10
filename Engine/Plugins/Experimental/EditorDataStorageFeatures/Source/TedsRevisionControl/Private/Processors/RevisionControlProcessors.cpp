@@ -17,6 +17,8 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RevisionControlProcessors)
+
 namespace UE::Editor::RevisionControl::Private
 {
 	extern FAutoConsoleVariableRef CVarAutoPopulateState;

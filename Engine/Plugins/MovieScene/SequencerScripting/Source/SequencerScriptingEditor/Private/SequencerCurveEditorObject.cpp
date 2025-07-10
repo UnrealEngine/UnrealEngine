@@ -20,6 +20,8 @@
 //For custom colors on channels, stored in editor pref's
 #include "CurveEditorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerCurveEditorObject)
+
 
 TSharedPtr<FCurveEditor> USequencerCurveEditorObject::GetCurveEditor()
 {

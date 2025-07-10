@@ -11,6 +11,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SlateColorWidget)
+
 namespace UE::SlateColorWidget::Private
 {
 	FReply SummonColorPicker(const FGeometry& Geometry, const FPointerEvent& PointerEvent,

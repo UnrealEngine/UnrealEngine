@@ -20,6 +20,8 @@
 #include "Utils/ChaosVDMenus.h"
 #include "Visualizers/ChaosVDDebugDrawUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSceneQueryDataComponentVisualizer)
+
 class UChaosVDCoreSettings;
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"

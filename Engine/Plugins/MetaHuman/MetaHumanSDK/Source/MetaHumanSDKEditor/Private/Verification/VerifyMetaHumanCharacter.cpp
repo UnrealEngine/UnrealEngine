@@ -22,6 +22,8 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "Misc/RuntimeErrors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanCharacter)
+
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanCharacter"
 
 namespace UE::MetaHuman::Private

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "K2Node_StateTreeNodeGetPropertyDescription.h"
 #include "Blueprint/StateTreeNodeBlueprintBase.h"
@@ -7,6 +7,8 @@
 #include "BlueprintNodeSpawner.h"
 #include "K2Node_CallFunction.h"
 #include "KismetCompiler.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_StateTreeNodeGetPropertyDescription)
 
 #define LOCTEXT_NAMESPACE "K2Node_StateTreeNodeGetPropertyDescription"
 

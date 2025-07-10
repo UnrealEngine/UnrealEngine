@@ -3,6 +3,8 @@
 #include "OptimusSourceFactory.h"
 #include "OptimusSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusSourceFactory)
+
 UOptimusSourceFactory::UOptimusSourceFactory()
 {
 	SupportedClass = UOptimusSource::StaticClass();

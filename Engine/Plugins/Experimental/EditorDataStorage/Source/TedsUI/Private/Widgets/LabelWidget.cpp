@@ -17,6 +17,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LabelWidget)
+
 #define LOCTEXT_NAMESPACE "TedsUI_LabelWidget"
 
 //

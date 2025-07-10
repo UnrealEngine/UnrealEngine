@@ -16,6 +16,8 @@
 #include "IAnimBlueprintCompilerCreationContext.h"
 #include "IAnimBlueprintCompilationContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_StateMachine)
+
 #define LOCTEXT_NAMESPACE "AnimBlueprintExtension_StateMachine"
 
 void UAnimBlueprintExtension_StateMachine::HandleBeginCompilation(IAnimBlueprintCompilerCreationContext& InCreationContext)

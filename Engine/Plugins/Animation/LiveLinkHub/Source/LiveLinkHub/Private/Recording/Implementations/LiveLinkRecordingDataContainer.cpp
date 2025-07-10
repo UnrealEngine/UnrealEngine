@@ -4,6 +4,8 @@
 
 #include "Recording/LiveLinkRecordingRangeHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkRecordingDataContainer)
+
 bool FLiveLinkRecordingBaseDataContainer::IsEmpty() const
 {
 	check(Timestamps.Num() == RecordedData.Num());

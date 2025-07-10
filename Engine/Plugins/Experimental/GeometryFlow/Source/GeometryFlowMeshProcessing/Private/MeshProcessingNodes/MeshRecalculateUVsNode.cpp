@@ -5,6 +5,8 @@
 #include "Selections/MeshConnectedComponents.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshRecalculateUVsNode)
+
 
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;

@@ -25,6 +25,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EditorClassUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LinkedAnimLayer)
+
 #define LOCTEXT_NAMESPACE "LinkedAnimLayerNode"
 
 namespace LinkedAnimLayerGraphNodeConstants

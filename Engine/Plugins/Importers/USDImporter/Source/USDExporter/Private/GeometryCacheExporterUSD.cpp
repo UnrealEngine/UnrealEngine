@@ -25,6 +25,8 @@
 #include "GeometryCache.h"
 #include "Misc/EngineVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCacheExporterUSD)
+
 #define LOCTEXT_NAMESPACE "GeometryCacheExporterUSD"
 
 namespace UE::GeometryCacheExporterUSD::Private

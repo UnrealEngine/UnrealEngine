@@ -7,6 +7,8 @@
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSetCVarValueNode)
+
 FString UMovieGraphSetCVarValueNode::GetNodeInstanceName() const
 {
 	return Name;

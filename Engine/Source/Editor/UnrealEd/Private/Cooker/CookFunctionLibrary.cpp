@@ -23,6 +23,8 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UnrealTypePrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CookFunctionLibrary)
+
 extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::Private

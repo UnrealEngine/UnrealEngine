@@ -14,6 +14,8 @@
 #include "AnimationCustomVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_TwoBoneIK)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_TwoBoneIK"
 
 /////////////////////////////////////////////////////

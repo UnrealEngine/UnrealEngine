@@ -37,6 +37,8 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGWorldPartitionBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogPCGWorldPartitionBuilder, Verbose, All);
 
 #define LOCTEXT_NAMESPACE "PCGWorldPartitionBuilder"

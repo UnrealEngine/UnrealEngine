@@ -5,6 +5,8 @@
 #include "Async/ParallelFor.h"
 #include "ColorManagement/ColorManagementDefines.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaIOCoreDeinterlacer)
+
 namespace UE::MediaIOCore
 {
 	TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> FDeinterlacer::Deinterlace(const FVideoFrame& InVideoFrame) const

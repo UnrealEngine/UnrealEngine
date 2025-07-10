@@ -3,6 +3,8 @@
 #include "MetaHumanContourData.h"
 #include "Algo/Find.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanContourData)
+
 void UMetaHumanContourData::SetContourDataForDrawing(const TMap<FString, TArray<FVector2D>>& InContoursDrawData)
 {
 	CurveDrawDataFromReducedContours = InContoursDrawData;

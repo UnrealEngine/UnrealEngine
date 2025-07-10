@@ -6,6 +6,8 @@
 #include "GeometryCacheTrackUSD.h"
 #include "GeometryCacheUSDSceneProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCacheUSDComponent)
+
 FPrimitiveSceneProxy* UGeometryCacheUsdComponent::CreateSceneProxy()
 {
 	return new FGeometryCacheUsdSceneProxy(this);

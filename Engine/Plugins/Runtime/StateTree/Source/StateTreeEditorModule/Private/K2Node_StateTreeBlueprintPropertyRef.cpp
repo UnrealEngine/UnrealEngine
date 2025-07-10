@@ -12,6 +12,8 @@
 #include "KismetCompiledFunctionContext.h"
 #include "EdGraphUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_StateTreeBlueprintPropertyRef)
+
 #define LOCTEXT_NAMESPACE "K2Node_StateTreeBlueprintPropertyRef"
 
 namespace UE::StateTree::BlueprintPropertyRef

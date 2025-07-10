@@ -10,6 +10,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosClothAssetThumbnailRenderer)
+
 AChaosClothPreviewActor::AChaosClothPreviewActor()
 {
 	ClothComponent = CreateDefaultSubobject<UChaosClothComponent>(TEXT("ClothComponent0"));

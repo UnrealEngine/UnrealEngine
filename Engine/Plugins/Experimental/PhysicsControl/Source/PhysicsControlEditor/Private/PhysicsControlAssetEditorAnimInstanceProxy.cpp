@@ -9,6 +9,8 @@
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlAssetEditorAnimInstanceProxy)
+
 FPhysicsControlAssetEditorAnimInstanceProxy::FPhysicsControlAssetEditorAnimInstanceProxy()
 	: TargetActor(nullptr)
 	, HandleActor(nullptr)

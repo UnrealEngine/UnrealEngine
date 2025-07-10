@@ -5,6 +5,8 @@
 #include "Engine/Light.h"
 #include "InterchangeTestsMathUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LightImportTestFunctions)
+
 UClass* ULightImportTestFunctions::GetAssociatedAssetType() const
 {
 	return ALight::StaticClass();

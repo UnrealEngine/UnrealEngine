@@ -32,6 +32,8 @@
 #include "ModularRigRuleManager.h"
 #include "Async/TaskGraphInterfaces.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigElementDetails)
+
 #define LOCTEXT_NAMESPACE "ControlRigElementDetails"
 
 static const FText ControlRigDetailsMultipleValues = LOCTEXT("MultipleValues", "Multiple Values");

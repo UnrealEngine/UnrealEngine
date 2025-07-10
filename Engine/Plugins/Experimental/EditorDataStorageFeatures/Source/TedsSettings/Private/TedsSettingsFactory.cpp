@@ -5,6 +5,8 @@
 #include "TedsSettingsColumns.h"
 #include "TedsSettingsWidgets.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsSettingsFactory)
+
 void UTedsSettingsFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;

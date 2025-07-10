@@ -9,6 +9,8 @@
 
 #include "SGraphNodeKnot.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Knot)
+
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_Knot"
 
 static const char* PC_Wildcard = "wildcard";

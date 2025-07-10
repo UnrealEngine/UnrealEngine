@@ -15,6 +15,8 @@
 #include "Engine/StaticMesh.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshToDynamicMeshElement)
+
 #define LOCTEXT_NAMESPACE "PCGStaticMeshToDynamicMeshElementElement"
 
 #if WITH_EDITOR

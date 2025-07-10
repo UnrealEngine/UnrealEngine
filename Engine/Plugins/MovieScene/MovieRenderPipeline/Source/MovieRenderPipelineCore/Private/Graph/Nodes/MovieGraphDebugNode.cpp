@@ -4,6 +4,8 @@
 
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDebugNode)
+
 #if WITH_EDITOR
 FText UMovieGraphDebugSettingNode::GetNodeTitle(const bool bGetDescriptive) const
 {

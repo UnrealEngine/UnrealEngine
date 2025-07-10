@@ -16,6 +16,8 @@
 	#include "Editor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolSet)
+
 UScriptableToolSet::UScriptableToolSet()
 {
 	AssetCanDeleteHandle = FEditorDelegates::OnAssetsCanDelete.AddUObject(this, &UScriptableToolSet::HandleAssetCanDelete);

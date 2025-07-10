@@ -14,6 +14,8 @@
 //
 // @TODO: Determine how these get out of sync and fix that up so we can guard it 
 //        with a version check and not have to do this anymore for updated assets
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_EditablePinBase)
 #define ALWAYS_VALIDATE_DESIRED_PIN_DIRECTION_ON_LOAD 1
 
 

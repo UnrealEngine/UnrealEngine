@@ -15,6 +15,8 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TrajectoryExportOperation)
+
 #define LOCTEXT_NAMESPACE "TrajectoryLibrary"
 
 // @todo: Need to use the #if EDITOR around code that needs the editor (transactions).

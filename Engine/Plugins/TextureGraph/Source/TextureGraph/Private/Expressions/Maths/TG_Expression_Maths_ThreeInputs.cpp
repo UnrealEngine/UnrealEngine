@@ -8,6 +8,8 @@
 //////////////////////////////////////////////////////////////////////////
 /// MAD
 //////////////////////////////////////////////////////////////////////////
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Maths_ThreeInputs)
 float UTG_Expression_MAD::EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const ValuePtr, size_t Count)
 {
 	check(ValuePtr && Count == 3);

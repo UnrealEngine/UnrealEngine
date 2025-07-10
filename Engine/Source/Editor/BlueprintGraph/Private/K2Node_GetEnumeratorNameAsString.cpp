@@ -13,6 +13,8 @@
 #include "Styling/AppStyle.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GetEnumeratorNameAsString)
+
 struct FLinearColor;
 
 UK2Node_GetEnumeratorNameAsString::UK2Node_GetEnumeratorNameAsString(const FObjectInitializer& ObjectInitializer)

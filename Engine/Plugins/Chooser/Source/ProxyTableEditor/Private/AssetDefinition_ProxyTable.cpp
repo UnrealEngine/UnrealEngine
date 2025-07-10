@@ -6,6 +6,8 @@
 
 #include "ProxyTableEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ProxyTable)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_ProxyTable" 
 
 EAssetCommandResult UAssetDefinition_ProxyTable::OpenAssets(const FAssetOpenArgs& OpenArgs) const

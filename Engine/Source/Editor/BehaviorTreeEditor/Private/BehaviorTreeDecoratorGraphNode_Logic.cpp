@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeDecoratorGraphNode_Logic)
+
 UBehaviorTreeDecoratorGraphNode_Logic::UBehaviorTreeDecoratorGraphNode_Logic(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 }

@@ -27,6 +27,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetBatchOperation)
+
 #define LOCTEXT_NAMESPACE "RetargetBatchOperation"
 
 int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperationContext& Context)

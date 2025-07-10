@@ -5,6 +5,8 @@
 #include "ChaosVDSettingsManager.h"
 #include "Utils/ChaosVDUserInterfaceUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverCVDSimDataSettings)
+
 void UMoverCVDSimDataSettings::SetDataVisualizationFlags(EMoverCVDSimDataVisualizationFlags NewFlags)
 {
 	if (UMoverCVDSimDataSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UMoverCVDSimDataSettings>())

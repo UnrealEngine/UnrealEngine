@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // UAnimationBlendStackGraphSchema
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationBlendStackGraphSchema)
+
 void UAnimationBlendStackGraphSchema::CreateDefaultNodesForGraph(UEdGraph& Graph) const
 {
 	UAnimationBlendStackGraph* TypedGraph = CastChecked<UAnimationBlendStackGraph>(&Graph);

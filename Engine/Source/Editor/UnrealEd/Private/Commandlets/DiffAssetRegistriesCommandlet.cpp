@@ -13,6 +13,8 @@
 #include "Misc/FileHelper.h"
 #include "Internationalization/Regex.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DiffAssetRegistriesCommandlet)
+
 DEFINE_LOG_CATEGORY(LogDiffAssets);
 
 void UDiffAssetRegistriesCommandlet::PopulateChangelistMap(const FString &Branch, const FString &CL, bool bEnginePackages)

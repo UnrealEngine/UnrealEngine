@@ -10,6 +10,8 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/SChaosVDEnumFlagsMenu.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SChaosVDLogBrowserToolbar)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 void SChaosVDLogBrowserToolbar::Construct(const FArguments& InArgs, const TWeakPtr<SChaosVDRecordedLogBrowser>& InLogBrowserWeakPtr)

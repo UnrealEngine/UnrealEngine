@@ -4,6 +4,8 @@
 #include "TG_Hash.h"
 #include "TG_Variant.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Signature)
+
 const FTG_Id FTG_Id::INVALID;
 
 const FTG_Argument FTG_Argument::Invalid = {};

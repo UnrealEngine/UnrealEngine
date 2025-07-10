@@ -5,6 +5,8 @@
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamPlayerConfig)
+
 bool FMediaStreamPlayerConfig::operator==(const FMediaStreamPlayerConfig& InOther) const
 {
 	return bPlayOnOpen == InOther.bPlayOnOpen

@@ -14,6 +14,8 @@
 #include "TedsAlerts.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstanceDataObjectFixupToolTedsQueries)
+
 #define LOCTEXT_NAMESPACE "FixupToolTedsQueries"
 
 void UInstanceDataObjectFixupToolTedsQueryFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)

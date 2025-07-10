@@ -9,6 +9,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObjectGroup)
+
 class UCustomizableObjectNodeRemapPins;
 struct FPropertyChangedEvent;
 

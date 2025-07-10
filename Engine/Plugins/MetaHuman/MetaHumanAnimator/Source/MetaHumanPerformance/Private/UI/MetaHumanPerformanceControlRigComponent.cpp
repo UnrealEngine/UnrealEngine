@@ -5,6 +5,8 @@
 #include "ControlRig.h"
 #include "ControlRigGizmoActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceControlRigComponent)
+
 const FName UMetaHumanPerformanceControlRigComponent::HeadIKControlName = TEXT("mha_head_ik_ctrl");
 const FName UMetaHumanPerformanceControlRigComponent::HeadIKSwitchControlName = TEXT("mha_head_ik_switch_ctrl");
 

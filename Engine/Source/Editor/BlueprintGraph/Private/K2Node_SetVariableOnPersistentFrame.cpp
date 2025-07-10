@@ -27,6 +27,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_SetVariableOnPersistentFrame)
+
 #define LOCTEXT_NAMESPACE "K2Node_SetVariableOnPersistentFrame"
 
 class FKCHandler_SetVariableOnPersistentFrame : public FNodeHandlingFunctor

@@ -8,6 +8,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraDataChannel)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_NiagaraDataChannel"
 
 FLinearColor UAssetDefinition_NiagaraDataChannel::GetAssetColor() const

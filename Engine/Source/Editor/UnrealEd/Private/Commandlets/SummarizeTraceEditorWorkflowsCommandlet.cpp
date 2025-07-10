@@ -15,6 +15,8 @@
 #include "TraceServices/Model/Counters.h"
 #include "TraceServices/Utils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SummarizeTraceEditorWorkflowsCommandlet)
+
 class FSummarizeBookmarksProviderEditorWorkflows
 	: public TraceServices::IEditableBookmarkProvider
 {

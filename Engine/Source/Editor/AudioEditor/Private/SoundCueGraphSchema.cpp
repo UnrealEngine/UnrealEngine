@@ -41,6 +41,8 @@
 #include "ToolMenuSection.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundCueGraphSchema)
+
 class FString;
 
 #define LOCTEXT_NAMESPACE "SoundCueSchema"

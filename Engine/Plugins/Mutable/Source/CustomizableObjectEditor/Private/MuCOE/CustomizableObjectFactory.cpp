@@ -19,6 +19,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectFactory)
+
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectFactory"
 

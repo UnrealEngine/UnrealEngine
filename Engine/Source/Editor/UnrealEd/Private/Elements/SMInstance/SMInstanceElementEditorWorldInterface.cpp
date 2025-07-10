@@ -10,6 +10,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMInstanceElementEditorWorldInterface)
+
 bool USMInstanceElementEditorWorldInterface::CanDeleteElement(const FTypedElementHandle& InElementHandle)
 {
 	const FSMInstanceManager SMInstance = SMInstanceElementDataUtil::GetSMInstanceFromHandle(InElementHandle);

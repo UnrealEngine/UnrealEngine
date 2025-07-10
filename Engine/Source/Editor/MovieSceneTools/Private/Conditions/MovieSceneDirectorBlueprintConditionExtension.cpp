@@ -23,6 +23,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDirectorBlueprintConditionExtension)
+
 class UEdGraphNode;
 
 void UMovieSceneDirectorBlueprintConditionExtension::BindTo(TWeakObjectPtr<UMovieSceneSequence> InMovieSceneSequence)

@@ -7,6 +7,8 @@
 
 #include "AssetRegistry/AssetData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelVariantSetsActorFactory)
+
 #define LOCTEXT_NAMESPACE "ALevelVariantSetsActorFactory"
 
 ULevelVariantSetsActorFactory::ULevelVariantSetsActorFactory(const FObjectInitializer& ObjectInitializer)

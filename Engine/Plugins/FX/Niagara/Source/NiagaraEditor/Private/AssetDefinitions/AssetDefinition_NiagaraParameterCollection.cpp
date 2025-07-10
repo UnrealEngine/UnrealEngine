@@ -15,6 +15,8 @@
 #include "ToolMenus.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraParameterCollection)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions_NiagaraParameterCollection"
 
 FLinearColor UAssetDefinition_NiagaraParameterCollection::GetAssetColor() const

@@ -14,6 +14,8 @@
 #include "WorldPartition/HLOD/HLODDestruction.h"
 #include "WorldPartition/HLOD/DestructibleHLODComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODModifierMeshDestruction)
+
 
 UWorldPartitionHLODModifierMeshDestruction::UWorldPartitionHLODModifierMeshDestruction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

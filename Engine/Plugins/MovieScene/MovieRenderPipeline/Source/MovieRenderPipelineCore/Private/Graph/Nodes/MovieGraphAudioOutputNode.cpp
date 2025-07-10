@@ -12,6 +12,8 @@
 #include "MovieRenderPipelineCoreModule.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphAudioOutputNode)
+
 static TAutoConsoleVariable<float> CVarWaveOutputDelay(
 	TEXT("MovieRenderPipeline.WaveOutput.WriteDelay"),
 	0.5f,

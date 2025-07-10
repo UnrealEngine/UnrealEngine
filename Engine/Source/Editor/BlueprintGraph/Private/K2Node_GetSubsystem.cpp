@@ -45,6 +45,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UnrealEdGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GetSubsystem)
+
 class FArchive;
 class UEdGraph;
 

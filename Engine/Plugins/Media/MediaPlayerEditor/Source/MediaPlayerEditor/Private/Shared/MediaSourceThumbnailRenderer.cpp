@@ -5,6 +5,8 @@
 #include "MediaSource.h"
 #include "MediaTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSourceThumbnailRenderer)
+
 bool UMediaSourceThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	// If the object has a new thumbnail then use that.

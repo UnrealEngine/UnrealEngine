@@ -5,6 +5,8 @@
 #include "MLDeformerEditorToolkit.h"
 #include "MLDeformerModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerAssetDefinitions)
+
 #define LOCTEXT_NAMESPACE "MLDeformer_AssetTypeActions"
 
 FText UAssetDefinition_MLDeformer::GetAssetDisplayName() const

@@ -9,6 +9,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_TrailBone
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_Trail)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_Trail::UAnimGraphNode_Trail(const FObjectInitializer& ObjectInitializer)

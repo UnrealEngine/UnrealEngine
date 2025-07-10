@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakePresetSettings.h"
 
 #include "LevelSequence.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TakePresetSettings)
 
 UTakePresetSettings::UTakePresetSettings()
 	: TargetRecordClass(ULevelSequence::StaticClass())

@@ -37,6 +37,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Blueprint/UserWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputTouch)
+
 UK2Node_InputTouch::UK2Node_InputTouch(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

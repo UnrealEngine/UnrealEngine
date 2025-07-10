@@ -6,6 +6,8 @@
 #include "Templates/SubclassOf.h"
 #include "VT/RuntimeVirtualTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimeVirtualTextureFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

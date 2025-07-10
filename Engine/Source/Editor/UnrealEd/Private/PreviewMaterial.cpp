@@ -39,6 +39,8 @@
 #include "MaterialDomain.h"
 #include "RenderUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PreviewMaterial)
+
 /**
  * Class for rendering the material on the preview mesh in the Material Editor
  */

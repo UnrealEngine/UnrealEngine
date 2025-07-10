@@ -9,6 +9,8 @@
 #include "BonePose.h"
 #include "TrajectoryExportOperation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TrajectoryLibrary)
+
 #define LOCTEXT_NAMESPACE "TrajectoryLibrary"
 
 void FTrajectoryToolsLibrary::GetRangeOverlaps(const FGameplayTrajectory& InTrajectory, const TRange<int32>& InSampleRange, FRangeOverlapTestResult& InOutOverlapResult)

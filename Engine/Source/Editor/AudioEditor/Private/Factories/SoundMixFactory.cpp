@@ -5,6 +5,8 @@
 #include "Sound/SoundMix.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SoundMixFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

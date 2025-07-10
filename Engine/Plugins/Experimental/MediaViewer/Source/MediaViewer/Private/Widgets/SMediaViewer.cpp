@@ -38,6 +38,8 @@
 #include "Widgets/SMediaViewerToolbar.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMediaViewer)
+
 #define LOCTEXT_NAMESPACE "SMediaViewer"
 
 extern ENGINE_API UEngine* GEngine;

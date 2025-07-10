@@ -14,6 +14,8 @@
 #include "MaterialEditorUtilities.h"
 #include "EdGraphUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_PinBase)
+
 #define LOCTEXT_NAMESPACE "MaterialGraphNode_PinBase"
 
 /////////////////////////////////////////////////////

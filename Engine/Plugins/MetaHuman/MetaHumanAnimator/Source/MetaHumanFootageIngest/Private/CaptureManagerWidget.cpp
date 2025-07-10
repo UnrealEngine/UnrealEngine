@@ -40,6 +40,8 @@
 #include "Features/IModularFeatures.h"
 #include "MetaHumanFaceTrackerInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureManagerWidget)
+
 
 namespace
 {

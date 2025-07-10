@@ -23,6 +23,8 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonHierarchyTableTypeHandler)
+
 #define LOCTEXT_NAMESPACE "UHierarchyTable_TableTypeHandler_Skeleton"
 
 FSlateIcon UHierarchyTable_TableTypeHandler_Skeleton::GetEntryIcon(const int32 EntryIndex) const

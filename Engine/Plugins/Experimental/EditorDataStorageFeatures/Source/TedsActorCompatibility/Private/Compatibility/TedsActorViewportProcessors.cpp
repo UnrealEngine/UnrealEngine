@@ -13,6 +13,8 @@
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorViewportProcessors)
+
 namespace UE::Editor::DataStorage::Private
 {
 	FAutoConsoleCommandWithArgsAndOutputDevice SetOutlineColorConsoleCommand(

@@ -20,6 +20,8 @@
 #include "Sequencer.h"
 #include "SequencerCommonHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerModuleOutlinerScriptingObject)
+
 #define LOCTEXT_NAMESPACE "SequencerModuleOutlinerScriptingObject"
 
 TArray<UMovieSceneSection*> USequencerModuleOutlinerScriptingObject::GetSections(const TArray<FSequencerViewModelScriptingStruct>& InNodes) const

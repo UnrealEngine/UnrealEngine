@@ -3,6 +3,8 @@
 
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletonTransformProxy)
+
 FTransform USkeletonTransformProxy::GetTransform() const
 {
 	return SharedTransform;

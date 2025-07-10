@@ -7,6 +7,8 @@
 #include "Model/StaticImageResource.h"
 #include "Transform/Expressions/T_ArrayGrid.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_ArrayGrid)
+
 void UTG_Expression_ArrayGrid::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

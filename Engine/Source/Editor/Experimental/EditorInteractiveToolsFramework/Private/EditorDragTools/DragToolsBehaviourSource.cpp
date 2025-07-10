@@ -13,6 +13,8 @@
 #include "EditorDragTools/EditorMoveCameraWithObject.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DragToolsBehaviourSource)
+
 namespace UE::Editor::DragTools
 {
 	// In case New TRS Gizmos are enabled, we need Mouse Drag + Key modifier Drag Tools Behaviors to be processed before

@@ -90,6 +90,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FindInBlueprints)
+
 class ITableRow;
 class SWidget;
 class UActorComponent;

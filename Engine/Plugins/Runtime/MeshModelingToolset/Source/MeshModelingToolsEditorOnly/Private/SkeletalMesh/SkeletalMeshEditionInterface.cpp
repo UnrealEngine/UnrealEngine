@@ -2,6 +2,8 @@
 
 #include "SkeletalMesh/SkeletalMeshEditionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditionInterface)
+
 IMPLEMENT_HIT_PROXY(HBoneHitProxy, HHitProxy)
 
 ISkeletalMeshNotifier& ISkeletalMeshEditingInterface::GetNotifier()

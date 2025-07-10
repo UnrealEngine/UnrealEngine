@@ -5,6 +5,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "SGraphNodeKnot.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphRerouteNode)
+
 #define LOCTEXT_NAMESPACE "MoviePipelineGraph"
 
 FText UMoviePipelineEdGraphRerouteNode::GetNodeTitle(ENodeTitleType::Type TitleType) const

@@ -6,6 +6,8 @@
 #include "Elements/SMInstance/SMInstanceManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMInstanceElementDetailsInterface)
+
 class FSMInstanceTypedElementDetailsObject : public ITypedElementDetailsObject
 {
 public:

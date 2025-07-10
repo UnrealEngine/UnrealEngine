@@ -18,6 +18,8 @@
 #include "MessageEndpointBuilder.h"
 #include "IPAddress.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FileServerCommandlet)
+
 
 DEFINE_LOG_CATEGORY_STATIC(LogFileServerCommandlet, Log, All);
 

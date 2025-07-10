@@ -8,6 +8,8 @@
 #include "Misc/Paths.h"
 #include "Subsystems/ImportSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NNEEditorModelDataFactory)
+
 UNNEModelDataFactory::UNNEModelDataFactory(const FObjectInitializer& ObjectInitializer) : UFactory(ObjectInitializer)
 {
 	bCreateNew = false;

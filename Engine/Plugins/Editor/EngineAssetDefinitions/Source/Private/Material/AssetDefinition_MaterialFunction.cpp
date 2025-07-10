@@ -13,6 +13,8 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MaterialFunction)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 const FName MaterialFunctionClass = FName(TEXT("MaterialFunction"));

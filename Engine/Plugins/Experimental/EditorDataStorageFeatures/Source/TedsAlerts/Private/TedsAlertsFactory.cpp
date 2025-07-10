@@ -9,6 +9,8 @@
 #include "TedsAlerts.h"
 #include "Templates/UnrealTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsAlertsFactory)
+
 const FName UTedsAlertsFactory::AlertChainTableName = "Alerts chain";
 const FName UTedsAlertsFactory::UnsortedAlertChainTableName = "Alerts chain (unsorted)";
 const FName UTedsAlertsFactory::AlertConditionName = FName(TEXT("Alerts"));

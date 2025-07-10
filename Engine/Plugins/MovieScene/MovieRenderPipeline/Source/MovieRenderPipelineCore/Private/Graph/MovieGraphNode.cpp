@@ -6,6 +6,8 @@
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "UObject/TextProperty.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphNode)
+
 FName UMovieGraphNode::GlobalsPinName = FName("Globals");
 FString UMovieGraphNode::GlobalsPinNameString = FString("Globals");
 

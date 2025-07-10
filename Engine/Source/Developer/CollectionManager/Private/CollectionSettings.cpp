@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CollectionSettings.h"
 #include "Internationalization/Internationalization.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CollectionSettings)
 
 #if WITH_EDITOR
 FText UCollectionSettings::GetSectionText() const

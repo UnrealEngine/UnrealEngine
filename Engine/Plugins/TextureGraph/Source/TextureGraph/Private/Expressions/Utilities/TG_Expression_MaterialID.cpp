@@ -6,6 +6,8 @@
 #include "Transform/Expressions/T_ExtractMaterialIds.h"
 #include "Transform/Expressions/T_MaterialIDMask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_MaterialID)
+
 void UTG_Expression_MaterialID::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

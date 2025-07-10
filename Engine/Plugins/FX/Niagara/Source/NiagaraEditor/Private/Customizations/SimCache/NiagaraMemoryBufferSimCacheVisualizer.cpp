@@ -11,6 +11,8 @@
 #include "DetailLayoutBuilder.h"
 #include "SEnumCombo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraMemoryBufferSimCacheVisualizer)
+
 #define LOCTEXT_NAMESPACE "NiagaraMemoryBufferSimCacheVisualizer"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

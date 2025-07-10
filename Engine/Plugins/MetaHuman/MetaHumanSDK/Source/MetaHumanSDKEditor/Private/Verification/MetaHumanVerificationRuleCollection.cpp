@@ -9,6 +9,8 @@
 #include "Misc/RuntimeErrors.h"
 #include "Misc/ScopedSlowTask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanVerificationRuleCollection)
+
 #define LOCTEXT_NAMESPACE "MetaHumanVerificationRuleCollection"
 
 void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerificationRuleBase* Rule)

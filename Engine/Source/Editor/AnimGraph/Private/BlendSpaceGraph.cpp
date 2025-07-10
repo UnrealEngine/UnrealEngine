@@ -5,6 +5,8 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendSpaceGraph)
+
 void UBlendSpaceGraph::PostLoad()
 {
 	Super::PostLoad();

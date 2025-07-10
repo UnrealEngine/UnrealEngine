@@ -17,6 +17,8 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CounterWidget)
+
 #define LOCTEXT_NAMESPACE "TedsUI_CounterWidget"
 
 

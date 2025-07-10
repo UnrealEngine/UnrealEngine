@@ -47,6 +47,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintFunctionNodeSpawner)
+
 #define LOCTEXT_NAMESPACE "BlueprintFunctionNodeSpawner"
 
 /*******************************************************************************

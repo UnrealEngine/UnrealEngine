@@ -8,6 +8,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_TransitionResult
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_TransitionResult)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_TransitionResult"
 
 UAnimGraphNode_TransitionResult::UAnimGraphNode_TransitionResult(const FObjectInitializer& ObjectInitializer)

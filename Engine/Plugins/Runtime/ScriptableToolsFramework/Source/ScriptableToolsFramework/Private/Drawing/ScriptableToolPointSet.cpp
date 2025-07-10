@@ -6,6 +6,8 @@
 #include "Drawing/PreviewGeometryActor.h"
 #include "Misc/Guid.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolPointSet)
+
 void UScriptableToolPointSet::Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry)
 {
 	FString PointSetID = FGuid::NewGuid().ToString();

@@ -5,6 +5,8 @@
 #include "Toolkits/NiagaraSystemToolkit.h"
 #include "NiagaraEditorStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraSystem)
+
 FLinearColor UAssetDefinition_NiagaraSystem::GetAssetColor() const
 {
 	return FNiagaraEditorStyle::Get().GetColor("NiagaraEditor.AssetColors.System");

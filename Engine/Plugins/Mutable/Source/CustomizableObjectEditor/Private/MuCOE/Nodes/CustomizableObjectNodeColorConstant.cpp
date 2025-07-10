@@ -11,6 +11,8 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/SOverlay.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeColorConstant)
+
 class UCustomizableObjectNodeRemapPins;
 struct FGeometry;
 struct FPropertyChangedEvent;

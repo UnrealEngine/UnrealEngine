@@ -65,6 +65,8 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectMixerOutlinerMode)
+
 static int32 GSceneOutlinerAutoRepresentingWorldNetModeForObjectMixer = NM_Client;
 static FAutoConsoleVariableRef CVarAutoRepresentingWorldNetMode(
 	TEXT("SceneOutliner.AutoRepresentingWorldNetModeForObjectMixer"),

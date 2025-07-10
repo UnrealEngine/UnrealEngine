@@ -18,6 +18,8 @@
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InternationalizationExportCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogInternationalizationExportCommandlet, Log, All);
 namespace InternationalizationExportCommandlet
 {

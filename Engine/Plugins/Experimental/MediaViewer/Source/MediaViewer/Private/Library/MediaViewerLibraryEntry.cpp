@@ -2,6 +2,8 @@
 
 #include "Library/MediaViewerLibraryEntry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaViewerLibraryEntry)
+
 #define LOCTEXT_NAMESPACE "MediaViewerLibraryEntry"
 
 FMediaViewerLibraryEntry::FMediaViewerLibraryEntry()

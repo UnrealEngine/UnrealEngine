@@ -21,6 +21,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "IAnimBlueprintNodeOverrideAssetsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SequencePlayer)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_SequencePlayer"
 
 /////////////////////////////////////////////////////

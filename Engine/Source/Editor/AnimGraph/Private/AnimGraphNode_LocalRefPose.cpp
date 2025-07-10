@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_LocalRefPose
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LocalRefPose)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_LocalRefPose::UAnimGraphNode_LocalRefPose(const FObjectInitializer& ObjectInitializer)

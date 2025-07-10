@@ -24,6 +24,8 @@
 #include "Editor/UnrealEdEngine.h"
 #include "UnrealEdGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ISMEditorTool)
+
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UISMEditorTool"

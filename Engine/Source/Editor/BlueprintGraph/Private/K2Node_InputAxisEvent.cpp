@@ -30,6 +30,8 @@
 #include "UObject/ObjectVersion.h"
 #include "Blueprint/UserWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAxisEvent)
+
 #define LOCTEXT_NAMESPACE "K2Node_InputAxisEvent"
 
 UK2Node_InputAxisEvent::UK2Node_InputAxisEvent(const FObjectInitializer& ObjectInitializer)

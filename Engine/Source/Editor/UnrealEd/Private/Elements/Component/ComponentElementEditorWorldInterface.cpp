@@ -14,6 +14,8 @@
 #include "Elements/Component/ComponentElementEditorCopyAndPaste.h"
 #include "Kismet2/ComponentEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentElementEditorWorldInterface)
+
 void UComponentElementEditorWorldInterface::NotifyMovementStarted(const FTypedElementHandle& InElementHandle)
 {
 	if (UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementHandle))

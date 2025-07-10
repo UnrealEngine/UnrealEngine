@@ -11,6 +11,8 @@
 // UAsyncRegisterAndExecuteTask
 //----------------------------------------------------------------------//
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncRegisterAndExecuteTask)
+
 UAsyncRegisterAndExecuteTask::UAsyncRegisterAndExecuteTask()
 {
 }

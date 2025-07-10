@@ -8,6 +8,8 @@
 #include "Algo/AllOf.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConcertPropertySelection)
+
 TOptional<FConcertPropertyChain> FConcertPropertyChain::CreateFromPath(const UStruct& Class, const TArray<FName>& NamePath)
 {
     TOptional<FConcertPropertyChain> Result;

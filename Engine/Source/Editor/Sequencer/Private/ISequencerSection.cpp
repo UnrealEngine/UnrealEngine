@@ -26,6 +26,8 @@
 #include "MVVM/ViewModels/ViewDensity.h"
 #include "Widgets/SOverlay.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ISequencerSection)
+
 struct FMovieSceneChannel;
 
 /** Data pertaining to a group of channels */

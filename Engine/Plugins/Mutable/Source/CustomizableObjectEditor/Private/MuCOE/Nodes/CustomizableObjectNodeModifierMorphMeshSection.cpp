@@ -10,6 +10,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierMorphMeshSection)
+
 class UCustomizableObjectNodeRemapPins;
 struct FPropertyChangedEvent;
 

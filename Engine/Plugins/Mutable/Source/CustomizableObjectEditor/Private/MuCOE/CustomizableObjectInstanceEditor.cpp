@@ -27,6 +27,8 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceEditor)
+
 class FAdvancedPreviewScene;
 class FProperty;
 

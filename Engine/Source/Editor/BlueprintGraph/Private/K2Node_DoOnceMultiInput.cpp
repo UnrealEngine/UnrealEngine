@@ -31,6 +31,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_DoOnceMultiInput)
+
 #define LOCTEXT_NAMESPACE "K2Node"
 
 UK2Node::ERedirectType UK2Node_DoOnceMultiInput::DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex) const

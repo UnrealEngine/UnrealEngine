@@ -6,6 +6,8 @@
 #include "MovieScene.h"
 #include "CoreGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerTimeChangeUndoRedoProxy)
+
 #define LOCTEXT_NAMESPACE "Sequencer"
 
 FSequencerTimeChangedHandler::~FSequencerTimeChangedHandler()

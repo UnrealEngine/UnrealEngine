@@ -9,6 +9,8 @@
 #include "ViewportInteractor.h"
 #include "UnrealWidgetFwd.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportInteractionDragOperations)
+
 namespace VI
 {
 	static FAutoConsoleVariable ScaleSensitivity(TEXT("VI.ScaleSensitivity"), 0.005f, TEXT("Sensitivity for scaling"));

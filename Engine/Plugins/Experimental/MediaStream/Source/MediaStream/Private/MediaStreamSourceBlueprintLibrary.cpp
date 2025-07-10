@@ -11,6 +11,8 @@
 #include "SchemeHandlers/MediaStreamManagedSchemeHandler.h"
 #include "SchemeHandlers/MediaStreamSubobjectSchemeHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamSourceBlueprintLibrary)
+
 bool UMediaStreamSourceBlueprintLibrary::IsValidMediaSource(const FMediaStreamSource& InSource)
 {
 	return !InSource.Scheme.IsNone() && !InSource.Path.IsEmpty();

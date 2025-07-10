@@ -62,6 +62,8 @@
 
 #include "FramePathResolver.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformance)
+
 TWeakObjectPtr<UMetaHumanPerformance> UMetaHumanPerformance::CurrentlyProcessedPerformance = nullptr;
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformance"

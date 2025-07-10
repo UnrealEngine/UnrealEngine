@@ -3,6 +3,8 @@
 #include "Editor/EditorPerformanceSettings.h"
 #include "Settings/EditorProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorPerformanceSettings)
+
 TAutoConsoleVariable<int32> CVarEditorViewportHighDPI(
 	TEXT("r.Editor.Viewport.HighDPI"), 1,
 	TEXT("Controls whether editor & PIE viewports can be displayed at high DPI."),

@@ -24,6 +24,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SkeletalMesh)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 UAssetDefinition_SkeletalMesh::UAssetDefinition_SkeletalMesh()

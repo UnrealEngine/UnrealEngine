@@ -17,6 +17,8 @@
 //////////////////////////////////////////////////////////////////////////
 // BehaviorTreeGraph
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeDecoratorGraph)
+
 UBehaviorTreeDecoratorGraph::UBehaviorTreeDecoratorGraph(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	Schema = UEdGraphSchema_BehaviorTreeDecorator::StaticClass();

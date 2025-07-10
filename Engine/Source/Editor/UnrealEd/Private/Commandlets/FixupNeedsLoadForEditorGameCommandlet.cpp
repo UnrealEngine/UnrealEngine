@@ -16,6 +16,8 @@
 #include "UObject/ObjectResource.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FixupNeedsLoadForEditorGameCommandlet)
+
 int32 UFixupNeedsLoadForEditorGameCommandlet::InitializeResaveParameters(const TArray<FString>& Tokens, TArray<FString>& MapPathNames)
 {
 	int32 Result = Super::InitializeResaveParameters(Tokens, MapPathNames);

@@ -6,6 +6,8 @@
 #include "Animation/AnimAttributes.h"
 #include "Animation/AnimRootMotionProvider.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RandomPlayer)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_RandomPlayer"
 
 FLinearColor UAnimGraphNode_RandomPlayer::GetNodeTitleColor() const

@@ -9,6 +9,8 @@
 #include "K2Node_CallFunction.h"
 #include "IAnimBlueprintPostExpansionStepContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_Tag)
+
 #define LOCTEXT_NAMESPACE "UAnimBlueprintExtension_Tag"
 
 void UAnimBlueprintExtension_Tag::HandleStartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)

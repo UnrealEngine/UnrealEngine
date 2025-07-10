@@ -9,6 +9,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SContentSourcesView)
+
 #define LOCTEXT_NAMESPACE "SContentSourcesView"
 
 namespace UE::Editor::ContentBrowser

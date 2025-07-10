@@ -3,6 +3,8 @@
 #include "ProxyTableFactory.h"
 #include "ProxyTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyTableFactory)
+
 UProxyTableFactory::UProxyTableFactory()
 {
 	bCreateNew = true;

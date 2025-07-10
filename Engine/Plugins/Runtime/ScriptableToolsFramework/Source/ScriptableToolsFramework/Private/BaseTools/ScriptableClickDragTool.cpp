@@ -4,6 +4,8 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableClickDragTool)
+
 #define LOCTEXT_NAMESPACE "UScriptableClickDragTool"
 
 void UScriptableClickDragTool::Setup()

@@ -14,6 +14,8 @@
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorElementEditorWorldInterface)
+
 namespace UE::ActorElementEditorWorldInterface::Local
 {
 	bool bEnableTemporaryActorCopy = false;

@@ -16,6 +16,8 @@
 #include "Settings/ContentBrowserSettings.h"
 #include "Engine/Texture2D.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialFunctionThumbnailRenderer)
+
 
 UMaterialFunctionThumbnailRenderer::UMaterialFunctionThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

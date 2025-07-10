@@ -5,6 +5,8 @@
 
 #include "HAL/PlatformCrt.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FloatChannelKeyProxy)
+
 struct FPropertyChangedEvent;
 
 void UFloatChannelKeyProxy::Initialize(FKeyHandle InKeyHandle, TMovieSceneChannelHandle<FMovieSceneFloatChannel> InChannelHandle, TWeakObjectPtr<UMovieSceneSection> InWeakSection)

@@ -55,6 +55,8 @@
 #include "OpenColorIODisplayManager.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphQuickRender)
+
 #define LOCTEXT_NAMESPACE "FMovieGraphQuickRender"
 
 namespace

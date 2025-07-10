@@ -4,6 +4,8 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "Settings/EditorExperimentalSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExternalDataLayerFactory)
+
 UExternalDataLayerFactory::UExternalDataLayerFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

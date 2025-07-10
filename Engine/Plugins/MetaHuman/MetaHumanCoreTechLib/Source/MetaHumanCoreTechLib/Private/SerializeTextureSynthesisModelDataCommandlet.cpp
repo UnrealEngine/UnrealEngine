@@ -8,6 +8,8 @@
 #include "Misc/Paths.h"
 #include "Logging/StructuredLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SerializeTextureSynthesisModelDataCommandlet)
+
 
 int32 USerializeTextureSynthesisModelDataCommandlet::Main(const FString& Params)
 {

@@ -13,6 +13,8 @@
 #include "Components/VerticalBox.h"
 #include "../Classes/EditorUtilityWidgetBlueprint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityWidgetProjectSettings)
+
 
 FText UEditorUtilityWidgetProjectSettings::GetSectionText() const
 {

@@ -5,6 +5,8 @@
 #include "PCGEditorGraph.h"
 #include "Misc/TransactionObjectEvent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphNodeComment)
+
 void UPCGEditorGraphNodeComment::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	Super::PostTransacted(TransactionEvent);

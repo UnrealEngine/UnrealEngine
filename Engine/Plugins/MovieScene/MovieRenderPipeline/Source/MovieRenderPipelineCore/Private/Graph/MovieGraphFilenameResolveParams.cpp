@@ -6,6 +6,8 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "MoviePipelineQueue.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphFilenameResolveParams)
+
 FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolveParams(
 	const FMovieGraphRenderDataIdentifier& InRenderId,
 	const UMovieGraphPipeline* InPipeline,

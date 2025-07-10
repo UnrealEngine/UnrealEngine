@@ -9,6 +9,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Animation/Skeleton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PersonaPreviewSceneAnimationController)
+
 void UPersonaPreviewSceneAnimationController::InitializeView(UPersonaPreviewSceneDescription* SceneDescription, IPersonaPreviewScene* PreviewScene) const
 {
 	PreviewScene->SetPreviewAnimationAsset(Animation.LoadSynchronous());

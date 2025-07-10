@@ -12,6 +12,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditModeToggleHeaderWidget)
+
 #define LOCTEXT_NAMESPACE "EditModeToggleHeaderWidget"
 
 void UEditModeToggleHeaderWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const

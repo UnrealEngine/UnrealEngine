@@ -10,6 +10,8 @@
 #include "LevelSequence.h"
 #include "MovieSceneFolder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderChaosCacheSource)
+
 
 #define LOCTEXT_NAMESPACE "TakeRecorderChaosCacheSource"
 

@@ -23,6 +23,8 @@
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextAssetCommandlet)
+
 DEFINE_LOG_CATEGORY(LogTextAsset);
 
 UTextAssetCommandlet::UTextAssetCommandlet( const FObjectInitializer& ObjectInitializer )

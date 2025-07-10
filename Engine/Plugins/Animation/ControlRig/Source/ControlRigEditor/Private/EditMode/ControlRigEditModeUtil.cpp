@@ -13,6 +13,8 @@
 #include "Transform/TransformConstraintUtil.h"
 #include "UnrealClient.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditModeUtil)
+
 namespace UE::ControlRigEditMode
 {
 

@@ -5,6 +5,8 @@
 #include "ChaosVDSettingsManager.h"
 #include "Utils/ChaosVDUserInterfaceUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSceneQueryVisualizationSettings)
+
 
 void UChaosVDSceneQueriesVisualizationSettings::SetDataVisualizationFlags(EChaosVDSceneQueryVisualizationFlags NewFlags)
 {

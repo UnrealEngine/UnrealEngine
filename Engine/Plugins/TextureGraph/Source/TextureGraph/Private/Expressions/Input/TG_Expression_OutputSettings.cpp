@@ -6,6 +6,8 @@
 #include "Model/StaticImageResource.h"
 #include "TG_HelperFunctions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_OutputSettings)
+
 void UTG_Expression_OutputSettings::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

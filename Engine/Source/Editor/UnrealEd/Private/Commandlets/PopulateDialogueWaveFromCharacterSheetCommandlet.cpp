@@ -11,6 +11,8 @@
 #include "LocalizationSourceControlUtil.h"
 #include "Serialization/Csv/CsvParser.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PopulateDialogueWaveFromCharacterSheetCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Log, All);
 
 namespace CharacterDialogueScript

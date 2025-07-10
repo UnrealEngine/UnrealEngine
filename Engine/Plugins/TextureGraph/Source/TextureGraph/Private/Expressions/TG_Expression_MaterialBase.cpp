@@ -17,6 +17,8 @@
 #include "TextureCompiler.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_MaterialBase)
+
 
 EDrawMaterialAttributeTarget UTG_Expression_MaterialBase::ConvertEMaterialPropertyToEDrawMaterialAttributeTarget(EMaterialProperty InMaterialProperty)
 {

@@ -16,6 +16,8 @@
 #include "Widgets/SVirtualWindow.h"
 #include "WidgetBlueprintEditorUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetBlueprintThumbnailRenderer)
+
 #define LOCTEXT_NAMESPACE "UWidgetBlueprintThumbnailRenderer"
 
 class FWidgetBlueprintThumbnailPool

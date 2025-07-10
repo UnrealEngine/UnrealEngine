@@ -27,6 +27,8 @@
 #include "Misc/EngineVersion.h"
 #include "StaticMeshResources.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshExporterUSD)
+
 #define LOCTEXT_NAMESPACE "StaticMeshExporterUSD"
 
 namespace UE::StaticMeshExporterUSD::Private

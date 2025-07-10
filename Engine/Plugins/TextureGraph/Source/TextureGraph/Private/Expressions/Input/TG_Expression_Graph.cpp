@@ -10,6 +10,8 @@
 //// Generic subgraph
 //////////////////////////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Graph)
+
 void UTG_Expression_Graph::NotifyGraphChanged()
 {
 	UE_LOG(LogTextureGraph, Log, TEXT("Graph Expression Reset Signature."));

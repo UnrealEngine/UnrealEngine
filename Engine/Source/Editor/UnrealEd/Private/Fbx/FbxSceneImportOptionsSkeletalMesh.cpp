@@ -9,6 +9,8 @@
 #include "Math/Vector.h"
 #include "Misc/AssertionMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxSceneImportOptionsSkeletalMesh)
+
 
 UFbxSceneImportOptionsSkeletalMesh::UFbxSceneImportOptionsSkeletalMesh(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

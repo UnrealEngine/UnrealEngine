@@ -6,6 +6,8 @@
 
 #include "ConsoleVariablesAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleVariablesEditorFactory)
+
 #define LOCTEXT_NAMESPACE "ConsoleVariablesEditorFactory"
 
 UConsoleVariablesEditorFactory::UConsoleVariablesEditorFactory()

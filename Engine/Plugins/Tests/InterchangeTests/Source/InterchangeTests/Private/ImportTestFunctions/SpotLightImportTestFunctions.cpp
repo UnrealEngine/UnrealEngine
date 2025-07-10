@@ -4,6 +4,8 @@
 #include "Engine/SpotLight.h"
 #include "Components/SpotLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SpotLightImportTestFunctions)
+
 UClass* USpotLightImportTestFunctions::GetAssociatedAssetType() const
 {
 	return ASpotLight::StaticClass();

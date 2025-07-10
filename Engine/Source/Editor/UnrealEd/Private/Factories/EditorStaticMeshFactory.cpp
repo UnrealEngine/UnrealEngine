@@ -22,6 +22,8 @@
 
 #include "Subsystems/PlacementSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorStaticMeshFactory)
+
 bool UEditorStaticMeshFactory::PrePlaceAsset(FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions)
 {
 	if (!Super::PrePlaceAsset(InPlacementInfo, InPlacementOptions))

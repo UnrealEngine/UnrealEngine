@@ -27,6 +27,8 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Systems/MovieSceneMotionVectorSimulationSystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedLevelSequenceCapture)
+
 const FName UAutomatedLevelSequenceCapture::AutomatedLevelSequenceCaptureUIName = FName(TEXT("AutomatedLevelSequenceCaptureUIInstance"));
 
 struct FMovieSceneTimeController_FrameStep : FMovieSceneTimeController

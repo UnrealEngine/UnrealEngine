@@ -18,6 +18,8 @@
 #include "SPCGEditorGraphNode.h"
 #include "SPCGEditorGraphNodeCompact.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphNode)
+
 #define LOCTEXT_NAMESPACE "PCGEditorGraphNode"
 
 void UPCGEditorGraphNode::Construct(UPCGNode* InPCGNode)

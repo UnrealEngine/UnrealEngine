@@ -3,6 +3,8 @@
 #include "AssetDefinition_MidiStutterSequence.h"
 #include "HarmonixMetasound/DataTypes/MidiStutterSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MidiStutterSequence)
+
 TSoftClassPtr<UObject> UAssetDefinition_MidiStutterSequence::GetAssetClass() const
 {
 	return UMidiStutterSequence::StaticClass();

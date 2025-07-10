@@ -9,6 +9,8 @@
 #include "ShowFlags.h"
 #include "PathTracingDenoiser.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPathTracerPassNode)
+
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UMovieGraphPathTracerRenderPassNode::CreateInstance() const
 {
 	return MakeUnique<UE::MovieGraph::Rendering::FMovieGraphPathTracerPass>();

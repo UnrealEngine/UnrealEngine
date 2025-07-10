@@ -13,6 +13,8 @@
 #include "Engine/LevelBounds.h"
 #include "ContentStreaming.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldThumbnailRenderer)
+
 UWorldThumbnailRenderer::UWorldThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -3,6 +3,8 @@
 #include "AssetDefinition_MaterialInstanceDynamic.h"
 #include "Toolkits/SimpleAssetEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MaterialInstanceDynamic)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_MaterialInstanceDynamic::OpenAssets(const FAssetOpenArgs& OpenArgs) const

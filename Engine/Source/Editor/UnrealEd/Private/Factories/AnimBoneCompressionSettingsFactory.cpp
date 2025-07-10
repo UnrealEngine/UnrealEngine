@@ -9,6 +9,8 @@ AnimBoneCompressionSettingsFactory.cpp: Factory for animation bone compression s
 #include "Animation/AnimBoneCompressionSettings.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBoneCompressionSettingsFactory)
+
 class FFeedbackContext;
 class UClass;
 class UObject;

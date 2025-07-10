@@ -11,6 +11,8 @@
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialLayerUsageCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialLayerUsageCommandlet, Log, All);
 
 static bool VisitExpressions(TConstArrayView<UMaterialExpression*> Expressions)

@@ -6,6 +6,8 @@
 #include "ViewportWorldInteraction.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MouseCursorInteractor)
+
 
 UMouseCursorInteractor::UMouseCursorInteractor()
 	: UViewportInteractor()

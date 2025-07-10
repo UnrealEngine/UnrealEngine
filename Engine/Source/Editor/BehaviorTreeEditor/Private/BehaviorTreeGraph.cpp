@@ -29,6 +29,8 @@
 //////////////////////////////////////////////////////////////////////////
 // BehaviorTreeGraph
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraph)
+
 namespace BTGraphVersion
 {
 	const int32 Initial = 0;

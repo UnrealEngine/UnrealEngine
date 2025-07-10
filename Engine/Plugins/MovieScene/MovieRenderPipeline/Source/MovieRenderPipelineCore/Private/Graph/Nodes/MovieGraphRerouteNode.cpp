@@ -4,6 +4,8 @@
 
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphRerouteNode)
+
 UMovieGraphRerouteNode::UMovieGraphRerouteNode()
 {
 	InputOutputProperties = FMovieGraphPinProperties::MakeWildcardProperties();

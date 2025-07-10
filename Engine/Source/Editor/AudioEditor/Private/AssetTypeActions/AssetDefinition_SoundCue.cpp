@@ -32,6 +32,8 @@
 
 #include <utility>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SoundCue)
+
 class IToolkitHost;
 class UClass;
 

@@ -9,6 +9,8 @@
 #include "Templates/Casts.h"
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputTouchEvent)
+
 class UClass;
 
 UK2Node_InputTouchEvent::UK2Node_InputTouchEvent(const FObjectInitializer& ObjectInitializer)

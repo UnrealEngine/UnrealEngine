@@ -2,6 +2,8 @@
 
 #include "USDProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDProjectSettings)
+
 #if WITH_EDITOR
 void UUsdProjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

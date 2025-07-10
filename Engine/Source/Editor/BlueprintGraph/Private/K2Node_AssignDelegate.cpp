@@ -21,6 +21,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_AssignDelegate)
+
 class UBlueprint;
 
 #define LOCTEXT_NAMESPACE "K2Node_AssignDelegate"

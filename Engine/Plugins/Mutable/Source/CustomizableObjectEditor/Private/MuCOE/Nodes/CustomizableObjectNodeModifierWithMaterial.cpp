@@ -12,6 +12,8 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierWithMaterial)
+
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 

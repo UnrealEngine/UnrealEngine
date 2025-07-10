@@ -6,6 +6,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_CopyPoseFromMeshSkeletalControl
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_CopyPoseFromMesh)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_CopyPoseFromMesh::UAnimGraphNode_CopyPoseFromMesh(const FObjectInitializer& ObjectInitializer)

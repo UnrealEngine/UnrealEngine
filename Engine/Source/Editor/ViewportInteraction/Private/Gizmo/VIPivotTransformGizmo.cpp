@@ -21,6 +21,8 @@
 #include "ViewportInteractionDragOperations.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VIPivotTransformGizmo)
+
 namespace VREd //@todo VREditor: Duplicates of TransformGizmo
 {
 	// @todo vreditor tweak: Tweak out console variables

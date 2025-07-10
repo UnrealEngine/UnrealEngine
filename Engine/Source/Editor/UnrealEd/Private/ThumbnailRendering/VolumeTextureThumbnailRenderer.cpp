@@ -19,6 +19,8 @@
 #include "RendererInterface.h"
 #include "EngineModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VolumeTextureThumbnailRenderer)
+
 /*
 ***************************************************************
   FVolumeTextureThumbnailScene

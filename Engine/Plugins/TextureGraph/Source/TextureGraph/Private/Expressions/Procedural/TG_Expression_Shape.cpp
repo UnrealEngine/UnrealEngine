@@ -4,6 +4,8 @@
 #include "FxMat/MaterialManager.h"
 #include "Transform/Mask/T_ShapeMask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Shape)
+
 void UTG_Expression_Shape::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

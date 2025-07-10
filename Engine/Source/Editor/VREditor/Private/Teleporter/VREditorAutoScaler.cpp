@@ -8,6 +8,8 @@
 #include "Sound/SoundCue.h"
 #include "VREditorAssetContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorAutoScaler)
+
 namespace VREd
 {
 	static FAutoConsoleVariable AllowResetScale(TEXT("VREd.AllowResetScale"), 1, TEXT("Allowed to reset world to meters to default world to meters"));

@@ -14,6 +14,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Selection)
+
 DEFINE_LOG_CATEGORY_STATIC(LogSelection, Log, All);
 
 class ISelectionElementBridge

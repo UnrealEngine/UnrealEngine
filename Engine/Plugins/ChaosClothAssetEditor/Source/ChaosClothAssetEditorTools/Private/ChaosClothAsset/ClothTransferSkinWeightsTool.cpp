@@ -17,6 +17,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ChaosClothAsset/ClothPatternVertexType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ClothTransferSkinWeightsTool)
+
 #define LOCTEXT_NAMESPACE "ClothTransferSkinWeightsTool"
 
 namespace UE::Chaos::ClothAsset::Private

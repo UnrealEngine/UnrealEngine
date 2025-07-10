@@ -9,6 +9,8 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeAnimationPose)
+
 class UCustomizableObjectNodeRemapPins;
 struct FPropertyChangedEvent;
 

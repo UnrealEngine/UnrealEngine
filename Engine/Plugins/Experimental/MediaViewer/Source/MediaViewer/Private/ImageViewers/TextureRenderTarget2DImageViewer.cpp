@@ -9,6 +9,8 @@
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextureRenderTarget2DImageViewer)
+
 #define LOCTEXT_NAMESPACE "TextureRenderTarget2DImageViewer"
 
 namespace UE::MediaViewer::Private

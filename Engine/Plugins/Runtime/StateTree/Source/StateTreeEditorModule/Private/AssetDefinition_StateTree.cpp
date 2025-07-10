@@ -6,6 +6,8 @@
 #include "StateTree.h"
 #include "StateTreeEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_StateTree)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_StateTree::GetAssetDisplayName() const

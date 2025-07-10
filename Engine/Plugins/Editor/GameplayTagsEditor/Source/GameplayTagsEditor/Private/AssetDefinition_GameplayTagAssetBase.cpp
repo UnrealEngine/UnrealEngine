@@ -7,6 +7,8 @@
 #include "SGameplayTagPicker.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_GameplayTagAssetBase)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_GameplayTagAssetBase"
 
 void UAssetDefinition_GameplayTagAssetBase::AddGameplayTagsEditMenuExtension(FToolMenuSection& InSection, TArray<UObject*> InObjects, const FName& OwnedGameplayTagPropertyName)

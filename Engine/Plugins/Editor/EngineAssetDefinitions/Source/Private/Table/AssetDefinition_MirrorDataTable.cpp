@@ -8,6 +8,8 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MirrorDataTable)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 // Menu Extensions

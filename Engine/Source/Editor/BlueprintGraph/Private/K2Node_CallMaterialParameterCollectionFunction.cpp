@@ -14,6 +14,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CallMaterialParameterCollectionFunction)
+
 UK2Node_CallMaterialParameterCollectionFunction::UK2Node_CallMaterialParameterCollectionFunction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

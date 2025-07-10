@@ -37,6 +37,8 @@
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDScene)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 FChaosVDScene::FChaosVDScene() = default;

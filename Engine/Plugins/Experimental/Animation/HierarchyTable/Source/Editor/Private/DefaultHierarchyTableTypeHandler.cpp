@@ -6,6 +6,8 @@
 #include "HierarchyTableEditorModule.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DefaultHierarchyTableTypeHandler)
+
 #define LOCTEXT_NAMESPACE "UHierarchyTable_TableTypeHandler_Default"
 
 void UHierarchyTable_TableTypeHandler_Default::ConstructHierarchy()

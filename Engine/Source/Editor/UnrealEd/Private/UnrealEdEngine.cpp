@@ -86,6 +86,8 @@
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UnrealEdEngine)
+
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealEdEngine, Log, All);
 
 void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)

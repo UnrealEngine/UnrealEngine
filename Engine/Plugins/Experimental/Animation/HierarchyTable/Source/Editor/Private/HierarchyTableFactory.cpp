@@ -12,6 +12,8 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchyTableFactory)
+
 UHierarchyTableFactory::UHierarchyTableFactory()
 {
 	SupportedClass = UHierarchyTable::StaticClass();

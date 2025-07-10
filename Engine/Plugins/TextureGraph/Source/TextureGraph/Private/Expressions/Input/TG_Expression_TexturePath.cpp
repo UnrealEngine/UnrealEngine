@@ -9,6 +9,8 @@
 
 // Special case for TexturePath Constant signature, we want to keep the Path Input connectable in that case
 // so do this in the override version of BuildInputConstantSignature()
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_TexturePath)
 FTG_SignaturePtr  UTG_Expression_TexturePath::BuildInputConstantSignature() const
 {
 	FTG_Signature::FInit SignatureInit = GetSignatureInitArgsFromClass();

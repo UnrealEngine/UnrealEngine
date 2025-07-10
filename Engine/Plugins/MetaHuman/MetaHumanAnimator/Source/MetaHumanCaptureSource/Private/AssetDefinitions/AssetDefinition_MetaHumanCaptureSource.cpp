@@ -4,6 +4,8 @@
 #include "MetaHumanCaptureSource.h"
 #include "MetaHumanCoreEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MetaHumanCaptureSource)
+
 FText UAssetDefinition_MetaHumanCaptureSource::GetAssetDisplayName() const
 {
 	return NSLOCTEXT("MetaHuman", "MetaHumanCaptureSourceAssetName", "Capture Source");

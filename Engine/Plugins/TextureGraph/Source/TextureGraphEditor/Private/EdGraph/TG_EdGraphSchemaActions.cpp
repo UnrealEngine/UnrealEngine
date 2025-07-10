@@ -11,6 +11,8 @@
 #include "TG_Graph.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_EdGraphSchemaActions)
+
 #define LOCTEXT_NAMESPACE "TG_EdGraphSchemaActions"
 
 UEdGraphNode* FTG_EdGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)

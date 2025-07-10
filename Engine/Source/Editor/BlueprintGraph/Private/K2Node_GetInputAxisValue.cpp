@@ -26,6 +26,8 @@
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GetInputAxisValue)
+
 #define LOCTEXT_NAMESPACE "K2Node_GetInputAxisValue"
 
 UK2Node_GetInputAxisValue::UK2Node_GetInputAxisValue(const FObjectInitializer& ObjectInitializer)

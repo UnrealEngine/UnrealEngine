@@ -15,6 +15,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "Components/TextRenderComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorFloatingText)
+
 
 AFloatingText::AFloatingText()
 {

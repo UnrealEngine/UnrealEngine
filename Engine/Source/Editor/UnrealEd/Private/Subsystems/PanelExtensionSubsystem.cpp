@@ -8,6 +8,8 @@
 #include "FileHelpers.h"
 #include "EditorReimportHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PanelExtensionSubsystem)
+
 DECLARE_LOG_CATEGORY_CLASS(LogPanelExtensions, Log, All);
 
 SExtensionPanel::~SExtensionPanel()

@@ -17,6 +17,8 @@
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextFromSourceCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextFromSourceCommandlet, Log, All);
 namespace GatherTextFromSourceCommandlet
 {

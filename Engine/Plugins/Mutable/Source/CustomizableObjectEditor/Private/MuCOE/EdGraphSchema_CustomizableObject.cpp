@@ -97,6 +97,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_CustomizableObject)
+
 class IToolkit;
 
 

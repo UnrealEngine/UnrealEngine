@@ -21,6 +21,8 @@
 #include "Expressions/Input/TG_Expression_Texture.h"
 #include "Expressions/CommandChange/TG_PinConnectionChange.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_EdGraphSchema)
+
 #define LOCTEXT_NAMESPACE "TG_GraphSchema"
 
 const FLinearColor UTG_EdGraphSchema::InactivePinColor = FLinearColor(0.05f, 0.05f, 0.05f);

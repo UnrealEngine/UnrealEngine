@@ -35,6 +35,8 @@
 #include "Engine/SCS_Node.h"		// #TODO_BH  We need to remove this when the actual subobject refactor happens
 #include "Logging/MessageLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubobjectDataSubsystem)
+
 #define LOCTEXT_NAMESPACE "SubobjectDataInterface"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSubobjectSubsystem, Log, All);

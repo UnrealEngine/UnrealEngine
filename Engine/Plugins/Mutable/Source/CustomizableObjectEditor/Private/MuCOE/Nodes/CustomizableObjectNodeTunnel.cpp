@@ -4,6 +4,8 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTunnel)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectNodeTunnel"
 
 

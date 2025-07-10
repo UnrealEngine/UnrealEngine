@@ -14,6 +14,8 @@
 #include "Tools/ControlRigPose.h"
 #include "UnrealEdGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ControlRigPose)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 // Menu Extensions

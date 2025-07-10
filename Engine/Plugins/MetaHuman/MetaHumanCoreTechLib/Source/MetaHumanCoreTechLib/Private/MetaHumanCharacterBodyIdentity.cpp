@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterBodyIdentity)
+
 struct FMetaHumanCharacterBodyIdentity::FImpl
 {
 	FImpl(std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI, 

@@ -3,6 +3,8 @@
 #include "AnimGraphNode_Sync.h"
 #include "Kismet2/CompilerResultsLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_Sync)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_Sync"
 
 void UAnimGraphNode_Sync::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

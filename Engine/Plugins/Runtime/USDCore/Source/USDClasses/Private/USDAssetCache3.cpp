@@ -36,6 +36,8 @@
 #include "Subsystems/ImportSubsystem.h"
 #endif	  // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCache3)
+
 #define LOCTEXT_NAMESPACE "USDAssetCache3"
 
 namespace UE::USDAssetCache3::Private

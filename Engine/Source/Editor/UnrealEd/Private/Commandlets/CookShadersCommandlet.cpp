@@ -19,6 +19,8 @@
 
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CookShadersCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogCookShadersCommandlet, Log, All);
 
 static const TCHAR* GlobalName = TEXT("Global");

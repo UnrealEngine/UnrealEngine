@@ -29,6 +29,8 @@
 
 #include "PropertyPermissionList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HLODEditorSubsystem)
+
 static TAutoConsoleVariable<bool> CVarHLODInEditorEnabled(
 	TEXT("wp.Editor.HLOD.AllowShowingHLODsInEditor"),
 	true,

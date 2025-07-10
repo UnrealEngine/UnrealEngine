@@ -4,6 +4,8 @@
 
 #include "SubmitToolEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubmitToolEditorSettings)
+
 USubmitToolEditorSettings::USubmitToolEditorSettings()
 {
 }

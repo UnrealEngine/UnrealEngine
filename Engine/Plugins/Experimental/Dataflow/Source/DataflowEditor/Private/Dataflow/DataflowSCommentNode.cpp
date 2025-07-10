@@ -13,6 +13,8 @@
 #include "ScopedTransaction.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSCommentNode)
+
 #define LOCTEXT_NAMESPACE "SDataflowEdNodeComment"
 
 //

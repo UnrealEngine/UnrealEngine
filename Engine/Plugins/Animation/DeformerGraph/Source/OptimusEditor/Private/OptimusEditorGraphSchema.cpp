@@ -30,6 +30,8 @@
 #include "Framework/Application/MenuStack.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusEditorGraphSchema)
+
 #define LOCTEXT_NAMESPACE "OptimusEditor"
 
 static bool IsValidAdderPinConnection(const UEdGraphPin* InPinA, const UEdGraphPin* InPinB, TArray<IOptimusNodeAdderPinProvider::FAdderPinAction>* OutActions = nullptr,

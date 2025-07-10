@@ -11,6 +11,8 @@
 #include "GroomBindingAsset.h"
 #include "GroomAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomBindingAssetThumbnailRenderer)
+
 bool UGroomBindingAssetThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	if (UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(Object); GroomBindingAsset->bIsValid)

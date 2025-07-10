@@ -10,6 +10,8 @@
 #include "Model/Mix/MixInterface.h"
 #include "Model/Mix/MixSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_ShapeMask)
+
 IMPLEMENT_GLOBAL_SHADER(FSH_ShapeMask, "/Plugin/TextureGraph/Expressions/Expression_Shape.usf", "FSH_DrawShapeMask", SF_Pixel);
 
 class RegularPolygon

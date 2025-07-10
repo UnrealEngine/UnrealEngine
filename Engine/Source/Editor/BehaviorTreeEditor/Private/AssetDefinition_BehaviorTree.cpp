@@ -8,6 +8,8 @@
 #include "SBehaviorTreeDiff.h"
 #include "Framework/Application/SlateApplication.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_BehaviorTree)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FText UAssetDefinition_BehaviorTree::GetAssetDisplayName() const

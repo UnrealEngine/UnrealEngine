@@ -17,6 +17,8 @@
 #include "VREditorAssetContainer.h"
 #include "VREditorInteractor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorTeleporter)
+
 namespace VREd
 {
 	static FAutoConsoleVariable TeleportLerpTime(TEXT("VREd.TeleportLerpTime"), 0.1f, TEXT("The lerp time to teleport"));

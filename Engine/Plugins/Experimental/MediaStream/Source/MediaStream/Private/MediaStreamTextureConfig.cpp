@@ -2,6 +2,8 @@
 
 #include "MediaStreamTextureConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamTextureConfig)
+
 bool FMediaStreamTextureConfig::operator==(const FMediaStreamTextureConfig& InOther) const
 {
 	return bEnableMipGen == InOther.bEnableMipGen;

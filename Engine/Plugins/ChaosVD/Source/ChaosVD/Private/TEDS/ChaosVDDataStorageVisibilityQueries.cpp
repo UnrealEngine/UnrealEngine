@@ -11,6 +11,8 @@
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDDataStorageVisibilityQueries)
+
 
 struct FTypedElementScriptStructTypeInfoColumn;
 

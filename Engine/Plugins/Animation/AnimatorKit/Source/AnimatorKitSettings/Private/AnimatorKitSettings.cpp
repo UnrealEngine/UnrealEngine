@@ -4,6 +4,8 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimatorKitSettings)
+
 UAnimatorKitSettings::UAnimatorKitSettings(const FObjectInitializer& ObjectInitializer)
 	: UDeveloperSettings(ObjectInitializer)
 {}

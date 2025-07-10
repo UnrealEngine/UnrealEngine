@@ -21,6 +21,8 @@
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementDataStorageProfilingMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementDatabaseCompatibility)
+
 DEFINE_LOG_CATEGORY_STATIC(LogTedsCompat, Log, All);
 
 namespace UE::Editor::DataStorage::Private

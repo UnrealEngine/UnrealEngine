@@ -77,6 +77,8 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserSingleton)
+
 class UObject;
 struct FContentBrowserItem;
 

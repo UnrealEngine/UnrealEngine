@@ -26,6 +26,8 @@
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorActorFolders)
+
 #define LOCTEXT_NAMESPACE "FActorFolders"
 
 // Static member definitions

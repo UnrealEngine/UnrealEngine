@@ -3,6 +3,8 @@
 #include "Graph/AssetDefinition_MovieGraphConfig.h"
 #include "Graph/MovieGraphAssetToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MovieGraphConfig)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 TSoftClassPtr<UObject> UAssetDefinition_MovieGraphConfig::GetAssetClass() const

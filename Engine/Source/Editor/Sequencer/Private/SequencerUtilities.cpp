@@ -85,6 +85,8 @@
 #include "UObject/UObjectIterator.h"
 #include "ObjectTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerUtilities)
+
 #define LOCTEXT_NAMESPACE "FSequencerUtilities"
 
 static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)

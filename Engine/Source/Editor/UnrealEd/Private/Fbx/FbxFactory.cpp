@@ -41,6 +41,8 @@
 #include "StaticMeshResources.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxFactory)
+
 #define LOCTEXT_NAMESPACE "FBXFactory"
 
 UFbxFactory::UFbxFactory(const FObjectInitializer& ObjectInitializer)

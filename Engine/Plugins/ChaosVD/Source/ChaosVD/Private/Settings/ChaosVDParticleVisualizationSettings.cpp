@@ -6,6 +6,8 @@
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "Utils/ChaosVDUserInterfaceUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParticleVisualizationSettings)
+
 
 FColor FChaosDebugDrawColorsByState::GetColorFromState(EChaosVDObjectStateType State) const
 {

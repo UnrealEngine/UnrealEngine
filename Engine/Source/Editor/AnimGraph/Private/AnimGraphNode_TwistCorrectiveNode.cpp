@@ -3,6 +3,8 @@
 #include "AnimGraphNode_TwistCorrectiveNode.h"
 #include "Kismet2/CompilerResultsLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_TwistCorrectiveNode)
+
 #define LOCTEXT_NAMESPACE "TwistCorrectiveNode"
 
 UAnimGraphNode_TwistCorrectiveNode::UAnimGraphNode_TwistCorrectiveNode(const FObjectInitializer& ObjectInitializer)

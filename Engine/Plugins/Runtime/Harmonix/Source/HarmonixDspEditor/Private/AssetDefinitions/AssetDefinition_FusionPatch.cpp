@@ -16,6 +16,8 @@
 #include "HarmonixDsp/FusionSampler/FusionPatch.h"
 #include "FusionPatchAssetFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_FusionPatch)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 void FFusionPatchExtension::RegisterMenus()

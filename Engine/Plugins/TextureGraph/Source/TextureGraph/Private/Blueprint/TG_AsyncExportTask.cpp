@@ -8,6 +8,8 @@
 #include "UObject/Package.h"
 #include "Model/Mix/MixSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_AsyncExportTask)
+
 UTG_AsyncExportTask::UTG_AsyncExportTask(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

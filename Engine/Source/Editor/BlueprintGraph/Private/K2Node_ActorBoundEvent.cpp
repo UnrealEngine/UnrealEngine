@@ -23,6 +23,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_ActorBoundEvent)
+
 struct FKismetFunctionContext;
 
 #define LOCTEXT_NAMESPACE "K2Node_ActorBoundEvent"

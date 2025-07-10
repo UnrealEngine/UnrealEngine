@@ -8,6 +8,8 @@
 #include "Editor/EditorEngine.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectMixerEditorUWidget)
+
 #define LOCTEXT_NAMESPACE "ObjectMixerEditor"
 
 const FText UObjectMixerEditorUWidget::GetPaletteCategory()

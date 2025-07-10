@@ -23,6 +23,8 @@
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/ActorDescContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRenameDuplicateBuilder)
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionRenameDuplicateBuilder, All, All);
 
 class FReplaceObjectRefsArchive : public FArchiveUObject

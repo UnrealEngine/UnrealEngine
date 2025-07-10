@@ -6,6 +6,8 @@
 #include "Logging/LogMacros.h"
 #include "Trace/Detail/Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpBlueprintsInfoCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintInfoDump, Log, All);
 
 /*******************************************************************************

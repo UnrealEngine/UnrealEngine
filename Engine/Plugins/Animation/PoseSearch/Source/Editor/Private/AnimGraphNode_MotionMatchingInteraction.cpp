@@ -2,6 +2,8 @@
 
 #include "AnimGraphNode_MotionMatchingInteraction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_MotionMatchingInteraction)
+
 #define LOCTEXT_NAMESPACE "MotionMatchingInteraction"
 
 UAnimGraphNode_MotionMatchingInteraction::UAnimGraphNode_MotionMatchingInteraction(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

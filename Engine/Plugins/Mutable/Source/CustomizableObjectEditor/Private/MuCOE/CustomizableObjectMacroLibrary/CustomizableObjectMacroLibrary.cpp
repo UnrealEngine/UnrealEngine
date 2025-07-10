@@ -6,6 +6,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectMacroLibrary)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectMacroLibrary"
 
 

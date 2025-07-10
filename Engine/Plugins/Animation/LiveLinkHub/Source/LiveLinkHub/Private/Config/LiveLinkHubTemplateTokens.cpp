@@ -5,6 +5,8 @@
 #include "ILiveLinkHubModule.h"
 #include "Session/LiveLinkHubSessionManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubTemplateTokens)
+
 #define LOCTEXT_NAMESPACE "LiveLinkHubNamingTokens"
 
 ULiveLinkHubNamingTokens::ULiveLinkHubNamingTokens()

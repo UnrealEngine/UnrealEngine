@@ -19,6 +19,8 @@
 #include "String/ParseTokens.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpMaterialInfo)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDumpMaterialInfo, Log, All);
 
 namespace MaterialInfo

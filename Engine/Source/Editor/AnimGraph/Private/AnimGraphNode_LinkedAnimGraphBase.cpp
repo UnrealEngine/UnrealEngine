@@ -23,6 +23,8 @@
 #include "BlueprintNodeTemplateCache.h"
 #include "EdGraphSchema_K2_Actions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LinkedAnimGraphBase)
+
 #define LOCTEXT_NAMESPACE "LinkedAnimGraph"
 
 namespace LinkedAnimGraphGraphNodeConstants

@@ -29,6 +29,8 @@
 #include "Misc/EngineVersion.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshExporterUSD)
+
 #define LOCTEXT_NAMESPACE "SkeletalMeshExporterUSD"
 
 namespace UE::SkeletalMeshExporterUSD::Private

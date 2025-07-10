@@ -8,6 +8,8 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_AnimMontage)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 // Menu Extensions

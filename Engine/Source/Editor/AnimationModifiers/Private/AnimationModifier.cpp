@@ -34,6 +34,8 @@
 #include "UObject/Script.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationModifier)
+
 #define LOCTEXT_NAMESPACE "AnimationModifier"
 
 const FName UAnimationModifier::AnimationModifiersTag = TEXT("AnimationModifierList");

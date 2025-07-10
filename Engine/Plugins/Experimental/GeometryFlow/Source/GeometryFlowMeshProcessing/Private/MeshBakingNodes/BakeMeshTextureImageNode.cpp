@@ -5,6 +5,8 @@
 
 #include "Sampling/MeshResampleImageBaker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BakeMeshTextureImageNode)
+
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;
 

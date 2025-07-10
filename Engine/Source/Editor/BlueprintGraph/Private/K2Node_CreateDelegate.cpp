@@ -29,6 +29,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_CreateDelegate)
+
 class FKismetCompilerContext;
 
 namespace UE::BlueprintGraph::Private

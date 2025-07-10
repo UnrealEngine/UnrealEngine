@@ -11,6 +11,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeCopyMaterial)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 namespace CustomizableObjectNodeCopyMaterial

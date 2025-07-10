@@ -8,6 +8,8 @@
 #include "Transform/Expressions/T_FlatColorTexture.h"
 #include "TextureGraphEngine/TextureGraphEngine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_GraphEvaluation)
+
 int FTG_Evaluation::FilterArrayInputs(FTG_EvaluationContext* InContext, const TArray<TObjectPtr<UTG_Pin>>& InPins, 
 	TArray<TObjectPtr<UTG_Pin>>& ArrayInputs, TArray<TObjectPtr<UTG_Pin>>& NonArrayPins)
 {

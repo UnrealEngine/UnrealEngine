@@ -29,6 +29,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "VariableSetHandler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_VariableSetRef)
+
 static FName TargetVarPinName(TEXT("Target"));
 static FName VarValuePinName(TEXT("Value"));
 

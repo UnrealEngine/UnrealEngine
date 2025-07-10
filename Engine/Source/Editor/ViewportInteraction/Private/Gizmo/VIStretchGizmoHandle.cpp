@@ -7,6 +7,8 @@
 #include "ViewportInteractionDragOperations.h"
 #include "VIGizmoHandleMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VIStretchGizmoHandle)
+
 UStretchGizmoHandleGroup::UStretchGizmoHandleGroup()
 	: Super()
 {

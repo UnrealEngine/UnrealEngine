@@ -13,6 +13,8 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendStack)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_BlendStack"
 
 void UAnimGraphNode_BlendStack::Serialize(FArchive& Ar)

@@ -26,6 +26,8 @@
 #include "ScopedTransaction.h"
 #include "ISequencer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneConditionCustomization)
+
 #define LOCTEXT_NAMESPACE "MovieSceneConditionCustomization"
 
 class FConditionClassFilter : public IClassViewerFilter

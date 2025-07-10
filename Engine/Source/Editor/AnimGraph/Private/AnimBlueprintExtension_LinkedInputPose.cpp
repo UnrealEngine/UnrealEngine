@@ -7,6 +7,8 @@
 #include "IAnimBlueprintCompilationContext.h"
 #include "IAnimBlueprintGeneratedClassCompiledData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_LinkedInputPose)
+
 void UAnimBlueprintExtension_LinkedInputPose::HandlePreProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
 {
 	for(UAnimGraphNode_Base* AnimNode : InAnimNodes)

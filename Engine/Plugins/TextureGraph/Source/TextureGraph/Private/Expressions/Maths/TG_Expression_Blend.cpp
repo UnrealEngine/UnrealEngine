@@ -3,6 +3,8 @@
 #include "Expressions/Maths/TG_Expression_Blend.h"
 #include "Transform/Expressions/T_Blend.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Blend)
+
 void UTG_Expression_Blend::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

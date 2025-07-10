@@ -16,6 +16,8 @@
 
 // Stylus support is currently disabled due to issues with the stylus plugin
 // We are leaving the code in this cpp file, defined out, so that it is easier to bring back if/when the stylus plugin is improved.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshModelingToolsEditorMode)
 #define ENABLE_STYLUS_SUPPORT 0
 
 #if ENABLE_STYLUS_SUPPORT 

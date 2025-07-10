@@ -5,6 +5,8 @@
 
 #include "Materials/MaterialExpressionCustom.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Custom)
+
 #define CODE_PROPERTY_NAME TEXT("Code")
 #define SHOW_CODE_PROPERTY_NAME TEXT("ShowCode")
 

@@ -25,6 +25,8 @@
 #include "TEDS/ChaosVDTedsUtils.h"
 #include "Visualizers/ChaosVDSolverCollisionDataComponentVisualizer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSceneParticle)
+
 namespace Chaos::VisualDebugger::Cvars
 {
 	static bool bForceStaticMeshComponentUse = false;

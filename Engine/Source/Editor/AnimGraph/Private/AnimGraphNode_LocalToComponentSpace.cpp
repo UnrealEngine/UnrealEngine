@@ -6,6 +6,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_LocalToComponentSpace
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LocalToComponentSpace)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_LocalToComponentSpace::UAnimGraphNode_LocalToComponentSpace(const FObjectInitializer& ObjectInitializer)

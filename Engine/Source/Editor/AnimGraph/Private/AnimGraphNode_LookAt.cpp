@@ -9,6 +9,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_LookAt
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LookAt)
+
 #define LOCTEXT_NAMESPACE "AnimGraph_LookAt"
 
 UAnimGraphNode_LookAt::UAnimGraphNode_LookAt(const FObjectInitializer& ObjectInitializer)

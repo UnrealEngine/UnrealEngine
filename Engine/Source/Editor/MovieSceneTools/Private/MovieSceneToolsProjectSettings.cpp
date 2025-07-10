@@ -2,6 +2,8 @@
 
 #include "MovieSceneToolsProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneToolsProjectSettings)
+
 
 UMovieSceneToolsProjectSettings::UMovieSceneToolsProjectSettings()
 	: DefaultStartTime(0.f)

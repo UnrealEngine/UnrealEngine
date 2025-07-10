@@ -4,6 +4,8 @@
 
 #include "DaySequenceCollectionAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DaySequenceCollectionAsset)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 TSoftClassPtr<UObject> UAssetDefinition_DaySequenceCollectionAsset::GetAssetClass() const

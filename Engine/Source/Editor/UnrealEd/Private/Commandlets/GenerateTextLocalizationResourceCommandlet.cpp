@@ -22,6 +22,8 @@
 #include "UObject/NameTypes.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateTextLocalizationResourceCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGenerateTextLocalizationResourceCommandlet, Log, All);
 
 UGenerateTextLocalizationResourceCommandlet::UGenerateTextLocalizationResourceCommandlet(const FObjectInitializer& ObjectInitializer)

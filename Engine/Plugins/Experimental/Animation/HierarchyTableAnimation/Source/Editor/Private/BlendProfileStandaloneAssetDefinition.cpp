@@ -4,6 +4,8 @@
 #include "BlendProfileStandalone.h"
 #include "BlendProfileStandaloneEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendProfileStandaloneAssetDefinition)
+
 #define LOCTEXT_NAMESPACE "BlendProfileStandalone"
 
 FText UAssetDefinition_BlendProfileStandalone::GetAssetDisplayName() const

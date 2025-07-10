@@ -28,6 +28,8 @@
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSimulationScene)
 #define LOCTEXT_NAMESPACE "FDataflowSimulationScene"
 
 //

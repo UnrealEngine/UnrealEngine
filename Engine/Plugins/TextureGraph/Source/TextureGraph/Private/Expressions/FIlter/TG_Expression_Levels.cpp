@@ -5,6 +5,8 @@
 #include "Job/JobBatch.h"
 #include "Transform/Expressions/T_Levels.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Levels)
+
 void FTG_LevelsSettings_VarPropertySerialize(FTG_Var::VarPropertySerialInfo& Info)
 {
 	FTG_Var::FGeneric_Struct_Serializer< FTG_LevelsSettings>(Info);

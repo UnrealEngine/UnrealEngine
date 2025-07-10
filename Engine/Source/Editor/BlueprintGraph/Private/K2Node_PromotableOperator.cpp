@@ -43,6 +43,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "EdGraphSchema_K2_Actions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_PromotableOperator)
+
 #define LOCTEXT_NAMESPACE "PromotableOperatorNode"
 
 static TAutoConsoleVariable<bool> CVarAllowConversionOfComparisonOps(

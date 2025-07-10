@@ -4,6 +4,8 @@
 
 #include "ParseTakeUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ImageSequenceTimecodeUtils)
+
 void UImageSequenceTimecodeUtils::SetTimecodeInfo(const FTimecode& InTimecode, const FFrameRate& InFrameRate, UImgMediaSource* InImageSequence)
 {
 	if (ensure(IsValid(InImageSequence)))

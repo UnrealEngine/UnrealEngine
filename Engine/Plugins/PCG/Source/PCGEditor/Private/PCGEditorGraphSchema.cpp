@@ -35,6 +35,8 @@
 
 #include "SGraphPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphSchema)
+
 #define LOCTEXT_NAMESPACE "PCGEditorGraphSchema"
 
 FPCGActionsFilter::FPCGActionsFilter(const UEdGraph* InEdGraph, EPCGElementType InElementFilterType, FPCGGraphEditorCustomization InCustomization)

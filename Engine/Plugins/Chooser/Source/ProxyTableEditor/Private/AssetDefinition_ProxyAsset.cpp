@@ -8,6 +8,8 @@
 
 #include "Animation/AnimSequence.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ProxyAsset)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_ProxyAsset" 
 
 EAssetCommandResult UAssetDefinition_ProxyAsset::OpenAssets(const FAssetOpenArgs& OpenArgs) const

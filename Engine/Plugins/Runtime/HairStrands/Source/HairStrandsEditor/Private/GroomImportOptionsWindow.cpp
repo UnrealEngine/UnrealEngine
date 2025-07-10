@@ -17,6 +17,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "GroomAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomImportOptionsWindow)
+
 #define LOCTEXT_NAMESPACE "GroomImportOptionsWindow"
 
 FGroomImportStatus GetGroomImportStatus(UGroomHairGroupsPreview* InDescription, UGroomCacheImportOptions* InGroomCacheImportOptions, UGroomHairGroupsMapping* InGroupMapping)

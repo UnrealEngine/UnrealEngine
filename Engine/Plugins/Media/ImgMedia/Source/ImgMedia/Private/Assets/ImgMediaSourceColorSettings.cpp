@@ -2,6 +2,8 @@
 
 #include "ImgMediaSourceColorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ImgMediaSourceColorSettings)
+
 #if WITH_EDITOR
 void FMediaSourceColorSettings::UpdateColorSpaceChromaticities()
 {

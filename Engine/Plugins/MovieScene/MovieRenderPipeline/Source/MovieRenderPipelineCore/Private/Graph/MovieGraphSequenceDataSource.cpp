@@ -17,6 +17,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSequenceDataSource)
+
 UMovieGraphSequenceDataSource::UMovieGraphSequenceDataSource()
 {
 	CustomSequenceTimeController = MakeShared<UE::MovieGraph::FMovieGraphSequenceTimeController>();

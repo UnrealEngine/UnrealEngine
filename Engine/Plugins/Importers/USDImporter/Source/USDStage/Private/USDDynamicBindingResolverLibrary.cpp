@@ -9,6 +9,8 @@
 #include "MovieScene.h"
 #include "MovieSceneDynamicBinding.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDDynamicBindingResolverLibrary)
+
 FMovieSceneDynamicBindingResolveResult UUsdDynamicBindingResolverLibrary::ResolveWithStageActor(
 	UObject* WorldContextObject,
 	const FMovieSceneDynamicBindingResolveParams& Params,

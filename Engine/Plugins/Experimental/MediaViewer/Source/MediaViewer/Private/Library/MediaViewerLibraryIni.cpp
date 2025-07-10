@@ -8,6 +8,8 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaViewerLibraryIni)
+
 UMediaViewerLibraryIni& UMediaViewerLibraryIni::Get()
 {
 	return *GetMutableDefault<UMediaViewerLibraryIni>();

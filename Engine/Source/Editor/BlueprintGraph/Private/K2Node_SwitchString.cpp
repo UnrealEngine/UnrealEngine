@@ -19,6 +19,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_SwitchString)
+
 UK2Node_SwitchString::UK2Node_SwitchString(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

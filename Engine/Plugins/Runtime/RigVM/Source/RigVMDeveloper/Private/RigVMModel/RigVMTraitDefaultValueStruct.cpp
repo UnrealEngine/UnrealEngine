@@ -2,6 +2,8 @@
 
 #include "RigVMModel/RigVMTraitDefaultValueStruct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTraitDefaultValueStruct)
+
 const TCHAR* FRigVMTraitDefaultValueStruct::DefaultValuePropertyName = TEXT("DefaultValue");
 
 void FRigVMTraitDefaultValueStruct::Init(UScriptStruct* InTraitScriptStruct)

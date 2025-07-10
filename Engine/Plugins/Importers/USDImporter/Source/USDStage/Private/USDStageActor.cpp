@@ -107,6 +107,8 @@
 #include "USDIncludesEnd.h"
 #endif	  // USE_USD_SDK
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDStageActor)
+
 #define LOCTEXT_NAMESPACE "USDStageActor"
 
 static bool GHandleNoticesImmediately = false;

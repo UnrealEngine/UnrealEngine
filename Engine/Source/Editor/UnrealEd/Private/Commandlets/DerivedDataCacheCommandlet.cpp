@@ -40,6 +40,8 @@ DerivedDataCacheCommandlet.cpp: Commandlet for DDC maintenence
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DerivedDataCacheCommandlet)
 DEFINE_LOG_CATEGORY_STATIC(LogDerivedDataCacheCommandlet, Log, All);
 
 class UDerivedDataCacheCommandlet::FObjectReferencer : public FGCObject

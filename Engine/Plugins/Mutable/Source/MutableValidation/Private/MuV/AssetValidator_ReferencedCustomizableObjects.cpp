@@ -16,6 +16,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetValidator_ReferencedCustomizableObjects)
+
 #define LOCTEXT_NAMESPACE "ReferencedCustomizableObjectsValidator"
 
 

@@ -12,6 +12,8 @@
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/STedsTileViewer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TedsContentBrowserAssetViewWidget)
+
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetViewWidget"
 
 // Wrapper widget around the table viewer so we can manage the lifetime of the query and query stack manually for now

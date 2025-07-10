@@ -12,6 +12,8 @@
 #include "IAnimBlueprintCompilationContext.h"
 #include "AnimationGraphSchema.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintExtension_CachedPose)
+
 void UAnimBlueprintExtension_CachedPose::HandleStartCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
 {
 	SaveCachedPoseNodes.Empty();

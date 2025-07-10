@@ -18,6 +18,8 @@
 #include <string>
 
 // Ensure the EAlignmentOptions match the same enum from the mhc api in titan
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterIdentity)
 static_assert(static_cast<int32>(EAlignmentOptions::None) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::None));
 static_assert(static_cast<int32>(EAlignmentOptions::Translation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::Translation));
 static_assert(static_cast<int32>(EAlignmentOptions::RotationTranslation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::RotationTranslation));

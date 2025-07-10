@@ -3,6 +3,8 @@
 #include "BaseCharacterFXEditor.h"
 #include "BaseCharacterFXEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BaseCharacterFXEditor)
+
 void UBaseCharacterFXEditor::Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass)
 {
 	OriginalObjectsToEdit = InObjects;

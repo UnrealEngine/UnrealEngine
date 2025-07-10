@@ -17,6 +17,8 @@
 #include "RenderingThread.h"
 #include "MoviePipelineQueue.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphWidgetRendererBaseNode)
+
 void UMovieGraphWidgetRendererBaseNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
 {
 	for (const FMovieGraphRenderPassLayerData& LayerData : InSetupData.Layers)

@@ -6,6 +6,8 @@
 #include "Styling/AppStyle.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphExecuteScriptNode)
+
 #if WITH_EDITOR
 FText UMovieGraphExecuteScriptNode::GetNodeTitle(const bool bGetDescriptive) const
 {

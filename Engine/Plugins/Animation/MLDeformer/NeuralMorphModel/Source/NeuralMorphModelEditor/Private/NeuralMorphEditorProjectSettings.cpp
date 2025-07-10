@@ -2,6 +2,8 @@
 
 #include "NeuralMorphEditorProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NeuralMorphEditorProjectSettings)
+
 #define LOCTEXT_NAMESPACE "NeuralMorphEditorProjectSettings"
 
 const UNeuralMorphEditorProjectSettings* UNeuralMorphEditorProjectSettings::Get()

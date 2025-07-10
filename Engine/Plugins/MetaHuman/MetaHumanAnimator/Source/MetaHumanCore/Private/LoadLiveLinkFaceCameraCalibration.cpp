@@ -13,6 +13,8 @@
 #include "EngineLogs.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LoadLiveLinkFaceCameraCalibration)
+
 
 static bool CreateExtendedLensFile(UObject* InParent, FName InTakeName, const FString& InCameraName, EObjectFlags InFlags, bool InIsDepthCamera, const FLiveLinkFaceCalibrationData& InCalibData,
 								   FExtendedLensFile& OutCameraCalibration, FString& OutParsingError)

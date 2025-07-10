@@ -5,6 +5,8 @@
 #include "Job/JobBatch.h"
 #include <Transform/Expressions/T_Color.h>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_ChannelSwizzle)
+
 void UTG_Expression_ChannelSwizzle::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

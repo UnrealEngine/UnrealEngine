@@ -30,6 +30,8 @@
 //////////////////////////////////////////////////////////////////////////
 // IAnimStateTransitionNodeSharedDataHelper
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimStateTransitionNode)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 class ANIMGRAPH_API IAnimStateTransitionNodeSharedDataHelper

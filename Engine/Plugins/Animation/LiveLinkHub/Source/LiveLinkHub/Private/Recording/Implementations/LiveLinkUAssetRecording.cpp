@@ -17,6 +17,8 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkUAssetRecording)
+
 #define LIVELINKHUB_FRAME_DEBUG 0
 
 ULiveLinkUAssetRecording::~ULiveLinkUAssetRecording()

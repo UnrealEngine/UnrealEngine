@@ -23,6 +23,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RotationOffsetBlendSpace
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RotationOffsetBlendSpace)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_RotationOffsetBlendSpace"
 
 UAnimGraphNode_RotationOffsetBlendSpace::UAnimGraphNode_RotationOffsetBlendSpace(const FObjectInitializer& ObjectInitializer)

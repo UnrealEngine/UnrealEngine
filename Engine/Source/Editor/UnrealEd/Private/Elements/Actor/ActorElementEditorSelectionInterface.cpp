@@ -17,6 +17,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorElementEditorSelectionInterface)
  
 class FActorElementTransactedElement : public ITypedElementTransactedElement
 {

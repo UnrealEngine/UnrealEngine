@@ -13,6 +13,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_BlendSpaceEvaluator
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendSpaceEvaluator)
+
 #define LOCTEXT_NAMESPACE "UAnimGraphNode_BlendSpaceEvaluator"
 
 UAnimGraphNode_BlendSpaceEvaluator::UAnimGraphNode_BlendSpaceEvaluator(const FObjectInitializer& ObjectInitializer)

@@ -6,6 +6,8 @@
 #include "EdGraph/EdGraphPin.h"
 #include "MoveLibrary/PlayMoverMontageCallbackProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_PlayMontageOnMoverActor)
+
 #define LOCTEXT_NAMESPACE "Mover_K2Nodes"
 
 UK2Node_PlayMontageOnMoverActor::UK2Node_PlayMontageOnMoverActor(const FObjectInitializer& ObjectInitializer)

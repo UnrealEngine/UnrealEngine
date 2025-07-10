@@ -14,6 +14,8 @@
 #include "UObject/Class.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorInteractiveGizmoRegistry)
+
 
 #define LOCTEXT_NAMESPACE "UEditorInteractiveGizmoRegistry"
 

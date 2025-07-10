@@ -37,6 +37,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "VT/RuntimeVirtualTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExporterUSD)
+
 #define LOCTEXT_NAMESPACE "MaterialExporterUSD"
 
 namespace UE::MaterialExporterUSD::Private

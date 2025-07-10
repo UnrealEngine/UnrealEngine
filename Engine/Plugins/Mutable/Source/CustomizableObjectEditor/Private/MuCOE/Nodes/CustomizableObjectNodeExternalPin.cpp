@@ -11,6 +11,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeExternalPin)
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 

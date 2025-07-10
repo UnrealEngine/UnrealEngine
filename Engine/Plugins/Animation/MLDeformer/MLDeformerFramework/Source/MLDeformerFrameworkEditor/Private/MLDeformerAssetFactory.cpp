@@ -8,6 +8,8 @@
 #include "Modules/ModuleManager.h"
 #include "MLDeformerModelRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerAssetFactory)
+
 #define LOCTEXT_NAMESPACE "MLDeformerAssetFactory"
 
 UMLDeformerFactory::UMLDeformerFactory()

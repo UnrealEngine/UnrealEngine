@@ -71,6 +71,8 @@
 #include "ActorPartition/PartitionActor.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataLayerEditorSubsystem)
+
 class SWidget;
 
 #define LOCTEXT_NAMESPACE "DataLayer"

@@ -24,6 +24,8 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_GetSequenceBinding)
+
 static const FName OutputPinName(TEXT("Output"));
 static const FName SequencePinName(TEXT("Sequence"));
 

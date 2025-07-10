@@ -4,6 +4,8 @@
 
 #include "Misc/ConfigCacheIni.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintSettings)
+
 UPaintBrushSettings::UPaintBrushSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer),
 	BrushRadius(128.0f),

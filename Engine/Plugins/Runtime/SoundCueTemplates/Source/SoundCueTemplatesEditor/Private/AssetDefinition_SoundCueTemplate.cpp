@@ -17,6 +17,8 @@
 #include "Sound/SoundWaveProcedural.h"
 #include "SoundCueTemplateFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_SoundCueTemplate)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 

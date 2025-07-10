@@ -5,6 +5,8 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "ChooserEditorStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ChooserTable)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_ChooserTable" 
 
 const FSlateBrush* UAssetDefinition_ChooserTable::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const

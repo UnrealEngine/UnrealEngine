@@ -19,6 +19,8 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimMontageFactory)
+
 #define LOCTEXT_NAMESPACE "AnimMontageFactory"
 
 UAnimMontageFactory::UAnimMontageFactory(const FObjectInitializer& ObjectInitializer)

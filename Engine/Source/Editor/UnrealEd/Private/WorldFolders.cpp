@@ -13,6 +13,8 @@
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorldFolders)
+
 #define LOCTEXT_NAMESPACE "UnrealEd.WorldFolders"
 
 DEFINE_LOG_CATEGORY(LogWorldFolders);

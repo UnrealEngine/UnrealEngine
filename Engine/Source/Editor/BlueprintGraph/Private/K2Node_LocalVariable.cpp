@@ -25,6 +25,8 @@
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_LocalVariable)
+
 
 UDEPRECATED_K2Node_LocalVariable::UDEPRECATED_K2Node_LocalVariable(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/SequencerThumbnailCaptureSettings.h"
 
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "Math/Range.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerThumbnailCaptureSettings)
 
 namespace UE::Sequencer
 {

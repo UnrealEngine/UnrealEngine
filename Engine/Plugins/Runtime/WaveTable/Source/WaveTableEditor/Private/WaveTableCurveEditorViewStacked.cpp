@@ -10,6 +10,8 @@
 #include "Styling/CoreStyle.h"
 #include "WaveTableTransform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveTableCurveEditorViewStacked)
+
 #define LOCTEXT_NAMESPACE "WaveTableEditor"
 
 

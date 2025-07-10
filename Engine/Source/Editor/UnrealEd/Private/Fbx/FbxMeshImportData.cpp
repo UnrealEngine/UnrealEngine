@@ -5,6 +5,8 @@
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FbxMeshImportData)
+
 UFbxMeshImportData::UFbxMeshImportData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

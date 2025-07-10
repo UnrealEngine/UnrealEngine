@@ -6,6 +6,8 @@
 #include "Misc/AssertionMacros.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintAssetNodeSpawner)
+
 class UObject;
 
 #define LOCTEXT_NAMESPACE "BlueprintAssetNodeSpawner"

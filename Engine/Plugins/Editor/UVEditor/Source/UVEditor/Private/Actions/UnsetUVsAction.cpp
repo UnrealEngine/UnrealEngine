@@ -11,6 +11,8 @@
 #include "Selection/UVToolSelectionAPI.h"
 #include "Parameterization/UVUnwrapMeshUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UnsetUVsAction)
+
 #define LOCTEXT_NAMESPACE "UUnsetUVsAction"
 
 namespace UnsetUVsActionLocals

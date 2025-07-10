@@ -33,6 +33,8 @@
 // Uncomment to draw additional rotation debug visualizations.
 // #define ZONEGRAPH_DEBUG_ROTATIONS
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneShapeComponentVisualizer)
+
 IMPLEMENT_HIT_PROXY(HZoneShapeVisProxy, HComponentVisProxy);
 IMPLEMENT_HIT_PROXY(HZoneShapePointProxy, HZoneShapeVisProxy);
 IMPLEMENT_HIT_PROXY(HZoneShapeSegmentProxy, HZoneShapeVisProxy);

@@ -8,6 +8,8 @@
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserInitializer)
+
 #define LOCTEXT_NAMESPACE "ChooserInitializer"
 
 

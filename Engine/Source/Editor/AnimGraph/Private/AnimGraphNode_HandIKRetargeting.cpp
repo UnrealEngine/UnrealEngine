@@ -5,6 +5,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_CopyBoneSkeletalControl
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_HandIKRetargeting)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_HandIKRetargeting::UAnimGraphNode_HandIKRetargeting(const FObjectInitializer& ObjectInitializer)

@@ -5,6 +5,8 @@
 #include "TG_CustomVersion.h"
 #include "TG_Var.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Material)
+
 template <> FString TG_Var_LogValue(FTG_Material& Value)
 {
 	return FString::Printf(TEXT("FTG_Material %s"), (*Value.AssetPath.ToString()));

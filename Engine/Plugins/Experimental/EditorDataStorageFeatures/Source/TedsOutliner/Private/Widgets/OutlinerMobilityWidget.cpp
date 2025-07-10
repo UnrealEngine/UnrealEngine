@@ -9,6 +9,8 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerMobilityWidget)
+
 #define LOCTEXT_NAMESPACE "OutlinerMobilityWidget"
 
 void UOutlinerMobilityWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,

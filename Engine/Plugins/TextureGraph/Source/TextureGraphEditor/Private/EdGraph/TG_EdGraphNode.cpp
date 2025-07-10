@@ -20,6 +20,8 @@
 #include "Transform/Expressions/T_ExtractMaterialIds.h"
 #include "TG_HelperFunctions.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_EdGraphNode)
+
 #define LOCTEXT_NAMESPACE "UTG_EdGraphNode"
 
 static TAutoConsoleVariable<int32> CVarTGNodeOpacity(

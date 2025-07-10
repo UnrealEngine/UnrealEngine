@@ -11,6 +11,8 @@
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectPackagePathToColumnQueries)
+
 namespace UE::Editor::RevisionControl::Private
 {
 	using namespace UE::Editor::DataStorage;

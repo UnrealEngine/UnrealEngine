@@ -53,6 +53,8 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "SPositiveActionButton.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserTableEditor)
+
 #define LOCTEXT_NAMESPACE "ChooserEditor"
 
 namespace UE::ChooserEditor

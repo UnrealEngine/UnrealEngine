@@ -15,6 +15,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/ObjectMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeReimportHandler)
+
 #define LOCTEXT_NAMESPACE "InterchangeReimportHandler"
 
 UInterchangeReimportHandler::UInterchangeReimportHandler(const FObjectInitializer& ObjectInitializer)

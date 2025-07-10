@@ -5,6 +5,8 @@
 #include "ChaosVDRecording.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDSolverCollisionDataComponent)
+
 UChaosVDSolverCollisionDataComponent::UChaosVDSolverCollisionDataComponent()
 {
 	SetCanEverAffectNavigation(false);

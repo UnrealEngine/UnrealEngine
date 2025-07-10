@@ -8,6 +8,8 @@ AnimCurveCompressionSettingsFactory.cpp: Factory for animation curve compression
 #include "Animation/AnimCurveCompressionSettings.h"
 #include "Animation/AnimCurveCompressionCodec_CompressedRichCurve.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCurveCompressionSettingsFactory)
+
 UAnimCurveCompressionSettingsFactory::UAnimCurveCompressionSettingsFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

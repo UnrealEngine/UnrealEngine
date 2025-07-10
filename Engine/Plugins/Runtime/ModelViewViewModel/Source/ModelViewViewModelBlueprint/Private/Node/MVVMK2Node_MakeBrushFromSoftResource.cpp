@@ -22,6 +22,8 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMK2Node_MakeBrushFromSoftResource)
+
 
 #define LOCTEXT_NAMESPACE "MVVMK2Node_MakeBrushFromSoftResource"
 

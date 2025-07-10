@@ -48,6 +48,8 @@
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextFromAssetsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextFromAssetsCommandlet, Log, All);
 namespace GatherTextFromAssetsCommandlet
 {

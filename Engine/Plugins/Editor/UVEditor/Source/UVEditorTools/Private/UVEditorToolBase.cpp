@@ -6,6 +6,8 @@
 #include "InteractiveToolManager.h"
 #include "ToolContextInterfaces.h" // FToolBuilderState
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditorToolBase)
+
 void UGenericUVEditorToolBuilder::Initialize(TArray<TObjectPtr<UUVEditorToolMeshInput>>& TargetsIn, TSubclassOf<UInteractiveTool> ToolClassIn)
 {
 	Targets = &TargetsIn;

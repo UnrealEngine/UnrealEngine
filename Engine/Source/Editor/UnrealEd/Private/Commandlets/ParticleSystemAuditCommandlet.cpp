@@ -24,6 +24,8 @@
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/Location/ParticleModuleLocationBoneSocket.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystemAuditCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogParticleSystemAuditCommandlet, Log, All);
 
 UParticleSystemAuditCommandlet::UParticleSystemAuditCommandlet(const FObjectInitializer& ObjectInitializer)

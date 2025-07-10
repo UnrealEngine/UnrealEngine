@@ -7,6 +7,8 @@
 #include "MoviePipelineQueueSubsystem.h"
 #include "MovieRenderPipelineEditorModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PipelineQueue)
+
 EAssetCommandResult UAssetDefinition_PipelineQueue::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
 	if (UMoviePipelineQueue* ValidQueue = OpenArgs.LoadFirstValid<UMoviePipelineQueue>())

@@ -2,6 +2,8 @@
 
 #include "WaveformEditorWidgetsSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformEditorWidgetsSettings)
+
 UWaveformEditorWidgetsSettings::UWaveformEditorWidgetsSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, PlayheadColor(FLinearColor(255.f, 0.1f, 0.2f, 1.f))

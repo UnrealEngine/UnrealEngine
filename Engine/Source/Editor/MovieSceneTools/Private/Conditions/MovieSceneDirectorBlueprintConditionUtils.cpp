@@ -7,6 +7,8 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneDirectorBlueprintConditionExtension.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDirectorBlueprintConditionUtils)
+
 void FMovieSceneDirectorBlueprintConditionUtils::SetEndpoint(UMovieScene* MovieScene, FMovieSceneDirectorBlueprintConditionData* DirectorBlueprintConditionData, UK2Node* NewEndpoint)
 {
 	UK2Node* ExistingEndpoint = CastChecked<UK2Node>(DirectorBlueprintConditionData->WeakEndpoint.Get(), ECastCheckedType::NullAllowed);

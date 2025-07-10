@@ -11,6 +11,8 @@
 #include "GeometryCacheTrack.h"
 #include "NearestNeighborModelHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NearestNeighborEditorHelpers)
+
 #define LOCTEXT_NAMESPACE "NearestNeighborEditorHelpers"
 
 namespace UE::NearestNeighborModel::Private

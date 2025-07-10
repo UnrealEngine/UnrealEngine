@@ -16,6 +16,8 @@
 #include "PackageHelperFunctions.h"
 #include "ObjectTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextCommandletBase)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandletBase, Log, All);
 
 FGatherTextDelegates::FGetAdditionalGatherPaths FGatherTextDelegates::GetAdditionalGatherPaths;

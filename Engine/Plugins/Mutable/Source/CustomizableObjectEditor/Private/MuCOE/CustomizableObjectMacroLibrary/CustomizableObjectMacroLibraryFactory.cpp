@@ -5,6 +5,8 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectMacroLibraryFactory)
+
 UCustomizableObjectMacroLibraryFactory::UCustomizableObjectMacroLibraryFactory() 
 {
 	SupportedClass = UCustomizableObjectMacroLibrary::StaticClass();

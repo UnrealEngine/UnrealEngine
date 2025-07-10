@@ -10,6 +10,8 @@
 /////////////////////////////////////////////////////
 // FCachedPoseNameValidator
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_SaveCachedPose)
+
 class FCachedPoseNameValidator : public FStringSetNameValidator
 {
 public:

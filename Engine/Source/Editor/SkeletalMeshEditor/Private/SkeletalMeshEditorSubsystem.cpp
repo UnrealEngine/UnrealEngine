@@ -30,6 +30,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/ImportSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditorSubsystem)
+
 #define LOCTEXT_NAMESPACE "SkeletalMeshEditorSubsystem"
 
 DEFINE_LOG_CATEGORY(LogSkeletalMeshEditorSubsystem);

@@ -9,6 +9,8 @@
 #include "ZoneGraphData.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavigationTestingActor)
+
 #if UE_ENABLE_DEBUG_DRAWING
 
 //-----------------------------------------------------------------------------

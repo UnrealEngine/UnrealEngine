@@ -9,6 +9,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "VRModeSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorFloatingUI)
+
 namespace VREd
 {
 	static FAutoConsoleVariable UIFadeSpeed(TEXT("VREd.UIFadeSpeed"), 6.0f, TEXT("How fast UI should fade in and out"));

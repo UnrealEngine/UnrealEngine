@@ -21,6 +21,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetSizeQueryCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogAssetSize, Display, All);
 
 UAssetSizeQueryCommandlet::UAssetSizeQueryCommandlet(const FObjectInitializer& ObjectInitializer)

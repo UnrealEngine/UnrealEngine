@@ -10,6 +10,8 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceSequence)
+
 UMetaHumanPerformanceSequence::UMetaHumanPerformanceSequence(const FObjectInitializer& ObjectInitializer)
 	: Super{ ObjectInitializer }
 	, MovieScene{ nullptr }

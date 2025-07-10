@@ -30,6 +30,8 @@
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FixConflictingLocalizationKeys)
+
 DEFINE_LOG_CATEGORY_STATIC(LogFixConflictingLocalizationKeys, Log, All);
 
 enum class EMangledPropertyContainerType : uint8

@@ -3,6 +3,8 @@
 
 #include "AnimPreviewAttacheInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimPreviewAttacheInstance)
+
 #define LOCTEXT_NAMESPACE "AnimPreviewAttacheInstance"
 
 void FAnimPreviewAttacheInstanceProxy::Initialize(UAnimInstance* InAnimInstance)

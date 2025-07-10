@@ -2,6 +2,8 @@
 
 #include "StateTreeEditorSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorSettings)
+
 UStateTreeEditorSettings::UStateTreeEditorSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

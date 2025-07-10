@@ -8,6 +8,8 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Object/ObjectElementEditorSelectionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMInstanceElementEditorSelectionInterface)
+
 class FSMInstanceElementTransactedElement : public ITypedElementTransactedElement
 {
 private:

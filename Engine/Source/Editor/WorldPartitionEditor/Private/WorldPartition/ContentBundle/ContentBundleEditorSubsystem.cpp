@@ -21,6 +21,8 @@
 #include "Editor.h"
 #include "ActorEditorContextState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBundleEditorSubsystem)
+
 #define LOCTEXT_NAMESPACE "ContentBundle"
 
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER

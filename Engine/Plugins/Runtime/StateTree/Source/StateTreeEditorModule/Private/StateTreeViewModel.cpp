@@ -21,6 +21,8 @@
 #include "Misc/NotNull.h"
 #include "Misc/StringOutputDevice.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeViewModel)
+
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 namespace UE::StateTree::Editor

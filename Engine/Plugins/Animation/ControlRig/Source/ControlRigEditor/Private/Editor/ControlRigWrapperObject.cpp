@@ -9,6 +9,8 @@
 #include "Modules/ModuleManager.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigWrapperObject)
+
 UClass* UControlRigWrapperObject::GetClassForStruct(UScriptStruct* InStruct, bool bCreateIfNeeded) const
 {
 	UClass* Class = Super::GetClassForStruct(InStruct, bCreateIfNeeded);

@@ -2,6 +2,8 @@
 
 #include "AnimGraphNode_RigMapper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RigMapper)
+
 #define LOCTEXT_NAMESPACE "RigMapper"
 
 UAnimGraphNode_RigMapper::UAnimGraphNode_RigMapper(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)

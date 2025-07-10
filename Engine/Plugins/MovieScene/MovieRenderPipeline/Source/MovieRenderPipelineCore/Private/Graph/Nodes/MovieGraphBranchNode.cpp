@@ -9,6 +9,8 @@
 
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphBranchNode)
+
 #define LOCTEXT_NAMESPACE "MovieGraphNode"
 
 namespace UE::MovieGraph::BranchNode

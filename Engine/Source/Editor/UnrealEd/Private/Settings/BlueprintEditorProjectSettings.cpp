@@ -5,6 +5,8 @@
 #include "BlueprintEditorModule.h"
 #include "Editor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintEditorProjectSettings)
+
 /* UBlueprintEditorProjectSettings */
 
 UBlueprintEditorProjectSettings::UBlueprintEditorProjectSettings(const FObjectInitializer& ObjectInitializer)

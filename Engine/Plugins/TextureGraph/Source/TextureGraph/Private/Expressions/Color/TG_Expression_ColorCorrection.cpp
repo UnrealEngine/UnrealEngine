@@ -7,6 +7,8 @@
 #include "TextureGraphEngine/Helper/ColorUtil.h"
 #include "TextureGraphEngine/Helper/GraphicsUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_ColorCorrection)
+
 static FLinearColor ColorTemperatureRGB(float Temperature)
 {
 	static const int NumElements = 3;

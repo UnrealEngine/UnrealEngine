@@ -19,6 +19,8 @@
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetRegUtilCommandlet)
+
 DEFINE_LOG_CATEGORY(LogAssetRegUtil);
 
 const static FName NAME_UnresolvedPackageName = FName(TEXT("UnresolvedPackageName"));

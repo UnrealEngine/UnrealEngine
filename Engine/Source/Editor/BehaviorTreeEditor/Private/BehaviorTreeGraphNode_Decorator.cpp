@@ -13,6 +13,8 @@
 #include "Templates/Casts.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeGraphNode_Decorator)
+
 UBehaviorTreeGraphNode_Decorator::UBehaviorTreeGraphNode_Decorator(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

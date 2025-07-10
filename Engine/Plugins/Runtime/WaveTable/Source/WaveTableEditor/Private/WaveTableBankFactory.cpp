@@ -2,6 +2,8 @@
 #include "WaveTableBankFactory.h"
 #include "WaveTableBank.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveTableBankFactory)
+
 
 UWaveTableBankFactory::UWaveTableBankFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

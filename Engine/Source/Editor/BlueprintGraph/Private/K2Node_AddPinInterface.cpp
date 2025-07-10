@@ -5,6 +5,8 @@
 #include "Containers/UnrealString.h"
 #include "Misc/AssertionMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_AddPinInterface)
+
 FName IK2Node_AddPinInterface::GetNameForAdditionalPin(int32 PinIndex)
 {
 	check(PinIndex < GetMaxInputPinsNum());

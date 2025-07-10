@@ -9,6 +9,8 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDStageImportOptions)
+
 UUsdStageImportOptions::UUsdStageImportOptions(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

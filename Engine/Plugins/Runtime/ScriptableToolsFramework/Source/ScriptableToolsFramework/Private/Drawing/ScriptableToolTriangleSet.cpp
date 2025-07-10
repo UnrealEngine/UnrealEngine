@@ -6,6 +6,8 @@
 #include "Drawing/PreviewGeometryActor.h"
 #include "Misc/Guid.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolTriangleSet)
+
 void UScriptableToolTriangleSet::Initialize(TObjectPtr<UPreviewGeometry> PreviewGeometry)
 {
 	FString TriangleSetID = FGuid::NewGuid().ToString();

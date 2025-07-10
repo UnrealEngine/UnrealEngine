@@ -10,6 +10,8 @@
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 #include "Units/Modules/RigUnit_ConnectionCandidates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSchema)
+
 UControlRigSchema::UControlRigSchema(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

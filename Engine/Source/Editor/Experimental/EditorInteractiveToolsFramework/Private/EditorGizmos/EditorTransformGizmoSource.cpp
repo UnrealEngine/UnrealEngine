@@ -11,6 +11,8 @@
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTransformGizmoSource)
+
 EGizmoTransformMode FEditorTransformGizmoUtil::GetGizmoMode(UE::Widget::EWidgetMode InWidgetMode)
 {
 	switch (InWidgetMode)

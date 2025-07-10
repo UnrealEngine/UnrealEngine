@@ -4,6 +4,8 @@
 #include "HierarchyTable.h"
 #include "HierarchyTableEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchyTableAssetDefinition)
+
 #define LOCTEXT_NAMESPACE "HierarchyTable"
 
 FText UAssetDefinition_HierarchyTable::GetAssetDisplayName() const

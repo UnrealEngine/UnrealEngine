@@ -13,6 +13,8 @@
 #include "Trace/ChaosVDTraceProvider.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDPlaybackController)
+
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 namespace Chaos::VisualDebugger::Cvars

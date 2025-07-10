@@ -7,6 +7,8 @@
 #include "TakeRecorderSettings.h"
 #include "Misc/App.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneChaosCacheTrackRecorder)
+
 #define LOCTEXT_NAMESPACE "MovieSceneChaosCacheTrackRecorder"
 
 bool FMovieSceneChaosCacheTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const

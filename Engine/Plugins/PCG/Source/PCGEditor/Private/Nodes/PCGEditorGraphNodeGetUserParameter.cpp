@@ -13,6 +13,8 @@
 
 #include "SPCGEditorGraphNodeCompact.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphNodeGetUserParameter)
+
 enum class EPropertyBagAlterationResult : uint8;
 
 #define LOCTEXT_NAMESPACE "PCGEditorGraphGetUserParameter"

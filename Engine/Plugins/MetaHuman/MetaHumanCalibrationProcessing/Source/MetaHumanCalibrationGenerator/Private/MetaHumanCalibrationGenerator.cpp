@@ -28,6 +28,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "OutputLogModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCalibrationGenerator)
+
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationGenerator"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationGenerator, Log, All);

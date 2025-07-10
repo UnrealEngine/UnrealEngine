@@ -7,6 +7,8 @@
 
 #include "Transform/Expressions/T_Channel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_ChannelSplitter)
+
 template <typename FSH_PixelShaderType>
 static void GenericEvaluate(FTG_EvaluationContext* InContext, FString ChannelName, FTG_Texture& Input, FTG_Texture& Output)
 {

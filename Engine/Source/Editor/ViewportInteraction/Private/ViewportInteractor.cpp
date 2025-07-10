@@ -13,6 +13,8 @@
 #include "ActorTransformer.h"
 #include "Engine/Selection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportInteractor)
+
 #define LOCTEXT_NAMESPACE "ViewportInteractor"
 
 namespace VI

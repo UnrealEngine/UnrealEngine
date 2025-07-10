@@ -27,6 +27,8 @@
 #include "UObject/Class.h"
 #include "Widgets/SWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityBlueprintFactory)
+
 class FFeedbackContext;
 class UObject;
 

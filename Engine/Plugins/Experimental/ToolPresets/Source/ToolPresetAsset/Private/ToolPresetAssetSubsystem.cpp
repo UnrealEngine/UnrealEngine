@@ -5,6 +5,8 @@
 #include "EditorConfigSubsystem.h"
 #include "ToolPresetAsset.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolPresetAssetSubsystem)
+
 #define LOCTEXT_NAMESPACE "ToolPresetAssetSubsystem"
 
 void UToolPresetAssetSubsystem::Initialize(FSubsystemCollectionBase& Collection)

@@ -10,6 +10,8 @@
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "UObject/MetaData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicColumnGenerator)
+
 namespace UE::Editor::DataStorage
 {
 	void FDynamicColumnGenerator::SetQueryStore(FExtendedQueryStore& InQueryStore)

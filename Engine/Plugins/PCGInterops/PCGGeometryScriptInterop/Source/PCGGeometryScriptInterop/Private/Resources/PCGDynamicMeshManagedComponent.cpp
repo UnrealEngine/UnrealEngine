@@ -9,6 +9,8 @@
 
 #include "Components/DynamicMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDynamicMeshManagedComponent)
+
 #define LOCTEXT_NAMESPACE "PCGDynamicMeshManagedComponent"
 
 void UPCGDynamicMeshManagedComponent::MarkAsReused()

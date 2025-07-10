@@ -20,6 +20,8 @@
 #include "AutomatedAssetImportData.h"
 #include "AssetImportTask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Factory)
+
 DEFINE_LOG_CATEGORY_STATIC(LogFactory, Log, All);
 
 

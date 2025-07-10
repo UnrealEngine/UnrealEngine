@@ -3,6 +3,8 @@
 #include "Commandlets/IoStoreCommandlet.h"
 #include "IoStoreUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IoStoreCommandlet)
+
 UIoStoreCommandlet::UIoStoreCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

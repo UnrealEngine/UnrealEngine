@@ -13,6 +13,8 @@
 #include "VREditorAssetContainer.h"
 #include "VRModeSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorRadialFloatingUI)
+
 namespace VREd
 {
 	static FAutoConsoleVariable RadialUIFadeSpeed( TEXT( "VREd.RadialUIFadeSpeed" ), 6.0f, TEXT( "How fast UI should fade in and out" ) );

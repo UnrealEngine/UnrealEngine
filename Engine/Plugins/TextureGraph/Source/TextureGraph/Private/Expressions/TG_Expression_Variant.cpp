@@ -4,6 +4,8 @@
 #include "FxMat/MaterialManager.h"
 #include "Job/JobBatch.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Variant)
+
 float UTG_Expression_Variant::EvaluateScalar(FTG_EvaluationContext* InContext) 
 { 
 	std::vector<FTG_Variant> Args = GetEvaluateArgs();

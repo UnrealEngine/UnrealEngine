@@ -21,6 +21,8 @@
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Tree/SCurveEditorTree.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimDetailsSelection)
+
 namespace UE::ControlRigEditor::SelectionUtils
 {
 	/** Utility to get the control element channel name if it matches curve name fragments */

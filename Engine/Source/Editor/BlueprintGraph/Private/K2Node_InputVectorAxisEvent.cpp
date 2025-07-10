@@ -27,6 +27,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputVectorAxisEvent)
+
 UK2Node_InputVectorAxisEvent::UK2Node_InputVectorAxisEvent(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)
 {

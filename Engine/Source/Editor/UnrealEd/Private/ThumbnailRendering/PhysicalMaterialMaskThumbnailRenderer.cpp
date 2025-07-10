@@ -7,6 +7,8 @@
 #include "PhysicalMaterials/PhysicalMaterialMask.h"
 #include "CanvasTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicalMaterialMaskThumbnailRenderer)
+
 UPhysicalMaterialMaskThumbnailRenderer::UPhysicalMaterialMaskThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

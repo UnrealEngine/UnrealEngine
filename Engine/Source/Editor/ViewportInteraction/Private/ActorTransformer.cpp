@@ -11,6 +11,8 @@
 #include "ActorGroupingUtils.h"
 #include <utility>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorTransformer)
+
 
 void UActorTransformer::Init( UViewportWorldInteraction* InitViewportWorldInteraction )
 {

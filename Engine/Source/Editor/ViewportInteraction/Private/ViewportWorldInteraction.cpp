@@ -47,6 +47,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "VISettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportWorldInteraction)
+
 
 #define LOCTEXT_NAMESPACE "ViewportWorldInteraction"
 

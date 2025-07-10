@@ -6,6 +6,8 @@
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeTestsBlueprintFunctionLibrary)
+
 namespace UE::Interchange::Tests::Private
 {
 	class FInterchangeTestsJsonWriter : public TJsonStringWriter<TPrettyJsonPrintPolicy<TCHAR>>

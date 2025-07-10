@@ -4,6 +4,8 @@
 
 #include "SDetailsDiff.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_NiagaraAssetTagDefinitions)
+
 #define LOCTEXT_NAMESPACE "UAssetDefinition_NiagaraAssetTagDefinitions"
 
 UAssetDefinition_NiagaraAssetTagDefinitions::UAssetDefinition_NiagaraAssetTagDefinitions()

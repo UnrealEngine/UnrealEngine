@@ -8,6 +8,8 @@
 #include "GameFramework/Actor.h"
 #include "Components/RectLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFactoryRectLight)
+
 void UActorFactoryRectLight::PostSpawnActor(UObject* Asset, AActor* NewActor)
 {
 	// Make all spawned actors use the candela units.

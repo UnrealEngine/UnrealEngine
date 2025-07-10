@@ -11,6 +11,8 @@
 #include "GeometryCollection/GeometryCollectionProximityUtility.h"
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FractureToolProximity)
+
 #define LOCTEXT_NAMESPACE "FractureToolProximity"
 
 

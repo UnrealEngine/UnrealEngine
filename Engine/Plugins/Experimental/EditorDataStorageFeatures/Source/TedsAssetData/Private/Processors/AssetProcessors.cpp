@@ -20,6 +20,8 @@
 #include "TedsAlerts.h"
 #include "TedsAssetDataModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetProcessors)
+
 #define LOCTEXT_NAMESPACE "UTedsAssetDataFactory"
 
 namespace UE::TedsAssetDataFactory::Private

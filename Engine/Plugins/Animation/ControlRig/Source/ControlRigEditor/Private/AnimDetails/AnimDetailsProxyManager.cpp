@@ -34,6 +34,8 @@
 #include "Tracks/MovieSceneIntegerTrack.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimDetailsProxyManager)
+
 UAnimDetailsProxyManager::UAnimDetailsProxyManager()
 {
 	AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);

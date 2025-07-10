@@ -6,6 +6,8 @@
 #include "EditorUtilityBlueprint.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorActionUtility)
+
 #define LOCTEXT_NAMESPACE "ActorActionUtility"
 
 void UActorActionUtility::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const

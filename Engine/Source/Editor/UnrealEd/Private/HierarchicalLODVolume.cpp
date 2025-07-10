@@ -5,6 +5,8 @@
 #include "Components/BrushComponent.h"
 #include "Algo/AllOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HierarchicalLODVolume)
+
 AHierarchicalLODVolume::AHierarchicalLODVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bIncludeOverlappingActors(false)

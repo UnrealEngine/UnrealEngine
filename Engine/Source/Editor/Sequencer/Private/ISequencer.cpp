@@ -11,6 +11,8 @@
 #include "ITimeSlider.h"
 #include "SequencerUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ISequencer)
+
 TWeakObjectPtr<UCameraComponent> ISequencer::GetLastEvaluatedCameraCut() const
 {
 	const TSharedPtr<const UE::MovieScene::FSharedPlaybackState> PlaybackState = FindSharedPlaybackState();

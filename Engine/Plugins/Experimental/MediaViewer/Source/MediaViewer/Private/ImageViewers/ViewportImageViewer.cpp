@@ -14,6 +14,8 @@
 #include "TextureResource.h"
 #include "UnrealClient.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportImageViewer)
+
 namespace UE::MediaViewer::Private
 {
 

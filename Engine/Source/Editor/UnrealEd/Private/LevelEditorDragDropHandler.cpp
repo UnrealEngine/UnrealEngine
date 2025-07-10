@@ -15,6 +15,8 @@
 #include "HitProxies.h"
 #include "Misc/MessageDialog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorDragDropHandler)
+
 #define LOCTEXT_NAMESPACE "UnrealEd"
 
 ULevelEditorDragDropHandler::ULevelEditorDragDropHandler()

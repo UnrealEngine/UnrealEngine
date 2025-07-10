@@ -42,6 +42,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_BehaviorTree)
+
 #define LOCTEXT_NAMESPACE "BehaviorTreeEditor"
 
 int32 UEdGraphSchema_BehaviorTree::CurrentCacheRefreshID = 0;

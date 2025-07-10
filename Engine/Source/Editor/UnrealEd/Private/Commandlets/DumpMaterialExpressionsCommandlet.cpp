@@ -38,6 +38,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpMaterialExpressionsCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDumpMaterialExpressionsCommandlet, Log, All);
 
 FString GetFormattedText(const FString& InText)

@@ -22,6 +22,8 @@
 #include "UObject/Object.h"
 #include "UObject/PropertyPortFlags.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_BitmaskLiteral)
+
 #define LOCTEXT_NAMESPACE "UK2Node_BitmaskLiteral"
 
 const FName& UK2Node_BitmaskLiteral::GetBitmaskInputPinName()

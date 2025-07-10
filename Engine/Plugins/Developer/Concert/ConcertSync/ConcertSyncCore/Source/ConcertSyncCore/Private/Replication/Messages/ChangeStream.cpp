@@ -2,6 +2,8 @@
 
 #include "Replication/Messages/ChangeStream.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChangeStream)
+
 TOptional<FConcertReplication_ChangeStream_PutObject> FConcertReplication_ChangeStream_PutObject::MakeFromInfo(const FConcertReplicatedObjectInfo& New)
 {
 	if (!New.IsValidForSendingToServer())

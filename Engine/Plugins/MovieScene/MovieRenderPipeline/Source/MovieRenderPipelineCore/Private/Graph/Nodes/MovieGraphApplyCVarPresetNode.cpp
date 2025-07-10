@@ -6,6 +6,8 @@
 #include "Sections/MovieSceneConsoleVariableTrackInterface.h"
 #include "Styling/AppStyle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphApplyCVarPresetNode)
+
 FString UMovieGraphApplyCVarPresetNode::GetNodeInstanceName() const
 {
 	if (ConsoleVariablePreset)

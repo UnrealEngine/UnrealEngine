@@ -15,6 +15,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDataLabelWidget)
+
 #define LOCTEXT_NAMESPACE "FAssetDataLabelWidgetConstructor"
 
 void UAssetDataLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,

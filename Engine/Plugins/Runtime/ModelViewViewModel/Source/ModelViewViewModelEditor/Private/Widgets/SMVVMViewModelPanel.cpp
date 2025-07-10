@@ -36,6 +36,8 @@
 #include "SPositiveActionButton.h"
 #include "SWarningOrErrorBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMVVMViewModelPanel)
+
 #define LOCTEXT_NAMESPACE "ViewModelPanel"
 
 

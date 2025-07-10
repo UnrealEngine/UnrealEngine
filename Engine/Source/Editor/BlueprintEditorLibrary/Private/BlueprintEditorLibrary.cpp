@@ -50,6 +50,8 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintEditorLibrary)
+
 #define LOCTEXT_NAMESPACE "BlueprintEditorLibrary"
 
 DEFINE_LOG_CATEGORY(LogBlueprintEditorLib);

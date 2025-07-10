@@ -4,6 +4,8 @@
 #include "EditorFramework/AssetImportData.h"
 #include "GroomCustomAssetEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomCacheActions)
+
 FLinearColor UAssetDefinition_GroomCacheAsset::GetAssetColor() const
 {
 	return FColor::White;

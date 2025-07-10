@@ -4,6 +4,8 @@
 
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphEdge)
+
 bool UMovieGraphEdge::IsValid() const
 {
 	return InputPin.Get() && OutputPin.Get();

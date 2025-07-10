@@ -3,6 +3,8 @@
 #include "Commandlets/DebugShaderCompileJobCommandlet.h"
 #include "ShaderCompiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DebugShaderCompileJobCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogDebugShaderCompileJobCommandlet, Log, All);
 
 UDebugShaderCompileJobCommandlet::UDebugShaderCompileJobCommandlet(const FObjectInitializer& ObjectInitializer)

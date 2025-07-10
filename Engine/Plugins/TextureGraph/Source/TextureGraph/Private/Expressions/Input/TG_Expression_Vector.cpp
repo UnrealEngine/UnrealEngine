@@ -2,6 +2,8 @@
 
 #include "Expressions/Input/TG_Expression_Vector.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Vector)
+
 void UTG_Expression_Vector::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

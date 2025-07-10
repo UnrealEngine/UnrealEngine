@@ -8,6 +8,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDPrimTwin)
+
 UUsdPrimTwin& UUsdPrimTwin::AddChild(const FString& InPrimPath)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UUsdPrimTwin::AddChild);

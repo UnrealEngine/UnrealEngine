@@ -9,6 +9,8 @@
 #include "Styling/AppStyle.h"
 #include "MovieRenderPipelineCoreModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphGlobalOutputSettingNode)
+
 UMovieGraphGlobalOutputSettingNode::UMovieGraphGlobalOutputSettingNode()
 	: OutputFrameRate(FFrameRate(24, 1))
 	, bOverwriteExistingOutput(true)

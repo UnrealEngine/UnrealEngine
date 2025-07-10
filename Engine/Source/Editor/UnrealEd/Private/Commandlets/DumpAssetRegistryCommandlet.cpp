@@ -14,6 +14,8 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/ArrayReader.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DumpAssetRegistryCommandlet)
+
 DEFINE_LOG_CATEGORY_STATIC(LogAssetRegistryDump, Log, All);
 
 UDumpAssetRegistryCommandlet::UDumpAssetRegistryCommandlet(const FObjectInitializer& Initializer)

@@ -15,6 +15,8 @@
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierExtendMeshSection)
+
 class UCustomizableObjectNode;
 class UCustomizableObjectNodeRemapPins;
 

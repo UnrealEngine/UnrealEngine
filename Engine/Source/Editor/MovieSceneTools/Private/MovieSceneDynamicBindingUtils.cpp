@@ -7,6 +7,8 @@
 #include "MovieSceneSequence.h"
 #include "MovieSceneDynamicBindingBlueprintExtension.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDynamicBindingUtils)
+
 void FMovieSceneDynamicBindingUtils::SetEndpoint(UMovieScene* MovieScene, FMovieSceneDynamicBinding* DynamicBinding, UK2Node* NewEndpoint)
 {
 	UK2Node* ExistingEndpoint = CastChecked<UK2Node>(DynamicBinding->WeakEndpoint.Get(), ECastCheckedType::NullAllowed);

@@ -11,6 +11,8 @@
 #include "Widgets/Input/SVectorInputBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeTransformConstant)
+
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 

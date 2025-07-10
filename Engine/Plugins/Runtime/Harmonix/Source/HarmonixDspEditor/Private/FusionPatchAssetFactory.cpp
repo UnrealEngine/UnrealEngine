@@ -23,6 +23,8 @@
 #include "UObject/Package.h"
 #include "HAL/FileManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FusionPatchAssetFactory)
+
 #define LOCTEXT_NAMESPACE "FusionPatchAssetFactory"
 
 DEFINE_LOG_CATEGORY(LogFusionPatchAssetFactory)

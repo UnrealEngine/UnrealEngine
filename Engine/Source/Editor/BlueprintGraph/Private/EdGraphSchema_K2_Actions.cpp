@@ -29,6 +29,8 @@
 #include "UObject/Field.h"
 #include "UObject/ObjectHandle.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_K2_Actions)
+
 
 namespace 
 {

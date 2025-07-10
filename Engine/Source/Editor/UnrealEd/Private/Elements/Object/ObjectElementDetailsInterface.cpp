@@ -6,6 +6,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectElementDetailsInterface)
+
 class FObjectTypedElementDetailsObject : public ITypedElementDetailsObject
 {
 public:

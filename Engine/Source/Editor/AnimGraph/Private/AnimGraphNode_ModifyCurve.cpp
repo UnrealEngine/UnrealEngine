@@ -14,6 +14,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Input/STextEntryPopup.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ModifyCurve)
+
 #define LOCTEXT_NAMESPACE "ModifyCurve"
 
 

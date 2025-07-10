@@ -3,6 +3,8 @@
 #include "CameraCalibrationFactory.h"
 #include "CameraCalibration.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CameraCalibrationFactory)
+
 
 /* UCameraCalibrationFactory
  *******************************/

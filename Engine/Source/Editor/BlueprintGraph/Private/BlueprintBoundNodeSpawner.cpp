@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintBoundNodeSpawner)
+
 class UEdGraphNode;
 
 #define LOCTEXT_NAMESPACE "BlueprintBoundNodeSpawner"

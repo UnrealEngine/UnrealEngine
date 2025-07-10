@@ -5,6 +5,8 @@
 #include "Misc/ConfigContext.h"
 #include "Widgets/SChaosVDPlaybackViewport.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDCoreSettings)
+
 
 UChaosVDSettingsObjectBase::UChaosVDSettingsObjectBase()
 {

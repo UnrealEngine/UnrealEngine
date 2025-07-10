@@ -26,6 +26,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_TemporaryVariable)
+
 class FKismetCompilerContext;
 
 class FKCHandler_TemporaryVariable : public FNodeHandlingFunctor

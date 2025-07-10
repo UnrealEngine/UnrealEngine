@@ -5,6 +5,8 @@
 #include "Editor/IPCGEditorModule.h"
 #include "Editor/PCGEditorDefaultExecutionSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorSubsystem)
+
 #if WITH_EDITOR
 
 void UPCGEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)

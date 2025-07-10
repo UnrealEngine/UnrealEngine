@@ -5,6 +5,8 @@
 #include "TextFilterKeyValueHandler.h"
 #include "UObject/Class.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TextFilterKeyValueHandlers)
+
 class FTextFilterString;
 struct FContentBrowserItem;
 

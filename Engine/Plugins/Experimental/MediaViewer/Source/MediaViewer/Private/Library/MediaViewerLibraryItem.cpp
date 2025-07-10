@@ -7,6 +7,8 @@
 #include "Modules/ModuleManager.h"
 #include "Styling/StyleColors.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaViewerLibraryItem)
+
 #define LOCTEXT_NAMESPACE "MediaViewerLibraryItem"
 
 FMediaViewerLibraryItem::FMediaViewerLibraryItem()

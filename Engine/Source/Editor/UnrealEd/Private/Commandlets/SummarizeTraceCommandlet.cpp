@@ -19,6 +19,8 @@
 #include "TraceServices/Model/Counters.h"
 #include "TraceServices/Utils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SummarizeTraceCommandlet)
+
 /**
  * Summarizes matched CPU scopes, excluding time consumed by immediate children if any. The analyzer uses pattern matching to
  * selects the scopes of interest and detects parent/child relationship. Once a parent/child relationship is established in a

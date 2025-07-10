@@ -3,6 +3,8 @@
 #include "ChaosClothAsset/WeightedValue.h"
 #include "ChaosClothAsset/ClothDataflowTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WeightedValue)
+
 namespace UE::Chaos::ClothAsset
 {
 	void FWeightMapTools::MakeWeightMapName(FString& InOutString)

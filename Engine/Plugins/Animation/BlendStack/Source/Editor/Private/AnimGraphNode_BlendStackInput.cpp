@@ -4,6 +4,8 @@
 #include "AnimGraphNode_BlendStack.h"
 #include "AnimationBlendStackGraph.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendStackInput)
+
 #define LOCTEXT_NAMESPACE "BlendStackInput"
 
 FText UAnimGraphNode_BlendStackInput::GetNodeTitle(ENodeTitleType::Type TitleType) const

@@ -8,6 +8,8 @@
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionSimulationTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ActorFactoryCacheManager)
+
 #define LOCTEXT_NAMESPACE "CacheManagerActorFactory"
 
 UActorFactoryCacheManager::UActorFactoryCacheManager()

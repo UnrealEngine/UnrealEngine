@@ -8,6 +8,8 @@
 #include "Job/JobBatch.h"
 #include "Helper/GraphicsUtil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(T_Channel)
+
 IMPLEMENT_GLOBAL_SHADER(FSH_ChannelSplitter_Red, "/Plugin/TextureGraph/Expressions/Expression_ChannelSplitter.usf", "FSH_ChannelSplitter_Red", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_ChannelSplitter_Green, "/Plugin/TextureGraph/Expressions/Expression_ChannelSplitter.usf", "FSH_ChannelSplitter_Green", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_ChannelSplitter_Blue, "/Plugin/TextureGraph/Expressions/Expression_ChannelSplitter.usf", "FSH_ChannelSplitter_Blue", SF_Pixel);

@@ -13,6 +13,8 @@
 #include "VREditorInteractor.h"
 #include "VREditorAssetContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VREditorDockableWindow)
+
 namespace VREd
 {
 	static FAutoConsoleVariable DockWindowThickness( TEXT( "VREd.DockWindowTickness" ), 1.0f, TEXT( "How thick the window is" ) );

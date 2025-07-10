@@ -5,6 +5,8 @@
 #include "MediaPlateEditorStyle.h"
 #include "Toolkits/MediaPlateEditorToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MediaPlate)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_MediaPlate::OpenAssets(const FAssetOpenArgs& OpenArgs) const

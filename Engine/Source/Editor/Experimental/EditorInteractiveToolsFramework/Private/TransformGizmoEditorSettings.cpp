@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TransformGizmoEditorSettings.h"
 #include "Editor.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Settings/LevelEditorViewportSettings.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TransformGizmoEditorSettings)
 
 UTransformGizmoEditorSettings::UTransformGizmoEditorSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

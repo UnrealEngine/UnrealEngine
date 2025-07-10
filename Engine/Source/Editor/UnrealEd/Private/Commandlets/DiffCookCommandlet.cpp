@@ -30,6 +30,8 @@
 #include "String/ParseTokens.h"
 #include "UObject/NameTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DiffCookCommandlet)
+
 namespace UE::PathViews
 {
 /** The same as UE::String::FindFirst, but it only accepts strings bracketed by directory separators. */

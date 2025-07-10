@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundEditorBuilderListener.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorBuilderListener)
+
 void UMetaSoundEditorBuilderListener::Init(const TWeakObjectPtr<UMetaSoundBuilderBase> InBuilder)
 {
 	if (InBuilder.IsValid())

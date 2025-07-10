@@ -5,6 +5,8 @@
 #include "UObject/UnrealType.h"
 #include "HAL/IConsoleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VRModeSettings)
+
 #define LOCTEXT_NAMESPACE "VREditor"
 
 UVRModeSettings::UVRModeSettings()

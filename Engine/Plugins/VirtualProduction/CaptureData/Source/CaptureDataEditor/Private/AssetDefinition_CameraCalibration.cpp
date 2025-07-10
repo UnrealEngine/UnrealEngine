@@ -3,6 +3,8 @@
 #include "AssetDefinition_CameraCalibration.h"
 #include "CameraCalibration.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_CameraCalibration)
+
 FText UAssetDefinition_CameraCalibration::GetAssetDisplayName() const
 {
 	return NSLOCTEXT("CaptureData", "CameraCalibrationAssetName", "Camera Calibration");

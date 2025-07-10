@@ -12,6 +12,8 @@
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementProcessorAdaptors)
+
 namespace UE::Editor::DataStorage
 {
 	namespace Processors::Private

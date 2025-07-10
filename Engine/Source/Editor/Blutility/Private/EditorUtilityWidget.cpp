@@ -10,6 +10,8 @@
 #include "UObject/Script.h"
 
 /////////////////////////////////////////////////////
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityWidget)
 #define LOCTEXT_NAMESPACE "EditorUtility"
 
 UWidget* UEditorUtilityWidget::FindChildWidgetByName(FName WidgetName) const

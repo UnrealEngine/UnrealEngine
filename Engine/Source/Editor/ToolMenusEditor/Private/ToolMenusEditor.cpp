@@ -3,6 +3,8 @@
 #include "ToolMenusEditor.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToolMenusEditor)
+
 void UToolMenuEditorDialogMenu::Init(UToolMenu* InMenu, const FName InName)
 {
 	Menu = InMenu;

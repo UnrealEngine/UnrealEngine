@@ -12,6 +12,8 @@
 #include "DetailCategoryBuilder.h"
 #include "AnimationCustomVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BoneDrivenController)
+
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
 UAnimGraphNode_BoneDrivenController::UAnimGraphNode_BoneDrivenController(const FObjectInitializer& ObjectInitializer)

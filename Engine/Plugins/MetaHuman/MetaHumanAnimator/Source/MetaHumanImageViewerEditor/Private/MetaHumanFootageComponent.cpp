@@ -17,6 +17,8 @@
 /////////////////////////////////////////////////////
 // UFootageSceneComponent
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanFootageComponent)
+
 UMetaHumanFootageComponent::UMetaHumanFootageComponent()
 {
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane"));

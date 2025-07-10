@@ -25,6 +25,8 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_InterchangeSceneImportAsset)
+
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h"
 extern UNREALED_API UEditorEngine* GEditor;

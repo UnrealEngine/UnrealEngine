@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "Library/MediaViewerLibraryItem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaViewerLibraryGroup)
+
 #define LOCTEXT_NAMESPACE "MediaViewerLibraryGroup"
 
 FMediaViewerLibraryGroup::FMediaViewerLibraryGroup()

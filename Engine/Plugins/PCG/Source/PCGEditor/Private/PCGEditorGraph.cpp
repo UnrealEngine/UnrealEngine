@@ -18,6 +18,8 @@
 
 #include "EdGraph/EdGraphPin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraph)
+
 namespace PCGEditorGraphUtils
 {
 	void GetInspectablePin(const UPCGNode* InNode, const UPCGPin* InPin, const UPCGNode*& OutNode, const UPCGPin*& OutPin)

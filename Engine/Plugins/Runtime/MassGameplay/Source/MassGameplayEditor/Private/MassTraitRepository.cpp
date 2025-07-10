@@ -16,6 +16,8 @@
 #include "MassEntityConfigAsset.h"
 #include "MassEntityEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassTraitRepository)
+
 #define LOCTEXT_NAMESPACE "Mass"
 
 

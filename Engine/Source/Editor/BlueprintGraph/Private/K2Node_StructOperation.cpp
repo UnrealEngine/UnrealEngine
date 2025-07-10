@@ -27,6 +27,8 @@
 //////////////////////////////////////////////////////////////////////////
 // UK2Node_StructOperation
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_StructOperation)
+
 UK2Node_StructOperation::UK2Node_StructOperation(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

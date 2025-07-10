@@ -10,6 +10,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_MotionMatching)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_MotionMatching"
 
 

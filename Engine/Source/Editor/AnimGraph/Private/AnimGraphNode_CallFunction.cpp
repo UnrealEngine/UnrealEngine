@@ -17,6 +17,8 @@
 #include "AnimBlueprintExtension_CallFunction.h"
 #include "ObjectTools.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_CallFunction)
+
 #define LOCTEXT_NAMESPACE "AnimGraphNode_CallFunction"
 
 void UAnimGraphNode_CallFunction::PostLoad()

@@ -5,6 +5,8 @@
 #include "MoviePipelineAssetEditor.h"
 #include "MoviePipelineQueueSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_PipelineShotConfig)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 EAssetCommandResult UAssetDefinition_PipelineShotConfig::OpenAssets(const FAssetOpenArgs& OpenArgs) const

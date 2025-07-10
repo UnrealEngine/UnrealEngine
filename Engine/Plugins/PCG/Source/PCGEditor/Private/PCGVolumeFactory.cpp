@@ -12,6 +12,8 @@
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Subsystems/PlacementSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGVolumeFactory)
+
 #define LOCTEXT_NAMESPACE "PCGVolumeFactory"
 
 UPCGVolumeFactory::UPCGVolumeFactory(const FObjectInitializer& ObjectInitializer)

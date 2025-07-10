@@ -9,6 +9,8 @@
 #include "Editor.h"
 #include "Engine/GameViewportClient.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorProjectSettings)
+
 
 TAutoConsoleVariable<int32> CVarEditorViewportDefaultScreenPercentageMode(
 	TEXT("r.Editor.Viewport.ScreenPercentageMode.RealTime"), int32(EScreenPercentageMode::BasedOnDisplayResolution),

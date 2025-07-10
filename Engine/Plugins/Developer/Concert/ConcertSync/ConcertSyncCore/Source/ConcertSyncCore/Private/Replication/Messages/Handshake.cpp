@@ -2,6 +2,8 @@
 
 #include "Replication/Messages/Handshake.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Handshake)
+
 namespace UE::ConcertSyncCore::Replication
 {
 	FString LexJoinErrorCode(EJoinReplicationErrorCode ErrorCode)

@@ -50,6 +50,8 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectIterator.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CookCommandlet)
 DEFINE_LOG_CATEGORY_STATIC(LogCookCommandlet, Log, All);
 
 namespace UE::Cook

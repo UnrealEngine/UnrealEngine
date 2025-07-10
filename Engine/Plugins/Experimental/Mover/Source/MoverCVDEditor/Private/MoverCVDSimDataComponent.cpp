@@ -10,6 +10,8 @@
 #include "MoverSimulationTypes.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoverCVDSimDataComponent)
+
 void UMoverCVDSimDataComponent::UpdateFromSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
 {
 	Super::UpdateFromSolverFrameData(InSolverFrameData);

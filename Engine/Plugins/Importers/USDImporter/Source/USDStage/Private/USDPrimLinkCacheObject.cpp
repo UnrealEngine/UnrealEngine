@@ -4,6 +4,8 @@
 
 #include "Objects/USDPrimLinkCache.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDPrimLinkCacheObject)
+
 UUsdPrimLinkCache::UUsdPrimLinkCache()
 {
 	Impl = MakePimpl<FUsdPrimLinkCache>();

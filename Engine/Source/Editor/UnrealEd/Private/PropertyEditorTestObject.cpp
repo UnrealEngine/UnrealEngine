@@ -8,6 +8,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/SListView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyEditorTestObject)
+
 
 TArray<FString> APropertyEditorTestActor::GetOptionsFunc() const
 {

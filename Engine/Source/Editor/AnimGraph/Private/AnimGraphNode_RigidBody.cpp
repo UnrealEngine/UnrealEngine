@@ -20,6 +20,8 @@
 /////////////////////////////////////////////////////
 // UAnimGraphNode_RigidBody
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_RigidBody)
+
 #define LOCTEXT_NAMESPACE "RigidBody"
 
 UAnimGraphNode_RigidBody::UAnimGraphNode_RigidBody(const FObjectInitializer& ObjectInitializer)

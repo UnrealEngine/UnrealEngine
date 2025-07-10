@@ -12,6 +12,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealNames.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_TunnelBoundary)
+
 struct FKismetFunctionContext;
 
 #define LOCTEXT_NAMESPACE "UK2Node_TunnelBoundary"

@@ -9,6 +9,8 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanFaceAnimationSolver)
+
 
 
 #if WITH_EDITOR

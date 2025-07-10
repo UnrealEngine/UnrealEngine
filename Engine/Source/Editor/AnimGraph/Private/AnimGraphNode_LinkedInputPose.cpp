@@ -32,6 +32,8 @@
 #include "AnimGraphNode_LinkedAnimLayer.h"
 #include "IAnimBlueprintCopyTermDefaultsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_LinkedInputPose)
+
 #define LOCTEXT_NAMESPACE "LinkedInputPose"
 
 UAnimGraphNode_LinkedInputPose::UAnimGraphNode_LinkedInputPose()

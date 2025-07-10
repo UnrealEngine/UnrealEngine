@@ -12,6 +12,8 @@
 
 #include "MeshPaintHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SImportVertexColorOptions)
+
 #define LOCTEXT_NAMESPACE "VertexColorImportOptions"
 
 void SImportVertexColorOptions::Construct(const FArguments& InArgs)

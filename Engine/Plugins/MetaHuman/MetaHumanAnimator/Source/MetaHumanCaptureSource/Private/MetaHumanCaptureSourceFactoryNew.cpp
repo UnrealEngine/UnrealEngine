@@ -4,6 +4,8 @@
 #include "MetaHumanCaptureSource.h"
 #include "MetaHumanCaptureSourceSync.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCaptureSourceFactoryNew)
+
 #define LOCTEXT_NAMESPACE "MetaHumanCaptureSourceFactory"
 
 UMetaHumanCaptureSourceFactoryNew::UMetaHumanCaptureSourceFactoryNew()

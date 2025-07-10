@@ -16,6 +16,8 @@
 
 /////////////////////////////////////////////////////
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GlobalEditorUtilityBase)
+
 UDEPRECATED_GlobalEditorUtilityBase::UDEPRECATED_GlobalEditorUtilityBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

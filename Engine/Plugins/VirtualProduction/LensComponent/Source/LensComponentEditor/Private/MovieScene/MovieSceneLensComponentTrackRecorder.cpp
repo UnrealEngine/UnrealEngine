@@ -5,6 +5,8 @@
 #include "MovieScene/MovieSceneLensComponentTrack.h"
 #include "LensComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLensComponentTrackRecorder)
+
 #define LOCTEXT_NAMESPACE "MovieSceneLensComponentTrackRecorder"
 
 bool FMovieSceneLensComponentTrackRecorderFactory::CanRecordObject(class UObject* InObjectToRecord) const

@@ -5,6 +5,8 @@
 #include "Job/JobBatch.h"
 #include "Transform/Mask/T_NoiseMask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Expression_Noise)
+
 void UTG_Expression_Noise::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);

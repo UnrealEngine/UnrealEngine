@@ -12,6 +12,8 @@
 #include <Brushes/SlateDynamicImageBrush.h>
 #include "Framework/Application/SlateApplication.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(STextureHistogram)
+
 void STextureHistogram::Construct(const FArguments& InArgs)
 {
 	bDrawCombined = InArgs._DrawLayout == ETextureHistogramLayout::Combined;

@@ -35,6 +35,8 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_SetFieldsInStruct)
+
 class FBlueprintActionDatabaseRegistrar;
 struct FLinearColor;
 

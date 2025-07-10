@@ -13,6 +13,8 @@
 #include "ScopedTransaction.h"
 #endif 
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimPreviewInstance)
+
 #define LOCTEXT_NAMESPACE "AnimPreviewInstance"
 
 void FAnimPreviewInstanceProxy::Initialize(UAnimInstance* InAnimInstance)

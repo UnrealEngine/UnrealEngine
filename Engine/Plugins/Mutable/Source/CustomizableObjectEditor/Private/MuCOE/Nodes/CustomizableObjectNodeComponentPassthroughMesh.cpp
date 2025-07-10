@@ -10,6 +10,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeComponentPassthroughMesh)
+
 class UCustomizableObjectNodeRemapPinsByName;
 class UObject;
 

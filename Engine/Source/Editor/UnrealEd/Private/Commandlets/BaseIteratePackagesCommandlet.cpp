@@ -52,6 +52,8 @@
 #include "UObject/PackageTrailer.h"
 #include "UObject/SavePackage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BaseIteratePackagesCommandlet)
+
 DEFINE_LOG_CATEGORY(LogIteratePackagesCommandlet);
 
 #include "AssetRegistry/AssetRegistryModule.h"

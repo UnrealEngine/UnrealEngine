@@ -27,6 +27,8 @@
 #include "Misc/EngineVersion.h"
 #include "UObject/GCObjectScopeGuard.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSequenceExporterUSD)
+
 #define LOCTEXT_NAMESPACE "AnimSequenceExporterUSD"
 
 namespace UE::AnimSequenceExporterUSD::Private

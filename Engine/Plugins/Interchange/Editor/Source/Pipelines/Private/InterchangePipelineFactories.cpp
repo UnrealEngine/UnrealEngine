@@ -10,6 +10,8 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "Misc/MessageDialog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePipelineFactories)
+
 namespace UE::Interchange::Private
 {
 	FText GetInterchangeCategoryPath()

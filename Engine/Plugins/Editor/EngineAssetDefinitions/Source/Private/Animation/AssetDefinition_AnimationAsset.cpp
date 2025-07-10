@@ -15,6 +15,8 @@
 #include "IPersonaToolkit.h"
 #include "ToolMenuSection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_AnimationAsset)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 namespace UE::AnimationAsset

@@ -12,6 +12,8 @@
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedStructEditorData)
+
 #define LOCTEXT_NAMESPACE "UserDefinedStructEditorData"
 
 const FName FStructVariableMetaData::ClampMin("ClampMin");

@@ -25,6 +25,8 @@
 #include "MetaHumanToolkitStyle.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SMetaHumanEditorViewportToolBar)
+
 #define LOCTEXT_NAMESPACE "MetaHumanIdentityViewportToolbar"
 
 /**

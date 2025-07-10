@@ -20,6 +20,8 @@
 #include "Components/VerticalBox.h"
 #include "Components/WrapBox.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMDeveloperProjectSettings)
+
 #define LOCTEXT_NAMESPACE "MVVMDeveloperProjectSettings"
 
 UMVVMDeveloperProjectSettings::UMVVMDeveloperProjectSettings()

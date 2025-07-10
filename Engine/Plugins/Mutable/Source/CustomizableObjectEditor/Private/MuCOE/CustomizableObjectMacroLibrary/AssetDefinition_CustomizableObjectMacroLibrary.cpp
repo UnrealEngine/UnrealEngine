@@ -5,6 +5,8 @@
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibraryEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_CustomizableObjectMacroLibrary)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_CustomizableObjectMacroLibrary"
 
 FText UAssetDefinition_CustomizableObjectMacroLibrary::GetAssetDisplayName() const

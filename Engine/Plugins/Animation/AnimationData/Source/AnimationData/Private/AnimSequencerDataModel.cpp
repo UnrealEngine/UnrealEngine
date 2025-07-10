@@ -28,6 +28,8 @@
 #include "Containers/StackTracker.h"
 #include "AnimationCompression.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSequencerDataModel)
+
 #define LOCTEXT_NAMESPACE "AnimSequencerDataModel"
 
 int32 UAnimationSequencerDataModel::ValidationMode = 0;

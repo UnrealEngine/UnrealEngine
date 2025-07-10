@@ -7,6 +7,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ScopedSlowTask.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerGeomCacheTrainingModel)
+
 #define LOCTEXT_NAMESPACE "MLDeformerGeomCacheTrainingModel"
 
 void UMLDeformerGeomCacheTrainingModel::Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel)

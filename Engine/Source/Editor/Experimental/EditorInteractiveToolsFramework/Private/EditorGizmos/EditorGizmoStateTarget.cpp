@@ -5,6 +5,8 @@
 #include "EditorModeManager.h"
 #include "GizmoEdModeInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorGizmoStateTarget)
+
 void UEditorGizmoStateTarget::BeginUpdate()
 {
 	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;

@@ -8,6 +8,8 @@
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchSchema.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchDatabaseEditorReflection)
+
 #define LOCTEXT_NAMESPACE "UPoseSearchDatabaseReflection"
 
 void UPoseSearchDatabaseReflectionBase::SetSourceLink(

@@ -40,6 +40,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Blueprint/UserWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAction)
+
 #define LOCTEXT_NAMESPACE "K2Node_InputAction"
 
 UK2Node_InputAction::UK2Node_InputAction(const FObjectInitializer& ObjectInitializer)

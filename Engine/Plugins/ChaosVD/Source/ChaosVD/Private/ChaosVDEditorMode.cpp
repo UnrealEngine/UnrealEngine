@@ -8,6 +8,8 @@
 #include "Elements/Actor/ActorElementEditorViewportInteractionCustomization.h"
 #include "Selection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDEditorMode)
+
 const FEditorModeID UChaosVDEditorMode::EM_ChaosVisualDebugger(TEXT("EM_ChaosVisualDebugger"));
 
 FVector FChaosVDEdModeWidgetHelper::GetWidgetLocation() const

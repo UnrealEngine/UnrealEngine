@@ -23,6 +23,8 @@
 #include "Animation/AnimationSettings.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSequencerController)
+
 #define LOCTEXT_NAMESPACE "AnimSequencerController"
 
 void UAnimSequencerController::SetModel(TScriptInterface<IAnimationDataModel> InModel)

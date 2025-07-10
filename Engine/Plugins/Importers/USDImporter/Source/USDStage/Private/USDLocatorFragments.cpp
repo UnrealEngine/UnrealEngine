@@ -10,6 +10,8 @@
 #include "UniversalObjectLocatorResolveParams.h"
 #include "UniversalObjectLocatorStringParams.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(USDLocatorFragments)
+
 UE::UniversalObjectLocator::TFragmentTypeHandle<FUsdPrimLocatorFragment> FUsdPrimLocatorFragment::FragmentType;
 
 namespace UE::USDLocatorFragments::Private

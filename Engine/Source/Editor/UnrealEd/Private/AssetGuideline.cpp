@@ -2,6 +2,8 @@
 
 #include "Editor/AssetGuideline.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetGuideline)
+
 #if WITH_EDITOR
 
 

@@ -28,6 +28,8 @@
 #include "Widgets/SNullWidget.h"
 #include "EditorUtilityWidgetProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorUtilityWidgetBlueprint)
+
 class SWidget;
 class UClass;
 class UWorld;

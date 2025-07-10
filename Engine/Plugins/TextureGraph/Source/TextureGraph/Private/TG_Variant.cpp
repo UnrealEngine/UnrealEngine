@@ -6,6 +6,8 @@
 #include "Helper/ColorUtil.h"
 #include "Transform/Expressions/T_FlatColorTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TG_Variant)
+
 FTG_Variant::FTG_Variant()
 {
 	EditScalar() = 0.0f;

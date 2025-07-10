@@ -6,6 +6,8 @@
 #include "Model/Mix/MixManager.h"
 
 //////////////////////////////////////////////////////////////////////////
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModelObject)
 FInvalidationDetails::FInvalidationDetails(const TWeakObjectPtr<UMixInterface> mix_) : Mix(mix_)
 {
 }

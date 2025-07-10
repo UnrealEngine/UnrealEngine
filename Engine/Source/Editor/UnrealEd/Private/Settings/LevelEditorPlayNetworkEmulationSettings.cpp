@@ -12,6 +12,8 @@
 
 #include "Settings/LevelEditorPlaySettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorPlayNetworkEmulationSettings)
+
 namespace NetworkEmulationSettingsHelper
 {
 	const FString& GetCustomProfileName()

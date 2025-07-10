@@ -5,6 +5,8 @@
 #include "Sound/SoundEffectPreset.h"
 #include "Sound/SoundEffectSource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformTransformationEffectChain)
+
 FWaveTransformationEffectChain::FWaveTransformationEffectChain(TArray<TObjectPtr<USoundEffectSourcePreset>>& InEffectPresets)
 {
 	for(USoundEffectSourcePreset* Preset : InEffectPresets)

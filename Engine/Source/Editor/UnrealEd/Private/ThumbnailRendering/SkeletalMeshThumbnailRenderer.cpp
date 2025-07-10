@@ -7,6 +7,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "ThumbnailHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshThumbnailRenderer)
+
 USkeletalMeshThumbnailRenderer::USkeletalMeshThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

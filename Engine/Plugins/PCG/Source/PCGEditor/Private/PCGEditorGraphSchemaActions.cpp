@@ -27,6 +27,8 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Layout/WidgetPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorGraphSchemaActions)
+
 #define LOCTEXT_NAMESPACE "PCGEditorGraphSchemaActions"
 
 FText FPCGEditorGraphSchemaActionBase::GetMenuDescriptionOverride() const

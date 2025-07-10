@@ -52,6 +52,8 @@
 #include "Utils.h"
 #include "WorldPartition/ContentBundle/ContentBundleActivationScope.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorActorSubsystem)
+
 #define LOCTEXT_NAMESPACE "EditorActorUtilities"
 
 namespace InternalActorUtilitiesSubsystemLibrary

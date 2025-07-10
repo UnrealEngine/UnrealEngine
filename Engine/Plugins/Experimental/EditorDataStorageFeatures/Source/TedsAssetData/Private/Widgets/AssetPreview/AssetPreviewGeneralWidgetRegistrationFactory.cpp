@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetPreviewGeneralWidgetRegistrationFactory.h"
 
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetPreviewGeneralWidgetRegistrationFactory)
 
 #define LOCTEXT_NAMESPACE "AssetPreviewGeneralWidgetRegistrationFactory"
 

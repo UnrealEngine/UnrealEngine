@@ -19,6 +19,7 @@
 #include "MovieSceneTrack.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MediaStreamLocalPlayer)
 
 /**
  * MediaClockSink Callback utility class for the MediaStreamLocalPlayer. 
@@ -84,6 +85,7 @@ public:
 private:
 	TWeakObjectPtr<UMediaStreamLocalPlayer> PlayerWeak;
 };
+
 
 UMediaStreamLocalPlayer::~UMediaStreamLocalPlayer()
 {

@@ -18,6 +18,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserListViewNameWidget)
+
 #define LOCTEXT_NAMESPACE "FContentBrowserLabelAssetWidgetConstructor"
 
 UE::Editor::DataStorage::IUiProvider::FPurposeID UContentBrowserListViewNameWidgetFactory::WidgetPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo(

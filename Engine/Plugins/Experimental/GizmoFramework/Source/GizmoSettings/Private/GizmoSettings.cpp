@@ -3,6 +3,8 @@
 #include "GizmoSettings.h"
 #include "EditorInteractiveGizmoManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoSettings)
+
 void UGizmoSettings::PostInitProperties()
 {
 	Super::PostInitProperties();

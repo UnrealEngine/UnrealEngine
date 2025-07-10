@@ -39,6 +39,8 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintFactory)
+
 #define LOCTEXT_NAMESPACE "AnimBlueprintFactory"
 
 static bool CanCreateAnimBlueprint(const FAssetData& Skeleton, UClass const * ParentClass)
