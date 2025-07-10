@@ -619,7 +619,7 @@ ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
 
 void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
 {
-	if (!g_echoOn || g_suppressLogging)
+	if (!g_conEnabled[isError?0:1] || g_suppressLogging)
 		return;
 
 	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
@@ -2929,6 +2929,8 @@ HANDLE Detoured_GetStdHandle(DWORD nStdHandle)
 	return res;
 }
 
+bool g_setStdHandleCalled;
+
 BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 {
 	DETOURED_CALL(SetStdHandle);
@@ -2953,6 +2955,9 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
 	DEBUG_LOG_TRUE(L"SetStdHandle", L"%u -> %llu", nStdHandle, u64(trueHandle));
+
+	g_setStdHandleCalled = true;
+
 	return True_SetStdHandle(nStdHandle, trueHandle);
 }
 
@@ -2983,45 +2988,44 @@ BOOL Detoured_GetConsoleMode(HANDLE hConsoleHandle, LPDWORD lpMode)
 	return res;
 }
 
-bool g_setConsoleModeCalled;
-
 BOOL Detoured_SetConsoleMode(HANDLE hConsoleHandle, DWORD mode)
 {
 	DETOURED_CALL(SetConsoleMode);
-	DEBUG_LOG_DETOURED(L"SetConsoleMode", L"%llu (0x%x)", u64(hConsoleHandle), mode);
 
 	HANDLE trueHandle = hConsoleHandle;
 
-	if (hConsoleHandle == g_stdHandle[0])
-	{
-		if (g_isDetachedProcess)
-			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
-	}
-	else if (hConsoleHandle == g_stdHandle[1])
-	{
-		g_echoOn = (mode & ~503) != 0; // TODO: This might be wrong. Trying to figure out how echo off in batch files work in terms of win32 calls
-		DEBUG_LOG(L"Echo %s", (g_echoOn ? L"on" : L"off"));
+	const tchar* dbgstr = TC("unknown");
 
-		RPC_MESSAGE(EchoOn, log)
-		writer.WriteBool(g_echoOn);
-		writer.Flush();
-		if (g_isDetachedProcess)
+	if (g_isDetachedProcess)
+	{
+		if (hConsoleHandle == g_stdHandle[0])
+		{
+			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
+			dbgstr = TC("error");
+		}
+		else if (hConsoleHandle == g_stdHandle[1])
+		{
 			trueHandle = True_GetStdHandle(STD_OUTPUT_HANDLE);
-	}
-	else if (hConsoleHandle == g_stdHandle[0])
-	{
-		if (g_isDetachedProcess)
+			dbgstr = TC("output");
+		}
+		else if (hConsoleHandle == g_stdHandle[2])
+		{
 			trueHandle = True_GetStdHandle(STD_INPUT_HANDLE);
+			dbgstr = TC("input");
+		}
 	}
-	else if (isDetouredHandle(hConsoleHandle))
+
+	if (hConsoleHandle == trueHandle && isDetouredHandle(hConsoleHandle))
 	{
-		g_setConsoleModeCalled = true;
 		DetouredHandle& dh = asDetouredHandle(hConsoleHandle);
 		trueHandle = dh.trueHandle;
 		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetConsoleMode is using %s as handle to set mode 0x%x"), HandleToName(hConsoleHandle), mode);
+		dbgstr = TC("detoured");
 	}
 
-	return True_SetConsoleMode(trueHandle, mode);
+	BOOL res = True_SetConsoleMode(trueHandle, mode);
+	DEBUG_LOG_DETOURED(L"SetConsoleMode", L"(%s) %llu (0x%x) -> %s", dbgstr, u64(hConsoleHandle), mode, ToString(res));
+	return res;
 }
 
 BOOL Detoured_GetConsoleTitleW(LPTSTR lpConsoleTitle, DWORD nSize)
@@ -3038,7 +3042,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	StringView originalCmd = ToView(lpCommandLine ? lpCommandLine : TC(""));
 
 	DETOURED_CALL(CreateProcessW);
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%ls %ls CreationFlags: 0x%x StartupFlags: 0x%u Stdin: %llu WorkDir: %s", lpApplicationName, originalCmd.data, dwCreationFlags, lpStartupInfo->dwFlags, u64(lpStartupInfo->hStdInput), (lpCurrentDirectory ? lpCurrentDirectory : L""));
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%ls %ls CreationFlags: 0x%x StartupFlags: 0x%u Stdin: %llu Stdout: %llu Stderr: %llu WorkDir: %s", lpApplicationName, originalCmd.data, dwCreationFlags, lpStartupInfo->dwFlags, u64(lpStartupInfo->hStdInput), u64(lpStartupInfo->hStdOutput), u64(lpStartupInfo->hStdError), (lpCurrentDirectory ? lpCurrentDirectory : L""));
 
 	StringView testName = ToView(lpApplicationName ? lpApplicationName : TC(""));
 
@@ -3226,12 +3230,18 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		}
 	}
 
+	//if (dwCreationFlags & EXTENDED_STARTUPINFO_PRESENT) // 0x00080000
+	//{
+	//	auto& siex = *(STARTUPINFOEXW*)lpStartupInfo;
+	//	(void)siex;
+	//}
+
 	lpStartupInfo->dwFlags |= STARTF_USESHOWWINDOW;
 	lpStartupInfo->wShowWindow = SW_HIDE;
 
 	if (g_rules->AllowDetach())
 		dwCreationFlags |= DETACHED_PROCESS;
-	else if (!g_setConsoleModeCalled) // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
+	else if (!g_setStdHandleCalled) // If console mode has been called there are probably some sort of stdin/out rerouting stuff.. so let's not set CREATE_NO_WINDOW
 		dwCreationFlags |= CREATE_NO_WINDOW;
 
 	dwCreationFlags |= CREATE_SUSPENDED;

@@ -153,7 +153,6 @@ namespace uba
 		Atomic<bool> m_hasExited;
 		MessageType m_firstMessageError = MessageType_None;
 		bool m_runningRemote = false;
-		bool m_echoOn = true;
 		bool m_gotExitMessage = false;
 		bool m_parentReportedExit = false;
 		bool m_detourEnabled = true;

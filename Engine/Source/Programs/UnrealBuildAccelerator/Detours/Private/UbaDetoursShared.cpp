@@ -24,7 +24,7 @@ namespace uba
 	VARIABLE_MEM(MappedFileTable, g_mappedFileTable);
 	VARIABLE_MEM(ReaderWriterLock, g_consoleStringCs);
 
-	bool g_echoOn = true;
+	bool g_conEnabled[2];
 	u32 g_rulesIndex;
 	ApplicationRules* g_rules;
 	bool g_runningRemote;
@@ -35,6 +35,8 @@ namespace uba
 
 	void InitSharedVariables()
 	{
+		g_conEnabled[0] = true;
+		g_conEnabled[1] = true;
 		g_virtualApplicationMem.Create();
 		g_virtualApplicationDirMem.Create();
 		g_statsMem.Create();
@@ -412,7 +414,7 @@ namespace uba
 	template<typename CharType>
 	void Shared_WriteConsoleT(const CharType* chars, u32 charCount, bool isError)
 	{
-		if (!g_echoOn || g_suppressLogging)
+		if (!g_conEnabled[isError?0:1] || g_suppressLogging)
 			return;
 
 		SCOPED_WRITE_LOCK(g_consoleStringCs, lock);

@@ -38,6 +38,10 @@ DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
 
+#if !defined(DETOURED_INCLUDE_DEBUG)
+#define True_GetEnvironmentVariableW GetEnvironmentVariableW
+#endif
+
 #include "UbaBinaryParser.h"
 #include "UbaDirectoryTable.h"
 #include "UbaProcessStats.h"
@@ -987,13 +991,40 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		if (stdoutHandle == 0)
 		{
 			g_isDetachedProcess = true;
+			DEBUG_LOG(L"Detached: true (stdout == 0)");
 		}
 		else
 		{
 			HANDLE stderrHandle = True_GetStdHandle(STD_ERROR_HANDLE);
-			g_stdHandle[0] = GetFileType(stderrHandle) == FILE_TYPE_CHAR ? stderrHandle : 0;
-			g_stdHandle[1] = GetFileType(stdoutHandle) == FILE_TYPE_CHAR ? stdoutHandle : 0;
+			g_stdHandle[0] = True_GetFileType(stderrHandle) == FILE_TYPE_CHAR ? stderrHandle : 0;
+			g_stdHandle[1] = True_GetFileType(stdoutHandle) == FILE_TYPE_CHAR ? stdoutHandle : 0;
+
+			ULONG neededSize = 0;
+
+			u8 buffer0[256];
+			auto& objName0 = *reinterpret_cast<UNICODE_STRING*>(buffer0);
+			if (!g_stdHandle[0])
+				objName0.Buffer = const_cast<tchar*>(L"Unset");
+			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[0], (OBJECT_INFORMATION_CLASS)1, buffer0, sizeof(buffer0), &neededSize)))
+				g_conEnabled[0] = !Equals(objName0.Buffer, L"\\Device\\Null");
+			else
+				objName0.Buffer = const_cast<tchar*>(L"???");
+
+			u8 buffer1[256];
+			auto& objName1 = *reinterpret_cast<UNICODE_STRING*>(buffer1);
+			if (!g_stdHandle[1])
+				objName1.Buffer = const_cast<tchar*>(L"Unset");
+			else if (NT_SUCCESS(True_NtQueryObject(g_stdHandle[1], (OBJECT_INFORMATION_CLASS)1, buffer1, sizeof(buffer1), &neededSize)))
+				g_conEnabled[1] = !Equals(objName1.Buffer, L"\\Device\\Null");
+			else
+				objName1.Buffer = const_cast<tchar*>(L"???");
+
+			DEBUG_LOG(L"Detached: false (stderr: %s, stdout: %s)", objName0.Buffer, objName1.Buffer);
 		}
+	}
+	else
+	{
+		DEBUG_LOG(L"Detached: true");
 	}
 
 	if (g_isDetachedProcess)
@@ -1006,11 +1037,11 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	if (payload.trackInputs)
 		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, L"TrackInputs");
 	
-	g_systemRoot.count = GetEnvironmentVariableW(L"SystemRoot", g_systemRoot.data, g_systemRoot.capacity);
+	g_systemRoot.count = True_GetEnvironmentVariableW(L"SystemRoot", g_systemRoot.data, g_systemRoot.capacity);
 	g_systemRoot.MakeLower();
 
 	wchar_t systemTemp[256];
-	GetEnvironmentVariableW(L"TEMP", systemTemp, 256);
+	True_GetEnvironmentVariableW(L"TEMP", systemTemp, 256);
 	FixPath(g_systemTemp, systemTemp);
 
 	StringBuffer<512> applicationBuffer;
@@ -1029,7 +1060,6 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		BinaryReader reader;
 
 		g_processId = reader.ReadU32();
-		g_echoOn = reader.ReadBool();
 		g_isChild = reader.ReadBool();
 
 		reader.ReadString(applicationBuffer);

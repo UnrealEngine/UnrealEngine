@@ -822,7 +822,6 @@ namespace uba
 		InitResponse response;
 		CallSession(MessageType_Init, m_session.GetInitResponse(response, msg));
 		writer.WriteU32(m_id);
-		writer.WriteBool(m_echoOn);
 		writer.WriteBool(m_parentProcess != nullptr);
 		writer.WriteString(m_startInfo.application);
 		writer.WriteString(m_startInfo.workingDir);
@@ -1173,7 +1172,6 @@ namespace uba
 		}
 
 		auto& process = *(ProcessImpl*)h.m_process;
-		process.m_echoOn = m_echoOn;
 
 		const char* detoursLib = m_session.m_detoursLibrary[IsArmBinary].c_str();
 		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsArmBinary].size());
@@ -1298,12 +1296,6 @@ namespace uba
 			return CancelWithError();
 
 		InternalLogLine(printInSession, std::move(line), entryType);
-		return true;
-	}
-
-	bool ProcessImpl::HandleEchoOn(BinaryReader& reader, BinaryWriter& writer)
-	{
-		m_echoOn = reader.ReadBool();
 		return true;
 	}
 
