@@ -4,6 +4,8 @@
 
 #include "Components/StaticMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithStaticMeshComponentTemplate)
+
 UObject* UDatasmithStaticMeshComponentTemplate::UpdateObject( UObject* Destination, bool bForce )
 {
 	UStaticMeshComponent* StaticMeshComponent = Cast< UStaticMeshComponent >( Destination );

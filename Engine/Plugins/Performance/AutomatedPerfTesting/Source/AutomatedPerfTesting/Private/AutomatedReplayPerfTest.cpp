@@ -13,6 +13,8 @@
 #include "AutomatedPerfTesting.h"
 #include "AutomatedPerfTestProjectSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedReplayPerfTest)
+
 UAutomatedReplayPerfTestProjectSettings::UAutomatedReplayPerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
 	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Separate)

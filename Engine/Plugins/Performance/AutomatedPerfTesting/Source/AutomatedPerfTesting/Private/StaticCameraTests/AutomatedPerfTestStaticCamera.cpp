@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticCameraTests/AutomatedPerfTestStaticCamera.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestStaticCamera)
 
 AAutomatedPerfTestStaticCamera::AAutomatedPerfTestStaticCamera(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)

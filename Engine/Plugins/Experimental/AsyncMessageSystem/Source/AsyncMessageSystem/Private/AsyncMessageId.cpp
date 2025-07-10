@@ -5,6 +5,8 @@
 #include "GameplayTagsManager.h"
 
 // A message with an empty gameplay tag is considered invalid
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageId)
 const FAsyncMessageId FAsyncMessageId::Invalid = {};
 
 FAsyncMessageId::FAsyncMessageId(const FName MessageName)

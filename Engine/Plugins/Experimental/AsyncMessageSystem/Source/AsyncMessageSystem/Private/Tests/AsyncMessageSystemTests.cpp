@@ -9,6 +9,8 @@
 #include "NativeGameplayTags.h"
 #include "Tasks/Task.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageSystemTests)
+
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(InternalTestTag_Invalid, "AsyncMessages.Internal.test.invalid", "A test gameplay tag utilized in the async message system unit tests")
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(InternalTestTag_A, "AsyncMessages.Internal.test.a", "A test gameplay tag utilized in the async message system unit tests")
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(InternalTestTag_B, "AsyncMessages.Internal.test.b", "A test gameplay tag utilized in the async message system unit tests")

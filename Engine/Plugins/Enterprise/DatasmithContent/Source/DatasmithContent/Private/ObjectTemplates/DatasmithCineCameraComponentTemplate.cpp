@@ -2,6 +2,8 @@
 
 #include "ObjectTemplates/DatasmithCineCameraComponentTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithCineCameraComponentTemplate)
+
 void FDatasmithCameraFilmbackSettingsTemplate::Apply( FCameraFilmbackSettings* Destination, const FDatasmithCameraFilmbackSettingsTemplate* PreviousTemplate )
 {
 	DATASMITHOBJECTTEMPLATE_CONDITIONALSET( SensorWidth, Destination, PreviousTemplate );

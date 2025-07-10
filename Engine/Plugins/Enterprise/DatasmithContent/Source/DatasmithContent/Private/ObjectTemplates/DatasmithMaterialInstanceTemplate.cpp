@@ -7,6 +7,8 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithMaterialInstanceTemplate)
+
 namespace DatasmithMaterialInstanceTemplateImpl
 {
 #if WITH_EDITORONLY_DATA

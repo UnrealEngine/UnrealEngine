@@ -2,6 +2,8 @@
 
 #include "AsyncMessageDeveloperSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageDeveloperSettings)
+
 bool UAsyncMessageDeveloperSettings::GetShouldEnableWorldSubsystem() const
 {
 	return bEnableWorldSubsystem;

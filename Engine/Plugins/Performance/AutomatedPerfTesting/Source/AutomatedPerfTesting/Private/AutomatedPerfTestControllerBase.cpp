@@ -21,6 +21,8 @@
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestControllerBase)
+
 DEFINE_LOG_CATEGORY(LogAutomatedPerfTest)
 CSV_DEFINE_CATEGORY(AutomatedPerfTest, true);
 

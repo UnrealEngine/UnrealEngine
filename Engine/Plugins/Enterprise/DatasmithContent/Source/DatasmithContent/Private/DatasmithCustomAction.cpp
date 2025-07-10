@@ -6,6 +6,7 @@
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithCustomAction)
 
 // #ueent_todo: custom actions, more than 2 states:
 // Currently, an action is applicable or not applicable.

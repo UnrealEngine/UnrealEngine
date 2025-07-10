@@ -7,6 +7,8 @@
 #include "HAL/PlatformStackWalk.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessage)
+
 FAsyncMessage::FAsyncMessage(
 	const FAsyncMessageId& InMessageId,
 	const FAsyncMessageId& InMessageSourceId,

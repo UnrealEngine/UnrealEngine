@@ -2,6 +2,7 @@
 
 #include "DatasmithAreaLightActor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithAreaLightActor)
 
 ADatasmithAreaLightActor::ADatasmithAreaLightActor()
 	: Mobility( EComponentMobility::Static )

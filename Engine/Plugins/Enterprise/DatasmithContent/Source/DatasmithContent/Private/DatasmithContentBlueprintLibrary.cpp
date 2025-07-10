@@ -8,6 +8,8 @@
 #include "Interfaces/Interface_AssetUserData.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithContentBlueprintLibrary)
+
 UDatasmithAssetUserData* UDatasmithContentBlueprintLibrary::GetDatasmithUserData(UObject* Object)
 {
 	return UDatasmithAssetUserData::GetDatasmithUserData(Object);

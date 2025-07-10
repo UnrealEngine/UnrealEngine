@@ -4,6 +4,8 @@
 
 #include "ObjectTemplates/DatasmithActorTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithCineCameraActorTemplate)
+
 FDatasmithCameraLookatTrackingSettingsTemplate::FDatasmithCameraLookatTrackingSettingsTemplate()
 	: bEnableLookAtTracking( 0 )
 	, bAllowRoll( 0 )

@@ -10,6 +10,8 @@
 #include "AsyncMessageWorldSubsystem.h"
 #include "Stats/StatsMisc.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageSystemPerformanceTests)
+
 static TAutoConsoleVariable<int32> CVarAsyncMessageSystemTestActorCount(
 	TEXT("AsyncMessageSystem.Tests.Performance.ActorCount"),
 	4000,

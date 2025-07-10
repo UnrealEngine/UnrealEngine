@@ -12,6 +12,8 @@
 #include "UObject/EnterpriseObjectVersion.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithScene)
+
 #if WITH_EDITORONLY_DATA
 
 enum

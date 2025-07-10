@@ -6,6 +6,8 @@
 
 #include "Engine/PostProcessVolume.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithPostProcessVolumeTemplate)
+
 UObject* UDatasmithPostProcessVolumeTemplate::UpdateObject( UObject* Destination, bool bForce )
 {
 	APostProcessVolume* PostProcessVolume = UDatasmithActorTemplate::GetActor< APostProcessVolume >( Destination );

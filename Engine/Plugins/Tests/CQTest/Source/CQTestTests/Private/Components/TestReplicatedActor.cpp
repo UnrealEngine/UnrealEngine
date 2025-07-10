@@ -6,6 +6,8 @@
 
 // -----------------------------------------------------------------------------
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TestReplicatedActor)
+
 ATestReplicatedActor::ATestReplicatedActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ReplicatedInt(0)

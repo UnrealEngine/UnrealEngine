@@ -9,6 +9,8 @@
 #include "StaticMeshAttributes.h"
 #include "Templates/Casts.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithStaticMeshTemplate)
+
 FDatasmithMeshBuildSettingsTemplate::FDatasmithMeshBuildSettingsTemplate()
 {
 	Load ( FMeshBuildSettings() ); // Initialize from default object

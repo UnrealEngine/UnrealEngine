@@ -6,6 +6,8 @@
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CQTestInputTestHelper)
+
 void UTestEnhancedInputSubsystem::Init(APlayerController* InPlayerController)
 {
 	check(InPlayerController);

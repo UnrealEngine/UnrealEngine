@@ -5,6 +5,8 @@
 #include "AsyncMessageSystemLogs.h"
 #include "AsyncMessageDeveloperSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageWorldSubsystem)
+
 void UAsyncMessageWorldSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);

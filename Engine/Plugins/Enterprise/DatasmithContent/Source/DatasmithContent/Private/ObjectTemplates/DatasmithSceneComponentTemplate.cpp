@@ -8,6 +8,8 @@
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithSceneComponentTemplate)
+
 namespace
 {
 	bool AreTransformsEqual( const FTransform& A, const FTransform& B )

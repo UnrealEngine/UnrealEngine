@@ -6,6 +6,8 @@
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithActorTemplate)
+
 UObject* UDatasmithActorTemplate::UpdateObject(UObject* Destination, bool bForce)
 {
 	const USceneComponent* SceneComponent = Cast<USceneComponent>(Destination);

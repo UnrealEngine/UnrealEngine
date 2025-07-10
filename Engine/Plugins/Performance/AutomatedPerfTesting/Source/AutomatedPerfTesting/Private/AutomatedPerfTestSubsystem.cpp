@@ -6,6 +6,8 @@
 #include "GauntletModule.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestSubsystem)
+
 FString UAutomatedPerfTestSubsystem::GetTestID()
 {
 	if(FGauntletModule* ParentModule = &FModuleManager::Get().GetModuleChecked<FGauntletModule>(TEXT("Gauntlet")))

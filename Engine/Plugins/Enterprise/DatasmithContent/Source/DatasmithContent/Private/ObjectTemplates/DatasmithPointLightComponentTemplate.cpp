@@ -4,6 +4,8 @@
 
 #include "Components/PointLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithPointLightComponentTemplate)
+
 UDatasmithPointLightComponentTemplate::UDatasmithPointLightComponentTemplate()
 {
 	UDatasmithPointLightComponentTemplate::Load( UPointLightComponent::StaticClass()->GetDefaultObject() );

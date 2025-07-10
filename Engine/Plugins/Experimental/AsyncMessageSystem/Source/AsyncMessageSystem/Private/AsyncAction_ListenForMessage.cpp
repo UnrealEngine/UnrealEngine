@@ -8,6 +8,8 @@
 #include "AsyncMessageSystemLogs.h"
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncAction_ListenForMessage)
+
 UAsyncAction_ListenForAsyncMessage* UAsyncAction_ListenForAsyncMessage::StartListeningForAsyncMessage(
 	UObject* WorldContextObject,
 	const FAsyncMessageId MessageId,

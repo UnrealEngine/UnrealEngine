@@ -5,6 +5,8 @@
 #include "Landscape.h"
 #include "ObjectTemplates/DatasmithActorTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithLandscapeTemplate)
+
 UObject* UDatasmithLandscapeTemplate::UpdateObject( UObject* Destination, bool bForce )
 {
 	ALandscape* Landscape = UDatasmithActorTemplate::GetActor< ALandscape >( Destination );

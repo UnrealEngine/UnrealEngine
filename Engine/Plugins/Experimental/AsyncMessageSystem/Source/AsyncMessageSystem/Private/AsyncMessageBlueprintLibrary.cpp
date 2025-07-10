@@ -7,6 +7,8 @@
 #include "AsyncMessageSystemLogs.h"
 #include "Engine/Engine.h"	// For GEngine 
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageBlueprintLibrary)
+
 bool UAsyncMessageSystemBlueprintLibrary::QueueAsyncMessageForBroadcast(
 	UObject* WorldContextObject,
 	const FAsyncMessageId& MessageId,

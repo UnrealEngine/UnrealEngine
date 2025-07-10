@@ -28,6 +28,8 @@
 #include "MassProcessingPhaseManager.h"
 #include "TaskSyncManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EngineRuntimeTests)
+
 int32 AEngineTestTickActor::CurrentTickOrder = 0;
 
 AEngineTestTickActor::AEngineTestTickActor(const FObjectInitializer& ObjectInitializer)

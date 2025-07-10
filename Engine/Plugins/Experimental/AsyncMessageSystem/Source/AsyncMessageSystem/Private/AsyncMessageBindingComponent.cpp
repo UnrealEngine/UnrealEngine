@@ -3,6 +3,8 @@
 #include "AsyncMessageBindingComponent.h"
 #include "AsyncMessageBindingEndpoint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageBindingComponent)
+
 void UAsyncMessageBindingComponent::BeginPlay()
 {
 	Super::BeginPlay();

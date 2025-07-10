@@ -11,6 +11,8 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DatasmithScene)
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions_DatasmithScene"
 
 FText UAssetDefinition_DatasmithScene::GetAssetDisplayName() const

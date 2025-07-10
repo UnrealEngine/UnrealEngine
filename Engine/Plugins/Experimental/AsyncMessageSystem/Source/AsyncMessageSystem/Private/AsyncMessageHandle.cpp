@@ -3,6 +3,8 @@
 #include "AsyncMessageHandle.h"
 #include "AsyncMessageBindingEndpoint.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageHandle)
+
 const FAsyncMessageHandle FAsyncMessageHandle::Invalid = FAsyncMessageHandle();
 
 bool FAsyncMessageHandle::IsValid() const

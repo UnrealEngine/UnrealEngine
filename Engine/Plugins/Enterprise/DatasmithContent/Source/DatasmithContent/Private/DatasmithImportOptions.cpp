@@ -10,6 +10,8 @@
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithImportOptions)
+
 FDatasmithReimportOptions::FDatasmithReimportOptions()
 	: bUpdateActors(true)
 	, bRespawnDeletedActors(false)

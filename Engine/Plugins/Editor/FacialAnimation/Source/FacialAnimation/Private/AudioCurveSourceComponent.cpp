@@ -4,6 +4,8 @@
 #include "Sound/SoundWave.h"
 #include "Engine/CurveTable.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioCurveSourceComponent)
+
 UAudioCurveSourceComponent::UAudioCurveSourceComponent()
 {
 	OnAudioPlaybackPercentNative.AddUObject(this, &UAudioCurveSourceComponent::HandlePlaybackPercent);

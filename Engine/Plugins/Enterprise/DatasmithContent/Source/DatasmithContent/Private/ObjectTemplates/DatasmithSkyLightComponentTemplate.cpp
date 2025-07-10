@@ -2,6 +2,8 @@
 
 #include "ObjectTemplates/DatasmithSkyLightComponentTemplate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithSkyLightComponentTemplate)
+
 UDatasmithSkyLightComponentTemplate::UDatasmithSkyLightComponentTemplate()
 {
 	UDatasmithSkyLightComponentTemplate::Load( USkyLightComponent::StaticClass()->GetDefaultObject() );

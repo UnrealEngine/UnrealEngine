@@ -4,6 +4,8 @@
 
 #include "Components/SpotLightComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithSpotLightComponentTemplate)
+
 UDatasmithSpotLightComponentTemplate::UDatasmithSpotLightComponentTemplate()
 {
 	UDatasmithSpotLightComponentTemplate::Load( USpotLightComponent::StaticClass()->GetDefaultObject() );

@@ -13,6 +13,8 @@
 #include "Materials/MaterialInterface.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedMaterialPerfTest)
+
 UAutomatedMaterialPerfTestProjectSettings::UAutomatedMaterialPerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
 	, bCaptureScreenshots(true)
