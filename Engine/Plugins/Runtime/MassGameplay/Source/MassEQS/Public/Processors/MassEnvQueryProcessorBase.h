@@ -16,6 +16,6 @@ class UMassEnvQueryProcessorBase : public UMassProcessor
 protected:
 	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 	
-	TSubclassOf<UEnvQueryNode> CorrespondingRequestClass = nullptr;
+	TSubclassOf<UEnvQueryNode> CorrespondingRequestClass;
 	int32 CachedRequestQueryIndex = -1;
 };

@@ -109,7 +109,7 @@ public:
 
 protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (OnlyPlaceable, DisallowCreateNew))
-	TSubclassOf<AActor> TemplateActorClass = nullptr;
+	TSubclassOf<AActor> TemplateActorClass;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Option != EPCGSpawnActorOption::CollapseActors"))
 	bool bAllowTemplateActorEditing = false;

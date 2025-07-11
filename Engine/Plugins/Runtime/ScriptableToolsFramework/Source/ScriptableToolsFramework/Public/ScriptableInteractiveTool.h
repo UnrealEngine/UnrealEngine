@@ -366,13 +366,13 @@ public:
 		                                                                                       EditCondition = "ToolStartupRequirements==EScriptableToolStartupRequirements::Custom",
 																							   EditConditionHides,
 																					           MustImplement = "/Script/ScriptableToolsFramework.CustomScriptableToolBuilderBaseInterface"))
-	TSubclassOf<UCustomScriptableToolBuilder> CustomToolBuilderClass = nullptr;
+	TSubclassOf<UCustomScriptableToolBuilder> CustomToolBuilderClass;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Scriptable Tool Settings", meta = (DisplayName = "Tool Builder Class",
 		                                                                                       EditCondition = "ToolStartupRequirements==EScriptableToolStartupRequirements::ToolTarget",
 		                                                                                       EditConditionHides,
 		                                                                                       MustImplement="/Script/ScriptableToolsFramework.CustomScriptableToolBuilderBaseInterface"))
-	TSubclassOf<UToolTargetScriptableToolBuilder> ToolTargetToolBuilderClass = nullptr;
+	TSubclassOf<UToolTargetScriptableToolBuilder> ToolTargetToolBuilderClass;
 
 
 

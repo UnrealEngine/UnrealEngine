@@ -67,7 +67,7 @@ public:
 	TArray<FPCGPinProperties> Pins;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
-	TSubclassOf<UPCGDataCollectionExporter> CustomDataCollectionExporterClass = nullptr;
+	TSubclassOf<UPCGDataCollectionExporter> CustomDataCollectionExporterClass;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPCGAssetExporterParameters Params;

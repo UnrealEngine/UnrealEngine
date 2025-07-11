@@ -379,7 +379,7 @@ public:
 	UE_API UPCGNode* FindNodeWithSettings(const UPCGSettingsInterface* InSettings, bool bRecursive = false) const;
 
 	/** Returns the first node that matches the given name in the graph, if any.*/
-	UE_API UPCGNode* FindNodeByTitleName(FName NodeTitle, bool bRecursive = false, TSubclassOf<const UPCGSettings> OptionalClass = nullptr) const;
+	UE_API UPCGNode* FindNodeByTitleName(FName NodeTitle, bool bRecursive = false, TSubclassOf<const UPCGSettings> OptionalClass = {}) const;
 
 	const TArray<UPCGNode*>& GetNodes() const { return Nodes; }
 	UE_API void AddNode(UPCGNode* InNode);

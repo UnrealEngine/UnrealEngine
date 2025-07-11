@@ -338,7 +338,7 @@ public:
 
 	/** A Scheduling Policy dictates the order in which instances of this component will be scheduled. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, NoClear, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))
-	TSubclassOf<UPCGSchedulingPolicyBase> SchedulingPolicyClass = nullptr;
+	TSubclassOf<UPCGSchedulingPolicyBase> SchedulingPolicyClass;
 
 	/** This is the instanced UPCGSchedulingPolicy object which holds scheduling parameters and calculates priorities. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = RuntimeGeneration, meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))

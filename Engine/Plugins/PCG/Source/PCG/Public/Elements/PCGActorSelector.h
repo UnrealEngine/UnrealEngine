@@ -97,7 +97,7 @@ struct FPCGSelectionKey
 	FName Tag = NAME_None;
 
 	UPROPERTY()
-	TSubclassOf<UObject> SelectionClass = nullptr;
+	TSubclassOf<UObject> SelectionClass;
 
 	// If the Selection is ByPath, contain the path to select.
 	UPROPERTY()

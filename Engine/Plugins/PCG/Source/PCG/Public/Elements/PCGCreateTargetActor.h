@@ -99,7 +99,7 @@ public:
 
 protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (OnlyPlaceable, DisallowCreateNew))
-	TSubclassOf<AActor> TemplateActorClass = nullptr;
+	TSubclassOf<AActor> TemplateActorClass;
 
 	// TODO: make this InlineEditConditionToggle, not done because property changed event does not propagate correctly so we can't track accurately the need to create the target actor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)

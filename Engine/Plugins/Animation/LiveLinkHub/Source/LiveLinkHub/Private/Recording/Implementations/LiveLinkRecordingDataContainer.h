@@ -103,7 +103,7 @@ struct FLiveLinkRecordingStaticDataContainer : public FLiveLinkRecordingBaseData
 
 	/** The role of the static data being recorded. */
 	UPROPERTY()
-	TSubclassOf<ULiveLinkRole> Role = nullptr;
+	TSubclassOf<ULiveLinkRole> Role;
 };
 
 USTRUCT()

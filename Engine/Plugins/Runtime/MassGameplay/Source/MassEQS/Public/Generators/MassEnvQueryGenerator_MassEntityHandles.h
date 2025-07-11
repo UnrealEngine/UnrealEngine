@@ -34,7 +34,7 @@ protected:
 
 	/** Context of query */
 	UPROPERTY(EditAnywhere, Category=Generator)
-	TSubclassOf<UEnvQueryContext> SearchCenter = nullptr;
+	TSubclassOf<UEnvQueryContext> SearchCenter;
 };
 
 /** Data required to be sent to Mass for processing this Generator Request */

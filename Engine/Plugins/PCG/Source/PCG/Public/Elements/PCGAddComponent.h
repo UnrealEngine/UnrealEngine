@@ -81,7 +81,7 @@ public:
 
 protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (EditCondition = "!bUseClassAttribute", EditConditionHides))
-	TSubclassOf<UActorComponent> TemplateComponentClass = nullptr;
+	TSubclassOf<UActorComponent> TemplateComponentClass;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bUseClassAttribute", EditConditionHides))
 	bool bAllowTemplateComponentEditing = false;
