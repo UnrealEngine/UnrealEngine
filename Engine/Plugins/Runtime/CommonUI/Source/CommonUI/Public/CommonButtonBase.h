@@ -432,7 +432,7 @@ public:
 
 	/** Sets the style of this button, rebuilds the internal styling */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
-	COMMONUI_API void SetStyle(TSubclassOf<UCommonButtonStyle> InStyle = nullptr);
+	COMMONUI_API void SetStyle(TSubclassOf<UCommonButtonStyle> InStyle = {});
 
 	/** @Returns Current button style*/
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Getters")

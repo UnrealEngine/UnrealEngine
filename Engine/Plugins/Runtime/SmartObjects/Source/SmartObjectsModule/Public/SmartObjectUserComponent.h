@@ -32,7 +32,7 @@ protected:
 
 	/** Validation filter used for entering testing entries for a Smart Object slot. */
 	UPROPERTY(EditAnywhere, Category = "SmartObject", BlueprintReadWrite)
-	TSubclassOf<USmartObjectSlotValidationFilter> ValidationFilter = nullptr;
+	TSubclassOf<USmartObjectSlotValidationFilter> ValidationFilter;
 };
 
 #undef UE_API

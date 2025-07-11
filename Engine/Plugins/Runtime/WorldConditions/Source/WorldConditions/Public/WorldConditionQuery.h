@@ -157,7 +157,7 @@ private:
 
 	/** Schema used to create the conditions. */
 	UPROPERTY()
-	TSubclassOf<UWorldConditionSchema> SchemaClass = nullptr;
+	TSubclassOf<UWorldConditionSchema> SchemaClass;
 
 	/** Min alignment of the state storage */
 	int32 StateMinAlignment = 8;
@@ -285,7 +285,7 @@ private:
 
 	/** Schema of the definition, also stored in SharedDefinition. */
 	UPROPERTY()
-	TSubclassOf<UWorldConditionSchema> SchemaClass = nullptr;
+	TSubclassOf<UWorldConditionSchema> SchemaClass;
 
 	/**
 	 * Conditions used while editing, converted in to Conditions via Initialize().

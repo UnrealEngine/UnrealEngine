@@ -32,7 +32,7 @@ public:
 private:
 	bool SetWasLoadedFlag = false;
 	FSoftClassPath OriginalGameInstance = FSoftClassPath();
-	TSubclassOf<AGameModeBase> OriginalGameMode = nullptr;
+	TSubclassOf<AGameModeBase> OriginalGameMode;
 };
 
 #undef UE_API

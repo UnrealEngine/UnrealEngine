@@ -45,7 +45,7 @@ struct FSupportedAreaData
 	UPROPERTY(transient)
 	TObjectPtr<const UClass> AreaClass;
 
-	NAVIGATIONSYSTEM_API FSupportedAreaData(TSubclassOf<UNavArea> NavAreaClass = NULL, int32 InAreaID = INDEX_NONE);
+	NAVIGATIONSYSTEM_API FSupportedAreaData(TSubclassOf<UNavArea> NavAreaClass = {}, int32 InAreaID = INDEX_NONE);
 };
 
 struct FNavPathRecalculationRequest

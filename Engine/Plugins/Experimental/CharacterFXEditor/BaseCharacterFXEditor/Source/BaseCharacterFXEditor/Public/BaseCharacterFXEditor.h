@@ -35,7 +35,7 @@ public:
 	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() PURE_VIRTUAL(UBaseCharacterFXEditor::CreateToolkit, return TSharedPtr<FBaseAssetToolkit>(););
 
 	/** Store objects to edit and call UAssetEditor::Initialize */
-	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = nullptr);
+	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = {});
 
 	/** Returns the asset editor instance interface, so that its window can be focused, for example. */
 	UE_API virtual IAssetEditorInstance* GetInstanceInterface();

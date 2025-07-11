@@ -57,7 +57,7 @@ protected:
 
 public:
 	UPROPERTY()
-	TSubclassOf<UStateTreeConsiderationBlueprintBase> ConsiderationClass = nullptr;
+	TSubclassOf<UStateTreeConsiderationBlueprintBase> ConsiderationClass;
 };
 
 #undef UE_API

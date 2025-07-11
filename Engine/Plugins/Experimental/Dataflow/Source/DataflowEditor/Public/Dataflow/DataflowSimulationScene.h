@@ -37,7 +37,7 @@ public:
 
 	/** Caching blueprint actor class to spawn */
 	UPROPERTY(EditAnywhere, Category = "Scene")
-	TSubclassOf<AActor> BlueprintClass = nullptr;
+	TSubclassOf<AActor> BlueprintClass;
 
 	/** Blueprint actor transform */
 	UPROPERTY(EditAnywhere, Category = "Scene")

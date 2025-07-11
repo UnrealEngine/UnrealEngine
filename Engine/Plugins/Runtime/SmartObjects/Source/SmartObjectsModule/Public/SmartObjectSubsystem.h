@@ -147,7 +147,7 @@ struct FSmartObjectSlotEntranceLocationRequest
 
 	/** Filter to use for the validation. If not set and UserActor is valid, the filter is queried via USmartObjectUserComponent. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
-	TSubclassOf<USmartObjectSlotValidationFilter> ValidationFilter = nullptr;
+	TSubclassOf<USmartObjectSlotValidationFilter> ValidationFilter;
 
 	/** Navigation data to use for the navigation queries. If not set and UserActor is valid, the navigation data is queried via INavAgentInterface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")

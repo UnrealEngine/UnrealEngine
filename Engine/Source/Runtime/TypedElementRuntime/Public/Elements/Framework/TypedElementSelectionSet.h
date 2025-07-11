@@ -293,7 +293,7 @@ public:
 	 * Test whether there selected elements, optionally filtering to elements that implement the given interface.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="TypedElementFramework|Selection")
-	bool HasSelectedElements(const TSubclassOf<UInterface> InBaseInterfaceType = nullptr) const
+	bool HasSelectedElements(const TSubclassOf<UInterface> InBaseInterfaceType = {}) const
 	{
 		return ElementList->HasElements(InBaseInterfaceType);
 	}
@@ -302,7 +302,7 @@ public:
 	 * Count the number of selected elements, optionally filtering to elements that implement the given interface.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="TypedElementFramework|Selection")
-	int32 CountSelectedElements(const TSubclassOf<UInterface> InBaseInterfaceType = nullptr) const
+	int32 CountSelectedElements(const TSubclassOf<UInterface> InBaseInterfaceType = {}) const
 	{
 		return ElementList->CountElements(InBaseInterfaceType);
 	}
@@ -310,7 +310,7 @@ public:
 	/**
 	 * Get the handle of every selected element, optionally filtering to elements that implement the given interface.
 	 */
-	TArray<FTypedElementHandle> GetSelectedElementHandles(const TSubclassOf<UInterface> InBaseInterfaceType = nullptr) const
+	TArray<FTypedElementHandle> GetSelectedElementHandles(const TSubclassOf<UInterface> InBaseInterfaceType = {}) const
 	{
 		return ElementList->GetElementHandles(InBaseInterfaceType);
 	}
@@ -319,7 +319,7 @@ public:
 	 * Get the handle of every selected element, optionally filtering to elements that implement the given interface.
 	 */
 	template <typename ArrayAllocator>
-	void GetSelectedElementHandles(TArray<FTypedElementHandle, ArrayAllocator>& OutArray, const TSubclassOf<UInterface>& InBaseInterfaceType = nullptr) const
+	void GetSelectedElementHandles(TArray<FTypedElementHandle, ArrayAllocator>& OutArray, const TSubclassOf<UInterface>& InBaseInterfaceType = {}) const
 	{
 		ElementList->GetElementHandles(OutArray, InBaseInterfaceType);
 	}
@@ -328,7 +328,7 @@ public:
 	 * Enumerate the handle of every selected element, optionally filtering to elements that implement the given interface.
 	 * @note Return true from the callback to continue enumeration.
 	 */
-	void ForEachSelectedElementHandle(TFunctionRef<bool(const FTypedElementHandle&)> InCallback, const TSubclassOf<UInterface>& InBaseInterfaceType = nullptr) const
+	void ForEachSelectedElementHandle(TFunctionRef<bool(const FTypedElementHandle&)> InCallback, const TSubclassOf<UInterface>& InBaseInterfaceType = {}) const
 	{
 		ElementList->ForEachElementHandle(InCallback, InBaseInterfaceType);
 	}
@@ -644,7 +644,7 @@ public:
 	 * Get the handle of every selected element, optionally filtering to elements that implement the given interface.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, DisplayName="Get Selected Element Handles", Category="TypedElementFramework|Selection", meta=(ScriptName="GetSelectedElementHandles"))
-	TYPEDELEMENTRUNTIME_API TArray<FScriptTypedElementHandle> K2_GetSelectedElementHandles(const TSubclassOf<UInterface> InBaseInterfaceType = nullptr) const;
+	TYPEDELEMENTRUNTIME_API TArray<FScriptTypedElementHandle> K2_GetSelectedElementHandles(const TSubclassOf<UInterface> InBaseInterfaceType = {}) const;
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPreChangeDynamic, const UTypedElementSelectionSet*, SelectionSet);
 

@@ -146,7 +146,7 @@ private:
 	
 protected:
 #if WITH_ENGINE
-	TSubclassOf<UPhysicsAsset> AssetClass = nullptr;
+	TSubclassOf<UPhysicsAsset> AssetClass;
 #endif
 	bool bIsNodeClassInitialized = false;
 };

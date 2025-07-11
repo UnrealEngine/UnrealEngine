@@ -569,7 +569,7 @@ protected:
 
 	/** If set, then this InputComponent class will be used instead of the Input Settings' DefaultInputComponentClass */
 	UPROPERTY(EditDefaultsOnly, Category = "Pawn|Input")
-	TSubclassOf<UInputComponent> OverrideInputComponentClass = nullptr;
+	TSubclassOf<UInputComponent> OverrideInputComponentClass;
 
 public:
 	/** Internal function meant for use only within Pawn or by a PawnMovementComponent. Adds movement input if not ignored, or if forced. */

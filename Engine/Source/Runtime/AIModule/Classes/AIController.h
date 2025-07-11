@@ -170,7 +170,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation", Meta = (AdvancedDisplay = "bStopOnOverlap,bCanStrafe,bAllowPartialPath"))
 	AIMODULE_API EPathFollowingRequestResult::Type MoveToActor(AActor* Goal, float AcceptanceRadius = -1, bool bStopOnOverlap = true,
 		bool bUsePathfinding = true, bool bCanStrafe = true,
-		TSubclassOf<UNavigationQueryFilter> FilterClass = NULL, bool bAllowPartialPath = true);
+		TSubclassOf<UNavigationQueryFilter> FilterClass = {}, bool bAllowPartialPath = true);
 
 	/** Makes AI go toward specified Dest location, aborts any active path following
 	 *  @param AcceptanceRadius - finish move if pawn gets close enough
@@ -185,7 +185,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation", Meta = (AdvancedDisplay = "bStopOnOverlap,bCanStrafe,bAllowPartialPath"))
 	AIMODULE_API EPathFollowingRequestResult::Type MoveToLocation(const FVector& Dest, float AcceptanceRadius = -1, bool bStopOnOverlap = true,
 		bool bUsePathfinding = true, bool bProjectDestinationToNavigation = false, bool bCanStrafe = true,
-		TSubclassOf<UNavigationQueryFilter> FilterClass = NULL, bool bAllowPartialPath = true);
+		TSubclassOf<UNavigationQueryFilter> FilterClass = {}, bool bAllowPartialPath = true);
 
 	/** Makes AI go toward specified destination
 	 *  @param MoveRequest - details about move

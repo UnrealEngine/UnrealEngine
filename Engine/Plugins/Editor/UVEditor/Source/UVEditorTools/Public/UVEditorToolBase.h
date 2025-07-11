@@ -54,7 +54,7 @@ private:
 	// having to set it in the mode after initializing targets.
 	const TArray<TObjectPtr<UUVEditorToolMeshInput>>* Targets = nullptr;
 
-	TSubclassOf<UInteractiveTool> ToolClass = nullptr;
+	TSubclassOf<UInteractiveTool> ToolClass;
 };
 
 #undef UE_API

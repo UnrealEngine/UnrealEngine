@@ -152,7 +152,7 @@ class UWorldPartition final : public UObject, public FActorDescContainerInstance
 
 public:
 #if WITH_EDITOR
-	static ENGINE_API UWorldPartition* CreateOrRepairWorldPartition(AWorldSettings* WorldSettings, TSubclassOf<UWorldPartitionEditorHash> EditorHashClass = nullptr, TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass = nullptr);
+	static ENGINE_API UWorldPartition* CreateOrRepairWorldPartition(AWorldSettings* WorldSettings, TSubclassOf<UWorldPartitionEditorHash> EditorHashClass = {}, TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass = {});
 	static ENGINE_API bool RemoveWorldPartition(AWorldSettings* WorldSettings);
 #endif
 

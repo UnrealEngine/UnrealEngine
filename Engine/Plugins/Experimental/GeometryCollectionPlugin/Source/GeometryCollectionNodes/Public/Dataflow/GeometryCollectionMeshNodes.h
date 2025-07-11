@@ -96,7 +96,7 @@ public:
 protected:
 
 	UPROPERTY(EditAnywhere, Category = "Processor Type")
-	TSubclassOf<UDynamicMeshProcessorBlueprint> MeshProcessor = nullptr;
+	TSubclassOf<UDynamicMeshProcessorBlueprint> MeshProcessor;
 
 	UPROPERTY(EditAnywhere, Instanced, NoClear, Category = "Instance", meta = (ShowOnlyInnerProperties))
 	TObjectPtr<UDynamicMeshProcessorBlueprint> MeshProcessorInstance;

@@ -193,7 +193,7 @@ struct FStateTreeBlueprintTaskWrapper : public FStateTreeTaskBase
 #endif	
 
 	UPROPERTY()
-	TSubclassOf<UStateTreeTaskBlueprintBase> TaskClass = nullptr;
+	TSubclassOf<UStateTreeTaskBlueprintBase> TaskClass;
 
 	UPROPERTY()
 	uint8 TaskFlags = 0;

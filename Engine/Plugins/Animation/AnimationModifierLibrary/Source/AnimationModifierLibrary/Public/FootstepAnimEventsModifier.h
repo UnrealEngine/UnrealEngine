@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -69,7 +69,7 @@ struct FFootDefinition
 	FName FootstepNotifyTrackName = TEXT("FootAnimEvents");
 
 	UPROPERTY(EditAnywhere, Category = "Notifies", meta=(EditCondition="bShouldGenerateNotifies"))
-	TSubclassOf<UAnimNotify> FootstepNotify = nullptr;
+	TSubclassOf<UAnimNotify> FootstepNotify;
 
 	UPROPERTY(EditAnywhere, Category = "Notifies", meta=(EditCondition="bShouldGenerateNotifies"))
 	EDetectionTechnique FootstepNotifyDetectionTechnique = EDetectionTechnique::FootBoneSpeed;

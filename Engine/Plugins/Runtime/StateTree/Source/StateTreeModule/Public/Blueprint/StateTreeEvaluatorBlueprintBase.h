@@ -62,7 +62,7 @@ struct FStateTreeBlueprintEvaluatorWrapper : public FStateTreeEvaluatorBase
 #endif
 	
 	UPROPERTY()
-	TSubclassOf<UStateTreeEvaluatorBlueprintBase> EvaluatorClass = nullptr;
+	TSubclassOf<UStateTreeEvaluatorBlueprintBase> EvaluatorClass;
 };
 
 #undef UE_API

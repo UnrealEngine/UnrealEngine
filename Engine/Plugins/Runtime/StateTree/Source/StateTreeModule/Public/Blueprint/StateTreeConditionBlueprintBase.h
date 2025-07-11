@@ -49,7 +49,7 @@ struct FStateTreeBlueprintConditionWrapper : public FStateTreeConditionBase
 #endif
 	
 	UPROPERTY()
-	TSubclassOf<UStateTreeConditionBlueprintBase> ConditionClass = nullptr;
+	TSubclassOf<UStateTreeConditionBlueprintBase> ConditionClass;
 };
 
 #undef UE_API

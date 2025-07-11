@@ -125,7 +125,7 @@ private:
 
 	/** Only FBlueprintActionDatabase can spawn and distribute this. */
 	friend class FBlueprintActionDatabase;
-	UE_API FBlueprintActionDatabaseRegistrar(FActionRegistry& Database, FUnloadedActionRegistry& UnloadedDatabase, FPrimingQueue& PrimingQueue, TSubclassOf<UEdGraphNode> DefaultKey = nullptr);
+	UE_API FBlueprintActionDatabaseRegistrar(FActionRegistry& Database, FUnloadedActionRegistry& UnloadedDatabase, FPrimingQueue& PrimingQueue, TSubclassOf<UEdGraphNode> DefaultKey = {});
 
 	/**
 	 * 

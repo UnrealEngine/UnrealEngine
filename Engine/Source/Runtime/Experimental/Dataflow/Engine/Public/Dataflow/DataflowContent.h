@@ -171,7 +171,7 @@ protected:
 	bool bIsSaved = false;
 
 	/** Preview actor class that could be used to visualize the result */
-	TSubclassOf<AActor> PreviewClass = nullptr;
+	TSubclassOf<AActor> PreviewClass;
 
 	/** override actor properties from BP */
 	static UE_API void OverrideActorProperty(const TObjectPtr<AActor>& PreviewActor, TObjectPtr<UObject> PropertyValue, const FName& PropertyName);

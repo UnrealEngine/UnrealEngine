@@ -209,7 +209,7 @@ namespace UE::Dataflow
 		FDataflowPreviewCacheParams CacheParams;
 
 		/** Blueprint class used to spawn the actor */
-		TSubclassOf<AActor> BlueprintClass = nullptr;
+		TSubclassOf<AActor> BlueprintClass;
 
 		/** Blueprint transform used to spawn the actor */
 		FTransform BlueprintTransform = FTransform::Identity;

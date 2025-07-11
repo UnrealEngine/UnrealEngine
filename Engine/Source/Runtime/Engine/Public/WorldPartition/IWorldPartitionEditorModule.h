@@ -24,7 +24,7 @@ public:
 		
 	struct FRunBuilderParams
 	{
-		TSubclassOf<UWorldPartitionBuilder> BuilderClass = nullptr;
+		TSubclassOf<UWorldPartitionBuilder> BuilderClass;
 		UWorld* World = nullptr;
 		FString ExtraArgs;
 		FText OperationDescription;

@@ -241,7 +241,7 @@ public:
 
 	/** Caching blueprint actor class to spawn */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
-	TSubclassOf<AActor> PreviewBlueprintClass = nullptr;
+	TSubclassOf<AActor> PreviewBlueprintClass;
 	
 	/** Caching blueprint actor transform to spawn */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)

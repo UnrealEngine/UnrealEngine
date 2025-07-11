@@ -32,7 +32,7 @@ public:
 	UE_API virtual FName GetModuleName() const;
 	
 	UE_API virtual TSharedPtr<SWidget> MakeObjectMixerDialog(
-		TSubclassOf<UObjectMixerObjectFilter> InDefaultFilterClass = nullptr);
+		TSubclassOf<UObjectMixerObjectFilter> InDefaultFilterClass = {});
 
 	/** Get a list of sequencers that are currently active in the editor. */
 	UE_API virtual TArray<TWeakPtr<ISequencer>> GetSequencers() const;

@@ -34,7 +34,7 @@ public:
 protected:
 	/** AIController class the StateTree is expected to run on. Allows to bind to specific Actor class' properties. */
 	UPROPERTY(EditAnywhere, Category = "Defaults", NoClear)
-	TSubclassOf<AAIController> AIControllerClass = nullptr;
+	TSubclassOf<AAIController> AIControllerClass;
 };
 
 #undef UE_API

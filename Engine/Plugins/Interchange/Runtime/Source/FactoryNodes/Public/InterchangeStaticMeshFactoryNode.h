@@ -265,6 +265,6 @@ protected:
 	INTERCHANGEFACTORYNODES_API bool FillCustomMaxLumenMeshCardsFromAsset(UObject* Asset);
 
 #if WITH_ENGINE
-	TSubclassOf<UStaticMesh> AssetClass = nullptr;
+	TSubclassOf<UStaticMesh> AssetClass;
 #endif
 };

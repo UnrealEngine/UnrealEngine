@@ -144,7 +144,7 @@ public:
 	 *	unregisters given actor from the list of active stimuli sources
 	 *	@param Sense if null will result in removing SourceActor from all the senses
 	 */
-	AIMODULE_API void UnregisterSource(AActor& SourceActor, const TSubclassOf<UAISense> Sense = nullptr);
+	AIMODULE_API void UnregisterSource(AActor& SourceActor, const TSubclassOf<UAISense> Sense = {});
 
 	AIMODULE_API void OnListenerForgetsActor(const UAIPerceptionComponent& Listener, AActor& ActorToForget);
 	AIMODULE_API void OnListenerForgetsAll(const UAIPerceptionComponent& Listener);

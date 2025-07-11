@@ -96,7 +96,7 @@ public:
 	*
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
-	UE_API void SetConfiguration(TSubclassOf<UMovieRenderDebugWidget> InProgressWidgetClass = nullptr, const bool bRenderPlayerViewport = false);
+	UE_API void SetConfiguration(TSubclassOf<UMovieRenderDebugWidget> InProgressWidgetClass = {}, const bool bRenderPlayerViewport = false);
 
 	/**
 	* Convenience function for creating a UMoviePipelineExecutorJob out of the given Level Sequence asset. The 

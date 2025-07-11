@@ -52,9 +52,9 @@ public:
 	NAVIGATIONSYSTEM_API ANavModifierVolume(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
-	NAVIGATIONSYSTEM_API void SetAreaClass(TSubclassOf<UNavArea> NewAreaClass = nullptr);
+	NAVIGATIONSYSTEM_API void SetAreaClass(TSubclassOf<UNavArea> NewAreaClass = {});
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
-	NAVIGATIONSYSTEM_API void SetAreaClassToReplace(TSubclassOf<UNavArea> NewAreaClassToReplace = nullptr);
+	NAVIGATIONSYSTEM_API void SetAreaClassToReplace(TSubclassOf<UNavArea> NewAreaClassToReplace = {});
 
 	TSubclassOf<UNavArea> GetAreaClass() const { return AreaClass; }
 	TSubclassOf<UNavArea> GetAreaClassToReplace() const { return AreaClassToReplace; }

@@ -115,7 +115,7 @@ private:
 	UE_API virtual bool SetNodeClassFromClassAttribute() override;
 
 protected:
-	TSubclassOf<UGeometryCache> AssetClass = nullptr;
+	TSubclassOf<UGeometryCache> AssetClass;
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(FlattenTracks);

@@ -101,7 +101,7 @@ protected:
 	
 	/** Validation filter to apply to query. */
 	UPROPERTY(EditAnywhere, Category="Default")
-	TSubclassOf<USmartObjectSlotValidationFilter> ValidationFilter = nullptr;
+	TSubclassOf<USmartObjectSlotValidationFilter> ValidationFilter;
 
 	/** Handle to retrieve USmartObjectSubsystem. */
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;

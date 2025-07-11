@@ -57,7 +57,7 @@ public:
 		const TFunctionRef<FText(const FAssetData&, UClass*)>& InMenuNameFunction,
 		const TFunctionRef<FText(const FAssetData&, UClass*)>& InMenuTooltipFunction,
 		const TFunction<void(UEdGraphNode*, bool, const FAssetData)>& InSetupNewNodeFromAssetFunction,
-		const TFunction<void(UEdGraphNode*, bool, TSubclassOf<UObject>)>& InSetupNewNodeFromClassFunction = nullptr,
+		const TFunction<void(UEdGraphNode*, bool, TSubclassOf<UObject>)>& InSetupNewNodeFromClassFunction = {},
 		const TFunction<FText(const FAssetData&)>& InMenuCategoryFunction = nullptr);
 
 	// Helper function to validate player nodes

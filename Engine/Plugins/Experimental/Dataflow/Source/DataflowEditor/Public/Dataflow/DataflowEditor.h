@@ -46,7 +46,7 @@ public:
 	UE_API virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 
 	/** Initialize editor contents given a list of objects */
-	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = nullptr) override;
+	UE_API virtual void Initialize(const TArray<TObjectPtr<UObject>>& InObjects, const TSubclassOf<AActor>& InPreviewClass = {}) override;
 
 	/** Update the terminal contents */
 	UE_API void UpdateTerminalContents(const UE::Dataflow::FTimestamp TimeStamp);

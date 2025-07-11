@@ -224,5 +224,5 @@ private:
 	INTERCHANGEFACTORYNODES_API bool ApplyCustomBoneInfluenceLimitToAsset(UObject* Asset) const;
 	INTERCHANGEFACTORYNODES_API bool FillCustomBoneInfluenceLimitFromAsset(UObject* Asset);
 protected:
-	TSubclassOf<USkeletalMesh> AssetClass = nullptr;
+	TSubclassOf<USkeletalMesh> AssetClass;
 };

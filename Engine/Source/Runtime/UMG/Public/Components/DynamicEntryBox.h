@@ -22,7 +22,7 @@ public:
 	TSubclassOf<UUserWidget> GetEntryWidgetClass() const { return EntryWidgetClass; }
 	
 	template <typename WidgetT = UUserWidget>
-	WidgetT* CreateEntry(const TSubclassOf<WidgetT>& ExplicitEntryClass = nullptr)
+	WidgetT* CreateEntry(const TSubclassOf<WidgetT>& ExplicitEntryClass = {})
 	{
 		TSubclassOf<UUserWidget> EntryClass = ExplicitEntryClass ? ExplicitEntryClass : EntryWidgetClass;
 		if (EntryClass && EntryClass->IsChildOf(WidgetT::StaticClass()) && IsEntryClassValid(EntryClass))

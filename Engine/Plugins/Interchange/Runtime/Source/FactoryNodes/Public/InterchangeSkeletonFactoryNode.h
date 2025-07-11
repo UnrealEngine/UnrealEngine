@@ -155,7 +155,7 @@ private:
 	
 protected:
 #if WITH_ENGINE
-	TSubclassOf<USkeleton> AssetClass = nullptr;
+	TSubclassOf<USkeleton> AssetClass;
 #endif
 	bool bIsNodeClassInitialized = false;
 };
