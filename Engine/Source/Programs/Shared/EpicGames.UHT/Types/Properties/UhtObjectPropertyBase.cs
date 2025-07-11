@@ -548,6 +548,12 @@ namespace EpicGames.UHT.Types
 				innerDefaultValue.Append("None");
 				return true;
 			}
+			if (defaultValueReader.TryOptional("{"))
+			{
+				defaultValueReader.Require("}");
+				innerDefaultValue.Append("None");
+				return true;
+			}
 			return false;
 		}
 
