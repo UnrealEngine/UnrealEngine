@@ -1,8 +1,7 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
-#include "FlyoutOverlayManager.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::ControlRigEditor
