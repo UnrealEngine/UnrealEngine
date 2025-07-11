@@ -7,7 +7,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Widgets/Text/STextBlock.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NameWidget)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetNameWidget)
 
 #define LOCTEXT_NAMESPACE "AssetNameWidget"
 
