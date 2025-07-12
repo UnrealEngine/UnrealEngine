@@ -150,7 +150,7 @@ class UWorkspace : public UObject
 
 	// Schema for this workspace
 	UPROPERTY(AssetRegistrySearchable)
-	TSubclassOf<UWorkspaceSchema> SchemaClass = nullptr;
+	TSubclassOf<UWorkspaceSchema> SchemaClass;
 
 	// State of the workspace, persisted to json
 	UPROPERTY(Transient)

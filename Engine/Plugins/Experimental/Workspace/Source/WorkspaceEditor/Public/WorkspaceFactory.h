@@ -37,7 +37,7 @@ private:
 	}
 
 	UPROPERTY()
-	TSubclassOf<UWorkspaceSchema> SchemaClass = nullptr;
+	TSubclassOf<UWorkspaceSchema> SchemaClass;
 
 	friend class UE::Workspace::FWorkspaceEditorModule;
 	friend class UE::Workspace::SWorkspacePicker;
