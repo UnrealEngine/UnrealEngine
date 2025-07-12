@@ -18,7 +18,7 @@ struct FDMMaterialBuildState;
 
 struct FDMMaterialEffectJson
 {
-	TSubclassOf<UDMMaterialEffect> Class = nullptr;
+	TSubclassOf<UDMMaterialEffect> Class;
 	TSharedPtr<FJsonValue> Data = nullptr;
 };
 
