@@ -7,6 +7,8 @@
 
 #include "ChaosMovementMode.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 class UChaosMoverSimulation;
 namespace Chaos
 {
@@ -23,13 +25,13 @@ enum class EChaosMoverIgnoredCollisionMode : uint8
 /**
  * Base class for all Chaos movement modes
  */
-UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosMovementMode : public UBaseMovementMode
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosMovementMode : public UBaseMovementMode
 {
 	GENERATED_BODY()
 
 public:
-	UChaosMovementMode(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosMovementMode(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintPure, Category = ChaosMover)
 	const UChaosMoverSimulation* GetSimulation() const
@@ -37,7 +39,7 @@ public:
 		return Simulation;
 	}
 
-	void SetSimulation(UChaosMoverSimulation* InSimulation);
+	UE_API void SetSimulation(UChaosMoverSimulation* InSimulation);
 
 	virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
 	{
@@ -49,3 +51,5 @@ public:
 protected:
 	UChaosMoverSimulation* Simulation;
 };
+
+#undef UE_API

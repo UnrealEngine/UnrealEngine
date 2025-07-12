@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,7 +9,7 @@ class UMeshSculptLayerProperties;
 class UMegaMeshProjectSculptLayersModifier;
 class SMeshLayersStack;
 
-class MODELINGEDITORUI_API IMeshLayersController
+class IMeshLayersController
 {
 public:
 	virtual ~IMeshLayersController() = default;

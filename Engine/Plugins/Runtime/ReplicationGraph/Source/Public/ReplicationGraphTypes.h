@@ -677,7 +677,7 @@ struct FGatheredReplicationActorLists
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Use ViewActors() instead")
-	UE_API inline const TArray<FActorRepListConstView>& GetLists(EActorRepListTypeFlags ListFlags) const;
+	inline const TArray<FActorRepListConstView>& GetLists(EActorRepListTypeFlags ListFlags) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	inline TArrayView<const FActorRepListType> ViewActors(EActorRepListTypeFlags ListFlags) const

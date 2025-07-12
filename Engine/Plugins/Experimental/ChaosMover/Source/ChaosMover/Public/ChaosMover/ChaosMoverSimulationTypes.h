@@ -11,6 +11,8 @@
 
 #include "ChaosMoverSimulationTypes.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 namespace Chaos
 {
 	class FPBDJointSettings;
@@ -54,7 +56,7 @@ namespace UE::ChaosMover
 
 // Default chaos mover character simulation state, contains state basic for character simulation
 USTRUCT(BlueprintType)
-struct CHAOSMOVER_API FChaosMoverCharacterSimState : public FMoverDataStructBase
+struct FChaosMoverCharacterSimState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
@@ -79,7 +81,7 @@ struct CHAOSMOVER_API FChaosMoverCharacterSimState : public FMoverDataStructBase
 
 // Default chaos mover character simulation state, contains state basic for character simulation
 USTRUCT(BlueprintType)
-struct CHAOSMOVER_API FChaosMoverGroundSimState : public FMoverDataStructBase
+struct FChaosMoverGroundSimState : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
@@ -101,7 +103,7 @@ struct CHAOSMOVER_API FChaosMoverGroundSimState : public FMoverDataStructBase
 
 // Data block containing all default inputs required by the Chaos Mover simulation
 USTRUCT(BlueprintType)
-struct CHAOSMOVER_API FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
+struct FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
 {
 	GENERATED_BODY()
 
@@ -110,7 +112,7 @@ struct CHAOSMOVER_API FChaosMoverSimulationDefaultInputs : public FMoverDataStru
 		Reset();
 	}
 
-	void Reset();
+	UE_API void Reset();
 
 	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
 	virtual FMoverDataStructBase* Clone() const override
@@ -242,3 +244,5 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 	EStanceMode OldStance = EStanceMode::Invalid;
 	EStanceMode NewStance = EStanceMode::Invalid;
 };
+
+#undef UE_API

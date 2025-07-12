@@ -313,9 +313,9 @@ public:
 	const FARFilter* GetARFilter() const;
 
 	/** Returns the value of the dependency. It's an array of size FCookDependency::VALUE_MAX_BYTES_SIZE */
-	COREUOBJECT_API const uint8* GetRawValue() const;
+	const uint8* GetRawValue() const;
 	/** Returns the value of the dependency, interpreted as a Blake3Hash. */
-	COREUOBJECT_API const FBlake3Hash& GetHashValue() const;
+	const FBlake3Hash& GetHashValue() const;
 
 	/**
 	 * Comparison operator for e.g. deterministic ordering of dependencies.

@@ -6,17 +6,19 @@
 
 #include "ChaosCharacterWaterCheck.generated.h"
 
+#define UE_API CHAOSMOVER_API
 
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosCharacterWaterCheck : public UChaosMovementModeTransition
+
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosCharacterWaterCheck : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UChaosCharacterWaterCheck(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosCharacterWaterCheck(const FObjectInitializer& ObjectInitializer);
 
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	// Depth at which the pawn starts water mode. Measured from the center of the collision shape.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (Units = "cm"))
@@ -38,3 +40,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName AirModeName;
 };
+
+#undef UE_API

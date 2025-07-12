@@ -6,6 +6,8 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextSharedVariables.generated.h"
 
+#define UE_API UAF_API
+
 class UAnimNextSharedVariablesFactory;
 class UAnimNextSharedVariables;
 
@@ -20,16 +22,18 @@ struct FUtils;
 }
 
 // Shared variables are just bundles of variables and their default values
-UCLASS(BlueprintType)
-class UAF_API UAnimNextSharedVariables : public UAnimNextRigVMAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimNextSharedVariables : public UAnimNextRigVMAsset
 {
 	GENERATED_BODY()
 
 public:
-	UAnimNextSharedVariables(const FObjectInitializer& ObjectInitializer);
+	UE_API UAnimNextSharedVariables(const FObjectInitializer& ObjectInitializer);
 
 private:
 	friend class UAnimNextSharedVariablesFactory;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend UE::UAF::FInjectionInfo;
 };
+
+#undef UE_API

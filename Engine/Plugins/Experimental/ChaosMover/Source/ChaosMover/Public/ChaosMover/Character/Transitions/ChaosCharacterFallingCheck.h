@@ -6,20 +6,22 @@
 
 #include "ChaosCharacterFallingCheck.generated.h"
 
+#define UE_API CHAOSMOVER_API
 
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosCharacterFallingCheck : public UChaosMovementModeTransition
+
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosCharacterFallingCheck : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UChaosCharacterFallingCheck(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosCharacterFallingCheck(const FObjectInitializer& ObjectInitializer);
 
-	virtual void OnRegistered() override;
-	virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered() override;
+	UE_API virtual void OnUnregistered() override;
 
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	/** Name of movement mode to transition to when landing on ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
@@ -34,3 +36,5 @@ public:
 protected:
 	TObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettings;
 };
+
+#undef UE_API

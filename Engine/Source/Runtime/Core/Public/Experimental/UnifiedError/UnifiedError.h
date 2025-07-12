@@ -208,8 +208,8 @@ namespace UE::UnifiedError
 		/// <returns></returns>
 		virtual uint64 GetErrorDetailsTypeId() const = 0;
 
-		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
-		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
+		virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
+		virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const = 0;
 		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const =0;
 
 
@@ -226,8 +226,8 @@ namespace UE::UnifiedError
 		DECLARE_FERROR_DETAILS_ABSTRACT(UnifiedError, FManditoryErrorDetails);
 	private:
 	public:
-		CORE_API virtual FAnsiString GetErrorCodeString(const FError& Error) const = 0;
-		CORE_API virtual FAnsiString GetModuleIdString(const FError& Error) const = 0;
+		virtual FAnsiString GetErrorCodeString(const FError& Error) const = 0;
+		virtual FAnsiString GetModuleIdString(const FError& Error) const = 0;
 	};
 
 	class FErrorDetailsRegistry

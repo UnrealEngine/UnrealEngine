@@ -528,7 +528,7 @@ public:
 	/** [EXPERIMENTAL] Create the GPU kernels and kernel edges that should execute for this node.
 	* Note: This API function is subject to change without deprecation.
 	*/
-	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
 
 	/** [EXPERIMENTAL] Whether to display GPU execution option in node settings UI. 
 	* Note: This API function is subject to change without deprecation.

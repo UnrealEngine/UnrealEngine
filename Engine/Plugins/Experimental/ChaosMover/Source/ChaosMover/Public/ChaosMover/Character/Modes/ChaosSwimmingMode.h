@@ -6,6 +6,8 @@
 
 #include "ChaosSwimmingMode.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 // Controls for the Swimming Movement
 USTRUCT(BlueprintType)
 struct FSwimmingSettings
@@ -84,13 +86,13 @@ struct FSwimmingSettings
 /**
  * Chaos character swimming mode
  */
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosSwimmingMode : public UChaosCharacterMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosSwimmingMode : public UChaosCharacterMovementMode
 {
 	GENERATED_BODY()
 
 public:
-	UChaosSwimmingMode(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosSwimmingMode(const FObjectInitializer& ObjectInitializer);
 
 	// Ideal depth when in water. Measured from the center of the collision shape.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Control")
@@ -99,9 +101,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Control")
 	FSwimmingSettings SurfaceSwimmingWaterControlSettings;
 	
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 protected:
 	float OriginalHalfHeight = 75.f;
 };
+
+#undef UE_API

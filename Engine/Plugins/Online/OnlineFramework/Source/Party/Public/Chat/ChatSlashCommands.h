@@ -129,7 +129,7 @@ public:
 	virtual bool CanExecuteSpacebarFromPartialTokens(const TArray<FString>& UserTextTokens) const{return false;	}
 	
 	UE_API void ResetUserCache(); 
-	UE_API inline void TryCacheValidAutoCompleteUser(USocialUser& User, const TArray<FString>& StringTokens);
+	inline void TryCacheValidAutoCompleteUser(USocialUser& User, const TArray<FString>& StringTokens);
 	UE_API virtual void GetAutoCompleteStrings(TArray< TSharedPtr<FAutoCompleteStruct> >& OutStringContainer, const TArray<FString>& UserTextTokens) const override;
 	UE_API virtual void RecacheForLocalization() const override;
 

@@ -6,6 +6,8 @@
 #include "Param/ParamType.h"
 #include "RigVMTrait_OverrideVariables.generated.h"
 
+#define UE_API UAF_API
+
 class UAnimNextRigVMAsset;
 
 namespace UE::UAF
@@ -39,14 +41,14 @@ struct FAnimNextVariableOverrideInfo
 
 // A trait that allows insertion of specific asset/struct variable overrides onto an override variables node
 USTRUCT(meta=(Hidden))
-struct UAF_API FRigVMTrait_OverrideVariables : public FRigVMTrait
+struct FRigVMTrait_OverrideVariables : public FRigVMTrait
 {
 	GENERATED_BODY()
 
 	// FRigVMTrait interface
 #if WITH_EDITOR
-	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const override;
-	virtual bool ShouldCreatePinForProperty(const FProperty* InProperty) const override;
+	UE_API virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const override;
+	UE_API virtual bool ShouldCreatePinForProperty(const FProperty* InProperty) const override;
 #endif
 
 	// Override point for derived types to generate overrides
@@ -58,14 +60,14 @@ struct UAF_API FRigVMTrait_OverrideVariables : public FRigVMTrait
 };
 
 USTRUCT()
-struct UAF_API FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_OverrideVariables
+struct FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_OverrideVariables
 {
 	GENERATED_BODY()
 
 #if WITH_EDITOR
-	virtual FString GetDisplayName() const override;
+	UE_API virtual FString GetDisplayName() const override;
 #endif
-	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const override;
+	UE_API virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const override;
 
 	// The asset to use to generate overrides
 	UPROPERTY(EditAnywhere, Category = "Variables", meta=(Input, Constant, DetailsOnly))
@@ -73,16 +75,18 @@ struct UAF_API FRigVMTrait_OverrideVariablesForAsset : public FRigVMTrait_Overri
 };
 
 USTRUCT()
-struct UAF_API FRigVMTrait_OverrideVariablesForStruct : public FRigVMTrait_OverrideVariables
+struct FRigVMTrait_OverrideVariablesForStruct : public FRigVMTrait_OverrideVariables
 {
 	GENERATED_BODY()
 
 #if WITH_EDITOR
-	virtual FString GetDisplayName() const override;
+	UE_API virtual FString GetDisplayName() const override;
 #endif
-	virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const override;
+	UE_API virtual void GenerateOverrides(const FRigVMTraitScope& InTraitScope, TArray<UE::UAF::FVariableOverrides>& OutOverrides) const override;
 
 	// The asset to use to generate overrides
 	UPROPERTY(EditAnywhere, Category = "Variables", meta=(Input, Constant, DetailsOnly))
 	TObjectPtr<const UScriptStruct> Struct;
 };
+
+#undef UE_API

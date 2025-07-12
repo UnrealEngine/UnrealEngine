@@ -6,17 +6,19 @@
 
 #include "ChaosCharacterJumpCheck.generated.h"
 
+#define UE_API CHAOSMOVER_API
 
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosCharacterJumpCheck : public UChaosMovementModeTransition
+
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosCharacterJumpCheck : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UChaosCharacterJumpCheck(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosCharacterJumpCheck(const FObjectInitializer& ObjectInitializer);
 
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	/** Instantaneous speed induced in an actor upon jumping */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
@@ -34,3 +36,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToMode;
 };
+
+#undef UE_API

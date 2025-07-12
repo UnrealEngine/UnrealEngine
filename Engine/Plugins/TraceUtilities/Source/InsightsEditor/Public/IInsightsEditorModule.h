@@ -7,7 +7,7 @@
 namespace UE::InsightsEditor
 {
 
-class INSIGHTSEDITOR_API IInsightsEditorModule : public IModuleInterface
+class IInsightsEditorModule : public IModuleInterface
 {
 public:
 

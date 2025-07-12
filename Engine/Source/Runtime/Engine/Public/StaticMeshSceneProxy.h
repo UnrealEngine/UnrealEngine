@@ -97,7 +97,7 @@ public:
 
 	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
 
-	ENGINE_API virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
+	virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
 
 protected:
 	UE_DEPRECATED(5.6, "Provide FStaticMeshSection, IndexBuffer and AdditionalIndexBuffers instead of LODIndex, etc.")

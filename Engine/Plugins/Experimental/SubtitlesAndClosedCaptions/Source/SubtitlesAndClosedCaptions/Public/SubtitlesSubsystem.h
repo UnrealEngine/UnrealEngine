@@ -85,13 +85,13 @@ protected:
 #endif
 	friend struct SubtitlesAndClosedCaptions::Test::FSubtitlesTest;
 public:
-	UE_API const TArray<FActiveSubtitle>& GetActiveSubtitles() const
+	const TArray<FActiveSubtitle>& GetActiveSubtitles() const
 	{
 		return ActiveSubtitles;
 	}
 
 	// As this is for testing, assume that the number of subtitles has already been checked.
-	UE_API const USubtitleAssetUserData* GetTopRankedSubtitle() const
+	const USubtitleAssetUserData* GetTopRankedSubtitle() const
 	{
 		check(ActiveSubtitles.Num() > 0);
 		const FActiveSubtitle& ActiveSubtitle = ActiveSubtitles[0];
@@ -99,7 +99,7 @@ public:
 		return ActiveSubtitle.Subtitle.Get();
 	}
 
-	UE_API void TestActivatingDelayedSubtitle(const UAssetUserData& Data)
+	void TestActivatingDelayedSubtitle(const UAssetUserData& Data)
 	{
 		const USubtitleAssetUserData* Subtitle = CastChecked<const USubtitleAssetUserData>(&Data);
 		MakeDelayedSubtitleActive(Subtitle);

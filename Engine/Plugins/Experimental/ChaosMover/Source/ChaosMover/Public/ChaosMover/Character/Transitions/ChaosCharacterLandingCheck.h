@@ -6,17 +6,19 @@
 
 #include "ChaosCharacterLandingCheck.generated.h"
 
+#define UE_API CHAOSMOVER_API
 
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosCharacterLandingCheck : public UChaosMovementModeTransition
+
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosCharacterLandingCheck : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UChaosCharacterLandingCheck(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosCharacterLandingCheck(const FObjectInitializer& ObjectInitializer);
 
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	/** Height at which we consider the character to be on the ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (Units = "cm"))
@@ -26,3 +28,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToGroundMode;
 };
+
+#undef UE_API

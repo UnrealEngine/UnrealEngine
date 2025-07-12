@@ -29,7 +29,7 @@ public:
         uint32_t v;
     };
 
-	[[nodiscard]] CORE_API FFloat3Packed() {}
+	[[nodiscard]] FFloat3Packed() {}
 
 	[[nodiscard]] CORE_API explicit FFloat3Packed(const FLinearColor& Src);
 

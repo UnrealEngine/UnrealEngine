@@ -108,7 +108,7 @@ private:
 	float FinalValue = ::WaveTable::InvalidWaveTableValue;
 
 	// Returns the size of the underlying data's sample in number of bytes.
-	UE_API inline int32 GetSampleSize() const;
+	inline int32 GetSampleSize() const;
 
 public:
 	// Adds this WaveTableData's internal contents to the given float buffer view,

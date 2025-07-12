@@ -6,17 +6,21 @@
 
 #include "ChaosFlyingMode.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 /**
  * Chaos character flying mode
  */
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosFlyingMode : public UChaosCharacterMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosFlyingMode : public UChaosCharacterMovementMode
 {
 	GENERATED_BODY()
 
 public:
-	UChaosFlyingMode(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosFlyingMode(const FObjectInitializer& ObjectInitializer);
 
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 };
+
+#undef UE_API

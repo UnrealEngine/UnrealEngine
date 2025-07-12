@@ -6,19 +6,21 @@
 
 #include "ChaosWalkingMode.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 struct FFloorCheckResult;
 struct FWaterCheckResult;
 
 /**
  * Chaos character walking mode
  */
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosWalkingMode : public UChaosCharacterMovementMode
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosWalkingMode : public UChaosCharacterMovementMode
 {
 	GENERATED_BODY()
 
 public:
-	UChaosWalkingMode(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosWalkingMode(const FObjectInitializer& ObjectInitializer);
 
 	// Damping factor to control the softness of the interaction between the character and the ground
 	// Set to 0 for no damping and 1 for maximum damping
@@ -48,14 +50,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Movement Settings", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
 	float FractionalDownwardVelocityToTarget = 1.0f;
 
-	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
+	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
 
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
-	virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const override;
+	UE_API virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const override;
 
 protected:
-	virtual bool CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult) const;
-	virtual void GetFloorAndCheckMovement(const FMoverDefaultSyncState& SyncState, const FProposedMove& ProposedMove, const FChaosMoverSimulationDefaultInputs& DefaultSimInputs, float DeltaSeconds, FFloorCheckResult& FloorResult, FWaterCheckResult& WaterResult, FVector& OutDeltaPos) const;
+	UE_API virtual bool CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult) const;
+	UE_API virtual void GetFloorAndCheckMovement(const FMoverDefaultSyncState& SyncState, const FProposedMove& ProposedMove, const FChaosMoverSimulationDefaultInputs& DefaultSimInputs, float DeltaSeconds, FFloorCheckResult& FloorResult, FWaterCheckResult& WaterResult, FVector& OutDeltaPos) const;
 };
+
+#undef UE_API

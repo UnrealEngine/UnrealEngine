@@ -61,7 +61,7 @@ struct FObjectTrace
 	
 	/** Helper function to output a class */
 	UE_DEPRECATED(5.7, "OutputClass is now deprecated, use OutputType")
-	ENGINE_API static void OutputClass(const UClass* InClass)
+	static void OutputClass(const UClass* InClass)
 	{
 		OutputType(InClass);
 	};

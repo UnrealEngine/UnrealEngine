@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,7 +9,7 @@ struct FEditorViewportCameraSpeedSettings
 {
 	GENERATED_BODY()
 	
-	UNREALED_API FEditorViewportCameraSpeedSettings() {}
+	FEditorViewportCameraSpeedSettings() {}
 	UNREALED_API FEditorViewportCameraSpeedSettings(float Speed);
 	UNREALED_API FEditorViewportCameraSpeedSettings(float Speed, float Min, float Max);
 	

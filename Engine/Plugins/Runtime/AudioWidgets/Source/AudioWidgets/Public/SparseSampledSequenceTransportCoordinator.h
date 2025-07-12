@@ -39,7 +39,7 @@ public:
 	UE_API void Stop();
 
 private:
-	UE_API inline void MoveFocusPoint(const double InFocusPoint);
+	inline void MoveFocusPoint(const double InFocusPoint);
 	UE_API void UpdateZoomRatioAndDisplayRange(const float NewZoomRatio);
 
 	UE_API void UpdateDisplayRange(const double MinValue, const double MaxValue);

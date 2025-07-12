@@ -719,7 +719,7 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	UE_API virtual FReply OnDroppedOnRow(const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TSharedPtr<FHierarchyElementViewModel> Item);
 	UE_API void OnRowDragLeave(const FDragDropEvent& DragDropEvent);
 
-	struct UE_API FResultWithUserFeedback
+	struct FResultWithUserFeedback
 	{
 		FResultWithUserFeedback(bool bInCanPerform) : bResult(bInCanPerform) {}
 		
@@ -819,18 +819,18 @@ protected:
 	virtual void PostAddFixup() { }
 private:
 	/** Should return true if this element can contain other elements as children. Can optionally specify a message for failure. */
-	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) { return false; }
+	virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) { return false; }
 	
 	/** Should return true if draggable. An optional message can be provided if false that will show as a slate notification. */
-	UE_API virtual FResultWithUserFeedback CanDragInternal() { return false; }
+	virtual FResultWithUserFeedback CanDragInternal() { return false; }
 
 	/** Should return true if renamable */
-	UE_API virtual bool CanRenameInternal() { return false; }
+	virtual bool CanRenameInternal() { return false; }
 
-	UE_API virtual void RenameInternal(FName NewName) {}
+	virtual void RenameInternal(FName NewName) {}
 	
 	/** Should return true if deletable. By default, we can delete items in the hierarchy, not in the source. */
-	UE_API virtual bool CanDeleteInternal() { return IsForHierarchy(); }
+	virtual bool CanDeleteInternal() { return IsForHierarchy(); }
 
 	/** Should return true if the given drag drop operation is allowed to succeed. */
 	UE_API virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone);
@@ -841,13 +841,13 @@ private:
 	virtual const UHierarchySection* GetSectionInternal() const { return nullptr; }
 private:
 	/** Optionally implement this to refresh dependent data. */
-	UE_API virtual void RefreshChildrenDataInternal() {}
+	virtual void RefreshChildrenDataInternal() {}
 	/** Optionally implement this to further customize the view model sync process.
 	 * An example for this is how the root view model handles sections, as sections exist outside the children hierarchy */
-	UE_API virtual void SyncViewModelsToDataInternal() {}
+	virtual void SyncViewModelsToDataInternal() {}
 	/** Optionally implement this to handle shutdown logic.
 	 * An example for this is when a section gets deleted, it iterates over all categories to null out the associated section  */
-	UE_API virtual void FinalizeInternal() {}
+	virtual void FinalizeInternal() {}
 
 	UE_API void PropagateOnChildSynced();
 protected:
@@ -902,7 +902,7 @@ struct FHierarchyRootViewModel : FHierarchyElementViewModel
 
 	UE_API virtual void Initialize() override;
 
-	UE_API virtual FResultWithUserFeedback IsEditableByUser() override { return true; }
+	virtual FResultWithUserFeedback IsEditableByUser() override { return true; }
 	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElement) override;
 	UE_API virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
 
@@ -959,7 +959,7 @@ protected:
 	/** Only hierarchy sections are editable */
 	UE_API virtual FResultWithUserFeedback IsEditableByUser() override;
 	/** Technically a section does not have 'children' but for drag & drop logic it is considered as such */
-	UE_API virtual FResultWithUserFeedback CanHaveChildren() const override { return true; }
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return true; }
 	UE_API virtual FResultWithUserFeedback CanDragInternal() override;
 	
 	/** We can only rename hierarchy sections */
@@ -985,9 +985,9 @@ struct FHierarchyItemViewModel : FHierarchyElementViewModel
 	
 	virtual ~FHierarchyItemViewModel() override {}
 
-	UE_API virtual FResultWithUserFeedback IsEditableByUser() override { return FResultWithUserFeedback(true); }
-	UE_API virtual FResultWithUserFeedback CanHaveChildren() const override { return false; }
-	UE_API virtual FResultWithUserFeedback CanDragInternal() override { return true; }
+	virtual FResultWithUserFeedback IsEditableByUser() override { return FResultWithUserFeedback(true); }
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return false; }
+	virtual FResultWithUserFeedback CanDragInternal() override { return true; }
 
 	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElement) override;
 	UE_API virtual FResultWithUserFeedback CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone) override;
@@ -1002,11 +1002,11 @@ struct FHierarchyCategoryViewModel : FHierarchyElementViewModel
 	
 	FText GetCategoryName() const { return GetData<UHierarchyCategory>()->GetCategoryAsText(); }
 	
-	UE_API virtual FResultWithUserFeedback IsEditableByUser() override { return FResultWithUserFeedback(true); }
-	UE_API virtual FResultWithUserFeedback CanHaveChildren() const override { return true; }
-	UE_API virtual FResultWithUserFeedback CanDragInternal() override { return true; }
-	UE_API virtual bool CanRenameInternal() override { return true; }
-	UE_API virtual void RenameInternal(FName NewName) override { GetDataMutable<UHierarchyCategory>()->SetCategoryName(NewName); }
+	virtual FResultWithUserFeedback IsEditableByUser() override { return FResultWithUserFeedback(true); }
+	virtual FResultWithUserFeedback CanHaveChildren() const override { return true; }
+	virtual FResultWithUserFeedback CanDragInternal() override { return true; }
+	virtual bool CanRenameInternal() override { return true; }
+	virtual void RenameInternal(FName NewName) override { GetDataMutable<UHierarchyCategory>()->SetCategoryName(NewName); }
 	virtual const UHierarchySection* GetSectionInternal() const override { return Cast<UHierarchyCategory>(Element)->GetSection(); }
 
 	UE_API bool IsTopCategoryActive() const;

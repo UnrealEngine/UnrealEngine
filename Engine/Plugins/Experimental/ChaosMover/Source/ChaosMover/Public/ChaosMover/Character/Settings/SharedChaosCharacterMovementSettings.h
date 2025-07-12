@@ -9,8 +9,8 @@
 /**
  * SharedChaosCharacterMovementSettings: collection of settings that are shared between the chaos character movement modes
  */
-UCLASS(BlueprintType)
-class CHAOSMOVER_API USharedChaosCharacterMovementSettings : public UObject, public IMovementSettingsInterface
+UCLASS(MinimalAPI, BlueprintType)
+class USharedChaosCharacterMovementSettings : public UObject, public IMovementSettingsInterface
 {
 	GENERATED_BODY()
 

@@ -66,7 +66,7 @@ public:
 	ENGINE_API virtual bool HasDynamicIndirectShadowCasterRepresentation() const override;
 	ENGINE_API virtual void GetShadowShapes(FVector PreViewTranslation, TArray<FCapsuleShape3f>& OutCapsuleShapes) const override;
 
-	ENGINE_API virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
+	virtual bool CanApplyStreamableRenderAssetScaleFactor() const override { return true; }
 
 	/** Return the bounds for the pre-skinned primitive in local space */
 	virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override { OutBounds = PreSkinnedLocalBounds; }

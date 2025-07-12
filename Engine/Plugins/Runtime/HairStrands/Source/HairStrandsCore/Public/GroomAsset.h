@@ -682,8 +682,8 @@ public:
 	//~ End IDataflowContentOwner interface
 
 	/** Begin IDataflowInstanceInterface Interface */
-	UE_API virtual const FDataflowInstance& GetDataflowInstance() const override { return DataflowSettings; }
-	UE_API virtual FDataflowInstance& GetDataflowInstance() override { return DataflowSettings; }
+	virtual const FDataflowInstance& GetDataflowInstance() const override { return DataflowSettings; }
+	virtual FDataflowInstance& GetDataflowInstance() override { return DataflowSettings; }
 	/** End UAssetDefinition Interface */
 
 #if WITH_EDITOR

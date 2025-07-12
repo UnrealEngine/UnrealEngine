@@ -6,19 +6,23 @@
 
 #include "ChaosPathedMovementReachedEndTransition.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 // Transition checking if an ongiong pathed movement mode has reached the end of the path
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosPathedMovementReachedEndTransition : public UChaosMovementModeTransition
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosPathedMovementReachedEndTransition : public UChaosMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UChaosPathedMovementReachedEndTransition(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosPathedMovementReachedEndTransition(const FObjectInitializer& ObjectInitializer);
 
-	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+	UE_API virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	UE_API virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	/** Name of movement mode to transition to when the pathed movement has reached the end of the path */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToMode;
 };
+
+#undef UE_API

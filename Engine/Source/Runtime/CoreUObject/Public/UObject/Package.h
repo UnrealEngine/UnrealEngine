@@ -226,7 +226,7 @@ class UPackage : public UObject
 
 public:
 
-	COREUOBJECT_API UPackage(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get())
+	UPackage(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get())
 		: Super(ObjectInitializer)
 	{
 	}

@@ -12,7 +12,7 @@ class UGroomAsset;
 
 namespace UE::Groom
 {
-	struct HAIRSTRANDSEDITOR_API FGroomDataflowTemplateData
+	struct FGroomDataflowTemplateData
 	{
 		/** Dataflow template name */
 		FString TemplateName;

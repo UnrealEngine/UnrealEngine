@@ -1,29 +1,33 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Styling/SlateStyle.h"
 
-class UAFEDITOR_API FUAFStyle final : public FSlateStyleSet
+#define UE_API UAFEDITOR_API
+
+class FUAFStyle final : public FSlateStyleSet
 {
 public:
-	static FUAFStyle& Get();
+	static UE_API FUAFStyle& Get();
 
 protected:
-	static void Register();
-	static void Unregister();
+	static UE_API void Register();
+	static UE_API void Unregister();
 
 private:
-	FUAFStyle();
+	UE_API FUAFStyle();
 
 	// Resolve path relative to plugin's resources directory
-	static FString InResources(const FString& RelativePath);
+	static UE_API FString InResources(const FString& RelativePath);
 
-	void SetClassIcons();
+	UE_API void SetClassIcons();
 
-	void SetVariablesOutlinerStyles();
+	UE_API void SetVariablesOutlinerStyles();
 	
-	void SetTraitStyles();
+	UE_API void SetTraitStyles();
 	
-	void SetAssetWizardStyles();
+	UE_API void SetAssetWizardStyles();
 };
+
+#undef UE_API

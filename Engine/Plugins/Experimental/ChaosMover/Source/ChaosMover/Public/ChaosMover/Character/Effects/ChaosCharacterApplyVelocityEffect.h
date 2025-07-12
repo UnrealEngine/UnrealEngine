@@ -7,10 +7,12 @@
 
 #include "ChaosCharacterApplyVelocityEffect.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 
 /** Applies a velocity or impulse for a single tick */
 USTRUCT(BlueprintInternalUseOnly)
-struct CHAOSMOVER_API FChaosCharacterApplyVelocityEffect : public FInstantMovementEffect
+struct FChaosCharacterApplyVelocityEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
@@ -22,10 +24,12 @@ struct CHAOSMOVER_API FChaosCharacterApplyVelocityEffect : public FInstantMoveme
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	EChaosMoverVelocityEffectMode Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 
-	virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState);
-	virtual FInstantMovementEffect* Clone() const override;
-	virtual void NetSerialize(FArchive& Ar) override;
-	virtual UScriptStruct* GetScriptStruct() const override;
-	virtual FString ToSimpleString() const override;
-	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState);
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual FString ToSimpleString() const override;
+	UE_API virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
+
+#undef UE_API

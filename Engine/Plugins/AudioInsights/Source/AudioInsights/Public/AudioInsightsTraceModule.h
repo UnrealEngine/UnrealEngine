@@ -60,7 +60,7 @@ namespace UE::Audio::Insights
 		UE_API virtual bool TraceControllerIsAvailable() const override;
 #else
 		UE_API virtual void SaveTraceSnapshot() override;
-		UE_API virtual bool IsAudioInsightsTrace() const override { return bIsAudioInsightsTrace; }
+		virtual bool IsAudioInsightsTrace() const override { return bIsAudioInsightsTrace; }
 #endif // !WITH_EDITOR
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);

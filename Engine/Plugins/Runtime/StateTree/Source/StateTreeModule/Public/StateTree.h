@@ -266,7 +266,7 @@ public:
 
 	UE_DEPRECATED(5.7, "Use the compiler manager.")
 	/** Called when the editor is preparing to start a pie session. */
-	UE_API void OnPreBeginPIE(const bool bIsSimulating)
+	void OnPreBeginPIE(const bool bIsSimulating)
 	{
 	}
 
