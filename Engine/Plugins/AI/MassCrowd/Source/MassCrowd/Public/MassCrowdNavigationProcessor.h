@@ -7,55 +7,57 @@
 #include "MassCrowdFragments.h"
 #include "MassCrowdNavigationProcessor.generated.h"
 
+#define UE_API MASSCROWD_API
+
 class UZoneGraphAnnotationSubsystem;
 class UMassCrowdSubsystem;
 
 /** Processor that monitors when entities change lane and notify the MassCrowd subsystem. */
-UCLASS()
-class MASSCROWD_API UMassCrowdLaneTrackingSignalProcessor : public UMassSignalProcessorBase
+UCLASS(MinimalAPI)
+class UMassCrowdLaneTrackingSignalProcessor : public UMassSignalProcessorBase
 {
 	GENERATED_BODY()
 public:
-	UMassCrowdLaneTrackingSignalProcessor();
+	UE_API UMassCrowdLaneTrackingSignalProcessor();
 
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& /*Unused*/) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& /*Unused*/) override;
 };
 
 /** Processors that cleans up the lane tracking on entity destruction. */
-UCLASS()
-class MASSCROWD_API UMassCrowdLaneTrackingDestructor : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassCrowdLaneTrackingDestructor : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassCrowdLaneTrackingDestructor();
+	UE_API UMassCrowdLaneTrackingDestructor();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
 
 
-UCLASS()
-class MASSCROWD_API UMassCrowdDynamicObstacleProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassCrowdDynamicObstacleProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassCrowdDynamicObstacleProcessor();
+	UE_API UMassCrowdDynamicObstacleProcessor();
 
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
 
-	void OnStop(FMassCrowdObstacleFragment& OutObstacle, const float Radius);
-	void OnMove(FMassCrowdObstacleFragment& OutObstacle);
+	UE_API void OnStop(FMassCrowdObstacleFragment& OutObstacle, const float Radius);
+	UE_API void OnMove(FMassCrowdObstacleFragment& OutObstacle);
 
 	FMassEntityQuery EntityQuery_Conditional;
 
@@ -64,37 +66,39 @@ protected:
 };
 
 
-UCLASS()
-class MASSCROWD_API UMassCrowdDynamicObstacleInitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassCrowdDynamicObstacleInitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassCrowdDynamicObstacleInitializer();
+	UE_API UMassCrowdDynamicObstacleInitializer();
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery;
 };
 
 
-UCLASS()
-class MASSCROWD_API UMassCrowdDynamicObstacleDeinitializer : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassCrowdDynamicObstacleDeinitializer : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassCrowdDynamicObstacleDeinitializer();
+	UE_API UMassCrowdDynamicObstacleDeinitializer();
 
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UZoneGraphAnnotationSubsystem> ZoneGraphAnnotationSubsystem;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

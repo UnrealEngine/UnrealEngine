@@ -5,12 +5,14 @@
 #include "MassRepresentationActorManagement.h"
 #include "MassCrowdRepresentationActorManagement.generated.h"
 
+#define UE_API MASSCROWD_API
+
 /**
  * Overridden representation processor to make it tied to the crowd via the requirements.
  * It is also the base class for all the different type of crowd representation (Visualization & ServerSideRepresentation)
  */
-UCLASS(abstract)
-class MASSCROWD_API UMassCrowdRepresentationActorManagement : public UMassRepresentationActorManagement
+UCLASS(MinimalAPI, abstract)
+class UMassCrowdRepresentationActorManagement : public UMassRepresentationActorManagement
 {
 	GENERATED_BODY()
 
@@ -23,7 +25,7 @@ protected:
 	 * @param EntityIdx is the entity index currently processing
 	 * @param Context is the current Mass execution context
 	 */
-	virtual void SetActorEnabled(const EMassActorEnabledType EnabledType, AActor& Actor, const int32 EntityIdx, FMassCommandBuffer& CommandBuffer) const override;
+	UE_API virtual void SetActorEnabled(const EMassActorEnabledType EnabledType, AActor& Actor, const int32 EntityIdx, FMassCommandBuffer& CommandBuffer) const override;
 
 	/**
 	 * Returns an actor of the template type and setup fragments values from it
@@ -37,7 +39,7 @@ protected:
 	 * @param Priority of this spawn request in comparison with the others, lower value means higher priority
 	 * @return the actor spawned
 	 */
-	virtual AActor* GetOrSpawnActor(UMassRepresentationSubsystem& RepresentationSubsystem, FMassEntityManager& EntityManager
+	UE_API virtual AActor* GetOrSpawnActor(UMassRepresentationSubsystem& RepresentationSubsystem, FMassEntityManager& EntityManager
 		, const FMassEntityHandle MassAgent, const FTransform& Transform, const int16 TemplateActorIndex
 		, FMassActorSpawnRequestHandle& SpawnRequestHandle, const float Priority) const override;
 
@@ -48,5 +50,7 @@ protected:
 	 * @param Actor is the actual actor to teleport
 	 * @param Context is the current Mass execution context
 	 */
-	virtual void TeleportActor(const FTransform& Transform, AActor& Actor, FMassCommandBuffer& CommandBuffer) const override;
+	UE_API virtual void TeleportActor(const FTransform& Transform, AActor& Actor, FMassCommandBuffer& CommandBuffer) const override;
 };
+
+#undef UE_API

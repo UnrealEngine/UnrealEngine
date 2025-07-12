@@ -7,17 +7,21 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CUSTOMDETAILSVIEW_API
+
 class IDetailKeyframeHandler;
 class IPropertyHandle;
 struct FPropertyRowExtensionButton;
 
-struct CUSTOMDETAILSVIEW_API FCustomDetailsViewSequencerUtils
+struct FCustomDetailsViewSequencerUtils
 {
 	DECLARE_DELEGATE_RetVal(TSharedPtr<IDetailKeyframeHandler>, FGetKeyframeHandlerDelegate);
 
-	static void CreateSequencerExtensionButton(const FGetKeyframeHandlerDelegate& InKeyframeHandlerDelegate, TSharedPtr<IPropertyHandle> InPropertyHandle,
+	static UE_API void CreateSequencerExtensionButton(const FGetKeyframeHandlerDelegate& InKeyframeHandlerDelegate, TSharedPtr<IPropertyHandle> InPropertyHandle,
 		TArray<FPropertyRowExtensionButton>& OutExtensionButtons);
 
-	static void CreateSequencerExtensionButton(TWeakPtr<IDetailKeyframeHandler> InKeyframeHandlerWeak, TSharedPtr<IPropertyHandle> InPropertyHandle,
+	static UE_API void CreateSequencerExtensionButton(TWeakPtr<IDetailKeyframeHandler> InKeyframeHandlerWeak, TSharedPtr<IPropertyHandle> InPropertyHandle,
 		TArray<FPropertyRowExtensionButton>& OutExtensionButtons);
 };
+
+#undef UE_API

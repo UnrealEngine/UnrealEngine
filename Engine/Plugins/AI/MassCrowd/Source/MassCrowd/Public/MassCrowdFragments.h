@@ -12,7 +12,7 @@
  * Should not contain any data, this is purely a tag
  */
 USTRUCT()
-struct MASSCROWD_API FMassCrowdTag : public FMassTag
+struct FMassCrowdTag : public FMassTag
 {
 	GENERATED_BODY()
 };
@@ -21,7 +21,7 @@ struct MASSCROWD_API FMassCrowdTag : public FMassTag
  * Data fragment to store the last lane the agent was tracked on.
  */
 USTRUCT()
-struct MASSCROWD_API FMassCrowdLaneTrackingFragment : public FMassFragment
+struct FMassCrowdLaneTrackingFragment : public FMassFragment
 {
 	GENERATED_BODY()
 	FZoneGraphLaneHandle TrackedLaneHandle;
@@ -29,7 +29,7 @@ struct MASSCROWD_API FMassCrowdLaneTrackingFragment : public FMassFragment
 
 
 USTRUCT()
-struct MASSCROWD_API FMassCrowdObstacleFragment : public FMassFragment
+struct FMassCrowdObstacleFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

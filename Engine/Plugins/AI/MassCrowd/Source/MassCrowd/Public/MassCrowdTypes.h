@@ -45,7 +45,7 @@ enum class ECrowdLaneState : uint8
 
 /** Runtime data associated to lane that can be used to track count of entities on it. */
 USTRUCT()
-struct MASSCROWD_API FCrowdTrackingLaneData
+struct FCrowdTrackingLaneData
 {
 	GENERATED_BODY()
 
@@ -60,7 +60,7 @@ struct MASSCROWD_API FCrowdTrackingLaneData
 
 /** Runtime data associated to lane that can be used to wait another one to open. */
 USTRUCT()
-struct MASSCROWD_API FCrowdWaitSlot
+struct FCrowdWaitSlot
 {
 	GENERATED_BODY()
 
@@ -75,7 +75,7 @@ struct MASSCROWD_API FCrowdWaitSlot
 
 /** Runtime data associated to entry to a lane that can be opened or closed. */
 USTRUCT()
-struct MASSCROWD_API FCrowdWaitAreaData
+struct FCrowdWaitAreaData
 {
 	GENERATED_BODY()
 
@@ -99,7 +99,7 @@ struct MASSCROWD_API FCrowdWaitAreaData
 
 /** Runtime data associated to branching. */
 USTRUCT()
-struct MASSCROWD_API FCrowdBranchingLaneData
+struct FCrowdBranchingLaneData
 {
 	GENERATED_BODY()
 

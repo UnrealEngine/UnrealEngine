@@ -7,6 +7,8 @@
 #include "Tasks/MassZoneGraphPathFollowTask.h"
 #include "MassCrowdClaimWaitSlotTask.generated.h"
 
+#define UE_API MASSCROWD_API
+
 struct FStateTreeExecutionContext;
 class UMassCrowdSubsystem;
 namespace UE::MassBehavior
@@ -18,7 +20,7 @@ namespace UE::MassBehavior
 * Claim wait slot and expose slot position for path follow.
 */
 USTRUCT()
-struct MASSCROWD_API FMassCrowdClaimWaitSlotTaskInstanceData
+struct FMassCrowdClaimWaitSlotTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -33,22 +35,24 @@ struct MASSCROWD_API FMassCrowdClaimWaitSlotTaskInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "Crowd Claim Wait Slot"))
-struct MASSCROWD_API FMassCrowdClaimWaitSlotTask : public FMassStateTreeTaskBase
+struct FMassCrowdClaimWaitSlotTask : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassCrowdClaimWaitSlotTaskInstanceData;
 	
-	FMassCrowdClaimWaitSlotTask();
+	UE_API FMassCrowdClaimWaitSlotTask();
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment> LocationHandle;
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
 	TStateTreeExternalDataHandle<UMassCrowdSubsystem> CrowdSubsystemHandle;
 };
+
+#undef UE_API

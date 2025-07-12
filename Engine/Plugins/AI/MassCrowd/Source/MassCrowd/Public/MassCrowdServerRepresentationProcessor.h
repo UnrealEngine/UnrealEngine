@@ -5,18 +5,22 @@
 #include "MassRepresentationProcessor.h"
 #include "MassCrowdServerRepresentationProcessor.generated.h"
 
+#define UE_API MASSCROWD_API
+
 /**
  * Overridden representation processor to make it tied to the crowd on the server via the requirements
  * It is the counter part of the crowd visualization processor on the client.
  */
-UCLASS(meta = (DisplayName = "Mass Crowd Server Representation"))
-class MASSCROWD_API UMassCrowdServerRepresentationProcessor : public UMassRepresentationProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "Mass Crowd Server Representation"))
+class UMassCrowdServerRepresentationProcessor : public UMassRepresentationProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassCrowdServerRepresentationProcessor();
+	UE_API UMassCrowdServerRepresentationProcessor();
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };
+
+#undef UE_API

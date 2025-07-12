@@ -5,12 +5,16 @@
 #include "MassVisualizationTrait.h"
 #include "MassCrowdVisualizationTrait.generated.h"
 
-UCLASS(BlueprintType, EditInlineNew, CollapseCategories, meta=(DisplayName="Crowd Visualization"))
-class MASSCROWD_API UMassCrowdVisualizationTrait : public UMassVisualizationTrait
+#define UE_API MASSCROWD_API
+
+UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta=(DisplayName="Crowd Visualization"))
+class UMassCrowdVisualizationTrait : public UMassVisualizationTrait
 {
 	GENERATED_BODY()
 public:
-	UMassCrowdVisualizationTrait();
+	UE_API UMassCrowdVisualizationTrait();
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
+
+#undef UE_API

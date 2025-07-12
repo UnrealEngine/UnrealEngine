@@ -6,6 +6,8 @@
 #include "Tasks/MassZoneGraphPathFollowTask.h"
 #include "MassZoneGraphFindWanderTarget.generated.h"
 
+#define UE_API MASSCROWD_API
+
 struct FStateTreeExecutionContext;
 struct FMassZoneGraphLaneLocationFragment;
 class UZoneGraphSubsystem;
@@ -20,7 +22,7 @@ namespace UE::MassBehavior
  * Updates TargetLocation to a wander target based on the agents current location on ZoneGraph.
  */
 USTRUCT()
-struct MASSCROWD_API FMassZoneGraphFindWanderTargetInstanceData
+struct FMassZoneGraphFindWanderTargetInstanceData
 {
 	GENERATED_BODY()
 
@@ -29,19 +31,19 @@ struct MASSCROWD_API FMassZoneGraphFindWanderTargetInstanceData
 };
 
 USTRUCT(meta = (DisplayName = "ZG Find Wander Target"))
-struct MASSCROWD_API FMassZoneGraphFindWanderTarget : public FMassStateTreeTaskBase
+struct FMassZoneGraphFindWanderTarget : public FMassStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FMassZoneGraphFindWanderTargetInstanceData;
 	
-	FMassZoneGraphFindWanderTarget();
+	UE_API FMassZoneGraphFindWanderTarget();
 
 protected:
-	virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphLaneLocationFragment> LocationHandle;
 	TStateTreeExternalDataHandle<UZoneGraphSubsystem> ZoneGraphSubsystemHandle;
@@ -51,3 +53,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	FZoneGraphTagFilter AllowedAnnotationTags;
 };
+
+#undef UE_API

@@ -10,9 +10,11 @@
 #include "MassEntityView.h"
 #include "MassCrowdBubble.generated.h"
 
+#define UE_API MASSCROWD_API
+
 class FMassCrowdClientBubbleHandler;
 
-class MASSCROWD_API FMassCrowdClientBubbleHandler : public TClientBubbleHandlerBase<FCrowdFastArrayItem>
+class FMassCrowdClientBubbleHandler : public TClientBubbleHandlerBase<FCrowdFastArrayItem>
 {
 public:
 	typedef TClientBubbleHandlerBase<FCrowdFastArrayItem> Super;
@@ -35,15 +37,15 @@ public:
 
 protected:
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
-	virtual void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize) override;
-	virtual void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) override;
+	UE_API virtual void PostReplicatedAdd(const TArrayView<int32> AddedIndices, int32 FinalSize) override;
+	UE_API virtual void PostReplicatedChange(const TArrayView<int32> ChangedIndices, int32 FinalSize) override;
 
-	void PostReplicatedChangeEntity(const FMassEntityView& EntityView, const FReplicatedCrowdAgent& Item) const;
+	UE_API void PostReplicatedChangeEntity(const FMassEntityView& EntityView, const FReplicatedCrowdAgent& Item) const;
 #endif //UE_REPLICATION_COMPILE_CLIENT_CODE
 
 #if WITH_MASSGAMEPLAY_DEBUG && WITH_EDITOR
-	virtual void DebugValidateBubbleOnServer() override;
-	virtual void DebugValidateBubbleOnClient() override;
+	UE_API virtual void DebugValidateBubbleOnServer() override;
+	UE_API virtual void DebugValidateBubbleOnClient() override;
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 	FMassClientBubblePathHandler PathHandler;
@@ -52,7 +54,7 @@ protected:
 
 /** Mass client bubble, there will be one of these per client and it will handle replicating the fast array of Agents between the server and clients */
 USTRUCT()
-struct MASSCROWD_API FMassCrowdClientBubbleSerializer : public FMassClientBubbleSerializerBase
+struct FMassCrowdClientBubbleSerializer : public FMassClientBubbleSerializerBase
 {
 	GENERATED_BODY()
 
@@ -91,20 +93,22 @@ struct TStructOpsTypeTraits<FMassCrowdClientBubbleSerializer> : public TStructOp
  *  This class will allow us to replicate Mass data based on the fidelity required for each player controller. There is one AMassReplicationActor per PlayerController and 
  *  which is also its owner.
  */
-UCLASS()
-class MASSCROWD_API AMassCrowdClientBubbleInfo : public AMassClientBubbleInfoBase
+UCLASS(MinimalAPI)
+class AMassCrowdClientBubbleInfo : public AMassClientBubbleInfoBase
 {
 	GENERATED_BODY()
 
 public:
-	AMassCrowdClientBubbleInfo(const FObjectInitializer& ObjectInitializer);
+	UE_API AMassCrowdClientBubbleInfo(const FObjectInitializer& ObjectInitializer);
 
 	FMassCrowdClientBubbleSerializer& GetCrowdSerializer() { return CrowdSerializer; }
 
 protected:
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
 	UPROPERTY(Replicated, Transient)
 	FMassCrowdClientBubbleSerializer CrowdSerializer;
 };
+
+#undef UE_API

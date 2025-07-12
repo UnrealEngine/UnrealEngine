@@ -5,48 +5,52 @@
 #include "MassRepresentationProcessor.h"
 #include "MassCrowdVisualizationProcessor.generated.h"
 
+#define UE_API MASSCROWD_API
+
 /**
  * Overridden visualization processor to make it tied to the crowd via the requirements
  */
-UCLASS(meta = (DisplayName = "Mass Crowd Visualization"))
-class MASSCROWD_API UMassCrowdVisualizationProcessor : public UMassVisualizationProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "Mass Crowd Visualization"))
+class UMassCrowdVisualizationProcessor : public UMassVisualizationProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassCrowdVisualizationProcessor();
+	UE_API UMassCrowdVisualizationProcessor();
 
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 };
 
 /**
  * A custom visualization processor for debugging mass crowd
  */
-UCLASS(meta = (DisplayName = "Mass Crowd Visualization"))
-class MASSCROWD_API UMassDebugCrowdVisualizationProcessor : public UMassProcessor
+UCLASS(MinimalAPI, meta = (DisplayName = "Mass Crowd Visualization"))
+class UMassDebugCrowdVisualizationProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassDebugCrowdVisualizationProcessor();
+	UE_API UMassDebugCrowdVisualizationProcessor();
 
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	/**
 	 * Execution method for this processor
 	 * @param EntitySubsystem is the system to execute the lambdas on each entity chunk
 	 * @param Context is the execution context to be passed when executing the lambdas
 	 */
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorld> World;
 
 	FMassEntityQuery EntityQuery;
 };
+
+#undef UE_API

@@ -10,7 +10,7 @@
 
 /** The data that is replicated specific to each Crowd agent */
 USTRUCT()
-struct MASSCROWD_API FReplicatedCrowdAgent : public FReplicatedAgentBase
+struct FReplicatedCrowdAgent : public FReplicatedAgentBase
 {
 	GENERATED_BODY()
 
@@ -34,7 +34,7 @@ private:
 
 /** Fast array item for efficient agent replication. Remember to make this dirty if any FReplicatedCrowdAgent member variables are modified */
 USTRUCT()
-struct MASSCROWD_API FCrowdFastArrayItem : public FMassFastArrayItemBase
+struct FCrowdFastArrayItem : public FMassFastArrayItemBase
 {
 	GENERATED_BODY()
 

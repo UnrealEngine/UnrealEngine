@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
@@ -12,26 +12,26 @@ struct ISongMapEvaluator;
 
 #define UE_API HARMONIXMETASOUND_API
 
-class UE_API FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>
+class FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>
 {
 public:
-	FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings);
-	virtual ~FMusicClockDriverBase();
+	UE_API FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings);
+	UE_API virtual ~FMusicClockDriverBase();
 
-	void EnsureClockIsValidForGameFrame();
+	UE_API void EnsureClockIsValidForGameFrame();
 
 	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const = 0;
 
-	double GetWallClockTime() const;
+	UE_API double GetWallClockTime() const;
 
 	EMusicClockState GetState() const { return MusicClockState; }
-	const FMidiSongPos& GetCurrentSongPos(ECalibratedMusicTimebase Timebase) const;
-	const FMidiSongPos& GetPreviousSongPos(ECalibratedMusicTimebase Timebase) const;
+	UE_API const FMidiSongPos& GetCurrentSongPos(ECalibratedMusicTimebase Timebase) const;
+	UE_API const FMidiSongPos& GetPreviousSongPos(ECalibratedMusicTimebase Timebase) const;
 
-	void Start();
-	void Pause();
-	void Continue();
-	void Stop();
+	UE_API void Start();
+	UE_API void Pause();
+	UE_API void Continue();
+	UE_API void Stop();
 	
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const = 0;
 
@@ -40,10 +40,10 @@ public:
 
 	virtual void Disconnect() = 0;
 
-	void UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, int32 InTimeSigNum, int32 InTimeSigDenom);
+	UE_API void UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, int32 InTimeSigNum, int32 InTimeSigDenom);
 
 	// This returns our BeatsPerMinute which is our true beats, not quarter notes.
-	float GetBeatsPerMinute() const;
+	UE_API float GetBeatsPerMinute() const;
 	
 	FSongMaps DefaultMaps;
 	
@@ -86,9 +86,9 @@ protected:
 	
 private:
 
-	void ResetDefaultSongMaps(float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom);
+	UE_API void ResetDefaultSongMaps(float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom);
 	virtual bool RefreshCurrentSongPos() = 0;
-	void UpdateBeatsAndBarsPerSecond();
+	UE_API void UpdateBeatsAndBarsPerSecond();
 
 	uint64 LastUpdateFrame = 0;
 

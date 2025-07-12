@@ -8,8 +8,8 @@
 /**
  * A subsystem managing spawning of crowd
  */
-UCLASS()
-class MASSCROWD_API UMassCrowdSpawnerSubsystem : public UMassActorSpawnerSubsystem
+UCLASS(MinimalAPI)
+class UMassCrowdSpawnerSubsystem : public UMassActorSpawnerSubsystem
 {
 	GENERATED_BODY()
 };

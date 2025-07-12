@@ -6,6 +6,8 @@
 #include "ZoneGraphTypes.h"
 #include "MassCrowdSettings.generated.h"
 
+#define UE_API MASSCROWD_API
+
 #if WITH_EDITOR
 /** Called when density settings change. */
 DECLARE_MULTICAST_DELEGATE(FOnMassCrowdLaneDataSettingsChanged);
@@ -19,7 +21,7 @@ DECLARE_MULTICAST_DELEGATE(FOnMassCrowdLaneRenderSettingsChanged);
  * to maintain overall density during the simulation
  */
 USTRUCT()
-struct MASSCROWD_API FMassCrowdLaneDensityDesc
+struct FMassCrowdLaneDensityDesc
 {
 	GENERATED_BODY()
 
@@ -46,8 +48,8 @@ struct MASSCROWD_API FMassCrowdLaneDensityDesc
 /**
  * Settings for the MassCrowd plugin.
  */
-UCLASS(config = Plugins, defaultconfig, DisplayName = "Mass Crowd", dontCollapseCategories)
-class MASSCROWD_API UMassCrowdSettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Plugins, defaultconfig, DisplayName = "Mass Crowd", dontCollapseCategories)
+class UMassCrowdSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 
@@ -134,7 +136,7 @@ public:
 protected:
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Distance ahead of the current lane location for the next movement target location. */
@@ -149,3 +151,5 @@ protected:
 	UPROPERTY(EditAnywhere, config, Category = "Lane Density")
 	TArray<FMassCrowdLaneDensityDesc> LaneDensities;
 };
+
+#undef UE_API

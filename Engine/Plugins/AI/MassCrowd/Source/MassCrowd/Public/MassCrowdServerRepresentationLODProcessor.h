@@ -12,19 +12,19 @@
 
 #include "MassCrowdServerRepresentationLODProcessor.generated.h"
 
-UCLASS(meta=(DisplayName="Crowd Simulation LOD"))
-class MASSCROWD_API UMassCrowdServerRepresentationLODProcessor : public UMassProcessor
+UCLASS(MinimalAPI, meta=(DisplayName="Crowd Simulation LOD"))
+class UMassCrowdServerRepresentationLODProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassCrowdServerRepresentationLODProcessor();
+	MASSCROWD_API UMassCrowdServerRepresentationLODProcessor();
 
 protected:
 
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void InitializeInternal(UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	MASSCROWD_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSCROWD_API virtual void InitializeInternal(UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	MASSCROWD_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** Distance where each LOD becomes relevant */
 	UPROPERTY(EditAnywhere, Category = "Mass|LOD", config)

@@ -5,12 +5,14 @@
 #include "Components/PrimitiveComponent.h"
 #include "MassCrowdLaneDataRenderingComponent.generated.h"
 
+#define UE_API MASSCROWD_API
+
 /**
  * Primitive component that can be used to render runtime state of zone graph lanes (e.g. Opened|Closed, Density, etc.)
  * The component must be added on a ZoneGraphData actor.
  */
-UCLASS(editinlinenew, meta = (BlueprintSpawnableComponent), hidecategories = (Object, LOD, Lighting, VirtualTexture, Transform, HLOD, Collision, TextureStreaming, Mobile, Physics, Tags, AssetUserData, Activation, Cooking, Rendering, Navigation))
-class MASSCROWD_API UMassCrowdLaneDataRenderingComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, editinlinenew, meta = (BlueprintSpawnableComponent), hidecategories = (Object, LOD, Lighting, VirtualTexture, Transform, HLOD, Collision, TextureStreaming, Mobile, Physics, Tags, AssetUserData, Activation, Cooking, Rendering, Navigation))
+class UMassCrowdLaneDataRenderingComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 
@@ -19,11 +21,11 @@ public:
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 private:
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	void DebugDrawOnCanvas(UCanvas* Canvas, APlayerController*) const;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API void DebugDrawOnCanvas(UCanvas* Canvas, APlayerController*) const;
 	FDelegateHandle DebugTextDrawingDelegateHandle;
 	FDelegateHandle OnLaneStateChangedDelegateHandle;
 #if WITH_EDITOR
@@ -31,3 +33,5 @@ private:
 #endif // WITH_EDITOR
 #endif // !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 };
+
+#undef UE_API

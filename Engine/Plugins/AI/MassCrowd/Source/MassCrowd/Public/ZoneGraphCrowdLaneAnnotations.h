@@ -8,9 +8,11 @@
 
 #include "ZoneGraphCrowdLaneAnnotations.generated.h"
 
+#define UE_API MASSCROWD_API
+
 /** Event indicating the new state of a lane. */
 USTRUCT()
-struct MASSCROWD_API FZoneGraphCrowdLaneStateChangeEvent : public FZoneGraphAnnotationEventBase
+struct FZoneGraphCrowdLaneStateChangeEvent : public FZoneGraphAnnotationEventBase
 {
 	GENERATED_BODY()
 
@@ -30,20 +32,20 @@ struct MASSCROWD_API FZoneGraphCrowdLaneStateChangeEvent : public FZoneGraphAnno
 /**
  * Zone graph blocking behavior
  */
-UCLASS(ClassGroup = AI, BlueprintType, meta = (BlueprintSpawnableComponent))
-class MASSCROWD_API UZoneGraphCrowdLaneAnnotations : public UZoneGraphAnnotationComponent
+UCLASS(MinimalAPI, ClassGroup = AI, BlueprintType, meta = (BlueprintSpawnableComponent))
+class UZoneGraphCrowdLaneAnnotations : public UZoneGraphAnnotationComponent
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void PostSubsystemsInitialized() override;
-	virtual FZoneGraphTagMask GetAnnotationTags() const override;
-	virtual void HandleEvents(const FInstancedStructContainer& Events) override;
-	virtual void TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& AnnotationTagContainer) override;
+	UE_API virtual void PostSubsystemsInitialized() override;
+	UE_API virtual FZoneGraphTagMask GetAnnotationTags() const override;
+	UE_API virtual void HandleEvents(const FInstancedStructContainer& Events) override;
+	UE_API virtual void TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& AnnotationTagContainer) override;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual void DebugDraw(FZoneGraphAnnotationSceneProxy* DebugProxy) override;
-	virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
+	UE_API virtual void DebugDraw(FZoneGraphAnnotationSceneProxy* DebugProxy) override;
+	UE_API virtual void DebugDrawCanvas(UCanvas* Canvas, APlayerController*) override;
 #endif // UE_ENABLE_DEBUG_DRAWING
 
 	/** Annotation Tag to mark a closed lane. */
@@ -64,3 +66,5 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMassCrowdSubsystem> CrowdSubsystem = nullptr;
 };
+
+#undef UE_API

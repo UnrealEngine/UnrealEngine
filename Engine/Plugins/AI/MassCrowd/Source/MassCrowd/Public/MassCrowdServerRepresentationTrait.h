@@ -11,16 +11,16 @@
 #include "MassCrowdServerRepresentationTrait.generated.h"
 
 
-UCLASS(meta=(DisplayName="Crowd Server Representation"))
-class MASSCROWD_API UMassCrowdServerRepresentationTrait : public UMassEntityTraitBase
+UCLASS(MinimalAPI, meta=(DisplayName="Crowd Server Representation"))
+class UMassCrowdServerRepresentationTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
-	UMassCrowdServerRepresentationTrait();
+	MASSCROWD_API UMassCrowdServerRepresentationTrait();
 
 protected:
 
-	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	MASSCROWD_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 
 	/** Actor class of this agent when spawned on server */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
