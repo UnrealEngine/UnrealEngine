@@ -9,12 +9,16 @@
 #include "FxMat/MaterialManager.h"
 #include "TextureGraphEngine.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Thumbnail
+class T_Thumbnail
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobRef				Bind(UMixInterface* Mix, UObject* Model, TiledBlobPtr InBlobToBind, int32 TargetId);
+	static UE_API TiledBlobRef				Bind(UMixInterface* Mix, UObject* Model, TiledBlobPtr InBlobToBind, int32 TargetId);
 };
+
+#undef UE_API

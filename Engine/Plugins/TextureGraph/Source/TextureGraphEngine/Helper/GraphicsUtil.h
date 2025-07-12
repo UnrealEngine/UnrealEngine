@@ -6,6 +6,8 @@
 #include "GraphicsDefs.h"
 #include <array>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 enum class BoundsCorners
 {
 	L0_BottomLeft,
@@ -19,27 +21,27 @@ enum class BoundsCorners
 	L1_BottomRight
 };
 
-class TEXTUREGRAPHENGINE_API GraphicsUtil
+class GraphicsUtil
 {
 public:
-	static Vector2				CalculateBarycentricCoordinates(const Vector2* UV, const Vector2& P);
-	static Vector2				CalculateBarycentricCoordinates(const Vector3& A, const Vector3& B, const Vector3& C, const Vector3& P);
+	static UE_API Vector2				CalculateBarycentricCoordinates(const Vector2* UV, const Vector2& P);
+	static UE_API Vector2				CalculateBarycentricCoordinates(const Vector3& A, const Vector3& B, const Vector3& C, const Vector3& P);
 
-	static bool					IsPointInTriangle(const Vector3& A, const Vector3& B, const Vector3& C, const Vector3& P);
-	static bool					IsPointInTriangle(float u, float v, float tolerance = 0.001f);
-	static bool					IsPointInTriangle(const Vector2& uv, float tolerance = 0.001f);
+	static UE_API bool					IsPointInTriangle(const Vector3& A, const Vector3& B, const Vector3& C, const Vector3& P);
+	static UE_API bool					IsPointInTriangle(float u, float v, float tolerance = 0.001f);
+	static UE_API bool					IsPointInTriangle(const Vector2& uv, float tolerance = 0.001f);
 
 	//////////////////////////////////////////////////////////////////////////
-	static Vector3				s_boundsAxis[6];
-	static float				SquaredDistance(const Vector3& p0, const Vector3& p1);
-	static float				SquaredLength(const Vector3& pt);
+	static UE_API Vector3				s_boundsAxis[6];
+	static UE_API float				SquaredDistance(const Vector3& p0, const Vector3& p1);
+	static UE_API float				SquaredLength(const Vector3& pt);
 
-	static std::array<Vector3, 8> GetBoundsCorners(const FBox& bounds);
+	static UE_API std::array<Vector3, 8> GetBoundsCorners(const FBox& bounds);
 
-	static Vector3				GetBoundsPoint(const FBox& bounds, BoundsCorners pti);
-	static FBox					GetChildBounds_QuadTree(const FBox& bounds, BoundsCorners ci);
-	static FBox					GetChildBounds_Octree(const FBox& bounds, BoundsCorners ci);
-	static bool					CheckRayTriangleIntersection(const FRay& ray, const Vector3& p1, const Vector3& p2, const Vector3& p3, float& distance, Vector3& ip);
+	static UE_API Vector3				GetBoundsPoint(const FBox& bounds, BoundsCorners pti);
+	static UE_API FBox					GetChildBounds_QuadTree(const FBox& bounds, BoundsCorners ci);
+	static UE_API FBox					GetChildBounds_Octree(const FBox& bounds, BoundsCorners ci);
+	static UE_API bool					CheckRayTriangleIntersection(const FRay& ray, const Vector3& p1, const Vector3& p2, const Vector3& p3, float& distance, Vector3& ip);
 
 	static FORCEINLINE Vector4	ConvertTangent(const Tangent& t) { return Vector4(t.TangentX.X, t.TangentX.Y, t.TangentX.Z, t.bFlipTangentY ? -1.0f : 1.0f); }
 	static FORCEINLINE FLinearColor TangentAsLinearColor(const Tangent& t) { return FLinearColor(ConvertTangent(t)); }
@@ -58,3 +60,5 @@ public:
 		return v0 + u * (v1 - v0) + v * (v2 - v0);
 	}
 };
+
+#undef UE_API

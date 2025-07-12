@@ -7,6 +7,8 @@
 #include "GraphicsDefs.h"
 #include <vector>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Device;
 class Blob;
 class DeviceNativeTask;
@@ -55,7 +57,7 @@ struct TransformArgs
 };
 
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API TransformResult
+struct TransformResult
 {
 	std::exception_ptr				ExInner;					/// Original exception that was raised by the action
 	int32							ErrorCode = 0;				/// What is the error code
@@ -76,7 +78,7 @@ typedef cti::continuable<int32>				AsyncPrepareResult;
 /// of having asynchronous function is left upto the Job class, which 
 /// is responsible for using the BlobTransform functions.
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API BlobTransform
+class BlobTransform
 {
 public:
 	
@@ -86,20 +88,20 @@ protected:
 	mutable CHashPtr				HashValue;						/// The hash for this BlobObj transform
 
 public:
-									explicit BlobTransform(FString Name);
-	virtual							~BlobTransform();
+									UE_API explicit BlobTransform(FString Name);
+	UE_API virtual							~BlobTransform();
 
 	virtual size_t					NumTargetDevices() const { return 1; }
 	virtual Device*					TargetDevice(size_t Index) const = 0;
 	virtual AsyncTransformResultPtr	Exec(const TransformArgs& Args) = 0;
-	virtual CHashPtr				Hash() const;
+	UE_API virtual CHashPtr				Hash() const;
 	virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString TransformName) { return nullptr; }
 
 	//virtual BlobPtr					Target();
 	//virtual void					SetTarget(BlobPtr target);
 
-	virtual AsyncBufferResultPtr	Bind(BlobPtr BlobObj, const ResourceBindInfo& BindInfo);
-	virtual AsyncBufferResultPtr	Unbind(BlobPtr BlobObj, const ResourceBindInfo& BindInfo);
+	UE_API virtual AsyncBufferResultPtr	Bind(BlobPtr BlobObj, const ResourceBindInfo& BindInfo);
+	UE_API virtual AsyncBufferResultPtr	Unbind(BlobPtr BlobObj, const ResourceBindInfo& BindInfo);
 
 	virtual void					Bind(int32 InValue, const ResourceBindInfo& BindInfo) {}
 	virtual void					Bind(float InValue, const ResourceBindInfo& BindInfo) {}
@@ -122,15 +124,15 @@ public:
 		const char* valueAddress = reinterpret_cast<const char*>(&InValue);
 		BindStruct(valueAddress, sizeof(StructType), BindInfo);
 	}
-	virtual void					Bind(const Vector3& InValue, const ResourceBindInfo& BindInfo);
-	virtual void					Bind(const Vector4& InValue, const ResourceBindInfo& BindInfo);
-	virtual void					Bind(const Tangent& InValue, const ResourceBindInfo& BindInfo);
+	UE_API virtual void					Bind(const Vector3& InValue, const ResourceBindInfo& BindInfo);
+	UE_API virtual void					Bind(const Vector4& InValue, const ResourceBindInfo& BindInfo);
+	UE_API virtual void					Bind(const Tangent& InValue, const ResourceBindInfo& BindInfo);
 	virtual void					Bind(const FString& InValue, const ResourceBindInfo& BindInfo) {}
 
-	virtual bool					GeneratesData() const;
-	virtual bool					CanHandleTiles() const;
+	UE_API virtual bool					GeneratesData() const;
+	UE_API virtual bool					CanHandleTiles() const;
 
-	virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args);
+	UE_API virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args);
 
 
 	/// No-Ops
@@ -139,13 +141,13 @@ public:
 	virtual void					Unbind(const FLinearColor& InValue, const ResourceBindInfo& BindInfo) {}
 	virtual void					Unbind(const FIntVector4& InValue, const ResourceBindInfo& BindInfo) {}
 	virtual void					Unbind(const FMatrix& InValue, const ResourceBindInfo& BindInfo) {}
-	virtual void					Unbind(const Vector3& InValue, const ResourceBindInfo& BindInfo);
-	virtual void					Unbind(const Vector4& InValue, const ResourceBindInfo& BindInfo);
-	virtual void					Unbind(const Tangent& InValue, const ResourceBindInfo& BindInfo);
+	UE_API virtual void					Unbind(const Vector3& InValue, const ResourceBindInfo& BindInfo);
+	UE_API virtual void					Unbind(const Vector4& InValue, const ResourceBindInfo& BindInfo);
+	UE_API virtual void					Unbind(const Tangent& InValue, const ResourceBindInfo& BindInfo);
 	virtual void					Unbind(const FString& InValue, const ResourceBindInfo& BindInfo) {}
 
-	virtual ENamedThreads::Type		ExecutionThread() const;
-	virtual bool					IsAsync() const;
+	UE_API virtual ENamedThreads::Type		ExecutionThread() const;
+	UE_API virtual bool					IsAsync() const;
 	virtual FString					GetName() const { return Name; }
 
 
@@ -164,7 +166,7 @@ public:
 /// a transform. This is for completeness so that we don't have to 
 /// put checks in places that are expecting a transform
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API Null_Transform : public BlobTransform
+class Null_Transform : public BlobTransform
 {
 private:
 	Device*							Dev = nullptr;			/// The device that this transform belongs to
@@ -172,14 +174,16 @@ private:
 	bool							bGeneratesData = false;	/// The null transform doesn't generate data by default
 
 public:
-									Null_Transform(Device* Dev, FString Name, bool bIsAsync_ = false, bool bGeneratesData_ = false);
-	virtual AsyncBufferResultPtr	Bind(BlobPtr InValue, const ResourceBindInfo& BindInfo) override;
-	virtual AsyncBufferResultPtr	Unbind(BlobPtr BlobObj, const ResourceBindInfo& BindInfo) override;
-	virtual bool					IsAsync() const override;
-	virtual bool					GeneratesData() const override;
-	virtual Device*					TargetDevice(size_t Index) const override;
-	virtual AsyncTransformResultPtr	Exec(const TransformArgs& Args) override;
-	virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString TransformName) override;
+									UE_API Null_Transform(Device* Dev, FString Name, bool bIsAsync_ = false, bool bGeneratesData_ = false);
+	UE_API virtual AsyncBufferResultPtr	Bind(BlobPtr InValue, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual AsyncBufferResultPtr	Unbind(BlobPtr BlobObj, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual bool					IsAsync() const override;
+	UE_API virtual bool					GeneratesData() const override;
+	UE_API virtual Device*					TargetDevice(size_t Index) const override;
+	UE_API virtual AsyncTransformResultPtr	Exec(const TransformArgs& Args) override;
+	UE_API virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString TransformName) override;
 };
 
 typedef std::shared_ptr<BlobTransform> BlobTransformPtr;
+
+#undef UE_API

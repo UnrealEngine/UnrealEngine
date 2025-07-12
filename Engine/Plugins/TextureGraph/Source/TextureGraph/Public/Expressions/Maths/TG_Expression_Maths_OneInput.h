@@ -9,17 +9,19 @@
 
 #include "TG_Expression_Maths_OneInput.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Trigonometry functions
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Trigonometry : public UTG_Expression_Variant
+UCLASS(MinimalAPI)
+class UTG_Expression_Trigonometry : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Angle }); }
 
 public:
@@ -38,8 +40,8 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Generic single input math function
 //////////////////////////////////////////////////////////////////////////
-UCLASS(Abstract)
-class TEXTUREGRAPH_API UTG_Expression_OneInput : public UTG_Expression_Variant
+UCLASS(MinimalAPI, Abstract)
+class UTG_Expression_OneInput : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
@@ -57,14 +59,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Absolute value of a floating point number
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Abs : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Abs : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Absolute value of a floating point number.")); } 
@@ -73,14 +75,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Square root of a floating point number
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Sqrt : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Sqrt : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Square root of a number.")); } 
@@ -89,14 +91,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Square of a floating point number
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Square : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Square : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Square of a number.")); } 
@@ -105,14 +107,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Cube of a floating point number
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Cube : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Cube : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Cube of a number.")); } 
@@ -121,14 +123,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Cube root of a floating point number
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Cbrt : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Cbrt : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Cubic root of a number.")); } 
@@ -137,14 +139,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Base-e exponential function
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Exp : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Exp : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Base-e exponential function [Exp(Input)].")); } 
@@ -153,14 +155,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Log base-2
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Log2 : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Log2 : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Log base-2 of input [Log2(Input)].")); } 
@@ -169,14 +171,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Log base-10
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Log10 : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Log10 : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Log base-10 of input [Log10(Input)].")); } 
@@ -185,14 +187,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Log base-e
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Log : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Log : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Log natural (Log base-e) of input [Log(Input)].")); } 
@@ -201,14 +203,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Floor
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Floor : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Floor : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Floor of a number.")); } 
@@ -217,14 +219,14 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Ceiling
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Ceil : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Ceil : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Ceiling of a number.")); } 
@@ -233,16 +235,17 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Round
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Round : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_Round : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
 protected:
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 
 public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Round a number.")); } 
 };
 
+#undef UE_API

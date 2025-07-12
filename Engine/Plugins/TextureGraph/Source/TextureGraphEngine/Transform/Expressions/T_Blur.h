@@ -9,13 +9,15 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Gaussian
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_GaussianBlur : public FSH_Base
+class FSH_GaussianBlur : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GaussianBlur);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GaussianBlur, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GaussianBlur, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -33,10 +35,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Directional
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_DirectionalBlur : public FSH_Base
+class FSH_DirectionalBlur : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_DirectionalBlur);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_DirectionalBlur, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_DirectionalBlur, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -59,10 +61,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Radial
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_RadialBlur : public FSH_Base
+class FSH_RadialBlur : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_RadialBlur);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_RadialBlur, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_RadialBlur, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -85,19 +87,21 @@ public:
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_Blur
+class T_Blur
 {
 public:
 
-	const static FVector2f RadialBlurCenter;
+	UE_API const static FVector2f RadialBlurCenter;
 	
-	T_Blur();
-	~T_Blur();
+	UE_API T_Blur();
+	UE_API ~T_Blur();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobPtr				CreateGaussian(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, int32 InRadius, int InTargetId);
-	static TiledBlobPtr				CreateDirectional(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float InAngle, float InStrength, int InTargetId);
-	static TiledBlobPtr				CreateRadial(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float InRadius, float InStrength, int InTargetId);
+	static UE_API TiledBlobPtr				CreateGaussian(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, int32 InRadius, int InTargetId);
+	static UE_API TiledBlobPtr				CreateDirectional(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float InAngle, float InStrength, int InTargetId);
+	static UE_API TiledBlobPtr				CreateRadial(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float InRadius, float InStrength, int InTargetId);
 };
+
+#undef UE_API

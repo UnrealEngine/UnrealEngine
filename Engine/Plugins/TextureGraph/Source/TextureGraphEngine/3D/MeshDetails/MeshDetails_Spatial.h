@@ -8,9 +8,11 @@
 #include <list>
 #include <array>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class MeshDetails_Tri;
 
-class TEXTUREGRAPHENGINE_API MeshDetails_Spatial : MeshDetails
+class MeshDetails_Spatial : MeshDetails
 {
 public:
     struct ONode
@@ -121,12 +123,14 @@ protected:
 	std::vector<int>            _tris;                  /// The triangles
 	int                         _triCount = 0;          /// How many triangles do we have
 
-	virtual void				CalculateTri(size_t ti) override;
+	UE_API virtual void				CalculateTri(size_t ti) override;
 
 public:
-								MeshDetails_Spatial(MeshInfo* mesh);
-	virtual						~MeshDetails_Spatial();
+								UE_API MeshDetails_Spatial(MeshInfo* mesh);
+	UE_API virtual						~MeshDetails_Spatial();
 
-	virtual MeshDetailsPAsync	Calculate() override;
-	virtual void				Release() override;
+	UE_API virtual MeshDetailsPAsync	Calculate() override;
+	UE_API virtual void				Release() override;
 };
+
+#undef UE_API

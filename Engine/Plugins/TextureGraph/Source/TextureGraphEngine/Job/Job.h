@@ -8,6 +8,8 @@
 #include "JobArgs.h"
 #include "Data/TiledBlob.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Job;
 class Scheduler;
 class JobBatch;
@@ -18,7 +20,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogJob, Log, All);
 class RenderMesh;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API Job : public DeviceNativeTask
+class Job : public DeviceNativeTask
 {
 public:
 	struct JobStats
@@ -82,96 +84,96 @@ protected:
 	typedef TMap<HashType, IndexPair> JobLUT;
 
 	/// Binds/Unbinds args for individual tiles or the entire blob if its a non-tiled job
-	virtual AsyncJobArgResultPtr	BindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId);
-	virtual AsyncJobArgResultPtr	UnbindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId);
+	UE_API virtual AsyncJobArgResultPtr	BindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId);
+	UE_API virtual AsyncJobArgResultPtr	UnbindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId);
 
 	/// Binds/Unbinds args for all the tiles at once and returns a promise
-	virtual AsyncInt				BindArgs_All(JobRunInfo RunInfo);
-	virtual AsyncInt				UnbindArgs_All(JobRunInfo RunInfo);
+	UE_API virtual AsyncInt				BindArgs_All(JobRunInfo RunInfo);
+	UE_API virtual AsyncInt				UnbindArgs_All(JobRunInfo RunInfo);
 
 	typedef std::function			<AsyncJobArgResultPtr(JobRunInfo, BlobTransformPtr, int32, int32)> Bind_Unbind_Func;
-	virtual AsyncInt				Bind_Or_Unbind_All_Generic(JobRunInfo NewRunInfo, Bind_Unbind_Func BFunc);
+	UE_API virtual AsyncInt				Bind_Or_Unbind_All_Generic(JobRunInfo NewRunInfo, Bind_Unbind_Func BFunc);
 
-	virtual AsyncJobResultPtr		RunTile(JobRunInfo RunInfo, int32 RowId, int32 ColId);
-	virtual AsyncJobResultPtr		RunSingle(JobRunInfo RunInfo);
-	virtual AsyncJobResultPtr		FinaliseTiles(JobRunInfo RunInfo);
-	void							SetTileResult(int32 RowId, int32 ColId, JobResultPtr TileResult);
-	virtual AsyncPrepareResult		PrepareTargets(JobBatch* batch);
+	UE_API virtual AsyncJobResultPtr		RunTile(JobRunInfo RunInfo, int32 RowId, int32 ColId);
+	UE_API virtual AsyncJobResultPtr		RunSingle(JobRunInfo RunInfo);
+	UE_API virtual AsyncJobResultPtr		FinaliseTiles(JobRunInfo RunInfo);
+	UE_API void							SetTileResult(int32 RowId, int32 ColId, JobResultPtr TileResult);
+	UE_API virtual AsyncPrepareResult		PrepareTargets(JobBatch* batch);
 
-	AsyncTransformResultPtr			ExecTransform(JobRunInfo RunInfo, BlobTransformPtr TransformObj , int32 RowId, int32 ColId, CHashPtr jobHash);
-	virtual void					MarkJobDone();
-	virtual bool					IsDiscard() const;
+	UE_API AsyncTransformResultPtr			ExecTransform(JobRunInfo RunInfo, BlobTransformPtr TransformObj , int32 RowId, int32 ColId, CHashPtr jobHash);
+	UE_API virtual void					MarkJobDone();
+	UE_API virtual bool					IsDiscard() const;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// These methods can be used to execute a Job then and there
 	//////////////////////////////////////////////////////////////////////////
-	virtual AsyncJobResultPtr		Run(JobRunInfo RunInfo);
-	virtual AsyncPrepareResult		PrepareResources(JobBatch* batch);
+	UE_API virtual AsyncJobResultPtr		Run(JobRunInfo RunInfo);
+	UE_API virtual AsyncPrepareResult		PrepareResources(JobBatch* batch);
 
-	virtual bool					CheckCached();
-	BufferDescriptor				GetResultDesc() const;
-	BufferDescriptor				GetCombinedDesc(BufferDescriptor& ArgsDescCombined, size_t& Count) const;
+	UE_API virtual bool					CheckCached();
+	UE_API BufferDescriptor				GetResultDesc() const;
+	UE_API BufferDescriptor				GetCombinedDesc(BufferDescriptor& ArgsDescCombined, size_t& Count) const;
 
 public:
-									Job(int32 TargetId, BlobTransformPtr InTransform, UObject* ErrorOwner = nullptr, uint16 InPriority = (uint16)E_Priority::kNormal, uint64 InId = -1);
-									Job(UMixInterface* InMix, int32 TargetId, BlobTransformPtr Transform, UObject* ErrorOwner = nullptr, uint16 priority = (uint16)E_Priority::kNormal, uint64 id = -1);
-	virtual							~Job() override;
+									UE_API Job(int32 TargetId, BlobTransformPtr InTransform, UObject* ErrorOwner = nullptr, uint16 InPriority = (uint16)E_Priority::kNormal, uint64 InId = -1);
+									UE_API Job(UMixInterface* InMix, int32 TargetId, BlobTransformPtr Transform, UObject* ErrorOwner = nullptr, uint16 priority = (uint16)E_Priority::kNormal, uint64 id = -1);
+	UE_API virtual							~Job() override;
 
 
-	virtual Job*					SetArgs(const TArray<JobArgPtr>& NewArgs);
-	virtual Job*					AddArg(JobArgPtr Arg);
-	uint32_t						NumArgs() const;
-	JobArgPtr						GetArg(uint32_t Index) const;
-	virtual void					AddResultToBlobber();
+	UE_API virtual Job*					SetArgs(const TArray<JobArgPtr>& NewArgs);
+	UE_API virtual Job*					AddArg(JobArgPtr Arg);
+	UE_API uint32_t						NumArgs() const;
+	UE_API JobArgPtr						GetArg(uint32_t Index) const;
+	UE_API virtual void					AddResultToBlobber();
 
-	virtual CHashPtr				Hash() const;
-	virtual CHashPtr				TileHash(int32 RowId, int32 ColId) const;
-	virtual CHashPtr				CalcTileHash(int32 RowId, int32 ColId) const;
-	virtual bool					CanHandleTiles() const;
-	virtual bool					CheckDefaultArgs() const;
+	UE_API virtual CHashPtr				Hash() const;
+	UE_API virtual CHashPtr				TileHash(int32 RowId, int32 ColId) const;
+	UE_API virtual CHashPtr				CalcTileHash(int32 RowId, int32 ColId) const;
+	UE_API virtual bool					CanHandleTiles() const;
+	UE_API virtual bool					CheckDefaultArgs() const;
 
-	virtual TiledBlobPtr			InitResult(FString NewName, const BufferDescriptor* InDesiredDesc, int32 NumTilesX = 0, int32 NumTilesY = 0);
+	UE_API virtual TiledBlobPtr			InitResult(FString NewName, const BufferDescriptor* InDesiredDesc, int32 NumTilesX = 0, int32 NumTilesY = 0);
 
-	void							ResetForReplay(bool noCache); /// For debug purpose, reset the job so it can be replayed
+	UE_API void							ResetForReplay(bool noCache); /// For debug purpose, reset the job so it can be replayed
 
 	//////////////////////////////////////////////////////////////////////////
 	/// These methods are used to queue up the job as a DeviceNativeTask.
 	/// You cannot call the DeviceNativeTask implementation directly. That is
 	/// done by the Device itself.
 	//////////////////////////////////////////////////////////////////////////
-	virtual AsyncInt				BeginNative(JobRunInfo RunInfo);
-	virtual AsyncJobResultPtr		EndNative();
+	UE_API virtual AsyncInt				BeginNative(JobRunInfo RunInfo);
+	UE_API virtual AsyncJobResultPtr		EndNative();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// BEGIN: DeviceNativeTask implementation
 	//////////////////////////////////////////////////////////////////////////
 protected:
-	virtual TiledBlobPtr			InitLateBoundResult(FString NewName, BufferDescriptor DesiredDesc, size_t NumInputBlobs);
+	UE_API virtual TiledBlobPtr			InitLateBoundResult(FString NewName, BufferDescriptor DesiredDesc, size_t NumInputBlobs);
 
-	virtual AsyncInt				PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type ReturnThread) override;
-	virtual int32					Exec() override;
-	virtual void					PostExec() override;
-	virtual AsyncInt				ExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type ReturnThread) override;
-	virtual JobPtrVec				GetArgDependencies();
+	UE_API virtual AsyncInt				PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type ReturnThread) override;
+	UE_API virtual int32					Exec() override;
+	UE_API virtual void					PostExec() override;
+	UE_API virtual AsyncInt				ExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type ReturnThread) override;
+	UE_API virtual JobPtrVec				GetArgDependencies();
 
 public:
-	virtual Device*					GetTargetDevice() const override;
-	virtual ENamedThreads::Type		GetExecutionThread() const override;
-	virtual bool					IsAsync() const override;
-	bool							GetTileInvalidation(int32 RowId, int32 ColId) const;
+	UE_API virtual Device*					GetTargetDevice() const override;
+	UE_API virtual ENamedThreads::Type		GetExecutionThread() const override;
+	UE_API virtual bool					IsAsync() const override;
+	UE_API bool							GetTileInvalidation(int32 RowId, int32 ColId) const;
 
-	virtual void					GetDependencies(JobPtrVec& Prior, JobPtrVec& After, JobRunInfo RunInfo);
+	UE_API virtual void					GetDependencies(JobPtrVec& Prior, JobPtrVec& After, JobRunInfo RunInfo);
 
-	virtual FString					GetName() const override;
+	UE_API virtual FString					GetName() const override;
 
-	virtual bool					DebugCompleteCheck() override;
+	UE_API virtual bool					DebugCompleteCheck() override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// END: DeviceNativeTask implementation
 	//////////////////////////////////////////////////////////////////////////
-	virtual bool					CheckCulled(JobRunInfo RunInfo);
-	virtual FString					GetRunTimings(double BatchStartTime) const;
-	virtual FString					GetDebugName() const override;
+	UE_API virtual bool					CheckCulled(JobRunInfo RunInfo);
+	UE_API virtual FString					GetRunTimings(double BatchStartTime) const;
+	UE_API virtual FString					GetDebugName() const override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -215,3 +217,5 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

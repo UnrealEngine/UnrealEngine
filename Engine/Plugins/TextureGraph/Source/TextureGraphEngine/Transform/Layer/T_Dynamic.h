@@ -8,7 +8,7 @@
 class ULayer_Textured;
 class UStackComponent;
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Dynamic 
+class T_Dynamic 
 {
 public:
 

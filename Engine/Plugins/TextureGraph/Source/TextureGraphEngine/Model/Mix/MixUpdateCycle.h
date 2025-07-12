@@ -7,6 +7,8 @@
 #include "Job/JobCommon.h"
 #include "Model/ModelObject.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class JobBatch;
 
 class Job;
@@ -20,7 +22,7 @@ class UMixInterface;
 /// This class doesn't need to create or manage textures. 
 /// its here to refer to textures created by other layers. 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API MixTextureSet : public TextureSet
+class MixTextureSet : public TextureSet
 {
 public:
 	MixTextureSet() : TextureSet(1, 1) {}
@@ -29,7 +31,7 @@ public:
 typedef std::vector<MixTextureSet>	SceneTextureSetVec;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API MixTargetUpdate
+class MixTargetUpdate
 {
 private:
 	TWeakObjectPtr<UMixInterface>	MixObj;							/// What is the mix that we're dealing with
@@ -40,13 +42,13 @@ private:
 	JobPtrW							LastAddedJob;					/// Last job that was added
 
 public:
-									MixTargetUpdate(TWeakObjectPtr<UMixInterface> InMixObj, int32 InTargetId);
-									MixTargetUpdate(TWeakObjectPtr<UMixInterface> InMixObj, const TileInvalidateMatrix& InInvalidationMatrix, int32 InTargetId);
-									~MixTargetUpdate();
+									UE_API MixTargetUpdate(TWeakObjectPtr<UMixInterface> InMixObj, int32 InTargetId);
+									UE_API MixTargetUpdate(TWeakObjectPtr<UMixInterface> InMixObj, const TileInvalidateMatrix& InInvalidationMatrix, int32 InTargetId);
+									UE_API ~MixTargetUpdate();
 
-	void							InvalidateTile(int32 Row, int32 Col);
-	void							InvalidateAllTiles();
-	void							InvalidateNoTiles();
+	UE_API void							InvalidateTile(int32 Row, int32 Col);
+	UE_API void							InvalidateAllTiles();
+	UE_API void							InvalidateNoTiles();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -69,7 +71,7 @@ class ULayerComponent;
 
 class UMaskStack;
 
-class TEXTUREGRAPHENGINE_API MixUpdateCycle : public FGCObject
+class MixUpdateCycle : public FGCObject
 {
 private:
 	const TWeakObjectPtr<UMixInterface>	MixObj;				/// What is the mix that we're dealing with
@@ -88,29 +90,29 @@ private:
 	//////////////////////////////////////////////////////////////////////////
 	/// FGCObject overrides
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					AddReferencedObjects(FReferenceCollector& collector) override;
-	virtual FString					GetReferencerName() const override;
+	UE_API virtual void					AddReferencedObjects(FReferenceCollector& collector) override;
+	UE_API virtual FString					GetReferencerName() const override;
 
 public:
-	explicit						MixUpdateCycle(const FInvalidationDetails& InDetails);
-	virtual							~MixUpdateCycle() override;
+	UE_API explicit						MixUpdateCycle(const FInvalidationDetails& InDetails);
+	UE_API virtual							~MixUpdateCycle() override;
 
-	JobPtrW							AddJob(int32 InTargetId, JobUPtr JobObj);
-	void							AddTarget(SceneTargetUpdatePtr Target);
+	UE_API JobPtrW							AddJob(int32 InTargetId, JobUPtr JobObj);
+	UE_API void							AddTarget(SceneTargetUpdatePtr Target);
 
-	void							Begin();
-	void							End();
+	UE_API void							Begin();
+	UE_API void							End();
 	
-	void							PushMix(UMixInterface* mix);
-	void							PopMix();
-	UMixInterface*					TopMix();
-	bool							ContainsMix(UMixInterface* InMixObj) const;
+	UE_API void							PushMix(UMixInterface* mix);
+	UE_API void							PopMix();
+	UE_API UMixInterface*					TopMix();
+	UE_API bool							ContainsMix(UMixInterface* InMixObj) const;
 	
-	JobPtrW							LastAddedJob(int32 InTargetId) const; 
-	void							SetBatch(std::shared_ptr<JobBatch> InBatch);
-	uint32							LODLevel() const;
-	bool							NoCache() const;
-	void							MergeDetails(const FInvalidationDetails& InDetails);
+	UE_API JobPtrW							LastAddedJob(int32 InTargetId) const; 
+	UE_API void							SetBatch(std::shared_ptr<JobBatch> InBatch);
+	UE_API uint32							LODLevel() const;
+	UE_API bool							NoCache() const;
+	UE_API void							MergeDetails(const FInvalidationDetails& InDetails);
 	SceneTargetUpdatePtr			GetTarget(size_t targetId) { check(targetId < Targets.size()); return Targets[targetId]; }
 
 	//////////////////////////////////////////////////////////////////////////
@@ -126,3 +128,5 @@ public:
 
 typedef std::shared_ptr<MixUpdateCycle>		MixUpdateCyclePtr;
 typedef std::weak_ptr<MixUpdateCycle>		SceneUpdateCyclePtrW;
+
+#undef UE_API

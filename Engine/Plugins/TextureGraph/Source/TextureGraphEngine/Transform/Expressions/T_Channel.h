@@ -8,6 +8,8 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "T_Channel.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM(BlueprintType)
 enum class EColorChannel : uint8
 {
@@ -20,7 +22,7 @@ enum class EColorChannel : uint8
 //////////////////////////////////////////////////////////////////////////
 /// Basic Channel Op
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ChannelSplitter : public FSH_Base
+class FSH_ChannelSplitter : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSplitter, FSH_Base);
@@ -37,50 +39,50 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Red
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ChannelSplitter_Red : public FSH_ChannelSplitter
+class FSH_ChannelSplitter_Red : public FSH_ChannelSplitter
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ChannelSplitter_Red);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ChannelSplitter_Red, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSplitter_Red, FSH_ChannelSplitter);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Green
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ChannelSplitter_Green : public FSH_ChannelSplitter
+class FSH_ChannelSplitter_Green : public FSH_ChannelSplitter
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ChannelSplitter_Green);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ChannelSplitter_Green, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSplitter_Green, FSH_ChannelSplitter);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Red
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ChannelSplitter_Blue : public FSH_ChannelSplitter
+class FSH_ChannelSplitter_Blue : public FSH_ChannelSplitter
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ChannelSplitter_Blue);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ChannelSplitter_Blue, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSplitter_Blue, FSH_ChannelSplitter);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Red
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ChannelSplitter_Alpha : public FSH_ChannelSplitter
+class FSH_ChannelSplitter_Alpha : public FSH_ChannelSplitter
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ChannelSplitter_Alpha);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ChannelSplitter_Alpha, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSplitter_Alpha, FSH_ChannelSplitter);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Channel Combiner
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ChannelCombiner : public FSH_Base
+class FSH_ChannelCombiner : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ChannelCombiner);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ChannelCombiner, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelCombiner, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -103,10 +105,10 @@ class FVar_SwizzleDstChannelGreen : SHADER_PERMUTATION_INT("DST_CHANNEL_GREEN", 
 class FVar_SwizzleDstChannelBlue : SHADER_PERMUTATION_INT("DST_CHANNEL_BLUE", 4);
 class FVar_SwizzleDstChannelAlpha : SHADER_PERMUTATION_INT("DST_CHANNEL_ALPHA", 4);
 
-class TEXTUREGRAPHENGINE_API FSH_ChannelSwizzle : public FSH_Base
+class FSH_ChannelSwizzle : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ChannelSwizzle);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ChannelSwizzle, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSwizzle, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -123,10 +125,12 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Helper C++ class
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Channel
+class T_Channel
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

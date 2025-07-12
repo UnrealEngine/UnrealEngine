@@ -9,11 +9,14 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_ArrayGrid
+class T_ArrayGrid
 {
 public:
-	static TiledBlobPtr Create(MixUpdateCyclePtr Cycle, BufferDescriptor& DesiredOutputDesc, TArray<TiledBlobPtr> Inputs, 
+	static UE_API TiledBlobPtr Create(MixUpdateCyclePtr Cycle, BufferDescriptor& DesiredOutputDesc, TArray<TiledBlobPtr> Inputs, 
 		int32 NumRows, int32 NumCols, FLinearColor BackgroundColor, int32 TargetId = 0);
 };
 
+#undef UE_API

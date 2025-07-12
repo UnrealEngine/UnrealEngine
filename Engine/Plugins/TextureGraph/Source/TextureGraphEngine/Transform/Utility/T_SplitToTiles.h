@@ -8,6 +8,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
@@ -15,7 +17,7 @@
 class CSH_SplitToTiles : public CmpSH_Base<1, 1, 1>
 {
 public:
-	DECLARE_GLOBAL_SHADER(CSH_SplitToTiles);
+	DECLARE_EXPORTED_GLOBAL_SHADER(CSH_SplitToTiles, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(CSH_SplitToTiles, CmpSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -70,15 +72,17 @@ public:
 /**
  * SplitToTiles Transform
  */
-class TEXTUREGRAPHENGINE_API T_SplitToTiles
+class T_SplitToTiles
 {
 public:
-	T_SplitToTiles();
-	~T_SplitToTiles();
+	UE_API T_SplitToTiles();
+	UE_API ~T_SplitToTiles();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 	
-	static TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, int32 TargetId, TiledBlobPtr SourceTex);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, int32 TargetId, TiledBlobPtr SourceTex);
 };
+
+#undef UE_API

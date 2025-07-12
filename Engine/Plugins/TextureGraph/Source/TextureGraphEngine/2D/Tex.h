@@ -13,6 +13,8 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Helper/Promise.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UTexture2D;
 class UTextureRenderTarget2D;
 class UMaterial;
@@ -81,15 +83,15 @@ struct TexDescriptor
  * This works closely with the RCManager to efficiently manage the resources available to us
  * within the system.
  */
-class TEXTUREGRAPHENGINE_API Tex : public FGCObject
+class Tex : public FGCObject
 {
 	friend class Device_FX;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// FGCObject
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString					GetReferencerName() const override;
+	UE_API virtual void					AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString					GetReferencerName() const override;
 
 public:
 	
@@ -103,71 +105,71 @@ protected:
 	CHashPtr						HashObj;						/// The hash for this Texture. This is totally optional
 	bool							bNoCache = false;				/// Is this not supposed to be cached
 
-	void							InitTexture(const uint8* Pixels, size_t Length);
-	UTexture2D*						CreateTexture(uint32 Width, uint32 Height, EPixelFormat PixelFormat, bool sRGB, UObject* Package);
-	UTexture2D*						InitTextureDefault(int32 Width, int32 Height, EPixelFormat PixelFormat, const uint8* uncompressedData, size_t uncompressedDataSize, UObject* Package);
+	UE_API void							InitTexture(const uint8* Pixels, size_t Length);
+	UE_API UTexture2D*						CreateTexture(uint32 Width, uint32 Height, EPixelFormat PixelFormat, bool sRGB, UObject* Package);
+	UE_API UTexture2D*						InitTextureDefault(int32 Width, int32 Height, EPixelFormat PixelFormat, const uint8* uncompressedData, size_t uncompressedDataSize, UObject* Package);
 
-	bool							CopyImageToBuffer(EPixelFormat& PixelFormat, int32& Width, int32& Height, TArray<uint8>& inputBuffer, TArray<uint8>& OutputBuffer);
+	UE_API bool							CopyImageToBuffer(EPixelFormat& PixelFormat, int32& Width, int32& Height, TArray<uint8>& inputBuffer, TArray<uint8>& OutputBuffer);
 
-	UTexture2D*						InitTextureHDR(const TArray<uint8>& Buffer, UPackage* Package);
+	UE_API UTexture2D*						InitTextureHDR(const TArray<uint8>& Buffer, UPackage* Package);
 
 	
-	void							InvalidateCached();
-	RenderMaterialPtr				GetDefaultMaterial();
-	void							UpdateRaw(const uint8* SrcPixels, size_t Length);
-	bool							IsValidVirtualTexture();
+	UE_API void							InvalidateCached();
+	UE_API RenderMaterialPtr				GetDefaultMaterial();
+	UE_API void							UpdateRaw(const uint8* SrcPixels, size_t Length);
+	UE_API bool							IsValidVirtualTexture();
 public:
-	static EObjectFlags				Flags;
+	static UE_API EObjectFlags				Flags;
 	
-									Tex(int32 Width, int32 Height, EPixelFormat PixelFormat);
-									explicit Tex(const TexDescriptor& InDesc);
-									explicit Tex(UTexture2D* Texture);
-									explicit Tex(RawBufferPtr RawObj);
-									explicit Tex(UTextureRenderTarget2D* RT);
-									Tex();
-	virtual							~Tex() override;
+									UE_API Tex(int32 Width, int32 Height, EPixelFormat PixelFormat);
+									UE_API explicit Tex(const TexDescriptor& InDesc);
+									UE_API explicit Tex(UTexture2D* Texture);
+									UE_API explicit Tex(RawBufferPtr RawObj);
+									UE_API explicit Tex(UTextureRenderTarget2D* RT);
+									UE_API Tex();
+	UE_API virtual							~Tex() override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Others
 	//////////////////////////////////////////////////////////////////////////
-	static void						FreeGenericTexture(UTexture** Texture);
-	static void						FreeTexture(UTexture2D** Texture);
-	static void						FreeRT(UTextureRenderTarget2D** RT);
+	static UE_API void						FreeGenericTexture(UTexture** Texture);
+	static UE_API void						FreeTexture(UTexture2D** Texture);
+	static UE_API void						FreeRT(UTextureRenderTarget2D** RT);
 	
-	void							InitRT(bool ForceFloat = false);
+	UE_API void							InitRT(bool ForceFloat = false);
 
-	void							Release();
-	void							ReleaseRT();
-	void							ReleaseTexture();
-	void							TransferTextureToRT(FRHICommandListImmediate& RHI, UTexture2D** PrevTexture, bool FreeAfterUse);
-	void							TransferVirtualTextureToRT(FRHICommandListImmediate& RHI, UTexture2D** TextureToTransfer, bool FreeAfterUse);
-	bool							LoadAsset(FSoftObjectPath& SoftPath, const DesiredImageProperties* Props = nullptr);
-	bool							LoadFile(const FString& Filename, const DesiredImageProperties* Props = nullptr);
-	AsyncActionResultPtr			LoadFlat();
-	AsyncTiledBlobRef				ToBlob(int32 XTiles, int32 YTiles, uint32 Width = 0, uint32 Height = 0, bool TransferToRT = false); ///There is a visual difference between having material transfer to RT or directly copy from Texture
-	AsyncTiledBlobRef				ToSingleBlob(CHashPtr Hash, bool TransferToRT = false, bool ResolveOnRenderThread = false, bool NoCache = false);
-	AsyncActionResultPtr			LoadRaw(RawBufferPtr RawObj);
-	void							UpdateRaw(RawBufferPtr RawObj);
+	UE_API void							Release();
+	UE_API void							ReleaseRT();
+	UE_API void							ReleaseTexture();
+	UE_API void							TransferTextureToRT(FRHICommandListImmediate& RHI, UTexture2D** PrevTexture, bool FreeAfterUse);
+	UE_API void							TransferVirtualTextureToRT(FRHICommandListImmediate& RHI, UTexture2D** TextureToTransfer, bool FreeAfterUse);
+	UE_API bool							LoadAsset(FSoftObjectPath& SoftPath, const DesiredImageProperties* Props = nullptr);
+	UE_API bool							LoadFile(const FString& Filename, const DesiredImageProperties* Props = nullptr);
+	UE_API AsyncActionResultPtr			LoadFlat();
+	UE_API AsyncTiledBlobRef				ToBlob(int32 XTiles, int32 YTiles, uint32 Width = 0, uint32 Height = 0, bool TransferToRT = false); ///There is a visual difference between having material transfer to RT or directly copy from Texture
+	UE_API AsyncTiledBlobRef				ToSingleBlob(CHashPtr Hash, bool TransferToRT = false, bool ResolveOnRenderThread = false, bool NoCache = false);
+	UE_API AsyncActionResultPtr			LoadRaw(RawBufferPtr RawObj);
+	UE_API void							UpdateRaw(RawBufferPtr RawObj);
 
-	void							SetFilter(TextureFilter FilterValue);
+	UE_API void							SetFilter(TextureFilter FilterValue);
 	
-	virtual void					Bind(FName Name, std::shared_ptr<RenderMaterial> Material) const;
-	void							Clear();
-	void							Clear(FRHICommandList& RHI);
-	void							Clear(FRHICommandList& RHI, FLinearColor Color);
+	UE_API virtual void					Bind(FName Name, std::shared_ptr<RenderMaterial> Material) const;
+	UE_API void							Clear();
+	UE_API void							Clear(FRHICommandList& RHI);
+	UE_API void							Clear(FRHICommandList& RHI, FLinearColor Color);
 
-	void							Free();
-	size_t							GetMemSize() const;
-	RawBufferPtr					Raw(const BufferDescriptor* SrcDesc = nullptr) const; // Create a RawBuffer from the Texture, generate the descriptor if none is proveided
-	void							GenerateMips();
+	UE_API void							Free();
+	UE_API size_t							GetMemSize() const;
+	UE_API RawBufferPtr					Raw(const BufferDescriptor* SrcDesc = nullptr) const; // Create a RawBuffer from the Texture, generate the descriptor if none is proveided
+	UE_API void							GenerateMips();
 
 	virtual bool					IsArray()  { return false; }
-	virtual FRHITexture*			GetRHITexture() const;
-	virtual UTexture*				GetTexture() const;
+	UE_API virtual FRHITexture*			GetRHITexture() const;
+	UE_API virtual UTexture*				GetTexture() const;
 
-	virtual bool					IsNull() const;
+	UE_API virtual bool					IsNull() const;
 
-	TArray<FColor>					ReadPixels();
+	UE_API TArray<FColor>					ReadPixels();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
@@ -180,7 +182,7 @@ public:
 	 * @param	Filename	 filename with extension to save in particular format
 	 * @param	bIsHDR		whether to save RTF_16 in HDR or EXR (discarded when trying to save PF_B8G8R8A8)	 
 	 */
-	static	bool					SaveImage(UTextureRenderTarget2D* RT, const FString& Path, const FString& Filename, bool bIsHDR = true);
+	static	UE_API bool					SaveImage(UTextureRenderTarget2D* RT, const FString& Path, const FString& Filename, bool bIsHDR = true);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -206,3 +208,4 @@ public:
 
 //typedef std::shared_ptr<Tex>		TexPtr;
 
+#undef UE_API

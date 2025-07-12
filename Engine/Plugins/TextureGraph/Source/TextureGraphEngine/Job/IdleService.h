@@ -4,9 +4,11 @@
 #include "CoreMinimal.h"
 #include "JobBatch.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogIdle_Svc, Log, Verbose);
 
-class TEXTUREGRAPHENGINE_API IdleService
+class IdleService
 {
 public:
 	struct Stats
@@ -32,7 +34,7 @@ public:
 	virtual void					Stop() = 0;
 	virtual bool					ShouldRunDuringBusyUpdate() const { return false; }
 
-	void							UpdateStats(double StartTime, double EndTime, bool DidOffendTimeLimit);
+	UE_API void							UpdateStats(double StartTime, double EndTime, bool DidOffendTimeLimit);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -42,3 +44,5 @@ public:
 };
 
 typedef std::shared_ptr<IdleService>	IdleServicePtr;
+
+#undef UE_API

@@ -8,20 +8,24 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 /**
  * T_TextureHistogram Transform
  */
-class TEXTUREGRAPHENGINE_API T_TextureHistogram
+class T_TextureHistogram
 {
 public:
-	T_TextureHistogram();
-	~T_TextureHistogram();
+	UE_API T_TextureHistogram();
+	UE_API ~T_TextureHistogram();
 
-	static TiledBlobPtr	Create(MixUpdateCyclePtr Cycle, TiledBlobPtr SourceTex, int32 TargetId);
+	static UE_API TiledBlobPtr	Create(MixUpdateCyclePtr Cycle, TiledBlobPtr SourceTex, int32 TargetId);
 
-	static TiledBlobPtr	CreateOnService(UMixInterface* InMix, TiledBlobPtr SourceTex, int32 TargetId);
+	static UE_API TiledBlobPtr	CreateOnService(UMixInterface* InMix, TiledBlobPtr SourceTex, int32 TargetId);
 
 private:
-	static TiledBlobPtr			CreateJobAndResult(JobUPtr& OutJob, MixUpdateCyclePtr Cycle, TiledBlobPtr Histogram, int32 TargetId);
+	static UE_API TiledBlobPtr			CreateJobAndResult(JobUPtr& OutJob, MixUpdateCyclePtr Cycle, TiledBlobPtr Histogram, int32 TargetId);
 };
+
+#undef UE_API

@@ -11,6 +11,8 @@
 #include "TextureContent.h"
 #include "TextureType.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Tex;
 class UTextureRenderTarget2D;
 class UTexture2D;
@@ -23,24 +25,24 @@ typedef std::shared_ptr<TiledBlob>		TiledBlobPtr;
 typedef cti::continuable<bool>			AsyncBool;
 typedef cti::continuable<FLinearColor>	AsyncLinearColor;
 
-struct TEXTUREGRAPHENGINE_API TextureHelper
+struct TextureHelper
 {
-	static TiledBlobPtr					GTransparent;			/// Transparent RGBA texture
-	static TiledBlobPtr					GBlack;					/// Black RGBA texture
-	static TiledBlobPtr					GWhite;					/// White RGBA texture
-	static TiledBlobPtr					GGray;					/// Gray RGBA texture
-	static TiledBlobPtr					GRed;					/// Red RGBA texture
-	static TiledBlobPtr					GGreen;					/// Green RGBA texture
-	static TiledBlobPtr					GBlue;					/// Blue RGBA texture
-	static TiledBlobPtr					GYellow;				/// Yellow RGBA texture
-	static TiledBlobPtr					GMagenta;				/// Magenta RGBA texture
-	static TiledBlobPtr					GDefaultNormal;			/// Default Normal RGBA texture
-	static TiledBlobPtr					GWhiteMask;				/// Default white mask
-	static TiledBlobPtr					GBlackMask;				/// Default black mask
+	static UE_API TiledBlobPtr					GTransparent;			/// Transparent RGBA texture
+	static UE_API TiledBlobPtr					GBlack;					/// Black RGBA texture
+	static UE_API TiledBlobPtr					GWhite;					/// White RGBA texture
+	static UE_API TiledBlobPtr					GGray;					/// Gray RGBA texture
+	static UE_API TiledBlobPtr					GRed;					/// Red RGBA texture
+	static UE_API TiledBlobPtr					GGreen;					/// Green RGBA texture
+	static UE_API TiledBlobPtr					GBlue;					/// Blue RGBA texture
+	static UE_API TiledBlobPtr					GYellow;				/// Yellow RGBA texture
+	static UE_API TiledBlobPtr					GMagenta;				/// Magenta RGBA texture
+	static UE_API TiledBlobPtr					GDefaultNormal;			/// Default Normal RGBA texture
+	static UE_API TiledBlobPtr					GWhiteMask;				/// Default white mask
+	static UE_API TiledBlobPtr					GBlackMask;				/// Default black mask
 
-	static cti::continuable<bool>		InitSolidTexture(TiledBlobPtr* BlobObj, FLinearColor Color, FString Name, struct TexDescriptor Desc);
-	static void							InitStockTextures();
-	static void							FreeStockTextures();
+	static UE_API cti::continuable<bool>		InitSolidTexture(TiledBlobPtr* BlobObj, FLinearColor Color, FString Name, struct TexDescriptor Desc);
+	static UE_API void							InitStockTextures();
+	static UE_API void							FreeStockTextures();
 
 	static FORCEINLINE TiledBlobPtr		GetTransparent() { check(GTransparent); return GTransparent; }
 	static FORCEINLINE TiledBlobPtr		GetBlack() { check(GBlack); return GBlack; }
@@ -57,48 +59,48 @@ struct TEXTUREGRAPHENGINE_API TextureHelper
 	static FORCEINLINE TiledBlobPtr		GetBlackMask() { check(GBlackMask); return GBlackMask; }
 
 	//////////////////////////////////////////////////////////////////////////
-	static uint32						GetChannelsFromPixelFormat(EPixelFormat InPixelFormat);
-	static uint32						GetBppFromPixelFormat(EPixelFormat InPixelFormat);
-	static ETextureRenderTargetFormat	GetRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
-	static ETextureSourceFormat			GetSourceFormat(ETG_TextureFormat TGTextureFormat);
-	static bool							GetBufferFormatAndChannelsFromTGTextureFormat(ETG_TextureFormat Format, BufferFormat& OutBufferFormat, uint32& OutBufferChannels);
-	static EPixelFormat					GetPixelFormatFromRenderTargetFormat(ETextureRenderTargetFormat RTFormat);
-	static bool							GetPixelFormatFromTextureSourceFormat(ETextureSourceFormat SourceFormat, EPixelFormat& OutPixelFormat, uint32& OutNumChannels);
-	static ETextureSourceFormat			GetTextureSourceFormat(BufferFormat Format, uint32 ItemsPerPoint);
-	static ETG_TextureFormat			GetTGTextureFormatFromChannelsAndFormat(uint32 ItemsPerPoint, BufferFormat Format);
-	static uint32						GetNumChannelsFromTGTextureFormat(ETG_TextureFormat TextureFormat);
-	static FString						GetChannelsTextFromItemsPerPoint(const int32 InItemsPerPoint);	
-	static void							ClearRT(UTextureRenderTarget2D* RenderTarget, FLinearColor Color = FLinearColor::Transparent);
-	static void							ClearRT(FRHICommandList& RHI, UTextureRenderTarget2D* RenderTarget, FLinearColor Color = FLinearColor::Transparent);
+	static UE_API uint32						GetChannelsFromPixelFormat(EPixelFormat InPixelFormat);
+	static UE_API uint32						GetBppFromPixelFormat(EPixelFormat InPixelFormat);
+	static UE_API ETextureRenderTargetFormat	GetRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
+	static UE_API ETextureSourceFormat			GetSourceFormat(ETG_TextureFormat TGTextureFormat);
+	static UE_API bool							GetBufferFormatAndChannelsFromTGTextureFormat(ETG_TextureFormat Format, BufferFormat& OutBufferFormat, uint32& OutBufferChannels);
+	static UE_API EPixelFormat					GetPixelFormatFromRenderTargetFormat(ETextureRenderTargetFormat RTFormat);
+	static UE_API bool							GetPixelFormatFromTextureSourceFormat(ETextureSourceFormat SourceFormat, EPixelFormat& OutPixelFormat, uint32& OutNumChannels);
+	static UE_API ETextureSourceFormat			GetTextureSourceFormat(BufferFormat Format, uint32 ItemsPerPoint);
+	static UE_API ETG_TextureFormat			GetTGTextureFormatFromChannelsAndFormat(uint32 ItemsPerPoint, BufferFormat Format);
+	static UE_API uint32						GetNumChannelsFromTGTextureFormat(ETG_TextureFormat TextureFormat);
+	static UE_API FString						GetChannelsTextFromItemsPerPoint(const int32 InItemsPerPoint);	
+	static UE_API void							ClearRT(UTextureRenderTarget2D* RenderTarget, FLinearColor Color = FLinearColor::Transparent);
+	static UE_API void							ClearRT(FRHICommandList& RHI, UTextureRenderTarget2D* RenderTarget, FLinearColor Color = FLinearColor::Transparent);
 
-	static const char*					TextureTypeToString(TextureType Type);
-	static TextureType					TextureStringToType(const FString& TypeString);
-	static const char*					TextureTypeToMegascansType(TextureType Type);
+	static UE_API const char*					TextureTypeToString(TextureType Type);
+	static UE_API TextureType					TextureStringToType(const FString& TypeString);
+	static UE_API const char*					TextureTypeToMegascansType(TextureType Type);
 
-	static TextureType					TextureContentToTextureType(TextureContent Content);
-	static TextureContent				TextureTypeToTextureContent(TextureType Type);
-	static MaskType						TextureContentToMaskType(TextureContent Content);
-	static TextureContent				MaskTypeToTextureContent(MaskType Type);
-	static MaskModifierType				TextureContentToMaskModifier(TextureContent Content);
-	static TextureContent				MaskModifierToTextureContent(MaskModifierType Type);
+	static UE_API TextureType					TextureContentToTextureType(TextureContent Content);
+	static UE_API TextureContent				TextureTypeToTextureContent(TextureType Type);
+	static UE_API MaskType						TextureContentToMaskType(TextureContent Content);
+	static UE_API TextureContent				MaskTypeToTextureContent(MaskType Type);
+	static UE_API MaskModifierType				TextureContentToMaskModifier(TextureContent Content);
+	static UE_API TextureContent				MaskModifierToTextureContent(MaskModifierType Type);
 
-	static RawBufferPtr					RawFromRT(UTextureRenderTarget2D* RenderTarget, const BufferDescriptor& Desc);
-	static RawBufferPtr					RawFromTexture(UTexture2D* Texture, const BufferDescriptor& Desc);
-	static RawBufferPtr					RawFromResource(const FTextureRHIRef& ResourceRHI, const BufferDescriptor& Desc);
-	static BufferFormat					FindOptimalSupportedFormat(BufferFormat SrcFormat);
+	static UE_API RawBufferPtr					RawFromRT(UTextureRenderTarget2D* RenderTarget, const BufferDescriptor& Desc);
+	static UE_API RawBufferPtr					RawFromTexture(UTexture2D* Texture, const BufferDescriptor& Desc);
+	static UE_API RawBufferPtr					RawFromResource(const FTextureRHIRef& ResourceRHI, const BufferDescriptor& Desc);
+	static UE_API BufferFormat					FindOptimalSupportedFormat(BufferFormat SrcFormat);
 
-	static void							RawFromRT_Tiled(UTextureRenderTarget2D* RenderTarget, const BufferDescriptor& Desc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
-	static void							RawFromTexture_Tiled(UTexture2D* Texture, const BufferDescriptor& Desc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
-	static void							RawFromResource_Tiled(FTextureRHIRef ResourceRHI, const BufferDescriptor& Desc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
-	static void							RawFromMem_Tiled(const uint8* SrcData, size_t SrcDataLength, const BufferDescriptor& SrcDesc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
-	static RawBufferPtr					CombineRaw_Tiles(const RawBufferPtrTiles& Tiles, CHashPtr HashValue = nullptr, bool bIsTransient = false);
+	static UE_API void							RawFromRT_Tiled(UTextureRenderTarget2D* RenderTarget, const BufferDescriptor& Desc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
+	static UE_API void							RawFromTexture_Tiled(UTexture2D* Texture, const BufferDescriptor& Desc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
+	static UE_API void							RawFromResource_Tiled(FTextureRHIRef ResourceRHI, const BufferDescriptor& Desc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
+	static UE_API void							RawFromMem_Tiled(const uint8* SrcData, size_t SrcDataLength, const BufferDescriptor& SrcDesc, size_t TileSizeX, size_t TileSizeY, RawBufferPtrTiles& Tiles);
+	static UE_API RawBufferPtr					CombineRaw_Tiles(const RawBufferPtrTiles& Tiles, CHashPtr HashValue = nullptr, bool bIsTransient = false);
 
-	static bool							IsFloatRT(UTextureRenderTarget2D* RenderTarget);
-	static FLinearColor					GetPixelValueFromRaw(RawBufferPtr RawObj, int32 Width, int32 Height, int32 X, int32 Y);
-	static AsyncBool					ExportRaw(RawBufferPtr RawObj, const FString& CompletePath);
-	static bool							CanSupportTexture(UTexture* Tex);
-	static bool							CanSplitToTiles(int Width, int Height, int TilesX, int TilesY);
-	static size_t						RoundUpTo(size_t Size, size_t DesiredRounding);
+	static UE_API bool							IsFloatRT(UTextureRenderTarget2D* RenderTarget);
+	static UE_API FLinearColor					GetPixelValueFromRaw(RawBufferPtr RawObj, int32 Width, int32 Height, int32 X, int32 Y);
+	static UE_API AsyncBool					ExportRaw(RawBufferPtr RawObj, const FString& CompletePath);
+	static UE_API bool							CanSupportTexture(UTexture* Tex);
+	static UE_API bool							CanSplitToTiles(int Width, int Height, int TilesX, int TilesY);
+	static UE_API size_t						RoundUpTo(size_t Size, size_t DesiredRounding);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -148,3 +150,5 @@ struct TEXTUREGRAPHENGINE_API TextureHelper
 		return (uint32)(ceil(log2(double(BaseSize))) + 1.0);
 	}
 };
+
+#undef UE_API

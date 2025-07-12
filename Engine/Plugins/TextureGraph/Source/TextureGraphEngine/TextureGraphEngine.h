@@ -11,6 +11,8 @@
 #include "Modules/ModuleManager.h"
 #include "TextureGraphErrorReporter.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogTextureGraphEngine, Log, All);
 class UMixInterface;
 class UAppState;
@@ -52,7 +54,7 @@ public:
 };
 
 
-class TEXTUREGRAPHENGINE_API EngineObserverSource
+class EngineObserverSource
 {
 protected:
 	/// Protected interface of emitters called by the engine to notify the observers
@@ -75,21 +77,21 @@ typedef std::shared_ptr<FTextureGraphErrorReporter>			ErrorReporterPtr;
 /// This is just a place for accessing the state of the application
 /// and NOT meant to be a place for doing a lot of the things.
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API TextureGraphEngine
+class TextureGraphEngine
 {
 private:
-	static TextureGraphEngine*							GInstance;					/// Static instance. Use Create to create a new instance. Destroy the current instance first
-	static std::atomic<bool>							bGIsEngineDestroying;		/// Whether the Engine is in a state of being destroyed
+	static UE_API TextureGraphEngine*							GInstance;					/// Static instance. Use Create to create a new instance. Destroy the current instance first
+	static UE_API std::atomic<bool>							bGIsEngineDestroying;		/// Whether the Engine is in a state of being destroyed
 	
 	bool												bIsEngineInitDone = false;	/// Whether the Engine init is actually done. This is to peg it to the editor
 
-	explicit											TextureGraphEngine(bool bInIsTestMode);
+	UE_API explicit											TextureGraphEngine(bool bInIsTestMode);
 
-	void												InitEngineInternal();		/// This is to allow modules of Engine to access s_instance
+	UE_API void												InitEngineInternal();		/// This is to allow modules of Engine to access s_instance
 
-														~TextureGraphEngine();
+														UE_API ~TextureGraphEngine();
 
-	static EngineObserverSourcePtr						GObserverSource;			/// Engine observer source interface where public signals will be emitted from. 
+	static UE_API EngineObserverSourcePtr						GObserverSource;			/// Engine observer source interface where public signals will be emitted from. 
 																					/// Default observerSource is the default class implementation which is a no-op
 	
 	TStrongObjectPtr<UMaterialManager>					MaterialMgrObj;				/// The material manager
@@ -115,7 +117,7 @@ private:
 	std::mutex*											LockWaitMutex = nullptr;	/// Mutex used to wait if the engine is locked and asked to be destroyed
 	std::condition_variable*							LockWaitCVar = nullptr;		/// Conditional variable to be used in conjunction with the mutex
 
-	void												FirstRunInit();
+	UE_API void												FirstRunInit();
 
 public:
 	//////////////////////////////////////////////////////////////////////////
@@ -123,26 +125,26 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Init can be called again and again to reset the engine
 	/// and recreate the data structures
-	static void											Create(bool bIsTestMode = false);
+	static UE_API void											Create(bool bIsTestMode = false);
 
 	/// Destroy the current instance
-	static void											Destroy();
+	static UE_API void											Destroy();
 	
-	static void											InitTests();
-	static void											DoneTests();
+	static UE_API void											InitTests();
+	static UE_API void											DoneTests();
 
 	/// Update the components in the engine
-	static void											Update(float dt);
+	static UE_API void											Update(float dt);
 
 	/// Register the observer source (only one active)
-	static void											RegisterObserverSource(const EngineObserverSourcePtr& observerSource);
+	static UE_API void											RegisterObserverSource(const EngineObserverSourcePtr& observerSource);
 
 	/// Register the Error Reporter
-	static void											RegisterErrorReporter(const UMixInterface* MixKey, const ErrorReporterPtr& ErrorReporter);
+	static UE_API void											RegisterErrorReporter(const UMixInterface* MixKey, const ErrorReporterPtr& ErrorReporter);
 
-	static void											Lock();
-	static void											Unlock();
-	static void											SetRunEngine();
+	static UE_API void											Lock();
+	static UE_API void											Unlock();
+	static UE_API void											SetRunEngine();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -167,3 +169,4 @@ public:
 };
 
 
+#undef UE_API

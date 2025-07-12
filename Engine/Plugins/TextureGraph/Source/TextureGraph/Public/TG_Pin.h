@@ -11,6 +11,8 @@
 
 #include "TG_Pin.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 // Pin are simple structs connecting the Nodes in the context of a Graph.
 // They are not intended to be derived.
 
@@ -25,35 +27,35 @@ class FAssetThumbnail;
 //
 // Pins are stored in the Graph.
 // Created when instancing a Node.
-UCLASS()
-class TEXTUREGRAPH_API UTG_Pin : public UObject {
+UCLASS(MinimalAPI)
+class UTG_Pin : public UObject {
 	GENERATED_BODY()
 
 		friend class UTG_Node;
 	friend class UTG_Graph;
 
 	// Only accessible by UTG_Graph when allocating a new Pin.
-	void Construct(FTG_Id InId, const FTG_Argument& InArgument);
+	UE_API void Construct(FTG_Id InId, const FTG_Argument& InArgument);
 
 	// Initialize the self var with the matching expression argument
-	void InitSelfVar();
+	UE_API void InitSelfVar();
 
-	void ResetSelfVarDefault();
+	UE_API void ResetSelfVarDefault();
 
 	// Used when remapping a pin to a different id, update the sefl Var if as well
-	void RemapId(FTG_Id InId);
+	UE_API void RemapId(FTG_Id InId);
 
 
 
 	// Should be protected, Used by TG_Graph when updating connections
 	// These have NO side effects, they just update the Pin members.
-	void				RemoveAllEdges();
-	void				RemoveEdge(FTG_Id OtherPinId);
-	void				AddEdge(FTG_Id OtherPinId);
-	void				RemapEdgeId(FTG_Id OldId, FTG_Id NewId);
+	UE_API void				RemoveAllEdges();
+	UE_API void				RemoveEdge(FTG_Id OtherPinId);
+	UE_API void				AddEdge(FTG_Id OtherPinId);
+	UE_API void				RemapEdgeId(FTG_Id OldId, FTG_Id NewId);
 
-	void				InstallInputVarConverterKey(FName ConverterKey);
-	void				RemoveInputVarConverterKey();
+	UE_API void				InstallInputVarConverterKey(FName ConverterKey);
+	UE_API void				RemoveInputVarConverterKey();
 
 	// Id member is assigned by TG_Graph at creation, potentially modified during a remap
 	UPROPERTY()
@@ -87,22 +89,22 @@ class TEXTUREGRAPH_API UTG_Pin : public UObject {
 		FTG_Var				ConvertedVar;
 
 protected:
-	void				NotifyPinSelfVarChanged(bool bIsTweaking = false);
+	UE_API void				NotifyPinSelfVarChanged(bool bIsTweaking = false);
 
 #if WITH_EDITOR
-	virtual void		PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void		PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 public:
 	// Override serialization for conditional serialization of SelfVar
-	virtual	void		Serialize(FArchive& Ar) override;
+	UE_API virtual	void		Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
-	virtual bool		Modify(bool bAlwaysMarkDirty = true) override;
+	UE_API virtual bool		Modify(bool bAlwaysMarkDirty = true) override;
 #endif
 
 	bool				IsValid() const { return Id != FTG_Id::INVALID; }
 
-	UTG_Node*			GetNodePtr() const;
-	FTG_Id				GetNodeId() const;
+	UE_API UTG_Node*			GetNodePtr() const;
+	UE_API FTG_Id				GetNodeId() const;
 
 	FTG_Id				GetId() const { return Id; }
 
@@ -110,7 +112,7 @@ public:
 	FTG_Name			GetArgumentName() const { return GetArgument().GetName(); }
 
 	FName				GetAliasName() const { return AliasName; }
-	void				SetAliasName(FName InAliasName); // Assign the alias name and notify the graph for change
+	UE_API void				SetAliasName(FName InAliasName); // Assign the alias name and notify the graph for change
 	bool				HasAliasName() const { return GetArgumentName() != AliasName; }
 
 	FTG_ArgumentType	GetArgumentType() const { return GetArgument().GetType(); }
@@ -150,19 +152,19 @@ public:
 	// Should only be accessed by the Graph Evaluation
 	FTG_Var*			EditConvertedVar() { return &ConvertedVar; }
 
-	FString				LogHead() const;
-	FString				Log(FString Tab) const;
-	FString				LogTooltip() const;
+	UE_API FString				LogHead() const;
+	UE_API FString				Log(FString Tab) const;
+	UE_API FString				LogTooltip() const;
 
 	// Access the FProperty associated to this pin in the Expression::Class of the node
 	// A valid FProperty is returned if it exists, null otherwise
-	FProperty*			GetExpressionProperty() const;
+	UE_API FProperty*			GetExpressionProperty() const;
 
 	FTG_Evaluation::VarConformer ConformerFunctor;
 	bool				NeedsConformance() const { return ConformerFunctor != nullptr; }
 
 	// Hashing
-	static FTG_Hash		Hash(const UTG_Pin& Pin);
+	static UE_API FTG_Hash		Hash(const UTG_Pin& Pin);
 	FTG_Hash			Hash() const { return Hash(*this); }
 
 
@@ -183,27 +185,27 @@ public:
 	// The function return true if valid, false otherwise, if false they are NO OP
 
 	// Scalar getter only on a scalar argument
-	bool GetValue(float& OutValue) const;
+	UE_API bool GetValue(float& OutValue) const;
 
 	// bool getter only on a boolean argument
-	bool GetValue(bool& OutValue) const;
+	UE_API bool GetValue(bool& OutValue) const;
 
 	// String getter only on a FString argument
-	bool GetValue(FString& OutValue) const;
+	UE_API bool GetValue(FString& OutValue) const;
 
 	// Color or Vector getter only on a vector or color argument
-	bool GetValue(FLinearColor& OutValue) const;
-	bool GetValue(FVector4f& OutValue) const;
+	UE_API bool GetValue(FLinearColor& OutValue) const;
+	UE_API bool GetValue(FVector4f& OutValue) const;
 
 	// Texture value getter only on a Texture argument
-	bool GetValue(FTG_Texture& OutValue) const;
+	UE_API bool GetValue(FTG_Texture& OutValue) const;
 
 	// Texture value getter only on a Texture argument
-	bool GetValue(FTG_VariantArray& OutValue) const;
+	UE_API bool GetValue(FTG_VariantArray& OutValue) const;
 
 	// Variant value getter only if a Variant argument OR if the argument is one of the supported type by Variant (Scalar/Color/Vector/Texture)
 	// After getting the value, the next step is to check the type contained in the variant.
-	bool GetValue(FTG_Variant& OutValue) const;
+	UE_API bool GetValue(FTG_Variant& OutValue) const;
 
 	// Useful for the UI:
 	// access the current value of this pin as passed to the evaluation if it is an input
@@ -214,28 +216,28 @@ public:
 	//		else if connected with a conversion: the convertedVar
 	//		else if connected without conversion: the Var from the connected pin
 	// This is MEANT TO BE USED for UI purpose !!!!
-	FString				GetEvaluatedVarValue() const;
+	UE_API FString				GetEvaluatedVarValue() const;
 
 	// Set the self var value from string
 	// Used by UI to assign pin default value
 	// This is the same as the selfvar setter
-	void				FromString(const FString& InValueStr, bool bIsTweaking = false);
+	UE_API void				FromString(const FString& InValueStr, bool bIsTweaking = false);
 
 	// Setters for Scalar, Color, Vector, bool and String  arguments
 	// These check that the arg is of the correct type
-	bool SetValue(float Value);
+	UE_API bool SetValue(float Value);
 	bool SetValue(double Value) { return SetValue((float)Value); }
 	bool SetValue(uint32 Value) { return SetValue((float)Value); }
 	bool SetValue(int32 Value) { return SetValue((float)Value); }
-	bool SetValue(bool bValue);
-	bool SetValue(FString Value); // FName pin is assigned by the templated version, not FString
-	bool SetValue(const FLinearColor& Value);
-	bool SetValue(const FVector4f& Value);
+	UE_API bool SetValue(bool bValue);
+	UE_API bool SetValue(FString Value); // FName pin is assigned by the templated version, not FString
+	UE_API bool SetValue(const FLinearColor& Value);
+	UE_API bool SetValue(const FVector4f& Value);
 
-	bool SetValue(const float* Value, size_t Count);
+	UE_API bool SetValue(const float* Value, size_t Count);
 	bool SetValue(FTG_Texture&) { return false; } // this is not a possible case
 	bool SetValue(FTG_VariantArray&) { return false; } // this is not a possible case
-	bool SetValue(const FTG_TextureDescriptor& Value); 
+	UE_API bool SetValue(const FTG_TextureDescriptor& Value); 
 
 	// Template version of the setter works correctly as long as the selfvar contains exactly the specified type
 	// Use with care
@@ -255,3 +257,4 @@ public:
 
 
 
+#undef UE_API

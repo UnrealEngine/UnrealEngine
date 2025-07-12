@@ -7,12 +7,14 @@
 #include "Misc/OutputDeviceNull.h"
 #include "TG_OutputSettings.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 class UTG_Expression_Output;
 class UTG_Node;
 class UTextureGraph;
 
 USTRUCT()
-struct TEXTUREGRAPH_API FOutputExpressionInfo
+struct FOutputExpressionInfo
 {
 	GENERATED_BODY()
 
@@ -28,8 +30,8 @@ public:
 	}
 };
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_ExportSettings : public UObject
+UCLASS(MinimalAPI)
+class UTG_ExportSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -39,7 +41,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FTG_OutputSettings
+struct FTG_OutputSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -93,7 +95,7 @@ struct TEXTUREGRAPH_API FTG_OutputSettings
 		return OutputName == Other.OutputName && BaseName == Other.BaseName;
 	}
 
-	void Initialize(FString PathName, FName InName = "Output");
+	UE_API void Initialize(FString PathName, FName InName = "Output");
 
 	void InitFromString(const FString& StrVal)
 	{
@@ -108,9 +110,11 @@ struct TEXTUREGRAPH_API FTG_OutputSettings
 		return ExportString;
 	}
 
-	void Set(int InWidth, int InHeight, FName Name = "None", FName Path = "None", ETG_TextureFormat Format = ETG_TextureFormat::BGRA8, ETG_TexturePresetType InTextureType = ETG_TexturePresetType::None,
+	UE_API void Set(int InWidth, int InHeight, FName Name = "None", FName Path = "None", ETG_TextureFormat Format = ETG_TextureFormat::BGRA8, ETG_TexturePresetType InTextureType = ETG_TexturePresetType::None,
 		TextureCompressionSettings InCompression = TextureCompressionSettings::TC_Default, TextureGroup InLodGroup = TextureGroup::TEXTUREGROUP_World, bool InbSRGB = false);
 
-	void OnSetTexturePresetType(ETG_TexturePresetType Type);
-	bool Validate(FString& OutErrors) const;
+	UE_API void OnSetTexturePresetType(ETG_TexturePresetType Type);
+	UE_API bool Validate(FString& OutErrors) const;
 };
+
+#undef UE_API

@@ -8,15 +8,17 @@
 
 #include "TG_Expression_Vector.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Vector : public UTG_Expression_InputParam
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Vector : public UTG_Expression_InputParam
 {
 	GENERATED_BODY()
 	TG_DECLARE_INPUT_PARAM_EXPRESSION(TG_Category::Input);
 
 public:
 
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The 4 dimensional vector X, Y, Z and W.
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_InputParam", PinDisplayName = ""))
@@ -27,8 +29,9 @@ public:
 	FVector4f ValueOut = FVector4f(0);
 	
 	virtual FTG_Name GetDefaultName() const override { return TEXT("Vector"); }
-	virtual void SetTitleName(FName NewName) override;
-	virtual FName GetTitleName() const override;
+	UE_API virtual void SetTitleName(FName NewName) override;
+	UE_API virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Makes an XYZ vector available. It is automatically exposed as a graph input parameter.")); } 
 };
 
+#undef UE_API

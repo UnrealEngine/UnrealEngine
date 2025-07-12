@@ -9,14 +9,16 @@
 
 #include "TG_Expression_ChannelCombiner.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ChannelCombiner : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_ChannelCombiner : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Channel);
-	virtual void			Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void			Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The image that will end up in the red channel of the output image
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = "R"))
@@ -41,3 +43,5 @@ public:
 	virtual FTG_Name		GetDefaultName() const override { return TEXT("CombineChannels");}
 	virtual FText			GetTooltipText() const override { return FText::FromString(TEXT("Combines individual R, G, B, A channels into an RGBA image.")); } 
 };
+
+#undef UE_API

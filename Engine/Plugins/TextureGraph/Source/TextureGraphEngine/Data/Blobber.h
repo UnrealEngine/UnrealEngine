@@ -11,6 +11,8 @@
 
 #include "Helper/Util.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Device;
 struct JobResult;
 typedef std::shared_ptr<JobResult>			JobResultPtr;
@@ -23,13 +25,13 @@ DECLARE_LOG_CATEGORY_EXTERN(LogBlob, Log, Verbose);
 typedef std::vector<HashType>   HashTypes;
 class JobArg;
 
-class TEXTUREGRAPHENGINE_API BlobberObserverSource
+class BlobberObserverSource
 {
 public:
 	using HashArray = std::vector<HashType>;
 
-	void AddHash(HashType Hash);
-	void RemapHash(HashType OldHash, HashType NewHash);
+	UE_API void AddHash(HashType Hash);
+	UE_API void RemapHash(HashType OldHash, HashType NewHash);
 
 protected:
 	/// Protected interface of emitters called by the scheduler to notify the observers
@@ -43,7 +45,7 @@ protected:
 	uint32					Version = 1;
 
 	/// Trigger the broadcast of the changes, this call is issued from the Blobber::Update function
-	void Broadcast();
+	UE_API void Broadcast();
 
 	/// The customisable handler method triggered from Broadcast if any buffers were added or removed
 	virtual void BlobberUpdated(HashArray&& InAddedHashes, HashArray&& InRemappedHashes) {}
@@ -63,7 +65,7 @@ struct BlobCacheOptions
 	bool						NoCacheBatch = false;		/// Whether the batch is marked for no caching
 };
 
-class TEXTUREGRAPHENGINE_API Blobber
+class Blobber
 {
 	friend class Blob;
 	friend class DeviceTransferService;
@@ -149,9 +151,9 @@ public:
 	RefBlobMap						ReferencedBlobs;			/// Blobs that are referenced (Debug only!)
 
 public:
-	void							AddReferencedBlob(Blob* BlobObj, JobArg* Arg);
-	void							RemoveReferencedBlob(Blob* BlobObj, JobArg* Arg);
-	bool							IsBlobReferenced(Blob* BlobObj);
+	UE_API void							AddReferencedBlob(Blob* BlobObj, JobArg* Arg);
+	UE_API void							RemoveReferencedBlob(Blob* BlobObj, JobArg* Arg);
+	UE_API bool							IsBlobReferenced(Blob* BlobObj);
 private:
 #endif 
 	
@@ -161,55 +163,55 @@ private:
 	FCriticalSection				DebugBlobMutex;				/// The TiledBlobs that contain this blob as a tile
 #endif 
 
-	void							AddHashMapping(HashType LHS, CHashPtr RHS);
-	void							AddBlobEntry(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Options);
-	void							AddBlobEntryThreadSafe(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Options);
-	void							RemoveHashMapping(HashType Hash);
+	UE_API void							AddHashMapping(HashType LHS, CHashPtr RHS);
+	UE_API void							AddBlobEntry(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Options);
+	UE_API void							AddBlobEntryThreadSafe(HashType Hash, BlobPtr BlobObj, BlobCacheOptions Options);
+	UE_API void							RemoveHashMapping(HashType Hash);
 
-	void							PrintStats();
-	BlobRef							AddInternal(BlobPtr BlobObj, BlobCacheOptions Options);
-	BlobPtr							Remove(HashType Hash);
+	UE_API void							PrintStats();
+	UE_API BlobRef							AddInternal(BlobPtr BlobObj, BlobCacheOptions Options);
+	UE_API BlobPtr							Remove(HashType Hash);
 
-	CHashPtr						AddGloballyUniqueHashInternal(CHashPtr Hash);
-	void							UpdateGloballyUniqueHashInternal(HashType OldValue);
-	void							UpdateMappingInternal(HashType OldValue, CHashPtr NewValue);
-	void							UpdateBlobLookupInternal(HashType OldValue, BlobPtr BlobObj);
-	void							Touch(const Blob* BlobObj);
-	BlobCacheEntryPtr				FindInternal(HashType Hash);
-	BlobRef							AddResult(CHashPtr LHash, BlobRef Result, BlobCacheOptions Options);
-	void							UpdateTransient();
-	void							UpdateTouchedHashes();
-	void							UpdateBlobCache();
+	UE_API CHashPtr						AddGloballyUniqueHashInternal(CHashPtr Hash);
+	UE_API void							UpdateGloballyUniqueHashInternal(HashType OldValue);
+	UE_API void							UpdateMappingInternal(HashType OldValue, CHashPtr NewValue);
+	UE_API void							UpdateBlobLookupInternal(HashType OldValue, BlobPtr BlobObj);
+	UE_API void							Touch(const Blob* BlobObj);
+	UE_API BlobCacheEntryPtr				FindInternal(HashType Hash);
+	UE_API BlobRef							AddResult(CHashPtr LHash, BlobRef Result, BlobCacheOptions Options);
+	UE_API void							UpdateTransient();
+	UE_API void							UpdateTouchedHashes();
+	UE_API void							UpdateBlobCache();
 
 public:
-									Blobber();
-									~Blobber();
+									UE_API Blobber();
+									UE_API ~Blobber();
 
-	BlobRef							FindSingle(HashType Hash);
-	TiledBlobRef					FindTiled(HashType Hash);
+	UE_API BlobRef							FindSingle(HashType Hash);
+	UE_API TiledBlobRef					FindTiled(HashType Hash);
 
-	BlobRef							Create(const BufferDescriptor& Desc);
-	BlobRef							Create(Device* Dev, RawBufferPtr Raw);
-	BlobRef							Create(DeviceBufferRef DevBuffer, bool NoCache = false);
+	UE_API BlobRef							Create(const BufferDescriptor& Desc);
+	UE_API BlobRef							Create(Device* Dev, RawBufferPtr Raw);
+	UE_API BlobRef							Create(DeviceBufferRef DevBuffer, bool NoCache = false);
 
-	BlobRef							AddResult(CHashPtr LHash, BlobPtr InBlob, BlobCacheOptions Options = {});
-	void							ClearCache();
+	UE_API BlobRef							AddResult(CHashPtr LHash, BlobPtr InBlob, BlobCacheOptions Options = {});
+	UE_API void							ClearCache();
 
 	/// In order to minimise the changes brought upon by weak reference work we've made this function.
 	/// If we were to force this to take a unique_ptr<TiledBlob> it would've resulted in lots of changes
 	/// around asset manager and other bits of code (Jobs etc), that we can do without.
 	/// Eventually, this should either go away, or be converted to accept a unique pointer to force stop
 	/// shared_ptr being passed around
-	TiledBlobRef					AddTiledResult(CHashPtr LHash, TiledBlobPtr Result, BlobCacheOptions Options = {});
-	TiledBlobRef					AddTiledResult(TiledBlobPtr Result, BlobCacheOptions Options = {});
+	UE_API TiledBlobRef					AddTiledResult(CHashPtr LHash, TiledBlobPtr Result, BlobCacheOptions Options = {});
+	UE_API TiledBlobRef					AddTiledResult(TiledBlobPtr Result, BlobCacheOptions Options = {});
 
-	void							UpdateBlobHash(HashType OldHash, BlobRef InBlob);
-	void							UpdateHash(HashType OldHash, CHashPtr NewHash);
-	void							Update(float DT);
-	AsyncJobResultPtr				UpdateIdle();
-	bool							IsBlobCached(HashType Hash);
+	UE_API void							UpdateBlobHash(HashType OldHash, BlobRef InBlob);
+	UE_API void							UpdateHash(HashType OldHash, CHashPtr NewHash);
+	UE_API void							Update(float DT);
+	UE_API AsyncJobResultPtr				UpdateIdle();
+	UE_API bool							IsBlobCached(HashType Hash);
 
-	void							RegisterObserverSource(const BlobberObserverSourcePtr& observerSource); ///
+	UE_API void							RegisterObserverSource(const BlobberObserverSourcePtr& observerSource); ///
 
 	template <class BlobType>
 	T_BlobRef<BlobType>				Find(HashType Hash)
@@ -328,3 +330,4 @@ std::shared_ptr<BlobType> T_BlobRef<BlobType>::get() const
 #endif 
 }
 
+#undef UE_API

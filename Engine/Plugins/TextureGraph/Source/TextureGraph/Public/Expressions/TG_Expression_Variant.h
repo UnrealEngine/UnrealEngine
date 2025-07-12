@@ -12,12 +12,14 @@
 
 #include "TG_Expression_Variant.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// An abstract class to help with the boilerplate of handling
 /// variants in general
 //////////////////////////////////////////////////////////////////////////
-UCLASS(Abstract)
-class TEXTUREGRAPH_API UTG_Expression_Variant : public UTG_Expression
+UCLASS(MinimalAPI, Abstract)
+class UTG_Expression_Variant : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -35,7 +37,7 @@ protected:
 	/// Evaluate vector only needs to be implemented if there vector handling isn't just a 
 	/// component-wise scalar handling. In our current implementation for instance
 	/// Dot and cross product is a good example where special vector handling is required
-	virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
+	UE_API virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
 
 	/// Only override this if you don't want use the base class error handling (which is
 	/// quite strict out of the box). Clamp expression is one which does it's own error
@@ -45,9 +47,9 @@ protected:
 	/// This only need to be overridden if want to have your own variant implementation
 	/// along with the EvaluateTexture(...) method defined above. Most of the time 
 	/// overriding these will not be required.
-	virtual float						EvaluateScalar(FTG_EvaluationContext* InContext);
-	virtual FVector4f					EvaluateVector(FTG_EvaluationContext* InContext);
-	virtual FLinearColor				EvaluateColor(FTG_EvaluationContext* InContext);
+	UE_API virtual float						EvaluateScalar(FTG_EvaluationContext* InContext);
+	UE_API virtual FVector4f					EvaluateVector(FTG_EvaluationContext* InContext);
+	UE_API virtual FLinearColor				EvaluateColor(FTG_EvaluationContext* InContext);
 
 public:
 	TG_DECLARE_VARIANT_EXPRESSION(TG_Category::Default);
@@ -55,5 +57,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Output", PinDisplayName = ""))
 	FTG_Variant							Output;
 
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "Mix.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogMix, All, All);
 
 class UMixParameters;
@@ -16,8 +18,8 @@ class UMixParameters;
 class RenderMesh;
 typedef std::shared_ptr<RenderMesh>	RenderMeshPtr;
 
-UCLASS(Blueprintable, BlueprintType)
-class TEXTUREGRAPHENGINE_API UMix : public UMixInterface
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UMix : public UMixInterface
 {
 	GENERATED_BODY()
 
@@ -25,15 +27,17 @@ public:
 	
 
 private:
-	static UMix*						GNullMix;					/// This is a generic mix that is used in various places and rendering actions that
+	static UE_API UMix*						GNullMix;					/// This is a generic mix that is used in various places and rendering actions that
 																	/// often require a Mix object. This is initialised in the first call to the public 
 																	/// static function below. 
-	static const FString				GRootSectionName;
+	static UE_API const FString				GRootSectionName;
 
 public:
-	static UMix*						NullMix();
+	static UE_API UMix*						NullMix();
 
 public:
-	virtual								~UMix() override;
-	virtual void						Update(MixUpdateCyclePtr Cycle) override;
+	UE_API virtual								~UMix() override;
+	UE_API virtual void						Update(MixUpdateCyclePtr Cycle) override;
 };
+
+#undef UE_API

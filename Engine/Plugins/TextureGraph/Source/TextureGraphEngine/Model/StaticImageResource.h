@@ -7,11 +7,13 @@
 #include "Mix/MixUpdateCycle.h"
 #include "StaticImageResource.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Base static image resource class
 ////////////////////////////////////////////////////////////////////////// 
-UCLASS(Blueprintable, BlueprintType)
-class TEXTUREGRAPHENGINE_API UStaticImageResource : public UModelObject
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UStaticImageResource : public UModelObject
 {
 public:
 	GENERATED_BODY()
@@ -29,14 +31,14 @@ private:
 	/*Is loading directly from the filesystem*/
 	bool bIsFilesystem = false;
 
-	virtual AsyncTiledBlobRef Load(MixUpdateCyclePtr Cycle);
+	UE_API virtual AsyncTiledBlobRef Load(MixUpdateCyclePtr Cycle);
 
-	FDateTime GetAssetTimeStamp();
+	UE_API FDateTime GetAssetTimeStamp();
 	
 public:
-	virtual ~UStaticImageResource() override;
+	UE_API virtual ~UStaticImageResource() override;
 	
-	virtual TiledBlobPtr GetBlob(MixUpdateCyclePtr Cycle, BufferDescriptor* DesiredDesc, int32 TargetId);
+	UE_API virtual TiledBlobPtr GetBlob(MixUpdateCyclePtr Cycle, BufferDescriptor* DesiredDesc, int32 TargetId);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -47,3 +49,4 @@ public:
 	FORCEINLINE bool IsFileSystem() const { return bIsFilesystem; }
 };
 
+#undef UE_API

@@ -14,6 +14,8 @@
 #include <vector>
 #include <queue>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 class Blob;
 class DeviceNativeTask;
@@ -44,7 +46,7 @@ struct CombineSplitArgs
 /// Represents a general compute device that is capable of running some
 /// computation on a blob.
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API Device
+class Device
 {
 	friend class					DeviceBuffer;
 	friend class					Blob;
@@ -55,7 +57,7 @@ public:
 
 	Event_ResourceUpdate			ResourceUpdateEvent;			/// Triggered when history is updated
 	
-	static FString					DeviceType_Names(DeviceType DevType);
+	static UE_API FString					DeviceType_Names(DeviceType DevType);
 
 	typedef BinCache<HashType, DeviceBufferPtrW> BufferCache;
 	typedef std::vector<DeviceBuffer*> DeviceBufferPList;
@@ -65,13 +67,13 @@ public:
 protected:
 	friend class DeviceManager;
 
-	static const double				PrintStatsInterval;		/// Print stats every <this many> milliseconds
-	static const double				DefaultBufferTransferInternal; /// Buffer transfers are updated every few milliseconds represented by this variable
+	static UE_API const double				PrintStatsInterval;		/// Print stats every <this many> milliseconds
+	static UE_API const double				DefaultBufferTransferInternal; /// Buffer transfers are updated every few milliseconds represented by this variable
 
-	static const float				DefaultMaxCacheConsumptionBeforeCollection;
-	static const float				DefaultMinCacheConsumptionBeforeCollection;
-	static const uint64				DefaultMaxBatchDeltaDefault;
-	static const double				DefaultMinLastUsageDuration;
+	static UE_API const float				DefaultMaxCacheConsumptionBeforeCollection;
+	static UE_API const float				DefaultMinCacheConsumptionBeforeCollection;
+	static UE_API const uint64				DefaultMaxBatchDeltaDefault;
+	static UE_API const double				DefaultMinLastUsageDuration;
 
 	//////////////////////////////////////////////////////////////////////////
 	float							MaxCacheConsumptionBeforeCollection 
@@ -134,45 +136,45 @@ protected:
 	mutable std::mutex				AwaitingCollectionMutex;		/// Mutex for the list below
 	DeviceBufferPList				AwaitingCollection;				/// Device buffers that are awaiting collection
 
-	virtual void					UpdateAwaitingCollection();
-	virtual void					UpdateNonAsyncPostExec();
-	virtual void					UpdateNonAsync();
+	UE_API virtual void					UpdateAwaitingCollection();
+	UE_API virtual void					UpdateNonAsyncPostExec();
+	UE_API virtual void					UpdateNonAsync();
 
-									Device(DeviceType InType, DeviceBuffer* InBufferFactory);
-	virtual							~Device();
+									UE_API Device(DeviceType InType, DeviceBuffer* InBufferFactory);
+	UE_API virtual							~Device();
 
 	// Method to wait for all the queued tasks. 
 	// Can be extremely slow and should not
 	// be used outside of tests
-	virtual AsyncBool				WaitForQueuedTasks(ENamedThreads::Type ReturnThread = ENamedThreads::UnusedAnchor);
-	virtual	void					CallDeviceUpdate();
-	virtual void					GarbageCollect();
+	UE_API virtual AsyncBool				WaitForQueuedTasks(ENamedThreads::Type ReturnThread = ENamedThreads::UnusedAnchor);
+	UE_API virtual	void					CallDeviceUpdate();
+	UE_API virtual void					GarbageCollect();
 
-	virtual void					UpdatePreExec();
+	UE_API virtual void					UpdatePreExec();
 
-	virtual bool					ShouldCollect(double TimeNow, DeviceBuffer* Buffer);
-	virtual AsyncJobResultPtr		UpdateDeviceTransfers();
+	UE_API virtual bool					ShouldCollect(double TimeNow, DeviceBuffer* Buffer);
+	UE_API virtual AsyncJobResultPtr		UpdateDeviceTransfers();
 
 	/// To be called from DeviceBuffer only (on destruction)
 public:
-	static void						CollectBuffer(DeviceBuffer* Buffer);
+	static UE_API void						CollectBuffer(DeviceBuffer* Buffer);
 
 protected:
-	virtual void					Collect(DeviceBuffer* Buffer);
+	UE_API virtual void					Collect(DeviceBuffer* Buffer);
 
-	DeviceBufferRef					AddNewRef_Internal(DeviceBuffer* Buffer);
-	virtual DeviceBufferRef			AddInternal(DeviceBufferRef& Buffer);
-	virtual void					RemoveInternal(DeviceBuffer* Buffer);
-	virtual void					Touch(HashType Hash);
-	virtual void					PrintStats();
+	UE_API DeviceBufferRef					AddNewRef_Internal(DeviceBuffer* Buffer);
+	UE_API virtual DeviceBufferRef			AddInternal(DeviceBufferRef& Buffer);
+	UE_API virtual void					RemoveInternal(DeviceBuffer* Buffer);
+	UE_API virtual void					Touch(HashType Hash);
+	UE_API virtual void					PrintStats();
 
-	virtual void					Terminate();
+	UE_API virtual void					Terminate();
 
-	virtual void					UpdateNative();
-	virtual void					PreExecThreadFunc();
-	virtual void					ExecThreadFunc();
-	virtual void					PostExecThreadFunc();
-	virtual void					MarkTaskFinished(DeviceNativeTaskPtr& Task, bool bRemoveFromOwnerQueue);
+	UE_API virtual void					UpdateNative();
+	UE_API virtual void					PreExecThreadFunc();
+	UE_API virtual void					ExecThreadFunc();
+	UE_API virtual void					PostExecThreadFunc();
+	UE_API virtual void					MarkTaskFinished(DeviceNativeTaskPtr& Task, bool bRemoveFromOwnerQueue);
 
 	/// Flushes a specific number of tasks from the _nativeTasks vector.
 	/// Set maxCount = 0 to run all the tasks currently queued up. This
@@ -185,41 +187,41 @@ protected:
 	//virtual DeviceNativeTaskPtrVec	FetchNativeTasks(size_t maxCount, size_t minCount);
 	//virtual void					FlushNativeTasks_Internal(DeviceNativeTaskPtrVec& tasks);
 
-	virtual void					Free();
+	UE_API virtual void					Free();
 
 public:
-	virtual DeviceBufferRef			Create(RawBufferPtr Raw);
-	virtual DeviceBufferRef			Create(BufferDescriptor Desc, CHashPtr Hash);
+	UE_API virtual DeviceBufferRef			Create(RawBufferPtr Raw);
+	UE_API virtual DeviceBufferRef			Create(BufferDescriptor Desc, CHashPtr Hash);
 
-	virtual AsyncDeviceBufferRef	CombineFromTiles(const CombineSplitArgs& CombineArgs);
-	virtual AsyncDeviceBufferRef	SplitToTiles(const CombineSplitArgs& SplitArgs);
+	UE_API virtual AsyncDeviceBufferRef	CombineFromTiles(const CombineSplitArgs& CombineArgs);
+	UE_API virtual AsyncDeviceBufferRef	SplitToTiles(const CombineSplitArgs& SplitArgs);
 
 
 	/// Acquire the device for use
-	virtual cti::continuable<int32>	Use() const;
+	UE_API virtual cti::continuable<int32>	Use() const;
 
-	virtual size_t					GetMaxMemory() const;
-	virtual size_t					GetMaxThreads() const;
+	UE_API virtual size_t					GetMaxMemory() const;
+	UE_API virtual size_t					GetMaxThreads() const;
 
-	virtual DeviceBufferRef			CreateCompatible_Copy(DeviceBufferRef source);
-	virtual AsyncDeviceBufferRef	Transfer(DeviceBufferRef source);
-	virtual DeviceBufferRef			Find(HashType Hash, bool Touch);
-	virtual void					Update(float dt);
-	virtual AsyncJobResultPtr		UpdateIdle();
+	UE_API virtual DeviceBufferRef			CreateCompatible_Copy(DeviceBufferRef source);
+	UE_API virtual AsyncDeviceBufferRef	Transfer(DeviceBufferRef source);
+	UE_API virtual DeviceBufferRef			Find(HashType Hash, bool Touch);
+	UE_API virtual void					Update(float dt);
+	UE_API virtual AsyncJobResultPtr		UpdateIdle();
 
 	virtual FString					Name() const { return "Generic"; }
 	
 	/// Adds a new task to the _nativeTasks vector. Thread-safe
-	virtual void					AddNativeTask(DeviceNativeTaskPtr Task);
+	UE_API virtual void					AddNativeTask(DeviceNativeTaskPtr Task);
 
-	virtual void					TransferAborted(DeviceBufferRef Buffer);
+	UE_API virtual void					TransferAborted(DeviceBufferRef Buffer);
 
 	using							Visitor = std::function<void (const std::shared_ptr<DeviceBuffer>&, uint32)>; /// Visitor callable receiving the bufferDevice visited and the index in the lru Cache
-	uint32							TraverseBufferCache(Visitor visitor);
+	UE_API uint32							TraverseBufferCache(Visitor visitor);
 
-	void							RegisterObserverSource(const DeviceObserverSourcePtr& observerSource);
-	bool							CanFree() const;
-	virtual void					ClearCache();
+	UE_API void							RegisterObserverSource(const DeviceObserverSourcePtr& observerSource);
+	UE_API bool							CanFree() const;
+	UE_API virtual void					ClearCache();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -240,10 +242,12 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static AsyncDeviceBufferRef		SplitToTiles_Generic(const CombineSplitArgs& splitArgs);
+	static UE_API AsyncDeviceBufferRef		SplitToTiles_Generic(const CombineSplitArgs& splitArgs);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Events
 	//////////////////////////////////////////////////////////////////////////
 	FORCEINLINE Event_ResourceUpdate& E_ResourceUpdate() { return ResourceUpdateEvent; }
 };
+
+#undef UE_API

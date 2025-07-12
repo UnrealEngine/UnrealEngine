@@ -11,19 +11,21 @@
 
 #include "TG_Expression_Gradient.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Gradient : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Gradient : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Procedural)
 	
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 #if WITH_EDITOR
 	// Used to implement EditCondition logic for both Node UI and Details View
-	virtual bool						CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool						CanEditChange(const FProperty* InProperty) const override;
 #endif
 
 
@@ -65,3 +67,5 @@ public:
 	
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Generates different types of gradients.")); } 
 };
+
+#undef UE_API

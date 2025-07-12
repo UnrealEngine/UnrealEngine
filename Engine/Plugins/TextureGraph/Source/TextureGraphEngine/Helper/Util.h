@@ -7,6 +7,8 @@
 #include <UObject/ObjectMacros.h>
 #include <UObject/ReflectedTypeAccessors.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 enum class E_Priority
 {
@@ -49,7 +51,7 @@ class UMaterial;
 class UPackage;
 struct FWorldContext;
 class FRHICommandListImmediate;
-struct TEXTUREGRAPHENGINE_API Util
+struct Util
 {
 	static constexpr int32			GDefaultWidth = 1024;
 	static constexpr int32			GDefaultHeight = 1024;
@@ -57,11 +59,11 @@ struct TEXTUREGRAPHENGINE_API Util
 	//////////////////////////////////////////////////////////////////////////
 	/// Package related utility functions
 	//////////////////////////////////////////////////////////////////////////
-	static UObject*					GetModelPackage();
-	static UObject*					GetTexturesPackage();
-	static UObject*					GetRenderTargetPackage();
-	static UObject*					GetMegascansTexturesPackage();
-	static UObject*					GetMaterialsPackage();
+	static UE_API UObject*					GetModelPackage();
+	static UE_API UObject*					GetTexturesPackage();
+	static UE_API UObject*					GetRenderTargetPackage();
+	static UE_API UObject*					GetMegascansTexturesPackage();
+	static UE_API UObject*					GetMaterialsPackage();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Path related
@@ -71,30 +73,30 @@ struct TEXTUREGRAPHENGINE_API Util
 	static FORCEINLINE FString		GetRuntimeTexturesPackagePath(FString suffix) { return GetRuntimeTexturesPackagePath() + suffix; }
 	static FORCEINLINE FString		GetRuntimeTexturesPackagePath(const char* suffix) { return GetRuntimeTexturesPackagePath() + FString(suffix); }
 
-	static bool						IsFileValid(const FString& FileName);
-	static bool						IsDirectory(const FString& Path);
-	static bool						IsDirectoryEmpty(const FString& Path);
+	static UE_API bool						IsFileValid(const FString& FileName);
+	static UE_API bool						IsDirectory(const FString& Path);
+	static UE_API bool						IsDirectoryEmpty(const FString& Path);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Threading related
 	//////////////////////////////////////////////////////////////////////////
-	static void						OnGameThread(TUniqueFunction<void()> Callback);
-	static void						OnRenderingThread(TUniqueFunction<void(FRHICommandListImmediate&)> Callback);
-	static void						OnBackgroundThread(TUniqueFunction<void()> Callback);
-	static void						OnAnyThread(TUniqueFunction<void()> Callback);
-	static void						OnThread(ENamedThreads::Type thread, TUniqueFunction<void()> Callback);
-	static size_t					GetCurrentThreadId();
+	static UE_API void						OnGameThread(TUniqueFunction<void()> Callback);
+	static UE_API void						OnRenderingThread(TUniqueFunction<void(FRHICommandListImmediate&)> Callback);
+	static UE_API void						OnBackgroundThread(TUniqueFunction<void()> Callback);
+	static UE_API void						OnAnyThread(TUniqueFunction<void()> Callback);
+	static UE_API void						OnThread(ENamedThreads::Type thread, TUniqueFunction<void()> Callback);
+	static UE_API size_t					GetCurrentThreadId();
 
-	static FRHICommandListImmediate& RHIImmediate();
+	static UE_API FRHICommandListImmediate& RHIImmediate();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Game objects and engine related
 	//////////////////////////////////////////////////////////////////////////
-	static const FWorldContext*		GetGameWorldContext();
-	static UWorld*					GetGameWorld();
-	static void*					GetOSWindowHandle();
-	static FString					RandomID();
-	static FString					ToPascalCase(const FString& strToConvert);
+	static UE_API const FWorldContext*		GetGameWorldContext();
+	static UE_API UWorld*					GetGameWorld();
+	static UE_API void*					GetOSWindowHandle();
+	static UE_API FString					RandomID();
+	static UE_API FString					ToPascalCase(const FString& strToConvert);
 	static FORCEINLINE double		Time() { return FPlatformTime::Seconds() * 1000.0; }
 	static FORCEINLINE double		TimeDelta(double start) { return Time() - start; }
 
@@ -122,3 +124,5 @@ struct TEXTUREGRAPHENGINE_API Util
 	}
 
 };
+
+#undef UE_API

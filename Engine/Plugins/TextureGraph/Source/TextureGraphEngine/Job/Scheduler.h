@@ -14,11 +14,13 @@
 #include <list>
 #include "Profiling/StatGroup.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class JobBatch;
 typedef std::shared_ptr<JobBatch>		JobBatchPtr;
 typedef std::weak_ptr<JobBatch>			JobBatchPtrW;
 
-class TEXTUREGRAPHENGINE_API SchedulerObserverSource
+class SchedulerObserverSource
 {
 protected:
 	/// Protected interface of emitters called by the scheduler to notify the observers
@@ -39,13 +41,13 @@ public:
 };
 typedef std::shared_ptr<SchedulerObserverSource> SchedulerObserverSourcePtr;
 
-class TEXTUREGRAPHENGINE_API Scheduler
+class Scheduler
 {
 private:
-	static const double					IdleTimeInterval;				/// Start an Idle Batch after <this many> milliseconds
-	static const double					IdleBusyTimeInterval;			/// Start an Idle Batch (during busy times) after <this many> milliseconds
-	static const double					IdleBatchTimeLimit;				/// Start an Idle Batch after <this many> milliseconds
-	static const double					CurrentBatchWarningLimit;		/// Scheduler starts spewing out warnings if the current batch doesn't finish ater <this many> milliseconds
+	static UE_API const double					IdleTimeInterval;				/// Start an Idle Batch after <this many> milliseconds
+	static UE_API const double					IdleBusyTimeInterval;			/// Start an Idle Batch (during busy times) after <this many> milliseconds
+	static UE_API const double					IdleBatchTimeLimit;				/// Start an Idle Batch after <this many> milliseconds
+	static UE_API const double					CurrentBatchWarningLimit;		/// Scheduler starts spewing out warnings if the current batch doesn't finish ater <this many> milliseconds
 
 	bool								bIsRunning = false;				/// Whether the scheduler is running or not
 
@@ -90,26 +92,26 @@ private:
 
 	uint64								BatchIndex = 0;					/// Index of the batches
 
-	void								Start();
-	void								Stop();
-	void								StopServices();
+	UE_API void								Start();
+	UE_API void								Stop();
+	UE_API void								StopServices();
 
-	AsyncJobResultPtr					UpdateIdleBatch(size_t index, bool bIsBusyUpdate);
-	void								UpdateIdle(bool bForce, bool bIsBusyUpdate = false);
+	UE_API AsyncJobResultPtr					UpdateIdleBatch(size_t index, bool bIsBusyUpdate);
+	UE_API void								UpdateIdle(bool bForce, bool bIsBusyUpdate = false);
 
 public:
-										Scheduler();
-										~Scheduler();
+										UE_API Scheduler();
+										UE_API ~Scheduler();
 
-	void								Update(float Delta);
-	void								AddBatch(JobBatchPtr Batch);
-	void								AddIdleService(IdleServicePtr batch);
+	UE_API void								Update(float Delta);
+	UE_API void								AddBatch(JobBatchPtr Batch);
+	UE_API void								AddIdleService(IdleServicePtr batch);
 	
-	void								CaptureRenderDocLastRunBatch();
+	UE_API void								CaptureRenderDocLastRunBatch();
 
-	void								RegisterObserverSource(const SchedulerObserverSourcePtr& observerSource); ///
-	void								SetCaptureRenderDocNextBatch(bool capture = true);
-	void								ClearCache();
+	UE_API void								RegisterObserverSource(const SchedulerObserverSourcePtr& observerSource); ///
+	UE_API void								SetCaptureRenderDocNextBatch(bool capture = true);
+	UE_API void								ClearCache();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions 
@@ -141,3 +143,4 @@ public:
 
 typedef std::unique_ptr<Scheduler>		SchedulerPtr;
 
+#undef UE_API

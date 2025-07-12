@@ -11,6 +11,8 @@
 
 #include "RenderMesh.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM()
 enum class MeshType : uint8
 {
@@ -75,7 +77,7 @@ typedef std::shared_ptr<RenderMesh>				RenderMeshPtr;
 
 //////////////////////////////////////////////////////////////////////////
 DEFINE_LOG_CATEGORY_STATIC(LogMesh, Log, All);
-class TEXTUREGRAPHENGINE_API RenderMesh 
+class RenderMesh 
 {
 
 protected:
@@ -107,39 +109,39 @@ protected:
 	TiledBlobPtr					_worldMaps[WorldTextures::WorldTextureCount];
 	TiledBlobPtr					_worldMapsSingleBlob[WorldTextures::WorldTextureCount];
 	
-	void							AddMaterialInfo(int32 id, FString& matName);
-	virtual void					SpawnActors(UWorld* world);
-	void							UpdateMeshTransforms();
-	void							UpdateBounds();
+	UE_API void							AddMaterialInfo(int32 id, FString& matName);
+	UE_API virtual void					SpawnActors(UWorld* world);
+	UE_API void							UpdateMeshTransforms();
+	UE_API void							UpdateBounds();
 protected:
 	virtual void					LoadInternal() = 0;
 public:
 									RenderMesh() = default;
-									RenderMesh(const MeshLoadInfo loadInfo);
-									RenderMesh(RenderMesh* parent, TArray<MeshInfoPtr> mesh, MaterialInfoPtr matInfo);
+									UE_API RenderMesh(const MeshLoadInfo loadInfo);
+									UE_API RenderMesh(RenderMesh* parent, TArray<MeshInfoPtr> mesh, MaterialInfoPtr matInfo);
 
-	virtual							~RenderMesh();
+	UE_API virtual							~RenderMesh();
 
-	virtual void					PrepareForRendering(UWorld* world,FVector scale);
+	UE_API virtual void					PrepareForRendering(UWorld* world,FVector scale);
 	
-	void							DrawBounds(UWorld* world);
-	virtual void					SetMaterial(UMaterialInterface* material);	
+	UE_API void							DrawBounds(UWorld* world);
+	UE_API virtual void					SetMaterial(UMaterialInterface* material);	
 	virtual AsyncActionResultPtr	Load() = 0;	
-	FString							GetMaterialName();
+	UE_API FString							GetMaterialName();
 
-	virtual CHashPtr				Hash() const;
-	virtual FMatrix					LocalToWorldMatrix() const;
-	virtual void					RemoveActors();
-	virtual void					Render_Now(FRHICommandList& rhi, int32 targetId) const;
-	virtual void					Init_PSO(FGraphicsPipelineStateInitializer& pso) const;
+	UE_API virtual CHashPtr				Hash() const;
+	UE_API virtual FMatrix					LocalToWorldMatrix() const;
+	UE_API virtual void					RemoveActors();
+	UE_API virtual void					Render_Now(FRHICommandList& rhi, int32 targetId) const;
+	UE_API virtual void					Init_PSO(FGraphicsPipelineStateInitializer& pso) const;
 
-	virtual TiledBlobPtr			WorldPosTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
-	virtual TiledBlobPtr			WorldNormalsTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
-	virtual TiledBlobPtr			WorldTangentsTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
-	virtual TiledBlobPtr			WorldUVMaskTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
+	UE_API virtual TiledBlobPtr			WorldPosTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
+	UE_API virtual TiledBlobPtr			WorldNormalsTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
+	UE_API virtual TiledBlobPtr			WorldTangentsTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
+	UE_API virtual TiledBlobPtr			WorldUVMaskTexture(MixUpdateCyclePtr cycle, int32 targetId, bool singleBLob = false);
 
-	virtual FString					Name() const;
-	virtual void					Clear();
+	UE_API virtual FString					Name() const;
+	UE_API virtual void					Clear();
 
 	bool							ContainsWorldTexture(WorldTextures texture) { return _worldMaps[texture] != nullptr; }
 	bool							ContainsWorldNormals()		{ return _worldMaps[WorldTextures::Normals] != nullptr;}
@@ -183,6 +185,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	//// Static Methods
 	//////////////////////////////////////////////////////////////////////////
-	static RenderMeshPtr			Create(const MeshLoadInfo _loadInfo);
+	static UE_API RenderMeshPtr			Create(const MeshLoadInfo _loadInfo);
 };
 
+#undef UE_API

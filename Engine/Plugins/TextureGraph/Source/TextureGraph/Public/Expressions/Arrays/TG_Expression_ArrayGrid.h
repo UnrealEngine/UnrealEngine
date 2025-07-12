@@ -7,14 +7,16 @@
 #include "TG_Texture.h"
 #include "TG_Expression_ArrayGrid.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ArrayGrid : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_ArrayGrid : public UTG_Expression
 {
 	 GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Arrays);
-	virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
 	
 	/// The input texture array. Must be an array object of type textures
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = "", HideInnerPropertiesInNode))
@@ -40,3 +42,4 @@ public:
 	virtual FText					GetTooltipText() const override { return FText::FromString(TEXT("Arranges an input texture array into an MxN sized grid.")); } 
  };
 
+#undef UE_API

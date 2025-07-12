@@ -7,17 +7,19 @@
 #include "TG_Texture.h"
 #include "TG_Expression_ArrayOps.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 /////////////////////////////////////////////////////////////
 /// Array concatenation
 /////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ArrayConcat : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_ArrayConcat : public UTG_Expression
 {
 	 GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Arrays);
-	virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
 	
 	/// The first array as part of the concatenation process
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = "Input-1"))
@@ -42,14 +44,14 @@ public:
 /////////////////////////////////////////////////////////////
 /// Split array
 /////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ArraySplit: public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_ArraySplit: public UTG_Expression
 {
 	 GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Arrays);
-	virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
 	
 	/// The array to slice
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = "", MinValue))
@@ -79,3 +81,4 @@ public:
 	virtual FText					GetTooltipText() const override { return FText::FromString(TEXT("Slice a portion of an input array and put that as the output of this array. Alternatively splice an array and remove some elements from the input array")); } 
  };
 
+#undef UE_API

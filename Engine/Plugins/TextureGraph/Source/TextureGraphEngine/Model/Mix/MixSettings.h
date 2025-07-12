@@ -8,6 +8,8 @@
 #include "Helper/Promise.h"
 #include "MixSettings.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM()
 enum class PBRWorkflowMode
 {
@@ -105,8 +107,8 @@ class UStaticMesh;
 /// mix. These can be specified on a per mix basis. However, they can 
 /// be over-ridden on a per mix instance basis as well
 //////////////////////////////////////////////////////////////////////////
-UCLASS(Blueprintable, BlueprintType)
-class TEXTUREGRAPHENGINE_API UMixSettings : public UObject
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UMixSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -174,32 +176,32 @@ private:
 
 	template<typename RenderMeshClass>
 	void							SetMeshInternal(RenderMeshPtr mesh, int meshType, FVector scale, FVector2D dimension);
-	void							SetMesh(RenderMeshPtr mesh);
+	UE_API void							SetMesh(RenderMeshPtr mesh);
 	
 protected:
 
 #if WITH_EDITOR
-	virtual void					PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void					PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override; // For TArray type properties in the component.
+	UE_API virtual void					PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void					PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override; // For TArray type properties in the component.
 #endif
 
 public:
-	virtual							~UMixSettings() override;
+	UE_API virtual							~UMixSettings() override;
 
-	void							FreeTargets();
-	void							InitTargets(size_t count);
-	void							SetTarget(size_t index, TargetTextureSetPtr& target);
-	virtual void					Free();
+	UE_API void							FreeTargets();
+	UE_API void							InitTargets(size_t count);
+	UE_API void							SetTarget(size_t index, TargetTextureSetPtr& target);
+	UE_API virtual void					Free();
 	
 #if WITH_EDITOR
-	AsyncActionResultPtr			SetEditorMesh(AActor* actor);
-	AsyncActionResultPtr			SetEditorMesh(UStaticMeshComponent* meshComponent,UWorld* world);
+	UE_API AsyncActionResultPtr			SetEditorMesh(AActor* actor);
+	UE_API AsyncActionResultPtr			SetEditorMesh(UStaticMeshComponent* meshComponent,UWorld* world);
 #endif
 
-	RenderMeshPtr					GetMesh();
-	UMixInterface*					Mix() const;
+	UE_API RenderMeshPtr					GetMesh();
+	UE_API UMixInterface*					Mix() const;
 	
-	FViewportSettings&				GetViewportSettings();
+	UE_API FViewportSettings&				GetViewportSettings();
 
 	DECLARE_MULTICAST_DELEGATE(FPreviewMeshUpdateEvent)
 	FPreviewMeshUpdateEvent OnPreviewMeshChangedEvent;
@@ -245,3 +247,4 @@ public:
 	}
 };
 
+#undef UE_API

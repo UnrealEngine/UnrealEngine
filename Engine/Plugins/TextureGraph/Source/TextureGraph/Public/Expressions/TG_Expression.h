@@ -10,29 +10,31 @@
 
 #include "TG_Expression.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTSExpressionChanged, UTG_Expression*);
 #endif
 
-class TEXTUREGRAPH_API TG_Category
+class TG_Category
 {
 public:
-	static const FName Default;
-	static const FName Output;
-	static const FName Input;
-	static const FName Adjustment;
-	static const FName Channel;
-	static const FName DevOnly;
-	static const FName Procedural;
-	static const FName Maths;
-	static const FName Utilities;
-	static const FName Filter;
-	static const FName Arrays;
-	static const FName Custom;
+	static UE_API const FName Default;
+	static UE_API const FName Output;
+	static UE_API const FName Input;
+	static UE_API const FName Adjustment;
+	static UE_API const FName Channel;
+	static UE_API const FName DevOnly;
+	static UE_API const FName Procedural;
+	static UE_API const FName Maths;
+	static UE_API const FName Utilities;
+	static UE_API const FName Filter;
+	static UE_API const FName Arrays;
+	static UE_API const FName Custom;
 };
 
-UCLASS(abstract)
-class TEXTUREGRAPH_API UTG_Expression : public UObject
+UCLASS(MinimalAPI, abstract)
+class UTG_Expression : public UObject
 {
 	GENERATED_BODY()
 
@@ -52,17 +54,17 @@ public:
 	FTG_TextureDescriptor BaseOutputSettings;
 
 	// Override serialization to save Class Serialization version
-	virtual	void		Serialize(FArchive& Ar) override;
+	UE_API virtual	void		Serialize(FArchive& Ar) override;
 
 
-	virtual FTG_Name GetDefaultName() const;
+	UE_API virtual FTG_Name GetDefaultName() const;
 	virtual FName GetCategory() const { return TG_Category::Default; }
 	virtual FTG_SignaturePtr GetSignature() const { return nullptr; }
 	virtual FText GetTooltipText() const { return FText::FromString(TEXT("Texture Graph Node")); } 
 
 	virtual void SetTitleName(FName NewName) {}
 	virtual FName GetTitleName() const { return GetDefaultName(); }
-	virtual bool CanRenameTitle() const;
+	UE_API virtual bool CanRenameTitle() const;
 
 	virtual bool CanHandleAsset(UObject* Asset) { return false; };
 	virtual void SetAsset(UObject* Asset) { check(CanHandleAsset((Asset))); };
@@ -71,18 +73,18 @@ public:
 	virtual void Evaluate(FTG_EvaluationContext* InContext) {}
 
 #if WITH_EDITOR
-	void PropertyChangeTriggered(FProperty* Property, EPropertyChangeType::Type ChangeType);
-	virtual bool CanEditChange( const FProperty* InProperty ) const override;	
+	UE_API void PropertyChangeTriggered(FProperty* Property, EPropertyChangeType::Type ChangeType);
+	UE_API virtual bool CanEditChange( const FProperty* InProperty ) const override;	
 #endif
 	
 	// Validate internal checks, warnings and errors
 	virtual bool Validate(MixUpdateCyclePtr	Cycle) { return true; }
 
 	// Validate that the expression conforms to a conformant function (e.g. Clamp etc.)
-	void ValidateGenerateConformer(UTG_Pin* InPin);
+	UE_API void ValidateGenerateConformer(UTG_Pin* InPin);
 
 	// Expression notifies its parent node on key events
-	virtual	UTG_Node* GetParentNode() const final;
+	UE_API virtual	UTG_Node* GetParentNode() const final;
 protected:
 	friend class UTG_Graph;
 	friend class UTG_Node;
@@ -97,21 +99,21 @@ protected:
 	// This is where the Var values are copied over to the matching Expression's properties
 	// This is NOT the function you want to derive, unless you know exactly what you are doing.
 	// Instead overwrite the Execute function.
-	virtual void SetupAndEvaluate(FTG_EvaluationContext* InContext);
+	UE_API virtual void SetupAndEvaluate(FTG_EvaluationContext* InContext);
 
-	virtual void CopyVarToExpressionArgument(const FTG_Argument& Arg, FTG_Var* InVar);
-	virtual void CopyVarFromExpressionArgument(const FTG_Argument& Arg, FTG_Var* InVar);
+	UE_API virtual void CopyVarToExpressionArgument(const FTG_Argument& Arg, FTG_Var* InVar);
+	UE_API virtual void CopyVarFromExpressionArgument(const FTG_Argument& Arg, FTG_Var* InVar);
 	virtual void CopyVarGeneric(const FTG_Argument& Arg, FTG_Var* InVar, bool CopyVarToArg) {}
 
 	// Log the actual values for vars and the expression evaluation
 	// Called from SetupAndEvaluate call if Context ask for it
-	virtual void LogEvaluation(FTG_EvaluationContext* InContext);
+	UE_API virtual void LogEvaluation(FTG_EvaluationContext* InContext);
 
-	virtual FTG_Signature::FInit GetSignatureInitArgsFromClass() const final;
+	UE_API virtual FTG_Signature::FInit GetSignatureInitArgsFromClass() const final;
 
 
 	// Build the signature of the expression by collecting the FTG_ExpressionXXX UProperties of the class
-	virtual FTG_SignaturePtr BuildSignatureFromClass() const final;
+	UE_API virtual FTG_SignaturePtr BuildSignatureFromClass() const final;
 
 	// Build Signature in derived classes dynamically
 	virtual FTG_SignaturePtr BuildSignatureDynamically() const { return nullptr; }
@@ -121,12 +123,12 @@ public:
 	// If some state has changed in the expression that affects its representation
 	// triggered when a property has changed and needs to be copied over to its corresponding Var
 	// NB: required to be public for calling from TG_Variant customization
-	virtual void NotifyExpressionChanged(const FPropertyChangedEvent& PropertyChangedEvent) const final;
+	UE_API virtual void NotifyExpressionChanged(const FPropertyChangedEvent& PropertyChangedEvent) const final;
 protected:
 
 	// If the signature changes and the node need to regenerate its own signature.
 	// Only concrete implementation for Dynamic Expression
-	virtual void NotifySignatureChanged() const;
+	UE_API virtual void NotifySignatureChanged() const;
 
 	// Variant expression API: specialized when using the macro TG_DECLARE_VARIANT_EXPRESSION: 
 	// When input connection are changing, the graph / node calls ResetCommonInputVariantType in order for the expression
@@ -145,13 +147,13 @@ protected:
 	// Default implementation: The common variant type is found as the type that superseeds all the variant input arguments
 	//           currently fed from other nodes 
 	// This call can be modified in a specific class to get a different behavior.
-	virtual FTG_Variant::EType EvalExpressionCommonInputVariantType() const;
+	UE_API virtual FTG_Variant::EType EvalExpressionCommonInputVariantType() const;
 
 	// Variant expression API:
 	// Similarly, this call eval the common output variant type used by the expression (only if it is variant)
 	// Default implementation: the common output variant is the same as the common input variant.
 	// this call can be modified in a specific class to get a differnet behavior, see Expression_Dot for an example.
-	virtual FTG_Variant::EType EvalExpressionCommonOutputVariantType() const;
+	UE_API virtual FTG_Variant::EType EvalExpressionCommonOutputVariantType() const;
 
 	virtual bool IgnoreInputTextureOnUndo() const { return true; }
 
@@ -172,8 +174,8 @@ protected:
 	}
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
 #endif
 };
 
@@ -223,8 +225,8 @@ protected:
 	
 	
 
-UCLASS(Hidden)
-class TEXTUREGRAPH_API UTG_Expression_Null : public UTG_Expression
+UCLASS(MinimalAPI, Hidden)
+class UTG_Expression_Null : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -232,3 +234,4 @@ protected:
 	TG_DECLARE_EXPRESSION(TG_Category::Default);
 };
 
+#undef UE_API

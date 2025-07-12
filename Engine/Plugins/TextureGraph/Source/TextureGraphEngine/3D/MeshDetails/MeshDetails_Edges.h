@@ -7,7 +7,9 @@
 #include <list>
 #include <unordered_map>
 
-class TEXTUREGRAPHENGINE_API MeshDetails_Edges : public MeshDetails
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class MeshDetails_Edges : public MeshDetails
 {
 public:
 	static const int			s_maxCongruent = 8;
@@ -42,12 +44,14 @@ protected:
     IntVec         				_adjStart;              /// Adjacency start index into the _adjTriangles array (for each triangle)
     IntVec         				_adjCount;              /// Number of adjacent triangles in the _adjTriangles array (for each triangle)
 
-	virtual void				CalculateTri(size_t ti) override;
+	UE_API virtual void				CalculateTri(size_t ti) override;
 
 public:
-								MeshDetails_Edges(MeshInfo* mesh);
-	virtual						~MeshDetails_Edges();
+								UE_API MeshDetails_Edges(MeshInfo* mesh);
+	UE_API virtual						~MeshDetails_Edges();
 
-	virtual MeshDetailsPAsync	Calculate() override;
-	virtual void				Release() override;
+	UE_API virtual MeshDetailsPAsync	Calculate() override;
+	UE_API virtual void				Release() override;
 };
+
+#undef UE_API

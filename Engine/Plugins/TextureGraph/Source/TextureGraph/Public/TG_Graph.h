@@ -8,6 +8,8 @@
 #include <functional>
 #include "TG_Graph.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 class UTG_ExportSettings;
 
 // Graph Traversal
@@ -38,8 +40,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTGNodeRenamed, UTG_Node*, FName);
 
 #endif
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Graph : public UObject
+UCLASS(MinimalAPI)
+class UTG_Graph : public UObject
 {
     GENERATED_BODY()
 
@@ -48,23 +50,23 @@ private:
 	// The node is initialized, assigned a uuid in the graph
 	// The node pins are created from the expression signature
 	// Notifiers are installed
-    void SetupNode(UTG_Node* Node);
+    UE_API void SetupNode(UTG_Node* Node);
 
 	// Inner recreate node, used when the node's signature has changed,
 	// All the existing pins of the node are killed
 	// The new signature is obtained from the Expression
 	// the new pins are created
-	void RegenerateNode(UTG_Node* InNode);
+	UE_API void RegenerateNode(UTG_Node* InNode);
 
 	// Inner allocate node pins, used when a node is setup or when a node is regenerated
-	void AllocateNodePins(UTG_Node* Node);
+	UE_API void AllocateNodePins(UTG_Node* Node);
 	// Inner kill node pins, used when a node is removed or when a node is regenerated
-	void KillNodePins(UTG_Node* Node);
+	UE_API void KillNodePins(UTG_Node* Node);
 
 	// Inner allocate pin
-	FTG_Id AllocatePin(UTG_Node* Node, const FTG_Argument& SourceArg, int32 PinIdx = -1);
+	UE_API FTG_Id AllocatePin(UTG_Node* Node, const FTG_Argument& SourceArg, int32 PinIdx = -1);
 	// Inner kill pin
-	void KillPin(FTG_Id InPin);
+	UE_API void KillPin(FTG_Id InPin);
 
 	// The array of nodes indexed by their uuid.NodeIdx()
 	// An element can be null if the node has been removed during the authoring
@@ -77,9 +79,9 @@ private:
 	UPROPERTY(EditAnywhere, Transient, Category = "TextureGraphParams")
 	TMap<FName, FTG_Id> Params; // The Parameter pins in the graph
 
-	void NotifyGraphChanged(UTG_Node* InNode = nullptr, bool bIsTweaking = false);
+	UE_API void NotifyGraphChanged(UTG_Node* InNode = nullptr, bool bIsTweaking = false);
 	friend struct FTG_Evaluation; // NodePostEvaluate notifier is triggered from the FTG_Evaluation::EvaluateNode call
-	void NotifyNodePostEvaluate(UTG_Node* InNode, const FTG_EvaluationContext* InContext);
+	UE_API void NotifyNodePostEvaluate(UTG_Node* InNode, const FTG_EvaluationContext* InContext);
 
 	bool IsValidNode(FTG_Id NodeId) const { return (NodeId != FTG_Id::INVALID && Nodes.IsValidIndex(NodeId.NodeIdx())); }
 	bool IsValidPin(FTG_Id PinId) const { return IsValidNode(PinId) && Nodes[PinId.NodeIdx()] && Nodes[PinId.NodeIdx()]->Pins.IsValidIndex(PinId.PinIdx()); }
@@ -87,26 +89,26 @@ private:
 protected:
 	friend class UTG_Node;
 	friend class UTG_Pin;
-	void OnNodeChanged(UTG_Node* InNode, bool Tweaking);
-	void OnNodeSignatureChanged(UTG_Node* InNode);
-	void OnNodePinChanged(FTG_Id InPinId, UTG_Node* InNode);
-	void OnNodeAdded(UTG_Node* InNode);
-	void OnNodeRemoved(UTG_Node* InNode,FName InName);
-	void OnNodeRenamed(UTG_Node* InNode,FName OldName);
+	UE_API void OnNodeChanged(UTG_Node* InNode, bool Tweaking);
+	UE_API void OnNodeSignatureChanged(UTG_Node* InNode);
+	UE_API void OnNodePinChanged(FTG_Id InPinId, UTG_Node* InNode);
+	UE_API void OnNodeAdded(UTG_Node* InNode);
+	UE_API void OnNodeRemoved(UTG_Node* InNode,FName InName);
+	UE_API void OnNodeRenamed(UTG_Node* InNode,FName OldName);
 
 	// Rename existing param
-	bool RenameParam(FName OldName, FName NewName);
+	UE_API bool RenameParam(FName OldName, FName NewName);
 
 #if WITH_EDITOR
 protected:
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Override PostEditUndo method of UObject
-	virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 
 public:
 	// Overwrite the modify to also mark the transient states as dirty
-	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 #endif
 
 public:
@@ -115,17 +117,17 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 
 	// Construct the Graph, can only be done once before "using" the graph
-	virtual void Construct(FString InName);
+	UE_API virtual void Construct(FString InName);
 
 	// Override Serialize method of UObject
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
     // Override the PostLoad method of UObject to finalize the un-serialization
     // and fill in the runtime fields of the graph sub objects
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 	// Override PreSave method of UObject
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	//// Graph methods to build the graph!
@@ -135,13 +137,13 @@ public:
 	// A new Expression instance is created along with the Node instance
 	// The Node is setup with its input and output pins reflecting
 	// the Signature of the Expression.
-    UTG_Node* CreateExpressionNode(const UClass* ExpressionClass);
+    UE_API UTG_Node* CreateExpressionNode(const UClass* ExpressionClass);
 
 	// Create a node from an initialized Expression
 	// A new Node instance is created which uses initialized expression
 	// The Node is setup with its input and output pins reflecting
 	// the Signature of the Expression.
-    UTG_Node* CreateExpressionNode(UTG_Expression* NewExpression);
+    UE_API UTG_Node* CreateExpressionNode(UTG_Expression* NewExpression);
 	
 	// Remove the node
 	// The node is destroyed, its Uuid becomes invalid
@@ -150,36 +152,36 @@ public:
 	// As a consequence, each pin's
 	//     associated connection Edge(s) are destroyed
 	//	   associated Var is dereferenced and potentially GCed
-	void RemoveNode(UTG_Node* InNode);
+	UE_API void RemoveNode(UTG_Node* InNode);
 
 	// Accessed from TG_EdGraphNode after a paste of a new node
-	void AddPostPasteNode(UTG_Node* NewNode);
+	UE_API void AddPostPasteNode(UTG_Node* NewNode);
 
     // Connect a output pin from a node to the specified input pin of the to node
     // Return true if the edge is created or false if couldn't create the edge
-	bool Connect(UTG_Node& NodeFrom, FTG_Name& PinFrom, UTG_Node& NodeTo, FTG_Name& PinTo);
+	UE_API bool Connect(UTG_Node& NodeFrom, FTG_Name& PinFrom, UTG_Node& NodeTo, FTG_Name& PinTo);
 	
     // Check that the connection from PinFrom to PInTO doesn't create a loop
-	static bool ConnectionCausesLoop(const UTG_Pin* PinFrom, const UTG_Pin* PinTo);
+	static UE_API bool ConnectionCausesLoop(const UTG_Pin* PinFrom, const UTG_Pin* PinTo);
 
 	// Are 2 Pins compatible ?
 	// This function check that the 2 pins can be connected to each other in terms of their argument types
 	// A non empty ConverterKey is also returned if required to achieve a conversion of the pin A to the pin B
 	// The converterKey is then used during the evaluation to find the proper Converter
-	static bool ArePinsCompatible(const UTG_Pin* PinFrom, const UTG_Pin* PinTo, FName& ConverterKey);
+	static UE_API bool ArePinsCompatible(const UTG_Pin* PinFrom, const UTG_Pin* PinTo, FName& ConverterKey);
 
 	// Remove all the edges connected to the specified Pin
-	void RemovePinEdges(UTG_Node& InNode, FTG_Name& InPin);
+	UE_API void RemovePinEdges(UTG_Node& InNode, FTG_Name& InPin);
 
 	// Remove a particular edge
-	void RemoveEdge(UTG_Node& NodeFrom, FTG_Name& PinFrom, UTG_Node& NodeTo, FTG_Name& PinTo);
+	UE_API void RemoveEdge(UTG_Node& NodeFrom, FTG_Name& PinFrom, UTG_Node& NodeTo, FTG_Name& PinTo);
 
 	// Reset the graph empty, destroy any nodes or associated resources
-	void Reset();
+	UE_API void Reset();
 
 	// Create a Signature from the current graph topology declaring the current Params as Arguments
 	// The signature list the input and output pins of the graph
-	void AppendParamsSignature(FTG_Arguments& InOutArguments, TArray<FTG_Id>& InParams, TArray<FTG_Id>& OutParams) const;
+	UE_API void AppendParamsSignature(FTG_Arguments& InOutArguments, TArray<FTG_Id>& InParams, TArray<FTG_Id>& OutParams) const;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Accessors for nodes, pins, params
@@ -206,10 +208,10 @@ public:
 	FTG_Ids			GetParamIds() const { FTG_Ids Array;  Params.GenerateValueArray(Array); return Array; }
 	TArray<FName>	GetParamNames() const { TArray<FName> Array;  Params.GenerateKeyArray(Array); return Array; }
 
-	FName			GetParamName(const FTG_Id& InParamId) const;
+	UE_API FName			GetParamName(const FTG_Id& InParamId) const;
 
-	FTG_Ids			GetInputParamIds() const;
-	FTG_Ids			GetOutputParamIds() const;
+	UE_API FTG_Ids			GetInputParamIds() const;
+	UE_API FTG_Ids			GetOutputParamIds() const;
 
 	// Find a param pin from its name
 	FTG_Id			FindParamPinId(const FName& InName) const		{ auto* PinId = Params.Find(InName); return (PinId ? (*PinId) : FTG_Id()); }
@@ -217,25 +219,25 @@ public:
 	UTG_Pin*		FindParamPin(const FName& InName)				{ return GetPin(FindParamPinId(InName)); }
 
 	// Get the names and ids of the output params which are Textures
-	int				GetOutputParamTextures(TArray<FName>& OutNames, FTG_Ids& OutPinIds) const;
+	UE_API int				GetOutputParamTextures(TArray<FName>& OutNames, FTG_Ids& OutPinIds) const;
 
 	// Iterate through all the VALID nodes
-    void ForEachNodes(std::function<void(const UTG_Node* /*node*/, uint32 /*index*/)> visitor) const;
+    UE_API void ForEachNodes(std::function<void(const UTG_Node* /*node*/, uint32 /*index*/)> visitor) const;
 
 	// Iterate through all the VALID pins
-	void ForEachPins(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/, uint32 /*node_index*/)> visitor) const;
+	UE_API void ForEachPins(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/, uint32 /*node_index*/)> visitor) const;
 
 	// Iterate through all the VALID vars
-	void ForEachVars(std::function<void(const FTG_Var* /*var*/, uint32 /*index*/, uint32 /*node_index*/)> visitor) const;
+	UE_API void ForEachVars(std::function<void(const FTG_Var* /*var*/, uint32 /*index*/, uint32 /*node_index*/)> visitor) const;
 
 	// Iterate through all the VALID Param pins
-	void ForEachParams(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/)> visitor) const;
+	UE_API void ForEachParams(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/)> visitor) const;
 
 	// Iterate through all the VALID edges
-	void ForEachEdges(std::function<void(const UTG_Pin* /*pinFrom*/, const UTG_Pin* /*pinTo*/)> visitor) const;
+	UE_API void ForEachEdges(std::function<void(const UTG_Pin* /*pinFrom*/, const UTG_Pin* /*pinTo*/)> visitor) const;
 
 	// Iterate through all the output settings
-	void ForEachOutputSettings( std::function<void(const FTG_OutputSettings& /*settings*/)> visitor);
+	UE_API void ForEachOutputSettings( std::function<void(const FTG_OutputSettings& /*settings*/)> visitor);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Accessors for output param values after evaluation
@@ -245,23 +247,23 @@ public:
 	// Get the nammed <InName> output param value as FTG_Variant if it exists.
 	// The value is collected in the <OutVariant> parameter if found.
 	// return true if the correct nammed & typed param was found, false otherwise
-	bool GetOutputParamValue(const FName& InName, FTG_Variant& OutVariant) const;
+	UE_API bool GetOutputParamValue(const FName& InName, FTG_Variant& OutVariant) const;
 
 	// Get all the output param's value as FTG_Variant
 	// along with their names optionally
-	int GetAllOutputParamValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames = nullptr) const;
+	UE_API int GetAllOutputParamValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames = nullptr) const;
 
 	// Get a map of input parameter vars from the graph
-	FTG_VarMap GetInputParamsVarMap();
+	UE_API FTG_VarMap GetInputParamsVarMap();
 
 	// Apply an override map of input parameter vars to the graph
-    void SetInputParamsFromVarMap(FTG_VarMap InMap);
+    UE_API void SetInputParamsFromVarMap(FTG_VarMap InMap);
 
 	// get a map of output settings from the graph
-	void CollectOutputSettings(TMap<FTG_Id, FTG_OutputSettings>& OutExportSettingsMap) const;
+	UE_API void CollectOutputSettings(TMap<FTG_Id, FTG_OutputSettings>& OutExportSettingsMap) const;
 
 	// Apply an override map of output settings to the graph
-	void SetOutputSettings(const TMap<FTG_Id, FTG_OutputSettings>& OutputSettingsMap);
+	UE_API void SetOutputSettings(const TMap<FTG_Id, FTG_OutputSettings>& OutputSettingsMap);
 
     //////////////////////////////////////////////////////////////////////////
 	// Traverseal of the graph and evaluation 
@@ -270,19 +272,19 @@ public:
 	// Useful function to navigate the Node
 	// Collect all the DIRECT nodes whose output pins which are
 	// connected to the input pins of this node
-    TArray<FTG_Id> GatherSourceNodes(const UTG_Node* Node) const;
+    UE_API TArray<FTG_Id> GatherSourceNodes(const UTG_Node* Node) const;
 
 	// Useful function to navigate the Nodes
 	// Collect all the nodes which are connecting directly or indirectly into the specified node
-	TArray<FTG_Id> GatherAllSourceNodes(const UTG_Node* Node) const;
+	UE_API TArray<FTG_Id> GatherAllSourceNodes(const UTG_Node* Node) const;
 
 	//// Graph methods to traverse the graph!
 	
 	// Validate internal checks, warnings and errors, Returns true if Graph is valid and has no validation errors
-	bool Validate(MixUpdateCyclePtr	Cycle);
+	UE_API bool Validate(MixUpdateCyclePtr	Cycle);
 
 	// Access the traversal  (update it if needed)
-	const FTG_GraphTraversal& GetTraversal() const;
+	UE_API const FTG_GraphTraversal& GetTraversal() const;
 
     // Traversal Visitor function type
     // Node visited
@@ -292,24 +294,24 @@ public:
     using NodeVisitorFunction = std::function<void (UTG_Node*, int32, int32)>;
 
     // Traverse!
-    void Traverse(NodeVisitorFunction visitor, int32 graph_depth = 0) const;
+    UE_API void Traverse(NodeVisitorFunction visitor, int32 graph_depth = 0) const;
 
 	// Evaluate the graph
 	// Traverse every nodes in the traversal order and call the node's expression evaluate method
 	// A configured evaluation context with a valid Cycle is required
 	// Evaluation is concretely implemented in FTG_Evaluation struct
-	void Evaluate(FTG_EvaluationContext* InContext);
+	UE_API void Evaluate(FTG_EvaluationContext* InContext);
 
 #if WITH_EDITOR
 	const TArray<TObjectPtr<UObject>>& GetExtraEditorNodes() const { return ExtraEditorNodes; }
-	void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
+	UE_API void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
 #endif
 	
 protected:
 	// Utility functions used to establish the traversal order
-	void GatherOuterNodes(const TArray<FTG_Ids>& sourceNodesPerNode, TSet<FTG_Id>& nodeReservoirA, TSet<FTG_Id>& nodeReservoirB) const;
-	void EvalInOutPins() const;
-	void EvalTraverseOrder() const;
+	UE_API void GatherOuterNodes(const TArray<FTG_Ids>& sourceNodesPerNode, TSet<FTG_Id>& nodeReservoirA, TSet<FTG_Id>& nodeReservoirB) const;
+	UE_API void EvalInOutPins() const;
+	UE_API void EvalTraverseOrder() const;
 
 #if WITH_EDITORONLY_DATA
 	// Extra data to hold information that is useful only in editor (like comments)
@@ -338,14 +340,14 @@ public:
 	//// Logging Utilities
 
 	// Log the graph description to the log output buffer
-	void Log() const;
+	UE_API void Log() const;
 
 	static constexpr int32 LogHeaderWidth = 32; // width in number of chars for any header token during logging
-	FString LogNodes(FString InTab = TEXT("")) const;
-	FString LogParams(FString InTab = TEXT("")) const;
-	FString LogTraversal(FString InTab = TEXT("")) const;
-	FString LogVars(FString InTab = TEXT("")) const;
-	static FString LogCall(const TArray<FTG_Id>& PinInputs, const  TArray<FTG_Id>& PinOutputs, int32 InputLogWidth = 10);
+	UE_API FString LogNodes(FString InTab = TEXT("")) const;
+	UE_API FString LogParams(FString InTab = TEXT("")) const;
+	UE_API FString LogTraversal(FString InTab = TEXT("")) const;
+	UE_API FString LogVars(FString InTab = TEXT("")) const;
+	static UE_API FString LogCall(const TArray<FTG_Id>& PinInputs, const  TArray<FTG_Id>& PinOutputs, int32 InputLogWidth = 10);
 
 	//// Testing zone
 	
@@ -361,3 +363,4 @@ private:
 
 
 
+#undef UE_API

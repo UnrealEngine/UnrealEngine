@@ -5,6 +5,8 @@
 #include "Helper/DataUtil.h"
 #include "Data/Blobber.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 class Device;
 class Scheduler;
@@ -23,7 +25,7 @@ typedef std::shared_ptr<BlobTransform> BlobTransformPtr;
 
 class Job;
 
-struct TEXTUREGRAPHENGINE_API JobRunInfo
+struct JobRunInfo
 {
 	Scheduler*						JobScheduler = nullptr;	/// The scheduler instance that's scheduled this job
 	Device*							Dev = nullptr;			/// The device on which the job must be executed
@@ -33,9 +35,9 @@ struct TEXTUREGRAPHENGINE_API JobRunInfo
 };
 
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API JobResult
+struct JobResult
 {
-	static std::shared_ptr<JobResult> NullResult;		/// Null result
+	static UE_API std::shared_ptr<JobResult> NullResult;		/// Null result
 
 	std::exception_ptr				ExInner;			/// Original exception that was raised by the action
 	int32							ErrorCode = 0;		/// What is the error code
@@ -45,7 +47,7 @@ struct TEXTUREGRAPHENGINE_API JobResult
 
 	JobResult() : BlobObj(BlobRef()) {}
 	JobResult(BlobRef NewBlobObj, CHashPtr NewHashValue) : BlobObj(NewBlobObj), HashValue(NewHashValue) {}
-	~JobResult();
+	UE_API ~JobResult();
 };
 
 typedef std::shared_ptr<JobResult>	JobResultPtr;
@@ -57,3 +59,4 @@ typedef std::vector<JobPtr>			JobPtrVec;
 typedef TArray<JobPtr>				JobPtrArray;
 typedef TArray<Job*>				JobPArray;
 
+#undef UE_API

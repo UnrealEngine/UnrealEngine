@@ -4,13 +4,15 @@
 #include "TextureGraphInsightRecord.h"
 #include "TextureGraphInsightObserver.h"
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
+
 class UMixInterface;
 using MixPtr = UMixInterface*;
 using MixPtrW = UMixInterface*;
 //using MixPtr = std::shared_ptr<UMixInterface>;
 //using MixPtrW = std::weak_ptr<UMixInterface>;
 
-class TEXTUREGRAPHINSIGHT_API TextureGraphInsightSession
+class TextureGraphInsightSession
 {
 public:
 	/// Keep all the pointers to "real" TextureGraph Engine objects in the live runtime cache
@@ -44,48 +46,48 @@ private:
 protected:
 	friend class TextureGraphInsightEngineObserver;
 	/// Protected interface of emitters called by the engine observer
-	void							EngineCreated();
-	void							EngineDestroyed();
-	void							EmitOnEngineReset(bool);
+	UE_API void							EngineCreated();
+	UE_API void							EngineDestroyed();
+	UE_API void							EmitOnEngineReset(bool);
 
 	/// manage DeviceBuffer update
 	friend class TextureGraphInsightDeviceObserver;
-	uint32							ParseDeviceBuffersCache(DeviceType type, RecordIDArray& addedBufferIds);
-	void							DeviceBuffersUpdated(DeviceType DevType, TextureGraphInsightDeviceObserver::HashNDescArray&& AddedBuffers, TextureGraphInsightDeviceObserver::HashArray&& RemovedBuffers);
+	UE_API uint32							ParseDeviceBuffersCache(DeviceType type, RecordIDArray& addedBufferIds);
+	UE_API void							DeviceBuffersUpdated(DeviceType DevType, TextureGraphInsightDeviceObserver::HashNDescArray&& AddedBuffers, TextureGraphInsightDeviceObserver::HashArray&& RemovedBuffers);
 
 	/// Manage Blobber update
 	friend class TextureGraphInsightBlobberObserver;
-	void							BlobberHashesUpdated(TextureGraphInsightBlobberObserver::HashArray&& AddedHashes, TextureGraphInsightBlobberObserver::HashArray&& RemappedHashes);
+	UE_API void							BlobberHashesUpdated(TextureGraphInsightBlobberObserver::HashArray&& AddedHashes, TextureGraphInsightBlobberObserver::HashArray&& RemappedHashes);
 
 	friend class TextureGraphInsightSchedulerObserver;
 	/// Protected interface of emitters called by the scheduler observer
-	void							UpdateIdle();
-	void							BatchAdded(JobBatchPtr Batch);
-	void							BatchDone(JobBatchPtr Batch);
-	void							BatchJobsDone(JobBatchPtr Batch);
+	UE_API void							UpdateIdle();
+	UE_API void							BatchAdded(JobBatchPtr Batch);
+	UE_API void							BatchDone(JobBatchPtr Batch);
+	UE_API void							BatchJobsDone(JobBatchPtr Batch);
 
 	/// manage creation and update of the Batch job records
-	BatchRecord						MakeBatchRecord(RecordID RecId, JobBatchPtr Batch, bool isDone = true);
-	void							UpdateBatchRecord(JobBatchPtr Batch, BatchRecord& record);
-	JobRecord						MakeJobRecord(JobPtrW job, uint32 idx, int32 phaseIdx = 0);
-	void							UpdateJobRecord(JobPtrW job, JobRecord& record, double batchBeginTime_ms, double batchEndTime_ms);
+	UE_API BatchRecord						MakeBatchRecord(RecordID RecId, JobBatchPtr Batch, bool isDone = true);
+	UE_API void							UpdateBatchRecord(JobBatchPtr Batch, BatchRecord& record);
+	UE_API JobRecord						MakeJobRecord(JobPtrW job, uint32 idx, int32 phaseIdx = 0);
+	UE_API void							UpdateJobRecord(JobPtrW job, JobRecord& record, double batchBeginTime_ms, double batchEndTime_ms);
 
 
 	/// manage creation and update of the BlobObj records
-	RecordID						FindOrCreateBlobRecordFromHash(HashType hash);
-	RecordID						RemapBlobHash(HashType oldHash, HashType newHash);
-	RecordID						FindOrCreateBlobRecord(BlobPtr BlobObj, RecordID sourceID = RecordID());
-	BlobRecord						MakeBlobRecord(RecordID RecId, BlobPtr BlobObj, RecordID sourceID = RecordID());
-	void							EditTiledBlobRecord(BlobRecord& rd, const RecordIDTiles& subTiles);
-	void							UpdateBlobRecord(RecordID RecId, BlobPtr BlobObj);
+	UE_API RecordID						FindOrCreateBlobRecordFromHash(HashType hash);
+	UE_API RecordID						RemapBlobHash(HashType oldHash, HashType newHash);
+	UE_API RecordID						FindOrCreateBlobRecord(BlobPtr BlobObj, RecordID sourceID = RecordID());
+	UE_API BlobRecord						MakeBlobRecord(RecordID RecId, BlobPtr BlobObj, RecordID sourceID = RecordID());
+	UE_API void							EditTiledBlobRecord(BlobRecord& rd, const RecordIDTiles& subTiles);
+	UE_API void							UpdateBlobRecord(RecordID RecId, BlobPtr BlobObj);
 	RecordIDArray					NewBlobsToNotify;
 	RecordIDArray					MappedBlobsToNotify;
-	void							EmitOnNewBlob();
-	void							EmitOnMappedBlob();
+	UE_API void							EmitOnNewBlob();
+	UE_API void							EmitOnMappedBlob();
 
 	/// manage creation and update of the MixObj records
-	RecordID						AssociateBatchToMix(RecordID Batch, MixPtr MixObj);
-	RecordID						FindOrCreateMixRecord(MixPtr MixObj);
+	UE_API RecordID						AssociateBatchToMix(RecordID Batch, MixPtr MixObj);
+	UE_API RecordID						FindOrCreateMixRecord(MixPtr MixObj);
 
 	/// manage creation and update of the buffer records
 	RecordIDArray					NewBuffersToNotify;
@@ -102,14 +104,14 @@ protected:
 	int32							EngineID = -1;
 public:
 
-	TextureGraphInsightSession();
-    ~TextureGraphInsightSession();
+	UE_API TextureGraphInsightSession();
+    UE_API ~TextureGraphInsightSession();
 
 	FORCEINLINE SessionRecord&		GetRecord() { std::lock_guard<std::mutex> Lock(RecordMutex); return (*Record); }
 	FORCEINLINE LiveCache&			GetCache() { std::lock_guard<std::mutex> Lock(RecordMutex); return (*Cache); }
 
 	/// Send the specified record to be inspected
-	void							SendToInspector(RecordID RecId) const;
+	UE_API void							SendToInspector(RecordID RecId) const;
 
 	/// Notifier subscription
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEngineReset, int32);
@@ -142,8 +144,8 @@ public:
 
 	// Trigger Replay of Batch and jobs
 	// this call is async and returns if the scheduling of the replay is successful or not
-	bool							ReplayBatch(RecordID batchRecordID, bool captureRenderDoc);
-	bool							ReplayJob(RecordID jobRecordID, bool captureRenderDoc);
+	UE_API bool							ReplayBatch(RecordID batchRecordID, bool captureRenderDoc);
+	UE_API bool							ReplayJob(RecordID jobRecordID, bool captureRenderDoc);
 
 protected:
 	FOnEngineReset		OnEngineResetEvent;
@@ -168,3 +170,4 @@ protected:
 	FOnRecordID			OnBufferInspectedEvent;
 };
 
+#undef UE_API

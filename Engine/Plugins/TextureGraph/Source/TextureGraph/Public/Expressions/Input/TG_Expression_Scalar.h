@@ -8,15 +8,17 @@
 
 #include "TG_Expression_Scalar.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Scalar : public UTG_Expression_InputParam
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Scalar : public UTG_Expression_InputParam
 {
 	GENERATED_BODY()
 	TG_DECLARE_INPUT_PARAM_EXPRESSION(TG_Category::Input);
 
 public:
 
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The floating point constant
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_InputParam", PinDisplayName = ""))
@@ -27,8 +29,9 @@ public:
 		float ValueOut = 1.0f;
 
 	virtual FTG_Name GetDefaultName() const override { return TEXT("Scalar"); }
-	virtual void SetTitleName(FName NewName) override;
-	virtual FName GetTitleName() const override;
+	UE_API virtual void SetTitleName(FName NewName) override;
+	UE_API virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Makes a single floating point value available. It is automatically exposed as a graph input parameter.")); } 
 };
 
+#undef UE_API

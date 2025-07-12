@@ -7,13 +7,15 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Brightness : public FSH_Base
+class FSH_Brightness : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_Brightness);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Brightness, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_Brightness, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -31,11 +33,13 @@ public:
 	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
 };
 
-class TEXTUREGRAPHENGINE_API T_Brightness
+class T_Brightness
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, float Brightness, float Contrast, int32 TargetId);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, float Brightness, float Contrast, int32 TargetId);
 };
+
+#undef UE_API

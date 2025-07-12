@@ -10,11 +10,13 @@
 
 #include "TG_Expression_IfThenElse.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Expression
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_IfThenElse : public UTG_Expression_Variant
+UCLASS(MinimalAPI)
+class UTG_Expression_IfThenElse : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
@@ -48,8 +50,9 @@ public:
 
 protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ LHS, RHS, Then, Else }); }
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 };
 
+#undef UE_API

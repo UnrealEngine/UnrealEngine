@@ -10,16 +10,18 @@
 
 #include "TG_Expression_Output.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Output : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Output : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_VARIANT_EXPRESSION(TG_Category::Output);
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
-	virtual bool Validate(MixUpdateCyclePtr Cycle) override;
+	UE_API virtual bool Validate(MixUpdateCyclePtr Cycle) override;
 	
 	// The final generated output
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -37,15 +39,17 @@ public:
 	bool bShouldExport = true;
 
 	virtual FTG_Name GetDefaultName() const override { return TEXT("Output");}
-	virtual void SetTitleName(FName NewName) override;
-	virtual FName GetTitleName() const override;
+	UE_API virtual void SetTitleName(FName NewName) override;
+	UE_API virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Uses the node input as a graph output. It can be exported as a texture asset and is automatically exposed as a graph output parameter. ")); } 
 	virtual bool ShouldShowSettings() const { return false; }
 
-	void UpdateBufferDescriptorValues();
-	void InitializeOutputSettings();
+	UE_API void UpdateBufferDescriptorValues();
+	UE_API void InitializeOutputSettings();
 
-	void SetShouldExport(bool InShouldExport);
+	UE_API void SetShouldExport(bool InShouldExport);
 
 	bool GetShouldExport() const { return OutputSettings.bShouldExport; }
 };
+
+#undef UE_API

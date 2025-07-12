@@ -10,17 +10,19 @@
 
 #include "TG_Expression_Brightness.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Expression
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Brightness : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Brightness : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void							Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void							Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// Adjusts the overall lightness or darkness of an image. Increasing brightness makes it brighter, while decreasing brightness makes it darker.
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", UIMin = "-1", ClampMin = "-1", UIMax = "1", ClampMax = "1"))
@@ -41,3 +43,4 @@ public:
 	virtual FText							GetTooltipText() const override { return FText::FromString(TEXT("Changes the brightness and contrast of the input.")); } 
 };
 
+#undef UE_API

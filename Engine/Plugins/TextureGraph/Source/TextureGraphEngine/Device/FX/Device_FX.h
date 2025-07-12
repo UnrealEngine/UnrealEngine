@@ -10,6 +10,8 @@
 #include <list>
 #include <unordered_map>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 typedef cti::continuable<TexPtr>	AsyncTexPtr;
 class RenderMaterial_FX;
 typedef std::shared_ptr<RenderMaterial_FX> RenderMaterial_FXPtr;
@@ -17,16 +19,16 @@ typedef std::shared_ptr<class TexArray>	TexArrayPtr;
 class UTextureRenderTarget;
 class IRendererModule;
 
-struct TEXTUREGRAPHENGINE_API DrawTilesSettings
+struct DrawTilesSettings
 {
 	T_Tiles<FIntPoint>				Position;						/// The position where to put the tiles
 	T_Tiles<FIntPoint>				Size;							/// The size of the tiles
 };
 
-class TEXTUREGRAPHENGINE_API Device_FX : public Device,  public FGCObject
+class Device_FX : public Device,  public FGCObject
 {
 private: 
-	static size_t					s_maxRenderBatch;
+	static UE_API size_t					s_maxRenderBatch;
 
 	typedef std::list<TexPtr>		TextureNodeList;
 
@@ -45,58 +47,58 @@ private:
 
 	IRendererModule*				RendererModule;					/// Useful rendering functionalities wrapped in this module
 
-	void							GCTextures();
-	virtual void					Free() override;
-	virtual void					ClearCache() override;
+	UE_API void							GCTextures();
+	UE_API virtual void					Free() override;
+	UE_API virtual void					ClearCache() override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// FGCObject
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString					GetReferencerName() const override;
+	UE_API virtual void					AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString					GetReferencerName() const override;
 
-	void							FreeCacheInternal(RenderTargetCache& TargetRTCache);
-	void							FreeRTList(RTList& RTList);
-	void							FreeRenderTarget(HashType HashValue, UTextureRenderTarget2D* RT);
+	UE_API void							FreeCacheInternal(RenderTargetCache& TargetRTCache);
+	UE_API void							FreeRTList(RTList& RTList);
+	UE_API void							FreeRenderTarget(HashType HashValue, UTextureRenderTarget2D* RT);
 
-	static UTextureRenderTarget2D*	CreateRenderTarget(const BufferDescriptor& Desc);
-	AsyncDeviceBufferRef			SplitToTiles_Internal(const CombineSplitArgs& SplitArgs);
+	static UE_API UTextureRenderTarget2D*	CreateRenderTarget(const BufferDescriptor& Desc);
+	UE_API AsyncDeviceBufferRef			SplitToTiles_Internal(const CombineSplitArgs& SplitArgs);
 
-	int32							AllocateRTArrayResource(TexArrayPtr TexArrayObj);
-	int32							AllocateRTResource(TexPtr TextureObj);
-	int32							InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT);
+	UE_API int32							AllocateRTArrayResource(TexArrayPtr TexArrayObj);
+	UE_API int32							AllocateRTResource(TexPtr TextureObj);
+	UE_API int32							InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT);
 
 protected:
-	virtual void					PrintStats() override;
+	UE_API virtual void					PrintStats() override;
 
 public:
-									Device_FX();
-	virtual							~Device_FX() override;
+									UE_API Device_FX();
+	UE_API virtual							~Device_FX() override;
 
-	virtual cti::continuable<int32>	Use() const override;
-	void							GetStatArray(TArray<FString>& ResourceArrayTiled, TArray<FString>& ResourceArrayUnTiled, TArray<FString>& TooltipListTiled, TArray<FString>& TooltipListUnTiled, FString& TotalStats);
+	UE_API virtual cti::continuable<int32>	Use() const override;
+	UE_API void							GetStatArray(TArray<FString>& ResourceArrayTiled, TArray<FString>& ResourceArrayUnTiled, TArray<FString>& TooltipListTiled, TArray<FString>& TooltipListUnTiled, FString& TotalStats);
 	/// Must be called from the rendering thread
-	DeviceBufferRef					CreateFromRT(UTextureRenderTarget2D* RT, const BufferDescriptor& Desc);
-	DeviceBufferRef					CreateFromTexture(UTexture2D* TextureObj, const BufferDescriptor& Desc);
-	DeviceBufferRef					CreateFromTex(TexPtr TextureObj, bool bInitRaw);
-	DeviceBufferRef					CreateFromTexAndRaw(TexPtr TextureObj, RawBufferPtr RawObj);
+	UE_API DeviceBufferRef					CreateFromRT(UTextureRenderTarget2D* RT, const BufferDescriptor& Desc);
+	UE_API DeviceBufferRef					CreateFromTexture(UTexture2D* TextureObj, const BufferDescriptor& Desc);
+	UE_API DeviceBufferRef					CreateFromTex(TexPtr TextureObj, bool bInitRaw);
+	UE_API DeviceBufferRef					CreateFromTexAndRaw(TexPtr TextureObj, RawBufferPtr RawObj);
 
-	virtual AsyncDeviceBufferRef	CombineFromTiles(const CombineSplitArgs& CombineArgs) override;
+	UE_API virtual AsyncDeviceBufferRef	CombineFromTiles(const CombineSplitArgs& CombineArgs) override;
 
-	AsyncDeviceBufferRef			DrawTilesToBuffer_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles, const DrawTilesSettings* DrawSettings = nullptr, FLinearColor* ClearColor = nullptr);
-	AsyncDeviceBufferRef			FillTextureArray_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles);
+	UE_API AsyncDeviceBufferRef			DrawTilesToBuffer_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles, const DrawTilesSettings* DrawSettings = nullptr, FLinearColor* ClearColor = nullptr);
+	UE_API AsyncDeviceBufferRef			FillTextureArray_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles);
 
-	virtual AsyncDeviceBufferRef	SplitToTiles(const CombineSplitArgs& splitArgs) override;
+	UE_API virtual AsyncDeviceBufferRef	SplitToTiles(const CombineSplitArgs& splitArgs) override;
 
-	TexPtr							AllocateRenderTarget(const BufferDescriptor& Desc);
-	TexPtr							AllocateRenderTargetArray(const BufferDescriptor& Desc, int32 NumTilesX, int32 NumTilesY);
+	UE_API TexPtr							AllocateRenderTarget(const BufferDescriptor& Desc);
+	UE_API TexPtr							AllocateRenderTargetArray(const BufferDescriptor& Desc, int32 NumTilesX, int32 NumTilesY);
 
 
 
-	virtual void					Update(float Delta) override;
-	void							MarkForCollection(TexPtr TextureObj);
+	UE_API virtual void					Update(float Delta) override;
+	UE_API void							MarkForCollection(TexPtr TextureObj);
 	virtual FString					Name() const override { return "Device_FX"; }
-	virtual void					AddNativeTask(DeviceNativeTaskPtr task) override;
+	UE_API virtual void					AddNativeTask(DeviceNativeTaskPtr task) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -106,8 +108,10 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static void						InitTiles_Texture(T_Tiles<BlobPtr>* Tiles, const BufferDescriptor& InTileDesc, bool bInitRaw);
-	static void						InitTiles_RenderTargets(BlobUPtr* Tiles, size_t NumRows, size_t NumCols, const BufferDescriptor& InTileDesc, bool bInitRaw);
+	static UE_API void						InitTiles_Texture(T_Tiles<BlobPtr>* Tiles, const BufferDescriptor& InTileDesc, bool bInitRaw);
+	static UE_API void						InitTiles_RenderTargets(BlobUPtr* Tiles, size_t NumRows, size_t NumCols, const BufferDescriptor& InTileDesc, bool bInitRaw);
 
-	static Device_FX*				Get();
+	static UE_API Device_FX*				Get();
 };
+
+#undef UE_API

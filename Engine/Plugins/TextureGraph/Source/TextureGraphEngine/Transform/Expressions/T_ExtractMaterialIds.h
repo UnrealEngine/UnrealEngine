@@ -9,6 +9,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include "T_ExtractMaterialIds.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 typedef TArray<TArray<TArray<class HSVBucket*>>> Bucket3dArray;
 typedef TArray<TArray<TArray<int32>>> Color3dArray;
 
@@ -178,7 +180,7 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API Job_ExtractMaterialIds : public Job
+class Job_ExtractMaterialIds : public Job
 {
 private:
 	TiledBlobRef SourceTexture;
@@ -187,7 +189,7 @@ private:
 	int32 ActiveColorsCount;
 
 public:
-	Job_ExtractMaterialIds(int32 targetId, TiledBlobRef InSourceTexture, FMaterialIDCollection& MaterialIDInfoCollection, TArray<FMaterialIDMaskInfo>& InMaterialIDMaskInfo, int32& ActiveColorsCount, UObject* InErrorOwner = nullptr, uint16 priority = (uint16)E_Priority::kHigh, uint64 id = 0);
+	UE_API Job_ExtractMaterialIds(int32 targetId, TiledBlobRef InSourceTexture, FMaterialIDCollection& MaterialIDInfoCollection, TArray<FMaterialIDMaskInfo>& InMaterialIDMaskInfo, int32& ActiveColorsCount, UObject* InErrorOwner = nullptr, uint16 priority = (uint16)E_Priority::kHigh, uint64 id = 0);
 
 protected:
 	virtual void GetDependencies(JobPtrVec& prior, JobPtrVec& after, JobRunInfo runInfo) override { RunInfo = runInfo; Prev.clear(); }
@@ -199,22 +201,24 @@ protected:
 	virtual cti::continuable<int32>	UnbindArgs_All(JobRunInfo runInfo) { return cti::make_ready_continuable(0); }
 	virtual bool CanHandleTiles() const { return false; }
 
-	virtual cti::continuable<int32>	PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread) override;
-	virtual cti::continuable<int32>	ExecAsync(ENamedThreads::Type ExecThread, ENamedThreads::Type ReturnThread) override;
+	UE_API virtual cti::continuable<int32>	PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread) override;
+	UE_API virtual cti::continuable<int32>	ExecAsync(ENamedThreads::Type ExecThread, ENamedThreads::Type ReturnThread) override;
 };
 
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_ExtractMaterialIds
+class T_ExtractMaterialIds
 {
 public:
-	T_ExtractMaterialIds();
-	~T_ExtractMaterialIds();
+	UE_API T_ExtractMaterialIds();
+	UE_API ~T_ExtractMaterialIds();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 
-	static TiledBlobPtr Create(MixUpdateCyclePtr InCycle, TiledBlobPtr MaterialIDTexture, FMaterialIDCollection& MaterialIDCollection, TArray<FMaterialIDMaskInfo>& InMaterialIDMaskInfo, int32& ActiveColorsCount, int InTargetId);
+	static UE_API TiledBlobPtr Create(MixUpdateCyclePtr InCycle, TiledBlobPtr MaterialIDTexture, FMaterialIDCollection& MaterialIDCollection, TArray<FMaterialIDMaskInfo>& InMaterialIDMaskInfo, int32& ActiveColorsCount, int InTargetId);
 };
+
+#undef UE_API

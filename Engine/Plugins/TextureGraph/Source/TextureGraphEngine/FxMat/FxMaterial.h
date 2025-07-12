@@ -28,12 +28,14 @@
 
 #include <memory>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 template <class SH_TypeParams> void SetupDefaultParameters(SH_TypeParams& params) {
 }
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API VSH_Base : public FGlobalShader
+class VSH_Base : public FGlobalShader
 {
 public:
 
@@ -47,7 +49,7 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Base : public FGlobalShader
+class FSH_Base : public FGlobalShader
 {
 public:
 	
@@ -62,7 +64,7 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 template <const int ThreadGroupSize_X = 16, const int ThreadGroupSize_Y = 16, const int ThreadGroupSize_Z = 1>
-class TEXTUREGRAPHENGINE_API CmpSH_Base : public FGlobalShader
+class CmpSH_Base : public FGlobalShader
 {
 public:
 
@@ -87,10 +89,10 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API VSH_Simple : public VSH_Base
+class VSH_Simple : public VSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(VSH_Simple);
+	DECLARE_EXPORTED_GLOBAL_SHADER(VSH_Simple, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(VSH_Simple, VSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -104,10 +106,10 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Simple : public FSH_Base
+class FSH_Simple : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_Simple);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Simple, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_Simple, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -127,10 +129,10 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_SimpleVT : public FSH_Base
+class FSH_SimpleVT : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_SimpleVT);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_SimpleVT, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_SimpleVT, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -166,13 +168,13 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API QuadScreenBuffer : public FVertexBuffer
+class QuadScreenBuffer : public FVertexBuffer
 {
-	void							InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API void							InitRHI(FRHICommandListBase& RHICmdList) override;
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FxMaterial
+class FxMaterial
 {
 public:
 	struct MemberInfo
@@ -209,26 +211,26 @@ protected:
 
 	std::vector<BoundTextures>		Textures;			/// Textures that are bound with this material. We bind them in the end
 
-	std::unique_ptr<MemberLUT>&		GetParamsLUT();
-	MemberInfo						GetMember(FName MemberName);
+	UE_API std::unique_ptr<MemberLUT>&		GetParamsLUT();
+	UE_API MemberInfo						GetMember(FName MemberName);
 
-	void							BindTexturesForBlitting();
+	UE_API void							BindTexturesForBlitting();
 
 	/// Default constructor is only accessible to derived classes
 	FxMaterial() = default;
 
 public:
 
-	FxMaterial(TShaderRef<VSH_Base> VSH, TShaderRef<FSH_Base> FSH);
-	FxMaterial(TShaderRef<VSH_Base> VSH);
-	FxMaterial(FString VSHHashStr, FString FSHHashStr);
+	UE_API FxMaterial(TShaderRef<VSH_Base> VSH, TShaderRef<FSH_Base> FSH);
+	UE_API FxMaterial(TShaderRef<VSH_Base> VSH);
+	UE_API FxMaterial(FString VSHHashStr, FString FSHHashStr);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Global static data and functions
 	//////////////////////////////////////////////////////////////////////////
-	static TGlobalResource<QuadScreenBuffer> GQuadBuffer;
-	static void						InitPSO_Default(FGraphicsPipelineStateInitializer& PSO);
-	static void						InitPSO_Default(FGraphicsPipelineStateInitializer& PSO, FRHIVertexShader* VSH, FRHIPixelShader* FSH);
+	static UE_API TGlobalResource<QuadScreenBuffer> GQuadBuffer;
+	static UE_API void						InitPSO_Default(FGraphicsPipelineStateInitializer& PSO);
+	static UE_API void						InitPSO_Default(FGraphicsPipelineStateInitializer& PSO, FRHIVertexShader* VSH, FRHIPixelShader* FSH);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Must be overridden by the implementation
@@ -243,16 +245,16 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Mimicing UMaterialInstanceDynamic
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					SetArrayTextureParameterValue(FName Name, const ArrayTexture& Value);
-	virtual void					SetTextureParameterValue(FName Name, const UTexture* Value);
-	virtual void					SetScalarParameterValue(FName Name, float Value);
-	virtual void					SetScalarParameterValue(FName Name, int32 Value);
-	virtual void					SetVectorParameterValue(FName Name, const FLinearColor& Value);
-	virtual void					SetVectorParameterValue(FName Name, const FIntVector4& Value);
-	virtual void					SetStructParameterValue(FName Name, const char* Value, size_t StructSize); 
-	virtual void					SetArrayParameterValue(FName Name, const char* startAddress, size_t TypeSize, size_t ArraySize);
-	virtual void					SetMatrixParameterValue(FName Name, const FMatrix& Value);
-	virtual bool					DoesMemberExist(FName MemberName);
+	UE_API virtual void					SetArrayTextureParameterValue(FName Name, const ArrayTexture& Value);
+	UE_API virtual void					SetTextureParameterValue(FName Name, const UTexture* Value);
+	UE_API virtual void					SetScalarParameterValue(FName Name, float Value);
+	UE_API virtual void					SetScalarParameterValue(FName Name, int32 Value);
+	UE_API virtual void					SetVectorParameterValue(FName Name, const FLinearColor& Value);
+	UE_API virtual void					SetVectorParameterValue(FName Name, const FIntVector4& Value);
+	UE_API virtual void					SetStructParameterValue(FName Name, const char* Value, size_t StructSize); 
+	UE_API virtual void					SetArrayParameterValue(FName Name, const char* startAddress, size_t TypeSize, size_t ArraySize);
+	UE_API virtual void					SetMatrixParameterValue(FName Name, const FMatrix& Value);
+	UE_API virtual bool					DoesMemberExist(FName MemberName);
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -507,3 +509,5 @@ static bool	ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P
 
 #define TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV \
 static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+
+#undef UE_API

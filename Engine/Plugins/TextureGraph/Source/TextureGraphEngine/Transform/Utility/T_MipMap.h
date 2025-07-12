@@ -8,6 +8,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 //////////////////////////////////////////////////////////////////////////
 /// Shader
@@ -16,7 +18,7 @@
 class CSH_MipMapDownsample : public CmpSH_Base<1, 1, 1>
 {
 public:
-	DECLARE_GLOBAL_SHADER(CSH_MipMapDownsample);
+	DECLARE_EXPORTED_GLOBAL_SHADER(CSH_MipMapDownsample, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(CSH_MipMapDownsample, CmpSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTiles)
@@ -38,11 +40,11 @@ public:
 /**
  * MipMap Transform
  */
-class TEXTUREGRAPHENGINE_API T_MipMap
+class T_MipMap
 {
 public:
-	T_MipMap();
-	~T_MipMap();
+	UE_API T_MipMap();
+	UE_API ~T_MipMap();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
@@ -54,5 +56,7 @@ public:
 	// thus if the required level is higher than the actual deepest tile can produce ( aka log2(size of the tile) )
 	// then the transform is returning the deepest level possibly generated with the same tile grid as sourceTex.
 	// @TODO SG: Fix that behavior!
-	static TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, TiledBlobPtr SourceTex, int32 TargetId, int32 GenMipLevel = -1);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, TiledBlobPtr SourceTex, int32 TargetId, int32 GenMipLevel = -1);
 };
+
+#undef UE_API

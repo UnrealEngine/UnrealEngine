@@ -9,6 +9,8 @@
 
 #include "TG_Node.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 class UTG_Graph;
 class UTG_Expression;
 
@@ -38,8 +40,8 @@ struct FTG_NodeEditorData
 //
 // UTG_Node is created from a UTG_Graph
 //
-UCLASS()
-class TEXTUREGRAPH_API UTG_Node : public UObject
+UCLASS(MinimalAPI)
+class UTG_Node : public UObject
 {
     GENERATED_BODY()
 
@@ -55,30 +57,30 @@ class TEXTUREGRAPH_API UTG_Node : public UObject
 	FTG_Id Id; // invalid by default
 
 private:
-    void Construct(UTG_Expression* InExpression);
+    UE_API void Construct(UTG_Expression* InExpression);
 
 	// Initialize the node after being created from the graph or unserialized
 	// This is when the Graph assign itself and the Id to the node
 	// The expression member must be valid:
 	//		- assigned with the Construct call above for a brand new node
 	//		- or recovered from serialization
-	void Initialize(FTG_Id Id);
+	UE_API void Initialize(FTG_Id Id);
 
 	// Evaluate the arguments array deduced from the current array of Pins and the arguments
 	// This is used to compare the validity of the PIn's against the Expression signature
-	FTG_Arguments GetPinArguments() const;
+	UE_API FTG_Arguments GetPinArguments() const;
 
 	// Check that the node signature deduced from the pin's array is the same as the signature from the Expression
 	// return false if it is not the case, true otherwise
-	bool CheckPinSignatureAgainstExpression() const;
+	UE_API bool CheckPinSignatureAgainstExpression() const;
 
 public:
 
 	// Override Serialize method of UObject
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// The Graph in which this node exists
-	UTG_Graph* GetGraph() const;
+	UE_API UTG_Graph* GetGraph() const;
 
 	// The expression owned by this node
 	UTG_Expression* GetExpression() const { return Expression; }
@@ -87,16 +89,16 @@ public:
 	FTG_Id GetId() const { return Id; }
 
 	// Validate internal checks, warnings and errors
-    virtual bool Validate(MixUpdateCyclePtr	Cycle);
+    UE_API virtual bool Validate(MixUpdateCyclePtr	Cycle);
 
 	// Node name is the title name of the inner expression
-	FTG_Name GetNodeName() const;
+	UE_API FTG_Name GetNodeName() const;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Signature of the node and predicates about the pins of the node
 	//////////////////////////////////////////////////////////////////////////
 
-	const FTG_Signature& GetSignature() const;
+	UE_API const FTG_Signature& GetSignature() const;
 
 	bool HasInputs() const { return GetSignature().HasInputs(); }
 	bool HasOutputs() const { return GetSignature().HasOutputs(); }
@@ -115,43 +117,43 @@ public:
 	TArray<TObjectPtr<UTG_Pin>> Pins;
 
 	// Iterate through all the Input OR Output pins in this node, return the number traversed
-	int32 ForEachInputPins(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/)> visitor) const;
-	int32 ForEachOutputPins(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/)> visitor) const;
+	UE_API int32 ForEachInputPins(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/)> visitor) const;
+	UE_API int32 ForEachOutputPins(std::function<void(const UTG_Pin* /*pin*/, uint32 /*index*/)> visitor) const;
 
 	// Collect the input / output pins
-	int32 GetInputPins(TArray<const UTG_Pin*>& OutPins) const;
-	int32 GetOutputPins(TArray<const UTG_Pin*>& OutPins) const;
-	int32 GetInputPins(TArray<UTG_Pin*>& OutPins) const;
-	int32 GetOutputPins(TArray<UTG_Pin*>& OutPins) const;
+	UE_API int32 GetInputPins(TArray<const UTG_Pin*>& OutPins) const;
+	UE_API int32 GetOutputPins(TArray<const UTG_Pin*>& OutPins) const;
+	UE_API int32 GetInputPins(TArray<UTG_Pin*>& OutPins) const;
+	UE_API int32 GetOutputPins(TArray<UTG_Pin*>& OutPins) const;
 
 	// Get pin Id from index in each scope
-	FTG_Id GetInputPinIdAt(FTG_Index inIndex) const;
-	FTG_Id GetOutputPinIdAt(FTG_Index outIndex) const;
-	FTG_Id GetPrivatePinIdAt(FTG_Index privateIndex) const;
+	UE_API FTG_Id GetInputPinIdAt(FTG_Index inIndex) const;
+	UE_API FTG_Id GetOutputPinIdAt(FTG_Index outIndex) const;
+	UE_API FTG_Id GetPrivatePinIdAt(FTG_Index privateIndex) const;
 
-	TArray<FTG_Id> GetInputPinIds() const;
-	TArray<FTG_Id> GetOutputPinIds() const;
-	TArray<FTG_Id> GetPrivatePinIds() const;
+	UE_API TArray<FTG_Id> GetInputPinIds() const;
+	UE_API TArray<FTG_Id> GetOutputPinIds() const;
+	UE_API TArray<FTG_Id> GetPrivatePinIds() const;
 
 	// Get/Find the Pin Id for Pins of this Node from its Argument Name
-	FTG_Id GetPinId(FName Name) const;
-	FTG_Id GetInputPinID(FTG_Name& Name) const;
-	FTG_Id GetOutputPinID(FTG_Name& Name) const;
-	FTG_Id GetPrivatePinID(FTG_Name& Name) const;
+	UE_API FTG_Id GetPinId(FName Name) const;
+	UE_API FTG_Id GetInputPinID(FTG_Name& Name) const;
+	UE_API FTG_Id GetOutputPinID(FTG_Name& Name) const;
+	UE_API FTG_Id GetPrivatePinID(FTG_Name& Name) const;
 
-    UTG_Pin* GetInputPinAt(FTG_Index inIndex) const;
-	UTG_Pin* GetOutputPinAt(FTG_Index outIndex) const;
-	UTG_Pin* GetPrivatePinAt(FTG_Index privateIndex) const;
+    UE_API UTG_Pin* GetInputPinAt(FTG_Index inIndex) const;
+	UE_API UTG_Pin* GetOutputPinAt(FTG_Index outIndex) const;
+	UE_API UTG_Pin* GetPrivatePinAt(FTG_Index privateIndex) const;
 
-	UTG_Pin* GetPin(FName Name) const;
-	UTG_Pin* GetInputPin(FTG_Name& name) const;
-	UTG_Pin* GetOutputPin(FTG_Name& name) const;
-	UTG_Pin* GetPrivatePin(FTG_Name& name) const;
+	UE_API UTG_Pin* GetPin(FName Name) const;
+	UE_API UTG_Pin* GetInputPin(FTG_Name& name) const;
+	UE_API UTG_Pin* GetOutputPin(FTG_Name& name) const;
+	UE_API UTG_Pin* GetPrivatePin(FTG_Name& name) const;
 
-	UTG_Pin* GetPin(FTG_Id pinID) const;
+	UE_API UTG_Pin* GetPin(FTG_Id pinID) const;
 
-	TArray<FTG_Id> GetInputVarIds() const;
-	TArray<FTG_Id> GetOutputVarIds() const;
+	UE_API TArray<FTG_Id> GetInputVarIds() const;
+	UE_API TArray<FTG_Id> GetOutputVarIds() const;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Accessors for output values after evaluation
@@ -160,24 +162,24 @@ public:
 
 	// Get all the output's values which are compatible with FTG_Variant
 	// along with their names optionally
-	int GetAllOutputValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames = nullptr) const;
+	UE_API int GetAllOutputValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames = nullptr) const;
 
 	// Get all the output's values which are compatible with FTG_Texture
 	// along with their names optionally
-	int GetAllOutputValues(TArray<FTG_Texture>& OutTextures, TArray<FName>* OutNames = nullptr) const;
+	UE_API int GetAllOutputValues(TArray<FTG_Texture>& OutTextures, TArray<FName>* OutNames = nullptr) const;
 
 	// Get the current common input variant type of the expression
 	// only valid for expression with FTG_Variant arguments
-	FTG_Variant::EType GetExpressionCommonInputVariantType() const;
+	UE_API FTG_Variant::EType GetExpressionCommonInputVariantType() const;
 
-	void OnPinConnectionUndo(FTG_Id InPinId);
+	UE_API void OnPinConnectionUndo(FTG_Id InPinId);
 
 protected:
 
 	// Return the array of alias name of all the pins
 	// Can be filtered based on the argument access type bitfield
 	// Default is not filtered, aka AccessFilter is 0
-	TArray<FName> GetPinAliasNames(uint8 AccessFilter = 0) const;
+	UE_API TArray<FName> GetPinAliasNames(uint8 AccessFilter = 0) const;
 
 	// Check that a candidate Pin's alias name is unique in the Node's Pins
 	// And in the Graph's Param Pins if it is a Param.
@@ -186,27 +188,27 @@ protected:
 	// This is meant to be used from within the Pin::SetAliasName call
 	// or when a new pin is allocated to make sure its default alias name doesn't collide in
 	// the scope of the node or of the graph if it is a param
-	FName ValidateGeneratePinAliasName(FName CandidateName, const FTG_Id& PinId) const;
+	UE_API FName ValidateGeneratePinAliasName(FName CandidateName, const FTG_Id& PinId) const;
 
 	// Validate that the node conforms to a conformant function coming from the Expression
-    void ValidateGenerateConformer(UTG_Pin* NewPin);
+    UE_API void ValidateGenerateConformer(UTG_Pin* NewPin);
 
 	// Trigger notification to the graph that the node pin's value (default input or output) has changed  
-	void NotifyGraphOfNodeChange(bool bIsTweaking);
+	UE_API void NotifyGraphOfNodeChange(bool bIsTweaking);
 
 	// Embedded expression is able to notify state changes:
 	friend class UTG_Expression;
 	friend class UTG_Pin;
-	void OnExpressionChangedWithoutVar(const FPropertyChangedEvent& PropertyChangedEvent);
-	void OnSignatureChanged();
-	void OnPinRenamed(FTG_Id InPinId, FName OldName);
+	UE_API void OnExpressionChangedWithoutVar(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void OnSignatureChanged();
+	UE_API void OnPinRenamed(FTG_Id InPinId, FName OldName);
 
-	void OnPinConnectionChanged(FTG_Id InPinId, FTG_Id OldPinId, FTG_Id NewPinId);
+	UE_API void OnPinConnectionChanged(FTG_Id InPinId, FTG_Id OldPinId, FTG_Id NewPinId);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditUndo() override;
-	void OnPostUndo();
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API void OnPostUndo();
 #endif
 	
 	TSet<FName> WarningStack;
@@ -219,10 +221,11 @@ public:
 #endif
 
 	//// Logging Utilities
-	FString LogHead() const;
-	FString LogPins(FString Tab) const;
+	UE_API FString LogHead() const;
+	UE_API FString LogPins(FString Tab) const;
 };
 
 using FTG_Nodes = TArray<UTG_Node*>;
 
 
+#undef UE_API

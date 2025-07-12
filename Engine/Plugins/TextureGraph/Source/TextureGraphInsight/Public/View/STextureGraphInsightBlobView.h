@@ -7,11 +7,13 @@
 #include <Widgets/Layout/SBorder.h>
 #include <UObject/GCObject.h>
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
+
 class STextureGraphInsightDeviceBufferView;
 class UMaterialInstanceDynamic;
 struct FSlateBrush;
 struct FSlateColorBrush;
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightBlobView : public SBorder, public FGCObject /// Need FGCObject to control garbage collection of objects
+class STextureGraphInsightBlobView : public SBorder, public FGCObject /// Need FGCObject to control garbage collection of objects
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightBlobView) :
@@ -22,7 +24,7 @@ public:
 		SLATE_ARGUMENT(BoolTiles, tilesMask)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	RecordID _recordID;
 	RecordID _inspectedID;
@@ -34,11 +36,11 @@ public:
 	// Border brush
 	TSharedPtr<FSlateColorBrush> _borderBrush;
 
-	FReply OnInspect();
+	UE_API FReply OnInspect();
 
 	// Capture mouse clicks here
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
@@ -52,3 +54,5 @@ public:
 	}
 
 };
+
+#undef UE_API

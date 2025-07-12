@@ -9,11 +9,13 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
 
-class TEXTUREGRAPHENGINE_API FSH_BlendBase : public FSH_Base
+class FSH_BlendBase : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendBase, FSH_Base);
@@ -43,119 +45,119 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Normal
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendNormal : public FSH_BlendBase
+class FSH_BlendNormal : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendNormal);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendNormal, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendNormal, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Add
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendAdd : public FSH_BlendBase
+class FSH_BlendAdd : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendAdd);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendAdd, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendAdd, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Add
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendSubtract : public FSH_BlendBase
+class FSH_BlendSubtract : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendSubtract);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendSubtract, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendSubtract, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Multiply
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendMultiply : public FSH_BlendBase
+class FSH_BlendMultiply : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendMultiply);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendMultiply, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendMultiply, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Divide
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendDivide : public FSH_BlendBase
+class FSH_BlendDivide : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendDivide);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendDivide, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendDivide, FSH_BlendBase);
 };
 //////////////////////////////////////////////////////////////////////////
 /// Difference
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendDifference : public FSH_BlendBase
+class FSH_BlendDifference : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendDifference);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendDifference, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendDifference, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Max
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendMax : public FSH_BlendBase
+class FSH_BlendMax : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendMax);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendMax, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendMax, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Min
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendMin : public FSH_BlendBase
+class FSH_BlendMin : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendMin);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendMin, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendMin, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Step
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendStep : public FSH_BlendBase
+class FSH_BlendStep : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendStep);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendStep, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendStep, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Overlay
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendOverlay : public FSH_BlendBase
+class FSH_BlendOverlay : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendOverlay);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendOverlay, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendOverlay, FSH_BlendBase);
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Distort
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_BlendDistort : public FSH_BlendBase
+class FSH_BlendDistort : public FSH_BlendBase
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BlendDistort);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BlendDistort, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BlendDistort, FSH_BlendBase);
 };
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_Blend
+class T_Blend
 {
 public:
-	T_Blend();
-	~T_Blend();
+	UE_API T_Blend();
+	UE_API ~T_Blend();
 
 	struct FBlendSettings
 	{
@@ -170,16 +172,18 @@ public:
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 
-	static TiledBlobPtr				Create(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, EBlendModes InBlendMode, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateNormal(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateAdd(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateSubtract(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateMultiply(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateDivide(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateDifference(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateMax(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateMin(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateStep(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateOverlay(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
-	static TiledBlobPtr				CreateDistort(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, EBlendModes InBlendMode, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateNormal(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateAdd(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateSubtract(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateMultiply(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateDivide(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateDifference(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateMax(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateMin(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateStep(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateOverlay(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
+	static UE_API TiledBlobPtr				CreateDistort(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, int InTargetId, const FBlendSettings* InBlendSettings);
 };
+
+#undef UE_API

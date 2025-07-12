@@ -6,20 +6,24 @@
 #include "Job/Job.h"
 #include "Model/Mix/MixUpdateCycle.h"
 
-class TEXTUREGRAPHENGINE_API T_InvalidateTiles : public BlobTransform
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class T_InvalidateTiles : public BlobTransform
 {
 public:
-									T_InvalidateTiles();
-	virtual							~T_InvalidateTiles() override;
+									UE_API T_InvalidateTiles();
+	UE_API virtual							~T_InvalidateTiles() override;
 
-	virtual Device*					TargetDevice(size_t index) const override;
-	virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
+	UE_API virtual Device*					TargetDevice(size_t index) const override;
+	UE_API virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
 
 	virtual bool					GeneratesData() const override { return false; }
 
 	////////////////////////////////////////////////////////////////////////// 
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId);
-	static void						Create(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API void						Create(MixUpdateCyclePtr cycle, int32 targetId);
 };
+
+#undef UE_API

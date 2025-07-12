@@ -5,9 +5,11 @@
 #include "IdleService.h"
 #include <unordered_map>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogTransfer_Svc, Log, Verbose);
 
-class TEXTUREGRAPHENGINE_API DeviceTransferService : public IdleService
+class DeviceTransferService : public IdleService
 {
 protected:
 	static constexpr int			GMaxFlush = 32;		/// Size is chosen so that TransferInfo
@@ -28,16 +30,18 @@ protected:
 									Transfers;				/// The current transfers that we're working on
 
 public:
-									DeviceTransferService();
-	virtual							~DeviceTransferService() override;
+									UE_API DeviceTransferService();
+	UE_API virtual							~DeviceTransferService() override;
 
-	virtual AsyncJobResultPtr		Tick() override;
-	virtual void					Stop() override;
+	UE_API virtual AsyncJobResultPtr		Tick() override;
+	UE_API virtual void					Stop() override;
 	virtual bool					ShouldRunDuringBusyUpdate() const override { return true; }
 
-	virtual	void					QueueTransfer(BlobPtr BlobObj, Device* TargetDevice);
-	virtual void					AbortTransfer(HashType HashValue);
+	UE_API virtual	void					QueueTransfer(BlobPtr BlobObj, Device* TargetDevice);
+	UE_API virtual void					AbortTransfer(HashType HashValue);
 };
 
 typedef std::shared_ptr<DeviceTransferService> DeviceTransferServicePtr;
 typedef std::weak_ptr<DeviceTransferService>	DeviceTransferServicePtrW;
+
+#undef UE_API

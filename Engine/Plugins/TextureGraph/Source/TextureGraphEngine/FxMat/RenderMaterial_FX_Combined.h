@@ -5,30 +5,34 @@
 #include "RenderMaterial_FX.h"
 #include "Data/TiledBlob.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogRenderMaterial_FX_NoTile, All, All);
 
 
 
 
-class TEXTUREGRAPHENGINE_API RenderMaterial_FX_Combined : public RenderMaterial_FX
+class RenderMaterial_FX_Combined : public RenderMaterial_FX
 {
 private:
 	
 	TArray<TiledBlobPtr>					ToBeCombined;		/// To save under process blobs. This array ensures that multiple SRVs can be passed to the shader
 
 public:
-	RenderMaterial_FX_Combined(FString InName, FxMaterialPtr InFXMaterial);
-	virtual									~RenderMaterial_FX_Combined() override;
+	UE_API RenderMaterial_FX_Combined(FString InName, FxMaterialPtr InFXMaterial);
+	UE_API virtual									~RenderMaterial_FX_Combined() override;
 
-	void									AddTileArgs(TransformArgs& Args);
-	virtual AsyncPrepareResult				PrepareResources(const TransformArgs& Args) override;
+	UE_API void									AddTileArgs(TransformArgs& Args);
+	UE_API virtual AsyncPrepareResult				PrepareResources(const TransformArgs& Args) override;
 	virtual bool							CanHandleTiles() const override { return true; };
-	virtual std::shared_ptr<BlobTransform>	DuplicateInstance(FString NewName) override;
-	virtual AsyncTransformResultPtr			Exec(const TransformArgs& Args) override;
-	TiledBlobPtr							AddBlobToCombine(TiledBlobPtr BlobToCombine);
-	void									FreeCombinedBlob();
+	UE_API virtual std::shared_ptr<BlobTransform>	DuplicateInstance(FString NewName) override;
+	UE_API virtual AsyncTransformResultPtr			Exec(const TransformArgs& Args) override;
+	UE_API TiledBlobPtr							AddBlobToCombine(TiledBlobPtr BlobToCombine);
+	UE_API void									FreeCombinedBlob();
 
-	static const FName						MemberName; /// Default struct parameter for tile
+	static UE_API const FName						MemberName; /// Default struct parameter for tile
 };
 
 typedef std::shared_ptr<RenderMaterial_FX_Combined> RenderMaterial_FX_CombinedPtr;
+
+#undef UE_API

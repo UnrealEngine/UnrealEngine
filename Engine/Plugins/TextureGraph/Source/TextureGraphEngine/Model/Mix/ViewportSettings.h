@@ -4,10 +4,12 @@
 #include "CoreMinimal.h" 
 #include "ViewportSettings.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UMaterial;
 
 USTRUCT()
-struct TEXTUREGRAPHENGINE_API FMaterialMappingInfo
+struct FMaterialMappingInfo
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -21,7 +23,7 @@ struct TEXTUREGRAPHENGINE_API FMaterialMappingInfo
 };
 
 USTRUCT()
-struct TEXTUREGRAPHENGINE_API FViewportSettings
+struct FViewportSettings
 {
 	GENERATED_BODY()
 	
@@ -31,20 +33,20 @@ struct TEXTUREGRAPHENGINE_API FViewportSettings
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Viewport Material")
 	TArray<FMaterialMappingInfo> MaterialMappingInfos;
 	
-	void InitDefaultSettings(FName InitialTargetName);
-	void SetDefaultTarget(FName DefaultTargetName);
+	UE_API void InitDefaultSettings(FName InitialTargetName);
+	UE_API void SetDefaultTarget(FName DefaultTargetName);
 	
-	UMaterial* GetDefaultMaterial();
+	UE_API UMaterial* GetDefaultMaterial();
 	
-	FName GetMaterialName() const;
-	FName GetMaterialMappingInfo(const FName MaterialInput);
-	bool ContainsMaterialMappingInfo(const FName InMaterialInput);
+	UE_API FName GetMaterialName() const;
+	UE_API FName GetMaterialMappingInfo(const FName MaterialInput);
+	UE_API bool ContainsMaterialMappingInfo(const FName InMaterialInput);
 
-	bool RemoveMaterialMappingForTarget(FName OutputNode);
-	void OnMaterialUpdate();
-	void OnTargetRename(const FName OldName, const FName NewName);
+	UE_API bool RemoveMaterialMappingForTarget(FName OutputNode);
+	UE_API void OnMaterialUpdate();
+	UE_API void OnTargetRename(const FName OldName, const FName NewName);
 
-	int  NumAssignedTargets();
+	UE_API int  NumAssignedTargets();
 	
 	DECLARE_MULTICAST_DELEGATE(FViewportSettingsUpdateEvent)
 	FViewportSettingsUpdateEvent OnViewportMaterialChangedEvent;
@@ -52,3 +54,5 @@ struct TEXTUREGRAPHENGINE_API FViewportSettings
 	DECLARE_MULTICAST_DELEGATE(FMaterialMappingChangedEvent)
 	FMaterialMappingChangedEvent OnMaterialMappingChangedEvent;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include <memory>
 #include <vector>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 class Blob;
 class DeviceNativeTask;
@@ -18,7 +20,7 @@ typedef std::shared_ptr<JobResult>	JobResultPtr;
 typedef cti::continuable<JobResultPtr> AsyncJobResultPtr;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API DeviceObserverSource
+class DeviceObserverSource
 {
 public:
 	struct HashNDesc {
@@ -29,8 +31,8 @@ public:
 	using HashNDescArray			= std::vector<HashNDesc>;
 	using HashArray					= std::vector<HashType>;
 
-	void							AddBuffer(const DeviceBuffer* Buffer, HashType Hash, const BufferDescriptor& Desc);
-	void							RemoveBuffer(const DeviceBuffer* buffer, HashType hash, HashType prevHash);
+	UE_API void							AddBuffer(const DeviceBuffer* Buffer, HashType Hash, const BufferDescriptor& Desc);
+	UE_API void							RemoveBuffer(const DeviceBuffer* buffer, HashType hash, HashType prevHash);
 
 protected:
 	/// Protected interface of emitters called by the scheduler to notify the observers
@@ -44,7 +46,7 @@ protected:
 	uint32							Version = 1;
 
 	/// Trigger the broadcast of the changes, this call is issued from the Device::Update function
-	void							Broadcast();
+	UE_API void							Broadcast();
 
 	/// The customisable handler method triggered from Broadcast if any buffers were added or removed
 	virtual void					DeviceBuffersUpdated(HashNDescArray&& AddedBuffers, HashArray&& RemovedBuffers) {}
@@ -57,3 +59,4 @@ public:
 };
 typedef std::shared_ptr<DeviceObserverSource> DeviceObserverSourcePtr;
 
+#undef UE_API

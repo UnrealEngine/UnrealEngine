@@ -5,15 +5,19 @@
 #include "BlobHelperService.h"
 #include <vector>
 
-class TEXTUREGRAPHENGINE_API BlobHasherService : public BlobHelperService
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class BlobHasherService : public BlobHelperService
 {
 public:
-									BlobHasherService();
-	virtual							~BlobHasherService() override;
+									UE_API BlobHasherService();
+	UE_API virtual							~BlobHasherService() override;
 
-	virtual AsyncJobResultPtr		Tick() override;
-	virtual void					Add(BlobRef BlobObj) override;
+	UE_API virtual AsyncJobResultPtr		Tick() override;
+	UE_API virtual void					Add(BlobRef BlobObj) override;
 };
 
 typedef std::shared_ptr<BlobHasherService>	BlobHasherServicePtr;
 typedef std::weak_ptr<BlobHasherService>	BlobHasherServicePtrW;
+
+#undef UE_API

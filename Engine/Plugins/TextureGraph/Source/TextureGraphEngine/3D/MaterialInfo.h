@@ -6,7 +6,7 @@
 /**
  * 
  */
-struct TEXTUREGRAPHENGINE_API MaterialInfo
+struct MaterialInfo
 {
 	FString							name;
 	int32							id;

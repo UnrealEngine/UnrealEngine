@@ -10,6 +10,8 @@
 
 #include "TG_Expression_Shape.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 UENUM(BlueprintType)
 enum class EShapeType : uint8
 {
@@ -23,8 +25,8 @@ enum class EShapeType : uint8
 	Polygon				UMETA(DisplayName = "Polygon"),
 };
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Shape : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Shape : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -32,11 +34,11 @@ class TEXTUREGRAPH_API UTG_Expression_Shape : public UTG_Expression
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Procedural)
 	
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 #if WITH_EDITOR
 	// Used to implement EditCondition logic for both Node UI and Details View
-	virtual bool						CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool						CanEditChange(const FProperty* InProperty) const override;
 #endif
 	
 	// Select the geometric primitive shape to generate
@@ -84,3 +86,4 @@ public:
 
 
 
+#undef UE_API

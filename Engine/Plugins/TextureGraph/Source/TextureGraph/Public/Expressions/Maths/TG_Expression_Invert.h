@@ -10,17 +10,19 @@
 
 #include "TG_Expression_Invert.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Expression
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Invert : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Invert : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Maths);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The max value to use. This is used as MaxValue - Input for every pixel in every channel to calculate the output
 	// NB: Hiding this property for the time being as requested
@@ -46,3 +48,4 @@ public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Inverts the input, i.e. computes one minus the pixel value. Alpha is only inverted if the flag is checked.")); } 
 };
 
+#undef UE_API

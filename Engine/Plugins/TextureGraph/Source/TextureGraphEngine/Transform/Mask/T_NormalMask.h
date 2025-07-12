@@ -7,6 +7,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 namespace
 {
 	// Declare one Shader Permutation Var class per parameters
@@ -18,7 +20,7 @@ namespace
 class FSH_NormalMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_NormalMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_NormalMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_NormalMask, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTex)
@@ -57,13 +59,15 @@ class UNormalMask;
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_NormalMask
+class T_NormalMask
 {
 public:
-	T_NormalMask();
-	~T_NormalMask();
+	UE_API T_NormalMask();
+	UE_API ~T_NormalMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

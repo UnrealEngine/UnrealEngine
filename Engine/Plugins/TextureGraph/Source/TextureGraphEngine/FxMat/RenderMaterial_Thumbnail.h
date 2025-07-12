@@ -6,8 +6,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "RenderMaterial_BP.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 // Subset of RenderMaterial BP, This class will always render a thumbnail from its material instance
-class TEXTUREGRAPHENGINE_API RenderMaterial_Thumbnail : public RenderMaterial_BP
+class RenderMaterial_Thumbnail : public RenderMaterial_BP
 {
 public:
 	static constexpr uint32	GThumbWidth = 128;			/// Width of standard thumbnail image
@@ -17,12 +19,14 @@ private:
 	ERHIFeatureLevel::Type FeatureLevel;
 
 public:
-	RenderMaterial_Thumbnail(FString InName, UMaterialInterface* InMaterial);
+	UE_API RenderMaterial_Thumbnail(FString InName, UMaterialInterface* InMaterial);
 
-	virtual void BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarget2D* DstRT, const RenderMesh* MeshObj, int32 TargetId) const override;
+	UE_API virtual void BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarget2D* DstRT, const RenderMesh* MeshObj, int32 TargetId) const override;
 	virtual bool CanHandleTiles() const override { return true; };
-	virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString InName) override;
-	virtual AsyncPrepareResult PrepareResources(const TransformArgs& Args) override;
+	UE_API virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString InName) override;
+	UE_API virtual AsyncPrepareResult PrepareResources(const TransformArgs& Args) override;
 };
 
 typedef std::shared_ptr<RenderMaterial_Thumbnail> RenderMaterial_ThumbPtr;
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
@@ -18,7 +20,7 @@ class FSH_MaterialIDMask : public FSH_Base
 {
 public:
 
-	DECLARE_GLOBAL_SHADER(FSH_MaterialIDMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MaterialIDMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MaterialIDMask, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -43,15 +45,17 @@ public:
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_MaterialIDMask
+class T_MaterialIDMask
 {
 public:
-	T_MaterialIDMask();
-	~T_MaterialIDMask();
+	UE_API T_MaterialIDMask();
+	UE_API ~T_MaterialIDMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 
-	static TiledBlobPtr				Create(MixUpdateCyclePtr InCycle, TiledBlobPtr InMaterialIDTexture, const TArray<FLinearColor>& InActiveColors, const int32& ActiveColorsCount, BufferDescriptor DesiredDesc, int InTargetId);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr InCycle, TiledBlobPtr InMaterialIDTexture, const TArray<FLinearColor>& InActiveColors, const int32& ActiveColorsCount, BufferDescriptor DesiredDesc, int InTargetId);
 };
+
+#undef UE_API

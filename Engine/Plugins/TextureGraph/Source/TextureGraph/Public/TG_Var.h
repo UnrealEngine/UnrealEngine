@@ -8,6 +8,8 @@
 
 #include "TG_Var.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 class UTG_Expression;
 
 template <typename T>
@@ -25,7 +27,7 @@ FString TG_Var_LogValue(T& Value)
 }
 
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_Var
+struct FTG_Var
 {
 	GENERATED_BODY()
 
@@ -46,12 +48,12 @@ struct TEXTUREGRAPH_API FTG_Var
 	//typedef std::function<void(VarPropertySerialInfo&)>		VarPropertySerializer;
 	typedef void (*VarPropertySerializer) (VarPropertySerialInfo&)		;
 	typedef TMap<FName, VarPropertySerializer>				VarPropertySerializerMap;
-	static VarPropertySerializerMap							DefaultPropertySerializers;
-	static void RegisterDefaultSerializers();
-	static void RegisterVarPropertySerializer(FName CPPTypeName, VarPropertySerializer Serializer);
-	static void UnregisterVarPropertySerializer(FName CPPTypeName);
+	static UE_API VarPropertySerializerMap							DefaultPropertySerializers;
+	static UE_API void RegisterDefaultSerializers();
+	static UE_API void RegisterVarPropertySerializer(FName CPPTypeName, VarPropertySerializer Serializer);
+	static UE_API void UnregisterVarPropertySerializer(FName CPPTypeName);
 
-	bool CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool CopyVarToProperty, int Index = -1);
+	UE_API bool CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool CopyVarToProperty, int Index = -1);
 
 	// Map of per type serializer for the var to/from an Archive
 	struct VarArchiveSerialInfo
@@ -61,11 +63,11 @@ struct TEXTUREGRAPH_API FTG_Var
 	};
 	typedef std::function<void(VarArchiveSerialInfo&)>	VarArchiveSerializer;
 	typedef TMap<FName, VarArchiveSerializer>			VarArchiveSerializerMap;
-	static VarArchiveSerializerMap						DefaultArchiveSerializers;
+	static UE_API VarArchiveSerializerMap						DefaultArchiveSerializers;
 
 	// Serialize the var value
 	// Called from the Pin serialize()
-	void Serialize(FArchive& Ar, FTG_Id PinId, const FTG_Argument& Argument);
+	UE_API void Serialize(FArchive& Ar, FTG_Id PinId, const FTG_Argument& Argument);
 
 
 	UPROPERTY(Transient)
@@ -100,9 +102,9 @@ struct TEXTUREGRAPH_API FTG_Var
 	}
 
 public:
-	FTG_Var();
-	FTG_Var(FTG_Id InPinUuid);
-	FTG_Var(const FTG_Var& InVar);
+	UE_API FTG_Var();
+	UE_API FTG_Var(FTG_Id InPinUuid);
+	UE_API FTG_Var(const FTG_Var& InVar);
 
 	FTG_Var& operator = (const FTG_Var& InVar) { PinId = InVar.PinId; Concept = InVar.Concept; return *this; }
 
@@ -127,11 +129,11 @@ public:
 	
 	// Manage data Arg provide the type name and rely on the VarAllocator map to create the concrete cpp type
 	// If Owner is provided then Var can be initialized from the matching owner's property if found
-	void CopyTo(UTG_Expression* Owner, FTG_Argument& Arg, int Index = -1);
-	void CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg, int Index = -1);
+	UE_API void CopyTo(UTG_Expression* Owner, FTG_Argument& Arg, int Index = -1);
+	UE_API void CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg, int Index = -1);
 
-	void CopyTo(FTG_Var* InVar);
-	void CopyFrom(FTG_Var* InVar);
+	UE_API void CopyTo(FTG_Var* InVar);
+	UE_API void CopyFrom(FTG_Var* InVar);
 
 	// Manage the Var Data with the knowledge of the Type
 	void Reset() { Concept = nullptr; }
@@ -164,11 +166,11 @@ public:
 		return static_cast<FModel<T>*>(Concept.Get())->Value;
 	}
 
-	FString LogHead() const;
+	UE_API FString LogHead() const;
 
 private:
 
-	struct TEXTUREGRAPH_API FConcept
+	struct FConcept
 	{
 		virtual ~FConcept() {}
 
@@ -180,7 +182,7 @@ private:
 	};
 
 	template <class T>
-	struct TEXTUREGRAPH_API FModel : public FConcept
+	struct FModel : public FConcept
 	{
 		T Value;
 		bool bIsArray = false;
@@ -216,41 +218,42 @@ private:
 	mutable TSharedPtr<FConcept> Concept;
 };
 
-template <> FString TG_Var_LogValue(bool& Value);
-template <> FString TG_Var_LogValue(int& Value);
-template <> FString TG_Var_LogValue(float& Value);
-template <> FString TG_Var_LogValue(uint8& Value);
-template <> FString TG_Var_LogValue(FLinearColor& Value);
-template <> FString TG_Var_LogValue(FVector4f& Value);
-template <> FString TG_Var_LogValue(FVector2f& Value);
-template <> FString TG_Var_LogValue(FName& Value);
-template <> FString TG_Var_LogValue(FString& Value);
-template <> FString TG_Var_LogValue(TObjectPtr<UObject>& Value);
-template <> FString TG_Var_LogValue(struct FTG_Texture& Value);
-template <> FString TG_Var_LogValue(struct FTG_Scalar& Value);
-template <> FString TG_Var_LogValue(struct FTG_OutputSettings& Value);
-template <> FString TG_Var_LogValue(struct FTG_TextureDescriptor& Value);
-template <> FString TG_Var_LogValue(struct FTG_Variant& Value);
-template <> FString TG_Var_LogValue(struct FTG_Material& Value);
+template <> UE_API FString TG_Var_LogValue(bool& Value);
+template <> UE_API FString TG_Var_LogValue(int& Value);
+template <> UE_API FString TG_Var_LogValue(float& Value);
+template <> UE_API FString TG_Var_LogValue(uint8& Value);
+template <> UE_API FString TG_Var_LogValue(FLinearColor& Value);
+template <> UE_API FString TG_Var_LogValue(FVector4f& Value);
+template <> UE_API FString TG_Var_LogValue(FVector2f& Value);
+template <> UE_API FString TG_Var_LogValue(FName& Value);
+template <> UE_API FString TG_Var_LogValue(FString& Value);
+template <> UE_API FString TG_Var_LogValue(TObjectPtr<UObject>& Value);
+template <> UE_API FString TG_Var_LogValue(struct FTG_Texture& Value);
+template <> UE_API FString TG_Var_LogValue(struct FTG_Scalar& Value);
+template <> UE_API FString TG_Var_LogValue(struct FTG_OutputSettings& Value);
+template <> UE_API FString TG_Var_LogValue(struct FTG_TextureDescriptor& Value);
+template <> UE_API FString TG_Var_LogValue(struct FTG_Variant& Value);
+template <> UE_API FString TG_Var_LogValue(struct FTG_Material& Value);
 
 
-template <> void TG_Var_SetValueFromString(int& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(bool& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(float& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(uint8& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(TObjectPtr<UObject>& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(int& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(bool& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(float& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(uint8& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(TObjectPtr<UObject>& Value, const FString& StrVal);
 
-template <> void TG_Var_SetValueFromString(FLinearColor& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(FVector4f& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(FVector2f& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(FName& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(FString& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(FLinearColor& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(FVector4f& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(FVector2f& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(FName& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(FString& Value, const FString& StrVal);
 
-//template <> void TG_Var_SetValueFromString(struct FTG_Texture& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(struct FTG_Scalar& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(struct FTG_OutputSettings& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(struct FTG_TextureDescriptor& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(struct FTG_Variant& Value, const FString& StrVal);
-template <> void TG_Var_SetValueFromString(struct FTG_Material& Value, const FString& StrVal);
+//template <> UE_API void TG_Var_SetValueFromString(struct FTG_Texture& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(struct FTG_Scalar& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(struct FTG_OutputSettings& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(struct FTG_TextureDescriptor& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(struct FTG_Variant& Value, const FString& StrVal);
+template <> UE_API void TG_Var_SetValueFromString(struct FTG_Material& Value, const FString& StrVal);
 
 
+#undef UE_API

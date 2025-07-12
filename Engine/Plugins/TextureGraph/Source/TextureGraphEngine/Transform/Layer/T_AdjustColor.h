@@ -4,6 +4,8 @@
 #include "FxMat/FxMaterial.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class ULayer_Textured;
 class MixUpdateCycle;
 typedef std::shared_ptr<MixUpdateCycle> MixUpdateCyclePtr;
@@ -19,7 +21,7 @@ class FSH_AdjustColor : public FSH_Base
 {
 public:
 
-	DECLARE_GLOBAL_SHADER(FSH_AdjustColor);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_AdjustColor, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_AdjustColor, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -49,13 +51,15 @@ public:
 
 template <> void SetupDefaultParameters(FSH_AdjustColor::FParameters& params);
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_AdjustColor 
+class T_AdjustColor 
 {
 public:
-									T_AdjustColor();
-	virtual							~T_AdjustColor();
+									UE_API T_AdjustColor();
+	UE_API virtual							~T_AdjustColor();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

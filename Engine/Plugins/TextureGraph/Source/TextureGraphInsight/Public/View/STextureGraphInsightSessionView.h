@@ -7,11 +7,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
+
 class STextureGraphInsightBatchJobViewRow; /// Declare the concrete type of widget used for the raws of the tree view. Defined in the cpp file
 class ITableRow;
 class STableViewBase;
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightBatchJobView : public SCompoundWidget
+class STextureGraphInsightBatchJobView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightBatchJobView)
@@ -20,7 +22,7 @@ public:
 	SLATE_ARGUMENT(bool, inspectOnSimpleClick)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	// TreeView Item Types
 	class FItemData;
@@ -38,13 +40,13 @@ public:
 	using SItemTreeView = STreeView< FItem >;
 
 	// Standard delegates for the tree view
-	TSharedRef<ITableRow>	OnGenerateRowForTree(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow>	OnGenerateRowForTree(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
 	FORCEINLINE void		OnGetChildrenForView(FItem item, FItemArray& children) { children = item->_children; };
-	void					OnClickItemForTree(FItem item);
-	void					OnDoubleClickItemForTree(FItem item);
-	TSharedPtr<SWidget>		OnContextMenuOpeningForTree();
-	TSharedPtr<SWidget>		OnContextMenuBatch(FItem batchItem);
-	TSharedPtr<SWidget>		OnContextMenuJob(FItem jobItem);
+	UE_API void					OnClickItemForTree(FItem item);
+	UE_API void					OnDoubleClickItemForTree(FItem item);
+	UE_API TSharedPtr<SWidget>		OnContextMenuOpeningForTree();
+	UE_API TSharedPtr<SWidget>		OnContextMenuBatch(FItem batchItem);
+	UE_API TSharedPtr<SWidget>		OnContextMenuJob(FItem jobItem);
 
 	// Inspect on double click always
 	// eventually trigger inspect on simple click
@@ -57,22 +59,24 @@ public:
 	TSharedPtr<SItemTreeView> _treeView;
 
 
-	void OnReplayBatch(RecordID batchId, bool captureRenderDoc);
-	void OnReplayJob(RecordID batchId, bool captureRenderDoc);
+	UE_API void OnReplayBatch(RecordID batchId, bool captureRenderDoc);
+	UE_API void OnReplayJob(RecordID batchId, bool captureRenderDoc);
 
-	void OnBatchNew(RecordID batch);
-	void OnBatchUpdate(RecordID batch);
-	void OnEngineReset(int32);
+	UE_API void OnBatchNew(RecordID batch);
+	UE_API void OnBatchUpdate(RecordID batch);
+	UE_API void OnEngineReset(int32);
 };
 
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightSessionView : public SCompoundWidget
+class STextureGraphInsightSessionView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightSessionView) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	TSharedPtr<STextureGraphInsightBatchJobView> _batchJobView;
 };
+
+#undef UE_API

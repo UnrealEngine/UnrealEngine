@@ -10,6 +10,8 @@
 
 #include "TG_Expression_ErodeDilate.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Type
 //////////////////////////////////////////////////////////////////////////
@@ -34,14 +36,14 @@ enum class EErodeDilateKernelType : uint8
 //////////////////////////////////////////////////////////////////////////
 /// Type
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ErodeDilate : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_ErodeDilate : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Filter);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	/// The input image to 
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -75,3 +77,4 @@ public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Erode or dilate a particular image.")); } 
 };
 
+#undef UE_API

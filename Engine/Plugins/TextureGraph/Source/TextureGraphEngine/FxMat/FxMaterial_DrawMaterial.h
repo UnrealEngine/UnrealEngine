@@ -21,7 +21,9 @@
 
 #include "Device/Device.h"
 
-class TEXTUREGRAPHENGINE_API FTextureGraphMaterialShaderVS : public FMaterialShader
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class FTextureGraphMaterialShaderVS : public FMaterialShader
 {
 public:
 	DECLARE_SHADER_TYPE(FTextureGraphMaterialShaderVS, Material)
@@ -54,7 +56,7 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API FTextureGraphMaterialShaderPS : public FMaterialShader
+class FTextureGraphMaterialShaderPS : public FMaterialShader
 {
 public:
 	DECLARE_SHADER_TYPE(FTextureGraphMaterialShaderPS, Material)
@@ -66,7 +68,7 @@ public:
 
 	SHADER_USE_PARAMETER_STRUCT_WITH_LEGACY_BASE(FTextureGraphMaterialShaderPS, FMaterialShader);
 
-	static FName PSCONTROL_ARG;
+	static UE_API FName PSCONTROL_ARG;
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
@@ -227,3 +229,4 @@ typedef FxMaterial_DrawMaterial< FTextureGraphMaterialShaderVS, FTextureGraphMat
 typedef std::shared_ptr<FxMaterial_QuadDrawMaterial>	FxMaterialQuadDrawMaterialPtr;
 
 
+#undef UE_API

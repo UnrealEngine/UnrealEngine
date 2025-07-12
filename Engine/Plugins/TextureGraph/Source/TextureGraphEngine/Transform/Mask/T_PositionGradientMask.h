@@ -7,6 +7,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 namespace PositionGradientMask
 {
 	// Declare one Shader Permutation Var class per parameters
@@ -18,7 +20,7 @@ namespace PositionGradientMask
 class FSH_PositionGradientMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_PositionGradientMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_PositionGradientMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_PositionGradientMask, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -58,7 +60,7 @@ typedef FxMaterial_Normal<VSH_Simple, FSH_PositionGradientMask>	Fx_PositionGradi
 class FSH_CombineDisplacementAndWorldPos : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_CombineDisplacementAndWorldPos);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_CombineDisplacementAndWorldPos, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_CombineDisplacementAndWorldPos, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )		
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceDisplacement)
@@ -87,13 +89,15 @@ class UPositionGradientMask;
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_PositionGradientMask
+class T_PositionGradientMask
 {
 public:
-	T_PositionGradientMask();
-	~T_PositionGradientMask();
+	UE_API T_PositionGradientMask();
+	UE_API ~T_PositionGradientMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////=
 };
+
+#undef UE_API

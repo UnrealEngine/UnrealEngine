@@ -6,8 +6,10 @@
 
 #include "Model/TextureGraphInsightSession.h"
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightRecordTrailView : public SCompoundWidget
+
+class STextureGraphInsightRecordTrailView : public SCompoundWidget
 {
 	TSharedPtr< SBreadcrumbTrail<RecordID> > _trail;
 public:
@@ -15,13 +17,14 @@ public:
 		SLATE_ARGUMENT(RecordID, recordID)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
-	void Refresh(RecordID rid);
+	UE_API void Refresh(RecordID rid);
 
-	static RecordID FindRootRecord(RecordID rid);
+	static UE_API RecordID FindRootRecord(RecordID rid);
 
-	void OnCrumbClicked(const RecordID& blob);
+	UE_API void OnCrumbClicked(const RecordID& blob);
 };
 
 
+#undef UE_API

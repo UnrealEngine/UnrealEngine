@@ -26,7 +26,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogData, Log, All);
 #define MX_HASH_VAL(HashValue, Prime, val) ((HashValue * Prime) ^ (val))
 #define MX_HASH_VAL_DEF(val)		MX_HASH_VAL(DataUtil::GFNVInit, DataUtil::GFNVPrime, (HashType)val)
 
-struct TEXTUREGRAPHENGINE_API DataUtil
+struct DataUtil
 {
 	static constexpr HashType		GNullHash = 0; /// 0xDeadBeef;
 	//////////////////////////////////////////////////////////////////////////
@@ -39,15 +39,15 @@ struct TEXTUREGRAPHENGINE_API DataUtil
 	static const size_t				GMaxChunk = 16 * 1024;
 
 	/// Calculate HashValue for one chunk of data
-	static HashType					Hash(const uint8* data, size_t Length, HashType InitialHash = GFNVInit, HashType Prime = GFNVPrime);
-	static HashType					Hash_GenericString_Name(const FString& Name, HashType InitialHash = GFNVInit, HashType Prime = GFNVPrime);
-	static HashType					Hash(const HashTypeVec& SubHashes, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
-	static HashType					Hash(const CHashPtrVec& InSubHashes, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
+	static TEXTUREGRAPHENGINE_API HashType					Hash(const uint8* data, size_t Length, HashType InitialHash = GFNVInit, HashType Prime = GFNVPrime);
+	static TEXTUREGRAPHENGINE_API HashType					Hash_GenericString_Name(const FString& Name, HashType InitialHash = GFNVInit, HashType Prime = GFNVPrime);
+	static TEXTUREGRAPHENGINE_API HashType					Hash(const HashTypeVec& SubHashes, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
+	static TEXTUREGRAPHENGINE_API HashType					Hash(const CHashPtrVec& InSubHashes, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
 
 	/// Automatically decide whether to chunk the HashValue or not
-	static HashType					Hash_One(const uint8* Data, size_t Length, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
-	static HashType					Hash_Chunked(const uint8* data, size_t Length, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
-	static size_t					GetOptimalHashingSize(size_t Size);
+	static TEXTUREGRAPHENGINE_API HashType					Hash_One(const uint8* Data, size_t Length, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
+	static TEXTUREGRAPHENGINE_API HashType					Hash_Chunked(const uint8* data, size_t Length, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime);
+	static TEXTUREGRAPHENGINE_API size_t					GetOptimalHashingSize(size_t Size);
 
 	template <typename T>
 	static HashType					Hash_Simple(const T& Value, HashType InitialValue = GFNVInit, HashType Prime = GFNVPrime) 
@@ -145,7 +145,7 @@ struct TEXTUREGRAPHENGINE_API DataUtil
 //////////////////////////////////////////////////////////////////////////
 /// Hash data structure
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API CHash : public std::enable_shared_from_this<CHash>
+class CHash : public std::enable_shared_from_this<CHash>
 {
 private:
 	HashType						HashValue = DataUtil::GNullHash;/// The actual Value of the hash
@@ -167,24 +167,24 @@ private:
 																/// hash became finalised
 
 	FORCEINLINE bool				HasTempDependency_Internal() const { return (IsTemp() && !HashSources.empty() && TempHashValue->IsTemp()); }
-	void							AddLink(CHashPtrW Link);
-	void							CheckLinkCycles(std::unordered_set<CHashPtr>& Chain);
-	void							UpdateLinks();
-	void							HandleLinkUpdated(CHashPtr LinkUpdated);
+	TEXTUREGRAPHENGINE_API void							AddLink(CHashPtrW Link);
+	TEXTUREGRAPHENGINE_API void							CheckLinkCycles(std::unordered_set<CHashPtr>& Chain);
+	TEXTUREGRAPHENGINE_API void							UpdateLinks();
+	TEXTUREGRAPHENGINE_API void							HandleLinkUpdated(CHashPtr LinkUpdated);
 
 									/// DO NOT MAKE THIS C'TOR PUBLIC. Use ConstructFromSources instead
-	explicit						CHash(const CHashPtrVec& Sources);
+	TEXTUREGRAPHENGINE_API explicit						CHash(const CHashPtrVec& Sources);
 
 public:
-									CHash(HashType Value, bool bInIsFinal);
-	explicit						CHash(CHashPtr Temp);
+									TEXTUREGRAPHENGINE_API CHash(HashType Value, bool bInIsFinal);
+	TEXTUREGRAPHENGINE_API explicit						CHash(CHashPtr Temp);
 
-	bool							TryFinalise(HashType FinalHash = DataUtil::GNullHash, bool UpdateBlobber = true);
-	bool							operator == (const CHash& RHS) const;
-	HashTypeVec						GetIntermediateHashes() const;
+	TEXTUREGRAPHENGINE_API bool							TryFinalise(HashType FinalHash = DataUtil::GNullHash, bool UpdateBlobber = true);
+	TEXTUREGRAPHENGINE_API bool							operator == (const CHash& RHS) const;
+	TEXTUREGRAPHENGINE_API HashTypeVec						GetIntermediateHashes() const;
 
-	static CHashPtr					ConstructFromSources(const CHashPtrVec& Sources);
-	static CHashPtr					UpdateHash(CHashPtr NewHash, CHashPtr PrevHash);
+	static TEXTUREGRAPHENGINE_API CHashPtr					ConstructFromSources(const CHashPtrVec& Sources);
+	static TEXTUREGRAPHENGINE_API CHashPtr					UpdateHash(CHashPtr NewHash, CHashPtr PrevHash);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -211,7 +211,7 @@ typedef cti::continuable<CHashPtr>	AscynCHashPtr;
 
 //////////////////////////////////////////////////////////////////////////
 template <typename Type>
-class TEXTUREGRAPHENGINE_API T_Tiles
+class T_Tiles
 {
 public:
 	typedef std::vector<Type>		TypeVec;

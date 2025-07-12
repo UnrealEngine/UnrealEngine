@@ -6,14 +6,16 @@
 #include "Data/RawBuffer.h"
 #include "Data/Blobber.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class MixUpdateCycle;
 typedef std::shared_ptr<MixUpdateCycle> MixUpdateCyclePtr;
 
-class TEXTUREGRAPHENGINE_API TextureSet
+class TextureSet
 {
 public:
 	static constexpr int			GMaxTextures = (int)TextureType::Count;
-	static const BufferDescriptor	GDesc[GMaxTextures];		/// The default descriptors for the textures
+	static UE_API const BufferDescriptor	GDesc[GMaxTextures];		/// The default descriptors for the textures
 	static constexpr int32			GDefaultTexSize = 256;		/// Default texture size
 	
 protected:
@@ -26,32 +28,32 @@ public:
 	TMap<FName,TiledBlobRef>		TexturesMap;				/// The textures within this texture set that we don't own a reference of (could be one of the owned textures)
 	BufferDescriptor				Desc[GMaxTextures];			/// Descriptors for all the blobs
 	
-	virtual void					InitTex(int32 InTypeIndex);
-	virtual void					InitTexFromFile(int32 InTypeIndex, const FString& FileName, int32 NumTilesX, int32 NumTilesY);
-	void							InitBufferDescriptor(int32 ti);
-	TSet<FName>						GetTextureList() const;
+	UE_API virtual void					InitTex(int32 InTypeIndex);
+	UE_API virtual void					InitTexFromFile(int32 InTypeIndex, const FString& FileName, int32 NumTilesX, int32 NumTilesY);
+	UE_API void							InitBufferDescriptor(int32 ti);
+	UE_API TSet<FName>						GetTextureList() const;
 
 public:
-									TextureSet(int32 InWidth, int32 InHeight);
+									UE_API TextureSet(int32 InWidth, int32 InHeight);
 
 
-	virtual							~TextureSet();
+	UE_API virtual							~TextureSet();
 
-	virtual void					Init();
-	virtual void					Free();
-	virtual void					FreeAt(FName TextureName);
-	void							FreeAt(TextureType type);
+	UE_API virtual void					Init();
+	UE_API virtual void					Free();
+	UE_API virtual void					FreeAt(FName TextureName);
+	UE_API void							FreeAt(TextureType type);
 
-	virtual void					ChangeFormat(TextureType InType, EPixelFormat InPixelFormat, bool bRecreate);
-	virtual void					ChangeResolution(int32 InWidth, int32 InHeight, bool bRecreate);
-	virtual void					Invalidate(FName TextureName, bool bRecreate);
-	virtual void					Invalidate(TextureType InType, bool bRecreate);
+	UE_API virtual void					ChangeFormat(TextureType InType, EPixelFormat InPixelFormat, bool bRecreate);
+	UE_API virtual void					ChangeResolution(int32 InWidth, int32 InHeight, bool bRecreate);
+	UE_API virtual void					Invalidate(FName TextureName, bool bRecreate);
+	UE_API virtual void					Invalidate(TextureType InType, bool bRecreate);
 
-	virtual void					SetTexture(FName TextureName, TiledBlobRef Texture);
-	virtual bool					RenameTexture(FName TextureName, FName NewName);
-	virtual void					SetTexture(int32 TypeIndex, TiledBlobRef texture);
+	UE_API virtual void					SetTexture(FName TextureName, TiledBlobRef Texture);
+	UE_API virtual bool					RenameTexture(FName TextureName, FName NewName);
+	UE_API virtual void					SetTexture(int32 TypeIndex, TiledBlobRef texture);
 	
-	virtual void					Update(MixUpdateCyclePtr cycle, int32 targetId);
+	UE_API virtual void					Update(MixUpdateCyclePtr cycle, int32 targetId);
 
 	
 	FORCEINLINE bool				ContainsTexture(FName TextureName) { return TexturesMap.Contains(TextureName); }
@@ -89,3 +91,5 @@ public:
 
 typedef std::unique_ptr<TextureSet>	TextureSetPtr;
 typedef std::vector<TextureSet>		TextureSetVec;
+
+#undef UE_API

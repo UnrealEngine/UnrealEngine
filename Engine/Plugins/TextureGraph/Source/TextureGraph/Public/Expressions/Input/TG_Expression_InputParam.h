@@ -8,27 +8,29 @@
 
 #include "TG_Expression_InputParam.generated.h"
 
-UCLASS(Abstract)
-class TEXTUREGRAPH_API UTG_Expression_InputParam : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI, Abstract)
+class UTG_Expression_InputParam : public UTG_Expression
 {
 	GENERATED_BODY()
 
 protected:
 	// these 2 methods need to be implemented to provide concrete signatures for derived InputParam expression classes
-	virtual FTG_SignaturePtr BuildInputParameterSignature() const;
-	virtual FTG_SignaturePtr BuildInputConstantSignature() const;
+	UE_API virtual FTG_SignaturePtr BuildInputParameterSignature() const;
+	UE_API virtual FTG_SignaturePtr BuildInputConstantSignature() const;
 	virtual bool ShouldShowSettings() const override { return false; }
 public:
 
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	// Node can be converted from Param to Constant
 	UPROPERTY(Setter)
 	bool bIsConstant = false;
-	void SetbIsConstant(bool InIsConstant);
-	void ToggleIsConstant();
+	UE_API void SetbIsConstant(bool InIsConstant);
+	UE_API void ToggleIsConstant();
 
 };
 
@@ -40,3 +42,5 @@ public:
 			static FTG_SignaturePtr ParameterSignature = BuildInputParameterSignature(); return ParameterSignature; \
 		} } \
 	public: virtual FName GetCategory() const override { return Category; }
+
+#undef UE_API

@@ -8,14 +8,16 @@
 #include "TG_Texture.h"
 #include "TG_Expression_ColorCorrection.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ColorCorrection : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_ColorCorrection : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input image to be color corrected
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -58,3 +60,4 @@ public:
 
 };
 
+#undef UE_API

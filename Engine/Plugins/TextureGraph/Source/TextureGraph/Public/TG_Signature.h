@@ -9,6 +9,8 @@
 
 #include "TG_Signature.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 
 // Pin access either a in(put) or out(put) or ?
 UENUM()
@@ -41,7 +43,7 @@ enum class ETG_Access : uint8
 // Descriptor struct of an argument core desc
 // all the typing information for a pin EXCEPT its name
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_ArgumentType
+struct FTG_ArgumentType
 {
 	GENERATED_BODY();
 
@@ -120,7 +122,7 @@ using FTG_ArgumentTypes = TArray<FTG_ArgumentType>;
 // where the name is combined for hashing with
 // the rest of the argument type fields
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_Argument
+struct FTG_Argument
 {
 	GENERATED_BODY();
 
@@ -153,22 +155,22 @@ public:
 
 	FName				GetCPPTypeName() const { return CPPTypeName; }
 
-	bool				IsScalar() const; // float or int
-	bool				IsBool() const; // boolean
-	bool				IsString() const; // string  but NOT FName
-	bool				IsColor() const; // FlinearColor
-	bool				IsVector() const; // FLinearColor or ...
-	bool				IsTexture() const; // FTG_Texture or ...
-	bool				IsArray() const; // FTG_TextureArray or ...
-	bool				IsVariant() const; // FTG_Variant
-	bool				IsObject(UClass* InClass) const; // check that the Argument is a UObject and of baseType InClass
-	bool				GetMetaData(const FName KeyToFind, FString& OutValue);
+	UE_API bool				IsScalar() const; // float or int
+	UE_API bool				IsBool() const; // boolean
+	UE_API bool				IsString() const; // string  but NOT FName
+	UE_API bool				IsColor() const; // FlinearColor
+	UE_API bool				IsVector() const; // FLinearColor or ...
+	UE_API bool				IsTexture() const; // FTG_Texture or ...
+	UE_API bool				IsArray() const; // FTG_TextureArray or ...
+	UE_API bool				IsVariant() const; // FTG_Variant
+	UE_API bool				IsObject(UClass* InClass) const; // check that the Argument is a UObject and of baseType InClass
+	UE_API bool				GetMetaData(const FName KeyToFind, FString& OutValue);
 	
     // Hashing
-    static FTG_Hash Hash(const FTG_Argument& Argument);
+    static UE_API FTG_Hash Hash(const FTG_Argument& Argument);
     FTG_Hash Hash() const { return Hash(*this); }
 
-    const static FTG_Argument Invalid;
+    UE_API const static FTG_Argument Invalid;
 
 	friend bool operator== (const FTG_Argument& lhs, const FTG_Argument& rhs) {
 		return (lhs.Name == rhs.Name) && (lhs.CPPTypeName == rhs.CPPTypeName) && (lhs.ArgumentType == rhs.ArgumentType);
@@ -188,7 +190,7 @@ TArray<FName> TG_MakeArrayOfArgumentNames(const FTG_Arguments& InArguments);
 // The arguments all have an index (their position in the set).
 // All the argument names in the set MUST be different.
 // THe hashes of each arguments are also different as a consequence.
-struct TEXTUREGRAPH_API FTG_ArgumentSet
+struct FTG_ArgumentSet
 {
 private:
 public:
@@ -205,14 +207,14 @@ public:
 
     // Find the Index of an argument at a particular name.
     // Return INVALID_INDEX if not found
-    FTG_Index FindName(FTG_Name& Name) const;
+    UE_API FTG_Index FindName(FTG_Name& Name) const;
 
     // Find the Index of a argument at a particular hash.
     // Return INVALID_INDEX if not found
-    FTG_Index FindHash(FTG_Hash Hash) const;
+    UE_API FTG_Index FindHash(FTG_Hash Hash) const;
 
     // Hashing
-    static FTG_Hash Hash(const FTG_ArgumentSet& Set);
+    static UE_API FTG_Hash Hash(const FTG_ArgumentSet& Set);
     FTG_Hash Hash() const { return Hash(*this); }
 
 };
@@ -220,7 +222,7 @@ public:
 // The Signature describe a full function signature
 // a name + collection of arguments
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_Signature {
+struct FTG_Signature {
 
     GENERATED_BODY();
 
@@ -238,7 +240,7 @@ protected:
 
 public:
 
-	FTG_Signature(const FInit& Init);
+	UE_API FTG_Signature(const FInit& Init);
     FTG_Signature() {}
 
 	// Added an defaulted copy constructor here because Clang 16 expects either both or neither copy constructor
@@ -262,7 +264,7 @@ public:
 	FORCEINLINE int32 GetNumArguments() const { return InArgs.Arguments.Num()
     												+ OutArgs.Arguments.Num()
 													+ PrivateArgs.Arguments.Num(); }
-	const FTG_Argument& GetArgument(int32 ArgIdx);
+	UE_API const FTG_Argument& GetArgument(int32 ArgIdx);
 
 	FTG_Arguments GetArguments() const {	FTG_Arguments Args(InArgs.Arguments);
 												Args.Append(OutArgs.Arguments);
@@ -296,20 +298,20 @@ public:
 	};
 	using IndexAccessArray = TArray<IndexAccess>;
 
-	IndexAccess FindArgumentIndexFromName(FTG_Name& InName) const;
-	const FTG_Argument& FindArgumentFromName(FTG_Name& InName) const;
+	UE_API IndexAccess FindArgumentIndexFromName(FTG_Name& InName) const;
+	UE_API const FTG_Argument& FindArgumentFromName(FTG_Name& InName) const;
 
     // Hashing
-    static FTG_Hash Hash(const FTG_Signature& Type);
+    static UE_API FTG_Hash Hash(const FTG_Signature& Type);
     FTG_Hash Hash() const { return Hash(*this); }
 
-	const FTG_Argument& FindArgumentFromHash(FTG_Hash Hash) const;
-	IndexAccess FindArgumentIndexFromHash(FTG_Hash Hash) const;
+	UE_API const FTG_Argument& FindArgumentFromHash(FTG_Hash Hash) const;
+	UE_API IndexAccess FindArgumentIndexFromHash(FTG_Hash Hash) const;
 
 	// Generate a mapping table of the argument indices which is an array of index elements 
 	// The element at poisiton i indicate the mapping argument index in the FromSignature corresponding to index i in the ToSignature
 	// if the ToSignature argument doesn't have an equivalent, then INVALID_INDEX is at this element
-	static FTG_Indices GenerateMappingArgIdxTable(const FTG_Signature& FromSignature, const FTG_Signature& ToSignature);
+	static UE_API FTG_Indices GenerateMappingArgIdxTable(const FTG_Signature& FromSignature, const FTG_Signature& ToSignature);
 };
 using FTG_SignaturePtr = TSharedPtr< FTG_Signature >;
 
@@ -319,3 +321,4 @@ using FTG_SignaturePtr = TSharedPtr< FTG_Signature >;
 #define TG_ARGUMENT_IN(name, t) { TEXT(TG_STR(name)), { ETG_Access::In }}
 #define TG_ARGUMENT_OUT(name, t) { TEXT(TG_STR(name)), { ETG_Access::Out }}
 
+#undef UE_API

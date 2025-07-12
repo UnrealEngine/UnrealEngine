@@ -3,19 +3,23 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API Device_CL
+class Device_CL
 {
 public:
-									Device_CL();
-	virtual							~Device_CL();
+									UE_API Device_CL();
+	UE_API virtual							~Device_CL();
 
 	virtual const char*				Name() const { return "Device_CL"; }
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static Device_CL*				Get();
+	static UE_API Device_CL*				Get();
 };
+
+#undef UE_API

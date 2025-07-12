@@ -10,6 +10,8 @@
 
 #include "TG_Expression_Noise.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 UENUM(BlueprintType)
 enum ENoiseType : int
 {
@@ -20,8 +22,8 @@ enum ENoiseType : int
 	NOISETYPE_Worley3					UMETA(DisplayName = "Worley3"),
 };
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Noise : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Noise : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ class TEXTUREGRAPH_API UTG_Expression_Noise : public UTG_Expression
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Procedural)
 	
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The type of the noise function
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_Setting"))
@@ -66,3 +68,4 @@ public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Generates different types of image noise.")); } 
 };
 
+#undef UE_API

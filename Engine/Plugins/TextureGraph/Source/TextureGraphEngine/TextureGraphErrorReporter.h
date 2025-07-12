@@ -2,6 +2,8 @@
 #pragma once
 #include "CoreMinimal.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogTextureGraphError, Log, All);
 struct FTextureGraphErrorReport
 {
@@ -25,7 +27,7 @@ enum class ETextureGraphErrorType: int32
 	NODE_WARNING,
 	INPUT_ARRAY_WARNING
 };
-class TEXTUREGRAPHENGINE_API FTextureGraphErrorReporter
+class FTextureGraphErrorReporter
 {
 public:
 	FTextureGraphErrorReporter()
@@ -34,11 +36,11 @@ public:
 	
 	virtual ~FTextureGraphErrorReporter() { }
 	
-	virtual FTextureGraphErrorReport ReportLog(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
+	UE_API virtual FTextureGraphErrorReport ReportLog(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
 
-	virtual FTextureGraphErrorReport ReportWarning(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
+	UE_API virtual FTextureGraphErrorReport ReportWarning(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
 
-	virtual FTextureGraphErrorReport ReportError(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
+	UE_API virtual FTextureGraphErrorReport ReportError(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj = nullptr);
 	
 	virtual void Clear()
 	{
@@ -53,3 +55,5 @@ public:
 		return CompilationErrors;
 	}
 };
+
+#undef UE_API

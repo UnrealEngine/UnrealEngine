@@ -6,37 +6,41 @@
 #include "Job/Job.h"
 #include "Model/Mix/MixUpdateCycle.h"
 
-class TEXTUREGRAPHENGINE_API T_BeginRenderCapture : public BlobTransform
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class T_BeginRenderCapture : public BlobTransform
 {
 public:
-	T_BeginRenderCapture();
-	virtual							~T_BeginRenderCapture() override;
+	UE_API T_BeginRenderCapture();
+	UE_API virtual							~T_BeginRenderCapture() override;
 
-	virtual Device* TargetDevice(size_t index) const override;
-	virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
+	UE_API virtual Device* TargetDevice(size_t index) const override;
+	UE_API virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
 
 	virtual bool					GeneratesData() const override { return false; }
 
 	////////////////////////////////////////////////////////////////////////// 
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId);
 };
 
 
-class TEXTUREGRAPHENGINE_API T_EndRenderCapture : public BlobTransform
+class T_EndRenderCapture : public BlobTransform
 {
 public:
-	T_EndRenderCapture();
-	virtual							~T_EndRenderCapture() override;
+	UE_API T_EndRenderCapture();
+	UE_API virtual							~T_EndRenderCapture() override;
 
-	virtual Device* TargetDevice(size_t index) const override;
-	virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
+	UE_API virtual Device* TargetDevice(size_t index) const override;
+	UE_API virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
 
 	virtual bool					GeneratesData() const override { return false; }
 
 	////////////////////////////////////////////////////////////////////////// 
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId);
 };
+
+#undef UE_API

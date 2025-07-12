@@ -9,8 +9,10 @@
 #include "Misc/OutputDeviceNull.h"
 #include "TG_Texture.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FTG_TextureDescriptor
+struct FTG_TextureDescriptor
 {
 	GENERATED_USTRUCT_BODY()
 	FTG_TextureDescriptor()
@@ -95,7 +97,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_Texture
+struct FTG_Texture
 {
 	GENERATED_BODY()
 	
@@ -117,9 +119,9 @@ public:
 	friend FArchive& operator<<(FArchive& Ar, FTG_Texture& T);
 	FTG_Texture& operator = (TiledBlobRef RHS) { RasterBlob = RHS; ResetTexturePath(); return *this; }
 	FTG_Texture& operator = (TiledBlobPtr RHS) { RasterBlob = RHS; ResetTexturePath(); return *this; }
-	bool operator == (const FTG_Texture& RHS) const;
+	UE_API bool operator == (const FTG_Texture& RHS) const;
 	FORCEINLINE TiledBlob* operator -> () const { return RasterBlob.get(); }
-	void ResetTexturePath();
+	UE_API void ResetTexturePath();
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
@@ -141,3 +143,5 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	FORCEINLINE BufferDescriptor GetBufferDescriptor() const { return Descriptor.ToBufferDescriptor(); }
 };
+
+#undef UE_API

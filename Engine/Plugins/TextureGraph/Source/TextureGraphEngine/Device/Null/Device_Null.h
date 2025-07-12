@@ -4,20 +4,24 @@
 #include "CoreMinimal.h"
 #include "Device/Device.h"
 
-class TEXTUREGRAPHENGINE_API Device_Null : public Device
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class Device_Null : public Device
 {
 protected:
 
-	virtual void					Collect(DeviceBuffer* Buffer) override;
+	UE_API virtual void					Collect(DeviceBuffer* Buffer) override;
 
 public:
-									Device_Null();
-	virtual							~Device_Null() override;
+									UE_API Device_Null();
+	UE_API virtual							~Device_Null() override;
 
 	virtual FString					Name() const override { return "Device_Null"; }
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static Device_Null*				Get();
+	static UE_API Device_Null*				Get();
 };
+
+#undef UE_API

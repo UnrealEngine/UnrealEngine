@@ -8,14 +8,16 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "Data/TiledBlob.h"
 #include "Data/RawBuffer.h"
+
+#define UE_API TEXTUREGRAPHENGINE_API
 //////////////////////////////////////////////////////////////////////////
 /// Normal from height map shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_NormalFromHeightMap : public FSH_Base
+class FSH_NormalFromHeightMap : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_NormalFromHeightMap, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_NormalFromHeightMap);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_NormalFromHeightMap, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -35,15 +37,17 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Helper C++ class
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Conversions
+class T_Conversions
 {
 public:
-	T_Conversions();
-	~T_Conversions();
+	UE_API T_Conversions();
+	UE_API ~T_Conversions();
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 	///
-	static TiledBlobPtr				CreateNormalFromHeightMap(MixUpdateCyclePtr InCycle, TiledBlobPtr HeightMapTexture, float Offset, float Strength, int InTargetId, BufferDescriptor DesiredOutputDesc);
+	static UE_API TiledBlobPtr				CreateNormalFromHeightMap(MixUpdateCyclePtr InCycle, TiledBlobPtr HeightMapTexture, float Offset, float Strength, int InTargetId, BufferDescriptor DesiredOutputDesc);
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "TG_GraphEvaluation.h"
 #include "TextureGraph.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 class UTG_Graph;
 using ErrorReportMap = TMap<int32, TArray<FTextureGraphErrorReport>>;
 
@@ -52,8 +54,8 @@ public:
 	TEXTUREGRAPH_API void Log() const;
 };
 
-UCLASS(BlueprintType)
-class TEXTUREGRAPH_API UTextureGraph: public UTextureGraphBase
+UCLASS(MinimalAPI, BlueprintType)
+class UTextureGraph: public UTextureGraphBase
 {
 	GENERATED_BODY()
 
@@ -62,20 +64,20 @@ public:
 	TObjectPtr<class UTG_Graph> TextureGraph;
 	
 protected:
-	void GatherAllDependentGraphs(TArray<UTextureGraph*>& DependentGraphs) const;
+	UE_API void GatherAllDependentGraphs(TArray<UTextureGraph*>& DependentGraphs) const;
 	
-	bool CheckRecursiveDependency(const UTextureGraph* InTextureGraph) const;
+	UE_API bool CheckRecursiveDependency(const UTextureGraph* InTextureGraph) const;
 	
 public:
-	virtual void Construct(FString Name) override;
+	UE_API virtual void Construct(FString Name) override;
 	virtual const UTG_Graph* Graph() const { return TextureGraph; }
 	virtual UTG_Graph* Graph() { return TextureGraph; }
-	bool IsDependentOn(const UTextureGraph* TextureGraph) const;
-	bool HasCyclicDependency() const;
+	UE_API bool IsDependentOn(const UTextureGraph* TextureGraph) const;
+	UE_API bool HasCyclicDependency() const;
 };
 
-UCLASS(BlueprintType)
-class TEXTUREGRAPH_API UTextureGraphInstance: public UTextureGraphBase
+UCLASS(MinimalAPI, BlueprintType)
+class UTextureGraphInstance: public UTextureGraphBase
 {
 	friend struct FTG_InstanceImpl;
 	GENERATED_BODY()
@@ -95,18 +97,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=TextureGraphInstance, AssetRegistrySearchable)
 	TObjectPtr<UTextureGraphBase> ParentTextureGraph; 
 
-	virtual void Construct(FString Name) override;
+	UE_API virtual void Construct(FString Name) override;
 
-	void CopyParamsToRuntimeGraph();
-	bool CheckOutputSettingsMatch(const TObjectPtr<UTextureGraphBase>& Parent) const;
-	void UpdateOutputSettingsFromGraph();
+	UE_API void CopyParamsToRuntimeGraph();
+	UE_API bool CheckOutputSettingsMatch(const TObjectPtr<UTextureGraphBase>& Parent) const;
+	UE_API void UpdateOutputSettingsFromGraph();
 	
-	void SetParent(const TObjectPtr<UTextureGraphBase>& Parent);
+	UE_API void SetParent(const TObjectPtr<UTextureGraphBase>& Parent);
 
 	// Override PreSave method of UObject
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	
 	virtual const UTG_Graph* Graph() const override { return RuntimeGraph.Get(); }
-	virtual UTG_Graph* Graph() override;
-	virtual void Initialize() override;
+	UE_API virtual UTG_Graph* Graph() override;
+	UE_API virtual void Initialize() override;
 };
+
+#undef UE_API

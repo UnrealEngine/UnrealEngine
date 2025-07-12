@@ -7,6 +7,8 @@
 #include "Helper/DataUtil.h"
 #include <array>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class MeshInfo;
 class MeshDetails;
 typedef cti::continuable<MeshDetails*>	MeshDetailsPAsync;
@@ -15,24 +17,26 @@ class RawBuffer;
 typedef std::shared_ptr<RawBuffer>		RawBufferPtr;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API MeshDetails
+class MeshDetails
 {
 protected:
 	MeshInfo*					Mesh;					/// The mesh that is containing this detail
 	bool						bIsFinalised = false;		/// Whether this detail has been finalised or not
 	CHashPtr					HashValue;					/// What is the hash of this detail
 
-	virtual void				CalculateTri(size_t ti);
-	virtual void				CalculateVertex(size_t vi);
+	UE_API virtual void				CalculateTri(size_t ti);
+	UE_API virtual void				CalculateVertex(size_t vi);
 
 public:
-								MeshDetails(MeshInfo* mesh);
-	virtual						~MeshDetails();
+								UE_API MeshDetails(MeshInfo* mesh);
+	UE_API virtual						~MeshDetails();
 
-	virtual MeshDetailsPAsync	Calculate();
-	virtual MeshDetailsPAsync	Finalise();
-	virtual void				RenderDebug();
-	virtual void				Release();
+	UE_API virtual MeshDetailsPAsync	Calculate();
+	UE_API virtual MeshDetailsPAsync	Finalise();
+	UE_API virtual void				RenderDebug();
+	UE_API virtual void				Release();
 };
 
 typedef std::shared_ptr<MeshDetails> MeshDetailsPtr;
+
+#undef UE_API

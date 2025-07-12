@@ -10,13 +10,15 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "T_Filter.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Edge detection
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_EdgeDetect : public FSH_Base
+class FSH_EdgeDetect : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_EdgeDetect);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_EdgeDetect, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_EdgeDetect, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -44,10 +46,10 @@ namespace EWarp
 //////////////////////////////////////////////////////////////////////////
 /// Directional warp
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_DirectionalWarp : public FSH_Base
+class FSH_DirectionalWarp : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_DirectionalWarp);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_DirectionalWarp, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_DirectionalWarp, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -66,10 +68,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Directional warp
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_NormalWarp : public FSH_Base
+class FSH_NormalWarp : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_NormalWarp);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_NormalWarp, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_NormalWarp, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -87,10 +89,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Directional warp
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_SineWarp : public FSH_Base
+class FSH_SineWarp : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_SineWarp);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_SineWarp, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_SineWarp, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -113,10 +115,10 @@ class FVar_ErodeDilate_IsSingleChannel : SHADER_PERMUTATION_BOOL("ED_SINGLECHANN
 //////////////////////////////////////////////////////////////////////////
 /// Erode/Dilate
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ErodeDilate : public FSH_Base
+class FSH_ErodeDilate : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ErodeDilate);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ErodeDilate, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ErodeDilate, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -133,14 +135,16 @@ public:
 
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Filter
+class T_Filter
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobPtr				CreateEdgeDetect(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float Thickness, int32 InTargetId);
-	static TiledBlobPtr				CreateDirectionalWarp(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, TiledBlobPtr Mask, float Intensity, float AngleRad, int32 InTargetId);
-	static TiledBlobPtr				CreateNormalWarp(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, TiledBlobPtr Mask, float Intensity, int32 InTargetId);
-	static TiledBlobPtr				CreateSineWarp(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, TiledBlobPtr Mask, float Intensity, float PhaseU, float PhaseV, int32 InTargetId);
+	static UE_API TiledBlobPtr				CreateEdgeDetect(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float Thickness, int32 InTargetId);
+	static UE_API TiledBlobPtr				CreateDirectionalWarp(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, TiledBlobPtr Mask, float Intensity, float AngleRad, int32 InTargetId);
+	static UE_API TiledBlobPtr				CreateNormalWarp(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, TiledBlobPtr Mask, float Intensity, int32 InTargetId);
+	static UE_API TiledBlobPtr				CreateSineWarp(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, TiledBlobPtr Mask, float Intensity, float PhaseU, float PhaseV, int32 InTargetId);
 };
+
+#undef UE_API

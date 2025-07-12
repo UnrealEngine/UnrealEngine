@@ -13,7 +13,7 @@
 #include "RHIUtilities.h"
 
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API CoreMeshVertex
+struct CoreMeshVertex
 {
 	FVector3f					position;			/// The vertex position
 	FVector2f					uv;					/// The texture coordinates
@@ -22,7 +22,7 @@ struct TEXTUREGRAPHENGINE_API CoreMeshVertex
 	FVector4f					color;				/// Per vertex colour
 };
 
-struct TEXTUREGRAPHENGINE_API CoreMesh
+struct CoreMesh
 {
 	TArray<FVector>				vertices;
 	TArray<FVector>				normals;

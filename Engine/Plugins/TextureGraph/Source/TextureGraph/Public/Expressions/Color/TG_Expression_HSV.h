@@ -10,11 +10,13 @@
 
 #include "TG_Expression_HSV.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// RGB2HSV Correction
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_RGB2HSV : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_RGB2HSV : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
@@ -26,15 +28,15 @@ public:
 protected:
 	/// This is unsupported because it only makes sense on a vector input
 	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override { return 0.0f; }
-	virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// HSV2RGB Correction
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_HSV2RGB : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_HSV2RGB : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
@@ -46,15 +48,15 @@ public:
 protected:
 	/// This is unsupported because it only makes sense on a vector input
 	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override { return 0.0f; }
-	virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count);
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// HSV Correction
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_HSV : public UTG_Expression_OneInput
+UCLASS(MinimalAPI)
+class UTG_Expression_HSV : public UTG_Expression_OneInput
 {
 	GENERATED_BODY()
 
@@ -78,7 +80,8 @@ public:
 protected:
 	/// This is unsupported because it only makes sense on a vector input
 	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const ValuePtr, size_t Count) override { return 0.0f; }
-	virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const ValuePtr, size_t Count);
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const ValuePtr, size_t Count);
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 };
 
+#undef UE_API

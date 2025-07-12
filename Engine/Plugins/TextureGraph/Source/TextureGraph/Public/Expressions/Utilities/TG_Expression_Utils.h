@@ -9,15 +9,17 @@
 
 #include "TG_Expression_Utils.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////
 #if 0
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Utils_GetWidth : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Utils_GetWidth : public UTG_Expression
 {
 	GENERATED_BODY()
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Utilities)
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
 	FTG_Texture Input;
@@ -31,13 +33,13 @@ public:
 };
 
 //////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Utils_GetHeight : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Utils_GetHeight : public UTG_Expression
 {
 	GENERATED_BODY()
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Utilities)
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
 	FTG_Texture Input;
@@ -51,13 +53,13 @@ public:
 };
 #endif 
 //////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Utils_MakeVector4 : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Utils_MakeVector4 : public UTG_Expression
 {
 	GENERATED_BODY()
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Utilities)
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	UPROPERTY(meta = (TGType = "TG_Input"))
 	float X = 0;
@@ -81,13 +83,13 @@ public:
 };
 
 //////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Utils_Resize : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Utils_Resize : public UTG_Expression
 {
 	GENERATED_BODY()
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Utilities)
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	/// The input image to resize
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -110,3 +112,4 @@ public:
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Resizes an input texture to the given dimensions.")); }
 };
 
+#undef UE_API

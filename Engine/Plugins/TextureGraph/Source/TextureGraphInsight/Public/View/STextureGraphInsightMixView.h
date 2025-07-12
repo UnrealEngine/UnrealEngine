@@ -6,17 +6,19 @@
 #include "Model/TextureGraphInsightSession.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/SCompoundWidget.h"
+
+#define UE_API TEXTUREGRAPHINSIGHT_API
 class STextureGraphInsightMixListViewRow; /// Declare the concrete type of widget used for the raws of the view. Defined in the cpp file
 class STableViewBase;
 class ITableRow;
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightMixListView : public SCompoundWidget
+class STextureGraphInsightMixListView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightMixListView) {}
 	SLATE_END_ARGS()
 
-		void Construct(const FArguments& Args);
+		UE_API void Construct(const FArguments& Args);
 
 	// TreeView Item Types
 	class FItemData;
@@ -35,10 +37,10 @@ public:
 
 
 	// Standard delegates for the view
-	TSharedRef<ITableRow>	OnGenerateRowForView(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow>	OnGenerateRowForView(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
 	FORCEINLINE void		OnGetChildrenForView(FItem item, FItemArray& children) { children = item->_children; };
-	void					OnClickItemForView(FItem item);
-	void					OnDoubleClickItemForView(FItem item);
+	UE_API void					OnClickItemForView(FItem item);
+	UE_API void					OnDoubleClickItemForView(FItem item);
 
 	/// The list of root items
 	FItemArray _rootItems;
@@ -46,11 +48,13 @@ public:
 	// The TreeView widget
 	TSharedPtr<SItemTableView> _tableView;
 
-	void RefreshRootItems();
+	UE_API void RefreshRootItems();
 
-	void OnMixNew(RecordID rid);
-	void OnMixUpdate(RecordID rid);
-	void OnEngineReset(int id);
+	UE_API void OnMixNew(RecordID rid);
+	UE_API void OnMixUpdate(RecordID rid);
+	UE_API void OnEngineReset(int id);
 
-	void UpdateItemData(FItemData& item);
+	UE_API void UpdateItemData(FItemData& item);
 };
+
+#undef UE_API

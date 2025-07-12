@@ -7,21 +7,24 @@
 #include <vector>
 #include <unordered_map>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UModelObject;
 typedef std::shared_ptr<class Job>		JobPtr;
 typedef std::weak_ptr<class Job>		JobPtrW;
 
 class UMixInterface;
 
-class TEXTUREGRAPHENGINE_API MinMaxService : public BlobHelperService
+class MinMaxService : public BlobHelperService
 {
 public:
-									MinMaxService();
-	virtual							~MinMaxService() override;
+									UE_API MinMaxService();
+	UE_API virtual							~MinMaxService() override;
 
-	virtual AsyncJobResultPtr		Tick() override;
+	UE_API virtual AsyncJobResultPtr		Tick() override;
 };
 
 typedef std::shared_ptr<MinMaxService>	MinMaxServicePtr;
 typedef std::weak_ptr<MinMaxService>	MinMaxServicePtrW;
 
+#undef UE_API

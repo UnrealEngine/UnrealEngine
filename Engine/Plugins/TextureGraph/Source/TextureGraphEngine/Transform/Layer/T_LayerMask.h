@@ -8,6 +8,8 @@
 #include "ShaderPermutation.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
@@ -30,7 +32,7 @@ namespace
 class FSH_LayerMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_LayerMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_LayerMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_LayerMask, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -86,13 +88,15 @@ class ULayer_Textured;
 //////////////////////////////////////////////////////////////////////////
 /// Height Mask Transformation Function
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_LayerMask
+class T_LayerMask
 {
 public:
-									T_LayerMask();
-	virtual							~T_LayerMask();
+									UE_API T_LayerMask();
+	UE_API virtual							~T_LayerMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

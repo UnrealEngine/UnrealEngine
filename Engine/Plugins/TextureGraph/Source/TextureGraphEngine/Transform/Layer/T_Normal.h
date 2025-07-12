@@ -7,12 +7,14 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class ULayer_Textured;
 
 class FSH_LayerNormal : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_LayerNormal);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_LayerNormal, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_LayerNormal, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -48,13 +50,15 @@ template <> void SetupDefaultParameters(FSH_LayerNormal::FParameters& params);
 typedef FxMaterial_Normal<VSH_Simple, FSH_LayerNormal> Fx_LayerNormal;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Normal 
+class T_Normal 
 {
 public:
-									T_Normal();
-	virtual							~T_Normal();
+									UE_API T_Normal();
+	UE_API virtual							~T_Normal();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

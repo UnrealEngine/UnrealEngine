@@ -7,28 +7,30 @@
 #include "Helper/Promise.h"
 #include <memory>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Device;
 class Device_Mem;
 
 using AsyncBool = cti::continuable<bool>;
 
-class TEXTUREGRAPHENGINE_API DeviceManager
+class DeviceManager
 {
 private:
 	Device*							Devices[(size_t)DeviceType::Count] = {};	/// The devices available within the system
 	Device_Mem*						DefaultDevice = nullptr;					/// What is the default device on the system. This is always the CPU device
 
-	void							InitDevices();
-	void							ReleaseDevices();
+	UE_API void							InitDevices();
+	UE_API void							ReleaseDevices();
 
 public:
-									DeviceManager();
-	virtual							~DeviceManager();
+									UE_API DeviceManager();
+	UE_API virtual							~DeviceManager();
 
-	void							Update(float dt);
-	AsyncBool						WaitForQueuedTasks(ENamedThreads::Type returnThread = ENamedThreads::UnusedAnchor);
-	Device*							GetDevice(DeviceType type) const;
-	Device*							GetDevice(size_t Index) const;
+	UE_API void							Update(float dt);
+	UE_API AsyncBool						WaitForQueuedTasks(ENamedThreads::Type returnThread = ENamedThreads::UnusedAnchor);
+	UE_API Device*							GetDevice(DeviceType type) const;
+	UE_API Device*							GetDevice(size_t Index) const;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -38,3 +40,5 @@ public:
 };
 
 typedef std::unique_ptr<DeviceManager> DeviceManagerPtr;
+
+#undef UE_API

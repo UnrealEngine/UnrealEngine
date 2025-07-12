@@ -9,14 +9,16 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Transform blit shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_TransformBlit : public FSH_Base
+class FSH_TransformBlit : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_TransformBlit, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_TransformBlit);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_TransformBlit, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -55,7 +57,7 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Transform
+class T_Transform
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
@@ -89,10 +91,12 @@ public:
 		float ShowDebugGrid = 0.0f;
 	};
 
-	static TiledBlobPtr		Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source,
+	static UE_API TiledBlobPtr		Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source,
 								const TransformParameter& TransformParam, 
 								const CellParameter& CellParam,
 								const ColorParameter& ColorParam,
 								int32 TargetId = 0);
 
 };
+
+#undef UE_API

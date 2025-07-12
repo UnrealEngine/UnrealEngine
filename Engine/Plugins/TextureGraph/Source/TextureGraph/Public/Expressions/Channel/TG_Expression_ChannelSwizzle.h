@@ -10,14 +10,16 @@
 
 #include "TG_Expression_ChannelSwizzle.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_ChannelSwizzle : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_ChannelSwizzle : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Channel);
-	virtual void			Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void			Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input texture
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -48,3 +50,4 @@ public:
 	virtual FText			GetTooltipText() const override { return FText::FromString(TEXT("Performs a swizzle operation.")); } 
 };
 
+#undef UE_API

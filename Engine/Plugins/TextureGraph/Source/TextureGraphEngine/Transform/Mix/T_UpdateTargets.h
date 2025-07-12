@@ -6,16 +6,18 @@
 #include "Job/Job.h"
 #include "Model/Mix/MixUpdateCycle.h"
 
-class TEXTUREGRAPHENGINE_API T_UpdateTargets : public BlobTransform
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class T_UpdateTargets : public BlobTransform
 {
 private:
 	bool							_shouldUpdate = false;				/// This will ensure default texture is used when there is no child in layer set
-	static int						_gpuTesselationFactor;
+	static UE_API int						_gpuTesselationFactor;
 public:
-									T_UpdateTargets();
-	virtual							~T_UpdateTargets() override;
-	virtual Device*					TargetDevice(size_t index) const override;
-	virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
+									UE_API T_UpdateTargets();
+	UE_API virtual							~T_UpdateTargets() override;
+	UE_API virtual Device*					TargetDevice(size_t index) const override;
+	UE_API virtual AsyncTransformResultPtr	Exec(const TransformArgs& args) override;
 
 	virtual bool					GeneratesData() const override { return false; }
 	virtual void					SetShouldUpdate(bool shouldUpdate) { _shouldUpdate = shouldUpdate; }
@@ -23,6 +25,8 @@ public:
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 	static void						SetGPUTesselationFactor(int tesselationFactor) { _gpuTesselationFactor = tesselationFactor; }
-	static JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId, bool shouldUpdate);
-	static void						Create(MixUpdateCyclePtr cycle, int32 targetId, bool shouldUpdate);
+	static UE_API JobUPtr					CreateJob(MixUpdateCyclePtr cycle, int32 targetId, bool shouldUpdate);
+	static UE_API void						Create(MixUpdateCyclePtr cycle, int32 targetId, bool shouldUpdate);
 };
+
+#undef UE_API

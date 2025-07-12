@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,14 +6,16 @@
 #include <Framework/Views/ITypedTableView.h>
 #include <Widgets/SCompoundWidget.h>
 
+#define UE_API IMAGEWIDGETS_API
+
 namespace UE::ImageWidgets
 {
 	/**
 	 * Contains all data for a catalog item.
 	 */
-	struct IMAGEWIDGETS_API FImageCatalogItemData
+	struct FImageCatalogItemData
 	{
-		FImageCatalogItemData(FGuid Guid, const FSlateBrush& Brush, const FText& Name, const FText& Info, const FText& ToolTip);
+		UE_API FImageCatalogItemData(FGuid Guid, const FSlateBrush& Brush, const FText& Name, const FText& Info, const FText& ToolTip);
 
 		/** Unique identifier for the catalog item */
 		FGuid Guid;
@@ -372,3 +374,5 @@ namespace UE::ImageWidgets
 		TPimplPtr<class FImpl> Impl;
 	};
 }
+
+#undef UE_API

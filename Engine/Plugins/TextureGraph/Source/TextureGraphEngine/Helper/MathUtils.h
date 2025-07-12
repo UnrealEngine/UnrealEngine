@@ -2,26 +2,30 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#define UE_API TEXTUREGRAPHENGINE_API
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API MathUtils
+class MathUtils
 {
 public:
 	MathUtils() = delete;
 
-	static const float					GMeterToCm;
+	static UE_API const float					GMeterToCm;
 
-	static float						MinFloat(); 
-	static float						MaxFloat(); 
+	static UE_API float						MinFloat(); 
+	static UE_API float						MaxFloat(); 
 	
-	static FVector						MinFVector();
-	static FVector						MaxFVector();
-	static FVector2f					MinFVector2();
-	static FVector2f					MaxFVector2();
-	static void							UpdateBounds(FBox& bounds, const FVector& point);
-	static void							EncapsulateBound(FBox& bounds, FBox& otherBounds);
-	static FVector						GetDirection(float yzAngle, float xAngle, int xSign = 1);
-	static FBox							GetCombinedBounds(TArray<FBox> inputBounds);
-	static float						Step(float Y, float X);
+	static UE_API FVector						MinFVector();
+	static UE_API FVector						MaxFVector();
+	static UE_API FVector2f					MinFVector2();
+	static UE_API FVector2f					MaxFVector2();
+	static UE_API void							UpdateBounds(FBox& bounds, const FVector& point);
+	static UE_API void							EncapsulateBound(FBox& bounds, FBox& otherBounds);
+	static UE_API FVector						GetDirection(float yzAngle, float xAngle, int xSign = 1);
+	static UE_API FBox							GetCombinedBounds(TArray<FBox> inputBounds);
+	static UE_API float						Step(float Y, float X);
 };
+
+#undef UE_API

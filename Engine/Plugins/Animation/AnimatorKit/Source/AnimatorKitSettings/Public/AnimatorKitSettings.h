@@ -7,8 +7,10 @@
 
 #include "AnimatorKitSettings.generated.h"
 
-UCLASS(config=EditorPerProjectUserSettings, meta = (Experimental, DisplayName = "Animator Kit Settings"))
-class ANIMATORKITSETTINGS_API UAnimatorKitSettings : public UDeveloperSettings
+#define UE_API ANIMATORKITSETTINGS_API
+
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (Experimental, DisplayName = "Animator Kit Settings"))
+class UAnimatorKitSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -18,8 +20,10 @@ public:
 	bool bEnableFocusMode = true;
     
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings,  const UAnimatorKitSettings*);
-	static FOnUpdateSettings OnSettingsChange;
+	static UE_API FOnUpdateSettings OnSettingsChange;
 
-	virtual void PostInitProperties() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 };
+
+#undef UE_API

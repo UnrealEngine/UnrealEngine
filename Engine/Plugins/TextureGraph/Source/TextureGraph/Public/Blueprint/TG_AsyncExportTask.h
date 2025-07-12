@@ -13,21 +13,23 @@
 #include "TG_AsyncRenderTask.h"
 #include "TG_AsyncExportTask.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTSExportTaskDelegate);
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_AsyncExportTask : public UTG_AsyncRenderTaskBase
+UCLASS(MinimalAPI)
+class UTG_AsyncExportTask : public UTG_AsyncRenderTaskBase
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph" , meta=(DisplayName="Texture Graph Export (Async)", BlueprintInternalUseOnly = "true"))
-	static UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll, const bool bDisableCache = false);
+	static UE_API UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll, const bool bDisableCache = false);
 
-	virtual void Activate() override;
-	virtual const TArray<UTextureRenderTarget2D*>& ActivateBlocking(JobBatchPtr Batch);
+	UE_API virtual void Activate() override;
+	UE_API virtual const TArray<UTextureRenderTarget2D*>& ActivateBlocking(JobBatchPtr Batch);
 
-	virtual void FinishDestroy() override;
+	UE_API virtual void FinishDestroy() override;
 
 	UPROPERTY(BlueprintAssignable, Category = "TextureGraph")
 	FTSExportTaskDelegate OnDone;
@@ -36,10 +38,11 @@ private:
 
 	bool bBlobberCachingState;
 	UFUNCTION()
-	void OnExportDone();
+	UE_API void OnExportDone();
 	bool bOverwriteTextures = true;
 	bool bSave = false;
 	bool bExportAll = false;
 	FExportSettings TargetExportSettings;
 };
 
+#undef UE_API

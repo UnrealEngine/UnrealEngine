@@ -7,6 +7,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 class ULayer_Textured;
 namespace
@@ -15,7 +17,7 @@ namespace
 class FSH_NormalBlendWithHeightMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_NormalBlendWithHeightMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_NormalBlendWithHeightMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_NormalBlendWithHeightMask, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -44,10 +46,12 @@ template <> void SetupDefaultParameters(FSH_NormalBlendWithHeightMask::FParamete
 typedef FxMaterial_Normal<VSH_Simple, FSH_NormalBlendWithHeightMask>	Fx_NormalBlendWithHeightMask;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_BlendWithHeightMask 
+class T_BlendWithHeightMask 
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

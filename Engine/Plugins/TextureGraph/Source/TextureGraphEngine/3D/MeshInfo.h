@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <limits>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 struct CoreMesh;
 typedef std::shared_ptr<CoreMesh>	CoreMeshPtr;
 
@@ -17,7 +19,7 @@ typedef std::shared_ptr<MeshDetails> MeshDetailsPtr;
 
 class MeshDetails_Tri;
 
-class TEXTUREGRAPHENGINE_API MeshInfo
+class MeshInfo
 {
 protected:
     typedef std::unordered_map<const char*, MeshDetailsPtr> MeshDetailsPtrLookup;
@@ -28,18 +30,18 @@ protected:
     MeshDetailsPtrLookup        _details;           /// Details lookup
 
 public:
-								MeshInfo(CoreMeshPtr cmesh);
-								~MeshInfo();
+								UE_API MeshInfo(CoreMeshPtr cmesh);
+								UE_API ~MeshInfo();
 
-	size_t						NumVertices() const;
-	size_t						NumTriangles() const;
-	std::array<Vector3, 3>		Vertices(int32 i0, int32 i1, int32 i2) const;
-	int32		                GetMaterialIndex();
-    void                        InitBounds(FVector min, FVector max);
-    void                        UpdateBounds(const FVector& vert);
+	UE_API size_t						NumVertices() const;
+	UE_API size_t						NumTriangles() const;
+	UE_API std::array<Vector3, 3>		Vertices(int32 i0, int32 i1, int32 i2) const;
+	UE_API int32		                GetMaterialIndex();
+    UE_API void                        InitBounds(FVector min, FVector max);
+    UE_API void                        UpdateBounds(const FVector& vert);
 
 	//////////////////////////////////////////////////////////////////////////
-    MeshDetails_Tri*            d_Tri();
+    UE_API MeshDetails_Tri*            d_Tri();
 
     template <typename T_Details>
     T_Details* GetAttribute(const char* name, bool create = true) 
@@ -70,3 +72,5 @@ public:
 };
 
 typedef std::shared_ptr<MeshInfo> MeshInfoPtr;
+
+#undef UE_API

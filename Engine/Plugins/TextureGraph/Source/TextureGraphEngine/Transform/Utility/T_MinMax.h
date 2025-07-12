@@ -8,6 +8,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 namespace MinMax
 {
@@ -22,7 +24,7 @@ namespace MinMax
 class FSH_MinMaxDownsample : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_MinMaxDownsample);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MinMaxDownsample, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MinMaxDownsample, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -54,7 +56,7 @@ typedef FxMaterial_Normal<VSH_Simple, FSH_MinMaxDownsample>	Fx_MinMax;
 class CSH_MinMaxDownsample : public CmpSH_Base<1, 1, 1>
 {
 public:
-	DECLARE_GLOBAL_SHADER(CSH_MinMaxDownsample);
+	DECLARE_EXPORTED_GLOBAL_SHADER(CSH_MinMaxDownsample, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(CSH_MinMaxDownsample, CmpSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntVector4, TilingDimensions)
@@ -81,14 +83,16 @@ public:
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_MinMax
+class T_MinMax
 {
 public:
-	T_MinMax();
-	~T_MinMax();
+	UE_API T_MinMax();
+	UE_API ~T_MinMax();
 
 	//////////////////////////////////////////////////////////////////////////
 /// Static functions
 //////////////////////////////////////////////////////////////////////////=
-	static TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, TiledBlobPtr SourceTex, int32 TargetId, bool bUseMeshUVMask = false);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, TiledBlobPtr SourceTex, int32 TargetId, bool bUseMeshUVMask = false);
 };
+
+#undef UE_API

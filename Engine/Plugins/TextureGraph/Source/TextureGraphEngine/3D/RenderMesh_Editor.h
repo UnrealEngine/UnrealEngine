@@ -7,25 +7,25 @@
 
 struct CoreMesh;
 
-class TEXTUREGRAPHENGINE_API RenderMesh_Editor: public RenderMesh
+class RenderMesh_Editor: public RenderMesh
 {
 
 protected:
 	TArray<UStaticMeshComponent*>			MeshComponents;
 	UWorld*									World = nullptr;
-	virtual void							LoadInternal() override;
-	void									LoadSingleMeshComponent(const UStaticMeshComponent& mesh);
+	TEXTUREGRAPHENGINE_API virtual void							LoadInternal() override;
+	TEXTUREGRAPHENGINE_API void									LoadSingleMeshComponent(const UStaticMeshComponent& mesh);
 
 public:
-											RenderMesh_Editor();
-											RenderMesh_Editor(RenderMesh* parent, TArray<MeshInfoPtr> meshes, MaterialInfoPtr matInfo);
-											RenderMesh_Editor(UStaticMeshComponent* staticMeshComponent, UWorld* world);
+											TEXTUREGRAPHENGINE_API RenderMesh_Editor();
+											TEXTUREGRAPHENGINE_API RenderMesh_Editor(RenderMesh* parent, TArray<MeshInfoPtr> meshes, MaterialInfoPtr matInfo);
+											TEXTUREGRAPHENGINE_API RenderMesh_Editor(UStaticMeshComponent* staticMeshComponent, UWorld* world);
 
 	FORCEINLINE								TArray<UStaticMeshComponent*> GetMeshComponents() { return MeshComponents; }
-	virtual AsyncActionResultPtr			Load() override;
+	TEXTUREGRAPHENGINE_API virtual AsyncActionResultPtr			Load() override;
 	virtual FMatrix							LocalToWorldMatrix() const override { return MeshComponents[0]->GetComponentTransform().ToMatrixWithScale(); }
-	virtual void							PrepareForRendering(UWorld* world, FVector scale) override;
-	virtual void							SetMaterial(UMaterialInterface* material) override;
+	TEXTUREGRAPHENGINE_API virtual void							PrepareForRendering(UWorld* world, FVector scale) override;
+	TEXTUREGRAPHENGINE_API virtual void							SetMaterial(UMaterialInterface* material) override;
 };
 
 typedef std::shared_ptr<RenderMesh_Editor> RenderMesh_EditorPtr;

@@ -9,10 +9,12 @@ THIRD_PARTY_INCLUDES_END
 #include "Async/TaskGraphInterfaces.h"
 #include "Util.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 typedef cti::continuable<int32> AsyncInt;
 
 // This is temporary and will eventually go away
-struct TEXTUREGRAPHENGINE_API ActionResult
+struct ActionResult
 {
 	std::exception_ptr				ExInner;					/// Original exception that was raised by the action
 	int32							ErrorCode = 0;				/// What is the error code
@@ -29,12 +31,12 @@ typedef std::shared_ptr<ActionResult>		ActionResultPtr;
 typedef cti::continuable<ActionResultPtr>	AsyncActionResultPtr;
 
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API PromiseUtil 
+struct PromiseUtil 
 {
 	////////////////////////////////////////////////////////////////////////////
 	///// Static functions
 	////////////////////////////////////////////////////////////////////////////
-	static auto						OnThread(ENamedThreads::Type ThreadType);
+	static UE_API auto						OnThread(ENamedThreads::Type ThreadType);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -117,3 +119,5 @@ struct TEXTUREGRAPHENGINE_API PromiseUtil
 };
 
 #define FWD_PROMISE(p) p = std::forward<decltype(p)>(p)
+
+#undef UE_API

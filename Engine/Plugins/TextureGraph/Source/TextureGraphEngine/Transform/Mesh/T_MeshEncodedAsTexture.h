@@ -8,13 +8,15 @@
 #include "UObject/NoExportTypes.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class ULayer_Textured;
 
 ////////////////////////////////////////////////////////////////////////////
 class VSH_MeshTexture : public VSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(VSH_MeshTexture);
+	DECLARE_EXPORTED_GLOBAL_SHADER(VSH_MeshTexture, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(VSH_MeshTexture, VSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -31,7 +33,7 @@ public:
 class VSH_MeshTexture_WorldPos : public VSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(VSH_MeshTexture_WorldPos);
+	DECLARE_EXPORTED_GLOBAL_SHADER(VSH_MeshTexture_WorldPos, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(VSH_MeshTexture_WorldPos, VSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -50,7 +52,7 @@ public:
 class FSH_MeshTexture_WorldPos : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_MeshTexture_WorldPos);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MeshTexture_WorldPos, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MeshTexture_WorldPos, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -71,7 +73,7 @@ public:
 class FSH_MeshTexture_WorldNormals : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_MeshTexture_WorldNormals);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MeshTexture_WorldNormals, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MeshTexture_WorldNormals, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -92,7 +94,7 @@ public:
 class FSH_MeshTexture_WorldTangents : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_MeshTexture_WorldTangents);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MeshTexture_WorldTangents, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MeshTexture_WorldTangents, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -113,7 +115,7 @@ public:
 class FSH_MeshTexture_WorldUVMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_MeshTexture_WorldUVMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MeshTexture_WorldUVMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MeshTexture_WorldUVMask, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -131,18 +133,20 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_MeshEncodedAsTexture 
+class T_MeshEncodedAsTexture 
 {
 public:
-	static int32					s_minMeshmapRes;			// We need to create mesh maps in 4k. Otherwise we get artifacts when using in curvature and painting. 
-									T_MeshEncodedAsTexture();
-	virtual							~T_MeshEncodedAsTexture();
+	static UE_API int32					s_minMeshmapRes;			// We need to create mesh maps in 4k. Otherwise we get artifacts when using in curvature and painting. 
+									UE_API T_MeshEncodedAsTexture();
+	UE_API virtual							~T_MeshEncodedAsTexture();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobPtr				Create_WorldPos(MixUpdateCyclePtr cycle, int32 targetId);
-	static TiledBlobPtr				Create_WorldNormals(MixUpdateCyclePtr cycle, int32 targetId);
-	static TiledBlobPtr				Create_WorldTangents(MixUpdateCyclePtr cycle, int32 targetId);
-	static TiledBlobPtr				Create_WorldUVMask(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API TiledBlobPtr				Create_WorldPos(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API TiledBlobPtr				Create_WorldNormals(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API TiledBlobPtr				Create_WorldTangents(MixUpdateCyclePtr cycle, int32 targetId);
+	static UE_API TiledBlobPtr				Create_WorldUVMask(MixUpdateCyclePtr cycle, int32 targetId);
 };
+
+#undef UE_API

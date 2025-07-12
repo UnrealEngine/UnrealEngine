@@ -7,25 +7,27 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "UObject/StrongObjectPtr.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class FxMaterial;
 typedef std::shared_ptr< FxMaterial> FxMaterialPtr;
 
 // Helper container of MIC for the different static switch permutations of a Material
 // Used by the caller of a RenderMaterial_BP to pick a specific permutation different from the default set.
 // See TG_Expression_MaterialBase for a usage example
-struct TEXTUREGRAPHENGINE_API FMaterialInstanceStaticSwitchPermutationMap
+struct FMaterialInstanceStaticSwitchPermutationMap
 {
 	int32												DefaultKey = 0;
 	FStaticParameterSet									DefaultStaticParameterSet;
 	TMap<int32, TStrongObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
 
-	static TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> Create(UMaterialInterface* InMaterial);
-	UMaterialInterface*				GetRootMaterial();
-	int32							KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters);
-	UMaterialInstanceConstant*		GetMaterialInstance(const TArray<FStaticSwitchParameter>& Parameters);
+	static UE_API TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> Create(UMaterialInterface* InMaterial);
+	UE_API UMaterialInterface*				GetRootMaterial();
+	UE_API int32							KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters);
+	UE_API UMaterialInstanceConstant*		GetMaterialInstance(const TArray<FStaticSwitchParameter>& Parameters);
 };
 
-class TEXTUREGRAPHENGINE_API RenderMaterial_BP : public RenderMaterial
+class RenderMaterial_BP : public RenderMaterial
 {
 protected:
 
@@ -40,42 +42,42 @@ protected:
 
 	UCanvas*						Canvas = nullptr;
 
-	void							DrawMaterial(UMaterialInterface* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize,
+	UE_API void							DrawMaterial(UMaterialInterface* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize,
 									FVector2D CoordinatePosition, FVector2D CoordinateSize=FVector2D::UnitVector, float Rotation=0.f,
 									FVector2D PivotPoint=FVector2D(0.5f,0.5f)) const;
 public:
-									RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial);
+									UE_API RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial);
 
-	virtual							~RenderMaterial_BP() override;
+	UE_API virtual							~RenderMaterial_BP() override;
 
-	static bool						ValidateMaterialCompatible(UMaterialInterface* InMaterial);
+	static UE_API bool						ValidateMaterialCompatible(UMaterialInterface* InMaterial);
 
 
-	virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args) override;
+	UE_API virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// BlobTransform Implementation
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					Bind(int32 Value, const ResourceBindInfo& BindInfo) override;
-	virtual void					Bind(float Value, const ResourceBindInfo& BindInfo) override;
-	virtual void					Bind(const FLinearColor& Value, const ResourceBindInfo& BindInfo) override;
-	virtual void					Bind(const FIntVector4& Value, const ResourceBindInfo& BindInfo) override;
-	virtual void					Bind(const FMatrix& Value, const ResourceBindInfo& BindInfo) override;
-	virtual void					BindStruct(const char* ValueAddress, size_t StructSize, const ResourceBindInfo& BindInfo) override;
-	virtual CHashPtr				Hash() const override;
-	virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString InName) override;
+	UE_API virtual void					Bind(int32 Value, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual void					Bind(float Value, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual void					Bind(const FLinearColor& Value, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual void					Bind(const FIntVector4& Value, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual void					Bind(const FMatrix& Value, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual void					BindStruct(const char* ValueAddress, size_t StructSize, const ResourceBindInfo& BindInfo) override;
+	UE_API virtual CHashPtr				Hash() const override;
+	UE_API virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString InName) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// RenderMaterial Implementation
 	//////////////////////////////////////////////////////////////////////////
-	virtual void					BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarget2D* DstRT, const RenderMesh* MeshObj, int32 TargetId) const override;
-	virtual void					SetTexture(FName InName, const UTexture* Texture) const override;
-	virtual void					SetArrayTexture(FName InName, const std::vector<const UTexture*>& Textures) const override;
-	virtual void					SetInt(FName InName, int32 Value) const override;
-	virtual void					SetFloat(FName InName, float Value) const override;
-	virtual void					SetColor(FName InName, const FLinearColor& Value) const override;
-	virtual void					SetIntVector4(FName InName, const FIntVector4& Value) const override;
-	virtual void					SetMatrix(FName InName, const FMatrix& Value) const override;
+	UE_API virtual void					BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarget2D* DstRT, const RenderMesh* MeshObj, int32 TargetId) const override;
+	UE_API virtual void					SetTexture(FName InName, const UTexture* Texture) const override;
+	UE_API virtual void					SetArrayTexture(FName InName, const std::vector<const UTexture*>& Textures) const override;
+	UE_API virtual void					SetInt(FName InName, int32 Value) const override;
+	UE_API virtual void					SetFloat(FName InName, float Value) const override;
+	UE_API virtual void					SetColor(FName InName, const FLinearColor& Value) const override;
+	UE_API virtual void					SetIntVector4(FName InName, const FIntVector4& Value) const override;
+	UE_API virtual void					SetMatrix(FName InName, const FMatrix& Value) const override;
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -86,3 +88,5 @@ public:
 };
 
 typedef std::shared_ptr<RenderMaterial_BP> RenderMaterial_BPPtr;
+
+#undef UE_API

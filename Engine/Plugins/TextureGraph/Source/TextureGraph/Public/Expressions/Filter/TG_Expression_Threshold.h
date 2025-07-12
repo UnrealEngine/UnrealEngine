@@ -9,14 +9,16 @@
 
 #include "TG_Expression_Threshold.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Threshold : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Threshold : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input image to adjust the levels for
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Input", PinDisplayName = "", MD_HistogramLuminance))
@@ -33,3 +35,4 @@ public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Apply a threshold filter to the input image, output is white if the luminance of the pixel is greater or equal of the threshold, black otherwise")); } 
 };
 
+#undef UE_API

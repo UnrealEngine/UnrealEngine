@@ -7,13 +7,15 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
 class FSH_MaskBlend_Multiply : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_MaskBlend_Multiply);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_MaskBlend_Multiply, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_MaskBlend_Multiply, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -42,12 +44,14 @@ typedef FxMaterial_Normal<VSH_Simple, FSH_MaskBlend_Multiply>	Fx_BlendMode_Multi
 
 class UImageMask;
 
-class TEXTUREGRAPHENGINE_API T_MaskBlend_Multiply
+class T_MaskBlend_Multiply
 {
 private:
 
 
 public:
-									T_MaskBlend_Multiply();
-	virtual							~T_MaskBlend_Multiply();
+									UE_API T_MaskBlend_Multiply();
+	UE_API virtual							~T_MaskBlend_Multiply();
 };
+
+#undef UE_API

@@ -7,10 +7,12 @@
 #include "Data/Blob.h"
 #include "Device/Device.h"
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
+
 using FStringArray = std::vector<FString>;
 
 template <typename DimType>
-class TEXTUREGRAPHINSIGHT_API T_TiledGrid
+class T_TiledGrid
 {
 public:
 	using Size = DimType;
@@ -48,7 +50,7 @@ public:
 using TiledGrid = T_TiledGrid<uint8_t>;
 
 template <typename Type>
-class TEXTUREGRAPHINSIGHT_API T_Tiled
+class T_Tiled
 {
 public:
 	using Size = typename TiledGrid::Size;
@@ -167,7 +169,7 @@ using RecordIDTiles = T_Tiled<RecordID>;
 /// 
 /// DeviceBuffer Record
 ///
-class TEXTUREGRAPHINSIGHT_API DeviceBufferRecord
+class DeviceBufferRecord
 {
 public:
 	// adding a default constructor to enforce this to be a non POD class to successfully initialize
@@ -175,7 +177,7 @@ public:
 	//RecordID						_selfID;
 	RecordID						SourceID;
 
-	static const DeviceBufferRecord null;
+	static UE_API const DeviceBufferRecord null;
 	DeviceType						DevType = DeviceType::Null;
 	uint64							ID = 0;
 	HashType						HashValue = 0;
@@ -195,14 +197,14 @@ using RecordFromHashMap = std::unordered_map<HashType, RecordID>;
 
 
 /// Blob Record 
-class TEXTUREGRAPHINSIGHT_API BlobRecord
+class BlobRecord
 {
 public:
 	// adding a default constructor to enforce this to be a non POD class to successfully initialize
 	BlobRecord() {}
 	RecordID						SelfID;
 
-	static const BlobRecord			null;
+	static UE_API const BlobRecord			null;
 	uint32							ReplayCount = 0;
 
 	FString							Name;
@@ -237,12 +239,12 @@ using RecordFromBlobIDMap = std::unordered_map<BlobID, RecordID>;
 /// Individual Job Record is the leaf of the data model
 /// It gather meta information to present what the job has done
 /// the inputs and output blob
-class TEXTUREGRAPHINSIGHT_API JobRecord
+class JobRecord
 {
 public:
 	// adding a default constructor to enforce this to be a non POD class to successfully initialize
 	JobRecord() {}
-	static const JobRecord	GNull;
+	static UE_API const JobRecord	GNull;
 
 	RecordID				SelfID;
 
@@ -299,7 +301,7 @@ using JobRecordArray = std::vector< JobRecord >;
 
 /// Batch Record
 /// Hold the Job Records
-class TEXTUREGRAPHINSIGHT_API BatchRecord
+class BatchRecord
 {
 public:
 	// adding a default constructor to enforce this to be a non POD class to successfully initialize
@@ -307,7 +309,7 @@ public:
 
 	RecordID						SelfID;
 
-	static const BatchRecord null;
+	static UE_API const BatchRecord null;
 
 	RecordID						MixID;
 
@@ -343,12 +345,12 @@ using RecordFromBatchIDMap = std::unordered_map<BatchID, RecordID>;
 
 /// Action Record
 /// Hold the Action Records
-class TEXTUREGRAPHINSIGHT_API ActionRecord
+class ActionRecord
 {
 public:
 	// adding a default constructor to enforce this to be a non POD class to successfully initialize
 	ActionRecord() {}
-	static const ActionRecord null;
+	static UE_API const ActionRecord null;
 
 	FString							Name;
 	FString							Meta;
@@ -362,14 +364,14 @@ using RecordFromActionIDMap = std::unordered_map<ActionID, RecordID>;
 
 /// Mix Record
 /// Hold the Mix Records
-class TEXTUREGRAPHINSIGHT_API MixRecord
+class MixRecord
 {
 public:
 	// adding a default constructor to enforce this to be a non POD class to successfully initialize
 	MixRecord() {}
 	RecordID						SelfID;
 
-	static const MixRecord null;
+	static UE_API const MixRecord null;
 
 	RecordID						ParentMixID; // If mix is an instance, it has a parentMix
 	bool							IsInstanceMix() const { return ParentMixID.IsValid(); }
@@ -389,7 +391,7 @@ using RecordFromMixIDMap = std::unordered_map<MixID, RecordID>;
 
 
 /// Session Record container defining the namespace for all the recordIDs
-class TEXTUREGRAPHINSIGHT_API SessionRecord
+class SessionRecord
 {
 private:
 	BatchRecordArray				Batches;
@@ -413,41 +415,41 @@ public:
 	double							StartTime_ms() const { return (Batches.empty() ? 0 : Batches.front().BeginTimeMS); }
 	
 	// Batch records
-	RecordID						FindBatchRecord(BatchID InBatchID) const;
+	UE_API RecordID						FindBatchRecord(BatchID InBatchID) const;
 	using BatchRecordConstructor	= std::function<BatchRecord (RecordID RecId)>;
 	using BatchRecordEditor			= std::function<bool (BatchRecord& r)>;
-	RecordID						NewBatchRecord(BatchID InBatchID, BatchRecordConstructor Constructor);
-	bool							EditBatchRecord(RecordID RecId, BatchRecordEditor Editor);
+	UE_API RecordID						NewBatchRecord(BatchID InBatchID, BatchRecordConstructor Constructor);
+	UE_API bool							EditBatchRecord(RecordID RecId, BatchRecordEditor Editor);
 
 	// Device Buffer records
-	std::tuple<RecordID, bool>		NewDeviceBufferRecord(DeviceType DevType, DeviceBufferID BufferID, const DeviceBufferRecord& Record);
-	RecordID						EraseDeviceBufferRecord(DeviceType DevType, DeviceBufferID BufferID); /// Assuming the db is in the current map, then move its key in the erased map and tag it erased
+	UE_API std::tuple<RecordID, bool>		NewDeviceBufferRecord(DeviceType DevType, DeviceBufferID BufferID, const DeviceBufferRecord& Record);
+	UE_API RecordID						EraseDeviceBufferRecord(DeviceType DevType, DeviceBufferID BufferID); /// Assuming the db is in the current map, then move its key in the erased map and tag it erased
 
 	/// Find the records from the array of bufferIDs & output the leaked buffers
-	RecordIDArray    				FindActiveDeviceBufferRecords(DeviceType DevType, const DeviceBufferIDArray& BufferIDs, RecordIDArray& LeakedBuffers);
+	UE_API RecordIDArray    				FindActiveDeviceBufferRecords(DeviceType DevType, const DeviceBufferIDArray& BufferIDs, RecordIDArray& LeakedBuffers);
 	
-	RecordID						FindDeviceBufferRecord(DeviceBufferID BufferID) const;
-	RecordIDArray					FindDeviceBufferRecords(const DeviceBufferIDArray& BufferIDs) const;
-	RecordIDArray					FetchActiveDeviceBufferIDs(DeviceType DevType) const;
+	UE_API RecordID						FindDeviceBufferRecord(DeviceBufferID BufferID) const;
+	UE_API RecordIDArray					FindDeviceBufferRecords(const DeviceBufferIDArray& BufferIDs) const;
+	UE_API RecordIDArray					FetchActiveDeviceBufferIDs(DeviceType DevType) const;
 
-	RecordID						FindDeviceBufferRecordFromHash(HashType InHash) const;
+	UE_API RecordID						FindDeviceBufferRecordFromHash(HashType InHash) const;
 
 	// Blob records
-	RecordID						FindBlobRecord(BlobID InBlobID) const;
+	UE_API RecordID						FindBlobRecord(BlobID InBlobID) const;
 	using BlobRecordConstructor		= std::function<BlobRecord(RecordID RecId)>;
 	using BlobRecordEditor			= std::function<bool(BlobRecord& r)>;
-	RecordID						NewBlobRecord(BlobID InBlobID, BlobRecordConstructor Constructor);
-	bool							EditBlobRecord(RecordID RecId, BlobRecordEditor Editor);
+	UE_API RecordID						NewBlobRecord(BlobID InBlobID, BlobRecordConstructor Constructor);
+	UE_API bool							EditBlobRecord(RecordID RecId, BlobRecordEditor Editor);
 
-	RecordID						NewActionRecord(ActionID InActionID, const ActionRecord& Record);
-	RecordID						FindActionRecord(ActionID InActionID) const;
+	UE_API RecordID						NewActionRecord(ActionID InActionID, const ActionRecord& Record);
+	UE_API RecordID						FindActionRecord(ActionID InActionID) const;
 
 	// Mix records
-	RecordID						FindMixRecord(MixID MixID) const;
+	UE_API RecordID						FindMixRecord(MixID MixID) const;
 	using MixRecordConstructor		= std::function<MixRecord(RecordID RecId)>;
 	using MixRecordEditor			= std::function<bool(MixRecord& r)>;
-	RecordID						NewMixRecord(BatchID InBatchID, MixRecordConstructor constructor);
-	bool							EditMixRecord(RecordID RecId, MixRecordEditor editor);
+	UE_API RecordID						NewMixRecord(BatchID InBatchID, MixRecordConstructor constructor);
+	UE_API bool							EditMixRecord(RecordID RecId, MixRecordEditor editor);
 
 	FORCEINLINE const DeviceBufferRecord&	GetBuffer(RecordID RecId) const { return ((RecId.Buffer() < DeviceBuffers[RecId.Buffer_DeviceType()].size()) ? DeviceBuffers[RecId.Buffer_DeviceType()][RecId.Buffer()] : DeviceBufferRecord::null); }
 	FORCEINLINE const BlobRecord&			GetBlob(RecordID RecId) const { return ((RecId.Blob() < Blobs.size()) ? Blobs[RecId.Blob()] : BlobRecord::null); }
@@ -460,3 +462,4 @@ public:
 
 using SessionRecordPtr = std::shared_ptr<SessionRecord>;
 
+#undef UE_API

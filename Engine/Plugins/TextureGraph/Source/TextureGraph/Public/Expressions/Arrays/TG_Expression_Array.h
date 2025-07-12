@@ -7,14 +7,16 @@
 #include "TG_Texture.h"
 #include "TG_Expression_Array.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Array4 : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Array4 : public UTG_Expression
 {
 	 GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Arrays);
-	virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void					Evaluate(FTG_EvaluationContext* InContext) override;
 	
 	/// Texture at the first index of the output texture array
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -40,3 +42,4 @@ public:
 	virtual FText					GetTooltipText() const override { return FText::FromString(TEXT("Combines 4 inputs of any type and constructs an array out of it.")); } 
  };
 
+#undef UE_API

@@ -8,6 +8,8 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "T_NoiseMask.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM()
 enum class NoiseType
 {
@@ -28,10 +30,10 @@ namespace
 	class FVar_NoiseType : SHADER_PERMUTATION_INT("NOISE_TYPE", (int32)NoiseType::Count);
 }
 
-class TEXTUREGRAPHENGINE_API FSH_NoiseMask : public FSH_Base
+class FSH_NoiseMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_NoiseMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_NoiseMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_NoiseMask, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -68,13 +70,15 @@ class UNoiseMask;
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_NoiseMask
+class T_NoiseMask
 {
 public:
-	T_NoiseMask();
-	~T_NoiseMask();
+	UE_API T_NoiseMask();
+	UE_API ~T_NoiseMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

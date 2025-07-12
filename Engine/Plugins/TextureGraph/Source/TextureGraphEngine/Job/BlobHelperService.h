@@ -5,16 +5,20 @@
 #include "IdleService.h"
 #include <vector>
 
-class TEXTUREGRAPHENGINE_API BlobHelperService : public IdleService
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class BlobHelperService : public IdleService
 {
 protected:
 	std::vector<BlobPtr>			Blobs;					/// The blobs that we want to hash
 
 public:
-	explicit						BlobHelperService(const FString& InName);
-	virtual							~BlobHelperService() override;
+	UE_API explicit						BlobHelperService(const FString& InName);
+	UE_API virtual							~BlobHelperService() override;
 
-	virtual void					Stop() override;
+	UE_API virtual void					Stop() override;
 
-	virtual void					Add(BlobRef BlobObj);
+	UE_API virtual void					Add(BlobRef BlobObj);
 };
+
+#undef UE_API

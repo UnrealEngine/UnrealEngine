@@ -8,45 +8,47 @@
 
 #include "EditorSysConfigAssistantSubsystem.generated.h"
 
+#define UE_API EDITORSYSCONFIGASSISTANT_API
+
 class IModularFeature;
 class SNotificationItem;
 
-UCLASS()
-class EDITORSYSCONFIGASSISTANT_API UEditorSysConfigAssistantSubsystem : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UEditorSysConfigAssistantSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
 	/** Can be called on any thread */
-	void AddIssue(const FEditorSysConfigIssue& Issue);
+	UE_API void AddIssue(const FEditorSysConfigIssue& Issue);
 	/** Can be called on any thread */
-	TArray<TSharedPtr<FEditorSysConfigIssue>> GetIssues();
+	UE_API TArray<TSharedPtr<FEditorSysConfigIssue>> GetIssues();
 
 	/** Must be called on the game thread */
-	void ApplySysConfigChanges(TArrayView<const TSharedPtr<FEditorSysConfigIssue>> Issues);
+	UE_API void ApplySysConfigChanges(TArrayView<const TSharedPtr<FEditorSysConfigIssue>> Issues);
 
 	/** Must be called on the game thread */
-	void DismissSystemConfigNotification();
+	UE_API void DismissSystemConfigNotification();
 
 private:
-	void HandleModularFeatureRegistered(const FName& InFeatureName, IModularFeature* InFeature);
-	void HandleModularFeatureUnregistered(const FName& InFeatureName, IModularFeature* InFeature);
+	UE_API void HandleModularFeatureRegistered(const FName& InFeatureName, IModularFeature* InFeature);
+	UE_API void HandleModularFeatureUnregistered(const FName& InFeatureName, IModularFeature* InFeature);
 	
-	void HandleAssistantInitializationEvent();
+	UE_API void HandleAssistantInitializationEvent();
 
 	/** Must be called on the game thread */
-	static void NotifySystemConfigIssues();
+	static UE_API void NotifySystemConfigIssues();
 
 	/** Must be called on the game thread */
-	void NotifyRestart(bool bApplicationOnly);
+	UE_API void NotifyRestart(bool bApplicationOnly);
 
-	void OnApplicationRestartClicked();
-	void OnSystemRestartClicked();
-	void OnRestartDismissClicked();
+	UE_API void OnApplicationRestartClicked();
+	UE_API void OnSystemRestartClicked();
+	UE_API void OnRestartDismissClicked();
 
 	FRWLock IssuesLock;
 	TArray<TSharedPtr<FEditorSysConfigIssue>> Issues;
@@ -54,3 +56,5 @@ private:
 	TSharedPtr<SNotificationItem> IssueNotificationItem;
 	TWeakPtr<SNotificationItem> RestartNotificationItem;
 };
+
+#undef UE_API

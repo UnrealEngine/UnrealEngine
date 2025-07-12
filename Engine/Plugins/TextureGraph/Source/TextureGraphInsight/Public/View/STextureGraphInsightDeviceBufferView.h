@@ -7,9 +7,11 @@
 #include <Widgets/Layout/SBorder.h>
 #include <UObject/GCObject.h>
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
+
 class UMaterialInstanceDynamic;
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightDeviceBufferView : public SBorder, public FGCObject /// Need FGCObject to control garbage collection of objects
+class STextureGraphInsightDeviceBufferView : public SBorder, public FGCObject /// Need FGCObject to control garbage collection of objects
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightDeviceBufferView) :
@@ -21,7 +23,7 @@ public:
 		SLATE_ARGUMENT(bool, withDescription)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	RecordID _recordID;
 	RecordID _blobID;
@@ -33,8 +35,8 @@ public:
 	TSharedPtr<FSlateBrush> _brush;
 	TObjectPtr<UMaterialInstanceDynamic> _brushMaterial = nullptr;
 
-	void CreateWidgetBrush(UTexture* blobTexture);
-	void MakeWidgetMaterial();
+	UE_API void CreateWidgetBrush(UTexture* blobTexture);
+	UE_API void MakeWidgetMaterial();
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 	{
@@ -46,3 +48,5 @@ public:
 		return TEXT("STextureGraphInsightDeviceBufferView");
 	}
 };
+
+#undef UE_API

@@ -6,8 +6,10 @@
 #include "Misc/OutputDeviceNull.h"
 #include "TG_Material.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FTG_Material
+struct FTG_Material
 {
 	GENERATED_USTRUCT_BODY()
 	
@@ -21,19 +23,19 @@ public:
 
 	// Check that the referenced asset is valid.
 	// If true, the GetMaterial call will NOT return nullptr
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// Access the referenced Material asset
 	// return a valid MaterialInterface object or null if the reference is invalid.
-	UMaterialInterface* GetMaterial() const;
+	UE_API UMaterialInterface* GetMaterial() const;
 
 	// Assign the referenced asset from an actual UMaterialInsterface* live object
-	void SetMaterial(UMaterialInterface* InMaterial);
+	UE_API void SetMaterial(UMaterialInterface* InMaterial);
 
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FTG_Material& InMaterial);
 	bool operator==(const FTG_Material& RHS) const = default;
-	void ResetTexturePath();
+	UE_API void ResetTexturePath();
 
 	void InitFromString(const FString& StrVal)
 	{
@@ -62,3 +64,4 @@ struct TStructOpsTypeTraits<FTG_Material>
 	};
 };
 
+#undef UE_API

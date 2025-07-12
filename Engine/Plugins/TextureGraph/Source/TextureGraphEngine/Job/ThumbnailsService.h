@@ -7,6 +7,8 @@
 #include <vector>
 #include <unordered_map>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UModelObject;
 typedef std::shared_ptr<class Job>		JobPtr;
 typedef std::unique_ptr<class Job>		JobUPtr;
@@ -14,7 +16,7 @@ typedef std::weak_ptr<class Job>		JobPtrW;
 
 class UMixInterface;
 
-class TEXTUREGRAPHENGINE_API ThumbnailsService : public IdleService
+class ThumbnailsService : public IdleService
 {
 protected:
 	JobBatchPtr						Batch;					/// The thumbnail rendering batch
@@ -29,18 +31,18 @@ protected:
 
 	std::unordered_map<UObject*, AddedJobs> Handled;		/// The components that we have already added jobs for
 
-	JobBatchPtr						CreateNewUpdateCycle(UMixInterface* Mix);
-	JobBatchPtr						GetNextUpdateCycle();
+	UE_API JobBatchPtr						CreateNewUpdateCycle(UMixInterface* Mix);
+	UE_API JobBatchPtr						GetNextUpdateCycle();
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnThumbnailBatchDoneDelegate, JobBatchPtr Batch)
 	FOnThumbnailBatchDoneDelegate	OnUpdateThumbnailDelegate;
-									ThumbnailsService();
-	virtual							~ThumbnailsService() override;
+									UE_API ThumbnailsService();
+	UE_API virtual							~ThumbnailsService() override;
 
-	virtual AsyncJobResultPtr		Tick() override;
-	virtual void					Stop() override;
-	void							AddUniqueJobToCycle(UObject* CreatorComponent, UMixInterface* Mix, JobUPtr ThumbnailJob, int32 TargetId, bool bForceExec = false);	//Use this to always generate thumbnail from last update cycle
+	UE_API virtual AsyncJobResultPtr		Tick() override;
+	UE_API virtual void					Stop() override;
+	UE_API void							AddUniqueJobToCycle(UObject* CreatorComponent, UMixInterface* Mix, JobUPtr ThumbnailJob, int32 TargetId, bool bForceExec = false);	//Use this to always generate thumbnail from last update cycle
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -51,3 +53,4 @@ public:
 typedef std::shared_ptr<ThumbnailsService>	ThumbnailsServicePtr;
 typedef std::weak_ptr<ThumbnailsService>	ThumbnailsServicePtrW;
 
+#undef UE_API

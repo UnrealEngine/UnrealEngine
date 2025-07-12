@@ -11,11 +11,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ModelObject.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UMixInterface;
 
 //////////////////////////////////////////////////////////////////////////
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPHENGINE_API FInvalidationDetails
+struct FInvalidationDetails
 {
 	GENERATED_BODY()
 
@@ -38,22 +40,22 @@ struct TEXTUREGRAPHENGINE_API FInvalidationDetails
 
 	mutable CHashPtr					HashValue = nullptr;								/// The hash for this invalidation 
 	
-	FInvalidationDetails&				All();
-	FInvalidationDetails&				None();
-	FInvalidationDetails&				Merge(const FInvalidationDetails& other); /// Merge the other details with this one,
+	UE_API FInvalidationDetails&				All();
+	UE_API FInvalidationDetails&				None();
+	UE_API FInvalidationDetails&				Merge(const FInvalidationDetails& other); /// Merge the other details with this one,
 
 	/// also merge the other.OnDone delegate, grouped in this._internal_onDoneMerged
 
-	CHashPtr							Hash() const;
-	bool								IsDiscard() const;
+	UE_API CHashPtr							Hash() const;
+	UE_API bool								IsDiscard() const;
 
-	void								BroadcastOnDone() const;	/// Trigger the broadcast of the OnDone delegate AND all 
+	UE_API void								BroadcastOnDone() const;	/// Trigger the broadcast of the OnDone delegate AND all 
 																	/// the other accumulated delegates in _internal_onDoneMerged
 
-	void								BroadcastOnQueued() const;
+	UE_API void								BroadcastOnQueued() const;
 
 	FInvalidationDetails() : Mix(nullptr) {}
-	explicit FInvalidationDetails(const TWeakObjectPtr<UMixInterface> InMixObj);
+	UE_API explicit FInvalidationDetails(const TWeakObjectPtr<UMixInterface> InMixObj);
 
 
 	template <typename ListType>
@@ -88,7 +90,7 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 USTRUCT(Blueprintable, BlueprintType)
-struct TEXTUREGRAPHENGINE_API FModelInvalidateInfo
+struct FModelInvalidateInfo
 {
 	GENERATED_BODY()
 
@@ -98,7 +100,7 @@ struct TEXTUREGRAPHENGINE_API FModelInvalidateInfo
 	FInvalidationDetails		Details;						/// details about the invalidation
 	mutable CHashPtr			HashValue = nullptr;					/// The hash for this invalidation 
 
-	CHashPtr					Hash() const;
+	UE_API CHashPtr					Hash() const;
 
 	FORCEINLINE UMixInterface*	GetMix() const
 	{
@@ -115,20 +117,20 @@ struct TEXTUREGRAPHENGINE_API FModelInvalidateInfo
 /// This is the base class for all models that need to be loaded from or
 /// saved to the mix
 //////////////////////////////////////////////////////////////////////////
-UCLASS(Blueprintable, BlueprintType)
-class TEXTUREGRAPHENGINE_API UModelObject : public UObject
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UModelObject : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual						~UModelObject() override;
-	virtual HashType			HashValue_Simple() const;
-	virtual FString				ToString() const;
+	UE_API virtual						~UModelObject() override;
+	UE_API virtual HashType			HashValue_Simple() const;
+	UE_API virtual FString				ToString() const;
 	
 	//////////////////////////////////////////////////////////////////////////
 	// Static methods 
 	//////////////////////////////////////////////////////////////////////////
-	static UObject*				LoadObjectFromPath(const FString& distilledPath);
+	static UE_API UObject*				LoadObjectFromPath(const FString& distilledPath);
 
 	template <typename ModelClass>
 	static ModelClass* CreateNew(EObjectFlags Flags = RF_NoFlags)
@@ -137,3 +139,4 @@ public:
 	}
 };
 
+#undef UE_API

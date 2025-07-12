@@ -7,14 +7,16 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Simple grayscale shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Grayscale : public FSH_Base
+class FSH_Grayscale : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_Grayscale, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_Grayscale);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Grayscale, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -28,11 +30,11 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Simple levels shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Threshold : public FSH_Base
+class FSH_Threshold : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_Threshold, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_Threshold);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Threshold, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -47,11 +49,11 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Simple HSV shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_HSV : public FSH_Base
+class FSH_HSV : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_HSV, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_HSV);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_HSV, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -68,11 +70,11 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Simple RGB2HSV shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_RGB2HSV : public FSH_Base
+class FSH_RGB2HSV : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_RGB2HSV, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_RGB2HSV);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_RGB2HSV, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -86,11 +88,11 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Simple HSV2RGB shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_HSV2RGB : public FSH_Base
+class FSH_HSV2RGB : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_HSV2RGB, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_HSV2RGB);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_HSV2RGB, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -104,11 +106,11 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Color correction shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Premult : public FSH_Base
+class FSH_Premult : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_Premult, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_Premult);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Premult, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -122,11 +124,11 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Color correction shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_ColorCorrection : public FSH_Base
+class FSH_ColorCorrection : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_ColorCorrection, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_ColorCorrection);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ColorCorrection, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -147,10 +149,12 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Helper C++ class
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_Color
+class T_Color
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

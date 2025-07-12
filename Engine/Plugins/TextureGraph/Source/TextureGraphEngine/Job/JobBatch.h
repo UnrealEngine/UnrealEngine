@@ -7,6 +7,8 @@
 #include "Device/Device.h"
 #include "JobCommon.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class										MixUpdateCycle;
 class										Job;
 typedef std::unique_ptr<Job>				JobUPtr;
@@ -26,10 +28,10 @@ DECLARE_LOG_CATEGORY_EXTERN(LogBatch, Log, All);
 /// JobBatch: A series of jobs put together that need to execute at the 
 /// same time
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API JobBatch
+class JobBatch
 {
 public:
-	static uint64					GBatchId;				/// For easier debugging
+	static UE_API uint64					GBatchId;				/// For easier debugging
 protected:
 
 	mutable FCriticalSection		Mutex;						/// Mutex for the JobObj queue
@@ -56,40 +58,40 @@ protected:
 	bool							bIsFinished = false;		/// Whether the batch has been finished or not
 	bool							bIsAsync = true;			/// Whether the job batch is asynchronous or not
 
-	AsyncJobResultPtr				BeginQueue_Native(JobPriorityQueue& InQueue);
+	UE_API AsyncJobResultPtr				BeginQueue_Native(JobPriorityQueue& InQueue);
 
-	void							EndBatch();	
+	UE_API void							EndBatch();	
 
 	friend class Job;
-	void							OnJobDone(Job* JobObj, int64 JobId);	/// Once a JobObj is TRULY done then it reports to the batch,
-	void							AddNativeJob_Now(JobPtr JobObj, bool AddToAllJobs);
+	UE_API void							OnJobDone(Job* JobObj, int64 JobId);	/// Once a JobObj is TRULY done then it reports to the batch,
+	UE_API void							AddNativeJob_Now(JobPtr JobObj, bool AddToAllJobs);
 
 	std::atomic<uint32>				NumJobsRunning = 0;		/// A count down of the jobs still running, decremented by OnJobDone
 	OnAllJobsDoneCallbackVec		OnAllJobsDoneCallbacks;		/// If the call back has been assigned, that 's what will get called when all the jobs are done.
 
 	std::vector<bool>				JobsFinished;				/// Jobs that have been finished
 
-	void							PrintJobTimings() const;
+	UE_API void							PrintJobTimings() const;
 
 public:
-	explicit						JobBatch(const FInvalidationDetails& Details);
-	virtual							~JobBatch();
+	UE_API explicit						JobBatch(const FInvalidationDetails& Details);
+	UE_API virtual							~JobBatch();
 
-	virtual AsyncJobResultPtr		Exec(OnAllJobsDoneCallback Callback = nullptr);
+	UE_API virtual AsyncJobResultPtr		Exec(OnAllJobsDoneCallback Callback = nullptr);
 	
-	virtual JobPtrW					AddJob(JobUPtr JobObj);
-	virtual void					RemoveJob(JobPtrW JobObj);
+	UE_API virtual JobPtrW					AddJob(JobUPtr JobObj);
+	UE_API virtual void					RemoveJob(JobPtrW JobObj);
 
-	bool							IsLocked() const;
+	UE_API bool							IsLocked() const;
 
-	void							ResetForReplay(int32 JobId = -1); /// For debug purpose we can reset the state of a batch for a replay
+	UE_API void							ResetForReplay(int32 JobId = -1); /// For debug purpose we can reset the state of a batch for a replay
 																	  /// A JobObj index can be specified to only reset that JobObj during replay
 
-	void							SetCaptureRenderDoc(bool CaptureRenderDoc = true);
-	void							DebugDumpUnfinishedJobs();
+	UE_API void							SetCaptureRenderDoc(bool CaptureRenderDoc = true);
+	UE_API void							DebugDumpUnfinishedJobs();
 
-	void							Terminate();
-	void							OnDone(OnAllJobsDoneCallback Callback);
+	UE_API void							Terminate();
+	UE_API void							OnDone(OnAllJobsDoneCallback Callback);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -118,7 +120,8 @@ public:
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 	static FORCEINLINE uint64		CurrentBatchId() { return GBatchId; }
-	static std::shared_ptr<JobBatch> Create(const FInvalidationDetails& details);
+	static UE_API std::shared_ptr<JobBatch> Create(const FInvalidationDetails& details);
 };
 
 
+#undef UE_API

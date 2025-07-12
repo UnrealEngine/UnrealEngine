@@ -7,13 +7,15 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class ULayer_Textured;
 
 //////////////////////////////////////////////////////////////////////////
 class FSH_DilateMeshTexture : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_DilateMeshTexture);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_DilateMeshTexture, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_DilateMeshTexture, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -40,14 +42,16 @@ template <> void SetupDefaultParameters(FSH_DilateMeshTexture::FParameters& para
 typedef FxMaterial_Normal<VSH_Simple, FSH_DilateMeshTexture> Fx_DilateMeshTexture;
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_MeshDilateUVs
+class T_MeshDilateUVs
 {
 public:
-									T_MeshDilateUVs();
-	virtual							~T_MeshDilateUVs();
+									UE_API T_MeshDilateUVs();
+	UE_API virtual							~T_MeshDilateUVs();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobPtr				Create(MixUpdateCyclePtr cycle, int32 targetId, TiledBlobPtr sourceTexture);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr cycle, int32 targetId, TiledBlobPtr sourceTexture);
 };
+
+#undef UE_API

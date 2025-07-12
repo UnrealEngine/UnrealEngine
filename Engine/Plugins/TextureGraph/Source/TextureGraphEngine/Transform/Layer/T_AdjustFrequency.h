@@ -7,11 +7,13 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 class FSH_AdjustFrequency : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_AdjustFrequency);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_AdjustFrequency, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_AdjustFrequency, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -48,7 +50,7 @@ namespace {
 class FSH_AdjustFrequencyNormals : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_AdjustFrequencyNormals);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_AdjustFrequencyNormals, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_AdjustFrequencyNormals, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -85,13 +87,15 @@ class ULayer_Textured;
 //////////////////////////////////////////////////////////////////////////
 /// Height Mask Transformation Function
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API T_AdjustFrequency
+class T_AdjustFrequency
 {
 public:
-	T_AdjustFrequency();
-	virtual							~T_AdjustFrequency();
+	UE_API T_AdjustFrequency();
+	UE_API virtual							~T_AdjustFrequency();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

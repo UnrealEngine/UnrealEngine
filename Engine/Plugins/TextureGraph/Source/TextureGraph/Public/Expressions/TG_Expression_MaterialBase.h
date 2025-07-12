@@ -7,6 +7,8 @@
 #include "TG_Texture.h"
 #include "TG_Expression_MaterialBase.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 class RenderMaterial_BP;
 typedef std::shared_ptr<RenderMaterial_BP> RenderMaterial_BPPtr;
 
@@ -33,8 +35,8 @@ enum class EDrawMaterialAttributeTarget : uint8
 
 struct FMaterialInstanceStaticSwitchPermutationMap;
 
-UCLASS(abstract)
-class TEXTUREGRAPH_API UTG_Expression_MaterialBase : public UTG_Expression
+UCLASS(MinimalAPI, abstract)
+class UTG_Expression_MaterialBase : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -55,16 +57,16 @@ public:
 
 	mutable TArray<FTG_Texture> Outputs;
 
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// Validate internal checks, warnings and errors
-	virtual bool Validate(MixUpdateCyclePtr	Cycle) override;
+	UE_API virtual bool Validate(MixUpdateCyclePtr	Cycle) override;
 
 	// Access the list of attributes available for rendering from the current Material
 	const TArray<EDrawMaterialAttributeTarget>& GetAvailableMaterialAttributeIds() const { return AvailableMaterialAttributeIds; }
 	const TArray<FName>& GetAvailableMaterialAttributeNames() const { return AvailableMaterialAttributeNames; }
 
-	static FName CPPTypeNameFromMaterialParamType(EMaterialParameterType InMatType);
+	static UE_API FName CPPTypeNameFromMaterialParamType(EMaterialParameterType InMatType);
 
 protected:
 	// A local Material Instance Constant is recreated from the reference material assigned through SetMaterialInternal
@@ -92,27 +94,29 @@ protected:
 
 
 
-	virtual void Initialize() override;
+	UE_API virtual void Initialize() override;
 
-	void GenerateMaterialAttributeOptions(); // Based on the current Material, list of material attributes available
+	UE_API void GenerateMaterialAttributeOptions(); // Based on the current Material, list of material attributes available
 
 	// During evaluation, pick the MIC from the input static switch(es) combination
-	UMaterialInstanceConstant* GetEvaluationMaterialInstanceConstant(FTG_EvaluationContext* InContext);
+	UE_API UMaterialInstanceConstant* GetEvaluationMaterialInstanceConstant(FTG_EvaluationContext* InContext);
 
-	TiledBlobPtr CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const FString& InName, const FString& InMaterialPath, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget);
-	TiledBlobPtr CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const RenderMaterial_BPPtr& InRenderMaterial, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget);
-	void LinkMaterialParameters(FTG_EvaluationContext* InContext, JobUPtr& InMaterialJob, const UMaterialInterface* InMaterial, BufferDescriptor InDescriptor);
+	UE_API TiledBlobPtr CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const FString& InName, const FString& InMaterialPath, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget);
+	UE_API TiledBlobPtr CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const RenderMaterial_BPPtr& InRenderMaterial, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget);
+	UE_API void LinkMaterialParameters(FTG_EvaluationContext* InContext, JobUPtr& InMaterialJob, const UMaterialInterface* InMaterial, BufferDescriptor InDescriptor);
 
-	virtual void CopyVarGeneric(const FTG_Argument& Arg, FTG_Var* InVar, bool CopyVarToArg);
-	virtual void SetMaterialInternal(UMaterialInterface* InMaterial);
+	UE_API virtual void CopyVarGeneric(const FTG_Argument& Arg, FTG_Var* InVar, bool CopyVarToArg);
+	UE_API virtual void SetMaterialInternal(UMaterialInterface* InMaterial);
 
 	virtual EDrawMaterialAttributeTarget GetRenderedAttributeId() { return EDrawMaterialAttributeTarget::Emissive;}
 	virtual TObjectPtr<UMaterialInterface> GetMaterial() const { return nullptr;}
 
 private:
-	void AddSignatureParam(const TArray<FMaterialParameterInfo>& OutParameterInfo, const TArray<FGuid>& OutParameterIds, EMaterialParameterType MatType, FTG_Signature::FInit& SignatureInit) const;
+	UE_API void AddSignatureParam(const TArray<FMaterialParameterInfo>& OutParameterInfo, const TArray<FGuid>& OutParameterIds, EMaterialParameterType MatType, FTG_Signature::FInit& SignatureInit) const;
 
-	static EDrawMaterialAttributeTarget ConvertEMaterialPropertyToEDrawMaterialAttributeTarget(EMaterialProperty InMaterialProperty);
+	static UE_API EDrawMaterialAttributeTarget ConvertEMaterialPropertyToEDrawMaterialAttributeTarget(EMaterialProperty InMaterialProperty);
 };
 
  
+
+#undef UE_API

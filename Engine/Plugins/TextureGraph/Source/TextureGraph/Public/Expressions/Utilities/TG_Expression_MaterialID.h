@@ -10,13 +10,15 @@
 
 #include "TG_Expression_MaterialID.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_MaterialID : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_MaterialID : public UTG_Expression
 {
 	GENERATED_BODY()
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Utilities)
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	UPROPERTY(meta = (TGType = "TG_Input"))
 	FTG_Texture MaterialIDMap;
@@ -39,19 +41,20 @@ public:
 	FTG_Texture Output;
 	
 protected:
-    virtual void Initialize() override;
+    UE_API virtual void Initialize() override;
 
 private:
-	void UpdateActiveColors();
+	UE_API void UpdateActiveColors();
 public:
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 	virtual FTG_Name GetDefaultName() const override { return TEXT("MaterialID"); }
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Extracts colors from the texture and creates a mask with selected colors")); }
-	void SetMaterialIdMask(int32 Id, bool bEnable);
+	UE_API void SetMaterialIdMask(int32 Id, bool bEnable);
 	
 };
 
+#undef UE_API

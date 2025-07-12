@@ -7,6 +7,8 @@
 
 #include "MixInterface.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UMix;
 class ULayerStack;
 class UMixSettings;
@@ -23,20 +25,20 @@ typedef std::shared_ptr<MeshAsset>		MeshAssetPtr;
 /// To support this functionality, we introduced the new class named MixInterface. 
 /// This will be the base class for both Mix and MixInstance.
 //////////////////////////////////////////////////////////////////////////
-UCLASS(Abstract)
-class TEXTUREGRAPHENGINE_API UMixInterface : public UModelObject
+UCLASS(MinimalAPI, Abstract)
+class UMixInterface : public UModelObject
 {
 	GENERATED_BODY()
 
 private:
-	static const TMap<FString, FString> s_uriAlias;						/// Contains the list of URI aliases map to keep the data meaningful, short and precise.
-	static const TMap<FString, FString> s_uriAliasDecryptor;			/// We need alias decryptor to convert it so we can extract the object from the data. 
+	static UE_API const TMap<FString, FString> s_uriAlias;						/// Contains the list of URI aliases map to keep the data meaningful, short and precise.
+	static UE_API const TMap<FString, FString> s_uriAliasDecryptor;			/// We need alias decryptor to convert it so we can extract the object from the data. 
 
-	static TMap<FString, FString>		InitURIAlias();
-	static TMap<FString, FString>		InitURIAliasDecryptor();
+	static UE_API TMap<FString, FString>		InitURIAlias();
+	static UE_API TMap<FString, FString>		InitURIAliasDecryptor();
 
-	FString								GetObjectAlias(FString object);
-	FString								GetAliasToObject(FString Alias);
+	UE_API FString								GetObjectAlias(FString object);
+	UE_API FString								GetAliasToObject(FString Alias);
 
 protected:
 	UPROPERTY()
@@ -54,10 +56,10 @@ protected:
 	bool								bEnableLOD = true;	/// Enable LOD-ing in the system
 
 	virtual UModelObject*				RootURI() { checkNoEntry() return nullptr; };
-	virtual void						Invalidate(FModelInvalidateInfo InvalidateInfo);
+	UE_API virtual void						Invalidate(FModelInvalidateInfo InvalidateInfo);
 
 public:
-	virtual								~UMixInterface() override;
+	UE_API virtual								~UMixInterface() override;
 
 
 
@@ -66,36 +68,36 @@ public:
 
 	DECLARE_DELEGATE_TwoParams(FOnRenderDone, UMixInterface*, const FInvalidationDetails*);
 	FOnRenderDone						OnRenderDone;
-	virtual void						PostMeshLoad();
+	UE_API virtual void						PostMeshLoad();
 
 	virtual bool						CanEdit() { return false; }
 
-	virtual void						SetMesh(RenderMeshPtr MeshObj, int MeshType, FVector Scale, FVector2D Dimension);
+	UE_API virtual void						SetMesh(RenderMeshPtr MeshObj, int MeshType, FVector Scale, FVector2D Dimension);
 
 #if WITH_EDITOR
-	virtual AsyncActionResultPtr		SetEditorMesh(AActor* Actor);
-	virtual AsyncActionResultPtr		SetEditorMesh(UStaticMeshComponent* MeshComponent, UWorld* World);
+	UE_API virtual AsyncActionResultPtr		SetEditorMesh(AActor* Actor);
+	UE_API virtual AsyncActionResultPtr		SetEditorMesh(UStaticMeshComponent* MeshComponent, UWorld* World);
 #endif
 	
-	virtual void						Update(MixUpdateCyclePtr cycle);	
+	UE_API virtual void						Update(MixUpdateCyclePtr cycle);	
 
-	virtual RenderMeshPtr				GetMesh() const; // Get the mesh assigned in Settings
+	UE_API virtual RenderMeshPtr				GetMesh() const; // Get the mesh assigned in Settings
 
-	virtual int32						Width() const; 
-	virtual int32						Height() const;
+	UE_API virtual int32						Width() const; 
+	UE_API virtual int32						Height() const;
 	
-	virtual int32						GetNumXTiles() const;
-	virtual int32						GetNumYTiles()const;
+	UE_API virtual int32						GetNumXTiles() const;
+	UE_API virtual int32						GetNumYTiles()const;
 	
-	virtual UMixSettings*				GetSettings() const;
+	UE_API virtual UMixSettings*				GetSettings() const;
 
-	bool								IsHigherPriorityThan(const UMixInterface* RHS) const;
+	UE_API bool								IsHigherPriorityThan(const UMixInterface* RHS) const;
 
-	virtual void						InvalidateWithDetails(const FInvalidationDetails& Details);
-	virtual void						InvalidateAll();
+	UE_API virtual void						InvalidateWithDetails(const FInvalidationDetails& Details);
+	UE_API virtual void						InvalidateAll();
 
-	virtual void						BroadcastOnRenderingDone(const FInvalidationDetails* Details);
-	virtual void						BroadcastOnBatchQueued(const FInvalidationDetails* Details);
+	UE_API virtual void						BroadcastOnRenderingDone(const FInvalidationDetails* Details);
+	UE_API virtual void						BroadcastOnBatchQueued(const FInvalidationDetails* Details);
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -107,3 +109,4 @@ public:
 };
 
 
+#undef UE_API

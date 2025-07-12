@@ -6,15 +6,19 @@
 #include <vector>
 #include <list>
 
-class TEXTUREGRAPHENGINE_API MeshDetails_SpatialUV : public MeshDetails
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class MeshDetails_SpatialUV : public MeshDetails
 {
 protected:
-	virtual void				CalculateTri(size_t ti) override;
+	UE_API virtual void				CalculateTri(size_t ti) override;
 
 public:
-								MeshDetails_SpatialUV(MeshInfo* mesh);
-	virtual						~MeshDetails_SpatialUV();
+								UE_API MeshDetails_SpatialUV(MeshInfo* mesh);
+	UE_API virtual						~MeshDetails_SpatialUV();
 
-	virtual MeshDetailsPAsync	Calculate() override;
-	virtual void				Release() override;
+	UE_API virtual MeshDetailsPAsync	Calculate() override;
+	UE_API virtual void				Release() override;
 };
+
+#undef UE_API

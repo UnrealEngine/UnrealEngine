@@ -11,8 +11,10 @@
 #include "Model/ModelObject.h"
 #include "MaterialManager.generated.h"
 
-UCLASS()
-class TEXTUREGRAPHENGINE_API UMaterialManager : public UModelObject
+#define UE_API TEXTUREGRAPHENGINE_API
+
+UCLASS(MinimalAPI)
+class UMaterialManager : public UModelObject
 {
 	GENERATED_BODY()
 
@@ -20,20 +22,20 @@ private:
 	UPROPERTY(transient)
 	TMap<FString, TObjectPtr<UMaterial>> Materials;				/// The materials that have been loaded so far
 
-	void							InitEssentialMaterials();
+	UE_API void							InitEssentialMaterials();
 	
 
 public:
-									UMaterialManager();
-	virtual							~UMaterialManager() override;
+									UE_API UMaterialManager();
+	UE_API virtual							~UMaterialManager() override;
 	
-	class UMaterial*				LoadMaterial(const FString& Path);	
+	UE_API class UMaterial*				LoadMaterial(const FString& Path);	
 
-	RenderMaterial_BPPtr			CreateMaterial_BP(FString Name, const FString& Path);
-	RenderMaterial_BPPtr			CreateMaterial_BP(FString InName, UMaterial* InMaterial);
-	RenderMaterial_BP_NoTilePtr		CreateMaterial_BP_NoTile(FString Name, const FString& Path);
-	RenderMaterial_ThumbPtr			CreateMaterial_Thumbnail(FString Name, const FString& Path);
-	RenderMaterial_BP_TileArgsPtr	CreateMaterialOfType_BP_TileArgs(FString Name, const FString& Path);
+	UE_API RenderMaterial_BPPtr			CreateMaterial_BP(FString Name, const FString& Path);
+	UE_API RenderMaterial_BPPtr			CreateMaterial_BP(FString InName, UMaterial* InMaterial);
+	UE_API RenderMaterial_BP_NoTilePtr		CreateMaterial_BP_NoTile(FString Name, const FString& Path);
+	UE_API RenderMaterial_ThumbPtr			CreateMaterial_Thumbnail(FString Name, const FString& Path);
+	UE_API RenderMaterial_BP_TileArgsPtr	CreateMaterialOfType_BP_TileArgs(FString Name, const FString& Path);
 
 	//////////////////////////////////////////////////////////////////////////
 
@@ -101,3 +103,5 @@ public:
 		return std::make_shared<RenderMaterial_FX_Combined>(Name, std::static_pointer_cast<FxMaterial>(Mat));
 	}
 };
+
+#undef UE_API

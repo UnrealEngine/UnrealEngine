@@ -7,6 +7,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
@@ -16,10 +18,10 @@ namespace
 	class FVar_INVERT : SHADER_PERMUTATION_BOOL("INVERT");
 }
 
-class TEXTUREGRAPHENGINE_API FSH_BrightnessMaskModifier : public FSH_Base
+class FSH_BrightnessMaskModifier : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_BrightnessMaskModifier);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_BrightnessMaskModifier, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_BrightnessMaskModifier, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -39,10 +41,10 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API FSH_ClampMaskModifier : public FSH_Base
+class FSH_ClampMaskModifier : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ClampMaskModifier);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ClampMaskModifier, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ClampMaskModifier, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -61,10 +63,10 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API FSH_InvertMaskModifier : public FSH_Base
+class FSH_InvertMaskModifier : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_InvertMaskModifier);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_InvertMaskModifier, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_InvertMaskModifier, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -82,10 +84,10 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API FSH_NormalizeMaskModifier : public FSH_Base
+class FSH_NormalizeMaskModifier : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_NormalizeMaskModifier);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_NormalizeMaskModifier, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_NormalizeMaskModifier, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -103,10 +105,10 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API FSH_GradientRemapMaskModifier : public FSH_Base
+class FSH_GradientRemapMaskModifier : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GradientRemapMaskModifier);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GradientRemapMaskModifier, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GradientRemapMaskModifier, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -128,10 +130,10 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API FSH_PosterizeMaskModifier : public FSH_Base
+class FSH_PosterizeMaskModifier : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_PosterizeMaskModifier);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_PosterizeMaskModifier, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_PosterizeMaskModifier, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
@@ -155,13 +157,15 @@ class UMaskModifier;
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_MaskModifier
+class T_MaskModifier
 {
 public:
-	T_MaskModifier();
-	~T_MaskModifier();
+	UE_API T_MaskModifier();
+	UE_API ~T_MaskModifier();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "2D/TextureType.h"
 #include "FxMat/RenderMaterial_BP.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 struct FMaterialMappingInfo;
 typedef TFunction<void(TiledBlobPtr)> TextureReadyCallback;
 
@@ -13,7 +15,7 @@ class RenderMesh;
 typedef std::shared_ptr<RenderMesh>	RenderMeshPtr;
 
 
-class TEXTUREGRAPHENGINE_API TargetTextureSet : public TextureSet
+class TargetTextureSet : public TextureSet
 {
 protected:
 
@@ -29,23 +31,23 @@ protected:
 	TMap<FName, TiledBlobRef>		BoundTexturesMap;			///Textures currently bound and dont want deallocation until new textures assigned
 	int32							RenderCount = 0;			/// The number of times this layer has been rendered to
 
-	virtual void					InitTex(int32 InTypeIndex) override;
-	virtual void					BindOnTextureUpdate(RenderMaterial_BPPtr InMaterial, FMaterialMappingInfo MaterialMappingInfo) const;
-	virtual void					RegisterCallback(TextureReadyCallback Callback, FMaterialMappingInfo MaterialMappingInfo) const;
-	virtual void					UnRegisterCallback(FName TextureName) const;
+	UE_API virtual void					InitTex(int32 InTypeIndex) override;
+	UE_API virtual void					BindOnTextureUpdate(RenderMaterial_BPPtr InMaterial, FMaterialMappingInfo MaterialMappingInfo) const;
+	UE_API virtual void					RegisterCallback(TextureReadyCallback Callback, FMaterialMappingInfo MaterialMappingInfo) const;
+	UE_API virtual void					UnRegisterCallback(FName TextureName) const;
 public:
-									TargetTextureSet(int32 InId, const FString& InName, RenderMeshPtr InMesh, int32 InWidth, int32 InHeight);
-	virtual							~TargetTextureSet() override;
+									UE_API TargetTextureSet(int32 InId, const FString& InName, RenderMeshPtr InMesh, int32 InWidth, int32 InHeight);
+	UE_API virtual							~TargetTextureSet() override;
 
-	void							SetMesh(RenderMeshPtr InMesh);
+	UE_API void							SetMesh(RenderMeshPtr InMesh);
 	
-	AsyncBufferResultPtr			BindTo(RenderMaterial_BPPtr Material, TArray<struct FMaterialMappingInfo> MaterialMappingInfos);
-	AsyncBufferResultPtr			BindTo(RenderMaterial_BPPtr Material, struct FMaterialMappingInfo MaterialMappingInfo);
-	AsyncBufferResultPtr			UnbindFrom(RenderMaterial_BPPtr Material);
+	UE_API AsyncBufferResultPtr			BindTo(RenderMaterial_BPPtr Material, TArray<struct FMaterialMappingInfo> MaterialMappingInfos);
+	UE_API AsyncBufferResultPtr			BindTo(RenderMaterial_BPPtr Material, struct FMaterialMappingInfo MaterialMappingInfo);
+	UE_API AsyncBufferResultPtr			UnbindFrom(RenderMaterial_BPPtr Material);
 	
-	virtual void					SetTexture(FName TextureName, TiledBlobRef InTexture) override;
-	virtual void					FreeAt(FName TextureName) override;
-	virtual void					Free() override;
+	UE_API virtual void					SetTexture(FName TextureName, TiledBlobRef InTexture) override;
+	UE_API virtual void					FreeAt(FName TextureName) override;
+	UE_API virtual void					Free() override;
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
 	//////////////////////////////////////////////////////////////////////////
@@ -59,3 +61,4 @@ public:
 typedef std::unique_ptr<TargetTextureSet>	TargetTextureSetPtr;
 typedef std::vector<TargetTextureSetPtr>	TargetTextureSetPtrVec;
 
+#undef UE_API

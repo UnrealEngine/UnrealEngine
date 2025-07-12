@@ -7,12 +7,14 @@
 #include <Widgets/SCompoundWidget.h>
 #include <Widgets/Views/STreeView.h>
 
+#define UE_API TEXTUREGRAPHINSIGHT_API
+
 class STextureGraphInsightDeviceListViewRow; /// Declare the concrete type of widget used for the raws of the view. Defined in the cpp file
 class STableViewBase;
 class ITableRow;
 class STextBlock;
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightDeviceListView : public SCompoundWidget
+class STextureGraphInsightDeviceListView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightDeviceListView)
@@ -22,7 +24,7 @@ public:
 	SLATE_ARGUMENT(bool, inspectDevices)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	// TreeView Item Types
 	class FItemData;
@@ -43,11 +45,11 @@ public:
 	using SItemTableView = STreeView< FItem >;
 
 	// Standard delegates for the view
-	TSharedRef<ITableRow>	OnGenerateRowForView(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow>	OnGenerateRowForView(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
 	FORCEINLINE void		OnGetChildrenForView(FItem item, FItemArray& children) { children = item->_children; if (item->_removedRoot) children.Add(item->_removedRoot); };
-	void OnClickItemForView(FItem item);
-	void OnDoubleClickItemForView(FItem item);
-	void OnInspect(FItem item);
+	UE_API void OnClickItemForView(FItem item);
+	UE_API void OnDoubleClickItemForView(FItem item);
+	UE_API void OnInspect(FItem item);
 	
 	RecordID	_rootDevice; /// Can use an empty RecordID parameter with type DeviceBuffer and the expected Device type to only care about that device
 
@@ -63,24 +65,24 @@ public:
 	// The TreeView widget
 	TSharedPtr<SItemTableView> _tableView;
 
-	void OnDeviceBufferAdded(const RecordIDArray& rids);
-	void OnDeviceBufferRemoved(const RecordIDArray& rids);
-	void OnEngineReset(int);
+	UE_API void OnDeviceBufferAdded(const RecordIDArray& rids);
+	UE_API void OnDeviceBufferRemoved(const RecordIDArray& rids);
+	UE_API void OnEngineReset(int);
 
-	void Reset();
+	UE_API void Reset();
 
-	void RefreshRootItems();
+	UE_API void RefreshRootItems();
 };
 
 inline bool operator ==(const STextureGraphInsightDeviceListView::FItem& i,  const RecordID& rid) { return i->_recordID.Buffer() == rid.Buffer(); }
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightDeviceView : public SCompoundWidget
+class STextureGraphInsightDeviceView : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(STextureGraphInsightDeviceView) {}
 	SLATE_ARGUMENT(DeviceType, deviceType)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	DeviceType _deviceType;
 	
@@ -94,20 +96,21 @@ class TEXTUREGRAPHINSIGHT_API STextureGraphInsightDeviceView : public SCompoundW
 
 	TSharedPtr<STextBlock> _threadCount;
 	
-	void Refresh();
+	UE_API void Refresh();
 };
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightDeviceManagerView : public SCompoundWidget
+class STextureGraphInsightDeviceManagerView : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(STextureGraphInsightDeviceManagerView) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	std::vector < TSharedPtr< STextureGraphInsightDeviceView >> _deviceViews;
 
-	void Reset(); // Rebuild the full ui of this widget, called by update
-	void OnUpdate();
-	void OnEngineReset(int32);
+	UE_API void Reset(); // Rebuild the full ui of this widget, called by update
+	UE_API void OnUpdate();
+	UE_API void OnEngineReset(int32);
 };
 
+#undef UE_API

@@ -6,17 +6,19 @@
 #include "Model/TextureGraphInsightSession.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
+
+#define UE_API TEXTUREGRAPHINSIGHT_API
 class STextureGraphInsightResourceViewRow; /// Declare the concrete type of widget used for the raws of the view. Defined in the cpp file
 class ITableRow;
 class STableViewBase;
 
-class TEXTUREGRAPHINSIGHT_API STextureGraphInsightResourceView : public SCompoundWidget
+class STextureGraphInsightResourceView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(STextureGraphInsightResourceView) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
 	// TreeView Item Types
 	class FItemData;
@@ -35,10 +37,10 @@ public:
 
 
 	// Standard delegates for the view
-	TSharedRef<ITableRow>	OnGenerateRowForView(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow>	OnGenerateRowForView(FItem item, const TSharedRef<STableViewBase>& OwnerTable);
 	FORCEINLINE void		OnGetChildrenForView(FItem item, FItemArray& children) { children = item->_children; };
-	void					OnClickItemForView(FItem item);
-	void					OnDoubleClickItemForView(FItem item);
+	UE_API void					OnClickItemForView(FItem item);
+	UE_API void					OnDoubleClickItemForView(FItem item);
 
 	/// The list of root items
 	FItemArray _rootItems;
@@ -46,9 +48,11 @@ public:
 	// The TreeView widget
 	TSharedPtr<SItemTableView> _tableView;
 
-	void RefreshRootItems();
+	UE_API void RefreshRootItems();
 
-	void OnBlobNew(const RecordIDArray& rids);
-	void OnBlobMapped(const RecordIDArray& rids);
-	void OnEngineReset(int id);
+	UE_API void OnBlobNew(const RecordIDArray& rids);
+	UE_API void OnBlobMapped(const RecordIDArray& rids);
+	UE_API void OnEngineReset(int id);
 };
+
+#undef UE_API

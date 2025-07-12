@@ -10,7 +10,7 @@
 * Keeps reference to the TG_AsyncTasks to manage their life cycle
 */
 
-class TEXTUREGRAPH_API FTG_AsyncTaskManager
+class FTG_AsyncTaskManager
 {
 private:
 	FTG_AsyncTaskManager() {}  // Private constructor to enforce singleton pattern.

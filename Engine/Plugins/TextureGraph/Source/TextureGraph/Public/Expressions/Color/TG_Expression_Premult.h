@@ -10,14 +10,16 @@
 
 #include "TG_Expression_Premult.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Premult : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_Premult : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input image to be used
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
@@ -31,3 +33,4 @@ public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Premultiply alpha with the RGB color values at each pixel. The alpha remains unchanged.")); } 
 };
 
+#undef UE_API

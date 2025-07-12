@@ -7,6 +7,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Shader
 //////////////////////////////////////////////////////////////////////////
@@ -17,7 +19,7 @@ public:
 	class FVar_NORMALIZE : SHADER_PERMUTATION_BOOL("NORMALIZE");
 	class FVar_INVERT : SHADER_PERMUTATION_BOOL("INVERT");
 
-	DECLARE_GLOBAL_SHADER(FSH_ImageMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ImageMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ImageMask, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -47,16 +49,18 @@ typedef FxMaterial_Normal<VSH_Simple, FSH_ImageMask>	Fx_ImageMask;
 
 class UImageMask;
 
-class TEXTUREGRAPHENGINE_API T_ImageMask
+class T_ImageMask
 {
 private:
 
 
 public:
-									T_ImageMask();
-	virtual							~T_ImageMask();
+									UE_API T_ImageMask();
+	UE_API virtual							~T_ImageMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

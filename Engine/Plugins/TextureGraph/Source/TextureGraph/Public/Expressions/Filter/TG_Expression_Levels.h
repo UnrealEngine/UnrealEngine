@@ -9,6 +9,8 @@
 
 #include "TG_Expression_Levels.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 
 
 UENUM(BlueprintType)
@@ -21,7 +23,7 @@ enum class ELevelsExpressionType : uint8
 struct FLevels;
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FTG_LevelsSettings
+struct FTG_LevelsSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -38,18 +40,18 @@ struct TEXTUREGRAPH_API FTG_LevelsSettings
 	UPROPERTY(EditAnywhere, Category = "Levels", meta = (PinDisplayName = "High", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1"))
 		float								High = 1;
 
-	bool SetLow(float InValue);
-	bool SetMid(float InValue);
-	bool SetHigh(float InValue);
+	UE_API bool SetLow(float InValue);
+	UE_API bool SetMid(float InValue);
+	UE_API bool SetHigh(float InValue);
 
 	// Eval Low-High range mapping on value
-	float EvalRange(float Val) const;
+	UE_API float EvalRange(float Val) const;
 	// Eval reverse Low-High range mapping on value
-	float EvalRangeInv(float Val) const;
+	UE_API float EvalRangeInv(float Val) const;
 
 	// Evaluate the MidExponent of the power curve applying the midpoint filter
-	float EvalMidExponent() const;
-	bool SetMidFromMidExponent(float InExponent);
+	UE_API float EvalMidExponent() const;
+	UE_API bool SetMidFromMidExponent(float InExponent);
 
 	void InitFromString(const FString& StrVal)
 	{
@@ -70,8 +72,8 @@ void FTG_LevelsSettings_VarPropertySerialize(FTG_Var::VarPropertySerialInfo&);
 template <> FString TG_Var_LogValue(FTG_LevelsSettings& Value);
 template <> void TG_Var_SetValueFromString(FTG_LevelsSettings& Value, const FString& StrVal);
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Levels : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Levels : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -80,18 +82,18 @@ class TEXTUREGRAPH_API UTG_Expression_Levels : public UTG_Expression
 	TSharedPtr<FLevels> 				LevelsControl;
 
 public:	
-	virtual void						PostLoad() override;
+	UE_API virtual void						PostLoad() override;
 #if WITH_EDITOR
-	virtual void 						PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void 						PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Used to implement EditCondition logic for both Node UI and Details View
-	virtual bool						CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool						CanEditChange(const FProperty* InProperty) const override;
 #endif
 
 
 
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "Type", PinNotConnectable = true, RegenPinsOnChange))
 	ELevelsExpressionType				LevelsExpressionType = ELevelsExpressionType::LowMidHigh;
@@ -103,28 +105,28 @@ public:
 	// The Low value of the Levels adjustment, any pixel under that value is set to black. Default is 0.
 	UPROPERTY(EditAnywhere, Setter,  Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "Low", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1", EditConditionHides, MD_ScalarEditor))
 	float								LowValue = 0;
-	void SetLowValue(float InValue);
+	UE_API void SetLowValue(float InValue);
 
 	// The mid value of the Levels adjustment, must be in the range [Min, Max] and the Default is 0.5.
 	// The mid value determine where the smoothing curve applying the midpoint filter is crossing 0.5.
 	UPROPERTY(EditAnywhere, Setter, Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "Mid", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1", EditConditionHides, MD_ScalarEditor))
 	float								MidValue = 0.5f; // Midtones
-	void SetMidValue(float InValue);
+	UE_API void SetMidValue(float InValue);
 
 	// The High value of the Levels adjustment, any pixel above that value is set to white. Default is 1.
 	UPROPERTY(EditAnywhere, Setter, Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "High", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1", EditConditionHides, MD_ScalarEditor))
 	float								HighValue = 1;
-	void SetHighValue(float InValue);
+	UE_API void SetHighValue(float InValue);
 
 	// The black point of the output. Moving this will remap the dark point to this value. Default is 0
 	UPROPERTY(EditAnywhere, Setter, Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "Out Low", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1", EditConditionHides, MD_ScalarEditor))
 	float								OutLowValue = 0;
-	void SetOutLowValue(float InValue);
+	UE_API void SetOutLowValue(float InValue);
 
 	// The white point of the output. Moving this will remap the white point to this value. Default is 1
 	UPROPERTY(EditAnywhere, Setter, Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "Out High", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1", EditConditionHides, MD_ScalarEditor))
 	float								OutHighValue = 1;
-	void SetOutHighValue(float InValue);
+	UE_API void SetOutHighValue(float InValue);
 
 	// The High value of the Levels adjustment, any pixel above that value is set to white. Default is 1.
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", PinDisplayName = "Mid Auto Levels", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1", EditConditionHides, MD_ScalarEditor))
@@ -143,8 +145,8 @@ public:
 /////////////////////////////////////////////////////////////////
 /// Histogram scan
 /////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_HistogramScan : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_HistogramScan : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -153,7 +155,7 @@ class TEXTUREGRAPH_API UTG_Expression_HistogramScan : public UTG_Expression
 public:
 
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input image to adjust the levels for
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Input", PinDisplayName = "", MD_HistogramLuminance))
@@ -178,8 +180,8 @@ public:
 /////////////////////////////////////////////////////////////////
 /// Histogram range
 /////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_HistogramRange : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_HistogramRange : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -188,7 +190,7 @@ class TEXTUREGRAPH_API UTG_Expression_HistogramRange : public UTG_Expression
 public:
 
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input image to adjust the levels for
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Input", PinDisplayName = "", MD_HistogramLuminance))
@@ -215,8 +217,8 @@ public:
 /// Histogram select
 /////////////////////////////////////////////////////////////////
 #if 0 /// TODO
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_HistogramSelect : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_HistogramSelect : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -225,7 +227,7 @@ class TEXTUREGRAPH_API UTG_Expression_HistogramSelect : public UTG_Expression
 public:
 
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The input image to adjust the levels for
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Input", PinDisplayName = "", MD_HistogramLuminance))
@@ -251,3 +253,5 @@ public:
 
 };
 #endif 
+
+#undef UE_API

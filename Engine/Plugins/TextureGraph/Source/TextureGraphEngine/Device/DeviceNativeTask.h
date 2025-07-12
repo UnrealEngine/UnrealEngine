@@ -8,6 +8,8 @@
 #include "Helper/Util.h"
 #include "Async/TaskGraphInterfaces.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Device;
 class DeviceNativeTask;
 typedef cti::continuable<DeviceNativeTask>	AsyncDeviceNativeTask;
@@ -21,11 +23,11 @@ typedef std::vector<DeviceNativeTaskPtr>	DeviceNativeTaskPtrVec;
 /// Represents a Task that runs natively on a Device (e.g. Rendering 
 /// thread on an FX device or CPU and GPU threads on an OpenCL device)
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API DeviceNativeTask
+class DeviceNativeTask
 {
 private:
-	static std::atomic<int64_t>		GTaskId;				/// Task ID
-	static int64_t					GetNewTaskId();
+	static UE_API std::atomic<int64_t>		GTaskId;				/// Task ID
+	static UE_API int64_t					GetNewTaskId();
 
 	std::promise<int32>				Promise;				/// Our promise
 	std::shared_future<int32>		Future;					/// The future for our promise
@@ -48,57 +50,57 @@ protected:
 
 	int64_t							BatchId = 0;			/// What's the batch id of this native Task
 
-	void							Reset();
-	void							WaitSelf();
-	bool							WaitSelfFor(int32 Seconds);
+	UE_API void							Reset();
+	UE_API void							WaitSelf();
+	UE_API bool							WaitSelfFor(int32 Seconds);
 
-	void							SetPromise(int32 Value);
-	FString							DebugWaitChain();
+	UE_API void							SetPromise(int32 Value);
+	UE_API FString							DebugWaitChain();
 
-	virtual cti::continuable<int32>	GenericExecAsync(ENamedThreads::Type CallingThread, ENamedThreads::Type ReturnThread);
+	UE_API virtual cti::continuable<int32>	GenericExecAsync(ENamedThreads::Type CallingThread, ENamedThreads::Type ReturnThread);
 
-	void							AdjustPrevPriority(DeviceNativeTask* Ref, DeviceNativeTask* Parent);
-	void							AdjustPrevPriority(DeviceNativeTask* Ref, DeviceNativeTask* Parent, DeviceNativeTask* PrevDeps);
-	virtual void					SetPriority(DeviceNativeTask* Ref);
+	UE_API void							AdjustPrevPriority(DeviceNativeTask* Ref, DeviceNativeTask* Parent);
+	UE_API void							AdjustPrevPriority(DeviceNativeTask* Ref, DeviceNativeTask* Parent, DeviceNativeTask* PrevDeps);
+	UE_API virtual void					SetPriority(DeviceNativeTask* Ref);
 
 public:
-									DeviceNativeTask(int32 TaskPriority, FString TaskName);
-									DeviceNativeTask(DeviceNativeTaskPtrVec& PrevTasks, int32 TaskPriority, FString TaskName);
-	virtual							~DeviceNativeTask();
+									UE_API DeviceNativeTask(int32 TaskPriority, FString TaskName);
+									UE_API DeviceNativeTask(DeviceNativeTaskPtrVec& PrevTasks, int32 TaskPriority, FString TaskName);
+	UE_API virtual							~DeviceNativeTask();
 
-	virtual bool					WaitFor(int32 Seconds);
-	virtual void					Wait();
-	virtual cti::continuable<int32>	PreExecAsync(ENamedThreads::Type CallingThread, ENamedThreads::Type ReturnThread);
-	virtual void					PreExec();
+	UE_API virtual bool					WaitFor(int32 Seconds);
+	UE_API virtual void					Wait();
+	UE_API virtual cti::continuable<int32>	PreExecAsync(ENamedThreads::Type CallingThread, ENamedThreads::Type ReturnThread);
+	UE_API virtual void					PreExec();
 	virtual int32					Exec() = 0;
-	virtual cti::continuable<int32>	ExecAsync(ENamedThreads::Type CallingThread, ENamedThreads::Type ReturnThread);
-	virtual void					PostExec();
-	virtual cti::continuable<int32>	WaitAsync(ENamedThreads::Type ReturnThread = ENamedThreads::UnusedAnchor);
+	UE_API virtual cti::continuable<int32>	ExecAsync(ENamedThreads::Type CallingThread, ENamedThreads::Type ReturnThread);
+	UE_API virtual void					PostExec();
+	UE_API virtual cti::continuable<int32>	WaitAsync(ENamedThreads::Type ReturnThread = ENamedThreads::UnusedAnchor);
 
 	virtual Device*					GetTargetDevice() const = 0;
 
 #if (DEVICE_NATIVE_TASKS_CHECK_CYCLES == 1)
-	void							CheckQueued(DeviceNativeTask* Ref);
-	void							DebugVerifyDepsQueued(const DeviceNativeTaskPtrVec& Queue, const DeviceNativeTaskPtrVec& AllItems);
+	UE_API void							CheckQueued(DeviceNativeTask* Ref);
+	UE_API void							DebugVerifyDepsQueued(const DeviceNativeTaskPtrVec& Queue, const DeviceNativeTaskPtrVec& AllItems);
 #endif 
 
-	void							FixPriorities();
+	UE_API void							FixPriorities();
 
 	/// Waits for the _prev Task to finish before executing. Its the responsibility of the system
 	/// to ensure that both the _prev
-	virtual ENamedThreads::Type		GetExecutionThread() const;
-	virtual FString					GetName() const;
-	virtual FString					GetDebugName() const;
-	virtual void					Terminate();
+	UE_API virtual ENamedThreads::Type		GetExecutionThread() const;
+	UE_API virtual FString					GetName() const;
+	UE_API virtual FString					GetDebugName() const;
+	UE_API virtual void					Terminate();
 
-	virtual void					AddPrev(DeviceNativeTaskPtr PrevTasks);
-	virtual void					AddPrev(const DeviceNativeTaskPtrVec& Tasks);
-	virtual void					SetPrev(const DeviceNativeTaskPtrVec& PrevTasks);
-	virtual void					SetPriority(int32 TaskPriority, bool AdjustPrev);
-	bool							IsHigherPriorityThan(const DeviceNativeTask& RHS) const;
+	UE_API virtual void					AddPrev(DeviceNativeTaskPtr PrevTasks);
+	UE_API virtual void					AddPrev(const DeviceNativeTaskPtrVec& Tasks);
+	UE_API virtual void					SetPrev(const DeviceNativeTaskPtrVec& PrevTasks);
+	UE_API virtual void					SetPriority(int32 TaskPriority, bool AdjustPrev);
+	UE_API bool							IsHigherPriorityThan(const DeviceNativeTask& RHS) const;
 
-	void							CheckCyclicalDependency(std::unordered_set<DeviceNativeTask*>& TransferChain);
-	virtual bool					DebugCompleteCheck();
+	UE_API void							CheckCyclicalDependency(std::unordered_set<DeviceNativeTask*>& TransferChain);
+	UE_API virtual bool					DebugCompleteCheck();
 	virtual bool					IsAsync() const { return bIsAsync; }
 
 	//////////////////////////////////////////////////////////////////////////
@@ -125,7 +127,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API DeviceNativeTask_Generic : public DeviceNativeTask
+class DeviceNativeTask_Generic : public DeviceNativeTask
 {
 	friend class Device;
 
@@ -134,9 +136,9 @@ protected:
 	ENamedThreads::Type				ThreadId = ENamedThreads::AnyThread; /// What thread is this going to run on
 
 public:
-									DeviceNativeTask_Generic(Device* TargetDevice, FString TaskName, ENamedThreads::Type TaskThreadId = ENamedThreads::AnyThread, 
+									UE_API DeviceNativeTask_Generic(Device* TargetDevice, FString TaskName, ENamedThreads::Type TaskThreadId = ENamedThreads::AnyThread, 
 										bool IsTaskAsync = false, int32 TaskPriority = (int32)E_Priority::kNormal);
-									DeviceNativeTask_Generic(DeviceNativeTaskPtrVec& PrevDeps, Device* TargetDevice, FString TaskName, ENamedThreads::Type TaskThreadId = ENamedThreads::AnyThread, 
+									UE_API DeviceNativeTask_Generic(DeviceNativeTaskPtrVec& PrevDeps, Device* TargetDevice, FString TaskName, ENamedThreads::Type TaskThreadId = ENamedThreads::AnyThread, 
 										bool IsTAskAsync = false, int32 TaskPriority = (int32)E_Priority::kNormal);
 
 	virtual Device*					GetTargetDevice() const override { return Dev; }
@@ -153,24 +155,25 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 typedef TFunction<int32()>			DeviceNativeTask_Lambda_Func;
-class TEXTUREGRAPHENGINE_API DeviceNativeTask_Lambda : public DeviceNativeTask_Generic
+class DeviceNativeTask_Lambda : public DeviceNativeTask_Generic
 {
 protected:
 	DeviceNativeTask_Lambda_Func	Callback = nullptr;	/// The lambda callback
 
-	virtual int32					Exec() override;
+	UE_API virtual int32					Exec() override;
 
 public:
-									DeviceNativeTask_Lambda(DeviceNativeTask_Lambda_Func LambdaCallback, Device* Dev, FString TaskName, 
+									UE_API DeviceNativeTask_Lambda(DeviceNativeTask_Lambda_Func LambdaCallback, Device* Dev, FString TaskName, 
 										ENamedThreads::Type TaskThreadId = ENamedThreads::AnyThread, bool IsTaskAsync = false, int32 TaskPriority = (int32)E_Priority::kNormal);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static std::shared_ptr<DeviceNativeTask> Create(Device* device, int32 TaskPriority, FString TaskName, DeviceNativeTask_Lambda_Func callback);
-	static std::shared_ptr<DeviceNativeTask> Create(Device* device, ENamedThreads::Type threadId, bool isAsync, int32 TaskPriority, FString TaskName, DeviceNativeTask_Lambda_Func callback);
+	static UE_API std::shared_ptr<DeviceNativeTask> Create(Device* device, int32 TaskPriority, FString TaskName, DeviceNativeTask_Lambda_Func callback);
+	static UE_API std::shared_ptr<DeviceNativeTask> Create(Device* device, ENamedThreads::Type threadId, bool isAsync, int32 TaskPriority, FString TaskName, DeviceNativeTask_Lambda_Func callback);
 
 	//static cti::continuable<int32>	Create_Promise(Device* device, int32 TaskPriority, DeviceNativeTask_Lambda_Func callback);
 	//static cti::continuable<int32>	Create_Promise(Device* device, ENamedThreads::Type threadId, bool isAsync, int32 TaskPriority, DeviceNativeTask_Lambda_Func callback);
 };
 
+#undef UE_API

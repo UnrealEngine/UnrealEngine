@@ -11,6 +11,8 @@
 
 #include "TG_Expression_Pattern.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 UENUM(BlueprintType)
 enum EPatternType : int 
 {
@@ -21,7 +23,7 @@ enum EPatternType : int
 };
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FPatternMaskPlacement_TS
+struct FPatternMaskPlacement_TS
 {
 	GENERATED_BODY()
 	
@@ -68,7 +70,7 @@ struct TEXTUREGRAPH_API FPatternMaskPlacement_TS
 };
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FPatternMaskJitter_TS
+struct FPatternMaskJitter_TS
 {
 	GENERATED_BODY()
 
@@ -142,7 +144,7 @@ struct TEXTUREGRAPH_API FPatternMaskJitter_TS
 };
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FPatternMaskBevel_TS
+struct FPatternMaskBevel_TS
 {
 	GENERATED_BODY()
 	
@@ -169,7 +171,7 @@ struct TEXTUREGRAPH_API FPatternMaskBevel_TS
 };
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FPatternMaskCutout_TS
+struct FPatternMaskCutout_TS
 {
 	GENERATED_BODY()
 	
@@ -196,7 +198,7 @@ struct TEXTUREGRAPH_API FPatternMaskCutout_TS
 };
 
 USTRUCT(BlueprintType)
-struct TEXTUREGRAPH_API FGradientDir_TS
+struct FGradientDir_TS
 {
 	GENERATED_BODY()
 	
@@ -224,8 +226,8 @@ struct TEXTUREGRAPH_API FGradientDir_TS
 	}
 };
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Pattern : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Pattern : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -233,7 +235,7 @@ class TEXTUREGRAPH_API UTG_Expression_Pattern : public UTG_Expression
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Procedural)
 	
-	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// The type of pattern
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_Setting"))
@@ -266,3 +268,4 @@ public:
 	virtual FText						GetTooltipText() const override { return FText::FromString(TEXT("Generates different types of geometric patterns.")); } 
 };
 
+#undef UE_API

@@ -11,6 +11,8 @@ THIRD_PARTY_INCLUDES_END
 #include <PixelFormat.h>
 #include <Engine/Texture.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 enum class BufferFormat 
 {
 	Byte,
@@ -61,7 +63,7 @@ struct RawBufferMetadataDefs
 };
 
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API BufferDescriptor
+struct BufferDescriptor
 {
 	typedef std::set<FString>		BufferMetadata;
 
@@ -79,24 +81,24 @@ struct TEXTUREGRAPHENGINE_API BufferDescriptor
 
 	BufferMetadata					Metadata;				/// The metadata associated with this buffer descriptor
 
-	HashType						HashValue() const;
-	HashType						FormatHashValue() const;
-	static const char*				FormatToString(BufferFormat InFormat);
+	UE_API HashType						HashValue() const;
+	UE_API HashType						FormatHashValue() const;
+	static UE_API const char*				FormatToString(BufferFormat InFormat);
 
 									BufferDescriptor() {}
-									BufferDescriptor(uint32 InWidth, uint32 InHeight, uint32 InItemsPerPoint, 
+									UE_API BufferDescriptor(uint32 InWidth, uint32 InHeight, uint32 InItemsPerPoint, 
 										BufferFormat InFormat = BufferFormat::Float, FLinearColor InDefaultValue = FLinearColor::Black, BufferType InType = BufferType::Image, bool bInMipMaps = false, bool bInSRGB = false);
 
-	static EPixelFormat				BufferPixelFormat(BufferFormat InFormat, uint32 InItemsPerPoint);
-	static BufferFormat				BufferFormatFromPixelFormat(EPixelFormat PixelFormat);
-	static size_t					BufferFormatSize(BufferFormat InFormat);
-	static ETextureSourceFormat		TextureSourceFormat(BufferFormat InFormat, uint32 InItemsPerPoint);
-	static BufferDescriptor			Combine(const BufferDescriptor& Desc1, const BufferDescriptor& Desc2);
-	static BufferDescriptor			CombineWithPreference(const BufferDescriptor* BaseDesc, const BufferDescriptor* OverrideDesc, const BufferDescriptor* RefDesc);
+	static UE_API EPixelFormat				BufferPixelFormat(BufferFormat InFormat, uint32 InItemsPerPoint);
+	static UE_API BufferFormat				BufferFormatFromPixelFormat(EPixelFormat PixelFormat);
+	static UE_API size_t					BufferFormatSize(BufferFormat InFormat);
+	static UE_API ETextureSourceFormat		TextureSourceFormat(BufferFormat InFormat, uint32 InItemsPerPoint);
+	static UE_API BufferDescriptor			Combine(const BufferDescriptor& Desc1, const BufferDescriptor& Desc2);
+	static UE_API BufferDescriptor			CombineWithPreference(const BufferDescriptor* BaseDesc, const BufferDescriptor* OverrideDesc, const BufferDescriptor* RefDesc);
 
-	ETextureSourceFormat			TextureSourceFormat() const;
-	bool							IsValid() const;
-	bool							IsFinal() const;
+	UE_API ETextureSourceFormat			TextureSourceFormat() const;
+	UE_API bool							IsValid() const;
+	UE_API bool							IsFinal() const;
 
 	FORCEINLINE size_t				FormatSize() const { return BufferDescriptor::BufferFormatSize(Format); }
 	FORCEINLINE size_t				Pitch() const { return Width * FormatSize() * ItemsPerPoint; }
@@ -114,8 +116,8 @@ struct TEXTUREGRAPHENGINE_API BufferDescriptor
 	void							AddMetadata(const FString& meta) { Metadata.insert(meta); };
 	void							AddMetadata(FString&& meta) { Metadata.insert(meta); };
 
-	bool							operator == (const BufferDescriptor& rhs) const;
-	bool							operator != (const BufferDescriptor& RHS) const;
+	UE_API bool							operator == (const BufferDescriptor& rhs) const;
+	UE_API bool							operator != (const BufferDescriptor& RHS) const;
 	
 	FORCEINLINE void				AllowUAV() { AddMetadata(RawBufferMetadataDefs::G_FX_UAV); }
 	FORCEINLINE bool				RequiresUAV() const { return HasMetadata(RawBufferMetadataDefs::G_FX_UAV); }
@@ -140,10 +142,10 @@ enum class RawBufferCompressionType
 	LZ4,							/// LZ4 compression
 };
 
-class TEXTUREGRAPHENGINE_API RawBuffer
+class RawBuffer
 {
 public:
-	static const uint64				GMinCompress;				/// Must have at least this much data to consider compression. 
+	static UE_API const uint64				GMinCompress;				/// Must have at least this much data to consider compression. 
 																/// Otherwise, its not worth it
 
 private:
@@ -157,7 +159,7 @@ private:
 		/// For backwards compatibility Anything that 
 	};
 
-	static const RawBufferCompressionType GDefaultCompression;
+	static UE_API const RawBufferCompressionType GDefaultCompression;
 
 	friend class					Device_Mem;
 
@@ -182,39 +184,39 @@ private:
 	////////////////////////////////////////////////////////////////////////// 
 	FString							FileName;		/// The path where the file data is kept
 
-	RawBufferCompressionType		ChooseBestCompressionFormat() const;
+	UE_API RawBufferCompressionType		ChooseBestCompressionFormat() const;
 
-	void							FreeUncompressed();
-	void							FreeCompressed();
-	void							FreeDisk();
+	UE_API void							FreeUncompressed();
+	UE_API void							FreeCompressed();
+	UE_API void							FreeDisk();
 
-	bool							UncompressPNG();
-	bool							UncompressGeneric(FName InName);
+	UE_API bool							UncompressPNG();
+	UE_API bool							UncompressGeneric(FName InName);
 
-	bool							CompressPNG();
-	bool							CompressGeneric(FName InName, RawBufferCompressionType InType);
+	UE_API bool							CompressPNG();
+	UE_API bool							CompressGeneric(FName InName, RawBufferCompressionType InType);
 
-	AsyncRawBufferP					ReadFromFile(bool bDoUncompress = false);
+	UE_API AsyncRawBufferP					ReadFromFile(bool bDoUncompress = false);
 
 public:
-									RawBuffer(const uint8* InData, size_t InLength, const BufferDescriptor& InDesc, CHashPtr InHashValue = nullptr, bool bInIsMemoryAutoManaged = false);
-	explicit						RawBuffer(const BufferDescriptor& InDesc);
-	explicit						RawBuffer(const RawBufferPtrTiles& InTiles);
-									~RawBuffer();
+									UE_API RawBuffer(const uint8* InData, size_t InLength, const BufferDescriptor& InDesc, CHashPtr InHashValue = nullptr, bool bInIsMemoryAutoManaged = false);
+	UE_API explicit						RawBuffer(const BufferDescriptor& InDesc);
+	UE_API explicit						RawBuffer(const RawBufferPtrTiles& InTiles);
+									UE_API ~RawBuffer();
 
-	AsyncRawBufferP					Compress(RawBufferCompressionType InCompressionType = RawBufferCompressionType::Auto, bool bFreeMemory = true);
-	AsyncRawBufferP					Uncompress(bool bFreeMemory = true);
+	UE_API AsyncRawBufferP					Compress(RawBufferCompressionType InCompressionType = RawBufferCompressionType::Auto, bool bFreeMemory = true);
+	UE_API AsyncRawBufferP					Uncompress(bool bFreeMemory = true);
 
-	AsyncRawBufferP					WriteToFile(const FString& InFileName, bool bFreeMemory = true);
+	UE_API AsyncRawBufferP					WriteToFile(const FString& InFileName, bool bFreeMemory = true);
 
-	AsyncRawBufferP					LoadRawBuffer(bool bInDoUncompress, bool bFreeMemory = true);
+	UE_API AsyncRawBufferP					LoadRawBuffer(bool bInDoUncompress, bool bFreeMemory = true);
 
-	void							GetAsLinearColor(TArray<FLinearColor>& Pixels) const;
-	FLinearColor					GetAsLinearColor(int PixelIndex) const;
+	UE_API void							GetAsLinearColor(TArray<FLinearColor>& Pixels) const;
+	UE_API FLinearColor					GetAsLinearColor(int PixelIndex) const;
 
-	bool							IsPadded() const;
-	size_t							GetUnpaddedSize();
-	void							CopyUnpaddedBytes(uint8* DestData);
+	UE_API bool							IsPadded() const;
+	UE_API size_t							GetUnpaddedSize();
+	UE_API void							CopyUnpaddedBytes(uint8* DestData);
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
 	//////////////////////////////////////////////////////////////////////////
@@ -230,3 +232,4 @@ public:
 	FORCEINLINE bool				HasData() const { check(IsInGameThread()); return Data != nullptr; }
 };
 
+#undef UE_API

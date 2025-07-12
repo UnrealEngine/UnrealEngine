@@ -9,16 +9,18 @@
 
 #include "TG_Expression_OutputSettings.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_OutputSettings : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_OutputSettings : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Input);
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
-	virtual bool Validate(MixUpdateCyclePtr	Cycle) override;
+	UE_API virtual bool Validate(MixUpdateCyclePtr	Cycle) override;
 	
 	// The output of the node
 	UPROPERTY(meta = (TGType = "TG_Output", PinDisplayName = ""))
@@ -34,11 +36,12 @@ public:
 
 	class ULayerChannel* Channel;
 	virtual FTG_Name GetDefaultName() const override { return TEXT("Settings"); }
-	virtual void SetTitleName(FName NewName) override;
-	virtual FName GetTitleName() const override;
+	UE_API virtual void SetTitleName(FName NewName) override;
+	UE_API virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Makes the settings for the output.")); }
 
 private:
 	FTG_OutputSettings PreviousInput;
 };
 
+#undef UE_API

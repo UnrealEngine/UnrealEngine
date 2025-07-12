@@ -6,15 +6,17 @@
 #include "TG_Expression_InputParam.h"
 #include "TG_Expression_TextureDescriptor.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_TextureDescriptor : public UTG_Expression_InputParam
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_TextureDescriptor : public UTG_Expression_InputParam
 {
 	GENERATED_BODY()
 	TG_DECLARE_INPUT_PARAM_EXPRESSION(TG_Category::Input);
 
 public:
 
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 
 	/// The width of the texture. 0 and negative values mean "Auto"
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Input"))
@@ -40,3 +42,4 @@ public:
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Allows the user to customize texture settings like resolution, format etc.")); } 
 };
 
+#undef UE_API

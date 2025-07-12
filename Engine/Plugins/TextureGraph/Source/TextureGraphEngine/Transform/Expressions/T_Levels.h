@@ -7,15 +7,17 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 
 //////////////////////////////////////////////////////////////////////////
 /// Simple levels shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Levels : public FSH_Base
+class FSH_Levels : public FSH_Base
 {
 public:
 	SHADER_USE_PARAMETER_STRUCT(FSH_Levels, FSH_Base);
-	DECLARE_GLOBAL_SHADER(FSH_Levels);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Levels, UE_API);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
@@ -44,13 +46,13 @@ public:
 };
 
 
-struct TEXTUREGRAPHENGINE_API FLevelsHistogramData
+struct FLevelsHistogramData
 {
 	TArray<FVector4f> HistogramData;
 };
 
 
-struct TEXTUREGRAPHENGINE_API FLevels
+struct FLevels
 {
 
 	// The Low value of the Levels adjustment, any pixel under that value is set to black. Default is 0.
@@ -72,32 +74,33 @@ struct TEXTUREGRAPHENGINE_API FLevels
 	// The white point of the output. Moving this will remap the white point to this value. Default is 1
 	float								OutHigh = 1;
 
-	bool SetLow(float InValue);
-	bool SetMid(float InValue);
-	bool SetHigh(float InValue);
+	UE_API bool SetLow(float InValue);
+	UE_API bool SetMid(float InValue);
+	UE_API bool SetHigh(float InValue);
 
 	// Eval Low-High range mapping on value
-	float EvalRange(float Val) const;
+	UE_API float EvalRange(float Val) const;
 	// Eval reverse Low-High range mapping on value
-	float EvalRangeInv(float Val) const;
+	UE_API float EvalRangeInv(float Val) const;
 
 	// Evaluate the MidExponent of the power curve applying the midpoint filter
-	float EvalMidExponent() const;
-	bool SetMidFromMidExponent(float InExponent);
+	UE_API float EvalMidExponent() const;
+	UE_API bool SetMidFromMidExponent(float InExponent);
 
-	void InitFromLowMidHigh(float LowValue, float MidValue, float HighValue, float OutLow, float OutHigh);
-	void InitFromAutoLevels(float MidPercentage);
-	void InitFromPositionContrast(float MidValue, float Contrast);
-	void InitFromRange(float InRange, float InPosition);
+	UE_API void InitFromLowMidHigh(float LowValue, float MidValue, float HighValue, float OutLow, float OutHigh);
+	UE_API void InitFromAutoLevels(float MidPercentage);
+	UE_API void InitFromPositionContrast(float MidValue, float Contrast);
+	UE_API void InitFromRange(float InRange, float InPosition);
 
 	FLevelsHistogramData HistogramData;
 };
 
 using FLevelsPtr = TSharedPtr< FLevels>;
 
-class TEXTUREGRAPHENGINE_API T_Levels
+class T_Levels
 {
 public:
-	static TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, const FLevelsPtr& Levels, int32 TargetId);
+	static UE_API TiledBlobPtr				Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, const FLevelsPtr& Levels, int32 TargetId);
 };
 
+#undef UE_API

@@ -6,11 +6,15 @@
 #include "Job/Job.h"
 #include "Model/Mix/MixUpdateCycle.h"
 
-class TEXTUREGRAPHENGINE_API T_PrepareResources 
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class T_PrepareResources 
 {
 public:
 	////////////////////////////////////////////////////////////////////////// 
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static JobPtr					Create(MixUpdateCyclePtr Cycle, JobPtr JobObj);
+	static UE_API JobPtr					Create(MixUpdateCyclePtr Cycle, JobPtr JobObj);
 };
+
+#undef UE_API

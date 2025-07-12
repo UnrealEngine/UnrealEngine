@@ -7,6 +7,8 @@
 
 #include "TG_Variant.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 // Inner data type of the variant relies on the TVariant
 using FTG_VariantInnerData = TVariant<float, FLinearColor, FVector4f, FTG_Texture>;
 struct FTG_Texture;
@@ -28,7 +30,7 @@ ENUM_RANGE_BY_FIRST_AND_LAST(ETG_VariantType, ETG_VariantType::Scalar, ETG_Varia
 /// Base class for making working with Variants easier and less repetitive
 //////////////////////////////////////////////////////////////////////////
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_Variant
+struct FTG_Variant
 {
 	GENERATED_BODY()
 
@@ -36,19 +38,19 @@ public:
 	using Variant = FTG_VariantInnerData;
 	using EType = ETG_VariantType;
 
-	FTG_Variant();
-	FTG_Variant(const FTG_Variant& RHS);
-	FTG_Variant(float RHS);
-	FTG_Variant(FVector4f RHS);
-	FTG_Variant(FLinearColor RHS);
-	FTG_Variant(FTG_Texture RHS);
+	UE_API FTG_Variant();
+	UE_API FTG_Variant(const FTG_Variant& RHS);
+	UE_API FTG_Variant(float RHS);
+	UE_API FTG_Variant(FVector4f RHS);
+	UE_API FTG_Variant(FLinearColor RHS);
+	UE_API FTG_Variant(FTG_Texture RHS);
 
-	FTG_Variant& operator = (const FTG_Variant& RHS);
-	FTG_Variant& operator = (const float RHS);
-	FTG_Variant& operator = (const FVector4f RHS);
-	FTG_Variant& operator = (const FLinearColor RHS);
-	FTG_Variant& operator = (const FTG_Texture RHS);
-	bool operator == (const FTG_Variant& RHS) const;
+	UE_API FTG_Variant& operator = (const FTG_Variant& RHS);
+	UE_API FTG_Variant& operator = (const float RHS);
+	UE_API FTG_Variant& operator = (const FVector4f RHS);
+	UE_API FTG_Variant& operator = (const FLinearColor RHS);
+	UE_API FTG_Variant& operator = (const FTG_Texture RHS);
+	UE_API bool operator == (const FTG_Variant& RHS) const;
 
 	// Retrieve the FName corresponding to a variant type
 	static FName GetNameFromType(ETG_VariantType InType)
@@ -125,7 +127,7 @@ public:
 	{
 		return Ar << D.Data;
 	}
-	bool Serialize( FArchive& Ar );
+	UE_API bool Serialize( FArchive& Ar );
 	
 	// FTG_Variant struct members and methods
 
@@ -138,7 +140,7 @@ public:
 	// Reset the Variant to the specified type,
 	// If the type is changed, the value is reset to 0
 	// return true if the type as mutated
-	bool ResetTypeAs(EType InType);
+	UE_API bool ResetTypeAs(EType InType);
 
 
 	// Helper predicates to narrow down the type of the variant
@@ -148,26 +150,26 @@ public:
 	bool IsTexture() const { return IsTexture(GetType()); }
 
 
-	operator bool() const;
+	UE_API operator bool() const;
 
 	// Getter and Editor
 	// The getter methods are valid ONLY if the type matches
-	const float& GetScalar() const;
-	const FLinearColor& GetColor() const;
-	const FVector4f& GetVector() const;
-	const FTG_Texture& GetTexture() const;
-	FTG_Texture& GetTexture();
+	UE_API const float& GetScalar() const;
+	UE_API const FLinearColor& GetColor() const;
+	UE_API const FVector4f& GetVector() const;
+	UE_API const FTG_Texture& GetTexture() const;
+	UE_API FTG_Texture& GetTexture();
 
-	FLinearColor GetColor(FLinearColor Default = FLinearColor::Black);
-	FVector4f GetVector(FVector4f Default = FVector4f { 0, 0, 0, 0 });
-	FTG_Texture GetTexture(FTG_EvaluationContext* InContext, FTG_Texture Default = { TextureHelper::GBlack }, const BufferDescriptor* DesiredDesc = nullptr);
+	UE_API FLinearColor GetColor(FLinearColor Default = FLinearColor::Black);
+	UE_API FVector4f GetVector(FVector4f Default = FVector4f { 0, 0, 0, 0 });
+	UE_API FTG_Texture GetTexture(FTG_EvaluationContext* InContext, FTG_Texture Default = { TextureHelper::GBlack }, const BufferDescriptor* DesiredDesc = nullptr);
 
 	// The editor methods are calling ResetTypeAs(expectedType) 
 	// and thus the Variant will mutate to the expected type and assigned 0
-	float& EditScalar();
-	FLinearColor& EditColor();
-	FVector4f& EditVector();
-	FTG_Texture& EditTexture();
+	UE_API float& EditScalar();
+	UE_API FLinearColor& EditColor();
+	UE_API FVector4f& EditVector();
+	UE_API FTG_Texture& EditTexture();
 };
 
 template<>
@@ -186,7 +188,7 @@ struct TStructOpsTypeTraits<FTG_Variant>
 /// Variant Arrays
 //////////////////////////////////////////////////////////////////////////
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_VariantArray
+struct FTG_VariantArray
 {
 	GENERATED_BODY()
 
@@ -196,11 +198,11 @@ private:
 
 
 public:
-	void SetNum(int Count);
-	void Set(int Index, const FTG_Variant& Var);
-	void Set(int Index, const FTG_Texture& Tex);
-	void CopyFrom(const FTG_VariantArray& RHS);
-	void SetViewIndex(int Index);
+	UE_API void SetNum(int Count);
+	UE_API void Set(int Index, const FTG_Variant& Var);
+	UE_API void Set(int Index, const FTG_Texture& Tex);
+	UE_API void CopyFrom(const FTG_VariantArray& RHS);
+	UE_API void SetViewIndex(int Index);
 
 	FORCEINLINE bool IsTexture()
 	{
@@ -246,3 +248,4 @@ public:
 	}
 };
 
+#undef UE_API

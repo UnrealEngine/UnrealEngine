@@ -9,6 +9,8 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "T_PatternMask.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM()
 enum class PatternType
 {
@@ -29,10 +31,10 @@ namespace
 	class FVar_PatternType : SHADER_PERMUTATION_INT("PATTERN_TYPE", (int32) PatternType::Count);
 }
 
-class TEXTUREGRAPHENGINE_API FSH_PatternMask : public FSH_Base
+class FSH_PatternMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_PatternMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_PatternMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_PatternMask, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -83,13 +85,15 @@ class UPatternMask;
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_PatternMask
+class T_PatternMask
 {
 public:
-	T_PatternMask();
-	~T_PatternMask();
+	UE_API T_PatternMask();
+	UE_API ~T_PatternMask();
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

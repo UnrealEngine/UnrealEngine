@@ -9,6 +9,8 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "T_ShapeMask.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM(BlueprintType)
 enum class EShapeMaskType : uint8
 {
@@ -59,10 +61,10 @@ namespace
 	class FVar_ShapeType : SHADER_PERMUTATION_INT("SHAPE_TYPE", (int32)EShapeMaskType::Count);
 }
 
-class TEXTUREGRAPHENGINE_API FSH_ShapeMask : public FSH_Base
+class FSH_ShapeMask : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_ShapeMask);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_ShapeMask, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_ShapeMask, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -98,7 +100,7 @@ typedef FxMaterial_Normal<VSH_Simple, FSH_ShapeMask>	Fx_ShapeMask;
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_ShapeMask
+class T_ShapeMask
 {
 public:
 	static constexpr int				DefaultSize = 1024;
@@ -113,6 +115,8 @@ public:
 		float BlendSDF = 0.0f;
 	};
 
-	static TiledBlobPtr	Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc,
+	static UE_API TiledBlobPtr	Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc,
 		EShapeMaskType ShapeMaskType, const FParams& Params, int32 TargetId = 0);
 };
+
+#undef UE_API

@@ -9,18 +9,20 @@
 
 #include "TG_Expression_Transform.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 
 //////////////////////////////////////////////////////////////////////////
 /// Expression
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Transform : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Transform : public UTG_Expression
 {
 	GENERATED_BODY()
 
 public:
 	TG_DECLARE_EXPRESSION(TG_Category::Procedural);
-	virtual void							Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void							Evaluate(FTG_EvaluationContext* InContext) override;
 
 	// Output image
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Output") )
@@ -96,3 +98,4 @@ public:
 	virtual FText							GetTooltipText() const override { return FText::FromString(TEXT("Performs translation, rotation and repetition of an image")); } 
 };
 
+#undef UE_API

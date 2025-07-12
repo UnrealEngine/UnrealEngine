@@ -9,6 +9,8 @@
 #include <DataDrivenShaderPlatformInfo.h>
 #include "T_Gradient.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 UENUM(BlueprintType)
 enum class EGradientType : uint8
 {
@@ -51,10 +53,10 @@ namespace
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_GradientLinear_1 : public FSH_Base
+class FSH_GradientLinear_1 : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GradientLinear_1);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GradientLinear_1, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GradientLinear_1, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -67,10 +69,10 @@ public:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_GradientLinear_2 : public FSH_Base
+class FSH_GradientLinear_2 : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GradientLinear_2);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GradientLinear_2, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GradientLinear_2, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -83,10 +85,10 @@ public:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_GradientRadial : public FSH_Base
+class FSH_GradientRadial : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GradientRadial);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GradientRadial, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GradientRadial, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -100,10 +102,10 @@ public:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_GradientAxial1: public FSH_Base
+class FSH_GradientAxial1: public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GradientAxial1);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GradientAxial1, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GradientAxial1, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -118,10 +120,10 @@ public:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_GradientAxial2: public FSH_Base
+class FSH_GradientAxial2: public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_GradientAxial2);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_GradientAxial2, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_GradientAxial2, FSH_Base);
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
@@ -139,11 +141,11 @@ public:
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API T_Gradient
+class T_Gradient
 {
 public:
 	static constexpr int		DefaultSize = 1024;
-	static BufferDescriptor		InitOutputDesc(BufferDescriptor DesiredOutputDesc);
+	static UE_API BufferDescriptor		InitOutputDesc(BufferDescriptor DesiredOutputDesc);
 
 	struct Params {
 		EGradientType			Type = EGradientType::GT_Linear_1;
@@ -155,5 +157,7 @@ public:
 		FVector2f				Point2;
 	};
 
-	static TiledBlobPtr	Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, const Params& InParams, int32 TargetId = 0);
+	static UE_API TiledBlobPtr	Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, const Params& InParams, int32 TargetId = 0);
 };
+
+#undef UE_API

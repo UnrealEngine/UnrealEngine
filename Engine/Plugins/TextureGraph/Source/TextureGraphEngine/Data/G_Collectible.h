@@ -4,6 +4,8 @@
 #include "CoreMinimal.h"
 #include <atomic>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 struct AccessInfo
 {
@@ -36,13 +38,13 @@ struct AccessInfo
 
 //////////////////////////////////////////////////////////////////////////
 /// Garbage collectible data structure
-class TEXTUREGRAPHENGINE_API G_Collectible
+class G_Collectible
 {
 protected:
 	AccessInfo						AccessDetails;				/// Information about the last time this DeviceBuffer was accessed
 
 public:
-	virtual void					UpdateAccessInfo(uint64 BatchId = 0);
+	UE_API virtual void					UpdateAccessInfo(uint64 BatchId = 0);
 	virtual							~G_Collectible() {}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -51,3 +53,5 @@ public:
 	FORCEINLINE const AccessInfo&	GetAccessInfo() const { return AccessDetails; }
 	FORCEINLINE bool				IsSame(const std::atomic<double>& Timestamp) const { return AccessDetails.Timestamp == Timestamp; }
 };
+
+#undef UE_API

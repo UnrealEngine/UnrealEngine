@@ -4,17 +4,21 @@
 #include "CoreMinimal.h"
 #include "Device/Mem/Device_Mem.h"
 
-class TEXTUREGRAPHENGINE_API Device_MemCM : public Device_Mem
+#define UE_API TEXTUREGRAPHENGINE_API
+
+class Device_MemCM : public Device_Mem
 {
 public:
-									Device_MemCM();
-	virtual							~Device_MemCM() override;
+									UE_API Device_MemCM();
+	UE_API virtual							~Device_MemCM() override;
 
 	virtual FString					Name() const override { return "Device_MemCM"; }
-	virtual void					Update(float Delta) override;
+	UE_API virtual void					Update(float Delta) override;
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static Device_MemCM*			Get();
+	static UE_API Device_MemCM*			Get();
 };
+
+#undef UE_API

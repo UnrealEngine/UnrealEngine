@@ -5,11 +5,13 @@
 #include "Model/Mix/MixInterface.h"
 #include "TG_Var.h"
 #include "TG_GraphEvaluation.generated.h"
+
+#define UE_API TEXTUREGRAPH_API
 class UTG_Graph;
 class UTG_Node;
 	
 USTRUCT()
-struct TEXTUREGRAPH_API FVarArgument
+struct FVarArgument
 {
 	GENERATED_BODY()
 
@@ -40,9 +42,9 @@ struct TStructOpsTypeTraits<FVarArgument> : public TStructOpsTypeTraitsBase2<FVa
 	};
 };
 
-struct TEXTUREGRAPH_API FTG_OutputVarMap
+struct FTG_OutputVarMap
 {
-	struct TEXTUREGRAPH_API FOutputVarArgument
+	struct FOutputVarArgument
 	{
 		FTG_Var* Var;
 		FTG_Argument Argument;
@@ -81,7 +83,7 @@ struct TEXTUREGRAPH_API FTG_OutputVarMap
 };
 
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_VarMap
+struct FTG_VarMap
 {
 	GENERATED_BODY()
 
@@ -119,7 +121,7 @@ struct TEXTUREGRAPH_API FTG_VarMap
 };
 
 // 
-struct TEXTUREGRAPH_API FTG_EvaluationContext
+struct FTG_EvaluationContext
 {
 	// The cycle used to call in the concrete TextureGraph engine system
 	MixUpdateCyclePtr	Cycle;
@@ -152,19 +154,19 @@ struct TEXTUREGRAPH_API FTG_EvaluationContext
 
 class UTG_Pin;
 class UTG_Node;
-struct TEXTUREGRAPH_API FTG_Evaluation
+struct FTG_Evaluation
 {
-	static const FString GVectorToTextureAutoConv_Name;
-	static const FString GColorToTextureAutoConv_Name;
-	static const FString GFloatToTextureAutoConv_Name;
+	static UE_API const FString GVectorToTextureAutoConv_Name;
+	static UE_API const FString GColorToTextureAutoConv_Name;
+	static UE_API const FString GFloatToTextureAutoConv_Name;
 
-	static void EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* Context);
-	static void EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr<UTG_Pin>>& ArrayInputs, 
+	static UE_API void EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* Context);
+	static UE_API void EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr<UTG_Pin>>& ArrayInputs, 
 		const TArray<TObjectPtr<UTG_Pin>>& NonArrayPins, int MaxCount, FTG_EvaluationContext* Context);
-	static void EvaluateNode(UTG_Node* InNode, FTG_EvaluationContext* Context);
+	static UE_API void EvaluateNode(UTG_Node* InNode, FTG_EvaluationContext* Context);
 
-	static void TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Context, int Index);
-	static int FilterArrayInputs(FTG_EvaluationContext* InContext, const TArray<TObjectPtr<UTG_Pin>>& InPins, 
+	static UE_API void TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Context, int Index);
+	static UE_API int FilterArrayInputs(FTG_EvaluationContext* InContext, const TArray<TObjectPtr<UTG_Pin>>& InPins, 
 		TArray<TObjectPtr<UTG_Pin>>& ArrayPins, TArray<TObjectPtr<UTG_Pin>>& NonArrayPins);
 
 	// Converter used to introduce transformation from one var to another var when the arguments are compatible but require to be converted
@@ -178,9 +180,9 @@ struct TEXTUREGRAPH_API FTG_Evaluation
 	typedef std::function<void(VarConverterInfo& Info)> VarConverter;
 
 	typedef TMap				<FName, VarConverter> ConverterMap;
-	static ConverterMap			DefaultConverters;
-	static FName				MakeConvertKey(FName From, FName To);
-	static FName				MakeConvertKey(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo);
+	static UE_API ConverterMap			DefaultConverters;
+	static UE_API FName				MakeConvertKey(FName From, FName To);
+	static UE_API FName				MakeConvertKey(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo);
 
 	// Conformer functors used to conform pin values
 	struct VarConformerInfo
@@ -192,7 +194,8 @@ struct TEXTUREGRAPH_API FTG_Evaluation
     };
     typedef std::function<bool(VarConformerInfo& Info)> VarConformer;
 	
-	static bool AreArgumentsCompatible(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo, FName& ConverterKey);
+	static UE_API bool AreArgumentsCompatible(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo, FName& ConverterKey);
 
 };
 
+#undef UE_API

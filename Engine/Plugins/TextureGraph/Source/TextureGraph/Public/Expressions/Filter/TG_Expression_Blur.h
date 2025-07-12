@@ -7,6 +7,8 @@
 
 #include "TG_Expression_Blur.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 UENUM(BlueprintType)
 enum class EBlurType : uint8
 {
@@ -15,8 +17,8 @@ enum class EBlurType : uint8
 	Radial = 2			UMETA(DisplayName = "Radial")
 };
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Blur : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Blur : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -25,7 +27,7 @@ public:
 	
 #if WITH_EDITOR
 	// Used to implement EditCondition logic for both Node UI and Details View
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 
 	// Controls how much an texture is blurred
@@ -53,6 +55,7 @@ public:
 	FTG_Texture Input;
 
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Applies a blur filter with a given strength.")); }
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 };
 
+#undef UE_API

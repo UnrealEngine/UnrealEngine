@@ -8,11 +8,13 @@
 
 #include "TG_Expression_Warp.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Base warp class with common options
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Warp : public UTG_Expression
+UCLASS(MinimalAPI)
+class UTG_Expression_Warp : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -54,10 +56,11 @@ public:
 public:
 #if WITH_EDITOR
 	// Used to implement EditCondition logic for both Node UI and Details View
-	virtual bool						CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool						CanEditChange(const FProperty* InProperty) const override;
 #endif
 
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Evalute different kinds of warp depending on the Mask and Intensity settings.")); }
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 };
 
+#undef UE_API

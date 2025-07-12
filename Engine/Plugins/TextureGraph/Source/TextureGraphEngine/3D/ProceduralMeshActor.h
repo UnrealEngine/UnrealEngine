@@ -18,12 +18,14 @@
 #include "Device/FX/DeviceBuffer_FX.h"
 #include "ProceduralMeshActor.generated.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class USceneCaptureComponent2D;
 
 class Tex;
 typedef std::shared_ptr<Tex>		TexPtr;
-UCLASS()
-class TEXTUREGRAPHENGINE_API AProceduralMeshActor : public AActor
+UCLASS(MinimalAPI)
+class AProceduralMeshActor : public AActor
 {
 	GENERATED_BODY()
 private:
@@ -31,13 +33,13 @@ private:
 	bool								_isDebug = false;
 	FString								_meshName = FString("");
 
-	void								BlitInternal(UMaterialInterface* mat);
+	UE_API void								BlitInternal(UMaterialInterface* mat);
 
 protected:
 	// Called when the game starts or when spawned
-	virtual void						BeginPlay() override;
+	UE_API virtual void						BeginPlay() override;
 	// Called every frame
-	virtual void						Tick(float DeltaTime) override;
+	UE_API virtual void						Tick(float DeltaTime) override;
 
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Hierarchy")
@@ -47,23 +49,23 @@ protected:
 		TObjectPtr<USceneCaptureComponent2D>		_sceneCaptureComp;
 public:	
 	// Sets default values for this actor's properties
-										AProceduralMeshActor();
-										~AProceduralMeshActor();
+										UE_API AProceduralMeshActor();
+										UE_API ~AProceduralMeshActor();
 
-										void InitSceneCaptureComponent();
+										UE_API void InitSceneCaptureComponent();
 
-										void InitMeshObj();
+										UE_API void InitMeshObj();
 
-	void								SetMeshData(CoreMeshPtr mesh);
-	void 								DrawDebugLines(TArray<FVector>& positionArray, FVector length);
-	void 								SetMaterial(UMaterialInterface* mat);
-	UMaterialInterface*  				GetMaterial();
+	UE_API void								SetMeshData(CoreMeshPtr mesh);
+	UE_API void 								DrawDebugLines(TArray<FVector>& positionArray, FVector length);
+	UE_API void 								SetMaterial(UMaterialInterface* mat);
+	UE_API UMaterialInterface*  				GetMaterial();
 	
-	void								BlitTo(UTextureRenderTarget2D* rt, UMaterialInterface* mat);
-	virtual void						BeginDestroy();
+	UE_API void								BlitTo(UTextureRenderTarget2D* rt, UMaterialInterface* mat);
+	UE_API virtual void						BeginDestroy();
 
 	UFUNCTION(BlueprintCallable, Category = "Debug")
-		void							ToggleDebug(int32 debugType);
+		UE_API void							ToggleDebug(int32 debugType);
 
 	UFUNCTION(BlueprintCallable,Category = "Info")
 		const FString &					GetMeshName() { return _meshName; }
@@ -75,3 +77,5 @@ public:
 	/// Inline functions
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

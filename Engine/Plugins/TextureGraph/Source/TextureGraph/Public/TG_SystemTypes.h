@@ -6,6 +6,8 @@
 
 #include "TG_SystemTypes.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogTextureGraph, Log, All);
 
 using FTG_Index = int32;
@@ -13,13 +15,13 @@ using FTG_Indices = TArray<FTG_Index>;
 
 using ErrorReportMap = TMap<int32, TArray<struct FTextureGraphErrorReport>>;
 USTRUCT()
-struct TEXTUREGRAPH_API FTG_Id
+struct FTG_Id
 {
 	GENERATED_BODY()
 
 	static constexpr FTG_Index INVALID_INDEX = -1;
 
-	static const FTG_Id INVALID;
+	static UE_API const FTG_Id INVALID;
 
 	UPROPERTY()
 	uint32 _IndexRaw = 0xFFFFFFFF; // The saved value for the FTG_Id is a single uint32 containing the 2 sub indices as in16 packed.
@@ -156,3 +158,5 @@ namespace TG_MetadataSpecifiers
 	// Assign to Levels Settings FVector UProperty to go through the widget customizer
 	const FName MD_LevelsSettings = TEXT("MD_LevelsSettings");
 }
+
+#undef UE_API

@@ -9,11 +9,13 @@
 
 #include "TG_Expression_Clamp.generated.h"
 
+#define UE_API TEXTUREGRAPH_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Clamp
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Clamp : public UTG_Expression_Variant
+UCLASS(MinimalAPI)
+class UTG_Expression_Clamp : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
@@ -35,16 +37,16 @@ public:
 
 protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Input, MinValue, MaxValue }); }
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 	virtual bool						ErrorCheckInputTextures() const { return false; }
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Smooth step
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_SmoothStep : public UTG_Expression_Variant
+UCLASS(MinimalAPI)
+class UTG_Expression_SmoothStep : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
@@ -65,16 +67,16 @@ public:
 
 protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Input, Min, Max}); }
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 	virtual bool						ErrorCheckInputTextures() const { return false; }
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Min
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Min : public UTG_Expression_Variant
+UCLASS(MinimalAPI)
+class UTG_Expression_Min : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
@@ -92,15 +94,15 @@ public:
 
 protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Input1, Input2 }); }
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 };
 
 //////////////////////////////////////////////////////////////////////////
 /// Max
 //////////////////////////////////////////////////////////////////////////
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_Max : public UTG_Expression_Variant
+UCLASS(MinimalAPI)
+class UTG_Expression_Max : public UTG_Expression_Variant
 {
 	GENERATED_BODY()
 
@@ -118,7 +120,8 @@ public:
 
 protected:
 	virtual std::vector<FTG_Variant>	GetEvaluateArgs() override { return std::vector<FTG_Variant>({ Input1, Input2 }); }
-	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
-	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+	UE_API virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
+	UE_API virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
 };
 
+#undef UE_API

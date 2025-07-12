@@ -6,6 +6,8 @@
 #include "Helper/Util.h"
 #include "Model/ModelObject.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UMixInterface;
 class UActionManager;
 
@@ -36,7 +38,7 @@ typedef GenericTaskPriorityQueue<MixInvalidateInfo, MixInterface_ComparePriority
 /// in the correct priority with actively visible mixes getting top priority
 /// compared with background mixes, that might still be updating. 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API MixManager
+class MixManager
 {
 private:
 	std::atomic_bool				bIsSuspended = false;			/// Whether the mix manager is suspended or not
@@ -44,16 +46,16 @@ private:
 	std::vector<UMixInterface*>		MixesToFlush;						/// The mixes to flush
 	
 public:
-									MixManager();
-	virtual							~MixManager();
+									UE_API MixManager();
+	UE_API virtual							~MixManager();
 
-	void							Update(float Delta);
-	void							Suspend();
-	void							Resume();
-	void							Exit();
+	UE_API void							Update(float Delta);
+	UE_API void							Suspend();
+	UE_API void							Resume();
+	UE_API void							Exit();
 
-	void							InvalidateMix(UMixInterface* MixObj, const FInvalidationDetails &Details, int32 Priority = (int32)E_Priority::kNormal);
-	void							FlushMix(UMixInterface* MixObj);
+	UE_API void							InvalidateMix(UMixInterface* MixObj, const FInvalidationDetails &Details, int32 Priority = (int32)E_Priority::kNormal);
+	UE_API void							FlushMix(UMixInterface* MixObj);
 	
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -62,3 +64,4 @@ public:
 
 typedef std::unique_ptr<MixManager>		MixManagerUPtr;
 
+#undef UE_API

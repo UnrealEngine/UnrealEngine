@@ -7,13 +7,15 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 //////////////////////////////////////////////////////////////////////////
 /// Clamp Shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Clamp : public FSH_Base
+class FSH_Clamp : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_Clamp);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Clamp, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_Clamp, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -32,10 +34,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Clamp Shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_SmoothStep : public FSH_Base
+class FSH_SmoothStep : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_SmoothStep);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_SmoothStep, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_SmoothStep, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -54,10 +56,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Min Shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Min : public FSH_Base
+class FSH_Min : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_Min);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Min, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_Min, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -75,10 +77,10 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Max Shader
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API FSH_Max : public FSH_Base
+class FSH_Max : public FSH_Base
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSH_Max);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FSH_Max, UE_API);
 	SHADER_USE_PARAMETER_STRUCT(FSH_Max, FSH_Base);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -93,14 +95,16 @@ public:
 	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
-class TEXTUREGRAPHENGINE_API T_Clamp
+class T_Clamp
 {
 public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Static functions
 	//////////////////////////////////////////////////////////////////////////
-	static TiledBlobPtr				CreateClamp(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, TiledBlobPtr MinValue, TiledBlobPtr MaxValue, int32 TargetId);
-	static TiledBlobPtr				CreateSmoothStep(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, TiledBlobPtr MinValue, TiledBlobPtr MaxValue, int32 TargetId);
-	static TiledBlobPtr				CreateMin(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Input1, TiledBlobPtr Input2, int32 TargetId);
-	static TiledBlobPtr				CreateMax(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Input1, TiledBlobPtr Input2, int32 TargetId);
+	static UE_API TiledBlobPtr				CreateClamp(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, TiledBlobPtr MinValue, TiledBlobPtr MaxValue, int32 TargetId);
+	static UE_API TiledBlobPtr				CreateSmoothStep(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Source, TiledBlobPtr MinValue, TiledBlobPtr MaxValue, int32 TargetId);
+	static UE_API TiledBlobPtr				CreateMin(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Input1, TiledBlobPtr Input2, int32 TargetId);
+	static UE_API TiledBlobPtr				CreateMax(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, TiledBlobPtr Input1, TiledBlobPtr Input2, int32 TargetId);
 };
+
+#undef UE_API

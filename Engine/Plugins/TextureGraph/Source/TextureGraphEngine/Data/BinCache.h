@@ -7,7 +7,7 @@
 
 //////////////////////////////////////////////////////////////////////////
 template <typename T_Key, typename T_Value>
-class TEXTUREGRAPHENGINE_API BinCache
+class BinCache
 {
 	typedef LruCache<T_Key, T_Value> LRUCache;
 

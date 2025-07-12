@@ -7,21 +7,24 @@
 #include <vector>
 #include <unordered_map>
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class UModelObject;
 typedef std::shared_ptr<class Job>		JobPtr;
 typedef std::weak_ptr<class Job>		JobPtrW;
 
 class UMixInterface;
 
-class TEXTUREGRAPHENGINE_API MipMapService : public BlobHelperService
+class MipMapService : public BlobHelperService
 {
 public:
-									MipMapService();
-	virtual							~MipMapService() override;
+									UE_API MipMapService();
+	UE_API virtual							~MipMapService() override;
 
-	virtual AsyncJobResultPtr		Tick() override;
+	UE_API virtual AsyncJobResultPtr		Tick() override;
 };
 
 typedef std::shared_ptr<MipMapService>	MipMapServicePtr;
 typedef std::weak_ptr<MipMapService>	MipMapServicePtrW;
 
+#undef UE_API

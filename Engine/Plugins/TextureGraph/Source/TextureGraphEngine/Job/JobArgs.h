@@ -9,6 +9,8 @@
 #include "Data/TiledBlob.h"
 #include "Profiling/StatGroup.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 class Job;
 class JobBatch;
 class Scheduler;
@@ -16,7 +18,7 @@ class Scheduler;
 DECLARE_CYCLE_STAT(TEXT("JobArg_SimpleType_Bind"), STAT_JobArg_SimpleType_Bind, STATGROUP_TextureGraphEngine);
 DECLARE_CYCLE_STAT(TEXT("JobArg_SimpleType_UnBind"), STAT_JobArg_SimpleType_UnBind, STATGROUP_TextureGraphEngine);
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API JobArgResult
+struct JobArgResult
 {
 	std::exception_ptr				ExInner;			/// Original exception that was raised by the action
 	int32							ErrorCode = 0;		/// What is the error code
@@ -26,7 +28,7 @@ typedef std::shared_ptr<JobArgResult> JobArgResultPtr;
 typedef cti::continuable<JobArgResultPtr> AsyncJobArgResultPtr;
 
 //////////////////////////////////////////////////////////////////////////
-struct TEXTUREGRAPHENGINE_API JobArgBindInfo
+struct JobArgBindInfo
 {
 	Job*							JobObj = nullptr;	/// The job that this is associated with
 	const JobBatch*					Batch = nullptr;	/// What is the batch that we're going to be part of (can be nullptr)
@@ -39,7 +41,7 @@ struct TEXTUREGRAPHENGINE_API JobArgBindInfo
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API JobArg
+class JobArg
 {
 protected:
 	bool							bIgnoreDesc = false;/// Whether to ignore the descriptor for this argument
@@ -52,8 +54,8 @@ public:
 	virtual							~JobArg() {}
 	virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) = 0;
 	virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) = 0;
-	virtual bool					CanHandleTiles() const;
-	virtual bool					ForceNonTiledTransform() const;
+	UE_API virtual bool					CanHandleTiles() const;
+	UE_API virtual bool					ForceNonTiledTransform() const;
 
 	virtual CHashPtr				Hash() const = 0;
 	virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const = 0;
@@ -84,7 +86,7 @@ typedef std::shared_ptr<JobArg>		JobArgPtr;
 //////////////////////////////////////////////////////////////////////////	
 /// Generic CPU/GPU resource e.g. textures, samplers etc.
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API JobArg_Resource : public JobArg
+class JobArg_Resource : public JobArg
 {
 protected:
 	ResourceBindInfo				ArgBindInfo;			/// Binding information for this resource
@@ -95,7 +97,7 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-class TEXTUREGRAPHENGINE_API JobArg_Blob : public JobArg_Resource
+class JobArg_Blob : public JobArg_Resource
 {
 protected:
 	mutable TiledBlobRef			BlobObjRef;							/// Blob Cached between Bind and Unbind calls only
@@ -110,40 +112,40 @@ protected:
 	bool							bBindArrayOfTiles = false;			/// Bind ALL the tiles contained in this arg, filling the array of UTextures before execution of the job.
 
 
-	TiledBlobPtr					GetRootBlob(JobArgBindInfo JobBindInfo) const;
+	UE_API TiledBlobPtr					GetRootBlob(JobArgBindInfo JobBindInfo) const;
 
 public:
-									JobArg_Blob(TiledBlobPtr blob, const ResourceBindInfo& BindInfo);
-									JobArg_Blob(TiledBlobPtr BlobObj, const char* TargetName);
+									UE_API JobArg_Blob(TiledBlobPtr blob, const ResourceBindInfo& BindInfo);
+									UE_API JobArg_Blob(TiledBlobPtr BlobObj, const char* TargetName);
 
-	virtual							~JobArg_Blob() override;
-	virtual void					SetHandleTiles(bool bInCanHandleTiles);
-	virtual bool					CanHandleTiles() const override;
-	JobArg_Blob&					WithNotHandleTiles(); // equivalent to call  SetHandleTiles(false)
+	UE_API virtual							~JobArg_Blob() override;
+	UE_API virtual void					SetHandleTiles(bool bInCanHandleTiles);
+	UE_API virtual bool					CanHandleTiles() const override;
+	UE_API JobArg_Blob&					WithNotHandleTiles(); // equivalent to call  SetHandleTiles(false)
 
 
-	virtual void					SetForceNonTiledTransform(bool bInForceNonTiledTransform);
-	virtual bool					ForceNonTiledTransform() const override;
+	UE_API virtual void					SetForceNonTiledTransform(bool bInForceNonTiledTransform);
+	UE_API virtual bool					ForceNonTiledTransform() const override;
 
-	JobArg_Blob&					WithDownsampled4To1();
-	bool							IsDownsampled4To1() const;
+	UE_API JobArg_Blob&					WithDownsampled4To1();
+	UE_API bool							IsDownsampled4To1() const;
 
-	JobArg_Blob&					WithNeighborTiles();
-	bool							IsNeighborTiles() const;
+	UE_API JobArg_Blob&					WithNeighborTiles();
+	UE_API bool							IsNeighborTiles() const;
 
-	JobArg_Blob&					WithArrayOfTiles();
-	bool							IsArrayOfTiles() const;
+	UE_API JobArg_Blob&					WithArrayOfTiles();
+	UE_API bool							IsArrayOfTiles() const;
 
-	virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override;
-	virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) override;
+	UE_API virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override;
+	UE_API virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) override;
 
-	virtual CHashPtr				Hash() const override;
-	virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
+	UE_API virtual CHashPtr				Hash() const override;
+	UE_API virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
 
-	virtual bool					IsLateBound(uint32 TileX, uint32 TileY) const override;
+	UE_API virtual bool					IsLateBound(uint32 TileX, uint32 TileY) const override;
 
-	virtual JobPtrW					GeneratingJob() const override;
-	virtual const BufferDescriptor* GetDescriptor() const override;
+	UE_API virtual JobPtrW					GeneratingJob() const override;
+	UE_API virtual const BufferDescriptor* GetDescriptor() const override;
 
 	FORCEINLINE FString				Target() const { return ArgBindInfo.Target; }
 	FORCEINLINE TiledBlobRef		GetBlob() const { return BlobObjRef; }
@@ -209,7 +211,7 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 
-class TEXTUREGRAPHENGINE_API JobArg_String : public JobArg_SimpleType<FString>
+class JobArg_String : public JobArg_SimpleType<FString>
 {
 public:
 									JobArg_String(FString InValue, const ResourceBindInfo& BindInfo) : JobArg_SimpleType<FString>(InValue, BindInfo) {}
@@ -226,7 +228,7 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 class RenderMesh;
-class TEXTUREGRAPHENGINE_API JobArg_Mesh : public JobArg
+class JobArg_Mesh : public JobArg
 {
 private:
 	std::shared_ptr<RenderMesh>		Mesh;			/// The mesh that we're binding
@@ -235,15 +237,15 @@ private:
 public:
 									JobArg_Mesh(std::shared_ptr<RenderMesh> mesh, int32 targetId) : Mesh(mesh), _targetId(targetId) { check(Mesh); }
 
-	virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override;
-	virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) override;
-	virtual CHashPtr				Hash() const override;
-	virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
+	UE_API virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override;
+	UE_API virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) override;
+	UE_API virtual CHashPtr				Hash() const override;
+	UE_API virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
 };
 
 //////////////////////////////////////////////////////////////////////////
 template <typename Type>
-class TEXTUREGRAPHENGINE_API JobArg_Array : public JobArg_Resource
+class JobArg_Array : public JobArg_Resource
 {
 protected:
 	TArray<Type>					Value;				/// The underlying InValue to bind
@@ -287,7 +289,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 
 template <typename StructType>
-class TEXTUREGRAPHENGINE_API JobArg_Struct: public JobArg_Resource
+class JobArg_Struct: public JobArg_Resource
 {
 
 protected:
@@ -330,20 +332,20 @@ public:
 	}
 };
 
-class TEXTUREGRAPHENGINE_API JobArg_TileInfo : public JobArg_Struct<FTileInfo>
+class JobArg_TileInfo : public JobArg_Struct<FTileInfo>
 {
 
 public:
 	JobArg_TileInfo(FTileInfo InValue, const ResourceBindInfo& BindInfo) : JobArg_Struct<FTileInfo>(InValue, BindInfo) {}
 	JobArg_TileInfo(FTileInfo InValue, const char* TargetName) : JobArg_Struct<FTileInfo>(InValue, TargetName) {}
 
-	virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override;
+	UE_API virtual AsyncJobArgResultPtr	Bind(JobArgBindInfo JobBindInfo) override;
 
-	virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) override;
+	UE_API virtual AsyncJobArgResultPtr	Unbind(JobArgBindInfo JobBindInfo) override;
 
-	virtual CHashPtr				Hash() const override;
+	UE_API virtual CHashPtr				Hash() const override;
 
-	virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
+	UE_API virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -355,7 +357,7 @@ typedef JobArg_SimpleType<FMatrix>		JobArg_Matrix;
 
 //////////////////////////////////////////////////////////////////////////
 
-class TEXTUREGRAPHENGINE_API JobArg_ForceTiling : public JobArg
+class JobArg_ForceTiling : public JobArg
 {
 protected:
 public:
@@ -369,8 +371,8 @@ public:
 		return cti::make_ready_continuable(std::make_shared<JobArgResult>());
 	};
 
-	virtual CHashPtr				Hash() const override;
-	virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
+	UE_API virtual CHashPtr				Hash() const override;
+	UE_API virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
 };
 //////////////////////////////////////////////////////////////////////////
 
@@ -417,3 +419,5 @@ FORCEINLINE JobArgPtr				WithUnbounded(JobArgPtr Arg, bool bUnbounded = true)
 	Arg->WithUnbounded(bUnbounded);
 	return Arg;
 }
+
+#undef UE_API

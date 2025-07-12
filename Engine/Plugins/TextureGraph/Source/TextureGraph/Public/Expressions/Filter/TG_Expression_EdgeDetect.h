@@ -7,8 +7,10 @@
 
 #include "TG_Expression_EdgeDetect.generated.h"
 
-UCLASS()
-class TEXTUREGRAPH_API UTG_Expression_EdgeDetect : public UTG_Expression
+#define UE_API TEXTUREGRAPH_API
+
+UCLASS(MinimalAPI)
+class UTG_Expression_EdgeDetect : public UTG_Expression
 {
 	GENERATED_BODY()
 
@@ -28,6 +30,7 @@ public:
 	FTG_Texture Input;
 
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Detects edges (areas of sharp color change) from the input.")); }
-	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+	UE_API virtual void Evaluate(FTG_EvaluationContext* InContext) override;
 };
 
+#undef UE_API

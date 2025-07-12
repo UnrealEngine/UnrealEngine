@@ -4,10 +4,12 @@
 #include "CoreMinimal.h"
 #include "RenderMaterial_BP.h"
 
+#define UE_API TEXTUREGRAPHENGINE_API
+
 /**
  * 
  */
-class TEXTUREGRAPHENGINE_API RenderMaterial_BP_NoTile : public RenderMaterial_BP
+class RenderMaterial_BP_NoTile : public RenderMaterial_BP
 {
 
 public:
@@ -17,17 +19,19 @@ public:
 
 typedef std::shared_ptr<RenderMaterial_BP_NoTile> RenderMaterial_BP_NoTilePtr;
 
-class TEXTUREGRAPHENGINE_API RenderMaterial_BP_TileArgs : public RenderMaterial_BP
+class RenderMaterial_BP_TileArgs : public RenderMaterial_BP
 {
 private:
 	FName							MemberName = "TileInfo";
 
 public:
 	RenderMaterial_BP_TileArgs(FString InName, UMaterialInterface* InMaterial) : RenderMaterial_BP(InName, InMaterial) {}
-	void							AddTileArgs(TransformArgs& Args);
-	virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args) override;
+	UE_API void							AddTileArgs(TransformArgs& Args);
+	UE_API virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args) override;
 	virtual bool					CanHandleTiles() const override { return true; };
-	virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString NewName) override;
+	UE_API virtual std::shared_ptr<BlobTransform> DuplicateInstance(FString NewName) override;
 };
 
 typedef std::shared_ptr<RenderMaterial_BP_TileArgs> RenderMaterial_BP_TileArgsPtr;
+
+#undef UE_API

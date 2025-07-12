@@ -18,7 +18,7 @@ THIRD_PARTY_INCLUDES_END
 
 DECLARE_LOG_CATEGORY_EXTERN(ExportLogs, Log, Verbose);
 
-struct TEXTUREGRAPHENGINE_API FExportMapSettings
+struct FExportMapSettings
 {
 	bool bIsEnabled = true;
 	FName Name;
@@ -40,7 +40,7 @@ struct TEXTUREGRAPHENGINE_API FExportMapSettings
 
 typedef std::vector<std::pair<FName, FExportMapSettings>> ExportMaps;
 
-class TEXTUREGRAPHENGINE_API FExportSettings
+class FExportSettings
 {
 public:
 	FString PresetName;
@@ -92,15 +92,15 @@ public:
 	}
 };
 
-struct TEXTUREGRAPHENGINE_API TextureExporter
+struct TextureExporter
 {
-	static FExportMapSettings		GetExportSettingsForTarget(FExportSettings& ExportSettings, TiledBlobPtr BlobObj, FName Name);
-	static AsyncBool				ExportAllMapsAsUAsset(UMixInterface* MixObj, const FString& OutputFolder, const FExportSettings& ExportSettings);
-	static AsyncBool				ExportAsUAsset(UMixInterface* MixObj, const FExportSettings& ExportSettings, FString C);
-	static void						ExportAsUAsset(UMixInterface* MixObj, FName AssetName, FString CurrentPath, const FExportSettings& Setting);
-	static AsyncInt					ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMapSettings& Setting, const FString& CompletePath, const FName& TextureName);
-	static bool						IsPackageNameValid(FString Path, FString AssetName);
-	static bool 					IsFileNameValid(FName FileName, FText& Reason);
-	static bool 					IsFolderPathValid(FString FolderPath, FText& Reason);
-	static bool 					IsFilePathValid(const FName InFileName, const FName InFolderPath, FString& OutErrors);
+	static TEXTUREGRAPHENGINE_API FExportMapSettings		GetExportSettingsForTarget(FExportSettings& ExportSettings, TiledBlobPtr BlobObj, FName Name);
+	static TEXTUREGRAPHENGINE_API AsyncBool				ExportAllMapsAsUAsset(UMixInterface* MixObj, const FString& OutputFolder, const FExportSettings& ExportSettings);
+	static TEXTUREGRAPHENGINE_API AsyncBool				ExportAsUAsset(UMixInterface* MixObj, const FExportSettings& ExportSettings, FString C);
+	static TEXTUREGRAPHENGINE_API void						ExportAsUAsset(UMixInterface* MixObj, FName AssetName, FString CurrentPath, const FExportSettings& Setting);
+	static TEXTUREGRAPHENGINE_API AsyncInt					ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMapSettings& Setting, const FString& CompletePath, const FName& TextureName);
+	static TEXTUREGRAPHENGINE_API bool						IsPackageNameValid(FString Path, FString AssetName);
+	static TEXTUREGRAPHENGINE_API bool 					IsFileNameValid(FName FileName, FText& Reason);
+	static TEXTUREGRAPHENGINE_API bool 					IsFolderPathValid(FString FolderPath, FText& Reason);
+	static TEXTUREGRAPHENGINE_API bool 					IsFilePathValid(const FName InFileName, const FName InFolderPath, FString& OutErrors);
 };
