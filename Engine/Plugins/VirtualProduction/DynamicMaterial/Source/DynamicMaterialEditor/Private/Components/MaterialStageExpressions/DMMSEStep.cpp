@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEStep.h"
 #include "Materials/MaterialExpressionStep.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEStep)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionStep"
 
 UDMMaterialStageExpressionStep::UDMMaterialStageExpressionStep()

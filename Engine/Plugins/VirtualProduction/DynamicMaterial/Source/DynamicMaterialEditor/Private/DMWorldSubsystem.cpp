@@ -6,6 +6,8 @@
 #include "LevelEditor/DMLevelEditorIntegration.h"
 #include "Model/DynamicMaterialModel.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMWorldSubsystem)
+
 UDMWorldSubsystem::UDMWorldSubsystem()
 	: KeyframeHandler(nullptr)
 {

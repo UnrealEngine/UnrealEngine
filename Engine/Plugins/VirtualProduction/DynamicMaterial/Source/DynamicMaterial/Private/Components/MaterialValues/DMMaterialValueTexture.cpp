@@ -18,6 +18,8 @@
 #include "Utils/DMUtils.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueTexture)
+
 #define LOCTEXT_NAMESPACE "DMMaterialValueTexture"
 
 #if WITH_EDITOR

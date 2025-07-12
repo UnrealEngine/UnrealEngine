@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEVertexColor.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEVertexColor)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionVertexColor"
 
 UDMMaterialStageExpressionVertexColor::UDMMaterialStageExpressionVertexColor()

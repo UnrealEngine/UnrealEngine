@@ -2,6 +2,8 @@
 
 #include "MassCrowdSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdSettings)
+
 #if WITH_EDITOR
 void UMassCrowdSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {

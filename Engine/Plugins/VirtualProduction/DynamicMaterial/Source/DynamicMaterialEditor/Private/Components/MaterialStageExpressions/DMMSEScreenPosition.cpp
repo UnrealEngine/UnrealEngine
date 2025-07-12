@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEScreenPosition.h"
 #include "Materials/MaterialExpressionScreenPosition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEScreenPosition)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionScreenPosition"
 
 UDMMaterialStageExpressionScreenPosition::UDMMaterialStageExpressionScreenPosition()

@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPSubsurfaceColor.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPSubsurfaceColor)
+
 UDMMaterialPropertySubsurfaceColor::UDMMaterialPropertySubsurfaceColor()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::SubsurfaceColor),

@@ -12,6 +12,8 @@
 #include "ZoneGraphSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdSubsystem)
+
 #if WITH_MASSGAMEPLAY_DEBUG
 namespace UE::MassCrowdDebug
 {

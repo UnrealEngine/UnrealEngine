@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSETruncate.h"
 #include "Materials/MaterialExpressionTruncate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETruncate)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTruncate"
 
 UDMMaterialStageExpressionTruncate::UDMMaterialStageExpressionTruncate()

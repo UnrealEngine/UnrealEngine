@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESceneDepth.h"
 #include "Materials/MaterialExpressionSceneDepth.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESceneDepth)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSceneDepth"
 
 UDMMaterialStageExpressionSceneDepth::UDMMaterialStageExpressionSceneDepth()

@@ -13,6 +13,8 @@
 #include "Utils/DMInputNodeBuilder.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEMathBase)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionMathBase"
 
 UDMMaterialStageExpressionMathBase::UDMMaterialStageExpressionMathBase()

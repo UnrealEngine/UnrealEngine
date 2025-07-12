@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleRadius.h"
 #include "Materials/MaterialExpressionParticleRadius.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleRadius)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleRadius"
 
 UDMMaterialStageExpressionParticleRadius::UDMMaterialStageExpressionParticleRadius()

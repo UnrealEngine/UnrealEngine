@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEPower.h"
 #include "Materials/MaterialExpressionPower.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEPower)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionPower"
 
 UDMMaterialStageExpressionPower::UDMMaterialStageExpressionPower()

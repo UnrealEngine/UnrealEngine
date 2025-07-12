@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPRoughness.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPRoughness)
+
 UDMMaterialPropertyRoughness::UDMMaterialPropertyRoughness()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::Roughness),

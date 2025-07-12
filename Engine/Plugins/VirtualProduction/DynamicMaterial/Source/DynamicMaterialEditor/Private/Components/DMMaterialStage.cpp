@@ -20,6 +20,8 @@
 #include "UObject/Package.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStage)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStage"
 
 const FString UDMMaterialStage::SourcePathToken = FString(TEXT("Source"));

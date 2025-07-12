@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEPixelDepth.h"
 #include "Materials/MaterialExpressionPixelDepth.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEPixelDepth)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionPixelDepth"
 
 UDMMaterialStageExpressionPixelDepth::UDMMaterialStageExpressionPixelDepth()

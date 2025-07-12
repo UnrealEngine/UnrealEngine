@@ -24,6 +24,8 @@
 #include "Materials/MaterialExpressionRerouteBase.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageExpression)
+
 #define LOCTEXT_NAMESPACE "DMMaterialProperty"
 
 TSet<FName> UDMMaterialStageExpression::BlockedMaterialExpressionClasses = {

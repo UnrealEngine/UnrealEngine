@@ -30,6 +30,8 @@
 #include "UnrealEdGlobals.h"
 #include "Widgets/SNullWidget.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SDMMaterialPreview)
+
 #define LOCTEXT_NAMESPACE "SDMMaterialPreview"
 
 void SDMMaterialPreview::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)

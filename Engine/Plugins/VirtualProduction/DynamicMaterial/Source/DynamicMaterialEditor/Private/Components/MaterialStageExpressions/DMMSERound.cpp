@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSERound.h"
 #include "Materials/MaterialExpressionRound.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSERound)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionRound"
 
 UDMMaterialStageExpressionRound::UDMMaterialStageExpressionRound()

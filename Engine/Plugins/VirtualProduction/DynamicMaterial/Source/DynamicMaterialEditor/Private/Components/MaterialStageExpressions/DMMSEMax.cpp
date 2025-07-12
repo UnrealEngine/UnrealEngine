@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEMax.h"
 #include "Materials/MaterialExpressionMax.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEMax)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionMax"
 
 UDMMaterialStageExpressionMax::UDMMaterialStageExpressionMax()

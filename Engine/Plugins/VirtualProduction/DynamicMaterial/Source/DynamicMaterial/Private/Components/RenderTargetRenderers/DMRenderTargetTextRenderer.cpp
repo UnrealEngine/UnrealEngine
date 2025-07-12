@@ -14,6 +14,8 @@
 #include "Dom/JsonValue.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMRenderTargetTextRenderer)
+
 #define LOCTEXT_NAMESPACE "DMRenderTargetTextRenderer"
 
 namespace UE::DynamicMaterial::Private

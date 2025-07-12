@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSETransform.h"
 #include "Materials/MaterialExpressionTransform.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETransform)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTransform"
 
 UDMMaterialStageExpressionTransform::UDMMaterialStageExpressionTransform()

@@ -2,6 +2,8 @@
 
 #include "Components/MaterialValues/DMMaterialValueFloat.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat)
+
 UDMMaterialValueFloat::UDMMaterialValueFloat()
 	: UDMMaterialValueFloat(EDMValueType::VT_None)
 {

@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEReflectionVectorWS.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEReflectionVectorWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionReflectionVectorWS"
 
 UDMMaterialStageExpressionReflectionVectorWS::UDMMaterialStageExpressionReflectionVectorWS()

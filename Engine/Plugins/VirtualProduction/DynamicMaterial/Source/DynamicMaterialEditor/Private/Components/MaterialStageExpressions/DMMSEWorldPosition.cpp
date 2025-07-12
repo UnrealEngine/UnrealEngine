@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEWorldPosition.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEWorldPosition)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionWorldPosition"
 
 UDMMaterialStageExpressionWorldPosition::UDMMaterialStageExpressionWorldPosition()

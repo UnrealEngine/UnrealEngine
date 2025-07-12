@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBLinearDodge.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBLinearDodge)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendLinearDodge"
 
 UDMMaterialStageBlendLinearDodge::UDMMaterialStageBlendLinearDodge()

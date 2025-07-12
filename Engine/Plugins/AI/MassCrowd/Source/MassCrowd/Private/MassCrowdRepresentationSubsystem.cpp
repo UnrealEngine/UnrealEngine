@@ -4,6 +4,8 @@
 #include "MassCrowdSpawnerSubsystem.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdRepresentationSubsystem)
+
 void UMassCrowdRepresentationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency(UMassCrowdSpawnerSubsystem::StaticClass());

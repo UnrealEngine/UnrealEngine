@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleColor.h"
 #include "Materials/MaterialExpressionParticleColor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleColor)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleColor"
 
 UDMMaterialStageExpressionParticleColor::UDMMaterialStageExpressionParticleColor()

@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEObjectRadius.h"
 #include "Materials/MaterialExpressionObjectRadius.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEObjectRadius)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionObjectRadius"
 
 UDMMaterialStageExpressionObjectRadius::UDMMaterialStageExpressionObjectRadius()

@@ -10,6 +10,8 @@
 #include "PropertyHandle.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat2Dynamic)
+
 UDMMaterialValueFloat2Dynamic::UDMMaterialValueFloat2Dynamic()
 	: UDMMaterialValueDynamic()
 	, Value(FVector2D::ZeroVector)

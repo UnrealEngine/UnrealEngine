@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBSoftLight.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBSoftLight)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendSoftLight"
 
 UDMMaterialStageBlendSoftLight::UDMMaterialStageBlendSoftLight()

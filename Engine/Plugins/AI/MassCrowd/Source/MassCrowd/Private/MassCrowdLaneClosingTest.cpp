@@ -5,6 +5,8 @@
 #include "MassCrowdSubsystem.h"
 #include "ZoneGraphRenderingUtilities.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdLaneClosingTest)
+
 void UZoneGraphCloseCrowdLaneTest::OnLaneLocationUpdated(const FZoneGraphLaneLocation& PrevLaneLocation, const FZoneGraphLaneLocation& NextLaneLocation)
 {
 	if (CrowdSubsystem == nullptr)

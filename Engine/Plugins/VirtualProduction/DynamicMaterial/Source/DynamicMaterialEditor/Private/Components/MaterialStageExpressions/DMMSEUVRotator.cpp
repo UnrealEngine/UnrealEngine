@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEUVRotator.h"
 #include "Materials/MaterialExpressionRotator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEUVRotator)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionUVRotator"
 
 UDMMaterialStageExpressionUVRotator::UDMMaterialStageExpressionUVRotator()

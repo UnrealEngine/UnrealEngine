@@ -6,6 +6,8 @@
 #include "MassCrowdFragments.h"
 #include "MassEntityTemplateRegistry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdVisualizationTrait)
+
 UMassCrowdVisualizationTrait::UMassCrowdVisualizationTrait()
 {
 	// Override the subsystem to support parallelization of the crowd

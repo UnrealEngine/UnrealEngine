@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESubtract.h"
 #include "Materials/MaterialExpressionSubtract.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESubtract)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSubtract"
 
 UDMMaterialStageExpressionSubtract::UDMMaterialStageExpressionSubtract()

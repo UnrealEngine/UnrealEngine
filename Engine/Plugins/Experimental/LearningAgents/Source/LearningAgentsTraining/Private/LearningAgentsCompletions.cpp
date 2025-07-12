@@ -8,6 +8,8 @@
 #include "LearningCompletion.h"
 #include "LearningLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsCompletions)
+
 namespace UE::Learning::Agents
 {
 	ELearningAgentsCompletion GetLearningAgentsCompletion(const ECompletionMode CompletionMode)

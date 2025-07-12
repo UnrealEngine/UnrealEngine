@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPPixelDepthOffset.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPPixelDepthOffset)
+
 UDMMaterialPropertyPixelDepthOffset::UDMMaterialPropertyPixelDepthOffset()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::PixelDepthOffset),

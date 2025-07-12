@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPTangent.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPTangent)
+
 UDMMaterialPropertyTangent::UDMMaterialPropertyTangent()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::Tangent),

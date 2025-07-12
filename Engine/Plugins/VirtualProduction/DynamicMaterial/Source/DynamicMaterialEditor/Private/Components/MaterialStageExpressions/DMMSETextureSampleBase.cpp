@@ -19,6 +19,8 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETextureSampleBase)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTextureSample"
 
 UDMMaterialStageExpressionTextureSampleBase::UDMMaterialStageExpressionTextureSampleBase()

@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBContrastBase.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBContrastBase)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendContrastBase"
 
 UDMMaterialStageBlendContrastBase::UDMMaterialStageBlendContrastBase()

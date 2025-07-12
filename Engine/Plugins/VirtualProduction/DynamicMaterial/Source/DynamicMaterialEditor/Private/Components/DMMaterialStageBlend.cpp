@@ -19,6 +19,8 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Utils/DMInputNodeBuilder.h"
 #include "Utils/DMPrivate.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageBlend)
  
 #define LOCTEXT_NAMESPACE "DMMaterialProperty"
  

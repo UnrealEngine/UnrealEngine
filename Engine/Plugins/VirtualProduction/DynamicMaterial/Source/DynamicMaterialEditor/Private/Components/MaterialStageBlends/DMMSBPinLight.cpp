@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBPinLight.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBPinLight)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendPinLight"
 
 UDMMaterialStageBlendPinLight::UDMMaterialStageBlendPinLight()

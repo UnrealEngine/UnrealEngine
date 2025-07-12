@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEDeltaTime.h"
 #include "Materials/MaterialExpressionDeltaTime.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEDeltaTime)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionDeltaTime"
 
 UDMMaterialStageExpressionDeltaTime::UDMMaterialStageExpressionDeltaTime()

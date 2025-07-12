@@ -30,6 +30,8 @@
 #include "Utils/DMPrivate.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageThroughput)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageThroughput"
 
 TArray<TStrongObjectPtr<UClass>> UDMMaterialStageThroughput::Throughputs = {};

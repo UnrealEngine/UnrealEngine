@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEVertexTangentWS.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEVertexTangentWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionVertexTangentWS"
 
 UDMMaterialStageExpressionVertexTangentWS::UDMMaterialStageExpressionVertexTangentWS()

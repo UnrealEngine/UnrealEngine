@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleSubUVProperties.h"
 #include "Materials/MaterialExpressionParticleSubUVProperties.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleSubUVProperties)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleSubUVProperties"
 
 UDMMaterialStageExpressionParticleSubUVProperties::UDMMaterialStageExpressionParticleSubUVProperties()

@@ -4,6 +4,8 @@
 
 #include "Materials/MaterialExpressionArcsine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEArcSine)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionArcsine"
 
 UDMMaterialStageExpressionArcsine::UDMMaterialStageExpressionArcsine()

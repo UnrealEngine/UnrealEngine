@@ -9,6 +9,8 @@
 
 #include "Components/SplineComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsRewards)
+
 float ULearningAgentsRewards::MakeReward(
 	const float RewardValue,
 	const float RewardScale,

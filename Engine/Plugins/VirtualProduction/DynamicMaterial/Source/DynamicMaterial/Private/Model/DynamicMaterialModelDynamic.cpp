@@ -13,6 +13,8 @@
 #include "DynamicMaterialModule.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialModelDynamic)
+
 const FString UDynamicMaterialModelDynamic::ParentModelPathToken = TEXT("ParentModel");
 const FString UDynamicMaterialModelDynamic::DynamicComponentsPathToken = TEXT("DynamicComponents");
 

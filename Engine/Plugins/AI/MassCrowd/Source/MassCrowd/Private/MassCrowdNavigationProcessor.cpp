@@ -18,6 +18,8 @@
 //----------------------------------------------------------------------//
 // UMassCrowdLaneTrackingSignalProcessor
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdNavigationProcessor)
 UMassCrowdLaneTrackingSignalProcessor::UMassCrowdLaneTrackingSignalProcessor()
 {
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Behavior);

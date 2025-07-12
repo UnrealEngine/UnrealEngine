@@ -4,6 +4,8 @@
 
 #include "Materials/MaterialExpressionAdd.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBAdd)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendAdd"
 
 UDMMaterialStageBlendAdd::UDMMaterialStageBlendAdd()

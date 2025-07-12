@@ -28,6 +28,8 @@
 #include "Utils/DMPrivate.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageThroughputLayerBlend)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageThroughputLayerBlend"
 
 namespace UE::DynamicMaterialEditor::Private

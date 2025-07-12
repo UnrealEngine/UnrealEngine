@@ -10,6 +10,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/KismetMathLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsGymSimple)
+
 ALearningAgentsGymSimple::ALearningAgentsGymSimple()
 {
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("RootComponent"));

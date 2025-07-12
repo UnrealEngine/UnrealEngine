@@ -6,6 +6,8 @@
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Toolkits/IToolkitHost.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DynamicMaterialModelDynamic)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_DynamicMaterialModelDynamic"
 
 FText UAssetDefinition_DynamicMaterialModelDynamic::GetAssetDisplayName() const

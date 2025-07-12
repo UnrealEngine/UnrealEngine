@@ -14,6 +14,8 @@
 #include "Engine/World.h"
 #include "Components/SplineComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsObservations)
+
 bool operator==(const FLearningAgentsObservationSchemaElement& Lhs, const FLearningAgentsObservationSchemaElement& Rhs)
 {
 	return Lhs.SchemaElement.Index == Rhs.SchemaElement.Index;

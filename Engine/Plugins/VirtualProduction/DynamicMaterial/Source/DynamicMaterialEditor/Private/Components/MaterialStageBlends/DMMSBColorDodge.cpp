@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBColorDodge.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBColorDodge)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendColorDodge"
 
 UDMMaterialStageBlendColorDodge::UDMMaterialStageBlendColorDodge()

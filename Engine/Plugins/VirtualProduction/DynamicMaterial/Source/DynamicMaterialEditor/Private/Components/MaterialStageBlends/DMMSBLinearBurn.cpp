@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBLinearBurn.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBLinearBurn)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendLinearBurn"
 
 UDMMaterialStageBlendLinearBurn::UDMMaterialStageBlendLinearBurn()

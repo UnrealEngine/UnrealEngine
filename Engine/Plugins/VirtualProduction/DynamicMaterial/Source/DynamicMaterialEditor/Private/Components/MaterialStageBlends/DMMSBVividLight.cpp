@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBVividLight.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBVividLight)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendVividLight"
 
 UDMMaterialStageBlendVividLight::UDMMaterialStageBlendVividLight()

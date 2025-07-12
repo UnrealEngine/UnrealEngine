@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESmoothStep.h"
 #include "Materials/MaterialExpressionSmoothStep.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESmoothStep)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSmoothStep"
 
 UDMMaterialStageExpressionSmoothStep::UDMMaterialStageExpressionSmoothStep()

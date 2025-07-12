@@ -4,6 +4,8 @@
 
 #include "DMTextureSet.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DMTextureSet)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_DMTextureSet"
 
 FText UAssetDefinition_DMTextureSet::GetAssetDisplayName() const

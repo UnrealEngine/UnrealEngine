@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSETextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETextureCoordinate)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTextureCoordinate"
 
 UDMMaterialStageExpressionTextureCoordinate::UDMMaterialStageExpressionTextureCoordinate()

@@ -13,6 +13,8 @@
 #include "Editor/EditorPerformanceSettings.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsTrainer)
+
 namespace UE::Learning::Agents
 {
 	ELearningAgentsTrainingDevice GetLearningAgentsTrainingDevice(const ETrainerDevice Device)

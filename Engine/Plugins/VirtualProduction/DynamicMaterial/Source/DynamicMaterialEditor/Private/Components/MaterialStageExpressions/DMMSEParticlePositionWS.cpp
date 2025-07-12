@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticlePositionWS.h"
 #include "Materials/MaterialExpressionParticlePositionWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticlePositionWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticlePositionWS"
 
 UDMMaterialStageExpressionParticlePositionWS::UDMMaterialStageExpressionParticlePositionWS()

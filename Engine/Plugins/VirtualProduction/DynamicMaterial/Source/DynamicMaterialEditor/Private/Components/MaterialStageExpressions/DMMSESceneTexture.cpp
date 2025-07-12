@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESceneTexture.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESceneTexture)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSceneTexture"
 
 UDMMaterialStageExpressionSceneTexture::UDMMaterialStageExpressionSceneTexture()

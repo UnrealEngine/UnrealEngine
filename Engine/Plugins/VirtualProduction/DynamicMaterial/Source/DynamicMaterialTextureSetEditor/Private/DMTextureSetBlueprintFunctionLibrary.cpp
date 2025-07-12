@@ -11,6 +11,8 @@
 #include "Widgets/SDMTextureSetBuilder.h"
 #include "Widgets/SWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureSetBlueprintFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "UDMTextureSetBlueprintFunctionLibrary"
 
 UDMTextureSet* UDMTextureSetBlueprintFunctionLibrary::CreateTextureSetFromAssets(const TArray<FAssetData>& InAssets)

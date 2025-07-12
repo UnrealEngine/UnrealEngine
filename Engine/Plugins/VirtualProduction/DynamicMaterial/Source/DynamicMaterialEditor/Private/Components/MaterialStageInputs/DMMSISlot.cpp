@@ -13,6 +13,8 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSISlot)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageInputSlot"
 
 const FString UDMMaterialStageInputSlot::SlotPathToken = FString(TEXT("Slot"));

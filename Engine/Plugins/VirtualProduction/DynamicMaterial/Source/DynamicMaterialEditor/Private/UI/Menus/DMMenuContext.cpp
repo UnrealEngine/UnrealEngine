@@ -14,6 +14,8 @@
 #include "UI/Widgets/Editor/SlotEditor/SDMMaterialStage.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMenuContext)
+
 UDMMenuContext* UDMMenuContext::Create(const TWeakPtr<SDMMaterialEditor>& InEditorWidget, const TWeakPtr<SDMMaterialStage>& InStageWidget, UDMMaterialLayerObject* InLayerObject)
 {
 	UDMMenuContext* Context = NewObject<UDMMenuContext>();

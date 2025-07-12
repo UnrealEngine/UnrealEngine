@@ -2,6 +2,8 @@
 
 #include "Components/MaterialValuesDynamic/DMMaterialValueRenderTargetDynamic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueRenderTargetDynamic)
+
 UDMMaterialValueRenderTargetDynamic::UDMMaterialValueRenderTargetDynamic()
 {
 }

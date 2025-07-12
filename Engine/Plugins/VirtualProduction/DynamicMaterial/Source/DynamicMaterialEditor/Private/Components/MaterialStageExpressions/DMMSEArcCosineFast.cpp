@@ -4,6 +4,8 @@
 
 #include "Materials/MaterialExpressionArccosineFast.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEArcCosineFast)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionArccosineFast"
 
 UDMMaterialStageExpressionArccosineFast::UDMMaterialStageExpressionArccosineFast()

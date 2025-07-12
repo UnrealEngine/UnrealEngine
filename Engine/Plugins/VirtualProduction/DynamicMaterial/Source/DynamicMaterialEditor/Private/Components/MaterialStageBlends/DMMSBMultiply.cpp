@@ -4,6 +4,8 @@
 
 #include "Materials/MaterialExpressionMultiply.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBMultiply)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendMultiply"
 
 UDMMaterialStageBlendMultiply::UDMMaterialStageBlendMultiply()

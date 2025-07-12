@@ -25,6 +25,8 @@
 #include "Utils/DMMaterialFunctionLibrary.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSITextureUV)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageInputTextureUV"
 
 const FString UDMMaterialStageInputTextureUV::TextureUVPathToken = FString(TEXT("TextureUV"));

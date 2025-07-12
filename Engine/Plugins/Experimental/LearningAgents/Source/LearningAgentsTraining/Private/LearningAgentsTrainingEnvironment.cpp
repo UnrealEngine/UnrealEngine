@@ -6,6 +6,8 @@
 #include "LearningCompletion.h"
 #include "LearningLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsTrainingEnvironment)
+
 ULearningAgentsTrainingEnvironment::ULearningAgentsTrainingEnvironment() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsTrainingEnvironment::ULearningAgentsTrainingEnvironment(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsTrainingEnvironment::~ULearningAgentsTrainingEnvironment() = default;

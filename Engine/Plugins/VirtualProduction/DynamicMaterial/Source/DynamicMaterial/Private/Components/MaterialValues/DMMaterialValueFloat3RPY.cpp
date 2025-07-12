@@ -14,6 +14,8 @@
 #include "PropertyHandle.h"
 #include "Utils/DMUtils.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat3RPY)
  
 #define LOCTEXT_NAMESPACE "DMMaterialValueFloat3RPY"
 

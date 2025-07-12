@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBColorBurn.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBColorBurn)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendColorBurn"
 
 UDMMaterialStageBlendColorBurn::UDMMaterialStageBlendColorBurn()

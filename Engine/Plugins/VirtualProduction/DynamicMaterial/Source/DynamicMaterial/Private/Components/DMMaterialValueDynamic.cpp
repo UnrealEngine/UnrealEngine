@@ -12,6 +12,8 @@
 #include "UObject/Package.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueDynamic)
+
 #if WITH_EDITOR
 UDMMaterialValueDynamic* UDMMaterialValueDynamic::CreateValueDynamic(TSubclassOf<UDMMaterialValueDynamic> InInstanceValueClass, 
 	UDynamicMaterialModelDynamic* InMaterialModelDynamic, UDMMaterialValue* InParentValue)

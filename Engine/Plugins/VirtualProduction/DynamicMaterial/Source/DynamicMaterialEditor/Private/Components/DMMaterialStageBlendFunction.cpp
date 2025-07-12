@@ -10,6 +10,8 @@
 #include "Utils/DMMaterialFunctionLibrary.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageBlendFunction)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendFunction"
 
 UDMMaterialStageBlendFunction::UDMMaterialStageBlendFunction()

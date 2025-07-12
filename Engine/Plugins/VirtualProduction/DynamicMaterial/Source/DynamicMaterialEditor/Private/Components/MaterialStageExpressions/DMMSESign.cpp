@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESign.h"
 #include "Materials/MaterialExpressionSign.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESign)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSign"
 
 UDMMaterialStageExpressionSign::UDMMaterialStageExpressionSign()

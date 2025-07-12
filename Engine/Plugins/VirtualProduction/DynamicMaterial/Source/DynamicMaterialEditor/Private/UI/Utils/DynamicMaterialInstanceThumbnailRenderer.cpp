@@ -15,6 +15,8 @@
 #include "UI/Utils/DynamicMaterialInstanceThumbnailScene.h"
 #include "Widgets/Images/SImage.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialInstanceThumbnailRenderer)
+
 void UDynamicMaterialInstanceThumbnailRenderer::Draw(UObject* InObject, int32 InX, int32 InY, uint32 InWidth, uint32 InHeight, 
 	FRenderTarget* InRenderTarget, FCanvas* InCanvas, bool bInAdditionalViewFamily)
 {

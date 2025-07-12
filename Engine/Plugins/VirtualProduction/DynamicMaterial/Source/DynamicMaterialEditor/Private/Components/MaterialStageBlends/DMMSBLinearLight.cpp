@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBLinearLight.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBLinearLight)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendLinearLight"
 
 UDMMaterialStageBlendLinearLight::UDMMaterialStageBlendLinearLight()

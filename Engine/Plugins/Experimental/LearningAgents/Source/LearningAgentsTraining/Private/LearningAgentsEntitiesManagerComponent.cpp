@@ -6,6 +6,8 @@
 #include "LearningAgentsGym.h"
 #include "LearningAgentsEntityInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsEntitiesManagerComponent)
+
 void ULearningAgentsEntitiesManagerComponent::InitializeLearningComponent()
 {
 	TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner());

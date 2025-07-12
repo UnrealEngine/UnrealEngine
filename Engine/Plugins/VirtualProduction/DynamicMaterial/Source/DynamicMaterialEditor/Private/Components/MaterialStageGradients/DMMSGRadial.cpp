@@ -5,6 +5,8 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSGRadial)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageGradientRadial"
 
 TSoftObjectPtr<UMaterialFunctionInterface> UDMMaterialStageGradientRadial::RadialGradientFunction = TSoftObjectPtr<UMaterialFunctionInterface>(FSoftObjectPath(TEXT(

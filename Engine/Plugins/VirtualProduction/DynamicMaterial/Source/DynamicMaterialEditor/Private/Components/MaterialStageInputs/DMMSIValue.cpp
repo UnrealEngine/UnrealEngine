@@ -20,6 +20,8 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSIValue)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageInputValue"
 
 const FString UDMMaterialStageInputValue::ValuePathToken = FString(TEXT("Value"));

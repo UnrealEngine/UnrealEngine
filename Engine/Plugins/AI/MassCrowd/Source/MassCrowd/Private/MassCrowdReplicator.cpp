@@ -7,6 +7,8 @@
 //----------------------------------------------------------------------//
 //  UMassCrowdReplicator
 //----------------------------------------------------------------------//
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdReplicator)
 void UMassCrowdReplicator::AddRequirements(FMassEntityQuery& EntityQuery)
 {
 	FMassReplicationProcessorPositionYawHandler::AddRequirements(EntityQuery);

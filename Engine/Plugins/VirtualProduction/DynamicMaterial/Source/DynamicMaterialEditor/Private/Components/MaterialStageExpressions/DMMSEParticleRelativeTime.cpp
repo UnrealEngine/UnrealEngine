@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleRelativeTime.h"
 #include "Materials/MaterialExpressionParticleRelativeTime.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleRelativeTime)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleRelativeTime"
 
 UDMMaterialStageExpressionParticleRelativeTime::UDMMaterialStageExpressionParticleRelativeTime()

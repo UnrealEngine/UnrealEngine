@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPRefraction.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPRefraction)
+
 UDMMaterialPropertyRefraction::UDMMaterialPropertyRefraction()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::Refraction),

@@ -5,6 +5,8 @@
 #include "LearningAgentsManager.h"
 #include "LearningLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsManagerListener)
+
 ULearningAgentsManagerListener::ULearningAgentsManagerListener(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
 ULearningAgentsManagerListener::ULearningAgentsManagerListener(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsManagerListener::~ULearningAgentsManagerListener() = default;

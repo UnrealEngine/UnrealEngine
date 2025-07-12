@@ -8,6 +8,8 @@
 #include "MassActorSubsystem.h"
 #include "MassEntityUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdServerRepresentationTrait)
+
 
 UMassCrowdServerRepresentationTrait::UMassCrowdServerRepresentationTrait()
 {

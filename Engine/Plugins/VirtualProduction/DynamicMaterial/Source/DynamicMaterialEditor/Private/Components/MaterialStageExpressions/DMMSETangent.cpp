@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSETangent.h"
 #include "Materials/MaterialExpressionTangent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETangent)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTangent"
 
 UDMMaterialStageExpressionTangent::UDMMaterialStageExpressionTangent()

@@ -2,6 +2,8 @@
 
 #include "DMDefs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMDefs)
+
 int32 FDMUpdateGuard::GuardCount = 0;
 uint32 FDMInitializationGuard::GuardCount = 0;
 

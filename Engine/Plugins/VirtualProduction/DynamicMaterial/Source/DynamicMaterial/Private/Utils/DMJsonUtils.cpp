@@ -9,6 +9,8 @@
 #include "DynamicMaterialModule.h"
 #include "JsonObjectConverter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMJsonUtils)
+
 namespace UE::DynamicMaterial::Private
 {
 	const FString JsonKey_Class = TEXT("Class");

@@ -4,6 +4,8 @@
 
 #include "DMTextureSetMaterialProperty.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureSetBuilderEntry)
+
 FDMTextureSetBuilderEntry::FDMTextureSetBuilderEntry()
 	: FDMTextureSetBuilderEntry(EDMTextureSetMaterialProperty::BaseColor, nullptr, EDMTextureChannelMask::RGBA)
 {

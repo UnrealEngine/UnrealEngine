@@ -9,6 +9,8 @@
 #include "MassAgentComponent.h"
 #include "MassRepresentationSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdRepresentationActorManagement)
+
 void UMassCrowdRepresentationActorManagement::SetActorEnabled(const EMassActorEnabledType EnabledType, AActor& Actor, const int32 EntityIdx, FMassCommandBuffer& CommandBuffer) const
 {
 	Super::SetActorEnabled(EnabledType, Actor, EntityIdx, CommandBuffer);

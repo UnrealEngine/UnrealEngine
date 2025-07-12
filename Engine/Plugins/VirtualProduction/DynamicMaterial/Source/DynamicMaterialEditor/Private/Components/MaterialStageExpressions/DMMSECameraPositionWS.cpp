@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSECameraPositionWS.h"
 #include "Materials/MaterialExpressionCameraPositionWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSECameraPositionWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionCameraPositionWS"
 
 UDMMaterialStageExpressionCameraPositionWS::UDMMaterialStageExpressionCameraPositionWS()

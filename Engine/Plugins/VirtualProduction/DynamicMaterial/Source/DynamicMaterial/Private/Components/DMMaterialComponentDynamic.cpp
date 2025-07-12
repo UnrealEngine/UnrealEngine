@@ -7,6 +7,8 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelDynamic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialComponentDynamic)
+
 const FString UDMMaterialComponentDynamic::ParentValuePathToken = TEXT("ParentValue");
 
 UDMMaterialComponentDynamic::UDMMaterialComponentDynamic()

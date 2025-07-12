@@ -4,6 +4,8 @@
 
 #include "DMTextureSetSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureSetFilter)
+
 FDMTextureSetFilter::FDMTextureSetFilter()
 	: FilterStrings({TEXT("_")})
 	, MaterialProperties({{EDMTextureSetMaterialProperty::BaseColor, EDMTextureChannelMask::RGBA}})

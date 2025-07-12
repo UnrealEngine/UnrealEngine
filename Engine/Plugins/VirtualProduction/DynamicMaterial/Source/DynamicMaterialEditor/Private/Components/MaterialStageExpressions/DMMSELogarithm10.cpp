@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSELogarithm10.h"
 #include "Materials/MaterialExpressionLogarithm10.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSELogarithm10)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionLogarithm10"
 
 UDMMaterialStageExpressionLogarithm10::UDMMaterialStageExpressionLogarithm10()

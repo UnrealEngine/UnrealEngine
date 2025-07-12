@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBHardMix.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBHardMix)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendHardMix"
 
 UDMMaterialStageBlendHardMix::UDMMaterialStageBlendHardMix()

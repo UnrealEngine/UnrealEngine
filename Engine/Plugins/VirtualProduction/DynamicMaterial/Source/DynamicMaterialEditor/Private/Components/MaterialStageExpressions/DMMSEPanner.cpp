@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEPanner.h"
 #include "Materials/MaterialExpressionPanner.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEPanner)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionPanner"
 
 UDMMaterialStageExpressionPanner::UDMMaterialStageExpressionPanner()

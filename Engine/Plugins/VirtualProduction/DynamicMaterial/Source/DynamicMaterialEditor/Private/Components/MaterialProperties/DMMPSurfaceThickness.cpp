@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPSurfaceThickness.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPSurfaceThickness)
+
 UDMMaterialPropertySurfaceThickness::UDMMaterialPropertySurfaceThickness()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::SurfaceThickness),

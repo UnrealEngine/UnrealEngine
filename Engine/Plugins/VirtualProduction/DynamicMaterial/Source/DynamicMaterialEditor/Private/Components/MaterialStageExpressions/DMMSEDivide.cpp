@@ -5,6 +5,8 @@
 #include "Components/MaterialStageInputs/DMMSIValue.h"
 #include "Components/MaterialValues/DMMaterialValueFloat1.h"
 #include "Materials/MaterialExpressionDivide.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEDivide)
  
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionDivide"
  

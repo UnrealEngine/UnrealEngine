@@ -4,6 +4,8 @@
 #include "Components/DMMaterialLayer.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPOpacity)
+
 UDMMaterialPropertyOpacity::UDMMaterialPropertyOpacity()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::Opacity),

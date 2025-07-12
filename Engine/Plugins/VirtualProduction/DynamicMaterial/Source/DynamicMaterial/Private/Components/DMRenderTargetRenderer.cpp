@@ -6,6 +6,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Templates/SubclassOf.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMRenderTargetRenderer)
+
 #define LOCTEXT_NAMESPACE "DMRenderTargetRenderer"
 
 UDMRenderTargetRenderer* UDMRenderTargetRenderer::CreateRenderTargetRenderer(TSubclassOf<UDMRenderTargetRenderer> InRendererClass, 

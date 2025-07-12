@@ -27,6 +27,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialModelFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "DMMaterialModelFunctionLibrary"
 
 UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportMaterial(UDynamicMaterialModelBase* InMaterialModelBase)

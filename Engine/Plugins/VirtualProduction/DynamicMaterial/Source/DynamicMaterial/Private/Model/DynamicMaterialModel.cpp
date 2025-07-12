@@ -17,6 +17,8 @@
 #include "Materials/Material.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialModel)
+
 const FString UDynamicMaterialModel::ValuesPathToken = FString(TEXT("Values"));
 const FString UDynamicMaterialModel::ParametersPathToken = FString(TEXT("Parameters"));
 const FLazyName UDynamicMaterialModel::GlobalBaseColorValueName = FLazyName(TEXT("GlobalBaseColorValue"));

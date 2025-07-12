@@ -17,6 +17,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsRecorder)
+
 FLearningAgentsRecorderPathSettings::FLearningAgentsRecorderPathSettings()
 {
 	IntermediateRelativePath.Path = FPaths::ProjectIntermediateDir();

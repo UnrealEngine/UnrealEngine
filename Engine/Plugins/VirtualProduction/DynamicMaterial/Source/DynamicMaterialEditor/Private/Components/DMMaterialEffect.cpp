@@ -6,6 +6,8 @@
 #include "Components/DMMaterialStage.h"
 #include "DMComponentPath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialEffect)
+
 #define LOCTEXT_NAMESPACE "DMMaterialEffect"
 
 EDMMaterialEffectTarget UDMMaterialEffect::StageTypeToEffectType(EDMMaterialLayerStage InStageType)

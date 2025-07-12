@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSECeil.h"
 #include "Materials/MaterialExpressionCeil.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSECeil)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionCeil"
 
 UDMMaterialStageExpressionCeil::UDMMaterialStageExpressionCeil()

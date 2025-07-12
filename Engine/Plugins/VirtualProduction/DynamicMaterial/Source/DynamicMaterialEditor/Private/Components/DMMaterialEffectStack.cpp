@@ -9,6 +9,8 @@
 #include "UObject/Package.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialEffectStack)
+
 #define LOCTEXT_NAMESPACE "DMMaterialEffectStack"
 
 const FString UDMMaterialEffectStack::EffectsPathToken = FString(TEXT("Effect"));

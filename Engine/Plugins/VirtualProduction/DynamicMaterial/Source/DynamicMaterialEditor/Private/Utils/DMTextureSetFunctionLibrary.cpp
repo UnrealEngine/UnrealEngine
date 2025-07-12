@@ -21,6 +21,8 @@
 #include "Utils/DMUtils.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureSetFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "DMTextureSetFunctionLibrary"
 
 bool UDMTextureSetFunctionLibrary::AddTextureSetToModel(UDynamicMaterialModelEditorOnlyData* InEditorOnlyData, UDMTextureSet* InTextureSet,

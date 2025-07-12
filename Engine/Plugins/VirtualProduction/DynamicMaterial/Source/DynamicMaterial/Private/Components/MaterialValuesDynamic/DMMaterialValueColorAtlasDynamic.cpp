@@ -6,6 +6,8 @@
 #include "Components/MaterialValues/DMMaterialValueColorAtlas.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueColorAtlasDynamic)
+
 UDMMaterialValueColorAtlasDynamic::UDMMaterialValueColorAtlasDynamic()
 	: UDMMaterialValueDynamic()
 	, Value(0.f)

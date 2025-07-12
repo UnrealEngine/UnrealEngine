@@ -4,6 +4,8 @@
 #include "Components/DMMaterialSlot.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPBaseColor)
+
 UDMMaterialPropertyBaseColor::UDMMaterialPropertyBaseColor()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::BaseColor),

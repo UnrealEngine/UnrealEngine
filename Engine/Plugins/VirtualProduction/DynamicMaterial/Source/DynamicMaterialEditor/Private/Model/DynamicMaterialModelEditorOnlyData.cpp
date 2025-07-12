@@ -45,6 +45,8 @@
 #include "UObject/Package.h"
 #include "Utils/DMBuildRequestSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialModelEditorOnlyData)
+
 #define LOCTEXT_NAMESPACE "MaterialDesignerModel"
 
 const FString UDynamicMaterialModelEditorOnlyData::SlotsPathToken               = FString(TEXT("Slots"));

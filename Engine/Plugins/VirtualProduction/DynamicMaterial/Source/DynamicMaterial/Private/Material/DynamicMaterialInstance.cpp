@@ -13,6 +13,8 @@
 #include "Model/IDynamicMaterialModelEditorOnlyDataInterface.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialInstance)
+
 #define LOCTEXT_NAMESPACE "DynamicMaterialInstance"
 
 namespace UE::DynamicMaterial::Private

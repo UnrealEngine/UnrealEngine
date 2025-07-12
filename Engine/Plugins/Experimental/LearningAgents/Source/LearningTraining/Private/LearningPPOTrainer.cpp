@@ -26,6 +26,8 @@
 #include "Common/TcpSocketBuilder.h"
 #include "SocketSubsystem.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningPPOTrainer)
+
 ULearningSocketPPOTrainerServerCommandlet::ULearningSocketPPOTrainerServerCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {}

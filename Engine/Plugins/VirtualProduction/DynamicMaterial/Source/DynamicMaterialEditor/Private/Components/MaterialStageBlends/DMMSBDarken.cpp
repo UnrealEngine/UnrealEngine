@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBDarken.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBDarken)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendDarken"
 
 UDMMaterialStageBlendDarken::UDMMaterialStageBlendDarken()

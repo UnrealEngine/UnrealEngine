@@ -11,6 +11,8 @@
 #include "Model/IDynamicMaterialModelEditorOnlyDataInterface.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialInstanceFactory)
+
 #define LOCTEXT_NAMESPACE "MaterialDesignerInstanceFactory"
 
 UDynamicMaterialInstanceFactory::UDynamicMaterialInstanceFactory()

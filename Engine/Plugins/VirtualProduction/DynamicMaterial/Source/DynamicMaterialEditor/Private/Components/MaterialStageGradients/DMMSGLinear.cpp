@@ -7,6 +7,8 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSGLinear)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageGradientLinear"
 
 TSoftObjectPtr<UMaterialFunctionInterface> UDMMaterialStageGradientLinear::LinearGradientNoTileFunction = TSoftObjectPtr<UMaterialFunctionInterface>(FSoftObjectPath(TEXT(

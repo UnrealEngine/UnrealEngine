@@ -11,6 +11,8 @@
 #include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsRecording)
+
 ULearningAgentsRecording::ULearningAgentsRecording() = default;
 ULearningAgentsRecording::ULearningAgentsRecording(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsRecording::~ULearningAgentsRecording() = default;

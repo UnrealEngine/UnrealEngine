@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSELightmapUVs.h"
 #include "Materials/MaterialExpressionLightmapUVs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSELightmapUVs)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionLightmapUVs"
 
 UDMMaterialStageExpressionLightmapUVs::UDMMaterialStageExpressionLightmapUVs()

@@ -7,6 +7,8 @@
 #include "DynamicMaterialModule.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialParameter)
+
 UDMMaterialParameter::UDMMaterialParameter()
 {
 	ParameterName = NAME_None;

@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSERotateAboutAxis.h"
 #include "Materials/MaterialExpressionRotateAboutAxis.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSERotateAboutAxis)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionRotateAboutAxis"
 
 UDMMaterialStageExpressionRotateAboutAxis::UDMMaterialStageExpressionRotateAboutAxis()

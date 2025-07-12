@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleDirection.h"
 #include "Materials/MaterialExpressionParticleDirection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleDirection)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleDirection"
 
 UDMMaterialStageExpressionParticleDirection::UDMMaterialStageExpressionParticleDirection()

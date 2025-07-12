@@ -10,6 +10,8 @@
 
 #include "Containers/StaticArray.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsActions)
+
 bool operator==(const FLearningAgentsActionSchemaElement& Lhs, const FLearningAgentsActionSchemaElement& Rhs)
 {
 	return Lhs.SchemaElement.Index == Rhs.SchemaElement.Index;

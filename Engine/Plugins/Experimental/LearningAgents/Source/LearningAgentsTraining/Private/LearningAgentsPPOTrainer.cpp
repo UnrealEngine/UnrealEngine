@@ -18,6 +18,8 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformMisc.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsPPOTrainer)
+
 ULearningAgentsPPOTrainer::ULearningAgentsPPOTrainer() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsPPOTrainer::ULearningAgentsPPOTrainer(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsPPOTrainer::~ULearningAgentsPPOTrainer() = default;

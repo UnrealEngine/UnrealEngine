@@ -11,6 +11,8 @@
 #include "Misc/DateTime.h"
 #include "Math/UnrealMathUtility.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsGymsManager)
+
 ALearningAgentsGymsManager::ALearningAgentsGymsManager()
 {
 	PrimaryActorTick.bCanEverTick = false;

@@ -6,6 +6,8 @@
 #include "AudioSynesthesiaCoreLog.h"
 #include "DSP/SlidingWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LKFSNRTFactory)
+
 namespace Audio
 {
 	namespace LKFSNRTFactoryPrivate

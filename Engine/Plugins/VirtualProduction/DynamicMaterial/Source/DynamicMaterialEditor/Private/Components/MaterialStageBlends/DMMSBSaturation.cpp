@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBSaturation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBSaturation)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendSaturation"
 
 UDMMaterialStageBlendSaturation::UDMMaterialStageBlendSaturation()

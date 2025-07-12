@@ -5,6 +5,8 @@
 #include "Net/UnrealNetwork.h"
 #include "MassExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdBubble)
+
 namespace UE::Mass::Crowd
 {
 	bool bDebugReplicationPositions = false;

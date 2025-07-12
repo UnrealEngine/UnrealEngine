@@ -11,6 +11,8 @@
 #include "NNEModelData.h"
 #include "NNERuntimeCPU.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningNeuralNetwork)
+
 void ULearningNeuralNetworkData::PostLoad()
 {
 	Super::PostLoad();

@@ -12,6 +12,8 @@
 #include "Model/DMMaterialBuildState.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageGradient)
+
 #define LOCTEXT_NAMESPACE "DMMaterialProperty"
 
 TArray<TStrongObjectPtr<UClass>> UDMMaterialStageGradient::Gradients = {};

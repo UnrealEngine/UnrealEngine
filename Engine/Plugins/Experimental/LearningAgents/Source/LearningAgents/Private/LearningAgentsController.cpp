@@ -7,6 +7,8 @@
 #include "LearningAgentsActions.h"
 #include "LearningLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsController)
+
 ULearningAgentsController::ULearningAgentsController() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsController::ULearningAgentsController(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsController::~ULearningAgentsController() = default;

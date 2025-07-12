@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBScreen.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBScreen)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendScreen"
 
 UDMMaterialStageBlendScreen::UDMMaterialStageBlendScreen()

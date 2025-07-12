@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBDifference.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBDifference)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendDifference"
 
 UDMMaterialStageBlendDifference::UDMMaterialStageBlendDifference()

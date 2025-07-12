@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEObjectOrientation.h"
 #include "Materials/MaterialExpressionObjectOrientation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEObjectOrientation)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionObjectOrientation"
 
 UDMMaterialStageExpressionObjectOrientation::UDMMaterialStageExpressionObjectOrientation()

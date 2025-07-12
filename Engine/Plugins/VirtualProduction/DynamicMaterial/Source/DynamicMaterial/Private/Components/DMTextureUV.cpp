@@ -12,6 +12,8 @@
 #include "Model/IDMMaterialBuildUtilsInterface.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureUV)
+
 namespace UE::DynamicMaterial::Private
 {
 	TMap<int32, FName> BaseParameterNames = {

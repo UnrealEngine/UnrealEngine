@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleRandom.h"
 #include "Materials/MaterialExpressionParticleRandom.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleRandom)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleRandom"
 
 UDMMaterialStageExpressionParticleRandom::UDMMaterialStageExpressionParticleRandom()

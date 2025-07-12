@@ -13,6 +13,8 @@
 
 #include "EngineDefines.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsInteractor)
+
 ULearningAgentsInteractor::ULearningAgentsInteractor() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsInteractor::ULearningAgentsInteractor(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsInteractor::~ULearningAgentsInteractor() = default;

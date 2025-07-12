@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEDotProduct.h"
 #include "Materials/MaterialExpressionDotProduct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEDotProduct)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionDotProduct"
 
 UDMMaterialStageExpressionDotProduct::UDMMaterialStageExpressionDotProduct()

@@ -8,6 +8,8 @@
 #include "MassRepresentationFragments.h"
 #include "MassEntityManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdServerRepresentationLODProcessor)
+
 namespace UE::MassCrowd
 {
 	int32 bDebugCrowdServerRepresentationLOD = 0;

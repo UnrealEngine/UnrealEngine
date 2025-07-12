@@ -6,6 +6,8 @@
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMRenderTargetUMGWidgetRenderer)
+
 #define LOCTEXT_NAMESPACE "DMRenderTargetUWidgetRenderer"
 
 UDMRenderTargetUMGWidgetRenderer::UDMRenderTargetUMGWidgetRenderer()

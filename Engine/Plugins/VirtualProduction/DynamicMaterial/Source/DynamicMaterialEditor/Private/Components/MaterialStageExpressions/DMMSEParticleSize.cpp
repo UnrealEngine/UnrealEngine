@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleSize.h"
 #include "Materials/MaterialExpressionParticleSize.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleSize)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleSize"
 
 UDMMaterialStageExpressionParticleSize::UDMMaterialStageExpressionParticleSize()

@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEMin.h"
 #include "Materials/MaterialExpressionMin.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEMin)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionMin"
 
 UDMMaterialStageExpressionMin::UDMMaterialStageExpressionMin()

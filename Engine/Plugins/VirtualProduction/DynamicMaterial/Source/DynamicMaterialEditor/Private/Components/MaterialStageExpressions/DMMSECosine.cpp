@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSECosine.h"
 #include "Materials/MaterialExpressionCosine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSECosine)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionCosine"
 
 UDMMaterialStageExpressionCosine::UDMMaterialStageExpressionCosine()

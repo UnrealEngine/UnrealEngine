@@ -6,6 +6,8 @@
 #include "Components/MaterialStageInputs/DMMSIThroughput.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialSubStage)
+
 UDMMaterialSubStage* UDMMaterialSubStage::CreateMaterialSubStage(UDMMaterialStage* InParentStage)
 {
 	UDMMaterialLayerObject* Layer = InParentStage->GetLayer();

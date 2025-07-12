@@ -10,6 +10,8 @@
 #include "PropertyHandle.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat3RPYDynamic)
+
 UDMMaterialValueFloat3RPYDynamic::UDMMaterialValueFloat3RPYDynamic()
 	: UDMMaterialValueDynamic()
 	, Value(FRotator::ZeroRotator)

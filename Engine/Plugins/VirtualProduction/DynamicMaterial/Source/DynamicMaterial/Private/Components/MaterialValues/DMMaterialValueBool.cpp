@@ -12,6 +12,8 @@
 #include "Model/IDMMaterialBuildUtilsInterface.h"
 #include "Utils/DMUtils.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueBool)
  
 #define LOCTEXT_NAMESPACE "DMMaterialValueBool"
 

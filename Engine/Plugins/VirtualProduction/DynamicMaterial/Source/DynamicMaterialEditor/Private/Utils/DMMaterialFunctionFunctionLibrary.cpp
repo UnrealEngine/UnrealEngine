@@ -18,6 +18,8 @@
 #include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialFunctionFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "DMMaterialFunctionFunctionLibrary"
 
 void UDMMaterialFunctionFunctionLibrary::ApplyMetaData(const FFunctionExpressionInput& InFunctionInput,

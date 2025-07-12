@@ -18,6 +18,8 @@
 #include "Model/DMMaterialBuildUtils.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEWorldPositionNoise)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTextureSample"
 
 UDMMaterialStageExpressionWorldPositionNoise::UDMMaterialStageExpressionWorldPositionNoise()

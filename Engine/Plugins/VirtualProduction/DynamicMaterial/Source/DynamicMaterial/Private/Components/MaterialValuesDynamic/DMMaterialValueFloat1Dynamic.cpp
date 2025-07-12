@@ -6,6 +6,8 @@
 #include "Components/MaterialValues/DMMaterialValueFloat1.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat1Dynamic)
+
 UDMMaterialValueFloat1Dynamic::UDMMaterialValueFloat1Dynamic()
 	: UDMMaterialValueDynamic()
 	, Value(0.f)

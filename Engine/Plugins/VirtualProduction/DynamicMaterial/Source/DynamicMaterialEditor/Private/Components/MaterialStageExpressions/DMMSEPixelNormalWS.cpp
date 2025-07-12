@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEPixelNormalWS.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEPixelNormalWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionPixelNormalWS"
 
 UDMMaterialStageExpressionPixelNormalWS::UDMMaterialStageExpressionPixelNormalWS()

@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPMetallic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPMetallic)
+
 UDMMaterialPropertyMetallic::UDMMaterialPropertyMetallic()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::Metallic),

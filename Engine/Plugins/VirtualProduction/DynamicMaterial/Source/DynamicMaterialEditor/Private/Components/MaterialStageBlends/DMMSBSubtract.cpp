@@ -4,6 +4,8 @@
 
 #include "Materials/MaterialExpressionSubtract.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBSubtract)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendSubtract"
 
 UDMMaterialStageBlendSubtract::UDMMaterialStageBlendSubtract()

@@ -10,6 +10,8 @@
 #include "Engine/Texture.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueTextureDynamic)
+
 UDMMaterialValueTextureDynamic::UDMMaterialValueTextureDynamic()
 	: UDMMaterialValueDynamic()
 	, Value(nullptr)

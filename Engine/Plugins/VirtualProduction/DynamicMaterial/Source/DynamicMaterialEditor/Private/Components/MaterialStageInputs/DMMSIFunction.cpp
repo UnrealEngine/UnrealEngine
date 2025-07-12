@@ -5,6 +5,8 @@
 #include "Components/DMMaterialStage.h"
 #include "Components/DMMaterialStageFunction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSIFunction)
+
 UDMMaterialStage* UDMMaterialStageInputFunction::CreateStage(UDMMaterialLayerObject* InLayer)
 {
 	const FDMUpdateGuard Guard;

@@ -5,6 +5,8 @@
 #include "DMTextureSet.h"
 #include "Modules/ModuleManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureSetFactory)
+
 #define LOCTEXT_NAMESPACE "MaterialDesignerInstanceFactory"
 
 UDMTextureSetFactory::UDMTextureSetFactory()

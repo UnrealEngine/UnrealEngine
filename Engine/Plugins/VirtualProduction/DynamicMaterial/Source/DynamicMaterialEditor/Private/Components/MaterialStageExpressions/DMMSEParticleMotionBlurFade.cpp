@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleMotionBlurFade.h"
 #include "Materials/MaterialExpressionParticleMotionBlurFade.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleMotionBlurFade)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleMotionBlurFade"
 
 UDMMaterialStageExpressionParticleMotionBlurFade::UDMMaterialStageExpressionParticleMotionBlurFade()

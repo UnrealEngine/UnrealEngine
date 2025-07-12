@@ -10,6 +10,8 @@
 #include "EngineDefines.h"
 #include "Async/Async.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsManager)
+
 ULearningAgentsManager::ULearningAgentsManager() : Super(FObjectInitializer::Get()) { PrimaryComponentTick.bCanEverTick = true; }
 ULearningAgentsManager::ULearningAgentsManager(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsManager::~ULearningAgentsManager() = default;

@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEInverseLinearInterpolate.h"
 #include "Materials/MaterialExpressionInverseLinearInterpolate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEInverseLinearInterpolate)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionInverseLinearInterpolate"
 
 UDMMaterialStageExpressionInverseLinearInterpolate::UDMMaterialStageExpressionInverseLinearInterpolate()

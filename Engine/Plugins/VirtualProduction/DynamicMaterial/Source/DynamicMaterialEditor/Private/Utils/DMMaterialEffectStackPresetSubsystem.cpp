@@ -15,6 +15,8 @@
 #include "Serialization/JsonWriter.h"
 #include "Utils/DMJsonUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialEffectStackPresetSubsystem)
+
 #define LOCTEXT_NAMESPACE "DMMaterialEffectStackPresetSubsystem"
 
 namespace UE::DynamicMaterialEditor::Private

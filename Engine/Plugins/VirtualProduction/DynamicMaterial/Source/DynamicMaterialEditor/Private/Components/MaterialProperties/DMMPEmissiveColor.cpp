@@ -5,6 +5,8 @@
 #include "Components/MaterialProperties/DMMPBaseColor.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPEmissiveColor)
+
 UDMMaterialPropertyEmissiveColor::UDMMaterialPropertyEmissiveColor()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::EmissiveColor),

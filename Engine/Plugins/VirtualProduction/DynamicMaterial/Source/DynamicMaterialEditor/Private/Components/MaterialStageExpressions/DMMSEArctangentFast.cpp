@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEArctangentFast.h"
 #include "Materials/MaterialExpressionArctangentFast.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEArctangentFast)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionArctangentFast"
 
 UDMMaterialStageExpressionArctangentFast::UDMMaterialStageExpressionArctangentFast()

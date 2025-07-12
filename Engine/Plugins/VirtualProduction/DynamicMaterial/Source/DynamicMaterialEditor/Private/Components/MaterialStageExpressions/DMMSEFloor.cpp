@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEFloor.h"
 #include "Materials/MaterialExpressionFloor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEFloor)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionFloor"
 
 UDMMaterialStageExpressionFloor::UDMMaterialStageExpressionFloor()

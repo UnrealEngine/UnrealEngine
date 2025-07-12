@@ -18,6 +18,8 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectIterator.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicMaterialEditorSettings)
+
 #define LOCTEXT_NAMESPACE "MaterialDesignerSettings"
 
 namespace UE::DynamicMaterialEditor::Private

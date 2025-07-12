@@ -17,6 +17,8 @@
 #include "Utils/DMUtils.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueColorAtlas)
+
 #define LOCTEXT_NAMESPACE "DMMaterialValueColorAtlas"
 
 UDMMaterialValueColorAtlas::UDMMaterialValueColorAtlas()

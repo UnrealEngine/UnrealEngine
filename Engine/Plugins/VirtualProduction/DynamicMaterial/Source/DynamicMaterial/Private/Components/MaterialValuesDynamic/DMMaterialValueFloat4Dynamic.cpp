@@ -10,6 +10,8 @@
 #include "PropertyHandle.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat4Dynamic)
+
 UDMMaterialValueFloat4Dynamic::UDMMaterialValueFloat4Dynamic()
 	: UDMMaterialValueDynamic()
 	, Value(FLinearColor::Black)

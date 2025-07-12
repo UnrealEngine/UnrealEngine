@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESceneColor.h"
 #include "Materials/MaterialExpressionSceneColor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESceneColor)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSceneColor"
 
 UDMMaterialStageExpressionSceneColor::UDMMaterialStageExpressionSceneColor()

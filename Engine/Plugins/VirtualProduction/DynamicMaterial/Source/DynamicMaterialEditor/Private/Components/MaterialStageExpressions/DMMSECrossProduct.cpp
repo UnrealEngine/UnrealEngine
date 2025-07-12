@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSECrossProduct.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSECrossProduct)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionCrossProduct"
 
 UDMMaterialStageExpressionCrossProduct::UDMMaterialStageExpressionCrossProduct()

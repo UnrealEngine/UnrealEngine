@@ -20,6 +20,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialSlot)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStage"
 
 const FString UDMMaterialSlot::LayersPathToken = FString(TEXT("Layers"));

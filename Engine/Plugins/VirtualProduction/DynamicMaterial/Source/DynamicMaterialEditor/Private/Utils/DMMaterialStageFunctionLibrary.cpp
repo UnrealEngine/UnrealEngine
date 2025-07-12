@@ -12,6 +12,8 @@
 #include "Components/MaterialValues/DMMaterialValueRenderTarget.h"
 #include "Components/MaterialValues/DMMaterialValueTexture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialStageFunctionLibrary)
+
 UDMMaterialStageInputValue* UDMMaterialStageFunctionLibrary::FindDefaultStageOpacityInputValue(UDMMaterialStage* InStage)
 {
 	if (!IsValid(InStage))

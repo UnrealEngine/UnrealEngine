@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEVertexNormalWS.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEVertexNormalWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionVertexNormalWS"
 
 UDMMaterialStageExpressionVertexNormalWS::UDMMaterialStageExpressionVertexNormalWS()

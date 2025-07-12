@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSECameraVectorWS.h"
 #include "Materials/MaterialExpressionCameraVectorWS.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSECameraVectorWS)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionCameraVectorWS"
 
 UDMMaterialStageExpressionCameraVectorWS::UDMMaterialStageExpressionCameraVectorWS()

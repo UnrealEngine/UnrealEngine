@@ -4,6 +4,8 @@
 #include "MassCrowdFragments.h"
 #include "MassLODTypes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdServerRepresentationProcessor)
+
 UMassCrowdServerRepresentationProcessor::UMassCrowdServerRepresentationProcessor()
 {
 	ExecutionFlags = (int32)EProcessorExecutionFlags::Server;

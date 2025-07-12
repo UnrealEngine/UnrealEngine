@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSESine.h"
 #include "Materials/MaterialExpressionSine.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSESine)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionSine"
 
 UDMMaterialStageExpressionSine::UDMMaterialStageExpressionSine()

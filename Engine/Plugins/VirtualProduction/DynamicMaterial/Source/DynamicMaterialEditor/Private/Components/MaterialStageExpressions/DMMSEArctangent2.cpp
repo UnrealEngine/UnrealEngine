@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEArctangent2.h"
 #include "Materials/MaterialExpressionArctangent2.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEArctangent2)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionArctangent2"
 
 UDMMaterialStageExpressionArctangent2::UDMMaterialStageExpressionArctangent2()

@@ -15,6 +15,8 @@
 #include "Engine/Canvas.h"
 #endif // UE_ENABLE_DEBUG_DRAWING
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ZoneGraphCrowdLaneAnnotations)
+
 void UZoneGraphCrowdLaneAnnotations::PostSubsystemsInitialized()
 {
 	Super::PostSubsystemsInitialized();

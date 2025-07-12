@@ -16,6 +16,8 @@
 #include "Utils/DMUtils.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueFloat2)
+
 #define LOCTEXT_NAMESPACE "DMMaterialValueFloat2"
 
 UDMMaterialValueFloat2::UDMMaterialValueFloat2()

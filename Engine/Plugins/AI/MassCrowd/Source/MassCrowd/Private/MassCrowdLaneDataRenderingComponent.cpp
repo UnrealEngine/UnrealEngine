@@ -12,6 +12,8 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdLaneDataRenderingComponent)
+
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 void UMassCrowdLaneDataRenderingComponent::OnRegister()
 {

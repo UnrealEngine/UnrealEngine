@@ -9,6 +9,8 @@
 #include "UObject/Package.h"
 #include "Misc/FileHelper.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsNeuralNetwork)
+
 ULearningAgentsNeuralNetwork::ULearningAgentsNeuralNetwork() = default;
 ULearningAgentsNeuralNetwork::ULearningAgentsNeuralNetwork(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsNeuralNetwork::~ULearningAgentsNeuralNetwork() = default;

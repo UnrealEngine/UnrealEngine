@@ -10,6 +10,8 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Model/DMMaterialBuildState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETextureSample)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTextureSample"
 
 UDMMaterialStageExpressionTextureSample::UDMMaterialStageExpressionTextureSample()

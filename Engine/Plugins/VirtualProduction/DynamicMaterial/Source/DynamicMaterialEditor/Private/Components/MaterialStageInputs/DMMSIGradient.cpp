@@ -6,6 +6,8 @@
 #include "Components/DMMaterialStageExpression.h"
 #include "Components/DMMaterialStageGradient.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSIGradient)
+
 TArray<TStrongObjectPtr<UClass>> UDMMaterialStageInputGradient::Gradients = TArray<TStrongObjectPtr<UClass>>();
 
 UDMMaterialStage* UDMMaterialStageInputGradient::CreateStage(TSubclassOf<UDMMaterialStageGradient> InMaterialStageGradientClass, UDMMaterialLayerObject* InLayer)

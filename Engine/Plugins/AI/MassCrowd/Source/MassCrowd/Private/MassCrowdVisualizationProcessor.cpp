@@ -6,6 +6,8 @@
 #include "MassActorSubsystem.h"
 #include "MassRepresentationFragments.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdVisualizationProcessor)
+
 namespace UE::MassCrowd
 {
 	int32 bDebugCrowdVisualType = 0;

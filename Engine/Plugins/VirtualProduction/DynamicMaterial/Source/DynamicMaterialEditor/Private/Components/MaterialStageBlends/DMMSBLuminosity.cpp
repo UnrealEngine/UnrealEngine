@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBLuminosity.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBLuminosity)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendLuminosity"
 
 UDMMaterialStageBlendLuminosity::UDMMaterialStageBlendLuminosity()

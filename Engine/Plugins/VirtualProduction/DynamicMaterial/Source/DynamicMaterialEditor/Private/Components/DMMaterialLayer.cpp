@@ -18,6 +18,8 @@
 #include "Serialization/JsonWriter.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialLayer)
+
 #define LOCTEXT_NAMESPACE "DMMaterialLayer"
 
 namespace UE::DynamicMaterialEditor::Private

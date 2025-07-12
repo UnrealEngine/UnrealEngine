@@ -3,6 +3,8 @@
 #include "Components/MaterialProperties/DMMPAnisotropy.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMPAnisotropy)
+
 UDMMaterialPropertyAnisotropy::UDMMaterialPropertyAnisotropy()
 	: UDMMaterialProperty(
 		EDMMaterialPropertyType(EDMMaterialPropertyType::Anisotropy),

@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEParticleSpeed.h"
 #include "Materials/MaterialExpressionParticleSpeed.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEParticleSpeed)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionParticleSpeed"
 
 UDMMaterialStageExpressionParticleSpeed::UDMMaterialStageExpressionParticleSpeed()

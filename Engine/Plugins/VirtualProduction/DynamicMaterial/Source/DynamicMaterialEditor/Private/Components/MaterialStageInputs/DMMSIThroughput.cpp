@@ -13,6 +13,8 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSIThroughput)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageInputThroughput"
 
 const FString UDMMaterialStageInputThroughput::SubStagePathToken = FString(TEXT("SubStage"));

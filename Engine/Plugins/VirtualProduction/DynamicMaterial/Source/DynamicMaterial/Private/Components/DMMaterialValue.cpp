@@ -15,6 +15,8 @@
 #include "PropertyHandle.h"
 #endif // WITH_EDITOR
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValue)
+
 #define LOCTEXT_NAMESPACE "DMMaterialValue"
 
 TMap<EDMValueType, TStrongObjectPtr<UClass>> UDMMaterialValue::TypeClasses = {};

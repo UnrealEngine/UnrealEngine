@@ -17,6 +17,8 @@
 #include "Textures/SlateIcon.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMValueDefinition)
+
 #define LOCTEXT_NAMESPACE "DMValueDefinition"
 
 namespace UE::MaterialDesigner::Private

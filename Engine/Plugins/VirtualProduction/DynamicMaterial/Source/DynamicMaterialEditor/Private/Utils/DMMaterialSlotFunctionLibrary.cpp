@@ -26,6 +26,8 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Utils/DMMaterialStageFunctionLibrary.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialSlotFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "UDMMaterialSlotFunctionLibrary"
 
 UDMMaterialLayerObject* UDMMaterialSlotFunctionLibrary::AddNewLayer(UDMMaterialSlot* InSlot, UDMMaterialStage* InNewBaseStage, 

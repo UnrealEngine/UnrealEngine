@@ -38,6 +38,8 @@
 #include "Utils/DMPrivate.h"
 #include "Utils/DMUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialProperty)
+
 #define LOCTEXT_NAMESPACE "DMMaterialProperty"
 
 const FString UDMMaterialProperty::ComponentsPathToken = TEXT("Components");

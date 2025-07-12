@@ -17,6 +17,8 @@
 
 #include "NNERuntimeBasicCpuBuilder.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsCritic)
+
 namespace UE::Learning::Agents::Critic::Private
 {
 	static inline UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetBuilderActivationFunction(const ELearningAgentsActivationFunction ActivationFunction)

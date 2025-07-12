@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBExclusion.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBExclusion)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendExclusion"
 
 UDMMaterialStageBlendExclusion::UDMMaterialStageBlendExclusion()

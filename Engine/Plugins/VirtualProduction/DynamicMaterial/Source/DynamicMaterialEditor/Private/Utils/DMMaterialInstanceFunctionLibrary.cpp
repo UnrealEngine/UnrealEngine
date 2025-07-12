@@ -23,6 +23,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialInstanceFunctionLibrary)
+
 #define LOCTEXT_NAMESPACE "DMMaterialInstanceFunctionLibrary"
 
 TArray<FDMObjectMaterialProperty> UDMMaterialInstanceFunctionLibrary::GetActorMaterialProperties(AActor* InActor)

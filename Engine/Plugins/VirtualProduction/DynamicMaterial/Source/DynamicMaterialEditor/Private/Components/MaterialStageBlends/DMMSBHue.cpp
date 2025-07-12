@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBHue.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBHue)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendHue"
 
 UDMMaterialStageBlendHue::UDMMaterialStageBlendHue()

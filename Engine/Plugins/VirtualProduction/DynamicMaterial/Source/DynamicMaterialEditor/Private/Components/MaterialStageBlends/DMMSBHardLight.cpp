@@ -2,6 +2,8 @@
 
 #include "Components/MaterialStageBlends/DMMSBHardLight.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBHardLight)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendHardLight"
 
 UDMMaterialStageBlendHardLight::UDMMaterialStageBlendHardLight()

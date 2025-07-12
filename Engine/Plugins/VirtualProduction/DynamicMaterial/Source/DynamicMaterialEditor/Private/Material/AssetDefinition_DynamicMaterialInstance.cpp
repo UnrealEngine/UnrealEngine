@@ -9,6 +9,8 @@
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DynamicMaterialInstance)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_DynamicMaterialInstance"
 
 FText UAssetDefinition_DynamicMaterialInstance::GetAssetDisplayName() const

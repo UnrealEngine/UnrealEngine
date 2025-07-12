@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSETime.h"
 #include "Materials/MaterialExpressionTime.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETime)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTime"
 
 UDMMaterialStageExpressionTime::UDMMaterialStageExpressionTime()

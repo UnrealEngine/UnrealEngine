@@ -10,6 +10,8 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Utils/DMPrivate.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSETextureSampleEdgeColor)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionTextureSample"
 
 UDMMaterialStageExpressionTextureSampleEdgeColor::UDMMaterialStageExpressionTextureSampleEdgeColor()

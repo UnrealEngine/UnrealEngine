@@ -10,6 +10,8 @@
 #include "Textures/SlateIcon.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialComponent)
+
 #define LOCTEXT_NAMESPACE "DMMaterialComponent"
 
 double UDMMaterialComponent::MinCleanTime = FPlatformTime::Seconds();

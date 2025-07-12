@@ -3,6 +3,8 @@
 #include "Components/MaterialStageExpressions/DMMSEViewSize.h"
 #include "Materials/MaterialExpressionViewSize.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSEViewSize)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageExpressionViewSize"
 
 UDMMaterialStageExpressionViewSize::UDMMaterialStageExpressionViewSize()

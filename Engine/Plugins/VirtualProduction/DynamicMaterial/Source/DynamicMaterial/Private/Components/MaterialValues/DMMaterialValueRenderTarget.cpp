@@ -10,6 +10,8 @@
 #include "Components/MaterialValuesDynamic/DMMaterialValueRenderTargetDynamic.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMaterialValueRenderTarget)
+
 #define LOCTEXT_NAMESPACE "DMMaterialValueRenderTarget"
 
 const FString UDMMaterialValueRenderTarget::RendererPathToken = "Renderer";

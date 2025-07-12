@@ -4,6 +4,8 @@
 
 #include "Materials/MaterialExpressionDivide.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMMSBDivide)
+
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendDivide"
 
 UDMMaterialStageBlendDivide::UDMMaterialStageBlendDivide()

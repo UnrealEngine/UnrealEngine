@@ -8,6 +8,8 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelDynamic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMTextureUVDynamic)
+
 #if WITH_EDITOR
 UDMTextureUVDynamic* UDMTextureUVDynamic::CreateTextureUVDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic, 
 	UDMTextureUV* InParentTextureUV)
