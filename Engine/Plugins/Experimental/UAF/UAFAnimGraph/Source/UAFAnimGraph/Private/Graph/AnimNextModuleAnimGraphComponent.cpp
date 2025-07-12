@@ -6,6 +6,8 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Module/AnimNextModuleInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleAnimGraphComponent)
+
 TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	check(InAnimationGraph);

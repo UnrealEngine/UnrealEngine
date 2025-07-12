@@ -6,6 +6,8 @@
 #include "TraitCore/NodeInstance.h"
 #include "Graph/AnimNextGraphInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubGraphHost)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FSubGraphHostTrait)

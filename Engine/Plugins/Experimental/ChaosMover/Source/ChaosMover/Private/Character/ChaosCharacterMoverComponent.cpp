@@ -11,6 +11,8 @@
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "GameFramework/Pawn.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterMoverComponent)
+
 UChaosCharacterMoverComponent::UChaosCharacterMoverComponent()
 {
 	// Default movement modes

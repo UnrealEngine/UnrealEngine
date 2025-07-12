@@ -10,6 +10,8 @@
 
 #include "Curves/CurveFloat.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InertializationDeadBlend)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FInertializationDeadBlendTrait)

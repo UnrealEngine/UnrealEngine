@@ -9,6 +9,8 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceFactory)
+
 #define LOCTEXT_NAMESPACE "WorkspaceFactory"
 
 UWorkspaceFactory::UWorkspaceFactory()

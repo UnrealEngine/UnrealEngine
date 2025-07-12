@@ -24,6 +24,8 @@
 
 // AnimNext Parameters Tests
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariablesTest)
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::UAF::Tests

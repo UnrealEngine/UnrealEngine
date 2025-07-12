@@ -7,6 +7,8 @@
 #include "Misc/AutomationTest.h"
 #include "TraitInterfaces/IScopedTag.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimGraphTraitInterfacesTest)
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Serialization/MemoryReader.h"

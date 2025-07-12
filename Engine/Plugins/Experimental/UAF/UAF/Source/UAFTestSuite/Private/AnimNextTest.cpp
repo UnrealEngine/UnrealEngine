@@ -12,6 +12,8 @@
 #include "Editor/Transactor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextTest)
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::UAF::Tests

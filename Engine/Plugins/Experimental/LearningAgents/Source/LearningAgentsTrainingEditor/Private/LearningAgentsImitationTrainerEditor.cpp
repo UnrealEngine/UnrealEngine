@@ -4,6 +4,8 @@
 #include "LearningLog.h"
 #include "Containers/Ticker.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsImitationTrainerEditor)
+
 ALearningAgentsImitationTrainerEditor::ALearningAgentsImitationTrainerEditor()
 {
 	LearningAgentsManager = CreateDefaultSubobject<ULearningAgentsManager>(TEXT("LearningAgentsManager"));

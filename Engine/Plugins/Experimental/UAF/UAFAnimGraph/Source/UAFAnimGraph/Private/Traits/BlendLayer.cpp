@@ -13,6 +13,8 @@
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "SkeletonHierarchyTableType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendLayer)
+
 class FHierarchyTableBlendProfileProvider : public IInterpolationIndexProvider
 {
 public:

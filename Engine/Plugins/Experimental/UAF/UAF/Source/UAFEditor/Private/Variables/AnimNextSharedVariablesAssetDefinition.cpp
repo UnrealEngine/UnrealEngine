@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextSharedVariablesAssetDefinition.h"
 
@@ -10,6 +10,8 @@
 #include "UncookedOnlyUtils.h"
 #include "UObject/SavePackage.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariablesAssetDefinition)
 
 #define LOCTEXT_NAMESPACE "AnimNextAssetDefinitions"
 

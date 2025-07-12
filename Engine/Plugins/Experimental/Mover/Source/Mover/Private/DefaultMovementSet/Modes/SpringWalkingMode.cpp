@@ -7,6 +7,8 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "Runtime/Engine/Internal/Animation/AnimationMath.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SpringWalkingMode)
+
 void USpringWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
                                                    FProposedMove& OutProposedMove) const
 {

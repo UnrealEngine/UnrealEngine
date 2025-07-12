@@ -15,6 +15,8 @@
 #include "UObject/LinkerLoad.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModule_EditorData)
+
 TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =

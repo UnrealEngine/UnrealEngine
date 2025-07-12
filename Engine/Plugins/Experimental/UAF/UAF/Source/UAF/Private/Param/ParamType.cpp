@@ -8,6 +8,8 @@
 #include "RigVMCore/RigVMTemplate.h"
 #include "UObject/TextProperty.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ParamType)
+
 FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 {
 	auto GetTypeInternal = [this]()

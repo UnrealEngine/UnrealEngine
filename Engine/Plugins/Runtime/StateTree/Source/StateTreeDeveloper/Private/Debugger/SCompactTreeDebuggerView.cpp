@@ -7,6 +7,8 @@
 #include "StateTreeStyle.h"
 #include "Widgets/Views/SListView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SCompactTreeDebuggerView)
+
 namespace UE::StateTree
 {
 

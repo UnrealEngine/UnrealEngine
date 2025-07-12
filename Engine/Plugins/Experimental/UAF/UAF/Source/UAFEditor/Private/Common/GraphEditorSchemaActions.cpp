@@ -20,6 +20,8 @@
 #include "ScopedTransaction.h"
 #include "Variables/AnimNextSharedVariables.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GraphEditorSchemaActions)
+
 #define LOCTEXT_NAMESPACE "AnimNextSchemaActions"
 
 // *** Base Schema Action ***

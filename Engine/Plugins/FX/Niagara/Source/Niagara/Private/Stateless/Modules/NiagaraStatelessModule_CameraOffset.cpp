@@ -6,6 +6,8 @@
 #include "Stateless/NiagaraStatelessModuleShaderParameters.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_CameraOffset)
+
 namespace NSMCameraOffsetPrivate
 {
 	struct FModuleBuiltData

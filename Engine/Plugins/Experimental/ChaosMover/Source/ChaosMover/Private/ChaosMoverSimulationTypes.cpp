@@ -3,6 +3,8 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSimulationTypes)
+
 void FChaosMoverSimulationDefaultInputs::Reset()
 {
 	CollisionResponseParams = FCollisionResponseParams();

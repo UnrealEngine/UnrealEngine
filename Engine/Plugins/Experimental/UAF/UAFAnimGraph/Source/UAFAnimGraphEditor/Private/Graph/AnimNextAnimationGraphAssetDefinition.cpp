@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextAnimationGraphAssetDefinition.h"
 
@@ -9,6 +9,8 @@
 #include "ToolMenus.h"
 #include "UncookedOnlyUtils.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphAssetDefinition)
 
 #define LOCTEXT_NAMESPACE "AnimNextAssetDefinitions"
 

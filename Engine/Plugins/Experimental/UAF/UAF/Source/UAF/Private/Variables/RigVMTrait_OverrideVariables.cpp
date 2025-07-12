@@ -9,6 +9,8 @@
 #include "RigVMModel/RigVMController.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTrait_OverrideVariables)
+
 #if WITH_EDITOR
 void FRigVMTrait_OverrideVariables::GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const
 {

@@ -9,6 +9,8 @@
 #include "Slate/SceneViewport.h"
 #include "TextureResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RenderTargetMediaCapture)
+
 
 void URenderTargetMediaCapture::OnRHIResourceCaptured_RenderingThread(
 	FRHICommandListImmediate& RHICmdList, 

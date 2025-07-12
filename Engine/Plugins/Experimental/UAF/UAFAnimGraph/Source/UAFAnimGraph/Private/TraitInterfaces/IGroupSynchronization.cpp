@@ -4,6 +4,8 @@
 
 #include "TraitCore/ExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IGroupSynchronization)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT_INTERFACE(IGroupSynchronization)

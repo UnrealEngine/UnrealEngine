@@ -6,6 +6,8 @@
 #include "MediaIOCoreModule.h"
 #include "RenderTargetMediaCapture.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RenderTargetMediaOutput)
+
 bool URenderTargetMediaOutput::Validate(FString& OutFailureReason) const
 {
 	if (!Super::Validate(OutFailureReason))

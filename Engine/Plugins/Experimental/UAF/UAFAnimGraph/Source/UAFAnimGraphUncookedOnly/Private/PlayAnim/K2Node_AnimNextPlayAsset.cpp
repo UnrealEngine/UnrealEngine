@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayAnim/K2Node_AnimNextPlayAsset.h"
 
 #include "PlayAnim/PlayAnimCallbackProxy.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_AnimNextPlayAsset)
 
 #define LOCTEXT_NAMESPACE "K2Node_AnimNextPlayAsset"
 

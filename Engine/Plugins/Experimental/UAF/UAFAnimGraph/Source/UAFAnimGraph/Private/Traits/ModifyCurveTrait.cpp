@@ -4,6 +4,8 @@
 
 #include "EvaluationVM/EvaluationVM.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ModifyCurveTrait)
+
 namespace UE::UAF
 {
 AUTO_REGISTER_ANIM_TRAIT(FModifyCurveTrait)

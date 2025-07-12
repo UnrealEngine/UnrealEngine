@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/UAFInstanceVariableDataProxy.h"
 
 #include "AnimNextRigVMAsset.h"
 #include "Variables/StructDataCache.h"
 #include "Variables/AnimNextVariableReference.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableDataProxy)
 
 FUAFInstanceVariableContainerProxy::FUAFInstanceVariableContainerProxy(const FUAFInstanceVariableContainer& InVariables)
 	: FUAFInstanceVariableContainer(InVariables)

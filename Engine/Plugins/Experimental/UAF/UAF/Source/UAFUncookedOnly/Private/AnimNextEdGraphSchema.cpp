@@ -5,6 +5,8 @@
 #include "AnimNextRigVMAsset.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextEdGraphSchema)
+
 #define LOCTEXT_NAMESPACE "AnimNextEdGraphSchema"
 
 void UAnimNextEdGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const

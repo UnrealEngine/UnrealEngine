@@ -3,6 +3,8 @@
 #include "EvaluationVM/SerializableEvaluationProgram.h"
 #include "EvaluationVM/EvaluationProgram.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SerializableEvaluationProgram)
+
 FSerializableEvaluationProgram::FSerializableEvaluationProgram(const UE::UAF::FEvaluationProgram& Other)
 {
 	for (const TSharedPtr<FAnimNextEvaluationTask>& Task : Other.Tasks)

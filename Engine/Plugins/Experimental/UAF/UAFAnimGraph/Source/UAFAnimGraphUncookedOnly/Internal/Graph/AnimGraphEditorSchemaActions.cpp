@@ -21,6 +21,8 @@
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Widgets/Input/STextEntryPopup.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphEditorSchemaActions)
+
 #define LOCTEXT_NAMESPACE "AnimNextAnimGraphSchemaActions"
 
 namespace Private

@@ -10,6 +10,8 @@
 #include "AnimNextDebugDraw.h"
 #include "Variables/AnimNextVariableReference.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorldSubsystem)
+
 UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 {
 	if(!HasAnyFlags(RF_ClassDefaultObject))

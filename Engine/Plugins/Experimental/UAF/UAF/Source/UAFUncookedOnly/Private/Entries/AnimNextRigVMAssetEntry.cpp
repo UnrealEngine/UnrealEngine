@@ -4,6 +4,8 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Misc/TransactionObjectEvent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextRigVMAssetEntry)
+
 #define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEntry"
 
 void UAnimNextRigVMAssetEntry::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)

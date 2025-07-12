@@ -14,6 +14,8 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/ObjectSaveContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Model)
+
 float UModel::BSPTexelScale = 100.0f;
 
 DEFINE_LOG_CATEGORY_STATIC(LogModel, Log, All);

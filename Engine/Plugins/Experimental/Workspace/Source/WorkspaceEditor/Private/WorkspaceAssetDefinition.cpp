@@ -5,6 +5,8 @@
 #include "WorkspaceSchema.h"
 #include "WorkspaceAssetEditor.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceAssetDefinition)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_Workspace"
 
 FText UAssetDefinition_Workspace::GetAssetDisplayName() const

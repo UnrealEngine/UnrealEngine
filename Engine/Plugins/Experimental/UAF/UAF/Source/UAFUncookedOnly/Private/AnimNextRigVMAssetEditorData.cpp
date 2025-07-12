@@ -47,6 +47,8 @@
 #include "PackageSourceControlHelper.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextRigVMAssetEditorData)
+
 #define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEditorData"
 
 void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)

@@ -4,6 +4,8 @@
 #include "TraitCore/TraitReader.h"
 #include "Serialization/Archive.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TraitHandle)
+
 bool FAnimNextTraitHandle::Serialize(FArchive& Ar)
 {
 	Ar << PackedTraitIndexAndNodeHandle;

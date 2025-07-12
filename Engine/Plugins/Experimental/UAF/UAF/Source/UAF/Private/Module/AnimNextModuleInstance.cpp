@@ -20,6 +20,8 @@
 #include "RewindDebugger/AnimNextTrace.h"
 #include "Variables/AnimNextVariableReference.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInstance)
+
 DEFINE_STAT(STAT_AnimNext_InitializeInstance);
 
 FAnimNextModuleInstance::FAnimNextModuleInstance() = default;

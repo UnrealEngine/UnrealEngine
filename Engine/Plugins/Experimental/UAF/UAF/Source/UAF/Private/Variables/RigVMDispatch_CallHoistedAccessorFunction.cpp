@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/RigVMDispatch_CallHoistedAccessorFunction.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_CallHoistedAccessorFunction)
 
 FRigVMDispatch_CallHoistedAccessorFunctionBase::FRigVMDispatch_CallHoistedAccessorFunctionBase()
 {

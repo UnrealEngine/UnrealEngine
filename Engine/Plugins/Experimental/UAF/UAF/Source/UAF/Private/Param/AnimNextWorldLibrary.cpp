@@ -3,6 +3,8 @@
 #include "AnimNextWorldLibrary.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorldLibrary)
+
 double UAnimNextWorldLibrary::GetTimeSeconds(UWorld* InWorld)
 {
 	return InWorld->GetTimeSeconds();

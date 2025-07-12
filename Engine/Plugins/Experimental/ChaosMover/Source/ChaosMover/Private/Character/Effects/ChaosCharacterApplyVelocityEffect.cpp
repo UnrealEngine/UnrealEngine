@@ -6,6 +6,8 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterApplyVelocityEffect)
+
 bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState)
 {
 	check(ApplyEffectParams.StartState);

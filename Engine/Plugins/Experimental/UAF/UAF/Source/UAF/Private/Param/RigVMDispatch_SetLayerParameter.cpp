@@ -4,6 +4,8 @@
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMCore/RigVM.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_SetLayerParameter)
+
 const FName FRigVMDispatch_SetLayerParameter::ExecuteContextName = TEXT("ExecuteContext");
 const FName FRigVMDispatch_SetLayerParameter::ValueName = TEXT("Value");
 const FName FRigVMDispatch_SetLayerParameter::TypeHandleName = TEXT("Type");

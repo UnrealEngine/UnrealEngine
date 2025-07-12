@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimNextAnimationGraphFactory.h"
 #include "Graph/AnimNextAnimationGraph.h"
@@ -6,6 +6,8 @@
 #include "UncookedOnlyUtils.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphFactory)
 
 UAnimNextAnimationGraphFactory::UAnimNextAnimationGraphFactory()
 {

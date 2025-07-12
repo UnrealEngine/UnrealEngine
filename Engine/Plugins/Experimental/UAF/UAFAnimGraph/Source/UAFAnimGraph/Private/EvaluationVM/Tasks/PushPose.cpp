@@ -3,6 +3,8 @@
 #include "EvaluationVM/Tasks/PushPose.h"
 #include "EvaluationVM/EvaluationVM.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PushPose)
+
 DEFINE_STAT(STAT_AnimNext_Task_PushPose);
 
 FAnimNextPushPoseTask::FAnimNextPushPoseTask(const FAnimNextGraphLODPose* InGraphPose)

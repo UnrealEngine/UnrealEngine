@@ -7,6 +7,8 @@
 #include "AnimNextEdGraph.h"
 #include "AnimNextRigVMAssetEditorData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextEventGraphEntry)
+
 FText UAnimNextEventGraphEntry::GetDisplayName() const
 {
 	return FText::FromName(GraphName);

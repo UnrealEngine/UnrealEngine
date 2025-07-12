@@ -5,6 +5,8 @@
 #include "EvaluationVM/EvaluationProgram.h"
 #include "EvaluationVM/EvaluationVM.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExecuteProgram)
+
 FAnimNextExecuteProgramTask FAnimNextExecuteProgramTask::Make(TSharedPtr<const UE::UAF::FEvaluationProgram> Program)
 {
 	FAnimNextExecuteProgramTask Task;

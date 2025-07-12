@@ -5,6 +5,8 @@
 #include "RigVMPythonUtils.h"
 #include "Variables/AnimNextSharedVariables.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextControllerBase)
+
 UAnimNextSharedVariableNode* UAnimNextControllerBase::AddAssetSharedVariableNode(const UAnimNextSharedVariables* InAsset, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (InAsset == nullptr)

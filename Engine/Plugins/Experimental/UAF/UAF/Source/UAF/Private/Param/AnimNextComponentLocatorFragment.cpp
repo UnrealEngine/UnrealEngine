@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Param/AnimNextComponentLocatorFragment.h"
 #include "Component/AnimNextComponent.h"
@@ -7,6 +7,8 @@
 #include "UniversalObjectLocatorResolveParams.h"
 #include "UniversalObjectLocatorStringParams.h"
 #include "UniversalObjectLocatorInitializeResult.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponentLocatorFragment)
 
 UE::UniversalObjectLocator::TFragmentTypeHandle<FAnimNextComponentLocatorFragment> FAnimNextComponentLocatorFragment::FragmentType;
 

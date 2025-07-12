@@ -3,6 +3,8 @@
 #include "AnimNextEdGraph.h"
 #include "Module/AnimNextModule_EditorData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextEdGraph)
+
 void UAnimNextEdGraph::PostLoad()
 {
 	Super::PostLoad();

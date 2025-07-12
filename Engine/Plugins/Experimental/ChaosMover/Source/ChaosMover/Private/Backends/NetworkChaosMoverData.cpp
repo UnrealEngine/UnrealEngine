@@ -5,6 +5,8 @@
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkChaosMoverData)
+
 void FNetworkChaosMoverInputData::ApplyData(UActorComponent* NetworkComponent) const
 {
 	if (UChaosMoverBackendComponent* BackendComp = Cast<UChaosMoverBackendComponent>(NetworkComponent))

@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/TemplateString.h"
 
 #include "Algo/Count.h"
 #include "Internationalization/TextFormatter.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TemplateString)
 
 bool FTemplateString::IsValid(const TArray<FString>& InValidArgs) const
 {

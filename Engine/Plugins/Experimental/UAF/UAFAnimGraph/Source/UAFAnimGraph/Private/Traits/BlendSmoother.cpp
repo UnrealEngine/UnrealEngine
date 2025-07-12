@@ -8,6 +8,8 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendSmoother)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherCoreTrait)

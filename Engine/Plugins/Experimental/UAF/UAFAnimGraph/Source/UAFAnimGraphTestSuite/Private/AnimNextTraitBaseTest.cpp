@@ -9,6 +9,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextTraitBaseTest)
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Serialization/MemoryReader.h"

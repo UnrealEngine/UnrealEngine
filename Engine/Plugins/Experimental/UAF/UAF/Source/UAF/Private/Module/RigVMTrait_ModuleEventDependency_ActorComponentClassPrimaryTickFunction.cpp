@@ -2,6 +2,8 @@
 
 #include "RigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction)
+
 #if WITH_EDITOR
 FString FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::GetDisplayName() const
 {

@@ -3,6 +3,8 @@
 #include "AnimNextControllerActions.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextControllerActions)
+
 FAnimNextManifestAction::FAnimNextManifestAction()
 	: FAnimNextBaseAction(nullptr)
 {

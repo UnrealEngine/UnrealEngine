@@ -31,6 +31,8 @@
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraph_EditorData)
+
 #define LOCTEXT_NAMESPACE "AnimNextAnimationGraph_EditorData"
 
 namespace UE::UAF::UncookedOnly::Private

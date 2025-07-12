@@ -9,6 +9,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SCompactTreeEditorView)
+
 #define LOCTEXT_NAMESPACE "OutlinerStateTreeView"
 
 namespace UE::StateTree

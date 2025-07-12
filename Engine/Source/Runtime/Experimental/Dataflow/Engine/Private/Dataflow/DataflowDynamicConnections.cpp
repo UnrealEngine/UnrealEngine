@@ -4,6 +4,8 @@
 
 #include "Dataflow/DataflowObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowDynamicConnections)
+
 FDataflowDynamicConnections::FDataflowDynamicConnections()
 	: PinDirection(UE::Dataflow::FPin::EDirection::NONE)
 	, OwnerInterface(nullptr)

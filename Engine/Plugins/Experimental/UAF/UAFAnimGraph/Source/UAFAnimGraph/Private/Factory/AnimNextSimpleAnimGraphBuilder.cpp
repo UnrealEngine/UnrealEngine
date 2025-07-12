@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Factory/AnimNextSimpleAnimGraphBuilder.h"
 
@@ -10,6 +10,8 @@
 #include "TraitCore/NodeTemplateBuilder.h"
 #include "TraitCore/TraitWriter.h"
 #include "Traits/ReferencePoseTrait.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSimpleAnimGraphBuilder)
 
 bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& InContext) const
 {

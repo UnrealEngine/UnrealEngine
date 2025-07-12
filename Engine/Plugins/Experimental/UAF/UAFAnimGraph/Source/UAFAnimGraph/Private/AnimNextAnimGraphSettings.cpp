@@ -3,6 +3,8 @@
 #include "AnimNextAnimGraphSettings.h"
 #include "Factory/AnimGraphFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimGraphSettings)
+
 TArray<UClass*> UAnimNextAnimGraphSettings::GetAllowedAssetClasses()
 {
 	TArray<UClass*> Array;

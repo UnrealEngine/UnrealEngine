@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextVariableSettings.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableSettings)
 
 UAnimNextVariableSettings::UAnimNextVariableSettings()
 {

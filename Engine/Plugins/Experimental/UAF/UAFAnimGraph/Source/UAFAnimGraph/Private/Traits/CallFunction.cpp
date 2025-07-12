@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/CallFunction.h"
 
@@ -10,6 +10,8 @@
 #include "AnimNextAnimGraphStats.h"
 #include "AnimNextExecuteContext.h"
 #include "UAFRigVMComponent.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CallFunction)
 
 DEFINE_STAT(STAT_AnimNext_CallFunction);
 

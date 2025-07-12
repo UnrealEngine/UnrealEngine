@@ -81,6 +81,8 @@
 // This flag enables some expensive class tree validation that is meant to catch mutations of 
 // the class tree outside of SetSuperStruct. It has been disabled because loading blueprints 
 // does a lot of mutation of the class tree, and the validation checks impact iteration time.
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Class)
 #define DO_CLASS_TREE_VALIDATION 0
 
 DEFINE_LOG_CATEGORY(LogScriptSerialization);

@@ -7,6 +7,8 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PrimaryAssetId)
+
 bool FPrimaryAssetType::ExportTextItem(FString& ValueStr, FPrimaryAssetType const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	if (!(PortFlags & PPF_Delimited))

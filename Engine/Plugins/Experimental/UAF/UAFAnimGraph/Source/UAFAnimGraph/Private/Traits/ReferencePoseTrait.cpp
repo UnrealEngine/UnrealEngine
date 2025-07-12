@@ -5,6 +5,8 @@
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ReferencePoseTrait)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FReferencePoseTrait)

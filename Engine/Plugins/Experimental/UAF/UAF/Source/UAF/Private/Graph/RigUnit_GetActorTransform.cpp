@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigUnit_GetActorTransform.h"
 
 #include "Component/AnimNextComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_GetActorTransform)
 
 FAnimNextActorTransformComponent::FAnimNextActorTransformComponent()
 {

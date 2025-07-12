@@ -4,6 +4,8 @@
 
 #include "EvaluationVM/EvaluationVM.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PushReferenceKeyframe)
+
 FAnimNextPushReferenceKeyframeTask FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton()
 {
 	return FAnimNextPushReferenceKeyframeTask();

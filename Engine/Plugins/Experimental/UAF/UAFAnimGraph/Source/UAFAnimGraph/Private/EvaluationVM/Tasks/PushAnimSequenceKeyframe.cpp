@@ -9,6 +9,8 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PushAnimSequenceKeyframe)
+
 FAnimNextAnimSequenceKeyframeTask FAnimNextAnimSequenceKeyframeTask::MakeFromSampleTime(TWeakObjectPtr<const UAnimSequence> AnimSequence, double SampleTime, bool bInterpolate)
 {
 	FAnimNextAnimSequenceKeyframeTask Task;

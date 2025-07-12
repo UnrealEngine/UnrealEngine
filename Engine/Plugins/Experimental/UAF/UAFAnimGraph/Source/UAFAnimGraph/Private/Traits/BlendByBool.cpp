@@ -6,6 +6,8 @@
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendByBool)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendByBoolTrait)

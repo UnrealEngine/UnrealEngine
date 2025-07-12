@@ -2,6 +2,8 @@
 
 #include "WorkspaceAssetRegistryInfo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceAssetRegistryInfo)
+
 FWorkspaceOutlinerItemExport& FWorkspaceOutlinerItemExport::GetResolvedExport()
 {
 	if (HasData() && Data.GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())

@@ -8,6 +8,8 @@
 #include "UniversalObjectLocatorInitializeResult.h"
 #include "String/ParseTokens.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextObjectPropertyLocatorFragment)
+
 #define LOCTEXT_NAMESPACE "UAFObjectPropertyLocatorFragment"
 
 UE::UniversalObjectLocator::TFragmentTypeHandle<FAnimNextObjectPropertyLocatorFragment> FAnimNextObjectPropertyLocatorFragment::FragmentType;

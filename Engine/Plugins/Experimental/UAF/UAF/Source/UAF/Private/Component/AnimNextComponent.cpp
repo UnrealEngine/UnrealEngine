@@ -8,6 +8,8 @@
 #include "Module/ModuleTaskContext.h"
 #include "Variables/AnimNextVariableReference.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
+
 void UAnimNextComponent::OnRegister()
 {
 	using namespace UE::UAF;

@@ -12,6 +12,8 @@
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Serialization/ObjectReader.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EvaluationProgramTrack)
+
 
 #define LOCTEXT_NAMESPACE "EvaluationProgramTrack"
 

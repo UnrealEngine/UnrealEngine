@@ -8,6 +8,8 @@
 
 #include "Traits/Inertialization.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DeadBlending)
+
 #ifndef UE_ANIM_NEXT_DEAD_BLENDING_ISPC
 #define UE_ANIM_NEXT_DEAD_BLENDING_ISPC INTEL_ISPC
 //#define UE_ANIM_NEXT_DEAD_BLENDING_ISPC 0

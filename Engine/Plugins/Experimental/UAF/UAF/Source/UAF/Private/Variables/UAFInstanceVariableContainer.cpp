@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/UAFInstanceVariableContainer.h"
 
@@ -7,6 +7,8 @@
 #include "VariableOverrides.h"
 #include "Param/ParamType.h"
 #include "Variables/VariableOverridesCollection.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableContainer)
 
 namespace UE::UAF::Private
 {

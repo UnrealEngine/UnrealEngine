@@ -3,6 +3,8 @@
 #include "Graph/AnimNextAnimationGraphSchema.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphSchema)
+
 bool UAnimNextAnimationGraphSchema::CanSetNodeTitle(URigVMController* InController, const URigVMNode* InNode) const
 {
 	if (InNode != nullptr)

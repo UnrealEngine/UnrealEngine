@@ -9,6 +9,8 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInjectionComponent)
+
 FAnimNextModuleInjectionComponent::FAnimNextModuleInjectionComponent()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();

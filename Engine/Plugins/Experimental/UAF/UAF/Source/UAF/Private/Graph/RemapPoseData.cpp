@@ -5,6 +5,8 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RemapPoseData)
+
 DEFINE_STAT(STAT_AnimNext_RemapPose_Mesh2Mesh);
 
 bool FRemapPoseData::ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose,

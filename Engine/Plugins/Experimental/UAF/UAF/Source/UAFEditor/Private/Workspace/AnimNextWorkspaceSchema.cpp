@@ -8,6 +8,8 @@
 #include "IWorkspaceEditor.h"
 #include "StructUtils/InstancedStruct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceSchema)
+
 #define LOCTEXT_NAMESPACE "AnimNextWorkspaceSchema"
 
 FText UAnimNextWorkspaceSchema::GetDisplayName() const

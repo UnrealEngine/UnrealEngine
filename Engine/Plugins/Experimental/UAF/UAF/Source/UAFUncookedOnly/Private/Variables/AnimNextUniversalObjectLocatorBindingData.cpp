@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextUniversalObjectLocatorBindingData)
 
 #if WITH_EDITORONLY_DATA
 

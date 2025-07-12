@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/K2Node_AnimNextComponentSetVariable.h"
 
@@ -13,6 +13,8 @@
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
 #include "Variables/AnimNextVariableReference.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_AnimNextComponentSetVariable)
 
 #define LOCTEXT_NAMESPACE "K2Node_AnimNextComponentSetVariable"
 

@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataHierarchyEditorMisc.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataHierarchyEditorMisc)
 
 FName UE::DataHierarchyEditor::GetUniqueName(FName CandidateName, const TSet<FName>& ExistingNames)
 {

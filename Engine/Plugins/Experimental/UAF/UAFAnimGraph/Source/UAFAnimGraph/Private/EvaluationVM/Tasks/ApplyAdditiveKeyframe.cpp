@@ -6,6 +6,8 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyAdditiveKeyframe)
+
 FAnimNextApplyAdditiveKeyframeTask FAnimNextApplyAdditiveKeyframeTask::Make(float BlendWeight)
 {
 	FAnimNextApplyAdditiveKeyframeTask Task;

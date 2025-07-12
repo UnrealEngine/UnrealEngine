@@ -3,6 +3,8 @@
 #include "Param/RigVMDispatch_GetParameter.h"
 #include "RigVMCore/RigVMStruct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_GetParameter)
+
 const FName FRigVMDispatch_GetParameter::ValueName = TEXT("Value");
 const FName FRigVMDispatch_GetParameter::TypeHandleName = TEXT("Type");
 const FName FRigVMDispatch_GetParameter::ParameterName = TEXT("Parameter");

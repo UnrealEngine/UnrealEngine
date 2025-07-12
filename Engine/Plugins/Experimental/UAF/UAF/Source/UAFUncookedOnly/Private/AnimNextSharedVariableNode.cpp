@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextSharedVariableNode.h"
 #include "Variables/AnimNextSharedVariables.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariableNode)
 
 FString UAnimNextSharedVariableNode::GetNodeSubTitle() const
 {

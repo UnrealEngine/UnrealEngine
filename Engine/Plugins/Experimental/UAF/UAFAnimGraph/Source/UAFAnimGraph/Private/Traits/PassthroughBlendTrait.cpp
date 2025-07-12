@@ -7,6 +7,8 @@
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/StoreKeyframe.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PassthroughBlendTrait)
+
 namespace UE::UAF
 {
 

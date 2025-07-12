@@ -2,6 +2,8 @@
 
 #include "Settings/EditorViewportSettings.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorViewportSettings)
+
 namespace UE::Editor::Private
 {
 	constexpr float SMALLEST_SPEED = 0.0001f;

@@ -5,6 +5,8 @@
 #include "Component/AnimNextComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextActorComponentReferenceComponent)
+
 void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct* InScriptStruct)
 {
 	check(InScriptStruct->IsChildOf(FAnimNextActorComponentReferenceComponent::StaticStruct()));

@@ -12,6 +12,8 @@
 #include "Param/AnimNextTag.h"
 #include "Param/ParamType.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphEntry)
+
 FAnimNextParamType UAnimNextAnimationGraphEntry::GetExportType() const
 {
 	return FAnimNextParamType::GetType<FAnimNextEntryPoint>();

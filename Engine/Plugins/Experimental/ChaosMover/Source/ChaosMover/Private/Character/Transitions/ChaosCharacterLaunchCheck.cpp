@@ -11,6 +11,8 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Chaos/PhysicsObject.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterLaunchCheck)
+
 
 UChaosCharacterLaunchCheck::UChaosCharacterLaunchCheck(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

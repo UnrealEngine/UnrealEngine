@@ -18,6 +18,8 @@
 #include "Modules/ModuleManager.h"
 #include "Toolkits/BaseToolkit.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceEditorMode)
+
 #define LOCTEXT_NAMESPACE "AnimNextWorkspaceEditorMode"
 
 const FEditorModeID UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace("AnimNextWorkspace");

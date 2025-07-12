@@ -3,6 +3,8 @@
 #include "WorkspaceAssetEntryAssetDefinition.h"
 #include "WorkspaceAssetEntry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceAssetEntryAssetDefinition)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_WorkspaceAssetEntry"
 
 FText UAssetDefinition_WorkspaceAssetEntry::GetAssetDisplayName() const

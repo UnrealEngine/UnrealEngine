@@ -6,6 +6,8 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NormalizeRotations)
+
 void FAnimNextNormalizeKeyframeRotationsTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;

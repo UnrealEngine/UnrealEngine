@@ -19,6 +19,8 @@
 #include "Param/ParamUtils.h"
 #include "Variables/SVariablePickerCombo.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAssetFindReplaceVariables)
+
 #define LOCTEXT_NAMESPACE "AnimNextAssetFindReplaceVariables"
 
 FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(const FAssetData& InAssetData) const

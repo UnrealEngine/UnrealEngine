@@ -7,6 +7,8 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleFactory)
+
 UAnimNextModuleFactory::UAnimNextModuleFactory()
 {
 	bCreateNew = true;

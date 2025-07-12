@@ -14,6 +14,8 @@
 #include "Widgets/Layout/SBox.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextModuleEventDependencies)
+
 namespace UE::UAF
 {
 

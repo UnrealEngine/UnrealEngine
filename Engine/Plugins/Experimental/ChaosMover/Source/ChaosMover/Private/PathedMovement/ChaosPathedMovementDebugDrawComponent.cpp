@@ -11,6 +11,8 @@
 #include "MoverComponent.h"
 #include "SceneInterface.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosPathedMovementDebugDrawComponent)
+
 TAutoConsoleVariable<int32> CVarChaosPathedMovementTotalDebugDrawSteps(
 	TEXT("ChaosMover.PathedMovement.DebugDraw.TotalNumSteps"),
 	64,

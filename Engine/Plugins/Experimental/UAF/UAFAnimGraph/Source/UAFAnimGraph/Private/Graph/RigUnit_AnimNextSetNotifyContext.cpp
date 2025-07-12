@@ -6,6 +6,8 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Traits/NotifyDispatcher.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextSetNotifyContext)
+
 FRigUnit_AnimNextSetNotifyContext_Execute()
 {
 	FAnimNextModuleInstance& ModuleInstance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetModuleInstance();

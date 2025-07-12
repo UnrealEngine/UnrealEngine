@@ -12,6 +12,8 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePostRenderFileDisplayProcessor)
+
 FMoviePipelinePostRenderFileDisplayProcessor::FMoviePipelinePostRenderFileDisplayProcessor(const FMovieGraphPostRenderSettings& InPostRenderSettings)
 	: PostRenderSettings(InPostRenderSettings)
 {

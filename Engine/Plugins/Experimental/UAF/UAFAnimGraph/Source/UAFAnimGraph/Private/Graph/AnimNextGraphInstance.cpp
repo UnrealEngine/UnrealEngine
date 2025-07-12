@@ -16,6 +16,8 @@
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextGraphInstance)
+
 DEFINE_STAT(STAT_AnimNext_Graph_RigVM);
 
 FAnimNextGraphInstance::FAnimNextGraphInstance()

@@ -6,6 +6,8 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StoreKeyframe)
+
 FAnimNextSwapTransformsTask FAnimNextSwapTransformsTask::Make(UE::UAF::FTransformArraySoAHeap* A, UE::UAF::FTransformArraySoAHeap* B)
 {
 	FAnimNextSwapTransformsTask Task;

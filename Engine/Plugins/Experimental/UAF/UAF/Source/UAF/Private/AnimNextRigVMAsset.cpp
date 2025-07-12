@@ -12,6 +12,8 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextRigVMAsset)
+
 namespace UE::UAF::Private
 {
 #if WITH_EDITOR

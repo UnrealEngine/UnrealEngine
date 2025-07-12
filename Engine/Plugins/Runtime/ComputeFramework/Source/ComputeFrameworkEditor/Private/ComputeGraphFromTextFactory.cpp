@@ -4,6 +4,8 @@
 
 #include "ComputeFramework/ComputeGraphFromText.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ComputeGraphFromTextFactory)
+
 UComputeGraphFromTextFactory::UComputeGraphFromTextFactory()
 {
 	SupportedClass = UComputeGraphFromText::StaticClass();

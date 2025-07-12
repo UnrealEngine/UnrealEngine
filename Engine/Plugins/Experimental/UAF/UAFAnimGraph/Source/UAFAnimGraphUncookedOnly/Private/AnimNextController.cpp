@@ -13,6 +13,8 @@
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/TraitUID.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextController)
+
 FName UAnimNextController::AddTraitByName(FName InNodeName, FName InNewTraitTypeName, int32 InPinIndex, const FString& InNewTraitDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (!IsValidGraph())

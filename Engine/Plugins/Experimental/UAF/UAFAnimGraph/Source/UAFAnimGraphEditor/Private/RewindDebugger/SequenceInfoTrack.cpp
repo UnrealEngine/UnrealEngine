@@ -16,6 +16,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorBlock.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SequenceInfoTrack)
+
 #define LOCTEXT_NAMESPACE "EvaluationProgramTrack"
 
 namespace UE::UAF::Editor

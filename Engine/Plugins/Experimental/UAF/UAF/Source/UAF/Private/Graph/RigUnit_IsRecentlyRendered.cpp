@@ -3,6 +3,8 @@
 #include "RigUnit_IsRecentlyRendered.h"
 #include "SkeletalRenderPublic.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_IsRecentlyRendered)
+
 FRigUnit_IsRecentlyRendered_Execute()
 {
 	if (const USkinnedMeshComponent* Component = MeshComponent)

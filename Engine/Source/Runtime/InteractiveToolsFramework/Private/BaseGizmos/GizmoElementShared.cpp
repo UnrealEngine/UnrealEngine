@@ -1,6 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BaseGizmos/GizmoElementShared.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementShared)
 
 namespace UE::InteractiveToolsFramework::Private
 {

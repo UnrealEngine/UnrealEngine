@@ -9,6 +9,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineIntersection)
+
 #define LOCTEXT_NAMESPACE "PCGSplineIntersectionElement"
 
 namespace PCGSplineIntersection

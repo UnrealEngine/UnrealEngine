@@ -9,6 +9,8 @@
 #include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementDebugDrawComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosPointMovementPathPattern)
+
 void UChaosPointMovementPathPattern::InitializePattern(UChaosMoverSimulation* InSimulation)
 {
 	Super::InitializePattern(InSimulation);

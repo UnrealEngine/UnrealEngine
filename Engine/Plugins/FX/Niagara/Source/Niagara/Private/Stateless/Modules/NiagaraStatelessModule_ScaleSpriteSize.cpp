@@ -6,6 +6,8 @@
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
 #include "NiagaraParameterBinding.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_ScaleSpriteSize)
+
 namespace NSMScaleSpriteSizePrivate
 {
 	struct FModuleBuiltData

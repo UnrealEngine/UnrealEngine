@@ -8,6 +8,8 @@
 #include "Module/AnimNextModule.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableEntry)
+
 const FLazyName IAnimNextRigVMVariableInterface::ValueName("Value");
 
 UAnimNextVariableEntry::UAnimNextVariableEntry()

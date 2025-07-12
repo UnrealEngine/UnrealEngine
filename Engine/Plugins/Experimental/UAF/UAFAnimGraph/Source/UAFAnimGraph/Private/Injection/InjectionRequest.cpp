@@ -9,6 +9,8 @@
 #include "Logging/StructuredLog.h"
 #include "Engine/World.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionRequest)
+
 namespace UE::UAF
 {
 	bool FInjectionRequest::Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle)

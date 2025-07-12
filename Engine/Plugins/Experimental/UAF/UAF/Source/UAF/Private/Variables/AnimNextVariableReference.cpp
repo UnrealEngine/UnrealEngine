@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/AnimNextVariableReference.h"
 #include "AnimNextRigVMAsset.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableReference)
 
 FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariableReference& InSoftReference)
 	: Name(InSoftReference.GetName())

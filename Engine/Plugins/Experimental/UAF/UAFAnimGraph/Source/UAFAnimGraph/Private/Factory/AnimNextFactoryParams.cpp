@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Factory/AnimNextFactoryParams.h"
 #include "Graph/AnimNextGraphInstance.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextFactoryParams)
 
 void FAnimNextFactoryParams::InitializeInstance(FUAFAssetInstance& InInstance) const
 {

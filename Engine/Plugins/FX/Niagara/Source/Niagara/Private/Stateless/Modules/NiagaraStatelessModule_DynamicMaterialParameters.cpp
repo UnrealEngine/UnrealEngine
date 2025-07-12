@@ -6,6 +6,8 @@
 #include "Stateless/NiagaraStatelessModuleShaderParameters.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_DynamicMaterialParameters)
+
 namespace NSMDynamicMaterialParametersPrivate
 {
 	static constexpr int32 NumParameters = 4;

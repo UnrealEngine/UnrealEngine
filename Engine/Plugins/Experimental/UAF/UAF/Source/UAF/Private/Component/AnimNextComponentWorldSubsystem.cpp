@@ -9,6 +9,8 @@
 #include "Module/ModuleHandle.h"
 #include "Module/ModuleTaskContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponentWorldSubsystem)
+
 void UAnimNextComponentWorldSubsystem::Register(UAnimNextComponent* InComponent)
 {
 	using namespace UE::UAF;

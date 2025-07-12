@@ -9,6 +9,8 @@
 #include "Module/AnimNextModule_EditorData.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAssetWorkspaceAssetUserData)
+
 void UAnimNextAssetWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);

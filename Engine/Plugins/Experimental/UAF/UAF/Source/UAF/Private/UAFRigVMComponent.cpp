@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAFRigVMComponent.h"
 
 #include "AnimNextRigVMAsset.h"
 #include "UAFAssetInstance.h"
 #include "Variables/UAFInstanceVariableContainer.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFRigVMComponent)
 
 FUAFRigVMComponent::FUAFRigVMComponent()
 {

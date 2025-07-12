@@ -11,6 +11,8 @@
 #include "VariableOverridesCollection.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableData)
+
 void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	using namespace UE::UAF;

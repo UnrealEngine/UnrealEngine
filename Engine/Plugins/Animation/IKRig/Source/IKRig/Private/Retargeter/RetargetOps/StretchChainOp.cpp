@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/StretchChainOp.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Retargeter/IKRetargetProcessor.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StretchChainOp)
 
 #define LOCTEXT_NAMESPACE "StretchChainOp"
 

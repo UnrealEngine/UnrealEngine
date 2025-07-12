@@ -9,6 +9,8 @@
 #include "Variables/VariableOverridesCollection.h"
 #include "UAFAssetInstanceComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAssetInstance)
+
 void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	Variables.Initialize(*this, InOverrides);

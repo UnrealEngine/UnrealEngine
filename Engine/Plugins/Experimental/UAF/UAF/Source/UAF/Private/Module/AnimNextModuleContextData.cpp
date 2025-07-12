@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Module/AnimNextModuleContextData.h"
 #include "Module/AnimNextModuleInstance.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleContextData)
 
 FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance)
 	: ModuleInstance(InModuleInstance)

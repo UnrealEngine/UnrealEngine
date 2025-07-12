@@ -7,6 +7,8 @@
 
 #include "Components/SplineComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosSplineMovementPathPattern)
+
 void UChaosSplineMovementPathPattern::InitializePattern(UChaosMoverSimulation* InSimulation)
 {
 	Super::InitializePattern(InSimulation);

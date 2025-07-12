@@ -5,6 +5,8 @@
 #include "GameInputLogging.h"
 #include "GameInputBaseIncludes.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GameInputDeveloperSettings)
+
 FGameInputDeviceIdentifier::FGameInputDeviceIdentifier()
 	: VendorId(0)
 	, ProductId(0)

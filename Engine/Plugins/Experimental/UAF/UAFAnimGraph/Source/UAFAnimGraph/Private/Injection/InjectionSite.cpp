@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Injection/InjectionSite.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionSite)
 
 #if WITH_EDITORONLY_DATA
 bool FAnimNextInjectionSite::Serialize(FArchive& Ar)

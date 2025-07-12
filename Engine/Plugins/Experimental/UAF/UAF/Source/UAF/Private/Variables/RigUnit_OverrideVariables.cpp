@@ -19,6 +19,8 @@
 #include "Variables/AnimNextSharedVariables.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_OverrideVariables)
+
 #define LOCTEXT_NAMESPACE "AnimNextOverrideVariables"
 
 FRigUnit_OverrideVariables_Execute()

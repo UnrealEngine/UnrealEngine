@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Variables/AnimNextVariableOverridesCollection.h"
 #include "AnimNextRigVMAsset.h"
 #include "VariableOverridesCollection.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextVariableOverridesCollection)
 
 void FAnimNextVariableOverridesCollection::AddStructReferencedObjects(FReferenceCollector& Collector)
 {

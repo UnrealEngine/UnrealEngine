@@ -8,6 +8,8 @@
 #include "UniversalObjectLocatorInitializeResult.h"
 #include "Param/ParamUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextObjectFunctionLocatorFragment)
+
 UE::UniversalObjectLocator::TFragmentTypeHandle<FAnimNextObjectFunctionLocatorFragment> FAnimNextObjectFunctionLocatorFragment::FragmentType;
 
 FAnimNextObjectFunctionLocatorFragment::FAnimNextObjectFunctionLocatorFragment(UFunction* InFunction)

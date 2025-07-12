@@ -6,6 +6,8 @@
 
 #include "Traits/Inertialization.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendInertializer)
+
 
 namespace UE::UAF
 {

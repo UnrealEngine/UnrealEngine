@@ -4,6 +4,8 @@
 
 #include "PlayAnim/PlayAnimCallbackProxy.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_AnimNextPlayAnim)
+
 #define LOCTEXT_NAMESPACE "K2Node_AnimNextPlayAnim"
 
 UK2Node_AnimNextPlayAnim::UK2Node_AnimNextPlayAnim()

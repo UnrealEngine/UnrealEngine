@@ -10,6 +10,8 @@
 #include "NiagaraParameterBinding.h"
 #include "NiagaraParameterStore.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStatelessModule_InitializeParticle)
+
 namespace NSMInitializeParticlePrivate
 {
 	using FParameters = NiagaraStateless::FInitializeParticleModule_ShaderParameters;

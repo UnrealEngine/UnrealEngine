@@ -2,6 +2,8 @@
 
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterInputs)
+
 bool FChaosMoverLaunchInputs::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
 	Super::NetSerialize(Ar, Map, bOutSuccess);

@@ -7,6 +7,8 @@
 #include "TransformArrayOperations.h"
 #include "Animation/InputScaleBias.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendKeyframes)
+
 FAnimNextBlendTwoKeyframesTask FAnimNextBlendTwoKeyframesTask::Make(float InterpolationAlpha)
 {
 	FAnimNextBlendTwoKeyframesTask Task;

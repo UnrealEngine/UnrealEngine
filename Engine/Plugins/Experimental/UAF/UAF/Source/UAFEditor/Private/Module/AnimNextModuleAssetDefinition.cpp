@@ -11,6 +11,8 @@
 #include "UncookedOnlyUtils.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleAssetDefinition)
+
 #define LOCTEXT_NAMESPACE "AssetDefinition_AnimNextGraph"
 
 EAssetCommandResult UAssetDefinition_AnimNextModule::OpenAssets(const FAssetOpenArgs& OpenArgs) const

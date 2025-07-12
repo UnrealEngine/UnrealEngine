@@ -27,6 +27,8 @@
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "UAFRigVMComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimGraphTraitGraphTest)
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 //****************************************************************************

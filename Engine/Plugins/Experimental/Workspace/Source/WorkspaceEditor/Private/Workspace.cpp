@@ -11,6 +11,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Engine/ExternalAssetDependencyGatherer.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Workspace)
+
 REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UWorkspace);
 
 bool UWorkspace::AddAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)

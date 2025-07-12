@@ -10,6 +10,8 @@
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BlendSmootherPerBone)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherPerBoneCoreTrait)

@@ -9,6 +9,8 @@
 #include "ConvertRotationSpace.ispc.generated.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConvertRotationsToMeshSpace)
+
 FAnimNextConvertRotationsToMeshSpaceTask FAnimNextConvertRotationsToMeshSpaceTask::Make(const int32 NumPoses)
 {
 	FAnimNextConvertRotationsToMeshSpaceTask Task;

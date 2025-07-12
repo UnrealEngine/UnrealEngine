@@ -4,6 +4,8 @@
 #include "AnimNextWorkspaceSchema.h"
 #include "AssetTypeCategories.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceFactory)
+
 #define LOCTEXT_NAMESPACE "AnimNextWorkspaceFactory"
 
 UAnimNextWorkspaceFactory::UAnimNextWorkspaceFactory()

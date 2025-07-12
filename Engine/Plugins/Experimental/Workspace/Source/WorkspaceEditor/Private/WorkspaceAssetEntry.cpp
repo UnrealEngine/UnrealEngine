@@ -5,6 +5,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceAssetEntry)
+
 const FName UWorkspaceAssetEntry::ExportsAssetRegistryTag = TEXT("Exports");
 
 bool UWorkspaceAssetEntry::IsAsset() const

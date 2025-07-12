@@ -2,6 +2,8 @@
 
 #include "TemplateConfig.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TemplateConfig)
+
 void UUAFTemplateConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UObject::PostEditChangeProperty(PropertyChangedEvent);

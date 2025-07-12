@@ -5,6 +5,8 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosGroundMovementUtils)
+
 FVector UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(const FVector& Position, const FFloorCheckResult& FloorResult)
 {
 	FVector GroundVelocity = FVector::ZeroVector;

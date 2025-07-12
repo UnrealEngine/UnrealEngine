@@ -2,6 +2,8 @@
 
 #include "Dataflow/DataflowColorRamp.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowColorRamp)
+
 TArray<FRichCurveEditInfoConst> FDataflowColorCurveOwner::GetCurves() const
 {
 	return ConstCurves;

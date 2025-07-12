@@ -4,6 +4,8 @@
 
 #include "TraitCore/ExecutionContext.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Passthrough)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FPassthroughTrait)

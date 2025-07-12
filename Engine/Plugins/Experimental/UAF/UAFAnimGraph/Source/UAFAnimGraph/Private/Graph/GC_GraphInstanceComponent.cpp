@@ -5,6 +5,8 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGarbageCollection.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GC_GraphInstanceComponent)
+
 void FGCGraphInstanceComponent::Register(const UE::UAF::FWeakTraitPtr& InTraitPtr)
 {
 	TraitsWithReferences.Add(InTraitPtr);

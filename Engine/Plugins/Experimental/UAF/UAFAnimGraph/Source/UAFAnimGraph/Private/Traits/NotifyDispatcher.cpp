@@ -13,6 +13,8 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NotifyDispatcher)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FNotifyDispatcherTrait)

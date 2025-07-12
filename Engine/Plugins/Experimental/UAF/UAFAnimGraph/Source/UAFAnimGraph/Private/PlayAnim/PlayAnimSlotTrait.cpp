@@ -13,6 +13,8 @@
 #include "Module/ModuleEvents.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PlayAnimSlotTrait)
+
 namespace UE::UAF
 {
 	AUTO_REGISTER_ANIM_TRAIT(FPlayAnimSlotTrait)

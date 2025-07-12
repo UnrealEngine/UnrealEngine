@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "Module/AnimNextModuleInstance.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextModuleEvents)
+
 namespace UE::UAF::CVars
 {
 	// Expose control over whether or not the AnimNext binding execution should happen before others in the tick group

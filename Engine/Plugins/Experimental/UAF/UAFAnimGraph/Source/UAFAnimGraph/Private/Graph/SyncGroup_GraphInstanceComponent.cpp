@@ -15,6 +15,8 @@
 // Enabled by default in development builds
 // We log debug information using the visual logger
 // Use Rewind Debugger to record and replay logs in editor
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SyncGroup_GraphInstanceComponent)
 #define UE_DEBUG_SYNC_GROUPS !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 // [Sync Group Details]

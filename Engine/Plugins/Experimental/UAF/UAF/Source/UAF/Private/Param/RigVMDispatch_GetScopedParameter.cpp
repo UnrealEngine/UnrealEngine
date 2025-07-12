@@ -3,6 +3,8 @@
 #include "Param/RigVMDispatch_GetScopedParameter.h"
 #include "RigVMCore/RigVMStruct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_GetScopedParameter)
+
 const FName FRigVMDispatch_GetScopedParameter::ParameterName = TEXT("Parameter");
 const FName FRigVMDispatch_GetScopedParameter::ValueName = TEXT("Value");
 const FName FRigVMDispatch_GetScopedParameter::ParameterIdName = TEXT("ParameterId");

@@ -10,6 +10,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STreeView.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SCompactTreeView)
+
 #define LOCTEXT_NAMESPACE "SCompactTreeView"
 
 namespace UE::StateTree

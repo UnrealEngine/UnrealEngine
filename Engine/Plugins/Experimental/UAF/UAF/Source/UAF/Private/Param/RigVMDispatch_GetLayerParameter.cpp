@@ -3,6 +3,8 @@
 #include "Param/RigVMDispatch_GetLayerParameter.h"
 #include "RigVMCore/RigVMStruct.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_GetLayerParameter)
+
 const FName FRigVMDispatch_GetLayerParameter::ValueName = TEXT("Value");
 const FName FRigVMDispatch_GetLayerParameter::TypeHandleName = TEXT("Type");
 const FName FRigVMDispatch_GetLayerParameter::ParameterName = TEXT("Parameter");
