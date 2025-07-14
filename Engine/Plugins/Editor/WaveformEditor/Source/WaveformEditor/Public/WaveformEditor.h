@@ -62,6 +62,7 @@ private:
 	UE_API bool SetUpAssetReimport();
 	UE_API void ExecuteReimport();
 	UE_API void ExecuteOverwriteTransformations();
+	UE_API void ResetPlaybackToStart();
 
 	/**	Sets the wave editor layout */
 	UE_API const TSharedRef<FTabManager::FLayout> SetupStandaloneLayout();

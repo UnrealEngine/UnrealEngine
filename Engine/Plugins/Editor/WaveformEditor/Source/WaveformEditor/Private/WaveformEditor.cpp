@@ -7,6 +7,7 @@
 #include "AssetDefinitionRegistry.h"
 #include "Components/AudioComponent.h"
 #include "EditorReimportHandler.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PropertyEditorModule.h"
@@ -179,6 +180,8 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 			}
 		}
 	}
+
+	FSlateApplication::Get().SetKeyboardFocus(TransformationsDetails);
 
 	return bIsInitialized;
 }
@@ -863,6 +866,12 @@ void FWaveformEditor::ExecuteOverwriteTransformations()
 	}
 }
 
+void FWaveformEditor::ResetPlaybackToStart()
+{
+	HandlePlayheadScrub(0, false);
+	TransportCoordinator->SetProgressRatio(0);
+}
+
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	if (TransformationsDetails == nullptr)
@@ -1273,6 +1282,10 @@ bool FWaveformEditor::BindCommands()
 		Commands.PauseSoundWave,
 		FExecuteAction::CreateSP(TransportController.ToSharedRef(), &FWaveformEditorTransportController::Pause),
 		FCanExecuteAction::CreateSP(TransportController.ToSharedRef(), &FWaveformEditorTransportController::IsPlaying));
+
+	ToolkitCommands->MapAction(
+		Commands.ReturnToStart,
+		FExecuteAction::CreateSP(this, &FWaveformEditor::ResetPlaybackToStart));
 
 	ToolkitCommands->MapAction(
 		Commands.ZoomIn,

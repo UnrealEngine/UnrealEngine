@@ -19,6 +19,7 @@ public:
 	TSharedPtr<FUICommandInfo> PauseSoundWave;
 	TSharedPtr<FUICommandInfo> StopSoundWave;
 	TSharedPtr<FUICommandInfo> TogglePlayback;
+	TSharedPtr<FUICommandInfo> ReturnToStart;
 
 	TSharedPtr<FUICommandInfo> ZoomIn;
 	TSharedPtr<FUICommandInfo> ZoomOut;
