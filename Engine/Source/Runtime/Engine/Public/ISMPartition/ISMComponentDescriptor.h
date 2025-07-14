@@ -243,6 +243,9 @@ public:
 	int32 WorldPositionOffsetDisableDistance;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 NanitePixelProgrammableDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")

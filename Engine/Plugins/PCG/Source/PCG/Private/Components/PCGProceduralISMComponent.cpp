@@ -151,6 +151,7 @@ FPCGProceduralISMComponentDescriptor& FPCGProceduralISMComponentDescriptor::oper
 	bEvaluateWorldPositionOffset = Other.bEvaluateWorldPositionOffset;
 	bReverseCulling = Other.bReverseCulling;
 	WorldPositionOffsetDisableDistance = Other.WorldPositionOffsetDisableDistance;
+	NanitePixelProgrammableDistance = Other.NanitePixelProgrammableDistance;
 	ShadowCacheInvalidationBehavior = Other.ShadowCacheInvalidationBehavior;
 	DetailMode = Other.DetailMode;
 	bVisibleInRayTracing = Other.bVisibleInRayTracing;
@@ -202,6 +203,7 @@ void FPCGProceduralISMComponentDescriptor::InitComponent(UPCGProceduralISMCompon
 	InProceduralISMComponent->bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
 	InProceduralISMComponent->bReverseCulling = bReverseCulling;
 	InProceduralISMComponent->WorldPositionOffsetDisableDistance = WorldPositionOffsetDisableDistance;
+	InProceduralISMComponent->NanitePixelProgrammableDistance = NanitePixelProgrammableDistance;
 	InProceduralISMComponent->ShadowCacheInvalidationBehavior = ShadowCacheInvalidationBehavior;
 	InProceduralISMComponent->DetailMode = DetailMode;
 	InProceduralISMComponent->bVisibleInRayTracing = bVisibleInRayTracing;
@@ -241,6 +243,7 @@ void FPCGProceduralISMComponentDescriptor::InitFrom(UPCGProceduralISMComponent* 
 	bEvaluateWorldPositionOffset = InProceduralISMComponent->bEvaluateWorldPositionOffset;
 	bReverseCulling = InProceduralISMComponent->bReverseCulling;
 	WorldPositionOffsetDisableDistance = InProceduralISMComponent->WorldPositionOffsetDisableDistance;
+	NanitePixelProgrammableDistance = InProceduralISMComponent->NanitePixelProgrammableDistance;
 	ShadowCacheInvalidationBehavior = InProceduralISMComponent->ShadowCacheInvalidationBehavior;
 	DetailMode = InProceduralISMComponent->DetailMode;
 	bVisibleInRayTracing = InProceduralISMComponent->bVisibleInRayTracing;
@@ -297,6 +300,7 @@ bool FPCGProceduralISMComponentDescriptor::operator==(const FPCGProceduralISMCom
 		&& bEvaluateWorldPositionOffset == Other.bEvaluateWorldPositionOffset
 		&& bReverseCulling == Other.bReverseCulling
 		&& WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance
+		&& NanitePixelProgrammableDistance == Other.NanitePixelProgrammableDistance
 		&& ShadowCacheInvalidationBehavior == Other.ShadowCacheInvalidationBehavior
 		&& DetailMode == Other.DetailMode
 		&& bVisibleInRayTracing == Other.bVisibleInRayTracing

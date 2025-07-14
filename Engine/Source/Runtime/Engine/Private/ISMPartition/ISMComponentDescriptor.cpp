@@ -133,6 +133,7 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 	bRenderInDepthPass = Template->bRenderInDepthPass;	
 	bEvaluateWorldPositionOffset = Template->bEvaluateWorldPositionOffset;
 	WorldPositionOffsetDisableDistance = Template->WorldPositionOffsetDisableDistance;
+	NanitePixelProgrammableDistance = Template->NanitePixelProgrammableDistance;
 	ShadowCacheInvalidationBehavior = Template->ShadowCacheInvalidationBehavior;
 	DetailMode = Template->DetailMode;
 	// Determine if this instance must render with reversed culling based on both scale and the component property
@@ -294,6 +295,7 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 	bFillCollisionUnderneathForNavmesh == Other.bFillCollisionUnderneathForNavmesh &&
 	bRasterizeAsFilledConvexVolume == Other.bRasterizeAsFilledConvexVolume &&
 	WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance &&
+	NanitePixelProgrammableDistance == Other.NanitePixelProgrammableDistance &&
 	ShadowCacheInvalidationBehavior == Other.ShadowCacheInvalidationBehavior &&
 	DetailMode == Other.DetailMode &&
 #if WITH_EDITORONLY_DATA
@@ -434,6 +436,7 @@ void FISMComponentDescriptorBase::InitComponent(UInstancedStaticMeshComponent* I
 	ISMComponent->bFillCollisionUnderneathForNavmesh = bFillCollisionUnderneathForNavmesh;
 	ISMComponent->bRasterizeAsFilledConvexVolume = bRasterizeAsFilledConvexVolume;
 	ISMComponent->WorldPositionOffsetDisableDistance = WorldPositionOffsetDisableDistance;
+	ISMComponent->NanitePixelProgrammableDistance = NanitePixelProgrammableDistance;
 	ISMComponent->ShadowCacheInvalidationBehavior = ShadowCacheInvalidationBehavior;
 	ISMComponent->DetailMode = DetailMode;
 	

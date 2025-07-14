@@ -329,6 +329,9 @@ public:
 	int32 WorldPositionOffsetDisableDistance;
 
 	UPROPERTY()
+	int32 NanitePixelProgrammableDistance;
+
+	UPROPERTY()
 	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior;
 
 	UPROPERTY()
