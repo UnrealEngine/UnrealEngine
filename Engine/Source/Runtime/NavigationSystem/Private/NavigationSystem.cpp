@@ -2561,6 +2561,7 @@ bool UNavigationSystemV1::IsNavigationRelevant(const AActor* TestActor) const
 	if (TestActor)
 	{
 		TInlineComponentArray<UActorComponent*> Components;
+		TestActor->GetComponents(Components);
 		for (int32 Idx = 0; Idx < Components.Num(); Idx++)
 		{
 			NavInterface = Cast<const INavRelevantInterface>(Components[Idx]);
