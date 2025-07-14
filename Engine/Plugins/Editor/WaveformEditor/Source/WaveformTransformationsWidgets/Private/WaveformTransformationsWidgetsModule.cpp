@@ -3,11 +3,14 @@
 #include "WaveformTransformationsWidgetsModule.h"
 
 #include "Modules/ModuleManager.h"
+#include "WaveformTransformationLog.h"
 #include "WaveformTransformationRendererMapper.h"
 #include "WaveformTransformationTrimFade.h"
 #include "WaveformTransformationTrimFadeRenderer.h"
 #include "WaveformTransformationMarkers.h"
 #include "WaveformTransformationMarkersRenderer.h"
+
+DEFINE_LOG_CATEGORY(LogWaveformTransformation);
 
 void FWaveformTransformationsWidgetsModule::StartupModule()
 {

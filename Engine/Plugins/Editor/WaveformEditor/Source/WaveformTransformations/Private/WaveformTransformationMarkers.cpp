@@ -1,11 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaveformTransformationMarkers.h"
+
+#include "Editor.h"
 #include "Sound/SoundWave.h"
+#include "WaveformTransformationLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformTransformationMarkers)
 
-DEFINE_LOG_CATEGORY(LogWaveformTransformationMarkers);
+#define LOCTEXT_NAMESPACE "WaveformTransformationMarkers"
+
+namespace
+{
+	static const TArray<int32> SizeIncrements = { 1, 10, 50, 100 };
+	static const TArray<FKey> IndexKeyCodes = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+}
 
 FWaveTransformationMarkers::FWaveTransformationMarkers(double InStartLoopTime, double InEndLoopTime)
 : StartLoopTime(InStartLoopTime)
@@ -25,39 +34,23 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	check(StartLoopTime >= 0);
 	check(InOutWaveInfo.NumChannels > 0);
 
-	int64 StartSample = FMath::RoundToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
-	StartSample = FMath::Max(0, StartSample);
-
-	if (StartSample > InputAudio.Num())
-	{
-		return;
-	}
+	const int64 LastInputAudioIndex = InputAudio.Num() - 1;
+	const int64 StartSample = FMath::Clamp(FMath::RoundToInt64(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, 0, LastInputAudioIndex - InOutWaveInfo.NumChannels);
+	check(StartSample < LastInputAudioIndex);
 	
-	int64 EndSample = InputAudio.Num() - 1;
+	int64 EndSample = LastInputAudioIndex;
 
 	if (EndLoopTime > 0.f)
 	{
-		const int64 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
-		EndSample = FMath::Max(StartSample + 1, EndFrame - 1);
+		const int64 EndFrame = FMath::RoundToInt64(EndLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
+		EndSample = FMath::Max(StartSample + InOutWaveInfo.NumChannels, EndFrame);
 
 		// EndLoopTime can be beyond the length of the file if there is a Trim
-		if (EndSample > InputAudio.Num() - 1)
-		{
-			EndSample = InputAudio.Num() - 1;
-			UE_LOG(LogWaveformTransformationMarkers, Warning, TEXT("Cutting a loop point with a trim!"));
-		}
-
-		EndSample = FMath::Min(EndSample, InputAudio.Num() - 1);
+		EndSample = FMath::Min(EndSample, LastInputAudioIndex);
 	}
 
-	const int32 FinalSize = EndSample - StartSample + 1;
-
-	if (FinalSize <= 2)
-	{
-		UE_LOG(LogWaveformTransformationMarkers, Warning, TEXT("Previewing loop of sample size 1!"));
-		
-		return;
-	}
+	const int32 FinalSize = EndSample - StartSample;
+	check (StartSample + FinalSize <= LastInputAudioIndex)
 
 	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
 	InOutWaveInfo.NumEditedSamples = FinalSize;
@@ -86,6 +79,8 @@ UWaveformTransformationMarkers::UWaveformTransformationMarkers(const FObjectInit
 	{
 		Markers = ObjectInitializer.CreateDefaultSubobject<UWaveCueArray>(this, TEXT("Markers"));
 	}
+
+	Markers->CueChanged.BindLambda([this]() { SetLoopPreviewing(); });
 }
 
 #if WITH_EDITOR
@@ -97,55 +92,19 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))
 	{
 		check(Markers);
-		bool bIsSelectedCuePresent = false;
-		
-		for (FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
-		{
-			if (!bIsSelectedCuePresent && Markers->SelectedCue == CuePoint.CuePointID)
-			{
-				bIsSelectedCuePresent = true;
-			}
-
-			if(CuePoint.IsLoopRegion())
-			{
-				// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
-				if (bIsPreviewingLoopRegion && Markers->SelectedCue == CuePoint.CuePointID)
-				{
-					check(SampleRate > 0.f);
-					check(EndLoopTime > 0.0);
-
-					const int64 StartLoopFramePos = (StartLoopTime * SampleRate);
-					const int64 EndLoopFramePos = (EndLoopTime * SampleRate);
-
-					if (CuePoint.FramePosition != StartLoopFramePos)
-					{
-						StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint.FramePosition - StartFrameOffset)) / SampleRate;
-						check(StartLoopTime >= 0);
-					}
-
-					if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
-					{
-						EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength - StartFrameOffset) / SampleRate;
-					}
-				}
-
-				if (CuePoint.FrameLength < Markers->MinLoopSize)
-				{
-					CuePoint.FrameLength = FMath::Min(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
-				}
-			}
-		}
-
-		if (!bIsSelectedCuePresent && Markers->SelectedCue != INDEX_NONE)
-		{
-			Markers->SelectedCue = INDEX_NONE;
-		}
-
-		if (Markers->SelectedCue == INDEX_NONE && (bIsPreviewingLoopRegion || StartLoopTime != 0.0 || EndLoopTime != -1.0))
-		{
-			ResetLoopPreviewing();
-		}
+		SetLoopPreviewing();
 	}
+	else 
+	{
+		OnTransformationChanged.ExecuteIfBound();
+	}
+}
+
+void UWaveformTransformationMarkers::PostEditUndo()
+{
+	AdjustLoopPreviewIfNotAligned();
+
+	Super::PostEditUndo();
 }
 #endif // WITH_EDITOR
 
@@ -169,11 +128,34 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 	StartFrameOffset = static_cast<int64>(InOutConfiguration.StartTime * InOutConfiguration.SampleRate);
 	SampleRate = InOutConfiguration.SampleRate;
 	AvailableWaveformDuration = InOutDuration;
+	NumChannels = InOutConfiguration.NumChannels;
+	NumAvailableSamples = static_cast<int64>(InOutDuration * SampleRate);
+
+	if (!bHasLoggedCutByLoop)
+	{
+		for (FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
+		{
+			if (!CuePoint.IsLoopRegion())
+			{
+				continue;
+			}
+
+			const int64 LoopStartSample = CuePoint.FramePosition;
+			const int64 LoopEndSample = CuePoint.FramePosition + CuePoint.FrameLength;
+			const int64 EndSample = FMath::RoundToInt64(InOutConfiguration.EndTime * SampleRate) * NumChannels;
+
+			if ((StartFrameOffset > LoopStartSample && StartFrameOffset < LoopEndSample) || (LoopEndSample > EndSample && LoopStartSample < LoopEndSample))
+			{
+				bHasLoggedCutByLoop = true;
+
+				UE_LOG(LogWaveformTransformation, Log, TEXT("Cutting a loop point with a trim!"));
+			}
+		}
+	}
 
 	if (!bCachedIsPreviewingLoopRegion)
 	{
 		bCachedSoundWaveLoopState = InOutConfiguration.bCachedSoundWaveLoopState;
-		EndLoopTime = -1;
 	}
 	else
 	{
@@ -193,6 +175,7 @@ void UWaveformTransformationMarkers::OverwriteTransformation()
 	Markers->Reset();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationControls Modification) const
 {
 	check(Markers != nullptr);
@@ -204,12 +187,291 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 	check(Markers != nullptr);
 	Markers->CycleMarkerLoop.ExecuteIfBound(Modification);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void UWaveformTransformationMarkers::ResetLoopPreviewing()
+void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
 {
-	bIsPreviewingLoopRegion = false;
-	StartLoopTime = 0.0;
-	EndLoopTime = -1.0;
+	check(Markers != nullptr);
+
+	FSoundWaveCuePoint* LoopRegion = GetSelectedMarker();
+
+	if (LoopRegion == nullptr)
+	{
+		return;
+	}
+
+	check(Markers);
+	check(NumChannels > 0);
+	check(NumAvailableSamples > 0);
+	check(SizeIncrements.Num() > 0);
+
+	int64 FramesToShift = static_cast<int64>((SizeIncrements[SelectedIncrement] / 1000.0f) * SampleRate);
+	int64 MaxFrames = static_cast<int64>(NumAvailableSamples) / static_cast<int64>(NumChannels);
+	check(MaxFrames > 0);
+
+	if (GEditor && GEditor->Trans)
+	{
+		GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ModifyingMarkerFrame", "Modifying Marker"), nullptr);
+	}
+
+	Markers->Modify();
+
+	switch (Modification)
+	{
+	case ELoopModificationControls::None:
+		break;
+	case ELoopModificationControls::LeftHandleIncrement:
+	{
+		LoopRegion->FramePosition -= FramesToShift;
+		LoopRegion->FrameLength += FramesToShift;
+	}
+	break;
+	case ELoopModificationControls::LeftHandleDecrement:
+	{
+		LoopRegion->FramePosition += FramesToShift;
+		LoopRegion->FrameLength -= FramesToShift;
+	}
+	break;
+	case ELoopModificationControls::RightHandleIncrement:
+	{
+		LoopRegion->FrameLength += FramesToShift;
+	}
+	break;
+	case ELoopModificationControls::RightHandleDecrement:
+	{
+		LoopRegion->FrameLength -= FramesToShift;
+	}
+	break;
+	case ELoopModificationControls::IncreaseIncrement:
+	{
+		if (SelectedIncrement < SizeIncrements.Num() - 1)
+		{
+			++SelectedIncrement;
+		}
+	}
+	break;
+	case ELoopModificationControls::DecreaseIncrement:
+	{
+		if (SelectedIncrement > 0)
+		{
+			--SelectedIncrement;
+		}
+	}
+	default:
+		break;
+	}
+
+	// Prevent the frame position from exceeding the wave length
+	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, MaxFrames - 1);
+	// FrameLength can exceed MaxFrames because the loop will be cut by ProcessAudio
+	// but length must be >= MinLoopSize or it is no longer a loop
+	LoopRegion->FrameLength = FMath::Max(LoopRegion->FrameLength, Markers->MinLoopSize);
+
+	PreviewSelectedLoop();
+
+	if (GEditor && GEditor->Trans)
+	{
+		GEditor->EndTransaction();
+	}
+
+	OnTransformationChanged.ExecuteIfBound();
+}
+
+void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationControls Modification)
+{
+	check(Markers != nullptr);
+
+	const int32 MarkerArrayLength = Markers->CuesAndLoops.Num();
+
+	FSoundWaveCuePoint* SelectedCuePointPtr = nullptr;
+
+	// If there is no active selection, pick first or last elmeent
+	if (Markers->SelectedCue == INDEX_NONE && MarkerArrayLength > 0)
+	{
+		switch (Modification)
+		{
+		case ELoopModificationControls::SelectNextLoop:
+		{
+			Markers->SelectedCue = Markers->CuesAndLoops[0].CuePointID;
+			SelectedCuePointPtr = &Markers->CuesAndLoops[0];
+		}
+		break;
+		case ELoopModificationControls::SelectPreviousLoop:
+		{
+			Markers->SelectedCue = Markers->CuesAndLoops[MarkerArrayLength - 1].CuePointID;
+			SelectedCuePointPtr = &Markers->CuesAndLoops[MarkerArrayLength - 1];
+		}
+		break;
+		default:
+			break;
+		}
+		return;
+	}
+
+	// Since cues can be removed and added the ids do not match list indexes, so search for matches
+	for (int i = 0; i < MarkerArrayLength; i++)
+	{
+		if (Markers->CuesAndLoops[i].CuePointID == Markers->SelectedCue)
+		{
+			// Check if we move backwards of forwards
+			if (Modification == ELoopModificationControls::SelectNextLoop)
+			{
+				Markers->SelectedCue = Markers->CuesAndLoops[(i + 1) % MarkerArrayLength].CuePointID;
+				SelectedCuePointPtr = &Markers->CuesAndLoops[(i + 1) % MarkerArrayLength];
+				break;
+			}
+			else if (Modification == ELoopModificationControls::SelectPreviousLoop)
+			{
+				Markers->SelectedCue = Markers->CuesAndLoops[(i - 1 + MarkerArrayLength) % MarkerArrayLength].CuePointID;
+				SelectedCuePointPtr = &Markers->CuesAndLoops[(i - 1 + MarkerArrayLength) % MarkerArrayLength];
+				break;
+			}
+		}
+	}
+
+	if (SelectedCuePointPtr && SelectedCuePointPtr->IsLoopRegion())
+	{
+		PreviewSelectedLoop();
+	}
+	else
+	{
+		ResetLoopPreviewing();
+	}
+
+	OnTransformationChanged.ExecuteIfBound();
+}
+
+bool UWaveformTransformationMarkers::IsLoopRegionActive() const
+{
+	if (bIsPreviewingLoopRegion || EndLoopTime != -1.0)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void UWaveformTransformationMarkers::SetLoopPreviewing()
+{
+	check(Markers);
+	bool bIsSelectedCuePresent = false;
+	bool bTransformationChanged = false;
+
+	for (FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
+	{
+		if (!bIsSelectedCuePresent && Markers->SelectedCue == CuePoint.CuePointID)
+		{
+			bIsSelectedCuePresent = true;
+
+			if (!CuePoint.IsLoopRegion())
+			{
+				bTransformationChanged = ResetLoopPreviewing();
+			}
+		}
+
+		if (CuePoint.IsLoopRegion())
+		{
+			if (CuePoint.FrameLength < Markers->MinLoopSize)
+			{
+				CuePoint.FrameLength = FMath::Max(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
+				bTransformationChanged = true;
+			}
+
+			// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
+			if (IsLoopRegionActive() && Markers->SelectedCue == CuePoint.CuePointID)
+			{
+				check(SampleRate > 0.f);
+				check(EndLoopTime > 0.0);
+
+				const int64 StartLoopFramePos = (StartLoopTime * SampleRate);
+				const int64 EndLoopFramePos = (EndLoopTime * SampleRate);
+
+				if (CuePoint.FramePosition != StartLoopFramePos)
+				{
+					StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint.FramePosition - StartFrameOffset)) / SampleRate;
+					check(StartLoopTime >= 0);
+					bTransformationChanged = true;
+				}
+
+				if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
+				{
+					EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
+					bTransformationChanged = true;
+				}
+			}
+		}
+	}
+
+	if (!bIsSelectedCuePresent && Markers->SelectedCue != INDEX_NONE)
+	{
+		Markers->SelectedCue = INDEX_NONE;
+	}
+
+	if (Markers->SelectedCue == INDEX_NONE)
+	{
+		bTransformationChanged = ResetLoopPreviewing();
+	}
+
+	if (bTransformationChanged)
+	{
+		OnTransformationChanged.ExecuteIfBound();
+	}
+}
+
+bool UWaveformTransformationMarkers::ResetLoopPreviewing()
+{
+	if (IsLoopRegionActive())
+	{
+		bIsPreviewingLoopRegion = false;
+		StartLoopTime = 0.0;
+		EndLoopTime = -1.0;
+
+		return true;
+	}
+
+	return false;
+}
+
+bool UWaveformTransformationMarkers::AdjustLoopPreviewIfNotAligned()
+{
+	check(Markers);
+	FSoundWaveCuePoint* CuePoint = GetSelectedMarker();
+
+	if (Markers->SelectedCue == INDEX_NONE || !IsLoopRegionActive() || CuePoint == nullptr)
+	{
+		return false;
+	}
+
+	check(SampleRate > 0.f);
+
+	const int64 StartLoopFramePos = static_cast<int64>(StartLoopTime * SampleRate);
+	const int64 EndLoopFramePos = static_cast<int64>(EndLoopTime * SampleRate);
+
+	bool bPreviewChanged = false;
+
+	const int64 CuePointPosDif = FMath::Abs(CuePoint->FramePosition - StartLoopFramePos - StartFrameOffset);
+	const int64 CuePointEndPosDif = FMath::Abs((CuePoint->FramePosition + CuePoint->FrameLength) - EndLoopFramePos - StartFrameOffset);
+
+	if (StartFrameOffset > CuePoint->FramePosition && StartLoopTime == 0.0)
+	{
+		return false;
+	}
+
+	// Converting from time to frame is not perfectly accurate, lets be +- 2 frames
+	if (CuePointPosDif > 2)
+	{
+		StartLoopTime = static_cast<float>(FMath::Max(0, CuePoint->FramePosition - StartFrameOffset)) / SampleRate;
+		bPreviewChanged = true;
+	}
+
+	// Converting from time to frame is not perfectly accurate, lets be +- 2 frames
+	if (CuePointEndPosDif > 2)
+	{
+		EndLoopTime = static_cast<float>((CuePoint->FramePosition + CuePoint->FrameLength) - StartFrameOffset) / SampleRate;
+		bPreviewChanged = true;
+	}
+
+	return bPreviewChanged;
 }
 
 #if WITH_EDITOR
@@ -252,6 +514,91 @@ void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformati
 {
 	check(Markers != nullptr);
 	InOutTransformationInfo.AllCuePoints.Append(Markers->CuesAndLoops);
+}
+
+FSoundWaveCuePoint* UWaveformTransformationMarkers::GetSelectedMarker() const
+{
+	check(Markers);
+
+	if (Markers->SelectedCue == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	for (int i = 0; i < Markers->CuesAndLoops.Num(); i++)
+	{
+		if (Markers->CuesAndLoops[i].CuePointID == Markers->SelectedCue)
+		{
+			return &Markers->CuesAndLoops[i];
+		}
+	}
+
+	return nullptr;
+}
+
+void UWaveformTransformationMarkers::PreviewSelectedLoop()
+{
+	check(SampleRate > 0);
+	check(NumChannels > 0);
+
+	const int64 EndFramePosition = StartFrameOffset + NumAvailableSamples / NumChannels;
+
+	for (FSoundWaveCuePoint CuePoint : Markers->CuesAndLoops)
+	{
+		const int64 LoopEndFramePosition = CuePoint.FramePosition + CuePoint.FrameLength;
+
+		// Only preview a loop if part of it is within the available frames (accounting for TrimFades and other transformations)
+		if (CuePoint.CuePointID == Markers->SelectedCue && CuePoint.IsLoopRegion() &&
+			LoopEndFramePosition >= StartFrameOffset && CuePoint.FramePosition < EndFramePosition)
+		{
+			check(CuePoint.FrameLength > 0);
+
+			// Set Loop preview handles
+			const float StartLoopPosInSeconds = static_cast<float>(CuePoint.FramePosition) / SampleRate;
+			const float EndLoopPosInSeconds = static_cast<float>(LoopEndFramePosition) / SampleRate;
+
+			SetIsPreviewingLoopRegion(static_cast<double>(StartLoopPosInSeconds), static_cast<double>(EndLoopPosInSeconds), true);
+		}
+	}
+}
+
+void UWaveformTransformationMarkers::SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing)
+{
+	// Stop any current loop previewing so StartLoopTime is never greater than EndLoopTime (Other than when EndLoopTime is invalid)
+	ResetLoopPreviewing();
+
+	bIsPreviewingLoopRegion = bIsPreviewing;
+	StartLoopTime = InStartTime;
+	EndLoopTime = InEndTime;
+}
+
+void UWaveformTransformationMarkers::SelectLoopRegionByKeyboard(const FKey& PressedKey)
+{
+	check(Markers);
+
+	for (int i = 0; i < IndexKeyCodes.Num(); i++)
+	{
+		// Check we have loop regions in this index
+		if (Markers->CuesAndLoops.Num() <= i)
+		{
+			return;
+		}
+
+		if (PressedKey == IndexKeyCodes[i])
+		{
+			Markers->SelectedCue = i;
+
+			check(SampleRate > 0);
+			if (GetSelectedMarker() && GetSelectedMarker()->IsLoopRegion())
+			{
+				PreviewSelectedLoop();
+			}
+			else
+			{
+				SetIsPreviewingLoopRegion(0.0, -1.0, false);
+			}
+		}
+	}
 }
 
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -327,3 +674,5 @@ void UWaveCueArray::EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue)
 	check(OutSoundWaveCue != nullptr);
 	OutSoundWaveCue->SetLoopRegion(true);
 }
+
+#undef LOCTEXT_NAMESPACE

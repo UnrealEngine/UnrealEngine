@@ -21,3 +21,20 @@ TArray<Audio::FTransformationPtr> UWaveformTransformationChain::CreateTransforma
 	return TransformationPtrs;
 }
 
+#if WITH_EDITOR
+void UWaveformTransformationBase::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	OnTransformationChanged.ExecuteIfBound();
+}
+
+void UWaveformTransformationBase::NotifyPropertyChange(FProperty* Property)
+{
+	if (Property)
+	{
+		FPropertyChangedEvent PropertyChangedEvent(Property);
+		PostEditChangeProperty(PropertyChangedEvent);
+	}
+}
+#endif //WITH_EDITOR

@@ -93,17 +93,23 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 		return;
 	}
 
-	const int32 StartSample = FMath::RoundToInt32(StartTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
-	int32 EndSample = InputAudio.Num() - 1;
+	const int64 LastInputAudioIndex = InputAudio.Num() - 1;
+	int64 StartSample = FMath::Min(FMath::FloorToInt64(StartTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels, LastInputAudioIndex - InOutWaveInfo.NumChannels);
+	int64 EndSample = InputAudio.Num();
 	
 	if(EndTime > 0.f)
 	{	
-		const int32 EndFrame = FMath::RoundToInt32(EndTime * InOutWaveInfo.SampleRate);
-		EndSample = EndFrame * InOutWaveInfo.NumChannels - 1;
-		EndSample = FMath::Min(EndSample, InputAudio.Num() - 1);
+		const int64 EndFrame = FMath::RoundToInt64(EndTime * InOutWaveInfo.SampleRate);
+		EndSample = EndFrame * InOutWaveInfo.NumChannels;
+		EndSample = FMath::Min(EndSample, LastInputAudioIndex);
 	}
 
-	const int32 FinalSize = EndSample - StartSample + 1;
+	if (StartSample > EndSample - InOutWaveInfo.NumChannels)
+	{
+		StartSample = EndSample - InOutWaveInfo.NumChannels;
+	}
+
+	const int64 FinalSize = EndSample - StartSample;
 
 	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
 	InOutWaveInfo.NumEditedSamples = FinalSize;

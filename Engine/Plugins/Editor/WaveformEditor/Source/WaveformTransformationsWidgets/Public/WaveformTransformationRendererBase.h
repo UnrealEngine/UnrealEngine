@@ -26,12 +26,17 @@ public:
 	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	UE_API virtual void SetTransformationWaveInfo(const FWaveformTransformationRenderInfo& InWaveInfo) override;
+	UE_API virtual void SetWaveformTransformation(TObjectPtr<UWaveformTransformationBase> InTransformation) override {}
+
+	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	UE_API virtual void SetPropertyHandles(const TArray<TSharedRef<IPropertyHandle>>& InPropertyHandles) override;
 
 protected:
+	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	UE_API TSharedPtr<IPropertyHandle> GetPropertyHandle(const FName& PropertyName) const;
 
 	template<typename T>
+	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	T GetPropertyValue(const TSharedPtr<IPropertyHandle>& PropertyHandle)
 	{
 		check(PropertyHandle.IsValid());
@@ -41,12 +46,12 @@ protected:
 	}
 
 	template<typename T>
+	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	void SetPropertyValue(const FName& PropertyName, const T Value, const EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags)
 	{
 		TSharedPtr<IPropertyHandle> Handle = GetPropertyHandle(PropertyName);
 		Handle->SetValue(Value, Flags);
 	}
-
 
 	UE_API int32 BeginTransaction(const TCHAR* TransactionContext, const FText& Description, UObject* PrimaryObject);
 	UE_API int32 EndTransaction();
@@ -58,6 +63,7 @@ protected:
 	static constexpr float MouseWheelStep = 0.25f;
 
 private:
+	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	TArray<TSharedRef<IPropertyHandle>> CachedPropertyHandles;
 };
 

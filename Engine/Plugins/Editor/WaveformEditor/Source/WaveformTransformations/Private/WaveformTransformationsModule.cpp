@@ -4,8 +4,10 @@
 
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "WaveformTransformationLog.h"
 #include "WaveformTransformationMarkersObjectCustomization.h"
 
+DEFINE_LOG_CATEGORY(LogWaveformTransformation);
 
 void FWaveformTransformationsModule::StartupModule()
 {

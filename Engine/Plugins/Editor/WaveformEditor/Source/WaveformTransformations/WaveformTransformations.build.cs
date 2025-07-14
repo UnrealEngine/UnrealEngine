@@ -17,8 +17,10 @@ namespace UnrealBuildTool.Rules
 					"Core", 
 					"CoreUObject",
 					"Engine",
+					"InputCore",
 					"PropertyEditor",
-					"SignalProcessing"
+					"SignalProcessing",
+					"UnrealEd"
 				}
 			);
 		}

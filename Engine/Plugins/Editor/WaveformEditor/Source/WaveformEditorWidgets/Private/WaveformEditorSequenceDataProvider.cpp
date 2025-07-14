@@ -9,12 +9,9 @@
 #include "Sound/SoundWave.h"
 #include "WaveformTransformationDurationRenderer.h"
 
-FWaveformEditorSequenceDataProvider::FWaveformEditorSequenceDataProvider(
-	TObjectPtr<USoundWave> InSoundWave, 
-	FOnTransformationsPropertiesRequired InTransformationChainPropertiesHandler)
+FWaveformEditorSequenceDataProvider::FWaveformEditorSequenceDataProvider(TObjectPtr<USoundWave> InSoundWave)
 	: SoundWaveToRender(InSoundWave)
 	, LayersFactory(MakeUnique<FWaveformTransformationRenderLayerFactory>())
-	, ChainPropertiesHandler(InTransformationChainPropertiesHandler)
 {
 	GenerateLayersChain();	
 
@@ -54,37 +51,51 @@ FFixedSampledSequenceView FWaveformEditorSequenceDataProvider::RequestSequenceVi
 void FWaveformEditorSequenceDataProvider::GenerateLayersChain()
 {
 	check(SoundWaveToRender);
-		
-	TransformationsToRender.Empty();
-	RenderLayers.Empty();
 
-	if (SoundWaveToRender->Transformations.Num() > 0)
+	if (SoundWaveToRender->Transformations.IsEmpty())
 	{
-		FTransformationsToPropertiesArray TransformPropertiesMap;
+		TransformationsToRender.Empty();
+		RenderLayers.Empty();
 
-		for (const TObjectPtr<UWaveformTransformationBase>& Transformation : SoundWaveToRender->Transformations)
+		OnLayersChainGenerated.Broadcast(RenderLayers.GetData(), RenderLayers.Num());
+	}
+
+	TArray<TObjectPtr<UWaveformTransformationBase>> TempTransformationsToRender;
+	TArray<FTransformationRenderLayerInfo> TempRenderLayers;
+
+	for (const TObjectPtr<UWaveformTransformationBase>& Transformation : SoundWaveToRender->Transformations)
+	{
+		if (Transformation != nullptr)
 		{
-			if (Transformation != nullptr)
+			TempTransformationsToRender.Add(Transformation);
+			TSharedPtr<IWaveformTransformationRenderer> TransformationUI = LayersFactory->Create(Transformation);
+			FTransformationRenderLayerInfo RenderLayerInfo = FTransformationRenderLayerInfo(TransformationUI, FTransformationLayerConstraints(0.f, 1.f));
+			TempRenderLayers.Add(RenderLayerInfo);
+		}
+	}
+
+	bool bTransformationIsSame = true;
+	constexpr SIZE_T AccountForDurationLayer = 1;
+	if (TempTransformationsToRender.Num() == TransformationsToRender.Num() && TempRenderLayers.Num() == RenderLayers.Num() - AccountForDurationLayer)
+	{
+		for (int32 Index = 0; Index < TempTransformationsToRender.Num(); ++Index)
+		{
+			if (TempTransformationsToRender[Index] != TransformationsToRender[Index])
 			{
-				TArray<TSharedRef<IPropertyHandle>> TransformationPropertiesArray;
-				TransformPropertiesMap.Emplace(Transformation, TransformationPropertiesArray);
+				bTransformationIsSame = false;
 			}
 		}
 
-		ChainPropertiesHandler.Execute(TransformPropertiesMap);
-		
-
-		for (FTransformationToPropertiesPair& ObjPropsPair : TransformPropertiesMap)
+		if (bTransformationIsSame)
 		{
-			TransformationsToRender.Add(ObjPropsPair.Key);
-			TSharedPtr<IWaveformTransformationRenderer> TransformationUI = LayersFactory->Create(ObjPropsPair.Key, ObjPropsPair.Value);
-			FTransformationRenderLayerInfo RenderLayerInfo = FTransformationRenderLayerInfo(TransformationUI, FTransformationLayerConstraints(0.f, 1.f));
-			RenderLayers.Add(RenderLayerInfo);
+			return;
 		}
-
-		CreateDurationHighlightLayer();
 	}
 
+	TransformationsToRender = MoveTemp(TempTransformationsToRender);
+	RenderLayers = MoveTemp(TempRenderLayers);
+
+	CreateDurationHighlightLayer();
 	OnLayersChainGenerated.Broadcast(RenderLayers.GetData(), RenderLayers.Num());
 }
 
@@ -97,8 +108,11 @@ void FWaveformEditorSequenceDataProvider::UpdateRenderElements()
 void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 {
 	check(SoundWaveToRender);
+	check(ImportedNumChannels > 0);
 	
 	int64 NumWaveformSamples = ImportedRawPCMData.Num() * sizeof(uint8) / sizeof(int16);
+	check(NumWaveformSamples >= ImportedNumChannels);
+
 	NumOriginalWaveformFrames = NumWaveformSamples / ImportedNumChannels;
 	int64 FirstEditedSample = 0;
 	int64 LastEditedSample = NumWaveformSamples;
@@ -142,7 +156,7 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 				FirstEditedSample += TransformationInfo.StartFrameOffset;
 				if (FirstEditedSample >= OutputBuffer.Num())
 				{
-					FirstEditedSample = OutputBuffer.Num() - 1;
+					FirstEditedSample = OutputBuffer.Num() - ImportedNumChannels;
 				}
 
 				//Prevent a lower priority transformation from setting the LastEditedSample past the end of higher priority transformations
@@ -153,12 +167,15 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 					LastEditedSample = TransformationInfo.NumEditedSamples <= 0 ? LastEditedSample : FirstEditedSample + TransformationInfo.NumEditedSamples;
 				}
 			
-				if(LastEditedSample <= FirstEditedSample)
+				int32 EditedBufferSize = LastEditedSample - FirstEditedSample;
+				
+				if (EditedBufferSize <= ImportedNumChannels)
 				{
-					LastEditedSample = FirstEditedSample + 1;
+					EditedBufferSize = ImportedNumChannels;
+					FirstEditedSample = FMath::Clamp(FirstEditedSample, 0, NumWaveformSamples - ImportedNumChannels);
 				}
 
-				const int32 EditedBufferSize = LastEditedSample - FirstEditedSample;
+				check(FirstEditedSample + EditedBufferSize <= NumWaveformSamples);
 				FMemory::Memcpy(&OutputBuffer.GetData()[FirstEditedSample], TransformationsBuffer.GetData(), EditedBufferSize * sizeof(float));
 			}
 

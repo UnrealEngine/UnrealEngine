@@ -55,10 +55,7 @@ class FWaveformEditorSequenceDataProvider : public IFixedSampledSequenceViewProv
 {
 public:
 
-	UE_API FWaveformEditorSequenceDataProvider(
-		TObjectPtr<USoundWave> InSoundWave,
-		FOnTransformationsPropertiesRequired InTransformationChainPropertiesHandler
-	);
+	UE_API FWaveformEditorSequenceDataProvider(TObjectPtr<USoundWave> InSoundWave);
 
 	UE_API virtual FFixedSampledSequenceView RequestSequenceView(const TRange<double> DataRatioRange) override;
 
@@ -107,8 +104,6 @@ private:
 
 	TUniquePtr<FWaveformTransformationRenderLayerFactory> LayersFactory = nullptr;
 	TSharedPtr<FWaveformTransformationDurationRenderer> DurationHiglightLayer = nullptr;
-
-	FOnTransformationsPropertiesRequired ChainPropertiesHandler;
 
 	uint32 NumOriginalWaveformFrames = 0;
 

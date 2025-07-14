@@ -3,6 +3,7 @@
 #pragma once
 
 #include "WaveformTransformationRendererBase.h"
+#include "WaveformTransformationTrimFade.h"
 
 class FWaveformTransformationTrimFadeRenderer : public FWaveformTransformationRendererBase
 {
@@ -18,7 +19,7 @@ public:
 	virtual FReply OnMouseWheel(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
-	virtual void SetPropertyHandles(const TArray<TSharedRef<IPropertyHandle>>& InPropertyHandles) override;
+	virtual void SetWaveformTransformation(TObjectPtr<UWaveformTransformationBase> InTransformation) override;
 
 private:
 	int32 DrawTrimHandles(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
@@ -61,19 +62,14 @@ private:
 	} TrimFadeInteractionType = ETrimFadeInteractionType::None;
 
 	ETrimFadeInteractionType GetInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const;
-	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags);
-	void ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<IPropertyHandle> PropertyHandle);
+	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry);
+	void ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	const FSlateIcon GetFadeModeIcon(const EWaveEditorFadeMode& FadeMode);
 
-	TWeakPtr<SWindow> FadeModeMenuWindow;
+	TWeakPtr<SWindow> FadeModeMenuWindow = nullptr;
+	TSharedPtr<float> CurvePropertyToChange = nullptr;
 
-	TSharedPtr<IPropertyHandle> StartTimeHandle;
-	TSharedPtr<IPropertyHandle> EndTimeHandle;
-	TSharedPtr<IPropertyHandle> StartFadeTimeHandle;
-	TSharedPtr<IPropertyHandle> StartFadeCurveHandle;
-	TSharedPtr<IPropertyHandle> StartSCurveSharpnessHandle;
-	TSharedPtr<IPropertyHandle> EndFadeTimeHandle;
-	TSharedPtr<IPropertyHandle> EndFadeCurveHandle;
-	TSharedPtr<IPropertyHandle> EndSCurveSharpnessHandle;
+	TStrongObjectPtr<UWaveformTransformationTrimFade> StrongTrimFade = nullptr;
 
 	FDelegateHandle PopupHandle;
 	FDelegateHandle ApplicationActivationStateHandle;

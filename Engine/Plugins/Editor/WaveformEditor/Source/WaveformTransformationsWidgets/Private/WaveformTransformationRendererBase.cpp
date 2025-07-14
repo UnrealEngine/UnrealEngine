@@ -55,11 +55,14 @@ void FWaveformTransformationRendererBase::SetTransformationWaveInfo(const FWavef
 
 void FWaveformTransformationRendererBase::SetPropertyHandles(const TArray<TSharedRef<IPropertyHandle>>& InPropertyHandles)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CachedPropertyHandles = InPropertyHandles;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-TSharedPtr<IPropertyHandle> FWaveformTransformationRendererBase::GetPropertyHandle(const FName& PropertyName) const 
+TSharedPtr<IPropertyHandle> FWaveformTransformationRendererBase::GetPropertyHandle(const FName& PropertyName) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TSharedPtr<IPropertyHandle> HandlePtr = nullptr;
 
 	for (const TSharedRef<IPropertyHandle>& PropertyHandle : CachedPropertyHandles)
@@ -70,6 +73,8 @@ TSharedPtr<IPropertyHandle> FWaveformTransformationRendererBase::GetPropertyHand
 			return PropertyHandle;
 		}
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	check(HandlePtr)
 	return HandlePtr;
 }

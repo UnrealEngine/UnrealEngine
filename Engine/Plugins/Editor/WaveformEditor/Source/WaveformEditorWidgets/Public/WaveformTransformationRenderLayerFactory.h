@@ -17,8 +17,9 @@ public:
 	~FWaveformTransformationRenderLayerFactory() = default;
 
 	UE_API TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender);
-	UE_API TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender, TArray<TSharedRef<IPropertyHandle>>& TransformationsProperties);
 
+	UE_DEPRECATED(5.7, "TransformationsProperties in Create has been deprecated.")
+	UE_API TSharedPtr<IWaveformTransformationRenderer> Create(TObjectPtr<UWaveformTransformationBase> InTransformationToRender, TArray<TSharedRef<IPropertyHandle>>& TransformationsProperties);
 };
 
 #undef UE_API

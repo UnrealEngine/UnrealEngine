@@ -154,9 +154,22 @@ public:
 #if WITH_EDITOR
 	virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) {};
 	virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const {};
+
+	AUDIOEXTENSIONS_API virtual void PostEditUndo() override;
+
+	void NotifyPropertyChange(FProperty* Property);
 #endif //WITH_EDITOR
 
 	virtual bool IsEditorOnly() const override { return true; }
+
+
+	// Execute when the soundwave needs a recook to apply new transformation changes
+	DECLARE_DELEGATE(FOnTransformationChanged);
+	FOnTransformationChanged OnTransformationChanged;
+
+	// Execute when only the rendering needs to be updated, but can wait for a recook
+	DECLARE_DELEGATE(FOnTransformationRenderChanged);
+	FOnTransformationRenderChanged OnTransformationRenderChanged;
 };
 
 // Object that holds an ordered list of transformations to perform on a sound wave

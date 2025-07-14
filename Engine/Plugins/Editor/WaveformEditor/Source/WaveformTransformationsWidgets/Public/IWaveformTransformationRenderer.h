@@ -48,6 +48,9 @@ public:
 	/* Gets info about the transformation being rendered */
 	virtual void SetTransformationWaveInfo(const FWaveformTransformationRenderInfo& InWaveInfo) = 0;
 	
+	virtual void SetWaveformTransformation(TObjectPtr<UWaveformTransformationBase> InTransformation) = 0;
+
+	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	/* Gets the transformations properties. IPropertyHandle is used to get/set properties to have full support of change notifiers, editor undo ecc  */
 	virtual void SetPropertyHandles(const TArray<TSharedRef<IPropertyHandle>>& InPropertyHandles) = 0;
 };

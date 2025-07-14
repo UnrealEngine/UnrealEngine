@@ -94,79 +94,90 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 			bToolbarFocusable,
 			bUseSmallIcons);
 
-			// Initialize waveform view to with playhead at start of active transformations.
-			check(WaveformView.DataProvider != nullptr);
-			WaveformView.DataProvider->GenerateLayersChain();
-			WaveformView.DataProvider->UpdateRenderElements();
-			PlaybackTimeBeforeTransformInteraction = 0;
-			StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime; // StartTime=0, EndTime=-1 if no transformations
-			check(TransportController != nullptr);
-			TransportController->CacheStartTime(PlaybackTimeBeforeTransformInteraction);
-			check(TransportCoordinator != nullptr);
-			TransportCoordinator->SetProgressRatio(0.0f);
+		// Initialize waveform view to with playhead at start of active transformations.
+		check(WaveformView.DataProvider != nullptr);
+		WaveformView.DataProvider->GenerateLayersChain();
+		WaveformView.DataProvider->UpdateRenderElements();
+		PlaybackTimeBeforeTransformInteraction = 0;
+		StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime; // StartTime=0, EndTime=-1 if no transformations
+		check(TransportController != nullptr);
+		TransportController->CacheStartTime(PlaybackTimeBeforeTransformInteraction);
+		check(TransportCoordinator != nullptr);
+		TransportCoordinator->SetProgressRatio(0.0f);
 
-			if (GetMarkerTransformation())
+		TWeakPtr<FWaveformEditor> WeakWaveformEditor = SharedThis(this);
+		TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
+
+		if (MarkerTransformation)
+		{
+			bMarkerTransformationIsActive = true;
+
+			if (!bCueChangeRegisteredByWaveformEditor)
 			{
-				bMarkerTransformationIsActive = true;
+				MarkerTransformation->Markers->CueChanged.BindLambda([WeakWaveformEditor]() 
+					{ 
+						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+						{
+							PinnedEditor->RegenerateTransformations();
+						}
+					});
+
+				bCueChangeRegisteredByWaveformEditor = true;
 			}
 
-			OnMapOpenedHandle = FEditorDelegates::OnMapOpened.AddLambda([this, SoundWaveToEdit](const FString&, bool)
-				{
-					CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
-
-					FNotificationInfo Info(FText::FromString(TEXT("Do you want to reopen the sound wave for editing?")));
-					Info.bFireAndForget = true;
-					Info.ExpireDuration = 15.0f;
-
-					Info.ButtonDetails.Add(FNotificationButtonInfo(
-						FText::FromString(TEXT("Yes")),
-						FText::FromString(TEXT("Open the SoundWave asset")),
-						FSimpleDelegate::CreateLambda([this, SoundWaveToEdit]() 
-							{
-								bool bSuccess = false;
-								if (GEditor && SoundWaveToEdit)
-								{
-									TArray<UObject*> AssetsToOpen = { SoundWaveToEdit };
-									if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-									{
-										bSuccess = AssetEditorSubsystem->OpenEditorForAssets(AssetsToOpen);
-									}
-								}
-								if (ReopenNotificationItem.IsValid())
-								{
-									if (bSuccess)
-									{
-										ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
-									}
-									else
-									{
-										ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
-									}
-									ReopenNotificationItem->Fadeout();
-								}
-							})
-					));
-
-					Info.ButtonDetails.Add(FNotificationButtonInfo(
-						FText::FromString(TEXT("No")),
-						FText::FromString(TEXT("Dismiss this message")),
-						FSimpleDelegate::CreateLambda([this]()
-							{
-								if (ReopenNotificationItem.IsValid())
-								{
-									ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_None);
-									ReopenNotificationItem->Fadeout();
-								}
-							})
-					));
-
-					ReopenNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
-					
-					if (ReopenNotificationItem.IsValid())
+			if (!MarkerTransformation->OnTransformationChanged.IsBound())
+			{
+				MarkerTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
 					{
-						ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_Pending);
-					}
-				});
+						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+						{
+							PinnedEditor->UpdateTransformations();
+						}
+					});
+			}
+			if (!MarkerTransformation->OnTransformationRenderChanged.IsBound())
+			{
+				MarkerTransformation->OnTransformationRenderChanged.BindLambda([WeakWaveformEditor]()
+					{
+						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+						{
+							PinnedEditor->UpdateRenderElements();
+						}
+					});
+			}
+		}
+		else
+		{
+			bCueChangeRegisteredByWaveformEditor = false;
+			bMarkerTransformationIsActive = false;
+		}
+
+		TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
+
+		if (TrimFadeTransformation != nullptr)
+		{
+			if (!TrimFadeTransformation->OnTransformationChanged.IsBound())
+			{
+				TrimFadeTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+					{
+						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+						{
+							PinnedEditor->UpdateTransformations();
+						}
+					});
+			}
+
+			if (!TrimFadeTransformation->OnTransformationRenderChanged.IsBound())
+			{
+				TrimFadeTransformation->OnTransformationRenderChanged.BindLambda([WeakWaveformEditor]()
+					{
+						if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+						{
+							PinnedEditor->UpdateRenderElements();
+						}
+					});
+			}
+		}
 	}
 
 	return bIsInitialized;
@@ -174,26 +185,24 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 
 FWaveformEditor::~FWaveformEditor()
 {
-	if (OnMapOpenedHandle.IsValid())
-	{
-		FEditorDelegates::OnMapOpened.Remove(OnMapOpenedHandle);
-		OnMapOpenedHandle.Reset();
-	}
-
 	if (ChangeCuePointOriginNotificationItem.IsValid())
 	{
 		ChangeCuePointOriginNotificationItem->Fadeout();
 	}
 
-	if (FReimportManager::Instance())
-	{
-		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
-	}
-
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
 
-	if (MarkerTransformation != nullptr)
+	if (MarkerTransformation)
 	{
+		if (MarkerTransformation->OnTransformationChanged.IsBound())
+		{
+			MarkerTransformation->OnTransformationChanged.Unbind();
+		}
+		if (MarkerTransformation->OnTransformationRenderChanged.IsBound())
+		{
+			MarkerTransformation->OnTransformationRenderChanged.Unbind();
+		}
+
 		if (bCueChangeRegisteredByWaveformEditor)
 		{
 			check(MarkerTransformation->Markers);
@@ -212,6 +221,25 @@ FWaveformEditor::~FWaveformEditor()
 
 			SoundWave->PostEditChange();
 		}
+	}
+
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
+
+	if (TrimFadeTransformation)
+	{
+		if (TrimFadeTransformation->OnTransformationChanged.IsBound())
+		{
+			TrimFadeTransformation->OnTransformationChanged.Unbind();
+		}
+		if (TrimFadeTransformation->OnTransformationRenderChanged.IsBound())
+		{
+			TrimFadeTransformation->OnTransformationRenderChanged.Unbind();
+		}
+	}
+
+	if (FReimportManager::Instance())
+	{
+		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	}
 }
 
@@ -280,16 +308,7 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 {
 	check(SoundWave);
 
-	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation;
-
-	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
-	{
-		TrimFadeTransformation = Cast<UWaveformTransformationTrimFade>(Transformation);
-		if (TrimFadeTransformation)
-		{
-			break;
-		}
-	}
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
 
 	if (TrimFadeTransformation == nullptr)
 	{
@@ -308,6 +327,27 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 		NotifyPostTransformationChange();
 	}
 	return TrimFadeTransformation;
+}
+
+TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetTrimFadeTransformation() const
+{
+	if (SoundWave == nullptr)
+	{
+		return nullptr;
+	}
+
+	// Relies on there being only one TrimFade Transformation on the soundwave
+	TObjectPtr<UWaveformTransformationBase>* TrimFadeTransformation = SoundWave->Transformations.FindByPredicate([](const TObjectPtr<UWaveformTransformationBase>& Transformation)
+		{
+			return Transformation.IsA<UWaveformTransformationTrimFade>();
+		});
+
+	if (TrimFadeTransformation)
+	{
+		return CastChecked<UWaveformTransformationTrimFade>(*TrimFadeTransformation);
+	}
+
+	return nullptr;
 }
 
 TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransformation()
@@ -332,15 +372,15 @@ TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetMarkerTransformat
 		return nullptr;
 	}
 
-	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
-
-	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
-	{
-		MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
-		if (MarkersTransformation)
+	// Relies on there being only one Markers Transformation on the soundwave
+	TObjectPtr<UWaveformTransformationBase>* MarkersTransformation = SoundWave->Transformations.FindByPredicate([](const TObjectPtr<UWaveformTransformationBase>& Transformation)
 		{
-			return MarkersTransformation;
-		}
+			return Transformation.IsA<UWaveformTransformationMarkers>();
+		});
+
+	if (MarkersTransformation)
+	{
+		return CastChecked<UWaveformTransformationMarkers>(*MarkersTransformation);
 	}
 
 	return nullptr;
@@ -579,11 +619,30 @@ void FWaveformEditor::SkipToNextMarker()
 
 void FWaveformEditor::RegenerateTransformations()
 {
+	check(SoundWave);
 	WaveformView.DataProvider->GenerateLayersChain();
 	WaveformView.DataProvider->UpdateRenderElements();
-	TransformationChainConfig = SoundWave->GetTransformationChainConfig();
-
+	TransformationChainConfig = SoundWave->UpdateTransformations();
+	
 	UpdateTransportState();
+}
+
+void FWaveformEditor::UpdateTransformations()
+{
+	check(TransportController);
+
+	bool bIsPlaying = TransportController->IsPlaying();
+	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+
+	if (bIsPlaying)
+	{
+		TransportController->Play();
+	}
+}
+
+void FWaveformEditor::UpdateRenderElements()
+{
+	WaveformView.DataProvider->UpdateRenderElements();
 }
 
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
@@ -1478,17 +1537,76 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	WaveformView.DataProvider->UpdateRenderElements();
 	TransformationChainConfig = SoundWave->GetTransformationChainConfig();
 
+	TWeakPtr<FWaveformEditor> WeakWaveformEditor = SharedThis(this);
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
 
-	if (MarkerTransformation != nullptr && !bCueChangeRegisteredByWaveformEditor)
+	if (MarkerTransformation != nullptr)
 	{
-		MarkerTransformation->Markers->CueChanged.BindLambda([this]() { RegenerateTransformations(); });
-		bCueChangeRegisteredByWaveformEditor = true;
+		if (!bCueChangeRegisteredByWaveformEditor)
+		{
+			MarkerTransformation->Markers->CueChanged.BindLambda([WeakWaveformEditor]()
+				{
+					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+					{
+						PinnedEditor->RegenerateTransformations();
+					}
+				});
+
+			bCueChangeRegisteredByWaveformEditor = true;
+		}
+
+		if (!MarkerTransformation->OnTransformationChanged.IsBound())
+		{
+			MarkerTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+				{
+					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+					{
+						PinnedEditor->UpdateTransformations();
+					}
+				});
+		}
+		if (!MarkerTransformation->OnTransformationRenderChanged.IsBound())
+		{
+			MarkerTransformation->OnTransformationRenderChanged.BindLambda([WeakWaveformEditor]()
+				{
+					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+					{
+						PinnedEditor->UpdateRenderElements();
+					}
+				});
+		}
 	}
-	else if (MarkerTransformation == nullptr)
+	else
 	{
 		bCueChangeRegisteredByWaveformEditor = false;
 		bMarkerTransformationIsActive = false;
+	}
+
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
+
+	if (TrimFadeTransformation != nullptr)
+	{
+		if (!TrimFadeTransformation->OnTransformationChanged.IsBound())
+		{
+			TrimFadeTransformation->OnTransformationChanged.BindLambda([WeakWaveformEditor]()
+				{
+					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+					{
+						PinnedEditor->UpdateTransformations();
+					}
+				});
+		}
+
+		if (!TrimFadeTransformation->OnTransformationRenderChanged.IsBound())
+		{
+			TrimFadeTransformation->OnTransformationRenderChanged.BindLambda([WeakWaveformEditor]()
+				{
+					if (TSharedPtr<FWaveformEditor> PinnedEditor = WeakWaveformEditor.Pin())
+					{
+						PinnedEditor->UpdateRenderElements();
+					}
+				});
+		}
 	}
 
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)

@@ -2,12 +2,9 @@
 
 #include "TransformedWaveformViewFactory.h"
 
-#include "Misc/NotifyHook.h"
-#include "PropertyEditorModule.h"
 #include "Sound/SoundWave.h"
 #include "SparseSampledSequenceTransportCoordinator.h"
 #include "SWaveformTransformationsOverlay.h"
-#include "TransformedWaveformView.h"
 #include "TransformedWaveformView.h"
 #include "WaveformEditorDetailsCustomization.h"
 #include "WaveformEditorSequenceDataProvider.h"
@@ -31,9 +28,7 @@ void FTransformedWaveformViewFactory::Create()
 
 FTransformedWaveformView FTransformedWaveformViewFactory::GetTransformedView(TObjectPtr<USoundWave> SoundWaveToView, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, FNotifyHook* OwnerNotifyHook /*= nullptr*/, TSharedPtr<FWaveformEditorZoomController> InZoomController /*= nullptr*/)
 {
-	FOnTransformationsPropertiesRequired OnTransformationPropertiesRequired = OwnerNotifyHook ? SetUpOwnerNotifyHook(SoundWaveToView, OwnerNotifyHook) : FOnTransformationsPropertiesRequired();
-
-	TSharedPtr<FWaveformEditorSequenceDataProvider> WaveformDataProvider = MakeShared<FWaveformEditorSequenceDataProvider>(SoundWaveToView, OnTransformationPropertiesRequired);
+	TSharedPtr<FWaveformEditorSequenceDataProvider> WaveformDataProvider = MakeShared<FWaveformEditorSequenceDataProvider>(SoundWaveToView);
 	WaveformDataProvider->UpdateRenderElements();
 
 	FFixedSampledSequenceView SequenceView = WaveformDataProvider->RequestSequenceView(TRange<double>::Inclusive(0, 1));
@@ -54,49 +49,6 @@ FTransformedWaveformView FTransformedWaveformViewFactory::GetTransformedView(TOb
 
 	return FTransformedWaveformView{ WaveformPanel, WaveformDataProvider};
 
-}
-
-FOnTransformationsPropertiesRequired FTransformedWaveformViewFactory::SetUpOwnerNotifyHook(TObjectPtr<USoundWave> SoundWaveToView, FNotifyHook* InNotifyHook)
-{
-	TSharedPtr<IDetailsView> PropertiesPropagator = SetUpTransformationsPropertiesPropagator(SoundWaveToView, InNotifyHook);
-
-	FOnTransformationsPropertiesRequired OnTransformationPropertiesRequired = FOnTransformationsPropertiesRequired::CreateLambda([this, SoundWaveToView, PropertiesPropagator](FTransformationsToPropertiesArray& InObjToPropsMap)
-	{
-		TSharedPtr<FWaveformTransformationsDetailsProvider> TransformationsDetailsProvider = MakeShared<FWaveformTransformationsDetailsProvider>();
-
-		FOnGetDetailCustomizationInstance ProviderInstance = FOnGetDetailCustomizationInstance::CreateLambda([&]()
-			{
-				return TransformationsDetailsProvider.ToSharedRef();
-			}
-		);
-
-		PropertiesPropagator->RegisterInstancedCustomPropertyLayout(SoundWaveToView->GetClass(), ProviderInstance);
-		PropertiesPropagator->ForceRefresh();
-
-		for (FTransformationToPropertiesPair& ObjToPropsPair : InObjToPropsMap)
-		{
-			TransformationsDetailsProvider->GetHandlesForUObjectProperties(ObjToPropsPair.Key, ObjToPropsPair.Value);
-		}
-
-		TransformationsDetailsProvider.Reset();
-	});
-
-	return OnTransformationPropertiesRequired;
-
-}
-
-TSharedPtr<IDetailsView> FTransformedWaveformViewFactory::SetUpTransformationsPropertiesPropagator(TObjectPtr<USoundWave> SoundWaveToView, FNotifyHook* InNotifyHook)
-{
-	check(InNotifyHook)
-
-	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	FDetailsViewArgs Args;
-	Args.bHideSelectionTip = true;
-	Args.NotifyHook = InNotifyHook;
-
-	TSharedPtr<IDetailsView> TransformationsPropertiesPropagator = PropertyModule.CreateDetailView(Args);
-	TransformationsPropertiesPropagator->SetObject(SoundWaveToView);
-	return TransformationsPropertiesPropagator;
 }
 
 void FTransformedWaveformViewFactory::SetUpWaveformPanelInteractions(TSharedRef<STransformedWaveformViewPanel> WaveformPanel, TSharedRef<FSparseSampledSequenceTransportCoordinator> TransportCoordinator, TSharedPtr<FWaveformEditorZoomController> InZoomController /*= nullptr*/, TSharedPtr<SWaveformTransformationsOverlay> InTransformationsOverlay /*=nullptr*/)

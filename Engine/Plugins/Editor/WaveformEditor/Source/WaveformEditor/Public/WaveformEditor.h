@@ -107,10 +107,14 @@ private:
 	/** Transformation Functions*/
 	UE_API void NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType = EPropertyChangeType::ArrayAdd);
 	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
+	// Relies on there being only one TrimFade Transformation on the soundwave
+	UE_API TObjectPtr<UWaveformTransformationTrimFade> GetTrimFadeTransformation() const;
 
 	UE_API TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
+	// Relies on there being only one Marker Transformation on the soundwave
 	UE_API TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation() const;
 	UE_API TObjectPtr<UWaveformTransformationMarkers> AddMarkerTransformation();
+
 	UE_API void ToggleFadeIn();
 	UE_API bool CanFadeIn();
 
@@ -120,6 +124,8 @@ private:
 	UE_API void DeleteMarker();
 	UE_API void SkipToNextMarker(); // Skips the playhead to the next marker
 	UE_API void RegenerateTransformations();
+	UE_API void UpdateTransformations();
+	UE_API void UpdateRenderElements();
 	UE_API void UpdateTransportState();
 
 	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
@@ -192,7 +198,6 @@ private:
 	UE_API FText GetReimportButtonToolTip() const;
 	UE_API FText GetExportButtonToolTip() const;
 
-	FDelegateHandle OnMapOpenedHandle;
 	TSharedPtr<SNotificationItem> ReopenNotificationItem = nullptr;
 	TSharedPtr<SNotificationItem> ChangeCuePointOriginNotificationItem = nullptr;
 	
