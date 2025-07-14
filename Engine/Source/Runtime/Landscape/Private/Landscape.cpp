@@ -2014,6 +2014,15 @@ const FMeshMapBuildData* ULandscapeComponent::GetMeshMapBuildData() const
 	return NULL;
 }
 
+void ULandscapeComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType TeleportType)
+{
+	// if registered with a group, we need to update our registration to reflect the new transform
+	if (RegisteredLandscapeGroup != nullptr)
+	{
+		RegisteredLandscapeGroup->OnTransformUpdated(this);
+	}
+}
+
 bool ULandscapeComponent::IsPrecomputedLightingValid() const
 {
 	return GetMeshMapBuildData() != NULL;

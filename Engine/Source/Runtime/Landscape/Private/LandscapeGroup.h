@@ -46,6 +46,9 @@ struct FLandscapeGroup
 	// this is only used to double check correct behavior
 	TSet<TObjectPtr<ULandscapeHeightmapTextureEdgeFixup>> AllRegisteredFixups;
 
+	// set of fixups that were moved and may need to modify their mapped position (or if all are moved, we may need to reset the map grid)
+	TSet<TObjectPtr<ULandscapeHeightmapTextureEdgeFixup>> HeightmapsMoved;
+
 #if WITH_EDITOR
 	// fixups that need to capture new edge snapshots
 	TSet<TObjectPtr<ULandscapeHeightmapTextureEdgeFixup>> HeightmapsNeedingEdgeSnapshotCapture;
@@ -66,6 +69,7 @@ struct FLandscapeGroup
 
 	void RegisterComponent(ULandscapeComponent* Component);
 	void UnregisterComponent(ULandscapeComponent* Component);
+	void OnTransformUpdated(ULandscapeComponent* Component);
 
 	static void RegisterAllComponentsOnStreamingProxy(ALandscapeStreamingProxy* StreamingProxy);
 	static void UnregisterAllComponentsOnStreamingProxy(ALandscapeStreamingProxy* StreamingProxy);
@@ -92,5 +96,5 @@ struct FLandscapeGroup
 private:
 	void DisableAndUnmap(ULandscapeHeightmapTextureEdgeFixup* Fixup);
 	FIntPoint Map(ULandscapeHeightmapTextureEdgeFixup* Fixup, ULandscapeComponent* Component);
-	void Unmap(ULandscapeHeightmapTextureEdgeFixup* Fixup);
+	void Unmap(ULandscapeHeightmapTextureEdgeFixup* Fixup, const bool bRemoveFromLists = true);
 };
