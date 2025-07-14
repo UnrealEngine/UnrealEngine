@@ -19,6 +19,19 @@ enum class EQueuedWorkPriority : uint8;
 class FSkinnedAssetCompilingManager : IAssetCompilingManager
 {
 public:
+	struct FFinishCompilationOptions
+	{
+		/**
+		 * In addition to waiting for the specified assets and their dependencies to finish compiling, also wait for
+		 * all other meshes currently compiling that depend upon them.
+		 * NOTE: This should be set to true if you are about to modify the meshes after the call completes, so that you are
+		 * not concurrently editing a mesh that's being referenced by another mesh's async build.
+		 */
+		bool bIncludeDependentAssets;
+		
+		FFinishCompilationOptions() : bIncludeDependentAssets(false) {}
+	};
+
 	ENGINE_API static FSkinnedAssetCompilingManager& Get();
 
 	/**
@@ -31,21 +44,20 @@ public:
 	 */
 	ENGINE_API int32 GetNumRemainingJobs() const;
 
-	/**
-	 * Adds skeletal meshes compiled asynchronously so they are monitored.
-	 */
-	UE_DEPRECATED(5.1, "Use AddSkinnedAssets instead.")
-	ENGINE_API void AddSkeletalMeshes(TArrayView<class USkeletalMesh* const> InSkeletalMeshes);
-
 	/** 
 	 * Adds skinned assets compiled asynchronously so they are monitored. 
 	 */
 	ENGINE_API void AddSkinnedAssets(TArrayView<USkinnedAsset* const> InSkinnedAssets);
 
 	/** 
+	 * Adds skinned assets (with dependencies that are still compiling) compiled asynchronously so they are monitored.
+	 */
+	ENGINE_API void AddSkinnedAssetsWithDependencies(TArrayView<USkinnedAsset* const> InSkinnedAssets);
+
+	/** 
 	 * Blocks until completion of the requested skinned assets.
 	 */
-	ENGINE_API void FinishCompilation(TArrayView<USkinnedAsset* const> InSkinnedAssets);
+	ENGINE_API void FinishCompilation(TArrayView<USkinnedAsset* const> InSkinnedAssets, const FFinishCompilationOptions& Options = FFinishCompilationOptions());
 
 	/** 
 	 * Blocks until completion of all async skinned asset compilation.
@@ -90,6 +102,8 @@ private:
 	
 	bool bHasShutdown = false;
 	TSet<TWeakObjectPtr<USkinnedAsset>> RegisteredSkinnedAsset;
+	TSet<TWeakObjectPtr<USkinnedAsset>> SkinnedAssetsWithPendingDependencies;
+	TMap<TWeakObjectPtr<USkinnedAsset>, TSet<TWeakObjectPtr<USkinnedAsset>>> ReverseDependencyLookup;
 	TUniquePtr<FAsyncCompilationNotification> Notification;
 	void FinishCompilationsForGame();
 	void Reschedule();
@@ -98,6 +112,7 @@ private:
 
 	void PostCompilation(USkinnedAsset* SkinnedAsset);
 	void PostCompilation(TArrayView<USkinnedAsset* const> InSkinnedAssets);
+	void SchedulePendingCompilations();
 
 	void OnPostReachabilityAnalysis();
 	FDelegateHandle PostReachabilityAnalysisHandle;

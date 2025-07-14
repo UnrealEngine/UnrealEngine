@@ -71,6 +71,22 @@ template< typename T > FORCEINLINE TIntVector2<T>& operator-=( TIntVector2<T>& V
 template< typename T > FORCEINLINE TIntVector3<T>& operator-=( TIntVector3<T>& V, T S ) { return V -= TIntVector3<T>(S); }
 template< typename T > FORCEINLINE TIntVector4<T>& operator-=( TIntVector4<T>& V, T S ) { return V -= TIntVector4<T>(S); }
 
+template< typename T > FORCEINLINE FVector2f operator+( const FVector2f& F, const TIntVector2<T>& I ) { return F + FVector2f(I); }
+template< typename T > FORCEINLINE FVector3f operator+( const FVector3f& F, const TIntVector3<T>& I ) { return F + FVector3f(I); }
+template< typename T > FORCEINLINE FVector4f operator+( const FVector4f& F, const TIntVector4<T>& I ) { return F + FVector4f(I); }
+
+template< typename T > FORCEINLINE FVector2f operator+( const TIntVector2<T>& I, const FVector2f& F ) { return FVector2f(I) + F; }
+template< typename T > FORCEINLINE FVector3f operator+( const TIntVector3<T>& I, const FVector3f& F ) { return FVector3f(I) + F; }
+template< typename T > FORCEINLINE FVector4f operator+( const TIntVector4<T>& I, const FVector4f& F ) { return FVector4f(I) + F; }
+
+template< typename T > FORCEINLINE FVector2f operator-( const FVector2f& F, const TIntVector2<T>& I ) { return F - FVector2f(I); }
+template< typename T > FORCEINLINE FVector3f operator-( const FVector3f& F, const TIntVector3<T>& I ) { return F - FVector3f(I); }
+template< typename T > FORCEINLINE FVector4f operator-( const FVector4f& F, const TIntVector4<T>& I ) { return F - FVector4f(I); }
+
+template< typename T > FORCEINLINE FVector2f operator-( const TIntVector2<T>& I, const FVector2f& F ) { return FVector2f(I) - F; }
+template< typename T > FORCEINLINE FVector3f operator-( const TIntVector3<T>& I, const FVector3f& F ) { return FVector3f(I) - F; }
+template< typename T > FORCEINLINE FVector4f operator-( const TIntVector4<T>& I, const FVector4f& F ) { return FVector4f(I) - F; }
+
 template< typename T > FORCEINLINE TIntVector2<T> Abs( const TIntVector2<T>& V ) { return TIntVector2<T>( FMath::Abs( V.X ), FMath::Abs( V.Y ) ); }
 template< typename T > FORCEINLINE TIntVector3<T> Abs( const TIntVector3<T>& V ) { return TIntVector3<T>( FMath::Abs( V.X ), FMath::Abs( V.Y ), FMath::Abs( V.Z ) ); }
 template< typename T > FORCEINLINE TIntVector4<T> Abs( const TIntVector4<T>& V ) { return TIntVector4<T>( FMath::Abs( V.X ), FMath::Abs( V.Y ), FMath::Abs( V.Z ), FMath::Abs( V.W ) ); }

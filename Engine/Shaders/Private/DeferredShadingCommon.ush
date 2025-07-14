@@ -39,6 +39,7 @@ Texture2D GBufferDTexture;
 Texture2D GBufferETexture;
 Texture2D GBufferVelocityTexture;
 Texture2D GBufferFTexture;
+Texture2D GBufferSGGXTexture;
 Texture2D<uint> SceneLightingChannels;
 
 #define SceneDepthTextureSampler GlobalPointClampedSampler
@@ -49,6 +50,7 @@ Texture2D<uint> SceneLightingChannels;
 #define GBufferETextureSampler GlobalPointClampedSampler
 #define GBufferFTextureSampler GlobalPointClampedSampler
 #define GBufferVelocityTextureSampler GlobalPointClampedSampler
+#define GBufferSGGXTextureSampler GlobalPointClampedSampler
 
 float SampleDeviceZFromSceneTextures(float2 UV)
 {
@@ -385,6 +387,8 @@ struct FGBufferData
 	half StoredSpecular;
 	// 0..1, only needed by SHADINGMODELID_EYE which encodes Iris Distance inside Metallic
 	half StoredMetallic;
+	// Only needed for SHADINGMODELID_TWOSIDED_FOLIAGE
+	half3 NormalDistribution;
 
 	// Curvature for mobile subsurface profile
 	half Curvature;
@@ -1054,6 +1058,8 @@ FGBufferData DecodeGBufferData(
 
 	GBuffer.Velocity = !(GBuffer.SelectiveOutputMask & SKIP_VELOCITY_MASK) ? InGBufferVelocity : 0;
 
+	GBuffer.NormalDistribution = 0.0;
+
 	return GBuffer;
 }
 
@@ -1104,7 +1110,7 @@ uint ExtractSubsurfaceProfileInt(FGBufferData BufferData)
 
 		float SceneDepth = CalcSceneDepth(PixelPos);
 
-		return DecodeGBufferData(GBufferA, GBufferB, GBufferC, GBufferD, GBufferE, GBufferF, GBufferVelocity, CustomNativeDepth, CustomStencil, SceneDepth, bGetNormalizedNormal, CheckerFromPixelPos(PixelPos));
+		return DecodeGBufferData(GBufferA, GBufferB, GBufferC, GBufferD, GBufferE, GBufferF, GBufferVelocity, SGGX, CustomNativeDepth, CustomStencil, SceneDepth, bGetNormalizedNormal, CheckerFromPixelPos(PixelPos));
 	#endif
 	}
 
@@ -1144,7 +1150,7 @@ FGBufferData GetGBufferDataFromSceneTextures(float2 UV, bool bGetNormalizedNorma
 
 	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
 
-	return DecodeGBufferData(GBufferA, GBufferB, GBufferC, GBufferD, GBufferE, GBufferF, GBufferVelocity, CustomNativeDepth, CustomStencil, SceneDepth, bGetNormalizedNormal, CheckerFromSceneColorUV(UV));
+	return DecodeGBufferData(GBufferA, GBufferB, GBufferC, GBufferD, GBufferE, GBufferF, GBufferVelocity, SGGX, CustomNativeDepth, CustomStencil, SceneDepth, bGetNormalizedNormal, CheckerFromSceneColorUV(UV));
 #endif
 }
 

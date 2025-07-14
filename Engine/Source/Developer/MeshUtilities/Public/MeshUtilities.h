@@ -8,6 +8,8 @@
 #include "Components.h"
 #include "MeshBuild.h"
 
+#include "DerivedMeshDataTaskUtils.h"
+
 #include "IMeshMergeUtilities.h"
 
 class UMeshComponent;
@@ -15,6 +17,8 @@ class USkeletalMesh;
 class UStaticMesh;
 class UStaticMeshComponent;
 struct FFlattenMaterial;
+struct FReferenceSkeleton;
+struct FBoneVertInfo;
 struct FRawMesh;
 struct FRawSkinWeight;
 struct FStaticMeshLODResources;
@@ -22,12 +26,6 @@ class FSkeletalMeshLODModel;
 class FSourceMeshDataForDerivedDataTask;
 
 typedef FIntPoint FMeshIdAndLOD;
-struct FFlattenMaterial;
-struct FReferenceSkeleton;
-struct FStaticMeshLODResources;
-class UMeshComponent;
-class UStaticMesh;
-struct FBoneVertInfo;
 
 namespace SkeletalMeshImportData
 {
@@ -54,11 +52,19 @@ struct FSignedDistanceFieldBuildSectionData
 	bool bAffectDistanceFieldLighting = true;
 };
 
+struct FSignedDistanceFieldBuildPartData
+{
+	FSourceMeshDataForDerivedDataTask SourceMeshData;
+	TArray<FSignedDistanceFieldBuildSectionData> SectionData;
+};
+
 struct FMeshDataForDerivedDataTask
 {
 	const FSourceMeshDataForDerivedDataTask* SourceMeshData;
 	const FStaticMeshLODResources* LODModel;
 	TConstArrayView<FSignedDistanceFieldBuildSectionData> SectionData;
+	TConstArrayView<FSignedDistanceFieldBuildPartData> Parts;
+	TConstArrayView<FNaniteAssemblyNode> Nodes;
 	FBoxSphereBounds3f Bounds;
 };
 

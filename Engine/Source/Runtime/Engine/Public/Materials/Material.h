@@ -822,6 +822,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithNanite : 1;
 
+	/**
+	 * Indicates that the material and its instances can be used with Nanite voxel meshes.
+	 * This will result in the shaders required to support Nanite voxels being compiled which will increase shader compile time and memory usage.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithVoxels : 1;
+
 	/** 
 	 * Indicates that the material and its instances with volumetric cloud. Without that flag, it can only be used on volumetric fog.
 	 * This will result in the shaders required to support Volumetric Cloud rendering being compiled which will increase shader compile time and memory usage.

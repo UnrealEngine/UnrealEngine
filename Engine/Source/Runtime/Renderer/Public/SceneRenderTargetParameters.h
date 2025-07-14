@@ -20,6 +20,7 @@ enum class ESceneTexture
 	GBufferD,
 	GBufferE,
 	GBufferF,
+	GBufferSGGX,
 	SSAO,
 	CustomDepth,
 };
@@ -40,7 +41,8 @@ enum class ESceneTextureSetupMode : uint32
 	GBufferF		= 1 << 8,
 	SSAO			= 1 << 9,
 	CustomDepth		= 1 << 10,
-	GBuffers		= GBufferA | GBufferB | GBufferC | GBufferD | GBufferE | GBufferF,
+	SGGX			= 1 << 11,
+	GBuffers		= GBufferA | GBufferB | GBufferC | GBufferD | GBufferE | GBufferF | SGGX,
 	All				= SceneColor | SceneDepth | SceneVelocity | GBuffers | SSAO | CustomDepth
 };
 ENUM_CLASS_FLAGS(ESceneTextureSetupMode);

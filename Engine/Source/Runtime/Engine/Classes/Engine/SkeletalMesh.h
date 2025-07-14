@@ -777,6 +777,11 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+protected:
+#if WITH_EDITORONLY_DATA
+	ENGINE_API virtual void UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelData, int32 MaterialIndex) override;
+#endif
+
 private:
 	/** Original imported mesh bounds */
 	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
@@ -946,13 +951,10 @@ public:
 	UPROPERTY(EditAnywhere, editfixedsize, Category=Mirroring)
 	TArray<struct FBoneMirrorInfo> SkelMirrorTable;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
 
 	/** Settings related to building Nanite data. */
 	UPROPERTY(EditAnywhere, Category = Mesh)
 	FMeshNaniteSettings NaniteSettings;
-
-#if WITH_EDITORONLY_DATA
 	/**
 	 * Returns true if this skeletal mesh should have Nanite built for it.
 	 */
@@ -974,6 +976,43 @@ public:
 		PostEditChangeProperty(Event);
 	}
 
+	/**
+	 * Returns true if this skeletal mesh is a Nanite Assembly
+	 */
+	ENGINE_API bool IsNaniteAssembly() const;
+
+	/**
+	 * Caches the meshes referenced by the Nanite Assembly data for the mesh to be used for build. Must
+	 * be called on the game thread before any asynchronous building. You should only need to call this externally
+	 * if caching render data manually (as opposed to using CacheDerivedData on the game thread or async mesh build).
+	 */
+	ENGINE_API void RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile = true);
+	
+	/**
+	 * Clears the cache of static meshes referenced by the Nanite Assembly data for this mesh. Must be called from the
+	 * game thread.
+	 */
+	ENGINE_API void ClearCachedNaniteAssemblyReferences();
+
+	/**
+	 * Returns whether or not Nanite Assembly reference meshes are adequately cached for build (always true for non-assemblies).
+	 */
+	ENGINE_API bool HasCachedNaniteAssemblyReferences() const;
+
+	/**
+	 * Retrieves the cached array of static meshes referenced by the Nanite Assembly data.
+	 * NOTE: This array is only meant to contain anything during static mesh build.
+	 */
+	ENGINE_API const TArray<TObjectPtr<USkeletalMesh>>& GetCachedNaniteAssemblyReferences() const;
+
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	ENGINE_API virtual TArray<USkinnedAsset*> GetSkinnedAssetDependencies() const override;
+	ENGINE_API virtual bool HasCompileDependencies() const override;
+	ENGINE_API virtual bool HasAnyDependenciesCompiling() const override;
+private:
+	void OnNaniteAssemblyReferenceCached(USkeletalMesh* Reference);
 #endif
 
 private:
@@ -1000,6 +1039,11 @@ private:
 
 	/** Map used for faster lookups of sockets/indices */
 	TMap<FName, FSocketInfo> SocketMap;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USkeletalMesh>> AssemblyReferenceCache;
 #endif
 
 public:

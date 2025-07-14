@@ -3,7 +3,6 @@
 #include "SkinnedAssetCompiler.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
-#include "Engine/SkeletalMesh.h" // For AddSkeletalMeshes
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
@@ -19,6 +18,7 @@
 #include "ShaderCompiler.h"
 #include "TextureCompiler.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "Algo/NoneOf.h"
 
 #define LOCTEXT_NAMESPACE "SkinnedAssetCompiler"
 
@@ -132,27 +132,36 @@ void FSkinnedAssetCompilingManager::Shutdown()
 			TArray<USkinnedAsset*> PendingSkinnedAssets;
 			PendingSkinnedAssets.Reserve(GetNumRemainingJobs());
 
-			for (TWeakObjectPtr<USkinnedAsset>& WeakSkinnedAsset : RegisteredSkinnedAsset)
+			auto CancelAndCollect = [&PendingSkinnedAssets](TSet<TWeakObjectPtr<USkinnedAsset>>& Set)
 			{
-				if (WeakSkinnedAsset.IsValid())
+				for (TWeakObjectPtr<USkinnedAsset>& WeakSkinnedAsset : Set)
 				{
-					USkinnedAsset* SkinnedAsset = WeakSkinnedAsset.Get();
-					if (!SkinnedAsset->IsAsyncTaskComplete())
+					if (WeakSkinnedAsset.IsValid())
 					{
-						if (SkinnedAsset->AsyncTask->Cancel())
+						USkinnedAsset* SkinnedAsset = WeakSkinnedAsset.Get();
+						if (!SkinnedAsset->IsAsyncTaskComplete())
 						{
-							SkinnedAsset->AsyncTask.Reset();
+							if (SkinnedAsset->AsyncTask->Cancel())
+							{
+								SkinnedAsset->AsyncTask.Reset();
+							}
+						}
+
+						if (SkinnedAsset->AsyncTask)
+						{
+							PendingSkinnedAssets.Add(SkinnedAsset);
 						}
 					}
-
-					if (SkinnedAsset->AsyncTask)
-					{
-						PendingSkinnedAssets.Add(SkinnedAsset);
-					}
 				}
-			}
+			};
 
-			FinishCompilation(PendingSkinnedAssets);
+			CancelAndCollect(RegisteredSkinnedAsset);
+			CancelAndCollect(SkinnedAssetsWithPendingDependencies);
+
+			if (!PendingSkinnedAssets.IsEmpty())
+			{
+				FinishCompilation(PendingSkinnedAssets);
+			}
 		}
 	}
 
@@ -192,6 +201,9 @@ void FSkinnedAssetCompilingManager::PostCompilation(TArrayView<USkinnedAsset* co
 		}
 
 		FAssetCompilingManager::Get().OnAssetPostCompileEvent().Broadcast(AssetsData);
+
+		// Schedule compilations that were dependent upon others
+		SchedulePendingCompilations();
 	}
 }
 
@@ -205,7 +217,7 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinnedAssetCompilingManager::PostCompilation);
 
-		UE_LOG(LogSkeletalMesh, Verbose, TEXT("Refreshing skinned asset %s because it is ready"), *SkinnedAsset->GetName()); // TODO: change to LogSkinnedAsset
+		UE_LOG(LogSkinnedAsset, Verbose, TEXT("Refreshing skinned asset %s because it is ready"), *SkinnedAsset->GetName());
 
 		FObjectCacheContextScope ObjectCacheScope;
 
@@ -214,6 +226,22 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 			// Acquire the async task locally to protect against re-entrance
 			TUniquePtr<FSkinnedAssetAsyncBuildTask> LocalAsyncTask = MoveTemp(SkinnedAsset->AsyncTask);
 			LocalAsyncTask->EnsureCompletion();
+
+			// if it has dependencies, remove it from each dependent's reverse lookup
+			for (USkinnedAsset* Dependency : SkinnedAsset->GetSkinnedAssetDependencies())
+			{
+				if (Dependency)
+				{
+					if (TSet<TWeakObjectPtr<USkinnedAsset>>* ReverseDeps = ReverseDependencyLookup.Find(Dependency))
+					{
+						ReverseDeps->Remove(SkinnedAsset);
+						if (ReverseDeps->IsEmpty())
+						{
+							ReverseDependencyLookup.Remove(Dependency);
+						}
+					}
+				}
+			}
 
 			FSkinnedAssetAsyncBuildScope AsyncBuildScope(SkinnedAsset);
 
@@ -258,6 +286,42 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 	}
 }
 
+void FSkinnedAssetCompilingManager::SchedulePendingCompilations()
+{
+	TArray<USkinnedAsset*> ReadyToSchedule;
+	for (auto It = SkinnedAssetsWithPendingDependencies.CreateIterator(); It; ++It)
+	{
+		if (USkinnedAsset* SkinnedAsset = It->Get())
+		{
+			if (SkinnedAsset->HasAnyDependenciesCompiling())
+			{
+				continue;
+			}
+			ReadyToSchedule.Emplace(SkinnedAsset);
+		}
+		It.RemoveCurrent();
+	}
+
+	if (ReadyToSchedule.Num() == 0)
+	{
+		return;
+	}
+
+	for (USkinnedAsset* SkinnedAsset : ReadyToSchedule)
+	{
+		// The mesh's task hasn't been kicked yet, so start it now
+		check(SkinnedAsset->AsyncTask != nullptr && SkinnedAsset->AsyncTask->IsIdle());
+		SkinnedAsset->AsyncTask->StartBackgroundTask(
+			GetThreadPool(),
+			GetBasePriority(SkinnedAsset),
+			EQueuedWorkFlags::DoNotRunInsideBusyWait
+		);
+	}
+
+	// Add the skinned assets that are now in progress
+	AddSkinnedAssets(ReadyToSchedule);
+}
+
 bool FSkinnedAssetCompilingManager::IsAsyncCompilationAllowed(USkinnedAsset* SkinnedAsset) const
 {
 	return IsAsyncCompilationEnabled();
@@ -271,19 +335,7 @@ FSkinnedAssetCompilingManager& FSkinnedAssetCompilingManager::Get()
 
 int32 FSkinnedAssetCompilingManager::GetNumRemainingJobs() const
 {
-	return RegisteredSkinnedAsset.Num();
-}
-
-void FSkinnedAssetCompilingManager::AddSkeletalMeshes(TArrayView<USkeletalMesh* const> InSkeletalMeshes)
-{
-	TArray<USkinnedAsset*> SkinnedAssets;
-	SkinnedAssets.Reserve(InSkeletalMeshes.Num());
-	for (USkeletalMesh* SkMesh : InSkeletalMeshes)
-	{
-		SkinnedAssets.Add(SkMesh);
-	}
-
-	AddSkinnedAssets(SkinnedAssets);
+	return RegisteredSkinnedAsset.Num() + SkinnedAssetsWithPendingDependencies.Num();
 }
 
 void FSkinnedAssetCompilingManager::AddSkinnedAssets(TArrayView<USkinnedAsset* const> InSkinnedAssets)
@@ -304,24 +356,106 @@ void FSkinnedAssetCompilingManager::AddSkinnedAssets(TArrayView<USkinnedAsset* c
 	UpdateCompilationNotification();
 }
 
-void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* const> InSkinnedAssets)
+void FSkinnedAssetCompilingManager::AddSkinnedAssetsWithDependencies(TArrayView<USkinnedAsset* const> InSkinnedAssets)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinnedAssetCompilingManager::FinishCompilation);
-
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinnedAssetCompilingManager::AddSkinnedAssets)
 	check(IsInGameThread());
-
-	TArray<USkinnedAsset*> PendingSkinnedAssets;
-	PendingSkinnedAssets.Reserve(InSkinnedAssets.Num());
 
 	for (USkinnedAsset* SkinnedAsset : InSkinnedAssets)
 	{
-		if (RegisteredSkinnedAsset.Contains(SkinnedAsset))
+		for (USkinnedAsset* Dependency : SkinnedAsset->GetSkinnedAssetDependencies())
 		{
-			PendingSkinnedAssets.Emplace(SkinnedAsset);
+			if (Dependency)
+			{
+				TSet<TWeakObjectPtr<USkinnedAsset>>& ReverseLookup = ReverseDependencyLookup.FindOrAdd(Dependency);
+				ReverseLookup.Add(SkinnedAsset);
+			}
+		}
+
+		check(SkinnedAsset->AsyncTask != nullptr);
+		if (SkinnedAsset->AsyncTask->IsIdle())
+		{
+			// The task couldn't be started yet due to compiling dependencies, so add it to the pending list
+			SkinnedAssetsWithPendingDependencies.Add(SkinnedAsset);
+		}
+		else
+		{
+			RegisteredSkinnedAsset.Emplace(SkinnedAsset);
 		}
 	}
 
-	if (PendingSkinnedAssets.Num())
+	UpdateCompilationNotification();
+}
+
+
+
+void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* const> InSkinnedAssets, const FFinishCompilationOptions& Options)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinnedAssetCompilingManager::FinishCompilation);
+
+	// Allow calls from any thread if the assets are already finished compiling.
+	if (!Options.bIncludeDependentAssets && Algo::NoneOf(InSkinnedAssets, &USkinnedAsset::IsCompiling))
+	{
+		return;
+	}
+
+	check(IsInGameThread());
+
+	TArray<USkinnedAsset*> PendingSkinnedAssets, NextPendingSkinnedAssets;
+	PendingSkinnedAssets.Reserve(InSkinnedAssets.Num());
+
+	auto FilterIntoPendingLists =
+		[this, &PendingSkinnedAssets, &NextPendingSkinnedAssets, &Options] (TArrayView<USkinnedAsset* const> Assets)
+	{
+		PendingSkinnedAssets.SetNum(0, EAllowShrinking::No);
+		NextPendingSkinnedAssets.SetNum(0, EAllowShrinking::No);
+
+		for (USkinnedAsset* SkinnedAsset : Assets)
+		{
+			if (RegisteredSkinnedAsset.Contains(SkinnedAsset))
+			{
+				PendingSkinnedAssets.AddUnique(SkinnedAsset);
+			}
+
+			if (SkinnedAssetsWithPendingDependencies.Contains(SkinnedAsset))
+			{
+				// Add it to the next wave of meshes to finish, add its dependencies to the pending list
+				NextPendingSkinnedAssets.AddUnique(SkinnedAsset);
+				for (USkinnedAsset* Dependency : SkinnedAsset->GetSkinnedAssetDependencies())
+				{
+					if (RegisteredSkinnedAsset.Contains(Dependency))
+					{
+						PendingSkinnedAssets.AddUnique(Dependency);
+					}
+				}
+			}
+
+			if (Options.bIncludeDependentAssets)
+			{
+				// If we're stalling on the mesh compilation because we're about to edit the mesh, we have to stall on any
+				// compiling mesh that depends on us as well, to make sure we don't write to the mesh while it's being read
+				if (TSet<TWeakObjectPtr<USkinnedAsset>>* ReverseLookup = ReverseDependencyLookup.Find(SkinnedAsset))
+				{
+					for (TWeakObjectPtr<USkinnedAsset>& ReverseDependency : *ReverseLookup)
+					{
+						if (ReverseDependency.IsValid())
+						{
+							NextPendingSkinnedAssets.AddUnique(ReverseDependency.Get());
+						}
+					}
+				}
+			}
+		}
+
+		if (PendingSkinnedAssets.Num() == 0 && NextPendingSkinnedAssets.Num() > 0)
+		{
+			PendingSkinnedAssets = MoveTemp(NextPendingSkinnedAssets);
+		}
+	};
+
+	bool bFinishedAny = false;
+	FilterIntoPendingLists(InSkinnedAssets);
+	while (PendingSkinnedAssets.Num())
 	{
 		class FCompilableSkinnedAsset : public AsyncCompilationHelpers::TCompilableAsyncTask<FSkinnedAssetAsyncBuildTask>
 		{
@@ -347,7 +481,7 @@ void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* 
 			[&CompilableSkinnedAsset](int32 Index) -> AsyncCompilationHelpers::ICompilable& { return CompilableSkinnedAsset[Index]; },
 			CompilableSkinnedAsset.Num(),
 			LOCTEXT("SkinnedAssets", "Skinned Assets"),
-			LogSkeletalMesh, // TODO: change to LogSkinnedAsset
+			LogSkinnedAsset,
 			[this](AsyncCompilationHelpers::ICompilable* Object)
 			{
 				USkinnedAsset* SkinnedAsset = static_cast<FCompilableSkinnedAsset*>(Object)->SkinnedAsset.Get();
@@ -357,7 +491,17 @@ void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* 
 		);
 
 		PostCompilation(PendingSkinnedAssets);
+		
+		TArray<USkinnedAsset*> Temp = MoveTemp(NextPendingSkinnedAssets);
+		FilterIntoPendingLists(Temp);
+		bFinishedAny = true;
+	}
+	
+	// Sanity check - if no dependencies are pending, it should have already been put in the active list
+	check(NextPendingSkinnedAssets.Num() == 0);
 
+	if (bFinishedAny)
+	{
 		UpdateCompilationNotification();
 	}
 }
@@ -377,15 +521,24 @@ void FSkinnedAssetCompilingManager::FinishAllCompilation()
 		TArray<USkinnedAsset*> PendingSkinnedAssets;
 		PendingSkinnedAssets.Reserve(GetNumRemainingJobs());
 
-		for (TWeakObjectPtr<USkinnedAsset>& SkinnedAsset : RegisteredSkinnedAsset)
+		auto CollectAllValid = [&PendingSkinnedAssets](TSet<TWeakObjectPtr<USkinnedAsset>>& Set)
 		{
-			if (SkinnedAsset.IsValid())
+			for (TWeakObjectPtr<USkinnedAsset>& SkinnedAsset : Set)
 			{
-				PendingSkinnedAssets.Add(SkinnedAsset.Get());
+				if (SkinnedAsset.IsValid())
+				{
+					PendingSkinnedAssets.Add(SkinnedAsset.Get());
+				}
 			}
-		}
+		};
 
-		FinishCompilation(PendingSkinnedAssets);
+		CollectAllValid(RegisteredSkinnedAsset);
+		CollectAllValid(SkinnedAssetsWithPendingDependencies);
+
+		if (!PendingSkinnedAssets.IsEmpty())
+		{
+			FinishCompilation(PendingSkinnedAssets);
+		}
 	}
 }
 
@@ -411,7 +564,9 @@ void FSkinnedAssetCompilingManager::FinishCompilationForObjects(TArrayView<UObje
 
 	if (SkinnedAssets.Num())
 	{
-		FinishCompilation(SkinnedAssets.Array());
+		FFinishCompilationOptions Options;
+		Options.bIncludeDependentAssets = true;
+		FinishCompilation(SkinnedAssets.Array(), Options);
 	}
 }
 
@@ -465,8 +620,11 @@ void FSkinnedAssetCompilingManager::ProcessSkinnedAssets(bool bLimitExecutionTim
 			}
 
 			RegisteredSkinnedAsset = MoveTemp(SkinnedAssetsToPostpone);
-
-			PostCompilation(ProcessedSkinnedAssets);
+			
+			if (ProcessedSkinnedAssets.Num())
+			{
+				PostCompilation(ProcessedSkinnedAssets);
+			}
 		}
 	}
 }
@@ -492,25 +650,34 @@ void FSkinnedAssetCompilingManager::OnPostReachabilityAnalysis()
 		TArray<USkinnedAsset*> PendingSkinnedMeshes;
 		PendingSkinnedMeshes.Reserve(GetNumRemainingJobs());
 
-		for (auto Iterator = RegisteredSkinnedAsset.CreateIterator(); Iterator; ++Iterator)
+		auto CancelOrCollectUnreachable = [&PendingSkinnedMeshes](TSet<TWeakObjectPtr<USkinnedAsset>>& Set)
 		{
-			USkinnedAsset* SkinnedMesh = Iterator->GetEvenIfUnreachable();
-			if (SkinnedMesh && SkinnedMesh->IsUnreachable())
+			for (auto Iterator = Set.CreateIterator(); Iterator; ++Iterator)
 			{
-				UE_LOG(LogSkeletalMesh, Verbose, TEXT("Cancelling skinned mesh %s async compilation because it's being garbage collected"), *SkinnedMesh->GetName());
+				USkinnedAsset* SkinnedMesh = Iterator->GetEvenIfUnreachable();
+				if (SkinnedMesh && SkinnedMesh->IsUnreachable())
+				{
+					UE_LOG(LogSkinnedAsset, Verbose, TEXT("Cancelling skinned mesh %s async compilation because it's being garbage collected"), *SkinnedMesh->GetName());
 
-				if (SkinnedMesh->TryCancelAsyncTasks())
-				{
-					Iterator.RemoveCurrent();
-				}
-				else
-				{
-					PendingSkinnedMeshes.Add(SkinnedMesh);
+					if (SkinnedMesh->TryCancelAsyncTasks())
+					{
+						Iterator.RemoveCurrent();
+					}
+					else
+					{
+						PendingSkinnedMeshes.Add(SkinnedMesh);
+					}
 				}
 			}
-		}
+		};
 
-		FinishCompilation(PendingSkinnedMeshes);
+		CancelOrCollectUnreachable(RegisteredSkinnedAsset);
+		CancelOrCollectUnreachable(SkinnedAssetsWithPendingDependencies);
+
+		if (!PendingSkinnedMeshes.IsEmpty())
+		{
+			FinishCompilation(PendingSkinnedMeshes);
+		}
 	}
 }
 

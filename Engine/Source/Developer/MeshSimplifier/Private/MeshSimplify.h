@@ -60,7 +60,8 @@ public:
 		uint32 TargetNumVerts, uint32 TargetNumTris, float TargetError,
 		uint32 LimitNumVerts, uint32 LimitNumTris, float LimitError );
 	QUADRICMESHREDUCTION_API void	PreserveSurfaceArea();
-	QUADRICMESHREDUCTION_API void	ShrinkTriGroupWithMostSurfaceAreaLoss(float ShrinkAmount);
+	QUADRICMESHREDUCTION_API void	ShrinkTriGroupWithMostSurfaceAreaLoss( float ShrinkAmount );
+	QUADRICMESHREDUCTION_API void	ShrinkVoxelTriangles( float ShrinkAmount, TBitArray<>& InVoxelTriangles );
 	QUADRICMESHREDUCTION_API void	DumpOBJ( const char* Filename );
 	QUADRICMESHREDUCTION_API void	Compact();
 

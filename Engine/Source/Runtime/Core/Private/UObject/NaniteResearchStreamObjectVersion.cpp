@@ -10,8 +10,9 @@ TMap<FGuid, FGuid> FNaniteResearchStreamObjectVersion::GetSystemGuids()
 	TMap<FGuid, FGuid> SystemGuids;
 	const FDevSystemGuids& DevGuids = FDevSystemGuids::Get();
 
-	SystemGuids.Add(DevGuids.NANITE_DERIVEDDATA_VER, FGuid("D22CB0E4-8349-458A-ADA4-A6765ECCB187"));
-	SystemGuids.Add(DevGuids.STATICMESH_DERIVEDDATA_VER, FGuid("656D74A3-C705-42F0-8F21-9205DCCD53EB"));
+	SystemGuids.Add(DevGuids.NANITE_DERIVEDDATA_VER, FGuid("753A91EF-2107-4316-969A-1AA37578D5A8"));
+	SystemGuids.Add(DevGuids.STATICMESH_DERIVEDDATA_VER, FGuid("E5FAD907-D19B-4754-8325-9C48E405CCCC"));
+	SystemGuids.Add(DevGuids.SkeletalMeshDerivedDataVersion, FGuid("9B0FD28E-09DA-4E72-BFF8-7019EEE7270B"));
 
 	return SystemGuids;
 }

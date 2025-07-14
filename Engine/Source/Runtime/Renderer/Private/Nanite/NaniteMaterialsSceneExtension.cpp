@@ -458,7 +458,7 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 					FPrimitiveData NewData;
 					NewData.PrimitiveSceneInfo = PrimitiveSceneInfo;
 					NewData.NumMaterials = NaniteProxy->GetMaterialMaxIndex() + 1;
-					NewData.bHasUVDensities = NaniteProxy->HasDynamicDisplacement();
+					NewData.bHasUVDensities = NaniteProxy->HasDynamicDisplacement() || NaniteProxy->HasVoxels();
 					SceneData->PrimitiveData.EmplaceAt(PersistentIndex, NewData);
 	
 					if (!bForceFullUpload)
@@ -706,6 +706,7 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 		uint32* OutputBase = UploadData.GetData();
 	
 		// Fill the material slots
+		check(IsAligned(OutputBase, alignof(FNaniteMaterialSlot::FPacked)));
 		auto* MaterialSlotsOut = reinterpret_cast<FNaniteMaterialSlot::FPacked*>(OutputBase);
 		uint32 MeshPassBit = 1;
 		for (auto& PassMaterialSlots : Data.PrimitiveSceneInfo->NaniteMaterialSlots)
@@ -713,10 +714,29 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 			if (Data.MeshPassMask & MeshPassBit)
 			{
 				uint32 SectionIndex = 0;
+				uint64 UninitializedSlots = (1ull << uint64(NumMaterials)) - 1ull;
 				for (auto& MaterialSlot : PassMaterialSlots)
 				{
-					MaterialSlotsOut[MaterialSections[SectionIndex++].MaterialIndex] = MaterialSlot.Pack();
+					const uint64 MaterialIndex = MaterialSections[SectionIndex].MaterialIndex;
+					MaterialSlotsOut[MaterialIndex] = MaterialSlot.Pack();
+					UninitializedSlots &= ~(1ull << MaterialIndex);
+					SectionIndex++;
 				}
+
+				// Initialize any uninitialized material slots.
+				// NOTE: Getting into this loop means at least one material slot doesn't have a mesh section for it.
+				// TODO: When the root cause of this is tracked down and fixed in build, we should just assert here. We should
+				// also detect this sooner in scene proxy creation when building material sections to report the problem asset
+				// and explore adding material sections with default settings appropriate for the material so we don't have to be
+				// fault tolerant at this level
+				//check(UninitializedSlots == 0);
+				while (UninitializedSlots != 0)
+				{
+					const uint64 MaterialIndex = FMath::CountTrailingZeros64(UninitializedSlots);
+					MaterialSlotsOut[MaterialIndex] = FNaniteMaterialSlot().Pack();
+					UninitializedSlots &= ~(1ull << MaterialIndex);
+				}
+
 				MaterialSlotsOut += Data.NumMaterials;
 			}
 			MeshPassBit <<= 1;
@@ -725,10 +745,12 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 		if (Data.bHasUVDensities)
 		{
 			// Fill in the UV densities of the materials to be used by the domain shader for derivatives
-			auto* UVDensitiesOut = reinterpret_cast<FVector4f*>(MaterialSlotsOut);
+			auto* UVDensitiesOut = reinterpret_cast<uint8*>(MaterialSlotsOut);
+			check(IsAligned(UVDensitiesOut, alignof(float)));
 			for (auto& MaterialSection : MaterialSections)
 			{
-				FMemory::Memcpy(&UVDensitiesOut[MaterialSection.MaterialIndex], &MaterialSection.LocalUVDensities, sizeof(MaterialSection.LocalUVDensities));
+				const uint32 MaterialDensitiesSize = sizeof(MaterialSection.LocalUVDensities);
+				FMemory::Memcpy(&UVDensitiesOut[MaterialSection.MaterialIndex * MaterialDensitiesSize], &MaterialSection.LocalUVDensities, MaterialDensitiesSize);
 			}
 		}
 	};

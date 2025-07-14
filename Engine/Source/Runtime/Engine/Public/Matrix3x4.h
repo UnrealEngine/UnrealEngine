@@ -100,4 +100,25 @@ struct TShaderParameterTypeInfo<FMatrix3x4>
 	static const FShaderParametersMetadata* GetStructMetadata() { return NULL; }
 };
 
+FORCEINLINE void TransposeTransform(FMatrix3x4& DstTransform, const FMatrix44f& SrcTransform)
+{
+#if PLATFORM_ENABLE_VECTORINTRINSICS
+	VectorRegister4Float InRow0 = VectorLoadAligned(&(SrcTransform.M[0][0]));
+	VectorRegister4Float InRow1 = VectorLoadAligned(&(SrcTransform.M[1][0]));
+	VectorRegister4Float InRow2 = VectorLoadAligned(&(SrcTransform.M[2][0]));
+	VectorRegister4Float InRow3 = VectorLoadAligned(&(SrcTransform.M[3][0]));
+
+	VectorRegister4Float Temp0 = VectorShuffle(InRow0, InRow1, 0, 1, 0, 1);
+	VectorRegister4Float Temp1 = VectorShuffle(InRow2, InRow3, 0, 1, 0, 1);
+	VectorRegister4Float Temp2 = VectorShuffle(InRow0, InRow1, 2, 3, 2, 3);
+	VectorRegister4Float Temp3 = VectorShuffle(InRow2, InRow3, 2, 3, 2, 3);
+
+	VectorStoreAligned(VectorShuffle(Temp0, Temp1, 0, 2, 0, 2), &(DstTransform.M[0][0]));
+	VectorStoreAligned(VectorShuffle(Temp0, Temp1, 1, 3, 1, 3), &(DstTransform.M[1][0]));
+	VectorStoreAligned(VectorShuffle(Temp2, Temp3, 0, 2, 0, 2), &(DstTransform.M[2][0]));
+#else
+	SrcTransform.To3x4MatrixTranspose((float*)DstTransform.M);
+#endif
+}
+
 ENGINE_API void TransposeTransforms(FMatrix3x4* DstTransforms, const FMatrix44f* SrcTransforms, int64 Count);

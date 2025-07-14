@@ -91,7 +91,8 @@ public:
 
 	struct FShadingBin
 	{
-		uint16 Primary = 0xFFFFu;
+		uint16 Triangle = 0xFFFFu;
+		uint16 Voxel = 0xFFFFu;
 	};
 
 	using PrimitiveRasterBinType   = TArray<FRasterBin, TInlineAllocator<1>>;

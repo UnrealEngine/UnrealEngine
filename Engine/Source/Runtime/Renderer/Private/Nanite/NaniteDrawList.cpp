@@ -213,13 +213,26 @@ FNaniteMaterialSlot& FNaniteMaterialListContext::GetMaterialSlotForWrite(FPrimit
 	return MaterialSlots[SectionIndex];
 }
 
-void FNaniteMaterialListContext::AddShadingBin(FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteShadingBin& ShadingBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex)
+void FNaniteMaterialListContext::AddShadingBin(
+	FPrimitiveSceneInfo& PrimitiveSceneInfo,
+	const FNaniteShadingBin& TriangleShadingBin,
+	const FNaniteShadingBin& VoxelShadingBin,
+	ENaniteMeshPass::Type MeshPass,
+	uint8 SectionIndex)
 {
 	FNaniteMaterialSlot& MaterialSlot = GetMaterialSlotForWrite(PrimitiveSceneInfo, MeshPass, SectionIndex);
-	check(MaterialSlot.ShadingBin == 0xFFFFu);
-	MaterialSlot.ShadingBin = ShadingBin.BinIndex;
+	check(MaterialSlot.TriangleShadingBin == 0xFFFFu);
+	check(MaterialSlot.VoxelShadingBin == 0xFFFFu);
 
-	PrimitiveSceneInfo.NaniteShadingBins[MeshPass].Add(ShadingBin);
+	MaterialSlot.TriangleShadingBin = TriangleShadingBin.BinIndex;
+	MaterialSlot.VoxelShadingBin = VoxelShadingBin.BinIndex;
+
+	PrimitiveSceneInfo.NaniteShadingBins[MeshPass].Add(TriangleShadingBin);
+
+	if (VoxelShadingBin.IsValid())
+	{
+		PrimitiveSceneInfo.NaniteShadingBins[MeshPass].Add(VoxelShadingBin);
+	}
 }
 
 void FNaniteMaterialListContext::AddRasterBin(
@@ -259,7 +272,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 			FNaniteVisibility::PrimitiveRasterBinType* RasterBins = Visibility.GetRasterBinReferences(PrimitiveSceneInfo);
 			FNaniteVisibility::PrimitiveShadingBinType* ShadingBins = Visibility.GetShadingBinReferences(PrimitiveSceneInfo);
 
-			check((PipelinesCommand.RasterPipelines.Num() == PipelinesCommand.ShadingPipelines.Num()));
+			check((PipelinesCommand.RasterPipelines.Num() == PipelinesCommand.TriangleShadingPipelines.Num()));
 			const int32 MaterialSectionCount = PipelinesCommand.RasterPipelines.Num();
 			for (int32 MaterialSectionIndex = 0; MaterialSectionIndex < MaterialSectionCount; ++MaterialSectionIndex)
 			{
@@ -286,13 +299,26 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 
 				// Register shading bin
 				{
-					const FNaniteShadingPipeline& ShadingPipeline = PipelinesCommand.ShadingPipelines[MaterialSectionIndex];
-					const FNaniteShadingBin ShadingBin = ShadingPipelines.Register(ShadingPipeline);
-					AddShadingBin(*PrimitiveSceneInfo, ShadingBin, ENaniteMeshPass::Type(MeshPassIndex), uint8(MaterialSectionIndex));
+					const FNaniteShadingPipeline& TriangleShadingPipeline = PipelinesCommand.TriangleShadingPipelines[MaterialSectionIndex];					
+					const FNaniteShadingBin TriangleShadingBin = ShadingPipelines.Register(TriangleShadingPipeline);
+
+					FNaniteShadingBin VoxelShadingBin;
+					if (PipelinesCommand.VoxelShadingPipelines.Num() != 0u)
+					{						
+						check(PipelinesCommand.TriangleShadingPipelines.Num() == PipelinesCommand.VoxelShadingPipelines.Num());
+
+						const FNaniteShadingPipeline& VoxelShadingPipeline = PipelinesCommand.VoxelShadingPipelines[MaterialSectionIndex];
+						if (VoxelShadingPipeline.ComputeShader)
+						{
+							VoxelShadingBin = ShadingPipelines.Register(VoxelShadingPipeline);
+						}
+					}
+					
+					AddShadingBin(*PrimitiveSceneInfo, TriangleShadingBin, VoxelShadingBin, ENaniteMeshPass::Type(MeshPassIndex), uint8(MaterialSectionIndex));
 
 					if (ShadingBins)
 					{
-						ShadingBins->Add(FNaniteVisibility::FShadingBin{ ShadingBin.BinIndex });
+						ShadingBins->Add(FNaniteVisibility::FShadingBin{ TriangleShadingBin.BinIndex, VoxelShadingBin.BinIndex });
 					}
 				}
 			}

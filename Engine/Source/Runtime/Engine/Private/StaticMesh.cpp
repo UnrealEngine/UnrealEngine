@@ -26,6 +26,7 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UObjectAnnotation.h"
+#include "UObject/ICookInfo.h"
 #include "EngineUtils.h"
 #include "Engine/AssetUserData.h"
 #include "StaticMeshDescription.h"
@@ -64,10 +65,14 @@
 #include "ObjectCacheContext.h"
 #include "Misc/DataValidation.h"
 #include "Engine/Texture2D.h"
+#include "Hash/xxhash.h"
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "DataDrivenShaderPlatformInfo.h"
+
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #else
 #include "Interfaces/ITargetPlatform.h"
 #endif // #if WITH_EDITOR
@@ -86,11 +91,6 @@
 #include "ProfilingDebugging/IoStoreTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMesh)
-
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
-#include "Framework/Docking/TabManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
-#endif
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/Material.h"
@@ -179,6 +179,12 @@ static TAutoConsoleVariable<bool> CVarStaticMeshRayTracingProxies(
 	TEXT("Whether to use dedicated ray tracing LODs."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<bool> CVarNaniteVoxelsUseSourceMeshUVDensity(
+	TEXT("r.Nanite.Voxels.UseSourceMeshUVDensity"),
+	1,
+	TEXT("Use source mesh data when calculating UV densities for Nanite meshes that simplify into voxels."),
+	ECVF_ReadOnly);
+
 #if ENABLE_COOK_STATS
 namespace StaticMeshCookStats
 {
@@ -215,6 +221,76 @@ static void FillMaterialName(const TArray<FStaticMaterial>& StaticMaterials, TMa
 		}
 		OutMaterialMap.Add(MaterialIndex, MaterialName);
 	}
+}
+
+bool ShouldUseSourceMeshForUVDensity(const FMeshNaniteSettings& NaniteSettings)
+{
+	return NaniteSettings.bEnabled &&
+		NaniteSettings.ShapePreservation == ENaniteShapePreservation::Voxelize &&
+		CVarNaniteVoxelsUseSourceMeshUVDensity.GetValueOnAnyThread();
+}
+
+void ShowNaniteAssembliesDisabledWarningNotification()
+{
+	static std::atomic<bool> bSuppressNotification = false;
+	if (bSuppressNotification.load())
+	{
+		return;
+	}
+
+	if (!IsInGameThread())
+	{
+		// Show the notification on the game thread only
+		AsyncTask(ENamedThreads::GameThread, ShowNaniteAssembliesDisabledWarningNotification);
+		return;
+	}
+
+	static const FText NaniteAssembliesWarningText = LOCTEXT("NaniteAssembliesDisabledWarning",
+		"A Nanite Assembly asset was encountered while Nanite Assemblies are currently disabled. It may not appear as expected. "
+		"Enable Nanite Foliage in Project Settings to enable support for Nanite Assemblies.");
+	static const FText DontShowAgainMessageText = LOCTEXT("NaniteAssembliesEnabledWarningDoNotShow", "Don't show this again");
+	static const FText DismissButtonText = LOCTEXT("NaniteAssembliesEnabledWarningDismiss", "Dismiss");
+	static TWeakPtr<SNotificationItem> CurrentNotification;
+
+	if (CurrentNotification.IsValid())
+	{
+		return;
+	}
+
+	FNotificationInfo Info(NaniteAssembliesWarningText);
+	Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+	Info.bFireAndForget = false;
+	Info.CheckBoxText = DontShowAgainMessageText;
+	Info.CheckBoxState = ECheckBoxState::Unchecked;
+	Info.CheckBoxStateChanged = FOnCheckStateChanged::CreateLambda(
+		[&](ECheckBoxState CheckboxValue)
+		{
+			bSuppressNotification.store(CheckboxValue == ECheckBoxState::Checked);
+		}
+	);
+	Info.HyperlinkText = LOCTEXT("ProjectSettingsHyperlinkText", "Open Project Settings");
+	Info.Hyperlink = FSimpleDelegate::CreateLambda(
+		[]()
+		{
+			FGlobalTabmanager::Get()->TryInvokeTab(FName("ProjectSettings"));
+		}
+	);
+	Info.ButtonDetails.Emplace(
+		DismissButtonText,
+		FText::GetEmpty(),
+		FSimpleDelegate::CreateLambda(
+			[&]()
+			{
+				if (TSharedPtr<SNotificationItem> Notification = CurrentNotification.Pin())
+				{
+					Notification->ExpireAndFadeout();
+					CurrentNotification.Reset();
+				}
+			}
+		),
+		SNotificationItem::CS_None
+	);
+	CurrentNotification = FSlateNotificationManager::Get().AddNotification(Info);
 }
 
 #endif // WITH_EDITOR
@@ -3590,6 +3666,14 @@ namespace StaticMeshDerivedDataTimings
 		);
 }
 
+static FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix)
+{
+	return FDerivedDataCacheInterface::BuildCacheKey(
+		TEXT("STATICMESH"),
+		*GetStaticMeshDerivedDataVersion(),
+		*KeySuffix);
+}
+
 static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, const FStaticMeshLODGroup& LODGroup)
 {
 	FString KeySuffix(TEXT(""));
@@ -3615,6 +3699,33 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
 		SerializeNaniteSettingsForDDC(Ar, Mesh->GetNaniteSettings(), Mesh->IsNaniteForceEnabled());
 
+		if (Mesh->IsNaniteAssembly() && NaniteAssembliesSupported())
+		{
+			// include a hash of the references' DDC keys to invalidate the assembly when its references change
+			check(Mesh->HasCachedNaniteAssemblyReferences());
+
+			TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
+			HashAr.SetIsPersistent(true);
+		
+			for (UStaticMesh* Reference : Mesh->GetCachedNaniteAssemblyReferences())
+			{
+				if (Reference != nullptr)
+				{
+					const FStaticMeshLODGroup& RefLODGroup = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(Reference->GetLODGroup());
+					FString RefKey = BuildStaticMeshDerivedDataKey(BuildStaticMeshDerivedDataKeySuffix(TargetPlatform, Reference, RefLODGroup));
+					HashAr << RefKey;
+				}
+				else
+				{
+					static FString MissingKey = TEXT("!!!MISSING!!!");
+					HashAr << MissingKey;
+				}
+			}
+			
+			uint64 AssemblyDataHash = HashAr.Finalize().Hash;
+			Ar << AssemblyDataHash;
+		}
+
 		const uint8* SettingsAsBytes = TempBytes.GetData();
 		KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
 		for (int32 ByteIndex = 0; ByteIndex < TempBytes.Num(); ++ByteIndex)
@@ -3625,6 +3736,11 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		if (ShouldStripNaniteFallbackMesh(TargetPlatform, Mesh))
 		{
 			KeySuffix += TEXT("NFMSV2");
+		}
+
+		if (ShouldUseSourceMeshForUVDensity(Mesh->GetNaniteSettings()))
+		{
+			KeySuffix += TEXT("_SMUVD_");
 		}
 	}
 
@@ -3783,14 +3899,6 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	return KeySuffix;
 }
 
-static FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix)
-{
-	return FDerivedDataCacheInterface::BuildCacheKey(
-		TEXT("STATICMESH"),
-		*GetStaticMeshDerivedDataVersion(),
-		*KeySuffix);
-}
-
 namespace UE::Private::StaticMesh
 {
 
@@ -3811,11 +3919,12 @@ static FString BuildStaticMeshLODDerivedDataKey(const FString& KeySuffix, int32 
 		*FString::Printf(TEXT("%s_LOD%d"), *KeySuffix, LODIdx));
 }
 
-void FStaticMeshRenderData::ComputeUVDensities()
+void FStaticMeshRenderData::ComputeUVDensities(UStaticMesh* Mesh)
 {
 #if WITH_EDITORONLY_DATA
-	for (FStaticMeshLODResources& LODModel : LODResources)
+	for (int32 LODIndex = 0; LODIndex < LODResources.Num(); ++LODIndex)
 	{
+		FStaticMeshLODResources& LODModel = LODResources[LODIndex];
 		const int32 NumTexCoords = FMath::Min<int32>(LODModel.GetNumTexCoords(), MAX_STATIC_TEXCOORDS);
 
 		for (FStaticMeshSection& SectionInfo : LODModel.Sections)
@@ -3823,49 +3932,141 @@ void FStaticMeshRenderData::ComputeUVDensities()
 			FMemory::Memzero(SectionInfo.UVDensities);
 			FMemory::Memzero(SectionInfo.Weights);
 
-			FUVDensityAccumulator UVDensityAccs[MAX_STATIC_TEXCOORDS];
-			for (int32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
+			bool bComputedFromSourceModel = false;
+			if (LODIndex == 0 && ShouldUseSourceMeshForUVDensity(Mesh->GetNaniteSettings()))
 			{
-				UVDensityAccs[UVIndex].Reserve(SectionInfo.NumTriangles);
-			}
-
-			FIndexArrayView IndexBuffer = LODModel.IndexBuffer.GetArrayView();
-
-			for (uint32 TriangleIndex = 0; TriangleIndex < SectionInfo.NumTriangles; ++TriangleIndex)
-			{
-				const int32 Index0 = IndexBuffer[SectionInfo.FirstIndex + TriangleIndex * 3 + 0];
-				const int32 Index1 = IndexBuffer[SectionInfo.FirstIndex + TriangleIndex * 3 + 1];
-				const int32 Index2 = IndexBuffer[SectionInfo.FirstIndex + TriangleIndex * 3 + 2];
-
-				const float Aera = FUVDensityAccumulator::GetTriangleAera(
-										LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(Index0), 
-										LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(Index1), 
-										LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(Index2));
-
-				if (Aera > UE_SMALL_NUMBER)
+				if (FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0))
 				{
-					for (int32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
+					const TArray<FStaticMaterial>& MeshMaterials = Mesh->GetStaticMaterials();
+					if (MeshMaterials.IsValidIndex(SectionInfo.MaterialIndex))
 					{
-						const float UVAera = FUVDensityAccumulator::GetUVChannelAera(
-												FVector2D(LODModel.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index0, UVIndex)), 
-												FVector2D(LODModel.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index1, UVIndex)), 
-												FVector2D(LODModel.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index2, UVIndex)));
+						const FName MaterialSlotName = MeshMaterials[SectionInfo.MaterialIndex].ImportedMaterialSlotName;
+						FUVDensityAccumulatorSourceMesh Accumulator(*MeshDescription);
+						bComputedFromSourceModel |= Accumulator.AccumulateDensitiesForMaterial(
+							MaterialSlotName,
+							MakeArrayView(SectionInfo.UVDensities, UE_ARRAY_COUNT(SectionInfo.UVDensities)),
+							MakeArrayView(SectionInfo.Weights, UE_ARRAY_COUNT(SectionInfo.Weights)));
+					}
+				}
 
-						UVDensityAccs[UVIndex].PushTriangle(Aera, UVAera);
+				if (Mesh->IsNaniteAssembly())
+				{
+					check(Mesh->HasCachedNaniteAssemblyReferences());
+					const TArray<FNaniteAssemblyPart>& AssemblyParts = Mesh->GetNaniteSettings().NaniteAssemblyData.Parts;
+					for (int32 PartIndex = 0; PartIndex < AssemblyParts.Num(); ++PartIndex)
+					{
+						UStaticMesh* PartMesh = Mesh->GetCachedNaniteAssemblyReferences()[PartIndex];
+						if (PartMesh == nullptr)
+						{
+							continue;
+						}
+
+						FMeshDescription* MeshDescription = PartMesh->GetMeshDescription(0);
+						if (MeshDescription == nullptr)
+						{
+							continue;
+						}
+
+						const TArray<FStaticMaterial>& PartMaterials = PartMesh->GetStaticMaterials();
+						const TArray<int32>& MaterialRemap = AssemblyParts[PartIndex].MaterialRemap;
+						TArray<int32, TInlineAllocator<4>> PartMaterialIndices;
+						if (MaterialRemap.Num() > 0)
+						{
+							for (int32 i = 0, N = FMath::Min(PartMaterials.Num(), MaterialRemap.Num()); i < N; ++i)
+							{
+								if (MaterialRemap[i] == SectionInfo.MaterialIndex)
+								{
+									PartMaterialIndices.Add(i);
+								}
+							}
+						}
+						else if (PartMaterials.IsValidIndex(SectionInfo.MaterialIndex))
+						{
+							PartMaterialIndices.Add(SectionInfo.MaterialIndex);
+						}
+
+						if (PartMaterialIndices.Num() == 0)
+						{
+							continue;
+						}
+
+						TArray<float> InstanceScales;
+						for (const FNaniteAssemblyNode& Node : Mesh->GetNaniteSettings().NaniteAssemblyData.Nodes)
+						{
+							if (Node.PartIndex == PartIndex)
+							{
+								InstanceScales.Add(Node.Transform.GetScale3D().GetMax());
+							}
+						}
+
+						if (InstanceScales.Num() == 0)
+						{
+							continue;
+						}
+						
+						FUVDensityAccumulatorSourceMesh Accumulator(*MeshDescription, MoveTemp(InstanceScales));
+						for (int32 MaterialIndexInPart : PartMaterialIndices)
+						{
+							if (PartMaterials.IsValidIndex(MaterialIndexInPart))
+							{
+								const FName MaterialSlotName = PartMaterials[MaterialIndexInPart].ImportedMaterialSlotName;
+								bComputedFromSourceModel |= Accumulator.AccumulateDensitiesForMaterial(
+									MaterialSlotName,
+									MakeArrayView(SectionInfo.UVDensities, UE_ARRAY_COUNT(SectionInfo.UVDensities)),
+									MakeArrayView(SectionInfo.Weights, UE_ARRAY_COUNT(SectionInfo.Weights)));
+							}
+						}
 					}
 				}
 			}
+			
+			if (!bComputedFromSourceModel)
+			{
+				FUVDensityAccumulator UVDensityAccs[MAX_STATIC_TEXCOORDS];
+				for (int32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
+				{
+					UVDensityAccs[UVIndex].Reserve(SectionInfo.NumTriangles);
+				}
 
+				FIndexArrayView IndexBuffer = LODModel.IndexBuffer.GetArrayView();
+
+				for (uint32 TriangleIndex = 0; TriangleIndex < SectionInfo.NumTriangles; ++TriangleIndex)
+				{
+					const int32 Index0 = IndexBuffer[SectionInfo.FirstIndex + TriangleIndex * 3 + 0];
+					const int32 Index1 = IndexBuffer[SectionInfo.FirstIndex + TriangleIndex * 3 + 1];
+					const int32 Index2 = IndexBuffer[SectionInfo.FirstIndex + TriangleIndex * 3 + 2];
+
+					const float Area = FUVDensityAccumulator::GetTriangleArea(
+						LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(Index0),
+						LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(Index1),
+						LODModel.VertexBuffers.PositionVertexBuffer.VertexPosition(Index2));
+
+					if (Area > UE_SMALL_NUMBER)
+					{
+						for (int32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
+						{
+							const float UVArea = FUVDensityAccumulator::GetUVChannelArea(
+								LODModel.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index0, UVIndex),
+								LODModel.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index1, UVIndex),
+								LODModel.VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index2, UVIndex));
+
+							UVDensityAccs[UVIndex].PushTriangle(Area, UVArea);
+						}
+					}
+				}
+
+				for (int32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
+				{
+					UVDensityAccs[UVIndex].AccumulateDensity(SectionInfo.UVDensities[UVIndex], SectionInfo.Weights[UVIndex]);
+				}
+			}
+
+			// Normalize the densities
 			for (int32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
 			{
-				float WeightedUVDensity = 0;
-				float Weight = 0;
-				UVDensityAccs[UVIndex].AccumulateDensity(WeightedUVDensity, Weight);
-
-				if (Weight > UE_SMALL_NUMBER)
+				if (SectionInfo.Weights[UVIndex] > UE_SMALL_NUMBER)
 				{
-					SectionInfo.UVDensities[UVIndex] = WeightedUVDensity / Weight;
-					SectionInfo.Weights[UVIndex] = Weight;
+					SectionInfo.UVDensities[UVIndex] /= SectionInfo.Weights[UVIndex];
 				}
 			}
 		}
@@ -3899,6 +4100,12 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 	{
 		// Don't cache for cooked packages
 		return;
+	}
+
+	if (Owner->IsNaniteAssembly() && !NaniteAssembliesSupported())
+	{
+		// Pop up a notification to warn the user about assembly support
+		ShowNaniteAssembliesDisabledWarningNotification();
 	}
 
 	check(NaniteResourcesPtr.IsValid());
@@ -4083,7 +4290,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					return;
 				}
 
-				ComputeUVDensities();
+				ComputeUVDensities(Owner);
 
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 				{
@@ -4413,7 +4620,9 @@ UStaticMesh::UStaticMesh(const FObjectInitializer& ObjectInitializer)
 // deprecated fields... The UObject has been properly destroyed by the garbage
 // collect anyway.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UStaticMesh::~UStaticMesh() = default;
+UStaticMesh::~UStaticMesh()
+{
+}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
@@ -4465,7 +4674,6 @@ bool UStaticMesh::IsNavigationRelevant() const
 
 bool UStaticMesh::HasAnyDependenciesCompiling() const
 {
-#if NANITE_ASSEMBLY_DATA
 	for (const TObjectPtr<UStaticMesh>& AssemblyRef : AssemblyReferenceCache)
 	{
 		if (AssemblyRef && AssemblyRef->IsCompiling())
@@ -4473,7 +4681,6 @@ bool UStaticMesh::HasAnyDependenciesCompiling() const
 			return true;
 		}
 	}
-#endif
 
 	return false;
 }
@@ -5781,6 +5988,10 @@ bool UStaticMesh::TryCancelAsyncTasks()
 
 void UStaticMesh::BeginDestroy()
 {
+#if WITH_EDITORONLY_DATA
+	ClearCachedNaniteAssemblyReferences();
+#endif
+
 	Super::BeginDestroy();
 
 	if (!HasPendingInitOrStreaming() && bRenderingResourcesInitialized)
@@ -6277,6 +6488,14 @@ FStaticMeshRenderData& UStaticMesh::GetPlatformStaticMeshRenderData(UStaticMesh*
 
 	if (PlatformRenderData == NULL)
 	{
+		const bool bIsInGameThread = IsInGameThread();
+
+		if (!Mesh->HasCachedNaniteAssemblyReferences() &&
+			ensureMsgf(bIsInGameThread, TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
+		{
+			Mesh->RecacheNaniteAssemblyReferences();
+		}
+
 		// Cache render data for this platform and insert it in to the linked list.
 		PlatformRenderData = new FStaticMeshRenderData();
 		PlatformRenderData->Cache(Platform, Mesh, PlatformLODSettings);
@@ -6458,10 +6677,17 @@ void UStaticMesh::CommitMeshDescription(int32 LodIndex, const FCommitMeshDescrip
 	FStaticMeshSourceModel& SourceModel = GetSourceModel(LodIndex);
 	SourceModel.CommitMeshDescription(Params.bUseHashAsGuid);
 
-	// For LOD0, cache the bounds of the mesh description in the static mesh for quick access
-	if (LodIndex == 0 && SourceModel.GetCachedMeshDescription() && !IsNaniteAssembly())
+	if (LodIndex == 0)
 	{
-		CachedMeshDescriptionBounds = SourceModel.GetCachedMeshDescription()->GetBounds();
+		// For LOD0, cache the bounds of the mesh description in the static mesh for quick access
+		if (IsNaniteAssembly())
+		{
+			CachedMeshDescriptionBounds.Reset(); // Nanite Assembly bounds must come from Nanite build
+		}
+		else if (SourceModel.GetCachedMeshDescription())
+		{
+			CachedMeshDescriptionBounds = SourceModel.GetCachedMeshDescription()->GetBounds();
+		}
 	}
 
 	// This part is not thread-safe, so we give the caller the option of calling it manually from the mainthread
@@ -6811,12 +7037,10 @@ void UStaticMesh::CacheDerivedData()
 #if WITH_EDITORONLY_DATA
 	ConvertLegacySourceData();
 	
-	bool bCachedAssemblyRefs = false;
 	if (!HasCachedNaniteAssemblyReferences() &&
 		ensureMsgf(bIsInGameThread, TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
 	{
-		CacheNaniteAssemblyReferences();
-		bCachedAssemblyRefs = true;
+		RecacheNaniteAssemblyReferences();
 	}
 #endif
 	// Cache derived data for the running platform.
@@ -6847,13 +7071,6 @@ void UStaticMesh::CacheDerivedData()
 
 	SetRenderData(MakeUnique<FStaticMeshRenderData>());
 	GetRenderData()->Cache(RunningPlatform, this, LODSettings);
-
-#if WITH_EDITORONLY_DATA
-	if (bCachedAssemblyRefs)
-	{
-		ClearNaniteAssemblyReferenceCache();
-	}
-#endif
 }
 
 void UStaticMesh::PrepareDerivedDataForActiveTargetPlatforms()
@@ -7594,8 +7811,8 @@ void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 		ComplexCollisionMesh->ConditionalPostLoad();
 	}
 
-	// Cache the assembly references, but don't sync on the compile, the async compiler wil schedule it appropriately
-	CacheNaniteAssemblyReferences(false);
+	// Cache the assembly references, but don't sync on the compile, the async compiler will schedule it appropriately
+	RecacheNaniteAssemblyReferences(false);
 #endif //WITH_EDITORONLY_DATA
 
 	// We want to always have a BodySetup, its used for per-poly collision as well
@@ -7623,6 +7840,10 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 	{
 		// Generate and cache render data
 		CacheDerivedData();
+		if (IsNaniteAssembly())
+		{
+			CalculateExtendedBounds(); // in case of changes due to references
+		}
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -8136,10 +8357,6 @@ void UStaticMesh::FinishPostLoadInternal(FStaticMeshPostLoadContext& Context)
 #endif
 		ReleaseAsyncProperty(EStaticMeshAsyncProperties::RenderData);
 	}
-
-#if WITH_EDITORONLY_DATA
-	ClearNaniteAssemblyReferenceCache();
-#endif
 
 	ReleaseAsyncProperty();
 }
@@ -9999,19 +10216,14 @@ bool UStaticMesh::IsNaniteForceEnabled() const
 
 bool UStaticMesh::IsNaniteAssembly() const
 {
-#if NANITE_ASSEMBLY_DATA
 	return IsNaniteEnabled() && GetNaniteSettings().NaniteAssemblyData.IsValid();
-#else
-	return false;
-#endif
 }
 
-void UStaticMesh::CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
+void UStaticMesh::RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 {
-#if NANITE_ASSEMBLY_DATA
 	if (AssemblyReferenceCache.Num() > 0)
 	{
-		ClearNaniteAssemblyReferenceCache();
+		ClearCachedNaniteAssemblyReferences();
 	}
 
 	if (!IsNaniteAssembly())
@@ -10028,6 +10240,7 @@ void UStaticMesh::CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 	AssemblyReferenceCache.Reserve(GetNaniteSettings().NaniteAssemblyData.Parts.Num());
 	for (const FNaniteAssemblyPart& PartData : GetNaniteSettings().NaniteAssemblyData.Parts)
 	{
+		FCookLoadScope Scope(ECookLoadType::EditorOnly);
 		UStaticMesh* Ref = (UStaticMesh*)StaticLoadAsset(UStaticMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
 		if (Ref == nullptr)
 		{
@@ -10040,37 +10253,70 @@ void UStaticMesh::CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 		AssemblyReferenceCache.Add(Ref);
 	}
 
-	if (bWaitForAsyncCompile)
+	for (UStaticMesh* Ref : AssemblyReferenceCache)
 	{
-		for (TObjectPtr<UStaticMesh>& Ref : AssemblyReferenceCache)
+		if (Ref)
 		{
-			if (Ref)
+			if (bWaitForAsyncCompile)
 			{
 				Ref->WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties::All);
 			}
+		#if WITH_EDITOR
+			Ref->OnPostMeshBuild().AddUObject(this, &UStaticMesh::OnNaniteAssemblyReferenceBuilt);
+		#endif
 		}
 	}
-#endif
 }
 
 bool UStaticMesh::HasCachedNaniteAssemblyReferences() const
 {
-#if NANITE_ASSEMBLY_DATA
 	return !IsNaniteAssembly() || AssemblyReferenceCache.Num() == GetNaniteSettings().NaniteAssemblyData.Parts.Num();
-#else
-	return true;
-#endif
-}
-
-void UStaticMesh::ClearNaniteAssemblyReferenceCache()
-{
-	check(IsInGameThread());
-	AssemblyReferenceCache.Empty();
 }
 
 const TArray<TObjectPtr<UStaticMesh>>& UStaticMesh::GetCachedNaniteAssemblyReferences() const
 {
 	return AssemblyReferenceCache;
+}
+
+void UStaticMesh::ClearCachedNaniteAssemblyReferences()
+{
+	check(IsInGameThread());
+
+#if WITH_EDITOR
+	for (UStaticMesh* Ref : AssemblyReferenceCache)
+	{
+		if (Ref)
+		{
+			Ref->OnPostMeshBuild().RemoveAll(this);
+		}
+	}
+#endif
+	AssemblyReferenceCache.Empty();
+}
+
+#endif
+
+#if WITH_EDITOR
+
+void UStaticMesh::OnNaniteAssemblyReferenceBuilt(UStaticMesh* Reference)
+{
+	if (!IsCompiling())
+	{
+		// Check to see if we need to rebuild and recache render data for the running platform
+		const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		const FStaticMeshLODGroup& PlatformLODGroup = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(GetLODGroup());
+		FString CurrentDDCKey = UE::Private::StaticMesh::BuildStaticMeshDerivedDataKey(TargetPlatform, this, PlatformLODGroup);
+		FStaticMeshRenderData* PlatformRenderData = GetRenderData();
+		while (PlatformRenderData && PlatformRenderData->DerivedDataKey != CurrentDDCKey)
+		{
+			PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
+		}
+
+		if (PlatformRenderData == nullptr)
+		{
+			Build();
+		}
+	}
 }
 
 #endif

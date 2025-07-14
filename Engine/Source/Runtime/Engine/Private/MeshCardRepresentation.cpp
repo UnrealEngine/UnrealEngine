@@ -32,6 +32,8 @@
 #include "IMeshBuilderModule.h"
 #endif
 
+struct FSignedDistanceFieldBuildPartData;
+
 #if ENABLE_COOK_STATS
 namespace CardRepresentationCookStats
 {
@@ -86,6 +88,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	int32 MaxLumenMeshCards,
 	bool bGenerateDistanceFieldAsIfTwoSided,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData,
 	FCardRepresentationData& OutRenderData);
 
 float MeshCardRepresentation::GetMinDensity()
@@ -195,13 +198,20 @@ FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey, int32 Ma
 		TEXT(""));
 }
 
-extern void BuildSignedDistanceFieldBuildSectionData(UStaticMesh* Mesh, uint32 LODIndex, TArray<FSignedDistanceFieldBuildSectionData>& OutData);
+extern void BuildSignedDistanceFieldBuildSectionData(
+	const FMeshSectionInfoMap& SectionInfoMap,
+	uint32 LODIndex,
+	const TArray<FStaticMaterial>& StaticMaterials,
+	const TArray<int32>& MaterialRemap,
+	const FStaticMeshRenderData& RenderData,
+	TArray<FSignedDistanceFieldBuildSectionData>& OutData);
 
 FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 	UStaticMesh* StaticMeshAsset,
 	FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
-	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData)
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData)
 {
 	static const auto CVarCards = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MeshCardRepresentation"));
 
@@ -231,6 +241,7 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 					BuildSettings.MaxLumenMeshCards,
 					BuildSettings.bGenerateDistanceFieldAsIfTwoSided,
 					MoveTemp(OptionalSourceMeshData),
+					MoveTemp(OptionalPartData),
 					*RenderData.LODResources[0].CardRepresentationData);
 			}
 			else
@@ -256,6 +267,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	int32 MaxLumenMeshCards,
 	bool bGenerateDistanceFieldAsIfTwoSided,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData,
 	FCardRepresentationData& OutRenderData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationData::CacheDerivedData);
@@ -279,6 +291,11 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	{
 		check(Mesh && GenerateSource);
 
+		// Always use GetRunningTargetPlatform() here (the cooker's platform, typically Windows Editor), as the data is intended to be platform independent.
+		// Besides that, TargetPlatform is only used to fetch an IMeshBuilderModule interface, and in practice the BuildMeshVertexPositions function on
+		// that interface doesn't vary per platform (all platforms internally use FStaticMeshBuilder::BuildMeshVertexPositions).
+		IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+
 		// We don't actually build the resource until later, so only track the cycles used here.
 		COOK_STAT(Timer.TrackCyclesOnly());
 		FAsyncCardRepresentationTask* NewTask = new FAsyncCardRepresentationTask;
@@ -290,7 +307,50 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 		NewTask->bGenerateDistanceFieldAsIfTwoSided = bGenerateDistanceFieldAsIfTwoSided;
 
 		const uint32 LODIndex = 0;
-		BuildSignedDistanceFieldBuildSectionData(Mesh, LODIndex, NewTask->SectionData);
+
+		BuildSignedDistanceFieldBuildSectionData(Mesh->GetSectionInfoMap(), LODIndex, Mesh->GetStaticMaterials(), {}, *Mesh->GetRenderData(), NewTask->SectionData);
+
+		if (!OptionalPartData.IsEmpty())
+		{
+			NewTask->PartData = MoveTemp(OptionalPartData);
+		}
+		else if (Mesh->IsNaniteAssembly())
+		{
+			const TArray<TObjectPtr<UStaticMesh>>& PartReferences = Mesh->GetCachedNaniteAssemblyReferences();
+			const int32 NumParts = PartReferences.Num();
+
+			TArray<FSignedDistanceFieldBuildPartData> PartDatas;
+			PartDatas.SetNum(NumParts);
+
+			for (int32 PartIndex = 0; PartIndex < NumParts; ++PartIndex)
+			{
+				const TObjectPtr<UStaticMesh>& Ref = PartReferences[PartIndex];
+
+				if (Ref)
+				{
+					FSignedDistanceFieldBuildPartData& PartData = PartDatas[PartIndex];
+
+					const FMeshSectionInfoMap& SectionInfoMap = Ref->GetSectionInfoMap();
+					const TArray<FStaticMaterial>& StaticMaterials = Mesh->GetStaticMaterials();
+					const TArray<int32>& MaterialRemap = Mesh->GetNaniteSettings().NaniteAssemblyData.Parts[PartIndex].MaterialRemap;
+
+					BuildSignedDistanceFieldBuildSectionData(SectionInfoMap, LODIndex, StaticMaterials, MaterialRemap, *Mesh->GetRenderData(), PartData.SectionData);
+
+					FSourceMeshDataForDerivedDataTask& SourceMeshData = PartData.SourceMeshData;
+
+					if (!MeshBuilderModule.BuildMeshVertexPositions(Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
+					{
+						UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+					}
+				}
+				else
+				{
+					UE_LOG(LogStaticMesh, Warning, TEXT("Nanite Assembly doesn't have a valid part reference. See previous line(s) for details."));
+				}
+			}
+
+			NewTask->PartData = PartDatas;
+		}
 
 		// Nanite overrides source static mesh with a coarse representation. Need to load original data before we build the mesh SDF.
 		if (OptionalSourceMeshData.IsValid())
@@ -299,10 +359,6 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 		}
 		else if (Mesh->IsNaniteEnabled())
 		{
-			// Always use GetRunningTargetPlatform() here (the cooker's platform, typically Windows Editor), as the data is intended to be platform independent.
-			// Besides that, TargetPlatform is only used to fetch an IMeshBuilderModule interface, and in practice the BuildMeshVertexPositions function on
-			// that interface doesn't vary per platform (all platforms internally use FStaticMeshBuilder::BuildMeshVertexPositions).
-			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 			if (!MeshBuilderModule.BuildMeshVertexPositions(Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
 			{
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -325,9 +381,10 @@ void BeginCacheMeshCardRepresentation(
 	UStaticMesh* StaticMeshAsset,
 	FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
-	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData)
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData)
 {
-	FAsyncCardRepresentationTask* NewTask = BeginCacheMeshCardRepresentationInternal(StaticMeshAsset, RenderData, DistanceFieldKey, MoveTemp(OptionalSourceMeshData));
+	FAsyncCardRepresentationTask* NewTask = BeginCacheMeshCardRepresentationInternal(StaticMeshAsset, RenderData, DistanceFieldKey, MoveTemp(OptionalSourceMeshData), MoveTemp(OptionalPartData));
 
 	if (NewTask)
 	{
@@ -341,9 +398,10 @@ void FCardRepresentationData::CacheDerivedData(
 	UStaticMesh* GenerateSource,
 	int32 MaxLumenMeshCards,
 	bool bGenerateDistanceFieldAsIfTwoSided,
-	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData)
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData)
 {
-	FAsyncCardRepresentationTask* NewTask = CreateCardRepresentationTask(InDDCKey, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, MoveTemp(OptionalSourceMeshData), *this);
+	FAsyncCardRepresentationTask* NewTask = CreateCardRepresentationTask(InDDCKey, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, MoveTemp(OptionalSourceMeshData), MoveTemp(OptionalPartData), *this);
 
 	if (NewTask)
 	{
@@ -513,6 +571,7 @@ void FCardRepresentationAsyncQueue::CancelAndDeleteTask(const TSet<FAsyncCardRep
 			check(!CompletedTasks.Contains(Task));
 		}
 #endif
+
 		delete Task;
 	}
 }
@@ -868,6 +927,11 @@ void FCardRepresentationAsyncQueue::Build(FAsyncCardRepresentationTask* Task, FQ
 		MeshData.LODModel = &LODModel;
 		MeshData.SectionData = Task->SectionData;
 		MeshData.Bounds = (FBoxSphereBounds3f)Task->GenerateSource->GetRenderData()->Bounds;
+		MeshData.Parts = Task->PartData;
+		if (!MeshData.Parts.IsEmpty())
+		{
+			MeshData.Nodes = Task->GenerateSource->GetNaniteSettings().NaniteAssemblyData.Nodes;
+		}
 
 		Task->bSuccess = MeshUtilities->GenerateCardRepresentationData(
 			Task->StaticMesh->GetName(),

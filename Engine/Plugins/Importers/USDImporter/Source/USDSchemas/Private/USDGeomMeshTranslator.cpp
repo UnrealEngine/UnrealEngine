@@ -41,6 +41,7 @@
 #include "Modules/ModuleManager.h"
 #include "NaniteDefinitions.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "Rendering/NaniteResources.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "StaticMeshResources.h"
@@ -701,18 +702,21 @@ namespace UsdGeomMeshTranslatorImpl
 		StaticMesh.SetRenderData(MakeUnique<FStaticMeshRenderData>());
 		StaticMesh.CreateBodySetup();
 		StaticMesh.MarkAsNotHavingNavigationData();	   // Needed or else it will warn if we try cooking with body setup
+
+		// If it's a Nanite Assembly, cache references
+		StaticMesh.RecacheNaniteAssemblyReferences();
 	}
 
 	bool BuildStaticMesh(UStaticMesh& StaticMesh, const FStaticFeatureLevel& FeatureLevel, TArray<FMeshDescription>& LODIndexToMeshDescription)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UsdGeomMeshTranslatorImpl::BuildStaticMesh);
 
-		if (LODIndexToMeshDescription.Num() == 0)
+#if WITH_EDITOR
+		if (LODIndexToMeshDescription.Num() == 0 && !StaticMesh.IsNaniteAssembly())
 		{
 			return false;
 		}
 
-#if WITH_EDITOR
 		ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
 		ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
 		check(RunningPlatform);
@@ -720,6 +724,11 @@ namespace UsdGeomMeshTranslatorImpl
 		const FStaticMeshLODSettings& LODSettings = RunningPlatform->GetStaticMeshLODSettings();
 		StaticMesh.GetRenderData()->Cache(RunningPlatform, &StaticMesh, LODSettings);
 #else
+		if (LODIndexToMeshDescription.Num() == 0)
+		{
+			return false;
+		}
+
 		StaticMesh.GetRenderData()->AllocateLODResources(LODIndexToMeshDescription.Num());
 
 		// Build render data from each mesh description
@@ -764,20 +773,36 @@ namespace UsdGeomMeshTranslatorImpl
 		{
 			StaticMesh.InitResources();
 
+			FBoxSphereBounds::Builder MeshBoundsBuilder;
+			FStaticMeshRenderData& RenderData = *StaticMesh.GetRenderData();
 #if WITH_EDITOR
 			// Fetch the MeshDescription from the StaticMesh because we'll have moved it away from LODIndexToMeshDescription CreateStaticMesh
 			if (const FMeshDescription* MeshDescription = StaticMesh.GetMeshDescription(0))
 			{
-				StaticMesh.GetRenderData()->Bounds = MeshDescription->GetBounds();
+				MeshBoundsBuilder += MeshDescription->GetBounds();
 			}
-			StaticMesh.CalculateExtendedBounds();
-			StaticMesh.ClearMeshDescriptions();	   // Clear mesh descriptions to reduce memory usage, they are kept only in bulk data form
 #else
 			// Fetch the MeshDescription from the imported LODIndexToMeshDescription as StaticMesh.GetMeshDescription is editor-only
-			StaticMesh.GetRenderData()->Bounds = LODIndexToMeshDescription[0].GetBounds();
-			StaticMesh.CalculateExtendedBounds();
-
+			MeshBoundsBuilder += LODIndexToMeshDescription[0].GetBounds();
 #endif	  // WITH_EDITOR
+
+			// Include the Nanite mesh bounds as well. This is important for Nanite Assemblies
+			if (StaticMesh.IsNaniteEnabled())
+			{
+				const FBoxSphereBounds3f NaniteBounds3f = RenderData.NaniteResourcesPtr->MeshBounds;
+				FBoxSphereBounds NaniteBounds;
+				NaniteBounds.Origin = FVector(NaniteBounds3f.Origin);
+				NaniteBounds.BoxExtent = FVector(NaniteBounds3f.BoxExtent);
+				NaniteBounds.SphereRadius = NaniteBounds3f.SphereRadius;
+				
+				MeshBoundsBuilder += NaniteBounds;
+			}
+			RenderData.Bounds = MeshBoundsBuilder;
+
+			StaticMesh.CalculateExtendedBounds();
+#if WITH_EDITOR
+			StaticMesh.ClearMeshDescriptions();	   // Clear mesh descriptions to reduce memory usage, they are kept only in bulk data form
+#endif
 		}
 	}
 }	 // namespace UsdGeomMeshTranslatorImpl

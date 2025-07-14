@@ -143,15 +143,6 @@ struct FEmbreeIntersectionContext : public RTCIntersectContext
 
 namespace MeshRepresentation
 {
-	/**
-	 *	Generates unit length, stratified and uniformly distributed direction samples in a hemisphere. 
-	 */
-	void GenerateStratifiedUniformHemisphereSamples(int32 NumSamples, FRandomStream& RandomStream, TArray<FVector4>& Samples);
-
-	/**
-	 *	[Frisvad 2012, "Building an Orthonormal Basis from a 3D Unit Vector Without Normalization"]
-	 */
-	FMatrix44f GetTangentBasisFrisvad(FVector3f TangentZ);
 
 	void SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTwoSided, FEmbreeScene& OutEmbreeScene);
 

@@ -22,7 +22,6 @@ struct FIntermediateResources
 
 	uint32	NumInputTriangles		= 0;
 	uint32	NumInputVertices		= 0;
-	int32	MaxMipLevel				= 0;
 	uint32	ResourceFlags			= 0;
 };
 

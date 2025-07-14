@@ -8,6 +8,7 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteVertexFetch.ush"
+#include "NaniteVertexDeformation.ush"
 #include "NaniteEditorCommon.ush"
 
 Texture2D<UlongType> VisBuffer64;
@@ -149,6 +150,8 @@ void ExportDebugViewPS(
 		const float NaniteDepth = asfloat(DepthInt);
 		OutDepth = NaniteDepth;
 
+		SvPosition = float4( PixelPos + 0.5f, asfloat( DepthInt ), 1.0f );
+
 #if MSAA_SAMPLE_COUNT > 1
 		// only the first MSAA depth sample is tested, as this shader runs per-pixel rather than per-sample
 		float SceneDepthValue = SceneDepth.Load(PixelPos.xy, 0);
@@ -164,6 +167,7 @@ void ExportDebugViewPS(
 			FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
 			FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
 			FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
+			FInstanceViewData InstanceViewData 			= GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 			FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 
 			FShadingMask UnpackedMask = UnpackShadingMask(ShadingMask[PixelPos]);
@@ -191,37 +195,28 @@ void ExportDebugViewPS(
 				}
 				else
 				{
-					const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+					uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
-					float3 PointLocal[3];
-					FetchLocalNaniteTrianglePositions(InstanceData, Cluster, VisibleCluster, TriIndices, PointLocal);
+					FNanitePostDeformVertex Verts[3];
+					FetchAndDeformLocalNaniteVerts<3>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, 0, Verts);
 
-					// We can handle spline mesh deformation here because its deformation is fixed function
-					const uint PackedFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
-					const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(PackedFlags);
-
-					BRANCH
-					if (MaterialFlags.bSplineMesh)
+					FBarycentrics Barycentrics;
+					if (!Cluster.bVoxel)
 					{
-						FSplineMeshShaderParams SplineMeshParams = SplineMeshLoadParamsFromInstancePayload(InstanceData);
-						PointLocal[0] = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal[0]);
-						PointLocal[1] = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal[1]);
-						PointLocal[2] = SplineMeshDeformLocalPos(SplineMeshParams, PointLocal[2]);
+						const float4 PointClip0 = mul(float4(mul(float4(Verts[0].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
+						const float4 PointClip1 = mul(float4(mul(float4(Verts[1].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
+						const float4 PointClip2 = mul(float4(mul(float4(Verts[2].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz, 1), NaniteView.TranslatedWorldToClip);
+			
+						const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+						Barycentrics = CalculateTriangleBarycentrics(PixelClip, PointClip0, PointClip1, PointClip2, NaniteView.ViewSizeAndInvSize.zw);
+					}
+					else
+					{
+						Barycentrics.Value = float3(1, 0, 0);
+						Barycentrics.Value_dx = 0;
+						Barycentrics.Value_dy = 0;
 					}
 
-					const float3 PointWorld0 = mul(float4(PointLocal[0], 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-					const float3 PointWorld1 = mul(float4(PointLocal[1], 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-					const float3 PointWorld2 = mul(float4(PointLocal[2], 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-
-					const float4 PointClip0 = mul(float4(PointWorld0, 1), NaniteView.TranslatedWorldToClip);
-					const float4 PointClip1 = mul(float4(PointWorld1, 1), NaniteView.TranslatedWorldToClip);
-					const float4 PointClip2 = mul(float4(PointWorld2, 1), NaniteView.TranslatedWorldToClip);
-
-					const float2 PixelClip = (PixelPos + 0.5 - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
-
-					// Calculate perspective correct barycentric coordinates with screen derivatives
-					const FBarycentrics Barycentrics = CalculateTriangleBarycentrics(PixelClip, PointClip0, PointClip1, PointClip2, View.ViewSizeAndInvSize.zw);
-					
 					float3 Deltas = abs(Barycentrics.Value_dx) + abs(Barycentrics.Value_dy);
 
 					float SmoothingVal = 1.0f; // 0-10

@@ -195,8 +195,9 @@ static FORCEINLINE bool IsVisibilityTestNeeded(
 	{
 		for (const FNaniteVisibility::FShadingBin& ShadingBin : References.ShadingBins)
 		{
-			const bool bPrimaryVisible = Query->ShadingBinVisibility[int32(ShadingBin.Primary)];
-			if (!bPrimaryVisible) // Shading bin reference is not marked visible
+			const bool bTriangleVisible = Query->ShadingBinVisibility[int32(ShadingBin.Triangle)];
+			const bool bVoxelVisible = ShadingBin.Voxel != 0xFFFFu ? (bool)Query->ShadingBinVisibility[int32(ShadingBin.Voxel)] : true;
+			if (!bTriangleVisible || !bVoxelVisible) // Shading bin reference is not marked visible
 			{
 				bShouldTest = true;
 				break;
@@ -299,7 +300,11 @@ static void PerformNaniteVisibility(const FNaniteVisibility::PrimitiveMapType& P
 				{
 					for (const FNaniteVisibility::FShadingBin& ShadingBin : References.ShadingBins)
 					{
-						Query->ShadingBinVisibility[int32(ShadingBin.Primary)] = true;
+						Query->ShadingBinVisibility[int32(ShadingBin.Triangle)] = true;
+						if (ShadingBin.Voxel != 0xFFFFu)
+						{
+							Query->ShadingBinVisibility[int32(ShadingBin.Voxel)] = true;
+						}
 					}
 				}
 			}

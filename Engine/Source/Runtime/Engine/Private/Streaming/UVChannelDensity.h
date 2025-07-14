@@ -10,6 +10,11 @@ UVChannelDensity.h: Helpers to compute UV channel density.
 
 #if WITH_EDITORONLY_DATA
 
+#include "MeshTypes.h"
+
+struct FMeshDescription;
+class FStaticMeshAttributes;
+
 struct FUVDensityAccumulator
 {
 private:
@@ -27,11 +32,11 @@ public:
 
 	void Reserve(int32 Size) { Elements.Reserve(Size); }
 
-	void PushTriangle(float InAera, float InUVArea)
+	void PushTriangle(float InArea, float InUVArea)
 	{
-		if (InAera > UE_SMALL_NUMBER && InUVArea > UE_SMALL_NUMBER)
+		if (InArea > UE_SMALL_NUMBER && InUVArea > UE_SMALL_NUMBER)
 		{
-			Elements.Add(FElementInfo(FMath::Sqrt(InAera), FMath::Sqrt(InAera / InUVArea)));
+			Elements.Add(FElementInfo(FMath::Sqrt(InArea), FMath::Sqrt(InArea / InUVArea)));
 		}
 	}
 
@@ -65,7 +70,7 @@ public:
 	}
 
 	FORCEINLINE_DEBUGGABLE 
-	static float GetTriangleAera(const FVector3f& Pos0, const FVector3f& Pos1, const FVector3f& Pos2)
+	static float GetTriangleArea(const FVector3f& Pos0, const FVector3f& Pos1, const FVector3f& Pos2)
 	{
 		FVector3f P01 = Pos1 - Pos0;
 		FVector3f P02 = Pos2 - Pos0;
@@ -73,12 +78,46 @@ public:
 	}
 
 	FORCEINLINE_DEBUGGABLE 
-	static float GetUVChannelAera(const FVector2D& UV0, const FVector2D& UV1, const FVector2D& UV2)
+	static float GetUVChannelArea(const FVector2f& UV0, const FVector2f& UV1, const FVector2f& UV2)
 	{
-		FVector2D UV01 = UV1 - UV0;
-		FVector2D UV02 = UV2 - UV0;
+		FVector2f UV01 = UV1 - UV0;
+		FVector2f UV02 = UV2 - UV0;
 		return FMath::Abs<float>(UV01.X * UV02.Y - UV01.Y * UV02.X);
 	}
+};
+
+struct FUVDensityAccumulatorSourceMesh
+{
+public:
+	static const int32 MaxUVChannels = 8;
+
+	FUVDensityAccumulatorSourceMesh(
+		FMeshDescription& InMeshDescription,
+		TArray<float>&& InInstanceScales = TArray<float>())
+	: MeshDescription(&InMeshDescription)
+	, InstanceScales(InInstanceScales)
+	{
+	}
+
+	bool AccumulateDensitiesForMaterial(FName MaterialSlotName, TArrayView<float> OutWeightedUVDensities, TArrayView<float> OutWeights);
+
+private:
+	FMeshDescription* MeshDescription;
+	TArray<float> InstanceScales;
+
+	void AccumulatePolygonGroup(
+		const FStaticMeshAttributes& MeshAttributes,
+		FPolygonGroupID PolygonGroupID,
+		int32 NumUVChannels,
+		float* OutLocalWeightedUVDensities,
+		float* OutLocalWeights);
+
+	void FinalAccumulate(
+		int32 NumUVChannels,
+		const float* LocalWeightedUVDensities,
+		const float* LocalWeights,
+		TArrayView<float> OutWeightedUVDensities,
+		TArrayView<float> OutWeights);
 };
 
 #endif

@@ -234,13 +234,6 @@ struct FBinningData
 	FRDGBufferRef IndirectArgs = nullptr;
 };
 
-struct FNodesAndClusterBatchesBuffer
-{
-	TRefCountPtr<FRDGPooledBuffer> Buffer;
-	uint32 NumNodes = 0;
-	uint32 NumClusterBatches = 0;
-};
-
 /*
  * GPU side buffers containing Nanite resource data.
  */
@@ -262,7 +255,8 @@ public:
 	int32 PickingBufferNumPending = 0;
 	TArray<TUniquePtr<FRHIGPUBufferReadback>> PickingBuffers;
 
-	FNodesAndClusterBatchesBuffer	MainAndPostNodesAndClusterBatchesBuffer;
+	TRefCountPtr<FRDGPooledBuffer>	CandidateNodesBuffer;
+	TRefCountPtr<FRDGPooledBuffer>	ClusterBatchesBuffer;
 
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -276,6 +270,14 @@ public:
 	static uint32 GetMaxNodes();
 	static uint32 GetMaxCandidatePatches();
 	static uint32 GetMaxVisiblePatches();
+	static uint32 GetMaxVisibleAssemblyParts();
+
+	static uint32 GetFixedFunctionBinMask();
+
+	static bool UseExtendedClusterSize();
+	static uint32 GetCandidateNodeSize(bool bPostPass);
+	static uint32 GetCandidateClusterSize();
+	static uint32 GetMaxVisibleClusterSize();
 
 	inline PassBuffers& GetMainPassBuffers() { return MainPassBuffers; }
 	inline PassBuffers& GetPostPassBuffers() { return PostPassBuffers; }
@@ -311,6 +313,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteShadingUniformParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		ClusterPageData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		VisibleClustersSWHW)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		HierarchyBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		AssemblyTransforms)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>,			ShadingMask)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>,		VisBuffer64)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>,		DbgBuffer64)
@@ -347,8 +350,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteRayTracingUniformParameters, RENDERE
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, RayTracingDataBuffer)
 
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, RayTracingDataBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 class FNaniteGlobalShader : public FGlobalShader
@@ -704,7 +707,7 @@ private:
 
 	static uint16 RevertBinIndex(uint16 BinIndex)
 	{
-		return MAX_uint16 - BinIndex;
+		return NANITE_INVALID_RASTER_BIN - BinIndex - 1;
 	}
 };
 
@@ -822,7 +825,8 @@ struct FNaniteShadingPipeline
 			uint16 bIsTwoSided : 1;
 			uint16 bIsMasked : 1;
 			uint16 bNoDerivativeOps : 1;
-			uint16 bPadding : 13;
+			uint16 bVoxel : 1;
+			uint16 bPadding : 12;
 		};
 
 		uint16 ShadingFlagsHash = 0;

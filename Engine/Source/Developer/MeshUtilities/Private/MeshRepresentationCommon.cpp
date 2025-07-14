@@ -75,33 +75,6 @@ void MeshUtilities::GenerateStratifiedUniformHemisphereSamples(int32 NumSamples,
 	}
 }
 
-// [Frisvad 2012, "Building an Orthonormal Basis from a 3D Unit Vector Without Normalization"]
-FMatrix44f MeshRepresentation::GetTangentBasisFrisvad(FVector3f TangentZ)
-{
-	FVector3f TangentX;
-	FVector3f TangentY;
-
-	if (TangentZ.Z < -0.9999999f)
-	{
-		TangentX = FVector3f(0, -1, 0);
-		TangentY = FVector3f(-1, 0, 0);
-	}
-	else
-	{
-		float A = 1.0f / (1.0f + TangentZ.Z);
-		float B = -TangentZ.X * TangentZ.Y * A;
-		TangentX = FVector3f(1.0f - TangentZ.X * TangentZ.X * A, B, -TangentZ.X);
-		TangentY = FVector3f(B, 1.0f - TangentZ.Y * TangentZ.Y * A, -TangentZ.Y);
-	}
-
-	FMatrix44f LocalBasis;
-	LocalBasis.SetIdentity();
-	LocalBasis.SetAxis(0, TangentX);
-	LocalBasis.SetAxis(1, TangentY);
-	LocalBasis.SetAxis(2, TangentZ);
-	return LocalBasis;
-}
-
 #if USE_EMBREE
 void EmbreeFilterFunc(const struct RTCFilterFunctionNArguments* args)
 {
@@ -235,6 +208,33 @@ bool MeshRepresentation::AddMeshDataToEmbreeScene(FEmbreeScene& EmbreeScene, con
 	const FEmbreeGeometryAsset* GeometryAsset = EmbreeScene.AddGeometryAsset(MeshData.SourceMeshData, MeshData.LODModel, MeshData.SectionData, bIncludeTranslucentTriangles, false);
 
 	const FEmbreeGeometry* Geometry = EmbreeScene.AddGeometry(GeometryAsset);
+
+	TArray<const FEmbreeGeometryAsset*> PartGeometryAssets;
+	PartGeometryAssets.Reserve(MeshData.Parts.Num());
+
+	for (const FSignedDistanceFieldBuildPartData& Part : MeshData.Parts)
+	{
+		if (Part.SourceMeshData.IsValid())
+		{
+			PartGeometryAssets.Add(EmbreeScene.AddGeometryAsset(&Part.SourceMeshData, nullptr, Part.SectionData, bIncludeTranslucentTriangles, true));
+		}
+		else
+		{
+			PartGeometryAssets.Add(nullptr);
+		}
+	}
+
+	for (const FNaniteAssemblyNode& Node : MeshData.Nodes)
+	{
+		if (PartGeometryAssets[Node.PartIndex] != nullptr)
+		{
+			const FEmbreeGeometry* PartGeometryInstance = EmbreeScene.AddGeometryInstance(PartGeometryAssets[Node.PartIndex], Node.Transform.ToMatrixWithScale());
+		}
+		else
+		{
+			UE_LOG(LogStaticMesh, Warning, TEXT("Nanite Assembly node ignored because corresponding part doesn't have a valid representation. See previous line(s) for details."));
+		}
+	}
 
 	return true;
 }

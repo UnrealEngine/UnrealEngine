@@ -16,6 +16,7 @@ struct FQueuePassState
 struct FQueueState
 {
 	uint			TotalClusters;
+	uint			AssemblyTransformsWriteOffset;
 	FQueuePassState PassState[2];
 };
 

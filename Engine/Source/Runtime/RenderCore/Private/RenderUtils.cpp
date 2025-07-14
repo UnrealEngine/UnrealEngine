@@ -1337,6 +1337,24 @@ bool NaniteSkinnedMeshesSupported()
 	return bAllowSkinnedMeshes;
 }
 
+bool NaniteAssembliesSupported()
+{
+	static const auto NaniteFoliage = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Foliage"));
+	static const bool bAllowNaniteFoliage = (NaniteFoliage && NaniteFoliage->GetValueOnAnyThread() != 0);
+	static const auto AllowAssemblies = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowAssemblies"));
+	static const bool bAllowAssemblies = (AllowAssemblies && AllowAssemblies->GetValueOnAnyThread() != 0);
+	return bAllowNaniteFoliage || bAllowAssemblies;
+}
+
+bool NaniteVoxelsSupported()
+{
+	static const auto NaniteFoliage = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Foliage"));
+	static const bool bAllowNaniteFoliage = (NaniteFoliage && NaniteFoliage->GetValueOnAnyThread() != 0);
+	static const auto AllowVoxels = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowVoxels"));
+	static const bool bAllowVoxels = (AllowVoxels && AllowVoxels->GetValueOnAnyThread() != 0);
+	return bAllowNaniteFoliage || bAllowVoxels;
+}
+
 bool UseNaniteTessellation()
 {
 	static const auto TessellationVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Tessellation"));

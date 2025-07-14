@@ -34,7 +34,7 @@ static bool bAnim_SkinnedAsset_ISPC_Enabled = ANIM_SKINNED_ASSET_ISPC_ENABLED_DE
 static FAutoConsoleVariableRef CVarAnimSkinnedAssetISPCEnabled(TEXT("a.SkinnedAsset.ISPC"), bAnim_SkinnedAsset_ISPC_Enabled, TEXT("Whether to use ISPC optimizations on skinned assets"));
 #endif
 
-DEFINE_LOG_CATEGORY_STATIC(LogSkinnedAsset, Log, All);
+DEFINE_LOG_CATEGORY(LogSkinnedAsset)
 
 static TAutoConsoleVariable<int32> CVarMemoryForSkinnedAssetCompile (
 	TEXT("Memory.MemoryForSkinnedAssetCompile"),
@@ -69,21 +69,21 @@ static void AccumulateUVDensities(float* OutWeightedUVDensities, float* OutWeigh
 		uint32 Index1 = SrcIndices[TriangleIndex * 3 + 1];
 		uint32 Index2 = SrcIndices[TriangleIndex * 3 + 2];
 
-		const float Aera = FUVDensityAccumulator::GetTriangleAera(
+		const float Area = FUVDensityAccumulator::GetTriangleArea(
 			LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(Index0),
 			LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(Index1),
 			LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(Index2));
 
-		if (Aera > UE_SMALL_NUMBER)
+		if (Area > UE_SMALL_NUMBER)
 		{
 			for (int32 CoordinateIndex = 0; CoordinateIndex < NumCoordinateIndex; ++CoordinateIndex)
 			{
-				const float UVAera = FUVDensityAccumulator::GetUVChannelAera(
-					FVector2D(LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index0, CoordinateIndex)),
-					FVector2D(LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index1, CoordinateIndex)),
-					FVector2D(LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index2, CoordinateIndex)));
+				const float UVArea = FUVDensityAccumulator::GetUVChannelArea(
+					LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index0, CoordinateIndex),
+					LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index1, CoordinateIndex),
+					LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetVertexUV(Index2, CoordinateIndex));
 
-				UVDensityAccs[CoordinateIndex].PushTriangle(Aera, UVAera);
+				UVDensityAccs[CoordinateIndex].PushTriangle(Area, UVArea);
 			}
 		}
 	}
@@ -141,8 +141,19 @@ void USkinnedAsset::PostLoad()
 
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
 		int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
-		AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkinnedAsset"));
-		FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
+		if (!HasAnyDependenciesCompiling())
+		{
+			AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkinnedAsset"));
+		}
+		
+		if (HasCompileDependencies())
+		{
+			FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
+		}
+		else
+		{
+			FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
+		}
 	}
 	else
 #endif
@@ -265,41 +276,52 @@ void USkinnedAsset::UpdateUVChannelData(bool bRebuildAll)
 			if (UVChannelData.IsInitialized() && (!bRebuildAll || UVChannelData.bOverrideDensities))
 				continue;
 
-			float WeightedUVDensities[TEXSTREAM_MAX_NUM_UVCHANNELS] = { 0, 0, 0, 0 };
-			float Weights[TEXSTREAM_MAX_NUM_UVCHANNELS] = { 0, 0, 0, 0 };
-
-			for (int32 LODIndex = 0; LODIndex < Resource->LODRenderData.Num(); ++LODIndex)
-			{
-				const FSkeletalMeshLODRenderData& LODData = Resource->LODRenderData[LODIndex];
-				const TArray<int32>& RemappedMaterialIndices = GetLODInfo(LODIndex)->LODMaterialMap;
-
-				for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
-				{
-					const FSkelMeshRenderSection& SectionInfo = LODData.RenderSections[SectionIndex];
-					const int32 UsedMaterialIndex =
-						SectionIndex < RemappedMaterialIndices.Num() && MeshMaterials.IsValidIndex(RemappedMaterialIndices[SectionIndex]) ?
-						RemappedMaterialIndices[SectionIndex] :
-						SectionInfo.MaterialIndex;
-
-					if (UsedMaterialIndex != MaterialIndex)
-						continue;
-
-					AccumulateUVDensities(WeightedUVDensities, Weights, LODData, SectionInfo);
-				}
-			}
-
-			UVChannelData.bInitialized = true;
-			UVChannelData.bOverrideDensities = false;
-			for (int32 CoordinateIndex = 0; CoordinateIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++CoordinateIndex)
-			{
-				UVChannelData.LocalUVDensities[CoordinateIndex] = (Weights[CoordinateIndex] > UE_KINDA_SMALL_NUMBER) ? (WeightedUVDensities[CoordinateIndex] / Weights[CoordinateIndex]) : 0;
-			}
+			UpdateMaterialUVChannelData(UVChannelData, MaterialIndex);
 		}
 
 		Resource->SyncUVChannelData(GetMaterials());
 	}
 #endif
 }
+
+#if WITH_EDITORONLY_DATA
+
+void USkinnedAsset::UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelData, int32 MaterialIndex)
+{
+	float WeightedUVDensities[TEXSTREAM_MAX_NUM_UVCHANNELS] = { 0, 0, 0, 0 };
+	float Weights[TEXSTREAM_MAX_NUM_UVCHANNELS] = { 0, 0, 0, 0 };
+
+	FSkeletalMeshRenderData* Resource = GetResourceForRendering();
+	TArray<FSkeletalMaterial>& MeshMaterials = GetMaterials();
+	for (int32 LODIndex = 0; LODIndex < Resource->LODRenderData.Num(); ++LODIndex)
+	{
+		const FSkeletalMeshLODRenderData& LODData = Resource->LODRenderData[LODIndex];
+		const TArray<int32>& RemappedMaterialIndices = GetLODInfo(LODIndex)->LODMaterialMap;
+
+		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshRenderSection& SectionInfo = LODData.RenderSections[SectionIndex];
+			const int32 UsedMaterialIndex =
+				SectionIndex < RemappedMaterialIndices.Num() && MeshMaterials.IsValidIndex(RemappedMaterialIndices[SectionIndex]) ?
+				RemappedMaterialIndices[SectionIndex] :
+				SectionInfo.MaterialIndex;
+
+			if (UsedMaterialIndex != MaterialIndex)
+				continue;
+
+			AccumulateUVDensities(WeightedUVDensities, Weights, LODData, SectionInfo);
+		}
+	}
+
+	UVChannelData.bInitialized = true;
+	UVChannelData.bOverrideDensities = false;
+	for (int32 CoordinateIndex = 0; CoordinateIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++CoordinateIndex)
+	{
+		UVChannelData.LocalUVDensities[CoordinateIndex] = (Weights[CoordinateIndex] > UE_KINDA_SMALL_NUMBER) ? (WeightedUVDensities[CoordinateIndex] / Weights[CoordinateIndex]) : 0;
+	}
+}
+
+#endif
 
 void USkinnedAsset::AcquireAsyncProperty(uint64 AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
 {

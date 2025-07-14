@@ -106,7 +106,7 @@ struct FTriangle
 		C2 = EdgeC( Edge01, Vert0, SubpixelDilate );
 	}
 
-	bool IsCovered( int32 x, int32 y ) const
+	inline bool IsCovered( int32 x, int32 y ) const
 	{
 		x -= MinPixel.X;
 		y -= MinPixel.Y;
@@ -147,7 +147,7 @@ struct FTriangle
 		}
 	}
 
-	FVector3f GetBarycentrics( int32 x, int32 y ) const
+	inline FVector3f GetBarycentrics( int32 x, int32 y ) const
 	{
 		FIntVector2 p = ( FIntVector2(x,y) - MinPixel ) * SubpixelSamples;
 		FVector2f p0( Vert0 - p );
@@ -165,7 +165,7 @@ struct FTriangle
 	}
 };
 
-FORCEINLINE bool IsCovered( const FVector2f& Edge, const FVector2f& Vert, const FVector2f& Center, const FVector2f& Extent )
+inline bool IsCovered( const FVector2f& Edge, const FVector2f& Vert, const FVector2f& Center, const FVector2f& Extent )
 {
 	FVector2f Point = Vert - Center;
 	float Barycentric = Edge.Y * Point.X - Edge.X * Point.Y;
@@ -196,8 +196,8 @@ struct FTriangle3f
 
 	FVector4f	Plane;
 
-	FTriangle3f() {}
-	FTriangle3f( const FVector3f Verts[3] )
+	inline FTriangle3f() {}
+	inline FTriangle3f( const FVector3f Verts[3] )
 	{
 		Vert0 = Verts[0];
 		Vert1 = Verts[1];
@@ -214,7 +214,7 @@ struct FTriangle3f
 		Plane = FVector4f( Normal, -( Normal | Vert0 ) );
 	}
 
-	FVector3f GetBarycentrics( float x, float y ) const
+	inline FVector3f GetBarycentrics( float x, float y ) const
 	{
 		FVector2f p( x, y );
 		FVector2f p0 = FVector2f( Vert0 ) - p;
@@ -231,7 +231,27 @@ struct FTriangle3f
 		return Barycentrics;
 	}
 
-	bool IsCovered( const FVector2f& Center, const FVector2f& Extent ) const
+	inline FVector3f GetBarycentrics( const FVector3f& Point ) const
+	{
+		FVector3f v0 = -Edge01;
+		FVector3f v1 = Edge20;
+		FVector3f v2 = Point - Vert0;
+
+		float d00 = v0 | v0;
+		float d01 = v0 | v1;
+		float d11 = v1 | v1;
+		float d20 = v2 | v0;
+		float d21 = v2 | v1;
+		float rcp = 1.0f / ( d00 * d11 - d01 * d01 );
+
+		FVector3f Barycentrics;
+		Barycentrics.Y = ( d11 * d20 - d01 * d21 ) * rcp;
+		Barycentrics.Z = ( d00 * d21 - d01 * d20 ) * rcp;
+		Barycentrics.X = 1.0f - Barycentrics.Y - Barycentrics.Z;
+		return Barycentrics;
+	}
+
+	inline bool IsCovered( const FVector2f& Center, const FVector2f& Extent ) const
 	{
 		float Sign = Plane.Z >= 0.0f ? 1.0f : -1.0f;
 		return
@@ -240,12 +260,12 @@ struct FTriangle3f
 			Rasterizer::IsCovered( Sign * FVector2f( Edge01 ), FVector2f( Vert0 ), Center, Extent );
 	}
 
-	bool IsCovered( int32 x, int32 y, float PixelExtent = 0.0f ) const
+	inline bool IsCovered( int32 x, int32 y, float PixelExtent = 0.0f ) const
 	{
 		return IsCovered( FVector2f( (float)x + 0.5f, (float)y + 0.5f ), FVector2f( PixelExtent ) );
 	}
 
-	bool IsCovered( FVector3f Origin, FVector3f Direction, FVector2f Time )
+	inline bool IsCovered( FVector3f Origin, FVector3f Direction, FVector2f Time )
 	{
 		// Muller-Trumbore ray triangle intersect
 		FVector3f Origin0 = Origin - Vert0;
@@ -269,7 +289,7 @@ struct FTriangle3f
 		return true;
 	}
 
-	FVector3f GetDepthPlane() const
+	inline FVector3f GetDepthPlane() const
 	{
 		/*
 			Solve for v.z
@@ -281,7 +301,7 @@ struct FTriangle3f
 		return FVector3f( -Plane.X, -Plane.Y, -Plane.W ) / Plane.Z;
 	}
 
-	FTriangle3f Swizzle( int32 X, int32 Y, int32 Z )
+	inline FTriangle3f Swizzle( int32 X, int32 Y, int32 Z ) const
 	{
 		FTriangle3f TriXYZ;
 		TriXYZ.Vert0 = FVector3f( Vert0[X], Vert0[Y], Vert0[Z] );
@@ -332,10 +352,65 @@ void RasterizeTri( const FVector3f Verts[3], const FIntRect& ScissorRect, uint32
 
 // 6-separating voxelization
 template< typename FWriteVoxel >
-void VoxelizeTri6( const FVector3f Verts[3], FWriteVoxel&& WriteVoxel )
+void VoxelizeTri6( const Rasterizer::FTriangle3f& Tri, FWriteVoxel&& WriteVoxel )
 {
-	Rasterizer::FTriangle3f Tri( Verts );
+#if 1
+	// Dominant direction
+	const int32 SwizzleZ = FMath::Max3Index(
+		FMath::Abs( Tri.Plane.X ),
+		FMath::Abs( Tri.Plane.Y ),
+		FMath::Abs( Tri.Plane.Z ) );
+	const int32 SwizzleX = ( 1 << SwizzleZ ) & 3;
+	const int32 SwizzleY = ( 1 << SwizzleX ) & 3;
 
+	Rasterizer::FTriangle3f TriX = Tri.Swizzle( SwizzleY, SwizzleZ, SwizzleX );	// YZX
+	Rasterizer::FTriangle3f TriY = Tri.Swizzle( SwizzleZ, SwizzleX, SwizzleY );	// ZXY
+	Rasterizer::FTriangle3f TriZ = Tri.Swizzle( SwizzleX, SwizzleY, SwizzleZ );	// XYZ
+		
+	FVector3f DepthPlane = TriZ.GetDepthPlane();
+
+	const float PixelExtent = 0.5f;
+	FIntVector3 MinVoxel = RoundToInt( TriZ.Min - PixelExtent );
+	FIntVector3 MaxVoxel = RoundToInt( TriZ.Max + PixelExtent );	//exclusive
+		
+	for( int32 y = MinVoxel.Y; y < MaxVoxel.Y; y++ )
+	{
+		for( int32 x = MinVoxel.X; x < MaxVoxel.X; x++ )
+		{
+			float CenterZ = DepthPlane | FVector3f( (float)x + 0.5f, (float)y + 0.5f, 1.0f );
+
+			int32 z = FMath::FloorToInt( CenterZ );
+
+			if( TriZ.IsCovered( x, y ) )
+			{
+				FIntVector3 Unswizzle;
+				Unswizzle[ SwizzleX ] = x;
+				Unswizzle[ SwizzleY ] = y;
+				Unswizzle[ SwizzleZ ] = z;
+
+				WriteVoxel( Unswizzle, TriZ.GetBarycentrics( (float)x + 0.5f, (float)y + 0.5f ) );
+			}
+			else if( TriX.IsCovered( y, z ) )
+			{
+				FIntVector3 Unswizzle;
+				Unswizzle[ SwizzleX ] = x;
+				Unswizzle[ SwizzleY ] = y;
+				Unswizzle[ SwizzleZ ] = z;
+
+				WriteVoxel( Unswizzle, TriX.GetBarycentrics( (float)y + 0.5f, (float)z + 0.5f ) );
+			}
+			else if( TriY.IsCovered( z, x ) )
+			{
+				FIntVector3 Unswizzle;
+				Unswizzle[ SwizzleX ] = x;
+				Unswizzle[ SwizzleY ] = y;
+				Unswizzle[ SwizzleZ ] = z;
+
+				WriteVoxel( Unswizzle, TriY.GetBarycentrics( (float)z + 0.5f, (float)x + 0.5f ) );
+			}
+		}
+	}
+#else
 	for( int32 SwizzleZ = 0; SwizzleZ < 3; SwizzleZ++ )
 	{
 		const int32 SwizzleX = ( 1 << SwizzleZ ) & 3;
@@ -370,14 +445,13 @@ void VoxelizeTri6( const FVector3f Verts[3], FWriteVoxel&& WriteVoxel )
 			}
 		}
 	}
+#endif
 }
 
 // 26-separating voxelization, conservative
 template< typename FWriteVoxel >
-void VoxelizeTri26( const FVector3f Verts[3], FWriteVoxel&& WriteVoxel )
+void VoxelizeTri26( const Rasterizer::FTriangle3f& Tri, FWriteVoxel&& WriteVoxel )
 {
-	Rasterizer::FTriangle3f Tri( Verts );
-
 	// Dominant direction
 	const int32 SwizzleZ = FMath::Max3Index(
 		FMath::Abs( Tri.Plane.X ),

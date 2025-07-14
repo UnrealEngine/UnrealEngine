@@ -29,6 +29,12 @@ groupshared uint3 GroupNodeData[NANITE_MAX_BVH_NODES_PER_GROUP];
 uint4 GetGroupNodeData(uint NodeIndex) { return uint4(GroupNodeData[NodeIndex], 0); }
 void SetGroupNodeData(uint NodeIndex, uint4 Data) { GroupNodeData[NodeIndex] = Data.xyz; }
 
+#elif GROUP_NODE_SIZE == 4
+
+groupshared uint4 GroupNodeData[NANITE_MAX_BVH_NODES_PER_GROUP];
+uint4 GetGroupNodeData(uint NodeIndex) { return GroupNodeData[NodeIndex]; }
+void SetGroupNodeData(uint NodeIndex, uint4 Data) { GroupNodeData[NodeIndex] = Data; }
+
 #else
 #	error "Unexpected Group Node Size."
 #endif

@@ -34,6 +34,7 @@ Texture2D<float4>		MeshPaintTexture;
 
 StructuredBuffer<FNaniteRasterBinMeta> RasterBinMeta;
 ByteAddressBuffer		ShadingBinData;
+ByteAddressBuffer		AssemblyMeta;
 
 int4					VisualizeConfig;
 int4					VisualizeScales;
@@ -45,61 +46,6 @@ uint					MeshPaintTextureCoordinate;
 static const uint MeshPassIndex = 0;
 
 RWStructuredBuffer<FNanitePickingFeedback> FeedbackBuffer;
-
-// TODO: Try N.V to improve shading look
-float3 ApplySobelFilter(uint2 PixelPosXY, uint DepthInt, float3 Color, float3 OutlineColor, bool bDarkOutline)
-{
-	// Sobel edge detect depth
-	static int SobelX[] =
-	{
-		1, 0, -1,
-		2, 0, -2,
-		1, 0, -1
-	};
-
-	static int SobelY[] =
-	{
-		 1,  2,  1,
-		 0,  0,  0,
-		-1, -2, -1
-	};
-
-	static uint2 UVSample[] =
-	{
-		{-1,  1},  {0,  1},  {1,  1},
-		{-1,  0},  {0,  0},  {1,  0},
-		{-1, -1},  {0, -1},  {1, -1}
-	};
-
-	float3 DepthGradX = float3(0.0f, 0.0f, 0.0f);
-	float3 DepthGradY = float3(0.0f, 0.0f, 0.0f);
-
-	uint DepthIntCurrent;
-	uint VisibleClusterIndexCurrent;
-	uint TriIndexCurrent;
-
-	for (uint Tap = 0; Tap < 9; ++Tap)
-	{
-		const UlongType VisPixelCurrent = VisBuffer64[PixelPosXY + UVSample[Tap]];
-		UnpackVisPixel(VisPixelCurrent, DepthIntCurrent, VisibleClusterIndexCurrent, TriIndexCurrent);
-
-		float SampleDensityDepth = log2( ConvertFromDeviceZ(asfloat(DepthIntCurrent)) + 1.0 ) * 10.0;
-
-		DepthGradX += SobelX[Tap] * SampleDensityDepth;
-		DepthGradY += SobelY[Tap] * SampleDensityDepth;
-	}
-
-	// Build outline from depth
-	float3 DepthOutline = max(abs(DepthGradX), abs(DepthGradY));
-
-	float3 CombineColor;
-	if( bDarkOutline )
-		CombineColor = Color * ( 1.0 - DepthOutline * 0.25 );
-	else
-		CombineColor = Color + DepthOutline * 0.25 * OutlineColor;
-
-	return saturate(CombineColor);
-}
 
 uint GetVisualizeMode()
 {
@@ -193,8 +139,125 @@ bool GetCompositeWithSceneDepth()
 
 bool ShouldApplySobelFilter()
 {
-	return VisualizeConfig.w != 0;
+	return (VisualizeConfig.w & NANITE_VISUALIZE_FLAG_ENABLE_OUTLINE) != 0;
 }
+
+bool ShouldApplyDebugShading()
+{
+	return (VisualizeConfig.w & NANITE_VISUALIZE_FLAG_ENABLE_DEBUG_SHADING) != 0;
+}
+
+struct FVisualizeEffects
+{
+	float3 OutlineColor;
+	bool bDarkOutline;
+	bool bApplySobel;
+	bool bApplyDebugShading;
+};
+
+FVisualizeEffects GetVisualizeModeEffects(uint VisualizeMode)
+{
+	FVisualizeEffects Output;
+	Output.OutlineColor = 1;
+	Output.bApplySobel = true;
+	Output.bDarkOutline = false;
+	Output.bApplyDebugShading = true;
+
+	switch (VisualizeMode)
+	{
+	case NANITE_VISUALIZE_TRIANGLES:
+	case NANITE_VISUALIZE_PATCHES:
+	case NANITE_VISUALIZE_CLUSTERS:
+	case NANITE_VISUALIZE_ASSEMBLIES:
+		Output.bDarkOutline = true;
+		break;
+
+	case NANITE_VISUALIZE_SCENE_Z_MIN:
+	case NANITE_VISUALIZE_SCENE_Z_MAX:
+	case NANITE_VISUALIZE_SCENE_Z_DELTA:
+	case NANITE_VISUALIZE_SCENE_Z_DECODED:
+		Output.bApplySobel = false;
+		Output.bApplyDebugShading = false;
+		break;
+
+	case NANITE_VISUALIZE_PICKING:
+		Output.bApplySobel = false;
+		break;
+	}
+
+	// Let these features be externally disabled
+	Output.bApplySobel &= ShouldApplySobelFilter();
+	Output.bApplyDebugShading &= ShouldApplyDebugShading();
+
+	return Output;
+}
+
+float3 ApplySobelFilter(uint2 PixelPosXY, uint DepthInt, float3 Color, FVisualizeEffects Effects)
+{
+	// Sobel edge detect depth
+	static const int SobelX[] =
+	{
+		1, 0, -1,
+		2,    -2,
+		1, 0, -1
+	};
+
+	static const int SobelY[] =
+	{
+		 1,  2,  1,
+		 0,      0,
+		-1, -2, -1
+	};
+
+	static const uint2 UVSample[] =
+	{
+		{-1,  1},  {0,  1},  {1,  1},
+		{-1,  0},            {1,  0},
+		{-1, -1},  {0, -1},  {1, -1}
+	};
+
+	float3 DepthGradX = float3(0.0f, 0.0f, 0.0f);
+	float3 DepthGradY = float3(0.0f, 0.0f, 0.0f);
+
+	uint DepthIntCurrent;
+	uint VisibleClusterIndexCurrent;
+	uint TriIndexCurrent;
+
+	// Get the center tap first
+	UlongType VisPixelCurrent = VisBuffer64[PixelPosXY];
+	UnpackVisPixel(VisPixelCurrent, DepthIntCurrent, VisibleClusterIndexCurrent, TriIndexCurrent);
+	const float CenterDepth = asfloat(DepthIntCurrent);
+	const bool bInnerBorder = GetCompositeWithSceneDepth() && !Effects.bDarkOutline;
+
+	for (uint Tap = 0; Tap < 8; ++Tap)
+	{
+		VisPixelCurrent = VisBuffer64[PixelPosXY + UVSample[Tap]];
+		UnpackVisPixel(VisPixelCurrent, DepthIntCurrent, VisibleClusterIndexCurrent, TriIndexCurrent);
+
+		float TapDepth = asfloat(DepthIntCurrent);
+		
+		// We generally only want outer outlines, so don't consider further depth than center
+		// Exception is when not applying the filter outside of Nanite pixels and Nanite borders sky or non-Nanite
+		TapDepth = (TapDepth == 0.0f && bInnerBorder) ? 0.0f : max(TapDepth, CenterDepth);
+
+		float SampleDensityDepth = log2( ConvertFromDeviceZ(TapDepth) + 1.0 ) * 10.0;
+
+		DepthGradX += SobelX[Tap] * SampleDensityDepth;
+		DepthGradY += SobelY[Tap] * SampleDensityDepth;
+	}
+
+	// Build outline from depth
+	float3 DepthOutline = max(abs(DepthGradX), abs(DepthGradY));
+
+	float3 CombineColor;
+	if( Effects.bDarkOutline )
+		CombineColor = Color * ( 1.0 - DepthOutline * 0.25 );
+	else
+		CombineColor = Color + DepthOutline * 0.25 * Effects.OutlineColor;
+
+	return saturate(CombineColor);
+}
+
 
 [numthreads(8, 8, 1)]
 void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
@@ -220,11 +283,8 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	FShadingMask UnpackedMask = UnpackShadingMask(ShadingMask[PixelPos]);
 
 	float3 Result = float3(0, 0, 0);
-	float3 OutlineColor = 1;
 	float Opacity = 1.0f;
-
-	bool bDarkOutline = false;
-	bool bApplySobel = true;
+	const FVisualizeEffects Effects = GetVisualizeModeEffects(VisualizeMode);
 
 	if (VisualizeMode == NANITE_VISUALIZE_OVERDRAW)
 	{
@@ -245,164 +305,67 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		UnpackDbgPixel(DbgPixel, DebugDepthInt, DebugValueMax);
 		uint DebugValueAdd = DbgBuffer32[PixelPos];
 
-		const uint PackedMaterialFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
-		FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(PackedMaterialFlags);
+		const uint PackedShadingMaterialFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
+		FNaniteMaterialFlags ShadingMaterialFlags = UnpackNaniteMaterialFlags(PackedShadingMaterialFlags);
 
 		FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);
 		FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
 		FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
 		FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
+		FInstanceViewData InstanceViewData 			= GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 		FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 
-		const bool bIsSkinned = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0 && Cluster.bSkinning;
-
-		FNaniteSkinningHeader SkinningHeader = (FNaniteSkinningHeader)0;
-		FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
-		BRANCH
-		if (bIsSkinned)
-		{
-			SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
-		}
+		const bool bEvaluateWPO 					= (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0 && !bIsImposter;
+		const bool bFallbackRaster 					= (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 
 		uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
-		if( Cluster.bVoxel )
-		{
-			float4x4 TranslatedWorldToLocal = DFFastToTranslatedWorld( InstanceData.WorldToLocal, NaniteView.PreViewTranslation );
-
-			float4 PixelTranslatedWorld = mul( SvPosition, NaniteView.SVPositionToTranslatedWorld );
-			float4 PixelLocal = mul( PixelTranslatedWorld, TranslatedWorldToLocal );
-			float3 VoxelPos = PixelLocal.xyz / ( PixelLocal.w * Cluster.LODError );
-
-			FBrick Brick = DecodeBrick( Cluster, TriIndex );
-
-			VoxelPos -= Brick.StartPos.xyz;
-
-			uint3 Voxel = (uint3)floor( VoxelPos );
-			uint VoxelIndex = Voxel.x + Voxel.y * 4 + Voxel.z * 16;
-			uint Mask = 1u << ( VoxelIndex & 31 );
-			Mask -= 1;
-
-			const uint2 BrickBits = reversebits( Brick.ReverseBrickBits.yx );	//TODO: Fix up logic to work on reversed bits directly
-
-			uint VertIndex = Brick.VertOffset;
-			VertIndex += countbits( BrickBits.x & ( VoxelIndex < 32 ? Mask : ~0u ) );
-			VertIndex += countbits( BrickBits.y & ( VoxelIndex < 32 ? 0 : Mask ) );
-
-			TriIndices = VertIndex;
-		}
-
-		FNaniteLocalVertex LocalVerts[3];
-		FetchLocalNaniteTriangle(InstanceData, Cluster, VisibleCluster, TriIndices, NANITE_MAX_UVS, LocalVerts);
-
-		FNaniteTangentBasis TangentBasis0 = MakeTangentBasis(LocalVerts[0].RawAttributeData);
-		FNaniteTangentBasis TangentBasis1 = MakeTangentBasis(LocalVerts[1].RawAttributeData);
-		FNaniteTangentBasis TangentBasis2 = MakeTangentBasis(LocalVerts[2].RawAttributeData);
+		FReconstructedVoxelData VoxelData;
 
 		BRANCH
-		if (bIsSkinned)
+		if (Cluster.bVoxel)
 		{
-			float3 SkinnedPosition[3];
-			SkinnedPosition[0] = float3(0.0f, 0.0f, 0.0f);
-			SkinnedPosition[1] = float3(0.0f, 0.0f, 0.0f);
-			SkinnedPosition[2] = float3(0.0f, 0.0f, 0.0f);
-
-			float3 SkinnedNormal[3];
-			SkinnedNormal[0] = float3(0.0f, 0.0f, 0.0f);
-			SkinnedNormal[1] = float3(0.0f, 0.0f, 0.0f);
-			SkinnedNormal[2] = float3(0.0f, 0.0f, 0.0f);
-
-			float3 SkinnedTangent[3];
-			SkinnedTangent[0] = float3(0.0f, 0.0f, 0.0f);
-			SkinnedTangent[1] = float3(0.0f, 0.0f, 0.0f);
-			SkinnedTangent[2] = float3(0.0f, 0.0f, 0.0f);
-
-			LOOP
-			for (uint InfluenceIndex = 0; InfluenceIndex < BoneInfluenceHeader.NumVertexBoneInfluences; ++InfluenceIndex)
-			{
-				uint BoneIndex0 = 0;
-				float BoneWeight0 = 0.0f;
-				DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.x, InfluenceIndex, BoneIndex0, BoneWeight0);
-
-				uint BoneIndex1 = 0;
-				float BoneWeight1 = 0.0f;
-				DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.y, InfluenceIndex, BoneIndex1, BoneWeight1);
-
-				uint BoneIndex2 = 0;
-				float BoneWeight2 = 0.0f;
-				DecodeVertexBoneInfluence(BoneInfluenceHeader, TriIndices.z, InfluenceIndex, BoneIndex2, BoneWeight2);
-
-				float4x3 CurrentBoneTransform[3];
-				CurrentBoneTransform[0] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex0);
-				CurrentBoneTransform[1] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex1);
-				CurrentBoneTransform[2] = LoadNaniteBoneTransform(SkinningHeader.TransformBufferOffset + InstanceData.SkinningData + BoneIndex2);
-
-				SkinnedPosition[0]	+= mul(float4(LocalVerts[0].Position, 1.0f), CurrentBoneTransform[0]) * BoneWeight0;
-				SkinnedPosition[1]	+= mul(float4(LocalVerts[1].Position, 1.0f), CurrentBoneTransform[1]) * BoneWeight1;
-				SkinnedPosition[2]	+= mul(float4(LocalVerts[2].Position, 1.0f), CurrentBoneTransform[2]) * BoneWeight2;
-
-				SkinnedNormal[0]	+= mul((float3x3)CurrentBoneTransform[0], TangentBasis0.TangentZ) * BoneWeight0;
-				SkinnedNormal[1]	+= mul((float3x3)CurrentBoneTransform[1], TangentBasis1.TangentZ) * BoneWeight1;
-				SkinnedNormal[2]	+= mul((float3x3)CurrentBoneTransform[2], TangentBasis2.TangentZ) * BoneWeight2;
-
-				SkinnedTangent[0]	+= mul((float3x3)CurrentBoneTransform[0], TangentBasis0.TangentXAndSign.xyz) * BoneWeight0;
-				SkinnedTangent[1]	+= mul((float3x3)CurrentBoneTransform[1], TangentBasis1.TangentXAndSign.xyz) * BoneWeight1;
-				SkinnedTangent[2]	+= mul((float3x3)CurrentBoneTransform[2], TangentBasis2.TangentXAndSign.xyz) * BoneWeight2;
-			}
-
-			TangentBasis0.TangentZ = SkinnedNormal[0];
-			TangentBasis1.TangentZ = SkinnedNormal[1];
-			TangentBasis2.TangentZ = SkinnedNormal[2];
-
-			TangentBasis0.TangentXAndSign.xyz = SkinnedTangent[0];
-			TangentBasis1.TangentXAndSign.xyz = SkinnedTangent[1];
-			TangentBasis2.TangentXAndSign.xyz = SkinnedTangent[2];
-
-			LocalVerts[0].Position = SkinnedPosition[0];
-			LocalVerts[1].Position = SkinnedPosition[1];
-			LocalVerts[2].Position = SkinnedPosition[2];
+			VoxelData =  ReconstructVoxel(NaniteView, PrimitiveData, InstanceData, InstanceViewData, VisibleCluster, Cluster, SvPosition, TriIndex);
+			TriIndices = VoxelData.VertIndex;
 		}
 
-		const float3 PointWorld0 = mul(float4(LocalVerts[0].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-		const float3 PointWorld1 = mul(float4(LocalVerts[1].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
-		const float3 PointWorld2 = mul(float4(LocalVerts[2].Position, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		FNanitePostDeformVertex Verts[3];
+		FetchAndDeformLocalNaniteVerts<3>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, NANITE_MAX_UVS, Verts);
 
-		const float4 PointClip0 = mul(float4(PointWorld0, 1), NaniteView.TranslatedWorldToClip);
-		const float4 PointClip1 = mul(float4(PointWorld1, 1), NaniteView.TranslatedWorldToClip);
-		const float4 PointClip2 = mul(float4(PointWorld2, 1), NaniteView.TranslatedWorldToClip);
+		const float3 PointTranslatedWorld0 = mul( float4( Verts[0].Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz;
+		const float3 PointTranslatedWorld1 = mul( float4( Verts[1].Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz;
+		const float3 PointTranslatedWorld2 = mul( float4( Verts[2].Position, 1 ), InstanceDynamicData.LocalToTranslatedWorld ).xyz;
 
-		const float2 PixelClip = (PixelPos + 0.5 - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
-
-		// Calculate perspective correct barycentric coordinates with screen derivatives
-		FBarycentrics Barycentrics = CalculateTriangleBarycentrics(PixelClip, PointClip0, PointClip1, PointClip2, View.ViewSizeAndInvSize.zw);
-		if( Cluster.bVoxel )
+		FBarycentrics Barycentrics;
+		if (!Cluster.bVoxel)
+		{
+			const float4 PointClip0 = mul( float4( PointTranslatedWorld0, 1 ), NaniteView.TranslatedWorldToClip );
+			const float4 PointClip1 = mul( float4( PointTranslatedWorld1, 1 ), NaniteView.TranslatedWorldToClip );
+			const float4 PointClip2 = mul( float4( PointTranslatedWorld2, 1 ), NaniteView.TranslatedWorldToClip );
+			
+			const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+			Barycentrics = CalculateTriangleBarycentrics(PixelClip, PointClip0, PointClip1, PointClip2, NaniteView.ViewSizeAndInvSize.zw);
+		}
+		else
 		{
 			Barycentrics.Value = float3(1,0,0);
 			Barycentrics.Value_dx = 0;
 			Barycentrics.Value_dy = 0;
 		}
 
-		const FNaniteAttributeData AttributeData = GetAttributeData(
-			Cluster,
-			LocalVerts[0].Position,
-			LocalVerts[1].Position,
-			LocalVerts[2].Position,
-			LocalVerts[0].RawAttributeData,
-			LocalVerts[1].RawAttributeData,
-			LocalVerts[2].RawAttributeData,
-			TangentBasis0,
-			TangentBasis1,
-			TangentBasis2,
-			Barycentrics,
-			InstanceData,
-			NANITE_MAX_UVS
-		);
+		float4 VertexColor = Lerp(Verts[0].Color, Verts[1].Color, Verts[2].Color, Barycentrics).Value;
 
-		const bool bWPOEnabled = (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
-		const bool bFallbackRaster = (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
+		TDual<float2> TexCoords[NANITE_MAX_UVS];
+		UNROLL
+		for (uint i = 0; i < NANITE_MAX_UVS; i++)
+		{
+			TexCoords[i] = Lerp(Verts[0].TexCoords[i], Verts[1].TexCoords[i], Verts[2].TexCoords[i], Barycentrics);
+		}
+
 
 		uint RasterBin = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRaster);
-		RasterBin = RemapRasterBin(RasterBin, RenderFlags, MaterialFlags, Cluster.bVoxel);
+		const FNaniteMaterialFlags RasterMaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBin].MaterialFlags_DepthBlock & 0xFFFFu);
+		RasterBin = RemapRasterBin(RasterBin, RenderFlags, RasterMaterialFlags, Cluster.bVoxel, InstanceViewData.bIsDeforming);
 
 		const int HierarchyOffset = InstanceData.NaniteHierarchyOffset;
 
@@ -434,13 +397,11 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 
 			Result = IntToColor( TriIndex );
 			Result = Result * 0.8 + 0.2;
-			bDarkOutline = true;
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_PATCHES)
 		{
 			Result = IntToColor(TriIndex);
 			Result = Result * 0.8 + 0.2;
-			bDarkOutline = true;
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_VOXELS)
 		{
@@ -451,7 +412,6 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		{
 			Result = IntToColor( MurmurAdd( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex ) );
 			Result = Result * 0.8 + 0.2;
-			bDarkOutline = true;
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_GROUPS)
 		{
@@ -463,16 +423,32 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_ASSEMBLIES)
 		{
-			if (IsValidAssemblyTransformIndex(VisibleCluster.AssemblyTransformIndex))
+			if (IsAssemblyPartCluster(VisibleCluster))
 			{
-				Result = IntToColor(VisibleCluster.AssemblyTransformIndex) * 0.8 + 0.2;
+				// Get the "local" assembly transform index from the assembly metadata
+				const uint HierarchyTransformIndex = AssemblyMeta.Load(VisibleCluster.AssemblyTransformIndex * 4u);
+				Result = IntToColor(HierarchyTransformIndex) * 0.8 + 0.2;
 			}
-			else if (InstanceData.NaniteAssemblyTransformOffset != 0xFFFFFFFFu)
+			else if (PrimitiveData.NaniteAssemblyTransformOffset != 0xFFFFFFFFu)
 			{
-				Result = float3(0.2f, 0, 0);
+				Result = float3(0, 0, 0.2f);
 			}
 			else
 			{
+				Result = float3(0.15f, 0.15f, 0.15f);
+			}
+		}		
+		else if (VisualizeMode == NANITE_VISUALIZE_SKINNING)
+		{
+			if (Cluster.bSkinning && RasterMaterialFlags.bSkinnedMesh)
+			{
+				// Green = active, Red = disabled
+				Result = InstanceViewData.bIsDeforming ?
+					float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+			}
+			else
+			{
+				// Grey = unskinned
 				Result = float3(0.15f, 0.15f, 0.15f);
 			}
 		}
@@ -533,8 +509,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_SHADING_WRITE_MASK)
 		{
-			const uint PackedFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
-			const uint WriteMask = BitFieldExtractU32(PackedFlags, 8u, 24u);
+			const uint WriteMask = BitFieldExtractU32(PackedShadingMaterialFlags, 8u, 24u);
 			Result = IntToColor(WriteMask);
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_SCENE_Z_MIN || VisualizeMode == NANITE_VISUALIZE_SCENE_Z_MAX || VisualizeMode == NANITE_VISUALIZE_SCENE_Z_DELTA)// || VisualizeMode == NANITE_VISUALIZE_SCENE_Z_MASK)
@@ -558,14 +533,11 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			//{
 			//	Result = IntToColor((uint)ZLayout.z);
 			//}
-
-			bApplySobel = false;
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_SCENE_Z_DECODED)
 		{
 			const float ZDecoded = SceneZDecoded[PixelPos];
 			Result = float3(pow(ZDecoded, 0.11f), 0.0f, 0.0f);
-			bApplySobel = false;
 		}
 	#if USE_EDITOR_SHADERS
 		else if (VisualizeMode == NANITE_VISUALIZE_HIT_PROXY_DEPTH)
@@ -582,7 +554,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 	#endif
 		else if (VisualizeMode == NANITE_VISUALIZE_NO_DERIVATIVE_OPS)
 		{
-			const uint ModeValue = select(MaterialFlags.bNoDerivativeOps, 2, 1);
+			const uint ModeValue = select(ShadingMaterialFlags.bNoDerivativeOps, 2, 1);
 			Result = (IntToColor(ModeValue) * 0.75 + 0.25) * (IntToColor(TriIndex).x * 0.5 + 0.5);
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_FAST_CLEAR_TILES)
@@ -601,7 +573,6 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		else if (VisualizeMode == NANITE_VISUALIZE_EVALUATE_WORLD_POSITION_OFFSET)
 		{
 			const bool bAlwaysEvaluateWPO = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_ALWAYS_EVALUATE_WPO_MATERIALS) != 0u;
-			const bool bEvaluateWPO = !bIsImposter && bWPOEnabled;
 			if (bAlwaysEvaluateWPO)
 			{
 				Result = float3(1, 1, 0);
@@ -621,13 +592,13 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			switch (GetPixelProgrammableVisMode())
 			{
 			case NANITE_PIXEL_PROG_VIS_MODE_DEFAULT:
-				bHighlight = MaterialFlags.bPixelDiscard || MaterialFlags.bPixelDepthOffset;
+				bHighlight = RasterMaterialFlags.bPixelDiscard || RasterMaterialFlags.bPixelDepthOffset;
 				break;
 			case NANITE_PIXEL_PROG_VIS_MODE_MASKED_ONLY:
-				bHighlight = MaterialFlags.bPixelDiscard;
+				bHighlight = RasterMaterialFlags.bPixelDiscard;
 				break;
 			case NANITE_PIXEL_PROG_VIS_MODE_PDO_ONLY:
-				bHighlight = MaterialFlags.bPixelDepthOffset;
+				bHighlight = RasterMaterialFlags.bPixelDepthOffset;
 				break;
 			default:
 				break;
@@ -645,7 +616,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_LIGHTMAP_UVS)
 		{
-			const float2 LightmapUVs = AttributeData.TexCoords[PrimitiveData.LightmapUVIndex].Value;
+			const float2 LightmapUVs = TexCoords[PrimitiveData.LightmapUVIndex].Value;
 			Result = float3(LightmapUVs.x, LightmapUVs.y, 0);
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_LIGHTMAP_UV_INDEX)
@@ -669,17 +640,34 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				Result = lerp(float3(1.0f, 1.0f, 1.0f), float3(1.0f, 0.0f, 0.0f), (NumBits - 30) / (float)(3 * 16 - 30));
 			}
 		}
-		else if (VisualizeMode == NANITE_VISUALIZE_VSM_STATIC_CACHING)
+		else if (VisualizeMode == NANITE_VISUALIZE_SHADOW_CASTERS)
 		{
-			// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
-			bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
-			if (ShouldCacheInstanceAsStatic(VisibleCluster.InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId))
+			const bool bCastShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0;
+			if (bCastShadow)
 			{
-				Result = float3(1, 0, 0);	
+				// TODO: We need to figure out a way to try and better visualize shadow clipmap WPO distances
+				const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, -1);
+				const bool bCastShadowAsStatic = ShouldCacheInstanceAsStatic(VisibleCluster.InstanceId, false, bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
+				if (bCastShadowAsStatic)
+				{
+					Result = float3(1, 0, 0);
+				}
+				else
+				{
+					Result = float3(0, 0, 1);
+				}
 			}
 			else
 			{
-				Result = float3(0, 0, 1);
+				const bool bCastContactShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW) != 0;
+				if (bCastContactShadow)
+				{
+					Result = float3(1, 1, 0);
+				}
+				else
+				{
+					Result = float3(0.15, 0.15, 0.15);
+				}
 			}
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_DISPLACEMENT_SCALE)
@@ -702,7 +690,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				Opacity = 0;
 			}
 #endif
-			Result =  LinearToPostTonemapSpace(ApplyMeshPaintingChannelMode(GetMeshPaintingChannelMode(), AttributeData.VertexColor.Value));
+			Result =  LinearToPostTonemapSpace(ApplyMeshPaintingChannelMode(GetMeshPaintingChannelMode(), VertexColor));
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_MESH_PAINT_TEXTURE)
 		{
@@ -722,7 +710,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				if (GetMeshPaintingTextureMode() == NANITE_MESH_PAINTING_TEXTURE_DEFAULT)
 				{
 					// Sample the shared mesh paint virtual texture atlas.
-					TDual<float2> UV = AttributeData.TexCoords[GetMeshPaintTextureCoordinateIndex(PrimitiveData)];
+					TDual<float2> UV = TexCoords[GetMeshPaintTextureCoordinateIndex(PrimitiveData)];
 					float2 SVPositionXY = (float2)PixelPos + 0.5f;
 					FVirtualTextureFeedbackParams VirtualTextureFeedback;
 					InitializeVirtualTextureFeedback(VirtualTextureFeedback);
@@ -734,7 +722,7 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				else
 				{
 					// Sample a single selected mesh paint texture.
-					TDual<float2> UV = AttributeData.TexCoords[MeshPaintTextureCoordinate];
+					TDual<float2> UV = TexCoords[MeshPaintTextureCoordinate];
 					float4 Color = MeshPaintTexture.SampleGrad(View.SharedBilinearClampedSampler, UV.Value, UV.Value_dx, UV.Value_dy);
 					Result = LinearToPostTonemapSpace(ApplyMeshPaintingChannelMode(GetMeshPaintingChannelMode(), Color));
 				}
@@ -742,8 +730,6 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 		else if (VisualizeMode == NANITE_VISUALIZE_PICKING)
 		{
-			bApplySobel = false;
-
 			const UlongType PickedVisPixel = VisBuffer64[PickingPos];
 
 			uint PickedDepthInt;
@@ -791,6 +777,22 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				Result *= 0.3f;
 			}
 		}
+
+		if (Effects.bApplyDebugShading && !Cluster.bVoxel)
+		{
+			// Apply N dot V shading using face normal
+			// TODO: Debug shade voxels? N will need to be done differently here
+			const float3 N = normalize( cross( PointTranslatedWorld2 - PointTranslatedWorld0, PointTranslatedWorld1 - PointTranslatedWorld0 ) );
+
+			float3 PixelTranslatedWorld = 
+				PointTranslatedWorld0 * Barycentrics.Value.x +
+				PointTranslatedWorld1 * Barycentrics.Value.y +
+				PointTranslatedWorld2 * Barycentrics.Value.z;
+
+			float3 V = normalize( PixelTranslatedWorld - View.TranslatedWorldCameraOrigin );
+
+			Result *= abs( dot( N, V ) ) * 0.7 + 0.3;
+		}
 	}
 	else
 	{
@@ -810,9 +812,9 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		}
 	}
 
-	if (bApplySobel && ShouldApplySobelFilter() && (!GetCompositeWithSceneDepth() || UnpackedMask.bIsNanitePixel))
+	if (Effects.bApplySobel && (!GetCompositeWithSceneDepth() || UnpackedMask.bIsNanitePixel))
 	{
-		Result = ApplySobelFilter(PixelPos, DepthInt, Result, OutlineColor, bDarkOutline);
+		Result = ApplySobelFilter(PixelPos, DepthInt, Result, Effects);
 	}
 
 	DebugOutput[PixelPos] = float4(Result, Opacity);
@@ -846,12 +848,10 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		UnpackDbgPixel(DbgPixel, DebugDepthInt, DebugValueMax);
 		uint DebugValueAdd = DbgBuffer32[PickingPos];
 
-		const uint PackedMaterialFlags = ShadingBinData.Load<FNaniteShadingBinMeta>(UnpackedMask.ShadingBin * NANITE_SHADING_BIN_META_BYTES).MaterialFlags;
-		FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(PackedMaterialFlags);
-
 		FVisibleCluster VisibleCluster				= GetVisibleCluster(VisibleClusterIndex);
 		FInstanceSceneData InstanceData				= GetInstanceSceneDataUnchecked(VisibleCluster);
 		FInstanceDynamicData InstanceDynamicData	= CalculateInstanceDynamicData(NaniteView, InstanceData);
+		FInstanceViewData InstanceViewData			= GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 		FPrimitiveSceneData PrimitiveData			= GetPrimitiveData(InstanceData.PrimitiveId);
 		FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 
@@ -859,7 +859,10 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		const bool bFallbackRaster = (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 
 		uint RasterBin = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRaster);
-		RasterBin = RemapRasterBin(RasterBin, RenderFlags, MaterialFlags, Cluster.bVoxel);
+		const FNaniteMaterialFlags RasterMaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBin].MaterialFlags_DepthBlock & 0xFFFFu);
+		RasterBin = RemapRasterBin(RasterBin, RenderFlags, RasterMaterialFlags, Cluster.bVoxel, InstanceViewData.bIsDeforming);
+		
+		const uint AssemblyTransformIndex = IsAssemblyPartCluster(VisibleCluster) ? AssemblyMeta.Load(VisibleCluster.AssemblyTransformIndex * 4u) : (uint)-1;
 
 		FeedbackResults.PrimitiveId				= InstanceData.PrimitiveId;
 		FeedbackResults.InstanceId				= VisibleCluster.InstanceId;
@@ -877,8 +880,8 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		FeedbackResults.MaterialMode			= IsMaterialFastPath(Cluster) ? 0u : 1u;
 		FeedbackResults.HierarchyOffset			= InstanceData.NaniteHierarchyOffset;
 		FeedbackResults.RuntimeResourceID		= InstanceData.NaniteRuntimeResourceID;
-		FeedbackResults.AssemblyTransformOffset	= InstanceData.NaniteAssemblyTransformOffset;
-		FeedbackResults.AssemblyTransformIndex	= VisibleCluster.AssemblyTransformIndex;
+		FeedbackResults.AssemblyTransformOffset	= PrimitiveData.NaniteAssemblyTransformOffset;
+		FeedbackResults.AssemblyTransformIndex	= AssemblyTransformIndex;
 
 		const float4 ApproximateClusterBoundsColor	= ColorCyan;
 		const float4 SkinnedClusterBoundsColor		= ColorLightGreen;
@@ -887,13 +890,22 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 		const float4 ClusterLODBoundsColor			= ColorYellow;
 
 		FShaderPrintContext ShaderPrint = InitShaderPrintContext(true, float2(0.15, 0.1));
+
+		Print( ShaderPrint, TEXT("LODError        "), FontYellow );
+		Print( ShaderPrint, Cluster.LODError );
+		Newline( ShaderPrint );
+
+		Print( ShaderPrint, TEXT("EdgeLength      "), FontYellow );
+		Print( ShaderPrint, Cluster.EdgeLength );
+		Newline( ShaderPrint );
+
 		const float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
 
 		// If WPO and/or material displacement is enabled, the cluster bounds will have been dilated to account for max displacement
 		const float3 WPOExtent = GetLocalMaxWPOExtent(PrimitiveData, InstanceData, bWPOEnabled);
 		const float DisplacementExtent = GetMaxMaterialDisplacementExtent(PrimitiveData, bFallbackRaster, false /* bIsShadowPass */);
 
-		FNodeCullingBounds ClusterCullingBounds = InitNodeCullingBounds(InstanceData, VisibleCluster, Cluster);
+		FNodeCullingBounds ClusterCullingBounds = InitNodeCullingBounds(InstanceData, InstanceViewData, VisibleCluster, Cluster);
 		FNodeCullingBounds OrgClusterCullingBounds = ClusterCullingBounds;
 
 		// Pre-Skinned Bounds

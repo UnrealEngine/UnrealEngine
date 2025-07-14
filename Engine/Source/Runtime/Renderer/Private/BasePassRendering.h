@@ -337,6 +337,7 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FComputeShadingOutputs, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTarget5)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTarget6)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTarget7)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutSGGX)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, OutTargets)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<SUBSTRATE_TOP_LAYER_TYPE>, OutTopLayerTarget)
 END_UNIFORM_BUFFER_STRUCT()
@@ -461,7 +462,7 @@ public:
 };
 
 /** The concrete base pass compute shader type. */
-template<typename LightMapPolicyType, bool bEnableSkyLight, EShaderFrequency ShaderFrequency>
+template<typename LightMapPolicyType, bool bEnableSkyLight, bool bVoxel, EShaderFrequency ShaderFrequency>
 class TBasePassCS : public TBasePassComputeShaderBaseType<LightMapPolicyType>
 {
 	DECLARE_SHADER_TYPE(TBasePassCS,MeshMaterial);
@@ -494,10 +495,13 @@ public:
 			|| bTranslucent
 			|| IsSingleLayerWater
 			|| ((bProjectSupportsStationarySkylight || IsForwardShadingEnabled(Parameters.Platform)) && Parameters.MaterialParameters.ShadingModels.IsLit());
-		
+	
+		const bool bVoxelTest = (!bVoxel || (NaniteVoxelsSupported() && Parameters.MaterialParameters.bIsUsedWithVoxels && Parameters.MaterialParameters.bIsUsedWithNanite));
+
 		return bCacheShaders
 			&& (IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
 			&& Parameters.VertexFactoryType->SupportsComputeShading()
+			&& bVoxelTest
 			&& TBasePassComputeShaderBaseType<LightMapPolicyType>::ShouldCompilePermutation(Parameters);
 	}
 
@@ -510,6 +514,15 @@ public:
 		if (ShaderFrequency == SF_WorkGraphComputeNode)
 		{
 			OutEnvironment.SetDefine(TEXT("WORKGRAPH_NODE"), 1);
+		}
+
+		if (bVoxel)
+		{
+			OutEnvironment.SetDefine(TEXT("NANITE_SHADING_PASS_FORCE_VOXELS"), 1);
+		}
+		else
+		{
+			OutEnvironment.SetDefine(TEXT("NANITE_SHADING_PASS_FORCE_TRIANGLES"), 1);
 		}
 
 		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
@@ -722,12 +735,12 @@ public:
  */
 
 template <typename LightMapPolicyType>
-void AddBasePassComputeShader(bool bEnableSkyLight, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
+void AddBasePassComputeShader(bool bEnableSkyLight, bool bVoxel, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
 {
 	int32 PermutationId = 0;
 	if (bIsDebug)
 	{
-		using FMyShader = TBasePassCS<LightMapPolicyType, true, SF_Compute>;
+		using FMyShader = TBasePassCS<LightMapPolicyType, true, true, SF_Compute>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationId = PermutationVector.ToDimensionValueId();
@@ -735,25 +748,55 @@ void AddBasePassComputeShader(bool bEnableSkyLight, bool bIsDebug, EShaderFreque
 
 	if (ShaderFrequency == SF_Compute)
 	{
-		if (bEnableSkyLight)
+		if (bVoxel)
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, SF_Compute>>(PermutationId);
+			if (bEnableSkyLight)
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, true, SF_Compute>>(PermutationId);
+			}
+			else
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_Compute>>(PermutationId);
+			}
 		}
 		else
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, SF_Compute>>(PermutationId);
+			if (bEnableSkyLight)
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_Compute>>(PermutationId);
+			}
+			else
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_Compute>>(PermutationId);
+			}
 		}
+		
 	}
 	else if (ShaderFrequency == SF_WorkGraphComputeNode)
 	{
-		if (bEnableSkyLight)
+		if (bVoxel)
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, SF_WorkGraphComputeNode>>(PermutationId);
+			if (bEnableSkyLight)
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, true, SF_WorkGraphComputeNode>>(PermutationId);
+			}
+			else
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_WorkGraphComputeNode>>(PermutationId);
+			}
 		}
 		else
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, SF_WorkGraphComputeNode>>(PermutationId);
+			if (bEnableSkyLight)
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_WorkGraphComputeNode>>(PermutationId);
+			}
+			else
+			{
+				OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_WorkGraphComputeNode>>(PermutationId);
+			}
 		}
+		
 	}
 }
 
@@ -764,6 +807,7 @@ bool GetBasePassShader(
 	LightMapPolicyType LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bEnableSkyLight,
+	bool bVoxel,
 	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<LightMapPolicyType>>* ComputeShader
@@ -773,7 +817,7 @@ bool GetBasePassShader(
 
 	if (ComputeShader)
 	{
-		AddBasePassComputeShader<LightMapPolicyType>(bEnableSkyLight, bIsDebug, ShaderFrequency, ShaderTypes);
+		AddBasePassComputeShader<LightMapPolicyType>(bEnableSkyLight, bVoxel, bIsDebug, ShaderFrequency, ShaderTypes);
 	}
 
 	FMaterialShaders Shaders;
@@ -793,6 +837,7 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	FUniformLightMapPolicy LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bEnableSkyLight,
+	bool bVoxel,
 	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader

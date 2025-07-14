@@ -130,7 +130,7 @@ uint FSplitTask::Run()
 	
 	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData( NaniteView, InstanceData, true );
 
-	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
+	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES );
 
 	const bool bWPOEnabled = (VisibleCluster.Flags & NANITE_CULLING_FLAG_ENABLE_WPO) != 0;
 
@@ -138,7 +138,7 @@ uint FSplitTask::Run()
 
 	const uint MaxTexCoords = 0; // UVs are unused here
 	FNanitePostDeformVertex Verts[3];
-	FetchAndDeformLocalNaniteTriangle( PrimitiveData, InstanceData,  GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndexes, MaxTexCoords, Verts );
+	FetchAndDeformLocalNaniteVerts<3>( PrimitiveData, InstanceData,  GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndexes, MaxTexCoords, Verts );
 
 	// TODO: Handle PrimitiveData.MaxWPOExtent?
 #if DISABLE_DISPLACEMENT_BOUNDS

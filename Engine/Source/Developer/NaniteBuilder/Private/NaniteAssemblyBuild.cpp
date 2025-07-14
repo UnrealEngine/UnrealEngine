@@ -6,256 +6,250 @@
 #include "Rendering/NaniteResources.h"
 #include "ClusterDAG.h"
 #include "Cluster.h"
+#include "Encode/NaniteEncodeSkinning.h"
 
 namespace Nanite
 {
-#if NANITE_ASSEMBLY_DATA
 
-static bool MergeAssemblyIntermediate(
-	FIntermediateResources& Output,
-	TArray<FCluster>& MipTailClusters,
-	const FIntermediateResources& SrcIntermediate,
-	const FMaterialRemapTable* MaterialRemap = nullptr,
-	const TConstArrayView<FMatrix44f>& TransformList = TConstArrayView<FMatrix44f>(),
-	uint32 AssemblyPartIndex = MAX_uint32)
+static void AddAssemblyPart(
+	FIntermediateResources& AssemblyResources,
+	const FIntermediateResources& PartResources,
+	const FMaterialRemapTable& MaterialRemap,
+	uint32 AssemblyPartIndex)
 {
-	bool bHasHiResClusters = false;
-	
-	const int32 NumInstances = AssemblyPartIndex == MAX_uint32 ? 1 : TransformList.Num();
-	check(NumInstances > 0);
+	FClusterDAG& DstDAG = AssemblyResources.ClusterDAG;
+	const FClusterDAG& SrcDAG = PartResources.ClusterDAG;
+
+	check( AssemblyPartIndex != MAX_uint32 );
+
+	const FAssemblyPartData& PartData = DstDAG.AssemblyPartData[ AssemblyPartIndex ];
+	check( PartData.NumInstances > 0 );
 
 	// Combine the part's contribution to the final product, multiplied by number of instances where applicable
-	Output.NumInputTriangles += SrcIntermediate.NumInputTriangles * NumInstances;
-	Output.NumInputVertices += SrcIntermediate.NumInputVertices * NumInstances;
-	Output.MaxMipLevel = FMath::Max(Output.MaxMipLevel, SrcIntermediate.MaxMipLevel);
-
-	FClusterDAG& DstDAG = Output.ClusterDAG;
-	const FClusterDAG& SrcDAG = SrcIntermediate.ClusterDAG;
+	AssemblyResources.NumInputTriangles += PartResources.NumInputTriangles * PartData.NumInstances;
+	AssemblyResources.NumInputVertices  += PartResources.NumInputVertices  * PartData.NumInstances;
 
 	DstDAG.bHasSkinning	|= SrcDAG.bHasSkinning;
 	DstDAG.bHasTangents	|= SrcDAG.bHasTangents;
 	DstDAG.bHasColors	|= SrcDAG.bHasColors;
-	
-	if (AssemblyPartIndex != MAX_uint32)
+
+	// Add the part's transformed bounds into the final product as well
+	for( uint32 i = 0; i < PartData.NumInstances; i++ )
 	{
-		// Add the part's transformed bounds into the final product as well
-		for (const FMatrix44f& Transform : TransformList)
-		{
-			const FBox3f LocalBox(SrcDAG.TotalBounds.Min, SrcDAG.TotalBounds.Max);
-			const FBox3f Box = LocalBox.TransformBy(Transform);
-			const float MaxScale = Transform.GetScaleVector().GetMax();
-			DstDAG.TotalBounds	+= { .Min = FVector4f(Box.Min, 0.0f), .Max = FVector4f(Box.Max, 0.0f) };
-			Output.SurfaceArea	+= SrcIntermediate.SurfaceArea * FMath::Square(MaxScale);
-		}
-	}
-	else
-	{
-		DstDAG.TotalBounds	+= SrcDAG.TotalBounds;
-		Output.SurfaceArea	+= SrcIntermediate.SurfaceArea;
+		const FMatrix44f& Transform = DstDAG.AssemblyInstanceData[ PartData.FirstInstance + i ].Transform;
+		const float MaxScale = Transform.GetScaleVector().GetMax();
+		DstDAG.TotalBounds += SrcDAG.TotalBounds.TransformBy( Transform );
+		DstDAG.SurfaceArea += SrcDAG.SurfaceArea * FMath::Square( MaxScale );
 	}
 
-	TArray<uint32> GroupRemap, ClusterRemap, MipTailClusterIndices;
+#if RAY_TRACE_VOXELS
+	RTCScene EmbreeScene = nullptr;
+	if( DstDAG.Settings.ShapePreservation == ENaniteShapePreservation::Voxelize )
+	{
+		EmbreeScene = rtcNewScene( DstDAG.RayTracingScene.Device );
+	}
+#endif
+
+	TArray<uint32> GroupRemap;
 	GroupRemap.Init(MAX_uint32, SrcDAG.Groups.Num());
-	ClusterRemap.Init(MAX_uint32, SrcDAG.Clusters.Num());
-	MipTailClusterIndices.Reserve(SrcDAG.Clusters.Num());
 
-	// Create and copy select groups and clusters and generate a lookup from source->output
-	const int32 FirstOutputCluster = DstDAG.Clusters.Num();
-	for (int32 SrcGroupIndex = 0; SrcGroupIndex < SrcDAG.Groups.Num(); ++SrcGroupIndex)
+	// Copy groups and clusters
+	const int32 FirstCopiedCluster = DstDAG.Clusters.Num();	
+	const int32 NumGroupsToCopy = SrcDAG.Groups.Num();
+	for (int32 SrcGroupIndex = 0; SrcGroupIndex < NumGroupsToCopy; ++SrcGroupIndex)
 	{
 		const FClusterGroup& SrcGroup = SrcDAG.Groups[SrcGroupIndex];
-		if (SrcGroup.bTrimmed || SrcGroup.MeshIndex != 0)
-		{
-			// Ignore trimmed groups or groups from any mesh other than mesh 0
-			continue;
-		}
 
-		if (SrcGroup.MipLevel == SrcIntermediate.MaxMipLevel)
-		{
-			// We'll add this group's clusters to the mip tail
-			MipTailClusterIndices.Append(SrcGroup.Children);
+		if( SrcGroup.bTrimmed || SrcGroup.MeshIndex != 0 )
 			continue;
-		}
 
-		const int32 DstGroupIndex = DstDAG.Groups.Num();
+		// Copy group
+		const uint32 DstGroupIndex = DstDAG.Groups.Num();
 		FClusterGroup& DstGroup = DstDAG.Groups.Add_GetRef(SrcGroup);
 		GroupRemap[SrcGroupIndex] = DstGroupIndex;
 
 		check(DstGroup.AssemblyPartIndex == MAX_uint32);
 		DstGroup.AssemblyPartIndex = AssemblyPartIndex;
 
-		DstGroup.Children.Empty(SrcGroup.Children.Num());
-		for (uint32 SrcClusterIndex : SrcGroup.Children)
+		DstGroup.Children.Reset();
+		for( FClusterRef SrcClusterRef : SrcGroup.Children )
 		{
-			const FCluster& SrcCluster = SrcDAG.Clusters[SrcClusterIndex];
-			const int32 DstClusterIndex = DstDAG.Clusters.Add(SrcCluster);
-			DstGroup.Children.Add(DstClusterIndex);
-			ClusterRemap[SrcClusterIndex] = DstClusterIndex;
+			// Copy cluster
+			const uint32 SrcClusterIndex = SrcClusterRef.ClusterIndex;
+			const uint32 DstClusterIndex = DstDAG.Clusters.Add( SrcDAG.Clusters[ SrcClusterIndex ] );
+
+			DstDAG.Clusters[ DstClusterIndex ].GroupIndex = DstGroupIndex;
+			DstDAG.Groups[ DstGroupIndex ].Children.Add( FClusterRef( DstClusterIndex ) );
+
+		#if RAY_TRACE_VOXELS
+			// TODO Doesn't work with trim.
+			if( EmbreeScene && DstDAG.Clusters[ DstClusterIndex ].MipLevel == 0 )
+				FRayTracingScene::AddCluster( DstDAG.RayTracingScene.Device, EmbreeScene, DstDAG.Clusters[ DstClusterIndex ] );
+		#endif
 		}
 	}
 
+	check( FirstCopiedCluster < DstDAG.Clusters.Num() );
+
+#if RAY_TRACE_VOXELS
+	if( EmbreeScene )
+	{
+		rtcCommitScene( EmbreeScene );
+
+		for( uint32 i = 0; i < PartData.NumInstances; i++ )
+		{
+			uint32 InstanceIndex = PartData.FirstInstance + i;
+			DstDAG.RayTracingScene.AddInstance( EmbreeScene, DstDAG.AssemblyInstanceData[ InstanceIndex ].Transform, InstanceIndex, FirstCopiedCluster );
+		}
+
+		rtcReleaseScene( EmbreeScene );
+	}
+#endif
+
 	// Run through and fix up the copied clusters
-	for (int32 ClusterIndex = FirstOutputCluster; ClusterIndex < DstDAG.Clusters.Num(); ++ClusterIndex)
+	for (int32 ClusterIndex = FirstCopiedCluster; ClusterIndex < DstDAG.Clusters.Num(); ++ClusterIndex)
 	{
 		FCluster& Cluster = DstDAG.Clusters[ClusterIndex];
 		
-		// Translate group indices
-		Cluster.GroupIndex = GroupRemap[Cluster.GroupIndex];
-		if (Cluster.GeneratingGroupIndex != MAX_uint32)
-		{
-			Cluster.GeneratingGroupIndex = GroupRemap[Cluster.GeneratingGroupIndex];
-		}
-
-		// Translate adjacency information
-		{
-			TMap<uint32, uint32> Temp;
-			Temp.Reserve(Cluster.AdjacentClusters.Num());
-			for (TPair<uint32, uint32>& KeyValue : Cluster.AdjacentClusters)
-			{
-				const uint32 RemappedClusterIndex = ClusterRemap[KeyValue.Key];
-				if (RemappedClusterIndex != MAX_uint32)
-				{
-					Temp.Add(RemappedClusterIndex, KeyValue.Value);
-				}
-			}
-			Cluster.AdjacentClusters = Temp;
-		}
+		// Remap groups
+		if( Cluster.GeneratingGroupIndex != MAX_uint32 )
+			Cluster.GeneratingGroupIndex = GroupRemap[ Cluster.GeneratingGroupIndex ];
 
 		// Remap materials
-		if (MaterialRemap)
-		{
-			for (int32& MaterialIndex : Cluster.MaterialIndexes)
-			{
-				MaterialIndex = (*MaterialRemap)[MaterialIndex];
-			}
-			for (FMaterialRange& MaterialRange : Cluster.MaterialRanges)
-			{
-				MaterialRange.MaterialIndex = (*MaterialRemap)[MaterialRange.MaterialIndex];
-			}
-		}
+		for( int32& MaterialIndex : Cluster.MaterialIndexes )
+			MaterialIndex = MaterialRemap[ MaterialIndex ];
+
+		for( FMaterialRange& MaterialRange : Cluster.MaterialRanges )
+			MaterialRange.MaterialIndex = MaterialRemap[ MaterialRange.MaterialIndex ];
 	}
 
-	auto MergeIntoMipTail = [&](auto&& TransformCluster)
+	const FClusterGroup& RootGroup = DstDAG.Groups.Last();
+
+	// TODO support more than 1 child?
+	check( RootGroup.Children.Num() == 1 );
+	check( !RootGroup.Children[0].IsInstance() );
+	check( RootGroup.Children[0].GetCluster( DstDAG ).NumExternalEdges == 0 );
+
+	const uint32 DstClusterIndex = RootGroup.Children[0].ClusterIndex;
+
+	// Add part's root clusters to the initial clusters of the next level
+	for( uint32 i = 0; i < PartData.NumInstances; i++ )
 	{
-		for (uint32 ClusterIndex : MipTailClusterIndices)
-		{
-			FCluster& NewCluster = MipTailClusters.Add_GetRef(SrcDAG.Clusters[ClusterIndex]);
-
-			// Clean up things that will need to be recalculated later
-			NewCluster.Bricks.Empty();
-			NewCluster.AdjacentClusters.Empty();
-			NewCluster.MaterialRanges.Empty();
-			NewCluster.QuantizedPositions.Empty();
-			NewCluster.GroupIndex = MAX_uint32;
-
-			if (NewCluster.GeneratingGroupIndex != MAX_uint32)
-			{
-				// Translate the generating group index
-				NewCluster.GeneratingGroupIndex = GroupRemap[NewCluster.GeneratingGroupIndex];
-			}
-
-			// Remap materials
-			if (MaterialRemap)
-			{
-				for (int32& MaterialIndex : NewCluster.MaterialIndexes)
-				{
-					MaterialIndex = (*MaterialRemap)[MaterialIndex];
-				}
-				for (FMaterialRange& MaterialRange : NewCluster.MaterialRanges)
-				{
-					MaterialRange.MaterialIndex = (*MaterialRemap)[MaterialRange.MaterialIndex];
-				}
-			}
-
-			// Transform cluster
-			TransformCluster(NewCluster);
-		}
-	};
-
-	if (AssemblyPartIndex == MAX_uint32)
-	{
-		// No transformation or duplication needed
-		MergeIntoMipTail([](FCluster&){});
+		uint32 InstanceIndex = PartData.FirstInstance + i;
+		DstDAG.AssemblyInstanceData[ InstanceIndex ].RootClusterIndex = DstClusterIndex;
+		DstDAG.AssemblyInstanceData[ InstanceIndex ].RootGroupIndex = DstDAG.Groups.Num() - 1;
+		DstDAG.MeshInput[0].Add( FClusterRef( InstanceIndex, DstClusterIndex ) );
 	}
-	else
-	{
-		// Duplicate, transform, and add highest mip level clusters to the mip tail list
-		for (const FMatrix44f& Transform : TransformList)
-		{
-			const FMatrix44f NormalTransform = Transform.RemoveTranslation().Inverse().GetTransposed();
-			MergeIntoMipTail(
-				[&](FCluster& NewCluster)
-				{
-					// Transform positions/normals
-					for (uint32 VertIndex = 0; VertIndex < NewCluster.NumVerts; VertIndex++)
-					{
-						FVector3f& Position = NewCluster.GetPosition(VertIndex);
-						Position = Transform.TransformPosition(Position);
-
-						FVector3f& Normal = NewCluster.GetNormal(VertIndex);
-						Normal = NormalTransform.TransformVector(Normal);
-						Normal.Normalize();
-
-						if (SrcDAG.bHasTangents)
-						{
-							FVector3f& TangentX = NewCluster.GetTangentX(VertIndex);
-							TangentX = Transform.TransformVector(TangentX);
-							TangentX.Normalize();
-						}
-					}
-
-					// Recompute bounds
-					NewCluster.Bound();
-				}
-			);
-		}
-	}
-
-	// return true if we actually added clusters to the output
-	return FirstOutputCluster < DstDAG.Clusters.Num();
 }
 
-static bool BuildAssemblyParts(
-	FIntermediateResources& Output,
-	TArray<FCluster>& MipTailClusters,
-	const FInputAssemblyData& AssemblyData)
+static FUintVector2 AddAssemblyNodeBoneInfluences(const FNaniteAssemblyNode& Node, FClusterDAG& DAG)
+{
+	// Add bone influences to the flat list and retrieve the range for the part instance
+	DAG.AssemblyBoneInfluences.Reserve(DAG.AssemblyBoneInfluences.Num() + Node.BoneInfluences.Num());
+	uint32 FirstBoneInfluence = DAG.AssemblyBoneInfluences.Num();	
+	uint32 NumBoneInfluences = 0;
+	for (const FNaniteAssemblyBoneInfluence& Influence : Node.BoneInfluences)
+	{
+		if (!FMath::IsNearlyZero(Influence.BoneWeight))
+		{
+			if (NumBoneInfluences == NANITE_MAX_CLUSTER_BONE_INFLUENCES)
+			{
+				UE_LOG(LogStaticMesh, Warning, TEXT("A Nanite Assembly part with too many bone influences encountered - clamped to %d."), NumBoneInfluences);
+				break;
+			}
+
+			DAG.AssemblyBoneInfluences.Emplace(float(Influence.BoneIndex), Influence.BoneWeight);
+			++NumBoneInfluences;
+		}
+	}
+	
+	if (NumBoneInfluences == 0)
+	{
+		return FUintVector2(MAX_uint32, 0);
+	}
+
+	// Normalize and pre-quantize the bone weights because we want to match the GPU for calculations from here
+	TArrayView<FVector2f> BoneInfluences(&DAG.AssemblyBoneInfluences[FirstBoneInfluence], NumBoneInfluences);
+	QuantizeAndSortBoneInfluenceWeights(BoneInfluences, uint32(255.0f));
+
+	for (uint32 i = 0; i + NumBoneInfluences <= FirstBoneInfluence; ++i)
+	{
+		if (CompareItems(&DAG.AssemblyBoneInfluences[i], BoneInfluences.GetData(), NumBoneInfluences))
+		{
+			// identical set found
+			DAG.AssemblyBoneInfluences.SetNum(FirstBoneInfluence, EAllowShrinking::No);
+			FirstBoneInfluence = i;
+			break;
+		}
+	}
+
+	// When the DAG simplifies assembly part root clusters, their verts bone influences become those of their instance,
+	// so push out the max of the entire DAG here
+	DAG.MaxBoneInfluences = FMath::Max(DAG.MaxBoneInfluences, uint8(NumBoneInfluences));
+
+	return FUintVector2(FirstBoneInfluence, NumBoneInfluences);
+}
+
+bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAssemblyData& AssemblyData )
 {
 	const int32 NumInputParts = AssemblyData.Parts.Num();
 	const int32 NumAssemblyNodes = AssemblyData.Nodes.Num();
-	TArray<FMatrix44f> FlattenedNodeTransforms;
+	TArray<FMatrix44f> NodeTransforms;
+	TArray<FUintVector2> NodeBoneInfluences;
 	TArray<TArray<uint32>> NodeIndicesPerPart;
 	TArray<uint32> PartsToMerge;
 
-	FClusterDAG& DAG = Output.ClusterDAG;
+	FClusterDAG& DAG = AssemblyResources.ClusterDAG;
 
-	FlattenedNodeTransforms.Reserve(NumAssemblyNodes);
+	if( DAG.MeshInput.IsEmpty() )
+		DAG.MeshInput.AddDefaulted();
+
+	NodeTransforms.Reserve(NumAssemblyNodes);
 	NodeIndicesPerPart.AddDefaulted(NumInputParts);
+	if (DAG.bHasSkinning)
+	{
+		NodeBoneInfluences.AddUninitialized(NumAssemblyNodes);
+	}
 
 	// Flatten the input hierarchy and create transform lists by part
+	for (int32 NodeIndex = 0; NodeIndex < NumAssemblyNodes; ++NodeIndex)
 	{
-		for (int32 NodeIndex = 0; NodeIndex < NumAssemblyNodes; ++NodeIndex)
-		{
-			const auto& Node = AssemblyData.Nodes[NodeIndex];
+		const auto& Node = AssemblyData.Nodes[NodeIndex];
 			
-			// Sanity check the caller arranged the hierarchy in hierarchy order and the node has a valid part index
-			check(Node.ParentIndex < NodeIndex);
-			check(AssemblyData.Parts.IsValidIndex(Node.PartIndex));
+		check(AssemblyData.Parts.IsValidIndex(Node.PartIndex));
 
-			NodeIndicesPerPart[Node.PartIndex].Add(NodeIndex);
+		NodeIndicesPerPart[Node.PartIndex].Add(NodeIndex);
 
-			FMatrix44f& FlattenedTransform = FlattenedNodeTransforms.Emplace_GetRef(Node.Transform);
-			if (Node.ParentIndex >= 0)
+		FMatrix44f& NodeTransform = NodeTransforms.Emplace_GetRef(Node.Transform.ToMatrixWithScale());
+
+		// Ignore the parent node's transform for skinned assemblies.
+		if (DAG.bHasSkinning)
+		{
+			FUintVector2 BoneInfluences = AddAssemblyNodeBoneInfluences(Node, DAG);
+			NodeBoneInfluences[NodeIndex] = BoneInfluences;
+			
+			if (BoneInfluences.Y > 0 && Node.TransformSpace == ENaniteAssemblyNodeTransformSpace::BoneRelative)
 			{
-				FlattenedTransform *= FlattenedNodeTransforms[Node.ParentIndex];
+				// Calculate the weighted bind pose and apply it to the transform
+				FMatrix44f BindPose { ForceInitToZero };
+				for (uint32 i = 0; i < BoneInfluences.Y; ++i)
+				{
+					const FVector2f& Influence = DAG.AssemblyBoneInfluences[BoneInfluences.X + i];
+					const uint32 BoneIndex = uint32(Influence.X);
+					const float BoneWeight = Influence.Y / 255.0f;
+					const FMatrix44f BonePoseMatrix = AssemblyData.ComposedRefPose.IsValidIndex(BoneIndex) ?
+						AssemblyData.ComposedRefPose[BoneIndex] : FMatrix44f::Identity;
+					BindPose += BonePoseMatrix * BoneWeight;
+				}
+				NodeTransform *= BindPose;
 			}
 		}
 	}
 
-	// Merge parts' clusters into the assembly output, save the last mip level off for the mip tail. For parts that 
-	DAG.AssemblyPartData.Reserve(DAG.AssemblyPartData.Num() + NumInputParts);
+	// Merge parts' clusters into the assembly output, save the last mip level off for the mip tail.
 	for (int32 InputPartIndex = 0; InputPartIndex < NumInputParts; ++InputPartIndex)
 	{
-		const FIntermediateResources& AssemblyPartIntermediate = *AssemblyData.Parts[InputPartIndex].Resource;		
+		const FIntermediateResources& PartResources = *AssemblyData.Parts[InputPartIndex].Resource;		
 
 		const int32 NumNodesInPart = NodeIndicesPerPart[InputPartIndex].Num();
 		if (NumNodesInPart == 0)
@@ -264,7 +258,7 @@ static bool BuildAssemblyParts(
 			continue;
 		}
 
-		if (!AssemblyPartIntermediate.ClusterDAG.AssemblyPartData.IsEmpty())
+		if (!PartResources.ClusterDAG.AssemblyPartData.IsEmpty())
 		{
 			// Not currently handled; unclear how to identify and de-duplicate common inner clusters
 			// TODO: Nanite-Assemblies: Assemblies of assemblies
@@ -273,106 +267,50 @@ static bool BuildAssemblyParts(
 		}
 
 		const TArray<uint32>& PartNodeIndices = NodeIndicesPerPart[InputPartIndex];
-		const FAssemblyPartData NewPart = {
-			.FirstTransform = uint32(DAG.AssemblyTransforms.Num()),
-			.NumTransforms = uint32(PartNodeIndices.Num())
-		};
-		for (uint32 TransformIndex : PartNodeIndices)
-		{
-			DAG.AssemblyTransforms.Add(FlattenedNodeTransforms[TransformIndex]);
-		}
-		const TConstArrayView<FMatrix44f> SrcTransforms = MakeConstArrayView(
-			&DAG.AssemblyTransforms[NewPart.FirstTransform],
-			NewPart.NumTransforms
-		);
+		const FAssemblyPartData& NewPart = DAG.AssemblyPartData.Emplace_GetRef( DAG.AssemblyInstanceData.Num(), PartNodeIndices.Num() );
 
-		bool bCreatePart = MergeAssemblyIntermediate(
-			Output,
-			MipTailClusters,
-			AssemblyPartIntermediate,
-			&AssemblyData.Parts[InputPartIndex].MaterialRemap,
-			SrcTransforms,
-			DAG.AssemblyPartData.Num()
-		);
+		for (uint32 NodeIndex : PartNodeIndices)
+		{
+			const auto& Node = AssemblyData.Nodes[NodeIndex];
+			uint32 FirstBoneInfluence = INDEX_NONE;
+			uint32 NumBoneInfluences = 0;
+			if (NodeBoneInfluences.IsValidIndex(NodeIndex))
+			{
+				FirstBoneInfluence = NodeBoneInfluences[NodeIndex].X;
+				NumBoneInfluences = NodeBoneInfluences[NodeIndex].Y;
+			}
 
-		if (bCreatePart)
-		{
-			// At least one high-res cluster is instanced more than once, so we need the part's transforms
-			DAG.AssemblyPartData.Add(NewPart);
+			DAG.AssemblyInstanceData.Emplace( 
+				NodeTransforms[NodeIndex],
+				0, // LODBounds
+				-1.0f, // MinLODError
+				-1.0f, // ParentLODError
+				MAX_uint32, // RootClusterIndex
+				MAX_uint32, // RootGroupIndex
+				FirstBoneInfluence,
+				NumBoneInfluences
+			);
 		}
-		else
-		{
-			// All clusters are in the mip tail, so bail on adding this part
-			DAG.AssemblyTransforms.SetNum(NewPart.FirstTransform);
-		}
+
+		AddAssemblyPart(
+			AssemblyResources,
+			PartResources,
+			AssemblyData.Parts[InputPartIndex].MaterialRemap,
+			DAG.AssemblyPartData.Num() - 1
+		);
 	}
 
 	// Error out if the resulting transform count is too large
-	const int32 NumFinalTransforms = DAG.AssemblyTransforms.Num();
-	if (NumFinalTransforms > NANITE_MAX_ASSEMBLY_TRANSFORMS)
+	const int32 NumFinalTransforms = DAG.AssemblyInstanceData.Num();
+	if (NumFinalTransforms > NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS)
 	{
 		UE_LOG(LogStaticMesh, Error,
 			TEXT("Merged Nanite assembly has too many transforms (%d). Max is %d."),
-			NumFinalTransforms, NANITE_MAX_ASSEMBLY_TRANSFORMS);
+			NumFinalTransforms, NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS);
 		return false;
 	}
 
 	return true;
 }
-
-static void BuildAssemblyMipTail(FIntermediateResources& Output, TArray<FCluster>&& MipTailClusters)
-{
-	FClusterDAG& DAG = Output.ClusterDAG;
-
-	const int32 MipTailClusterRangeStart = DAG.Clusters.Num();
-	
-	// Set the mip level for all mip tail clusters to the same number
-	DAG.Clusters.Append(MoveTemp(MipTailClusters));
-	for (int32 ClusterIndex = MipTailClusterRangeStart; ClusterIndex < DAG.Clusters.Num(); ++ClusterIndex)
-	{
-		DAG.Clusters[ClusterIndex].MipLevel = Output.MaxMipLevel;
-	}
-	
-	// Now build a new DAG for the combined mip tail
-	DAG.ReduceMesh( MipTailClusterRangeStart, DAG.Clusters.Num() - MipTailClusterRangeStart, 0 );
-
-	// Push out the max mip level with the groups we just created
-	Output.MaxMipLevel = DAG.Groups.Num() > 0 ? DAG.Groups.Last().MipLevel : 0;
-}
-
-bool BuildAssemblyData(FIntermediateResources& ParentIntermediate, const FInputAssemblyData& AssemblyData)
-{
-	TArray<FCluster> MipTailClusters;
-
-	{
-		FIntermediateResources Temp;
-		Temp.ClusterDAG.Settings = ParentIntermediate.ClusterDAG.Settings;
-
-		// Flatten all hierarchy transforms and merge all part clusters and groups, except for the final mip level of each.
-		if (!BuildAssemblyParts(Temp, MipTailClusters, AssemblyData))
-		{
-			return false;
-		}
-
-		// Merge in parent's clusters and groups
-		MergeAssemblyIntermediate(Temp, MipTailClusters, ParentIntermediate);
-
-		ParentIntermediate = MoveTemp(Temp);
-	}
-
-	// Merge final mip of all parts and continue the DAG
-	BuildAssemblyMipTail(ParentIntermediate, MoveTemp(MipTailClusters));
-
-	return true;
-}
-
-#else 
-
-bool BuildAssemblyData(FIntermediateResources& ParentIntermediate, const FInputAssemblyData& AssemblyData)
-{
-	return false;
-}
-
-#endif // NANITE_ASSEMBLY_DATA
 
 } // namespace Nanite

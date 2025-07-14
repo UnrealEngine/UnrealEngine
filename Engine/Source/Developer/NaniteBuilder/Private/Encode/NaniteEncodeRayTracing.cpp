@@ -477,9 +477,9 @@ void BuildRayTracingData(FResources& Resources, TArray< FCluster >& Clusters)
 			{
 				RTCBuildPrimitive& AABB = AABBs.AddZeroed_GetRef();
 
-				const FVector3f& v0 = Cluster.GetPosition(Cluster.Indexes[TriIndex * 3 + 0]);
-				const FVector3f& v1 = Cluster.GetPosition(Cluster.Indexes[TriIndex * 3 + 1]);
-				const FVector3f& v2 = Cluster.GetPosition(Cluster.Indexes[TriIndex * 3 + 2]);
+				const FVector3f& v0 = Cluster.Verts.GetPosition(Cluster.Indexes[TriIndex * 3 + 0]);
+				const FVector3f& v1 = Cluster.Verts.GetPosition(Cluster.Indexes[TriIndex * 3 + 1]);
+				const FVector3f& v2 = Cluster.Verts.GetPosition(Cluster.Indexes[TriIndex * 3 + 2]);
 
 				AABB.lower_x = FMath::Min3(v0.X, v1.X, v2.X);
 				AABB.lower_y = FMath::Min3(v0.Y, v1.Y, v2.Y);

@@ -9,6 +9,33 @@
 #include "StaticMeshAttributes.h"
 #include "NaniteDefinitions.h"
 #include "EngineLogs.h"
+#include "Rendering/SkeletalMeshModel.h"
+
+FNaniteAssemblyDataBuilder::FMaterialInfo::FMaterialInfo(const FStaticMaterial& StaticMaterial)
+{
+	MaterialInterface			= StaticMaterial.MaterialInterface;
+	MaterialSlotName			= StaticMaterial.MaterialSlotName;
+	ImportedMaterialSlotName	= StaticMaterial.ImportedMaterialSlotName;
+	UVChannelData 				= StaticMaterial.UVChannelData;
+}
+
+FNaniteAssemblyDataBuilder::FMaterialInfo::FMaterialInfo(const FSkeletalMaterial& SkeletalMaterial)
+{
+	MaterialInterface			= SkeletalMaterial.MaterialInterface;
+	MaterialSlotName			= SkeletalMaterial.MaterialSlotName;
+	ImportedMaterialSlotName	= SkeletalMaterial.ImportedMaterialSlotName;
+	UVChannelData 				= SkeletalMaterial.UVChannelData;
+}
+
+FNaniteAssemblyDataBuilder::FMaterialInfo::operator FSkeletalMaterial() const
+{
+	FSkeletalMaterial SkeletalMaterial;
+	SkeletalMaterial.MaterialInterface 			= MaterialInterface;
+	SkeletalMaterial.MaterialSlotName 			= MaterialSlotName;
+	SkeletalMaterial.ImportedMaterialSlotName 	= ImportedMaterialSlotName;
+	SkeletalMaterial.UVChannelData 				= UVChannelData;
+	return SkeletalMaterial;
+}
 
 static void AddMaterialRemap(TArray<int32>& RemapTable, int32 LocalMaterialIndex, int32 MaterialIndex)
 {
@@ -53,16 +80,19 @@ int32 FNaniteAssemblyDataBuilder::FindOrAddPart(const FSoftObjectPath& StaticMes
 	return PartIndex;
 }
 
-int32 FNaniteAssemblyDataBuilder::AddNode(int32 PartIndex, const FMatrix44f& LocalTransform, int32 ParentNodeIndex)
+int32 FNaniteAssemblyDataBuilder::AddNode(
+	int32 PartIndex, 
+	const FTransform3f& Transform, 
+	ENaniteAssemblyNodeTransformSpace TransformSpace,
+	TArrayView<const FNaniteAssemblyBoneInfluence> AttachWeights)
 {
 	check(AssemblyData.Parts.IsValidIndex(PartIndex));
-	check(ParentNodeIndex == INDEX_NONE || AssemblyData.Nodes.IsValidIndex(ParentNodeIndex));
 
 	int32 NewNodeIndex = AssemblyData.Nodes.Num();
 	FNaniteAssemblyNode& Node = AssemblyData.Nodes.Emplace_GetRef();
-	Node.ParentIndex = ParentNodeIndex;
 	Node.PartIndex = PartIndex;
-	Node.Transform = LocalTransform;
+	Node.Transform = Transform;
+	Node.BoneInfluences = AttachWeights;
 
 	return NewNodeIndex;
 }
@@ -92,9 +122,9 @@ void FNaniteAssemblyDataBuilder::SetNumMaterials(int32 NumMaterials)
 	}
 }
 
-void FNaniteAssemblyDataBuilder::SetMaterial(int32 MaterialIndex, const FStaticMaterial& StaticMaterial)
+void FNaniteAssemblyDataBuilder::SetMaterial(int32 MaterialIndex, const FMaterialInfo& MaterialInfo)
 {
-	Materials[MaterialIndex] = StaticMaterial;
+	Materials[MaterialIndex] = MaterialInfo;
 }
 
 void FNaniteAssemblyDataBuilder::RemapPartMaterial(int32 PartIndex, int32 LocalMaterialIndex, int32 MaterialIndex)
@@ -116,11 +146,14 @@ void FNaniteAssemblyDataBuilder::RemapBaseMeshMaterial(int32 LocalMaterialIndex,
 
 void FNaniteAssemblyDataBuilder::ApplyToStaticMesh(UStaticMesh& TargetMesh, bool bFinalizeMesh)
 {
-#if NANITE_ASSEMBLY_DATA
-	TargetMesh.NaniteSettings.NaniteAssemblyData = AssemblyData;
+	TargetMesh.GetNaniteSettings().NaniteAssemblyData = AssemblyData;
 	
 	TArray<FStaticMaterial>& StaticMaterials = TargetMesh.GetStaticMaterials();
-	StaticMaterials = Materials;
+	StaticMaterials.Empty(Materials.Num());
+	for (const FMaterialInfo& MaterialInfo : Materials)
+	{
+		StaticMaterials.Emplace(MaterialInfo);
+	}
 	if (StaticMaterials.IsEmpty())
 	{
 		// Ensure we have at least one material slot in the end
@@ -188,13 +221,75 @@ void FNaniteAssemblyDataBuilder::ApplyToStaticMesh(UStaticMesh& TargetMesh, bool
 		CommitParams.bUseHashAsGuid = true;
 		TargetMesh.CommitMeshDescription(0, CommitParams);
 	}
-#else
-	UE_LOG(
-		LogStaticMesh, Warning,
-		TEXT("Attempt to build assembly for StaticMesh '%s' has no effect because NANITE_ASSEMBLY_DATA=0"),
-		*TargetMesh.GetFullName()
-	);
-#endif // NANITE_ASSEMBLY_DATA
+
+	TargetMesh.PostEditChange();
+}
+
+void FNaniteAssemblyDataBuilder::ApplyToSkeletalMesh(USkeletalMesh& TargetMesh)
+{
+	TargetMesh.NaniteSettings.NaniteAssemblyData = AssemblyData;
+	
+	TArray<FSkeletalMaterial> SkeletalMaterials;
+	SkeletalMaterials.Reserve(Materials.Num());
+	for (const FMaterialInfo& MaterialInfo : Materials)
+	{
+		SkeletalMaterials.Add(MaterialInfo);
+	}
+	if (SkeletalMaterials.IsEmpty())
+	{
+		// Ensure we have at least one material slot in the end
+		SkeletalMaterials.Emplace();
+	}
+	TargetMesh.SetMaterials(SkeletalMaterials);
+
+	for (FSkeletalMeshLODModel& LODModel : TargetMesh.GetImportedModel()->LODModels)
+	{
+		for (FSkelMeshSection& Section : LODModel.Sections)
+		{
+			if (!BaseMeshMaterialRemap.IsEmpty()) // Empty means don't remap
+			{
+				// remap the section's material index
+				Section.MaterialIndex = BaseMeshMaterialRemap.IsValidIndex(Section.MaterialIndex) ?
+					BaseMeshMaterialRemap[Section.MaterialIndex] : 0;
+			}
+
+			if (!Materials.IsValidIndex(Section.MaterialIndex))
+			{
+				// Ensure valid material index
+				Section.MaterialIndex = 0;
+			}
+		}
+	}
+
+	for (int32 LODIndex = 0; LODIndex < TargetMesh.GetLODNum(); ++LODIndex)
+	{
+		if (FSkeletalMeshLODInfo* LOD = TargetMesh.GetLODInfo(LODIndex))
+		{
+			for (int32& RemapIndex : LOD->LODMaterialMap)
+			{
+				if (RemapIndex == INDEX_NONE)
+				{
+					// This section is not remapped
+					continue;
+				}
+
+				if (!BaseMeshMaterialRemap.IsEmpty()) // Empty means don't remap
+				{
+					// remap the remap
+					RemapIndex = BaseMeshMaterialRemap.IsValidIndex(RemapIndex) ?
+						BaseMeshMaterialRemap[RemapIndex] : 0;
+				}
+
+				if (!Materials.IsValidIndex(RemapIndex))
+				{
+					// Ensure valid material index
+					RemapIndex = 0;
+				}
+			}
+		}
+	}
+
+	TargetMesh.PostEditChange();
 }
 
 #endif // WITH_EDITOR

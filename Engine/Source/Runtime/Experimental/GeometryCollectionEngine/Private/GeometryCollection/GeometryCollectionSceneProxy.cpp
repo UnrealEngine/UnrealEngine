@@ -1341,9 +1341,8 @@ void FNaniteGeometryCollectionSceneProxy::CreateRenderThreadResources(FRHIComman
 	FGeometryCollectionSceneProxyBase::CreateRenderThreadResources(RHICmdList);
 
 	// Should have valid Nanite data at this point.
-	NaniteResourceID = GeometryCollection->GetNaniteResourceID();
-	NaniteHierarchyOffset = GeometryCollection->GetNaniteHierarchyOffset();
-	check(NaniteResourceID != INDEX_NONE && NaniteHierarchyOffset != INDEX_NONE);
+	Nanite::FResources& NaniteResources = *GeometryCollection->RenderData->NaniteResourcesPtr.Get();
+	check(NaniteResources.RuntimeResourceID != INDEX_NONE && NaniteResources.HierarchyOffset != INDEX_NONE);
 
 	FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(RHICmdList, DynamicData);
 }
@@ -1415,14 +1414,6 @@ uint32 FNaniteGeometryCollectionSceneProxy::GetAllocatedSize() const
 		+ FGeometryCollectionSceneProxyBase::GetAllocatedSize();
 }
 
-void FNaniteGeometryCollectionSceneProxy::GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& AssemblyTransformOffset, uint32& ImposterIndex) const
-{
-	ResourceID = NaniteResourceID;
-	HierarchyOffset = NaniteHierarchyOffset;
-	AssemblyTransformOffset = INDEX_NONE; // TODO: Nanite-Assemblies
-	ImposterIndex = INDEX_NONE;	// Imposters are not supported (yet?)
-}
-
 Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshInfo() const
 {
 	Nanite::FResources& NaniteResources = *GeometryCollection->RenderData->NaniteResourcesPtr.Get();
@@ -1440,6 +1431,21 @@ Nanite::FResourceMeshInfo FNaniteGeometryCollectionSceneProxy::GetResourceMeshIn
 
 	// TODO: SegmentMapping
 	OutInfo.NumSegments = 0;
+
+	return MoveTemp(OutInfo);
+}
+
+Nanite::FResourcePrimitiveInfo FNaniteGeometryCollectionSceneProxy::GetResourcePrimitiveInfo() const
+{
+	Nanite::FResources& NaniteResources = *GeometryCollection->RenderData->NaniteResourcesPtr.Get();
+
+	Nanite::FResourcePrimitiveInfo OutInfo;
+
+	OutInfo.ResourceID = NaniteResources.RuntimeResourceID;
+	OutInfo.HierarchyOffset = NaniteResources.HierarchyOffset;
+	
+	// TODO: Nanite-Imposters?
+	// TODO: Nanite-Assemblies?
 
 	return MoveTemp(OutInfo);
 }

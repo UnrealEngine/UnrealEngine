@@ -18,6 +18,7 @@
 #endif
 
 #include "../SceneData.ush"
+#include "../ViewData.ush"
 #include "NaniteDataDecode.ush"
 #include "NaniteHZBCull.ush"
 #include "NaniteCulling.ush"
@@ -50,32 +51,60 @@ FNodeCullingBounds InitNodeCullingBounds(FHierarchyNodeSlice HierarchyNodeSlice)
 	return Bounds;
 }
 
-FNodeCullingBounds InitNodeCullingBounds(FInstanceSceneData InstanceData, FVisibleCluster VisibleCluster, FCluster Cluster)
+FNodeCullingBounds InitNodeCullingBounds(FInstanceSceneData InstanceData, FCluster Cluster)
 {
 	FNodeCullingBounds Bounds;
 	Bounds.BoxCenter = Cluster.BoxBoundsCenter;
 	Bounds.BoxExtent = Cluster.BoxBoundsExtent;
 	Bounds.Sphere = Cluster.LODBounds;
 	Bounds.MeshMinDeformScale = Bounds.NodeMaxDeformScale = 1.0f;
+	return Bounds;
+}
 
-	// Cluster culling bounds of assembly parts must be transformed
+
+FNodeCullingBounds TransformNodeCullingBounds(FNodeCullingBounds Bounds, float4x4 CullingTransform, float4x4 LODTransform)	//TODO: Different name to not be confused with the other TransformNodeCullingBounds
+{
+	const float3x3 CullingScaleRot = (float3x3)CullingTransform;
+	const float3x3 LODScaleRot = (float3x3)LODTransform;
+	const float3 LODScaleSq = {
+		length2(LODScaleRot[0]),
+		length2(LODScaleRot[1]),
+		length2(LODScaleRot[2])
+	};
+	const float LODMaxScale = sqrt(max3(LODScaleSq.x, LODScaleSq.y, LODScaleSq.z));
+
+	Bounds.BoxCenter = mul(float4(Bounds.BoxCenter, 1.0f), CullingTransform).xyz;
+	Bounds.BoxExtent = mul(Bounds.BoxExtent, abs(CullingScaleRot));
+
+	Bounds.Sphere.xyz = mul(float4(Bounds.Sphere.xyz, 1.0f), LODTransform).xyz;
+	Bounds.Sphere.w *= LODMaxScale;
+	
+	Bounds.MeshMinDeformScale = Bounds.NodeMaxDeformScale = LODMaxScale;
+
+	return Bounds;
+}
+
+FNodeCullingBounds InitNodeCullingBounds(FInstanceSceneData InstanceData, FInstanceViewData InstanceViewData, FVisibleCluster VisibleCluster, FCluster Cluster)
+{
+	FNodeCullingBounds Bounds = InitNodeCullingBounds(InstanceData, Cluster);
+
+#if NANITE_ASSEMBLY_DATA
+	BRANCH
 	if (IsAssemblyPartCluster(VisibleCluster))
 	{
-		const float4x4 AssemblyTransform = LoadNaniteAssemblyTransform(InstanceData, VisibleCluster);
-		const float3x3 AssemblyScaleRot = (float3x3)AssemblyTransform;
-		const float3 ScaleSq = {
-			length2(AssemblyScaleRot[0]),
-			length2(AssemblyScaleRot[1]),
-			length2(AssemblyScaleRot[2])
-		};
-		const float MaxScale = sqrt(max3(ScaleSq.x, ScaleSq.y, ScaleSq.z));
-		
-		Bounds.BoxCenter = mul(float4(Bounds.BoxCenter, 1.0f), AssemblyTransform).xyz;
-		Bounds.BoxExtent = mul(Bounds.BoxExtent, abs(AssemblyScaleRot));
-
-		Bounds.Sphere.xyz = mul(float4(Bounds.Sphere.xyz, 1.0f), AssemblyTransform).xyz;
-		Bounds.Sphere.w *= MaxScale;
+		const float4x4 AssemblyTransform = LoadNaniteAssemblyTransform(VisibleCluster.AssemblyTransformIndex);
+		BRANCH
+		if (Cluster.bSkinning && InstanceViewData.bIsDeforming)
+		{
+			const float4x4 LODAssemblyTransform = LoadNaniteAssemblyTransform(VisibleCluster.AssemblyTransformIndex + 2);
+			Bounds = TransformNodeCullingBounds(Bounds, AssemblyTransform, LODAssemblyTransform);
+		}
+		else
+		{
+			Bounds = TransformNodeCullingBounds(Bounds, AssemblyTransform, AssemblyTransform);
+		}
 	}
+#endif
 
 	return Bounds;
 }

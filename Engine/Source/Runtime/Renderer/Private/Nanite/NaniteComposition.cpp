@@ -97,6 +97,7 @@ class FEmitSceneDepthPS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedView>, InViews)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyTransforms)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
 		SHADER_PARAMETER(FIntVector4, PageConstants)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
@@ -220,6 +221,7 @@ class FDepthExportCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(FIntVector4, PageConstants)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyTransforms)
 		SHADER_PARAMETER(FIntVector4, DepthExportConfig)
 		SHADER_PARAMETER(FUint32Vector4, ViewRect)
 		SHADER_PARAMETER(uint32, bWriteCustomStencil)
@@ -341,6 +343,7 @@ void EmitDepthTargets(
 		PassParameters->PageConstants					= RasterResults.PageConstants;
 		PassParameters->ClusterPageData					= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 		PassParameters->HierarchyBuffer					= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+		PassParameters->AssemblyTransforms				= GraphBuilder.CreateSRV(RasterResults.AssemblyTransforms);
 		PassParameters->DepthExportConfig				= FIntVector4(PlatformConfig, SceneTexturesExtent.X, StencilDecalMask, Nanite::FGlobalResources::GetMaxVisibleClusters());
 		PassParameters->ViewRect						= FUint32Vector4((uint32)ViewRect.Min.X, (uint32)ViewRect.Min.Y, (uint32)ViewRect.Max.X, (uint32)ViewRect.Max.Y);
 		PassParameters->bWriteCustomStencil				= false;
@@ -384,6 +387,7 @@ void EmitDepthTargets(
 			PassParameters->Scene							= View.GetSceneUniforms().GetBuffer(GraphBuilder);
 			PassParameters->InViews							= GraphBuilder.CreateSRV(RasterResults.ViewsBuffer);
 			PassParameters->VisibleClustersSWHW				= GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
+			PassParameters->AssemblyTransforms				= GraphBuilder.CreateSRV(RasterResults.AssemblyTransforms);
 			PassParameters->RasterBinMeta					= GraphBuilder.CreateSRV(RasterResults.RasterBinMeta);
 			PassParameters->PageConstants					= RasterResults.PageConstants;
 			PassParameters->VisBuffer64						= VisBuffer64;

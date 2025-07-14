@@ -172,6 +172,10 @@ void ExportPixel(const uint2 PixelPos, FPixelShaderOut ShadedPixel)
 	ComputeShadingOutputs.OutTarget7[PixelPos] = ShadedPixel.MRT[7];
 #endif
 
+#if NANITE_USE_ANALYTIC_SGGX && IS_NANITE_PASS && PIXELSHADEROUTPUT_BASEPASS && MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
+	ComputeShadingOutputs.OutSGGX[PixelPos] = ShadedPixel.SGGX;
+#endif
+
 #endif // SUBSTRATE_OPAQUE_DEFERRED
 }
 

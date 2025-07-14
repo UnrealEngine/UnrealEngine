@@ -1296,15 +1296,18 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 
 			bool bVisualizeActive = VisualizationData.IsActive() && ViewFamily.EngineShowFlags.VisualizeNanite;
 			bool bVisualizeOverdraw = false;
+			bool bEnableAssemblyMeta = false;
 			if (bVisualizeActive)
 			{
-				if (VisualizationData.GetActiveModeID() == 0) // Overview
+				const int32 ActiveMode = VisualizationData.GetActiveModeID();
+				if (ActiveMode == 0) // Overview
 				{
 					bVisualizeOverdraw = VisualizationData.GetOverviewModeIDs().Contains(NANITE_VISUALIZE_OVERDRAW);
 				}
 				else
 				{
-					bVisualizeOverdraw = (VisualizationData.GetActiveModeID() == NANITE_VISUALIZE_OVERDRAW);
+					bVisualizeOverdraw = (ActiveMode == NANITE_VISUALIZE_OVERDRAW);
+					bEnableAssemblyMeta = (ActiveMode == NANITE_VISUALIZE_ASSEMBLIES || ActiveMode == NANITE_VISUALIZE_PICKING);
 				}
 			}
 
@@ -1324,7 +1327,8 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				nullptr, // ExternalDepthBuffer
 				false, // bCustomPass
 				bVisualizeActive,
-				bVisualizeOverdraw
+				bVisualizeOverdraw,
+				bEnableAssemblyMeta
 			);
 		}
 

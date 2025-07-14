@@ -1184,6 +1184,36 @@ void FMeshSimplifier::ShrinkTriGroupWithMostSurfaceAreaLoss(float ShrinkAmount)
 	}
 }
 
+void FMeshSimplifier::ShrinkVoxelTriangles( float ShrinkAmount, TBitArray<>& InVoxelTriangles )
+{
+	for (TConstSetBitIterator<> BitIt( InVoxelTriangles ); BitIt; ++BitIt)
+	{
+		const uint32 TriIndex = BitIt.GetIndex();
+
+		if (TriRemoved[ TriIndex ])
+		{
+			continue;
+		}
+
+		FVector3f Center = FVector3f::ZeroVector;
+
+		for (uint32 k = 0; k < 3; k++)
+		{
+			const uint32 VertIndex = Indexes[ TriIndex * 3 + k ];
+			Center += GetPosition( VertIndex );
+		}
+
+		Center /= 3;
+
+		for (uint32 k = 0; k < 3; k++)
+		{
+			const uint32 VertIndex = Indexes[ TriIndex * 3 + k ];
+			FVector3f& Position = GetPosition( VertIndex );
+			Position = FMath::Lerp( Position, Center, ShrinkAmount );
+		}
+	}
+}
+
 void FMeshSimplifier::PreserveSurfaceArea()
 {
 	int32 DilateMaterialIndex = INDEX_NONE;

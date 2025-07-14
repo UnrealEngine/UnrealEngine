@@ -17,6 +17,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSceneTextureParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferETexture)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferFTexture)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferVelocityTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, GBufferSGGXTexture)
 END_SHADER_PARAMETER_STRUCT()
 
 /** Constructs scene texture parameters from the scene context. */

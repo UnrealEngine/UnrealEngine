@@ -290,6 +290,8 @@ inline T MaxOffDiagSymm( T* RESTRICT A, uint32 Size )
 	return Result;
 }
 
+// Diagonalize matrix
+// A = V S V^T
 template< typename T >
 void EigenSolver3(
 	T* RESTRICT A,
@@ -336,6 +338,8 @@ void EigenSolver3(
 	}
 }
 
+// Diagonalize matrix
+// A = V S V^T
 template< typename T >
 void EigenSolver4(
 	T* RESTRICT A,

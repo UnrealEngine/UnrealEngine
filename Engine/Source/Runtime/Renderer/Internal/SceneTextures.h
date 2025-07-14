@@ -134,6 +134,7 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef GBufferD{};
 	FRDGTextureRef GBufferE{};
 	FRDGTextureRef GBufferF{};
+	FRDGTextureRef GBufferSGGX{};
 
 	// Additional Buffer texture used by mobile
 	FRDGTextureMSAA DepthAux{};

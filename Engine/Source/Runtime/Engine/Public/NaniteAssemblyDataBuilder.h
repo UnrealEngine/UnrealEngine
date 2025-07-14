@@ -7,43 +7,54 @@
 #if WITH_EDITOR
 
 #include "Engine/NaniteAssemblyData.h"
-#include "Engine/StaticMesh.h"	// Fix for non-unity build
-
-struct FStaticMaterial;
+#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 
 /** Helper class for building a Nanite assembly */
 class FNaniteAssemblyDataBuilder
 {
 public:
+	// Simple interface to unify FStaticMaterial and FSkeletalMaterial for the builder's purposes
+	struct ENGINE_API FMaterialInfo : public FStaticMaterial
+	{
+		FMaterialInfo() = default;
+		FMaterialInfo(const FStaticMaterial& StaticMaterial);
+		FMaterialInfo(const FSkeletalMaterial& SkeletalMaterial);
+
+		operator FSkeletalMaterial() const;
+	};
+
 	friend FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder& Builder);
 
 	FNaniteAssemblyDataBuilder() {}
 	
 	const FNaniteAssemblyData& GetData() const { return AssemblyData; }
 
-	ENGINE_API int32 AddPart(const FSoftObjectPath& StaticMeshPath);
-	ENGINE_API int32 FindPart(const FSoftObjectPath& StaticMeshPath);
-	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& StaticMeshPath);
+	ENGINE_API int32 AddPart(const FSoftObjectPath& MeshPath);
+	ENGINE_API int32 FindPart(const FSoftObjectPath& MeshPath);
+	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& MeshPath);
 	
 	ENGINE_API int32 AddNode(
 		int32 PartIndex,
-		const FMatrix44f& LocalTransform = FMatrix44f::Identity,
-		int32 ParentNodeIndex = INDEX_NONE
+		const FTransform3f& Transform = FTransform3f::Identity,
+		ENaniteAssemblyNodeTransformSpace TransformSpace = ENaniteAssemblyNodeTransformSpace::Local,
+		TArrayView<const FNaniteAssemblyBoneInfluence> AttachWeights = {}
 	);
 
-	const TArray<FStaticMaterial>& GetMaterials() const { return Materials; };
-	int32 AddMaterial(const FStaticMaterial& StaticMaterial) { return Materials.Add(StaticMaterial); }
+	const TArray<FMaterialInfo>& GetMaterials() const { return Materials; };
+	int32 AddMaterial(const FMaterialInfo& MaterialInfo) { return Materials.Add(MaterialInfo); }
 	ENGINE_API void SetNumMaterials(int32 NumMaterials);
-	ENGINE_API void SetMaterial(int32 MaterialIndex, const FStaticMaterial& StaticMaterial);
+	ENGINE_API void SetMaterial(int32 MaterialIndex, const FMaterialInfo& MaterialInfo);
 		
 	ENGINE_API void RemapPartMaterial(int32 PartIndex, int32 LocalMaterialIndex, int32 MaterialIndex);
 	ENGINE_API void RemapBaseMeshMaterial(int32 LocalMaterialIndex, int32 MaterialIndex);
 
 	ENGINE_API void ApplyToStaticMesh(UStaticMesh& TargetMesh, bool bFinalizeMesh = true);
+	ENGINE_API void ApplyToSkeletalMesh(USkeletalMesh& TargetMesh);
 
 private:
 	FNaniteAssemblyData AssemblyData;
-	TArray<FStaticMaterial> Materials;
+	TArray<FMaterialInfo> Materials;
 	TArray<int32> BaseMeshMaterialRemap;
 };
 

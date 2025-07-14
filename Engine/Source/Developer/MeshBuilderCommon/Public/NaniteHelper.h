@@ -9,4 +9,5 @@ struct FMeshNaniteSettings;
 namespace Nanite
 {
 	MESHBUILDERCOMMON_API void CorrectFallbackSettings(FMeshNaniteSettings& NaniteSettings, int32 NumTris, bool bIsAssembly, bool bIsRayTracing);
+	MESHBUILDERCOMMON_API void InheritAssemblySettings(FMeshNaniteSettings& PartMeshSettings, const FMeshNaniteSettings& AssemblyMeshSettings);
 }

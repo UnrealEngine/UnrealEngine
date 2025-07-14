@@ -10,15 +10,13 @@
 #define NANITE_LATE_VSM_PAGE_TRANSLATION					1
 #define NANITE_VSM_PAGE_TABLE_CACHE_DIM						8
 
-#define NANITE_USE_PRECISE_SKINNING_BOUNDS					0	// Keep this around for a bit for A/B comparisons
-
 #define NANITE_USE_UNCOMPRESSED_VERTEX_DATA					0
-
-#define NANITE_VOXEL_DATA									0
-#define NANITE_PER_VOXEL_BRICK_SKINNING						0
+#define NANITE_USE_ANALYTIC_SGGX							0
 
 #define NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK_BITS				8
 #define NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK					(1 << NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK_BITS)
+
+#define NANITE_CONSTRAINED_CLUSTER_CACHE_SIZE				32
 
 #define NANITE_MAX_CLUSTER_TRIANGLES_BITS					7
 #define NANITE_MAX_CLUSTER_TRIANGLES						(1 << NANITE_MAX_CLUSTER_TRIANGLES_BITS)
@@ -33,7 +31,7 @@
 #define NANITE_MAX_CLUSTER_MATERIALS						64
 
 #define NANITE_MAX_CLUSTER_BONE_INFLUENCES					16
-#define NANITE_MAX_VOXEL_ANIMATION_BONE_INFLUENCES			4
+#define NANITE_MAX_VOXEL_ANIMATION_BONE_INFLUENCES			1
 
 #define NANITE_USE_STRIP_INDICES							1
 
@@ -66,7 +64,7 @@
 #define NANITE_MAX_CLUSTERS_PER_GROUP_MASK					((1 << NANITE_MAX_CLUSTERS_PER_GROUP_BITS) - 1)
 #define NANITE_MAX_CLUSTERS_PER_GROUP						((1 << NANITE_MAX_CLUSTERS_PER_GROUP_BITS) - 1)
 #define NANITE_MAX_CLUSTERS_PER_GROUP_TARGET				128
-#define NANITE_MAX_CLUSTER_HIERARCHY_DEPTH					14
+#define NANITE_MAX_CLUSTER_HIERARCHY_DEPTH					32
 
 #define NANITE_POOL_CLUSTER_REF_BITS						(32 - NANITE_CLUSTER_MIN_EXPECTED_GPU_SIZE_BITS)
 
@@ -89,6 +87,16 @@
 #define NANITE_MAX_GROUP_PARTS_MASK							((1 << NANITE_MAX_GROUP_PARTS_BITS) - 1)
 #define NANITE_MAX_GROUP_PARTS								(1 << NANITE_MAX_GROUP_PARTS_BITS)
 
+#define NANITE_PAGE_RANGE_KEY_COUNT_BITS					(NANITE_MAX_GROUP_PARTS_BITS) // can be no more than max group parts
+#define NANITE_PAGE_RANGE_KEY_COUNT_MASK					((1u << NANITE_PAGE_RANGE_KEY_COUNT_BITS) - 1u)
+#define NANITE_PAGE_RANGE_KEY_MAX_COUNT						(NANITE_PAGE_RANGE_KEY_COUNT_MASK)
+#define NANITE_PAGE_RANGE_KEY_INDEX_BITS					25u
+#define NANITE_PAGE_RANGE_KEY_INDEX_MASK					((1u << NANITE_PAGE_RANGE_KEY_INDEX_BITS) - 1u)
+#define NANITE_PAGE_RANGE_KEY_MAX_INDEX						(NANITE_PAGE_RANGE_KEY_INDEX_MASK - 1u) // page range key of ~0u has special meaning
+#define NANITE_PAGE_RANGE_KEY_FLAG_MULTI_RANGE				(1u << 31u)
+#define NANITE_PAGE_RANGE_KEY_FLAG_HAS_STREAMING_PAGES		(1u << 30u) // used by the GPU to prevent superfluous streaming requests
+#define NANITE_PAGE_RANGE_KEY_EMPTY_RANGE					(0u)
+
 #define NANITE_FILTER_FLAGS_NUM_BITS						(8u)
 #define NANITE_IMPOSTER_INDEX_NUM_BITS						(32u - NANITE_FILTER_FLAGS_NUM_BITS)
 #define NANITE_IMPOSTER_INDEX_MASK							((1u << NANITE_IMPOSTER_INDEX_NUM_BITS) - 1u)
@@ -105,26 +113,14 @@
 #define NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE		64
 #define NANITE_MAX_BVH_NODES_PER_GROUP						(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE / NANITE_MAX_BVH_NODE_FANOUT)
 
-#define NANITE_ASSEMBLY_DATA								0
+#define NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS				56
 
-#define NANITE_EXTENDED_VISIBLE_CLUSTERS					(NANITE_ASSEMBLY_DATA || NANITE_VOXEL_DATA)
-#if NANITE_EXTENDED_VISIBLE_CLUSTERS
-	#define NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS			3
-#else
-	#define NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS			2
-#endif
-#define NANITE_MAX_VISIBLE_CLUSTER_SIZE_DWORDS				(NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS + 1)
-
-#define NANITE_DEPTH_BUCKETING								NANITE_EXTENDED_VISIBLE_CLUSTERS
-
-#if NANITE_ASSEMBLY_DATA
-	#define NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS			56
-#else
-	#define NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS			52
-#endif
 #define NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS				12
 
-#define NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS				16
+#define NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS		16
+#define NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS			((1 << NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS) - 1)
+
+#define NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS				24
 #define NANITE_MAX_ASSEMBLY_TRANSFORMS						((1 << NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS) - 1)
 
 #define NANITE_NUM_STREAMING_PRIORITY_CATEGORY_BITS			2
@@ -236,6 +232,7 @@
 #define NANITE_MATERIAL_FLAG_NO_DERIVATIVE_OPS				0x100
 #define NANITE_MATERIAL_FLAG_CAST_SHADOW					0x200
 #define NANITE_MATERIAL_FLAG_VERTEX_UVS						0x400
+#define NANITE_MATERIAL_FLAG_VOXEL							0x800
 
 #define NANITE_TRANSCODE_PASS_INDEPENDENT					0
 #define NANITE_TRANSCODE_PASS_PARENT_DEPENDENT				1
@@ -251,13 +248,6 @@
 #define NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW				0x8
 #define NANITE_FIXED_FUNCTION_BIN_VOXEL						0x10
 
-// OR'd mask of the above bits
-#if NANITE_VOXEL_DATA
-#define NANITE_FIXED_FUNCTION_BIN_MASK						0x1F
-#else
-#define NANITE_FIXED_FUNCTION_BIN_MASK						0xF
-#endif
-
 // Only available with the DEBUG_FLAGS permutation active.
 // Default value (no debug) is 0
 #define NANITE_DEBUG_FLAG_DISABLE_CULL_HZB							0x1
@@ -269,6 +259,9 @@
 #define NANITE_DEBUG_FLAG_DISABLE_DISPLACEMENT_FADE_OUT_DISTANCE	0x40
 #define NANITE_DEBUG_FLAG_DRAW_ONLY_ROOT_DATA						0x80
 #define NANITE_DEBUG_FLAG_HIDE_ASSEMBLY_PARTS						0x100
+#define NANITE_DEBUG_FLAG_WRITE_ASSEMBLY_META						0x200
+
+#define NANITE_INVALID_RASTER_BIN		0xFFFFu
 
 #define NANITE_RASTER_BIN_INIT			0
 #define NANITE_RASTER_BIN_COUNT			1
@@ -281,6 +274,7 @@
 #define NANITE_SHADING_BIN_RESERVE		1
 #define NANITE_SHADING_BIN_SCATTER		2
 #define NANITE_SHADING_BIN_VALIDATE		3
+#define NANITE_SHADING_BIN_CMASK_CLEAR	4
 
 // 3x for SW, 1x for padding, 4x for HW
 // These need to be po2 aligned to make sure we don't violate PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE
@@ -316,7 +310,7 @@
 #define NANITE_VISUALIZE_LIGHTMAP_DATA_INDEX				23u
 #define NANITE_VISUALIZE_HIERARCHY_OFFSET					24u
 #define NANITE_VISUALIZE_POSITION_BITS						25u
-#define NANITE_VISUALIZE_VSM_STATIC_CACHING					26u
+#define NANITE_VISUALIZE_SHADOW_CASTERS						26u
 #define NANITE_VISUALIZE_EVALUATE_WORLD_POSITION_OFFSET		27u
 #define NANITE_VISUALIZE_PIXEL_PROGRAMMABLE_RASTER			28u
 #define NANITE_VISUALIZE_PICKING							29u
@@ -329,6 +323,10 @@
 #define NANITE_VISUALIZE_MESH_PAINT_TEXTURE					36u
 #define NANITE_VISUALIZE_VOXELS								37u
 #define NANITE_VISUALIZE_ASSEMBLIES							38u
+#define NANITE_VISUALIZE_SKINNING							39u
+
+#define NANITE_VISUALIZE_FLAG_ENABLE_OUTLINE		(1u << 0u)
+#define NANITE_VISUALIZE_FLAG_ENABLE_DEBUG_SHADING	(1u << 1u)
 
 #define NANITE_PICKING_DOMAIN_TRIANGLE		0
 #define NANITE_PICKING_DOMAIN_CLUSTER		1
@@ -375,6 +373,7 @@ struct FNaniteMaterialFlags
 	bool bNoDerivativeOps;
 	bool bCastShadow;
 	bool bVertexUVs;
+	bool bVoxel;
 
 	bool bVertexProgrammable;
 	bool bPixelProgrammable;
@@ -394,6 +393,7 @@ INLINE_ATTR FNaniteMaterialFlags UnpackNaniteMaterialFlags(UINT_TYPE Packed)
 	MaterialFlags.bNoDerivativeOps = (Packed & NANITE_MATERIAL_FLAG_NO_DERIVATIVE_OPS) != 0u;
 	MaterialFlags.bCastShadow = (Packed & NANITE_MATERIAL_FLAG_CAST_SHADOW) != 0u;
 	MaterialFlags.bVertexUVs = (Packed & NANITE_MATERIAL_FLAG_VERTEX_UVS) != 0u;
+	MaterialFlags.bVoxel = (Packed & NANITE_MATERIAL_FLAG_VOXEL) != 0u;
 	MaterialFlags.bVertexProgrammable = (Packed & NANITE_MATERIAL_VERTEX_PROGRAMMABLE_FLAGS) != 0u;
 	MaterialFlags.bPixelProgrammable = (Packed & NANITE_MATERIAL_PIXEL_PROGRAMMABLE_FLAGS) != 0u;
 	return MaterialFlags;
@@ -473,6 +473,11 @@ INLINE_ATTR UINT_TYPE PackNaniteMaterialBitFlags(FNaniteMaterialFlags Flags)
 		MaterialBitFlags |= NANITE_MATERIAL_FLAG_VERTEX_UVS;
 	}
 
+	if (Flags.bVoxel)
+	{
+		MaterialBitFlags |= NANITE_MATERIAL_FLAG_VOXEL;
+	}
+
 	return MaterialBitFlags;
 }
 
@@ -512,6 +517,7 @@ struct FNaniteStats
 	UINT_TYPE NumImmediatePatches;
 	UINT_TYPE NumCandidateSplitPatches;
 	UINT_TYPE NumVisibleSplitPatches;
+	UINT_TYPE NumAssemblyTransforms;
 	UINT_TYPE Debug[4];
 };
 
@@ -583,8 +589,7 @@ struct FNaniteShadingBinMeta
 	// Quad/pixel count shaded by bin
 	UINT_TYPE ElementCount;
 
-	// Number of quads/pixels written to the shading bin
-	UINT_TYPE WrittenCount;
+	UINT_TYPE Pad;
 
 	// Quad/pixel coord range start
 	UINT_TYPE RangeStart;
@@ -593,12 +598,10 @@ struct FNaniteShadingBinMeta
 	UINT_TYPE MaterialFlags;
 };
 
-struct FNaniteShadingBinScatterMeta
-{
-	UINT_TYPE RangeEnd;
-	UINT_TYPE FullTileElementCount;
-	UINT_TYPE LooseElementCount;
-};
+// https://github.com/microsoft/DirectXShaderCompiler/issues/2181
+#define NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET	0u
+#define NANITE_SHADING_BIN_META_RANGE_START_OFFSET		8u
+#define NANITE_SHADING_BIN_META_MATERIAL_FLAGS_OFFSET	12u
 
 #if defined(__cplusplus)
 #define NANITE_SHADING_BIN_META_BYTES sizeof(FNaniteShadingBinMeta)
@@ -606,11 +609,27 @@ struct FNaniteShadingBinScatterMeta
 #define NANITE_SHADING_BIN_META_BYTES uint(sizeof(FNaniteShadingBinMeta))
 #endif
 
-// https://github.com/microsoft/DirectXShaderCompiler/issues/2181
-#define NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET	0u
-#define NANITE_SHADING_BIN_META_WRITTEN_COUNT_OFFSET	4u
-#define NANITE_SHADING_BIN_META_RANGE_START_OFFSET		8u
-#define NANITE_SHADING_BIN_META_MATERIAL_FLAGS_OFFSET	12u
+struct FNaniteShadingBinScatterMeta
+{
+	UINT_TYPE RangeEnd;
+	UINT_TYPE FullTileElementCount;
+	UINT_TYPE LooseElementCount;
+};
+
+struct FNaniteShadingBinScatterCounters
+{
+	UINT_TYPE FullTileElementCount;
+	UINT_TYPE LooseElementCount;
+	UINT_TYPE Pad0[30];				// Pad to 128b to better distribute the atomics operations across banks.
+};
+
+// Intentionally separate from counters, so binning pass can use scalar SRV reads.
+struct FNaniteShadingBinScatterRanges
+{
+	UINT_TYPE RangeStart;
+	UINT_TYPE RangeEnd;
+};
+
 
 struct FNaniteShadingBinStats
 {

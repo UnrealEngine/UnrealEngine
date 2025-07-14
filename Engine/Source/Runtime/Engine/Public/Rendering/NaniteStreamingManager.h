@@ -326,7 +326,7 @@ private:
 
 	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, bool bIsUninstall);
 
-	bool ArePageDependenciesCommitted(uint32 RuntimeResourceID, uint32 DependencyPageStart, uint32 DependencyPageNum);
+	bool ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToIgnore = MAX_uint32);
 
 	void ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
 	FRDGBuffer* ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBuilder);

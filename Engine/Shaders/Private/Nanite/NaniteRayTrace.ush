@@ -10,9 +10,16 @@
 #include "/Engine/Private/Nanite/NaniteDataDecode.ush"
 #include "/Engine/Private/Nanite/NaniteAttributeDecode.ush"
 
-void GetNaniteTriangleEdges(uint TriangleDataOffset, out float3 LocalEdge0, out float3 LocalEdge1)
+void GetNaniteTriangleEdges(uint TriangleDataOffset, uint NaniteAssemblyTransformOffset, out float3 LocalEdge0, out float3 LocalEdge1)
 {
-	const uint PackedTriangleData = RayTracingDataBuffer[TriangleDataOffset];
+#if NANITE_ASSEMBLY_DATA
+	const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(TriangleDataOffset * 8u);
+	const uint PackedTriangleData = PackedNaniteData.x;
+	const uint AssemblyTransformIndex = PackedNaniteData.y;
+#else
+	const uint PackedTriangleData = RayTracingDataBuffer.Load(TriangleDataOffset * 4u);
+	const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+#endif
 
 	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
 	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
@@ -23,12 +30,22 @@ void GetNaniteTriangleEdges(uint TriangleDataOffset, out float3 LocalEdge0, out 
 	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
 	// TODO: Nanite-Assemblies: These need to be transformed by assembly transform (encode the index in PackedTriangleData?)
-	const float3 PointLocalNoWPO[3] =
+	float3 PointLocalNoWPO[3] =
 	{
 		DecodePosition(TriIndices.x, Cluster),
 		DecodePosition(TriIndices.y, Cluster),
 		DecodePosition(TriIndices.z, Cluster)
 	};
+
+	if (IsValidAssemblyTransformIndex(AssemblyTransformIndex))
+	{
+		const float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(NaniteAssemblyTransformOffset, AssemblyTransformIndex);
+
+		for (uint i = 0; i < 3; ++i)
+		{
+			PointLocalNoWPO[i] = mul(float4(PointLocalNoWPO[i], 1.0f), AssemblyTransform).xyz;
+		}
+	}
 	
 	LocalEdge0 = PointLocalNoWPO[1] - PointLocalNoWPO[0];
 	LocalEdge1 = PointLocalNoWPO[2] - PointLocalNoWPO[0];
@@ -162,7 +179,7 @@ bool NaniteClustersIntersection(
 			const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
 			float3 PointLocal[3];
-			FetchLocalNaniteTrianglePositions(InstanceData, Cluster, AssemblyTransformIndex, TriIndices, PointLocal);
+			FetchLocalNaniteVertexPositions(InstanceData, Cluster, AssemblyTransformIndex, TriIndices, PointLocal);
 
 			float IntersectionT = RayTCurrent;
 			float2 Barycentrics = 0.0;

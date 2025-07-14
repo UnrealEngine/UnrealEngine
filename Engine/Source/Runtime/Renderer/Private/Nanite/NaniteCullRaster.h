@@ -78,8 +78,8 @@ struct FRasterContext
 
 	bool				VisualizeActive;
 	bool				VisualizeModeOverdraw;
-
 	bool				bCustomPass;
+	bool				bEnableAssemblyMeta;
 };
 
 struct FRasterResults
@@ -96,6 +96,8 @@ struct FRasterResults
 
 	FRDGBufferRef	ViewsBuffer			= nullptr;
 	FRDGBufferRef	VisibleClustersSWHW	= nullptr;
+	FRDGBufferRef	AssemblyTransforms	= nullptr;
+	FRDGBufferRef	AssemblyMeta		= nullptr;
 	FRDGBufferRef	RasterBinMeta		= nullptr;
 
 	FRDGTextureRef	VisBuffer64			= nullptr;
@@ -134,7 +136,8 @@ FRasterContext InitRasterContext(
 	FRDGTextureRef ExternalDepthBuffer = nullptr,
 	bool bCustomPass = false,
 	bool bVisualize = false,
-	bool bVisualizeOverdraw = false
+	bool bVisualizeOverdraw = false,
+	bool bEnableAssemblyMeta = false
 );
 
 struct FConfiguration

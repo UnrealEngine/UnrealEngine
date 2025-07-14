@@ -150,7 +150,6 @@ public:
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			PrimitiveComponentId);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteResourceID);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteHierarchyOffset);
-	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteAssemblyTransformOffset);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			NaniteRayTracingDataOffset);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			LightmapUVIndex);
 	PRIMITIVE_UNIFORM_BUILDER_METHOD(uint32,			LightmapDataIndex);
@@ -318,6 +317,8 @@ public:
 	ENGINE_API FPrimitiveUniformShaderParametersBuilder& InstanceWorldPositionOffsetDisableDistance(float WPODisableDistance);
 
 	ENGINE_API FPrimitiveUniformShaderParametersBuilder& PixelProgrammableDistance(float PixelProgrammableDistance);
+	
+	ENGINE_API FPrimitiveUniformShaderParametersBuilder& NaniteAssemblyInfo(uint32 TransformOffset, uint32 TransformCount);
 
 	inline const FPrimitiveUniformShaderParameters& Build()
 	{

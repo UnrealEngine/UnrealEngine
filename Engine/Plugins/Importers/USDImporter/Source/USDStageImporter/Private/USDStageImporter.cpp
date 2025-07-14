@@ -12,8 +12,10 @@
 #include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDInfoCacheObject.h"
+#include "USDNaniteAssemblyTranslator.h"
 #include "USDObjectUtils.h"
 #include "USDPrimLinkCacheObject.h"
+#include "USDPrimConversion.h"
 #include "USDPrimTwin.h"
 #include "USDSchemasModule.h"
 #include "USDStageImportContext.h"
@@ -280,6 +282,31 @@ namespace UE::USDStageImporter::Private
 		TranslationContext.CompleteTasks();
 	}
 
+	void CreateNaniteAssemblyAssets(const TArray<UE::FUsdPrim>& Prims, FUsdSchemaTranslationContext& TranslationContext)
+	{
+#if USE_USD_SDK && WITH_EDITOR
+
+		// If pointinstancer collapsing is enabled there won't be individual static mesh prototype assets
+		// available to use as assembly references.
+		static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.CollapseTopLevelPointInstancers"));
+		if (CVar and CVar->GetBool())
+		{
+			USD_LOG_WARNING(
+				TEXT("CVar 'USD.CollapseTopLevelPointInstancers' is enabled, which is currently incompatible with Static Mesh Nantite Assemblies "
+					 "utilizing PointInstancer prims. Please disable this CVar when importing Nanite Assemblies.")
+			);
+		}
+
+		for (const UE::FUsdPrim& Prim : Prims)
+		{
+			FUsdNaniteAssemblyTranslator AssemblyTranslator(TranslationContext.AsShared(), UE::FUsdTyped(Prim));
+			AssemblyTranslator.CreateAssets();
+		}
+
+		TranslationContext.CompleteTasks();
+#endif // USE_USD_SDK && WITH_EDITOR
+	}
+
 	void CacheCollapsingState(FUsdSchemaTranslationContext& TranslationContext)
 	{
 		// It's better to always rebuild the info cache because our import options may have changed
@@ -330,6 +357,9 @@ namespace UE::USDStageImporter::Private
 			PruneCollapsedMeshes
 		);
 		CreateAssetsForPrims(MeshPrims, TranslationContext, LOCTEXT("CreateMeshes", "Creating meshes"));
+
+		CreateNaniteAssemblyAssets(MeshPrims, TranslationContext);
+
 #endif	  // #if USE_USD_SDK
 	}
 

@@ -1007,9 +1007,9 @@ private:
 
 struct FGPUStreamingRequest
 {
-	uint32	RuntimeResourceID_Magic;
-	uint32	PageIndex_NumPages_Magic;
-	uint32	Priority_Magic;
+	uint32			RuntimeResourceID_Magic;
+	FPageRangeKey	ResourcePageRangeKey;
+	uint32			Priority_Magic;
 };
 
 class FReadbackManager
@@ -1415,7 +1415,8 @@ void FStreamingManager::Add( FResources* Resources )
 		const uint32 NumHierarchyNodes = Resources->HierarchyNodes.Num();
 		const uint32 NumHierarchyNodeDwords = NumHierarchyNodes * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
 		const uint32 NumAssemblyTransformDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
-		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumAssemblyTransformDwords;
+		const uint32 NumBoneAttachmentDataDwords = Resources->AssemblyBoneAttachmentData.Num();
+		const uint32 TotalHierarchyDwords = NumHierarchyNodeDwords + NumAssemblyTransformDwords + NumBoneAttachmentDataDwords;
 
 		Resources->HierarchyOffset = Hierarchy.Allocator.Allocate(TotalHierarchyDwords);
 		Resources->AssemblyTransformOffset = NumAssemblyTransformDwords > 0 ? Resources->HierarchyOffset + NumHierarchyNodeDwords : MAX_uint32;
@@ -1732,18 +1733,28 @@ void FStreamingManager::UnregisterStreamingPage( const FPageKey& Key )
 	RegisteredPageDependencies[RegisteredPageIndex].Reset();
 }
 
-bool FStreamingManager::ArePageDependenciesCommitted(uint32 RuntimeResourceID, uint32 DependencyPageStart, uint32 DependencyPageNum)
+bool FStreamingManager::ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToIgnore)
 {
-	for (uint32 i = 0; i < DependencyPageNum; i++)
-	{
-		FPageKey DependencyKey = { RuntimeResourceID, DependencyPageStart + i };
-		uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
-		if (DependencyStreamingPageIndex == nullptr || ResidentPages[*DependencyStreamingPageIndex].Key != DependencyKey)	// Is the page going to be committed after this batch and does it already have its fixupchunk loaded?
+	const uint32 RuntimeResourceID = Resources.RuntimeResourceID;
+	const bool bAllCommitted = Resources.TrueForAllPages(
+		PageRangeKey,
+		[this, PageToIgnore, RuntimeResourceID](uint32 PageIndex)
 		{
-			return false;
-		}
-	}
-	return true;
+			if (PageIndex == PageToIgnore)
+			{
+				return true; // skip and keep iterating
+			}
+
+			FPageKey DependencyKey = { RuntimeResourceID, PageIndex };
+			uint32* DependencyStreamingPageIndex = ResidentPageMap.Find(DependencyKey);
+
+			// Is the page going to be committed after this batch and does it already have its fixupchunk loaded?
+			return (DependencyStreamingPageIndex != nullptr && ResidentPages[*DependencyStreamingPageIndex].Key == DependencyKey);
+		},
+		true // bStreamingPagesOnly
+	);
+
+	return bAllCommitted;
 }
 
 static uint32 GPUPageIndexToGPUOffset(uint32 MaxStreamingPages, uint32 PageIndex)
@@ -1754,7 +1765,6 @@ static uint32 GPUPageIndexToGPUOffset(uint32 MaxStreamingPages, uint32 PageIndex
 static void ValidateFixupChunk(const FFixupChunk& FixupChunk, const FResources& Resources)
 {
 	const bool bValid =	FixupChunk.Header.NumClusters > 0 &&
-						FixupChunk.Header.NumHierarchyFixups > 0 &&
 						FixupChunk.Header.Magic == NANITE_FIXUP_MAGIC;
 	if (!bValid)
 	{	
@@ -1793,7 +1803,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 	{
 		const FClusterFixup& Fixup = FixupChunk.GetClusterFixup( i );
 
-		bool bPageDependenciesCommitted = bUninstall || ArePageDependenciesCommitted(RuntimeResourceID, Fixup.GetPageDependencyStart(), Fixup.GetPageDependencyNum());
+		bool bPageDependenciesCommitted = bUninstall || ArePageDependenciesCommitted(Resources, Fixup.GetPageDependencyRangeKey(), Fixup.GetPageIndex());
 		if (!bPageDependenciesCommitted)
 			continue;
 		
@@ -1837,7 +1847,7 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 	{
 		const FHierarchyFixup& Fixup = FixupChunk.GetHierarchyFixup( i );
 
-		bool bPageDependenciesCommitted = bUninstall || ArePageDependenciesCommitted(RuntimeResourceID, Fixup.GetPageDependencyStart(), Fixup.GetPageDependencyNum());
+		bool bPageDependenciesCommitted = bUninstall || ArePageDependenciesCommitted(Resources, Fixup.GetPageDependencyRangeKey());
 		if (!bPageDependenciesCommitted)
 			continue;
 
@@ -2472,7 +2482,8 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 				const uint32 TargetGPUPageIndex = MaxStreamingPages + Resources->RootPageIndex + Fixup.GetPageIndex();
 				const uint32 ChildStartReference = (TargetGPUPageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | Fixup.GetClusterGroupPartStartIndex();
 
-				if (Fixup.GetPageDependencyNum() == 0)	// Only install part if it has no other dependencies
+				// Only install part if it has no streaming page dependencies
+				if (!Fixup.GetPageDependencyRangeKey().HasStreamingPages())
 				{
 					Resources->HierarchyNodes[HierarchyNodeIndex].Misc1[ChildIndex].ChildStartReference = ChildStartReference;
 				}
@@ -2491,10 +2502,15 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 
 		const uint32 HierarchyNodeSizeDwords = Resources->HierarchyNodes.Num() * NANITE_HIERARCHY_NODE_SLICE_SIZE_DWORDS;
 		const uint32 AssemblyTransformSizeDwords = Resources->AssemblyTransforms.Num() * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
+		const uint32 AssemblyBoneAttachmentSizeDwords = Resources->AssemblyBoneAttachmentData.Num();
 		Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset, Resources->HierarchyNodes.GetData(), HierarchyNodeSizeDwords);
 		if (AssemblyTransformSizeDwords > 0)
 		{
 			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords, Resources->AssemblyTransforms.GetData(), AssemblyTransformSizeDwords);
+		}
+		if (AssemblyBoneAttachmentSizeDwords > 0)
+		{
+			Hierarchy.UploadBuffer.Add(Resources->HierarchyOffset + HierarchyNodeSizeDwords + AssemblyTransformSizeDwords, Resources->AssemblyBoneAttachmentData.GetData(), AssemblyBoneAttachmentSizeDwords);
 		}
 		if (bUploadImposters && Resources->ImposterAtlas.Num() > 0)
 		{
@@ -2836,40 +2852,36 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 
 		// Validate request magics
 		if ((GPURequest.RuntimeResourceID_Magic & 0x30) != 0x10 ||
-			(GPURequest.PageIndex_NumPages_Magic & 0x30) != 0x20 ||
-			(GPURequest.Priority_Magic & 0x30) != 0x30)
+			(GPURequest.Priority_Magic & 0x30) != 0x20)
 		{
 			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! The magic doesn't match. This likely indicates an issue with the GPU readback."));
 		}
 
 		// Validate that requests are from the same frame
 		const uint32 FrameNibble0 = GPURequest.RuntimeResourceID_Magic & 0xF;
-		const uint32 FrameNibble1 = GPURequest.PageIndex_NumPages_Magic & 0xF;
-		const uint32 FrameNibble2 = GPURequest.Priority_Magic & 0xF;
-		if (FrameNibble0 != FrameNibble1 || FrameNibble0 != FrameNibble2 || FrameNibble1 != FrameNibble2 || (PrevFrameNibble != ~0u && FrameNibble0 != PrevFrameNibble))
+		const uint32 FrameNibble1 = GPURequest.Priority_Magic & 0xF;
+		if (FrameNibble0 != FrameNibble1 || (PrevFrameNibble != ~0u && FrameNibble0 != PrevFrameNibble))
 		{
 			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Single readback has data from multiple frames. Is there a race condition on the readback, a missing streaming update or is GPUScene being updated mid-frame?"));
 		}
 		PrevFrameNibble = FrameNibble0;
 
-		const uint32 NumPages = (GPURequest.PageIndex_NumPages_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS) & NANITE_MAX_GROUP_PARTS_MASK;
-		const uint32 PageStartIndex = GPURequest.PageIndex_NumPages_Magic >> (NANITE_STREAMING_REQUEST_MAGIC_BITS + NANITE_MAX_GROUP_PARTS_BITS);
-
-		if (NumPages == 0)
-		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Request range is empty."));
-		}
-
 		FResources* Resources = GetResources(GPURequest.RuntimeResourceID_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS);
 		if (Resources)
 		{
-			// Check that request page range is within the resource limits
-			// Resource could have been uninstalled in the meantime, which is ok. The request is ignored.
-			// We don't have to worry about RuntimeResourceIDs being reused because MAX_RUNTIME_RESOURCE_VERSIONS is high enough to never have two resources with the same ID in flight.
-			const uint32 MaxPageIndex = PageStartIndex + NumPages - 1;
-			if (MaxPageIndex >= (uint32)Resources->PageStreamingStates.Num())
+			if (GPURequest.ResourcePageRangeKey.IsEmpty())
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page range out of bounds. Start: %d Num: %d Total: %d"), PageStartIndex, NumPages, Resources->PageStreamingStates.Num());
+				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page lookup key is empty."));
+			}
+
+			if (!GPURequest.ResourcePageRangeKey.HasStreamingPages())
+			{
+				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Request has no streaming pages."));
+			}
+			
+			if (!Resources->IsValidPageRangeKey(GPURequest.ResourcePageRangeKey))
+			{
+				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page lookup key is not valid."));
 			}
 		}
 	}
@@ -2935,48 +2947,44 @@ void FStreamingManager::AddPendingGPURequests()
 		const FGPUStreamingRequest& GPURequest = *StreamingRequestsPtr;
 #if NANITE_SANITY_CHECK_STREAMING_REQUESTS
 		const uint32 RuntimeResourceID = (GPURequest.RuntimeResourceID_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS);
-		const uint32 NumPages = (GPURequest.PageIndex_NumPages_Magic >> NANITE_STREAMING_REQUEST_MAGIC_BITS) & NANITE_MAX_GROUP_PARTS_MASK;
-		const uint32 FirstPageIndex = GPURequest.PageIndex_NumPages_Magic >> (NANITE_STREAMING_REQUEST_MAGIC_BITS + NANITE_MAX_GROUP_PARTS_BITS);
 		const uint32 Priority = GPURequest.Priority_Magic & ~NANITE_STREAMING_REQUEST_MAGIC_MASK;
 #else
 		const uint32 RuntimeResourceID = GPURequest.RuntimeResourceID_Magic;
-		const uint32 NumPages = GPURequest.PageIndex_NumPages_Magic & NANITE_MAX_GROUP_PARTS_MASK;
-		const uint32 FirstPageIndex = GPURequest.PageIndex_NumPages_Magic >> NANITE_MAX_GROUP_PARTS_BITS;
 		const uint32 Priority = GPURequest.Priority_Magic;
 #endif
+		const FPageRangeKey PageRangeKey = GPURequest.ResourcePageRangeKey;
 		
 		check(Priority != 0u && Priority <= NANITE_MAX_PRIORITY_BEFORE_PARENTS);
 
 		FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
-		if (RootPageInfo)
+		const FResources* Resources = GetResources(RuntimeResourceID);
+		if (RootPageInfo && Resources && Resources->IsValidPageRangeKey(PageRangeKey))
 		{
-			auto ProcessPage = [this](uint32 RuntimeResourceID, uint32 PageIndex, uint32 VirtualPageIndex, uint32 Priority) {
-				FVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
-				if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
-				{
-					if (VirtualPage.Priority == 0u)
-					{
-						RequestedRegisteredPages.Add(VirtualPageIndex);
-					}
-				}
-				else
-				{
-					if (VirtualPage.Priority == 0u)
-					{
-						RequestedNewPages.Add(FNewPageRequest{ FPageKey{ RuntimeResourceID, PageIndex }, VirtualPageIndex });
-					}
-				}
-				RegisteredVirtualPages[VirtualPageIndex].Priority = FMath::Max(RegisteredVirtualPages[VirtualPageIndex].Priority, Priority);	// TODO: Preserve old behavior. We should redo priorities to accumulation
-			};
-
 			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
-			ProcessPage(RuntimeResourceID, FirstPageIndex, VirtualPageRangeStart + FirstPageIndex, Priority);	// Manually peel off first iteration for performance
-			for (uint32 i = 1; i < NumPages; i++)
-			{
-				const uint32 PageIndex = FirstPageIndex + i;
-				const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
-				ProcessPage(RuntimeResourceID, PageIndex, VirtualPageIndex, Priority);
-			}
+			Resources->ForEachPage(
+				PageRangeKey,
+				[this, RuntimeResourceID, Priority, VirtualPageRangeStart](uint32 PageIndex)
+				{
+					const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
+					FVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
+					if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
+					{
+						if (VirtualPage.Priority == 0u)
+						{
+							RequestedRegisteredPages.Add(VirtualPageIndex);
+						}
+					}
+					else
+					{
+						if (VirtualPage.Priority == 0u)
+						{
+							RequestedNewPages.Add(FNewPageRequest { FPageKey { RuntimeResourceID, PageIndex }, VirtualPageIndex });
+						}
+					}
+					RegisteredVirtualPages[VirtualPageIndex].Priority = FMath::Max(RegisteredVirtualPages[VirtualPageIndex].Priority, Priority);	// TODO: Preserve old behavior. We should redo priorities to accumulation
+				},
+				true // bStreamingPagesOnly
+			);
 		}
 	} while (++StreamingRequestsPtr < StreamingRequestsEndPtr);
 

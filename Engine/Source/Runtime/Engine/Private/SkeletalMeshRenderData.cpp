@@ -222,6 +222,16 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 	check(NaniteResourcesPtr.IsValid());
 	Nanite::FResources& NaniteResources = *NaniteResourcesPtr.Get();
 
+	if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner))
+	{
+		if (SkelMesh->IsNaniteAssembly() && !NaniteAssembliesSupported())
+		{
+			// Pop up a notification to warn the user about assembly support
+			extern void ShowNaniteAssembliesDisabledWarningNotification();
+			ShowNaniteAssembliesDisabledWarningNotification();
+		}
+	}
+
 	auto SerializeLODModelDDCData = [&Owner](FSkeletalMeshLODModel* LODModel, FArchive& Ar)
 	{
 		//Make sure we add everything FSkeletalMeshLODModel got modified by the skeletal mesh builder

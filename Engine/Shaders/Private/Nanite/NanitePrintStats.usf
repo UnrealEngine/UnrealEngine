@@ -266,8 +266,17 @@ void PrintStats()
 	Print(Context, TEXT("   Visible"), FontYellow);
 	PrintLeftAlign(Context, InStatsBuffer[0].NumVisibleSplitPatches);
 	Newline(Context);
+
+	Context.Pos.x = HeadlineX;
+	Print(Context, TEXT("Assembly Parts"), FontOrange);
+	Newline(Context);
+
+	Context.Pos.x = ItemX;
+	Print(Context, TEXT("   Visible"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumAssemblyTransforms);
+	Newline(Context);
 #else
-	Context.Pos.y += 9 * ShaderPrintData.FontSpacing.y;
+	Context.Pos.y += 12 * ShaderPrintData.FontSpacing.y;
 #endif // PRINT_PASS == 3
 
 #if PRINT_PASS == 4
@@ -429,6 +438,8 @@ void CalculateRasterStats()
 	OutStatsBuffer[0].NumMainCandidateClusters	= QueueState[0].PassState[0].ClusterWriteOffset;
 	OutStatsBuffer[0].NumPostVisitedNodes		= QueueState[0].PassState[1].NodeWriteOffset;
 	OutStatsBuffer[0].NumPostCandidateClusters	= QueueState[0].PassState[1].ClusterWriteOffset;
+	
+	OutStatsBuffer[0].NumAssemblyTransforms	= QueueState[0].AssemblyTransformsWriteOffset;
 
 	uint NumEmptySWRasterBins = 0;
 	uint NumEmptyHWRasterBins = 0;

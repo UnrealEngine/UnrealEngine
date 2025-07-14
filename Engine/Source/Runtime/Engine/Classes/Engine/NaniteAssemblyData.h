@@ -11,29 +11,63 @@
 
 class UStaticMesh;
 
+/** A mapping of bone index and weight for bone attachment in Nanite Assemblies */
+USTRUCT()
+struct FNaniteAssemblyBoneInfluence
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	uint32 BoneIndex = INDEX_NONE;
+
+	UPROPERTY()
+	float BoneWeight = 1.0f;
+
+	bool operator==(const FNaniteAssemblyBoneInfluence& Other) const
+	{
+		return BoneIndex == Other.BoneIndex && FMath::IsNearlyEqual(BoneWeight, Other.BoneWeight);
+	}
+	bool operator!=(const FNaniteAssemblyBoneInfluence& Other) const { return !(*this == Other); }
+};
+
+/** What space a given assembly node's transform is in */
+UENUM()
+enum class ENaniteAssemblyNodeTransformSpace : uint8
+{
+	// Local (mesh) space
+	Local,
+	// Relative to the bone influences
+	BoneRelative
+};
+
 /** A single instance of a given mesh in a Nanite Assembly. */
 USTRUCT()
 struct FNaniteAssemblyNode
 {
 	GENERATED_USTRUCT_BODY()
-
-	/** The index of this node's parent node */
-	UPROPERTY()
-	int32 ParentIndex = INDEX_NONE;
 	
 	/** The index of the assembly part mesh this node instances */
 	UPROPERTY()
 	int32 PartIndex = INDEX_NONE;
 
+	/** What space the transform of the node is in */
+	UPROPERTY()
+	ENaniteAssemblyNodeTransformSpace TransformSpace = ENaniteAssemblyNodeTransformSpace::Local;
+
 	/** The local transform of the node */
 	UPROPERTY()
-	FMatrix44f Transform = FMatrix44f::Identity;
+	FTransform3f Transform = FTransform3f::Identity;
+
+	/** The bone index/weight pairs for attachment to a skeleton. NOTE: Should be left empty for static mesh assemblies. */
+	UPROPERTY()
+	TArray<FNaniteAssemblyBoneInfluence> BoneInfluences;
 
 	bool operator==(const FNaniteAssemblyNode& Other) const
 	{
-		return ParentIndex == Other.ParentIndex &&
-			PartIndex == Other.PartIndex &&
-			Transform.Equals(Other.Transform);
+		return PartIndex == Other.PartIndex &&
+			TransformSpace == Other.TransformSpace &&
+			Transform.Equals(Other.Transform) &&
+			BoneInfluences == Other.BoneInfluences;
 	}
 	bool operator!=(const FNaniteAssemblyNode& Other) const { return !(*this == Other); }
 };
@@ -86,7 +120,6 @@ struct FNaniteAssemblyData
 		{
 			for (FNaniteAssemblyPart& Part : Parts)
 			{
-				// TODO: Nanite-Assemblies: Changes to referenced static meshes currently won't invalidate DDC
 				FString Path = Part.MeshObjectPath.ToString();
 				Ar << Path;
 				Ar << Part.MaterialRemap;
@@ -97,12 +130,22 @@ struct FNaniteAssemblyData
 	}
 };
 
+/** Serializes a FNaniteAssemblyBoneInfluence */
+inline FArchive& operator<<(FArchive& Ar, FNaniteAssemblyBoneInfluence& Influence)
+{
+	Ar << Influence.BoneIndex;
+	Ar << Influence.BoneWeight;
+
+	return Ar;
+}
+
 /** Serializes a FNaniteAssemblyNode */
 inline FArchive& operator<<(FArchive& Ar, FNaniteAssemblyNode& Node)
 {
-	Ar << Node.ParentIndex;
 	Ar << Node.PartIndex;
+	Ar << Node.TransformSpace;
 	Ar << Node.Transform;
+	Ar << Node.BoneInfluences;
 
 	return Ar;
 }

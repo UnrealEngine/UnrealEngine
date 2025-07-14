@@ -55,6 +55,7 @@
 #include "Algo/MaxElement.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
+#include "UObject/ICookInfo.h"
 #include "GPUSkinCacheVisualizationData.h"
 #include "GPUSkinCache.h"
 #include "MeshPaintVisualize.h"
@@ -74,6 +75,7 @@
 #include "DerivedDataCacheKey.h"
 #include "Engine/RendererSettings.h"
 #include "Misc/DataValidation.h"
+#include "Hash/xxhash.h"
 #else
 #include "Interfaces/ITargetPlatform.h"
 #endif // #if WITH_EDITOR
@@ -107,6 +109,7 @@
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "Animation/MeshDeformerCollection.h"
 #include "Animation/MeshDeformer.h"
+#include "Streaming/UVChannelDensity.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMesh)
 
@@ -153,6 +156,9 @@ const FString USkeletalMesh::MorphNamesTagDelimiter(TEXT(";"));
 const FName USkeletalMesh::MaterialParamNamesTag("MaterialParamNames");
 const FString USkeletalMesh::MaterialParamNamesTagDelimiter(TEXT(";"));
 #endif
+
+// re-use this method from static meshes
+bool ShouldUseSourceMeshForUVDensity(const FMeshNaniteSettings& NaniteSettings);
 
 /*-----------------------------------------------------------------------------
 FGPUSkinVertexBase
@@ -550,6 +556,14 @@ void USkeletalMesh::SetNegativeBoundsExtension(const FVector& InExtension)
 void USkeletalMesh::CalculateExtendedBounds()
 {
 	FBoxSphereBounds CalculatedBounds = GetImportedBounds();
+	if (HasValidNaniteData())
+	{
+		// Use bounds from Nanite build, as they might differ from mesh description bounds, especially for assemblies
+		const FBoxSphereBounds3f& NaniteBounds = GetResourceForRendering()->NaniteResourcesPtr->MeshBounds;
+		CalculatedBounds.Origin			= FVector(NaniteBounds.Origin);
+		CalculatedBounds.BoxExtent		= FVector(NaniteBounds.BoxExtent);
+		CalculatedBounds.SphereRadius	= NaniteBounds.SphereRadius;
+	}
 
 	// Convert to Min and Max
 	FVector Min = CalculatedBounds.Origin - CalculatedBounds.BoxExtent;
@@ -683,6 +697,141 @@ void USkeletalMesh::SetMaterials(const TArray<FSkeletalMaterial>& InMaterials)
 bool USkeletalMesh::IsNaniteEnabled() const
 {
 	return NaniteSettings.bEnabled;
+}
+
+bool USkeletalMesh::IsNaniteAssembly() const
+{
+	return NaniteSettings.NaniteAssemblyData.IsValid();
+}
+
+void USkeletalMesh::RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
+{
+	if (AssemblyReferenceCache.Num() > 0)
+	{
+		ClearCachedNaniteAssemblyReferences();
+	}
+
+	if (!IsNaniteAssembly())
+	{
+		return;
+	}
+
+	check(IsInGameThread());
+
+	// Load referenced skeletal meshes for the Nanite assembly build
+	// TODO: Nanite-Assemblies - Handle assemblies of assemblies
+	// TODO: Nanite-Assemblies - Detect and error on cyclic dependencies
+
+	AssemblyReferenceCache.Reserve(NaniteSettings.NaniteAssemblyData.Parts.Num());
+	for (const FNaniteAssemblyPart& PartData : NaniteSettings.NaniteAssemblyData.Parts)
+	{
+		FCookLoadScope Scope(ECookLoadType::EditorOnly);
+		USkeletalMesh* Ref = (USkeletalMesh*)StaticLoadAsset(USkeletalMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
+		if (Ref == nullptr)
+		{
+			UE_LOG(
+				LogSkeletalMesh, Warning,
+				TEXT("Failed to load skeletal mesh %s when precaching Nanite Assembly references for %s."),
+				*PartData.MeshObjectPath.GetAssetPathString(), *GetPathName()
+			);
+		}
+		AssemblyReferenceCache.Add(Ref);
+	}
+
+	for (TObjectPtr<USkeletalMesh>& Ref : AssemblyReferenceCache)
+	{
+		if (Ref)
+		{
+			if (bWaitForAsyncCompile)
+			{
+				Ref->WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::All);
+			}
+		
+		#if WITH_EDITOR
+			Ref->OnPostMeshCached().AddUObject(this, &USkeletalMesh::OnNaniteAssemblyReferenceCached);
+		#endif
+		}
+	}
+}
+
+bool USkeletalMesh::HasCachedNaniteAssemblyReferences() const
+{
+	return !IsNaniteAssembly() || AssemblyReferenceCache.Num() == NaniteSettings.NaniteAssemblyData.Parts.Num();
+}
+
+void USkeletalMesh::ClearCachedNaniteAssemblyReferences()
+{
+	check(IsInGameThread());
+#if WITH_EDITOR
+	for (USkeletalMesh* Ref : AssemblyReferenceCache)
+	{
+		if (Ref != nullptr)
+		{
+			Ref->OnPostMeshCached().RemoveAll(this);
+		}
+	}
+#endif
+	AssemblyReferenceCache.Empty();
+}
+
+const TArray<TObjectPtr<USkeletalMesh>>& USkeletalMesh::GetCachedNaniteAssemblyReferences() const
+{
+	return AssemblyReferenceCache;
+}
+
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+
+bool USkeletalMesh::HasCompileDependencies() const
+{
+	return IsNaniteAssembly();
+}
+
+bool USkeletalMesh::HasAnyDependenciesCompiling() const
+{
+	for (USkeletalMesh* Dependency : AssemblyReferenceCache)
+	{
+		if (Dependency && Dependency->IsCompiling())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TArray<USkinnedAsset*> USkeletalMesh::GetSkinnedAssetDependencies() const
+{
+	TArray<USkinnedAsset*> Deps;
+	Deps.Reserve(AssemblyReferenceCache.Num());
+	for (USkeletalMesh* SkeletalMesh : GetCachedNaniteAssemblyReferences())
+	{
+		if (SkeletalMesh)
+		{
+			Deps.Add(SkeletalMesh);
+		}
+	}
+	return Deps;
+}
+
+void USkeletalMesh::OnNaniteAssemblyReferenceCached(USkeletalMesh* Reference)
+{
+	if (!IsCompiling())
+	{
+		// Check to see if we need to rebuild and recache render data for the running platform
+		FString CurrentDDCKey = BuildDerivedDataKey(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+		FSkeletalMeshRenderData* PlatformRenderData = GetSkeletalMeshRenderData();
+		while (PlatformRenderData && PlatformRenderData->DerivedDataKey != CurrentDDCKey)
+		{
+			PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
+		}
+
+		if (PlatformRenderData == nullptr)
+		{
+			Build();
+		}
+	}
 }
 
 #endif
@@ -1634,6 +1783,8 @@ void USkeletalMesh::BeginDestroy()
 	// Before trying to touch GetSkeleton which might cause a wait on the async task,
 	// tell the async task we don't need it anymore so it gets cancelled if possible.
 	TryCancelAsyncTasks();
+
+	ClearCachedNaniteAssemblyReferences();
 #endif
 
 	// remove the cache of link up
@@ -1681,6 +1832,13 @@ void CachePlatform(USkeletalMesh* Mesh, const ITargetPlatform* TargetPlatform, F
 {
 	//Cache the platform, dcc should be valid so it will be fast
 	check(TargetPlatform);
+
+	if (!Mesh->HasCachedNaniteAssemblyReferences() &&
+		ensureMsgf(IsInGameThread(), TEXT("Nanite Assembly references were not pre-cached on the game thread. Build will likely fail")))
+	{
+		Mesh->RecacheNaniteAssemblyReferences();
+	}
+
 	FSkinnedAssetBuildContext Context;
 	Context.bIsSerializeSaving = bIsSerializeSaving;
 	PlatformRenderData->Cache(TargetPlatform, Mesh, &Context);
@@ -1771,19 +1929,22 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::Serialize);
 
 #if WITH_EDITOR
-	if (IsCompiling())
+	// Skip serialization during compilation if told to do so.
+	if (IsCompiling() && Ar.ShouldSkipCompilingAssets())
 	{
-		// Skip serialization during compilation if told to do so.
-		if (Ar.ShouldSkipCompilingAssets())
-		{
-			return;
-		}
+		return;
+	}
 
+	// Don't try to finish compilation while still in the loader as we can't possibly have our mesh being compiled if it has not been loaded yet.
+	if (!IsInAsyncLoadingThread())
+	{
 		// Since UPROPERTY are accessed directly by offset during serialization instead of using accessors, 
 		// the protection put in place to automatically finish compilation if a locked property is accessed will not work. 
 		// We have no choice but to force finish the compilation here to avoid potential race conditions between 
 		// async compilation and the serialization.
-		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+		FSkinnedAssetCompilingManager::FFinishCompilationOptions FinishCompilationOptions;
+		FinishCompilationOptions.bIncludeDependentAssets = Ar.IsLoading(); // Wait for dependent assets if we're about to be editing ourselves
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this }, FinishCompilationOptions);
 	}
 
 	if (Ar.IsSaving() && !Ar.IsCooking())
@@ -2148,8 +2309,19 @@ void USkeletalMesh::Build()
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 		check(AsyncTask == nullptr);
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-		AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait);
-		FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
+		if (!HasAnyDependenciesCompiling())
+		{
+			AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait);
+		}
+
+		if (IsNaniteAssembly())
+		{
+			FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
+		}
+		else
+		{
+			FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
+		}
 	}
 	else
 	{
@@ -2167,6 +2339,11 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 
 	// Release the static mesh's resources.
 	ReleaseResources();
+
+	if (!HasCachedNaniteAssemblyReferences())
+	{
+		RecacheNaniteAssemblyReferences(false);
+	}
 
 	//Make sure InlineReduction structure are created
 	const int32 MaxLodIndex = GetLODNum() - 1;
@@ -2227,7 +2404,7 @@ void USkeletalMesh::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
 	// as they will never be released when this object is deleted
 	if (FApp::CanEverRender())
 	{
-		// Reinitialize the static mesh's resources.
+		// Reinitialize the skeletal mesh's resources.
 		InitResources();
 	}
 
@@ -2258,8 +2435,19 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 	int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread();
 
 	AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-	AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkeletalMeshAsset"));
-	FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
+	if (!HasAnyDependenciesCompiling())
+	{
+		AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkeletalMeshAsset"));
+	}
+
+	if (IsNaniteAssembly())
+	{
+		FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
+	}
+	else
+	{
+		FSkinnedAssetCompilingManager::Get().AddSkinnedAssets({ this });
+	}
 	return Event;
 }
 
@@ -3796,6 +3984,8 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 		}
 
 		ValidateAllLodMaterialIndexes();
+
+		RecacheNaniteAssemblyReferences(false);
 	}
 
 #endif // #if WITH_EDITOR
@@ -5304,6 +5494,11 @@ void USkeletalMesh::CacheDerivedData(FSkinnedAssetCompilationContext* ContextPtr
 
 	GetSkeletalMeshRenderData()->Cache(RunningPlatform, this, ContextPtr);
 
+	if (IsNaniteAssembly())
+	{
+		CalculateExtendedBounds(); // Recaching the render data may mean our bounds have changed
+	}
+
 	InternalSkeletalMeshHelper::RestoreLodMaterialMapBackup(this, BackupSectionsPerLOD);
 }
 
@@ -5360,6 +5555,115 @@ void USkeletalMesh::ClearAllCachedCookedPlatformData()
 		CachePlatform(this, RunningPlatform, &RunningPlatformSkeletalMeshRenderData, bIsSerializeSaving);
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+
+void USkeletalMesh::UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelData, int32 MaterialIndex)
+{
+#if WITH_EDITOR
+	// Override the parent implementation to use source data for Nanite meshes with voxels enabled. This is necessary at the moment
+	// because triangles generated from voxel data have a UV area of zero, and we need a good approximation from the source triangles
+	// for derivatives in voxels
+	if (ShouldUseSourceMeshForUVDensity(NaniteSettings))
+	{		
+		TStaticArray<float, MAX_TEXCOORDS> WeightedUVDensities = {0.0f, 0.0f, 0.0f, 0.0f};
+		TStaticArray<float, MAX_TEXCOORDS> Weights = {0.0f, 0.0f, 0.0f, 0.0f};
+		
+		bool bComputedFromSourceData = false;
+		if (FMeshDescription* MeshDescription = GetSourceModel(0).GetMeshDescription())
+		{
+			const TArray<FSkeletalMaterial>& MeshMaterials = GetMaterials();
+			if (MeshMaterials.IsValidIndex(MaterialIndex))
+			{
+				const FName MaterialSlotName = MeshMaterials[MaterialIndex].ImportedMaterialSlotName;
+				FUVDensityAccumulatorSourceMesh Accumulator(*MeshDescription);
+				bComputedFromSourceData |= Accumulator.AccumulateDensitiesForMaterial(MaterialSlotName, WeightedUVDensities, Weights);
+			}
+		}
+
+		if (IsNaniteAssembly())
+		{
+			check(HasCachedNaniteAssemblyReferences());
+			const TArray<FNaniteAssemblyPart>& AssemblyParts = NaniteSettings.NaniteAssemblyData.Parts;
+			for (int32 PartIndex = 0; PartIndex < AssemblyParts.Num(); ++PartIndex)
+			{
+				USkeletalMesh* PartMesh = AssemblyReferenceCache[PartIndex];
+				if (PartMesh == nullptr)
+				{
+					continue;
+				}
+
+				FMeshDescription* MeshDescription = PartMesh->GetMeshDescription(0);
+				if (MeshDescription == nullptr)
+				{
+					continue;
+				}
+
+				const TArray<FSkeletalMaterial>& PartMaterials = PartMesh->GetMaterials();
+				const TArray<int32>& MaterialRemap = AssemblyParts[PartIndex].MaterialRemap;
+				TArray<int32, TInlineAllocator<4>> PartMaterialIndices;
+				if (MaterialRemap.Num() > 0)
+				{
+					for (int32 i = 0, N = FMath::Min(PartMaterials.Num(), MaterialRemap.Num()); i < N; ++i)
+					{
+						if (MaterialRemap[i] == MaterialIndex)
+						{
+							PartMaterialIndices.Add(i);
+						}
+					}
+				}
+				else if (PartMaterials.IsValidIndex(MaterialIndex))
+				{
+					PartMaterialIndices.Add(MaterialIndex);
+				}
+
+				if (PartMaterialIndices.Num() == 0)
+				{
+					continue;
+				}
+
+				TArray<float> InstanceScales;
+				for (const FNaniteAssemblyNode& Node : NaniteSettings.NaniteAssemblyData.Nodes)
+				{
+					if (Node.PartIndex == PartIndex)
+					{
+						InstanceScales.Add(Node.Transform.GetScale3D().GetMax());
+					}
+				}
+				
+				if (InstanceScales.Num() == 0)
+				{
+					continue;
+				}
+
+				FUVDensityAccumulatorSourceMesh Accumulator(*MeshDescription, MoveTemp(InstanceScales));
+				for (int32 MaterialIndexInPart : PartMaterialIndices)
+				{
+					const FName MaterialSlotName = PartMaterials[MaterialIndexInPart].ImportedMaterialSlotName;
+					bComputedFromSourceData |= Accumulator.AccumulateDensitiesForMaterial(MaterialSlotName, WeightedUVDensities, Weights);
+				}
+			}
+		}
+
+		if (bComputedFromSourceData)
+		{
+			UVChannelData.bInitialized = true;
+			UVChannelData.bOverrideDensities = false;
+			for (int32 CoordinateIndex = 0; CoordinateIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++CoordinateIndex)
+			{
+				UVChannelData.LocalUVDensities[CoordinateIndex] = (Weights[CoordinateIndex] > UE_KINDA_SMALL_NUMBER) ? (WeightedUVDensities[CoordinateIndex] / Weights[CoordinateIndex]) : 0;
+			}
+
+			return; // don't call the parent implementation
+		}
+	}
+#endif // WITH_EDITOR
+
+	// Fall back on parent implementation building UV channel data from LOD models
+	Super::UpdateMaterialUVChannelData(UVChannelData, MaterialIndex);
+}
+
+#endif // WITH_EDITORONLY_DATA
 
 //Serialize the LODInfo and append the result to the KeySuffix to build the LODInfo part of the DDC KEY
 //Note: this serializer is only used to build the mesh DDC key, no versioning is required
@@ -5444,11 +5748,42 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
 		SerializeNaniteSettingsForDDC(Ar, NaniteSettings, false /* Is force enabled */);
 
+		if (IsNaniteAssembly() && NaniteAssembliesSupported())
+		{
+			// include a hash of the references' DDC keys to invalidate the assembly when its references change
+			check(HasCachedNaniteAssemblyReferences());
+
+			TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
+			HashAr.SetIsPersistent(true);
+		
+			for (USkeletalMesh* Reference : AssemblyReferenceCache)
+			{
+				if (Reference != nullptr)
+				{
+					FString RefKey = Reference->BuildDerivedDataKey(TargetPlatform);
+					HashAr << RefKey;
+				}
+				else
+				{
+					static FString MissingKey = TEXT("!!!MISSING!!!");
+					HashAr << MissingKey;
+				}
+			}
+			
+			uint64 AssemblyDataHash = HashAr.Finalize().Hash;
+			Ar << AssemblyDataHash;
+		}
+
 		const uint8* SettingsAsBytes = TempBytes.GetData();
 		KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
 		for (int32 ByteIndex = 0; ByteIndex < TempBytes.Num(); ++ByteIndex)
 		{
 			ByteToHex(SettingsAsBytes[ByteIndex], KeySuffix);
+		}
+
+		if (ShouldUseSourceMeshForUVDensity(NaniteSettings))
+		{
+			KeySuffix += TEXT("_SMUVD_");
 		}
 
 		// Nanite skeletal mesh version

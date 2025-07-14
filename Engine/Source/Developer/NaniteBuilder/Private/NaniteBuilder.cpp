@@ -6,17 +6,14 @@
 #include "StaticMeshResources.h"
 #include "Rendering/NaniteResources.h"
 #include "Hash/CityHash.h"
-#include "GraphPartitioner.h"
-#include "BVHCluster.h"
 #include "Cluster.h"
 #include "ClusterDAG.h"
+#include "GraphPartitioner.h"
 #include "NaniteDefinitions.h"
 #include "NaniteIntermediateResources.h"
 #include "NaniteAssemblyBuild.h"
-#include "MeshSimplify.h"
-#include "DisjointSet.h"
 #include "Async/ParallelFor.h"
-#include "NaniteEncode.h"
+#include "Encode/NaniteEncode.h"
 #include "ImposterAtlas.h"
 #include "UObject/DevObjectVersion.h"
 #include "Compression/OodleDataCompressionUtil.h"
@@ -28,6 +25,8 @@
 
 #define NANITE_LOG_COMPRESSED_SIZES		0
 #define NANITE_STRIP_DATA				0
+
+#define NANITE_EVALUATE_COARSE_REPRESENTATION	0
 
 #if NANITE_IMPOSTERS_SUPPORTED
 static TAutoConsoleVariable<bool> CVarBuildImposters(
@@ -102,11 +101,9 @@ public:
 
 	virtual const FString& GetVersionString() const;
 
-#if NANITE_ASSEMBLY_DATA
 	virtual FAssemblyPartResourceRef BuildAssemblyPart(
 		FInputMeshData& InputMeshData,
 		const FMeshNaniteSettings& Settings) override;
-#endif
 
 	virtual bool Build(
 		FResources& Resources,
@@ -134,13 +131,21 @@ const FString& FBuilderModule::GetVersionString() const
 	#else
 		const bool bBuildImposters = false;
 	#endif
+		const bool bVoxelsSupported = NaniteVoxelsSupported();
+		const bool bAssembliesSupported = NaniteAssembliesSupported();
 		VersionString = FString::Printf(TEXT("%s_CONSTRAINED%s%s%s%s"), *FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens),
 										NANITE_USE_UNCOMPRESSED_VERTEX_DATA ? TEXT("_UNCOMPRESSED") : TEXT(""),
-										NANITE_VOXEL_DATA ? TEXT("_VOXEL") : TEXT(""),
-										NANITE_ASSEMBLY_DATA ? TEXT("_ASSEMBLIES") : TEXT(""),
+										bVoxelsSupported ? TEXT("_VOXEL") : TEXT(""),
+										bAssembliesSupported ? TEXT("_ASSEMBLIES") : TEXT(""),
 										bBuildImposters ? TEXT("_IMPOSTERS") : TEXT(""));
 
+		VersionString.Appendf(TEXT("_METIS_%d_%d_%d"), METIS_VER_MAJOR, METIS_VER_MINOR, METIS_VER_SUBMINOR);
+
 		VersionString.Appendf( TEXT("%i"), CVarFallbackThreshold.GetValueOnAnyThread() );
+		if (bVoxelsSupported)
+		{
+			VersionString.Appendf( TEXT("_VOXELBONES%d"), NANITE_MAX_VOXEL_ANIMATION_BONE_INFLUENCES );
+		}
 
 		const float AutoRelativeError = CVarFallbackTargetAutoRelativeError.GetValueOnAnyThread();
 		if (AutoRelativeError != GFallbackDefaultAutoRelativeError)
@@ -257,6 +262,150 @@ void CalcTangents(
 #endif //WITH_MIKKTSPACE
 }
 
+#if NANITE_EVALUATE_COARSE_REPRESENTATION
+
+#include "MonteCarlo.h"
+
+static void EvaluateCoarseRepresentation(const FRayTracingScene& Source, const FRayTracingScene& Coarse, FBounds3f Bounds, const FCluster* SourceCluster)
+{
+	const uint32 NumProbes = 4096;
+
+	const int32 NumProbesPerDim = FMath::CeilToInt32(FMath::Pow(NumProbes, 1 / 3.0f));
+	const FVector3f ProbeDelta = Bounds.GetSize() / NumProbesPerDim;
+
+	const uint32 NumRaysPerProbe = 64;
+
+	const uint32 NumRayPackets = FMath::DivideAndRoundUp(NumRaysPerProbe, 16u);
+	const uint32 NumRayVariations = 64;
+
+	TArray< FRay16 > Rays;
+	Rays.AddZeroed(NumRayPackets * NumRayVariations);
+
+	for (int32 i = 0; i < Rays.Num(); i++)
+	{
+		for (uint32 j = 0; j < 16; j++)
+		{
+			uint32 SampleIndex = ReverseBits(16 * i + j);
+			uint32 Seed = 0;
+
+			FVector3f Origin = FVector3f(0.0f);
+			FVector3f Direction = UniformSampleSphere(SobolSampler(SampleIndex, Seed));
+			FVector2f Time = FVector2f(0.0f, 100000.0f);
+
+			Rays[i].SetRay(j, Origin, Direction, Time);
+		}
+	}
+
+	uint32 RayCount = 0;
+	uint32 MatchCount = 0;
+
+	uint32 NumHitsSource = 0;
+	uint32 NumMissesSource = 0;
+
+	uint32 NumHitsCoarse = 0;
+	uint32 NumMissesCoarse = 0;
+
+	uint32 HitMatchCount = 0;
+	uint32 MissMatchCount = 0;
+
+	FRandomStream RandStream(853615);
+	FClusterAreaWeightedTriangleSampler SourceAreaWeightedTriangleSampler;
+
+	if (SourceCluster != nullptr)
+	{
+		SourceAreaWeightedTriangleSampler.Init(SourceCluster);
+	}
+
+	for (uint32 ProbeIndex = 0; ProbeIndex < NumProbes; ++ProbeIndex)
+	{
+		FVector3f ProbePosition;
+
+		if (SourceCluster != nullptr)
+		{
+			const uint32 RandTriangle = SourceAreaWeightedTriangleSampler.GetEntryIndex(RandStream.GetFraction(), RandStream.GetFraction());
+
+			const FVector2f r = FVector2f(RandStream.GetFraction(), RandStream.GetFraction());
+			const float sqrt0 = FMath::Sqrt(r.X);
+			const FVector3f RandBarycentrics = FVector3f(1.0f - sqrt0, sqrt0 * (1.0f - r.Y), r.Y * sqrt0);
+
+			TConstArrayView<uint32> Indexes = SourceCluster->Indexes;
+			const FVector3f V0 = SourceCluster->Verts.GetPosition(Indexes[RandTriangle * 3 + 0]);
+			const FVector3f V1 = SourceCluster->Verts.GetPosition(Indexes[RandTriangle * 3 + 1]);
+			const FVector3f V2 = SourceCluster->Verts.GetPosition(Indexes[RandTriangle * 3 + 2]);
+
+			ProbePosition = V0 * RandBarycentrics.X + V1 * RandBarycentrics.Y + V2 * RandBarycentrics.Z;
+		}
+		else
+		{
+			uint32 ProbeX = ProbeIndex % NumProbesPerDim;
+			uint32 ProbeY = (ProbeIndex / NumProbesPerDim) % NumProbesPerDim;
+			uint32 ProbeZ = (ProbeIndex / NumProbesPerDim / NumProbesPerDim) % NumProbesPerDim;
+			ProbePosition = Bounds.Min + ProbeDelta * FVector3f(float(ProbeX), float(ProbeY), float(ProbeZ));
+		}
+
+		uint32		HitInstanceIndex = 0;
+		uint32		HitClusterIndex = 0;
+		uint32		HitTriIndex = 0;
+		FVector3f	HitBarycentrics;
+
+		uint32 ProbeRayCount = 0;
+		uint32 ProbeHitCountSource = 0;
+		uint32 ProbeHitCountCoarse = 0;
+
+		int32 VaritationIndex = ProbeIndex & (NumRayVariations - 1);
+		for (uint32 PacketIndex = 0; PacketIndex < NumRayPackets; PacketIndex++)
+		{
+			FRay16 Ray16Source = Rays[PacketIndex + VaritationIndex * NumRayPackets];
+			for (int j = 0; j < 16; j++)
+			{
+				Ray16Source.ray.org_x[j] += ProbePosition.X;
+				Ray16Source.ray.org_y[j] += ProbePosition.Y;
+				Ray16Source.ray.org_z[j] += ProbePosition.Z;
+			}
+
+			FRay16 Ray16Coarse = Ray16Source;
+
+			Source.Intersect16(Ray16Source);
+			Coarse.Intersect16(Ray16Coarse);
+			RayCount += 16;
+			ProbeRayCount += 16;
+
+			for (int j = 0; j < 16; j++)
+			{
+				const bool bHitSource = Source.GetHit(Ray16Source, j, HitInstanceIndex, HitClusterIndex, HitTriIndex, HitBarycentrics);
+				const bool bHitCoarse = Coarse.GetHit(Ray16Coarse, j, HitInstanceIndex, HitClusterIndex, HitTriIndex, HitBarycentrics);
+
+				if (bHitSource == bHitCoarse)
+				{
+					++MatchCount;
+
+					HitMatchCount += bHitSource ? 1 : 0;
+					MissMatchCount += !bHitSource ? 1 : 0;
+				}
+
+				NumHitsSource += bHitSource ? 1 : 0;
+				NumMissesSource += bHitSource ? 0 : 1;
+
+				NumHitsCoarse += bHitCoarse ? 1 : 0;
+				NumMissesCoarse += bHitCoarse ? 0 : 1;
+
+				ProbeHitCountSource += bHitSource ? 1 : 0;
+				ProbeHitCountCoarse += bHitCoarse ? 1 : 0;
+			}
+		}
+
+		float ProbeOcclusionSource = float(ProbeHitCountSource) / float(ProbeRayCount);
+		float ProbeOcclusionCoarse = float(ProbeHitCountCoarse) / float(ProbeRayCount);
+	}
+
+	UE_LOG(LogStaticMesh, Log, TEXT("CoarseRepresentation accuracy = %.1f%% (%d / %d)"), float(MatchCount) / float(RayCount) * 100.0f, MatchCount, RayCount);
+	UE_LOG(LogStaticMesh, Log, TEXT("Hit accuracy = %.1f%% (%d / %d)"), float(HitMatchCount) / float(NumHitsSource) * 100.0f, HitMatchCount, NumHitsSource);
+	UE_LOG(LogStaticMesh, Log, TEXT("Miss accuracy = %.1f%% (%d / %d)"), float(MissMatchCount) / float(NumMissesSource) * 100.0f, MissMatchCount, NumMissesSource);
+	UE_LOG(LogStaticMesh, Log, TEXT("Occlusion = %.1f%% / Source Occlusion = %.1f%%"), float(NumHitsCoarse) / float(RayCount) * 100.0f, float(NumHitsSource) / float(RayCount) * 100.0f);
+}
+
+#endif // EVALUATE_COARSE_REPRESENTATION
+
 static float BuildCoarseRepresentation(
 	const FClusterDAG& ClusterDAG,
 	FMeshBuildVertexData& Verts,
@@ -269,48 +418,56 @@ static float BuildCoarseRepresentation(
 {
 	TargetNumTris = FMath::Max( TargetNumTris, 64u );
 
-	FBinaryHeap< float > Heap = ClusterDAG.FindCut( TargetNumTris, TargetError, 4096, nullptr );
+	TArray< FClusterRef >	Clusters;
+	TSet< uint32 >			Groups;
+	ClusterDAG.FindCut( Clusters, Groups, TargetNumTris, TargetError, 4096 );
 
-	// Merge
-	TArray< uint32, TInlineAllocator<32> > MergeList;
-	MergeList.AddUninitialized( Heap.Num() );
-	for( uint32 i = 0; i < Heap.Num(); i++ )
-	{
-		MergeList[i] = Heap.Peek(i);
-	}
-
-	FCluster CoarseRepresentation( ClusterDAG, MergeList );
-
-	// VOXELTODO
-	if( CoarseRepresentation.NumTris == 0 )
-	{
-		CoarseRepresentation = ClusterDAG.Clusters[0];
-	}
+	FCluster CoarseRepresentation( ClusterDAG, Clusters );
 
 	// FindDAGCut also produces error when TargetError is non-zero but this only happens for LOD0 whose MaxDeviation is always zero.
 	// Don't use the old weights for LOD0 since they change the error calculation and hence, change the meaning of TargetError.
 	const float OutError = CoarseRepresentation.Simplify( ClusterDAG, TargetNumTris, TargetError, FMath::Min( TargetNumTris, 256u ), RayTracingFallbackBuildSettings );
 
+#if NANITE_EVALUATE_COARSE_REPRESENTATION
+	{
+		FRayTracingScene CoarseRayTracingScene;
+		CoarseRayTracingScene.AddCluster(CoarseRepresentation);
+		rtcCommitScene(CoarseRayTracingScene.Scene);
+
+		TArray< FClusterRef >	SourceClusters;
+		TSet< uint32 >			SourceGroups;
+		ClusterDAG.FindCut(SourceClusters, SourceGroups, 99999999, 0, 4096);
+
+		FCluster SourceRepresentation(ClusterDAG, SourceClusters);
+
+		FRayTracingScene SourceRayTracingScene;
+		SourceRayTracingScene.AddCluster(SourceRepresentation);
+		rtcCommitScene(SourceRayTracingScene.Scene);
+
+		EvaluateCoarseRepresentation(SourceRayTracingScene, CoarseRayTracingScene, ClusterDAG.TotalBounds, &SourceRepresentation);
+	}
+#endif // EVALUATE_COARSE_REPRESENTATION
+
 	FMeshDataSectionArray OldSections = Sections;
 
-	const uint8 NumBoneInfluences = CoarseRepresentation.VertexFormat.NumBoneInfluences;
+	const uint8 NumBoneInfluences = CoarseRepresentation.Verts.Format.NumBoneInfluences;
 
 	// Need to update coarse representation UV count to match new data.
-	NumTexCoords = CoarseRepresentation.VertexFormat.NumTexCoords;
+	NumTexCoords = CoarseRepresentation.Verts.Format.NumTexCoords;
 
 	// Rebuild vertex data
-	Verts.Empty(CoarseRepresentation.NumVerts, NumTexCoords, NumBoneInfluences);
+	Verts.Empty(CoarseRepresentation.Verts.Num(), NumTexCoords, NumBoneInfluences);
 
-	for( uint32 Iter = 0, Num = CoarseRepresentation.NumVerts; Iter < Num; ++Iter )
+	for( uint32 Iter = 0, Num = CoarseRepresentation.Verts.Num(); Iter < Num; ++Iter )
 	{
-		Verts.Position.Emplace( CoarseRepresentation.GetPosition(Iter) );
+		Verts.Position.Emplace( CoarseRepresentation.Verts.GetPosition(Iter) );
 		Verts.TangentX.Emplace( FVector3f::ZeroVector );
 		Verts.TangentY.Emplace( FVector3f::ZeroVector );
-		Verts.TangentZ.Emplace( CoarseRepresentation.GetNormal(Iter) );
+		Verts.TangentZ.Emplace( CoarseRepresentation.Verts.GetNormal(Iter) );
 
 		if( NumTexCoords > 0 )
 		{
-			const FVector2f* UVs = CoarseRepresentation.GetUVs(Iter);
+			const FVector2f* UVs = CoarseRepresentation.Verts.GetUVs(Iter);
 			for( uint32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex )
 			{
 				Verts.UVs[UVIndex].Emplace( UVs[UVIndex].ContainsNaN() ? FVector2f::ZeroVector : UVs[UVIndex] );
@@ -319,7 +476,7 @@ static float BuildCoarseRepresentation(
 
 		if (NumBoneInfluences > 0)
 		{
-			const FVector2f* BoneInfluences = CoarseRepresentation.GetBoneInfluences(Iter);
+			const FVector2f* BoneInfluences = CoarseRepresentation.Verts.GetBoneInfluences(Iter);
 			for (uint32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluences; ++InfluenceIndex)
 			{
 				const uint32 BoneIndex	= (uint32)BoneInfluences[InfluenceIndex].X;
@@ -331,9 +488,9 @@ static float BuildCoarseRepresentation(
 			}
 		}
 		
-		if( CoarseRepresentation.VertexFormat.bHasColors )
+		if( CoarseRepresentation.Verts.Format.bHasColors )
 		{
-			Verts.Color.Emplace( CoarseRepresentation.GetColor(Iter).ToFColor(false /* sRGB */) );
+			Verts.Color.Emplace( CoarseRepresentation.Verts.GetColor(Iter).ToFColor(false /* sRGB */) );
 		}
 	}
 
@@ -429,7 +586,8 @@ static bool BuildIntermediateResources(
 	IBuilderModule::FInputMeshData& InputMeshData,
 	FInputAssemblyData* InputAssemblyData,
 	const FMeshNaniteSettings& Settings,
-	bool bCanFreeInputMeshData)
+	bool bCanFreeInputMeshData,
+	bool bAssemblyPart )
 {
 	PreprocessMesh( InputMeshData, Settings );
 
@@ -446,11 +604,12 @@ static bool BuildIntermediateResources(
 	Resources.ResourceFlags = 0x0;
 
 	FClusterDAG::FSettings& DAGSettings = Resources.ClusterDAG.Settings;
+	DAGSettings.ExtraVoxelLevels	= bAssemblyPart ? 0u : 2u;	// Allow non-assembly part root to go to 32 voxel root cluster.
 	DAGSettings.MaxEdgeLengthFactor	= Settings.MaxEdgeLengthFactor;
 	DAGSettings.NumRays				= FMath::Min( Settings.NumRays, 1024 );
 	DAGSettings.VoxelLevel			= Settings.VoxelLevel;
 	DAGSettings.RayBackUp			= Settings.RayBackUp;
-	DAGSettings.bPreserveArea		= Settings.bPreserveArea;
+	DAGSettings.ShapePreservation	= Settings.ShapePreservation;
 	DAGSettings.bLerpUVs			= Settings.bLerpUVs;
 	DAGSettings.bSeparable			= Settings.bSeparable;
 	DAGSettings.bVoxelNDF			= Settings.bVoxelNDF;
@@ -465,14 +624,12 @@ static bool BuildIntermediateResources(
 	VertexFormat.bHasTangents		= Settings.bExplicitTangents;
 	VertexFormat.bHasColors			= InputMeshData.Vertices.Color.Num() == InputMeshData.Vertices.Position.Num();
 	
-	TArray< uint32 > ClusterCountPerMesh;
 	{
 		FConstMeshBuildVertexView VertexView = MakeConstMeshBuildVertexView(InputMeshData.Vertices);
 
 		uint32 BaseTriangle = 0;
 		for (uint32 NumTriangles : InputMeshData.TriangleCounts)
 		{
-			uint32 NumClustersBefore = Resources.ClusterDAG.Clusters.Num();
 			if (NumTriangles)
 			{
 				Resources.ClusterDAG.AddMesh(
@@ -481,7 +638,6 @@ static bool BuildIntermediateResources(
 					TArrayView< const int32 >( &InputMeshData.MaterialIndices[BaseTriangle], NumTriangles ),
 					InputMeshData.VertexBounds, VertexFormat );
 			}
-			ClusterCountPerMesh.Add(Resources.ClusterDAG.Clusters.Num() - NumClustersBefore);
 			BaseTriangle += NumTriangles;
 		}
 	}
@@ -496,40 +652,6 @@ static bool BuildIntermediateResources(
 	}
 	InputMeshData.MaterialIndices.Empty();
 
-	// Compute surface area of input mesh data
-	Resources.SurfaceArea = 0.0f;
-	for( FCluster& Cluster : Resources.ClusterDAG.Clusters )
-		Resources.SurfaceArea += Cluster.SurfaceArea;
-
-	{
-		NANITE_BUILD_TIME_LOG_SCOPE(Reduce);
-		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::DAG.Reduce);
-		
-		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
-		{
-			return false;
-		}
-		
-		uint32 ClusterStart = 0;
-		for( int32 MeshIndex = 0; MeshIndex < ClusterCountPerMesh.Num(); MeshIndex++ )
-		{
-			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
-			{
-				break;
-			}
-
-			uint32 NumClusters = ClusterCountPerMesh[ MeshIndex ];
-			Resources.ClusterDAG.ReduceMesh( ClusterStart, NumClusters, MeshIndex );
-			ClusterStart += NumClusters;
-			
-			// determine max mip level
-			if (!Resources.ClusterDAG.Groups.IsEmpty())
-			{
-				Resources.MaxMipLevel = FMath::Max(Resources.MaxMipLevel, Resources.ClusterDAG.Groups.Last().MipLevel);
-			}
-		}
-	}
-
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return false;
@@ -539,34 +661,45 @@ static bool BuildIntermediateResources(
 	{
 		NANITE_BUILD_TIME_LOG_SCOPE(NaniteAssemblyBuild);
 
-		if (!BuildAssemblyData(Resources, *InputAssemblyData))
+		if (!AddAssemblyParts(Resources, *InputAssemblyData))
 		{
 			return false;
+		}
+	}
+
+	{
+		NANITE_BUILD_TIME_LOG_SCOPE(Reduce);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::DAG.Reduce);
+
+		for( int32 MeshIndex = 0; MeshIndex < InputMeshData.TriangleCounts.Num(); MeshIndex++ )
+		{
+			Resources.ClusterDAG.ReduceMesh( MeshIndex );
 		}
 	}
 
 	if( Settings.KeepPercentTriangles < 1.0f || Settings.TrimRelativeError > 0.0f )
 	{
 		int32 TargetNumTris = int32((float)Resources.NumInputTriangles * Settings.KeepPercentTriangles);
-		float TargetError = Settings.TrimRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Resources.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
+		float TargetError = Settings.TrimRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Resources.ClusterDAG.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
 
-		TBitArray<> SelectedGroupsMask;
-		FBinaryHeap< float > Heap = Resources.ClusterDAG.FindCut( TargetNumTris, TargetError, 0, &SelectedGroupsMask );
+		TArray< FClusterRef >	Clusters;
+		TSet< uint32 >			Groups;
+		Resources.ClusterDAG.FindCut( Clusters, Groups, TargetNumTris, TargetError, 0 );
 
-		for( int32 GroupIndex = 0; GroupIndex < SelectedGroupsMask.Num(); GroupIndex++ )
-		{
-			Resources.ClusterDAG.Groups[ GroupIndex ].bTrimmed = !SelectedGroupsMask[ GroupIndex ];
-		}
+		for( auto& Group : Resources.ClusterDAG.Groups )
+			Group.bTrimmed = true;
+		for( uint32 GroupIndex : Groups )
+			Resources.ClusterDAG.Groups[ GroupIndex ].bTrimmed = false;
 	
 		uint32 NumVerts = 0;
 		uint32 NumTris = 0;
-		for( uint32 i = 0; i < Heap.Num(); i++ )
+		for( FClusterRef ClusterRef : Clusters )
 		{
-			FCluster& Cluster = Resources.ClusterDAG.Clusters[ Heap.Peek(i) ];
+			FCluster& Cluster = ClusterRef.GetCluster( Resources.ClusterDAG );
 
 			Cluster.GeneratingGroupIndex = MAX_uint32;
 			Cluster.EdgeLength = -FMath::Abs( Cluster.EdgeLength );
-			NumVerts += Cluster.NumVerts;
+			NumVerts += Cluster.Verts.Num();
 			NumTris  += Cluster.NumTris;
 		}
 
@@ -597,7 +730,7 @@ static void BuildFallbackMesh(
 		FallbackRelativeError = RayTracingFallbackBuildSettings->FallbackRelativeError;
 	}
 	const uint32 FallbackTargetNumTris = uint32((float)Intermediate.NumInputTriangles * FallbackPercentTriangles);
-	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
+	const float FallbackTargetError = FallbackRelativeError * 0.01f * FMath::Sqrt( FMath::Min( 2.0f * Intermediate.ClusterDAG.SurfaceArea, InputMeshData.VertexBounds.GetSurfaceArea() ) );
 
 	const uint32 FallbackStartTime = FPlatformTime::Cycles();
 
@@ -680,8 +813,6 @@ static void BuildFallbackMesh(
 	UE_LOG(LogStaticMesh, Log, TEXT("Fallback [%.2fs], num tris: %d"), FPlatformTime::ToMilliseconds(FallbackEndTime - FallbackStartTime) / 1000.0f, OutFallbackMeshData.TriangleIndices.Num() / 3);
 }
 
-#if NANITE_ASSEMBLY_DATA
-
 FAssemblyPartResourceRef FBuilderModule::BuildAssemblyPart(
 	FInputMeshData& InputMeshData,
 	const FMeshNaniteSettings& Settings)
@@ -691,15 +822,13 @@ FAssemblyPartResourceRef FBuilderModule::BuildAssemblyPart(
 
 	FAssemblyPartResourceRef Intermediate = MakeShared<FIntermediateResources, ESPMode::NotThreadSafe>();
 
-	if (!BuildIntermediateResources(*Intermediate, InputMeshData, nullptr, Settings, true))
+	if (!BuildIntermediateResources(*Intermediate, InputMeshData, nullptr, Settings, true, true))
 	{
 		return nullptr;
 	}
 
 	return MoveTemp(Intermediate);
 }
-
-#endif // NANITE_ASSEMBLY_DATA
 
 bool FBuilderModule::Build(
 	FResources& Resources,
@@ -734,7 +863,7 @@ bool FBuilderModule::Build(
 	const bool bCanFreeInputMeshData = bFallbackIsReduced && bRayTracingFallbackIsReduced;
 
 	FIntermediateResources Intermediate;
-	if (!BuildIntermediateResources(Intermediate, InputMeshData, InputAssemblyData, Settings, bCanFreeInputMeshData))
+	if (!BuildIntermediateResources(Intermediate, InputMeshData, InputAssemblyData, Settings, bCanFreeInputMeshData, false))
 	{
 		return false;
 	}

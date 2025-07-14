@@ -579,7 +579,7 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 				NextPendingStaticMeshes.AddUnique(StaticMesh);
 				for (UStaticMesh* DependentMesh : StaticMesh->GetCachedNaniteAssemblyReferences())
 				{
-					if (RegisteredStaticMesh.Contains(DependentMesh))
+					if (DependentMesh && RegisteredStaticMesh.Contains(DependentMesh))
 					{
 						PendingStaticMeshes.AddUnique(DependentMesh);
 					}
@@ -600,6 +600,11 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 						}
 					}
 				}
+			}
+
+			if (PendingStaticMeshes.Num() == 0 && NextPendingStaticMeshes.Num() > 0)
+			{
+				PendingStaticMeshes = MoveTemp(NextPendingStaticMeshes);
 			}
 		}
 	};
@@ -851,7 +856,9 @@ void FStaticMeshCompilingManager::FinishCompilationForObjects(TArrayView<UObject
 
 	if (StaticMeshes.Num())
 	{
-		FinishCompilation(StaticMeshes.Array());
+		FFinishCompilationOptions Options;
+		Options.bIncludeDependentMeshes = true;
+		FinishCompilation(StaticMeshes.Array(), Options);
 	}
 }
 

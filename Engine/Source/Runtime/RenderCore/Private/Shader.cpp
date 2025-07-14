@@ -2902,6 +2902,10 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(CVarAllowSpline ? CVarAllowSpline->GetInt() : 0);
 		KeyGen.AppendDebugText(TEXT("Skinned"));
 		KeyGen.Append(CVarAllowSkinned ? CVarAllowSkinned->GetInt() : 0);
+		KeyGen.AppendDebugText(TEXT("Assemblies"));
+		KeyGen.Append(NaniteAssembliesSupported() ? 1 : 0);
+		KeyGen.AppendDebugText(TEXT("Voxels"));
+		KeyGen.Append(NaniteVoxelsSupported() ? 1 : 0);
 	}
 }
 

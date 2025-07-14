@@ -1457,6 +1457,12 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bMobileSupportsGen4TAA : 1;
 
+	UPROPERTY(config, EditAnywhere, Category = Nanite, meta = (
+		ConsoleVariable = "r.Nanite.Foliage", DisplayName = "Nanite Foliage (Experimental)",
+		ToolTip = "Enables experimental features required to support Nanite Foliage.",
+		ConfigRestartRequired = true))
+	uint32 bEnableNaniteFoliage : 1;
+
 	UPROPERTY(config, EditAnywhere, Category="Mesh Streaming|Skeletal Mesh", meta=(
 		EditCondition = "bMeshStreaming",
 		DisplayName="Stream LODs by default",

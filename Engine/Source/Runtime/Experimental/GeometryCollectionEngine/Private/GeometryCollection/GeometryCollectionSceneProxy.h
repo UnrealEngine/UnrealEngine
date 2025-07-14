@@ -331,9 +331,8 @@ public:
 	uint32 GetAllocatedSize() const;
 
 	// FSceneProxyBase interface.
-	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& AssemblyTransformOffset, uint32& ImposterIndex) const override;
-
 	virtual Nanite::FResourceMeshInfo GetResourceMeshInfo() const override;
+	virtual Nanite::FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
 	/** Called on render thread to setup dynamic geometry for rendering */
 	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData, const FMatrix &PrimitiveLocalToWorld);
@@ -376,9 +375,6 @@ protected:
 		uint32 HierarchyOffset;
 	};
 	TArray<FGeometryNaniteData> GeometryNaniteData;
-
-	uint32 NaniteResourceID = INDEX_NONE;
-	uint32 NaniteHierarchyOffset = INDEX_NONE;
 
 	uint32 bCastShadow : 1;
 	uint32 bReverseCulling : 1;

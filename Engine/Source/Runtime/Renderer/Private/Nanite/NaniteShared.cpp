@@ -2,6 +2,7 @@
 
 #include "NaniteShared.h"
 #include "RHI.h"
+#include "RenderUtils.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
 #include "Rendering/NaniteStreamingManager.h"
@@ -69,6 +70,14 @@ FAutoConsoleVariableRef CVarNaniteMaxVisiblePatches(
 	TEXT("r.Nanite.MaxVisiblePatches"),
 	GNaniteMaxVisiblePatches,
 	TEXT("Maximum number of visible Nanite patches."),
+	ECVF_RenderThreadSafe
+);
+
+int32 GNaniteMaxVisibleAssemblyParts = 256 * 1024;
+FAutoConsoleVariableRef CVarNaniteMaxVisibleAssemblyParts(
+	TEXT("r.Nanite.MaxVisibleAssemblyParts"),
+	GNaniteMaxVisibleAssemblyParts,
+	TEXT("Maximum number of visible Nanite assembly parts."),
 	ECVF_RenderThreadSafe
 );
 
@@ -330,7 +339,8 @@ void FGlobalResources::ReleaseRHI()
 		MainPassBuffers.StatsRasterizeArgsSWHWBuffer.SafeRelease();
 		PostPassBuffers.StatsRasterizeArgsSWHWBuffer.SafeRelease();
 
-		MainAndPostNodesAndClusterBatchesBuffer.Buffer.SafeRelease();
+		CandidateNodesBuffer.SafeRelease();
+		ClusterBatchesBuffer.SafeRelease();
 
 		StatsBuffer.SafeRelease();
 		ShadingBinDataBuffer.SafeRelease();
@@ -381,6 +391,42 @@ uint32 FGlobalResources::GetMaxCandidatePatches()
 uint32 FGlobalResources::GetMaxVisiblePatches()
 {
 	return GNaniteMaxVisiblePatches;
+}
+
+uint32 FGlobalResources::GetMaxVisibleAssemblyParts()
+{
+	return FMath::Min(GNaniteMaxVisibleAssemblyParts, NANITE_MAX_ASSEMBLY_TRANSFORMS);
+}
+
+uint32 FGlobalResources::GetFixedFunctionBinMask()
+{
+	// NOTE: This must match NANITE_FIXED_FUNCTION_BIN_MASK in shaders!
+	return NaniteVoxelsSupported() ? 0x1Fu : 0xFu;
+}
+
+bool FGlobalResources::UseExtendedClusterSize()
+{
+	// If we have to support assemblies or voxels, we must use the extended cluster size
+	return NaniteAssembliesSupported() || NaniteVoxelsSupported();
+}
+
+uint32 FGlobalResources::GetCandidateNodeSize(bool bPostPass)
+{
+	// NOTE: must match NANITE_CANDIDATE_NODE_SIZE_DWORDS in shaders!
+	const uint32 NodeSizeDwords = (bPostPass ? 3u : 2u) + (NaniteAssembliesSupported() ? 1u : 0u);
+	return NodeSizeDwords * 4;
+}
+
+uint32 FGlobalResources::GetCandidateClusterSize()
+{
+	// NOTE: must match NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS in shaders!
+	static const uint32 ClusterSizeDwords = UseExtendedClusterSize() ? 3 : 2;
+	return ClusterSizeDwords * 4;
+}
+
+uint32 FGlobalResources::GetMaxVisibleClusterSize()
+{
+	return GetCandidateClusterSize() + 4;
 }
 
 TGlobalResource< FGlobalResources > GGlobalResources;

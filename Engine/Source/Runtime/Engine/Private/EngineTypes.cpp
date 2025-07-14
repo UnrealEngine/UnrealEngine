@@ -171,9 +171,9 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 
 	// Note: this serializer is only used to build the mesh DDC key, no versioning is required
 	FArchive_Serialize_BitfieldBool(Ar, bIsEnabled);
-	FArchive_Serialize_BitfieldBool(Ar, NaniteSettings.bPreserveArea);
 	FArchive_Serialize_BitfieldBool(Ar, NaniteSettings.bExplicitTangents);
 	FArchive_Serialize_BitfieldBool(Ar, NaniteSettings.bLerpUVs);
+	Ar << NaniteSettings.ShapePreservation;
 	Ar << NaniteSettings.PositionPrecision;
 	Ar << NaniteSettings.NormalPrecision;
 	Ar << NaniteSettings.TangentPrecision;
@@ -188,7 +188,6 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 	Ar << NaniteSettings.DisplacementUVChannel;
 	
 	{
-		// TODO: Nanite-Assemblies: Changes to referenced static meshes currently won't invalidate DDC
 		TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
 		HashAr.SetIsPersistent(true);
 		NaniteSettings.NaniteAssemblyData.SerializeForDDC(HashAr);
@@ -197,11 +196,8 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 		Ar << AssemblyDataHash;
 	}
 
-	if (NaniteSettings.bPreserveArea)
+	if (NaniteSettings.ShapePreservation == ENaniteShapePreservation::Voxelize)
 	{
-		//VOXELTODO: Remove this
-		uint32 PreserveAreaVersion = 79812;
-		Ar << PreserveAreaVersion;
 		Ar << NaniteSettings.NumRays;
 		Ar << NaniteSettings.VoxelLevel;
 		Ar << NaniteSettings.RayBackUp;

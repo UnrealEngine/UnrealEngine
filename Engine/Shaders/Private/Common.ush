@@ -2410,6 +2410,9 @@ struct FPixelShaderOut
 	uint SubstrateOutput[3];
 	SUBSTRATE_TOP_LAYER_TYPE SubstrateTopLayerData;
 
+	// Optional SGGX distribution
+	float4 SGGX;
+
 	// Pixel Shader OutCoverage, only usable if PIXELSHADEROUTPUT_COVERAGE is 1
 	uint Coverage;
 

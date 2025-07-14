@@ -13,7 +13,8 @@ public:
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo;
 		TArray<FNaniteRasterPipeline, TInlineAllocator<4>> RasterPipelines;
-		TArray<FNaniteShadingPipeline, TInlineAllocator<4>> ShadingPipelines;
+		TArray<FNaniteShadingPipeline, TInlineAllocator<4>> TriangleShadingPipelines;
+		TArray<FNaniteShadingPipeline, TInlineAllocator<4>> VoxelShadingPipelines;
 	};
 
 public:
@@ -22,7 +23,7 @@ public:
 private:
 	FNaniteMaterialSlot& GetMaterialSlotForWrite(FPrimitiveSceneInfo& PrimitiveSceneInfo, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
 	void AddRasterBin(FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteRasterBin& PrimaryRasterBin, const FNaniteRasterBin& FallbackRasterBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
-	void AddShadingBin(FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteShadingBin& ShadingBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
+	void AddShadingBin(FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteShadingBin& TriangleShadingBin, const FNaniteShadingBin& VoxelShadingBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
 
 public:
 	TArray<FDeferredPipelines> DeferredPipelines[ENaniteMeshPass::Num];

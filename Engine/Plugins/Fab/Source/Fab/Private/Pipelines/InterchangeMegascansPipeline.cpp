@@ -49,7 +49,7 @@
 #define MEGASCAN_MESH_GENERATE_DISTANCE_FIELD_KEY			MEGASCAN_MESH_KEY TEXT(".GenerateDistanceField")
 #define MEGASCAN_MESH_AUTO_COMPUTE_LOD_SCREEN_SIZE_KEY		MEGASCAN_MESH_KEY TEXT(".AutoComputeLODScreenSize")
 #define MEGASCAN_MESH_NANITE_SETTINGS_KEY				    MEGASCAN_MESH_KEY TEXT(".Nanite")
-#define MEGASCAN_MESH_NANITE_PRESERVE_AREA_KEY				MEGASCAN_MESH_NANITE_SETTINGS_KEY TEXT(".PreserveArea")
+#define MEGASCAN_MESH_NANITE_PRESERVE_AREA_KEY				MEGASCAN_MESH_NANITE_SETTINGS_KEY TEXT(".ShapePreservation")
 
 UInterchangeMegascansPipeline::UInterchangeMegascansPipeline()
 	: MegascanImportType(EMegascanImportType::Model3D)
@@ -496,7 +496,7 @@ void UInterchangeMegascansPipeline::SetupStaticMesh(UInterchangeStaticMeshFactor
 			StaticMeshFactoryNode->AddApplyAndFillDelegates<bool>(
 				MEGASCAN_MESH_NANITE_PRESERVE_AREA_KEY,
 				StaticMeshFactoryNode->GetObjectClass(),
-				"NaniteSettings.bPreserveArea"
+				"NaniteSettings.ShapePreservation"
 			);
 		}
 		else

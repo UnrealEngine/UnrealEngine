@@ -65,10 +65,8 @@ struct FPackedHierarchyNode
 	
 	struct
 	{
-		uint32		ResourcePageIndex_NumPages_GroupPartSize;
-	#if NANITE_ASSEMBLY_DATA
-		uint32 		AssemblyPartIndex;
-	#endif
+		uint32		ResourcePageRangeKey;
+		uint32 		GroupPartSize_AssemblyPartIndex;
 	} Misc2[NANITE_MAX_BVH_NODE_FANOUT];
 };
 
@@ -215,12 +213,59 @@ struct FPageStreamingState
 	uint8			Flags;
 };
 
+struct FPageRangeKey
+{
+	uint32 Value = NANITE_PAGE_RANGE_KEY_EMPTY_RANGE;
+
+	FORCEINLINE FPageRangeKey() {};
+	FORCEINLINE explicit FPageRangeKey(uint32 InValue) : Value(InValue) {}
+	FORCEINLINE FPageRangeKey(uint32 StartIndex, uint32 Count, bool bMultiRange, bool bHasStreamingPages)
+	{
+		Value = NANITE_PAGE_RANGE_KEY_EMPTY_RANGE;
+		if (Count > 0)
+		{
+			check(StartIndex <= NANITE_PAGE_RANGE_KEY_MAX_INDEX);
+			check(Count <= NANITE_PAGE_RANGE_KEY_MAX_COUNT);
+			Value = Count |
+				(StartIndex << NANITE_PAGE_RANGE_KEY_COUNT_BITS) |
+				(bMultiRange ? NANITE_PAGE_RANGE_KEY_FLAG_MULTI_RANGE : 0) |
+				(bHasStreamingPages ? NANITE_PAGE_RANGE_KEY_FLAG_HAS_STREAMING_PAGES : 0);
+		}
+	}
+
+
+	FORCEINLINE bool IsEmpty() const { return GetNumPagesOrRanges() == 0; }
+	FORCEINLINE uint32 GetNumPagesOrRanges() const { return Value & NANITE_PAGE_RANGE_KEY_COUNT_MASK; }
+	FORCEINLINE uint32 GetStartIndex() const { return (Value >> NANITE_PAGE_RANGE_KEY_COUNT_BITS) & NANITE_PAGE_RANGE_KEY_INDEX_MASK; }
+	FORCEINLINE bool IsMultiRange() const { return (Value & NANITE_PAGE_RANGE_KEY_FLAG_MULTI_RANGE) != 0; }
+	FORCEINLINE bool HasStreamingPages() const { return (Value & NANITE_PAGE_RANGE_KEY_FLAG_HAS_STREAMING_PAGES) != 0; }
+
+	FORCEINLINE bool operator==(FPageRangeKey Other) const { return Value == Other.Value; }
+	FORCEINLINE bool operator!=(FPageRangeKey Other) const { return Value != Other.Value; }
+
+	bool RemoveRootPages(uint32 NumRootPages)
+	{
+		if (!IsEmpty() && !IsMultiRange())
+		{
+			uint32 StartPage = GetStartIndex();
+			uint32 NumPages = GetNumPagesOrRanges();
+			if (StartPage < NumRootPages)
+			{
+				NumPages = (uint32)FMath::Max((int32)NumPages - (int32)(NumRootPages - StartPage), 0);
+				*this = FPageRangeKey(NumRootPages, NumPages, false, true);
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
 class FHierarchyFixup
 {
 public:
 	FHierarchyFixup() {}
 
-	FHierarchyFixup( uint32 InPageIndex, uint32 NodeIndex, uint32 ChildIndex, uint32 InClusterGroupPartStartIndex, uint32 PageDependencyStart, uint32 PageDependencyNum )
+	FHierarchyFixup( uint32 InPageIndex, uint32 NodeIndex, uint32 ChildIndex, uint32 InClusterGroupPartStartIndex, FPageRangeKey InPageDependencyRangeKey )
 	{
 		check(InPageIndex < NANITE_MAX_RESOURCE_PAGES);
 		PageIndex = InPageIndex;
@@ -230,23 +275,19 @@ public:
 		check( InClusterGroupPartStartIndex < ( 1 << ( 32 - NANITE_MAX_CLUSTERS_PER_GROUP_BITS ) ) );
 		HierarchyNodeAndChildIndex = ( NodeIndex << NANITE_MAX_HIERACHY_CHILDREN_BITS ) | ChildIndex;
 		ClusterGroupPartStartIndex = InClusterGroupPartStartIndex;
-
-		check(PageDependencyStart < NANITE_MAX_RESOURCE_PAGES);
-		check(PageDependencyNum <= NANITE_MAX_GROUP_PARTS_MASK);
-		PageDependencyStartAndNum = (PageDependencyStart << NANITE_MAX_GROUP_PARTS_BITS) | PageDependencyNum;
+		PageDependencyRangeKey = InPageDependencyRangeKey;
 	}
 
-	uint32 GetPageIndex() const						{ return PageIndex; }
-	uint32 GetNodeIndex() const						{ return HierarchyNodeAndChildIndex >> NANITE_MAX_HIERACHY_CHILDREN_BITS; }
-	uint32 GetChildIndex() const					{ return HierarchyNodeAndChildIndex & (NANITE_MAX_HIERACHY_CHILDREN - 1); }
-	uint32 GetClusterGroupPartStartIndex() const	{ return ClusterGroupPartStartIndex; }
-	uint32 GetPageDependencyStart() const			{ return PageDependencyStartAndNum >> NANITE_MAX_GROUP_PARTS_BITS; }
-	uint32 GetPageDependencyNum() const				{ return PageDependencyStartAndNum & NANITE_MAX_GROUP_PARTS_MASK; }
+	uint32 			GetPageIndex() const					{ return PageIndex; }
+	uint32 			GetNodeIndex() const					{ return HierarchyNodeAndChildIndex >> NANITE_MAX_HIERACHY_CHILDREN_BITS; }
+	uint32 			GetChildIndex() const					{ return HierarchyNodeAndChildIndex & (NANITE_MAX_HIERACHY_CHILDREN - 1); }
+	uint32 			GetClusterGroupPartStartIndex() const	{ return ClusterGroupPartStartIndex; }
+	FPageRangeKey	GetPageDependencyRangeKey() const		{ return PageDependencyRangeKey; }
 
-	uint32 PageIndex;
-	uint32 HierarchyNodeAndChildIndex;
-	uint32 ClusterGroupPartStartIndex;
-	uint32 PageDependencyStartAndNum;
+	uint32			PageIndex;
+	uint32			HierarchyNodeAndChildIndex;
+	uint32			ClusterGroupPartStartIndex;
+	FPageRangeKey	PageDependencyRangeKey;
 };
 
 class FClusterFixup
@@ -254,35 +295,31 @@ class FClusterFixup
 public:
 	FClusterFixup() {}
 
-	FClusterFixup( uint32 PageIndex, uint32 ClusterIndex, uint32 PageDependencyStart, uint32 PageDependencyNum )
+	FClusterFixup( uint32 PageIndex, uint32 ClusterIndex, FPageRangeKey InPageDependencyRangeKey )
 	{
 		check( PageIndex < ( 1 << ( 32 - NANITE_MAX_CLUSTERS_PER_GROUP_BITS ) ) );
 		check(ClusterIndex < NANITE_MAX_CLUSTERS_PER_PAGE);
 		PageAndClusterIndex = ( PageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS ) | ClusterIndex;
-
-		check(PageDependencyStart < NANITE_MAX_RESOURCE_PAGES);
-		check(PageDependencyNum <= NANITE_MAX_GROUP_PARTS_MASK);
-		PageDependencyStartAndNum = (PageDependencyStart << NANITE_MAX_GROUP_PARTS_BITS) | PageDependencyNum;
+		PageDependencyRangeKey = InPageDependencyRangeKey;
 	}
 	
-	uint32 GetPageIndex() const				{ return PageAndClusterIndex >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS; }
-	uint32 GetClusterIndex() const			{ return PageAndClusterIndex & (NANITE_MAX_CLUSTERS_PER_PAGE - 1u); }
-	uint32 GetPageDependencyStart() const	{ return PageDependencyStartAndNum >> NANITE_MAX_GROUP_PARTS_BITS; }
-	uint32 GetPageDependencyNum() const		{ return PageDependencyStartAndNum & NANITE_MAX_GROUP_PARTS_MASK; }
+	uint32 			GetPageIndex() const				{ return PageAndClusterIndex >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS; }
+	uint32 			GetClusterIndex() const				{ return PageAndClusterIndex & (NANITE_MAX_CLUSTERS_PER_PAGE - 1u); }
+	FPageRangeKey	GetPageDependencyRangeKey() const	{ return PageDependencyRangeKey; }
 
-	uint32 PageAndClusterIndex;
-	uint32 PageDependencyStartAndNum;
+	uint32 			PageAndClusterIndex;
+	FPageRangeKey	PageDependencyRangeKey;
 };
 
-class FFixupChunk	//TODO: rename to something else
+class FFixupChunk
 {
 public:
 	struct FHeader
 	{
 		uint16 Magic = 0;
 		uint16 NumClusters = 0;
-		uint16 NumHierarchyFixups = 0;
-		uint16 NumClusterFixups = 0;
+		uint32 NumHierarchyFixups = 0;
+		uint32 NumClusterFixups = 0;
 	} Header;
 	
 	static constexpr uint32 GetSize(uint32 NumHierarchyFixups, uint32 NumClusterFixups) { return sizeof( FHeader ) + NumHierarchyFixups * sizeof( FHierarchyFixup ) + NumClusterFixups * sizeof( FClusterFixup ); }
@@ -293,43 +330,6 @@ public:
 
 private:
 	uint8*	GetData() const { return (uint8*)(&Header + 1); }
-};
-
-class FFixupChunkBuffer	//TODO: rename when you rename FFixupChunk
-{
-public:
-	void Reserve(uint32 NumPages)
-	{
-		constexpr uint32 PreallocSizePerChunk = FFixupChunk::GetSize(NANITE_MAX_CLUSTERS_PER_PAGE, NANITE_MAX_CLUSTERS_PER_PAGE);
-		constexpr uint32 PreallocDwordsPerChunk = ((PreallocSizePerChunk - 1u) / 4u + 1u);
-		DwordOffsets.Reserve(NumPages);
-		ChunkData.Reserve(NumPages * PreallocDwordsPerChunk);
-	}
-
-	uint32 Add(uint32 NumClusters, uint32 NumHierarchyFixups, uint32 NumClusterFixups)
-	{
-		check(NumClusters <= MAX_uint16);
-		check(NumHierarchyFixups <= MAX_uint16);
-		check(NumClusterFixups <= MAX_uint16);
-		uint32 PageIndex = DwordOffsets.Add(ChunkData.Num());
-		ChunkData.AddUninitialized(((FFixupChunk::GetSize(NumHierarchyFixups, NumClusterFixups) - 1u) / 4u) + 1u);
-		FFixupChunk& Chunk = (*this)[PageIndex];
-		Chunk.Header.Magic 				= NANITE_FIXUP_MAGIC;
-		Chunk.Header.NumClusters		= uint16(NumClusters);
-		Chunk.Header.NumHierarchyFixups	= uint16(NumHierarchyFixups);
-		Chunk.Header.NumClusterFixups	= uint16(NumClusterFixups);
-		return PageIndex;
-	}
-	
-	FFixupChunk&		Add_GetRef(uint32 NumClusters, uint32 NumHierarchyFixups, uint32 NumClusterFixups) { return (*this)[Add(NumClusters, NumHierarchyFixups, NumClusterFixups)]; }
-	void				Reset()	{ DwordOffsets.Reset(); ChunkData.Reset(); }
-	int32 				Num() const { return DwordOffsets.Num(); }
-	FFixupChunk&		operator[](int32 Index) { return *(FFixupChunk*)(&ChunkData[DwordOffsets[Index]]); }
-	const FFixupChunk&	operator[](int32 Index) const { return (*const_cast<FFixupChunkBuffer*>(this))[Index]; }
-
-private:
-	TArray<uint32> DwordOffsets;
-	TArray<uint32> ChunkData;
 };
 
 struct FInstanceDraw
@@ -489,6 +489,8 @@ struct FResources
 	TArray< FPageStreamingState >	PageStreamingStates;
 	TArray< uint32 >				PageDependencies;
 	TArray< FMatrix3x4 >			AssemblyTransforms;
+	TArray< uint32 >				AssemblyBoneAttachmentData;
+	TArray< FPageRangeKey >			PageRangeLookup;	// Dictionary of page ranges relevant to streaming requests and fixups
 	FBoxSphereBounds3f 				MeshBounds			= FBoxSphereBounds3f(ForceInit);
 	uint32							NumRootPages		= 0;
 	int32							PositionPrecision	= 0;
@@ -498,6 +500,7 @@ struct FResources
 	uint32							NumInputVertices	= 0;
 	uint32							NumClusters			= 0;
 	uint32							ResourceFlags		= 0;
+	uint64							VoxelMaterialsMask	= 0;
 
 	// Runtime State
 	uint32	RuntimeResourceID		= MAX_uint32;
@@ -571,9 +574,65 @@ public:
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 	bool IsRootPage(uint32 PageIndex) const { return PageIndex < NumRootPages; }
 
+	/** Performs a truth check for all pages in a page range, potentially using the lookup when the key denotes multiple page
+		ranges (range of ranges). NOTE: Iteration is terminated if `Func` returns false. */
+	template<typename TFunc>
+	bool TrueForAllPages(FPageRangeKey PageRangeKey, const TFunc& Func, bool bStreamingPagesOnly = false) const;
+	template<typename TFunc>
+	void ForEachPage(FPageRangeKey PageRangeKey, const TFunc& Func, bool bStreamingPagesOnly = false) const;
+	ENGINE_API bool IsValidPageRangeKey(FPageRangeKey PageRangeKey) const;
+
 private:
 	ENGINE_API void SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked);
 };
+
+template<typename TFunc>
+bool FResources::TrueForAllPages(FPageRangeKey PageRangeKey, const TFunc& Func, bool bStreamingPagesOnly) const
+{
+	if (bStreamingPagesOnly)
+	{
+		if (!PageRangeKey.HasStreamingPages())
+		{
+			return true;
+		}
+		PageRangeKey.RemoveRootPages(NumRootPages);
+	}
+	
+	if (PageRangeKey.IsMultiRange())
+	{
+		const uint32 NumRanges = PageRangeKey.GetNumPagesOrRanges();
+		for (uint32 i = 0; i < NumRanges; i++)
+		{
+			const FPageRangeKey PageRange = PageRangeLookup[PageRangeKey.GetStartIndex() + i];
+			check(!PageRange.IsEmpty() && !PageRange.IsMultiRange()); // sanity check valid range of pages
+			if (!TrueForAllPages(PageRange, Func, bStreamingPagesOnly))
+			{
+				return false;
+			}
+		}
+	}
+	else
+	{
+		uint32 StartPage = PageRangeKey.GetStartIndex();
+		uint32 NumPages = PageRangeKey.GetNumPagesOrRanges();
+		for (uint32 i = 0; i < NumPages; ++i)
+		{
+			const uint32 PageIndex = StartPage + i;
+			if (!Func(PageIndex))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+template<typename TFunc>
+void FResources::ForEachPage(FPageRangeKey PageRangeKey, const TFunc& Func, bool bStreamingPagesOnly) const
+{
+	TrueForAllPages(PageRangeKey, [&Func](uint32 PageIndex) { Func(PageIndex); return true; }, bStreamingPagesOnly);
+}
 
 class FVertexFactoryResource : public FRenderResource
 {

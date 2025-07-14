@@ -121,7 +121,7 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
 
 	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 	{
-		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupSystemRootConstants.FirstPrimitive + PrimitiveIndex, LocalEdges[0], LocalEdges[1]);
+		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupSystemRootConstants.FirstPrimitive + PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
 	}
 	else
 #endif // NANITE_RAY_TRACING

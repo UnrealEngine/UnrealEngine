@@ -58,6 +58,7 @@ bool LoadBasePassPipeline(
 	const FScene& Scene,
 	FSceneProxyBase* SceneProxy,
 	FSceneProxyBase::FMaterialSection& Section,
+	bool bVoxel,
 	FNaniteShadingPipeline& ShadingPipeline
 );
 
@@ -104,7 +105,7 @@ void CollectLumenCardPSOInitializers(
 );
 
 extern bool HasNoDerivativeOps(FRHIComputeShader* ComputeShaderRHI);
-extern uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, bool bNoDerivativeOps);
+extern uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTargetMask, bool bNoDerivativeOps, bool bVoxel);
 
 } // Nanite
 

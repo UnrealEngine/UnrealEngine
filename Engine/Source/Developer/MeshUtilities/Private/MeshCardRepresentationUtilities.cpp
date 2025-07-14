@@ -12,6 +12,7 @@
 #include "MeshCardRepresentation.h"
 #include "DistanceFieldAtlas.h"
 #include "MeshRepresentationCommon.h"
+#include "MeshUtilitiesCommon.h"
 #include "Containers/BinaryHeap.h"
 #include <cmath>
 
@@ -273,7 +274,7 @@ FSurfelVisibility ComputeSurfelVisibility(
 	for (int32 RayIndex = 0; RayIndex < RayDirectionsOverHemisphere.Num(); ++RayIndex)
 	{
 		const FSurfelSample& SurfelSample = SurfelSamples[SurfelSampleIndex + SurfelSamplesOffset];
-		const FMatrix44f SurfaceBasis = MeshRepresentation::GetTangentBasisFrisvad(SurfelSample.Normal);
+		const FMatrix44f SurfaceBasis = GetTangentBasisFrisvad(SurfelSample.Normal);
 		const FVector3f RayOrigin = SurfelSample.Position;
 		const FVector3f RayDirection = SurfaceBasis.TransformVector(RayDirectionsOverHemisphere[RayIndex]);
 

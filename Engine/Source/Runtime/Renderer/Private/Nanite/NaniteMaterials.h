@@ -20,25 +20,25 @@ struct FNaniteMaterialSlot
 	};
 
 	FNaniteMaterialSlot()
-	: ShadingBin(0xFFFF)
+	: TriangleShadingBin(0xFFFF)
+	, VoxelShadingBin(0xFFFF)
 	, RasterBin(0xFFFF)
 	, FallbackRasterBin(0xFFFF)
-	, Unused(0xFFFF)
 	{
 	}
 
 	inline FPacked Pack() const
 	{
 		FPacked Ret;
-		Ret.Data[0] = (ShadingBin << 16u | RasterBin);
-		Ret.Data[1] = (Unused << 16u | FallbackRasterBin);
+		Ret.Data[0] = (TriangleShadingBin | (VoxelShadingBin << 16u));
+		Ret.Data[1] = (RasterBin | (FallbackRasterBin << 16u));
 		return Ret;
 	}
 
-	uint16 ShadingBin;
+	uint16 TriangleShadingBin;
+	uint16 VoxelShadingBin;
 	uint16 RasterBin;
 	uint16 FallbackRasterBin;
-	uint16 Unused;
 };
 
 struct FNaniteMaterialDebugViewInfo

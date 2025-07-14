@@ -512,11 +512,13 @@ void TranscodePageIndependent(uint ClusterInstallIndex, uint WaveNumActiveLanes,
 	for(uint NonRefVertexIndex = GroupIndex; NonRefVertexIndex < NumNonRefVertices; NonRefVertexIndex += WaveNumActiveLanes)
 	{
 		uint VertexIndex = NonRefVertexIndex;
-		if(Cluster.NumTris > 0)
-			VertexIndex = GroupNonRefToVertex[NonRefVertexIndex];
 
 		// Position stream
+		BRANCH
+		if(!Cluster.bVoxel)
 		{
+			VertexIndex = GroupNonRefToVertex[NonRefVertexIndex];
+
 			FBitStreamWriterState PositionStream = BitStreamWriter_Create_Aligned(DstPageBaseOffset + Cluster.PositionOffset, VertexIndex * PositionBitsPerVertex);
 			const int3 DstPosition = UnpackZigZagDeltas<3, NANITE_MAX_POSITION_QUANTIZATION_BYTES>(SrcPageBuffer, PositionLowMidHighOffsets, PositionBytesPerValue, NonRefVertexIndex, PrevPassPosition).xyz & ((int(1) << Cluster.PosBits) - 1);
 			BitStreamWriter_Writer(DstPageBuffer, PositionStream, DstPosition.x, Cluster.PosBits.x, NANITE_MAX_POSITION_QUANTIZATION_BITS);
@@ -589,7 +591,13 @@ void TranscodePageParentDependent(uint ClusterInstallIndex, uint WaveNumActiveLa
 	
 	const FClusterDiskHeader ClusterDiskHeader		= GetClusterDiskHeader(SrcPageBaseOffset, LocalClusterIndex);
 	const FCluster Cluster							= GetCluster(SrcPageBuffer, PageHeader, SrcPackedClusterOffset, LocalClusterIndex);
-		
+	
+	BRANCH
+	if (ClusterDiskHeader.NumVertexRefs == 0)
+	{
+		return;
+	}
+
 	const uint AlignedBitmaskOffset = SrcPageBaseOffset + PageDiskHeader.VertexRefBitmaskOffset + LocalClusterIndex * (NANITE_MAX_CLUSTER_VERTICES / 8);
 	BuildRefTable<true, false>(AlignedBitmaskOffset, Cluster.NumVerts, WaveNumActiveLanes, GroupIndex);
 	GroupMemoryBarrierWithGroupSync();

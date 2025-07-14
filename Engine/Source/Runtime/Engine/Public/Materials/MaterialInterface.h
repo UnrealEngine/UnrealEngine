@@ -90,6 +90,7 @@ enum EMaterialUsage : int
 	MATUSAGE_LidarPointCloud,
 	MATUSAGE_VirtualHeightfieldMesh,
 	MATUSAGE_Nanite,
+	MATUSAGE_Voxels,
 	MATUSAGE_VolumetricCloud,
 	MATUSAGE_HeterogeneousVolumes,
 	MATUSAGE_MaterialCache,

@@ -5,17 +5,12 @@
 #include "NaniteDataDecode.ush"
 #include "../Barycentrics.ush"
 
-struct FNaniteAttributeData
-{
-	/** Interpolated vertex color, in linear color space. */
-	TDual< half4 >	VertexColor;
-	TDual< float2 >	TexCoords[NANITE_MAX_UVS];
-
-	/** Orthonormal rotation-only transform from tangent space to world space. */
-	half3x3 TangentToWorld;
-
-	half UnMirrored;
-};
+// NOTE: This must match Nanite::FGlobalResources::GetFixedFunctionBinMask
+#if NANITE_VOXEL_DATA
+	#define NANITE_FIXED_FUNCTION_BIN_MASK	0x1Fu
+#else
+	#define NANITE_FIXED_FUNCTION_BIN_MASK	0xFu
+#endif
 
 struct FNaniteRawAttributeData
 {
@@ -299,19 +294,19 @@ FNaniteMaterialPrimitiveData LoadNaniteMaterialPrimitiveData(uint InPrimitiveInd
 
 struct FNaniteMaterialSlot
 {
-	uint ShadingBin;
+	uint TriangleShadingBin;
+	uint VoxelShadingBin;
 	uint RasterBin;
 	uint FallbackRasterBin;
-	uint Unused;
 };
 
 FNaniteMaterialSlot UnpackMaterialSlot(uint2 Data)
 {
 	FNaniteMaterialSlot Output;
-	Output.ShadingBin			= Data.x >> 16u;
-	Output.RasterBin			= Data.x & 0xFFFFu;
-	Output.Unused				= Data.y >> 16u;
-	Output.FallbackRasterBin	= Data.y & 0xFFFFu;
+	Output.TriangleShadingBin	= Data.x & 0xFFFFu;
+	Output.VoxelShadingBin		= Data.x >> 16u;
+	Output.RasterBin			= Data.y & 0xFFFFu;
+	Output.FallbackRasterBin	= Data.y >> 16u;
 	return Output;
 }
 
@@ -387,14 +382,20 @@ float4 LoadMaterialUVDensities(uint InRelativeMaterialIndex, uint InPrimitiveInd
 uint GetMaterialShadingBinFromIndex(
 	uint InRelativeMaterialIndex,
 	uint InPrimitiveIndex,
-	uint InMeshPassIndex)
+	uint InMeshPassIndex,
+	bool bVoxel)
 {
 	FNaniteMaterialSlot MaterialSlot = LoadMaterialSlot(InRelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex);
-	return MaterialSlot.ShadingBin;
+	return (bVoxel && MaterialSlot.VoxelShadingBin != 0xFFFFu) ? MaterialSlot.VoxelShadingBin : MaterialSlot.TriangleShadingBin; // Fall back to rendering (incorrectly) with triangle shader if voxel shader has not been compiled
 }
 
-uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags MaterialFlags, bool bVoxel)
+uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags MaterialFlags, bool bVoxel, bool bIsDeforming)
 {
+	if (InBinIndex == NANITE_INVALID_RASTER_BIN)
+	{
+		return NANITE_INVALID_RASTER_BIN;
+	}
+
 	// Any bins within the fixed function bin mask are special cased
 	const bool bFixedFunctionBin = InBinIndex <= NANITE_FIXED_FUNCTION_BIN_MASK;
 	const bool bDisableProgrammable = (InRenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) != 0;
@@ -406,13 +407,14 @@ uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags Ma
 		const bool bTwoSided	= !bVoxel && MaterialFlags.bTwoSided;
 		const bool bSplineMesh	= !bVoxel && MaterialFlags.bSplineMesh;
 		const bool bCastShadow	= select(bShadowPass, MaterialFlags.bCastShadow, false);
+		const bool bSkinningActive = MaterialFlags.bSkinnedMesh && bIsDeforming;
 		
 		InBinIndex  = NANITE_FIXED_FUNCTION_BIN;
-		InBinIndex |= select(bTwoSided,						NANITE_FIXED_FUNCTION_BIN_TWOSIDED,		0x0u);
-		InBinIndex |= select(bSplineMesh,					NANITE_FIXED_FUNCTION_BIN_SPLINE,		0x0u);
-		InBinIndex |= select(MaterialFlags.bSkinnedMesh,	NANITE_FIXED_FUNCTION_BIN_SKINNED,		0x0u);
-		InBinIndex |= select(bCastShadow,					NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW,	0x0u);
-		InBinIndex |= select(bVoxel,						NANITE_FIXED_FUNCTION_BIN_VOXEL,		0x0u);
+		InBinIndex |= select(bTwoSided,			NANITE_FIXED_FUNCTION_BIN_TWOSIDED,		0x0u);
+		InBinIndex |= select(bSplineMesh,		NANITE_FIXED_FUNCTION_BIN_SPLINE,		0x0u);
+		InBinIndex |= select(bSkinningActive,	NANITE_FIXED_FUNCTION_BIN_SKINNED,		0x0u);
+		InBinIndex |= select(bCastShadow,		NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW,	0x0u);
+		InBinIndex |= select(bVoxel,			NANITE_FIXED_FUNCTION_BIN_VOXEL,		0x0u);
 	}
 
 	return InBinIndex;
@@ -428,14 +430,14 @@ uint GetMaterialRasterBinFromIndex(
 	FNaniteMaterialSlot MaterialSlot = LoadMaterialSlot(InRelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex);
 	uint RasterBin = MaterialSlot.RasterBin;
 	
-	if (bFallbackRasterBin && MaterialSlot.FallbackRasterBin != 0xFFFFu)
+	if (bFallbackRasterBin && MaterialSlot.FallbackRasterBin != NANITE_INVALID_RASTER_BIN)
 	{
 		RasterBin = MaterialSlot.FallbackRasterBin;
 	}
 
-	if (RasterBin >= InRegularRasterBinCount)
+	if (RasterBin != NANITE_INVALID_RASTER_BIN && RasterBin >= InRegularRasterBinCount)
 	{
-		RasterBin = 0xFFFFu - RasterBin + InRegularRasterBinCount;
+		RasterBin = NANITE_INVALID_RASTER_BIN - RasterBin - 1 + InRegularRasterBinCount;
 	}
 
 	return RasterBin;
@@ -457,7 +459,7 @@ uint GetMaterialShadingBin(
 	uint InTriIndex)
 {
 	const uint RelativeMaterialIndex = GetRelativeMaterialIndex(InCluster, InTriIndex);
-	return GetMaterialShadingBinFromIndex(RelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex);
+	return GetMaterialShadingBinFromIndex(RelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex, InCluster.bVoxel);
 }
 
 uint GetMaterialRasterBin(
@@ -552,22 +554,126 @@ FClusterBoneInfluence DecodeClusterBoneInfluence(FCluster Cluster, uint Influenc
 }
 #endif
 
-FVoxelBoneInfluence DecodeVoxelBoneInfluence(FCluster Cluster, uint InfluenceIndex)
+FBoneInfluence DecodeBoneInfluence(uint PackedBoneInfluence)
 {
-	const uint PackedBoneInfluence = ClusterPageData.Load(Cluster.ClusterBoneInfluenceAddress + InfluenceIndex * Cluster.ClusterBoneInfluenceStride);
-
-	FVoxelBoneInfluence Influence;
+	FBoneInfluence Influence;
 	Influence.BoneIndex = PackedBoneInfluence >> 8;
 	Influence.Weight = (PackedBoneInfluence & 0xFFu) * (1.0f / 255.0f);
 	return Influence;
 }
 
+FBoneInfluence DecodeVoxelBoneInfluence(FCluster Cluster, uint InfluenceIndex)
+{
+	const uint PackedBoneInfluence = ClusterPageData.Load(Cluster.ClusterBoneInfluenceAddress + InfluenceIndex * Cluster.ClusterBoneInfluenceStride);
+	return DecodeBoneInfluence(PackedBoneInfluence);
+}
+
+FBoneInfluence DecodeHierarchyAssemblyTransformBoneInfluence(uint BufferOffsetDwords, uint InfluenceIndex)
+{
+	const uint PackedBoneInfluence = HierarchyBuffer.Load((BufferOffsetDwords + InfluenceIndex) * 4);
+	return DecodeBoneInfluence(PackedBoneInfluence);
+}
+
+struct FNaniteAssemblyBoneInfluenceHeader
+{
+	uint NumInfluences;
+	uint SingleBoneIndex;
+	uint InfluenceBufferOffset;
+};
+
+FNaniteAssemblyBoneInfluenceHeader DecodeHierarchyAssemblyTransformBoneInfluenceHeader(uint TransformBufferOffset, uint NumTransforms, uint TransformIndex)
+{
+	// NOTE: When bone attachment is enabled for a given assembly asset, its contents in the hierarchy buffer look like this:
+	// | Hierarchy Nodes | Assembly Transforms | Influence Headers | Influence List |
+	const uint HeaderBufferOffset = TransformBufferOffset + NumTransforms * NANITE_ASSEMBLY_TRANSFORM_SIZE_DWORDS;
+	const uint PackedHeader = HierarchyBuffer.Load((HeaderBufferOffset + TransformIndex) * 4);
+	const uint NumInfluences = PackedHeader >> 24u;
+	const uint OffsetOrIndex = PackedHeader & 0x00FFFFFFu;
+	
+	FNaniteAssemblyBoneInfluenceHeader Header;
+	Header.NumInfluences = NumInfluences;
+	Header.SingleBoneIndex = select(NumInfluences == 1, OffsetOrIndex, 0xFFFFFFFFu);
+	Header.InfluenceBufferOffset = select(NumInfluences <= 1, 0xFFFFFFFFu, HeaderBufferOffset + NumTransforms + OffsetOrIndex);
+
+	return Header;
+}
+
+float3 GetNaniteFallbackTangent(float3 TangentZ)
+{
+	const float Sign = TangentZ.z >= 0.0f ? 1.0f : -1.0f;
+	const float A = -rcp(Sign + TangentZ.z);
+	const float B = TangentZ.x * TangentZ.y * A;
+
+	return float3(1.0f + Sign * A * TangentZ.x * TangentZ.x, Sign * B, -Sign * TangentZ.x);
+}
+
+void DecodeImplicitTangents(inout FNaniteRawAttributeData RawAttributeData[1], float3 Positions[1], FCluster Cluster)
+{
+	RawAttributeData[0].TangentXAndSign = float4(GetNaniteFallbackTangent(RawAttributeData[0].TangentZ), 1.0f);
+}
+
+void DecodeImplicitTangents(inout FNaniteRawAttributeData RawAttributeData[3], float3 Positions[3], FCluster Cluster)
+{
+	BRANCH
+	if (!Cluster.bHasTangents)	
+	{
+		float2 TexCoord10 = RawAttributeData[1].TexCoords[0] - RawAttributeData[0].TexCoords[0];
+		float2 TexCoord20 = RawAttributeData[2].TexCoords[0] - RawAttributeData[0].TexCoords[0];
+
+		bool TangentXValid = abs(TexCoord10.x) + abs(TexCoord20.x) > 1e-6;
+
+		BRANCH
+		if (TangentXValid)
+		{
+			const float3 PointLocal10 	= float3(Positions[1] - Positions[0]);
+			const float3 PointLocal20 	= float3(Positions[2] - Positions[0]);
+
+			const float3 GeoNormal 		= cross(PointLocal10, PointLocal20);
+			const float  TexCoordSign 	= TexCoord10.x * TexCoord20.y - TexCoord20.x * TexCoord10.y;
+
+			[unroll]
+			for (uint i = 0; i < 3; i++)
+			{
+				// Based on Christian Schüler's derivation: http://www.thetenthplanet.de/archives/1180
+				const float3 TangentZ	= RawAttributeData[i].TangentZ;
+				const float3 Perp2		= cross(TangentZ, PointLocal20);
+				const float3 Perp1		= cross(PointLocal10, TangentZ);
+#if 1
+				const float3 TangentX	= normalize(Perp2 * TexCoord10.x + Perp1 * TexCoord20.x);
+				const float Sign		= TexCoordSign * dot(TangentZ, GeoNormal) < 0.0f ? -1.0f : 1.0f;
+				RawAttributeData[i].TangentXAndSign = float4(TangentX, Sign);
+#else
+
+				const float3 TangentU	= Perp2 * TexCoord10.x + Perp1 * TexCoord20.x;
+				const float3 TangentV	= Perp2 * TexCoord10.y + Perp1 * TexCoord20.y;
+				
+				const float3 TangentX	= normalize(TangentU);
+				const float3 TangentY	= cross(TangentZ, TangentX);
+				
+				const float Sign		= dot(TangentV, TangentY) < 0.0f ? -1.0f : 1.0f;
+				RawAttributeData[i].TangentXAndSign = float4(TangentX, Sign);
+#endif
+			}
+		}
+		else
+		{
+			UNROLL
+			for (uint i = 0; i < 3; i++)
+			{
+				RawAttributeData[i].TangentXAndSign = float4(GetNaniteFallbackTangent(RawAttributeData[i].TangentZ), 1.0f);
+			}
+		}
+	}
+
+}
+
 // Decodes vertex attributes for N vertices. N must be compile-time constant and <= 3.
 // Decoding multiple vertices from the same cluster simultaneously tends to generate better code than decoding them individually.
-void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
+template<uint N>
+void GetRawAttributeData(inout FNaniteRawAttributeData RawAttributeData[N],
 	FCluster Cluster,
-	uint3 TriIndices,
-	uint CompileTimeN,
+	float3 LocalPositions[N],
+	uint3 VertIndices,
 	uint CompileTimeMaxTexCoords
 )
 {
@@ -580,16 +686,16 @@ void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
 	float2 TexCoords[NANITE_MAX_UVS];
 	uint i;
 	UNROLL
-	for (i = 0; i < CompileTimeN; i++)
+	for (i = 0; i < N; i++)
 	{
 		RawAttributeData[i] = (FNaniteRawAttributeData)0;
 		TexCoords[i] = 0.0f;
 	}
 
 #if NANITE_USE_UNCOMPRESSED_VERTEX_DATA
-	uint3 ReadOffset = AttributeDataOffset + TriIndices * Cluster.BitsPerAttribute / 8;
+	uint3 ReadOffset = AttributeDataOffset + VertIndices * Cluster.BitsPerAttribute / 8;
 	UNROLL
-	for(i = 0; i < CompileTimeN; i++)
+	for(i = 0; i < N; i++)
 	{
 		RawAttributeData[i].TangentZ = asfloat(ClusterPageData.Load3(ReadOffset[i]));
 		ReadOffset[i] += 12;
@@ -608,7 +714,7 @@ void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
 		if(TexCoordIndex < Cluster.NumUVs)
 		{
 			UNROLL
-			for (uint i = 0; i < CompileTimeN; i++)
+			for (uint i = 0; i < N; i++)
 			{
 				TexCoords[i] = asfloat(ClusterPageData.Load2(ReadOffset[i]));
 			}
@@ -616,7 +722,7 @@ void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
 		}
 
 		UNROLL
-		for (uint i = 0; i < CompileTimeN; i++)
+		for (uint i = 0; i < N; i++)
 		{
 			RawAttributeData[i].TexCoords[TexCoordIndex] = TexCoords[i];
 		}
@@ -629,11 +735,11 @@ void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
 	uint4 ColorMin = uint4(UnpackByte0(Cluster.ColorMin), UnpackByte1(Cluster.ColorMin), UnpackByte2(Cluster.ColorMin), UnpackByte3(Cluster.ColorMin));
 	const uint4 NumComponentBits = UnpackToUint4(Cluster.ColorBits, 4);
 
-	FBitStreamReaderState AttributeStream[3];
+	FBitStreamReaderState AttributeStream[N];
 	UNROLL
-	for (i = 0; i < CompileTimeN; i++)
+	for (i = 0; i < N; i++)
 	{
-		AttributeStream[i] = BitStreamReader_Create_Aligned(AttributeDataOffset, TriIndices[i] * Cluster.BitsPerAttribute, CompileTimeMaxAttributeBits);
+		AttributeStream[i] = BitStreamReader_Create_Aligned(AttributeDataOffset, VertIndices[i] * Cluster.BitsPerAttribute, CompileTimeMaxAttributeBits);
 
 		const uint NormalBits = BitStreamReader_Read_RO(ClusterPageData, AttributeStream[i], 2 * Cluster.NormalPrecision, 2 * NANITE_MAX_NORMAL_QUANTIZATION_BITS);
 		const float3 TangentZ = UnpackNormal(NormalBits, Cluster.NormalPrecision);
@@ -669,9 +775,9 @@ void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
 
 		const FUVHeader UVHeader = UnpackUVHeader(UVHeaderData);
 		
-		uint2 UVBits[3];
+		uint2 UVBits[N];
 		UNROLL
-		for (uint i = 0; i < CompileTimeN; i++)
+		for (uint i = 0; i < N; i++)
 		{
 			UVBits[i] = BitStreamReader_Read2_RO(ClusterPageData, AttributeStream[i], UVHeader.NumBits, NANITE_MAX_TEXCOORD_COMPONENT_BITS);
 		}
@@ -680,175 +786,27 @@ void GetRawAttributeDataN(inout FNaniteRawAttributeData RawAttributeData[3],
 		if (TexCoordIndex < Cluster.NumUVs)
 		{
 			UNROLL
-			for (uint i = 0; i < CompileTimeN; i++)
+			for (uint i = 0; i < N; i++)
 			{
 				TexCoords[i] = UnpackTexCoord(UVBits[i], UVHeader);
 			}
 		}
 
 		UNROLL
-		for (uint j = 0; j < CompileTimeN; j++)
+		for (uint j = 0; j < N; j++)
 		{
 			RawAttributeData[j].TexCoords[TexCoordIndex] = TexCoords[j];
 		}
 	}
 #endif
-}
 
-void GetRawAttributeData3(inout FNaniteRawAttributeData RawAttributeData[3],
-	FCluster Cluster,
-	uint3 VertexIndices,
-	uint CompileTimeMaxTexCoords
-	)
-{
-	GetRawAttributeDataN(RawAttributeData, Cluster, VertexIndices, 3, CompileTimeMaxTexCoords);
-}
-
-FNaniteRawAttributeData GetRawAttributeData(
-	FCluster Cluster,
-	uint VertexIndex,
-	uint CompileTimeMaxTexCoords
-	)
-{
-	FNaniteRawAttributeData RawAttributeData[3];
-	GetRawAttributeDataN(RawAttributeData, Cluster, VertexIndex, 1, CompileTimeMaxTexCoords);
-	return RawAttributeData[0];
+	DecodeImplicitTangents(RawAttributeData, LocalPositions, Cluster);
 }
 
 half3x3 NaniteTangentToLocal(float4 TangentXAndSign, float3 UnnormalizedTangentZ)
 {
 	const float3 TangentY = cross(UnnormalizedTangentZ.xyz, TangentXAndSign.xyz) * TangentXAndSign.w;
 	return float3x3(TangentXAndSign.xyz, TangentY, UnnormalizedTangentZ);
-}
-
-FNaniteAttributeData GetAttributeData(
-	FCluster Cluster,
-	float3 PointLocal0,
-	float3 PointLocal1,
-	float3 PointLocal2,
-	FNaniteRawAttributeData RawAttributeData0,
-	FNaniteRawAttributeData RawAttributeData1,
-	FNaniteRawAttributeData RawAttributeData2,
-	FNaniteTangentBasis TangentBasis0,
-	FNaniteTangentBasis TangentBasis1,
-	FNaniteTangentBasis TangentBasis2,
-	FBarycentrics Barycentrics,
-	FInstanceSceneData InstanceData,
-	uint CompileTimeMaxTexCoords
-)
-{
-	FNaniteAttributeData AttributeData = (FNaniteAttributeData)0;
-
-	// Always process first UV set. Even if it isn't used, we might still need TangentToWorld.
-	CompileTimeMaxTexCoords = max(1, min(NANITE_MAX_UVS, CompileTimeMaxTexCoords));
-
-	const float3 UnnormalizedTangentZ = Lerp(TangentBasis0.TangentZ, TangentBasis1.TangentZ, TangentBasis2.TangentZ, Barycentrics).Value;
-	const float3 TangentZ = normalize(UnnormalizedTangentZ);
-
-	// Decode vertex color
-	// This needs to happen even if INTERPOLATE_VERTEX_COLOR is not defined as the data might be there regardless of what the shader needs.
-	// When INTERPOLATE_VERTEX_COLOR is not defined, the results are not used and the code mostly disappears.
-	AttributeData.UnMirrored = 1.0f;
-
-#if NANITE_USE_UNCOMPRESSED_VERTEX_DATA
-	AttributeData.VertexColor.Value = Lerp( RawAttributeData0.Color, RawAttributeData1.Color, RawAttributeData2.Color, Barycentrics ).Value;
-#else
-	AttributeData.VertexColor.Value = RawAttributeData0.Color;
-	
-	if (Cluster.ColorMode == NANITE_VERTEX_COLOR_MODE_VARIABLE)
-	{
-		AttributeData.VertexColor = Lerp( RawAttributeData0.Color, RawAttributeData1.Color, RawAttributeData2.Color, Barycentrics );
-	}
-#endif
-
-	TDual< float2 > TexCoord = (TDual< float2 >)0;
-
-	UNROLL
-	for (uint TexCoordIndex = 0; TexCoordIndex < CompileTimeMaxTexCoords; ++TexCoordIndex)
-	{
-		if (TexCoordIndex < Cluster.NumUVs)
-		{
-			TexCoord = Lerp( RawAttributeData0.TexCoords[TexCoordIndex], RawAttributeData1.TexCoords[TexCoordIndex], RawAttributeData2.TexCoords[TexCoordIndex], Barycentrics );
-			
-			// Generate tangent frame for UV0
-			if (TexCoordIndex == 0)
-			{
-				float3x3 TangentToLocal;
-
-				BRANCH
-				if (Cluster.bHasTangents)
-				{
-					float4 TangentXAndSign = Lerp(TangentBasis0.TangentXAndSign, TangentBasis1.TangentXAndSign, TangentBasis2.TangentXAndSign, Barycentrics).Value;
-					TangentToLocal = NaniteTangentToLocal(TangentXAndSign, UnnormalizedTangentZ);
-					AttributeData.UnMirrored = TangentXAndSign.w;
-				}
-				else
-				{
-					// Implicit tangent space
-					// Based on Christian Schüler's derivation: http://www.thetenthplanet.de/archives/1180
-					// The technique derives a tangent space from the interpolated normal and (position,uv) deltas in two not necessarily orthogonal directions.
-					// The described technique uses screen space derivatives as a way to obtain these direction deltas in a pixel shader,
-					// but as we have the triangle vertices explicitly available using the local space corner deltas directly is faster and more convenient.
-
-					float3 PointLocal10 = PointLocal1 - PointLocal0;
-					float3 PointLocal20 = PointLocal2 - PointLocal0;
-					float2 TexCoord10 = RawAttributeData1.TexCoords[0] - RawAttributeData0.TexCoords[0];
-					float2 TexCoord20 = RawAttributeData2.TexCoords[0] - RawAttributeData0.TexCoords[0];
-
-					bool TangentXValid = abs(TexCoord10.x) + abs(TexCoord20.x) > 1e-6;
-
-					float3 TangentX;
-					float3 TangentY;
-					BRANCH
-					if (TangentXValid)
-					{
-						float3 Perp2 = cross(TangentZ, PointLocal20);
-						float3 Perp1 = cross(PointLocal10, TangentZ);
-						float3 TangentU = Perp2 * TexCoord10.x + Perp1 * TexCoord20.x;
-						float3 TangentV = Perp2 * TexCoord10.y + Perp1 * TexCoord20.y;
-
-						TangentX = normalize(TangentU);
-						TangentY = cross(TangentZ, TangentX);
-
-						AttributeData.UnMirrored = dot(TangentV, TangentY) < 0.0f ? -1.0f : 1.0f;
-						TangentY *= AttributeData.UnMirrored;
-					}
-					else
-					{
-						const float Sign = TangentZ.z >= 0 ? 1 : -1;
-						const float a = -rcp( Sign + TangentZ.z );
-						const float b = TangentZ.x * TangentZ.y * a;
-	
-						TangentX = float3(1 + Sign * a * Pow2(TangentZ.x), Sign * b, -Sign * TangentZ.x);
-						TangentY = float3(b,  Sign + a * Pow2(TangentZ.y), -TangentZ.y);
-
-						AttributeData.UnMirrored = 1;
-					}
-
-					TangentToLocal = float3x3(TangentX, TangentY, TangentZ);
-				}
-
-				// Should be Pow2(InvScale) but that requires renormalization
-				float3x3 LocalToWorldNoScale = DFToFloat3x3(InstanceData.LocalToWorld);
-				float3 InvScale = InstanceData.InvNonUniformScale;
-				LocalToWorldNoScale[0] *= InvScale.x;
-				LocalToWorldNoScale[1] *= InvScale.y;
-				LocalToWorldNoScale[2] *= InvScale.z;
-				AttributeData.TangentToWorld = mul(TangentToLocal, LocalToWorldNoScale);
-			}
-		}
-		else
-		{
-			if (TexCoordIndex == 0)
-			{
-				AttributeData.TangentToWorld = float3x3(float3(0, 0, 0), float3(0, 0, 0), DFMultiplyVector(TangentZ * InstanceData.InvNonUniformScale.z, InstanceData.LocalToWorld));
-			}
-		}
-
-		AttributeData.TexCoords[TexCoordIndex] = TexCoord;
-	}
-
-	return AttributeData;
 }
 
 TDual< float2 > GetTexCoord(

@@ -2,6 +2,7 @@
 
 #include "../Common.ush"
 #include "../SceneData.ush"
+#include "../ViewData.ush"
 #include "../WaveOpUtil.ush"
 #include "../ComputeShaderUtils.ush"
 
@@ -44,7 +45,12 @@ RWStructuredBuffer<uint> OutDepthBuckets;
 
 FNaniteMaterialFlags GetRasterBinMaterialFlags(uint BinIndex)
 {
-	return UnpackNaniteMaterialFlags(OutRasterBinMeta[BinIndex].MaterialFlags_DepthBlock & 0xFFFFu);
+	FNaniteMaterialFlags Flags = (FNaniteMaterialFlags)0;
+	if (BinIndex != NANITE_INVALID_RASTER_BIN)
+	{
+		Flags = UnpackNaniteMaterialFlags(OutRasterBinMeta[BinIndex].MaterialFlags_DepthBlock & 0xFFFFu);
+	}
+	return Flags;
 }
 
 uint GetRasterBinDepthBlock(uint BinIndex)
@@ -86,7 +92,8 @@ uint GetRemappedRasterBinFromIndex(
 	uint InRegularRasterBinCount,
 	uint InRenderFlags,
 	bool bFallbackRasterBin,
-	bool bVoxel)
+	bool bVoxel,
+	bool bIsDeforming)
 {
 	uint RasterBin = GetMaterialRasterBinFromIndex(
 		InRelativeMaterialIndex,
@@ -97,7 +104,7 @@ uint GetRemappedRasterBinFromIndex(
 	);
 
 	const FNaniteMaterialFlags MaterialFlags = GetRasterBinMaterialFlags(RasterBin);
-	return RemapRasterBin(RasterBin, InRenderFlags, MaterialFlags, bVoxel);
+	return RemapRasterBin(RasterBin, InRenderFlags, MaterialFlags, bVoxel, bIsDeforming);
 }
 
 #if NANITE_TESSELLATION
@@ -389,6 +396,11 @@ uint AllocateRasterBinCluster(uint BinIndex, bool bSoftware, uint BatchCount, ui
 
 void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint ClusterIndex, uint RangeStart, uint RangeEnd, uint BatchCount, uint BatchInfoOffset, FCluster Cluster, bool bBatchInfoInlined, bool bSoftware, uint DepthBucket)
 {
+	if (RasterBin == NANITE_INVALID_RASTER_BIN)
+	{
+		return;
+	}
+
 	if (MinSupportedWaveSize < 32 && BinMaterialFlags.bPixelProgrammable)
 	{
 		// SW pixel programmable path requires wave size >= 32. Fall back to HW raster when that is not guaranteed.
@@ -425,9 +437,9 @@ void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint
 	uint FlatDepthBucket = 0xFFFFFFFFu;
 #if DEPTH_BUCKETING
 	uint DepthBlock = GetRasterBinDepthBlock(RasterBin);
-	if (DepthBlock != 0xFFFFu)
+	if (DepthBlock != 0u)
 	{
-		DepthBlock += (bSoftware ? 0u : 1u);
+		DepthBlock += (bSoftware ? 0u : 1u) - 1u;
 		FlatDepthBucket = DepthBlock * NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK + DepthBucket;
 	}
 #endif
@@ -472,9 +484,9 @@ void ScalarizeForEachMatching( T Value, FFunction Function )
 	}
 }
 
-bool IsNaniteMaterialMergingAllowed(FNaniteMaterialFlags MaterialFlags)
+bool IsNaniteMaterialMergingAllowed(uint BinIndex, FNaniteMaterialFlags MaterialFlags)
 {
-	return !MaterialFlags.bDisplacement;	// Merging ranges is incompatible with tessellation. Cluster rasterizer assumes UVDensities is uniform.
+	return BinIndex != NANITE_INVALID_RASTER_BIN && !MaterialFlags.bDisplacement;	// Merging ranges is incompatible with tessellation. Cluster rasterizer assumes UVDensities is uniform.
 }
 
 [numthreads(64, 1, 1)]
@@ -499,6 +511,9 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 		FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleClusterIndex, VIRTUAL_TEXTURE_TARGET );
 		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
 		FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
+		FNaniteView NaniteView				= GetNaniteView(VisibleCluster.ViewId);
+		FInstanceViewData InstanceViewData	= GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId);
+		const bool bIsDeforming				= !IsAssemblyPartCluster(VisibleCluster) && InstanceViewData.bIsDeforming;
 
 		const uint RasterBin = GetRemappedRasterBinFromIndex(
 			GetRelativeMaterialIndex(Cluster, TriIndex),
@@ -506,8 +521,14 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			RegularMaterialRasterBinCount,
 			RenderFlags,
 			/* bFallbackRasterBin */ false,
-			Cluster.bVoxel
+			Cluster.bVoxel,
+			bIsDeforming
 		);
+
+		if (RasterBin == NANITE_INVALID_RASTER_BIN)
+		{
+			return;
+		}
 
 		uint IndexInBin = 0;
 
@@ -574,9 +595,12 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 
 		FVisibleCluster VisibleCluster		= GetVisibleCluster(VisibleClusterIndex, VIRTUAL_TEXTURE_TARGET);
 		FInstanceSceneData InstanceData		= GetInstanceSceneDataUnchecked(VisibleCluster);
+		FNaniteView NaniteView				= GetNaniteView(VisibleCluster.ViewId);
+		FInstanceViewData InstanceViewData	= GetInstanceViewData(VisibleCluster.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 		FCluster Cluster					= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 		const bool bFallbackBin				= (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0;
 		const uint DepthBucket				= VisibleCluster.DepthBucket;
+		const bool bIsDeforming				= !IsAssemblyPartCluster(VisibleCluster) && InstanceViewData.bIsDeforming;
 
 		BRANCH
 		if (IsMaterialFastPath(Cluster))
@@ -605,27 +629,27 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 
 			// The 0th material range is always non-zero length
 			{
-				RasterBin0 = GetRemappedRasterBinFromIndex(Cluster.Material0Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel);
+				RasterBin0 = GetRemappedRasterBinFromIndex(Cluster.Material0Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				BinMaterialFlags0 = GetRasterBinMaterialFlags(RasterBin0);
 			}
 
 			BRANCH
 			if (Cluster.Material1Length > 0u)
 			{
-				RasterBin1 = GetRemappedRasterBinFromIndex(Cluster.Material1Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel);
+				RasterBin1 = GetRemappedRasterBinFromIndex(Cluster.Material1Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				BinMaterialFlags1 = GetRasterBinMaterialFlags(RasterBin1);
 			}
 
 			BRANCH
 			if (Material2Length > 0)
 			{
-				RasterBin2 = GetRemappedRasterBinFromIndex(Cluster.Material2Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel);
+				RasterBin2 = GetRemappedRasterBinFromIndex(Cluster.Material2Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				BinMaterialFlags2 = GetRasterBinMaterialFlags(RasterBin2);
 			}
 
-			const bool bAllowMerging0 = IsNaniteMaterialMergingAllowed(BinMaterialFlags0);
-			const bool bAllowMerging1 = IsNaniteMaterialMergingAllowed(BinMaterialFlags1);
-			const bool bAllowMerging2 = IsNaniteMaterialMergingAllowed(BinMaterialFlags2);
+			const bool bAllowMerging0 = IsNaniteMaterialMergingAllowed(RasterBin0, BinMaterialFlags0);
+			const bool bAllowMerging1 = IsNaniteMaterialMergingAllowed(RasterBin1, BinMaterialFlags1);
+			const bool bAllowMerging2 = IsNaniteMaterialMergingAllowed(RasterBin2, BinMaterialFlags2);
 
 			BRANCH
 			if (RasterBin0 == RasterBin1 && bAllowMerging0 && bAllowMerging1)
@@ -678,7 +702,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 		}
 		else
 		{
-			uint CurrentRangeBin = 0xFFFFFFFFu;
+			uint CurrentRangeBin = NANITE_INVALID_RASTER_BIN;
 			uint CurrentRangeStart = 0;
 			uint CurrentRangeEnd = 0;
 			uint CurrentBatchCount = 0;
@@ -700,9 +724,9 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 				uint MaterialIndex;
 				DecodeMaterialRange(EncodedRange, TriStart, TriLength, MaterialIndex);
 
-				const uint RasterBinN = GetRemappedRasterBinFromIndex(MaterialIndex, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel);
+				const uint RasterBinN = GetRemappedRasterBinFromIndex(MaterialIndex, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				const FNaniteMaterialFlags BinMaterialFlags = GetRasterBinMaterialFlags(RasterBinN);
-				const bool bAllowMerging = IsNaniteMaterialMergingAllowed(BinMaterialFlags);
+				const bool bAllowMerging = IsNaniteMaterialMergingAllowed(RasterBinN, BinMaterialFlags);
 
 				const uint BatchCount = BitStreamReader_Read_RO(ClusterPageData, BatchCountStreamState, 4, 4);
 

@@ -26,11 +26,9 @@
 #include "../ShaderBundleWorkGraphCommon.ush"
 #endif
 
-#define CONSTANT_DIR					( 0 && !VIRTUAL_TEXTURE_TARGET )
-#define CONSTANT_DIR_RECT				( 1 && !VIRTUAL_TEXTURE_TARGET )
+#define CONSTANT_DIR_RECT				1
 #define BRICK_TRACE_WORK_REDISTRIBUTION 1
-#define BRICK_TRACE_TRANSPOSE			0
-#define BRICK_TRACE_APPROXIMATE_DIVIDE	0		// Only good up to ~30x30px bricks
+#define BRICK_TRACE_APPROXIMATE_DIVIDE	1		// Only good up to ~30x30px bricks
 
 // Update this GUID to bump and recompile all Nanite rasterization material shaders
 // Merge conflicts on this line should be resolved by generating a new GUID
@@ -284,20 +282,14 @@ groupshared float4 VertexCache_PointClip[64];
 groupshared half3  VertexCache_NormalPostDeform[64];
 groupshared float4 VertexCache_NormalClip[64];
 groupshared half4  VertexCache_TangentXAndSignPostDeform[64];
-groupshared half4  VertexCache_TangentXAndSign[64];
-groupshared float3 VertexCache_TangentZ[64];
 groupshared float4 VertexCache_Color[64];
-groupshared float2 VertexCache_TexCoords0[64];
-groupshared float2 VertexCache_TexCoords1[64];
-groupshared float2 VertexCache_TexCoords2[64];
-groupshared float2 VertexCache_TexCoords3[64];
 groupshared float2 VertexCache_CustomizedUVs0[64];
 groupshared float2 VertexCache_CustomizedUVs1[64];
 groupshared float2 VertexCache_CustomizedUVs2[64];
 groupshared float2 VertexCache_CustomizedUVs3[64];
 groupshared float4 VertexCache_PointSubpixelClip[64];
 
-HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 220 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update StoreVertexToLDS to reflect changes." );
+HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 160 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update StoreVertexToLDS to reflect changes." );
 void StoreVertexToLDS( uint VertexIndex, FCachedVertex Vertex )
 {
 	const uint CacheIndex = VertexIndex & 63u;
@@ -311,13 +303,7 @@ void StoreVertexToLDS( uint VertexIndex, FCachedVertex Vertex )
 	VertexCache_NormalClip[CacheIndex]					= Vertex.TransformedVert.NormalClip;
 	VertexCache_NormalPostDeform[CacheIndex]			= Vertex.TransformedVert.TangentBasis.TangentZ;
 	VertexCache_TangentXAndSignPostDeform[CacheIndex]	= Vertex.TransformedVert.TangentBasis.TangentXAndSign;
-	VertexCache_TangentXAndSign[CacheIndex]				= Vertex.TransformedVert.RawAttributeData.TangentXAndSign;
-	VertexCache_TangentZ[CacheIndex]					= Vertex.TransformedVert.RawAttributeData.TangentZ;
-	VertexCache_Color[CacheIndex]						= Vertex.TransformedVert.RawAttributeData.Color;
-	VertexCache_TexCoords0[CacheIndex]					= Vertex.TransformedVert.RawAttributeData.TexCoords[0];
-	VertexCache_TexCoords1[CacheIndex]					= Vertex.TransformedVert.RawAttributeData.TexCoords[1];
-	VertexCache_TexCoords2[CacheIndex]					= Vertex.TransformedVert.RawAttributeData.TexCoords[2];
-	VertexCache_TexCoords3[CacheIndex]					= Vertex.TransformedVert.RawAttributeData.TexCoords[3];
+	VertexCache_Color[CacheIndex]						= Vertex.TransformedVert.Color;
 
 #if NUM_TEX_COORD_INTERPOLATORS > 0
 	VertexCache_CustomizedUVs0[CacheIndex]		= Vertex.TransformedVert.CustomizedUVs[0];
@@ -335,7 +321,7 @@ void StoreVertexToLDS( uint VertexIndex, FCachedVertex Vertex )
 	VertexCache_PointSubpixelClip[CacheIndex]	= Vertex.PointSubpixelClip;
 }
 
-HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 220 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update LoadVertexFromLDS to reflect changes." );
+HLSL_STATIC_ASSERT( sizeof( FCachedVertex ) == 160 + 8 * NUM_TEX_COORD_INTERPOLATORS, "Unexpected size of FCachedVertex. Update LoadVertexFromLDS to reflect changes." );
 FCachedVertex LoadVertexFromLDS( uint VertexIndex )
 {	
 	const uint CacheIndex = VertexIndex & 63u;
@@ -351,13 +337,7 @@ FCachedVertex LoadVertexFromLDS( uint VertexIndex )
 	Result.TransformedVert.NormalClip						= VertexCache_NormalClip[CacheIndex];
 	Result.TransformedVert.TangentBasis.TangentZ			= VertexCache_NormalPostDeform[CacheIndex];
 	Result.TransformedVert.TangentBasis.TangentXAndSign		= VertexCache_TangentXAndSignPostDeform[CacheIndex];
-	Result.TransformedVert.RawAttributeData.TangentXAndSign	= VertexCache_TangentXAndSign[CacheIndex];
-	Result.TransformedVert.RawAttributeData.TangentZ		= VertexCache_TangentZ[CacheIndex];
-	Result.TransformedVert.RawAttributeData.Color			= VertexCache_Color[CacheIndex];
-	Result.TransformedVert.RawAttributeData.TexCoords[0]	= VertexCache_TexCoords0[CacheIndex];
-	Result.TransformedVert.RawAttributeData.TexCoords[1]	= VertexCache_TexCoords1[CacheIndex];
-	Result.TransformedVert.RawAttributeData.TexCoords[2]	= VertexCache_TexCoords2[CacheIndex];
-	Result.TransformedVert.RawAttributeData.TexCoords[3]	= VertexCache_TexCoords3[CacheIndex];
+	Result.TransformedVert.Color							= VertexCache_Color[CacheIndex];
 
 #if NUM_TEX_COORD_INTERPOLATORS > 0
 	Result.TransformedVert.CustomizedUVs[0]					= VertexCache_CustomizedUVs0[CacheIndex];
@@ -402,7 +382,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 	
 	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 
-	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
 	if( TriRange.Num == 0 )
 		TriRange.Num = Cluster.NumTris;
 
@@ -657,8 +637,8 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 		UNROLL
 		for( uint k = 0; k < 3; k++ )
 		{
-			MaterialShader.TransformedTri.Verts[k]	= TriangleVerts[k].TransformedVert;
-			Verts[k]								= TriangleVerts[k].PointSubpixelClip;
+			MaterialShader.Verts[k]	= TriangleVerts[k].TransformedVert;
+			Verts[k]				= TriangleVerts[k].PointSubpixelClip;
 		}
 
 		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( Raster.ScissorRect, Verts );
@@ -831,7 +811,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		Patches_SplitPatch.Decode(Patches_EncodedPatch);
 		
 		const FVisibleCluster VisibleCluster = GetVisibleCluster(Patches_SplitPatch.VisibleClusterIndex, VIRTUAL_TEXTURE_TARGET);
-		const FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+		const FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
 
 		FPrimitiveSceneData PrimitiveData;
 		GetNaniteMaterialSceneData(VisibleCluster, PrimitiveData, Patches_InstanceData);
@@ -907,7 +887,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 	#endif
 		
 		const FVisibleCluster VisibleCluster			= GetVisibleCluster(SplitPatch.VisibleClusterIndex, VIRTUAL_TEXTURE_TARGET);
-		const FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+		const FCluster Cluster							= GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
 		
 		const FNaniteView NaniteView					= GetNaniteView(VisibleCluster.ViewId);
 #if NANITE_VERTEX_PROGRAMMABLE || NANITE_PIXEL_PROGRAMMABLE
@@ -922,7 +902,11 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		MaterialShader.Cluster = Cluster;
 		MaterialShader.VisibleCluster = VisibleCluster;
 		MaterialShader.VertTransforms = VertTransforms;
-		MaterialShader.TransformedTri = MakeTransformedNaniteTriangle(Patches_Verts, PatchStartLane + uint3(0, 1, 2));
+		
+		MaterialShader.Verts[0] = WaveReadLaneAt(Patches_Verts, PatchStartLane);
+		MaterialShader.Verts[1] = WaveReadLaneAt(Patches_Verts, PatchStartLane + 1);
+		MaterialShader.Verts[2] = WaveReadLaneAt(Patches_Verts, PatchStartLane + 2);
+
 
 #if MATERIAL_SHADER_HAS_DISPLACEMENT
 		MaterialShader.InitDisplacement(RasterBinMeta[GetRasterBin()].MaterialDisplacementParams);
@@ -1044,12 +1028,13 @@ void PlotPixel(FRaster Raster, int2 PixelCoord, uint PixelValue, float DeviceZ)
 	Pixel.Write();
 }
 
-FRay GetLocalRay( FNaniteView NaniteView, FInstanceSceneData InstanceData, float4 SvPosition, bool bIsOrtho )
+template<bool bOrtho>
+FRay GetLocalRay( FNaniteView NaniteView, FInstanceSceneData InstanceData, float4 SvPosition )
 {
 	FDFVector3 RayWorldOrigin;
 	float3 RayWorldDirection;
-#if 1
-	if( bIsOrtho )
+
+	if( bOrtho )
 	{
 		float3 NearPoint = mul( float4( SvPosition.xy, 1, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
 		float3 FarPoint  = mul( float4( SvPosition.xy, 0, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
@@ -1061,13 +1046,6 @@ FRay GetLocalRay( FNaniteView NaniteView, FInstanceSceneData InstanceData, float
 		RayWorldOrigin = NaniteView.WorldCameraOrigin;
 		RayWorldDirection = mul( float4( SvPosition.xy, 0, 1 ), NaniteView.SVPositionToTranslatedWorld ).xyz;
 	}
-#else
-	float4 NearPoint = mul( float4( SvPosition.xy, 1, 1 ), NaniteView.SVPositionToTranslatedWorld );
-	float4 FarPoint  = mul( float4( SvPosition.xy, 0, 1 ), NaniteView.SVPositionToTranslatedWorld );
-
-	RayWorldOrigin = DFFastSubtract( NearPoint.xyz / NearPoint.w, NaniteView.PreViewTranslation );
-	RayWorldDirection = normalize( NearPoint.w * FarPoint.xyz - FarPoint.w * NearPoint.xyz );
-#endif
 	
 	FRay RayLocal;
 	RayLocal.Origin		= DFMultiplyDemote( RayWorldOrigin,		InstanceData.WorldToLocal );
@@ -1077,12 +1055,12 @@ FRay GetLocalRay( FNaniteView NaniteView, FInstanceSceneData InstanceData, float
 	return RayLocal;
 }
 
+template<bool bOrtho>
 void ProcessBrickPixel(
 	FNaniteView NaniteView,
 	FRaster Raster,
 	FInstanceSceneData InstanceData,
 	FRay Ray,
-	bool bIsOrtho,
 	int2 PixelPos, 
 	uint PixelValue,
 	uint2 ReverseBrickBits,
@@ -1125,16 +1103,7 @@ void ProcessBrickPixel(
 	
 	if( Ray.Time[0] < Ray.Time[1] )
 	{
-	#if 1
 		Ray.Time += float2( Bias, -Bias );
-	#elif 0
-		Ray.Time = float2( lerp( Ray.Time[0], Ray.Time[1], 0.05 ), lerp( Ray.Time[1], Ray.Time[0], 0.05 ) );
-	#elif 0
-		if( bIsOrtho )
-			Ray.Time += float2(1e-7, -1e-7);
-		else
-			Ray.Time += float2(5e-4, -5e-4);
-	#endif
 
 		FDDA DDA = InitDDA( Ray );
 		StartDDA( DDA, 1, Ray );
@@ -1161,7 +1130,7 @@ void ProcessBrickPixel(
 		if( Hit < 0 )
 		{
 			DDA.Time[0] = 0.5 * ( DDA.Time[0] + NextTime( DDA ) );
-			if( bIsOrtho )
+			if( bOrtho )
 				Pixel.Depth = 1 - DDA.Time[0];
 			else
 				Pixel.Depth = NaniteView.ViewToClip[3][2] / DDA.Time[0] + NaniteView.ViewToClip[2][2];
@@ -1176,11 +1145,11 @@ groupshared uint	GroupWorkEnd[32];
 groupshared uint3	GroupBrickData[32];
 groupshared uint	GroupSourceLaneAndPixelPos[64];
 
+template<bool bOrtho>
 void ProcessBrickPixelBatchFromQueue(
 	inout int QueueNumElements,
 	inout uint QueueReadOffset,
 	// Uniform inputs
-	bool bIsOrtho, 
 	FNaniteView NaniteView,
 	FRaster Raster,
 	FInstanceSceneData InstanceData,
@@ -1199,7 +1168,6 @@ void ProcessBrickPixelBatchFromQueue(
 	// Variable inputs
 	uint2 ReverseBrickBits,
 	uint BrickMax_VertIndex,
-	float CenterPixelClipW,
 	uint GroupThreadIndex
 	)
 {
@@ -1224,44 +1192,30 @@ void ProcessBrickPixelBatchFromQueue(
 
 	FRay Ray;
 	BRANCH
-	if( CONSTANT_DIR || bIsOrtho )
+	if( bOrtho )
 	{
-	#if NANITE_PER_VOXEL_BRICK_SKINNING
 		const float3 SourceRayDirection = WaveReadLaneAt( RayDirection, 	SourceLane );
 		const float3 SourceRayOrigin_dx = WaveReadLaneAt( RayOrigin_dx,		SourceLane );
 		const float3 SourceRayOrigin_dy = WaveReadLaneAt( RayOrigin_dy,		SourceLane );
 
 		Ray.Origin = SourceRayOrigin + PixelPos.x * SourceRayOrigin_dx + PixelPos.y * SourceRayOrigin_dy;
 		Ray.Direction = SourceRayDirection;
-	#elif CONSTANT_DIR
-		const float3 SourceRayDirection		= WaveReadLaneAt( RayDirection, 	SourceLane );
-		const float	SourceCenterPixelClipW	= WaveReadLaneAt( CenterPixelClipW, SourceLane );
-		Ray.Origin		= SourceRayOrigin + ( PixelPos.x * SourceCenterPixelClipW ) * RayDirection_dx + ( PixelPos.y * SourceCenterPixelClipW ) * RayDirection_dy;
-		Ray.Direction	= SourceRayDirection;
-	#else
-		Ray.Origin		= SourceRayOrigin + PixelPos.x * RayOrigin_dx + PixelPos.y * RayOrigin_dy;
-		Ray.Direction	= RayDirection;
-	#endif
 	}
 	else
 	{
 		Ray.Origin = SourceRayOrigin;
 
-	#if NANITE_PER_VOXEL_BRICK_SKINNING
 		const float3 SourceRayDirection		= WaveReadLaneAt( RayDirection, 	SourceLane );
 		const float3 SourceRayDirection_dx	= WaveReadLaneAt( RayDirection_dx,	SourceLane );
 		const float3 SourceRayDirection_dy	= WaveReadLaneAt( RayDirection_dy,	SourceLane );
 
 		Ray.Direction = SourceRayDirection + SourceRayDirection_dx * PixelPos.x + SourceRayDirection_dy * PixelPos.y;
-	#else
-		Ray.Direction = RayDirection + RayDirection_dx * PixelPos.x + RayDirection_dy * PixelPos.y;
-	#endif
 	}
 
 	if( GroupThreadIndex < QueueNumElements )
 	{
-		ProcessBrickPixel(NaniteView, Raster, InstanceData,
-			Ray, bIsOrtho,
+		ProcessBrickPixel<bOrtho>(NaniteView, Raster, InstanceData,
+			Ray,
 			PixelPos, SourcePixelValue, SourceReverseBrickBits, SourceHalfBrickMax,
 			VoxelSize, RcpVoxelSize,
 			Bias
@@ -1294,31 +1248,113 @@ bool OcclusionTestPixel( FRaster Raster, int2 PixelPos, float Depth )
 	return bActive;
 }
 
-void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex ) 
+struct FBounds
 {
-	GetIndexAndTriRangeSW( VisibleIndex );
+	float3 Min;
+	float3 Max;
+};
 
-	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
-	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
-	FNaniteView NaniteView = GetNaniteView( VisibleCluster.ViewId );
-	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex );
-	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
+// This is a conservative approximation when CONSTANT_DIR_RECT is set.
+template<bool bOrtho>
+FBounds ApproximateScreenBounds(float3 LocalCenter, float3 LocalExtent, float4x4 LocalToClip, float4x4 ViewToClip)
+{	
+	const float4 CenterClip = mul(float4(LocalCenter, 1.0), LocalToClip);
 
-	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData( NaniteView, InstanceData );
+	FBounds ScreenBounds;
+		
+	BRANCH
+	if( bOrtho )
+	{
+		const float3 ClipDelta =	abs( LocalExtent.x * LocalToClip[0].xyz ) +
+									abs( LocalExtent.y * LocalToClip[1].xyz ) +
+									abs( LocalExtent.z * LocalToClip[2].xyz );
 
+		ScreenBounds.Min = CenterClip.xyz - ClipDelta;
+		ScreenBounds.Max = CenterClip.xyz + ClipDelta;
+	}
+	else
+	{
+		const float3 CenterScreen = CenterClip.xyz / CenterClip.w;
 
+	#if CONSTANT_DIR_RECT
+		// Apply shear to counter ray direction
+		const float2 RayShear = CenterScreen.xy;
+		const float2 ExtentClipXY =
+			abs( LocalExtent.x * ( LocalToClip[0].xy - LocalToClip[0].w * RayShear ) ) +
+			abs( LocalExtent.y * ( LocalToClip[1].xy - LocalToClip[1].w * RayShear ) ) +
+			abs( LocalExtent.z * ( LocalToClip[2].xy - LocalToClip[2].w * RayShear ) );
+
+		const float ExtentClipW =
+			LocalExtent.x * LocalToClip[0].w +
+			LocalExtent.y * LocalToClip[1].w +
+			LocalExtent.z * LocalToClip[2].w;
+
+		const float MinW = CenterClip.w - ExtentClipW;
+		const float MaxW = CenterClip.w + ExtentClipW;
+
+		// Project near face of skewed box for conservative rect
+		const float2 Center = CenterClip.xy + ( MinW - CenterClip.w ) * RayShear;
+		ScreenBounds.Min.xy = ( Center - ExtentClipXY ) / MinW;
+		ScreenBounds.Max.xy = ( Center + ExtentClipXY ) / MinW;
+
+		const float MinZ = ViewToClip[2][2] + ViewToClip[3][2] / MaxW;
+		const float MaxZ = ViewToClip[2][2] + ViewToClip[3][2] / MinW;
+
+		ScreenBounds.Min.z = MinZ;
+		ScreenBounds.Max.z = MaxZ;
+	#else
+		const float4 DeltaX = ( 2.0f * LocalExtent.x ) * LocalToClip[0];
+		const float4 DeltaY = ( 2.0f * LocalExtent.y ) * LocalToClip[1];
+		const float4 DeltaZ = ( 2.0f * LocalExtent.z ) * LocalToClip[2];
+			
+		float MinW = +INFINITE_FLOAT;
+		float MaxW = -INFINITE_FLOAT;
+
+		ScreenBounds.Min.xy = +INFINITE_FLOAT;
+		ScreenBounds.Max.xy = -INFINITE_FLOAT;
+
+		#define EVAL_X01( _PointClip ) \
+			{ \
+				const float4 Clip0		= ( _PointClip ); \
+				const float4 Clip1		= ( _PointClip ) + DeltaX; \
+				const float2 Screen0	= Clip0.xy / Clip0.w; \
+				const float2 Screen1	= Clip1.xy / Clip1.w; \
+				MinW					= min3( MinW, Clip0.w, Clip1.w ); \
+				MaxW					= max3( MaxW, Clip0.w, Clip1.w ); \
+				ScreenBounds.Min.xy		= min3( ScreenBounds.Min.xy, Screen0, Screen1 ); \
+				ScreenBounds.Max.xy		= max3( ScreenBounds.Max.xy, Screen0, Screen1 ); \
+			}
+
+		const float4 Clip000 = CenterClip - 0.5f * ( DeltaX + DeltaY + DeltaZ );
+		EVAL_X01( Clip000 );
+		EVAL_X01( Clip000 + DeltaY );
+		EVAL_X01( Clip000 + DeltaZ );
+		EVAL_X01( Clip000 + DeltaY + DeltaZ );
+
+		const float MinZ = MaxW * ViewToClip[2][2] + ViewToClip[3][2];
+		const float MaxZ = MinW * ViewToClip[2][2] + ViewToClip[3][2];
+
+		ScreenBounds.Min.z = MinZ / MaxW;
+		ScreenBounds.Max.z = MaxZ / MinW;
+
+		#undef EVAL_X01
+	#endif
+	}
+	return ScreenBounds;
+}
+
+template<bool bOrtho>
+void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView NaniteView, FVisibleCluster VisibleCluster, FInstanceSceneData InstanceData, FCluster Cluster, FRaster Raster, FInstanceDynamicData InstanceDynamicData ) 
+{
 	float4 SvPositionStart = float4( 0.5, 0.5, 0, 1 );
-
 #if VIRTUAL_TEXTURE_TARGET
 	SvPositionStart.xy -= Raster.vTranslation.xy;
 #endif
-	// TODO: optimize for perspective main view?
-	bool bIsOrtho = IsOrthoProjection( NaniteView.ViewToClip );
 
 	const float RcpVoxelSize = rcp( Cluster.LODError );
 
 	// Calculate ray in voxel space of local cluster
-	FRay RayBase = GetLocalRay( NaniteView, InstanceData, SvPositionStart, bIsOrtho );
+	FRay RayBase = GetLocalRay<bOrtho>( NaniteView, InstanceData, SvPositionStart );
 
 	float3 RayDirection_dx, RayDirection_dy;
 	float3 RayOrigin_dx, RayOrigin_dy;
@@ -1328,7 +1364,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 		float3 Ray_dy = DFMultiplyVector( NaniteView.SVPositionToTranslatedWorld[1].xyz, InstanceData.WorldToLocal ) * RcpVoxelSize;
 	
 		BRANCH
-		if( bIsOrtho )
+		if( bOrtho )
 		{
 			RayOrigin_dx = Ray_dx;
 			RayOrigin_dy = Ray_dy;
@@ -1350,41 +1386,10 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 	LocalVoxelToPixelClip._m00_m10_m20_m30 = Raster.ViewportScale.x * LocalVoxelToPixelClip._m00_m10_m20_m30 + Raster.ViewportBias.x * LocalVoxelToPixelClip._m03_m13_m23_m33;
 	LocalVoxelToPixelClip._m01_m11_m21_m31 = Raster.ViewportScale.y * LocalVoxelToPixelClip._m01_m11_m21_m31 + Raster.ViewportBias.y * LocalVoxelToPixelClip._m03_m13_m23_m33;
 
-#if USE_SKINNING
-	FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
-	FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
-
-#if !NANITE_PER_VOXEL_BRICK_SKINNING
-	{
-		const float4x3 SkinningTransform4x3 = SampleVoxelSkinningTransform( InstanceData, Cluster, SkinningHeader );
-
-		const float3x3 InvSkinningTransform3x3		= Inverse( float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] ) );
-		
-		const float4x4 SkinningTransform4x4 = float4x4(	float4( SkinningTransform4x3[0], 0 ),
-														float4( SkinningTransform4x3[1], 0 ),
-														float4( SkinningTransform4x3[2], 0 ),
-														float4( SkinningTransform4x3[3], 1 ) );
-
-		const float3x3 SkinningTransform3x3 = float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] );
-
-		LocalVoxelToPixelClip	= mul( SkinningTransform4x4, LocalVoxelToPixelClip );
-
-		RayBase.Origin			= mul( RayBase.Origin - SkinningTransform4x3[3], InvSkinningTransform3x3 );
-		RayBase.Direction		= mul( RayBase.Direction, InvSkinningTransform3x3 );
-
-		RayDirection_dx			= mul( RayDirection_dx, InvSkinningTransform3x3 );
-		RayDirection_dy			= mul( RayDirection_dy, InvSkinningTransform3x3 );
-
-		RayOrigin_dx			= mul( RayOrigin_dx, InvSkinningTransform3x3 );
-		RayOrigin_dy			= mul( RayOrigin_dy, InvSkinningTransform3x3 );
-	}
-#endif
-#endif
-
 	RayBase.Origin *= RcpVoxelSize;
 	RayBase.Direction *= RcpVoxelSize;
 
-	const float Bias = 0.04 / length(RayBase.Direction);	// VOXELTODO: Get approximate ray length from matrix directly?
+	const float Bias = 0.04 / length( RayBase.Direction );	// VOXELTODO: Get approximate ray length from matrix directly?
 
 	LocalVoxelToPixelClip[0] *= Cluster.LODError;
 	LocalVoxelToPixelClip[1] *= Cluster.LODError;
@@ -1395,77 +1400,9 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 	LocalVoxelToPixelClip[2] = ToScalarMemory( LocalVoxelToPixelClip[2] );
 	LocalVoxelToPixelClip[3] = ToScalarMemory( LocalVoxelToPixelClip[3] );
 
-#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
-	if (!Raster.bSinglePage)
-	{
-		UNROLL
-		for (uint Offset = 0; Offset < NANITE_VSM_PAGE_TABLE_CACHE_DIM * NANITE_VSM_PAGE_TABLE_CACHE_DIM; Offset += THREADGROUP_SIZE)
-		{
-			FetchAndCachePageTableEntry(NaniteView, VisibleCluster.vPage, VisibleCluster.vPageEnd, Offset + GroupThreadIndex);
-		}
-		GroupMemoryBarrierWithGroupSync();
-	}
-#endif
-
-
-#if 0
-	Cluster.NumVerts = min( Cluster.NumVerts, 4096 );
-
-	for( uint BrickIndex = GroupThreadIndex; BrickIndex < Cluster.NumVerts; BrickIndex += THREADGROUP_SIZE )
-	{
-		const uint PixelValue = ((VisibleIndex + 1) << 7) | (BrickIndex & 127);
-
-		const float3 BoundsCenter = FetchLocalNaniteVertexPosition( InstanceData, Cluster, VisibleCluster, BrickIndex );
-		const float3 BoundsExtent = Cluster.LODError * 0.5f;
-
-		FFrustumCullData FrustumCull = BoxCullFrustum( BoundsCenter, BoundsExtent, LocalToClip, NaniteView.ViewToClip, bIsOrtho, !bIsOrtho, true );
-		float4 Rect = ( float4( FrustumCull.RectMin.xy, FrustumCull.RectMax.xy ) * Raster.ViewportScale.xyxy + Raster.ViewportBias.xyxy ).xwzy;
-
-		// Round to nearest pixel
-		int2 MinPixels = (int2)floor( Rect.xy + 0.5 );
-		int2 MaxPixels = (int2)floor( Rect.zw - 0.5 );	// inclusive!
-
-		// Scissor
-		MinPixels = max( MinPixels, Raster.ScissorRect.xy );
-		MaxPixels = min( MaxPixels, Raster.ScissorRect.zw - 1 );
-
-		// Limit the rasterizer bounds to a sensible max.
-		MaxPixels = min( MaxPixels, MinPixels + 16 );
-
-		for( int y = MinPixels.y; y < MaxPixels.y; y++ )
-		{
-			for( int x = MinPixels.x; x < MaxPixels.x; x++ )
-			{
-				int2 PixelPos = int2(x,y);
-
-				float4 SvPosition = SvPositionStart;
-				SvPosition.xy += PixelPos;
-
-				FRay Ray = GetLocalRay( NaniteView, InstanceData, SvPosition, bIsOrtho );
-			
-				const float Epsilon = 1e-8;
-				Ray.Direction = select( abs( Ray.Direction ) < Epsilon, Epsilon, Ray.Direction );
-
-			#if 1
-				Ray.Time = Intersect( Ray, BoundsCenter, BoundsExtent );
-
-				if( Ray.Time[0] >= Ray.Time[1] )
-					continue;
-
-				float DeviceZ;
-				if( bIsOrtho )
-					DeviceZ = 1 - Ray.Time[0];
-				else
-					DeviceZ = NaniteView.ViewToClip[3][2] / Ray.Time[0] + NaniteView.ViewToClip[2][2];
-			#else
-				float DeviceZ = FrustumCull.RectMax.z;
-			#endif
-
-				PlotPixel( Raster, PixelPos, PixelValue, DeviceZ );
-			}
-		}
-	}
-	return;
+#if USE_SKINNING
+	FNaniteSkinningHeader SkinningHeader = LoadNaniteSkinningHeader(InstanceData.PrimitiveId);
+	FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 #endif
 
 	for( uint BrickIndexBase = 0; BrickIndexBase < NANITE_MAX_CLUSTER_TRIANGLES; BrickIndexBase += THREADGROUP_SIZE )
@@ -1476,6 +1413,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 
 		const uint BrickIndex		= BrickIndexBase + GroupThreadIndex;
 		const uint FetchBrickIndex	= min( BrickIndex, Cluster.BrickDataNum - 1 );
+		const bool bActiveBrick		= ( BrickIndex < Cluster.BrickDataNum );
 
 		const FBrick Brick			= DecodeBrick( Cluster, FetchBrickIndex );
 		
@@ -1491,11 +1429,11 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 		float3 Brick_RayOrigin_dx = RayOrigin_dx;
 		float3 Brick_RayOrigin_dy = RayOrigin_dy;
 
-#if USE_SKINNING && NANITE_PER_VOXEL_BRICK_SKINNING
-		const float4x3 SkinningTransform4x3 = SampleSkinningTransform( InstanceData, SkinningHeader, BoneInfluenceHeader, Brick.VertOffset );
+	#if USE_SKINNING
+		const float4x3 SkinningTransform4x3 = SampleVoxelPerBrickSkinningTransform( InstanceData, SkinningHeader, Brick );
 		const float3 SkinningTranslation = SkinningTransform4x3[3] * RcpVoxelSize;
 
-		const float3x3 InvSkinningTransform3x3	= Inverse( float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] ) );
+		const float3x3 InvSkinningTransform3x3	= VoxelInverse( float3x3( SkinningTransform4x3[0], SkinningTransform4x3[1], SkinningTransform4x3[2] ) );
 		
 		const float4x4 SkinningTransform4x4 = float4x4(	float4( SkinningTransform4x3[0], 0 ),
 														float4( SkinningTransform4x3[1], 0 ),
@@ -1514,139 +1452,33 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 
 		Brick_RayOrigin_dx			= mul( Brick_RayOrigin_dx, InvSkinningTransform3x3 );
 		Brick_RayOrigin_dy			= mul( Brick_RayOrigin_dy, InvSkinningTransform3x3 );
-#endif
-		
-		const float4 CenterPixelClip = mul( float4( LocalVoxelBoundsCenter, 1.0 ), Brick_LocalVoxelToPixelClip );
-		const float3 CenterPixel = CenterPixelClip.xyz / CenterPixelClip.w;
-	
-	#if CONSTANT_DIR
-		// 0.5 to counter the half pixel shift from SvPositionStart
-		float2 CenterPixelXY = CenterPixel.xy - 0.5f;
-
-		// Constant direction picked as brick center
-		Brick_RayBase.Direction += Brick_RayDirection_dx * CenterPixelXY.x;
-		Brick_RayBase.Direction += Brick_RayDirection_dy * CenterPixelXY.y;
-
-		// Make ray with fixed direction hit same point at mid brick depth, CenterClip.w.
-		// Position = Origin + Direction * Time, Time = w.
-		Brick_RayOrigin_dx = Brick_RayDirection_dx * CenterPixelClip.w;
-		Brick_RayOrigin_dy = Brick_RayDirection_dy * CenterPixelClip.w;
-
-		Brick_RayBase.Origin -= LocalVoxelPosition + CenterPixelXY.x * Brick_RayOrigin_dx + CenterPixelXY.y * Brick_RayOrigin_dy;
-	#else
+	#endif
 		Brick_RayBase.Origin -= LocalVoxelPosition;
-	#endif
 
-
-	#if CONSTANT_DIR_RECT
-		// Apply shear to counter ray direction
-		const float2 RayShear = CenterPixel.xy;
-		const float2 ExtentClipXY =
-			abs( LocalVoxelBoundsExtent.x * ( Brick_LocalVoxelToPixelClip[0].xy - Brick_LocalVoxelToPixelClip[0].w * RayShear ) ) +
-			abs( LocalVoxelBoundsExtent.y * ( Brick_LocalVoxelToPixelClip[1].xy - Brick_LocalVoxelToPixelClip[1].w * RayShear ) ) +
-			abs( LocalVoxelBoundsExtent.z * ( Brick_LocalVoxelToPixelClip[2].xy - Brick_LocalVoxelToPixelClip[2].w * RayShear ) );
-
-		const float ExtentClipW =
-			LocalVoxelBoundsExtent.x * Brick_LocalVoxelToPixelClip[0].w +
-			LocalVoxelBoundsExtent.y * Brick_LocalVoxelToPixelClip[1].w +
-			LocalVoxelBoundsExtent.z * Brick_LocalVoxelToPixelClip[2].w;
-
-		const float MinW = CenterPixelClip.w - ExtentClipW;
-		const float MaxW = CenterPixelClip.w + ExtentClipW;
-
-		FFrustumCullData FrustumCull;
 		
-	#if CONSTANT_DIR
-		FrustumCull.RectMin.xy = CenterPixel.xy - ExtentClipXY / CenterPixelClip.w;
-		FrustumCull.RectMax.xy = CenterPixel.xy + ExtentClipXY / CenterPixelClip.w;
-	#else
-		// Project near face of skewed box for conservative rect
-		const float2 Center = CenterPixelClip.xy + ( MinW - CenterPixelClip.w ) * RayShear;
-		FrustumCull.RectMin.xy = ( Center - ExtentClipXY ) / MinW;
-		FrustumCull.RectMax.xy = ( Center + ExtentClipXY ) / MinW;
-	#endif
+		const FBounds ScreenBounds = ApproximateScreenBounds<bOrtho>(LocalVoxelBoundsCenter, LocalVoxelBoundsExtent, Brick_LocalVoxelToPixelClip, NaniteView.ViewToClip);
 
-		const float MinZ = NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2] / MaxW;
-		const float MaxZ = NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2] / MinW;
-
-		FrustumCull.RectMin.z = MinZ;
-		FrustumCull.RectMax.z = MaxZ;
-		const float4 Rect = float4( FrustumCull.RectMin.xy, FrustumCull.RectMax.xy );
-	#else
-		// TODO: Unify with existing Frustum culling functions
-		FFrustumCullData FrustumCull;
-		const float3 Extent = LocalVoxelBoundsExtent;
-
-		BRANCH
-		if( bIsOrtho )
-		{
-			const float3 PixelClipDelta =	abs( Extent.x * Brick_LocalVoxelToPixelClip[0].xyz ) +
-											abs( Extent.y * Brick_LocalVoxelToPixelClip[1].xyz ) +
-											abs( Extent.z * Brick_LocalVoxelToPixelClip[2].xyz );
-
-			FrustumCull.RectMin = CenterPixelClip.xyz - PixelClipDelta;
-			FrustumCull.RectMax = CenterPixelClip.xyz + PixelClipDelta;
-		}
-		else
-		{
-			const float4 DeltaX = ( 2.0f * Extent.x ) * Brick_LocalVoxelToPixelClip[0];
-			const float4 DeltaY = ( 2.0f * Extent.y ) * Brick_LocalVoxelToPixelClip[1];
-			const float4 DeltaZ = ( 2.0f * Extent.z ) * Brick_LocalVoxelToPixelClip[2];
-			
-			float MinW = +INFINITE_FLOAT;
-			float MaxW = -INFINITE_FLOAT;
-
-			FrustumCull.RectMin.xy = +INFINITE_FLOAT;
-			FrustumCull.RectMax.xy = -INFINITE_FLOAT;
-
-			#define EVAL_X01( _PointClip ) \
-				{ \
-					const float4 Clip0		= ( _PointClip ); \
-					const float4 Clip1		= ( _PointClip ) + DeltaX; \
-					const float2 Screen0	= Clip0.xy / Clip0.w; \
-					const float2 Screen1	= Clip1.xy / Clip1.w; \
-					MinW					= min3( MinW, Clip0.w, Clip1.w ); \
-					MaxW					= max3( MaxW, Clip0.w, Clip1.w ); \
-					FrustumCull.RectMin.xy	= min3( FrustumCull.RectMin.xy, Screen0, Screen1 ); \
-					FrustumCull.RectMax.xy	= max3( FrustumCull.RectMax.xy, Screen0, Screen1 ); \
-				}
-
-			const float4 Clip000 = CenterPixelClip - 0.5f * ( DeltaX + DeltaY + DeltaZ );
-			EVAL_X01( Clip000 );
-			EVAL_X01( Clip000 + DeltaY );
-			EVAL_X01( Clip000 + DeltaZ );
-			EVAL_X01( Clip000 + DeltaY + DeltaZ );
-
-			const float MinZ = MaxW * NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2];
-			const float MaxZ = MinW * NaniteView.ViewToClip[2][2] + NaniteView.ViewToClip[3][2];
-
-			FrustumCull.RectMin.z = MinZ / MaxW;
-			FrustumCull.RectMax.z = MaxZ / MinW;
-
-			#undef EVAL_X01
-		}
-		const float4 Rect = float4( FrustumCull.RectMin.xy, FrustumCull.RectMax.xy );
-	#endif
+		const float4 Rect = float4(ScreenBounds.Min.xy, ScreenBounds.Max.xy);
 
 		// Round to nearest pixel
 		int2 MinPixels = (int2)floor( Rect.xy + 0.5 );
 		int2 MaxPixels = (int2)floor( Rect.zw - 0.5 );	// inclusive!
 
 		// Scissor
-		MinPixels = max( MinPixels, Raster.ScissorRect.xy );
-		MaxPixels = min( MaxPixels, Raster.ScissorRect.zw - 1 );
+		MinPixels = clamp( MinPixels, Raster.ScissorRect.xy, Raster.ScissorRect.zw - 1 );	// GPU hang fix. Clamp to both sides to handle Rect FP specials
+		MaxPixels = clamp( MaxPixels, Raster.ScissorRect.xy, Raster.ScissorRect.zw - 1 );	// so they don't overflow operations on MinPixels/MaxPixels.
+																							// TODO: Better fix. Depth reject?
+
 		MaxPixels = min( MaxPixels, MinPixels + ( BRICK_TRACE_APPROXIMATE_DIVIDE ? 30 : 128 ) );
 
+		const int2 RectSize	= max( MaxPixels - MinPixels + 1, 0 );
+		const int NumPixels = bActiveBrick ? MulU24( RectSize.x, RectSize.y ) : 0u;
 
 	#if BRICK_TRACE_WORK_REDISTRIBUTION
 		uint QueueReadOffset = 0;
 		int QueueNumElements = 0;
 
-		const int2 RectSize				= max( MaxPixels - MinPixels + 1, 0 );
 		const uint BrickMax_BrickIndex	= ( Brick.BrickMax.x ) | (Brick.BrickMax.y << 8 ) | (Brick.BrickMax.z << 16 ) | ( BrickIndex << 24 );
-
-	#if BRICK_TRACE_TRANSPOSE
-		const int NumPixels				= MulU24( RectSize.x, RectSize.y );
 
 		const uint PixelStartOffset		= WavePrefixSum( NumPixels );
 		const uint TotalPixels			= WaveReadLaneLast( PixelStartOffset + NumPixels );
@@ -1665,7 +1497,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 
 		GroupMemoryBarrierWithGroupSync();
 
-		GroupBrickData[ GroupThreadIndex ] = uint3( RectMulValues, asuint( FrustumCull.RectMax.z ), PackedMinPixels );
+		GroupBrickData[ GroupThreadIndex ] = uint3( RectMulValues, asuint( ScreenBounds.Max.z ), PackedMinPixels );
 		
 		const uint AcceptThreshold = NumPixels ? 31 + (int)NumPixels : 0;
 		const uint QueueWriteValue = GroupThreadIndex | ( PixelStartOffset << 8 );
@@ -1729,94 +1561,38 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 				if( QueueNumElements >= 32 )
 				{
 					GroupMemoryBarrierWithGroupSync();
-					ProcessBrickPixelBatchFromQueue(	QueueNumElements, QueueReadOffset,
-														bIsOrtho, NaniteView, Raster, InstanceData, Cluster,
-														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
-														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
-														Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
-														Brick.ReverseBrickBits, BrickMax_BrickIndex, CenterPixelClip.w, GroupThreadIndex );
+					ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset,
+																NaniteView, Raster, InstanceData, Cluster,
+																VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
+																Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
+																Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
+																Brick.ReverseBrickBits, BrickMax_BrickIndex, GroupThreadIndex );
 				}
 			}
 		}
-	#else // !BRICK_TRACE_TRANSPOSE
-
-		int2 PixelPos = MinPixels;
-		
-		bool bLaneActive = BrickIndex < Cluster.BrickDataNum;
-		while( WaveActiveAnyTrue( bLaneActive ) )
-		{
-			bool bActive = bLaneActive;
-
-			BRANCH
-			if( bActive )
-			{
-				bActive = OcclusionTestPixel( Raster, PixelPos, FrustumCull.RectMax.z );
-			}
-
-			BRANCH
-			if( WaveActiveAnyTrue( bActive ) )
-			{				
-				if( bActive )
-				{
-					const uint TaskIndex = QueueReadOffset + QueueNumElements + WavePrefixCountBits( bActive );
-					const uint WriteIndex = TaskIndex & 63;
-
-					GroupSourceLaneAndPixelPos[ WriteIndex ] = GroupThreadIndex | ( PixelPos.x << 5 ) | ( PixelPos.y << 19 );
-				}
-
-				QueueNumElements += WaveActiveCountBits( bActive );
-				BRANCH
-				if (QueueNumElements >= 32)
-				{
-					GroupMemoryBarrierWithGroupSync();
-					ProcessBrickPixelBatchFromQueue(	QueueNumElements, QueueReadOffset, 
-														bIsOrtho, NaniteView, Raster, InstanceData, Cluster,
-														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
-														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
-														Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
-														Brick.ReverseBrickBits, BrickMax_BrickIndex, CenterPixelClip.w, GroupThreadIndex );
-					GroupMemoryBarrierWithGroupSync();
-				}
-			}
-
-			if( PixelPos.x < MaxPixels.x )
-			{
-				PixelPos.x++;
-			}
-			else if( PixelPos.y < MaxPixels.y )
-			{
-				PixelPos.y++;
-				PixelPos.x = MinPixels.x;
-			}
-			else
-			{
-				bLaneActive = false;
-			}
-		}
-	#endif
 
 		BRANCH
 		if( QueueNumElements > 0 )
 		{
 			GroupMemoryBarrierWithGroupSync();
-			ProcessBrickPixelBatchFromQueue(	QueueNumElements, QueueReadOffset, 
-												bIsOrtho, NaniteView, Raster, InstanceData, Cluster,
-												VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
-												Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
-												Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
-												Brick.ReverseBrickBits, BrickMax_BrickIndex, CenterPixelClip.w, GroupThreadIndex );
+			ProcessBrickPixelBatchFromQueue<bOrtho>(	QueueNumElements, QueueReadOffset, 
+														NaniteView, Raster, InstanceData, Cluster,
+														VisibleIndex, Cluster.LODError, RcpVoxelSize, Bias,
+														Brick_RayBase.Direction, Brick_RayDirection_dx, Brick_RayDirection_dy,
+														Brick_RayBase.Origin, Brick_RayOrigin_dx, Brick_RayOrigin_dy,
+														Brick.ReverseBrickBits, BrickMax_BrickIndex, GroupThreadIndex );
 		}
 
 	#else	// !BRICK_TRACE_WORK_REDISTRIBUTION
 		BRANCH
-		if( BrickIndex >= Cluster.BrickDataNum )
+		if( BrickIndex >= Cluster.BrickDataNum || NumPixels == 0 )
 			break;
 
 		const uint PixelValue = ( ( VisibleIndex + 1 ) << 7 ) | BrickIndex;
 		int2 PixelPos = MinPixels;
 		while( true )
 		{
-			FVisBufferPixel Pixel = CreateVisBufferPixel( PixelPos, PixelValue, FrustumCull.RectMax.z );
+			FVisBufferPixel Pixel = CreateVisBufferPixel( PixelPos, PixelValue, ScreenBounds.Max.z );
 
 			bool bDepthPassed = true;
 		#if VIRTUAL_TEXTURE_TARGET
@@ -1838,7 +1614,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 			{
 				FRay Ray = Brick_RayBase;
 
-				if( CONSTANT_DIR || bIsOrtho )
+				if( bOrtho )
 				{
 					Ray.Origin += Brick_RayOrigin_dx * PixelPos.x + Brick_RayOrigin_dy * PixelPos.y;
 				}
@@ -1847,10 +1623,10 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 					Ray.Direction += Brick_RayDirection_dx * PixelPos.x + Brick_RayDirection_dy * PixelPos.y;
 				}
 				
-				ProcessBrickPixel(	NaniteView, Raster, InstanceData,
-									Ray, bIsOrtho,
-									PixelPos, PixelValue, Brick.ReverseBrickBits, LocalVoxelBoundsExtent,
-									Cluster.LODError, RcpVoxelSize, Bias );
+				ProcessBrickPixel<bOrtho>(	NaniteView, Raster, InstanceData,
+											Ray, 
+											PixelPos, PixelValue, Brick.ReverseBrickBits, LocalVoxelBoundsExtent,
+											Cluster.LODError, RcpVoxelSize, Bias );
 			}
 
 			if( PixelPos.x < MaxPixels.x )
@@ -1871,8 +1647,55 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 	}
 }
 
+void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
+{
+	GetIndexAndTriRangeSW( VisibleIndex );
+
+	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
+	FNaniteView NaniteView = GetNaniteView( VisibleCluster.ViewId );
+	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_VOXELS );
+	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
+
+#if !USE_SKINNING
+	BRANCH
+	if( IsAssemblyPartCluster( VisibleCluster ) )
+	{
+		float4x4 PartToInstance = LoadNaniteAssemblyTransform( VisibleCluster.AssemblyTransformIndex );
+		float4x4 InstanceToPart = InverseNaniteAssemblyTransform(PartToInstance);
+
+		InstanceData.LocalToWorld = DFMultiply( PartToInstance, InstanceData.LocalToWorld );
+		InstanceData.WorldToLocal = DFMultiply( InstanceData.WorldToLocal, InstanceToPart );
+	}
 #endif
 
+	FInstanceDynamicData InstanceDynamicData = CalculateInstanceDynamicData( NaniteView, InstanceData );
+	const bool bOrtho = IsOrthoProjection( NaniteView.ViewToClip );
+
+#if VIRTUAL_TEXTURE_TARGET && NANITE_LATE_VSM_PAGE_TRANSLATION
+	BRANCH
+	if( !Raster.bSinglePage )
+	{
+		UNROLL
+		for( uint Offset = 0; Offset < NANITE_VSM_PAGE_TABLE_CACHE_DIM * NANITE_VSM_PAGE_TABLE_CACHE_DIM; Offset += THREADGROUP_SIZE )
+		{
+			FetchAndCachePageTableEntry( NaniteView, VisibleCluster.vPage, VisibleCluster.vPageEnd, Offset + GroupThreadIndex );
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+#endif
+
+	BRANCH
+    if( bOrtho )
+    {
+        ClusterTraceBricks<true>( VisibleIndex, GroupThreadIndex, NaniteView, VisibleCluster, InstanceData, Cluster, Raster, InstanceDynamicData );
+    }
+    else
+    {
+        ClusterTraceBricks<false>( VisibleIndex, GroupThreadIndex, NaniteView, VisibleCluster, InstanceData, Cluster, Raster, InstanceDynamicData );
+    }
+}
+#endif
 
 #if WORKGRAPH_NODE
 [Shader("node")]
@@ -2078,14 +1901,6 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 	const float3 PointTranslatedWorld = DFTransformLocalToTranslatedWorld(InputVert.Position, InstanceData.LocalToWorld, NaniteView.PreViewTranslation).xyz + WorldPositionOffset;
 	float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), NaniteView.TranslatedWorldToClip );
 #if VIRTUAL_TEXTURE_TARGET
-	/*
-	float2 vUV = PointClip.xy * float2(0.5, -0.5) + 0.5 * PointClip.w;
-	float2 vPixels = vUV * NaniteView.ViewSizeAndInvSize.xy;
-	float2 LocalPixels = vPixels - VisibleCluster.vPage * VSM_PAGE_SIZE * PointClip.w;
-	float2 LocalUV = LocalPixels / ( 4 * VSM_PAGE_SIZE );
-	float2 LocalClip = LocalUV * float2(2, -2) + float2(-1, 1) * PointClip.w;
-	PointClip.xy = LocalClip;
-	*/
 	PointClip.xy = NaniteView.ClipSpaceScaleOffset.xy * PointClip.xy + NaniteView.ClipSpaceScaleOffset.zw * PointClip.w;
 
 	// Offset 0,0 to be at vPage for a 0, VSM_PAGE_SIZE * VSM_RASTER_WINDOW_PAGES viewport.
@@ -2109,15 +1924,15 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 		Out.TexCoords.zw = CustomizedUVs[1];
 	#elif NUM_TEX_COORD_INTERPOLATORS > 0
 		Out.TexCoords.xy = CustomizedUVs[0];
-		Out.TexCoords.zw = InputVert.RawAttributeData.TexCoords[1];
+		Out.TexCoords.zw = InputVert.TexCoords[1];	// Base VS is shared between multiple PS. When actual CustomUV logic is used it becomes a separate permutation.
 	#else
-		Out.TexCoords.xy = InputVert.RawAttributeData.TexCoords[0];
-		Out.TexCoords.zw = InputVert.RawAttributeData.TexCoords[1];
+		Out.TexCoords.xy = InputVert.TexCoords[0];
+		Out.TexCoords.zw = InputVert.TexCoords[1];
 	#endif
 #endif
 	
 #if MATERIAL_CACHE
-	float2 MaterialCacheUV = InputVert.RawAttributeData.TexCoords[min(NANITE_MAX_UVS - 1, GetMaterialCacheUVCoordinateIndex(PrimitiveData))];
+	float2 MaterialCacheUV = InputVert.TexCoords[min(NANITE_MAX_UVS - 1, GetMaterialCacheUVCoordinateIndex(PrimitiveData))];
 	PointClip = GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, NaniteView.MaterialCacheUnwrapMinAndInvSize, NaniteView.MaterialCachePageAdvanceAndInvCount.xy);
 #endif // MATERIAL_CACHE
 
@@ -2248,7 +2063,7 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 	ResolvedView = ResolveView(NaniteView);
 #endif
 
-	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
 	if( TriRange.Num == 0 )
 		TriRange.Num = Cluster.NumTris;
 
@@ -2311,7 +2126,7 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 	bool bNeedsCompaction = (TriRange.Num != Cluster.NumTris);
 
 	uint SrcVertexIndex = GroupThreadID;
-	uint3 VertIndexes;
+	uint3 VertIndexes = 0;
 	if (GroupThreadID < TriRange.Num)
 	{
 		VertIndexes = DecodeTriangleIndices(Cluster, TriRange.Start + GroupThreadID);
@@ -2505,7 +2320,7 @@ void HWRasterizeMS(
 		ResolvedView = ResolveView(NaniteView);
 	#endif
 
-		Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+		Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
 		if( TriRange.Num == 0 )
 			TriRange.Num = Cluster.NumTris;
 
@@ -2595,7 +2410,7 @@ VSOut HWRasterizeVS(
 	ResolvedView = ResolveView(NaniteView);
 #endif
 
-	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
+	FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_TRIANGLES);
 	if( TriRange.Num == 0 )
 		TriRange.Num = Cluster.NumTris;
 

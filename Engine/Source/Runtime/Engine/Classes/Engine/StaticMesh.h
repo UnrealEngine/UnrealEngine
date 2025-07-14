@@ -1042,19 +1042,6 @@ public:
 	ENGINE_API bool IsNaniteAssembly() const;
 
 	/**
-	 * Caches the static meshes referenced by the Nanite Assembly data for the mesh to be used for build. Must
-	 * be called on the game thread before any asynchronous building. You should only need to call this externally
-	 * if caching render data manually (as opposed to using CacheDerivedData on the game thread or async mesh build).
-	 */
-	ENGINE_API void CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile = true);
-	
-	/**
-	 * Clears the cache of static meshes referenced by the Nanite Assembly data for this mesh. Must be called from the
-	 * game thread.
-	 */
-	ENGINE_API void ClearNaniteAssemblyReferenceCache();
-
-	/**
 	 * Returns whether or not Nanite Assembly reference meshes are adequately cached for build (always true for non-assemblies).
 	 */
 	ENGINE_API bool HasCachedNaniteAssemblyReferences() const;
@@ -1064,6 +1051,18 @@ public:
 	 * NOTE: This array is only meant to contain anything during static mesh build.
 	 */
 	ENGINE_API const TArray<TObjectPtr<UStaticMesh>>& GetCachedNaniteAssemblyReferences() const;
+
+	/**
+	 * Caches the static meshes referenced by the Nanite Assembly data for the mesh to be used for build. Must
+	 * be called on the game thread before any asynchronous building. You should only need to call this externally
+	 * if caching render data manually (as opposed to using CacheDerivedData on the game thread or async mesh build).
+	 */
+	ENGINE_API void RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile = true);
+
+	/**
+	 * Removes references previously cached using RecacheNaniteAssemblyReferences(). Must be called from the game thread.
+	 */
+	ENGINE_API void ClearCachedNaniteAssemblyReferences();
 #endif
 
 	// TODO: Temp/deprecated hack - Do not call
@@ -1085,6 +1084,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMesh>> AssemblyReferenceCache;
+#endif
+#if WITH_EDITOR
+	void OnNaniteAssemblyReferenceBuilt(UStaticMesh* Reference);
 #endif
 
 public:

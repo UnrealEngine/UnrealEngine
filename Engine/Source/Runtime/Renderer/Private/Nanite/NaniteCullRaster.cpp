@@ -39,14 +39,6 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("CullingContexts"), STAT_NaniteCullingContexts, 
 #define CULLING_PASS_OCCLUSION_POST		2
 #define CULLING_PASS_EXPLICIT_LIST		3
 
-#if NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 3
-static_assert(	NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS + NANITE_MAX_INSTANCES_BITS +
-				NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS + NANITE_POOL_CLUSTER_REF_BITS + NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK_BITS <= 96,
-				"FVisibleCluster fields don't fit in 96bits");
-#else
-static_assert(NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS == 2);
-static_assert(NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS + NANITE_MAX_INSTANCES_BITS + NANITE_POOL_CLUSTER_REF_BITS <= 64, "FVisibleCluster fields don't fit in 64bits");
-#endif
 static_assert(1 + NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_INSTANCES_BITS <= 32, "FCandidateNode.x fields don't fit in 32bits");
 static_assert(1 + NANITE_MAX_NODES_PER_PRIMITIVE_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS <= 32, "FCandidateNode.y fields don't fit in 32bits");
 static_assert(1 + NANITE_MAX_BVH_NODES_PER_GROUP <= 32, "FCandidateNode.z fields don't fit in 32bits");
@@ -719,7 +711,7 @@ public:
 		// The material cache does not use the hierarchy path (only instance and below) so fine to set to 0 here
 		OutEnvironment.SetDefine( TEXT( "MATERIAL_CACHE" ), 0 );
 		OutEnvironment.SetDefine( TEXT( "NANITE_MULTI_VIEW" ), 1 );
-		OutEnvironment.SetDefine( TEXT( "DEPTH_ONLY" ), 1 );
+		OutEnvironment.SetDefine( TEXT("DEPTH_ONLY" ), 1 );
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT( FCommonParameters, )
@@ -960,7 +952,7 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 		
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FInstanceDraw >, InInstanceDraws )
 
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer, OutMainAndPostNodesAndClusterBatches )
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer, OutCandidateNodes )
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FInstanceDraw >, OutOccludedInstances )
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FQueueState >, OutQueueState )
@@ -992,20 +984,24 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNodeAndClusterCullSharedParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer< uint >, OffsetClustersArgsSWHW)
 
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< FQueueState >, QueueState)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, MainAndPostNodesAndClusterBatches)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, MainAndPostCandidateClusters)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CandidateNodes)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CandidateClusters)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, ClusterBatches)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InOutAssemblyTransforms)
 
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutVisibleClustersSWHW)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FStreamingRequest>, OutStreamingRequests)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer< uint >, VisibleClustersArgsSWHW)
 
 	SHADER_PARAMETER(uint32, MaxNodes)
+	SHADER_PARAMETER(uint32, MaxAssemblyTransforms)
 	SHADER_PARAMETER(uint32, LargePageRectThreshold)
 	SHADER_PARAMETER(uint32, StreamingRequestsBufferVersion)
 	SHADER_PARAMETER(uint32, StreamingRequestsBufferSize)
 	SHADER_PARAMETER(float, DepthBucketsMinZ)
 	SHADER_PARAMETER(float, DepthBucketsMaxZ)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutDebugBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 class FNodeAndClusterCull_CS : public FNaniteGlobalShader
@@ -1093,32 +1089,6 @@ class FNodeAndClusterCull_CS : public FNaniteGlobalShader
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FNodeAndClusterCull_CS, "/Engine/Private/Nanite/NaniteClusterCulling.usf", "NodeAndClusterCull", SF_Compute);
-
-class FInitClusterBatches_CS : public FNaniteGlobalShader
-{
-	DECLARE_GLOBAL_SHADER( FInitClusterBatches_CS );
-	SHADER_USE_PARAMETER_STRUCT( FInitClusterBatches_CS, FNaniteGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer,	OutMainAndPostNodesAndClusterBatches )
-		SHADER_PARAMETER( uint32,								MaxCandidateClusters )
-		SHADER_PARAMETER( uint32,								MaxNodes )
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FInitClusterBatches_CS, "/Engine/Private/Nanite/NaniteClusterCulling.usf", "InitClusterBatches", SF_Compute);
-
-class FInitCandidateNodes_CS : public FNaniteGlobalShader
-{
-	DECLARE_GLOBAL_SHADER( FInitCandidateNodes_CS );
-	SHADER_USE_PARAMETER_STRUCT( FInitCandidateNodes_CS, FNaniteGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer,	OutMainAndPostNodesAndClusterBatches )
-		SHADER_PARAMETER( uint32,								MaxCandidateClusters )
-		SHADER_PARAMETER( uint32,								MaxNodes )
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FInitCandidateNodes_CS, "/Engine/Private/Nanite/NaniteClusterCulling.usf", "InitCandidateNodes", SF_Compute);
 
 class FInitArgs_CS : public FNaniteGlobalShader
 {
@@ -1233,8 +1203,9 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FBuildPassDim : SHADER_PERMUTATION_SPARSE_INT("RASTER_BIN_PASS", NANITE_RASTER_BIN_COUNT, NANITE_RASTER_BIN_SCATTER);
 	class FDepthBucketingDim : SHADER_PERMUTATION_BOOL("DEPTH_BUCKETING");
+	class FMultiViewDim : SHADER_PERMUTATION_BOOL("NANITE_MULTI_VIEW");
 
-	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FMaterialCacheDim, FBuildPassDim, FDepthBucketingDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FMaterialCacheDim, FBuildPassDim, FDepthBucketingDim, FMultiViewDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -1243,6 +1214,8 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>,								OutRasterBinArgsSWHW)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector2>,			OutRasterBinData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>,					OutDepthBuckets)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedView >,	InViews )
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>,	InTotalPrevDrawClusters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>,	InClusterCountSWHW)
@@ -1271,14 +1244,19 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-	#if !NANITE_DEPTH_BUCKETING
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FDepthBucketingDim>() )
+
+		if (PermutationVector.Get<FDepthBucketingDim>() && !Nanite::FGlobalResources::UseExtendedClusterSize())
+		{
+			// Can't depth bucket without extended cluster sizes
+			return false;
+		}
+
+		// VSM is always multi-view
+		if (PermutationVector.Get<FVirtualTextureTargetDim>() && !PermutationVector.Get<FMultiViewDim>())
 		{
 			return false;
 		}
-	#endif
-
 		return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
 	}
 
@@ -1346,12 +1324,11 @@ class FRasterBinDepthBlock_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutDepthBuckets)
 	END_SHADER_PARAMETER_STRUCT()
 
-#if !NANITE_DEPTH_BUCKETING
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return false;
+		// We can only depth bucket when using extended cluster sizes
+		return Nanite::FGlobalResources::UseExtendedClusterSize();
 	}
-#endif
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1440,6 +1417,7 @@ class FPatchSplitCS : public FNaniteGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer,		VisibleClustersSWHW )
+		SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer,		AssemblyTransforms )
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV( Buffer< uint >,		InClusterOffsetSWHW )
 
@@ -1508,6 +1486,7 @@ BEGIN_SHADER_PARAMETER_STRUCT( FRasterizePassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FUintVector2 >,	InTotalPrevDrawClusters )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer<uint>,			RasterBinData )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer<FNaniteRasterBinMeta>,	RasterBinMeta )
+	SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, AssemblyTransforms )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV( Buffer< uint >, InClusterOffsetSWHW )
 	
@@ -1672,14 +1651,10 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 
 		if (PermutationVector.Get<FVoxelsDim>())
 		{
-		#if NANITE_VOXEL_DATA
-			if (!Parameters.MaterialParameters.bIsDefaultMaterial || PermutationVector.Get<FTwoSidedDim>() || PermutationVector.Get<FSplineDeformDim>() )
+			if (!NaniteVoxelsSupported() || !Parameters.MaterialParameters.bIsDefaultMaterial || PermutationVector.Get<FTwoSidedDim>() || PermutationVector.Get<FSplineDeformDim>() )
 			{
 				return false;
 			}
-		#else
-			return false;
-		#endif
 		}
 
 		if (PermutationVector.Get<FSplineDeformDim>())
@@ -2396,7 +2371,7 @@ struct FRasterizerPass
 
 	inline bool IsFixedFunction() const
 	{
-		return (RasterBin <= NANITE_FIXED_FUNCTION_BIN_MASK);
+		return (RasterBin <= FGlobalResources::GetFixedFunctionBinMask());
 	}
 };
 
@@ -2410,7 +2385,7 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 	// but we need to ensure we avoid dynamic allocations here, and allow return-by-ref
 
 	// Any bins within the fixed function bin mask are special cased
-	const bool bFixedFunctionBin = InRasterPass.RasterBin <= NANITE_FIXED_FUNCTION_BIN_MASK;
+	const bool bFixedFunctionBin = InRasterPass.RasterBin <= FGlobalResources::GetFixedFunctionBinMask();
 	if (bFixedFunctionBin)
 	{
 		static const FString Bin0	= TEXT("Fixed Function");
@@ -3048,44 +3023,6 @@ void FTessellationTableResources::ReleaseRHI()
 
 TGlobalResource< FTessellationTableResources > GTessellationTable;
 
-
-static void AddPassInitNodesAndClusterBatchesUAV( FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGBufferUAVRef UAVRef )
-{
-	LLM_SCOPE_BYTAG(Nanite);
-
-	{
-		FInitCandidateNodes_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInitCandidateNodes_CS::FParameters >();
-		PassParameters->OutMainAndPostNodesAndClusterBatches= UAVRef;
-		PassParameters->MaxCandidateClusters				= Nanite::FGlobalResources::GetMaxCandidateClusters();
-		PassParameters->MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
-
-		auto ComputeShader = ShaderMap->GetShader< FInitCandidateNodes_CS >();
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME( "Nanite::InitNodes" ),
-			ComputeShader,
-			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(Nanite::FGlobalResources::GetMaxNodes(), 64)
-		);
-	}
-
-	{
-		FInitClusterBatches_CS::FParameters* PassParameters	= GraphBuilder.AllocParameters< FInitClusterBatches_CS::FParameters >();
-		PassParameters->OutMainAndPostNodesAndClusterBatches= UAVRef;
-		PassParameters->MaxCandidateClusters				= Nanite::FGlobalResources::GetMaxCandidateClusters();
-		PassParameters->MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
-
-		auto ComputeShader = ShaderMap->GetShader< FInitClusterBatches_CS >();
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME( "Nanite::InitCullingBatches" ),
-			ComputeShader,
-			PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(Nanite::FGlobalResources::GetMaxClusterBatches(), 64)
-		);
-	}
-}
-
 /** Creates a line slope/offset to calculate displacement fade from max displacement in terms of on-screen triangle size */
 static void CalcDisplacementFadeSizes(const FDisplacementFadeRange& Range, float& FadeSizeStart, float& FadeSizeStop)
 {
@@ -3690,8 +3627,12 @@ private:
 	FRDGBufferRef	ShowOnlyPrimitivesBuffer	= nullptr;
 	FRDGBufferRef	RasterBinMetaBuffer			= nullptr;
 
-	FRDGBufferRef	MainAndPostNodesAndClusterBatchesBuffer	= nullptr;
-	FRDGBufferRef	MainAndPostCandidateClustersBuffer	= nullptr;
+	FRDGBufferRef	CandidateNodesBuffer		= nullptr;
+	FRDGBufferRef	CandidateClustersBuffer		= nullptr;
+	FRDGBufferRef	ClusterBatchesBuffer		= nullptr;
+
+	FRDGBufferRef	AssemblyTransformsBuffer	= nullptr;
+	FRDGBufferRef	AssemblyMetaBuffer			= nullptr;
 
 	FRDGBufferRef	ClusterIndirectArgsBuffer	= nullptr;
 	FRDGBufferRef	ClusterStatsBuffer			= nullptr;
@@ -3930,6 +3871,11 @@ FRenderer::FRenderer(
 		{
 			DebugFlags |= NANITE_DEBUG_FLAG_DRAW_ONLY_ROOT_DATA;
 		}
+
+		if (InRasterContext.bEnableAssemblyMeta)
+		{
+			DebugFlags |= NANITE_DEBUG_FLAG_WRITE_ASSEMBLY_META;
+		}
 	}
 
 	// TODO: Might this not break if the view has overridden the InstanceSceneData?
@@ -3937,16 +3883,30 @@ FRenderer::FRenderer(
 		uint32(CVarNaniteOccludedInstancesBufferSizeMultiplier.GetValueOnRenderThread() *
 			   FMath::RoundUpToPowerOfTwo(FMath::Max(1024u * 128u, Scene.GPUScene.GetInstanceIdUpperBoundGPU())));
 
-	const uint32 VisibleClusterSize = NANITE_MAX_VISIBLE_CLUSTER_SIZE_DWORDS * 4;
+	const uint32 VisibleClusterSize = Nanite::FGlobalResources::GetMaxVisibleClusterSize();
 	
 	PageConstants.X					= 0;
 	PageConstants.Y					= Nanite::GStreamingManager.GetMaxStreamingPages();
 	
-	QueueState						= GraphBuilder.CreateBuffer( FRDGBufferDesc::CreateStructuredDesc( (6*2 + 1) * sizeof(uint32), 1), TEXT("Nanite.QueueState"));
+	QueueState						= GraphBuilder.CreateBuffer( FRDGBufferDesc::CreateStructuredDesc( (6*2 + 2) * sizeof(uint32), 1), TEXT("Nanite.QueueState"));
 
 	VisibleClustersSWHW				= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(VisibleClusterSize * Nanite::FGlobalResources::GetMaxVisibleClusters()), TEXT("Nanite.VisibleClustersSWHW"));
 	MainRasterizeArgsSWHW			= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.MainRasterizeArgsSWHW"));
 	SafeMainRasterizeArgsSWHW		= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.SafeMainRasterizeArgsSWHW"));
+
+	if (NaniteAssembliesSupported())
+	{
+		AssemblyTransformsBuffer	= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(48 * Nanite::FGlobalResources::GetMaxVisibleAssemblyParts()), TEXT("Nanite.AssemblyTransforms"));
+		if (InRasterContext.bEnableAssemblyMeta)
+		{
+			AssemblyMetaBuffer		= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(4 * Nanite::FGlobalResources::GetMaxVisibleAssemblyParts()), TEXT("Nanite.AssemblyMetaData"));
+		}
+	}
+	else
+	{
+		AssemblyTransformsBuffer	= GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 48u);
+		AssemblyMetaBuffer 			= GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u);
+	}
 	
 	if (Configuration.bTwoPassOcclusion)
 	{
@@ -3959,7 +3919,7 @@ FRenderer::FRenderer(
 	ClusterCountSWHW				= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), 1), TEXT("Nanite.SWHWClusterCount"));
 	ClusterClassifyArgs				= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(), TEXT("Nanite.ClusterClassifyArgs"));
 
-	StreamingRequests = Nanite::GStreamingManager.GetStreamingRequestsBuffer(GraphBuilder);
+	StreamingRequests				= Nanite::GStreamingManager.GetStreamingRequestsBuffer(GraphBuilder);
 	
 	if (Configuration.bSupportsMultiplePasses)
 	{
@@ -4237,6 +4197,7 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 	SharedParameters.Scene = SceneUniformBuffer;
 	SharedParameters.CullingParameters = CullingParameters;
 	SharedParameters.MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
+	SharedParameters.MaxAssemblyTransforms = Nanite::FGlobalResources::GetMaxVisibleAssemblyParts();
 	SharedParameters.ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 	SharedParameters.HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 
@@ -4252,8 +4213,12 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 	}
 
 	SharedParameters.QueueState = GraphBuilder.CreateUAV(QueueState);
-	SharedParameters.MainAndPostNodesAndClusterBatches = GraphBuilder.CreateUAV(MainAndPostNodesAndClusterBatchesBuffer);
-	SharedParameters.MainAndPostCandidateClusters = GraphBuilder.CreateUAV(MainAndPostCandidateClustersBuffer);
+	SharedParameters.CandidateNodes = GraphBuilder.CreateUAV(CandidateNodesBuffer);
+	SharedParameters.CandidateClusters = GraphBuilder.CreateUAV(CandidateClustersBuffer);
+	if (ClusterBatchesBuffer)
+	{
+		SharedParameters.ClusterBatches = GraphBuilder.CreateUAV(ClusterBatchesBuffer);
+	}
 
 	if (CullingPass == CULLING_PASS_NO_OCCLUSION || CullingPass == CULLING_PASS_OCCLUSION_MAIN)
 	{
@@ -4266,13 +4231,31 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 	}
 
 	SharedParameters.OutVisibleClustersSWHW = GraphBuilder.CreateUAV(VisibleClustersSWHW);
+	SharedParameters.InOutAssemblyTransforms = GraphBuilder.CreateUAV(AssemblyTransformsBuffer);
 	SharedParameters.OutStreamingRequests = GraphBuilder.CreateUAV(StreamingRequests);
-
 	SharedParameters.VirtualShadowMap = VirtualTargetParameters;
 
 	if (StatsBuffer)
 	{
 		SharedParameters.OutStatsBuffer = StatsBufferSkipBarrierUAV;
+	}
+
+	if (IsDebuggingEnabled())
+	{
+		FRDGBufferRef DebugBuffer = nullptr;
+		if ((DebugFlags & NANITE_DEBUG_FLAG_WRITE_ASSEMBLY_META) != 0)
+		{
+			DebugBuffer = AssemblyMetaBuffer;
+		}
+		else
+		{			
+			DebugBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(4u), TEXT("Nanite.DummyDebugBuffer"));
+		}
+		SharedParameters.OutDebugBuffer = GraphBuilder.CreateUAV(DebugBuffer);
+	}
+	else
+	{
+		SharedParameters.OutDebugBuffer = nullptr;
 	}
 
 	SharedParameters.LargePageRectThreshold = CVarLargePageRectThreshold.GetValueOnRenderThread();
@@ -4286,7 +4269,7 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 	if (CVarNanitePersistentThreadsCulling.GetValueOnRenderThread())
 	{
 		AddPass_NodeAndClusterCull(
-			RDG_EVENT_NAME("PersistentCull"),
+			RDG_EVENT_NAME("NodeAndClusterCull"),
 			SharedParameters,
 			nullptr,
 			nullptr,
@@ -4345,21 +4328,21 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "InstanceCulling");
 
-	FInstanceWorkGroupParameters InstanceWorkGroupParameters;
-	// Run hierarchical instance culling pass
-	if (InstanceHierarchyDriver.IsEnabled())
-	{
-		InstanceWorkGroupParameters = InstanceHierarchyDriver.DispatchCullingPass(GraphBuilder, CullingPass, *this);
-	}
+		FInstanceWorkGroupParameters InstanceWorkGroupParameters;
+		// Run hierarchical instance culling pass
+		if (InstanceHierarchyDriver.IsEnabled())
+		{
+			InstanceWorkGroupParameters = InstanceHierarchyDriver.DispatchCullingPass(GraphBuilder, CullingPass, *this);
+		}
 
 		// make sure the passes can overlap
 		FRDGBufferUAVRef QueueStateSkipBarrierUAV = GraphBuilder.CreateUAV( QueueState, ERDGUnorderedAccessViewFlags::SkipBarrier );
-		FRDGBufferUAVRef MainAndPostNodesAndClusterBatcheUAV = GraphBuilder.CreateUAV( MainAndPostNodesAndClusterBatchesBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier );
+		FRDGBufferUAVRef CandidateNodesUAV = GraphBuilder.CreateUAV( CandidateNodesBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier );
 		FRDGBufferUAVRef OccludedInstancesSkipBarrierUAV = nullptr;
 		FRDGBufferUAVRef OccludedInstancesArgsSkipBarrierUAV = nullptr;
 	
 		if (CullingPass == CULLING_PASS_OCCLUSION_MAIN)
-		{
+	{
 			OccludedInstancesSkipBarrierUAV = GraphBuilder.CreateUAV( OccludedInstances, ERDGUnorderedAccessViewFlags::SkipBarrier );
 			OccludedInstancesArgsSkipBarrierUAV = GraphBuilder.CreateUAV( OccludedInstancesArgs, ERDGUnorderedAccessViewFlags::SkipBarrier );
 		}
@@ -4387,7 +4370,7 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 				SharedParameters.OutStatsBuffer					= StatsBufferSkipBarrierUAV;
 			}
 
-			SharedParameters.OutMainAndPostNodesAndClusterBatches = MainAndPostNodesAndClusterBatcheUAV;
+			SharedParameters.OutCandidateNodes = CandidateNodesUAV;
 			if (CullingPass == CULLING_PASS_NO_OCCLUSION)
 			{
 				if( InstanceDrawsBuffer )
@@ -4631,18 +4614,20 @@ FBinningData FRenderer::AddPass_Binning(
 		check(MaxClusterIndirections > 0);
 		BinningData.DataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32) * 2, MaxClusterIndirections), TEXT("Nanite.RasterBinData"));
 
-		const bool bDepthBucketing = NANITE_DEPTH_BUCKETING && (CVarNaniteDepthBucketing.GetValueOnRenderThread() != 0) && (NANITE_VOXEL_DATA || CVarNaniteDepthBucketPixelProgrammable.GetValueOnRenderThread() != 0);
+		const bool bDepthBucketing = Nanite::FGlobalResources::UseExtendedClusterSize() &&
+			(CVarNaniteDepthBucketing.GetValueOnRenderThread() != 0) &&
+			(NaniteVoxelsSupported() || CVarNaniteDepthBucketPixelProgrammable.GetValueOnRenderThread() != 0);
 		
-		FRasterBinBuild_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterBinBuild_CS::FParameters>();
-
-		PassParameters->Scene					= SceneUniformBuffer;
-		PassParameters->VisibleClustersSWHW		= GraphBuilder.CreateSRV(VisibleClustersSWHW);
-		PassParameters->ClusterPageData			= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-		PassParameters->InClusterCountSWHW		= GraphBuilder.CreateSRV(ClusterCountSWHW);
-		PassParameters->InClusterOffsetSWHW		= GraphBuilder.CreateSRV(ClusterOffsetSWHW, PF_R32_UINT);
-		PassParameters->IndirectArgs			= VisiblePatchesArgs ? VisiblePatchesArgs : ClusterClassifyArgs;
-		PassParameters->InTotalPrevDrawClusters	= GraphBuilder.CreateSRV(TotalPrevDrawClustersBuffer);
-		PassParameters->OutRasterBinMeta		= GraphBuilder.CreateUAV(BinningData.MetaBuffer);
+		FRasterBinBuild_CS::FParameters CommonBinBuildParameters;
+		CommonBinBuildParameters.Scene					= SceneUniformBuffer;
+		CommonBinBuildParameters.VisibleClustersSWHW		= GraphBuilder.CreateSRV(VisibleClustersSWHW);
+		CommonBinBuildParameters.ClusterPageData			= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		CommonBinBuildParameters.InClusterCountSWHW		= GraphBuilder.CreateSRV(ClusterCountSWHW);
+		CommonBinBuildParameters.InClusterOffsetSWHW		= GraphBuilder.CreateSRV(ClusterOffsetSWHW, PF_R32_UINT);
+		CommonBinBuildParameters.IndirectArgs			= VisiblePatchesArgs ? VisiblePatchesArgs : ClusterClassifyArgs;
+		CommonBinBuildParameters.InTotalPrevDrawClusters	= GraphBuilder.CreateSRV(TotalPrevDrawClustersBuffer);
+		CommonBinBuildParameters.OutRasterBinMeta		= GraphBuilder.CreateUAV(BinningData.MetaBuffer);
+		CommonBinBuildParameters.InViews					= GraphBuilder.CreateSRV(ViewsBuffer);
 
 		FRDGBuffer* DepthBucketsBuffer = nullptr;
 		if (bDepthBucketing)
@@ -4650,35 +4635,38 @@ FBinningData FRenderer::AddPass_Binning(
 			//TODO: Can't use DispatchContext.NumDepthBlocks here because that is filled out in a RDG task. Is there some workaround, so we don't need to allocate and clear the full buffer?
 			DepthBucketsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), BinningData.BinCount * 2 * NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK), TEXT("Nanite.DepthBuckets"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DepthBucketsBuffer), 0);
-			PassParameters->OutDepthBuckets	= GraphBuilder.CreateUAV(DepthBucketsBuffer);
+			CommonBinBuildParameters.OutDepthBuckets	= GraphBuilder.CreateUAV(DepthBucketsBuffer);
 		}
 
 		if (VisiblePatches)
 		{
-			PassParameters->VisiblePatches		= GraphBuilder.CreateSRV(VisiblePatches);
-			PassParameters->VisiblePatchesArgs	= GraphBuilder.CreateSRV(VisiblePatchesArgs);
-			PassParameters->SplitWorkQueue		= SplitWorkQueue;
-			PassParameters->MaxVisiblePatches	= FGlobalResources::GetMaxVisiblePatches();
+			CommonBinBuildParameters.VisiblePatches		= GraphBuilder.CreateSRV(VisiblePatches);
+			CommonBinBuildParameters.VisiblePatchesArgs	= GraphBuilder.CreateSRV(VisiblePatchesArgs);
+			CommonBinBuildParameters.SplitWorkQueue		= SplitWorkQueue;
+			CommonBinBuildParameters.MaxVisiblePatches	= FGlobalResources::GetMaxVisiblePatches();
 		}
 
-		PassParameters->PageConstants = PageConstants;
-		PassParameters->RenderFlags = RenderFlags;
-		PassParameters->MaxVisibleClusters = MaxVisibleClusters;
-		PassParameters->RegularMaterialRasterBinCount = Scene.NaniteRasterPipelines[MeshPass].GetRegularBinCount();
-		PassParameters->bUsePrimOrMeshShader = HardwarePath != ERasterHardwarePath::VertexShader;
-		PassParameters->MaxPatchesPerGroup = GetMaxPatchesPerGroup();
-		PassParameters->MeshPassIndex = MeshPass;
-		PassParameters->MinSupportedWaveSize = GRHIMinimumWaveSize;
-		PassParameters->MaxClusterIndirections = MaxClusterIndirections;
+		CommonBinBuildParameters.PageConstants = PageConstants;
+		CommonBinBuildParameters.RenderFlags = RenderFlags;
+		CommonBinBuildParameters.MaxVisibleClusters = MaxVisibleClusters;
+		CommonBinBuildParameters.RegularMaterialRasterBinCount = Scene.NaniteRasterPipelines[MeshPass].GetRegularBinCount();
+		CommonBinBuildParameters.bUsePrimOrMeshShader = HardwarePath != ERasterHardwarePath::VertexShader;
+		CommonBinBuildParameters.MaxPatchesPerGroup = GetMaxPatchesPerGroup();
+		CommonBinBuildParameters.MeshPassIndex = MeshPass;
+		CommonBinBuildParameters.MinSupportedWaveSize = GRHIMinimumWaveSize;
+		CommonBinBuildParameters.MaxClusterIndirections = MaxClusterIndirections;
 
 		// Count SW & HW Clusters
 		{
+			FRasterBinBuild_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterBinBuild_CS::FParameters>(&CommonBinBuildParameters);
+
 			FRasterBinBuild_CS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FRasterBinBuild_CS::FIsPostPass>(!bMainPass);
 			PermutationVector.Set<FRasterBinBuild_CS::FPatches>(VisiblePatches != nullptr);
-			PermutationVector.Set<FRasterBinBuild_CS::FVirtualTextureTargetDim>(VirtualShadowMapArray != nullptr);
+			PermutationVector.Set<FRasterBinBuild_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap());
 			PermutationVector.Set<FRasterBinBuild_CS::FBuildPassDim>(NANITE_RASTER_BIN_COUNT);
 			PermutationVector.Set<FRasterBinBuild_CS::FDepthBucketingDim>(bDepthBucketing);
+			PermutationVector.Set<FRasterBinBuild_CS::FMultiViewDim>(bMultiView);
 
 			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinBuild_CS>(PermutationVector);
 			ClearUnusedGraphResources(ComputeShader, PassParameters);
@@ -4736,10 +4724,7 @@ FBinningData FRenderer::AddPass_Binning(
 				}
 			);
 		}
-
-		PassParameters->OutRasterBinData = GraphBuilder.CreateUAV(BinningData.DataBuffer);
-		PassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
-
+		
 		if(bDepthBucketing)
 		{
 			FRasterBinDepthBlock_CS::FParameters* DepthBlockPassParameters = GraphBuilder.AllocParameters<FRasterBinDepthBlock_CS::FParameters>();
@@ -4769,6 +4754,9 @@ FBinningData FRenderer::AddPass_Binning(
 
 		// Scatter SW & HW Clusters
 		{
+			FRasterBinBuild_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterBinBuild_CS::FParameters>(&CommonBinBuildParameters);
+			PassParameters->OutRasterBinData = GraphBuilder.CreateUAV(BinningData.DataBuffer);
+			PassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
 			PassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
 
 			FRasterBinBuild_CS::FPermutationDomain PermutationVector;
@@ -4777,6 +4765,7 @@ FBinningData FRenderer::AddPass_Binning(
 			PermutationVector.Set<FRasterBinBuild_CS::FVirtualTextureTargetDim>(VirtualShadowMapArray != nullptr);
 			PermutationVector.Set<FRasterBinBuild_CS::FBuildPassDim>(NANITE_RASTER_BIN_SCATTER);
 			PermutationVector.Set<FRasterBinBuild_CS::FDepthBucketingDim>(bDepthBucketing);
+			PermutationVector.Set<FRasterBinBuild_CS::FMultiViewDim>(bMultiView);
 
 			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinBuild_CS>(PermutationVector);
 			ClearUnusedGraphResources(ComputeShader, PassParameters);
@@ -5051,7 +5040,10 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.ComputeMaterial = FixedMaterial;
 		};
 
-		uint32 TotalDepthBlocks = 0u;
+		uint32 NextDepthBlock = 1u;	// 0 has to be interpreted as no block as bins are not always initialized by the code below.
+									// !ShadowCasting clusters are still binned in shadow views even if their bin is disabled.
+									// TODO: Is there any reason we couldn't just not count/scatter clusters assigned to disabled bins?
+
 
 		const auto CacheRasterizerPass = [&](const FNaniteRasterEntry& RasterEntry, FRasterizerPass& RasterizerPass, FNaniteRasterMaterialCache& RasterMaterialCache)
 		{
@@ -5215,13 +5207,14 @@ void FRenderer::PrepareRasterizerPasses(
 			const uint32 NumDepthBlocks = RasterEntry.RasterPipeline.bVoxel ? 1 :
 										(bDepthBucketPixelProgrammable && RasterEntry.RasterPipeline.bPerPixelEval) ? 2 : 0;
 
-			uint32 DepthBlockIndex = 0xFFFFu;
+			uint32 DepthBlockIndex = 0u;
 			if (NumDepthBlocks != 0u)
 			{
-				DepthBlockIndex = TotalDepthBlocks;
-				TotalDepthBlocks += NumDepthBlocks;
+				DepthBlockIndex = NextDepthBlock;
+				NextDepthBlock += NumDepthBlocks;
 			}
 
+			check(DepthBlockIndex <= 0xFFFFu);
 			check(MaterialBitFlags <= 0xFFFFu);
 			BinMeta.MaterialFlags_DepthBlock = (DepthBlockIndex << 16) | MaterialBitFlags;
 		};
@@ -5251,7 +5244,7 @@ void FRenderer::PrepareRasterizerPasses(
 			}
 
 			// Any bins within the fixed function bin mask are special cased
-			const bool bFixedFunctionBin = RasterEntry.BinIndex <= NANITE_FIXED_FUNCTION_BIN_MASK;
+			const bool bFixedFunctionBin = RasterEntry.BinIndex <= FGlobalResources::GetFixedFunctionBinMask();
 			if (bFixedFunctionBin)
 			{
 				// Skinning and spline meshes are mutually exclusive - do not launch bins with this combination
@@ -5531,7 +5524,7 @@ void FRenderer::PrepareRasterizerPasses(
 			SortIndirections(Context.Dispatches_SW_Triangles);
 			SortIndirections(Context.Dispatches_HW_Triangles);
 		}
-		Context.NumDepthBlocks = TotalDepthBlocks;
+		Context.NumDepthBlocks = NextDepthBlock - 1u;
 	},
 		bUseSetupCache ? &GNaniteRasterSetupPipe : nullptr,
 		GetVisibilityTask(VisibilityQuery),
@@ -5640,11 +5633,12 @@ FBinningData FRenderer::AddPass_Rasterize(
 		RasterPassParameters->RasterParameters			= RasterParameters;
 		RasterPassParameters->VisibleClustersSWHW		= GraphBuilder.CreateSRV(VisibleClustersSWHW);
 		RasterPassParameters->IndirectArgs				= BinningData.IndirectArgs;
-		RasterPassParameters->InViews					= ViewsBuffer != nullptr ? GraphBuilder.CreateSRV(ViewsBuffer) : nullptr;
+		RasterPassParameters->InViews					= GraphBuilder.CreateSRV(ViewsBuffer);
 		RasterPassParameters->InClusterOffsetSWHW		= GraphBuilder.CreateSRV(ClusterOffsetSWHW, PF_R32_UINT);
 		RasterPassParameters->InTotalPrevDrawClusters	= GraphBuilder.CreateSRV(TotalPrevDrawClustersBuffer);
 		RasterPassParameters->RasterBinData				= GraphBuilder.CreateSRV(BinningData.DataBuffer);
 		RasterPassParameters->RasterBinMeta				= GraphBuilder.CreateSRV(BinningData.MetaBuffer);
+		RasterPassParameters->AssemblyTransforms		= GraphBuilder.CreateSRV(AssemblyTransformsBuffer);
 
 		RasterPassParameters->TessellationTable_Offsets	= GTessellationTable.Offsets.SRV;
 		RasterPassParameters->TessellationTable_VertsAndIndexes	= GTessellationTable.VertsAndIndexes.SRV;
@@ -5873,7 +5867,8 @@ void FRenderer::AddPass_PatchSplit(
 		Parameters.OccludedPatches				= OccludedPatches;
 
 		Parameters.VisibleClustersSWHW			= GraphBuilder.CreateSRV( VisibleClustersSWHW );
-
+		Parameters.AssemblyTransforms			= GraphBuilder.CreateSRV( AssemblyTransformsBuffer );
+		
 		Parameters.TessellationTable_Offsets			= GTessellationTable.Offsets.SRV;
 		Parameters.TessellationTable_VertsAndIndexes	= GTessellationTable.VertsAndIndexes.SRV;
 
@@ -5891,7 +5886,7 @@ void FRenderer::AddPass_PatchSplit(
 		FPatchSplitCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set< FPatchSplitCS::FCullingPassDim >( CullingPass );
 		PermutationVector.Set< FPatchSplitCS::FMultiViewDim >( bMultiView );
-		PermutationVector.Set< FPatchSplitCS::FVirtualTextureTargetDim >( VirtualShadowMapArray != nullptr );
+		PermutationVector.Set< FPatchSplitCS::FVirtualTextureTargetDim >( IsUsingVirtualShadowMap() );
 		PermutationVector.Set< FPatchSplitCS::FSplineDeformDim >( NaniteSplineMeshesSupported() );
 		PermutationVector.Set< FPatchSplitCS::FSkinningDim >( NaniteSkinnedMeshesSupported() );
 		PermutationVector.Set< FPatchSplitCS::FWriteStatsDim >( GNaniteShowStats != 0u );
@@ -6069,7 +6064,8 @@ FRasterContext InitRasterContext(
 	FRDGTextureRef ExternalDepthBuffer,
 	bool bCustomPass,
 	bool bVisualize,
-	bool bVisualizeOverdraw
+	bool bVisualizeOverdraw,
+	bool bEnableAssemblyMeta
 )
 {
 	// If an external depth buffer is provided, it must match the context size
@@ -6084,6 +6080,7 @@ FRasterContext InitRasterContext(
 	RasterContext.bCustomPass = bCustomPass;
 	RasterContext.VisualizeActive = bVisualize;
 	RasterContext.VisualizeModeOverdraw = bVisualize && bVisualizeOverdraw;
+	RasterContext.bEnableAssemblyMeta = bEnableAssemblyMeta;
 	RasterContext.TextureSize = TextureSize;
 
 	// Set rasterizer scheduling based on config and platform capabilities.
@@ -6372,39 +6369,58 @@ void FRenderer::DrawGeometry(
 
 	// Initialize node and cluster batch arrays.
 	{
-		const uint32 MaxNodes				=	Nanite::FGlobalResources::GetMaxNodes();
-		const uint32 MaxClusterBatches		=	Nanite::FGlobalResources::GetMaxClusterBatches();
+		const uint32 MaxNodes					= FGlobalResources::GetMaxNodes();
+		const uint32 MainCandidateNodeSize 		= FGlobalResources::GetCandidateNodeSize(false);
+		const uint32 PostCandidateNodeSize 		= FGlobalResources::GetCandidateNodeSize(true);
+		const FRDGBufferDesc CandidateNodesDesc = FRDGBufferDesc::CreateByteAddressDesc( MaxNodes * ( MainCandidateNodeSize + PostCandidateNodeSize ) );
 
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(4, MaxClusterBatches * 2 + MaxNodes * (2 + 3));
-		Desc.Usage = EBufferUsageFlags(Desc.Usage | BUF_ByteAddressBuffer);
-
-		const TCHAR* BufferName = TEXT("Nanite.MainAndPostNodesAndClusterBatchesBuffer");
-		if(CVarNanitePersistentThreadsCulling.GetValueOnRenderThread())
+		if( CVarNanitePersistentThreadsCulling.GetValueOnRenderThread() )
 		{
 			// They only have to be initialized once as the culling code reverts nodes/batches to their cleared state after they have been consumed.
-			MainAndPostNodesAndClusterBatchesBuffer = CreateBufferOnce( GraphBuilder, GGlobalResources.MainAndPostNodesAndClusterBatchesBuffer.Buffer, Desc, BufferName,
+			CandidateNodesBuffer = CreateBufferOnce( GraphBuilder, GGlobalResources.CandidateNodesBuffer, CandidateNodesDesc, TEXT("Nanite.CandidatesNodesBuffer"),
 				[&]( FRDGBufferRef Buffer )
 				{
-					AddPassInitNodesAndClusterBatchesUAV( GraphBuilder, SharedContext.ShaderMap, GraphBuilder.CreateUAV( Buffer ) );
-	
-					GGlobalResources.MainAndPostNodesAndClusterBatchesBuffer.NumNodes			= MaxNodes;
-					GGlobalResources.MainAndPostNodesAndClusterBatchesBuffer.NumClusterBatches	= MaxClusterBatches;
+					AddClearUAVPass( GraphBuilder, GraphBuilder.CreateUAV( Buffer ), 0xFFFFFFFFu );
 				} );
+
+			const FRDGBufferDesc ClusterBatchesDesc = FRDGBufferDesc::CreateByteAddressDesc( FGlobalResources::GetMaxClusterBatches() * 4 * 2 );
+			ClusterBatchesBuffer = CreateBufferOnce( GraphBuilder, GGlobalResources.ClusterBatchesBuffer, ClusterBatchesDesc, TEXT("Nanite.ClusterBatches"),
+				[&]( FRDGBufferRef Buffer )
+				{
+					AddClearUAVPass( GraphBuilder, GraphBuilder.CreateUAV( Buffer ), 0u );
+				});
 		}
 		else
 		{
 			// Clear any persistent buffer and allocate a temporary one
-			GGlobalResources.MainAndPostNodesAndClusterBatchesBuffer = FNodesAndClusterBatchesBuffer();
-			MainAndPostNodesAndClusterBatchesBuffer = GraphBuilder.CreateBuffer(Desc, BufferName);
+			GGlobalResources.CandidateNodesBuffer = nullptr;
+			GGlobalResources.ClusterBatchesBuffer = nullptr;
+
+			CandidateNodesBuffer = GraphBuilder.CreateBuffer( CandidateNodesDesc, TEXT("Nanite.CandidatesNodesBuffer") );
 		}
 	}
 
+	const uint32 CandidateClusterSize = FGlobalResources::GetCandidateClusterSize();
+
+	// sanity check our defines
+	if (CandidateClusterSize == 12)
+	{
+		checkf( NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS + NANITE_MAX_INSTANCES_BITS +
+				NANITE_ASSEMBLY_TRANSFORM_INDEX_BITS + NANITE_POOL_CLUSTER_REF_BITS + NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK_BITS <= 96,
+				TEXT("FVisibleCluster fields don't fit in 96bits"));
+	}
+	else
+	{
+		check(CandidateClusterSize == 8);
+		checkf( NANITE_NUM_CULLING_FLAG_BITS + NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS + NANITE_MAX_INSTANCES_BITS +
+				NANITE_POOL_CLUSTER_REF_BITS <= 64,
+				TEXT("FVisibleCluster fields don't fit in 64bits"));
+	}
+
 	// Allocate candidate cluster buffer. Lifetime only duration of DrawGeometry
-	MainAndPostCandidateClustersBuffer = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateByteAddressDesc(
-			Nanite::FGlobalResources::GetMaxCandidateClusters() * NANITE_CANDIDATE_CLUSTER_SIZE_DWORDS * 4	
-		),
-		TEXT("Nanite.MainAndPostCandidateClustersBuffer")
+	CandidateClustersBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateByteAddressDesc(Nanite::FGlobalResources::GetMaxCandidateClusters() * CandidateClusterSize),
+		TEXT("Nanite.CandidateClustersBuffer")
 	);
 
 	FGlobalWorkQueueParameters SplitWorkQueue;
@@ -6594,6 +6610,8 @@ void FRenderer::ExtractResults( FRasterResults& RasterResults )
 
 	RasterResults.ViewsBuffer			= ViewsBuffer;
 	RasterResults.VisibleClustersSWHW	= VisibleClustersSWHW;
+	RasterResults.AssemblyTransforms	= AssemblyTransformsBuffer;
+	RasterResults.AssemblyMeta			= AssemblyMetaBuffer;
 	RasterResults.VisBuffer64			= RasterContext.VisBuffer64;
 	RasterResults.RasterBinMeta 		= RasterBinMetaBuffer;
 	
@@ -7086,7 +7104,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 			}
 			CommonParameters.IndirectArgs = nullptr;
 		}
-		
+
 		if (Renderer.StatsBuffer)
 		{
 			CommonParameters.OutStatsBuffer = Renderer.StatsBufferSkipBarrierUAV;

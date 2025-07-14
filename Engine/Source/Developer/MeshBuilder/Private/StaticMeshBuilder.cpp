@@ -169,11 +169,7 @@ static bool PrepareNaniteStaticMeshBuild(
 		return false;
 	}
 
-#if NANITE_ASSEMBLY_DATA
-	const bool bIsAssembly = StaticMesh->NaniteSettings.NaniteAssemblyData.IsValid();
-#else
-	const bool bIsAssembly = false;
-#endif
+	const bool bIsAssembly = StaticMesh->GetNaniteSettings().NaniteAssemblyData.IsValid();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 	FStaticMeshSourceModel& LOD0SourceModel = StaticMesh->GetSourceModel(0);
 	FStaticMeshSourceModel& HiResSourceModel = StaticMesh->GetHiResSourceModel();
@@ -253,10 +249,18 @@ static bool PrepareNaniteStaticMeshBuild(
 	const bool bIsAssemblyPart = ParentContext != nullptr;
 	if (bIsAssemblyPart)
 	{
-		// For now, inherit these from the parent settings
-		// TODO: Nanite-Assemblies - These overrides have to be considered if/when we cache the part intermediates in DDC.
-		OutContext.Settings.bPreserveArea = ParentContext->Settings.bPreserveArea;
-		OutContext.Settings.bExplicitTangents = ParentContext->Settings.bExplicitTangents;
+		Nanite::InheritAssemblySettings(OutContext.Settings, ParentContext->Settings);
+	}
+
+	// Disable voxelization and warn about it if voxels are not supported
+	if (OutContext.Settings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
+	{
+		UE_LOG(LogStaticMeshBuilder, Warning,
+			TEXT("Static mesh %s has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. ")
+			TEXT("Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure ")
+			TEXT("r.Nanite.AllowVoxels=1 to enable support."),
+			*StaticMesh->GetFullName());
+		OutContext.Settings.ShapePreservation = ENaniteShapePreservation::None;
 	}
 
 	OutContext.StaticMesh 				= StaticMesh;
@@ -377,8 +381,6 @@ static bool InitNaniteBuildInput(
 	return true;
 }
 
-#if NANITE_ASSEMBLY_DATA
-
 static Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart(FStaticMeshNaniteBuildContext& ParentContext, UStaticMesh* PartMesh)
 {
 	FStaticMeshNaniteBuildContext ChildContext;
@@ -400,14 +402,21 @@ static Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart(FStaticMeshNanit
 	);
 }
 
-#endif // NANITE_ASSEMBLY_DATA
-
 static bool InitNaniteAssemblyData(
 	FStaticMeshNaniteBuildContext& Context,
 	Nanite::FInputAssemblyData& OutData)
 {
-#if NANITE_ASSEMBLY_DATA
-	if (!Context.StaticMesh->HasCachedNaniteAssemblyReferences())
+	check(Context.bIsAssembly);
+
+	if (!NaniteAssembliesSupported())
+	{
+		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteBuildAssemblyNotEnabledError",
+			"Failed to build Nanite Assembly static mesh {MeshPath}. Nanite Assemblies are not enabled for the project. "
+			"Enable Nanite Foliage in the project settings or configure r.Nanite.AllowAssemblies=1 to enable support.",
+			("MeshPath", Context.StaticMesh->GetPathName()));
+		return false;
+	}
+	else if (!Context.StaticMesh->HasCachedNaniteAssemblyReferences())
 	{
 		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteBuildAssemblyUncachedError",
 			"Failed to build Nanite Assembly static mesh {MeshPath}. The referenced static meshes were not cached before build.",
@@ -475,9 +484,6 @@ static bool InitNaniteAssemblyData(
 	OutData.Nodes = AssemblyData.Nodes;
 
 	return true;
-#else
-	return false;
-#endif
 }
 
 static void BuildNaniteFallbackMeshDescription(

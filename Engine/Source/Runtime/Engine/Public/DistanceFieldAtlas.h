@@ -330,6 +330,7 @@ public:
 
 #if WITH_EDITOR
 	TArray<FSignedDistanceFieldBuildSectionData> SectionData;
+	TArray<FSignedDistanceFieldBuildPartData> PartData;
 #endif
 	FSourceMeshDataForDerivedDataTask SourceMeshData;
 	UStaticMesh* StaticMesh;

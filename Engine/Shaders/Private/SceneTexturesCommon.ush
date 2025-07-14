@@ -30,6 +30,7 @@
 #define SceneTexturesStruct_GBufferFTextureSampler SceneTexturesStruct.PointClampSampler
 #define SceneTexturesStruct_GBufferVelocityTextureSampler SceneTexturesStruct.PointClampSampler
 #define SceneTexturesStruct_ScreenSpaceAOTextureSampler SceneTexturesStruct.PointClampSampler
+#define SceneTexturesStruct_SGGXTextureSampler SceneTexturesStruct.PointClampSampler
 
 float3 CalcSceneColor(float2 ScreenUV)
 {

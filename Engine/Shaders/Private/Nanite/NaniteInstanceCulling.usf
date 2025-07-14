@@ -215,7 +215,7 @@ StructuredBuffer<uint>					InPrimitiveFilterBuffer;
 
 RWStructuredBuffer<FInstanceDraw>		OutOccludedInstances;
 RWBuffer<uint>							OutOccludedInstancesArgs;
-RWByteAddressBuffer						OutMainAndPostNodesAndClusterBatches;
+RWByteAddressBuffer						OutCandidateNodes;
 RWStructuredBuffer<FQueueState>			OutQueueState;
 
 #if DEBUG_FLAGS
@@ -503,7 +503,8 @@ void InstanceCull(
 					Node.InstanceId = InstanceId;
 					Node.NodeIndex = 0;
 					Node.EnabledBitmask = NANITE_BVH_NODE_ENABLE_MASK;
-					StoreCandidateNode( OutMainAndPostNodesAndClusterBatches, NodeOffset, Node, bIsPostPass );
+					Node.AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+					StoreCandidateNodeData( OutCandidateNodes, NodeOffset, PackCandidateNode( Node ), bIsPostPass );
 				}
 			}
 		}

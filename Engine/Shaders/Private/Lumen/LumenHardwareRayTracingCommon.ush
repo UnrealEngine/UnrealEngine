@@ -540,7 +540,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 					);
 					
 					float3 LocalEdges[2];
-					GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceResult.PrimitiveIndex, LocalEdges[0], LocalEdges[1]);
+					GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
 
 					float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
 					WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));

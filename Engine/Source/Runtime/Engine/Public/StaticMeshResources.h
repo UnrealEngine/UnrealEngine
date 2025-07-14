@@ -904,7 +904,7 @@ public:
 	ENGINE_API void AllocateLODResources(int32 NumLODs);
 
 	/** Update LOD-SECTION uv densities. */
-	void ComputeUVDensities();
+	void ComputeUVDensities(UStaticMesh* Mesh);
 
 	void BuildAreaWeighedSamplingData();
 

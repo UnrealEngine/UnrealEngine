@@ -24,6 +24,7 @@
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "ObjectCacheContext.h"
 #include "RenderGraphUtils.h"
+#include "Rendering/NaniteResources.h"
 
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
@@ -137,7 +138,8 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 	UStaticMesh* StaticMeshAsset,
 	FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
-	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData);
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData);
 
 // DDC key for distance field data, must be changed when modifying the generation code or data format
 #define DISTANCEFIELD_DERIVEDDATA_VER TEXT("DC2427EE-AD20-4226-ADAD-15CAEB4FC9AB")
@@ -177,11 +179,14 @@ FString BuildDistanceFieldDerivedDataKey(const FString& InMeshKey)
 
 #if WITH_EDITORONLY_DATA
 
-void BuildSignedDistanceFieldBuildSectionData(UStaticMesh* Mesh, uint32 LODIndex, TArray<FSignedDistanceFieldBuildSectionData>& OutData)
+void BuildSignedDistanceFieldBuildSectionData(
+	const FMeshSectionInfoMap& SectionInfoMap,
+	uint32 LODIndex,
+	const TArray<FStaticMaterial>& StaticMaterials,
+	const TArray<int32>& MaterialRemap,
+	const FStaticMeshRenderData& RenderData,
+	TArray<FSignedDistanceFieldBuildSectionData>& OutData)
 {
-	const TArray<FStaticMaterial>& StaticMaterials = Mesh->GetStaticMaterials();
-	const FMeshSectionInfoMap& SectionInfoMap = Mesh->GetSectionInfoMap();
-
 	OutData.SetNum(SectionInfoMap.GetSectionNumber(LODIndex));
 
 	for (int32 SectionIndex = 0; SectionIndex < OutData.Num(); SectionIndex++)
@@ -191,17 +196,29 @@ void BuildSignedDistanceFieldBuildSectionData(UStaticMesh* Mesh, uint32 LODIndex
 		FSignedDistanceFieldBuildSectionData& SectionData = OutData[SectionIndex];
 		SectionData.bAffectDistanceFieldLighting = Section.bAffectDistanceFieldLighting;
 
-		if (!StaticMaterials.IsValidIndex(Section.MaterialIndex))
+		int32 MaterialIndex = Section.MaterialIndex;
+
+		if (!MaterialRemap.IsEmpty())
+		{
+			MaterialIndex = MaterialRemap.IsValidIndex(MaterialIndex) ? MaterialRemap[MaterialIndex] : 0;
+		}
+
+		if (!StaticMaterials.IsValidIndex(MaterialIndex))
 		{
 			// TODO: Should maybe log warning here
 			continue;
 		}
 
-		UMaterialInterface* MaterialInterface = StaticMaterials[Section.MaterialIndex].MaterialInterface;
+		UMaterialInterface* MaterialInterface = StaticMaterials[MaterialIndex].MaterialInterface;
 		if (MaterialInterface)
 		{
 			SectionData.BlendMode = MaterialInterface->GetBlendMode();
 			SectionData.bTwoSided = MaterialInterface->IsTwoSided();
+		}
+
+		if (RenderData.NaniteResourcesPtr.IsValid())
+		{
+			SectionData.bTwoSided |= (RenderData.NaniteResourcesPtr->VoxelMaterialsMask & (1ull << MaterialIndex)) != 0;
 		}
 	}
 }
@@ -219,7 +236,8 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 	TArray<FSignedDistanceFieldBuildSectionData> BuildSectionData;
 
 	const uint32 LODIndex = 0;
-	BuildSignedDistanceFieldBuildSectionData(Mesh, LODIndex, BuildSectionData);
+
+	BuildSignedDistanceFieldBuildSectionData(Mesh->GetSectionInfoMap(), LODIndex, Mesh->GetStaticMaterials(), {}, *Mesh->GetRenderData(), BuildSectionData);
 
 	FString DistanceFieldKey = BuildDistanceFieldDerivedDataKey(Mesh->GetRenderData()->DerivedDataKey);
 
@@ -229,6 +247,41 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 			(uint32)BuildSectionData[SectionIndex].BlendMode,
 			BuildSectionData[SectionIndex].bTwoSided ? 1 : 0,
 			BuildSectionData[SectionIndex].bAffectDistanceFieldLighting ? 1 : 0);
+	}
+
+	TArray<FSignedDistanceFieldBuildPartData> PartDatas;
+
+	if (Mesh->IsNaniteAssembly())
+	{
+		const TArray<TObjectPtr<UStaticMesh>>& PartReferences = Mesh->GetCachedNaniteAssemblyReferences();
+		const int32 NumParts = PartReferences.Num();
+
+		PartDatas.SetNum(NumParts);
+
+		for (int32 PartIndex = 0; PartIndex < NumParts; ++PartIndex)
+		{
+			const TObjectPtr<UStaticMesh>& Ref = PartReferences[PartIndex];
+
+			if (Ref)
+			{
+				FSignedDistanceFieldBuildPartData& PartData = PartDatas[PartIndex];
+
+				const FMeshSectionInfoMap& SectionInfoMap = Ref->GetSectionInfoMap();
+				const TArray<FStaticMaterial>& StaticMaterials = Mesh->GetStaticMaterials();
+				const TArray<int32>& MaterialRemap = Mesh->GetNaniteSettings().NaniteAssemblyData.Parts[PartIndex].MaterialRemap;
+
+				BuildSignedDistanceFieldBuildSectionData(SectionInfoMap, LODIndex, StaticMaterials, MaterialRemap, *Mesh->GetRenderData(), PartData.SectionData);
+
+				// include part section data into DDC key
+				for (int32 SectionIndex = 0; SectionIndex < PartData.SectionData.Num(); SectionIndex++)
+				{
+					DistanceFieldKey += FString::Printf(TEXT("_PM%u_%u_%u"),
+						(uint32)PartData.SectionData[SectionIndex].BlendMode,
+						PartData.SectionData[SectionIndex].bTwoSided ? 1 : 0,
+						PartData.SectionData[SectionIndex].bAffectDistanceFieldLighting ? 1 : 0);
+				}
+			}
+		}
 	}
 
 	TArray<uint8> DerivedData;
@@ -270,6 +323,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 		if (Mesh->IsNaniteEnabled())
 		{
 			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(NewTask->TargetPlatform);
+			
 			if (!MeshBuilderModule.BuildMeshVertexPositions(Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
 			{
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -279,6 +333,38 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 				}
 
 				UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+			}
+
+			if (Mesh->IsNaniteAssembly())
+			{
+				check(Mesh->HasCachedNaniteAssemblyReferences())
+
+				const TArray<TObjectPtr<UStaticMesh>>& PartReferences = Mesh->GetCachedNaniteAssemblyReferences();
+				const int32 NumParts = PartReferences.Num();
+
+				check(NumParts == PartDatas.Num());
+
+				for (int32 Index = 0; Index < NumParts; ++Index)
+				{
+					const TObjectPtr<UStaticMesh>& Ref = PartReferences[Index];
+
+					if (Ref)
+					{
+						FSignedDistanceFieldBuildPartData& PartData = PartDatas[Index];
+						FSourceMeshDataForDerivedDataTask& SourceMeshData = PartData.SourceMeshData;
+
+						if (!MeshBuilderModule.BuildMeshVertexPositions(Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
+						{
+							UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+						}
+					}
+					else
+					{
+						UE_LOG(LogStaticMesh, Warning, TEXT("Nanite Assembly doesn't have a valid part reference. See previous line(s) for details."));
+					}
+				}
+
+				NewTask->PartData = PartDatas;
 			}
 		}
 
@@ -824,6 +910,11 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThrea
 		MeshData.LODModel = &LODModel;
 		MeshData.SectionData = Task->SectionData;
 		MeshData.Bounds = (FBoxSphereBounds3f)Task->GenerateSource->GetRenderData()->Bounds;
+		MeshData.Parts = Task->PartData;
+		if (!MeshData.Parts.IsEmpty())
+		{
+			MeshData.Nodes = Task->GenerateSource->GetNaniteSettings().NaniteAssemblyData.Nodes;
+		}
 
 		MeshUtilities.load(std::memory_order_relaxed)->GenerateSignedDistanceFieldVolumeData(
 			Task->StaticMesh->GetName(),
@@ -837,7 +928,8 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThrea
 			Task->StaticMesh,
 			*Task->StaticMesh->GetRenderData(),
 			Task->DDCKey,
-			MoveTemp(Task->SourceMeshData));
+			MoveTemp(Task->SourceMeshData),
+			MoveTemp(Task->PartData));
 
 		if (CardTask)
 		{
@@ -968,9 +1060,10 @@ void FDistanceFieldAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 			{
 				BeginCacheMeshCardRepresentation(
 					Task->StaticMesh,
-					*Task->StaticMesh->GetRenderData(),
+					Task->StaticMesh->GetPlatformStaticMeshRenderData(Task->StaticMesh, Task->TargetPlatform),
 					Task->DDCKey,
-					MoveTemp(Task->SourceMeshData));
+					MoveTemp(Task->SourceMeshData),
+					MoveTemp(Task->PartData));
 			}
 		}
 

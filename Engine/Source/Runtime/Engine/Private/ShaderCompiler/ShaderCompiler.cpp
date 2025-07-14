@@ -4098,6 +4098,13 @@ void GlobalBeginCompileShader(
 	SET_SHADER_DEFINE(Input.Environment, UE_LWC_RENDER_TILE_SIZE_FMOD_PI, (float)FMath::Fmod(TileSize, UE_DOUBLE_PI));
 	SET_SHADER_DEFINE(Input.Environment, UE_LWC_RENDER_TILE_SIZE_FMOD_2PI, (float)FMath::Fmod(TileSize, 2.0 * UE_DOUBLE_PI));
 
+	{
+		// Set Nanite Foliage definitions
+		const bool bNanitePlatform = DoesRuntimeSupportNanite(ShaderPlatform, false, true);
+		SET_SHADER_DEFINE(Input.Environment, NANITE_ASSEMBLY_DATA, bNanitePlatform && NaniteAssembliesSupported());
+		SET_SHADER_DEFINE(Input.Environment, NANITE_VOXEL_DATA, bNanitePlatform && NaniteVoxelsSupported());
+	}
+
 	// Add required symbols from the shader binding layout if set
 	if (Input.Environment.ShaderBindingLayout)
 	{

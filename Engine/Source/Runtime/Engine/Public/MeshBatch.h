@@ -448,6 +448,7 @@ struct FMeshBatch
 
 #if RHI_RAYTRACING
 	uint32 CastRayTracedShadow : 1;	// Whether it casts ray traced shadow.
+	uint32 bForceTwoSidedInRayTracing : 1;	// Whether segment should be considered two sided in ray tracing regardless of material.
 #endif
 
 	/** 
@@ -542,6 +543,7 @@ struct FMeshBatch
 	,	bOverlayMaterial(false)
 #if RHI_RAYTRACING
 	,	CastRayTracedShadow(true)
+	,	bForceTwoSidedInRayTracing(false)
 #endif
 	,	bViewDependentArguments(false)
 	,	bUseForWaterInfoTextureDepth(false)

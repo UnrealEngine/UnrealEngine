@@ -31,6 +31,8 @@ struct FSkinnedAssetAsyncBuildTask;
 enum class ESkeletalMeshVertexFlags : uint8;
 typedef TArray<FPSOPrecacheVertexFactoryDataPerMaterialIndex, TInlineAllocator<4> > FPSOPrecacheVertexFactoryDataPerMaterialIndexList;
 
+DECLARE_LOG_CATEGORY_EXTERN(LogSkinnedAsset, Log, All)
+
 enum class ESkinnedAssetAsyncPropertyLockType
 {
 	None = 0,
@@ -282,6 +284,10 @@ public:
 
 	virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetMaxNumOptionalLODs, return 0;);
+
+	virtual bool HasCompileDependencies() const { return false; }
+	virtual bool HasAnyDependenciesCompiling() const { return false; }
+	virtual TArray<USkinnedAsset*> GetSkinnedAssetDependencies() const { return {}; }
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -300,7 +306,11 @@ public:
 	 */
 	ENGINE_API void UpdateUVChannelData(bool bResetOverrides);
 
-protected:	
+protected:
+#if WITH_EDITORONLY_DATA
+	ENGINE_API virtual void UpdateMaterialUVChannelData(FMeshUVChannelInfo& UVChannelData, int32 MaterialIndex);
+#endif
+
 	/** Lock properties that should not be modified/accessed during async build. */
 	ENGINE_API void AcquireAsyncProperty(uint64 AsyncProperties = MAX_uint64, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite);
 	/** Release properties that should not be modified/accessed during async build. */

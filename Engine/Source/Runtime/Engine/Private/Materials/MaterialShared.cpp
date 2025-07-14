@@ -1788,6 +1788,11 @@ bool FMaterialResource::IsUsedWithNanite() const
 	return false;
 }
 
+bool FMaterialResource::IsUsedWithVoxels() const
+{
+	return Material->bUsedWithVoxels;
+}
+
 bool FMaterialResource::IsUsedWithVolumetricCloud() const
 {
 	return Material->bUsedWithVolumetricCloud;
@@ -5764,6 +5769,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bIsUsedWithVirtualHeightfieldMesh = InMaterial->IsUsedWithVirtualHeightfieldMesh();
 	bIsUsedWithNeuralNetworks = InMaterial->IsUsedWithNeuralNetworks();
 	bIsUsedWithNanite = InMaterial->IsUsedWithNanite();
+	bIsUsedWithVoxels = InMaterial->IsUsedWithVoxels();
 	bIsStencilTestEnabled = InMaterial->IsStencilTestEnabled();
 	bIsTranslucencySurface = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_Surface || InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting;
 	bShouldDisableDepthTest = InMaterial->ShouldDisableDepthTest();

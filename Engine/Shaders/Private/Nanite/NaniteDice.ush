@@ -99,19 +99,22 @@ struct FDiceTask
 		PatchVertIndexes.y = ( ChildTask.PatchData >>  8 ) & 0xff;
 		PatchVertIndexes.z = ( ChildTask.PatchData >> 16 ) & 0xff;
 
-		FNaniteTransformedTri TransformedTri = MakeTransformedNaniteTriangle( Vert, PatchVertIndexes );
+		FNaniteTransformedVert Verts[3];
+		Verts[0] = WaveReadLaneAt(Vert, PatchVertIndexes.x);
+		Verts[1] = WaveReadLaneAt(Vert, PatchVertIndexes.y);
+		Verts[2] = WaveReadLaneAt(Vert, PatchVertIndexes.z);
 	
 	#if NANITE_TESSELLATION_DICE_USE_LDS
 		// Alleviate DS pressure by using wide LDS loads instead of single component permutes
 		for (uint Corner = 0; Corner < 3; ++Corner)
 		{
 			const uint SourceIndex = PatchVertIndexes[ Corner ];
-			TransformedTri.Verts[ Corner ].PointClip	= GroupPointPackedClip[ SourceIndex ];
-			TransformedTri.Verts[ Corner ].NormalClip	= GroupNormalPackedClip[ SourceIndex ];
+			Verts[ Corner ].PointClip	= GroupPointPackedClip[ SourceIndex ];
+			Verts[ Corner ].NormalClip	= GroupNormalPackedClip[ SourceIndex ];
 		}
 	#endif
 
-		ChildTask.Shader.TransformedTri = TransformedTri;	// TODO mutable. This is weird
+		ChildTask.Shader.Verts = Verts;	// TODO mutable. This is weird
 
 		return ChildTask;
 	}

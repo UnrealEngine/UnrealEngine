@@ -7,6 +7,7 @@
 #include "metis.h"
 #include "Async/ParallelFor.h"
 #include "DisjointSet.h"
+#include "Range.h"
 
 class FGraphPartitioner
 {
@@ -21,14 +22,6 @@ public:
 		TArray< idx_t >	AdjacencyOffset;
 	};
 
-	// Inclusive
-	struct FRange
-	{
-		uint32	Begin;
-		uint32	End;
-
-		bool operator<( const FRange& Other) const { return Begin < Other.Begin; }
-	};
 	TArray< FRange >	Ranges;
 	TArray< uint32 >	Indexes;
 	TArray< uint32 >	SortedTo;
@@ -134,7 +127,7 @@ void FGraphPartitioner::BuildLocalityLinks( FDisjointSet& DisjointSet, const FBo
 				// We found the end so rewind to the beginning of the run and fill.
 				for( uint32 j = RunFirstElement; j < i; j++ )
 				{
-					IslandRuns[j].End = i - 1;
+					IslandRuns[j].End = i;
 				}
 			
 				// Start the next run
@@ -147,7 +140,7 @@ void FGraphPartitioner::BuildLocalityLinks( FDisjointSet& DisjointSet, const FBo
 		// Finish the last run
 		for( uint32 j = RunFirstElement; j < NumElements; j++ )
 		{
-			IslandRuns[j].End = NumElements - 1;
+			IslandRuns[j].End = NumElements;
 		}
 	}
 
@@ -155,7 +148,7 @@ void FGraphPartitioner::BuildLocalityLinks( FDisjointSet& DisjointSet, const FBo
 	{
 		uint32 Index = Indexes[i];
 
-		uint32 RunLength = IslandRuns[i].End - IslandRuns[i].Begin + 1;
+		uint32 RunLength = IslandRuns[i].Num();
 		if( RunLength < 128 )
 		{
 			uint32 IslandID = DisjointSet[ Index ];
@@ -192,7 +185,7 @@ void FGraphPartitioner::BuildLocalityLinks( FDisjointSet& DisjointSet, const FBo
 					{
 						// Skip past this run
 						if( Direction )
-							Adj = IslandRuns[ Adj ].End;
+							Adj = IslandRuns[ Adj ].End - 1;
 						else
 							Adj = IslandRuns[ Adj ].Begin;
 					}

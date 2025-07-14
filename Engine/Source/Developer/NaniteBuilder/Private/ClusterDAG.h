@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Cluster.h"
-#include "Containers/BinaryHeap.h"
-#include "Containers/BitArray.h"
 #include "Math/Bounds.h"
+#include "NaniteRayTracingScene.h"
+#include "Rendering/NaniteResources.h"
 
 // Log CRCs to test for deterministic building
 #if 0
@@ -19,24 +19,36 @@ namespace Nanite
 
 struct FClusterGroup
 {
-	FSphere3f			Bounds;
-	FSphere3f			LODBounds;
-	float				MinLODError			= 0.0f;
-	float				MaxParentLODError	= 0.0f;
-	int32				MipLevel			= 0;
-	uint32				MeshIndex			= MAX_uint32;
-	uint32				AssemblyPartIndex	= MAX_uint32;
-	bool				bTrimmed			= false;
-	
-	uint32				PageIndexStart		= MAX_uint32;
-	uint32				PageIndexNum		= 0;
-	TArray< uint32 >	Children;
+	FSphere3f	Bounds;
+	FSphere3f	LODBounds;
+	float		MinLODError			= MAX_flt;
+	float		ParentLODError		= 0.0f;
+	int32		MipLevel			= 0;
+	uint32		MeshIndex			= MAX_uint32;
+	uint32		AssemblyPartIndex	= MAX_uint32;
+	bool		bTrimmed			= false;
+	bool		bRoot				= false;
+
+	FPageRangeKey			PageRangeKey;
+	TArray< FClusterRef >	Children;
 };
 
 struct FAssemblyPartData
 {
-	uint32 FirstTransform = MAX_uint32;
-	uint32 NumTransforms = 0;
+	uint32 FirstInstance = MAX_uint32;
+	uint32 NumInstances = 0;
+};
+
+struct FAssemblyInstanceData
+{
+	FMatrix44f	Transform;
+	FSphere3f	LODBounds;			// TODO Index the referencing group instead of copying its properties.
+	float		MinLODError;
+	float		ParentLODError;
+	uint32		RootClusterIndex;
+	uint32		RootGroupIndex;
+	uint32		FirstBoneInfluence;
+	uint32		NumBoneInfluences;
 };
 
 class FClusterDAG
@@ -51,33 +63,44 @@ public:
 		const FBounds3f& VertexBounds,
 		const FVertexFormat& VertexFormat );
 
-	void		ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, uint32 MeshIndex );
+	void		ReduceMesh( uint32 MeshIndex );
 
-	FBinaryHeap< float >	FindCut(
+	void		FindCut(
+		TArray< FClusterRef >&	SelectedClusters,
+		TSet< uint32 >&			SelectedGroups,
 		uint32 TargetNumTris,
 		float  TargetError,
-		uint32 TargetOvershoot,
-		TBitArray<>* SelectedGroupsMask ) const;
+		uint32 TargetOvershoot ) const;
 
 	TArray< FCluster >		Clusters;
 	TArray< FClusterGroup >	Groups;
 
-	TArray< FMatrix44f >		AssemblyTransforms; // flat list of all assembly part transforms
-	TArray< FAssemblyPartData >	AssemblyPartData;
+	TArray< FAssemblyPartData >		AssemblyPartData;
+	TArray< FAssemblyInstanceData >	AssemblyInstanceData;
+	TArray< FVector2f > 			AssemblyBoneInfluences;
+
+	TArray< TArray< FClusterRef >, TInlineAllocator<1> >	MeshInput;
+
+#if RAY_TRACE_VOXELS
+	// TODO Always creates
+	FRayTracingScene		RayTracingScene;
+#endif
 
 	FBounds3f	TotalBounds;
+	float		SurfaceArea = 0.0f;
 
 	struct FSettings
 	{
-		uint32	NumRays				= 1;
-		uint32	VoxelLevel			= 0;
-		float	RayBackUp			= 0.0f;
-		float	MaxEdgeLengthFactor	= 0.0f;
-		bool	bPreserveArea		: 1 = false;
-		bool	bLerpUVs			: 1 = true;
-		bool	bSeparable			: 1 = false;
-		bool	bVoxelNDF			: 1 = true;
-		bool	bVoxelOpacity		: 1 = false;
+		uint32						NumRays				= 1;
+		int32						VoxelLevel			= 0;
+		uint32						ExtraVoxelLevels	= 0;
+		float						RayBackUp			= 0.0f;
+		float						MaxEdgeLengthFactor	= 0.0f;
+		ENaniteShapePreservation	ShapePreservation	= ENaniteShapePreservation::None;
+		bool						bLerpUVs			: 1 = true;
+		bool						bSeparable			: 1 = false;
+		bool						bVoxelNDF			: 1 = true;
+		bool						bVoxelOpacity		: 1 = false;
 	};
 	FSettings	Settings;
 
@@ -85,15 +108,36 @@ public:
 	bool bHasTangents		: 1		= false;
 	bool bHasColors			: 1		= false;
 
+	uint8 MaxTexCoords		= 0;
+	uint8 MaxBoneInfluences	= 0;
+
 private:
+	uint32	FindAdjacentClusters( TArray< TMap< uint32, uint32 > >& OutAdjacency, TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
+	void	GroupTriangleClusters( TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
+	void	GroupVoxelClusters( TArrayView< const FClusterRef > LevelClusters );
+
+public:	//TEMP
 	void		ReduceGroup(
-		FRayTracingScene* RayTracingScene,
-		TAtomic< uint32 >& NumClusters,
-		TArrayView< uint32 > Children,
+		std::atomic< int32 >& NumClusters,
 		uint32 MaxClusterSize,
 		uint32 NumParents,
 		int32 GroupIndex,
 		uint32 MeshIndex );
 };
+
+FORCEINLINE FCluster& FClusterRef::GetCluster( FClusterDAG& DAG ) const
+{
+	return DAG.Clusters[ ClusterIndex ];
+}
+
+FORCEINLINE const FCluster& FClusterRef::GetCluster( const FClusterDAG& DAG ) const
+{
+	return DAG.Clusters[ ClusterIndex ];
+}
+
+FORCEINLINE const FMatrix44f& FClusterRef::GetTransform( const FClusterDAG& DAG ) const
+{
+	return DAG.AssemblyInstanceData[ InstanceIndex ].Transform;
+}
 
 } // namespace Nanite

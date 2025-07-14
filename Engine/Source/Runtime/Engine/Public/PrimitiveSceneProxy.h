@@ -1005,11 +1005,11 @@ public:
 		return false;
 	}
 
-	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& AssemblyTransformOffset, uint32& ImposterIndex) const
+	UE_DEPRECATED(5.6, "This interface will be removed in a future release. Use Nanite::FSceneProxyBase::GetResourcePrimitiveInfo instead.")
+	virtual void GetNaniteResourceInfo(uint32& ResourceID, uint32& HierarchyOffset, uint32& ImposterIndex) const
 	{
 		ResourceID = INDEX_NONE;
 		HierarchyOffset = INDEX_NONE;
-		AssemblyTransformOffset = INDEX_NONE;
 		ImposterIndex = INDEX_NONE;
 	}
 

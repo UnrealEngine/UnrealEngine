@@ -76,7 +76,7 @@ namespace Nanite
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(FStreamOutQueueParameters, QueueParameters)
 
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, AuxiliaryDataBufferRW)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, AuxiliaryDataBufferRW)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, MeshDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, VertexBuffer)
@@ -148,10 +148,13 @@ namespace Nanite
 		SHADER_USE_PARAMETER_STRUCT(FNaniteStreamOutCS, FNaniteGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 			SHADER_PARAMETER(FIntVector4, PageConstants)
 
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, AuxiliaryDataBufferRW)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, AuxiliaryDataBufferRW)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, MeshDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, VertexBuffer)
@@ -476,6 +479,10 @@ namespace Nanite
 			// stream out mesh data
 			{
 				auto* PassParameters = GraphBuilder.AllocParameters<FNaniteStreamOutCS::FParameters>();
+
+				// Scene and HierarchyBuffer are only needed to support NaniteAssemblies until we update Nanite Ray Tracing / Stream Out to use InOutAssemblyTransforms
+				PassParameters->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
+				PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 
 				PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 				PassParameters->PageConstants.X = 0;

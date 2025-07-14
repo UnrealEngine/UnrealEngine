@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Math/Bounds.h"
+#include "Range.h"
 
 class FBVHCluster
 {
@@ -13,14 +14,6 @@ public:
 			template< typename FGetBounds >
 	void	Build( const FGetBounds& GetBounds );
 
-	// Inclusive
-	struct FRange
-	{
-		uint32	Begin;
-		uint32	End;
-
-		bool operator<( const FRange& Other) const { return Begin < Other.Begin; }
-	};
 	TArray< FRange >	Ranges;
 	TArray< uint32 >	Indexes;
 	TArray< uint32 >	SortedTo;

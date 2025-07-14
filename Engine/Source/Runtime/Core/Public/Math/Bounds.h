@@ -12,6 +12,7 @@ struct TBounds
 {
 	template< typename U > using TVector  = UE::Math::TVector<U>;
 	template< typename U > using TVector4 = UE::Math::TVector4<U>;
+	template< typename U > using TMatrix  = UE::Math::TMatrix<U>;
 	using FReal = T;
 
 	TVector4<T>	Min = TVector4<T>(  TNumericLimits<T>::Max(),  TNumericLimits<T>::Max(),  TNumericLimits<T>::Max() );
@@ -108,6 +109,37 @@ struct TBounds
 		TBounds< float > Bounds;
 		Bounds.Min = TVector4< float >( TVector4< CommonType >( Min ) - TVector4< CommonType >( Offset, 0.0 ) );
 		Bounds.Max = TVector4< float >( TVector4< CommonType >( Max ) - TVector4< CommonType >( Offset, 0.0 ) );
+		return Bounds;
+	}
+
+	inline TBounds<T> TransformBy( const TMatrix<T>& M ) const
+	{
+		auto rMin		= VectorLoadAligned( &Min );
+		auto rMax		= VectorLoadAligned( &Max );
+
+		auto m0			= VectorLoadAligned( M.M[0] );
+		auto m1			= VectorLoadAligned( M.M[1] );
+		auto m2			= VectorLoadAligned( M.M[2] );
+		auto m3			= VectorLoadAligned( M.M[3] );
+
+		auto Half		= VectorSetFloat1( (T)0.5f );
+		auto Origin		= VectorMultiply( VectorAdd(		rMax, rMin ), Half );
+		auto Extent		= VectorMultiply( VectorSubtract(	rMax, rMin ), Half );
+
+		auto NewOrigin	= VectorMultiplyAdd( VectorReplicate( Origin, 0 ), m0, m3 );
+		NewOrigin		= VectorMultiplyAdd( VectorReplicate( Origin, 1 ), m1, NewOrigin );
+		NewOrigin		= VectorMultiplyAdd( VectorReplicate( Origin, 2 ), m2, NewOrigin );
+
+		auto NewExtent	=						VectorAbs( VectorMultiply( VectorReplicate( Extent, 0 ), m0 ) );
+		NewExtent		= VectorAdd( NewExtent,	VectorAbs( VectorMultiply( VectorReplicate( Extent, 1 ), m1 ) ) );
+		NewExtent		= VectorAdd( NewExtent,	VectorAbs( VectorMultiply( VectorReplicate( Extent, 2 ), m2 ) ) );
+
+		auto NewMin		= VectorSubtract(	NewOrigin, NewExtent );
+		auto NewMax		= VectorAdd(		NewOrigin, NewExtent );
+
+		TBounds<T> Bounds;
+		VectorStoreAligned( NewMin, &Bounds.Min );
+		VectorStoreAligned( NewMax, &Bounds.Max );
 		return Bounds;
 	}
 

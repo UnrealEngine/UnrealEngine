@@ -30,4 +30,22 @@ void CorrectFallbackSettings(FMeshNaniteSettings& NaniteSettings, int32 NumTris,
 	}
 }
 
+void InheritAssemblySettings(FMeshNaniteSettings& PartMeshSettings, const FMeshNaniteSettings& AssemblyMeshSettings)
+{
+	PartMeshSettings.bEnabled = true; // Force enable Nanite for assemblies
+
+	// For now, inherit these from the parent settings
+	// TODO: Nanite-Assemblies - These overrides have to be considered if/when we cache the part intermediates in DDC.
+	PartMeshSettings.ShapePreservation		= AssemblyMeshSettings.ShapePreservation;
+	PartMeshSettings.bExplicitTangents		= AssemblyMeshSettings.bExplicitTangents;
+	PartMeshSettings.bLerpUVs				= AssemblyMeshSettings.bLerpUVs;
+	PartMeshSettings.MaxEdgeLengthFactor	= AssemblyMeshSettings.MaxEdgeLengthFactor;
+	PartMeshSettings.NumRays				= AssemblyMeshSettings.NumRays;
+	PartMeshSettings.VoxelLevel				= AssemblyMeshSettings.VoxelLevel;
+	PartMeshSettings.RayBackUp				= AssemblyMeshSettings.RayBackUp;
+	PartMeshSettings.bSeparable				= AssemblyMeshSettings.bSeparable;
+	PartMeshSettings.bVoxelNDF				= AssemblyMeshSettings.bVoxelNDF;
+	PartMeshSettings.bVoxelOpacity			= AssemblyMeshSettings.bVoxelOpacity;
+}
+
 }

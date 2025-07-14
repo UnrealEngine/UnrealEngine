@@ -13,6 +13,8 @@
 #include "ShadingEnergyConservation.ush"
 #include "ParticipatingMediaCommon.ush"
 #include "ColorSpace.ush"
+#include "SGGX.ush"
+#include "PathTracing/Utilities/PathTracingRandomSequence.ush"
 
 #ifndef HAIR_BSDF_BACKLIT
 #define HAIR_BSDF_BACKLIT 1
@@ -808,11 +810,198 @@ FDirectLighting SubsurfaceBxDF(FGBufferData GBuffer, half3 N, half3 V, half3 L, 
 	return Lighting;
 }
 
-FDirectLighting TwoSidedBxDF( FGBufferData GBuffer, half3 N, half3 V, half3 L, float Falloff, half NoL, FAreaLight AreaLight, FShadowTerms Shadow )
+#if 0 // SGGX ref
+float PDF_GGX( float a2, half3 N, half3 H )
 {
-	FDirectLighting Lighting = DefaultLitBxDF( GBuffer, N, V, L, Falloff, NoL, AreaLight, Shadow );
+	half NoH = saturate( dot(N,H) );
+	return D_GGX( a2, NoH ) * NoH;
+}
 
+float3 SimpleSpec( FGBufferData GBuffer, half3 N, half3 V, half3 L )
+{
+	half3 H = normalize( L + V );
+
+	half NoL = saturate( dot(N,L) );
+	half NoV = saturate( dot(N,V) );
+	half VoL = saturate( dot(V,L) );
+	half NoH = saturate( dot(N,H) );
+	half VoH = saturate( dot(V,H) );
+
+	float a2 = Pow4( GBuffer.Roughness );
+
+	// Generalized microfacet specular
+	float D = D_GGX( a2, NoH );
+	float Vis = Vis_SmithJoint( a2, max( NoV, 1e-5 ), NoL );
+	float3 F = F_Schlick( GBuffer.SpecularColor, VoH );
+
+	return (D * Vis) * F;
+}
+
+FDirectLighting ShadeSGGX( FGBufferData GBuffer, float Geo_a2, half3 V, half3 L )
+{
+	FDirectLighting Lighting = (FDirectLighting)0;
+
+	half VoL = dot(V, L);
+	half3 H = normalize( L + V );
+
+	float Mat_a2 = Pow4( GBuffer.Roughness );
+
+	const uint NumSamples = 64;
+
+	LOOP
+	for( uint i = 0; i < NumSamples; i++ )
+	{
+		RandomSequence RandSequence;
+		RandomSequence_Initialize( RandSequence, View.StateFrameIndex, i );
+
+		float4 Sample_VNDF = SGGX_DvisSample( RandomSequence_GenerateSample2D( RandSequence ), Geo_a2, V );
+		float MoL_VNDF = saturate( dot( Sample_VNDF.xyz, L ) );
+
+		{
+			float4 Sample_CosL = CosineSampleHemisphere( RandomSequence_GenerateSample2D( RandSequence ), L );
+			float MoL_CosL = saturate( dot( Sample_CosL.xyz, L ) );
+			float Dvis_CosL = SGGX_Dvis( Geo_a2, V.z, dot( V, Sample_CosL.xyz ), Sample_CosL.z );
+
+			Lighting.Diffuse += MoL_VNDF * MISWeightBalanced( Sample_VNDF.w, MoL_VNDF / PI );
+			//Lighting.Diffuse += Dvis_CosL * MoL_CosL / Sample_CosL.w * MISWeightBalanced( Sample_CosL.w, Dvis_CosL );
+			Lighting.Diffuse += Dvis_CosL * PI * MISWeightBalanced( Sample_CosL.w, Dvis_CosL );
+		}
+
+		{
+			float4 Sample_Material = ImportanceSampleGGX( RandomSequence_GenerateSample2D( RandSequence ), Mat_a2 );
+			Sample_Material.xyz = mul( Sample_Material.xyz, GetTangentBasis(H) );
+
+			float Dvis_Material = SGGX_Dvis( Geo_a2, V.z, dot( V, Sample_Material.xyz ), Sample_Material.z );
+			float MoL_Material = saturate( dot( Sample_Material.xyz, L ) );
+
+			Lighting.Specular += SimpleSpec( GBuffer, Sample_VNDF.xyz, V, L ) * MoL_VNDF * MISWeightBalanced( Sample_VNDF.w, PDF_GGX( Mat_a2, Sample_VNDF.xyz, H ) );
+			Lighting.Specular += SimpleSpec( GBuffer, Sample_Material.xyz, V, L ) * MoL_Material * Dvis_Material / Sample_Material.w * MISWeightBalanced( Sample_Material.w, Dvis_Material );
+		}
+
+		{
+			// http://blog.stevemcauley.com/2011/12/03/energy-conserving-wrapped-diffuse/
+			half Wrap = 0.5;
+			half WrapNoL = saturate( ( -dot( Sample_VNDF.xyz, L ) + Wrap ) / Square( 1 + Wrap ) );
+
+			// Scatter distribution
+			float Scatter = D_GGX( 0.6*0.6, saturate( -VoL ) );
+
+			Lighting.Transmission += WrapNoL * Scatter;
+		}
+	}
+
+	Lighting.Diffuse		/= NumSamples;
+	Lighting.Specular		/= NumSamples;
+	Lighting.Transmission	/= NumSamples;
+
+	Lighting.Diffuse		*= GBuffer.DiffuseColor / PI;
+	Lighting.Transmission	*= ExtractSubsurfaceColor( GBuffer );
+
+	return Lighting;
+}
+#endif
+
+FDirectLighting TwoSidedBxDF( FGBufferData GBuffer, half3 N, half3 V, half3 L, float Falloff, half AreaNoL, FAreaLight AreaLight, FShadowTerms Shadow )
+{
 	half3 SubsurfaceColor = ExtractSubsurfaceColor(GBuffer);
+
+#if 0
+	half NormalLength2 = length2( GBuffer.NormalDistribution );
+	half RcpNormalLength = rsqrt( NormalLength2 );
+	half NormalLength = NormalLength2 * RcpNormalLength;
+	N = GBuffer.NormalDistribution * RcpNormalLength;
+
+	half NoL = dot(N, L);
+	half NoV = dot(N, V);
+	half VoL = dot(V, L);
+	half InvLenH = rsqrt( 2 + 2 * VoL );
+	half NoH = ( NoL + NoV ) * InvLenH;
+	half VoH = InvLenH + InvLenH * VoL;
+	half3 H = ( L + V ) * InvLenH;
+
+	float Geo_a = 0.5 - 0.5 * NormalLength;
+	if( NoV < 0 )
+		Geo_a = 1 - Geo_a;
+
+	Geo_a = clamp( Geo_a, 0.01, 0.999 );
+
+	if( Geo_a > 0.5 )
+		Geo_a = rcp( 2 - 2 * Geo_a );
+	else
+		Geo_a = 2 * Geo_a;
+
+	float Geo_a2 = Pow2( Geo_a );
+	float Geo_Area = SGGX_SurfaceArea( Geo_a2 );
+
+	float3x3 TangentToWorld = GetTangentBasis( N );
+
+	float3 TangentV = mul( TangentToWorld, V );
+	float3 TangentL = mul( TangentToWorld, L );
+
+	float3 SphereScale = 1;
+	SphereScale.xy = Geo_a;
+
+	float3 SphereV = normalize( TangentV * SphereScale );
+	float3 SphereL = normalize( TangentL * SphereScale );
+
+	float SphereVoL = dot( SphereV, SphereL );
+
+	AreaNoL = SGGX_Diffuse( SphereVoL );
+	//AreaNoL *= SGGX_ProjectedArea( Geo_a2, NoL );
+	AreaNoL *= TangentL.z / SphereL.z;
+	//AreaNoL /= 0.25 * Geo_Area;
+	AreaNoL *= lerp( PI, 4, saturate( Geo_a ) ) / Geo_Area;
+
+	FDirectLighting Lighting = (FDirectLighting)0;
+
+	{
+		Lighting.Diffuse = AreaLight.FalloffColor * (Falloff * AreaNoL) * Diffuse_Lambert( GBuffer.DiffuseColor );
+	}
+
+	{
+		float Mat_a2 = Pow4( GBuffer.Roughness );
+		float Spec_a2 = SGGX_Convolve( Geo_a2, Mat_a2 );
+
+	#if 0
+		float NoV2 = SGGX_ProjectedArea( Geo_a2, NoV ) * 2 / Geo_Area;
+		float NoL2 = SGGX_ProjectedArea( Geo_a2, NoL ) * 2 / Geo_Area;
+	#else
+		float NoV2 = TangentV.z / SphereV.z * 2 / Geo_Area;
+		float NoL2 = TangentL.z / SphereL.z * 2 / Geo_Area;
+	#endif
+		NoL2 = AreaNoL;
+
+		float D = D_GGX( Spec_a2, NoH );
+
+		float Vis_SmithV = NoL2 * SGGX_ProjectedArea( Spec_a2, NoV );
+		float Vis_SmithL = NoV2 * SGGX_ProjectedArea( Spec_a2, NoL );
+
+		//Vis_SmithV = lerp( NoL2 * SGGX_ProjectedArea( Mat_a2, NoV2 ), Vis_SmithV, VoH );
+		Vis_SmithL = lerp( NoV2 * SGGX_ProjectedArea( Mat_a2, NoL2 ), Vis_SmithL, VoH );
+
+		float Vis = 0.5 * rcp( Vis_SmithV + Vis_SmithL );
+
+		float3 F = F_Schlick( GBuffer.SpecularColor, VoH );
+
+		Lighting.Specular = AreaLight.FalloffColor * (Falloff * AreaNoL * D * Vis) * F;
+	}
+
+	{
+		float InvNoL = -0.6 * SphereVoL;
+		InvNoL *= TangentL.z / SphereL.z;
+		InvNoL /= 0.25 * Geo_Area;
+
+		// http://blog.stevemcauley.com/2011/12/03/energy-conserving-wrapped-diffuse/
+		half Wrap = 0.5;
+		half WrapNoL = saturate( ( InvNoL + Wrap ) / Square( 1 + Wrap ) );
+
+		// Scatter distribution
+		float Scatter = D_GGX( 0.6*0.6, saturate( -VoL ) );
+
+		Lighting.Transmission = AreaLight.FalloffColor * (Falloff * WrapNoL * Scatter) * SubsurfaceColor;
+	}
+#else
+	FDirectLighting Lighting = DefaultLitBxDF( GBuffer, N, V, L, Falloff, AreaNoL, AreaLight, Shadow );
 
 	// http://blog.stevemcauley.com/2011/12/03/energy-conserving-wrapped-diffuse/
 	half Wrap = 0.5;
@@ -823,6 +1012,7 @@ FDirectLighting TwoSidedBxDF( FGBufferData GBuffer, half3 N, half3 V, half3 L, f
 	float Scatter = D_GGX( 0.6*0.6, saturate( -VoL ) );
 
 	Lighting.Transmission = AreaLight.FalloffColor * (Falloff * WrapNoL * Scatter) * SubsurfaceColor;
+#endif
 
 	return Lighting;
 }

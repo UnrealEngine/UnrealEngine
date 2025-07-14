@@ -309,9 +309,11 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryDetection(
 	TEXT("r.TSR.ThinGeometryDetection"), 0,
 	TEXT("Define if we should perform another pass to detect thin geometies (sub-pixel in frame buffer) either due to sampling algorithm before TSR or the geometry being too thin (Default = 0). ")
 	TEXT("When enabled thin geometry pixels will relax history rejection based on the types.\n")
-	TEXT("Edge line: single pixel line over non foliage (Red in r.TSR.Visualize 15)\n")
-	TEXT("Cluster hole region: foliage pixels with partial coverage against background material (Green)\n")
-	TEXT("Other: no history relaxation (Yellow)."),
+	TEXT("    Edge line: single pixel line over non foliage (Red in r.TSR.Visualize 15)\n")
+	TEXT("    Cluster hole region: foliage pixels with partial coverage against background material (Green)\n")
+	TEXT("    Other: no history relaxation (Yellow).\n")
+	TEXT("NOTE: When Nanite Foliage is enabled in the Project Settings, this option is enabled by default, ")
+	TEXT("and a value < 0 must be used to disable it.\n"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<bool> CVarTSRThinGeometryCoverageEdgeReprojection(
@@ -434,9 +436,24 @@ FTSRHistoryArrayIndices TranslateHistoryFormatBitsToArrayIndices(ETSRHistoryForm
 	return ArrayIndices;
 }
 
+static bool ShouldEnableThinGeometryDetection()
+{
+	const int32 ThinGeometryDetection = CVarTSRThinGeometryDetection.GetValueOnRenderThread();
+
+	if (ThinGeometryDetection < 0)
+	{
+		// Allow negative values to force disable it, even if Nanite foliage is enabled
+		return false;
+	}
+
+	static const auto CVarNaniteFoliage = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Foliage"));
+	static const bool bNaniteFoliageEnabled = (CVarNaniteFoliage && CVarNaniteFoliage->GetValueOnAnyThread() != 0);
+	return bNaniteFoliageEnabled || ThinGeometryDetection != 0;
+}
+
 bool ShouldApplySkyRelaxation()
 {
-	return (CVarTSRThinGeometryDetection.GetValueOnRenderThread()!=0 && CVarTSRThinGeometryDetectionWeightRelaxation.GetValueOnRenderThread()!=0
+	return (ShouldEnableThinGeometryDetection() && CVarTSRThinGeometryDetectionWeightRelaxation.GetValueOnRenderThread()!=0
 		&& CVarTSRThinGeometryDetectionWeightRelaxationSky.GetValueOnRenderThread()!=0);
 }
 
@@ -1594,7 +1611,7 @@ bool ShouldAddTSRMainFlickeringLumaPass()
 
 bool ShouldAddTSRMainThinGeometryCoveragePass()
 {
-	return CVarTSRThinGeometryDetection.GetValueOnRenderThread() != 0;
+	return ShouldEnableThinGeometryDetection();
 }
 
 int32 GetTSRMainFlickeringLumaTextureArraySize()
@@ -1655,7 +1672,7 @@ FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGloba
 
 void AddTSRMeasureThinGeometryCoverage(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const FSceneTextures& SceneTextures, const FScreenPassTexture& ThinGeometryCoverage)
 {
-	const bool bRecordThinGeometryCoverage = CVarTSRThinGeometryDetection.GetValueOnRenderThread() != 0; 
+	const bool bRecordThinGeometryCoverage = ShouldEnableThinGeometryDetection();
 
 	if (!bRecordThinGeometryCoverage)
 	{
@@ -1739,7 +1756,7 @@ FTSRPassConfig GetTSRMainPassConfig(const FViewInfo& View)
 	PassConfig.ShadingRejectionFlickeringPeriod = CVarTSRFlickeringPeriod.GetValueOnRenderThread();
 	PassConfig.ShadingRejectionFlickeringMaxParallaxVelocity = CVarTSRFlickeringMaxParralaxVelocity.GetValueOnRenderThread();
 
-	PassConfig.ThinGeometryDetectionEnable =  static_cast<bool>(CVarTSRThinGeometryDetection.GetValueOnRenderThread());
+	PassConfig.ThinGeometryDetectionEnable =  ShouldEnableThinGeometryDetection();
 	PassConfig.ThinGeometryErrorMultiplier = CVarTSRThinGeometryDetectionErrorMultiplier.GetValueOnRenderThread();
 
 	PassConfig.RejectionAntiAliasingQuality = CVarTSRRejectionAntiAliasingQuality.GetValueOnRenderThread();

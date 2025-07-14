@@ -35,6 +35,15 @@ FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuild
 	return *this;
 }
 
+FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuilder::NaniteAssemblyInfo(uint32 TransformOffset, uint32 TransformCount)
+{
+	check(TransformCount < NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS);
+	Parameters.NaniteAssemblyTransformOffset = TransformOffset;
+	Parameters.NaniteAssemblyTransformCount = TransformCount;
+
+	return *this;
+}
+
 void FSinglePrimitiveStructured::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	SCOPED_LOADTIMER(FSinglePrimitiveStructuredBuffer_InitRHI);
@@ -177,13 +186,13 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 		PrimitiveUniformShaderParameters.MeshPaintTextureDescriptor.X,
 		PrimitiveUniformShaderParameters.MeshPaintTextureDescriptor.Y,
 		PrimitiveUniformShaderParameters.NaniteAssemblyTransformOffset,
-		// Note: AnimationMinScreenSize could be packed to fewer bits as it needs to represent values in the range 0-1, and special case -1.
-		PrimitiveUniformShaderParameters.AnimationMinScreenSize);
+		PrimitiveUniformShaderParameters.NaniteAssemblyTransformCount);
 
 	Store4(OutData, 34,
 		PrimitiveUniformShaderParameters.MaterialCacheTextureDescriptor.X,
 		PrimitiveUniformShaderParameters.MaterialCacheTextureDescriptor.Y,
-		0u,
+		// Note: AnimationMinScreenSize could be packed to fewer bits as it needs to represent values in the range 0-1, and special case -1.
+		PrimitiveUniformShaderParameters.AnimationMinScreenSize,
 		0u);
 
 	// Set all the custom primitive data float4. This matches the loop in SceneData.ush

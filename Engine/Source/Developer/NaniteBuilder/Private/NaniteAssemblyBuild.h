@@ -4,11 +4,12 @@
 
 #include "CoreMinimal.h"
 
-namespace Nanite {
+namespace Nanite
+{
 
 struct FIntermediateResources;
 struct FInputAssemblyData;
 
-bool BuildAssemblyData(FIntermediateResources& ParentIntermediate, const FInputAssemblyData& AssemblyData);
+bool AddAssemblyParts(FIntermediateResources& AssemblyResources, const FInputAssemblyData& AssemblyData);
 
 } // namespace Nanite

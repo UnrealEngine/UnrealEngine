@@ -420,6 +420,7 @@ struct FMaterialPixelParameters
 
 	/** Normalized world space normal. */
 	half3 WorldNormal;
+	half3 NormalDistribution;
 	
 	/** Normalized world space tangent. */
 	half3 WorldTangent;

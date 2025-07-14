@@ -70,11 +70,11 @@ void FImposterAtlas::Rasterize( const FIntPoint& TilePos, const FCluster& Cluste
 	FMatrix44f LocalToImposter = GetLocalToImposter( TilePos );
 
 	TArray< FVector3f, TInlineAllocator<128> > Positions;
-	Positions.SetNum( Cluster.NumVerts, EAllowShrinking::No );
+	Positions.SetNum( Cluster.Verts.Num(), EAllowShrinking::No );
 
-	for( uint32 VertIndex = 0; VertIndex < Cluster.NumVerts; VertIndex++ )
+	for( uint32 VertIndex = 0; VertIndex < Cluster.Verts.Num(); VertIndex++ )
 	{
-		FVector3f Position = Cluster.GetPosition( VertIndex );
+		FVector3f Position = Cluster.Verts.GetPosition( VertIndex );
 		//checkSlow( FBox( BoundsCenter - BoundsExtent, BoundsCenter + BoundsExtent ).ExpandBy( KINDA_SMALL_NUMBER ).IsInside( Position ) );
 
 		Position = LocalToImposter.TransformPosition( Position );

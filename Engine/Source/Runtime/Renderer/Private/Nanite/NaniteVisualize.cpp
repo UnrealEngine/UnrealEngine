@@ -41,6 +41,13 @@ static FAutoConsoleVariableRef CVarNaniteVisualizeEdgeDetect(
 	TEXT("")
 );
 
+int32 GNaniteVisualizeDebugShading = 1;
+static FAutoConsoleVariableRef CVarNaniteVisualizeShading(
+	TEXT("r.Nanite.Visualize.DebugShading"),
+	GNaniteVisualizeDebugShading,
+	TEXT("")
+);
+
 int32 GNaniteVisualizeOverdrawScale = 15; // % of contribution per pixel evaluation (up to 100%)
 FAutoConsoleVariableRef CVarNaniteVisualizeOverdrawScale(
 	TEXT("r.Nanite.Visualize.OverdrawScale"),
@@ -91,7 +98,7 @@ static uint32 GetMeshPaintVisualizationModeArg()
 	return (ShowMode & 0x1) | ((ChannelMode & 0x7) << 1) | ((TextureMode & 0x1) << 4);
 }
 
-static FIntVector4 GetVisualizeConfig(int32 ModeID, bool bCompositeScene, bool bEdgeDetect)
+static FIntVector4 GetVisualizeConfig(int32 ModeID, bool bCompositeScene)
 {
 	if (ModeID != INDEX_NONE)
 	{
@@ -111,7 +118,12 @@ static FIntVector4 GetVisualizeConfig(int32 ModeID, bool bCompositeScene, bool b
 		default:
 			break;
 		}
-		return FIntVector4(ModeID, ModeArg, bCompositeScene ? 1 : 0, bEdgeDetect ? 1 : 0);
+
+		int32 EffectFlags = 0;
+		EffectFlags |= (GNaniteVisualizeEdgeDetect != 0) ? NANITE_VISUALIZE_FLAG_ENABLE_OUTLINE : 0;
+		EffectFlags |= (GNaniteVisualizeDebugShading != 0) ? NANITE_VISUALIZE_FLAG_ENABLE_DEBUG_SHADING : 0;
+
+		return FIntVector4(ModeID, ModeArg, bCompositeScene ? 1 : 0, EffectFlags);
 	}
 
 	return FIntVector4(INDEX_NONE, 0, 0, 0);
@@ -176,6 +188,8 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyTransforms)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyMeta)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, VisBuffer64)
@@ -220,10 +234,13 @@ class FNanitePickingCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(FIntPoint, PickingPixelPos)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, RasterBinMeta)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyTransforms)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyMeta)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, VisBuffer64)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, DbgBuffer64)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, DbgBuffer32)
@@ -275,6 +292,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, VisibleClustersSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyTransforms)
 		SHADER_PARAMETER(FIntVector4, PageConstants)
 		SHADER_PARAMETER(FIntVector4, ViewRect)
 		SHADER_PARAMETER(float, InvShaderBudget)
@@ -401,6 +419,7 @@ static FRDGBufferRef PerformPicking(
 	PickingFeedbackBufferDesc.Usage |= BUF_SourceCopy;
 	FRDGBufferRef PickingFeedback = GraphBuilder.CreateBuffer(PickingFeedbackBufferDesc, TEXT("Nanite.PickingFeedback"));
 	FRDGBufferRef HitProxyIDBuffer = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u); // NOTE: unused in this mode
+	FRDGBufferRef RasterBinMeta = Data.RasterBinMeta ? Data.RasterBinMeta : GSystemTextures.GetDefaultStructuredBuffer<FNaniteRasterBinMeta>(GraphBuilder);
 
 	{
 		FNanitePickingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNanitePickingCS::FParameters>();
@@ -409,14 +428,17 @@ static FRDGBufferRef PerformPicking(
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
 		PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		PassParameters->RasterBinMeta = GraphBuilder.CreateSRV(RasterBinMeta);
 		PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
-		PassParameters->VisualizeConfig = GetVisualizeConfig(NANITE_VISUALIZE_PICKING, /* bCompositeScene = */ false, GNaniteVisualizeEdgeDetect != 0);
+		PassParameters->VisualizeConfig = GetVisualizeConfig(NANITE_VISUALIZE_PICKING, /* bCompositeScene = */ false);
 		PassParameters->PageConstants = Data.PageConstants;
 		PassParameters->MaxVisibleClusters = Data.MaxVisibleClusters;
 		PassParameters->RenderFlags = Data.RenderFlags;
 		PassParameters->RegularMaterialRasterBinCount = RasterPipelines.GetRegularBinCount();
 		PassParameters->PickingPixelPos = FIntPoint((int32)VisualizationData.GetPickingMousePos().X, (int32)VisualizationData.GetPickingMousePos().Y);
 		PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(Data.VisibleClustersSWHW);
+		PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(Data.AssemblyTransforms);
+		PassParameters->AssemblyMeta = GraphBuilder.CreateSRV(Data.AssemblyMeta);
 		PassParameters->VisBuffer64 = Data.VisBuffer64;
 		PassParameters->DbgBuffer64 = Data.DbgBuffer64;
 		PassParameters->DbgBuffer32 = Data.DbgBuffer32;
@@ -509,13 +531,6 @@ void DisplayPicking(const FScene* Scene, const FNanitePickingFeedback& PickingFe
 
 	Writer.EmptyLine();
 
-#if NANITE_ASSEMBLY_DATA
-	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Assembly Transform Offset: %d"), PickingFeedback.AssemblyTransformOffset)), 10, FColor::Yellow);
-	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Assembly Transform Index: %d"),  PickingFeedback.AssemblyTransformIndex)),  10, FColor::Yellow);
-
-	Writer.EmptyLine();
-#endif
-
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Raster Depth: %.6f"), *reinterpret_cast<const float*>(&PickingFeedback.DepthInt))), 10, FColor::Yellow);
 
 	if (PickingFeedback.RasterMode == 1)
@@ -544,6 +559,23 @@ void DisplayPicking(const FScene* Scene, const FNanitePickingFeedback& PickingFe
 
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Material Index: %d"), PickingFeedback.MaterialIndex)), 10, FColor::Yellow);
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Material Count: %d"), PickingFeedback.MaterialCount)), 10, FColor::Yellow);
+
+	Writer.EmptyLine();
+
+	if (NaniteAssembliesSupported() && PickingFeedback.AssemblyTransformOffset != MAX_uint32)
+	{
+		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Assembly Transform Offset: %d"), PickingFeedback.AssemblyTransformOffset)), 10, FColor::Yellow);
+		if (PickingFeedback.AssemblyTransformIndex != MAX_uint32)
+		{
+			Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Assembly Transform Index: %d"),  PickingFeedback.AssemblyTransformIndex)),  10, FColor::Yellow);
+		}
+		else
+		{
+			Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Assembly Transform Index: None"))),  10, FColor::Yellow);
+		}
+
+		Writer.EmptyLine();
+	}
 
 	Writer.EmptyLine();
 
@@ -600,6 +632,10 @@ void DisplayPicking(const FScene* Scene, const FNanitePickingFeedback& PickingFe
 		{
 			Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Raster Material [Fixed Function]"))), 10, FColor::Yellow);
 		}
+
+		Writer.EmptyLine();
+
+		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("UV Densities: %s"), *PickedMaterialSection.LocalUVDensities.ToString())), 10, FColor::Yellow);
 	}
 }
 
@@ -659,6 +695,8 @@ void AddVisualizationPasses(
 					FRDGBufferRef RasterBinMeta = Data.RasterBinMeta ? Data.RasterBinMeta : GSystemTextures.GetDefaultStructuredBuffer<FNaniteRasterBinMeta>(GraphBuilder);
 
 					FRDGBufferRef VisibleClustersSWHW = Data.VisibleClustersSWHW;
+					FRDGBufferRef AssemblyTransforms = Data.AssemblyTransforms;
+					FRDGBufferRef AssemblyMeta = Data.AssemblyMeta ? Data.AssemblyMeta : GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4);
 
 					// Debug picking feedback (mouse dependent, does not support stereo)
 					if (VisualizationData.GetActiveModeID() == NANITE_VISUALIZE_PICKING && Views.Num() == 1)
@@ -798,7 +836,7 @@ void AddVisualizationPasses(
 						PassParameters->VirtualShadowMap = VirtualShadowMapArray.GetUniformBuffer(ViewIndex);
 						PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 						PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
-						PassParameters->VisualizeConfig = GetVisualizeConfig(Visualization.ModeID, Visualization.bCompositeScene, GNaniteVisualizeEdgeDetect != 0);
+						PassParameters->VisualizeConfig = GetVisualizeConfig(Visualization.ModeID, Visualization.bCompositeScene);
 						PassParameters->VisualizeScales = GetVisualizeScales(Visualization.ModeID, ShadingExportCount);
 						PassParameters->PageConstants = Data.PageConstants;
 						PassParameters->MaxVisibleClusters = Data.MaxVisibleClusters;
@@ -807,6 +845,8 @@ void AddVisualizationPasses(
 						PassParameters->RegularMaterialRasterBinCount = RasterPipelines.GetRegularBinCount();
 						PassParameters->PickingPixelPos = FIntPoint((int32)VisualizationData.GetPickingMousePos().X, (int32)VisualizationData.GetPickingMousePos().Y);
 						PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(VisibleClustersSWHW);
+						PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(AssemblyTransforms);
+						PassParameters->AssemblyMeta = GraphBuilder.CreateSRV(AssemblyMeta);
 						PassParameters->VisBuffer64 = VisBuffer64;
 						PassParameters->DbgBuffer64 = DbgBuffer64;
 						PassParameters->DbgBuffer32 = DbgBuffer32;
@@ -935,6 +975,7 @@ void RenderDebugViewMode(
 	PassParameters->View = View.GetShaderParameters();
 	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
+	PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(RasterResults.AssemblyTransforms);
 	PassParameters->PageConstants = RasterResults.PageConstants;
 	PassParameters->ViewRect = FIntVector4(View.ViewRect.Min.X, View.ViewRect.Min.Y, View.ViewRect.Max.X, View.ViewRect.Max.Y);
 	if (View.Family->GetDebugViewShaderMode() == DVSM_LWCComplexity)

@@ -105,7 +105,7 @@ void RelocateHierarchy(uint3 GroupID : SV_GroupID, uint ThreadIndex : SV_GroupIn
 	{
 		uint ChildStartReference = Node.ChildStartReference;
 		
-		if (Node.NumPages == 0)
+		if ((Node.ResourcePageRangeKey & NANITE_PAGE_RANGE_KEY_FLAG_HAS_STREAMING_PAGES) == 0)
 		{
 			// Only root dependencies: Relocate
 			ChildStartReference += (NewRootPageStart - OldRootPageStart) << NANITE_MAX_CLUSTERS_PER_PAGE_BITS;

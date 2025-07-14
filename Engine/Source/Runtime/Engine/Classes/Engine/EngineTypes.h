@@ -2981,6 +2981,20 @@ struct FMeshDisplacementMap
 };
 
 /**
+ * Technique for a Nanite mesh to use to ensure its shape is preserved at a distance
+ */
+UENUM()
+enum class ENaniteShapePreservation : uint8
+{
+	/** Do not attempt to preserve the object's shape in the distance. */
+	None,
+	/** Try to maintain the same surface area at all distances (Legacy foliage technique). */
+	PreserveArea,
+	/** Simplify triangles to voxels in the distance to preserve the perceived volume of the object. Useful for foliage that thins out otherwise. */
+	Voxelize
+};
+
+/**
  * Settings applied when building Nanite data.
  */
 USTRUCT(BlueprintType)
@@ -2991,10 +3005,6 @@ struct FMeshNaniteSettings
 	/** If true, Nanite data will be generated. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	uint8 bEnabled : 1;
-
-	/** Whether to try and maintain the same surface area at all distances. Useful for foliage that thins out otherwise. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
-	uint8 bPreserveArea : 1;
 
 	/** Whether to store explicit tangents instead of using the implicitly derived ones. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
@@ -3021,6 +3031,9 @@ struct FMeshNaniteSettings
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	uint8 bVoxelOpacity : 1;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
+	ENaniteShapePreservation ShapePreservation = ENaniteShapePreservation::None;
 
 	/** Position Precision. Step size is 2^(-PositionPrecision) cm. MIN_int32 is auto. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
@@ -3072,9 +3085,9 @@ struct FMeshNaniteSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	float MaxEdgeLengthFactor = 0.0f;
 
-	/** Number of rays */
+	/** Number of rays traced per voxel to sample the surface */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
-	int32 NumRays = 1;
+	int32 NumRays = 64;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	int32 VoxelLevel = 0;
@@ -3095,7 +3108,6 @@ struct FMeshNaniteSettings
 
 	FMeshNaniteSettings()
 	: bEnabled(false)
-	, bPreserveArea(false)
 	, bExplicitTangents(false) // TODO: Should this be the default?
 	, bLerpUVs(true)
 	, bSeparable(false)
@@ -3117,9 +3129,9 @@ struct FMeshNaniteSettings
 		}
 
 		return bEnabled == Other.bEnabled
-			&& bPreserveArea == Other.bPreserveArea
 			&& bExplicitTangents == Other.bExplicitTangents
 			&& bLerpUVs == Other.bLerpUVs
+			&& ShapePreservation == Other.ShapePreservation
 			&& PositionPrecision == Other.PositionPrecision
 			&& NormalPrecision == Other.NormalPrecision
 			&& TangentPrecision == Other.TangentPrecision

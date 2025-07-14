@@ -35,6 +35,7 @@ struct FInputAssemblyData
 
 	TArray<FNaniteAssemblyNode> Nodes;
 	TArray<FBuiltPartData> Parts;
+	TArray<FMatrix44f> ComposedRefPose; // Skinned assemblies only
 };
 
 struct FRayTracingFallbackBuildSettings

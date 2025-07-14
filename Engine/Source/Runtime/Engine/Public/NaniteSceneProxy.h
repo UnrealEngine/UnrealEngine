@@ -172,7 +172,21 @@ struct FResourceMeshInfo
 
 	uint32 NumResidentClusters = 0;
 
+	bool bAssembly = false;
+
 	FDebugName DebugName;
+};
+
+struct FResourcePrimitiveInfo
+{
+	uint32 ResourceID = INDEX_NONE;
+	uint32 HierarchyOffset = INDEX_NONE;
+	uint32 ImposterIndex = INDEX_NONE;
+	uint32 AssemblyTransformOffset = INDEX_NONE;
+	uint32 AssemblyTransformCount = 0;
+
+	FResourcePrimitiveInfo() = default;
+	explicit FResourcePrimitiveInfo(const FResources& Resources);
 };
 
 // Note: Keep NANITE_FILTER_FLAGS_NUM_BITS in sync
@@ -222,6 +236,7 @@ public:
 
 		uint8 bHasPerInstanceRandomID		: 1 = false;
 		uint8 bHasPerInstanceCustomData		: 1 = false;
+		uint8 bHasVoxels					: 1	= false;
 		uint8 bHidden						: 1 = false;
 		uint8 bCastShadow					: 1 = false;
 		uint8 bAlwaysEvaluateWPO			: 1 = false;
@@ -261,6 +276,7 @@ public:
 		bHasVertexProgrammableRaster = false;
 		bHasPixelProgrammableRaster = false;
 		bHasDynamicDisplacement = false;
+		bHasVoxels = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
 		bImplementsStreamableAssetGathering = true;
@@ -277,6 +293,7 @@ public:
 		bHasVertexProgrammableRaster = false;
 		bHasPixelProgrammableRaster = false;
 		bHasDynamicDisplacement = false;
+		bHasVoxels = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
 		bImplementsStreamableAssetGathering = true;
@@ -333,6 +350,11 @@ public:
 		return bHasDynamicDisplacement;
 	}
 
+	inline bool HasVoxels() const
+	{
+		return bHasVoxels;
+	}
+
 	inline const TArray<FMaterialSection>& GetMaterialSections() const
 	{
 		return MaterialSections;
@@ -368,6 +390,16 @@ public:
 	}
 
 	virtual FResourceMeshInfo GetResourceMeshInfo() const = 0;
+	virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const = 0;
+
+	UE_DEPRECATED(5.6, "This interface will be removed in a future release. Use Nanite::FSceneProxyBase::GetResourcePrimitiveInfo instead.")
+	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutImposterIndex) const override
+	{
+		FResourcePrimitiveInfo PrimitiveInfo = GetResourcePrimitiveInfo();
+		OutResourceID = PrimitiveInfo.ResourceID;
+		OutHierarchyOffset = PrimitiveInfo.HierarchyOffset;
+		OutImposterIndex = PrimitiveInfo.ImposterIndex;
+	}
 
 	inline void SetRayTracingId(uint32 InRayTracingId) { RayTracingId = InRayTracingId; }
 	inline uint32 GetRayTracingId() const { return RayTracingId; }
@@ -432,6 +464,7 @@ protected:
 	uint8 bHasVertexProgrammableRaster : 1;
 	uint8 bHasPixelProgrammableRaster : 1;
 	uint8 bHasDynamicDisplacement : 1;
+	uint8 bHasVoxels : 1;
 	uint8 bReverseCulling : 1;
 	uint8 bHasPerClusterDisplacementFallbackRaster : 1;
 #if WITH_EDITOR
@@ -508,15 +541,8 @@ public:
 
 	ENGINE_API virtual int32 GetLightMapCoordinateIndex() const override;
 
-	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutAssemblyTransformOffset, uint32& OutImposterIndex) const override
-	{
-		OutResourceID = Resources->RuntimeResourceID;
-		OutHierarchyOffset = Resources->HierarchyOffset;
-		OutAssemblyTransformOffset = Resources->AssemblyTransformOffset;
-		OutImposterIndex = Resources->ImposterIndex;
-	}
-
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
+	ENGINE_API virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
 	ENGINE_API virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const override;
 	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
@@ -549,7 +575,7 @@ protected:
 		FMeshInfo(const FStaticMeshSceneProxyDesc& InProxyDesc);
 
 		// FLightCacheInterface.
-		virtual FLightInteraction GetInteraction(const FLightSceneProxy* LightSceneProxy) const override;
+		ENGINE_API virtual FLightInteraction GetInteraction(const FLightSceneProxy* LightSceneProxy) const override;
 
 	private:
 		TArray<FGuid> IrrelevantLights;
@@ -737,7 +763,7 @@ public:
 public:
 	// FPrimitiveSceneProxy interface.
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
-	virtual SIZE_T GetTypeHash() const override;
+	ENGINE_API virtual SIZE_T GetTypeHash() const override;
 	ENGINE_API virtual FPrimitiveViewRelevance	GetViewRelevance(const FSceneView* View) const override;
 #if WITH_EDITOR
 	ENGINE_API virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
@@ -753,15 +779,7 @@ public:
 	ENGINE_API virtual uint32 GetMemoryFootprint() const override;
 
 	ENGINE_API virtual FResourceMeshInfo GetResourceMeshInfo() const override;
-
-	// FSceneProxyBase interface.
-	virtual void GetNaniteResourceInfo(uint32& OutResourceID, uint32& OutHierarchyOffset, uint32& OutAssemblyTransformOffset, uint32& OutImposterIndex) const override
-	{
-		OutResourceID = Resources->RuntimeResourceID;
-		OutHierarchyOffset = Resources->HierarchyOffset;
-		OutAssemblyTransformOffset = Resources->AssemblyTransformOffset;
-		OutImposterIndex = Resources->ImposterIndex;
-	}
+	ENGINE_API virtual FResourcePrimitiveInfo GetResourcePrimitiveInfo() const override;
 
 	ENGINE_API uint32 GetMaxBoneTransformCount() const;
 	ENGINE_API uint32 GetMaxBoneInfluenceCount() const;

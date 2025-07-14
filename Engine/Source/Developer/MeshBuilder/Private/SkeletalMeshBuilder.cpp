@@ -186,8 +186,12 @@ public:
 	const ITargetPlatform*				TargetPlatform			= nullptr;
 	FSkeletalMeshImportData 			ImportData;
 	IMeshUtilities::MeshBuildOptions	Options;
+	Nanite::FInputAssemblyData			NaniteAssemblyData;
 	FMeshNaniteSettings 				NaniteSettings;
+	TUniquePtr<FSkeletalMeshLODModel>	LODModelClone;
 	int32 								LODIndex				= INDEX_NONE;
+	bool								bNaniteAssembly 		= false;
+	bool								bNaniteAssemblyPart		= false;
 	bool								bRegenDepLODs			= false;
 	bool								bBuildNaniteFallback	= false;
 	Nanite::FMeshDataSectionArray		NaniteFallbackMeshSections;
@@ -213,15 +217,35 @@ public:
 		if (bInBuildNanite && SkeletalMesh->IsNaniteEnabled())
 		{
 			NaniteBuilder = &Nanite::IBuilderModule::Get();
+			bNaniteAssembly = SkeletalMesh->IsNaniteAssembly();
 		}
 
 		Init();
 	}
 
-	bool IsNaniteBuildEnabled() const { return NaniteBuilder != nullptr; }
+	FContext(const FContext& ParentContext, USkeletalMesh& AssemblyPartMesh)
+		: SkeletalMesh(&AssemblyPartMesh)
+		, MeshUtilities(ParentContext.MeshUtilities)
+		, NaniteBuilder(ParentContext.NaniteBuilder)
+		, TargetPlatform(ParentContext.TargetPlatform)
+		, LODIndex(0)
+		, bNaniteAssemblyPart(true)
+	{
+		SourceMeshDescription = AssemblyPartMesh.GetMeshDescription(LODIndex);
+		Init(&ParentContext);
+	}
+
+	bool IsNaniteBuildEnabled() const		{ return NaniteBuilder != nullptr; }
+	bool IsNaniteAssemblyBuild() const		{ return bNaniteAssembly; }
+	bool IsNaniteAssemblyPartBuild() const	{ return bNaniteAssemblyPart; }
 	
 	FSkeletalMeshLODModel& GetLODModel()
 	{
+		if (LODModelClone.IsValid())
+		{
+			return *LODModelClone;
+		}
+
 		// NOTE: We don't cache this because some build steps (like reductions) might cause it to be reallocated
 		return SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	}
@@ -308,11 +332,96 @@ public:
 		LODModel.SyncronizeUserSectionsDataArray();
 	}
 
+	bool BuildNaniteAssemblyData()
+	{
+		if (!NaniteAssembliesSupported())
+		{
+			UE_LOG(LogSkeletalMesh, Warning,
+				TEXT("Failed to build Nanite Assembly skeletal mesh %s. Nanite assemblies are not enabled for the project. ")
+				TEXT("Enable Nanite Foliage in the project settings or configure r.Nanite.AllowAssemblies=1 to enable support."),
+				*SkeletalMesh->GetPathName());
+			return false;
+		}
+		if (!SkeletalMesh->HasCachedNaniteAssemblyReferences())
+		{
+			UE_LOG(LogSkeletalMesh, Warning,
+				TEXT("Failed to build Nanite Assembly skeletal mesh %s. The referenced skeletal meshes were not cached before build."),
+				*SkeletalMesh->GetPathName());
+			return false;
+		}
+
+		// Get the assembly references that should have been resolved before build
+		const FNaniteAssemblyData& InAssemblyData = NaniteSettings.NaniteAssemblyData;
+		const TArray<TObjectPtr<USkeletalMesh>>& PartReferences = SkeletalMesh->GetCachedNaniteAssemblyReferences();
+		check(PartReferences.Num() == InAssemblyData.Parts.Num());
+
+		TMap<USkeletalMesh*, Nanite::FAssemblyPartResourceRef> ResourceLookup;
+		ResourceLookup.Reserve(PartReferences.Num());
+
+		for (int32 PartIndex = 0; PartIndex < InAssemblyData.Parts.Num(); ++PartIndex)
+		{
+			Nanite::FAssemblyPartResourceRef Resource;
+
+			if (USkeletalMesh* PartMesh = PartReferences[PartIndex])
+			{
+				if (Nanite::FAssemblyPartResourceRef* ExistingResource = ResourceLookup.Find(PartMesh))
+				{
+					Resource = *ExistingResource;
+				}
+				else
+				{
+					FContext ChildContext(*this, *PartMesh);
+					
+					// HACK: We need this LOD model to be updated from source mesh description in case it's been reduced.
+					// TODO: Eliminate the need for this by building Nanite input data from the import data instead
+					ChildContext.BuildLODModel();
+					
+					Resource = ChildContext.BuildNaniteAssemblyPart();
+					ResourceLookup.Add(PartMesh, Resource);
+				}
+			}
+
+			if (!Resource.IsValid())
+			{
+				UE_LOG(LogSkeletalMesh, Warning, 
+					TEXT("Failed to build Nanite Assembly part from skeletal mesh (%s). See previous line(s) for details."),
+					*InAssemblyData.Parts[PartIndex].MeshObjectPath.GetAssetName());
+				return false;
+			}
+
+			auto& OutPart = NaniteAssemblyData.Parts.AddDefaulted_GetRef();
+			OutPart.Resource = Resource;
+		
+			// Apply the material remap
+			const TArray<int32>& MaterialRemap = InAssemblyData.Parts[PartIndex].MaterialRemap;
+			for (int32 i = 0; i < Nanite::MaxSectionArraySize; ++i)
+			{
+				if (MaterialRemap.Num() == 0)
+				{
+					// No remaps = match indices
+					OutPart.MaterialRemap[i] = i;
+				}
+				else if (MaterialRemap.IsValidIndex(i))
+				{
+					OutPart.MaterialRemap[i] = MaterialRemap[i];
+				}
+				else
+				{
+					// Index is unrepresented in the remap (may not be a valid index). Fallback on a valid material index
+					OutPart.MaterialRemap[i] = 0;
+				}
+			}
+		}
+
+		NaniteAssemblyData.Nodes = InAssemblyData.Nodes;
+
+		return true;
+	}
+
 	bool BuildNanite(FSkeletalMeshRenderData& OutRenderData)
 	{
 		check(IsNaniteBuildEnabled());
-
-		ClearNaniteResources(OutRenderData.NaniteResourcesPtr);
+		check(!IsNaniteAssemblyBuild() || NaniteAssemblyData.IsValid());
 	
 		Nanite::IBuilderModule::FInputMeshData InputMeshData;
 		InitNaniteBuildInput(InputMeshData);
@@ -328,9 +437,7 @@ public:
 			nullptr, // OutRayTracingFallbackMeshData
 			nullptr, // RayTracingFallbackBuildSettings
 			NaniteSettings,
-			nullptr  // NaniteAssemblyData
-			)
-		)
+			IsNaniteAssemblyBuild() ? &NaniteAssemblyData : nullptr))
 		{
 			return false;
 		}
@@ -345,6 +452,17 @@ public:
 		}
 
 		return true;
+	}
+
+	Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart()
+	{
+		check(IsNaniteAssemblyPartBuild());
+		check(NaniteAssembliesSupported());
+
+		Nanite::IBuilderModule::FInputMeshData InputMeshData;
+		InitNaniteBuildInput(InputMeshData);
+
+		return NaniteBuilder->BuildAssemblyPart(InputMeshData, NaniteSettings);
 	}
 
 	void RestoreClothingFromBackup()
@@ -428,7 +546,7 @@ public:
 	}
 
 private:
-	void Init()
+	void Init(const FContext* ParentContext = nullptr)
 	{
 		check(SkeletalMesh->GetImportedModel());
 		check(SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex));
@@ -437,6 +555,14 @@ private:
 		check(LODInfo);
 
 		check(SourceMeshDescription);
+
+		if (IsNaniteAssemblyPartBuild())
+		{
+			// HACK: For assembly part builds, we work on a copy
+			// TODO: Remove this when we no longer have a dependency on it for Nanite build input
+			LODModelClone = MakeUnique<FSkeletalMeshLODModel>();
+			FSkeletalMeshLODModel::CopyStructure(LODModelClone.Get(), &SkeletalMesh->GetImportedModel()->LODModels[LODIndex]);
+		}
 		ImportData = FSkeletalMeshImportData::CreateFromMeshDescription(*SourceMeshDescription);
 		
 		// Build the skeletal mesh using mesh utilities module
@@ -450,8 +576,23 @@ private:
 		if (IsNaniteBuildEnabled())
 		{
 			NaniteSettings = SkeletalMesh->NaniteSettings;
-			const bool bIsAssembly = false; // TODO: 
-			Nanite::CorrectFallbackSettings(NaniteSettings, SourceMeshDescription->Triangles().Num(), bIsAssembly, /* bIsRayTracing */ false);
+			Nanite::CorrectFallbackSettings(NaniteSettings, SourceMeshDescription->Triangles().Num(), IsNaniteAssemblyBuild(), /* bIsRayTracing */ false);
+			if (IsNaniteAssemblyPartBuild())
+			{
+				check(ParentContext != nullptr);
+				Nanite::InheritAssemblySettings(NaniteSettings, ParentContext->NaniteSettings);
+			}
+
+			// Disable voxelization and warn about it if voxels are not supported
+			if (NaniteSettings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
+			{
+				UE_LOG(LogSkeletalMesh, Warning,
+					TEXT("Skeletal mesh %s has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. ")
+					TEXT("Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure ")
+					TEXT("r.Nanite.AllowVoxels=1 to enable support."),
+					*SkeletalMesh->GetFullName());
+				NaniteSettings.ShapePreservation = ENaniteShapePreservation::None;
+			}
 
 			if (Options.bComputeNormals && ImportData.bHasNormals)
 			{
@@ -474,6 +615,20 @@ private:
 			// meshes because they are likely not for game rendering, or they are intended
 			// for rendering with Nanite.
 			Options.bCacheOptimize = false;
+		}
+
+		if (IsNaniteAssemblyBuild())
+		{
+			// Compute the composed ref pose matrices if they are in need of updating
+			SkeletalMesh->CalculateInvRefMatrices();
+
+			// The assembly data needs the skeleton's composed ref pose
+			const uint32 NumBones = SkeletalMesh->GetRefSkeleton().GetRawBoneNum();
+			NaniteAssemblyData.ComposedRefPose.SetNumUninitialized(NumBones);
+			for (uint32 i = 0; i < NumBones; ++i)
+			{
+				NaniteAssemblyData.ComposedRefPose[i] = FMatrix44f(SkeletalMesh->GetComposedRefPoseMatrix(i));
+			}
 		}
 	}
 
@@ -617,6 +772,17 @@ static bool BuildNanite(FScopedSlowTask& SlowTask, SkeletalMeshBuilderPrivate::F
 
 	check(Context.IsNaniteBuildEnabled());
 
+	ClearNaniteResources(OutRenderData.NaniteResourcesPtr);
+
+	if (Context.IsNaniteAssemblyBuild())
+	{
+		SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "BuildingNaniteAssembly", "Building Nanite assembly parts..."));
+		if (!Context.BuildNaniteAssemblyData())
+		{
+			return false;
+		}
+	}
+
 	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "BuildingNaniteData", "Building Nanite data..."));
 
 	bool bBuildSuccess = Context.BuildNanite(OutRenderData);
@@ -643,14 +809,16 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 	const bool bHasClothing = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshClothingAssets().Num() > 0;
 	const bool bHasMorphTargets = MeshAttributes.GetMorphTargetNames().Num() > 0;
 	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
+	const bool bAssemblyBuild = bBuildNanite && SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteAssembly();
 
 	// TODO: Some issues to work out with missing triangles, and corrupt TSB if recompute normals/tangents is enabled.
-	const bool bBuildNaniteFallback = false;// bBuildNanite && !bHasClothing && !bHasMorphTargets;
+	const bool bBuildNaniteFallback = bAssemblyBuild;// bBuildNanite && (bAssemblyBuild || (!bHasClothing && !bHasMorphTargets));
 
 	const float TaskTotal = 
 		5.01f /*FinalizeContext*/ + 
 		1.0f /* BuildLODModel */ +
-		(bBuildNanite ? 1.0f : 0.0f);
+		(bBuildNanite ? 1.0f : 0.0f) +
+		(bAssemblyBuild ? 1.0f : 0.0f);
 
 	FScopedSlowTask SlowTask(TaskTotal, NSLOCTEXT("SkeletalMeshBuilder", "BuildingSkeletalMeshLOD", "Building skeletal mesh LOD"));
 	SlowTask.MakeDialog();
@@ -679,7 +847,11 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 
 			NaniteContext.BuildLODModel();
 
-			BuildNanite(SlowTask, NaniteContext, OutRenderData);
+			if (!BuildNanite(SlowTask, NaniteContext, OutRenderData))
+			{
+				return false;
+			}
+
 			NaniteFallbackMeshSections = MoveTemp(NaniteContext.NaniteFallbackMeshSections);
 		}
 
@@ -715,7 +887,10 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 
 		if (bBuildNanite)
 		{
-			BuildNanite(SlowTask, Context, OutRenderData);
+			if (!BuildNanite(SlowTask, Context, OutRenderData))
+			{
+				return false;
+			}
 		}
 
 		return FinalizeContext(SlowTask, Context);

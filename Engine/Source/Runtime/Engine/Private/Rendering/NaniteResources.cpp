@@ -95,6 +95,24 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowSkinnedMeshes(
 	TEXT("Whether to enable support for Nanite skinned meshes"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarNaniteFoliageEnabled(
+	TEXT("r.Nanite.Foliage"),
+	0,
+	TEXT("Whether to enable support for Nanite Foliage"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarNaniteAllowAssemblies(
+	TEXT("r.Nanite.AllowAssemblies"),
+	0,
+	TEXT("Whether to enable support for Nanite Assemblies"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarNaniteAllowVoxels(
+	TEXT("r.Nanite.AllowVoxels"),
+	0,
+	TEXT("Whether to enable support for Nanite voxel rasterization"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 int32 GNaniteAllowMaskedMaterials = 1;
 FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 	TEXT("r.Nanite.AllowMaskedMaterials"),
@@ -213,10 +231,8 @@ FArchive& operator<<(FArchive& Ar, FPackedHierarchyNode& Node)
 		Ar << Node.Misc0[ i ].MinLODError_MaxParentLODError;
 		Ar << Node.Misc1[ i ].BoxBoundsExtent;
 		Ar << Node.Misc1[ i ].ChildStartReference;
-		Ar << Node.Misc2[ i ].ResourcePageIndex_NumPages_GroupPartSize;
-	#if NANITE_ASSEMBLY_DATA
-		Ar << Node.Misc2[ i ].AssemblyPartIndex;
-	#endif
+		Ar << Node.Misc2[ i ].ResourcePageRangeKey;
+		Ar << Node.Misc2[ i ].GroupPartSize_AssemblyPartIndex;
 	}
 	
 	return Ar;
@@ -232,6 +248,21 @@ FArchive& operator<<( FArchive& Ar, FPageStreamingState& PageStreamingState )
 	Ar << PageStreamingState.MaxHierarchyDepth;
 	Ar << PageStreamingState.Flags;
 	return Ar;
+}
+
+FArchive& operator<<( FArchive& Ar, FPageRangeKey& PageRangeKey )
+{
+	Ar << PageRangeKey.Value;
+	return Ar;
+}
+
+FResourcePrimitiveInfo::FResourcePrimitiveInfo(const FResources& Resources) :
+	ResourceID(Resources.RuntimeResourceID),
+	HierarchyOffset(Resources.HierarchyOffset),
+	ImposterIndex(Resources.ImposterIndex),
+	AssemblyTransformOffset(Resources.AssemblyTransformOffset),
+	AssemblyTransformCount(Resources.AssemblyTransforms.Num())
+{
 }
 
 void FResources::InitResources(const UObject* Owner)
@@ -339,6 +370,8 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	Ar << HierarchyRootOffsets;
 	Ar << PageDependencies;
 	Ar << AssemblyTransforms;
+	Ar << AssemblyBoneAttachmentData;
+	Ar << PageRangeLookup;
 	Ar << MeshBounds;
 	Ar << ImposterAtlas;
 	Ar << NumRootPages;
@@ -347,6 +380,7 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	Ar << NumInputTriangles;
 	Ar << NumInputVertices;
 	Ar << NumClusters;
+	Ar << VoxelMaterialsMask;
 
 #if !WITH_EDITOR
 	check(!HasStreamingData() || StreamablePages.GetBulkDataSize() > 0);
@@ -509,6 +543,27 @@ void FResources::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) cons
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PageDependencies.GetAllocatedSize());
 }
 
+bool FResources::IsValidPageRangeKey(FPageRangeKey PageRangeKey) const
+{
+	if (PageRangeKey.IsEmpty())
+	{
+		// Empty keys are valid
+		return true;
+	}
+	if (PageRangeKey.IsMultiRange())
+	{
+		// Key is valid if its range fits inside the lookup
+		return PageRangeLookup.IsValidIndex(PageRangeKey.GetStartIndex()) &&
+			int32(PageRangeKey.GetStartIndex() + PageRangeKey.GetNumPagesOrRanges()) <= PageRangeLookup.Num();
+	}
+	else
+	{
+		// Key is valid if its range fits within page count
+		return PageStreamingStates.IsValidIndex(PageRangeKey.GetStartIndex()) &&
+			int32(PageRangeKey.GetStartIndex() + PageRangeKey.GetNumPagesOrRanges()) <= PageStreamingStates.Num();
+	}
+}
+
 void FSceneProxyBase::FMaterialSection::ResetToDefaultMaterial(bool bShading, bool bRaster)
 {
 	UMaterialInterface* ShadingMaterial = bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
@@ -563,6 +618,7 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 	bHasVertexProgrammableRaster = false;
 	bHasPixelProgrammableRaster = false;
 	bHasDynamicDisplacement = false;
+	bHasVoxels = false;
 	bAnyMaterialAlwaysEvaluatesWorldPositionOffset = false;
 	bAnyMaterialHasPixelAnimation = false;
 
@@ -609,6 +665,8 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 
 		// Determine if has any pixel animation.
 		bAnyMaterialHasPixelAnimation |= ShadingMaterial->HasPixelAnimation() && bVelocityEncodeHasPixelAnimation && IsOpaqueOrMaskedBlendMode(ShadingMaterial->GetBlendMode());
+
+		bHasVoxels |= MaterialSection.bHasVoxels;
 
 		// Determine max extent of WPO
 		if (MaterialSection.bAlwaysEvaluateWPO || (bEvaluateWorldPositionOffset && bHasWPO))
@@ -831,6 +889,8 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 		// Keep track of highest observed material index.
 		MaterialMaxIndex = FMath::Max(MaterialSection.MaterialIndex, MaterialMaxIndex);
 
+		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
+
 		UMaterialInterface* ShadingMaterial = nullptr;
 		if (!MaterialSection.bHidden)
 		{
@@ -852,6 +912,11 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			}
 
 			if (bHasSurfaceStaticLighting && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting))
+			{
+				ShadingMaterial = nullptr;
+			}
+
+			if (MaterialSection.bHasVoxels && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Voxels))
 			{
 				ShadingMaterial = nullptr;
 			}
@@ -1842,6 +1907,7 @@ void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshB
 		MeshBatch.SegmentIndex = SectionIndex;
 		MeshBatch.LODIndex = 0; // CacheRayTracingPrimitive(...) currently assumes that primitives with CacheInstances flag only cache mesh commands for one LOD
 		MeshBatch.CastRayTracedShadow = Section.bCastShadow && CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
+		MeshBatch.bForceTwoSidedInRayTracing = (Resources->VoxelMaterialsMask & (1ull << Section.MaterialIndex)) != 0;
 
 		MeshBatchElement.PrimitiveUniformBufferResource = &GIdentityPrimitiveUniformBuffer;
 	}
@@ -2249,6 +2315,8 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
+	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
 		const FStaticMeshLODResources& MeshResources = RenderData->LODResources[FirstLODIndex];
@@ -2266,6 +2334,11 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 	}
 
 	return MoveTemp(OutInfo);
+}
+
+FResourcePrimitiveInfo FSceneProxy::GetResourcePrimitiveInfo() const
+{
+	return FResourcePrimitiveInfo(*Resources);
 }
 
 const FCardRepresentationData* FSceneProxy::GetMeshCardRepresentation() const
@@ -2488,6 +2561,8 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		// Keep track of highest observed material index.
 		MaterialMaxIndex = FMath::Max(MaterialSection.MaterialIndex, MaterialMaxIndex);
 
+		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
+
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, MaterialSection.MaterialIndex);
 
@@ -2502,12 +2577,19 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 		bool bValidUsage = ShadingMaterial && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh) && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
 
+		if (MaterialSection.bHasVoxels && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Voxels))
+		{
+			bValidUsage = false;
+		}
+
 		if (ShadingMaterial == nullptr || !bValidUsage)// || ProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial())
 		{
 			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface);
 		}
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
+
+		MaterialSection.LocalUVDensities = MaterialAudit.GetLocalUVDensities(MaterialSection.MaterialIndex);
 
 		SectionNumTwoSidedTriangles += ShadingMaterial->IsTwoSided() ? MeshSection.NumTriangles : 0;
 		SectionNumTriangles += MeshSection.NumTriangles;
@@ -2831,6 +2913,7 @@ void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool b
 		MeshBatch.SegmentIndex = SectionIndex;
 		MeshBatch.LODIndex = bWillCacheInstance ? 0 : LODIndex; // CacheRayTracingPrimitive(...) currently assumes that primitives with CacheInstances flag only cache mesh commands for one LOD
 		MeshBatch.CastRayTracedShadow = RenderSection.bCastShadow && CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
+		MeshBatch.bForceTwoSidedInRayTracing = (Resources->VoxelMaterialsMask & (1ull << RenderSection.MaterialIndex)) != 0;
 
 		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
 		MeshBatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
@@ -3045,6 +3128,8 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
+	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
 		const FSkeletalMeshLODRenderData& MeshResources = RenderData->LODRenderData[FirstLODIndex];
@@ -3062,6 +3147,11 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 	}
 
 	return MoveTemp(OutInfo);
+}
+
+FResourcePrimitiveInfo FSkinnedSceneProxy::GetResourcePrimitiveInfo() const
+{
+	return FResourcePrimitiveInfo(*Resources);
 }
 
 uint32 FSkinnedSceneProxy::GetMaxBoneTransformCount() const

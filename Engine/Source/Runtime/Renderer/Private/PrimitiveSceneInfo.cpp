@@ -988,24 +988,30 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 						RasterPipeline.bDisplacementEnabled &&
 						NaniteProxy->GetMaterialDisplacementFadeOutSize() > 0.0f;
 
-					FNaniteShadingPipeline& ShadingPipeline = PipelinesCommand.ShadingPipelines.Emplace_GetRef();
+					FNaniteShadingPipeline& TriangleShadingPipeline = PipelinesCommand.TriangleShadingPipelines.Emplace_GetRef();
 					switch (MeshPassIndex)
 					{
 						case ENaniteMeshPass::BasePass:
 						{
-							bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, TriangleShadingPipeline);
 							check(bLoaded);
+
+							FNaniteShadingPipeline& VoxelShadingPipeline = PipelinesCommand.VoxelShadingPipelines.Emplace_GetRef();
+							if (MaterialSection.bHasVoxels)
+							{
+								LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, true, VoxelShadingPipeline);
+							}
 							break;
 						}
 						case ENaniteMeshPass::LumenCardCapture:
 						{
-							bool bLoaded = LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							bool bLoaded = LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
 							check(bLoaded);
 							break;
 						}
 						case ENaniteMeshPass::MaterialCache:
 						{
-							bool bLoaded = LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							bool bLoaded = LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
 							check(bLoaded);
 							break;
 						}

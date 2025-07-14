@@ -1013,11 +1013,9 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					{
 						FXxHash64Builder Hasher;
 
-						uint32 RuntimeResourceID;
-						uint32 HierarchyOffset;
-						uint32 AssemblyTransformOffset;
-						uint32 ImposterIndex;
-						SceneProxy->GetNaniteResourceInfo(RuntimeResourceID, HierarchyOffset, AssemblyTransformOffset, ImposterIndex);
+						check(SceneProxy->IsNaniteMesh());
+
+						uint32 RuntimeResourceID = static_cast<const Nanite::FSceneProxyBase*>(SceneProxy)->GetResourcePrimitiveInfo().ResourceID;
 						check(RuntimeResourceID != INDEX_NONE);
 
 						Hasher.Update(&RuntimeResourceID, sizeof(RuntimeResourceID));

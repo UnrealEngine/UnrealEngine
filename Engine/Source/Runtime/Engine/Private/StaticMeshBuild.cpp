@@ -412,9 +412,10 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 
 	PreMeshBuild.Broadcast(this);
 
-#if WITH_EDITORONLY_DATA
-	CacheNaniteAssemblyReferences(false);
-#endif
+	if (!HasCachedNaniteAssemblyReferences())
+	{
+		RecacheNaniteAssemblyReferences(false);
+	}
 	
 	// Ensure we have a bodysetup.
 	CreateBodySetup();
@@ -448,7 +449,11 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 		// Extended bounds are super important to avoid many stalls since a lot of different
 		// systems rely on mesh bounds. If mesh description is available and doesn't require being
 		// loaded, compute bounds right now so we can unlock the property before going async.
-		if (IsSourceModelValid(0) && GetSourceModel(0).GetCachedMeshDescription() != nullptr && !IsNaniteAssembly())
+		if (IsNaniteAssembly())
+		{
+			CachedMeshDescriptionBounds.Reset(); // Nanite Assembly bounds must come from Nanite build
+		}
+		else if (IsSourceModelValid(0) && GetSourceModel(0).GetCachedMeshDescription() != nullptr)
 		{
 			CachedMeshDescriptionBounds = GetSourceModel(0).GetCachedMeshDescription()->GetBounds();
 		}
@@ -669,7 +674,7 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 		// Calculate extended bounds
 		CalculateExtendedBounds();
 	}
-	else if (!IsNaniteLandscape() && !bIgnoreBoundsDiff)
+	else if (!IsNaniteLandscape() && !IsNaniteAssembly() && !bIgnoreBoundsDiff)
 	{
 		// We don't care about minor differences but might want to highlight if big differences are noted.
 		const FBoxSphereBounds RenderBounds = GetRenderData()->Bounds;
@@ -683,11 +688,6 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 			UE_LOG(LogStaticMesh, Warning, TEXT("The difference between RenderData Bounds (%s) and MeshDescription Bounds (%s) is significative for %s"), *RenderBounds.ToString(), *CachedBounds.ToString(), *GetFullName());
 		}
 	}
-
-#if WITH_EDITORONLY_DATA
-	// We can ditch the assembly references now
-	ClearNaniteAssemblyReferenceCache();
-#endif
 
 	// Async build is finished, we can unlock everything now.
 	ReleaseAsyncProperty();

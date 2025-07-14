@@ -769,6 +769,17 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		SceneTextures.MobileLocalLightTextureB = GraphBuilder.CreateTexture(MobileLocalLightTextureBDesc, TEXT("MobileLocalLightTextureB"));
 	}
 
+#if NANITE_USE_ANALYTIC_SGGX
+	if (DoesPlatformSupportNanite(Config.ShaderPlatform))
+	{
+		ETextureCreateFlags FlagsToAdd = TexCreate_None;
+		const FGBufferBindings& Bindings = Config.GBufferBindings[GBL_Default];
+
+		const FRDGTextureDesc Desc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Config.Extent, PF_A2B10G10R10, FClearValueBinding::Black, Bindings.GBufferA.Flags | FlagsToAdd | GFastVRamConfig.GBufferA, Config.bRequireMultiView, Config.MobileMultiViewRenderTargetNumLayers);
+		SceneTextures.GBufferSGGX = GraphBuilder.CreateTexture(Desc, TEXT("GBufferSGGX"));
+	}
+#endif
+
 #if WITH_DEBUG_VIEW_MODES
 	if (AllowDebugViewShaderMode(DVSM_QuadComplexity, Config.ShaderPlatform, Config.FeatureLevel))
 	{
@@ -885,7 +896,7 @@ static void AddTextureIfNonNull(const FRDGTextureMSAA& Texture, TArray<FRDGTextu
 TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 {
 	TArray<FRDGTextureRef> Results;
-	Results.Reserve(20);
+	Results.Reserve(21);
 
 	AddTextureIfNonNull(Color, Results);
 	AddTextureIfNonNull(Depth, Results);
@@ -898,6 +909,7 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(GBufferD, Results);
 	AddTextureIfNonNull(GBufferE, Results);
 	AddTextureIfNonNull(GBufferF, Results);
+	AddTextureIfNonNull(GBufferSGGX, Results);
 	AddTextureIfNonNull(DepthAux, Results);
 	AddTextureIfNonNull(Velocity, Results);
 	AddTextureIfNonNull(MobileLocalLightTextureA, Results);
@@ -997,6 +1009,7 @@ FRDGTextureRef GetSceneTexture(const FSceneTextures& SceneTextures, ESceneTextur
 	case ESceneTexture::GBufferD:       return SceneTextures.GBufferD;
 	case ESceneTexture::GBufferE:       return SceneTextures.GBufferE;
 	case ESceneTexture::GBufferF:       return SceneTextures.GBufferF;
+	case ESceneTexture::GBufferSGGX:	return SceneTextures.GBufferSGGX;
 	case ESceneTexture::SSAO:           return SceneTextures.ScreenSpaceAO;
 	case ESceneTexture::CustomDepth:	return SceneTextures.CustomDepth.Depth;
 	default:
@@ -1025,6 +1038,7 @@ void SetupSceneTextureUniformParameters(
 	SceneTextureParameters.GBufferETexture = SystemTextures.Black;
 	SceneTextureParameters.GBufferFTexture = SystemTextures.MidGrey;
 	SceneTextureParameters.GBufferVelocityTexture = SystemTextures.Black;
+	SceneTextureParameters.GBufferSGGXTexture = SystemTextures.Black;
 	SceneTextureParameters.ScreenSpaceAOTexture = GetScreenSpaceAOFallback(SystemTextures);
 	SceneTextureParameters.CustomDepthTexture = SystemTextures.DepthDummy;
 	SceneTextureParameters.CustomStencilTexture = SystemTextures.StencilDummySRV;
@@ -1085,6 +1099,11 @@ void SetupSceneTextureUniformParameters(
 		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SSAO) && HasBeenProduced(SceneTextures->ScreenSpaceAO))
 		{
 			SceneTextureParameters.ScreenSpaceAOTexture = SceneTextures->ScreenSpaceAO;
+		}
+
+		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SGGX) && HasBeenProduced(SceneTextures->GBufferSGGX))
+		{
+			SceneTextureParameters.GBufferSGGXTexture = SceneTextures->GBufferSGGX;
 		}
 
 		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::CustomDepth))

@@ -369,7 +369,7 @@ struct FMaterialShader
 	FCluster					Cluster;
 	FVisibleCluster				VisibleCluster;
 	FNaniteVertTransforms		VertTransforms;
-	FNaniteTransformedTri		TransformedTri;
+	FNaniteTransformedVert		Verts[3];
 	FMaterialVertexParameters	VertexParameters;
 
 #if MATERIAL_SHADER_HAS_DISPLACEMENT
@@ -482,15 +482,15 @@ struct FMaterialShader
 	float4 EvaluateDomain( float4 UVDensities, FBarycentrics Barycentrics )
 	{
 		float3 PointPostDeform = Lerp( 
-			TransformedTri.Verts[0].PointPostDeform,
-			TransformedTri.Verts[1].PointPostDeform,
-			TransformedTri.Verts[2].PointPostDeform,
+			Verts[0].PointPostDeform,
+			Verts[1].PointPostDeform,
+			Verts[2].PointPostDeform,
 			Barycentrics ).Value;
 
 		float4 BaseClip = Lerp( 
-			TransformedTri.Verts[0].PointClip,
-			TransformedTri.Verts[1].PointClip,
-			TransformedTri.Verts[2].PointClip,
+			Verts[0].PointClip,
+			Verts[1].PointClip,
+			Verts[2].PointClip,
 			Barycentrics ).Value;
 
 		// Hopefully never used and will be dead code eliminated. TODO VT feedback needs this right now :(
@@ -500,7 +500,7 @@ struct FMaterialShader
 		SvPosition.w = 1;
 
 		FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
-		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters( PrimitiveData, InstanceData, InstanceDynamicData, NaniteView, TransformedTri, Cluster, Barycentrics, Interpolants, SvPosition );
+		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters( PrimitiveData, InstanceData, InstanceDynamicData, VertTransforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition );
 
 		// Now we want to override UV derivatives to be based on uniform UV density so that there are no cracks
 	#if NUM_TEX_COORD_INTERPOLATORS > 0
@@ -545,18 +545,18 @@ struct FMaterialShader
 
 	#if NANITE_TESSELLATION_NORMALIZE 
 		float3 Normal = Lerp(
-			TransformedTri.Verts[0].NormalPostDeform,
-			TransformedTri.Verts[1].NormalPostDeform,
-			TransformedTri.Verts[2].NormalPostDeform,
+			Verts[0].NormalPostDeform,
+			Verts[1].NormalPostDeform,
+			Verts[2].NormalPostDeform,
 			Barycentrics ).Value;
 		Normal = normalize( Normal );
 
 		PointPostDeform += Normal * Displacement;
 	#else	// !NANITE_TESSELLATION_NORMALIZE
 		float4 NormalClip = Lerp(
-			TransformedTri.Verts[0].NormalClip,
-			TransformedTri.Verts[1].NormalClip,
-			TransformedTri.Verts[2].NormalClip,
+			Verts[0].NormalClip,
+			Verts[1].NormalClip,
+			Verts[2].NormalClip,
 			Barycentrics).Value;
 
 		float4 PointClip = BaseClip + NormalClip * Displacement;
@@ -587,7 +587,7 @@ struct FMaterialShader
 #if NANITE_PIXEL_PROGRAMMABLE
 		FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
 	
-		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters( PrimitiveData, InstanceData, InstanceDynamicData, NaniteView, TransformedTri, Cluster, Barycentrics, Interpolants, SvPosition );
+		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters( PrimitiveData, InstanceData, InstanceDynamicData, VertTransforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition );
 		MaterialParameters.TwoSidedSign = bBackFace ? 1.0f : -1.0f;
 
 		FPixelMaterialInputs PixelMaterialInputs;

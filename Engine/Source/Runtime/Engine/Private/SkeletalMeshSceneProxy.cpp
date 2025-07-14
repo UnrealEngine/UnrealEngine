@@ -504,7 +504,7 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 					const int32 SectionIndex = Iter.GetSectionElementIndex();
 					const FVertexFactory* VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::Default);
 
-					if (!VertexFactory)
+					if (!VertexFactory || Section.NumTriangles == 0)
 					{
 						// hide this part
 						continue;
@@ -635,7 +635,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 			
 #endif
 				// If hidden skip the draw
-				if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled)
+				if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled || Section.NumTriangles == 0)
 				{
 					continue;
 				}
