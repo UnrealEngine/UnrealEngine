@@ -66,10 +66,12 @@ bool UDataflowReadOnlyToolTarget::CommitMaterialSetUpdate(const FComponentMateri
 		}
 	}
 
-	if(IsValid() && FilteredMaterials.Num() == 0)
+	if(IsValid() && FilteredMaterials.Num() > 0)
 	{
-		if(UMaterial* Material = Cast<UMaterial>(FilteredMaterials[0]))
-		Dataflow->Material = Material;
+		if (UMaterial* Material = Cast<UMaterial>(FilteredMaterials[0]))
+		{
+			Dataflow->Material = Material;
+		}
 		return true;
 	}
 	return false;
