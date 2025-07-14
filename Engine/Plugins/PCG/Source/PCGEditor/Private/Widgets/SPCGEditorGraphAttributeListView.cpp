@@ -20,6 +20,7 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
+#include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
@@ -140,13 +141,15 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	// Make the text clickable for soft object paths
 	bool bIsClickable = false;
 
+	ETextOverflowPolicy OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.GeneralOverflowPolicy;
+
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
 		// We have to make sure the data is still valid otherwise this will crash.
 		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
 		{
 			const int32 Index = InternalItem->Index;
-			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable, ColumnId] (auto Dummy)
+			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable, &OverflowPolicy, ColumnId] (auto Dummy)
 			{
 				using ValueType = decltype(Dummy);
 				ValueType Value = PCG::Private::MetadataTraits<ValueType>::ZeroValue();
@@ -168,27 +171,24 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 					{
 						RowText = FText::FromString(Value);
 						bShouldComputeCellWidth = true;
+						OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.StringOverflowPolicy;
 					}
 					else if constexpr (PCG::Private::IsOfTypes<ValueType, FName>())
 					{
 						RowText = FText::FromName(Value);
 						bShouldComputeCellWidth = true;
+						OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.NameOverflowPolicy;
 					}
 					else if constexpr (FTextAsNumberIsValid<ValueType>::value)
 					{
 						RowText = FText::AsNumber(Value);
 					}
-					else if constexpr (PCG::Private::IsOfTypes<ValueType, FSoftObjectPath>())
+					else if constexpr (PCG::Private::IsOfTypes<ValueType, FSoftObjectPath, FSoftClassPath>())
 					{
 						RowText = FText::FromString(Value.ToString());
 						bShouldComputeCellWidth = true;
 						bIsClickable = true;
-					}
-					else if constexpr (PCG::Private::IsOfTypes<ValueType, FSoftClassPath>())
-					{
-						RowText = FText::FromString(Value.ToString());
-						bShouldComputeCellWidth = true;
-						bIsClickable = true;
+						OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.HyperLinkOverflowPolicy;
 					}
 					else
 					{
@@ -213,7 +213,6 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	}
 
 	const FMargin Margin = FMargin(2.0f, 0.0f);
-	const ETextOverflowPolicy OverflowPolicy = ETextOverflowPolicy::Ellipsis;
 
 	// TextStyles are pointers so they need to stay alive. Create 2 static copies for each of our style: Normal and Italic.
 	static const FTextBlockStyle NormalTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
@@ -225,13 +224,14 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 	if (bIsClickable)
 	{
-		// @todo_pcg: We're missing Margin and Overflow policy with this widget, maybe something we can re-add in the future.
 		TSharedPtr<SHyperlink> Hyperlink;
 		SAssignNew(Hyperlink, SHyperlink)
 			.Text(RowText)
 			.ToolTipText(LOCTEXT("Hyperlink", "Ctrl + Click to jump to the asset."))
 			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
 			.TextStyle(TextStyle)
+			.Padding(Margin)
+			.OverflowPolicy(OverflowPolicy)
 			.OnNavigate(FSimpleDelegate::CreateLambda([Text = std::move(RowText)](){ SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(Text); }));
 
 		return Hyperlink.ToSharedRef();
@@ -911,13 +911,12 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	if (const IPCGDataVisualization* DataVisualization = DataVisRegistry.GetDataVisualization(PCGData->GetClass()))
 	{
 		const FPCGTableVisualizerInfo TableVisualizerInfo = DataVisualization->GetTableVisualizerInfoWithDomain(PCGData, MetadataDomainID);
-		DataToVisualize = TableVisualizerInfo.Data;
 
 		int32 NumEntries = 0;
 
 		for (const FPCGTableVisualizerColumnInfo& ColumnInfo : TableVisualizerInfo.ColumnInfos)
 		{
-			AddColumn(DataToVisualize, ColumnInfo);
+			AddColumn(ColumnInfo);
 			NumEntries = FMath::Max(NumEntries, ColumnInfo.AccessorKeys.IsValid() ? ColumnInfo.AccessorKeys->GetNum() : 0);
 		}
 
@@ -1678,7 +1677,7 @@ FReply SPCGEditorGraphAttributeListView::OnListViewKeyDown(const FGeometry& /*In
 	return FReply::Unhandled();
 }
 
-void SPCGEditorGraphAttributeListView::AddColumn(const UPCGData* InPCGData, const FPCGTableVisualizerColumnInfo& InColumnInfo)
+void SPCGEditorGraphAttributeListView::AddColumn(const FPCGTableVisualizerColumnInfo& InColumnInfo)
 {
 	FPCGColumnData& ColumnData = PCGColumnData.Add(InColumnInfo.Id);
 	ColumnData.DataAccessor = InColumnInfo.Accessor;
@@ -1696,7 +1695,7 @@ void SPCGEditorGraphAttributeListView::AddColumn(const UPCGData* InPCGData, cons
 	Arguments.HAlignCell((EHorizontalAlignment)InColumnInfo.CellAlignment);
 	Arguments.SortMode(this, &SPCGEditorGraphAttributeListView::GetColumnSortMode, InColumnInfo.Id);
 	Arguments.OnSort(this, &SPCGEditorGraphAttributeListView::OnColumnSortModeChanged);
-	Arguments.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	Arguments.OverflowPolicy(GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.ColumnNameOverflowPolicy);
 	Arguments.HeaderComboVisibility(EHeaderComboVisibility::Never);
 	Arguments.MenuContent()
 	[

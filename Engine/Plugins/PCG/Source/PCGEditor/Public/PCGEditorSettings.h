@@ -3,11 +3,10 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
+#include "Styling/SlateTypes.h"
 #include "Templates/SubclassOf.h"
 
 #include "PCGEditorSettings.generated.h"
-
-#define UE_API PCGEDITOR_API
 
 class UPCGSettings;
 class UPCGBuilderSettings;
@@ -29,8 +28,8 @@ class UPCGEditorProjectSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGEditorProjectSettings(const FObjectInitializer& ObjectInitializer);
-		
+	PCGEDITOR_API UPCGEditorProjectSettings(const FObjectInitializer& ObjectInitializer);
+
 	/** Default Builder Settings to use when running the PCGWorldPartitionBuilder */
 	UPROPERTY(EditAnywhere, config, Category = Builder)
 	TSoftObjectPtr<UPCGBuilderSettings> DefaultBuilderSetting;
@@ -43,16 +42,42 @@ public:
 	bool bAutoRefreshGPUStaticMeshSpawners = true;
 };
 
+USTRUCT()
+struct FPCGEditorAttributeListViewSettings
+{
+	GENERATED_BODY()
+
+	/** Overflow policy for column headers in the Attribute List View. */
+	UPROPERTY(EditAnywhere, Config, Category = "Attribute List View")
+	ETextOverflowPolicy ColumnNameOverflowPolicy = ETextOverflowPolicy::Ellipsis;
+
+	/** Overflow policy for non-string types in the Attribute List View. */
+	UPROPERTY(EditAnywhere, Config, Category = "Attribute List View")
+	ETextOverflowPolicy GeneralOverflowPolicy = ETextOverflowPolicy::Ellipsis;
+
+	/** Overflow policy for 'FString' in the Attribute List View. */
+	UPROPERTY(EditAnywhere, Config, Category = "Attribute List View")
+	ETextOverflowPolicy StringOverflowPolicy = ETextOverflowPolicy::Ellipsis;
+
+	/** Overflow policy for 'FName' in the Attribute List View. */
+	UPROPERTY(EditAnywhere, Config, Category = "Attribute List View")
+	ETextOverflowPolicy NameOverflowPolicy = ETextOverflowPolicy::Ellipsis;
+
+	/** Overflow policy for 'FSoftObjectPath' and 'FSoftClassPath', which are HyperLinked in the Attribute List View. */
+	UPROPERTY(EditAnywhere, Config, Category = "Attribute List View")
+	ETextOverflowPolicy HyperLinkOverflowPolicy = ETextOverflowPolicy::MiddleEllipsis;
+};
+
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
 class UPCGEditorSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGEditorSettings(const FObjectInitializer& ObjectInitializer);
+	PCGEDITOR_API UPCGEditorSettings(const FObjectInitializer& ObjectInitializer);
 
-	UE_API FLinearColor GetColor(UPCGSettings* InSettings) const;
-	UE_API FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const;
+	PCGEDITOR_API FLinearColor GetColor(UPCGSettings* InSettings) const;
+	PCGEDITOR_API FLinearColor GetPinColor(const FEdGraphPinType& InPinType) const;
 
 	/** Default node color */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
@@ -282,6 +307,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Graph UI")
 	bool bShowNodeDeterminismActionsRightClickContext = true;
 
+	/** Attribute List View user configurations. */
+	UPROPERTY(EditAnywhere, Config, Category = "Attribute List View", meta = (ShowOnlyInnerProperties))
+	FPCGEditorAttributeListViewSettings AttributeListViewSettings;
+
 	/** When inspection updates the viewport will re-focus to the data. */
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	bool bAutoFocusViewport = true;
@@ -291,5 +320,3 @@ public:
 	UPROPERTY()
 	bool bEnableNavigateToNativeNodes = true;
 };
-
-#undef UE_API
