@@ -917,7 +917,7 @@ void ULODManagerTool::UpdateLODInfo()
 
 	// update the displayed info about the LODS
 	LODInfoProperties->bNaniteEnabled = StaticMesh->IsNaniteEnabled();
-	LODInfoProperties->KeepTrianglePercent = StaticMesh->NaniteSettings.KeepPercentTriangles * 100;
+	LODInfoProperties->KeepTrianglePercent = StaticMesh->GetNaniteSettings().KeepPercentTriangles * 100;
 
 	const TArray<FStaticMaterial>& OriginalMaterialSet = StaticMesh->GetStaticMaterials();
 	

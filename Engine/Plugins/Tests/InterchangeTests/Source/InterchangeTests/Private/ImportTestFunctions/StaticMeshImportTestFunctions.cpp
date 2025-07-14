@@ -671,7 +671,7 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckSimpleCollis
 	{
 		// If there was no collision imported, collision will be automatically generated as a kdop-18 convex primitive.
 		// We should not count this when checking imported simple collision, hence we treat the convex element count as zero if there was no customized collision.
-		bool bImportedCollision = Mesh->bCustomizedCollision;
+		bool bImportedCollision = Mesh->GetCustomizedCollision();
 
 		int32 SphereElementCount = BodySetup->AggGeom.SphereElems.Num();
 		int32 BoxElementCount = BodySetup->AggGeom.BoxElems.Num();
@@ -995,10 +995,10 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckNaniteSettin
 
 	FInterchangeTestFunctionResult Result;
 
-	if (Mesh->NaniteSettings != ExpectedNaniteSettings)
+	if (Mesh->GetNaniteSettings() != ExpectedNaniteSettings)
 	{
 		const UStruct* NaniteSettingsStruct = FMeshNaniteSettings::StaticStruct();
-		TPropertyValueIterator<const FProperty> MeshPropertyValueIterator(NaniteSettingsStruct, &Mesh->NaniteSettings);
+		TPropertyValueIterator<const FProperty> MeshPropertyValueIterator(NaniteSettingsStruct, &Mesh->GetNaniteSettings());
 		TPropertyValueIterator<const FProperty> ExpectedPropertyValueIterator(NaniteSettingsStruct, &ExpectedNaniteSettings);
 
 		ReportPropertyDeltaAsErrors(Result, MeshPropertyValueIterator, ExpectedPropertyValueIterator);

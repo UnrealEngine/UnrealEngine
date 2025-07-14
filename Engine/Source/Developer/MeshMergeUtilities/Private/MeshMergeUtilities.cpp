@@ -2711,11 +2711,11 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 		StaticMesh->GetOriginalSectionInfoMap().CopyFrom(SectionInfoMap);
 
 		//Set the Imported version before calling the build
-		StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+		StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 		StaticMesh->SetLightMapResolution(InSettings.bComputedLightMapResolution ? DataTracker.GetLightMapDimension() : InSettings.TargetLightMapResolution);
 
 		// Nanite settings
-		StaticMesh->NaniteSettings = InSettings.NaniteSettings;
+		StaticMesh->SetNaniteSettings(InSettings.NaniteSettings);
 
 #if WITH_EDITOR
 		//If we are running the automation test
@@ -2746,7 +2746,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 		// Nanite meshes can sometime contain smaller triangles that could be discarded in the proxy mesh.
 		// If those are found on the outskirt of a merged mesh, the static mesh build will complain about
 		// the bounds delta being too high.
-		BuildParameters.bIgnoreBoundsDiff = StaticMesh->NaniteSettings.bEnabled;
+		BuildParameters.bIgnoreBoundsDiff = StaticMesh->GetNaniteSettings().bEnabled;
 
 		StaticMesh->Build(BuildParameters);
 

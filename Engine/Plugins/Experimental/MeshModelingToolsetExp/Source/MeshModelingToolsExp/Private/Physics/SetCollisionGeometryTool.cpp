@@ -599,7 +599,7 @@ void USetCollisionGeometryTool::OnShutdown(EToolShutdownType ShutdownType)
 
 #if WITH_EDITORONLY_DATA
 				// mark the static mesh as having customized collision so it is not regenerated on reimport
-				StaticMesh->bCustomizedCollision = true;
+				StaticMesh->SetCustomizedCollision(true);
 #endif // WITH_EDITORONLY_DATA
 			}
 		}

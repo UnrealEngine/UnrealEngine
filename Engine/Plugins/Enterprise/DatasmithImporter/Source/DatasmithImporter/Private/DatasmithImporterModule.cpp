@@ -419,7 +419,7 @@ TSharedRef<FExtender> FDatasmithImporterModule::OnExtendContentBrowserAssetSelec
 		{
 			UStaticMesh* StaticMesh = Cast< UStaticMesh >( Asset.GetAsset() ); // Need to load the asset at this point to figure out the type of the AssetImportData
 
-			if ( StaticMesh && StaticMesh->AssetImportData && StaticMesh->AssetImportData->IsA< UDatasmithAssetImportData >() )
+			if ( StaticMesh && StaticMesh->GetAssetImportData() && StaticMesh->GetAssetImportData()->IsA< UDatasmithAssetImportData >())
 			{
 				bShouldExtendAssetActions = true;
 				break;

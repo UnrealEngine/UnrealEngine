@@ -1323,7 +1323,7 @@ UStaticMesh* UnFbx::FFbxImporter::ReimportSceneStaticMesh(uint64 FbxNodeUniqueId
 			FindAllLODGroupNode(AllNodeInLod, NodeParent, 0);
 			FirstBaseMesh = ImportStaticMeshAsSingle(Mesh->GetOutermost(), AllNodeInLod, *Mesh->GetName(), RF_Public | RF_Standalone, TemplateImportData, Mesh, 0, ExistMeshDataPtr.Get());
 			//If we have a valid LOD group name we don't want to re-import LODs since they will be automatically generate by the LODGroup reduce settings
-			if(FirstBaseMesh && Mesh->LODGroup == NAME_None)
+			if(FirstBaseMesh && Mesh->GetLODGroup() == NAME_None)
 			{
 				// import LOD meshes
 				for (int32 LODIndex = 1; LODIndex < NodeParent->GetChildCount(); LODIndex++)
@@ -1604,7 +1604,7 @@ UStaticMesh* UnFbx::FFbxImporter::ReimportStaticMesh(UStaticMesh* Mesh, UFbxStat
 			}
 
 			//If we have a valid LOD group name we don't want to re-import LODs since they will be automatically generate by the LODGroup reduce settings
-			if (NewMesh && ImportOptions->bImportStaticMeshLODs && Mesh->LODGroup == NAME_None)
+			if (NewMesh && ImportOptions->bImportStaticMeshLODs && Mesh->GetLODGroup() == NAME_None)
 			{
 				// import LOD meshes
 				for (int32 LODIndex = 1; LODIndex < NodeParent->GetChildCount(); LODIndex++)
@@ -2059,7 +2059,7 @@ UStaticMesh* UnFbx::FFbxImporter::ImportStaticMeshAsSingle(UObject* InParent, TA
 		SrcModel.BuildSettings.bUseMikkTSpace = (ImportOptions->NormalGenerationMethod == EFBXNormalGenerationMethod::MikkTSpace) && (!ImportOptions->ShouldImportNormals() || !ImportOptions->ShouldImportTangents());
 		SrcModel.BuildSettings.bComputeWeightedNormals = ImportOptions->bComputeWeightedNormals;
 
-		StaticMesh->NaniteSettings.bEnabled = ImportOptions->bBuildNanite;
+		StaticMesh->GetNaniteSettings().bEnabled = ImportOptions->bBuildNanite;
 		SrcModel.BuildSettings.DistanceFieldResolutionScale = ImportOptions->DistanceFieldResolutionScale;
 
 		if (ImportOptions->bGenerateLightmapUVs)
@@ -2076,12 +2076,12 @@ UStaticMesh* UnFbx::FFbxImporter::ImportStaticMeshAsSingle(UObject* InParent, TA
 		//LODGroup should never change during a re-import or when we import a LOD > 0
 		if (LODIndex == 0 && InStaticMesh == nullptr)
 		{
-			StaticMesh->LODGroup = ImportOptions->StaticMeshLODGroup;
+			StaticMesh->GetLODGroup() = ImportOptions->StaticMeshLODGroup;
 		}
 
 		//Set the Imported version before calling the build
 		//We set it here because the remap index is build in RestoreExistingMeshSettings call before the build
-		StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+		StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 		if (ExistMeshDataPtr && InStaticMesh)
 		{
@@ -2099,7 +2099,7 @@ UStaticMesh* UnFbx::FFbxImporter::ImportStaticMeshAsSingle(UObject* InParent, TA
 			MutableExistMeshDataPtr->ExistingLightMapCoordinateIndex = SrcModel.BuildSettings.DstLightmapIndex;
 			MutableExistMeshDataPtr->ExistingNaniteSettings.bEnabled = StaticMesh->IsNaniteEnabled();
 
-			StaticMeshImportUtils::RestoreExistingMeshSettings(ExistMeshDataPtr, InStaticMesh, StaticMesh->LODGroup != NAME_None ? INDEX_NONE : LODIndex);
+			StaticMeshImportUtils::RestoreExistingMeshSettings(ExistMeshDataPtr, InStaticMesh, StaticMesh->GetLODGroup() != NAME_None ? INDEX_NONE : LODIndex);
 		}
 
 		// The code to check for bad lightmap UVs doesn't scale well with number of triangles.
@@ -2397,7 +2397,7 @@ void UnFbx::FFbxImporter::PostImportStaticMesh(UStaticMesh* StaticMesh, TArray<F
 	//Set the specified LOD distances for every LODs we have to do this after the build in case there is a specified Lod Group
 	if (!ImportOptions->bAutoComputeLodDistances && !ImportOptions->bImportScene)
 	{
-		StaticMesh->bAutoComputeLODScreenSize = false;
+		StaticMesh->SetAutoComputeLODScreenSize(false);
 
 		for (int32 LodIndex = 0; LodIndex < StaticMesh->GetNumSourceModels(); ++LodIndex)
 		{
@@ -2431,7 +2431,7 @@ void UnFbx::FFbxImporter::PostImportStaticMesh(UStaticMesh* StaticMesh, TArray<F
 	}
 
 	//collision generation must be done after the build, this will ensure a valid BodySetup
-	if (StaticMesh->bCustomizedCollision == false && ImportOptions->bAutoGenerateCollision && StaticMesh->GetBodySetup() && LODIndex == 0)
+	if (StaticMesh->GetCustomizedCollision() == false && ImportOptions->bAutoGenerateCollision && StaticMesh->GetBodySetup() && LODIndex == 0)
 	{
 		FKAggregateGeom & AggGeom = StaticMesh->GetBodySetup()->AggGeom;
 		AggGeom.ConvexElems.Empty(1);	//if no custom collision is setup we just regenerate collision when reimport
@@ -2466,7 +2466,7 @@ void UnFbx::FFbxImporter::UpdateStaticMeshImportData(UStaticMesh *StaticMesh, UF
 	{
 		return;
 	}
-	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(StaticMesh->AssetImportData);
+	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(StaticMesh->GetAssetImportData());
 	if (!ImportData && StaticMeshImportData)
 	{
 		ImportData = UFbxStaticMeshImportData::GetImportDataForStaticMesh(StaticMesh, StaticMeshImportData);
@@ -3014,7 +3014,7 @@ bool UnFbx::FFbxImporter::ImportCollisionModels(UStaticMesh* StaticMesh, const F
 
 	if (bAtLeastOneCollisionMeshImported)
 	{
-		StaticMesh->bCustomizedCollision = true;
+		StaticMesh->SetCustomizedCollision(true);
 	}
 
 	// Create new GUID

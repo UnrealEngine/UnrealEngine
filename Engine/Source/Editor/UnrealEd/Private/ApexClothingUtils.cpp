@@ -87,7 +87,7 @@ void RemoveAssetFromSkeletalMesh(USkeletalMesh* SkelMesh, uint32 AssetIndex, boo
 		RestoreAllClothingSections(SkelMesh, LODIdx, AssetIndex);
 	}
 
-	SkelMesh->ClothingAssets_DEPRECATED.RemoveAt(AssetIndex);	//have to remove the asset from the array so that new actors are not created for asset pending deleting
+	SkelMesh->GetClothingAssets_DEPRECATED().RemoveAt(AssetIndex);	//have to remove the asset from the array so that new actors are not created for asset pending deleting
 
 	SkelMesh->PostEditChange(); // update derived data
 

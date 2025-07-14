@@ -556,10 +556,10 @@ UStaticMesh* FChaosVDGeometryBuilder::CreateAndCacheStaticMesh(const uint32 Geom
 		Params.bCommitMeshDescription = false;
 		Params.bFastBuild = true;
 
-		MainStaticMesh->NaniteSettings.bEnabled = true;
+		MainStaticMesh->GetNaniteSettings().bEnabled = true;
 		MainStaticMesh->BuildFromMeshDescriptions(LODDescriptions, Params);
 
-		MainStaticMesh->bAutoComputeLODScreenSize = true;
+		MainStaticMesh->SetAutoComputeLODScreenSize(true);
 	}
 
 	{

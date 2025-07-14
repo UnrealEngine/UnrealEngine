@@ -957,6 +957,23 @@ public:
 	 * Returns true if this skeletal mesh should have Nanite built for it.
 	 */
 	ENGINE_API bool IsNaniteEnabled() const;
+
+	const FMeshNaniteSettings& GetNaniteSettings() const
+	{
+		return NaniteSettings;
+	}
+	void SetNaniteSettings(const FMeshNaniteSettings& Settings)
+	{
+		NaniteSettings = Settings;
+	}
+
+	void NotifyNaniteSettingsChanged()
+	{
+		FProperty* ChangedProperty = FindFProperty<FProperty>(USkeletalMesh::StaticClass(), GET_MEMBER_NAME_CHECKED(USkeletalMesh, NaniteSettings));
+		FPropertyChangedEvent Event(ChangedProperty);
+		PostEditChangeProperty(Event);
+	}
+
 #endif
 
 private:
@@ -2113,12 +2130,35 @@ public:
 	}
 
 	/** Legacy clothing asset data, will be converted to new assets after loading */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use USkeletalMesh::GetClothingAssets_DEPRECATED().")
 	UPROPERTY()
 	TArray<FClothingAssetData_Legacy>		ClothingAssets_DEPRECATED;
 
+	TArray<FClothingAssetData_Legacy>& GetClothingAssets_DEPRECATED()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ClothingAssets_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
 	// The visual size of the bones in the viewport (saved between sessions). This is set from the viewport Character>Bones menu
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use USkeletalMesh::GetBoneDrawSize() or USkeletalMesh::SetBoneDrawSize().")
 	UPROPERTY()
 	float BoneDrawSize = 1.0f;
+
+	float GetBoneDrawSize() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return BoneDrawSize;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetBoneDrawSize(float Size)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		BoneDrawSize = Size;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 #endif
 
 	/** Animation Blueprint class to run as a post process for this mesh.
@@ -2326,8 +2366,22 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	/** Array of user data stored with the asset */
+	UE_DEPRECATED(5.7, "EditorOnly data will become private in the future. Use the GetAssetUserDataEditorOnly() accessor instead.")
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category=SkeletalMesh)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserDataEditorOnly;
+
+	TArray<TObjectPtr<UAssetUserData>>& GetAssetUserDataEditorOnly()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return AssetUserDataEditorOnly;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	const TArray<TObjectPtr<UAssetUserData>>& GetAssetUserDataEditorOnly() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return AssetUserDataEditorOnly;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 #endif
 #if WITH_EDITOR
 	FOnMeshChanged OnMeshChanged;

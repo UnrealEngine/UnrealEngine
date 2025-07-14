@@ -103,7 +103,7 @@ namespace MenuExtension_StaticMesh
 
 		for (UStaticMesh* Mesh: Objects)
 		{
-			if (Mesh && Mesh->NaniteSettings.bEnabled != bNaniteEnable)
+			if (Mesh && Mesh->GetNaniteSettings().bEnabled != bNaniteEnable)
 			{
 				Meshes.Add(Mesh);
 			}
@@ -115,7 +115,7 @@ namespace MenuExtension_StaticMesh
 
 		for (UStaticMesh* Mesh : Meshes)
 		{
-			Mesh->NaniteSettings.bEnabled = bNaniteEnable;
+			Mesh->GetNaniteSettings().bEnabled = bNaniteEnable;
 		}
 
 		UStaticMesh::BatchBuild(Meshes);
@@ -370,7 +370,7 @@ namespace MenuExtension_StaticMesh
 			LODSettings[i].ScreenSize = LODCopyMesh->GetSourceModel(i).ScreenSize.Default;
 		}
 
-		const bool bAutoComputeLODScreenSize = LODCopyMesh->bAutoComputeLODScreenSize;
+		const bool bAutoComputeLODScreenSize = LODCopyMesh->GetAutoComputeLODScreenSize();
 		
 		const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
 
@@ -387,7 +387,7 @@ namespace MenuExtension_StaticMesh
 				SrcModel.ScreenSize.Default = LODSettings[i].ScreenSize;
 			}
 
-			Mesh->bAutoComputeLODScreenSize = bAutoComputeLODScreenSize;
+			Mesh->SetAutoComputeLODScreenSize(bAutoComputeLODScreenSize);
 
 			Mesh->PostEditChange();
 			Mesh->MarkPackageDirty();

@@ -1742,7 +1742,7 @@ void USkeletonEditingTool::Render(IToolsContextRenderAPI* RenderAPI)
 	static FSkelDebugDrawConfig DrawConfig;
 		DrawConfig.BoneDrawMode = EBoneDrawMode::Type::All;
 #if WITH_EDITORONLY_DATA
-		DrawConfig.BoneDrawSize = WeakMesh.IsValid() ? WeakMesh->BoneDrawSize : 1.f;
+		DrawConfig.BoneDrawSize = WeakMesh.IsValid() ? WeakMesh->GetBoneDrawSize() : 1.f;
 #else
 		DrawConfig.BoneDrawSize = 1.f;
 #endif

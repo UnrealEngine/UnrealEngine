@@ -74,7 +74,7 @@ UStaticMesh* CreateStaticMesh(FMeshDescription& RawMesh,TArray<FStaticMaterial>&
 	}
 
 	//Set the Imported version before calling the build
-	StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+	StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 	StaticMesh->Build();
 	StaticMesh->MarkPackageDirty();
@@ -296,7 +296,7 @@ UStaticMesh* CreateStaticMeshFromBrush(UObject* Outer, FName Name, ABrush* Brush
 	}
 
 	//Set the Imported version before calling the build
-	StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+	StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 	StaticMesh->Build();
 	StaticMesh->MarkPackageDirty();

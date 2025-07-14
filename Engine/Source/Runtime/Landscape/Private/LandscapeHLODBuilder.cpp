@@ -409,11 +409,11 @@ TArray<UActorComponent*> ULandscapeHLODBuilder::Build(const FHLODBuildContext& I
 
 			// Nanite settings
 		    const FVector3d Scale = LandscapeProxy->GetTransform().GetScale3D();
-			StaticMesh->NaniteSettings.bEnabled = bExportNaniteEnabled;
-		    StaticMesh->NaniteSettings.PositionPrecision = FMath::Log2(Scale.GetAbsMax()) + LandscapeProxy->GetNanitePositionPrecision();
-		    StaticMesh->NaniteSettings.MaxEdgeLengthFactor = LandscapeProxy->GetNaniteMaxEdgeLengthFactor();
+			StaticMesh->GetNaniteSettings().bEnabled = bExportNaniteEnabled;
+		    StaticMesh->GetNaniteSettings().PositionPrecision = FMath::Log2(Scale.GetAbsMax()) + LandscapeProxy->GetNanitePositionPrecision();
+		    StaticMesh->GetNaniteSettings().MaxEdgeLengthFactor = LandscapeProxy->GetNaniteMaxEdgeLengthFactor();
 
-			StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+			StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 		}
 
 		// Material

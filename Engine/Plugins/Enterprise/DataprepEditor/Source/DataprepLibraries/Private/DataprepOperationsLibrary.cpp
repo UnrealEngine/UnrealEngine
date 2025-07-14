@@ -783,9 +783,9 @@ void UDataprepOperationsLibrary::SetNaniteSettings(const TArray<UObject*>& Selec
 
 	for (UStaticMesh* StaticMesh : SelectedMeshes)
 	{
-		if (StaticMesh && StaticMesh->NaniteSettings != NewSettings)
+		if (StaticMesh && StaticMesh->GetNaniteSettings() != NewSettings)
 		{
-			StaticMesh->NaniteSettings = NewSettings;
+			StaticMesh->SetNaniteSettings(NewSettings);
 			ModifiedMeshes.Add(StaticMesh);
 		}
 	}

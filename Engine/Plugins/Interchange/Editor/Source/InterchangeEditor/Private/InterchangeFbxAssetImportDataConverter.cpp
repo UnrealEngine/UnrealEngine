@@ -288,7 +288,7 @@ namespace UE::Interchange::Private
 			return;
 		}
 
-		GenericAssetPipeline->MeshPipeline->bAutoComputeLODScreenSizes = StaticMesh->bAutoComputeLODScreenSize;
+		GenericAssetPipeline->MeshPipeline->bAutoComputeLODScreenSizes = StaticMesh->GetAutoComputeLODScreenSize();
 		if (const FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData())
 		{
 			GenericAssetPipeline->MeshPipeline->LODScreenSizes.Empty();

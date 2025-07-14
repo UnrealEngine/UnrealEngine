@@ -196,7 +196,7 @@ static bool ShouldStripNaniteFallbackMesh(const ITargetPlatform* TargetPlatform,
 {
 	return DoesTargetPlatformSupportNanite(TargetPlatform)
 		&& TargetPlatform->ShouldStripNaniteFallbackMeshes()
-		&& StaticMesh->NaniteSettings.GenerateFallback != ENaniteGenerateFallback::Enabled
+		&& StaticMesh->GetNaniteSettings().GenerateFallback != ENaniteGenerateFallback::Enabled
 		&& StaticMesh->HasValidNaniteData()
 		&& !StaticMesh->bAllowCPUAccess
 		&& !TargetPlatform->HasEditorOnlyData();
@@ -470,14 +470,14 @@ bool FStaticMeshLODResources::IsLODInlined(const ITargetPlatform* TargetPlatform
 	}
 
 	int32 MaxNumStreamedLODs = 0;
-	const int32 NumStreamedLODsOverride = StaticMesh->NumStreamedLODs.GetValueForPlatform(*TargetPlatform->IniPlatformName());
+	const int32 NumStreamedLODsOverride = StaticMesh->GetNumStreamedLODs().GetValueForPlatform(*TargetPlatform->IniPlatformName());
 	if (NumStreamedLODsOverride >= 0)
 	{
 		MaxNumStreamedLODs = NumStreamedLODsOverride;
 	}
 	else
 	{
-		const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->LODGroup);
+		const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->GetLODGroup());
 		MaxNumStreamedLODs = LODGroupSettings.GetDefaultMaxNumStreamedLODs();
 	}
 	
@@ -495,7 +495,7 @@ int32 FStaticMeshLODResources::GetNumOptionalLODsAllowed(const ITargetPlatform* 
 {
 #if WITH_EDITOR
 	check(TargetPlatform && StaticMesh);
-	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->LODGroup);
+	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(StaticMesh->GetLODGroup());
 	return LODGroupSettings.GetDefaultMaxNumOptionalLODs();
 #else
 	return 0;
@@ -1028,7 +1028,7 @@ void FStaticMeshVertexFactories::InitVertexFactory(
 	Params.LODIndex						= LODIndex;
 #if WITH_EDITORONLY_DATA
 	Params.StaticMesh					= InParentMesh;
-	Params.bIsCoarseProxy				= InParentMesh->IsNaniteEnabled() && InParentMesh->NaniteSettings.FallbackPercentTriangles < 1.0f;
+	Params.bIsCoarseProxy				= InParentMesh->IsNaniteEnabled() && InParentMesh->GetNaniteSettings().FallbackPercentTriangles < 1.0f;
 #endif
 
 	// Initialize the static mesh's vertex factory.
@@ -2588,7 +2588,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 #if WITH_EDITORONLY_DATA
 	if (bHasNaniteFallbackMesh && Ar.IsCooking() && Ar.IsSaving())
 	{
-		bHasNaniteFallbackMesh = (Owner->NaniteSettings.GenerateFallback == ENaniteGenerateFallback::Enabled || !Ar.CookingTarget()->ShouldStripNaniteFallbackMeshes());
+		bHasNaniteFallbackMesh = (Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled || !Ar.CookingTarget()->ShouldStripNaniteFallbackMeshes());
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -2688,7 +2688,7 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 #if WITH_EDITORONLY_DATA
 	// store a copy of NaniteSettings.GenerateFallback in FStaticMeshRenderData
 	// to be used in HasNaniteFallbackMesh(...) since we don't have access to the owner's UStaticMesh at that point
-	bForceGenerateNaniteFallbackMesh = Owner->NaniteSettings.GenerateFallback == ENaniteGenerateFallback::Enabled;
+	bForceGenerateNaniteFallbackMesh = Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled;
 #endif
 
 	checkf(FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData(), TEXT("RenderData should not initialize resources in headless cooked runs"));
@@ -2986,7 +2986,7 @@ void FStaticMeshRenderData::ResolveSectionInfo(UStaticMesh* Owner)
 			Section.bForceOpaque = Info.bForceOpaque;
 		}
 
-		if (Owner->bAutoComputeLODScreenSize)
+		if (Owner->GetAutoComputeLODScreenSize())
 		{
 			using namespace UE::StaticMesh::Private;
 
@@ -3439,7 +3439,7 @@ FMeshReductionSettings UStaticMesh::GetReductionSettings(int32 LODIndex) const
 	ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
 	check(RunningPlatform);
 	const FStaticMeshLODSettings& LODSettings = RunningPlatform->GetStaticMeshLODSettings();
-	const FStaticMeshLODGroup& SMLODGroup = LODSettings.GetLODGroup(LODGroup);
+	const FStaticMeshLODGroup& SMLODGroup = LODSettings.GetLODGroup(GetLODGroup());
 	const FStaticMeshSourceModel& SrcModel = GetSourceModel(LODIndex);
 	return SMLODGroup.GetSettings(SrcModel.ReductionSettings, LODIndex);
 }
@@ -3471,7 +3471,7 @@ bool UStaticMesh::GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) c
 		return false;
 	}
 
-	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(LODGroup);
+	const FStaticMeshLODGroup& LODGroupSettings = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(GetLODGroup());
 	return LODGroupSettings.IsLODStreamingSupported();
 }
 
@@ -3613,7 +3613,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	{
 		TempBytes.Reset();
 		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-		SerializeNaniteSettingsForDDC(Ar, Mesh->NaniteSettings, Mesh->IsNaniteForceEnabled());
+		SerializeNaniteSettingsForDDC(Ar, Mesh->GetNaniteSettings(), Mesh->IsNaniteForceEnabled());
 
 		const uint8* SettingsAsBytes = TempBytes.GetData();
 		KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
@@ -3705,11 +3705,11 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 			KeySuffix += TEXT("_RBR");
 		}
 		
-		if (CVarStaticMeshRayTracingProxies.GetValueOnAnyThread() && (Mesh->RayTracingProxySettings.bEnabled || ShouldGenerateRayTracingProxiesByDefault()))
+		if (CVarStaticMeshRayTracingProxies.GetValueOnAnyThread() && (Mesh->GetRayTracingProxySettings().bEnabled || ShouldGenerateRayTracingProxiesByDefault()))
 		{
 			TempBytes.Reset();
 			FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-			SerializeRayTracingProxySettingsForDDC(Ar, Mesh->RayTracingProxySettings);
+			SerializeRayTracingProxySettingsForDDC(Ar, Mesh->GetRayTracingProxySettings());
 
 			const uint8* SettingsAsBytes = TempBytes.GetData();
 			KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
@@ -3911,7 +3911,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		COOK_STAT(auto Timer = StaticMeshCookStats::UsageStats.TimeSyncWork());
 		double T0 = FPlatformTime::Seconds();
 		int32 NumLODs = Owner->GetNumSourceModels();
-		const FStaticMeshLODGroup& LODGroup = LODSettings.GetLODGroup(Owner->LODGroup);
+		const FStaticMeshLODGroup& LODGroup = LODSettings.GetLODGroup(Owner->GetLODGroup());
 		const FString KeySuffix = BuildStaticMeshDerivedDataKeySuffix(TargetPlatform, Owner, LODGroup);
 #if CPUPROFILERTRACE_ENABLED
 		UE_TRACE_LOG_SCOPED_T(Cpu, StaticMeshCache, CpuChannel)
@@ -4384,12 +4384,14 @@ UStaticMesh::UStaticMesh(const FObjectInitializer& ObjectInitializer)
 	ElementToIgnoreForTexFactor = -1;
 	bHasNavigationData=true;
 #if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bAutoComputeLODScreenSize=true;
 	ImportVersion = EImportStaticMeshVersion::BeforeImportStaticMeshVersionWasAdded;
 	NumStreamedLODs.Default = -1;
 	GetHiResSourceModel().StaticMeshDescriptionBulkData = CreateDefaultSubobject<UStaticMeshDescriptionBulkData>(TEXT("HiResMeshDescription"));
 	GetHiResSourceModel().StaticMeshDescriptionBulkData->SetFlags(RF_Transactional);
 	SetLegacyTangentScaling(false);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // #if WITH_EDITORONLY_DATA
 	SetLightMapResolution(4);
 	SetMinLOD(0);
@@ -4510,7 +4512,7 @@ void UStaticMesh::PostInitProperties()
 #if WITH_EDITORONLY_DATA
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		AssetImportData = NewObject<UAssetImportData>(this, TEXT("AssetImportData"));
+		SetAssetImportData(NewObject<UAssetImportData>(this, TEXT("AssetImportData")));
 	}
 #endif
 	Super::PostInitProperties();
@@ -5035,14 +5037,14 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		return;
 	}
 	TGuardValue<bool> PostEditChangeGuard(bIsInPostEditChange, true);
-	
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UStaticMesh, LODGroup))
+
+	if (PropertyName == UStaticMesh::GetLODGroupMemberName())
 	{
 		// Force an update of LOD group settings
 
 		// Don't rebuild inside here.  We're doing that below.
 		constexpr bool bRebuild = false;
-		SetLODGroup(LODGroup, bRebuild);
+		SetLODGroup(GetLODGroup(), bRebuild);
 	}
 #if WITH_EDITORONLY_DATA
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UStaticMesh, ComplexCollisionMesh) && ComplexCollisionMesh != this)
@@ -5075,9 +5077,9 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		CalculateExtendedBounds();
 	}
 
-	if (!bAutoComputeLODScreenSize
+	if (!GetAutoComputeLODScreenSize()
 		&& GetRenderData()
-		&& PropertyName == GET_MEMBER_NAME_CHECKED(UStaticMesh, bAutoComputeLODScreenSize))
+		&& PropertyName == UStaticMesh::GetAutoComputeLODScreenSizeMemberName())
 	{
 		for (int32 LODIndex = 1; LODIndex < GetNumSourceModels(); ++LODIndex)
 		{
@@ -5095,7 +5097,7 @@ void UStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 		}
 	}
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UStaticMesh, NaniteSettings))
+	if (PropertyName == UStaticMesh::GetNaniteSettingsMemberName())
 	{
 		CheckForMissingShaderModels();
 	}
@@ -5238,8 +5240,10 @@ void UStaticMesh::SetLODGroup(FName NewGroup, bool bRebuildImmediately, bool bAl
 	{
 		Modify();
 	}
-	bool bResetSectionInfoMap = (LODGroup != NewGroup);
+	bool bResetSectionInfoMap = (GetLODGroup() != NewGroup);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LODGroup = NewGroup;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (NewGroup != NAME_None)
 	{
 		const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
@@ -5281,7 +5285,7 @@ void UStaticMesh::SetLODGroup(FName NewGroup, bool bRebuildImmediately, bool bAl
 
 		if (!bBeforeDerivedDataCached)
 		{
-			bAutoComputeLODScreenSize = true;
+			SetAutoComputeLODScreenSize(true);
 		}
 	}
 	if (bRebuildImmediately && !bBeforeDerivedDataCached)
@@ -5862,11 +5866,11 @@ void UStaticMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITORONLY_DATA
 	Context.AddTag(FAssetRegistryTag("NaniteEnabled", IsNaniteEnabled() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
-	Context.AddTag(FAssetRegistryTag("NaniteFallbackPercent", FString::Printf(TEXT("%.1f"), NaniteSettings.FallbackPercentTriangles * 100.0f), FAssetRegistryTag::TT_Numerical));
+	Context.AddTag(FAssetRegistryTag("NaniteFallbackPercent", FString::Printf(TEXT("%.1f"), GetNaniteSettings().FallbackPercentTriangles * 100.0f), FAssetRegistryTag::TT_Numerical));
 
-	if (AssetImportData)
+	if (GetAssetImportData())
 	{
-		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), GetAssetImportData()->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
 	}
 #endif
 
@@ -6239,7 +6243,7 @@ FStaticMeshRenderData& UStaticMesh::GetPlatformStaticMeshRenderData(UStaticMesh*
 	check(Mesh && Mesh->GetRenderData());
 	const FStaticMeshLODSettings& PlatformLODSettings = Platform->GetStaticMeshLODSettings();
 	FString PlatformDerivedDataKey = BuildStaticMeshDerivedDataKey(
-		BuildStaticMeshDerivedDataKeySuffix(Platform, Mesh, PlatformLODSettings.GetLODGroup(Mesh->LODGroup)));
+		BuildStaticMeshDerivedDataKeySuffix(Platform, Mesh, PlatformLODSettings.GetLODGroup(Mesh->GetLODGroup())));
 	FStaticMeshRenderData* PlatformRenderData = Mesh->GetRenderData();
 
 	if (Mesh->GetOutermost()->bIsCookedForEditor)
@@ -7089,8 +7093,8 @@ void UStaticMesh::Serialize(FArchive& Ar)
 
 		// Need to set a flag rather than do conversion in place as RenderData is not
 		// created until postload and it is needed for bounding information
-		bRequiresLODDistanceConversion = Ar.UEVer() < VER_UE4_STATIC_MESH_SCREEN_SIZE_LODS;
-		bRequiresLODScreenSizeConversion = Ar.CustomVer(FFrameworkObjectVersion::GUID) < FFrameworkObjectVersion::LODsUseResolutionIndependentScreenSize;
+		SetRequiresLODDistanceConversion(Ar.UEVer() < VER_UE4_STATIC_MESH_SCREEN_SIZE_LODS);
+		SetRequiresLODScreenSizeConversion(Ar.CustomVer(FFrameworkObjectVersion::GUID) < FFrameworkObjectVersion::LODsUseResolutionIndependentScreenSize);
 	}
 #endif // #if WITH_EDITOR
 
@@ -7134,22 +7138,24 @@ void UStaticMesh::Serialize(FArchive& Ar)
 	}
 
 #if WITH_EDITORONLY_DATA
-	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_ASSET_IMPORT_DATA_AS_JSON && !AssetImportData)
+	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_ASSET_IMPORT_DATA_AS_JSON && !GetAssetImportData())
 	{
 		// AssetImportData should always be valid
-		AssetImportData = NewObject<UAssetImportData>(this, TEXT("AssetImportData"));
+		SetAssetImportData(NewObject<UAssetImportData>(this, TEXT("AssetImportData")));
 	}
 	
 	// SourceFilePath and SourceFileTimestamp were moved into a subobject
-	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_ADDED_FBX_ASSET_IMPORT_DATA && AssetImportData )
+	if ( Ar.IsLoading() && Ar.UEVer() < VER_UE4_ADDED_FBX_ASSET_IMPORT_DATA && GetAssetImportData() )
 	{
 		// AssetImportData should always have been set up in the constructor where this is relevant
 		FAssetImportInfo Info;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Info.Insert(FAssetImportInfo::FSourceFile(SourceFilePath_DEPRECATED));
-		AssetImportData->SourceData = MoveTemp(Info);
+		GetAssetImportData()->SourceData = MoveTemp(Info);
 		
 		SourceFilePath_DEPRECATED = TEXT("");
 		SourceFileTimestamp_DEPRECATED = TEXT("");
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::DistanceFieldSelfShadowBias)
@@ -7159,13 +7165,13 @@ void UStaticMesh::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::NaniteFallbackTarget)
 	{
-		if( NaniteSettings.FallbackRelativeError != 1.0f )
+		if( GetNaniteSettings().FallbackRelativeError != 1.0f )
 		{
-			NaniteSettings.FallbackTarget = ENaniteFallbackTarget::RelativeError;
+			GetNaniteSettings().FallbackTarget = ENaniteFallbackTarget::RelativeError;
 		}
-		else if( NaniteSettings.FallbackPercentTriangles != 1.0f )
+		else if( GetNaniteSettings().FallbackPercentTriangles != 1.0f )
 		{
-			NaniteSettings.FallbackTarget = ENaniteFallbackTarget::PercentTriangles;
+			GetNaniteSettings().FallbackTarget = ENaniteFallbackTarget::PercentTriangles;
 		}
 	}
 
@@ -7182,6 +7188,7 @@ void UStaticMesh::Serialize(FArchive& Ar)
 		TArray<UMaterialInterface*> Unique_Materials_DEPRECATED;
 		TArray<FName> MaterialSlotNames;
 		TArray<FStaticMaterial>& StaticMaterialsArray = GetStaticMaterials();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (UMaterialInterface *MaterialInterface : Materials_DEPRECATED)
 		{
 			FName MaterialSlotName = MaterialInterface != nullptr ? MaterialInterface->GetFName() : NAME_None;
@@ -7205,6 +7212,7 @@ void UStaticMesh::Serialize(FArchive& Ar)
 		}
 		UpdateStaticMaterialsInfoCache(StaticMaterialsArray);
 		Materials_DEPRECATED.Empty();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -7550,9 +7558,9 @@ void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 		}
 
 		// The LODGroup update on load must happen before CacheDerivedData so we don't have to rebuild it after
-		if (GUpdateMeshLODGroupSettingsAtLoad && LODGroup != NAME_None)
+		if (GUpdateMeshLODGroupSettingsAtLoad && GetLODGroup() != NAME_None)
 		{
-			SetLODGroup(LODGroup);
+			SetLODGroup(GetLODGroup());
 		}
 
 		FModuleManager::Get().LoadModule("NaniteBuilder");
@@ -7864,13 +7872,13 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 
 	// Conversion of LOD distance need valid bounds it must be call after the extended Bounds fixup
 	// Only required in an editor build as other builds process this in a different place
-	if (bRequiresLODDistanceConversion)
+	if (GetRequiresLODDistanceConversion())
 	{
 		// Convert distances to Display Factors
 		ConvertLegacyLODDistance();
 	}
 
-	if (bRequiresLODScreenSizeConversion)
+	if (GetRequiresLODScreenSizeConversion())
 	{
 		// Convert screen area to screen size
 		ConvertLegacyLODScreenArea();
@@ -9841,11 +9849,11 @@ void UStaticMesh::GenerateLodsInPackage()
 
 	// Generate the reduced models
 	IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
-	if (MeshUtilities.GenerateStaticMeshLODs(this, LODSettings.GetLODGroup(LODGroup)))
+	if (MeshUtilities.GenerateStaticMeshLODs(this, LODSettings.GetLODGroup(GetLODGroup())))
 	{
 		// Clear LOD settings
-		LODGroup = NAME_None;
-		const auto& NewGroup = LODSettings.GetLODGroup(LODGroup);
+		SetLODGroup(NAME_None, false, false);
+		const auto& NewGroup = LODSettings.GetLODGroup(GetLODGroup());
 		for (int32 Index = 0; Index < GetNumSourceModels(); ++Index)
 		{
 			GetSourceModel(Index).ReductionSettings = NewGroup.GetDefaultSettings(0);
@@ -9980,7 +9988,7 @@ void UStaticMesh::OnLodStrippingQualityLevelChanged(IConsoleVariable* Variable){
 
 bool UStaticMesh::IsNaniteEnabled() const
 {
-	return NaniteSettings.bEnabled || IsNaniteForceEnabled();
+	return GetNaniteSettings().bEnabled || IsNaniteForceEnabled();
 }
 
 bool UStaticMesh::IsNaniteForceEnabled() const
@@ -9992,7 +10000,7 @@ bool UStaticMesh::IsNaniteForceEnabled() const
 bool UStaticMesh::IsNaniteAssembly() const
 {
 #if NANITE_ASSEMBLY_DATA
-	return IsNaniteEnabled() && NaniteSettings.NaniteAssemblyData.IsValid();
+	return IsNaniteEnabled() && GetNaniteSettings().NaniteAssemblyData.IsValid();
 #else
 	return false;
 #endif
@@ -10017,8 +10025,8 @@ void UStaticMesh::CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 	// TODO: Nanite-Assemblies - Handle assemblies of assemblies
 	// TODO: Nanite-Assemblies - Detect and error on cyclic dependencies
 
-	AssemblyReferenceCache.Reserve(NaniteSettings.NaniteAssemblyData.Parts.Num());
-	for (const FNaniteAssemblyPart& PartData : NaniteSettings.NaniteAssemblyData.Parts)
+	AssemblyReferenceCache.Reserve(GetNaniteSettings().NaniteAssemblyData.Parts.Num());
+	for (const FNaniteAssemblyPart& PartData : GetNaniteSettings().NaniteAssemblyData.Parts)
 	{
 		UStaticMesh* Ref = (UStaticMesh*)StaticLoadAsset(UStaticMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
 		if (Ref == nullptr)
@@ -10048,7 +10056,7 @@ void UStaticMesh::CacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 bool UStaticMesh::HasCachedNaniteAssemblyReferences() const
 {
 #if NANITE_ASSEMBLY_DATA
-	return !IsNaniteAssembly() || AssemblyReferenceCache.Num() == NaniteSettings.NaniteAssemblyData.Parts.Num();
+	return !IsNaniteAssembly() || AssemblyReferenceCache.Num() == GetNaniteSettings().NaniteAssemblyData.Parts.Num();
 #else
 	return true;
 #endif

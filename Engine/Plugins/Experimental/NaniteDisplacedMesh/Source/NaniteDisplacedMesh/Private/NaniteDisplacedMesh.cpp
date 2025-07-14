@@ -442,7 +442,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	// will always want Nanite unless the platform, runtime, or "Disallow Nanite" on SMC prevents it.
 	FMeshNaniteSettings NaniteSettings;
 	NaniteSettings.bEnabled = true;
-	NaniteSettings.bExplicitTangents = BaseMesh->NaniteSettings.bExplicitTangents;	// TODO: Expose directly instead of inheriting from base mesh?
+	NaniteSettings.bExplicitTangents = BaseMesh->GetNaniteSettings().bExplicitTangents;	// TODO: Expose directly instead of inheriting from base mesh?
 	NaniteSettings.TrimRelativeError = Parameters.RelativeError;
 
 	FMeshBuildSettings& BuildSettings = SourceModel.BuildSettings;
@@ -896,7 +896,7 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 	if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(Parameters.BaseMesh))
 	{
-		const FStaticMeshLODGroup& LODGroup = PlatformLODSettings.GetLODGroup(Parameters.BaseMesh->LODGroup);
+		const FStaticMeshLODGroup& LODGroup = PlatformLODSettings.GetLODGroup(Parameters.BaseMesh->GetLODGroup());
 		FString StaticMeshKey = UE::Private::StaticMesh::BuildStaticMeshDerivedDataKey(TargetPlatform, Parameters.BaseMesh, LODGroup);
 		Writer << StaticMeshKey;
 	}

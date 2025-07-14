@@ -1418,11 +1418,11 @@ void FStaticMeshEditorViewportClient::PerspectiveCameraMoved()
 
 	const FVector OrbitPoint = GetLookAtLocation();
 	const FVector OrbitZoom = GetViewLocation() - OrbitPoint;
-	StaticMesh->EditorCameraPosition = FAssetEditorOrbitCameraPosition(
+	StaticMesh->SetEditorCameraPosition(FAssetEditorOrbitCameraPosition(
 		OrbitPoint,
 		OrbitZoom,
 		GetViewRotation()
-		);
+		));
 
 	ToggleOrbitCamera(bWasOrbit);
 }
@@ -1484,7 +1484,7 @@ void FStaticMeshEditorViewportClient::SetPreviewMesh(UStaticMesh* InStaticMesh, 
 	{
 		// If we have a thumbnail transform, we will favor that over the camera position as the user may have customized this for a nice view
 		// If we have neither a custom thumbnail nor a valid camera position, then we'll just use the default thumbnail transform 
-		const USceneThumbnailInfo* const AssetThumbnailInfo = Cast<USceneThumbnailInfo>(StaticMesh->ThumbnailInfo);
+		const USceneThumbnailInfo* const AssetThumbnailInfo = Cast<USceneThumbnailInfo>(StaticMesh->GetThumbnailInfo());
 		const USceneThumbnailInfo* const DefaultThumbnailInfo = USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>();
 
 		// Prefer the asset thumbnail if available
@@ -1507,16 +1507,16 @@ void FStaticMeshEditorViewportClient::SetPreviewMesh(UStaticMesh* InStaticMesh, 
 			FRotator(0, 90.f, 0)
 			);
 
-		if (!AssetThumbnailInfo && StaticMesh->EditorCameraPosition.bIsSet)
+		if (!AssetThumbnailInfo && StaticMesh->GetEditorCameraPosition().bIsSet)
 		{
 			// The static mesh editor saves the camera position in terms of an orbit camera, so ensure 
 			// that orbit mode is enabled before we set the new transform information
 			const bool bWasOrbit = bUsingOrbitCamera;
 			ToggleOrbitCamera(true);
 
-			SetViewRotation(StaticMesh->EditorCameraPosition.CamOrbitRotation);
-			SetViewLocation(StaticMesh->EditorCameraPosition.CamOrbitPoint + StaticMesh->EditorCameraPosition.CamOrbitZoom);
-			SetLookAtLocation(StaticMesh->EditorCameraPosition.CamOrbitPoint);
+			SetViewRotation(StaticMesh->GetEditorCameraPosition().CamOrbitRotation);
+			SetViewLocation(StaticMesh->GetEditorCameraPosition().CamOrbitPoint + StaticMesh->GetEditorCameraPosition().CamOrbitZoom);
+			SetLookAtLocation(StaticMesh->GetEditorCameraPosition().CamOrbitPoint);
 
 			ToggleOrbitCamera(bWasOrbit);
 		}

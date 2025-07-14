@@ -388,7 +388,7 @@ public:
 	{
 		const MeshType* MeshAsset = GetMesh();
 		check(MeshAsset);
-		return MeshAsset->NaniteSettings != NaniteSettings;
+		return MeshAsset->GetNaniteSettings() != NaniteSettings;
 	}
 
 	/** Apply current Nanite settings to the mesh. */
@@ -404,11 +404,9 @@ public:
 			SlowTask.MakeDialog();
 
 			MeshAsset->Modify();
-			MeshAsset->NaniteSettings = NaniteSettings;
+			MeshAsset->SetNaniteSettings(NaniteSettings);
 
-			FProperty* ChangedProperty = FindFProperty<FProperty>(TMeshType::StaticClass(), GET_MEMBER_NAME_CHECKED(TMeshType, NaniteSettings));
-			FPropertyChangedEvent Event(ChangedProperty);
-			MeshAsset->PostEditChangeProperty(Event);
+			MeshAsset->NotifyNaniteSettingsChanged();
 		}
 
 		RefreshTool();

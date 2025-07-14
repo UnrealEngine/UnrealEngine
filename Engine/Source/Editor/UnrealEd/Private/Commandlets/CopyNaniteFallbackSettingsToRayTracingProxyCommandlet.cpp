@@ -49,11 +49,11 @@ int32 UCopyNaniteFallbackSettingsToRayTracingProxyCommandlet::Main(const FString
 	{
 		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetData.GetAsset()))
 		{
-			if (StaticMesh->NaniteSettings.FallbackTarget != ENaniteFallbackTarget::Auto && StaticMesh->RayTracingProxySettings.FallbackTarget == ENaniteFallbackTarget::Auto)
+			if (StaticMesh->GetNaniteSettings().FallbackTarget != ENaniteFallbackTarget::Auto && StaticMesh->GetRayTracingProxySettings().FallbackTarget == ENaniteFallbackTarget::Auto)
 			{
-				StaticMesh->RayTracingProxySettings.FallbackTarget = StaticMesh->NaniteSettings.FallbackTarget;
-				StaticMesh->RayTracingProxySettings.FallbackPercentTriangles = StaticMesh->NaniteSettings.FallbackPercentTriangles;
-				StaticMesh->RayTracingProxySettings.FallbackRelativeError = StaticMesh->NaniteSettings.FallbackRelativeError;
+				StaticMesh->GetRayTracingProxySettings().FallbackTarget = StaticMesh->GetNaniteSettings().FallbackTarget;
+				StaticMesh->GetRayTracingProxySettings().FallbackPercentTriangles = StaticMesh->GetNaniteSettings().FallbackPercentTriangles;
+				StaticMesh->GetRayTracingProxySettings().FallbackRelativeError = StaticMesh->GetNaniteSettings().FallbackRelativeError;
 
 				StaticMesh->MarkPackageDirty();
 

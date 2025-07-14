@@ -216,7 +216,7 @@ static void UpdateStaticMeshCollision(UStaticMesh* StaticMeshAsset, TFunctionRef
 		// mark the static mesh as having customized collision so it is not regenerated on reimport
 		if (bMarkCollisionAsCustomized)
 		{
-			StaticMeshAsset->bCustomizedCollision = true;
+			StaticMeshAsset->SetCustomizedCollision(true);
 		}
 #endif // WITH_EDITORONLY_DATA
 	}
@@ -470,7 +470,7 @@ bool UGeometryScriptLibrary_CollisionFunctions::StaticMeshHasCustomizedCollision
 		UE_LOG(LogGeometry, Warning, TEXT("StaticMeshHasCustomizedCollision: StaticMeshAsset is Null"));
 		return false;
 	}
-	return StaticMeshAsset->bCustomizedCollision;
+	return StaticMeshAsset->GetCustomizedCollision();
 #else
 	return false;
 #endif

@@ -315,7 +315,7 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 
 		if (Options.bApplyNaniteSettings)
 		{
-			ToStaticMeshAsset->NaniteSettings = Options.NewNaniteSettings;
+			ToStaticMeshAsset->SetNaniteSettings(Options.NewNaniteSettings);
 		}
 
 		if (Options.bReplaceMaterials)

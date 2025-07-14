@@ -215,10 +215,10 @@ UE::AssetUtils::ECreateStaticMeshResult UE::AssetUtils::CreateStaticMeshAsset(
 	NewStaticMesh->GetOriginalSectionInfoMap().CopyFrom(SectionInfoMap);
 
 	// Nanite options
-	NewStaticMesh->NaniteSettings.bEnabled = false;
+	NewStaticMesh->GetNaniteSettings().bEnabled = false;
 	if (Options.bGenerateNaniteEnabledMesh)
 	{
-		NewStaticMesh->NaniteSettings = Options.NaniteSettings;
+		NewStaticMesh->SetNaniteSettings(Options.NaniteSettings);
 	}
 
 	// Ray tracing

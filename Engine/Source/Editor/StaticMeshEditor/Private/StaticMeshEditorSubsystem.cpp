@@ -121,7 +121,7 @@ namespace InternalEditorMeshLibrary
 		// Run actual util to do the work (if we have some valid input)
 		DecomposeMeshToHulls(BodySetup, Verts, CollidingIndices, HullCount, MaxHullVerts, HullPrecision);
 
-		StaticMesh->bCustomizedCollision = true;	//mark the static mesh for collision customization
+		StaticMesh->SetCustomizedCollision(true);	//mark the static mesh for collision customization
 
 		return true;
 	}
@@ -423,7 +423,7 @@ int32 UStaticMeshEditorSubsystem::SetLodsWithNotification(UStaticMesh* StaticMes
 		}
 	}
 
-	StaticMesh->bAutoComputeLODScreenSize = ReductionOptions.bAutoComputeLODScreenSize ? 1 : 0;
+	StaticMesh->SetAutoComputeLODScreenSize(ReductionOptions.bAutoComputeLODScreenSize ? 1 : 0);
 
 	if (bApplyChanges)
 	{
@@ -600,7 +600,7 @@ FName UStaticMeshEditorSubsystem::GetLODGroup(const UStaticMesh* StaticMesh)
 		return NAME_None;
 	}
 
-	return StaticMesh->LODGroup;
+	return StaticMesh->GetLODGroup();
 }
 
 bool UStaticMeshEditorSubsystem::SetLODGroup(UStaticMesh* StaticMesh, FName LODGroup, bool bRebuildImmediately)
@@ -1057,7 +1057,7 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 	bool bSanitizationRequired = false;
 
 	// Disable automatic screen size calculation, since we're providing manually overriden values
-	StaticMesh->bAutoComputeLODScreenSize = 0;
+	StaticMesh->SetAutoComputeLODScreenSize(false);
 
 	// Arbitrarily set this to a value that won't affect the monotonic clamping on the first iteration of the loop
 	float LastScreenSize = ScreenSizes[0] + 2.0f * MonotonicDifference;
@@ -1130,8 +1130,8 @@ bool UStaticMeshEditorSubsystem::ImportNaniteHiResMesh(UStaticMesh* StaticMesh, 
 		bStaticMeshIsEdited = true;
 	}
 
-	const bool OriginalEnableNaniteValue = StaticMesh->NaniteSettings.bEnabled;
-	StaticMesh->NaniteSettings.bEnabled = true;
+	const bool OriginalEnableNaniteValue = StaticMesh->GetNaniteSettings().bEnabled;
+	StaticMesh->GetNaniteSettings().bEnabled = true;
 	bool bResult = true;
 	constexpr bool bAsyncFalse = false;
 	if(bSourceFileExists)
@@ -1159,7 +1159,7 @@ bool UStaticMeshEditorSubsystem::ImportNaniteHiResMesh(UStaticMesh* StaticMesh, 
 	
 	if (!bResult)
 	{
-		StaticMesh->NaniteSettings.bEnabled = OriginalEnableNaniteValue;
+		StaticMesh->GetNaniteSettings().bEnabled = OriginalEnableNaniteValue;
 	}
 
 	if (bStaticMeshIsEdited)
@@ -1231,7 +1231,7 @@ FMeshNaniteSettings UStaticMeshEditorSubsystem::GetNaniteSettings(const UStaticM
 {
 	if (StaticMesh)
 	{
-		return StaticMesh->NaniteSettings;
+		return StaticMesh->GetNaniteSettings();
 	}
 	else
 	{
@@ -1258,7 +1258,7 @@ void UStaticMeshEditorSubsystem::SetNaniteSettings(UStaticMesh* StaticMesh, FMes
 	}
 	
 	StaticMesh->Modify();
-	StaticMesh->NaniteSettings = NaniteSettings;
+	StaticMesh->SetNaniteSettings(NaniteSettings);
 
 	if (bApplyChanges)
 	{

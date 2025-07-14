@@ -376,7 +376,7 @@ bool FFbxImportAssetsAutomationTest::RunTest(const FString& Parameters)
 					FbxStaticMeshReimportFactory->ImportUI = TestPlan->ImportUI;
 
 					UStaticMesh *ReimportStaticMesh = Cast<UStaticMesh>(GlobalImportedObjects[0]);
-					UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(ReimportStaticMesh->AssetImportData);
+					UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(ReimportStaticMesh->GetAssetImportData());
 
 					//Copy UFbxStaticMeshImportData
 					ImportData->StaticMeshLODGroup = TestPlan->ImportUI->StaticMeshImportData->StaticMeshLODGroup;
@@ -485,7 +485,7 @@ bool FFbxImportAssetsAutomationTest::RunTest(const FString& Parameters)
 				if (GlobalImportedObjects[0]->IsA(UStaticMesh::StaticClass()))
 				{
 					UStaticMesh *ExistingStaticMesh = Cast<UStaticMesh>(GlobalImportedObjects[0]);
-					UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(ExistingStaticMesh->AssetImportData);
+					UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(ExistingStaticMesh->GetAssetImportData());
 
 					//Copy UFbxStaticMeshImportData
 					ImportData->StaticMeshLODGroup = TestPlan->ImportUI->StaticMeshImportData->StaticMeshLODGroup;

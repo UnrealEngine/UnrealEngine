@@ -631,8 +631,8 @@ TSharedPtr<FExistingStaticMeshData> StaticMeshImportUtils::SaveExistingStaticMes
 		ExistingMeshDataPtr->ExistingUMetaDataTagValues = *ExistingUMetaDataTagValues;
 	}
 
-	ExistingMeshDataPtr->ImportVersion = ExistingMesh->ImportVersion;
-	ExistingMeshDataPtr->UseMaterialNameSlotWorkflow = InternalImportUtils::IsUsingMaterialSlotNameWorkflow(ExistingMesh->AssetImportData);
+	ExistingMeshDataPtr->ImportVersion = ExistingMesh->GetImportVersion();
+	ExistingMeshDataPtr->UseMaterialNameSlotWorkflow = InternalImportUtils::IsUsingMaterialSlotNameWorkflow(ExistingMesh->GetAssetImportData());
 
 	FMeshSectionInfoMap OldSectionInfoMap = ExistingMesh->GetSectionInfoMap();
 
@@ -683,7 +683,7 @@ TSharedPtr<FExistingStaticMeshData> StaticMeshImportUtils::SaveExistingStaticMes
 	 */
 
 	//Nanite Save the settings
-	ExistingMeshDataPtr->ExistingNaniteSettings = ExistingMesh->NaniteSettings;
+	ExistingMeshDataPtr->ExistingNaniteSettings = ExistingMesh->GetNaniteSettings();
 
 	//Nanite Save the source model
 	const FStaticMeshSourceModel& HiResSourceModel = ExistingMesh->GetHiResSourceModel();
@@ -771,19 +771,19 @@ TSharedPtr<FExistingStaticMeshData> StaticMeshImportUtils::SaveExistingStaticMes
 
 	ExistingMeshDataPtr->ExistingSockets = ExistingMesh->Sockets;
 
-	ExistingMeshDataPtr->ExistingCustomizedCollision = ExistingMesh->bCustomizedCollision;
-	ExistingMeshDataPtr->bAutoComputeLODScreenSize = ExistingMesh->bAutoComputeLODScreenSize;
+	ExistingMeshDataPtr->ExistingCustomizedCollision = ExistingMesh->GetCustomizedCollision();
+	ExistingMeshDataPtr->bAutoComputeLODScreenSize = ExistingMesh->GetAutoComputeLODScreenSize();
 
 	ExistingMeshDataPtr->ExistingLightMapResolution = ExistingMesh->GetLightMapResolution();
 	ExistingMeshDataPtr->ExistingLightMapCoordinateIndex = ExistingMesh->GetLightMapCoordinateIndex();
 
-	ExistingMeshDataPtr->ExistingImportData = ExistingMesh->AssetImportData;
-	ExistingMeshDataPtr->ExistingThumbnailInfo = ExistingMesh->ThumbnailInfo;
+	ExistingMeshDataPtr->ExistingImportData = ExistingMesh->GetAssetImportData();
+	ExistingMeshDataPtr->ExistingThumbnailInfo = ExistingMesh->GetThumbnailInfo();
 
 	ExistingMeshDataPtr->ExistingBodySetup = ExistingMesh->GetBodySetup();
 
 	ExistingMeshDataPtr->bHasNavigationData = ExistingMesh->bHasNavigationData;
-	ExistingMeshDataPtr->LODGroup = ExistingMesh->LODGroup;
+	ExistingMeshDataPtr->LODGroup = ExistingMesh->GetLODGroup();
 	ExistingMeshDataPtr->MinLOD = ExistingMesh->GetMinLOD();
 	ExistingMeshDataPtr->QualityLevelMinLOD = ExistingMesh->GetQualityLevelMinLOD();
 
@@ -802,7 +802,7 @@ TSharedPtr<FExistingStaticMeshData> StaticMeshImportUtils::SaveExistingStaticMes
 	ExistingMeshDataPtr->ExistingNeverStream = ExistingMesh->NeverStream;
 	ExistingMeshDataPtr->ExistingNumCinematicMipLevels = ExistingMesh->NumCinematicMipLevels;
 
-	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(ExistingMesh->AssetImportData);
+	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(ExistingMesh->GetAssetImportData());
 	if (ImportData && ExistingMeshDataPtr->UseMaterialNameSlotWorkflow)
 	{
 		for (int32 ImportMaterialOriginalNameDataIndex = 0; ImportMaterialOriginalNameDataIndex < ImportData->ImportMaterialOriginalNameData.Num(); ++ImportMaterialOriginalNameDataIndex)
@@ -868,7 +868,7 @@ void StaticMeshImportUtils::RestoreExistingMeshSettings(const FExistingStaticMes
 	{
 		return;
 	}
-	NewMesh->LODGroup = ExistingMesh->LODGroup;
+	NewMesh->SetLODGroup(ExistingMesh->LODGroup);
 	NewMesh->SetMinLOD(ExistingMesh->MinLOD);
 	NewMesh->SetQualityLevelMinLOD(ExistingMesh->QualityLevelMinLOD);
 	int32 ExistingNumLods = ExistingMesh->ExistingLODData.Num();
@@ -880,11 +880,11 @@ void StaticMeshImportUtils::RestoreExistingMeshSettings(const FExistingStaticMes
 			NewMesh->SetNumSourceModels(ExistingNumLods);
 		}
 		//Create only the LOD Group we need, extra LOD will be put back when calling RestoreExistingMeshData later in the re import process
-		if (NewMesh->LODGroup != NAME_None)
+		if (NewMesh->GetLODGroup() != NAME_None)
 		{
 			ITargetPlatform* CurrentPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 			check(CurrentPlatform);
-			const FStaticMeshLODGroup& LODGroup = CurrentPlatform->GetStaticMeshLODSettings().GetLODGroup(NewMesh->LODGroup);
+			const FStaticMeshLODGroup& LODGroup = CurrentPlatform->GetStaticMeshLODSettings().GetLODGroup(NewMesh->GetLODGroup());
 			ExistingNumLods = FMath::Min(ExistingNumLods, LODGroup.GetDefaultNumLODs());
 		}
 
@@ -983,7 +983,7 @@ void StaticMeshImportUtils::RestoreExistingMeshSettings(const FExistingStaticMes
 				ImportRemapMaterial[ExistMaterialIndex] = ExistMaterialIndex;
 			}
 		}
-		NewMesh->MaterialRemapIndexPerImportVersion.Add(FMaterialRemapIndex(MaterialMapKey, ImportRemapMaterial));
+		NewMesh->AddMaterialRemapIndex(FMaterialRemapIndex(MaterialMapKey, ImportRemapMaterial));
 	}
 	// Copy mesh changed delegate data
 	NewMesh->OnMeshChanged = ExistingMesh->ExistingOnMeshChanged;
@@ -995,7 +995,7 @@ void StaticMeshImportUtils::UpdateSomeLodsImportMeshData(UStaticMesh* NewMesh, T
 	{
 		return;
 	}
-	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(NewMesh->AssetImportData);
+	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(NewMesh->GetAssetImportData());
 	//Update the LOD import data before restoring the data
 	if (ReimportLodList != nullptr && ImportData != nullptr)
 	{
@@ -1273,8 +1273,8 @@ void StaticMeshImportUtils::RestoreExistingMeshData(const TSharedPtr<const FExis
 		}
 	}
 
-	NewMesh->bCustomizedCollision = ExistingMeshDataPtr->ExistingCustomizedCollision;
-	NewMesh->bAutoComputeLODScreenSize = ExistingMeshDataPtr->bAutoComputeLODScreenSize;
+	NewMesh->SetCustomizedCollision(ExistingMeshDataPtr->ExistingCustomizedCollision);
+	NewMesh->SetAutoComputeLODScreenSize(ExistingMeshDataPtr->bAutoComputeLODScreenSize);
 
 	NewMesh->SetLightMapResolution(ExistingMeshDataPtr->ExistingLightMapResolution);
 	NewMesh->SetLightMapCoordinateIndex(ExistingMeshDataPtr->ExistingLightMapCoordinateIndex);
@@ -1282,7 +1282,7 @@ void StaticMeshImportUtils::RestoreExistingMeshData(const TSharedPtr<const FExis
 	if (ExistingMeshDataPtr->ExistingImportData.IsValid())
 	{
 		//RestoredLods
-		UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(NewMesh->AssetImportData);
+		UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(NewMesh->GetAssetImportData());
 		TArray<FName> ImportMaterialOriginalNameData;
 		TArray<FImportMeshLodSectionsData> ImportMeshLodData;
 		if (ImportData != nullptr && ImportData->ImportMaterialOriginalNameData.Num() > 0 && ImportData->ImportMeshLodData.Num() > 0)
@@ -1291,9 +1291,9 @@ void StaticMeshImportUtils::RestoreExistingMeshData(const TSharedPtr<const FExis
 			ImportMeshLodData = ImportData->ImportMeshLodData;
 		}
 
-		NewMesh->AssetImportData = ExistingMeshDataPtr->ExistingImportData.Get();
+		NewMesh->SetAssetImportData(ExistingMeshDataPtr->ExistingImportData.Get());
 
-		ImportData = Cast<UFbxStaticMeshImportData>(NewMesh->AssetImportData);
+		ImportData = Cast<UFbxStaticMeshImportData>(NewMesh->GetAssetImportData());
 		if (ImportData != nullptr && ImportMaterialOriginalNameData.Num() > 0 && ImportMeshLodData.Num() > 0)
 		{
 			ImportData->ImportMaterialOriginalNameData = ImportMaterialOriginalNameData;
@@ -1302,7 +1302,7 @@ void StaticMeshImportUtils::RestoreExistingMeshData(const TSharedPtr<const FExis
 	}
 		
 
-	NewMesh->ThumbnailInfo = ExistingMeshDataPtr->ExistingThumbnailInfo.Get();
+	NewMesh->SetThumbnailInfo(ExistingMeshDataPtr->ExistingThumbnailInfo.Get());
 
 	// If we already had some collision info...
 	if(ExistingMeshDataPtr->ExistingBodySetup)
@@ -1337,7 +1337,7 @@ void StaticMeshImportUtils::RestoreExistingMeshData(const TSharedPtr<const FExis
 	}
 
 	NewMesh->bHasNavigationData = ExistingMeshDataPtr->bHasNavigationData;
-	NewMesh->LODGroup = ExistingMeshDataPtr->LODGroup;
+	NewMesh->SetLODGroup_Unsafe(ExistingMeshDataPtr->LODGroup);
 
 	NewMesh->bGenerateMeshDistanceField = ExistingMeshDataPtr->ExistingGenerateMeshDistanceField;
 	NewMesh->LODForCollision = ExistingMeshDataPtr->ExistingLODForCollision;
@@ -1361,7 +1361,7 @@ void StaticMeshImportUtils::RestoreExistingMeshData(const TSharedPtr<const FExis
 	 */
 
 	 //Nanite Restore the settings
-	NewMesh->NaniteSettings = ExistingMeshDataPtr->ExistingNaniteSettings;
+	NewMesh->SetNaniteSettings(ExistingMeshDataPtr->ExistingNaniteSettings);
 
 	//Nanite Save the source model
 	FStaticMeshSourceModel& HiResSourceModel = NewMesh->GetHiResSourceModel();

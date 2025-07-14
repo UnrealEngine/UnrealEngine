@@ -2427,7 +2427,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 #if WITH_EDITORONLY_DATA
 			if (StaticMesh)
 			{
-				LODGroupName = StaticMesh->LODGroup.ToString();
+				LODGroupName = StaticMesh->GetLODGroup().ToString();
 			}
 #endif
 			UE_LOG(LogContentStreaming, Log, TEXT("    CurrentLOD=%d WantedLOD=%d MaxAllowedLOD=%d NumLODs=%d NumForcedLODs=%d LastRenderTime=%s BudgetBias=%d Group=%s"),
@@ -2881,7 +2881,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 #if WITH_EDITORONLY_DATA
 				if (StaticMesh)
 				{
-					LODGroupName = StaticMesh->LODGroup.ToString();
+					LODGroupName = StaticMesh->GetLODGroup().ToString();
 				}
 #endif
 				// put this up in some shared code somewhere in FGenericPlatformMemory

@@ -32,9 +32,9 @@ bool UReimportSpeedTreeFactory::CanReimport(UObject* Obj, TArray<FString>& OutFi
 {
 #if WITH_SPEEDTREE
 	UStaticMesh* Mesh = Cast<UStaticMesh>(Obj);
-	if (Mesh && Mesh->AssetImportData)
+	if (Mesh && Mesh->GetAssetImportData())
 	{
-		const FString FileExtension = FPaths::GetExtension(Mesh->AssetImportData->GetFirstFilename());
+		const FString FileExtension = FPaths::GetExtension(Mesh->GetAssetImportData()->GetFirstFilename());
 			const bool bIsSpeedTree = (FCString::Stricmp(*FileExtension, TEXT("SRT")) == 0) ||
 										(FCString::Stricmp(*FileExtension, TEXT("ST")) == 0) ||
 										(FCString::Stricmp(*FileExtension, TEXT("ST9")) == 0);
@@ -42,7 +42,7 @@ bool UReimportSpeedTreeFactory::CanReimport(UObject* Obj, TArray<FString>& OutFi
 		if (bIsSpeedTree)
 		{
 			// SpeedTrees file extension matches with filepath			
-			Mesh->AssetImportData->ExtractFilenames(OutFilenames);
+			Mesh->GetAssetImportData()->ExtractFilenames(OutFilenames);
 			return true;
 		}		
 	}
@@ -54,9 +54,9 @@ void UReimportSpeedTreeFactory::SetReimportPaths(UObject* Obj, const TArray<FStr
 {
 #if WITH_SPEEDTREE
 	UStaticMesh* Mesh = Cast<UStaticMesh>(Obj);
-	if (Mesh && Mesh->AssetImportData && ensure(NewReimportPaths.Num() == 1))
+	if (Mesh && Mesh->GetAssetImportData() && ensure(NewReimportPaths.Num() == 1))
 	{
-		Mesh->AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+		Mesh->GetAssetImportData()->UpdateFilenameOnly(NewReimportPaths[0]);
 	}
 #endif // #if WITH_SPEEDTREE
 }
@@ -70,7 +70,7 @@ EReimportResult::Type UReimportSpeedTreeFactory::Reimport(UObject* Obj)
 		return EReimportResult::Failed;
 	}
 
-	const FString Filename = Mesh->AssetImportData->GetFirstFilename();
+	const FString Filename = Mesh->GetAssetImportData()->GetFirstFilename();
 	const FString FileExtension = FPaths::GetExtension(Filename);
 	const bool bIsSpeedTree = (FCString::Stricmp(*FileExtension, TEXT("SRT")) == 0) ||
 								(FCString::Stricmp(*FileExtension, TEXT("ST")) == 0) ||
@@ -96,7 +96,7 @@ EReimportResult::Type UReimportSpeedTreeFactory::Reimport(UObject* Obj)
 	{
 		UE_LOG(LogEditorFactories, Log, TEXT("-- imported successfully"));
 
-		Mesh->AssetImportData->Update(Filename);
+		Mesh->GetAssetImportData()->Update(Filename);
 		Mesh->MarkPackageDirty();
 
 		return EReimportResult::Succeeded;

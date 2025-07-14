@@ -375,7 +375,7 @@ void FDatasmithStaticMeshImporter::ProcessCollision(UStaticMesh* StaticMesh, con
 		return;
 	}
 
-	StaticMesh->bCustomizedCollision = true;
+	StaticMesh->SetCustomizedCollision(true);
 	StaticMesh->CreateBodySetup();
 	if ( !ensure(StaticMesh->GetBodySetup()) )
 	{

@@ -1475,7 +1475,7 @@ namespace UE::UsdCollision::Private
 		BodySetup->CreatePhysicsMeshes();
 
 #if WITH_EDITORONLY_DATA
-		StaticMesh.bCustomizedCollision = true;
+		StaticMesh.SetCustomizedCollision(true);
 #endif
 
 		const bool bIsUpdate = true;
@@ -1709,9 +1709,9 @@ void FBuildStaticMeshTaskChain::SetupTasks()
 			   if (bIsNew && Context->UsdAssetCache && Context->PrimLinkCache)
 			   {
 #if WITH_EDITOR
-				   StaticMesh->NaniteSettings.bEnabled = bShouldEnableNanite;
-				   StaticMesh->NaniteSettings.NormalPrecision = GNaniteSettingsNormalPrecision;
-				   StaticMesh->NaniteSettings.TangentPrecision = GNaniteSettingsTangentPrecision;
+				   StaticMesh->GetNaniteSettings().bEnabled = bShouldEnableNanite;
+				   StaticMesh->GetNaniteSettings().NormalPrecision = GNaniteSettingsNormalPrecision;
+				   StaticMesh->GetNaniteSettings().TangentPrecision = GNaniteSettingsTangentPrecision;
 #endif	  // WITH_EDITOR
 
 				   UsdGeomMeshTranslatorImpl::ProcessStaticMeshMaterials(

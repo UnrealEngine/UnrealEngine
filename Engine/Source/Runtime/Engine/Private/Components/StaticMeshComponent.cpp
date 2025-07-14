@@ -830,12 +830,12 @@ void UStaticMeshComponent::OnRegister()
 	//Remap the override materials if the import version is different
 	//We do the remap here because if the UStaticMeshComponent is already load when
 	//a static mesh get re-imported the postload will not be call.
-	if (GetStaticMesh() && StaticMeshImportVersion != GetStaticMesh()->ImportVersion)
+	if (GetStaticMesh() && StaticMeshImportVersion != GetStaticMesh()->GetImportVersion())
 	{
 		if (OverrideMaterials.Num())
 		{
-			uint32 MaterialMapKey = ( (uint32)((StaticMeshImportVersion & 0xffff) << 16) | (uint32)(GetStaticMesh()->ImportVersion & 0xffff));
-			for (const FMaterialRemapIndex &MaterialRemapIndex : GetStaticMesh()->MaterialRemapIndexPerImportVersion)
+			uint32 MaterialMapKey = ( (uint32)((StaticMeshImportVersion & 0xffff) << 16) | (uint32)(GetStaticMesh()->GetImportVersion() & 0xffff));
+			for (const FMaterialRemapIndex &MaterialRemapIndex : GetStaticMesh()->GetMaterialRemapIndexPerImportVersion())
 			{
 				if (MaterialRemapIndex.ImportVersionKey == MaterialMapKey)
 				{
@@ -860,7 +860,7 @@ void UStaticMeshComponent::OnRegister()
 				}
 			}
 		}
-		StaticMeshImportVersion = GetStaticMesh()->ImportVersion;
+		StaticMeshImportVersion = GetStaticMesh()->GetImportVersion();
 	}
 #endif //WITH_EDITORONLY_DATA
 
@@ -2344,7 +2344,7 @@ bool UStaticMeshComponent::SetStaticMesh(UStaticMesh* NewMesh)
 #if WITH_EDITORONLY_DATA
 	if (GetStaticMesh())
 	{
-		StaticMeshImportVersion = GetStaticMesh()->ImportVersion;
+		StaticMeshImportVersion = GetStaticMesh()->GetImportVersion();
 	}
 #endif
 

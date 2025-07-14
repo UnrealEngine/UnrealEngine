@@ -168,7 +168,7 @@ namespace DatasmithRuntime
 		if (VertexPositions.Num() > 0)
 		{
 #if WITH_EDITORONLY_DATA
-			StaticMesh->bCustomizedCollision = true;
+			StaticMesh->SetCustomizedCollision(true);
 #endif
 			if (!ensure(StaticMesh->GetBodySetup()))
 			{

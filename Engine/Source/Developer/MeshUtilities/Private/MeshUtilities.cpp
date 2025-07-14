@@ -713,7 +713,7 @@ UStaticMesh* FMeshUtilities::ConvertMeshesToStaticMesh(const TArray<UMeshCompone
 			}
 			
 			//Set the Imported version before calling the build
-			StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+			StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 			// Set light map coordinate index to match DstLightmapIndex
 			StaticMesh->SetLightMapCoordinateIndex(LightMapIndex);
@@ -2796,7 +2796,7 @@ public:
 		check(Stage == EStage::Reduce);
 		check(StaticMesh != nullptr);
 
-		int32 ImportVersion = StaticMesh->ImportVersion;
+		int32 ImportVersion = StaticMesh->GetImportVersion();
 
 		// Generate per-LOD rendering data.
 		OutRenderData.AllocateLODResources(NumValidLODs);
@@ -3104,7 +3104,7 @@ void FMeshUtilities::FixupMaterialSlotNames(USkeletalMesh* SkeletalMesh) const
 bool FMeshUtilities::BuildStaticMesh(FStaticMeshRenderData& OutRenderData, UStaticMesh* StaticMesh, const FStaticMeshLODGroup& LODGroup)
 {
 	int32 LightmapUVVersion = StaticMesh->GetLightmapUVVersion();
-	int32 ImportVersion = StaticMesh->ImportVersion;
+	int32 ImportVersion = StaticMesh->GetImportVersion();
 
 	IMeshReductionManagerModule& Module = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface");
 	FStaticMeshUtilityBuilder Builder(StaticMesh);

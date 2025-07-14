@@ -2330,7 +2330,7 @@ UUsdAssetImportData* UsdUtils::GetAssetImportData(UObject* Asset)
 #if WITH_EDITORONLY_DATA
 	if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(Mesh->AssetImportData);
+		ImportData = Cast<UUsdAssetImportData>(Mesh->GetAssetImportData());
 	}
 	else if (USkeleton* Skeleton = Cast<USkeleton>(Asset))
 	{
@@ -2405,7 +2405,7 @@ void UsdUtils::SetAssetImportData(UObject* Asset, UAssetImportData* ImportData)
 #if WITH_EDITOR
 	if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
 	{
-		Mesh->AssetImportData = ImportData;
+		Mesh->SetAssetImportData(ImportData);
 	}
 	else if (USkeletalMesh* SkMesh = Cast<USkeletalMesh>(Asset))
 	{

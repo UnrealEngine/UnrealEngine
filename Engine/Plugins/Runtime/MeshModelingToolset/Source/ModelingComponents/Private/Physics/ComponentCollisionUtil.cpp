@@ -161,7 +161,7 @@ void UE::Geometry::UpdateSimpleCollision(
 
 #if WITH_EDITORONLY_DATA
 		// mark the static mesh as having customized collision so it is not regenerated on reimport
-		StaticMesh->bCustomizedCollision = CollisionSettings.bIsGeneratedCollision;
+		StaticMesh->SetCustomizedCollision(CollisionSettings.bIsGeneratedCollision);
 #endif // WITH_EDITORONLY_DATA
 	}
 }

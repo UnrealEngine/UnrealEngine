@@ -362,7 +362,7 @@ static UStaticMesh* CreateImposterStaticMesh(UStaticMeshComponent* InComponent, 
 		ImposterStaticMesh->CommitMeshDescription(0);
 
 		//Set the Imported version before calling the build
-		ImposterStaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+		ImposterStaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 		ImposterStaticMesh->PostEditChange();
 

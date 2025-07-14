@@ -62,7 +62,7 @@ UDatasmithStaticMeshImportData* UDatasmithStaticMeshImportData::GetImportDataFor
 
 	UDatasmithStaticMeshImportData* ImportData = nullptr;
 
-	ImportData = Cast< UDatasmithStaticMeshImportData >( StaticMesh->AssetImportData );
+	ImportData = Cast< UDatasmithStaticMeshImportData >( StaticMesh->GetAssetImportData());
 	if ( !ImportData )
 	{
 		ImportData = NewObject< UDatasmithStaticMeshImportData >( StaticMesh );
@@ -74,12 +74,12 @@ UDatasmithStaticMeshImportData* UDatasmithStaticMeshImportData::GetImportDataFor
 		}
 
 		// Try to preserve the source file path if possible
-		if ( StaticMesh->AssetImportData != nullptr )
+		if ( StaticMesh->GetAssetImportData() != nullptr )
 		{
-			ImportData->SourceData = StaticMesh->AssetImportData->SourceData;
+			ImportData->SourceData = StaticMesh->GetAssetImportData()->SourceData;
 		}
 
-		StaticMesh->AssetImportData = ImportData;
+		StaticMesh->SetAssetImportData(ImportData);
 	}
 
 	return ImportData;
@@ -89,7 +89,7 @@ UDatasmithStaticMeshCADImportData * UDatasmithStaticMeshCADImportData::GetCADImp
 {
 	check( StaticMesh );
 
-	UDatasmithStaticMeshCADImportData* ImportData = Cast< UDatasmithStaticMeshCADImportData >( StaticMesh->AssetImportData );
+	UDatasmithStaticMeshCADImportData* ImportData = Cast< UDatasmithStaticMeshCADImportData >( StaticMesh->GetAssetImportData());
 
 	if ( !ImportData )
 	{
@@ -97,12 +97,12 @@ UDatasmithStaticMeshCADImportData * UDatasmithStaticMeshCADImportData::GetCADImp
 
 
 		// Try to preserve the source file path if possible
-		if ( StaticMesh->AssetImportData != nullptr )
+		if ( StaticMesh->GetAssetImportData() != nullptr )
 		{
-			ImportData->SourceData = StaticMesh->AssetImportData->SourceData;
+			ImportData->SourceData = StaticMesh->GetAssetImportData()->SourceData;
 		}
 
-		StaticMesh->AssetImportData = ImportData;
+		StaticMesh->SetAssetImportData(ImportData);
 	}
 
 	if ( DefaultImportOptions.IsSet() )
@@ -228,7 +228,7 @@ UAssetImportData* Datasmith::GetAssetImportData(UObject* Asset)
 #if WITH_EDITOR
 	if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
 	{
-		return Mesh->AssetImportData;
+		return Mesh->GetAssetImportData();
 	}
 	else if (UTexture* Texture = Cast<UTexture>(Asset))
 	{

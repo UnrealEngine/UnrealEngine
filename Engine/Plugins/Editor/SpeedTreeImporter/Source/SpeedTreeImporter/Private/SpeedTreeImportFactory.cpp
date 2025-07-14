@@ -1955,7 +1955,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 	if (ExistingMesh)
 	{
 		//Grab the existing asset data to fill correctly the option with the original import value
-		ExistingImportData = Cast<USpeedTreeImportData>(ExistingMesh->AssetImportData);
+		ExistingImportData = Cast<USpeedTreeImportData>(ExistingMesh->GetAssetImportData());
 	}
 
 	USpeedTreeImportData* SpeedTreeImportData = nullptr;
@@ -2031,14 +2031,14 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 				StaticMesh = NewObject<UStaticMesh>(Package, FName(*MeshName), Flags | RF_Public);
 
 				// Copy the speed tree import asset from the option windows
-				if (StaticMesh->AssetImportData == nullptr || !StaticMesh->AssetImportData->IsA(USpeedTreeImportData::StaticClass()))
+				if (StaticMesh->GetAssetImportData() == nullptr || !StaticMesh->GetAssetImportData()->IsA(USpeedTreeImportData::StaticClass()))
 				{
-					StaticMesh->AssetImportData = NewObject<USpeedTreeImportData>(StaticMesh, NAME_None);
+					StaticMesh->SetAssetImportData(NewObject<USpeedTreeImportData>(StaticMesh, NAME_None));
 				}
 
 				check(SpeedTreeImportData);
-				StaticMesh->AssetImportData->Update(UFactory::GetCurrentFilename());
-				Cast<USpeedTreeImportData>(StaticMesh->AssetImportData)->CopyFrom(SpeedTreeImportData);
+				StaticMesh->GetAssetImportData()->Update(UFactory::GetCurrentFilename());
+				Cast<USpeedTreeImportData>(StaticMesh->GetAssetImportData())->CopyFrom(SpeedTreeImportData);
 				
 				// clear out any old data
 				StaticMesh->SetNumSourceModels(0);
@@ -2422,7 +2422,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 				}
 
 				//Set the Imported version before calling the build
-				StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+				StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 				StaticMesh->Build();
 
@@ -2439,9 +2439,9 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 				// make better LOD info for SpeedTrees
 				if (SpeedTreeImportData->LODType == EImportLODType::ILT_IndividualActors)
 				{
-					StaticMesh->bAutoComputeLODScreenSize = false;
+					StaticMesh->SetAutoComputeLODScreenSize(false);
 				}
-				StaticMesh->bRequiresLODDistanceConversion = false;
+				StaticMesh->SetRequiresLODDistanceConversion(false);
 			}
 		}
 	}
@@ -2488,7 +2488,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 		if (ExistingMesh)
 		{
 			//Grab the existing asset data to fill correctly the option with the original import value
-			SpeedTreeImportData = Cast<USpeedTreeImportData>(ExistingMesh->AssetImportData);
+			SpeedTreeImportData = Cast<USpeedTreeImportData>(ExistingMesh->GetAssetImportData());
 		}
 
 		bool bIsAutomatedImport = IsAutomatedImport();
@@ -2534,14 +2534,14 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 		}
 
 		// Copy the speed tree import asset from the option windows
-		if (StaticMesh->AssetImportData == nullptr || !StaticMesh->AssetImportData->IsA(USpeedTreeImportData::StaticClass()))
+		if (StaticMesh->GetAssetImportData() == nullptr || !StaticMesh->GetAssetImportData()->IsA(USpeedTreeImportData::StaticClass()))
 		{
-			StaticMesh->AssetImportData = NewObject<USpeedTreeImportData>(StaticMesh, NAME_None);
+			StaticMesh->SetAssetImportData(NewObject<USpeedTreeImportData>(StaticMesh, NAME_None));
 		}
 
 		check(SpeedTreeImportData);
-		StaticMesh->AssetImportData->Update(UFactory::GetCurrentFilename());
-		Cast<USpeedTreeImportData>(StaticMesh->AssetImportData)->CopyFrom(SpeedTreeImportData);
+		StaticMesh->GetAssetImportData()->Update(UFactory::GetCurrentFilename());
+		Cast<USpeedTreeImportData>(StaticMesh->GetAssetImportData())->CopyFrom(SpeedTreeImportData);
 
 		// clear out any old data
 		StaticMesh->GetSectionInfoMap().Clear();
@@ -2600,8 +2600,8 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 		TMap<FIntPoint, int32> MaterialMap;
 
 		// gui info
-		StaticMesh->bAutoComputeLODScreenSize = false;
-		StaticMesh->bRequiresLODDistanceConversion = false;
+		StaticMesh->SetAutoComputeLODScreenSize(false);
+		StaticMesh->SetRequiresLODDistanceConversion(false);
 		bool bCrossfadeLOD = (SpeedTreeImportData->LODType == ILT_PaintedFoliage) ||
 							((SpeedTree.Lods().Count() == 2) && SpeedTree.LastLodIsBillboard());
 
@@ -2801,7 +2801,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 		}
 
 		//Set the Imported version before calling the build
-		StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+		StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 		StaticMesh->Build();
 
 		// collision objects
@@ -2865,7 +2865,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 	if (ExistingMesh)
 	{
 		//Grab the existing asset data to fill correctly the option with the original import value
-		ExistingImportData = Cast<USpeedTreeImportData>(ExistingMesh->AssetImportData);
+		ExistingImportData = Cast<USpeedTreeImportData>(ExistingMesh->GetAssetImportData());
 	}
 
 	UStaticMesh* StaticMesh = nullptr;
@@ -2895,11 +2895,11 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 		}
 
 		// Copy the speed tree import asset from the option windows
-		if (StaticMesh->AssetImportData == nullptr || !StaticMesh->AssetImportData->IsA(USpeedTreeImportData::StaticClass()))
+		if (StaticMesh->GetAssetImportData() == nullptr || !StaticMesh->GetAssetImportData()->IsA(USpeedTreeImportData::StaticClass()))
 		{
-			StaticMesh->AssetImportData = NewObject<USpeedTreeImportData>(StaticMesh, NAME_None);
+			StaticMesh->SetAssetImportData(NewObject<USpeedTreeImportData>(StaticMesh, NAME_None));
 		}
-		StaticMesh->AssetImportData->Update(UFactory::GetCurrentFilename());
+		StaticMesh->GetAssetImportData()->Update(UFactory::GetCurrentFilename());
 
 		// clear out any old data
 		StaticMesh->GetSectionInfoMap().Clear();
@@ -2928,8 +2928,8 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 		TMap<int32, int32> MaterialMap;
 
 		// gui info
-		StaticMesh->bAutoComputeLODScreenSize = false;
-		StaticMesh->bRequiresLODDistanceConversion = false;
+		StaticMesh->SetAutoComputeLODScreenSize(false);
+		StaticMesh->SetRequiresLODDistanceConversion(false);
 	
 		// VB setup info	
 		bool bHasBranch2Data = SpeedTree.Wind().DoBranch2( );
@@ -3102,7 +3102,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 		}
 
 		//Set the Imported version before calling the build
-		StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+		StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 		StaticMesh->Build();
 
 		// collision objects

@@ -1382,7 +1382,9 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			Datum->PostEditChangeOwner(PropertyChangedEvent);
 		}
 	}
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (UAssetUserData* Datum : AssetUserDataEditorOnly)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (Datum != nullptr)
 		{
@@ -1957,11 +1959,13 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 	{
 		if(Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::NewClothingSystemAdded)
 		{
-		// Serialize non-UPROPERTY ApexClothingAsset data.
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// Serialize non-UPROPERTY ApexClothingAsset data.
 			for(int32 Idx = 0; Idx < ClothingAssets_DEPRECATED.Num(); Idx++)
-		{
+			{
 				Ar << ClothingAssets_DEPRECATED[Idx];
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (Ar.UEVer() < VER_UE4_REFERENCE_SKELETON_REFACTOR)
@@ -5714,6 +5718,7 @@ void USkeletalMesh::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserData
 		}
 	}
 #if WITH_EDITOR
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (int32 DataIdx = 0; DataIdx < AssetUserDataEditorOnly.Num(); DataIdx++)
 	{
 		UAssetUserData* Datum = AssetUserDataEditorOnly[DataIdx];
@@ -5723,6 +5728,7 @@ void USkeletalMesh::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserData
 			return;
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
@@ -5738,7 +5744,9 @@ const TArray<UAssetUserData*>* USkeletalMesh::GetAssetUserDataArray() const
 		static thread_local TArray<TObjectPtr<UAssetUserData>> CachedAssetUserData;
 		CachedAssetUserData.Reset();
 		CachedAssetUserData.Append(AssetUserData);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CachedAssetUserData.Append(AssetUserDataEditorOnly);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return &ToRawPtrTArrayUnsafe(CachedAssetUserData);
 	}
 #else

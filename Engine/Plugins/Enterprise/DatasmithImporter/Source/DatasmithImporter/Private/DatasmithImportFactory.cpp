@@ -84,7 +84,7 @@ namespace DatasmithImportFactoryImpl
 			}
 			if (Class == UStaticMesh::StaticClass())
 			{
-				return Cast< UDatasmithStaticMeshImportData >(Cast< UStaticMesh >(Obj)->AssetImportData);
+				return Cast< UDatasmithStaticMeshImportData >(Cast< UStaticMesh >(Obj)->GetAssetImportData());
 			}
 			if (Class->IsChildOf(UMaterialInterface::StaticClass()))
 			{

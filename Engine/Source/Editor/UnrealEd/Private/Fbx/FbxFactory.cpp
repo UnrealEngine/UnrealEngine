@@ -1716,7 +1716,7 @@ namespace ImportCompareHelper
 					StaticMeshNodes.Append(AllNodeInLod);
 				}
 				//If we have a valid LOD group name we don't want to re-import LODs since they will be automatically generate by the LODGroup reduce settings
-				if (bImportStaticMeshLODs && StaticMesh->LODGroup == NAME_None)
+				if (bImportStaticMeshLODs && StaticMesh->GetLODGroup() == NAME_None)
 				{
 					// import LOD meshes
 					for (int32 LODIndex = 1; LODIndex < NodeParent->GetChildCount(); LODIndex++)

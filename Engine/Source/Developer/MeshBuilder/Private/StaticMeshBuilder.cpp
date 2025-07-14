@@ -247,7 +247,7 @@ static bool PrepareNaniteStaticMeshBuild(
 		}
 	}
 	
-	OutContext.Settings = StaticMesh->NaniteSettings;
+	OutContext.Settings = StaticMesh->GetNaniteSettings();
 	Nanite::CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly, /* bIsRayTracing */ false);
 
 	const bool bIsAssemblyPart = ParentContext != nullptr;
@@ -756,7 +756,7 @@ bool PrepareRayTracingFallbackBuild(
 	{
 		static const TConsoleVariableData<bool>* CVarRayTracingProxies = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.StaticMesh.RayTracingProxies"));
 
-		const FMeshRayTracingProxySettings& Settings = StaticMesh->RayTracingProxySettings;
+		const FMeshRayTracingProxySettings& Settings = StaticMesh->GetRayTracingProxySettings();
 		const bool bNeedsRayTracingProxy =
 			(CVarRayTracingProxies && CVarRayTracingProxies->GetValueOnAnyThread())
 			&& (Settings.bEnabled || ShouldGenerateRayTracingProxiesByDefault());

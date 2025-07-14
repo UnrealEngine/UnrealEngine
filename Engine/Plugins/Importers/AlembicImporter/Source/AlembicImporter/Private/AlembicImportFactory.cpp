@@ -266,13 +266,13 @@ TArray<UObject*> UAlembicImportFactory::ImportStaticMesh(FAbcImporter& Importer,
 			if (StaticMesh)
 			{
 				// Setup asset import data
-				if (!StaticMesh->AssetImportData || !StaticMesh->AssetImportData->IsA<UAbcAssetImportData>())
+				if (!StaticMesh->GetAssetImportData() || !StaticMesh->GetAssetImportData()->IsA<UAbcAssetImportData>())
 				{
-					StaticMesh->AssetImportData = NewObject<UAbcAssetImportData>(StaticMesh);
+					StaticMesh->SetAssetImportData(NewObject<UAbcAssetImportData>(StaticMesh));
 				}
-				StaticMesh->AssetImportData->Update(UFactory::CurrentFilename);
+				StaticMesh->GetAssetImportData()->Update(UFactory::CurrentFilename);
 
-				UAbcAssetImportData* AssetImportData = Cast<UAbcAssetImportData>(StaticMesh->AssetImportData);
+				UAbcAssetImportData* AssetImportData = Cast<UAbcAssetImportData>(StaticMesh->GetAssetImportData());
 				if (AssetImportData)
 				{
 					Importer.UpdateAssetImportData(AssetImportData);
@@ -398,7 +398,7 @@ bool UAlembicImportFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilena
 	if (Obj->GetClass() == UStaticMesh::StaticClass())
 	{
 		UStaticMesh* Mesh = Cast<UStaticMesh>(Obj);
-		ImportData = Mesh->AssetImportData;
+		ImportData = Mesh->GetAssetImportData();
 	}
 	else if (Obj->GetClass() == UGeometryCache::StaticClass())
 	{
@@ -430,9 +430,9 @@ bool UAlembicImportFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilena
 void UAlembicImportFactory::SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths)
 {
 	UStaticMesh* Mesh = Cast<UStaticMesh>(Obj);
-	if (Mesh && Mesh->AssetImportData && ensure(NewReimportPaths.Num() == 1))
+	if (Mesh && Mesh->GetAssetImportData() && ensure(NewReimportPaths.Num() == 1))
 	{
-		Mesh->AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+		Mesh->GetAssetImportData()->UpdateFilenameOnly(NewReimportPaths[0]);
 	}
 
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Obj);
@@ -474,7 +474,7 @@ EReimportResult::Type UAlembicImportFactory::Reimport(UObject* Obj)
 			return EReimportResult::Failed;
 		}
 
-		CurrentFilename = Mesh->AssetImportData->GetFirstFilename();
+		CurrentFilename = Mesh->GetAssetImportData()->GetFirstFilename();
 
 		// Close possible open editors using this asset	
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Mesh);
@@ -849,9 +849,9 @@ EReimportResult::Type UAlembicImportFactory::ReimportStaticMesh(UStaticMesh* Mes
 		return EReimportResult::Failed;
 	}
 
-	if (Mesh->AssetImportData && Mesh->AssetImportData->IsA<UAbcAssetImportData>())
+	if (Mesh->GetAssetImportData() && Mesh->GetAssetImportData()->IsA<UAbcAssetImportData>())
 	{
-		UAbcAssetImportData* ImportData = Cast<UAbcAssetImportData>(Mesh->AssetImportData);
+		UAbcAssetImportData* ImportData = Cast<UAbcAssetImportData>(Mesh->GetAssetImportData());
 		PopulateOptionsWithImportData(ImportData);
 		Importer.RetrieveAssetImportData(ImportData);
 	}
@@ -949,12 +949,12 @@ EReimportResult::Type UAlembicImportFactory::ReimportStaticMesh(UStaticMesh* Mes
 			if (StaticMesh)
 			{
 				// Setup asset import data
-				if (!StaticMesh->AssetImportData || !StaticMesh->AssetImportData->IsA<UAbcAssetImportData>())
+				if (!StaticMesh->GetAssetImportData() || !StaticMesh->GetAssetImportData()->IsA<UAbcAssetImportData>())
 				{
-					StaticMesh->AssetImportData = NewObject<UAbcAssetImportData>(StaticMesh);
+					StaticMesh->SetAssetImportData(NewObject<UAbcAssetImportData>(StaticMesh));
 				}
-				StaticMesh->AssetImportData->Update(UFactory::CurrentFilename);
-				UAbcAssetImportData* AssetImportData = Cast<UAbcAssetImportData>(StaticMesh->AssetImportData);
+				StaticMesh->GetAssetImportData()->Update(UFactory::CurrentFilename);
+				UAbcAssetImportData* AssetImportData = Cast<UAbcAssetImportData>(StaticMesh->GetAssetImportData());
 				if (AssetImportData)
 				{
 					Importer.UpdateAssetImportData(AssetImportData);

@@ -685,6 +685,7 @@ public:
 	}
 
 	/** The LOD group to which this mesh belongs. */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::Get/SetLODGroup() or, if absolutely needed, UStaticMesh::SetLODGroup_Unsafe() which bypasses the conditional processing in SetLODGroup(). The Unsafe version is likely to be removed in the near future.")
 	UPROPERTY(EditAnywhere, AssetRegistrySearchable, Category=LodSettings)
 	FName LODGroup;
 
@@ -692,32 +693,21 @@ public:
 	 * If non-negative, specify the maximum number of streamed LODs. Only has effect if
 	 * mesh LOD streaming is enabled for the target platform.
 	 */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetNumStreamedLODs().")
 	UPROPERTY()
 	FPerPlatformInt NumStreamedLODs;
 
 	/* The last import version */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetImportVersion() or UStaticMesh::SetImportVersion().")
 	UPROPERTY()
 	int32 ImportVersion;
 
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetMaterialRemapIndexPerImportVersion()")
 	UPROPERTY()
 	TArray<FMaterialRemapIndex> MaterialRemapIndexPerImportVersion;
 
-private:
-	/* The lightmap UV generation version used during the last derived data build */
-	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
-	UPROPERTY()
-	int32 LightmapUVVersion;
-public:
-
-	int32 GetLightmapUVVersion() const
-	{
-		WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties::LightmapUVVersion);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return LightmapUVVersion;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	/** If true, the screen sizes at which LODs swap are computed automatically. */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetAutoComputeLODScreenSize() or UStaticMesh::SetAutoComputeLODScreenSize().")
 	UPROPERTY()
 	uint8 bAutoComputeLODScreenSize : 1;
 
@@ -725,21 +715,150 @@ public:
 	* If true on post load we need to calculate Display Factors from the
 	* loaded LOD distances.
 	*/
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetRequiresLODDistanceConversion() or UStaticMesh::SetRequiresLODDistanceConversion().")
 	uint8 bRequiresLODDistanceConversion : 1;
 
 	/**
 	 * If true on post load we need to calculate resolution independent Display Factors from the
 	 * loaded LOD screen sizes.
 	 */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetRequiresLODScreenSizeConversion() or UStaticMesh::SetRequiresLODScreenSizeConversion().")
 	uint8 bRequiresLODScreenSizeConversion : 1;
 
 	/** Materials used by this static mesh. Individual sections index in to this array. */
+	UE_DEPRECATED(5.7, "Do not access this member. It is not meant to be used outside of UStaticMesh.")
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInterface>> Materials_DEPRECATED;
 
 	/** Settings related to building Nanite data. */
-	UPROPERTY(EditAnywhere, Category=NaniteSettings)
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use the various NaniteSettings accessor functions.")
+	UPROPERTY(EditAnywhere, Category = NaniteSettings)
 	FMeshNaniteSettings NaniteSettings;
+
+
+private:
+	/* The lightmap UV generation version used during the last derived data build */
+	UE_DEPRECATED(5.0, "This must be protected for async build, always use the accessors even internally.")
+		UPROPERTY()
+	int32 LightmapUVVersion;
+public:
+
+	int32 GetLightmapUVVersion() const
+	{
+		WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties::LightmapUVVersion);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return LightmapUVVersion;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FName GetLODGroup() const
+	{
+		return LODGroup;
+	}
+
+	void SetLODGroup_Unsafe(FName InLODGroup)
+	{
+		LODGroup = InLODGroup;
+	}
+
+	static FName GetLODGroupMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, LODGroup);
+	}
+
+	const FPerPlatformInt& GetNumStreamedLODs() const
+	{
+		return NumStreamedLODs;
+	}
+
+	FPerPlatformInt& GetNumStreamedLODs()
+	{
+		return NumStreamedLODs;
+	}
+
+	int32 GetImportVersion()
+	{
+		return ImportVersion;
+	}
+
+	void SetImportVersion(int32 Version)
+	{
+		ImportVersion = Version;
+	}
+		
+	const TArray<FMaterialRemapIndex>& GetMaterialRemapIndexPerImportVersion()
+	{
+		return MaterialRemapIndexPerImportVersion;
+	}
+
+	void AddMaterialRemapIndex(const FMaterialRemapIndex& Index)
+	{
+		MaterialRemapIndexPerImportVersion.Add(Index);
+	}
+
+	bool GetAutoComputeLODScreenSize() const
+	{
+		return bAutoComputeLODScreenSize;
+	}
+
+	void SetAutoComputeLODScreenSize(bool bShouldCompute)
+	{
+		bAutoComputeLODScreenSize = bShouldCompute;
+	}
+
+	static FName GetAutoComputeLODScreenSizeMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, bAutoComputeLODScreenSize);
+	}
+
+	bool GetRequiresLODDistanceConversion() const
+	{
+		return bRequiresLODDistanceConversion;
+	}
+
+	void SetRequiresLODDistanceConversion(bool bRequiresConversion)
+	{
+		bRequiresLODDistanceConversion = bRequiresConversion;
+	}
+
+	bool GetRequiresLODScreenSizeConversion() const
+	{
+		return bRequiresLODDistanceConversion;
+	}
+
+	void SetRequiresLODScreenSizeConversion(bool bRequiresConversion)
+	{
+		bRequiresLODDistanceConversion = bRequiresConversion;
+	}
+
+	const FMeshNaniteSettings& GetNaniteSettings() const
+	{
+		return NaniteSettings;
+	}
+	FMeshNaniteSettings& GetNaniteSettings()
+	{
+		return NaniteSettings;
+	}
+
+	void SetNaniteSettings(const FMeshNaniteSettings& Settings)
+	{
+		NaniteSettings = Settings;
+	}
+
+	static FName GetNaniteSettingsMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, ThumbnailInfo);
+	}
+
+	void NotifyNaniteSettingsChanged()
+	{
+		FProperty* ChangedProperty = FindFProperty<FProperty>(UStaticMesh::StaticClass(), GET_MEMBER_NAME_CHECKED(UStaticMesh, NaniteSettings));
+		FPropertyChangedEvent Event(ChangedProperty);
+		PostEditChangeProperty(Event);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif // #if WITH_EDITORONLY_DATA
 
@@ -747,7 +866,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = StaticMesh)
 	bool IsLODScreenSizeAutoComputed() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return bAutoComputeLODScreenSize;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 
@@ -1201,10 +1322,39 @@ public:
 		bUseLegacyTangentScaling = bInUseLegacyTangentScaling;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-
+	
 	/** Settings related to building Ray Tracing Proxy data. */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use the various RayTracingProxySettings accessors.")
 	UPROPERTY(EditAnywhere, Category = RayTracingProxySettings)
 	FMeshRayTracingProxySettings RayTracingProxySettings;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMeshRayTracingProxySettings& GetRayTracingProxySettings() const
+	{
+		return RayTracingProxySettings;
+	}
+	FMeshRayTracingProxySettings& GetRayTracingProxySettings()
+	{
+		return RayTracingProxySettings;
+	}
+	void SetRayTracingProxySettings(const FMeshRayTracingProxySettings& Settings)
+	{
+		RayTracingProxySettings = Settings;
+	}
+
+	static FName GetRayTracingProxySettingsMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, RayTracingProxySettings);
+	}
+
+	void NotifyRayTracingProxySettingsChanged()
+	{
+		FProperty* ChangedProperty = FindFProperty<FProperty>(UStaticMesh::StaticClass(), UStaticMesh::GetRayTracingProxySettingsMemberName());
+		FPropertyChangedEvent Event(ChangedProperty);
+		PostEditChangeProperty(Event);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 
 #endif // WITH_EDITORONLY_DATA
 
@@ -1213,6 +1363,11 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = RayTracing)
 	uint8 bSupportRayTracing : 1;
+
+	static FName GetSupportRayTracingMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, bSupportRayTracing);
+	}
 
 	UPROPERTY()
 	uint8 bDoFastBuild : 1;
@@ -1258,26 +1413,32 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Importing data and options used for this mesh */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetAssetImportData() or UStaticMesh::SetAssetImportData().")
 	UPROPERTY(EditAnywhere, Instanced, Category=ImportSettings)
 	TObjectPtr<class UAssetImportData> AssetImportData;
 
 	/** Path to the resource used to construct this static mesh */
+	UE_DEPRECATED(5.7, "Do not access this member. It is not meant to be used outside of UStaticMesh.")
 	UPROPERTY()
 	FString SourceFilePath_DEPRECATED;
 
 	/** Date/Time-stamp of the file from the last import */
+	UE_DEPRECATED(5.7, "Do not access this member. It is not meant to be used outside of UStaticMesh.")
 	UPROPERTY()
 	FString SourceFileTimestamp_DEPRECATED;
 
 	/** Information for thumbnail rendering */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetThumbnailInfo() or UStaticMesh::SetThumbnailInfo().")
 	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category=StaticMesh)
 	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
 
 	/** The stored camera position to use as a default for the static mesh editor */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetEditorCameraPosition() or UStaticMesh::SetEditorCameraPosition().")
 	UPROPERTY()
 	FAssetEditorOrbitCameraPosition EditorCameraPosition;
 
 	/** If the user has modified collision in any way or has custom collision imported. Used for determining if to auto generate collision on import */
+	UE_DEPRECATED(5.7, "Please do not access this member directly, it will become private soon; use UStaticMesh::GetCustomizedCollision() or UStaticMesh::SetCustomizedCollision().")
 	UPROPERTY(EditAnywhere, Category = Collision)
 	bool bCustomizedCollision;
 #endif // WITH_EDITORONLY_DATA
@@ -1519,6 +1680,8 @@ public:
 	 */
 	ENGINE_API bool ModifyHiResMeshDescription(bool bAlwaysMarkDirty = true);
 
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 * Get AssetImportData for the static mesh
 	 */
@@ -1534,6 +1697,53 @@ public:
 	{
 		AssetImportData = InAssetImportData;
 	}
+
+	static FName GetAssetImportDataMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, AssetImportData);
+	}
+
+	/**
+	 * Get ThumbnailInfo for the static mesh
+	 */
+	class UThumbnailInfo* GetThumbnailInfo() const
+	{
+		return ThumbnailInfo;
+	}
+
+	/**
+	 * Set ThumbnailInfo for the static mesh
+	 */
+	void SetThumbnailInfo(class UThumbnailInfo* InThumbnailInfo)
+	{
+		ThumbnailInfo = InThumbnailInfo;
+	}
+
+	static FName GetThumbnailInfoMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UStaticMesh, ThumbnailInfo);
+	}
+
+	const FAssetEditorOrbitCameraPosition& GetEditorCameraPosition()
+	{
+		return EditorCameraPosition;
+	}
+
+	void SetEditorCameraPosition(const FAssetEditorOrbitCameraPosition& Position)
+	{
+		EditorCameraPosition = Position;
+	}
+
+	bool GetCustomizedCollision()
+	{
+		return bCustomizedCollision;
+	}
+
+	void SetCustomizedCollision(bool bInCustomizedCollision)
+	{
+		bCustomizedCollision = bInCustomizedCollision;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Adds an empty UV channel at the end of the existing channels on the given LOD of a StaticMesh.

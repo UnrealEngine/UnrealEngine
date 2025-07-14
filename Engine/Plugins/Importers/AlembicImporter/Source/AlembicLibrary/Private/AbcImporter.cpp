@@ -250,7 +250,7 @@ UStaticMesh* FAbcImporter::CreateStaticMeshFromSample(UObject* InParent, const F
 		StaticMesh->CommitMeshDescription(LODIndex);
 
 		//Set the Imported version before calling the build
-		StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+		StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 
 		FMeshBudgetProjectSettingsUtils::SetLodGroupForStaticMesh(StaticMesh);
 

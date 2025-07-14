@@ -911,7 +911,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 #if WITH_EDITORONLY_DATA
 		else
 		{
-			StaticMesh->bCustomizedCollision = true;
+			StaticMesh->SetCustomizedCollision(true);
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -1025,7 +1025,7 @@ void UInterchangeStaticMeshFactory::SetupSourceModelsSettings(UStaticMesh& Stati
 		{
 			bAutoComputeLODScreenSizes = true;
 		}
-		StaticMesh.bAutoComputeLODScreenSize = bAutoComputeLODScreenSizes;
+		StaticMesh.SetAutoComputeLODScreenSize(bAutoComputeLODScreenSizes);
 	}
 	
 	for (int32 LodIndex = 0; LodIndex < FinalLodCount; ++LodIndex)

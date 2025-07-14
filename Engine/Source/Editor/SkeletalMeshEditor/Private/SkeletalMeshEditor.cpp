@@ -1286,7 +1286,7 @@ void FSkeletalMeshEditor::HandleViewportCreated(const TSharedRef<IPersonaViewpor
 			if (InSkeletalMesh)
 			{
 				InSkeletalMesh->Modify();
-				InSkeletalMesh->BoneDrawSize = InBoneSize;
+				InSkeletalMesh->SetBoneDrawSize(InBoneSize);
 			}
 		});
 		
@@ -1294,7 +1294,7 @@ void FSkeletalMeshEditor::HandleViewportCreated(const TSharedRef<IPersonaViewpor
 		{
 			if (InSkeletalMesh)
 			{
-				return InSkeletalMesh->BoneDrawSize;
+				return InSkeletalMesh->GetBoneDrawSize();
 			}
 
 			return 1.0f;

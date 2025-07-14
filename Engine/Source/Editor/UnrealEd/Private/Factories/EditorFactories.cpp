@@ -5698,22 +5698,22 @@ bool UReimportFbxStaticMeshFactory::CanReimport( UObject* Obj, TArray<FString>& 
 	UStaticMesh* Mesh = Cast<UStaticMesh>(Obj);
 	if(Mesh)
 	{
-		if ( Mesh->AssetImportData )
+		if ( Mesh->GetAssetImportData() )
 		{
-			UFbxAssetImportData *FbxAssetImportData = Cast<UFbxAssetImportData>(Mesh->AssetImportData);
+			UFbxAssetImportData *FbxAssetImportData = Cast<UFbxAssetImportData>(Mesh->GetAssetImportData());
 			if (FbxAssetImportData != nullptr && FbxAssetImportData->bImportAsScene)
 			{
 				//This mesh was import with a scene import, we cannot reimport it
 				return false;
 			}
 
-			FString FileExtension = FPaths::GetExtension(Mesh->AssetImportData->GetFirstFilename());
+			FString FileExtension = FPaths::GetExtension(Mesh->GetAssetImportData()->GetFirstFilename());
 			const bool bIsValidFile = FileExtension.Equals(TEXT("fbx"), ESearchCase::IgnoreCase) || FileExtension.Equals("obj", ESearchCase::IgnoreCase);
 			if (!bIsValidFile)
 			{
 				return false;
 			}
-			OutFilenames.Add(Mesh->AssetImportData->GetFirstFilename());
+			OutFilenames.Add(Mesh->GetAssetImportData()->GetFirstFilename());
 		}
 		else
 		{
@@ -5759,7 +5759,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 	//Clean up the options
 	UnFbx::FBXImportOptions::ResetOptions(ImportOptions);
 
-	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(Mesh->AssetImportData);
+	UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(Mesh->GetAssetImportData());
 	
 	UFbxImportUI* ReimportUI;
 	UFbxImportUI* OverrideImportUI = AssetImportTask ? Cast<UFbxImportUI>(AssetImportTask->Options) : nullptr;
@@ -5793,7 +5793,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 		ImportData = UFbxStaticMeshImportData::GetImportDataForStaticMesh(Mesh, ImportUI->StaticMeshImportData);
 		check( ImportData != nullptr );
 
-		Mesh->AssetImportData = ImportData;
+		Mesh->SetAssetImportData(ImportData);
 	}
 
 	//Get the re-import filename
@@ -5841,7 +5841,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 		
 		//Force the bAutoGenerateCollision to false if the Mesh Customize collision is true
 		bool bOldAutoGenerateCollision = ReimportUI->StaticMeshImportData->bAutoGenerateCollision;
-		if (Mesh->bCustomizedCollision)
+		if (Mesh->GetCustomizedCollision())
 		{
 			ReimportUI->StaticMeshImportData->bAutoGenerateCollision = false;
 		}
@@ -5857,7 +5857,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 		
 		//Put back the original bAutoGenerateCollision settings since the user cancel the re-import
 		check( ReimportUI->StaticMeshImportData != nullptr );
-		if ( bOperationCanceled && Mesh->bCustomizedCollision)
+		if ( bOperationCanceled && Mesh->GetCustomizedCollision())
 		{
 			ReimportUI->StaticMeshImportData->bAutoGenerateCollision = bOldAutoGenerateCollision;
 		}
@@ -5875,7 +5875,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 	ImportOptions->LodNumber = 0;
 	ImportOptions->MinimumLodNumber = 0;
 	//Make sure the LODGroup do not change when re-importing a mesh
-	ImportOptions->StaticMeshLODGroup = Mesh->LODGroup;
+	ImportOptions->StaticMeshLODGroup = Mesh->GetLODGroup();
 
 	if( !bOperationCanceled && ensure(ImportData) )
 	{
@@ -5954,7 +5954,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 				Mesh->SetPositiveBoundsExtension(PositiveBoundsExtension);
 				Mesh->SetNegativeBoundsExtension(NegativeBoundsExtension);
 
-				Mesh->AssetImportData->Update(Filename);
+				Mesh->GetAssetImportData()->Update(Filename);
 
 				// Try to find the outer package so we can dirty it up
 				if (Mesh->GetOuter())

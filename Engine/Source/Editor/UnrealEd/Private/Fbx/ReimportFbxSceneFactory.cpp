@@ -82,9 +82,9 @@ UFbxSceneImportData *GetFbxSceneImportData(UObject *Obj)
 		{
 			//Reimport from one of the static mesh
 			UStaticMesh* Mesh = Cast<UStaticMesh>(Obj);
-			if (Mesh != nullptr && Mesh->AssetImportData != nullptr)
+			if (Mesh != nullptr && Mesh->GetAssetImportData() != nullptr)
 			{
-				ImportData = Cast<UFbxAssetImportData>(Mesh->AssetImportData);
+				ImportData = Cast<UFbxAssetImportData>(Mesh->GetAssetImportData());
 			}
 		}
 		else if (Obj->IsA(USkeletalMesh::StaticClass()))
@@ -1547,7 +1547,7 @@ EReimportResult::Type UReimportFbxSceneFactory::ReimportStaticMesh(void* VoidFbx
 	{
 		//Put back the new mesh data since the reimport is putting back the original import data
 		SceneImportOptionsStaticMesh->FillStaticMeshInmportData(StaticMeshImportData, SceneImportOptions);
-		Mesh->AssetImportData = StaticMeshImportData;
+		Mesh->SetAssetImportData(StaticMeshImportData);
 
 		// Copy user data to newly created mesh
 		for (auto Kvp : UserDataCopy)
@@ -1572,7 +1572,7 @@ EReimportResult::Type UReimportFbxSceneFactory::ReimportStaticMesh(void* VoidFbx
 		Mesh->SetPositiveBoundsExtension(PositiveBoundsExtension);
 		Mesh->SetNegativeBoundsExtension(NegativeBoundsExtension);
 
-		Mesh->AssetImportData->Update(FbxImportFileName);
+		Mesh->GetAssetImportData()->Update(FbxImportFileName);
 
 		// Try to find the outer package so we can dirty it up
 		if (Mesh->GetOutermost())

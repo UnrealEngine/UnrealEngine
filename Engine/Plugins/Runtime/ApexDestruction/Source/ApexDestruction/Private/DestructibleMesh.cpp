@@ -191,9 +191,9 @@ APEXDESTRUCTION_API bool UDestructibleMesh::BuildFromStaticMesh( UStaticMesh& St
 	SourceStaticMesh = &StaticMesh;
 
 	SourceSMImportTimestamp = FDateTime::MinValue();
-	if ( StaticMesh.AssetImportData && StaticMesh.AssetImportData->SourceData.SourceFiles.Num() == 1 )
+	if ( StaticMesh.GetAssetImportData() && StaticMesh.GetAssetImportData()->SourceData.SourceFiles.Num() == 1)
 	{
-		SourceSMImportTimestamp = StaticMesh.AssetImportData->SourceData.SourceFiles[0].Timestamp;
+		SourceSMImportTimestamp = StaticMesh.GetAssetImportData()->SourceData.SourceFiles[0].Timestamp;
 	}
 
 	PostEditChange();

@@ -2180,7 +2180,7 @@ bool FWorldTileCollectionModel::GenerateLODLevels(FLevelModelList InLevelList, i
 				StaticMesh->GetStaticMaterials().Add(FStaticMaterial(StaticLandscapeMaterial));
 
 				//Set the Imported version before calling the build
-				StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+				StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 			}
 			FMeshDescription* LandscapeRawMesh = StaticMesh->CreateMeshDescription(0);
 			FStaticMeshAttributes Attributes(*LandscapeRawMesh);

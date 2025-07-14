@@ -60,7 +60,7 @@ namespace FbxMeshUtils
 		{
 			check(BaseStaticMesh);
 
-			UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(BaseStaticMesh->AssetImportData);
+			UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(BaseStaticMesh->GetAssetImportData());
 			if (ImportData == nullptr)
 			{
 				//Convert interchange asset import data to legacy fbx static mesh import data.
@@ -93,7 +93,7 @@ namespace FbxMeshUtils
 
 			// Set a couple of settings that shouldn't change while importing a lod
 			ImportOptions->bBuildNanite = BaseStaticMesh->IsNaniteEnabled();
-			ImportOptions->StaticMeshLODGroup = BaseStaticMesh->LODGroup;
+			ImportOptions->StaticMeshLODGroup = BaseStaticMesh->GetLODGroup();
 			ImportOptions->bIsImportCancelable = false;
 			ImportOptions->bImportMaterials = false;
 			ImportOptions->bImportTextures = false;

@@ -123,7 +123,7 @@ int32 GenerateKDopAsSimpleCollision(UStaticMesh* StaticMesh, const TArray<FVecto
 		StaticMesh->MarkPackageDirty();
 	}
 
-	StaticMesh->bCustomizedCollision = true;	//mark the static mesh for collision customization
+	StaticMesh->SetCustomizedCollision(true);	//mark the static mesh for collision customization
 
 	return bs->AggGeom.ConvexElems.Num() - 1;
 }
@@ -176,7 +176,7 @@ int32 GenerateBoxAsSimpleCollision(UStaticMesh* StaticMesh, bool bUpdate)
 		StaticMesh->MarkPackageDirty();
 	}
 
-	StaticMesh->bCustomizedCollision = true;	//mark the static mesh for collision customization
+	StaticMesh->SetCustomizedCollision(true);	//mark the static mesh for collision customization
 
 	return bs->AggGeom.BoxElems.Num() - 1;
 }
@@ -379,7 +379,7 @@ int32 GenerateSphereAsSimpleCollision(UStaticMesh* StaticMesh, bool bUpdate)
 		StaticMesh->MarkPackageDirty();
 	}
 
-	StaticMesh->bCustomizedCollision = true;	//mark the static mesh for collision customization
+	StaticMesh->SetCustomizedCollision(true);	//mark the static mesh for collision customization
 	return bs->AggGeom.SphereElems.Num() - 1;
 }
 
@@ -532,7 +532,7 @@ int32 GenerateSphylAsSimpleCollision(UStaticMesh* StaticMesh, bool bUpdate)
 		StaticMesh->MarkPackageDirty();
 	}
 
-	StaticMesh->bCustomizedCollision = true;	//mark the static mesh for collision customization
+	StaticMesh->SetCustomizedCollision(true);	//mark the static mesh for collision customization
 
 	return bs->AggGeom.SphylElems.Num() - 1;
 }

@@ -108,7 +108,7 @@ TArray<UActorComponent*> UWaterBodyHLODBuilder::Build(const FHLODBuildContext& I
 			StaticMesh->AddSourceModel();
 			StaticMesh->CreateMeshDescription(0, HLODMesh);
 			StaticMesh->CommitMeshDescription(0);
-			StaticMesh->ImportVersion = EImportStaticMeshVersion::LastVersion;
+			StaticMesh->SetImportVersion(EImportStaticMeshVersion::LastVersion);
 		}
 		
 		// Material

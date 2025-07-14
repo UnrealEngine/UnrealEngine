@@ -114,7 +114,7 @@ public:
 
 		const UStaticMesh* StaticMesh = LayoutImpl->GetMesh();
 		check(StaticMesh);
-		LayoutImpl->UpdateSettings(StaticMesh->NaniteSettings);
+		LayoutImpl->UpdateSettings(StaticMesh->GetNaniteSettings());
 	}
 
 	~FNaniteStaticMeshLayout()
@@ -181,10 +181,10 @@ void FStaticMeshDetails::CustomizeDetails( class IDetailLayoutBuilder& DetailBui
 	TSharedRef<IPropertyHandle> StaticMaterials = DetailBuilder.GetProperty(UStaticMesh::GetStaticMaterialsName());
 	StaticMaterials->MarkHiddenByCustomization();
 
-	TSharedRef<IPropertyHandle> ImportSettings = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, AssetImportData));
+	TSharedRef<IPropertyHandle> ImportSettings = DetailBuilder.GetProperty(UStaticMesh::GetAssetImportDataMemberName());
 	if (!StaticMeshEditor.GetStaticMesh() || 
-		!StaticMeshEditor.GetStaticMesh()->AssetImportData ||
-		!StaticMeshEditor.GetStaticMesh()->AssetImportData->IsA<UFbxStaticMeshImportData>())
+		!StaticMeshEditor.GetStaticMesh()->GetAssetImportData() ||
+		!StaticMeshEditor.GetStaticMesh()->GetAssetImportData()->IsA<UFbxStaticMeshImportData>())
 	{
 		ImportSettings->MarkResetToDefaultCustomized();
 
@@ -213,16 +213,16 @@ void FStaticMeshDetails::CustomizeDetails( class IDetailLayoutBuilder& DetailBui
 	LevelOfDetailSettings->AddToDetailsPanel( DetailBuilder );
 
 	// Hide the existing NaniteSettings property so we can use the customization instead
-	TSharedRef<IPropertyHandle> NaniteSettingsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, NaniteSettings));
+	TSharedRef<IPropertyHandle> NaniteSettingsProperty = DetailBuilder.GetProperty(UStaticMesh::GetNaniteSettingsMemberName());
 	NaniteSettingsProperty->MarkHiddenByCustomization();
 
 	NaniteSettings = MakeShareable(new FNaniteStaticMeshLayout(StaticMeshEditor));
 	NaniteSettings->AddToDetailsPanel(DetailBuilder);
 
-	TSharedPtr<IPropertyHandle> SupportRayTracingProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, bSupportRayTracing));
+	TSharedPtr<IPropertyHandle> SupportRayTracingProperty = DetailBuilder.GetProperty(UStaticMesh::GetSupportRayTracingMemberName());
 
 	// Hide the existing RayTracingProxySettings property so we can use the customization instead
-	TSharedRef<IPropertyHandle> RayTracingProxySettingsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, RayTracingProxySettings));
+	TSharedRef<IPropertyHandle> RayTracingProxySettingsProperty = DetailBuilder.GetProperty(UStaticMesh::GetRayTracingProxySettingsMemberName());
 	RayTracingProxySettingsProperty->MarkHiddenByCustomization();
 
 	RayTracingProxySettings = MakeShareable(new FRayTracingProxySettingsLayout(StaticMeshEditor));
@@ -3603,11 +3603,10 @@ void FLevelOfDetailSettingsLayout::AddToDetailsPanel( IDetailLayoutBuilder& Deta
 	IDetailCategoryBuilder& LODSettingsCategory =
 		DetailBuilder.EditCategory( "LodSettings", LOCTEXT("LodSettingsCategory", "LOD Settings") );
 
-	int32 LODGroupIndex = LODGroupNames.Find(StaticMesh->LODGroup);
+	int32 LODGroupIndex = LODGroupNames.Find(StaticMesh->GetLODGroup());
 	check(LODGroupIndex == INDEX_NONE || LODGroupIndex < LODGroupOptions.Num());
 
-
-	IDetailPropertyRow& LODGroupRow = LODSettingsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, LODGroup));
+	IDetailPropertyRow& LODGroupRow = LODSettingsCategory.AddProperty(UStaticMesh::GetLODGroupMemberName());
 
 	LODGroupRow.CustomWidget()
 	.NameContent()
@@ -4234,7 +4233,7 @@ float FLevelOfDetailSettingsLayout::GetLODScreenSize(FName PlatformGroupName, in
 		}
 	}
 
-	if(Mesh->bAutoComputeLODScreenSize && Mesh->GetRenderData())
+	if(Mesh->GetAutoComputeLODScreenSize() && Mesh->GetRenderData())
 	{
 		ScreenSize = Mesh->GetRenderData()->ScreenSize[LODIndex].Default;
 		const float* PlatformScreenSize = Mesh->GetRenderData()->ScreenSize[LODIndex].PerPlatform.Find(PlatformGroupName);
@@ -4299,7 +4298,7 @@ bool FLevelOfDetailSettingsLayout::AddLODScreenSizePlatformOverride(FName Platfo
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	if (LODScreenSizes[LODIndex].PerPlatform.Find(PlatformGroupName) == nullptr)
 	{
-		if(!StaticMesh->bAutoComputeLODScreenSize && StaticMesh->IsSourceModelValid(LODIndex))
+		if(!StaticMesh->GetAutoComputeLODScreenSize() && StaticMesh->IsSourceModelValid(LODIndex))
 		{
 			StaticMesh->Modify();
 			float Value = StaticMesh->GetSourceModel(LODIndex).ScreenSize.Default;
@@ -4315,7 +4314,7 @@ bool FLevelOfDetailSettingsLayout::RemoveLODScreenSizePlatformOverride(FName Pla
 {
 	FScopedTransaction Transaction(LOCTEXT("RemoveLODScreenSizePlatformOverride", "Remove LOD Screen Size Platform Override"));
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
-	if (!StaticMesh->bAutoComputeLODScreenSize && StaticMesh->IsSourceModelValid(LODIndex))
+	if (!StaticMesh->GetAutoComputeLODScreenSize() && StaticMesh->IsSourceModelValid(LODIndex))
 	{
 		StaticMesh->Modify();
 		if (StaticMesh->GetSourceModel(LODIndex).ScreenSize.PerPlatform.Remove(PlatformGroupName) != 0)
@@ -4331,7 +4330,7 @@ void FLevelOfDetailSettingsLayout::OnLODScreenSizeChanged( float NewValue, FName
 {
 	check(LODIndex < MAX_STATIC_MESH_LODS);
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
-	if (!StaticMesh->bAutoComputeLODScreenSize)
+	if (!StaticMesh->GetAutoComputeLODScreenSize())
 	{
 		// First propagate any changes from the source models to our local scratch.
 		for (int32 i = 0; i < StaticMesh->GetNumSourceModels(); ++i)
@@ -4427,7 +4426,7 @@ void FLevelOfDetailSettingsLayout::OnLODGroupChanged(TSharedPtr<FString> NewValu
 	check(StaticMesh);
 	int32 GroupIndex = LODGroupOptions.Find(NewValue);
 	FName NewGroup = LODGroupNames[GroupIndex];
-	if (StaticMesh->LODGroup != NewGroup)
+	if (StaticMesh->GetLODGroup() != NewGroup)
 	{
 		if (NewGroup != NAME_None)
 		{
@@ -4445,7 +4444,7 @@ void FLevelOfDetailSettingsLayout::OnLODGroupChanged(TSharedPtr<FString> NewValu
 			else
 			{
 				// Overriding the selection; ensure that the widget correctly reflects the property value
-				int32 Index = LODGroupNames.Find(StaticMesh->LODGroup);
+				int32 Index = LODGroupNames.Find(StaticMesh->GetLODGroup());
 				check(Index != INDEX_NONE);
 				LODGroupComboBox->SetSelectedItem(LODGroupOptions[Index]);
 			}
@@ -4463,7 +4462,7 @@ bool FLevelOfDetailSettingsLayout::IsAutoLODEnabled() const
 {
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
-	return StaticMesh->bAutoComputeLODScreenSize;
+	return StaticMesh->GetAutoComputeLODScreenSize();
 }
 
 ECheckBoxState FLevelOfDetailSettingsLayout::IsAutoLODChecked() const
@@ -4476,8 +4475,8 @@ void FLevelOfDetailSettingsLayout::OnAutoLODChanged(ECheckBoxState NewState)
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
 	StaticMesh->Modify();
-	StaticMesh->bAutoComputeLODScreenSize = (NewState == ECheckBoxState::Checked) ? true : false;
-	if (!StaticMesh->bAutoComputeLODScreenSize)
+	StaticMesh->SetAutoComputeLODScreenSize((NewState == ECheckBoxState::Checked) ? true : false);
+	if (!StaticMesh->GetAutoComputeLODScreenSize())
 	{
 		if (StaticMesh->GetNumSourceModels() > 0)
 		{
@@ -4500,14 +4499,14 @@ void FLevelOfDetailSettingsLayout::OnImportLOD(TSharedPtr<FString> NewValue, ESe
 		UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 		check(StaticMesh);
 
-		if (StaticMesh->LODGroup != NAME_None && StaticMesh->IsSourceModelValid(LODIndex))
+		if (StaticMesh->GetLODGroup() != NAME_None && StaticMesh->IsSourceModelValid(LODIndex))
 		{
 			// Cache derived data for the running platform.
 			ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
 			ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
 			check(RunningPlatform);
 			const FStaticMeshLODSettings& LODSettings = RunningPlatform->GetStaticMeshLODSettings();
-			const FStaticMeshLODGroup& LODGroup = LODSettings.GetLODGroup(StaticMesh->LODGroup);
+			const FStaticMeshLODGroup& LODGroup = LODSettings.GetLODGroup(StaticMesh->GetLODGroup());
 			if (LODIndex < LODGroup.GetDefaultNumLODs())
 			{
 				//Ask the user to change the LODGroup to None, if the user cancel do not re-import the LOD
@@ -4515,7 +4514,7 @@ void FLevelOfDetailSettingsLayout::OnImportLOD(TSharedPtr<FString> NewValue, ESe
 				EAppReturnType::Type ReturnResult = FMessageDialog::Open(EAppMsgType::OkCancel, EAppReturnType::Ok, 
 					FText::Format(LOCTEXT("LODImport_LODGroupVersusCustomLODConflict",
 										  "This static mesh uses the LOD group \"{0}\" which controls generated LODs. Continuing this process will reset the LOD group, clear all existing LODs, and import the selected file."),
-										  FText::FromName(StaticMesh->LODGroup)));
+										  FText::FromName(StaticMesh->GetLODGroup())));
 				if (ReturnResult == EAppReturnType::Cancel)
 				{
 					StaticMeshEditor.RefreshTool();
@@ -4524,7 +4523,7 @@ void FLevelOfDetailSettingsLayout::OnImportLOD(TSharedPtr<FString> NewValue, ESe
 				//Clear the LODGroup
 				StaticMesh->SetLODGroup(NAME_None, false);
 				//Make sure the importdata point on LOD Group None
-				UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(StaticMesh->AssetImportData);
+				UFbxStaticMeshImportData* ImportData = Cast<UFbxStaticMeshImportData>(StaticMesh->GetAssetImportData());
 				if (ImportData != nullptr)
 				{
 					ImportData->StaticMeshLODGroup = NAME_None;
@@ -5027,12 +5026,12 @@ static bool UpdateStaticMeshNumStreamedLODsHelper(UStaticMesh* StaticMesh, int32
 		NewValue = FMath::Clamp<int32>(NewValue, -1, MAX_STATIC_MESH_LODS);
 		if (Platform == NAME_None)
 		{
-			bWasDifferent = StaticMesh->NumStreamedLODs.Default != NewValue;
-			StaticMesh->NumStreamedLODs.Default = NewValue;
+			bWasDifferent = StaticMesh->GetNumStreamedLODs().Default != NewValue;
+			StaticMesh->GetNumStreamedLODs().Default = NewValue;
 		}
 		else
 		{
-			int32* ValuePtr = StaticMesh->NumStreamedLODs.PerPlatform.Find(Platform);
+			int32* ValuePtr = StaticMesh->GetNumStreamedLODs().PerPlatform.Find(Platform);
 			if (ValuePtr != nullptr)
 			{
 				bWasDifferent = *ValuePtr != NewValue;
@@ -5073,8 +5072,8 @@ int32 FLevelOfDetailSettingsLayout::GetNumStreamedLODs(FName Platform) const
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
 
-	int32* ValuePtr = (Platform == NAME_None) ? nullptr : StaticMesh->NumStreamedLODs.PerPlatform.Find(Platform);
-	return (ValuePtr != nullptr) ? *ValuePtr : StaticMesh->NumStreamedLODs.Default;
+	int32* ValuePtr = (Platform == NAME_None) ? nullptr : StaticMesh->GetNumStreamedLODs().PerPlatform.Find(Platform);
+	return (ValuePtr != nullptr) ? *ValuePtr : StaticMesh->GetNumStreamedLODs().Default;
 }
 
 TSharedRef<SWidget> FLevelOfDetailSettingsLayout::GetNumStreamedLODsWidget(FName PlatformGroupName) const
@@ -5096,10 +5095,10 @@ bool FLevelOfDetailSettingsLayout::AddNumStreamedLODsPlatformOverride(FName Plat
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
 	StaticMesh->Modify();
-	if (StaticMesh->NumStreamedLODs.PerPlatform.Find(PlatformGroupName) == nullptr)
+	if (StaticMesh->GetNumStreamedLODs().PerPlatform.Find(PlatformGroupName) == nullptr)
 	{
-		int32 Value = StaticMesh->NumStreamedLODs.Default;
-		StaticMesh->NumStreamedLODs.PerPlatform.Add(PlatformGroupName, Value);
+		int32 Value = StaticMesh->GetNumStreamedLODs().Default;
+		StaticMesh->GetNumStreamedLODs().PerPlatform.Add(PlatformGroupName, Value);
 		OnNumStreamedLODsChanged(Value, PlatformGroupName);
 		return true;
 	}
@@ -5112,9 +5111,9 @@ bool FLevelOfDetailSettingsLayout::RemoveNumStreamedLODsPlatformOverride(FName P
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
 	StaticMesh->Modify();
-	if (StaticMesh->NumStreamedLODs.PerPlatform.Remove(PlatformGroupName) != 0)
+	if (StaticMesh->GetNumStreamedLODs().PerPlatform.Remove(PlatformGroupName) != 0)
 	{
-		OnNumStreamedLODsChanged(StaticMesh->NumStreamedLODs.Default, PlatformGroupName);
+		OnNumStreamedLODsChanged(StaticMesh->GetNumStreamedLODs().Default, PlatformGroupName);
 		return true;
 	}
 	return false;
@@ -5125,7 +5124,7 @@ TArray<FName> FLevelOfDetailSettingsLayout::GetNumStreamedLODsPlatformOverrideNa
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
 	TArray<FName> KeyArray;
-	StaticMesh->NumStreamedLODs.PerPlatform.GenerateKeyArray(KeyArray);
+	StaticMesh->GetNumStreamedLODs().PerPlatform.GenerateKeyArray(KeyArray);
 	KeyArray.Sort(FNameLexicalLess());
 	return KeyArray;
 }
@@ -5353,7 +5352,7 @@ FRayTracingProxySettingsLayout::FRayTracingProxySettingsLayout(FStaticMeshEditor
 {
 	const UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
-	RayTracingProxySettings = StaticMesh->RayTracingProxySettings;
+	RayTracingProxySettings = StaticMesh->GetRayTracingProxySettings();
 }
 
 FRayTracingProxySettingsLayout::~FRayTracingProxySettingsLayout()
@@ -5377,7 +5376,7 @@ bool FRayTracingProxySettingsLayout::IsApplyNeeded() const
 {
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
-	return StaticMesh->RayTracingProxySettings != RayTracingProxySettings;
+	return StaticMesh->GetRayTracingProxySettings() != RayTracingProxySettings;
 }
 
 void FRayTracingProxySettingsLayout::ApplyChanges()
@@ -5385,7 +5384,7 @@ void FRayTracingProxySettingsLayout::ApplyChanges()
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
 
-	checkf(!ShouldGenerateRayTracingProxiesByDefault() || StaticMesh->RayTracingProxySettings.bEnabled == RayTracingProxySettings.bEnabled,
+	checkf(!ShouldGenerateRayTracingProxiesByDefault() || StaticMesh->GetRayTracingProxySettings().bEnabled == RayTracingProxySettings.bEnabled,
 		TEXT("RayTracingProxySettings.bEnabled shouldn't be modified when ray tracing proxies are enabled by default."));
 
 	{
@@ -5395,11 +5394,9 @@ void FRayTracingProxySettingsLayout::ApplyChanges()
 		SlowTask.MakeDialog();
 
 		StaticMesh->Modify();
-		StaticMesh->RayTracingProxySettings = RayTracingProxySettings;
+		StaticMesh->GetRayTracingProxySettings() = RayTracingProxySettings;
 
-		FProperty* ChangedProperty = FindFProperty<FProperty>(UStaticMesh::StaticClass(), GET_MEMBER_NAME_CHECKED(UStaticMesh, RayTracingProxySettings));
-		FPropertyChangedEvent Event(ChangedProperty);
-		StaticMesh->PostEditChangeProperty(Event);
+		StaticMesh->NotifyRayTracingProxySettingsChanged();
 	}
 
 
@@ -5518,7 +5515,7 @@ void FRayTracingProxySettingsLayout::GenerateHeaderRowContent(FDetailWidgetRow& 
 bool FRayTracingProxySettingsLayout::ShouldEnable() const
 {
 	const UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
-	return StaticMesh && StaticMesh->bSupportRayTracing && StaticMesh->NaniteSettings.bEnabled;
+	return StaticMesh && StaticMesh->bSupportRayTracing && StaticMesh->GetNaniteSettings().bEnabled;
 }
 
 bool FRayTracingProxySettingsLayout::CanToggleEnabled() const
