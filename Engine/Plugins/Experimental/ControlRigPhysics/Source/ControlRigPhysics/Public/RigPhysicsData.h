@@ -51,6 +51,12 @@ struct FRigPhysicsVisualizationSettings
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowControls = false;
 
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowWorldObjects = true;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowWorldOverlapBox = false;
+
 	// If visualization is enabled, show active contacts. Note that this can be overridden using
 	// CVar ControlRig.Physics.DrawActiveContactsOveride
 	UPROPERTY(EditAnywhere, Category = Visualization)
@@ -60,6 +66,23 @@ struct FRigPhysicsVisualizationSettings
 	// CVar ControlRig.Physics.DrawInactiveContactsOveride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bShowInactiveContacts = false;
+};
+
+/**
+ * Specifies whether/how simulation bodies should collide with the world
+ */
+UENUM()
+enum class ERigPhysicsWorldCollisionType : uint8
+{
+	// World collision is disabled
+	None,
+	// Control rig simulation bodies will only collide against static (or kinematic, since they may
+	// move) objects in the world
+	Static,
+	// Control rig simulation bodies will only collide against dynamic/simulated objects in the world
+	Dynamic,
+	// Control rig simulation bodies will collide against all objects in the world
+	All,
 };
 
 /** 
@@ -442,6 +465,18 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings)
 	FVector Gravity = FVector(0, 0, -981.0);
 
+	// Overlap type used to collect world objects. If set to None then there will be no world collisions.
+	UPROPERTY(EditAnywhere, Category = SolverSettings)
+	ERigPhysicsWorldCollisionType WorldCollisionType = ERigPhysicsWorldCollisionType::None;
+
+	// Keeps world objects for a few frames even if they go out of bounds, to avoid rapid creation/destruction.
+	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
+	int32 WorldCollisionExpiryFrames = 3;
+
+	// Scales up the volume used to collect world objects for collision
+	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
+	float WorldCollisionBoundsExpansion = 1.1f;
+
 	/**
 	 * The number of position iterations to run. The position solve is responsible for de-penetration.
 	 * Increasing this will improve simulation stability, but increase the cost.
@@ -471,7 +506,7 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
 	int32 MaxNumRollingAverageStepTimes = 1;
 
-	// This is the margin around shapes used to detect collisions. Increasing this will increase the
+	// This is the distance margin around shapes used to detect collisions. Increasing this will increase the
 	// number of inactive contacts, which will reduce the likelihood of penetration, but will also
 	// increase solver cost.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))

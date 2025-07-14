@@ -110,8 +110,10 @@ static void DrawShapes(
 	}
 	case ImplicitObjectType::Box:
 	{
-		const TBox<FReal, 3>* Box = ImplicitObject->GetObject<TBox<FReal, 3>>();
-		DI.DrawBox(ShapeTransform, FTransform(FQuat::Identity, Box->GetCenter(), Box->Extents()),
+		const TBox<FReal, 3>* Box = ImplicitObject->GetObject<TBox<FReal, 3>>(); // Axis aligned
+		DI.DrawBox(
+			FTransform(FQuat::Identity, Box->GetCenter()) * ShapeTransform, 
+			FTransform(FQuat::Identity, FVector::ZeroVector, Box->Extents()),
 			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness);
 		break;
@@ -371,6 +373,9 @@ void FRigPhysicsSimulation::Draw(
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_Draw);
 
+	// Lock against access to the simulation, in case of access by the WorldObject task
+	FScopeLock Lock(SimulationMutex.Get());
+
 #if CHAOS_DEBUG_DRAW
 	// Danny TODO enable/disable chaos debug draw with a cvar or flag
 	if (DebugWorld && DebugWorld->GetPhysicsScene() && DebugWorld->GetPhysicsScene()->GetDebugDrawScene())
@@ -432,6 +437,33 @@ void FRigPhysicsSimulation::Draw(
 						DrawJoint(*DI, VisualizationSettings, SpaceTransform, *JointHandle, true);
 					}
 				}
+			}
+		}
+	}
+
+	if (VisualizationSettings.bShowWorldOverlapBox)
+	{
+		if (WorldOverlapBox.IsValid)
+		{
+			// Remember that rendering is done in component space
+			FTransform BoxRelWorldTM(FQuat::Identity, WorldOverlapBox.GetCenter());
+			FTransform BoxRelComponentTM = BoxRelWorldTM.GetRelativeTransform(SimulationSpaceState.ComponentTM);
+			DI->DrawBox(
+				BoxRelComponentTM,
+				FTransform(FQuat::Identity, FVector::ZeroVector, WorldOverlapBox.GetSize()),
+				FColor::Green, 
+				VisualizationSettings.LineThickness);
+		}
+	}
+
+	if (VisualizationSettings.bShowWorldObjects)
+	{
+		for (TPair<uint32, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
+		{
+			FWorldObject& WorldObject = WorldObjectPair.Value;
+			if (WorldObject.ActorHandle)
+			{
+				DrawActor(*DI, VisualizationSettings, SpaceTransform, *WorldObject.ActorHandle);
 			}
 		}
 	}

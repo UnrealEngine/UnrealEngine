@@ -12,6 +12,7 @@
 #include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Chaos/PBDJointConstraintTypes.h"
+#include "HAL/CriticalSection.h"
 
 #include "RigPhysicsSimulation.generated.h"
 
@@ -155,12 +156,14 @@ public:
 	// If it is zero, then delta time is taken from the execute context
 	// If it is negative, then the simulation isn't stepped.
 	void StepSimulation(
-		const FRigVMExecuteContext& ExecuteContext, 
-		URigHierarchy&              Hierarchy,
-		FRigPhysicsSolverComponent* SolverComponent,
-		const float                 DeltaTimeOverride, 
-		const float                 SimulationSpaceDeltaTimeOverride,
-		const float                 Alpha);
+		const UWorld*                World,
+		const AActor*                OwningActorPtr,
+		const FRigVMExecuteContext&  ExecuteContext, 
+		URigHierarchy&               Hierarchy,
+		FRigPhysicsSolverComponent*  SolverComponent,
+		const float                  DeltaTimeOverride, 
+		const float                  SimulationSpaceDeltaTimeOverride,
+		const float                  Alpha);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
 	void Draw(
@@ -294,6 +297,15 @@ private:
 		const float                 DeltaTime,
 		const bool                  bUsingFixedStep);
 
+	// This will walk through the WorldObjects, which should now be updated, and update the simulation
+	void UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSettings& SolverSettings);
+
+	// This will trigger a game-thread update of WorldObjects, ready for the next update
+	void UpdateWorldObjectsPostPhysics(
+		const UWorld*                    World,
+		const FRigPhysicsSolverSettings& SolverSetting, 
+		const AActor*                    OwningActorPtr);
+
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
 	void CheckForResetsPrePhysics(
@@ -326,6 +338,10 @@ private:
 	// Converts a vector specified in world space to the simulation space (e.g. converting gravity)
 	FVector ConvertWorldVectorToSimSpaceNoScale(
 		const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldVector) const;
+
+	// Converts a transform specified in world space to the simulation space
+	FTransform ConvertWorldTransformToSimSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& WorldTM) const;
 
 	FTransform ConvertCollisionSpaceTransformToSimSpace(
 		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
@@ -385,5 +401,55 @@ private:
 	// This will be set to false after instantiation, which can happen manually during construction,
 	// or be postponed until there is a simulation step.
 	bool bNeedToInstantiate = true;
+
+	// Record of a world object that we want to track, and "import" into our simulation for collision.
+	struct FWorldObject
+	{
+		FWorldObject() : ActorHandle(nullptr), LastSeenUpdateCounter(0) {}
+		FWorldObject(ImmediatePhysics::FActorHandle* InActorHandle, int64 InLastSeenUpdateCounter)
+			: ActorHandle(InActorHandle)
+			, LastSeenUpdateCounter(InLastSeenUpdateCounter) {
+		}
+
+		// The object we are tracking
+		TWeakObjectPtr<UPrimitiveComponent> WorldPrimitiveComponent;
+
+		// The actor in our simulation
+		ImmediatePhysics::FActorHandle* ActorHandle;
+
+		// The transform of the world object. This will be updated in the game-thread task.
+		FTransform ComponentWorldTransform;
+
+		// When the world object was last seen (i.e. captured by an overlap), used to detect when we
+		// should expire/forget about it.
+		int64 LastSeenUpdateCounter;
+
+		bool GetExpired(int64 InUpdateCounter, int64 InRetainCount) const
+		{
+			if (LastSeenUpdateCounter != -1 && InUpdateCounter > LastSeenUpdateCounter + InRetainCount)
+			{
+				return true;
+			}
+			if (!WorldPrimitiveComponent.IsValid() || !ActorHandle)
+			{
+				return true;
+			}
+			return false;
+		}
+	};
+
+	// The world objects we track for collision. Index uses GetUniqueID from the PrimitiveComponent.
+	// Note that this is only guaranteed to be unique whilst the object exists, so it is possible
+	// (but hopefully unlikely) that an object will be replaced and have the same ID. This will be
+	// rectified on the next update, as the record's pointer to the primitive component will be invalid.
+	TSharedPtr<TMap<uint32, FWorldObject>> WorldObjects;
+
+	// The box used for overlap tests to find the world objects
+	FBox WorldOverlapBox;
+
+	// Guard against access to the low level simulation. Note that this access may come from an
+	// async/spawned task, so the mutex itself needs to be shared, as we (as primary owners) may get
+	// deleted whilst the spawned task is in flight.
+	TSharedPtr<FCriticalSection> SimulationMutex;
 };
 

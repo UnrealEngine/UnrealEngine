@@ -125,6 +125,20 @@ FVector FRigPhysicsSimulation::ConvertWorldVectorToSimSpaceNoScale(
 }
 
 //======================================================================================================================
+FTransform FRigPhysicsSimulation::ConvertWorldTransformToSimSpace(
+	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& WorldTM) const
+{
+	switch (SolverSettings.SimulationSpace)
+	{
+	case ERigPhysicsSimulationSpace::Component: return WorldTM.GetRelativeTransform(SimulationSpaceState.ComponentTM);
+	case ERigPhysicsSimulationSpace::World: return WorldTM;
+	case ERigPhysicsSimulationSpace::SpaceBone:
+		return WorldTM.GetRelativeTransform(SimulationSpaceState.BoneRelComponentTM * SimulationSpaceState.ComponentTM);
+	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return WorldTM;
+	}
+}
+
+//======================================================================================================================
 FTransform FRigPhysicsSimulation::ConvertCollisionSpaceTransformToSimSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {

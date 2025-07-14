@@ -268,6 +268,12 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 	{
 		Ar << Data.bAutomaticallyAddPhysicsComponents;
 	}
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigWorldCollision)
+	{
+		Ar << Data.WorldCollisionType;
+		Ar << Data.WorldCollisionExpiryFrames;
+		Ar << Data.WorldCollisionBoundsExpansion;
+	}
 	return Ar;
 }
 

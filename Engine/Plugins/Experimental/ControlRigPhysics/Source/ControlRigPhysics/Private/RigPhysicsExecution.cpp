@@ -123,10 +123,15 @@ FRigUnit_StepPhysicsSolver_Execute()
 
 			if (PhysicsSimulation)
 			{
+				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
+				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
+
 				PhysicsSimulation->StepSimulation(
-					ExecuteContext, Hierarchy, SolverComponent, DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
+					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, SolverComponent, 
+					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
 				int32 VisualizationOverride = CVarControlRigPhysicsVisualizationOverride.GetValueOnAnyThread();
-				if (VisualizationOverride == 1 || (VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
+				if (VisualizationOverride == 1 || 
+					(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
 				{
 					PhysicsSimulation->Draw(
 						ExecuteContext.GetDrawInterface(), SolverComponent->SolverSettings,

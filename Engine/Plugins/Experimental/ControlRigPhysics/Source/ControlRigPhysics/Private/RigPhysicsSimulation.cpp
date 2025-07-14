@@ -67,6 +67,8 @@ constexpr int32 ConstraintParentIndex = 1;
 FRigPhysicsSimulation::FRigPhysicsSimulation(const FName InOwnerName)
 	: FRigPhysicsSimulationBase(FRigPhysicsSimulation::StaticStruct()), OwnerName(InOwnerName)
 {
+	WorldObjects = MakeShared<TMap<uint32, FWorldObject>>();
+	SimulationMutex = MakeShared<FCriticalSection>();
 }
 
 //======================================================================================================================
@@ -331,7 +333,6 @@ void FRigPhysicsSimulation::DestroyPhysicsSimulation()
 	}
 	BodyRecords.Empty();
 
-
 	for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 	{
 		FRigJointRecord& Record = JointRecordPair.Value;
@@ -584,7 +585,7 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	if (!ActorHandle)
 	{
 		UE_LOG(LogRigPhysics, Warning,
-			TEXT("Unable to create body %s"), *BodyName.ToString());
+			TEXT("Control Rig %s Unable to create body %s"), *OwnerName.ToString(), *BodyName.ToString());
 		return nullptr;
 	}
 
@@ -627,6 +628,9 @@ void FRigPhysicsSimulation::Instantiate(
 	{
 		return;
 	}
+
+	// Lock against access to the simulation, in case of access by the WorldObject task
+	FScopeLock Lock(SimulationMutex.Get());
 
 	// We need the simulation space in order to instantiate properly. This is not ideal, as we may
 	// end up updating the simulation space data twice (thus inserting data into the history). This
@@ -891,7 +895,8 @@ void FRigPhysicsSimulation::InstantiateControls(
 				if (!ControlRecord.JointHandle)
 				{
 					UE_LOG(LogRigPhysics, Warning,
-						TEXT("Unable to create control constraint for %s"), *ControlComponent->GetKey().ToString());
+						TEXT("Control Rig %s Unable to create control constraint for %s"), 
+						*OwnerName.ToString(), *ControlComponent->GetKey().ToString());
 				}
 
 				if (ControlComponent->ControlData.bDisableCollision)
@@ -1608,12 +1613,14 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 
 //======================================================================================================================
 void FRigPhysicsSimulation::StepSimulation(
-	const FRigVMExecuteContext& ExecuteContext,
-	URigHierarchy&              Hierarchy,
-	FRigPhysicsSolverComponent* SolverComponent,
-	const float                 DeltaTimeOverride,
-	const float                 SimulationSpaceDeltaTimeOverride,
-	const float                 Alpha)
+	const UWorld*                World,
+	const AActor*                OwningActorPtr,
+	const FRigVMExecuteContext&  ExecuteContext,
+	URigHierarchy&               Hierarchy,
+	FRigPhysicsSolverComponent*  SolverComponent,
+	const float                  DeltaTimeOverride,
+	const float                  SimulationSpaceDeltaTimeOverride,
+	const float                  Alpha)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_StepSimulation);
@@ -1636,6 +1643,9 @@ void FRigPhysicsSimulation::StepSimulation(
 	{
 		PhysicsSimulationSpaceDeltaTime = SimulationSpaceDeltaTimeOverride;
 	}
+
+	// Lock against access to the simulation, in case of access by the WorldObject task
+	FScopeLock Lock(SimulationMutex.Get());
 
 	// We need to know about the simulation space etc before we can instantiate anything into the right place
 	SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(
@@ -1701,6 +1711,8 @@ void FRigPhysicsSimulation::StepSimulation(
 		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.LinearAcceleration,
 		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.AngularAcceleration);
 
+	UpdateWorldObjectsPrePhysics(SolverSettings);
+
 	// Only update if there is a delta time:
 	// * We don't want to update our previous TMs and store the dt - because that would end up
 	//   implying infinite velocities
@@ -1720,6 +1732,13 @@ void FRigPhysicsSimulation::StepSimulation(
 
 	// Always do a read-back, even for zero Dt
 	UpdatePostPhysics(Hierarchy, SolverComponent, FMath::Clamp(Alpha, 0.0f, 1.0f), PhysicsDeltaTime, FixedTimeStep > 0);
+
+	// Trigger the update of world objects as soon as possible. Note that this needs to be done
+	// after the last access to the simulation, because the game-thread task will start
+	// adding/removing objects from our simulation, and we can't let that work overlap with what we
+	// do here.
+
+	UpdateWorldObjectsPostPhysics(World, SolverSettings, OwningActorPtr);
 
 	if (SolverComponent->TrackInputCounter > 0)
 	{
