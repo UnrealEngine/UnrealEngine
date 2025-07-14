@@ -90868,6 +90868,7 @@
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimatorCore/Content/EditorIcons/PropertyAnimatorCoreDefault.svg" Hash="b60b41e4bbfb9a9ab7feb45f9180aa51b54feb34" />
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimatorCore/Content/EditorIcons/PropertyAnimatorCoreLink.png" Hash="a303468e4d057db1590a0293599603d422bd5a67" />
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimatorCore/Content/EditorIcons/PropertyAnimatorCoreLinked.svg" Hash="4a15e47dbc09c982d9f3931a46a54dc07fb2418a" />
+    <File Name="Engine/Plugins/VirtualProduction/PropertyAnimatorCore/Content/EditorIcons/Reset.png" Hash="933b58bce193a1fdc7e7477dfee4bac134cd36ea" />
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimatorCore/Content/EditorIcons/Stop.svg" Hash="a7567d63dd6700801dee9a7ce9c96087efbb1dbb" />
     <File Name="Engine/Plugins/VirtualProduction/RemoteControl/Resources/Icon128.png" Hash="8ebaea62c72249d3097aa7c6656689067e0b79ef" />
     <File Name="Engine/Plugins/VirtualProduction/RemoteControl/Resources/Icons/Expand.png" Hash="72e95bf817fa66e825fc29fc13c2438cc9755aae" />

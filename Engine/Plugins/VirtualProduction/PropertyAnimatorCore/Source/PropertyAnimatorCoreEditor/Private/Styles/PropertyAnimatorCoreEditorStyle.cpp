@@ -30,6 +30,7 @@ FPropertyAnimatorCoreEditorStyle::FPropertyAnimatorCoreEditorStyle()
 	Set("ManualTimeSourceControl.PlayBackward",     new IMAGE_BRUSH_SVG("EditorIcons/PlayReverse",                 Icon16x16));
 	Set("ManualTimeSourceControl.Pause",            new IMAGE_BRUSH_SVG("EditorIcons/Pause",                       Icon16x16));
 	Set("ManualTimeSourceControl.Stop",             new IMAGE_BRUSH_SVG("EditorIcons/Stop",                        Icon16x16));
+	Set("ManualTimeSourceControl.Reset",            new IMAGE_BRUSH("EditorIcons/Reset",                           Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

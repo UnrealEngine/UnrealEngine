@@ -5,6 +5,11 @@
 #include "Misc/App.h"
 #include "Presets/PropertyAnimatorCorePresetArchive.h"
 
+FName UPropertyAnimatorCoreManualTimeSource::GetCustomTimePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreManualTimeSource, CustomTime);
+}
+
 void UPropertyAnimatorCoreManualTimeSource::SetCustomTime(double InTime)
 {
 	if (FMath::IsNearlyEqual(InTime, CustomTime))

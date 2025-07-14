@@ -26,8 +26,10 @@ public:
 
 protected:
 	FReply SetPlaybackStatus(EPropertyAnimatorCoreManualStatus InStatus);
+	FReply ResetPlaybackStatus();
 	bool IsPlaybackStatusAllowed(EPropertyAnimatorCoreManualStatus InStatus) const;
 	FSlateColor IsPlaybackStatusActive(EPropertyAnimatorCoreManualStatus InStatus) const;
 
 	TSharedPtr<IPropertyHandle> StatusPropertyHandle;
+	TSharedPtr<IPropertyHandle> CustomTimePropertyHandle;
 };

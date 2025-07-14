@@ -24,6 +24,8 @@ class UPropertyAnimatorCoreManualTimeSource : public UPropertyAnimatorCoreTimeSo
 	GENERATED_BODY()
 
 public:
+	static PROPERTYANIMATORCORE_API FName GetCustomTimePropertyName();
+
 	UPropertyAnimatorCoreManualTimeSource()
 		: UPropertyAnimatorCoreTimeSourceBase(TEXT("Manual"))
 	{}

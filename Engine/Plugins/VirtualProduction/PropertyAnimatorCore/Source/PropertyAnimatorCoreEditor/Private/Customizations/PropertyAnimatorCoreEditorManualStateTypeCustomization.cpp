@@ -19,6 +19,11 @@ void FPropertyAnimatorCoreEditorManualStateTypeCustomization::CustomizeHeader(TS
 
 	StatusPropertyHandle = InPropertyHandle;
 
+	if (const TSharedPtr<IPropertyHandle> ParentHandle = InPropertyHandle->GetParentHandle())
+	{
+		CustomTimePropertyHandle = ParentHandle->GetChildHandle(UPropertyAnimatorCoreManualTimeSource::GetCustomTimePropertyName(), /** Recurse */false);
+	}
+
 	InRow.NameContent()
 	[
 		InPropertyHandle->CreatePropertyNameWidget()
@@ -94,6 +99,22 @@ void FPropertyAnimatorCoreEditorManualStateTypeCustomization::CustomizeHeader(TS
 				.Image(FPropertyAnimatorCoreEditorStyle::Get().GetBrush(TEXT("ManualTimeSourceControl.Stop")))
 			]
 		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(5.f, 0.f, 0.f, 5.f)
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SButton)
+			.HAlign(HAlign_Fill)
+			.ButtonColorAndOpacity(FStyleColors::White)
+			.OnClicked(this, &FPropertyAnimatorCoreEditorManualStateTypeCustomization::ResetPlaybackStatus)
+			.Visibility(CustomTimePropertyHandle.IsValid() ? EVisibility::Visible : EVisibility::Collapsed)
+			[
+				SNew(SImage)
+				.DesiredSizeOverride(ImageSize)
+				.Image(FPropertyAnimatorCoreEditorStyle::Get().GetBrush(TEXT("ManualTimeSourceControl.Reset")))
+			]
+		]
 	];
 }
 
@@ -106,6 +127,21 @@ FReply FPropertyAnimatorCoreEditorManualStateTypeCustomization::SetPlaybackStatu
 	if (StatusPropertyHandle.IsValid() && StatusPropertyHandle->IsValidHandle())
 	{
 		StatusPropertyHandle->SetValue(static_cast<uint8>(InStatus));
+	}
+
+	return FReply::Handled();
+}
+
+FReply FPropertyAnimatorCoreEditorManualStateTypeCustomization::ResetPlaybackStatus()
+{
+	if (StatusPropertyHandle.IsValid() && StatusPropertyHandle->IsValidHandle())
+	{
+		StatusPropertyHandle->SetValue(static_cast<uint8>(EPropertyAnimatorCoreManualStatus::Paused));
+	}
+
+	if (CustomTimePropertyHandle.IsValid() && CustomTimePropertyHandle->IsValidHandle())
+	{
+		CustomTimePropertyHandle->SetValue(0.0);
 	}
 
 	return FReply::Handled();
