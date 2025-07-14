@@ -99,3 +99,5 @@ private:
 	/** Mutable cached client pointer */
 	mutable TWeakObjectPtr<ALevelSequenceActor> WeakCurrentClient;
 };
+
+#undef UE_API
