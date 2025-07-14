@@ -389,14 +389,10 @@ TSharedRef<SWidget> SMutableInstanceViewer::GenerateDataTableSlates()
 {
 	// Formatting
 	constexpr int32 IndentationSpace = 16;
-	constexpr int32 SimpleSpacing = 1;
 
 	constexpr int32 AfterTitleSpacing = 4;
-	constexpr int32 EndOfSectionSpacing = 12;
 
 	// Naming
-	const FText GeneralDataTitle = LOCTEXT("GeneralDataTitle", "General Data");
-	const FText InstanceIdTitle = LOCTEXT("InstanceIdTitle", "Instance Id : ");
 	const FText ComponentsTitle = LOCTEXT("ComponentsTitle", "Components");
 	
 	return SNew(SScrollBox)
@@ -404,49 +400,8 @@ TSharedRef<SWidget> SMutableInstanceViewer::GenerateDataTableSlates()
 		[
 			SNew(SVerticalBox)
 
-			// General data ----------------------------------------------------------------
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(STextBlock).
-				Text(GeneralDataTitle)
-			]
-
-			+ SVerticalBox::Slot().
-			  Padding(IndentationSpace, AfterTitleSpacing).
-			  AutoHeight()
-			[
-				SNew(SVerticalBox)
-
-				// Instace ID
-				+ SVerticalBox::Slot().
-				  Padding(0, SimpleSpacing).
-				  AutoHeight()
-				[
-					SNew(SHorizontalBox)
-
-					// Vertices title
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(STextBlock).
-						Text(InstanceIdTitle)
-					]
-
-					// Vertices value
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(STextBlock).
-						Text(this, &SMutableInstanceViewer::GetInstanceID)
-					]
-
-				]
-			]
-
 			// Components Data --------------------------------------------------------------
 			+ SVerticalBox::Slot()
-			  .Padding(0, EndOfSectionSpacing)
 			  .AutoHeight()
 			[
 				SNew(SVerticalBox)
@@ -589,12 +544,6 @@ TSharedRef<SWidget> SMutableInstanceViewer::GenerateSurfaceListView(const TShare
 			.DefaultLabel(LOCTEXT("StringsTitle", "Strings"))
 			.FillWidth(0.3f)
 		);
-}
-
-
-FText SMutableInstanceViewer::GetInstanceID() const
-{
-	return FText::AsNumber(MutableInstance ? MutableInstance->GetId() : 0);
 }
 
 

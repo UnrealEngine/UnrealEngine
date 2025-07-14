@@ -14,6 +14,81 @@
 namespace mu
 {
 
+	/** Helper functions to make and read FResourceIDs */
+	inline FResourceID MakeResourceID(uint32 RootAddress, uint32 ParameterBlobIndex)
+	{
+		return (uint64(RootAddress) << 32) | uint64(ParameterBlobIndex);
+	}
+
+	
+	struct FInstanceSurface
+	{
+		FName Name;
+		uint32 InternalId=0;
+		uint32 ExternalId =0;
+		uint32 SharedId =0;
+
+		struct FInstanceImage
+		{
+			FResourceID Id;
+			FName Name;
+		};
+
+		TArray<FInstanceImage, TInlineAllocator<4>> Images;
+
+		struct FInstanceVector
+		{
+			FVector4f Value;
+			FName Name;
+		};
+
+		TArray<FInstanceVector> Vectors;
+
+		struct FInstanceScalar
+		{
+			float Value;
+			FName Name;
+		};
+
+		TArray<FInstanceScalar> Scalars;
+
+		struct FInstanceString
+		{
+			FString Value;
+			FName Name;
+		};
+
+		TArray<FInstanceString> Strings;
+	};
+
+
+	struct FInstanceLOD
+	{
+		FResourceID MeshId;
+		FName MeshName;
+
+		// The order must match the meshes surfaces
+		TArray<FInstanceSurface, TInlineAllocator<4>> Surfaces;
+	};
+
+
+	struct FInstanceComponent
+	{
+		uint16 Id;
+
+		float OverlayMaterialId = -1.f;
+
+		TArray<FInstanceLOD, TInlineAllocator<4>> LODs;
+	};
+
+	
+	struct NamedExtensionData
+	{
+		TSharedPtr<const FExtensionData> Data;
+		FName Name;
+	};
+
+	
     /** A customised object created from a model and a set of parameter values.
     * It corresponds to an "engine object" but the contents of its data depends on the Model, and
     * it may contain any number of LODs, components, surfaces, meshes and images, even none.
@@ -25,17 +100,12 @@ namespace mu
 		//-----------------------------------------------------------------------------------------
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
-
-		UE_API FInstance();
-
+		
         //! Clone this instance
 		UE_API TSharedPtr<FInstance> Clone() const;
 
 		// Resource interface
 		UE_API int32 GetDataSize() const override;
-
-		/** */
-		UE_API ~FInstance();
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
@@ -43,12 +113,7 @@ namespace mu
 
         //! Type for the instance unique identifiers.
         typedef uint32 FID;
-
-        //! Get a unique identifier for this instance. It doesn't change during the entire
-        //! lifecycle of each instance. This identifier can be used in the System methods to update
-        //! or release the instance.
-        UE_API FInstance::FID GetId() const;
-
+		
 		//! Get the number of components of this instance.
 		UE_API int32 GetComponentCount() const;
 
@@ -197,18 +262,34 @@ namespace mu
 		//! \param OutExtensionData Receives the ExtensionData
 		//! \param OutName Receives the name associated with the ExtensionData. Guaranteed to be a valid string of non-zero length.
 		UE_API void GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
+		
+		int32 AddComponent();
+		
+		int32 AddLOD(int32 ComponentIndex);
 
-        //-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
+		void SetMesh(int32 ComponentIndex, int32 LODIndex, FResourceID, FName Name);
 
-		UE_API Private* GetPrivate() const;
+		int32 AddSurface(int32 ComponentIndex, int32 LODIndex);
 
-	private:
+		void SetSurfaceName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name);
 
-		Private* m_pD;
+		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FResourceID, FName Name);
 
+		int32 AddVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f&, FName Name);
+
+		int32 AddScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float, FName Name);
+
+		int32 AddString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
+
+		void AddOverlayMaterial( int32 ComponentIndex, float OverlayMaterialId);
+
+		// Data must be non-null
+		void AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name);
+		
+		TArray<FInstanceComponent,TInlineAllocator<4>> Components;
+
+		// Every entry must have a valid ExtensionData and name
+		TArray<NamedExtensionData> ExtensionData;
 	};
 
 

@@ -15,7 +15,6 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/CodeRunner.h"
 #include "MuR/CodeVisitor.h"
-#include "MuR/InstancePrivate.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
 #include "MuR/ModelPrivate.h"
@@ -315,11 +314,8 @@ namespace mu
 		LiveInstance->Cache->CheckHitCountsCleared();
 
 		LiveInstance->Instance = Result;
-		if (Result)
-		{
-			Result->GetPrivate()->Id = LiveInstance->InstanceID;
-		}
-		else
+
+    	if (!Result)
 		{
 			// In case of failure return an empty instance, to prevent following code to have to check it every time
 			Result = MakeShared<FInstance>();

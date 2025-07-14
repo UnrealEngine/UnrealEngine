@@ -90,12 +90,7 @@ private:
 
 	/** Generates the tables showing the buffer data on the Instance alongside with the bone tree found on the mutable Instance */
 	TSharedRef<SWidget> GenerateDataTableSlates();
-
-private:
 	
-	/** */
-	FText GetInstanceID() const;
-
 	/** */	
 	TArray<TSharedPtr<FMutableInstanceViewerComponentElement>> Components;
 	

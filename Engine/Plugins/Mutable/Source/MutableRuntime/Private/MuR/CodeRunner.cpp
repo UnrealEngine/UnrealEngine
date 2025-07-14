@@ -13,7 +13,6 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Instance.h"
-#include "MuR/InstancePrivate.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
@@ -548,7 +547,7 @@ namespace mu
                     check(  nameAd < (uint32)Program.ConstantStrings.Num() );
                     const FString& Name = Program.ConstantStrings[ nameAd ];
 
-                    Result->GetPrivate()->AddVector( 0, 0, 0, value, FName(Name) );
+                    Result->AddVector( 0, 0, 0, value, FName(Name) );
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -593,7 +592,7 @@ namespace mu
                     check(  nameAd < (uint32)Program.ConstantStrings.Num() );
                     const FString& Name = Program.ConstantStrings[ nameAd ];
 
-                    Result->GetPrivate()->AddScalar( 0, 0, 0, value, FName(Name));
+                    Result->AddScalar( 0, 0, 0, value, FName(Name));
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -638,7 +637,7 @@ namespace mu
                     check( nameAd < (uint32)Program.ConstantStrings.Num() );
                     const FString& Name = Program.ConstantStrings[nameAd];
 
-                    Result->GetPrivate()->AddString( 0, 0, 0, value->GetValue(), FName(Name) );
+                    Result->AddString( 0, 0, 0, value->GetValue(), FName(Name) );
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -679,14 +678,14 @@ namespace mu
                 {
                     TSharedPtr<const FInstance> pComp = LoadInstance( FCacheAddress(Args.value,Item) );
 
-                    int32 NewComponentIndex = Result->GetPrivate()->AddComponent();
+                    int32 NewComponentIndex = Result->AddComponent();
 
-                    if ( !pComp->GetPrivate()->Components.IsEmpty() )
+                    if ( !pComp->Components.IsEmpty() )
                     {
-                        Result->GetPrivate()->Components[NewComponentIndex] = pComp->GetPrivate()->Components[0];
+                        Result->Components[NewComponentIndex] = pComp->Components[0];
 
 						// Id
-                    	Result->GetPrivate()->Components[NewComponentIndex].Id = Args.ExternalId;
+                    	Result->Components[NewComponentIndex].Id = Args.ExternalId;
                     }
                 }
                 StoreInstance( Item, Result );
@@ -731,31 +730,31 @@ namespace mu
                 {
 					TSharedPtr<const FInstance> pSurf = LoadInstance( FCacheAddress(Args.value,Item) );
 
-                    int32 sindex = Result->GetPrivate()->AddSurface( 0, 0 );
+                    int32 sindex = Result->AddSurface( 0, 0 );
 
                     // Surface data
                     if (pSurf
                             &&
-                            pSurf->GetPrivate()->Components.Num()
+                            pSurf->Components.Num()
                             &&
-                            pSurf->GetPrivate()->Components[0].LODs.Num()
+                            pSurf->Components[0].LODs.Num()
                             &&
-                            pSurf->GetPrivate()->Components[0].LODs[0].Surfaces.Num())
+                            pSurf->Components[0].LODs[0].Surfaces.Num())
                     {
-                        Result->GetPrivate()->Components[0].LODs[0].Surfaces[sindex] =
-                            pSurf->GetPrivate()->Components[0].LODs[0].Surfaces[0];
+                        Result->Components[0].LODs[0].Surfaces[sindex] =
+                            pSurf->Components[0].LODs[0].Surfaces[0];
                     }
 
                     // Name
                     OP::ADDRESS nameAd = Args.name;
                     check( nameAd < (uint32)Program.ConstantStrings.Num() );
                     const FString& Name = Program.ConstantStrings[ nameAd ];
-                    Result->GetPrivate()->SetSurfaceName( 0, 0, sindex, FName(Name) );
+                    Result->SetSurfaceName( 0, 0, sindex, FName(Name) );
 
                     // IDs
-                    Result->GetPrivate()->Components[0].LODs[0].Surfaces[sindex].InternalId = Args.id;
-                    Result->GetPrivate()->Components[0].LODs[0].Surfaces[sindex].ExternalId = Args.ExternalId;
-                    Result->GetPrivate()->Components[0].LODs[0].Surfaces[sindex].SharedId = Args.SharedSurfaceId;
+                    Result->Components[0].LODs[0].Surfaces[sindex].InternalId = Args.id;
+                    Result->Components[0].LODs[0].Surfaces[sindex].ExternalId = Args.ExternalId;
+                    Result->Components[0].LODs[0].Surfaces[sindex].SharedId = Args.SharedSurfaceId;
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -807,7 +806,7 @@ namespace mu
             {
                 // Assemble result
 				TSharedPtr<FInstance> Result = MakeShared<FInstance>();
-				int32 ComponentIndex = Result->GetPrivate()->AddComponent();
+				int32 ComponentIndex = Result->AddComponent();
 
                 for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
                 {
@@ -820,18 +819,18 @@ namespace mu
 						bool bIsSelectedLod = ( (1<<LODIndex) & lodMask ) != 0;
 
 						// Add an empty LOD even if not selected.
-						int32 InstanceLODIndex = Result->GetPrivate()->AddLOD(ComponentIndex);
+						int32 InstanceLODIndex = Result->AddLOD(ComponentIndex);
 						
 						if (bIsSelectedLod)
                         {
 							TSharedPtr<const FInstance> pLOD = LoadInstance( FCacheAddress(LODAddress,Item) );
 
                             // In a degenerated case, the returned pLOD may not have an LOD inside
- 							if (!pLOD->GetPrivate()->Components.IsEmpty()
+ 							if (!pLOD->Components.IsEmpty()
 								&&
-								!pLOD->GetPrivate()->Components[0].LODs.IsEmpty())
+								!pLOD->Components[0].LODs.IsEmpty())
 							{
-								Result->GetPrivate()->Components[ComponentIndex].LODs[InstanceLODIndex] = pLOD->GetPrivate()->Components[0].LODs[0];
+								Result->Components[ComponentIndex].LODs[InstanceLODIndex] = pLOD->Components[0].LODs[0];
 							}
 						}
                     }
@@ -879,7 +878,7 @@ namespace mu
 						check(NameAddress < (uint32)Program.ConstantStrings.Num());
 						const FString& NameString = Program.ConstantStrings[NameAddress];
 
-						Result->GetPrivate()->AddExtensionData(ExtensionData, FName(NameString) );
+						Result->AddExtensionData(ExtensionData, FName(NameString) );
 					}
 
 					StoreInstance(Item, Result);
@@ -922,7 +921,7 @@ namespace mu
 					Result = mu::CloneOrTakeOver<FInstance>(Base);
 				}
 
-				Result->GetPrivate()->AddOverlayMaterial(0, LoadScalar(FCacheAddress(Args.OverlayMaterialId, Item)));
+				Result->AddOverlayMaterial(0, LoadScalar(FCacheAddress(Args.OverlayMaterialId, Item)));
 
 				StoreInstance(Item, Result);
 				break;
@@ -986,7 +985,7 @@ namespace mu
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->GetPrivate()->SetMesh(0, 0, MeshId, FName(Name));
+					Result->SetMesh(0, 0, MeshId, FName(Name));
                 }
                 StoreInstance( Item, Result );
                 break;
@@ -1027,7 +1026,7 @@ namespace mu
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->GetPrivate()->AddImage(0, 0, 0, ImageId, FName(Name) );
+					Result->AddImage(0, 0, 0, ImageId, FName(Name) );
                 }
                 StoreInstance( Item, Result );
                 break;
