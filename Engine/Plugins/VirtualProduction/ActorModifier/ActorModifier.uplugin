@@ -34,6 +34,11 @@
 			"Name": "ActorModifierLayout",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ActorModifierRendering",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -43,6 +48,10 @@
 		},
 		{
 			"Name": "ClonerEffector",
+			"Enabled": true
+		},
+		{
+			"Name": "CompositeCore",
 			"Enabled": true
 		}
 	]
