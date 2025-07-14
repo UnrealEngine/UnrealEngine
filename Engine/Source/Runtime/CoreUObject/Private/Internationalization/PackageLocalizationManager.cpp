@@ -79,8 +79,14 @@ void FPackageLocalizationManager::PerformLazyInitialization()
 		return;
 	}
 
-	if (!ActiveCache.IsValid() && LazyInitFunc)
+	if (!bIsInitialized.load(std::memory_order_acquire) && LazyInitFunc)
 	{
+		UE::TUniqueLock ScopeLock(InitializationMutex);
+		if (ActiveCache.IsValid())
+		{
+			return;
+		}
+
 		LazyInitFunc(*this);
 
 		if (!ActiveCache.IsValid())
@@ -94,6 +100,7 @@ void FPackageLocalizationManager::InitializeFromLazyCallback(FLazyInitFunc InLaz
 {
 	LazyInitFunc = MoveTemp(InLazyInitFunc);
 	ActiveCache.Reset();
+	bIsInitialized = false;
 }
 
 void FPackageLocalizationManager::InitializeFromCache(const TSharedRef<IPackageLocalizationCache>& InCache)
@@ -107,6 +114,8 @@ void FPackageLocalizationManager::InitializeFromCache(const TSharedRef<IPackageL
 	{
 		ActiveCache->ConditionalUpdateCache();
 	}
+
+	bIsInitialized.store(true, std::memory_order_release);
 }
 
 void FPackageLocalizationManager::InitializeFromDefaultCache()
