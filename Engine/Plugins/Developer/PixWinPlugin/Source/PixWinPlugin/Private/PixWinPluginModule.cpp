@@ -42,7 +42,7 @@ static FString MakeWinPixCaptureFilePath(const FString& InFilename)
 	if (Filename.IsEmpty())
 	{
 		const FDateTime DateTime = FDateTime::Now();
-		Filename = FString(TEXT("UEPixCapture_")) + DateTime.ToString();
+		Filename = FString(TEXT("UEPixCapture_")) + DateTime.ToString(TEXT("%Y.%m.%d-%H.%M.%S.%sZ"));
 	}
 
 	const bool bAbsoluteFileName = !FPaths::IsRelative(Filename);
