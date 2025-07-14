@@ -26,10 +26,7 @@ class TBlockAllocator
 {
 public:
 	// Constructor
-	TBlockAllocator(size_t FirstAllocatedBlockSize = DefaultFirstBlockSize)
-		: NextBlockSize(FirstAllocatedBlockSize)
-	{
-	}
+	TBlockAllocator() = default;
 
 	// Destructor - frees all the memory allocated by the allocator.
 	~TBlockAllocator()
@@ -52,17 +49,11 @@ public:
 
 	// Allocates memory from the block allocator.
 	// Alignment must be a power of two and no larger than DataAlignment.
-	struct FAllocatedSpan
-	{
-		std::byte* Data;
-		size_t Size;
-	};
-
-	inline FAllocatedSpan Allocate(size_t Size, size_t Alignment)
+	inline void* Allocate(size_t Size, size_t Alignment)
 	{
 		AUTORTFM_ASSERT(Alignment <= DataAlignment);
 
-		if (FAllocatedSpan Allocation = Tail->TryAllocate(Size, Alignment); Allocation.Size == Size)
+		if (void* Allocation = Tail->TryAllocate(Size, Alignment))
 		{
 			return Allocation;
 		}
@@ -72,21 +63,9 @@ public:
 		FBlockHeader* NewBlock = FBlockHeader::New(Tail, NewBlockSize);
 		Tail = NewBlock;
 
-		FAllocatedSpan Allocation = NewBlock->TryAllocate(Size, Alignment);
-		AUTORTFM_ASSERT(Allocation.Size == Size);
+		void* Allocation = NewBlock->TryAllocate(Size, Alignment);
+		AUTORTFM_ASSERT(Allocation);
 		return Allocation;
-	}
-
-	// Allocates memory from the block allocator, yielding as large of a block as possible.
-	// If a partial block exists which holds at least `Size`, yields the remainder of that block.
-	// Otherwise, creates a new block and yields the entire thing.
-	inline FAllocatedSpan AllocateAtLeast(size_t Size, size_t Alignment)
-	{
-		AUTORTFM_ASSERT(Alignment <= DataAlignment);
-
-		const size_t Remaining = Tail->RemainingAlignedBytes(Alignment);
-		const size_t Amount = (Remaining >= Size) ? Remaining : std::max(NextBlockSize, Size);
-		return Allocate(Amount, Alignment);
 	}
 
 	// Constructs and returns a new T into the memory returned by calling
@@ -123,30 +102,22 @@ private:
 
 		// Attempts to sub-allocate with out of this block. Returns a pointer to
 		// the sub-allocated memory on success, or nullptr on failure.
-		inline FAllocatedSpan TryAllocate(size_t Size, size_t Alignment)
+		inline void* TryAllocate(size_t Size, size_t Alignment)
 		{
 			size_t RemainingAligned = AlignDown(Remaining, Alignment);
 			if (RemainingAligned < Size)
 			{
-				return FAllocatedSpan{nullptr, 0};
+				return nullptr;
 			}
-			std::byte* Ptr = reinterpret_cast<std::byte*>(this) + sizeof(FBlockHeader) + BlockDataSize - RemainingAligned;
+			void* Ptr = reinterpret_cast<std::byte*>(this) + sizeof(FBlockHeader) + BlockDataSize - RemainingAligned;
 			Remaining = RemainingAligned - Size;
-			return FAllocatedSpan{Ptr, Size};
-		}
-
-		// How many bytes remain in this block, assuming a given alignment?
-		size_t RemainingAlignedBytes(size_t Alignment)
-		{
-			return AlignDown(Remaining, Alignment);
+			return Ptr;
 		}
 	};
 
 	static_assert(sizeof(FBlockHeader) % DataAlignment == 0);
 
-	static constexpr size_t DefaultFirstBlockSize = InlineBlockDataSize * GrowthPercentage / 100;
-
-	size_t NextBlockSize = DefaultFirstBlockSize;
+	size_t NextBlockSize = InlineBlockDataSize * GrowthPercentage / 100;
 	FBlockHeader* Tail = &InlineBlock;
 	FBlockHeader InlineBlock{/* Prev */ nullptr, InlineBlockDataSize};
 	alignas(BlockAlignment) std::byte Data[InlineBlockDataSize];

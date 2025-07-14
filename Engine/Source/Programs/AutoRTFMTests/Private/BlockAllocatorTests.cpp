@@ -9,8 +9,7 @@ TEST_CASE("BlockAllocator")
 	static constexpr size_t AllocatorBlockSize = 128;
 	static constexpr size_t AllocatorAlignment = 16;
 	static constexpr size_t AllocatorGrowthPercentage = 100; // Fixed size
-	using FBlockAllocator = AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment, AllocatorGrowthPercentage>;
-	FBlockAllocator BlockAllocator;
+	AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment, AllocatorGrowthPercentage> BlockAllocator;
 
 	struct FAllocationInfo
 	{
@@ -31,14 +30,12 @@ TEST_CASE("BlockAllocator")
 	// alignment.
 	auto Allocate = [&](size_t Size, size_t Alignment)
 	{
-		FBlockAllocator::FAllocatedSpan Span = BlockAllocator.Allocate(Size, Alignment);
-		REQUIRE(Span.Size == Size);
-		std::byte* Ptr = Span.Data;
+		std::byte* Ptr = static_cast<std::byte*>(BlockAllocator.Allocate(Size, Alignment));
 		REQUIRE(reinterpret_cast<uintptr_t>(Ptr) % Alignment == 0);
 		std::byte Value = static_cast<std::byte>(Allocations.size());
 		memset(Ptr, static_cast<int>(Value), Size);
 		Allocations.push_back(FAllocationInfo{Ptr, Size, Value});
-		return Ptr;
+		return static_cast<std::byte*>(Ptr);
 	};
 
 	SECTION("Contiguous")
@@ -110,76 +107,5 @@ TEST_CASE("BlockAllocator")
 		{
 			REQUIRE(AllocationInfo.Ptr[Offset] == AllocationInfo.Value);
 		}
-	}
-}
-
-TEST_CASE("BlockAllocator.AllocateAtLeast.Fixed")
-{
-	static constexpr size_t AllocatorBlockSize = 128;
-	static constexpr size_t AllocatorAlignment = 1;
-	static constexpr size_t AllocatorGrowthPercentage = 100; // Fixed size
-	using FBlockAllocator = AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment, AllocatorGrowthPercentage>;
-	FBlockAllocator Alloc;
-
-	// Calling AllocateAtLeast on a fixed-growth block allocator will yield continual fixed-size blocks.
-	for (int Index = 1; Index <= 10; ++Index)
-	{
-		const FBlockAllocator::FAllocatedSpan Span = Alloc.AllocateAtLeast(1024, AllocatorAlignment);
-		REQUIRE(Span.Data);
-		REQUIRE(Span.Size == 1024);
-	}
-}
-
-TEST_CASE("BlockAllocator.AllocateAtLeast.Increasing")
-{
-	static constexpr size_t AllocatorBlockSize = 128;
-	static constexpr size_t AllocatorAlignment = 1;
-	static constexpr size_t AllocatorGrowthPercentage = 300; // 3x growth
-	using FBlockAllocator = AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment, AllocatorGrowthPercentage>;
-	FBlockAllocator Alloc;
-
-	// Calling AllocateAtLeast on a 3x-growth block allocator will yield increasingly larger size blocks.
-	size_t Expected = 128;
-	for (int Index = 1; Index <= 10; ++Index)
-	{
-		const FBlockAllocator::FAllocatedSpan Span = Alloc.AllocateAtLeast(128, AllocatorAlignment);
-		REQUIRE(Span.Data);
-		REQUIRE(Span.Size == Expected);
-		Expected *= AllocatorGrowthPercentage / 100;
-	}
-}
-
-TEST_CASE("BlockAllocator.FirstAllocatedBlockSize")
-{
-	static constexpr size_t AllocatorBlockSize = 42;
-	static constexpr size_t AllocatorAlignment = 1;
-	static constexpr size_t AllocatorGrowthPercentage = 200;
-	static constexpr size_t FirstAllocatedBlockSize = 4321;
-	using FBlockAllocator = AutoRTFM::TBlockAllocator<AllocatorBlockSize, AllocatorAlignment, AllocatorGrowthPercentage>;
-	FBlockAllocator Alloc{FirstAllocatedBlockSize};
-
-	// First, we should get the internal block.
-	{
-		const FBlockAllocator::FAllocatedSpan Span = Alloc.AllocateAtLeast(1, AllocatorAlignment);
-		REQUIRE(Span.Data);
-		REQUIRE(Span.Size == AllocatorBlockSize);
-	}
-	// Next, we should get an allocated block at the requested first-allocation size.
-	{
-		const FBlockAllocator::FAllocatedSpan Span = Alloc.AllocateAtLeast(1, AllocatorAlignment);
-		REQUIRE(Span.Data);
-		REQUIRE(Span.Size == FirstAllocatedBlockSize);
-	}
-	// Next, we should get allocated blocks that grow at the requested rate: first 2x...
-	{
-		const FBlockAllocator::FAllocatedSpan Span = Alloc.AllocateAtLeast(1, AllocatorAlignment);
-		REQUIRE(Span.Data);
-		REQUIRE(Span.Size == FirstAllocatedBlockSize * 2);
-	}
-	// ... then 4x.
-	{
-		const FBlockAllocator::FAllocatedSpan Span = Alloc.AllocateAtLeast(1, AllocatorAlignment);
-		REQUIRE(Span.Data);
-		REQUIRE(Span.Size == FirstAllocatedBlockSize * 4);
 	}
 }

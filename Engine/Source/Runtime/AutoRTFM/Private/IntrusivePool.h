@@ -50,7 +50,7 @@ public:
 		else
 		{
 			// Free list is empty. Allocate another item.
-			void* const Memory = Allocator.Allocate(EntrySize, EntryAlignment).Data;
+			void* const Memory = Allocator.Allocate(EntrySize, EntryAlignment);
 			NumAllocated++;
 
 			Item = new (Memory) FItem(std::forward<ArgumentTypes>(Arguments)...);
