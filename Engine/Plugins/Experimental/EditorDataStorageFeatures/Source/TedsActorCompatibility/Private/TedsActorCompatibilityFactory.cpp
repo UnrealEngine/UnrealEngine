@@ -42,7 +42,8 @@ void UTedsActorCompatibilityFactory::RegisterTable(UE::Editor::DataStorage::ICor
 	StandardActorTable = DataStorage.RegisterTable(TTypedElementColumnTypeList<
 		FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FUObjectIdNameColumn,
 		FTypedElementClassTypeInfoColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn, 
-		FTedsActorMobilityColumn, FTypedElementActorTag, FTypedElementSyncFromWorldTag>(),
+		FTedsActorMobilityColumn, FTypedElementActorTag, FTypedElementSyncFromWorldTag,
+		FLevelColumn>(),
 		FName("Editor_StandardActorTable"));
 
 	StandardActorWithTransformTable = DataStorage.RegisterTable(StandardActorTable,

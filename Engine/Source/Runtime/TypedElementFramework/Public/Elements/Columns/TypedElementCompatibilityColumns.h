@@ -85,6 +85,17 @@ struct FTypedElementWorldColumn final : public FEditorDataStorageColumn
 };
 
 /**
+ * Column that stores a reference to a level.
+ */
+USTRUCT(meta = (DisplayName = "Level"))
+struct FTypedElementLevelColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	TWeakObjectPtr<ULevel> Level;
+};
+
+/**
  * Tag to signal that a row represents a property bag "placeholder-typed" object reference.
  * This object has an unknown base type and will generally be associated with a "property
  * bag" containing any serialized data that was loaded for it as a set of "loose" properties.
@@ -133,4 +144,5 @@ struct FEditorDataStorageUObjectIdNameColumn final : public FEditorDataStorageCo
 namespace UE::Editor::DataStorage
 {
 	using FUObjectIdNameColumn = FEditorDataStorageUObjectIdNameColumn;
+	using FLevelColumn = FTypedElementLevelColumn;
 }  // namespace UE::Editor::DataStorage

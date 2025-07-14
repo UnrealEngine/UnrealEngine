@@ -128,6 +128,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 					  FChildAlertColumn,
 					  FUObjectIdNameColumn,
 					  FTedsActorMobilityColumn,
+					  FLevelColumn,
 					  FVisibleInEditorColumn>()
 		.Compile();
 
@@ -139,6 +140,7 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 					  FAlertColumn, 
 					  FUObjectIdNameColumn,
 					  FTedsActorMobilityColumn,
+					  FLevelColumn,
 					  FVisibleInEditorColumn>()
 		.Compile();
 
