@@ -15,7 +15,7 @@ class ULevelSequence;
 /**
  * Class that manages the current playback context that a level-sequence editor should use for playback
  */
-class LEVELSEQUENCEEDITOR_API FLevelSequencePlaybackContext : public TSharedFromThis<FLevelSequencePlaybackContext>
+class UE_API FLevelSequencePlaybackContext : public TSharedFromThis<FLevelSequencePlaybackContext>
 {
 public:
 
