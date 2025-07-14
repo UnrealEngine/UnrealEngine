@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Online/OnlineMeta.h"
+#include "Concepts/DerivedFrom.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Utf8String.h"
@@ -14,9 +15,7 @@ struct FDateTime;
 
 namespace UE::Online {
 
-template <typename T> FString ToLogString(const TArray<T>& Array);
 template <typename T> FString ToLogString(const TSet<T>& Set);
-template <typename K, typename V> FString ToLogString(const TMap<K, V>& Map);
 template <typename T, typename U> FString ToLogString(const TPair<T, U>& Pair);
 template <typename T, ESPMode Mode> FString ToLogString(const TSharedPtr<T, Mode>& Ptr);
 template <typename T, ESPMode Mode> FString ToLogString(const TSharedRef<T, Mode>& Ref);
@@ -38,26 +37,13 @@ inline FString ToLogString(int64 Value);
 inline FString ToLogString(bool Value);
 inline FString ToLogString(float Value);
 inline FString ToLogString(double Value);
-template <typename T> std::enable_if_t<!TModels_V<Meta::COnlineMetadataAvailable, T>, FString> ToLogString(const T& Value);
-template <typename T> std::enable_if_t<TModels_V<Meta::COnlineMetadataAvailable, T>, FString> ToLogString(const T& Value);
 ONLINESERVICESINTERFACE_API FString ToLogString(const FDateTime& Time);
-
-template <typename T>
-FString ToLogString(const TArray<T>& Array)
-{
-	return FString::Printf(TEXT("[%s]"), *FString::JoinBy(Array, TEXT(", "), [](const T& Value) { return ToLogString(Value); }));
-}
+template <typename T> FString ToLogString(const T& Value);
 
 template <typename T>
 FString ToLogString(const TSet<T>& Set)
 {
 	return FString::Printf(TEXT("{%s}"), *FString::JoinBy(Set, TEXT(", "), [](const T& Value) { return ToLogString(Value); }));
-}
-
-template <typename K, typename V>
-FString ToLogString(const TMap<K, V>& Map)
-{
-	return FString::Printf(TEXT("{%s}"), *FString::JoinBy(Map, TEXT(", "), [](const TPair<K, V>& Pair) { return ToLogString(Pair); }));
 }
 
 template <typename T, typename U>
@@ -188,34 +174,60 @@ inline FString ToLogString(FPlatformUserId PlatformUserId)
 }
 
 template<typename T>
-std::enable_if_t<!TModels_V<Meta::COnlineMetadataAvailable, T>, FString> ToLogString(const T& Value)
-{
-	return LexToString(Value);
-}
+concept CDerivesFromArray =
+	requires
+	{
+		typename T::ElementType;
+	}
+	&& CDerivedFrom<T, TArray<typename T::ElementType>>;
 
 template<typename T>
-std::enable_if_t<TModels_V<Meta::COnlineMetadataAvailable, T>, FString> ToLogString(const T& Value)
-{
-	FString LogString;
-	LogString += TEXT("{ ");
-	bool bFirst = true;
-	Meta::VisitFields(Value, [&LogString, &bFirst](const TCHAR* Name, auto& Field)
-		{
-			if (bFirst)
-			{
-				bFirst = false;
-			}
-			else
-			{
-				LogString += TEXT(", ");
-			}
-			LogString += Name;
-			LogString += TEXT(": ");
-			LogString += ToLogString(Field);
-		});
-	LogString += TEXT(" }");
+concept CDerivesFromMap =
+	requires
+	{
+		typename T::KeyType;
+		typename T::ValueType;
+	}
+	&& CDerivedFrom<T, TMap<typename T::KeyType, typename T::ValueType>>;
 
-	return LogString;
+template <typename T>
+FString ToLogString(const T& Value)
+{
+	if constexpr (CDerivesFromArray<T>)
+	{
+		return FString::Printf(TEXT("[%s]"), *FString::JoinBy(Value, TEXT(", "), [](const typename T::ElementType& Element) { return ToLogString(Element); }));
+	}
+	else if constexpr (CDerivesFromMap<T>)
+	{
+		return FString::Printf(TEXT("{%s}"), *FString::JoinBy(Value, TEXT(", "), [](const TPair<typename T::KeyType, typename T::ValueType>& Pair) { return ToLogString(Pair); }));
+	}
+	else if constexpr (TModels_V<Meta::COnlineMetadataAvailable, T>)
+	{
+		FString LogString;
+		LogString += TEXT("{ ");
+		bool bFirst = true;
+		Meta::VisitFields(Value, [&LogString, &bFirst](const TCHAR* Name, auto& Field)
+			{
+				if (bFirst)
+				{
+					bFirst = false;
+				}
+				else
+				{
+					LogString += TEXT(", ");
+				}
+				LogString += Name;
+				LogString += TEXT(": ");
+				LogString += ToLogString(Field);
+			});
+		LogString += TEXT(" }");
+
+		return LogString;
+	}
+	else
+	{
+		return LexToString(Value);
+	}
 }
 
 /* UE::Online */ }

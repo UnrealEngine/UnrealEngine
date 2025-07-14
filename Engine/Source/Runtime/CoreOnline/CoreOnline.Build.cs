@@ -10,7 +10,8 @@ public class CoreOnline : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
-				"CoreUObject"
+				"CoreUObject",
+				"Json"
 			}
 		);
 
