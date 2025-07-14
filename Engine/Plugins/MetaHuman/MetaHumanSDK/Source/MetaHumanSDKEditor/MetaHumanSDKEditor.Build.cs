@@ -29,6 +29,7 @@ public class MetaHumanSDKEditor : ModuleRules
 			{
 				"Core",
 				"Engine",
+				"MetaHumanSDKRuntime",
 				// ... add other public dependencies that you statically link with here ...
 			}
 		);
@@ -52,7 +53,6 @@ public class MetaHumanSDKEditor : ModuleRules
 				"InputCore",
 				"Json",
 				"JsonUtilities",
-				"MetaHumanSDKRuntime",
 				"Projects",
 				"RigLogicModule",
 				"RigLogicDeveloper",

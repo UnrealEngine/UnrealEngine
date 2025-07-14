@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "MetaHumanTypes.h"
 #include "Containers/UnrealString.h"
 
 #define UE_API METAHUMANSDKEDITOR_API
@@ -198,6 +199,8 @@ private:
 	FString CommonPath;
 	FString Name;
 	FMetaHumanVersion Version;
+	bool bIsUEFN = false;
+	EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
 };
 }
 

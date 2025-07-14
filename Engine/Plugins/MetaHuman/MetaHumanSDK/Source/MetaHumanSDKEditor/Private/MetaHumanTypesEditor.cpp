@@ -2,9 +2,7 @@
 
 #include "MetaHumanTypesEditor.h"
 
-#include "MetaHumanTypes.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
-#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "FileUtilities/ZipArchiveReader.h"
 #include "HAL/FileManager.h"
@@ -240,6 +238,28 @@ FSourceMetaHuman::FSourceMetaHuman(const FString& InCharacterPath, const FString
 	, CommonPath(FPaths::ConvertRelativePathToFull(InCommonPath))
 	, Name(InName)
 {
+	// Parse the path. This expects the files to be part of a QuixelBridge Megascans library to extract the quality
+	// level and uefn-compatibility information.
+	bIsUEFN = InCharacterPath.Contains(TEXT("asset_uefn"));
+	if (CharacterPath.Contains(TEXT("Tier0")))
+	{
+		// For UEFN Tier0 is High, for UE Tier0 is cinematic
+		QualityLevel = IsUEFN() ? EMetaHumanQualityLevel::High : EMetaHumanQualityLevel::Cinematic;
+	}
+	else if (CharacterPath.Contains(TEXT("Tier1")))
+	{
+		// Tier 1 only exists for UE
+		QualityLevel = EMetaHumanQualityLevel::High;
+	}
+	else if (CharacterPath.Contains(TEXT("Tier2")))
+	{
+		QualityLevel = EMetaHumanQualityLevel::Medium;
+	}
+	else
+	{
+		QualityLevel = EMetaHumanQualityLevel::Low;
+	}
+
 	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
 	Version = FMetaHumanVersion::ReadFromFile(VersionFilePath);
 }
@@ -256,12 +276,10 @@ FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 	// Read manifest
 	Name = SourceDescription.Name.ToString();
 	CommonPath = "Common";
+	CharacterPath = Name;
 
-	EMetaHumanQualityLevel QualityLevel = SourceDescription.Details.PlatformsIncluded.Num() ? SourceDescription.Details.PlatformsIncluded[0] : EMetaHumanQualityLevel::Cinematic;
-
-	// slightly messy to avoid API changes for a hotfix.
-	// use "::" to denote an archive path and then convert the Quality Level enum into a tier value
-	CharacterPath = FString::Format(TEXT("::Tier{0}"), {3 - static_cast<int>(QualityLevel)});
+	bIsUEFN = false; // Currently there is no UEFN support in mhpkg files.
+	QualityLevel = SourceDescription.Details.PlatformsIncluded.Num() ? SourceDescription.Details.PlatformsIncluded[0] : EMetaHumanQualityLevel::Cinematic;
 
 	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
 	Version = FMetaHumanVersion::ReadFromArchive(VersionFilePath, Reader);
@@ -289,32 +307,11 @@ const FMetaHumanVersion& FSourceMetaHuman::GetVersion() const
 
 bool FSourceMetaHuman::IsUEFN() const
 {
-	return CharacterPath.Contains(TEXT("asset_uefn"));
+	return bIsUEFN;
 }
 
 EMetaHumanQualityLevel FSourceMetaHuman::GetQualityLevel() const
 {
-	if (CharacterPath.Contains(TEXT("Tier0")))
-	{
-		// For UEFN Tier0 is High, for UE Tier0 is cinematic
-		if (!IsUEFN())
-		{
-			return EMetaHumanQualityLevel::Cinematic;
-		}
-		return EMetaHumanQualityLevel::High;
-	}
-	if (CharacterPath.Contains(TEXT("Tier1")))
-	{
-		// Tier 1 only exists for UE
-		return EMetaHumanQualityLevel::High;
-	}
-	if (CharacterPath.Contains(TEXT("Tier2")))
-	{
-		return EMetaHumanQualityLevel::Medium;
-	}
-	else
-	{
-		return EMetaHumanQualityLevel::Low;
-	}
+	return QualityLevel;
 }
 }
