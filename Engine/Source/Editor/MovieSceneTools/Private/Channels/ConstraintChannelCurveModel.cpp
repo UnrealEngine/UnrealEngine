@@ -291,7 +291,7 @@ void FConstraintChannelCurveModel::SetCurveAttributes(const FCurveAttributes& In
 {
 }
 
-void FConstraintChannelCurveModel::CreateKeyProxies(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects)
+void FConstraintChannelCurveModel::CreateKeyProxies(TWeakPtr<FCurveEditor> InWeakCurveEditor, FCurveModelID InCurveModelID, TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects)
 {
 }
 

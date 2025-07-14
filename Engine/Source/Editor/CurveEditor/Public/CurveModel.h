@@ -347,9 +347,15 @@ public:
 	/**
 	 * Create key proxy objects for the specified key handles. One object should be assigned to OutObjects per index within InKeyHandles
 	 *
+	 * @param InWeakCurveEditor      The curve editor
+	 * @param InCurveModelID         The curve model id for these key handles
 	 * @param InKeyHandles           Array of key handles to create edit objects for
 	 * @param OutObjects             (Out) Array to receive objects that should be used to edit each of the input key handles.
 	 */
+	virtual void CreateKeyProxies(TWeakPtr<FCurveEditor> InWeakCurveEditor, FCurveModelID InCurveModelID, TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects)
+	{}
+
+	UE_DEPRECATED(5.7, "Implement the version that takes a curve editor and curve model ID")
 	virtual void CreateKeyProxies(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects)
 	{}
 

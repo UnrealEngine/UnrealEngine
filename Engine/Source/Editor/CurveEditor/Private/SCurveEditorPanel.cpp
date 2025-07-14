@@ -887,7 +887,7 @@ void SCurveEditorPanel::UpdateEditBox()
 		if (KeyHandleScratch.Num() > 0)
 		{
 			NewProxiesScratch.SetNum(KeyHandleScratch.Num());
-			Curve->CreateKeyProxies(KeyHandleScratch, NewProxiesScratch);
+			Curve->CreateKeyProxies(CurveEditor, Pair.Key, KeyHandleScratch, NewProxiesScratch);
 
 			for (int32 Index = 0; Index < KeyHandleScratch.Num(); ++Index)
 			{

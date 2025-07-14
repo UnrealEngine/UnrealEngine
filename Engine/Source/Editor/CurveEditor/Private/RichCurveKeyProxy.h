@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "CurveEditor.h"
 #include "CurveEditorKeyProxy.h"
 #include "Curves/RichCurve.h"
 #include "RichCurveEditorModel.h"
@@ -20,20 +21,25 @@ public:
 	/**
 	 * Initialize this key proxy object by caching the underlying key object, and retrieving the time/value each tick
 	 */
-	void Initialize(FKeyHandle InKeyHandle, FRichCurveEditorModel* InModel, TWeakObjectPtr<UObject> InWeakOwner)
+	void Initialize(TWeakPtr<FCurveEditor> InWeakCurveEditor, FCurveModelID InCurveModelID, FKeyHandle InKeyHandle, TWeakObjectPtr<UObject> InWeakOwner)
 	{
+		WeakCurveEditor = InWeakCurveEditor;
+		CurveModelID = InCurveModelID;
 		KeyHandle  = InKeyHandle;
 		WeakOwner  = InWeakOwner;
-		Model      = InModel;
 
 		if(UObject* Owner = WeakOwner.Get())
 		{
-			if(Model->IsValid())
+			TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+			if (CurveEditor)
 			{
-				const FRichCurve& RichCurve = Model->GetReadOnlyRichCurve();
-				if (RichCurve.IsKeyHandleValid(KeyHandle))
+				if (FRichCurveEditorModel* Model = static_cast<FRichCurveEditorModel*>(CurveEditor->FindCurve(CurveModelID)))
 				{
-					Value = RichCurve.GetKey(KeyHandle);
+					const FRichCurve& RichCurve = Model->GetReadOnlyRichCurve();
+					if (RichCurve.IsKeyHandleValid(KeyHandle))
+					{
+						Value = RichCurve.GetKey(KeyHandle);
+					}
 				}
 			}
 		}
@@ -47,19 +53,23 @@ private:
 
 		if(UObject* Owner = WeakOwner.Get())
 		{
-			if(Model->IsValid())
+			TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+			if (CurveEditor)
 			{
-				FRichCurve& RichCurve = Model->GetRichCurve();
-				if(RichCurve.IsKeyHandleValid(KeyHandle))
+				if (FRichCurveEditorModel* Model = static_cast<FRichCurveEditorModel*>(CurveEditor->FindCurve(CurveModelID)))
 				{
-					Owner->Modify();
+					FRichCurve& RichCurve = Model->GetRichCurve();
+					if(RichCurve.IsKeyHandleValid(KeyHandle))
+					{
+						Owner->Modify();
 
-					FRichCurveKey& ActualKey = RichCurve.GetKey(KeyHandle);
-					const FKeyPosition KeyPosition(Value.Time, Value.Value);
-					Model->SetKeyPositions({KeyHandle}, {KeyPosition}, PropertyChangedEvent.ChangeType);
+						FRichCurveKey& ActualKey = RichCurve.GetKey(KeyHandle);
+						const FKeyPosition KeyPosition(Value.Time, Value.Value);
+						Model->SetKeyPositions({KeyHandle}, {KeyPosition}, PropertyChangedEvent.ChangeType);
 				
-					Owner->PostEditChangeProperty(PropertyChangedEvent);
-					Model->OnCurveModified().Broadcast();
+						Owner->PostEditChangeProperty(PropertyChangedEvent);
+						Model->OnCurveModified().Broadcast();
+					}
 				}
 			}
 		}	
@@ -69,12 +79,16 @@ private:
 	{
 		if(UObject* Owner = WeakOwner.Get())
 		{
-			if(Model->IsValid())
+			TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+			if (CurveEditor)
 			{
-				const FRichCurve& RichCurve = Model->GetReadOnlyRichCurve();
-				if (RichCurve.IsKeyHandleValid(KeyHandle))
+				if (FRichCurveEditorModel* Model = static_cast<FRichCurveEditorModel*>(CurveEditor->FindCurve(CurveModelID)))
 				{
-					Value = RichCurve.GetKey(KeyHandle);
+					const FRichCurve& RichCurve = Model->GetReadOnlyRichCurve();
+					if (RichCurve.IsKeyHandleValid(KeyHandle))
+					{
+						Value = RichCurve.GetKey(KeyHandle);
+					}
 				}
 			}
 		}
@@ -88,10 +102,12 @@ private:
 
 private:
 
+	/** Cached curve editor */
+	TWeakPtr<FCurveEditor> WeakCurveEditor;
+	/** Cached curve model ID for this rich curve's key */
+	FCurveModelID CurveModelID;
 	/** Cached key handle that this key proxy relates to */
 	FKeyHandle KeyHandle;
-	/** Cached model that created this proxy */
-	FRichCurveEditorModel* Model;
 	/** Cached owner in which the raw curve resides */
 	TWeakObjectPtr<UObject> WeakOwner;
 };

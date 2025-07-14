@@ -669,22 +669,23 @@ void FRichCurveEditorModel::SetCurveAttributes(const FCurveAttributes& InCurveAt
 	}
 }
 
-void FRichCurveEditorModel::CreateKeyProxies(TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects)
-{
-	if (UObject* Owner = WeakOwner.Get())
-	{
-		if(IsValid())
-		{
-			for (int32 Index = 0; Index < InKeyHandles.Num(); ++Index)
-			{
-				URichCurveKeyProxy* NewProxy = NewObject<URichCurveKeyProxy>(GetTransientPackage(), NAME_None);
+ void FRichCurveEditorModel::CreateKeyProxies(TWeakPtr<FCurveEditor> InWeakCurveEditor, FCurveModelID InCurveModelID, TArrayView<const FKeyHandle> InKeyHandles, TArrayView<UObject*> OutObjects)
+ {
+	 if (UObject* Owner = WeakOwner.Get())
+	 {
+		 if (IsValid())
+		 {
+			 for (int32 Index = 0; Index < InKeyHandles.Num(); ++Index)
+			 {
+				 URichCurveKeyProxy* NewProxy = NewObject<URichCurveKeyProxy>(GetTransientPackage(), NAME_None);
 
-				NewProxy->Initialize(InKeyHandles[Index], this, WeakOwner);
-				OutObjects[Index] = NewProxy;
-			}
-		}
-	}
-}
+				 NewProxy->Initialize(InWeakCurveEditor, InCurveModelID, InKeyHandles[Index], WeakOwner);
+				 OutObjects[Index] = NewProxy;
+			 }
+		 }
+	 }
+ }
+
 
 TUniquePtr<IBufferedCurveModel> FRichCurveEditorModel::CreateBufferedCurveCopy() const
 {
