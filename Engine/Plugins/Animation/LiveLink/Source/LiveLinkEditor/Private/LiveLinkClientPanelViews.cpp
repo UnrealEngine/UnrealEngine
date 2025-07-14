@@ -1069,7 +1069,7 @@ bool FLiveLinkSubjectsView::CanPauseSubject() const
 	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
 	SubjectsTreeView->GetSelectedItems(Selected);
 
-	return Selected.Num() > 0 && Selected[0] && Selected[0]->IsSubjectValid();
+	return Selected.Num() > 0 && Selected[0] && Selected[0]->IsSubjectValid() && Selected[0]->IsSubjectEnabled();
 }
 
 void FLiveLinkSubjectsView::HandlePauseSubject()

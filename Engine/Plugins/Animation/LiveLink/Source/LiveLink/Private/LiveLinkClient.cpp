@@ -119,12 +119,14 @@ void FLiveLinkClient::Initialize()
 
 void FLiveLinkClient::DoPendingWork(TSet<FLiveLinkSubjectKey>& OutReceivedSubjects)
 {
-	FScopeLock PendingFramesLock(&PendingFramesCriticalSection);
-
 	check(Collection);
 
 	// Remove Sources and Subjects
+	// Note MH-15807: This needs to happen outside of the PendingFramesCriticalSection, since deleting a subject could cause it to way on its thread,
+	// which could already have locked this critical section, causing a deadlock.
 	Collection->RemovePendingKill();
+
+	FScopeLock PendingFramesLock(&PendingFramesCriticalSection);
 
 	{
 		// Add new Subject static data
@@ -232,7 +234,10 @@ TSet<FLiveLinkSubjectKey> FLiveLinkClient::BuildThisTicksSubjectSnapshot(const T
 			}
 			else
 			{
-				LiveSubject->ClearFrames();
+				if (!LiveSubject->IsPaused())
+				{
+					LiveSubject->ClearFrames();
+				}
 			}
 		});
 
