@@ -46,13 +46,6 @@ void FGenericPlatformChunkInstall::DoNamedChunkCompleteCallbacks( const TArrayVi
 
 				NamedChunkCompleteDelegate.Broadcast(Param);
 			}
-
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (bIsInstalled && NamedChunkInstallDelegate.IsBound())
-			{
-				NamedChunkInstallDelegate.Broadcast(NamedChunk, bHasSucceeded);
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	});
 }
