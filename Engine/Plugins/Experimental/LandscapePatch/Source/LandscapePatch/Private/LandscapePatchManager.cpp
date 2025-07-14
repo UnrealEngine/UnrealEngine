@@ -663,11 +663,6 @@ void ALandscapePatchManager::GetRenderDependencies(TSet<UObject*>& OutDependenci
 	}
 }
 
-void ALandscapePatchManager::PostEditUndo()
-{
-	RequestLandscapeUpdate();
-}
-
 void ALandscapePatchManager::SetOwningLandscape(ALandscape* InOwningLandscape)
 {
 	Super::SetOwningLandscape(InOwningLandscape);

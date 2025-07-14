@@ -623,6 +623,11 @@ void ALandscapeBlueprintBrushBase::PostEditChangeProperty(FPropertyChangedEvent&
 	}
 }
 
+void ALandscapeBlueprintBrushBase::PostEditUndo()
+{
+	RequestLandscapeUpdate();
+}
+
 void ALandscapeBlueprintBrushBase::Destroyed()
 {
 	Super::Destroyed();

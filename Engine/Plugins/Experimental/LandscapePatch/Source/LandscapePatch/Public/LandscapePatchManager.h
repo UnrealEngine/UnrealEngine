@@ -123,7 +123,6 @@ public:
 	virtual void PostRegisterAllComponents() override;
 
 	// UObject
-	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostLoad() override;
 #endif

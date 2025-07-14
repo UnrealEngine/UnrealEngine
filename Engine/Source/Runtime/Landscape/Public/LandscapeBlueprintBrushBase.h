@@ -156,6 +156,7 @@ public:
 	LANDSCAPE_API virtual void Tick(float DeltaSeconds) override;
 	LANDSCAPE_API virtual void PostEditMove(bool bFinished) override;
 	LANDSCAPE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	LANDSCAPE_API virtual void PostEditUndo() override;
 	LANDSCAPE_API virtual void Destroyed() override;
 
 	LANDSCAPE_API virtual void PushDeferredLayersContentUpdate();
