@@ -1932,6 +1932,30 @@ bool UTexture::IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetP
 }
 #endif
 
+
+ETextureStreamingMethod UTexture::GetTextureStreamingMethod() const
+{
+	// returns the streaming method currently in use on this platform
+	//	is not a general property of the texture
+	//	can vary during texture lifetime (eg. PostInit streaming setup)
+
+	if ( IsCurrentlyVirtualTextured() )
+	{
+		return TSM_VirtualStreamed;
+	}
+	else if ( IsStreamable() )
+	{
+		// StreamableRenderAsset.h
+		// this will only be true after GetResourcePostInitState sets up lods
+		//	see also IsPossibleToStream
+		return TSM_Streamed;
+	}
+	else
+	{
+		return TSM_NotStreamed;
+	}
+}
+
 FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexturePlatformData* PlatformData, bool bAllowStreaming, int32 MinRequestMipCount, int32 MaxMipCount, bool bSkipCanBeLoaded) const
 {
 	// Async caching of PlatformData must be done before calling this

@@ -506,6 +506,15 @@ enum ETextureCompressionQuality : int
 	TCQ_MAX,
 };
 
+UENUM()
+enum ETextureStreamingMethod : int
+{
+	TSM_Invalid = 0,   // Unknown / not set
+	TSM_NotStreamed,   // not streamed (fully resident all the time)
+	TSM_Streamed,      // traditional whole-mip streaming
+	TSM_VirtualStreamed  // virtual texture (VT)
+};
+
 
 namespace UE
 {

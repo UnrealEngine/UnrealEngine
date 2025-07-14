@@ -1750,6 +1750,10 @@ public:
 		return false;
 	}
 
+	/** Returns the type of streaming the texture is currently using on the current platform. (None/Streamed/Virtual) **/	
+	UFUNCTION(BlueprintCallable, Category = Texture)
+	ENGINE_API ETextureStreamingMethod GetTextureStreamingMethod() const;
+
 	/** Returns the virtual texture build settings. */
 	ENGINE_API virtual void GetVirtualTextureBuildSettings(struct FVirtualTextureBuildSettings& OutSettings) const;
 
