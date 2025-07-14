@@ -7,6 +7,7 @@
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
 #include "MovieSceneToolHelpers.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "ControlRigObjectBinding.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "ILevelSequenceEditorToolkit.h"
@@ -199,8 +200,13 @@ namespace AIE
 		{
 			return false;
 		}
+		UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+		
+		FSpawnableRestoreState SpawnableRestoreState(MovieScene, Sequencer->GetSharedPlaybackState().ToSharedPtr());
+
 		const FQualifiedFrameTime QFrameTime = Sequencer->GetGlobalTime();
 		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(QFrameTime.Time, QFrameTime.Rate), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+
 		//have no way to just evaluate specific tracks in Sequencer so do all of them.
 		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
@@ -240,6 +246,8 @@ namespace AIE
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 
+		FSpawnableRestoreState SpawnableRestoreState(MovieScene, Sequencer->GetSharedPlaybackState().ToSharedPtr());
+
 		TSet<UControlRig*> ControlsToRevalaute;
 		FControlRigEditMode::FTurnOffPosePoseUpdate  TurnOff; //stop flashing
 		for (int32 Index : Indices)
@@ -257,7 +265,7 @@ namespace AIE
 				FTransform& Transform = Actor.WorldTransforms->Transforms[Index];
 				FTransform& ParentTransform = Actor.ParentTransforms->Transforms[Index];
 
-				GetActorWorldTransform(Actor.Actor, Transform,ParentTransform);
+				GetActorWorldTransform(Actor.Actor, Transform, ParentTransform);
 			}
 
 			const float DeltaTime = 0.033f;
@@ -287,7 +295,6 @@ namespace AIE
 				}
 			}
 		}
-		
 		return true;
 	}
 

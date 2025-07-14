@@ -4682,10 +4682,18 @@ FSpawnableRestoreState::~FSpawnableRestoreState()
 	}
 
 	// Restore modified spawned sections
-	bool bOrigSquelchTransactionNotification = GEditor->bSquelchTransactionNotification;
+	const bool bOrigSquelchTransactionNotification = GEditor->bSquelchTransactionNotification;
 	GEditor->bSquelchTransactionNotification = true;
+	const bool bOrigIgnoreSelectionChange = GEditor->bIgnoreSelectionChange;
+	GEditor->bIgnoreSelectionChange = true;
+	const bool bOrigSuspendBroadcastPostUndoRedo = GEditor->bSuspendBroadcastPostUndoRedo;
+	GEditor->bSuspendBroadcastPostUndoRedo = true;
+
 	GEditor->UndoTransaction(false);
+
 	GEditor->bSquelchTransactionNotification = bOrigSquelchTransactionNotification;
+	GEditor->bIgnoreSelectionChange = bOrigIgnoreSelectionChange;
+	GEditor->bSuspendBroadcastPostUndoRedo = bOrigSuspendBroadcastPostUndoRedo;
 }
 
 
