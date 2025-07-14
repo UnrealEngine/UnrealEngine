@@ -5,6 +5,7 @@
 #include "GlobalRenderResources.h"
 #include "GPUSortManager.h"
 #include "NiagaraRibbonVertexFactory.h"
+#include "NiagaraRibbonShared.h"
 #include "NiagaraDataSet.h"
 #include "NiagaraDataSetAccessor.h"
 #include "NiagaraEmitterInstance.h"
@@ -552,17 +553,6 @@ struct FNiagaraRibbonGPUInitComputeBuffers
 	
 	FNiagaraRibbonGPUInitComputeBuffers() { }
 
-	uint32 GetAccumulationStructSize(bool bWantsMultiRibbon, bool bWantsTessellation, bool bWantsTessellationTwist)
-	{
-		const uint32 BaseStructSize = 2;
-		const uint32 MultiRibbonSize = 1;
-		const uint32 TessellationSize = bWantsTessellationTwist ? 5 : 3 ;
-
-		return BaseStructSize
-			+ (bWantsMultiRibbon ? MultiRibbonSize : 0)
-			+ (bWantsTessellation ? TessellationSize : 0);
-	}
-
 	void InitOrUpdateBuffers(FRHICommandListBase& RHICmdList, int32 NeededSize, bool bWantsMultiRibbon, bool bWantsTessellation, bool bWantsTessellationTwist)
 	{
 		// TODO: Downsize these when we haven't needed the size for a bit
@@ -579,7 +569,7 @@ struct FNiagaraRibbonGPUInitComputeBuffers
 			TransientTessellationStats.Initialize(RHICmdList, TEXT("NiagaraGPUInit-Tessellation-0"), sizeof(float), TessellationBufferSize, EPixelFormat::PF_R32_FLOAT, InitialAccess, BUF_Static);
 		}
 
-		const uint32 AccumulationBufferStructSize = GetAccumulationStructSize(bWantsMultiRibbon, bWantsTessellation, bWantsTessellationTwist) * sizeof(float);
+		const uint32 AccumulationBufferStructSize = sizeof(FRibbonAccumulationValues);
 		if (TransientAccumulation[0].NumBytes < (AccumulationBufferStructSize * NeededSize))
 		{
 			TransientAccumulation[0].Initialize(RHICmdList, TEXT("NiagaraGPUInit-Accumulation-0"), AccumulationBufferStructSize, NeededSize, BUF_Static, false, false, InitialAccess);

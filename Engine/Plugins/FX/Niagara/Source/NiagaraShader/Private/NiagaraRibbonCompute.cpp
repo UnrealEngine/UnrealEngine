@@ -14,6 +14,7 @@ void FNiagaraRibbonComputeCommon::ModifyCompilationEnvironment(const FGlobalShad
 {
 	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	//OutEnvironment.SetDefine(TEXT("NiagaraVFLooseParameters"), TEXT("NiagaraRibbonVFLooseParameters"));
+	OutEnvironment.SetDefine(TEXT("GPU_SIMULATION"), true);
 	if (ThreadGroupSize > 0)
 	{
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);

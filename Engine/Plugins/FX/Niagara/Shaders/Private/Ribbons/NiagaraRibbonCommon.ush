@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "/Plugin/FX/Niagara/Shared/NiagaraRibbonShared.h"
+
 #define INDEX_NONE (-1)
 #define INT_MIN         (-2147483647 - 1)
 #define UE_SMALL_NUMBER			(1.e-8f)
@@ -250,20 +252,3 @@ float AcosFast(float InX)
 	return (InX >= 0) ? Res : PI - Res;
 }
 
-struct FRibbonAccumulationValues
-{
-	float RibbonDistance;
-	uint SegmentCount;
-#if HAS_RIBBON_ID
-	uint MultiRibbonCount;
-#endif // HAS_RIBBON_ID
-#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-	float TessTotalLength;
-	float TessAvgSegmentLength;
-	float TessAvgSegmentAngle;
-#if RIBBON_HAS_TWIST
-	float TessTwistAvgAngle;
-	float TessTwistAvgWidth;
-#endif // RIBBON_HAS_TWIST
-#endif // RIBBONS_WANTS_AUTOMATIC_TESSELLATION
-};
