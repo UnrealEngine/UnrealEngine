@@ -1815,7 +1815,7 @@ void FSkeletalMeshImportData::SplitVerticesBySmoothingGroups()
 		PointToRawMap.Empty(PointNum);
 		for (int32 PointIndex = 0; PointIndex < PointNum; ++PointIndex)
 		{
-			PointToRawMap[PointIndex] = PointIndex;
+			PointToRawMap.Add(PointIndex);
 		}
 	}
 }
