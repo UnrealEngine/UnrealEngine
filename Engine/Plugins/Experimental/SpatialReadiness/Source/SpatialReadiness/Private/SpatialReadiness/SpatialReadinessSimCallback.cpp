@@ -641,3 +641,11 @@ void FSpatialReadinessSimCallback::ForEachUnreadyRigidParticle_PT(const TFunctio
 	}
 }
 
+int32 FSpatialReadinessSimCallback::GetNumUnreadyRigidParticles_PT() const
+{
+	return
+		NewRegistered_UnreadyRigidParticles_PT.Num() +
+		OldRegistered_UnreadyRigidParticles_PT.Num() +
+		MidPhase_UnreadyRigidParticles_PT.Num();
+}
+

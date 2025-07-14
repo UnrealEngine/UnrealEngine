@@ -83,6 +83,12 @@ public:
 	// Get the number of unready volumes
 	int32 GetNumUnreadyVolumes_GT() const;
 
+	// Perform an operation on each of the currently frozen particles - only valid on the physics thread
+	void ForEachUnreadyRigidParticle_PT(const TFunction<bool(Chaos::FPBDRigidParticleHandle*)>& Lambda) const;
+
+	// Get the total number of currently frozen particles - only valid on the physics thread
+	int32 GetNumUnreadyRigidParticles_PT() const;
+
 	/* begin: TSimCallbackObject */
 protected:
 	virtual void OnPreSimulate_Internal() override;
@@ -143,7 +149,6 @@ protected:
 	TSet<Chaos::FPBDRigidParticleHandle*> NewRegistered_UnreadyRigidParticles_PT;
 	TSet<Chaos::FPBDRigidParticleHandle*> OldRegistered_UnreadyRigidParticles_PT;
 	TSet<Chaos::FPBDRigidParticleHandle*> MidPhase_UnreadyRigidParticles_PT;
-	void ForEachUnreadyRigidParticle_PT(const TFunction<bool(Chaos::FPBDRigidParticleHandle*)>& Lambda) const;
 
 	// "Unready" particles are forced to be stationary in PreSimulate, and restored
 	// to their previous state in PostIntegrate. The values needed for restoration
