@@ -21,6 +21,8 @@
 #include "Templates/FunctionFwd.h"
 #include "MassEntityManagerStorage.h"
 #include "MassArchetypeGroup.h"
+#include "MassRelationManager.h"
+#include "MassEntityRelations.h"
 
 #if WITH_MASSENTITY_DEBUG
 #include "Misc/EnumClassFlags.h"
@@ -46,6 +48,7 @@ namespace UE::Mass
 {
 	struct FEntityBuilder;
 	struct FTypeManager;
+	struct FTypeHandle;
 	namespace Private
 	{
 		struct FEntityStorageInitializer;
@@ -1038,6 +1041,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void ForEachConstSharedFragmentConditional(TFunctionRef< bool(const T& /*ConstSharedFragment*/) > ConditionFunction, TFunctionRef< void(const T& /*ConstSharedFragment*/) > ExecuteFunction);
 
 	//-----------------------------------------------------------------------------
+	// Relations
+	//-----------------------------------------------------------------------------
+	UE::Mass::FRelationManager& GetRelationManager();
+
+	template<UE::Mass::CRelation T>
+	bool BatchCreateRelations(TArrayView<FMassEntityHandle> Subjects, TArrayView<FMassEntityHandle> Objects);
+	UE_API bool BatchCreateRelations(const UE::Mass::FTypeHandle RelationTypeHandle, TArrayView<FMassEntityHandle> Subjects, TArrayView<FMassEntityHandle> Objects);
+
+	//-----------------------------------------------------------------------------
+	// Type management
+	//-----------------------------------------------------------------------------
+	void OnNewTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle);
+
+protected:
+	void OnRelationTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& RelationTypeTraits);
+
+public:
+	//-----------------------------------------------------------------------------
 	// Entity Builder
 	//-----------------------------------------------------------------------------
 	[[nodiscard]] UE_API UE::Mass::FEntityBuilder MakeEntityBuilder();
@@ -1286,6 +1307,7 @@ private:
 	FMassObserverManager ObserverManager;
 
 	TSharedRef<UE::Mass::FTypeManager> TypeManager;
+	UE::Mass::FRelationManager RelationManager;
 
 	TMap<const FName, const int32> GroupNameToTypeIndex;
 	// @todo we'll probably have some "GroupTypeInformation" here in the future
@@ -1438,4 +1460,15 @@ inline TSharedRef<FMassObserverManager::FObserverLock> FMassEntityManager::GetOr
 	return ObserverManager.GetOrMakeObserverLock();
 }
 
-#undef UE_API 
+inline UE::Mass::FRelationManager& FMassEntityManager::GetRelationManager()
+{
+	return RelationManager;
+}
+
+template<UE::Mass::CRelation T>
+bool FMassEntityManager::BatchCreateRelations(TArrayView<FMassEntityHandle> Subjects, TArrayView<FMassEntityHandle> Objects)
+{
+	return BatchCreateRelations(UE::Mass::FTypeManager::MakeTypeHandle(T::StaticStruct()), Subjects, Objects);
+}
+
+#undef UE_API

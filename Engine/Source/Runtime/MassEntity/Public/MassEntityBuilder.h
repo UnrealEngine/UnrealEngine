@@ -6,6 +6,8 @@
 #include "MassEntityConcepts.h"
 #include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
+#include "MassEntityRelations.h"
+#include "MassTypeManager.h"
 
 #define UE_API MASSENTITY_API
 
@@ -13,6 +15,7 @@ struct FMassEntityManager;
 
 namespace UE::Mass
 {
+	struct FTypeHandle;
 	namespace Private
 	{
 		struct FEntityBuilderHelper;
@@ -180,6 +183,33 @@ struct FEntityBuilder
 	/** Adds the ElementType to the target archetype's composition */
 	UE_API FEntityBuilder& Add(TNotNull<const UScriptStruct*> ElementType);
 
+	/** type used to store parameters for relations to be created once the target entity is created. */
+	struct FPendingRelationParams
+	{
+		UE::Mass::FTypeHandle RelationTypeHandle;
+		FMassEntityHandle OtherEntity;
+		Relations::ERelationRole OtherEntityRole;
+	};
+
+	/**
+	 * Adds information about a specific relation instance to be added once the entity gets created.
+	 * The function will simply store the information without any checks for validity or duplication.
+	 * If you want to override existing relation data call ForEachRelation.
+	 */
+	UE_API FEntityBuilder& AddRelation(UE::Mass::FTypeHandle RelationTypeHandle, FMassEntityHandle OtherEntity, Relations::ERelationRole InputEntityRole = Relations::ERelationRole::Object);
+
+	/** templated helper function for calling the other AddRelation function */
+	template<UE::Mass::CRelation T>
+	FEntityBuilder& AddRelation(FMassEntityHandle OtherEntity, Relations::ERelationRole InputEntityRole = Relations::ERelationRole::Object);
+
+	/**
+	 * Calls the provided Operator function for every stored pending relation data instance.
+	 * The return value of the Operator is used to determine whether the relation data instance
+	 * should be kept (meaning: return `false` for each element you want to remove).
+	 * The potential element removal is stable.
+	 */
+	UE_API void ForEachRelation(const TFunctionRef<bool(FPendingRelationParams&)>& Operator);
+
 	/**
 	 * Finds and retrieves a pointer to a fragment of type T if it exists.
 	 * @param T - The type of fragment to find.
@@ -281,9 +311,13 @@ private:
 
 	void CacheEntityHandle() const;
 
+	static void CreateEntityImpl(FMassEntityManager& EntityManager, FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams);
+
 	TArray<FInstancedStruct> Fragments;
 	TArray<FInstancedStruct> SharedFragments;
 	TArray<FInstancedStruct> ConstSharedFragments;
+	TArray<FPendingRelationParams> RelationsParams;
 
 	enum class EState : uint8
 	{
@@ -399,6 +433,12 @@ T* FEntityBuilder::Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T
 	}
 
 	return nullptr;
+}
+
+template<UE::Mass::CRelation T>
+FEntityBuilder& FEntityBuilder::AddRelation(const FMassEntityHandle OtherEntity, const Relations::ERelationRole InputEntityRole)
+{
+	return AddRelation(FTypeManager::MakeTypeHandle(T::StaticStruct()), OtherEntity, InputEntityRole);
 }
 
 inline bool FEntityBuilder::IsValid() const

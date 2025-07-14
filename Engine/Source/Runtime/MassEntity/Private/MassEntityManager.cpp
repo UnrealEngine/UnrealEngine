@@ -62,6 +62,7 @@ namespace UE::Mass::Private
 FMassEntityManager::FMassEntityManager(UObject* InOwner)
 	: ObserverManager(*this)
 	, TypeManager(new UE::Mass::FTypeManager(*this))
+	, RelationManager(*this)
 	, Owner(InOwner)
 {
 #if WITH_MASSENTITY_DEBUG
@@ -246,6 +247,17 @@ void FMassEntityManager::PostInitialize()
 	ensureMsgf(InitializationState == EInitializationState::Initialized,
 		TEXT("This needs to be done after all the subsystems have been initialized since some processors might want to access"
 			" them during processors' initialization"));
+
+	TypeManager->RegisterBuiltInTypes();
+	// now hook-in all relation observers
+	// note that we're doing it only after RegisterBuiltInTypes is done, as opposed to doing it on
+	// every type as it gets added, because there are ways to override the traits of built-in types.
+	// Once RegisterBuiltInTypes is done the traits are set in stone, and we can handle the types.
+	for (UE::Mass::FTypeManager::FTypeInfoConstIterator It = TypeManager->MakeIterator(); It; ++It)
+	{
+		OnNewTypeRegistered(It->Key);
+	}
+
 	ObserverManager.Initialize();
 }
 
@@ -2067,6 +2079,32 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::GetOr
 UE::Mass::FEntityBuilder FMassEntityManager::MakeEntityBuilder()
 {
 	return UE::Mass::FEntityBuilder(AsShared());
+}
+
+void FMassEntityManager::OnNewTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle)
+{
+	const UE::Mass::FTypeInfo* NewTypeInfo = TypeManager->GetTypeInfo(RegisteredTypeHandle);
+	if (testableEnsureMsgf(NewTypeInfo, TEXT("%hs input handle doesn't represent a registered type"), __FUNCTION__))
+	{
+		if (const UE::Mass::FRelationTypeTraits* RelationTypeTraits = NewTypeInfo->GetAsRelationTraits())
+		{
+			OnRelationTypeRegistered(RegisteredTypeHandle, *RelationTypeTraits);
+		}
+	}
+}
+
+void FMassEntityManager::OnRelationTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& RelationTypeTraits)
+{
+	if (RelationTypeTraits.RegisterObserversDelegate.IsSet() == false
+		|| RelationTypeTraits.RegisterObserversDelegate(*this) == true)
+	{
+		RelationManager.OnRelationTypeRegistered(RegisteredTypeHandle, RelationTypeTraits);
+	}
+}
+
+bool FMassEntityManager::BatchCreateRelations(const UE::Mass::FTypeHandle RelationTypeHandle, TArrayView<FMassEntityHandle> Subjects, TArrayView<FMassEntityHandle> Objects)
+{
+	return RelationManager.CreateRelationInstances(RelationTypeHandle, Subjects, Objects).Num() > 0;
 }
 
 //-----------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include "MassDebugger.h"
 #include "MassProcessingTypes.h"
 #include "Modules/ModuleManager.h"
+#include "Relations/MassChildOf.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
 
@@ -28,6 +29,8 @@ void FMassEntityModule::StartupModule()
 #else
 	UE_LOG(LogMass, Log, TEXT("MassEntity running in game thread."));
 #endif // MASS_DO_PARALLEL
+
+	UE::Mass::Relations::RegisterChildOfRelation();
 }
 
 void FMassEntityModule::ShutdownModule()

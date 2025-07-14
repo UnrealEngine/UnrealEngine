@@ -424,7 +424,7 @@ struct FEncodedTextureDescription
 		MipTextureDescription.TopMipSizeX = TailFirstMipDims.X;
 		MipTextureDescription.TopMipSizeY = TailFirstMipDims.Y;
 		MipTextureDescription.TopMipVolumeSizeZ = TailFirstMipDims.Z;
-		MipTextureDescription.NumMips = NumMips - InRemoveCount;
+		MipTextureDescription.NumMips = NumMips - static_cast<uint8>(InRemoveCount);
 		if (InExtendedData && InExtendedData->NumMipsInTail && InRemoveCount >= NumMips - InExtendedData->NumMipsInTail)
 		{
 			// we must only ever get the first mip tail index!

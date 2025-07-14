@@ -280,28 +280,49 @@ FMassEntityHandle FEntityBuilder::Commit()
 	{
 		// we need to issue commands in this case
 		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
-					[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments](FMassEntityManager& Manager)
+					[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues
+					, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments
+					, RelationsParams = RelationsParams](FMassEntityManager& Manager)
 					{
-						// creating creation context to block observers from triggering until the
-						// values are set with SetEntityFragmentValues. The lock gets auto-released at the end of the scope
-						// or persists, if anyone else has a shared ptr to it
-						TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = Manager.GetOrMakeCreationContext();
-						Manager.BuildEntity(ReservedEntityHandle, ArchetypeHandle, SharedFragmentValues);
-						Manager.SetEntityFragmentValues(ReservedEntityHandle, FragmentsCopy);
+						FEntityBuilder::CreateEntityImpl(Manager, ReservedEntityHandle, ArchetypeHandle
+							, SharedFragmentValues, FragmentsCopy, RelationsParams);
 					});
 	}
 	else
 	{
-		// directly create the entity
-		TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->GetOrMakeCreationContext();
-
-		EntityManager->BuildEntity(EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues);
-		EntityManager->SetEntityFragmentValues(EntityHandle, Fragments);
+		// directly create the entity, right now
+		CreateEntityImpl(*EntityManager, EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues, Fragments, RelationsParams);
 	}
 
 	State = EState::Committed;
 
 	return EntityHandle;
+}
+
+void FEntityBuilder::CreateEntityImpl(FMassEntityManager& EntityManager, FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams)
+{
+	// creating creation context to block observers from triggering until the
+	// values are set with SetEntityFragmentValues. The lock gets auto-released at the end of the scope
+	// or persists, if anyone else has a shared ptr to it
+	TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager.GetOrMakeCreationContext();
+
+	EntityManager.BuildEntity(EntityHandle, ArchetypeHandle, SharedFragmentValues);
+	EntityManager.SetEntityFragmentValues(EntityHandle, Fragments);
+	for (const FPendingRelationParams& Relation : RelationsParams)
+	{
+		switch (Relation.OtherEntityRole)
+		{
+		case ERelationRole::Subject:
+			EntityManager.GetRelationManager().CreateRelationInstance(Relation.RelationTypeHandle, Relation.OtherEntity, EntityHandle);
+			break;
+		case ERelationRole::Object:
+			EntityManager.GetRelationManager().CreateRelationInstance(Relation.RelationTypeHandle, EntityHandle, Relation.OtherEntity);
+			break;
+		default:
+			ensureMsgf(false, TEXT("Unhandled value %s"), *LexToString(Relation.OtherEntityRole));
+		}
+	}
 }
 
 FMassEntityHandle FEntityBuilder::CommitAndReprepare()
@@ -337,6 +358,7 @@ void FEntityBuilder::Reset(const bool bReleaseEntityHandleIfReserved)
 		Fragments.Reset();
 		SharedFragments.Reset();
 		ConstSharedFragments.Reset();
+		RelationsParams.Reset();
 	}
 }
 
@@ -573,6 +595,23 @@ FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
 	CachedArchetypeHandle = FMassArchetypeHandle();
 	
 	return *this;
+}
+
+FEntityBuilder& FEntityBuilder::AddRelation(const FTypeHandle RelationTypeHandle, const FMassEntityHandle OtherEntity, const ERelationRole InputEntityRole)
+{
+	RelationsParams.Add({RelationTypeHandle, OtherEntity, InputEntityRole});
+	return *this;
+}
+
+void FEntityBuilder::ForEachRelation(const TFunctionRef<bool(FPendingRelationParams&)>& Operator)
+{
+	for (int32 ElementIndex = RelationsParams.Num() - 1; ElementIndex >= 0; --ElementIndex)
+	{
+		if (Operator(RelationsParams[ElementIndex]) == false)
+		{
+			RelationsParams.RemoveAt(ElementIndex, EAllowShrinking::No);
+		}
+	}
 }
 
 } // namespace UE::Mass

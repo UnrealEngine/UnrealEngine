@@ -9,6 +9,7 @@
 #include "Templates/SharedPointer.h"
 #include "MassEntityConcepts.h"
 #include "Subsystems/Subsystem.h"
+#include "MassEntityRelations.h"
 #include "MassExternalSubsystemTraits.h"
 
 #define UE_API MASSENTITY_API
@@ -18,10 +19,14 @@ struct FMassEntityManager;
 
 namespace UE::Mass
 {
+	using namespace Relations;
+	struct FRelationData;
+
 	/** Handle for identifying and managing types in the type manager */
 	struct FTypeHandle
 	{
 		FTypeHandle() = default;
+		FTypeHandle(const FTypeHandle&) = default;
 
 		bool operator==(const FTypeHandle&) const = default;
 
@@ -42,9 +47,21 @@ namespace UE::Mass
 			return GetTypeHash(InHandle.TypeKey);
 		}
 
+		FName GetFName() const
+		{
+			const UStruct* RepresentedType = TypeKey.ResolveObjectPtr();
+			return GetFNameSafe(RepresentedType);
+		}
+
+		FString ToString() const
+		{
+			const UStruct* RepresentedType = TypeKey.ResolveObjectPtr();
+			return GetNameSafe(RepresentedType);
+		}
+
 	private:
 		friend struct FTypeManager;
-		explicit FTypeHandle(TObjectKey<const UStruct> InTypeKey);
+		UE_API explicit FTypeHandle(TObjectKey<const UStruct> InTypeKey);
 
 		TObjectKey<const UStruct> TypeKey;
 	};
@@ -99,7 +116,10 @@ namespace UE::Mass
 	 */
 	struct FTypeInfo
 	{
-		using FTypeTraits = TVariant<FEmptyTypeTraits, FSubsystemTypeTraits, FSharedFragmentTypeTraits>;
+		using FTypeTraits = TVariant<FEmptyTypeTraits
+			, FSubsystemTypeTraits
+			, FSharedFragmentTypeTraits
+			, FRelationTypeTraits>;
 
 		FName TypeName;
 		FTypeTraits Traits;
@@ -109,11 +129,21 @@ namespace UE::Mass
 
 		/** Fetches stored data as FSharedFragmentTypeTraits, if applicable, or null otherwise */
 		const FSharedFragmentTypeTraits* GetAsSharedFragmentTraits() const;
+
+		/** Fetches stored data as FRelationTypeTraits, if applicable, or null otherwise */
+		const FRelationTypeTraits* GetAsRelationTraits() const;
+
+		/** Fetches stored data as FRelationTypeTraits. Will complain if stored data is not of FRelationTypeTraits type */
+		const FRelationTypeTraits& GetAsRelationTraitsChecked() const;
 	};
 
 	struct FTypeManager : TSharedFromThis<FTypeManager>
 	{
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnRegisterBuiltInTypes, FTypeManager& /*Instance*/);
+
 		UE_API explicit FTypeManager(FMassEntityManager& InEntityManager);
+
+		void RegisterBuiltInTypes();
 
 		/**
 		 * @return whether the type manager instance has any types registered at all.
@@ -124,6 +154,8 @@ namespace UE::Mass
 		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&&);
 		/** Register traits for given shared fragments type */
 		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&&);
+		/** Register traits for given relation type */
+		UE_API FTypeHandle RegisterType(FRelationTypeTraits&&);
 
 		/** Registration helper for shared fragments */
 		template<CSharedFragment T>
@@ -143,6 +175,11 @@ namespace UE::Mass
 		 */
 		const FTypeInfo* GetTypeInfo(TObjectKey<const UStruct> TypeKey) const;
 
+		const FRelationTypeTraits& GetRelationTypeChecked(const FTypeHandle TypeHandle) const;
+		const FRelationTypeTraits& GetRelationTypeChecked(const TNotNull<const UScriptStruct*> RelationOrElementType) const;
+		UE_API FTypeHandle GetRelationTypeHandle(const TNotNull<const UScriptStruct*> RelationOrElementType) const;
+		UE_API bool IsValidRelationType(const TNotNull<const UScriptStruct*> RelationOrElementType) const;
+
 		/** Alias for the iterator type that can be used to iterate all of stored type traits information */
 		using FTypeInfoConstIterator = TMap<FTypeHandle, FTypeInfo>::TConstIterator;
 
@@ -158,6 +195,14 @@ namespace UE::Mass
 
 		FMassEntityManager& GetEntityManager();
 
+		static FTypeHandle MakeTypeHandle(TNotNull<const UStruct*> InTypeKey);
+
+		/**
+		 * Broadcasts as part of FTypeManager::RegisterBuiltInTypes call, giving a chance to the external code to
+		 * register additional types that are supposed to be available from the very start.
+		 */
+		UE_API static FOnRegisterBuiltInTypes OnRegisterBuiltInTypes;
+
 	private:
 		/** Register traits for given type */
 		UE_API FTypeHandle RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&&);
@@ -169,6 +214,8 @@ namespace UE::Mass
 
 		/** Contains all registered subsystem types. Can be used to filter access to TypeDataMap */
 		TSet<FTypeHandle> SubsystemTypes;
+
+		bool bBuiltInTypesRegistered = false;
 	};
 
 	//----------------------------------------------------------------------------
@@ -190,6 +237,16 @@ namespace UE::Mass
 	inline const FSharedFragmentTypeTraits* FTypeInfo::GetAsSharedFragmentTraits() const
 	{
 		return Traits.TryGet<FSharedFragmentTypeTraits>();
+	}
+
+	inline const FRelationTypeTraits* FTypeInfo::GetAsRelationTraits() const
+	{
+		return Traits.TryGet<FRelationTypeTraits>();
+	}
+
+	inline const FRelationTypeTraits& FTypeInfo::GetAsRelationTraitsChecked() const
+	{
+		return Traits.Get<FRelationTypeTraits>();
 	}
 
 	inline bool FTypeManager::IsEmpty() const
@@ -230,9 +287,26 @@ namespace UE::Mass
 		return TypeDataMap.Find(FTypeHandle(TypeKey));
 	}
 
+	inline const FRelationTypeTraits& FTypeManager::GetRelationTypeChecked(const FTypeHandle RelationHandle) const
+	{
+		const FTypeInfo* RelationInfo = GetTypeInfo(RelationHandle);
+		check(RelationInfo);
+		return RelationInfo->GetAsRelationTraitsChecked();
+	}
+
+	inline const FRelationTypeTraits& FTypeManager::GetRelationTypeChecked(const TNotNull<const UScriptStruct*> RelationOrElementType) const
+	{
+		return GetRelationTypeChecked(GetRelationTypeHandle(RelationOrElementType));
+	}
+
 	inline FMassEntityManager& FTypeManager::GetEntityManager()
 	{
 		return OuterEntityManager;
+	}
+
+	inline FTypeHandle FTypeManager::MakeTypeHandle(TNotNull<const UStruct*> InTypeKey)
+	{
+		return FTypeHandle(InTypeKey);
 	}
 }
 
