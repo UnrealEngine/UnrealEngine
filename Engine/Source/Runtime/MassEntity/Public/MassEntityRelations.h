@@ -104,7 +104,7 @@ namespace UE::Mass::Relations
 	{
 		UE_API FRelationTypeTraits(TNotNull<const UScriptStruct*> InRelationTagType);
 		UE_API FRelationTypeTraits(const FRelationTypeTraits& Other, TNotNull<const UScriptStruct*> NewRelationTagType);
-		UE_API FRelationTypeTraits(const FRelationTypeTraits& Other) = default;
+		FRelationTypeTraits(const FRelationTypeTraits& Other) = default;
 
 		TNotNull<const UScriptStruct*> GetRelationTagType() const
 		{

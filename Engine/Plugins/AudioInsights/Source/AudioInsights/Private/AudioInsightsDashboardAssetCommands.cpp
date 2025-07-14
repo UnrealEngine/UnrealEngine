@@ -10,6 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
+UE_DEFINE_TCOMMANDS(UE::Audio::Insights::FDashboardAssetCommands)
 
 namespace UE::Audio::Insights
 {

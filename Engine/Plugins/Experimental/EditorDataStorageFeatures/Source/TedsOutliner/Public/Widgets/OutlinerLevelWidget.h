@@ -9,6 +9,8 @@
 
 #include "OutlinerLevelWidget.generated.h"
 
+#define UE_API TEDSOUTLINER_API
+
 namespace UE::Editor::DataStorage
 {
 	class FLevelWidgetSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, FLevelColumn>
@@ -34,22 +36,24 @@ public:
 };
 
 USTRUCT()
-struct TEDSOUTLINER_API FOutlinerLevelWidgetConstructor : public FSimpleWidgetConstructor
+struct FOutlinerLevelWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	FOutlinerLevelWidgetConstructor();
+	UE_API FOutlinerLevelWidgetConstructor();
 	~FOutlinerLevelWidgetConstructor() override = default;
 
-	virtual TSharedPtr<SWidget> CreateWidget(
+	UE_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+	UE_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
+
+#undef UE_API

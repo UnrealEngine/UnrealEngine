@@ -6,25 +6,31 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API AUDIOINSIGHTS_API
+
+namespace UE::Audio::Insights { class FDashboardAssetCommands; }
+
+UE_DECLARE_TCOMMANDS(UE::Audio::Insights::FDashboardAssetCommands, UE_API)
+
 
 namespace UE::Audio::Insights
 {
-	class AUDIOINSIGHTS_API FDashboardAssetCommands : public TCommands<FDashboardAssetCommands>
+	class FDashboardAssetCommands : public TCommands<FDashboardAssetCommands>
 	{
 	public:
-		FDashboardAssetCommands();
+		UE_API FDashboardAssetCommands();
 
-		virtual void RegisterCommands() override;
+		UE_API virtual void RegisterCommands() override;
 
-		virtual void AddAssetCommands(FToolBarBuilder& OutToolbarBuilder) const;
+		UE_API virtual void AddAssetCommands(FToolBarBuilder& OutToolbarBuilder) const;
 
-		virtual TSharedPtr<const FUICommandInfo> GetBrowserSyncCommand() const;
-		virtual TSharedPtr<const FUICommandInfo> GetOpenCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetBrowserSyncCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetOpenCommand() const;
 
-		virtual TSharedPtr<const FUICommandInfo> GetStartCommand() const;
-		virtual TSharedPtr<const FUICommandInfo> GetStopCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetStartCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetStopCommand() const;
 
-		virtual TSharedPtr<const FUICommandInfo> GetTraceBookmarkCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetTraceBookmarkCommand() const;
 
 	private:
 		FSlateIcon GetStartIcon() const;
@@ -46,3 +52,5 @@ namespace UE::Audio::Insights
 		TSharedPtr<FUICommandInfo> CreateTraceBookmark;
 	};
 } // namespace UE::Audio::Insights
+
+#undef UE_API

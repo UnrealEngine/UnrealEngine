@@ -26,7 +26,7 @@ public:
 	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	UE_API virtual void SetTransformationWaveInfo(const FWaveformTransformationRenderInfo& InWaveInfo) override;
-	UE_API virtual void SetWaveformTransformation(TObjectPtr<UWaveformTransformationBase> InTransformation) override {}
+	virtual void SetWaveformTransformation(TObjectPtr<UWaveformTransformationBase> InTransformation) override {}
 
 	UE_DEPRECATED(5.7, "PropertyHandles have been deprecated.")
 	UE_API virtual void SetPropertyHandles(const TArray<TSharedRef<IPropertyHandle>>& InPropertyHandles) override;

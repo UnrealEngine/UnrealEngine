@@ -6,28 +6,30 @@
 #include "MassEntityQuery.h"
 #include "MassRelationObservers.generated.h"
 
+#define UE_API MASSENTITY_API
+
 namespace UE::Mass::Relations
 {
 	struct FRelationTypeTraits;
 	enum class ERelationRole : uint8;
 }
 
-UCLASS()
-class MASSENTITY_API UMassRelationObserver : public UMassObserverProcessor
+UCLASS(MinimalAPI)
+class UMassRelationObserver : public UMassObserverProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassRelationObserver();
+	UE_API UMassRelationObserver();
 
 	/**
 	 * @return whether the configuration was successful. Failed observers won't get added to the observer manager and will get destroyed promptly.
 	 */
-	virtual bool ConfigureRelationObserver(UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits);
+	UE_API virtual bool ConfigureRelationObserver(UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits);
 
 protected:
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	FMassEntityQuery EntityQuery;
 	UE::Mass::FTypeHandle RelationTypeHandle;
@@ -39,59 +41,61 @@ protected:
 	FString DebugDescription;
 };
 
-UCLASS()
-class MASSENTITY_API UMassRelationEntityCreation : public UMassRelationObserver
+UCLASS(MinimalAPI)
+class UMassRelationEntityCreation : public UMassRelationObserver
 {
 	GENERATED_BODY()
 public:
 	static constexpr int32 RelationCreationObserverExecutionPriority = 1024;
 
-	UMassRelationEntityCreation();
+	UE_API UMassRelationEntityCreation();
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
 /** Debug-time, detects relation elements being removed from the relation entities, which is not supposed to be done */
-UCLASS()
-class MASSENTITY_API UMassRelationEntityGuardDog : public UMassRelationObserver
+UCLASS(MinimalAPI)
+class UMassRelationEntityGuardDog : public UMassRelationObserver
 {
 	GENERATED_BODY()
 public:
-	UMassRelationEntityGuardDog();
+	UE_API UMassRelationEntityGuardDog();
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
 /** cleans up data, removes enties in RoleMap if Entry.IsEmpty */
-UCLASS()
-class MASSENTITY_API UMassRelationEntityDestruction : public UMassRelationObserver
+UCLASS(MinimalAPI)
+class UMassRelationEntityDestruction : public UMassRelationObserver
 {
 	GENERATED_BODY()
 public:
-	UMassRelationEntityDestruction();
+	UE_API UMassRelationEntityDestruction();
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
-UCLASS()
-class MASSENTITY_API UMassRelationRoleDestruction : public UMassRelationObserver
+UCLASS(MinimalAPI)
+class UMassRelationRoleDestruction : public UMassRelationObserver
 {
 	GENERATED_BODY()
 
 public:
-	UMassRelationRoleDestruction();
+	UE_API UMassRelationRoleDestruction();
 
-	virtual bool ConfigureRelationObserver(UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits) override;
-	static void AddObserverInstances(FMassObserverManager& GetObserverManager, UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits);
+	UE_API virtual bool ConfigureRelationObserver(UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits) override;
+	static UE_API void AddObserverInstances(FMassObserverManager& GetObserverManager, UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits);
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 
 	FMassExecuteFunction ExecuteFunction;
 	UE::Mass::Relations::ERelationRole RelationRole = UE::Mass::Relations::ERelationRole::MAX;
 	const UScriptStruct* ExcludedRelationFragmentType = nullptr;
 };
+
+#undef UE_API

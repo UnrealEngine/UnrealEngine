@@ -15,13 +15,13 @@ class FNaniteAssemblyDataBuilder
 {
 public:
 	// Simple interface to unify FStaticMaterial and FSkeletalMaterial for the builder's purposes
-	struct ENGINE_API FMaterialInfo : public FStaticMaterial
+	struct FMaterialInfo : public FStaticMaterial
 	{
 		FMaterialInfo() = default;
-		FMaterialInfo(const FStaticMaterial& StaticMaterial);
-		FMaterialInfo(const FSkeletalMaterial& SkeletalMaterial);
+		ENGINE_API FMaterialInfo(const FStaticMaterial& StaticMaterial);
+		ENGINE_API FMaterialInfo(const FSkeletalMaterial& SkeletalMaterial);
 
-		operator FSkeletalMaterial() const;
+		ENGINE_API operator FSkeletalMaterial() const;
 	};
 
 	friend FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder& Builder);

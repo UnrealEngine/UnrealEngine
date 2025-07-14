@@ -30,13 +30,13 @@ struct FMassChildOfFragment : public FMassFragment
 	FMassEntityHandle Parent;
 };
 
-UCLASS()
-class UE_API UMassChildOfRelationEntityCreation : public UMassRelationEntityCreation
+UCLASS(MinimalAPI)
+class UMassChildOfRelationEntityCreation : public UMassRelationEntityCreation
 {
 	GENERATED_BODY()
 
 protected:
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 };
 
 #undef UE_API

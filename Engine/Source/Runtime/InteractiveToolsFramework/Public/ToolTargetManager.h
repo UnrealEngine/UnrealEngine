@@ -131,7 +131,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Shutdown();
 
 	/** Additional filter function that will be applied in CanBuildTarget and BuildTarget. */
-	INTERACTIVETOOLSFRAMEWORK_API virtual void SetInputFilterFunction(TFunction<bool(const UObject*)> ShouldAllowBuildingFromInputObject) 
+	virtual void SetInputFilterFunction(TFunction<bool(const UObject*)> ShouldAllowBuildingFromInputObject) 
 	{ 
 		InputFilterFunction = ShouldAllowBuildingFromInputObject; 
 	}

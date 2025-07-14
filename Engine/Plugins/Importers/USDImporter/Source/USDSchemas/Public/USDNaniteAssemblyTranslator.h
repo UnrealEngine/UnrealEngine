@@ -4,9 +4,11 @@
 
 #include "Objects/USDSchemaTranslator.h"
 
+#define UE_API USDSCHEMAS_API
+
 #if USE_USD_SDK && WITH_EDITOR
 
-class USDSCHEMAS_API FUsdNaniteAssemblyTranslator : public FUsdSchemaTranslator
+class FUsdNaniteAssemblyTranslator : public FUsdSchemaTranslator
 {
 	friend class FUsdNaniteAssemblyCreateAssetsTaskChain;
 
@@ -18,7 +20,9 @@ public:
 	FUsdNaniteAssemblyTranslator(const FUsdNaniteAssemblyTranslator& Other) = delete;
 	FUsdNaniteAssemblyTranslator& operator=(const FUsdNaniteAssemblyTranslator& Other) = delete;
 
-	virtual void CreateAssets() override;
+	UE_API virtual void CreateAssets() override;
 };
 
 #endif	  // #if USE_USD_SDK && WITH_EDITOR
+
+#undef UE_API
