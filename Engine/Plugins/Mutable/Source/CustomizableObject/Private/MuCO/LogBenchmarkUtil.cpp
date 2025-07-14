@@ -373,7 +373,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 }
 
 
-void FLogBenchmarkUtil::FinishUpdateImage(const FString& CustomizableObjectPathName, const FString& InstancePathName, const FString& InstanceDescriptor, const bool bDidLevelBeginPlay, const double TaskUpdateImageTime, const int64 TaskUpdateImageMemoryPeak, const int64 TaskUpdateImageRealMemoryPeak) const
+void FLogBenchmarkUtil::FinishUpdateImage(const FString& CustomizableObjectPathName, const FString& InstancePathName, const FString& InstanceDescriptor, const bool bDidLevelBeginPlay, const double TaskUpdateImageTime, const int64 TaskUpdateImageMemoryPeak, const int64 TaskUpdateImageRealMemoryPeak)
 {
 	check(IsInGameThread());
 
@@ -382,6 +382,11 @@ void FLogBenchmarkUtil::FinishUpdateImage(const FString& CustomizableObjectPathN
 		return;
 	}
 
+	if (!Archive) // Create file if it does not exist.
+	{
+		Archive = CreateFile();
+	}
+	
 	FInstanceUpdateStats MipsUpdateData;
 	MipsUpdateData.UpdateType = TEXT("Image");
 	MipsUpdateData.CustomizableObjectPathName = CustomizableObjectPathName;
