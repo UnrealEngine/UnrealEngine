@@ -22,6 +22,8 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API void PostRename(UObject * OldOuter, const FName OldName) override;
 
+	UE_API virtual bool IsEditorOnly() const override;
+
 	// Own Interface
 	UE_API void NotifyNodeIdChanged(const FGuid& OldGuid, const FGuid& NewGuid);
 

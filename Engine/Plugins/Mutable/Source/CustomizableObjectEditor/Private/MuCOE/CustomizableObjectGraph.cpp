@@ -145,6 +145,12 @@ void UCustomizableObjectGraph::PostRename(UObject* OldOuter, const FName OldName
 }
 
 
+bool UCustomizableObjectGraph::IsEditorOnly() const
+{
+	return true;
+}
+
+
 void UCustomizableObjectGraph::PostDuplicate(bool bDuplicateForPIE)
 {
 	// In BeginPostDuplicate, nodes can call RequestNotificationForNodeIdChange
