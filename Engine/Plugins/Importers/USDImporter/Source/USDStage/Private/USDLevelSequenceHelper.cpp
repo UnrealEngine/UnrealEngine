@@ -3019,12 +3019,14 @@ void FUsdLevelSequenceHelperImpl::AddGeometryCacheTracks(const UUsdPrimTwin& Pri
 		{
 			NewSection->Params.PlayRate = TotalOffset.Scale;
 
+#if WITH_EDITOR
 			// See UMovieSceneGeometryCacheSection::PostEditChangeProperty
 			FPropertyChangedEvent PropertyChangeEvent{
 				FMovieSceneGeometryCacheParams::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMovieSceneGeometryCacheParams, PlayRate))
 			};
 			NewSection->Modify();
 			NewSection->PostEditChangeProperty(PropertyChangeEvent);
+#endif // WITH_EDITOR
 		}
 	}
 
