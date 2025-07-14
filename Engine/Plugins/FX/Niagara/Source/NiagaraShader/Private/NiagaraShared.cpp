@@ -71,8 +71,10 @@ FNiagaraShaderScript::FNiagaraShaderScript()
 FNiagaraShaderScript::~FNiagaraShaderScript()
 {
 #if WITH_EDITOR
-	check(IsInGameThread());
-	CancelCompilation();
+	if (OutstandingCompileShaderMapIds.Num() > 0)
+	{
+		CancelCompilation();
+	}
 #endif
 }
 
