@@ -864,7 +864,7 @@ public:
 				else
 				{
 					NewEntry = OutMetadata->AddEntry();
-					OutMetadata->SetAttributes(NewEntry, InMetadata, PreviousKey);
+					OutMetadata->SetAttributes(PreviousKey, InMetadata, NewEntry);
 				}
 
 				if (AttributeSetKey != PCGInvalidEntryKey)
