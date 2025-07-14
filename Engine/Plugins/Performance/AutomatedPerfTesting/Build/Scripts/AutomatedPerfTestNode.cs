@@ -92,6 +92,11 @@ namespace AutomatedPerfTest
 		public string BaseOutputPath { get; protected set; }
 
 		/// <summary>
+		/// The Horde job link.
+		/// </summary>
+		public string HordeJobLink { get; protected set; }
+
+		/// <summary>
 		/// Returns the APT Performance Artifact Path. 
 		/// </summary>
 		/// <param name="Platform"></param>
@@ -328,7 +333,8 @@ namespace AutomatedPerfTest
 			UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
 			TConfigClass Config = GetCachedConfiguration();
 			string OutputPath = GetPerformanceReportArtifactOutputPath(Platform);
-			
+			HordeJobLink = Globals.Params.ParseValue("JobDetails", "");
+
 			// Always render reshape reports, failed tests may contain validation of interest
 			if (Config.DoGPUReshape)
 			{
@@ -367,7 +373,7 @@ namespace AutomatedPerfTest
 					{
 						Dictionary<string, dynamic> CommonDataSourceFields = new Dictionary<string, dynamic>
 						{
-							{"HordeJobUrl", Globals.Params.ParseValue("JobDetails", null)}
+							{"HordeJobUrl", HordeJobLink}
 						};
 						
 						Log.Info("Creating perf server importer with build name {BuildName}", OriginalBuildName);
