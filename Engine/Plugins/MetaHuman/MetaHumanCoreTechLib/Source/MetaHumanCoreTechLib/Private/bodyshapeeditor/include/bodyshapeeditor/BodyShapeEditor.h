@@ -143,6 +143,10 @@ public:
     //! Calculate measurements on the body and face vertices
     bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceVertices, Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
 
+	//! Get the number of mesh vertices for LOD 0, either for the standalone body, or the combined body
+	int GetNumLOD0MeshVertices(bool bInCombined) const;
+
+
 private:
     void UpdateHelperJoints(const Eigen::Matrix<float, 3, -1>& vertices, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& bindMatrices) const;
 

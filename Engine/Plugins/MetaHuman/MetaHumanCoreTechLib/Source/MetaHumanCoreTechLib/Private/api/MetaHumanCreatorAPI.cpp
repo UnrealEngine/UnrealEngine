@@ -1325,6 +1325,35 @@ int MetaHumanCreatorAPI::GetNeckRegionIndex() const
     return m->neckRegionIndex;
 }
 
+int MetaHumanCreatorAPI::GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const
+{
+	int MeshIndex = -1;
+	switch (InMeshType)
+	{
+	case HeadFitToTargetMeshes::Head:
+		MeshIndex = 0;
+		break;
+
+	case HeadFitToTargetMeshes::RightEye:
+		MeshIndex = 4;
+		break;
+
+	case HeadFitToTargetMeshes::LeftEye:
+		MeshIndex = 3;
+		break;
+
+	case HeadFitToTargetMeshes::Teeth:
+		MeshIndex = 1;
+		break;
+
+	default:
+		LOG_ERROR("Unknown mesh type");
+		return -1;
+	}
+
+	return m->archetypeFaceGeometry->GetMesh(MeshIndex).NumVertices();
+}
+
 const std::vector<int>& MetaHumanCreatorAPI::GetVertexSymmetries() const
 {
     return m->symmetries;

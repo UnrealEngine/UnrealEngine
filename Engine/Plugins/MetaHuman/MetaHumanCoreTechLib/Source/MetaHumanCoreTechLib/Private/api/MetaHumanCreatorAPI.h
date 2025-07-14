@@ -35,6 +35,15 @@ enum class AlignmentOptions
     ScalingRotationTranslation
 };
 
+enum class HeadFitToTargetMeshes
+{
+	Head,
+	LeftEye,
+	RightEye,
+	Teeth
+};
+
+
 class MetaHumanCreatorAPI : public std::enable_shared_from_this<MetaHumanCreatorAPI>
 {
 
@@ -124,6 +133,10 @@ public:
 
     //! @returns the neck region index
     int TITAN_API GetNeckRegionIndex() const;
+
+	//! Get the number of vertices for the supplied mesh type at LOD 0
+	int TITAN_API GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const;
+
 
 private:
     MetaHumanCreatorAPI();

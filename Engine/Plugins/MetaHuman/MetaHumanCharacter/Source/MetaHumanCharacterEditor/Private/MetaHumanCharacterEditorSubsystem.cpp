@@ -3553,7 +3553,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
 {
 	TArray<FVector3f> ConformalVertices;
-	EImportErrorCode ErrorCode = GetDataForBodyConforming(InTemplateMesh, ConformalVertices);
+	EImportErrorCode ErrorCode = GetDataForBodyConforming(InMetaHumanCharacter, InTemplateMesh, ConformalVertices);
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
@@ -4379,7 +4379,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams)
 {
 	TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> ConformalVertices;
-	EImportErrorCode ErrorCode = GetDataForConforming(InTemplateMesh, InTemplateLeftEyeMesh, InTemplateRightEyeMesh, InTemplateTeethMesh, InImportParams, ConformalVertices);
+	EImportErrorCode ErrorCode = GetDataForConforming(InMetaHumanCharacter, InTemplateMesh, InTemplateLeftEyeMesh, InTemplateRightEyeMesh, InTemplateTeethMesh, InImportParams, ConformalVertices);
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
@@ -4692,7 +4692,7 @@ static bool GetVertices(USkeletalMesh* InTemplateSkeletalMesh, FDNAToSkelMeshMap
 	return true;
 }
 
-EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)const
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
 {
 #if WITH_EDITOR
 	const int32 Template2MHLODIndex = 0;
@@ -4700,11 +4700,12 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	const int32 Template2MHTeethIndex = 1;
 	const int32 Template2MHEyeLeftIndex = 3;
 	const int32 Template2MHEyeRightIndex = 4;
-	// TODO hard-coded for now; move these into the API and pass them in
-	const int32 NumHeadMeshVertices = 24049;
-	const int32 NumEyeMeshVertices = 770;
-	const int32 NumTeethMeshVertices = 4246;
+	
+	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
 
+	const int32 NumHeadMeshVertices = IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::Head);
+	const int32 NumEyeMeshVertices = IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::LeftEye);
+	const int32 NumTeethMeshVertices = IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::Teeth);
 
 	OutVertices.Empty();
 
@@ -4806,14 +4807,16 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	return EImportErrorCode::Success;
 }
 
-EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices)
 {
 	OutVertices.Empty();
 
 #if WITH_EDITOR
+	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
+
 	const int32 Template2MHLODIndex = 0;
-	const int32 NumBodyMeshVertices = 30455; // TODO hardcoded for now; make this a function of the body API
-	const int32 NumCombinedBodyMeshVertices = 54412; // TODO hardcoded for now; make this a function of the body API
+	const int32 NumBodyMeshVertices = IdentityModels.Body->GetNumLOD0MeshVertices(/*bInCombined*/ false );
+	const int32 NumCombinedBodyMeshVertices = IdentityModels.Body->GetNumLOD0MeshVertices(/*bInCombined*/ true);
 	
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{

@@ -451,6 +451,19 @@ BodyShapeEditor::BodyShapeEditor()
 {
 }
 
+int BodyShapeEditor::GetNumLOD0MeshVertices(bool bInCombined) const
+{
+	if (bInCombined)
+	{
+		return m->rigGeometry->GetMesh(0).NumVertices();
+	}
+	else
+	{
+		return static_cast<int>(m->bodyToCombinedMapping[0].size());
+	}
+}
+
+
 
 const std::vector<int>& BodyShapeEditor::GetMaxSkinWeights() const
 {

@@ -23,6 +23,15 @@ enum class EMetaHumanCharacterOrientation : uint8
 	Z_UP = 1
 };
 
+enum class EHeadFitToTargetMeshes : uint8
+{
+	Head,
+	LeftEye,
+	RightEye,
+	Teeth
+};
+
+
 struct FFloatTriplet;
 
 //! the alignment options used when performing FitToTarget
@@ -76,6 +85,9 @@ public:
 
 	/** Update skin weights for the overlapping joints in the face from the body and vertex normals */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const;
+
+	//! Get the number of mesh vertices for LOD 0, for the specified mesh; returns -1 if fails
+	UE_API int32 GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const;
 
 private:
 	struct FImpl;

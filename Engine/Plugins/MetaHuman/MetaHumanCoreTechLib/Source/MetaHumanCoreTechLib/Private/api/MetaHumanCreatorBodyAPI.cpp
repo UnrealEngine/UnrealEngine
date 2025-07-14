@@ -671,6 +671,23 @@ bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<flo
     }
 }
 
+
+bool MetaHumanCreatorBodyAPI::GetNumLOD0MeshVertices(int& OutNumMeshVertices, bool bInCombined) const
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		OutNumMeshVertices = m->ptr.GetNumLOD0MeshVertices(bInCombined);
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to get number of body LOD0 mesh vertices: {}", e.what());
+	}
+}
+
+
+
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMesh(int lod) const
 {
     return m->ptr->GetMesh(lod).Vertices();

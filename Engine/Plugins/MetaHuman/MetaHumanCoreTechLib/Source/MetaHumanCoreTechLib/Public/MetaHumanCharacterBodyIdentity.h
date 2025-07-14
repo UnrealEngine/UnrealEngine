@@ -36,6 +36,9 @@ public:
 
 	UE_API bool Init(const FString& InPCAModelPath, const FString& InLegacyBodiesPath);
 
+	/* get the number of vertices in the body model for LOD0, either for the body model or the combined body model */
+	UE_API int32 GetNumLOD0MeshVertices(bool bInCombined) const;
+
 	class FState;
 	UE_API TSharedPtr<FState> CreateState() const;
 

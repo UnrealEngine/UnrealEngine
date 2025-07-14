@@ -158,6 +158,9 @@ public:
     //! Calculate measurements on the body and face vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceVertices, Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
 
+	//! Get the number of mesh vertices for LOD 0, either for the standalone body, or the combined body
+	TITAN_API bool GetNumLOD0MeshVertices(int& OutNumMeshVertices, bool bInCombined) const;
+
 private:
     MetaHumanCreatorBodyAPI();
 

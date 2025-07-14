@@ -29,14 +29,6 @@ enum class EMetaHumanServiceRequestResult;
 enum class EMetaHumanClothingVisibilityState : uint8;
 class FMetaHumanFaceTextureAttributeMap;
 
-enum class EHeadFitToTargetMeshes : uint8
-{
-	Head,
-	LeftEye,
-	RightEye,
-	Teeth
-};
-
 enum class EImportErrorCode : uint8
 {
 	FittingError,
@@ -1076,7 +1068,7 @@ private:
 	/**
 	 * Get the data for performing import from template mesh
 	 */
-	EImportErrorCode GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices) const;
+	EImportErrorCode GetDataForConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices);
 
 
 public:
@@ -1171,7 +1163,7 @@ public:
 	/**
 	 * Get the data for performing import from body template mesh
 	 */
-	EImportErrorCode GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const;
+	EImportErrorCode GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices);
 
 	/**
 	 * Fit the state to the supplied body DNA. Returns true if successful, false otherwise

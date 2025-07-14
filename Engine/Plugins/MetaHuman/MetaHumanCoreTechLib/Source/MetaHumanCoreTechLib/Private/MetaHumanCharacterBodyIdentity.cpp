@@ -684,3 +684,20 @@ TArray<PhysicsBodyVolume> FMetaHumanCharacterBodyIdentity::FState::GetPhysicsBod
 
 	return OutPhysicsBodyVolumes;
 }
+
+
+int32 FMetaHumanCharacterBodyIdentity::GetNumLOD0MeshVertices(bool bInCombined) const
+{
+	check(Impl);
+	check(Impl->MHCBodyAPI);
+
+	int NumMeshVertices;
+	bool bRes = Impl->MHCBodyAPI->GetNumLOD0MeshVertices(NumMeshVertices, bInCombined);
+
+	if (!bRes)
+	{
+		return -1;
+	}
+
+	return static_cast<int32>(NumMeshVertices);
+}
