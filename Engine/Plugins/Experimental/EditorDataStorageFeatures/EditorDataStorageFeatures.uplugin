@@ -64,11 +64,19 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "TedsTypeInfo",
+			"Type": "Editor"
+		},
+		{
 			"Name": "TedsTypedElementBridge",
 			"Type": "Editor"
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "Solaris",
+			"Enabled": true
+		},
 	],
 	"SupportedPrograms": ["ChaosVisualDebugger"]
 }
