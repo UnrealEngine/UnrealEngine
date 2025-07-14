@@ -21,6 +21,18 @@ struct FSimplifyOptions
 	// Vertices within this distance are allowed to be replaced with a single vertex
 	double TargetEdgeLength = 1;
 
+	// Optionally locally scales the simplifier's TargetEdgeLength on a per-vertex basis
+	// If provided, the target edge length at a vertex VID will be TargetEdgeLength * OptionalTargetEdgeLengthScale(VID)
+	TFunction<double(int32)> OptionalTargetEdgeLengthScale = nullptr;
+
+	// If > 0, number of passes to attempt to make sure the simplification does not fully delete islands of the mesh.
+	// In areas that would be deleted (because the region is smaller than the TargetEdgeLength),
+	// the target edge length will instead be locally reduced to half the local max in-cluster distance,
+	// and clustering will be re-run.
+	// This does not guarantee all clusters will be preserved: Use a higher number of passes to reducing the 
+	// likelihood of losing mesh components/connectivity, for additional cost & more vertices in the result.
+	int32 MaxPreserveCollapsedClusterPasses = 3;
+
 	// If > 0, boundary vertices w/ incident boundary edge angle greater than this (in degrees) will be kept in the output
 	double FixBoundaryAngleTolerance = 45;
 
