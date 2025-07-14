@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
+#include "Misc/TransactionallySafeRWLock.h"
+
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 
@@ -135,7 +137,7 @@ private:
 	FRWLock DNAUpdateLock;
 
 	// Synchronize Rig Runtime Context updates
-	FRWLock RigRuntimeContextUpdateLock;
+	FTransactionallySafeRWLock RigRuntimeContextUpdateLock;
 
 	// Synchronize DNA Index Mapping updates
 	FRWLock DNAIndexMappingUpdateLock;
