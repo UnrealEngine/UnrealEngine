@@ -91,7 +91,6 @@ public:
 
 	const TArray<int32>& GetKinematicCollidingParticles() const { return KinematicCollisions.GetCollidingParticles(); }
 	const TArray<TMap<int32, FSolverReal>>& GetKinematicColliderTimers() const { return KinematicCollisions.GetTimers(); }
-	const FTriangleMesh* GetKinematicColliderTriangleMesh() const { return KinematicCollisions.GetTriangleMesh(); }
 	const FTriangleMesh& GetTriangleMesh() const { return TriangleMesh; }
 
 	void SetThicknessWeighted(const FSolverVec2 InThickness) { ThicknessWeighted.SetWeightedValue(FSolverVec2::Max(InThickness, FSolverVec2(0.f))); }

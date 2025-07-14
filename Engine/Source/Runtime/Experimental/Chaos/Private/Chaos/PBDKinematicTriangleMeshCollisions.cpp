@@ -140,6 +140,7 @@ namespace Chaos::Softs {
 		CollidingElements.SetNum(KinematicConstraintNum, EAllowShrinking::No);
 	}
 
+
 	void FPBDKinematicTriangleMeshCollisions::Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 	{
 		if (!CollidingParticles.Num())
@@ -159,89 +160,43 @@ namespace Chaos::Softs {
 			{
 				if (bWithFriction)
 				{
-					if (PAndInvM.IsEmpty())
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithFrictionAndMaps(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Particles.XArray().GetData(),
-							(const ispc::FVector3f*)Positions.GetData(),
-							(const ispc::FVector3f*)Velocities.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							reinterpret_cast<const ispc::FVector2f&>(Thickness.GetOffsetRange()),
-							Thickness.GetMapValues().GetData(),
-							Dt,
-							ColliderThickness,
-							KinematicColliderFalloffMultiplier,
-							KinematicColliderMaxDepthMultiplier,
-							Stiffness,
-							FrictionCoefficient.HasWeightMap(),
-							reinterpret_cast<const ispc::FVector2f&>(FrictionCoefficient.GetOffsetRange()),
-							FrictionCoefficient.GetMapValues().GetData(),
-							CollidingParticles.Num()
-						);
-					}
-					else
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithFrictionAndMapsPAndInvM(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Particles.XArray().GetData(),
-							(const ispc::FVector4f*)PAndInvM.GetData(),
-							(const ispc::FVector3f*)Velocities.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							reinterpret_cast<const ispc::FVector2f&>(Thickness.GetOffsetRange()),
-							Thickness.GetMapValues().GetData(),
-							Dt,
-							ColliderThickness,
-							KinematicColliderFalloffMultiplier,
-							KinematicColliderMaxDepthMultiplier,
-							Stiffness,
-							FrictionCoefficient.HasWeightMap(),
-							reinterpret_cast<const ispc::FVector2f&>(FrictionCoefficient.GetOffsetRange()),
-							FrictionCoefficient.GetMapValues().GetData(),
-							CollidingParticles.Num()
-						);
-					}
+					ispc::ApplyKinematicTriangleCollisionsWithFrictionAndMaps(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						(const ispc::FVector3f*)Positions.GetData(),
+						(const ispc::FVector3f*)Velocities.GetData(),
+						CollidingParticles.GetData(),
+						(const ispc::FIntVector*)CollidingElements.GetData(),
+						(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
+						reinterpret_cast<const ispc::FVector2f&>(Thickness.GetOffsetRange()),
+						Thickness.GetMapValues().GetData(),
+						Dt,
+						ColliderThickness,
+						KinematicColliderFalloffMultiplier,
+						KinematicColliderMaxDepthMultiplier,
+						Stiffness,
+						FrictionCoefficient.HasWeightMap(),
+						reinterpret_cast<const ispc::FVector2f&>(FrictionCoefficient.GetOffsetRange()),
+						FrictionCoefficient.GetMapValues().GetData(),
+						CollidingParticles.Num()
+					);
 				}
 				else
 				{
-					if (PAndInvM.IsEmpty())
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithMaps(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Positions.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							reinterpret_cast<const ispc::FVector2f&>(Thickness.GetOffsetRange()),
-							Thickness.GetMapValues().GetData(),
-							ColliderThickness,
-							KinematicColliderFalloffMultiplier,
-							KinematicColliderMaxDepthMultiplier,
-							Stiffness,
-							CollidingParticles.Num()
-						);
-					}
-					else
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithMapsPAndInvM(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector4f*)PAndInvM.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							reinterpret_cast<const ispc::FVector2f&>(Thickness.GetOffsetRange()),
-							Thickness.GetMapValues().GetData(),
-							ColliderThickness,
-							KinematicColliderFalloffMultiplier,
-							KinematicColliderMaxDepthMultiplier,
-							Stiffness,
-							CollidingParticles.Num()
-						);
-					}
+					ispc::ApplyKinematicTriangleCollisionsWithMaps(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Positions.GetData(),
+						CollidingParticles.GetData(),
+						(const ispc::FIntVector*)CollidingElements.GetData(),
+						(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
+						reinterpret_cast<const ispc::FVector2f&>(Thickness.GetOffsetRange()),
+						Thickness.GetMapValues().GetData(),
+						ColliderThickness,
+						KinematicColliderFalloffMultiplier,
+						KinematicColliderMaxDepthMultiplier,
+						Stiffness,
+						CollidingParticles.Num()
+					);
 				}
 			}
 			else
@@ -251,122 +206,58 @@ namespace Chaos::Softs {
 				const FSolverReal MaxDepth = -Height * KinematicColliderMaxDepthMultiplier;
 				if (FrictionCoefficient.HasWeightMap())
 				{
-					if (PAndInvM.IsEmpty())
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithFrictionMap(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Particles.XArray().GetData(),
-							(const ispc::FVector3f*)Positions.GetData(),
-							(const ispc::FVector3f*)Velocities.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							Dt,
-							Height,
-							OneOverTangentialFalloffDist,
-							MaxDepth,
-							Stiffness,
-							reinterpret_cast<const ispc::FVector2f&>(FrictionCoefficient.GetOffsetRange()),
-							FrictionCoefficient.GetMapValues().GetData(),
-							CollidingParticles.Num()
-						);
-					}
-					else
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithFrictionMapPAndInvM(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Particles.XArray().GetData(),
-							(const ispc::FVector4f*)PAndInvM.GetData(),
-							(const ispc::FVector3f*)Velocities.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							Dt,
-							Height,
-							OneOverTangentialFalloffDist,
-							MaxDepth,
-							Stiffness,
-							reinterpret_cast<const ispc::FVector2f&>(FrictionCoefficient.GetOffsetRange()),
-							FrictionCoefficient.GetMapValues().GetData(),
-							CollidingParticles.Num()
-						);
-					}
+					ispc::ApplyKinematicTriangleCollisionsWithFrictionMap(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						(const ispc::FVector3f*)Positions.GetData(),
+						(const ispc::FVector3f*)Velocities.GetData(),
+						CollidingParticles.GetData(),
+						(const ispc::FIntVector*)CollidingElements.GetData(),
+						(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
+						Dt,
+						Height,
+						OneOverTangentialFalloffDist,
+						MaxDepth,
+						Stiffness,
+						reinterpret_cast<const ispc::FVector2f&>(FrictionCoefficient.GetOffsetRange()),
+						FrictionCoefficient.GetMapValues().GetData(),
+						CollidingParticles.Num()
+					);
 				}
 				else if (bWithFriction)
 				{
-					if (PAndInvM.IsEmpty())
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithFriction(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Particles.XArray().GetData(),
-							(const ispc::FVector3f*)Positions.GetData(),
-							(const ispc::FVector3f*)Velocities.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							Dt,
-							Height,
-							OneOverTangentialFalloffDist,
-							MaxDepth,
-							Stiffness,
-							(FSolverReal)FrictionCoefficient,
-							CollidingParticles.Num()
-						);
-					}
-					else
-					{
-						ispc::ApplyKinematicTriangleCollisionsWithFrictionPAndInvM(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Particles.XArray().GetData(),
-							(const ispc::FVector4f*)PAndInvM.GetData(),
-							(const ispc::FVector3f*)Velocities.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							Dt,
-							Height,
-							OneOverTangentialFalloffDist,
-							MaxDepth,
-							Stiffness,
-							(FSolverReal)FrictionCoefficient,
-							CollidingParticles.Num()
-						);
-					}
+					ispc::ApplyKinematicTriangleCollisionsWithFriction(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						(const ispc::FVector3f*)Positions.GetData(),
+						(const ispc::FVector3f*)Velocities.GetData(),
+						CollidingParticles.GetData(),
+						(const ispc::FIntVector*)CollidingElements.GetData(),
+						(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
+						Dt,
+						Height,
+						OneOverTangentialFalloffDist,
+						MaxDepth,
+						Stiffness,
+						(FSolverReal)FrictionCoefficient,
+						CollidingParticles.Num()
+					);
 				}
 				else
 				{
-					if (PAndInvM.IsEmpty())
-					{
-						// No friction, no maps
-						ispc::ApplyKinematicTriangleCollisions(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector3f*)Positions.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							Height,
-							OneOverTangentialFalloffDist,
-							MaxDepth,
-							Stiffness,
-							CollidingParticles.Num()
-						);
-					}
-					else
-					{
-						// No friction, no maps
-						ispc::ApplyKinematicTriangleCollisionsPAndInvM(
-							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-							(const ispc::FVector4f*)PAndInvM.GetData(),
-							CollidingParticles.GetData(),
-							(const ispc::FIntVector*)CollidingElements.GetData(),
-							(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
-							Height,
-							OneOverTangentialFalloffDist,
-							MaxDepth,
-							Stiffness,
-							CollidingParticles.Num()
-						);
-					}
+					// No friction, no maps
+					ispc::ApplyKinematicTriangleCollisions(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Positions.GetData(),
+						CollidingParticles.GetData(),
+						(const ispc::FIntVector*)CollidingElements.GetData(),
+						(const ispc::FIntVector*)TriangleMesh->GetElements().GetData(),
+						Height,
+						OneOverTangentialFalloffDist,
+						MaxDepth,
+						Stiffness,
+						CollidingParticles.Num()
+					);
 				}
 			}
 		}
