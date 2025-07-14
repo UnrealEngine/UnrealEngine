@@ -1094,6 +1094,11 @@ void ULevel::AddLoadedActors(const TArray<AActor*>& ActorList, const FTransform*
 			if (TedsCompat)
 			{
 				TedsCompat->AddCompatibleObject(Actor);
+				constexpr bool bIncludeChildActors = false;
+				Actor->ForEachComponent(bIncludeChildActors, [&TedsCompat](UActorComponent* Component)
+				{
+					TedsCompat->AddCompatibleObject(Component);
+				});
 			}
 		}
 
@@ -1207,6 +1212,12 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 			// but for our purposes it is considered dead already
 			if (TedsCompat)
 			{
+				constexpr bool bIncludeChildActors = false;
+				Actor->ForEachComponent(bIncludeChildActors, [&TedsCompat](UActorComponent* Component)
+				{
+					TedsCompat->RemoveCompatibleObject(Component);
+				});
+				
 				TedsCompat->RemoveCompatibleObject(Actor);
 			}
 
