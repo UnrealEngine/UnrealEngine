@@ -10,8 +10,6 @@
 #include "WaveformTransformationMarkers.h"
 #include "WaveformTransformationMarkersRenderer.h"
 
-DEFINE_LOG_CATEGORY(LogWaveformTransformation);
-
 void FWaveformTransformationsWidgetsModule::StartupModule()
 {
 	FWaveformTransformationRendererMapper& RendererMapper = FWaveformTransformationRendererMapper::Get();
