@@ -474,7 +474,12 @@ void UAnimBlueprintExtension_StateMachine::AutoWireAnimGetter(class UK2Node_Anim
 		}
 		else if(Pin->PinName == TEXT("StateIndex") || Pin->PinName == TEXT("TransitionIndex"))
 		{
-			Pin->DefaultValue = FString::FromInt(SubNodeIndex);
+			// Don't write an invalid state index which can occur for aliases.
+			// Alias nodes set their default index earlier in UAnimGraphNode_StateMachineBase::OnProcessDuringCompilation
+			if (SubNodeIndex != INDEX_NONE)
+			{
+				Pin->DefaultValue = FString::FromInt(SubNodeIndex);
+			}
 		}
 	}
 }

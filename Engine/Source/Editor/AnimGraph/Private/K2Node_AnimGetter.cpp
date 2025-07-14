@@ -5,6 +5,7 @@
 #include "AnimGraphNode_AssetPlayerBase.h"
 #include "AnimGraphNode_Base.h"
 #include "AnimGraphNode_StateMachine.h"
+#include "AnimStateAliasNode.h"
 #include "AnimStateNode.h"
 #include "AnimStateNodeBase.h"
 #include "AnimStateTransitionNode.h"
@@ -186,11 +187,13 @@ void UK2Node_AnimGetter::GetMenuActions(FBlueprintActionDatabaseRegistrar& Actio
 			TArray<UAnimGraphNode_StateMachine*> MachineNodes;
 			TArray<UAnimStateNode*> StateNodes;
 			TArray<UAnimStateTransitionNode*> TransitionNodes;
+			TArray<UAnimStateAliasNode*> AliasNodes;
 			
 			FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, AssetPlayerNodes);
 			FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, MachineNodes);
 			FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, StateNodes);
 			FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, TransitionNodes);
+			FBlueprintEditorUtils::GetAllNodesOfClass(AnimBlueprint, AliasNodes);
 
 			for(UFunction* Getter : AnimGetters)
 			{
@@ -236,6 +239,26 @@ void UK2Node_AnimGetter::GetMenuActions(FBlueprintActionDatabaseRegistrar& Actio
 							UpdateCachedTitle(Params);
 
 							UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(UK2Node_AnimGetter::StaticClass(), /*StateNode->GetGraph()*/nullptr, UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateUObject(const_cast<UK2Node_AnimGetter*>(this), &UK2Node_AnimGetter::PostSpawnNodeSetup, Params));
+							Spawner->DynamicUiSignatureGetter = UBlueprintNodeSpawner::FUiSpecOverrideDelegate::CreateStatic(UiSpecOverride, Params.CachedTitle);
+							ActionRegistrar.AddBlueprintAction(AnimBlueprint, Spawner);
+						}
+
+						for (UAnimStateAliasNode* AliasNode : AliasNodes)
+						{
+							// Get the state machine node from the outer chain
+							UAnimationStateMachineGraph* Graph = Cast<UAnimationStateMachineGraph>(AliasNode->GetOuter());
+							if (Graph)
+							{
+								if (UAnimGraphNode_StateMachine* MachineNode = Cast<UAnimGraphNode_StateMachine>(Graph->GetOuter()))
+								{
+									Params.SourceNode = MachineNode;
+								}
+							}
+
+							Params.SourceStateNode = AliasNode;
+							UpdateCachedTitle(Params);
+
+							UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(UK2Node_AnimGetter::StaticClass(), /*AliasNode->GetGraph()*/nullptr, UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateUObject(const_cast<UK2Node_AnimGetter*>(this), &UK2Node_AnimGetter::PostSpawnNodeSetup, Params));
 							Spawner->DynamicUiSignatureGetter = UBlueprintNodeSpawner::FUiSpecOverrideDelegate::CreateStatic(UiSpecOverride, Params.CachedTitle);
 							ActionRegistrar.AddBlueprintAction(AnimBlueprint, Spawner);
 						}
@@ -365,6 +388,14 @@ bool UK2Node_AnimGetter::IsActionFilteredOut(FBlueprintActionFilter const& Filte
 								{
 									// Only allow actions using states that are referencing the previous state
 									if(SourceStateNode == PreviousStateNode)
+									{
+										return false;
+									}
+								}
+								else if (UAnimStateAliasNode* PreviousAliasNode = Cast<UAnimStateAliasNode>(TransitionNode->GetPreviousState()))
+								{
+									// Only allow actions using states that are referencing the previous alias
+									if (SourceStateNode == PreviousAliasNode)
 									{
 										return false;
 									}
