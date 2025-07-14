@@ -39,6 +39,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
 	UE_API void PlaySequence();
 
+	/** Calls the PlayReverse function on the SequencePlayer if its valid. */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
+	UE_API void PlaySequenceReverse();
+
 	/** Calls the Pause function on the SequencePlayer if its valid. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
 	UE_API void PauseSequence();

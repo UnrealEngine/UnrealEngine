@@ -26,6 +26,14 @@ void UActorSequenceComponent::PlaySequence()
 	}
 }
 
+void UActorSequenceComponent::PlaySequenceReverse()
+{
+	if (SequencePlayer != nullptr)
+	{
+		SequencePlayer->PlayReverse();
+	}
+}
+
 void UActorSequenceComponent::PauseSequence()
 {
 	if (SequencePlayer != nullptr)
