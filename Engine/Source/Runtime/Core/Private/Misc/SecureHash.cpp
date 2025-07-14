@@ -1266,7 +1266,7 @@ void FSHA1::Final()
 }
 
 // Get the raw message digest
-void FSHA1::GetHash(uint8 *puDest)
+void FSHA1::GetHash(uint8 *puDest) const
 {
 	FMemory::Memcpy(puDest, m_digest, 20);
 }

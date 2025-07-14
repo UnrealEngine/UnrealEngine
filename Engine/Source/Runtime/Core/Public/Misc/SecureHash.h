@@ -354,7 +354,7 @@ public:
 	}
 
 	// Report functions: as pre-formatted and raw data
-	CORE_API void GetHash(uint8 *puDest);
+	CORE_API void GetHash(uint8 *puDest) const;
 
 	/**
 	 * Calculate the hash on a single block and return it
