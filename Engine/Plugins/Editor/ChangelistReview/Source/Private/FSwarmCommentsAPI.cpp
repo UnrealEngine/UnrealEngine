@@ -24,7 +24,7 @@ namespace UE::SwarmCommentsAPI::Keywords
 	static const TCHAR* HttpPatch = TEXT("PATCH");
 
 	// swarm
-	static const TCHAR* SilenceNotification = TEXT("SilenceNotification");
+	static const TCHAR* SilenceNotification = TEXT("silenceNotification");
 	static const TCHAR* True = TEXT("true");
 	static const TCHAR* False = TEXT("false");
 
