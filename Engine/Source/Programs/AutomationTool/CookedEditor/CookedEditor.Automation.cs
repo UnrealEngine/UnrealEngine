@@ -465,7 +465,7 @@ public class MakeCookedEditor : BuildCommand
 		{
 			List<string> CulturesToStage = Project.GetCulturesToStage(Params, ConfigHelper.GameConfig);
 
-			string[] EditorLocalizationTargetsToStage = { "Category", "Engine", "Editor", "EditorTutorials", "Keywords", "PropertyNames", "ToolTips" };
+			string[] EditorLocalizationTargetsToStage = { "Category", "Engine", "Editor", "Keywords", "PropertyNames", "ToolTips" };
 			foreach (string EditorLocalizationTargetToStage in EditorLocalizationTargetsToStage)
 			{
 				// Note: We skip "ShouldStageLocalizationTarget" below as games may disable certain targets that they don't need at runtime (eg, Engine), but all of these targets are still needed for an editor!
