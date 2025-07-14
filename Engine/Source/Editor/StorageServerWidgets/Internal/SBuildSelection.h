@@ -122,6 +122,7 @@ private:
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
 	TSharedPtr<FString> SelectedBuildType;
+	FString SelectedCommitFilter;
 
 	TSharedPtr<SListView<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>>> BuildGroupListView;
 	FName BuildGroupSortByColumn;
