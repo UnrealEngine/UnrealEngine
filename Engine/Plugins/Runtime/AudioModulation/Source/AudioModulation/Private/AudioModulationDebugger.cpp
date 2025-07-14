@@ -194,12 +194,13 @@ namespace AudioModulation
 					Canvas.DrawShadowedString(RowX, Y, *Category, &Font, FColor::White);
 					RowX += Width * CellWidth;
 				}
-				Y += Height;
 			}
 
 			// Print Instance Info
 			for (const FGeneratorDebugInfo::FInstanceValues& InstanceValues : GeneratorDebugInfo.FilteredInstances)
 			{
+				Y += Height;
+
 				int32 RowX = X;
 
 				// Validate that all instances have the same number of values as there are registered categories.
