@@ -42,6 +42,10 @@ UToolTargetFactory* UToolTargetManager::FindFirstFactoryByPredicate(TFunctionRef
 
 bool UToolTargetManager::CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetType) const
 {
+	if (InputFilterFunction && !InputFilterFunction(SourceObject))
+	{
+		return false;
+	}
 	for (UToolTargetFactory* Factory : Factories)
 	{
 		if (Factory->CanBuildTarget(SourceObject, TargetType))
@@ -54,6 +58,10 @@ bool UToolTargetManager::CanBuildTarget(UObject* SourceObject, const FToolTarget
 
 UToolTarget* UToolTargetManager::BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetType)
 {
+	if (InputFilterFunction && !InputFilterFunction(SourceObject))
+	{
+		return nullptr;
+	}
 	for (UToolTargetFactory* Factory : Factories)
 	{
 		if (Factory->CanBuildTarget(SourceObject, TargetType))

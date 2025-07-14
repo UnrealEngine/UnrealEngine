@@ -3,6 +3,7 @@
 #include "ModelingToolsEditorMode.h"
 #include "Components/StaticMeshComponent.h"
 #include "IGeometryProcessingInterfacesModule.h"
+#include "Kismet2/ComponentEditorUtils.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "GeometryProcessingInterfaces/IUVEditorModularFeature.h"
@@ -171,6 +172,12 @@ FString GetToolName(const UInteractiveTool& Tool)
 	const FString* ToolName = FTextInspector::GetSourceString(Tool.GetToolInfo().ToolDisplayName);
 	return ToolName ? *ToolName : FString(TEXT("<Invalid ToolName>"));
 }
+
+bool bAllowNonEditableTargets = false;
+static FAutoConsoleVariableRef CVarAllowNonEditableComponents(
+	TEXT("ModelingTools.AllowNonEditableTargets"),
+	bAllowNonEditableTargets,
+	TEXT("Determines whether Modeling Mode allows tools to be run on internal components that do not show up in the component outliner."));
 }
 
 UModelingToolsEditorMode::UModelingToolsEditorMode()
@@ -307,6 +314,26 @@ void UModelingToolsEditorMode::Enter()
 
 	// Register builders for the generic component tool target, to support tools that only need the primitive component (e.g. the transform tool)
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UPrimitiveComponentToolTargetFactory>(GetToolManager()));
+
+	GetInteractiveToolsContext()->TargetManager->SetInputFilterFunction([](const UObject* InputObject)->bool 
+	{
+		if (bAllowNonEditableTargets)
+		{
+			return true;
+		}
+			
+		// This check for editability is pretty much the same as the filtering that happens for component outliner in
+		//  ShouldAddInstancedActorComponent inside SSCSEditor::BuildSubTreeForActorNode
+		const UActorComponent* ActorComp = Cast<UActorComponent>(InputObject);
+		const USceneComponent* SceneComp = Cast<USceneComponent>(ActorComp);
+		const USceneComponent* ParentSceneComp = SceneComp != nullptr ? SceneComp->GetAttachParent() : nullptr;
+		if (FComponentEditorUtils::CanEditComponentInstance(ActorComp, ParentSceneComp,/*bAllowUserContructionScript*/ true))
+		{
+			return true;
+		}
+		return false;
+	});
+
 
 	// listen to post-build
 	GetToolManager()->OnToolPostBuild.AddUObject(this, &UModelingToolsEditorMode::OnToolPostBuild);

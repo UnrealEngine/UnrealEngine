@@ -130,6 +130,12 @@ public:
 	/** Shutdown the ToolTargetManager. Called by UInteractiveToolsContext. */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Shutdown();
 
+	/** Additional filter function that will be applied in CanBuildTarget and BuildTarget. */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetInputFilterFunction(TFunction<bool(const UObject*)> ShouldAllowBuildingFromInputObject) 
+	{ 
+		InputFilterFunction = ShouldAllowBuildingFromInputObject; 
+	}
+
 protected:
 
 	// This should be removed once tools are transitioned to using tool targets, and the
@@ -146,4 +152,7 @@ protected:
 	TArray<TObjectPtr<UToolTargetFactory>> Factories;
 
 	// More state will go here if the manager deals with target caching.
+	
+private:
+	TFunction<bool(const UObject*)> InputFilterFunction;
 };
