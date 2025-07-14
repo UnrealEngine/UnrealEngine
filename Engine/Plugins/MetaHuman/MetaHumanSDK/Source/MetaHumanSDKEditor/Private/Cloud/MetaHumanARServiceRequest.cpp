@@ -118,6 +118,10 @@ metahuman_service_api::Type * Name = new metahuman_service_api::Type
 			FillProtoMesh(Cartilage, SolveParameters.ConformedCartilageVertices);
 			Head->set_allocated_cartilage(Cartilage);
 
+			MH_ARS_ALLOCATE_MESSAGE(Mesh, Saliva);
+			FillProtoMesh(Saliva, SolveParameters.ConformedSalivaVertices);
+			Head->set_allocated_saliva(Saliva);
+
 			metahuman_service_api::AutorigRequest ProtoRequest;
 			ProtoRequest.set_allocated_head(Head);
 			ProtoRequest.set_high_frequency_index(SolveParameters.HighFrequency);

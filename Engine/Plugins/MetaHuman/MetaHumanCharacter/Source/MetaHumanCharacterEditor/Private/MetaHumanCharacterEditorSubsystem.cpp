@@ -1577,8 +1577,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			// the state vertices will not match in this case; this does not matter
 			if (!bInResettingToArchetypeDNA) 
 			{
-				// NB the tolerance below has to be quite high because can get slightly different numerical results from autorigging service; we do not believe this is an error
-				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(Dna, VerticesAndNormals.Vertices, VerticesAndNormals.VertexNormals, CharacterData->FaceState, /*Tolerance=*/ 0.05f)) 
+				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(Dna, VerticesAndNormals.Vertices, VerticesAndNormals.VertexNormals, CharacterData->FaceState, /*Tolerance=*/ 0.001f)) 
 				{
 					UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "DNA vertices or vertex normals mismatch with the State");
 				}				

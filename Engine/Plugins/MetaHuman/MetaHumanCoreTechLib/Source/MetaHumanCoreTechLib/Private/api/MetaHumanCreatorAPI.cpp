@@ -493,6 +493,8 @@ struct MetaHumanCreatorAPI::Private
 
     std::vector<int> modelMeshIds;
 
+	std::vector<int> lod0MeshIds;
+
     std::map<std::string, int> jointNameToIndex;
 
     std::map<std::string, VertexWeights<float>> masks;
@@ -787,6 +789,8 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             {
                 mhcApi->m->modelMeshIds = databaseDescriptionLoader.GetModelMeshIds();
             }
+			mhcApi->m->lod0MeshIds.resize(Impl->getMeshIndicesForLOD(0).size());
+			std::iota(mhcApi->m->lod0MeshIds.begin(), mhcApi->m->lod0MeshIds.end(), 0);
         }
         else
         {
@@ -1483,6 +1487,23 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         }
 
         std::map<std::string, Eigen::Matrix<float, 3, -1>> lod0MeshVertices;
+
+		// the teeth variant must be evaluated BEFORE asset generation, otherwise the saliva mesh which is calculated from the teeth mesh will be incorrect
+		const std::string teethVariantName = "teeth";
+
+		if (State.m->variantValues.size() > 0)
+		{
+			for (const auto& [variantType, variantValues] : State.m->variantValues)
+			{
+				if (variantType == teethVariantName)
+				{
+					const int numVertices = m->variants[variantType]->NumVertices();
+					Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
+				}
+			}
+		}
+
+
         // evaluate the LOD0 assets
         if (m->lodGenerationData && State.m->settings->m->evaluationSettings.generateAssetsAndEvaluateAllLODs)
         {
@@ -1524,13 +1545,17 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         }
 
         // add variants (TODO: make much more efficient, this is very expensive)
+		// other variant(s) should be calculated AFTER asset generation as they depend on asset mesh(es)
         if (State.m->variantValues.size() > 0)
         {
-            for (const auto& [variantType, variantValues] : State.m->variantValues)
-            {
-                const int numVertices = m->variants[variantType]->NumVertices();
-                Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
-            }
+			for (const auto& [variantType, variantValues] : State.m->variantValues)
+			{
+				if (variantType != teethVariantName)
+				{
+					const int numVertices = m->variants[variantType]->NumVertices();
+					Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
+				}
+			}
         }
 
         // evaluate LOD > 0 vertices
@@ -4052,9 +4077,9 @@ bool MetaHumanCreatorAPI::State::DumpDataForAR(const std::string& directoryName)
 
         JsonElement meshesJson(JsonElement::JsonType::Object);
         // dump meshes
-        for (int i = 0; i < (int)m->mhcApi->m->modelMeshIds.size(); ++i)
+        for (int i = 0; i < (int)m->mhcApi->m->lod0MeshIds.size(); ++i)
         {
-            int meshIndex = m->mhcApi->m->modelMeshIds[i];
+            int meshIndex = m->mhcApi->m->lod0MeshIds[i];
             Eigen::Matrix<float, 3, -1> meshVertices;
             m->mhcApi->GetMeshVertices(vertices.data(), meshIndex, meshVertices);
             Mesh<float> mesh = rigGeometry->GetMesh(meshIndex);
