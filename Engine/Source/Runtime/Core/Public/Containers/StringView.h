@@ -144,7 +144,7 @@ public:
 	}
 
 	/** Construct a view from a contiguous range of characters, such as FString or TStringBuilder. */
-	template <UE::CNotCVRefTo<CharType> CharRangeType>
+	template <UE::CNotCVRefTo<ViewType> CharRangeType>
 		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
 		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
 	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
