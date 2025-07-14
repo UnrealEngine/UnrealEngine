@@ -58,7 +58,7 @@ FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeCon
 
 void FEditLayerRendererState::EnableTargetType(ELandscapeToolTargetType InTargetType)
 {
-	checkf(!EnumHasAnyFlags(SupportedTargetTypeState.GetTargetTypeMask(), GetLandscapeToolTargetTypeAsFlags(InTargetType)),
+	checkf(EnumHasAllFlags(SupportedTargetTypeState.GetTargetTypeMask(), GetLandscapeToolTargetTypeAsFlags(InTargetType)),
 		TEXT("Target type %s cannot be enabled on this renderer state because it is not supported. Make sure that target types are supported before enabling them"), *UEnum::GetValueAsString(InTargetType));
 	EnabledTargetTypeState.AddTargetType(InTargetType);
 	UpdateActiveTargetTypeState();

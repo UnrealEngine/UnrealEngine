@@ -246,6 +246,37 @@ struct FOnLandscapeEditLayersMergedParams
 	bool bIsHeightmapMerge = false;
 };
 
+
+// Parameters to describe a subset of a landscape heightmap to render.  Can select a subset of edit layers and a subregion of the landscape coordinates.
+struct FLandscapeEditLayerRenderHeightParams
+{
+	// Region to render, in Landscape coordinates
+	FIntRect Bounds;  
+
+	// Which edit layers to include.  Order matches ALandscape::GetEditLayers().
+	TBitArray<> ActiveEditLayers;
+
+	// Provide either a cpu buffer or render target to receive the data.  Buffer should be allocated large enough to receive the samples in Bounds.
+	TArrayView<uint16> CpuResult;
+	UTextureRenderTarget2D* RTResult = nullptr;
+};
+
+// Parameters to describe a subset of a landscape weightmaps to render.  Can select a subset of edit layers and a subregion of the landscape coordinates, for a list of weightmaps.
+struct FLandscapeEditLayerRenderWeightParams
+{
+	// Region to render, in Landscape coordinates
+	FIntRect Bounds;
+
+	// Which edit layers to include.  Order matches ALandscape::GetEditLayers().
+	TBitArray<> ActiveEditLayers;
+
+	TArrayView<FName> WeightmapNames;
+
+	// Provide either a cpu buffer or render target to receive the data.  Buffer should be allocated large enough to receive the samples in Bounds.
+	TArrayView<uint8> CpuResult;
+	UTextureRenderTarget2D* RTResult = nullptr;
+};
+
 UCLASS(MinimalAPI, showcategories=(Display, Movement, Collision, Lighting, LOD, Input), hidecategories=(Mobility))
 class ALandscape : public ALandscapeProxy
 #if CPP && WITH_EDITOR // UHT doesn't support inheriting from namespaced class
@@ -501,6 +532,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	LANDSCAPE_API void ToggleCanHaveLayersContent();
 	LANDSCAPE_API void ForceUpdateLayersContent(bool bIntermediateRender = false);
+
+	LANDSCAPE_API bool SelectiveRenderEditLayersHeightmaps(const FLandscapeEditLayerRenderHeightParams& InSelectiveRenderParams);
+	LANDSCAPE_API bool SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRenderWeightParams& InSelectiveRenderParams);
+
 	void FlushLayerContentThisFrame();
 
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
@@ -530,6 +565,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	LANDSCAPE_API FName GenerateUniqueLayerName(FName InName = NAME_None) const;
 
+	UE_INTERNAL LANDSCAPE_API bool AllowSelectiveRenderEditLayers() const;
+
 private:
 	FLandscapeLayer* GetLayerInternal(int32 InLayerIndex);
 	void OnLayerCreatedInternal(ULandscapeEditLayerBase* EditLayer);
@@ -537,7 +574,7 @@ private:
 
 	bool SupportsEditLayersLocalMerge();
 
-	ELandscapeEditLayersMergeMode GetEditLayersMergeMode();
+	ELandscapeEditLayersMergeMode GetEditLayersMergeMode() const;
 	bool CreateLayersRenderingResource(bool bInForceLayerResourceReset);
 	void PrepareEditLayersLocalMergeResources();
 	void UpdateLayersContent(bool bInWaitForStreaming = false, bool bInSkipMonitorLandscapeEdModeChanges = false, bool bIntermediateRender = false, bool bFlushRender = false);
@@ -548,6 +585,7 @@ private:
 	//~ Begin UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
 	virtual TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) override;
 	//~ End UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
+	TArray<UE::Landscape::EditLayers::FEditLayerRendererState> GetEditLayerRendererStatesEnableOverride(const UE::Landscape::EditLayers::FMergeContext* InMergeContext, const TBitArray<>& InLayerEnableOverride);
 
 	UE::Landscape::EditLayers::FMergeRenderContext PrepareEditLayersMergeRenderContext(const UE::Landscape::EditLayers::FMergeContext& InMergeContext, const UE::Landscape::EditLayers::FMergeRenderParams& InParams);
 
@@ -558,6 +596,9 @@ private:
 	int32 PerformLayersHeightmapsGlobalMerge(const FUpdateLayersContentContext& InUpdateLayersContentContext, const FEditLayersHeightmapMergeParams& InMergeParams);
 	int32 PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContentContext& InUpdateLayersContentContext, const FEditLayersHeightmapMergeParams& InMergeParams);
 	void ResolveLayersHeightmapTexture(const FTextureToComponentHelper& MapHelper, const TSet<UTexture2D*>& HeightmapsToResolve, bool bIntermediateRender, TArray<FLandscapeEditLayerComponentReadbackResult>& InOutComponentReadbackResults);
+
+	bool PerformSelectiveRenderEditLayersHeightmapsCPU(const FUpdateLayersContentContext& InUpdateLayersContentContext, const FLandscapeEditLayerRenderHeightParams& InSelectiveRenderParams);
+	bool PerformSelectiveRenderEditLayersHeightmapsRT(const FUpdateLayersContentContext& InUpdateLayersContentContext, const FLandscapeEditLayerRenderHeightParams& InSelectiveRenderParams);
 
 	int32 RegenerateLayersWeightmaps(FUpdateLayersContentContext& InUpdateLayersContentContext);
 	int32 PerformLayersWeightmapsLocalMerge(FUpdateLayersContentContext& InUpdateLayersContentContext, const FEditLayersWeightmapMergeParams& InMergeParams);

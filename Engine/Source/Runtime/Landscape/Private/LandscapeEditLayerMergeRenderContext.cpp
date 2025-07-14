@@ -1127,6 +1127,10 @@ const FMergeRenderBatch* FMergeRenderContext::GetCurrentRenderBatch() const
 	return RenderBatches.IsValidIndex(CurrentRenderBatchIndex) ? &RenderBatches[CurrentRenderBatchIndex] : nullptr;
 }
 
+const int32 FMergeRenderContext::GetCurrentRenderBatchIdx() const
+{
+	return RenderBatches.IsValidIndex(CurrentRenderBatchIndex) ? CurrentRenderBatchIndex : INDEX_NONE;
+}
 
 bool FMergeRenderContext::IsValid() const
 {

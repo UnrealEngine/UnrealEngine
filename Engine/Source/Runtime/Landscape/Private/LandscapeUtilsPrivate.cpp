@@ -91,4 +91,48 @@ FLandscapeComponent2DIndexer CreateLandscapeComponent2DIndexer(const ULandscapeI
 	return FLandscapeComponent2DIndexer(AllValidComponents);
 }
 
+int32 BlitHeightChannelsToUint16 (uint16* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect)
+{
+	check(Dest.Rect.Height() * Dest.Stride <= Dest.BufferSize);
+	check(Src.Rect.Height() * Src.Stride <= Src.BufferSize);
+	FIntRect BlitRect = Dest.Rect;
+	BlitRect.Clip(Src.Rect);
+	BlitRect.Clip(ClipRect);
+	if (BlitRect.IsEmpty())
+	{
+		return 0;
+	}
+
+	FIntPoint ReadOffset = BlitRect.Min - Src.Rect.Min;
+	FIntPoint WriteOffset = BlitRect.Min - Dest.Rect.Min;
+	FIntPoint BlitSize = BlitRect.Size();
+
+	for (int32 Y = BlitRect.Min.Y; Y < BlitRect.Max.Y; ++Y)
+	{
+		// Set up the pointers that describe the start and end of each scanline to copy.
+		int32 SrcY = Y - Src.Rect.Min.Y;
+		uint32* Read = SrcBuffer + (SrcY * Src.Stride) + ReadOffset.X;
+		uint32* ReadEnd = Read + BlitSize.X;
+		int32 DestY = Y - Dest.Rect.Min.Y;
+		uint16* Write = DestBuffer + (DestY * Dest.Stride) + WriteOffset.X;
+		uint16* WriteEnd = Write + BlitSize.X;
+
+		check(Read >= SrcBuffer);
+		check(ReadEnd <= SrcBuffer + (Src.Stride * Src.BufferSize));
+		check(Read <= ReadEnd);
+		check(Write >= DestBuffer);
+		check(WriteEnd <= DestBuffer + Dest.BufferSize);
+		check(Write <= WriteEnd);
+
+		for (; Read < ReadEnd && Write < WriteEnd; ++Read, ++Write)
+		{
+			FColor HeightAndNormal(*Read);
+			uint16 HeightValue = (static_cast<uint16>(HeightAndNormal.R) << 8) | static_cast<uint16>(HeightAndNormal.G);
+			*Write = HeightValue;
+		}
+		check(Read == ReadEnd && Write == WriteEnd);
+	}
+	return BlitRect.Area();
+};
+
 } // end namespace UE::Landscape::Private

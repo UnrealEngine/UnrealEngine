@@ -361,6 +361,8 @@ public:
 	inline const TArray<FMergeRenderBatch>& GetRenderBatches() const { return RenderBatches; }
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API const FMergeRenderBatch* GetCurrentRenderBatch() const;
+	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
+	LANDSCAPE_API const int32 GetCurrentRenderBatchIdx() const;
 
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FTransform ComputeVisualLogTransform(const FTransform& InTransform) const;

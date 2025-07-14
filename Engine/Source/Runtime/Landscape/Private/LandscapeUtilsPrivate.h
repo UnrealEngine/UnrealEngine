@@ -306,4 +306,26 @@ namespace UE::Landscape::Private
 
 	using FLandscapeComponent2DIndexer = T2DIndexer<ULandscapeComponent*, FLandscapeComponent2DIndexerKeyFuncs>;
 	FLandscapeComponent2DIndexer CreateLandscapeComponent2DIndexer(const ULandscapeInfo* InInfo);
-} // end namespace UE::Landscape
+
+
+	struct FBlitBuffer2DDesc
+	{
+		int32 BufferSize = 0;  // Buffer size in elements.
+		int32 Stride = 0;      // Buffer stride in elements.  i.e. the distance between the start of each row.
+		FIntRect Rect;         // The 2D region represented by this buffer.  Rect.Area() should be <= BufferSize.
+	};
+
+	/* Copy height values from the R+G channels of the source buffer into a plain uint16 dest buffer.  The source and destination buffers
+	 * represent sub-regions of a shared 2D coordinate system expressed in the Rect parameters.  ClipRect is the desired area of that
+	 * shared coordinate space to limit the operation to.  Copies only values in the the intersection of Src.Rect, Dest.Rect, and ClipRect.
+	 * All FIntRect params are treated as half-open.  .Min is included.  .Max is excluded.
+	 * @param DestBuffer destination buffer
+	 * @param Dest description of the destination buffer
+	 * @param SrcBuffer source buffer
+	 * @param Src description of the source buffer
+	 * @param ClipRect The operation will be limited to this region, in the same shared coordinate space of the rects from the buffer descriptions.
+	 * @return number of elements copied.
+	 */
+	int32 BlitHeightChannelsToUint16(uint16* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect);
+
+} // end namespace UE::Landscape::Private
