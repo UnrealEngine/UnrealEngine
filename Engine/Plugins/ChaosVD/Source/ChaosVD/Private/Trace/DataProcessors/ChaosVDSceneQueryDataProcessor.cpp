@@ -30,7 +30,7 @@ bool FChaosVDSceneQueryDataProcessor::ProcessRawData(const TArray<uint8>& InData
 	{
 		if (TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ProviderSharedPtr->GetCurrentGameFrame().Pin())
 		{
-			if (TSharedPtr<FChaosVDSceneQueriesDataContainer> SQDataContainer = CurrentFrameData->GetCustomDataHandler().GetData<FChaosVDSceneQueriesDataContainer>())
+			if (TSharedPtr<FChaosVDSceneQueriesDataContainer> SQDataContainer = CurrentFrameData->GetCustomDataHandler().GetOrAddDefaultData<FChaosVDSceneQueriesDataContainer>())
 			{
 				QueryData->WorldSolverID = ProviderSharedPtr->GetRemappedSolverID(QueryData->WorldSolverID);
 
@@ -43,7 +43,7 @@ bool FChaosVDSceneQueryDataProcessor::ProcessRawData(const TArray<uint8>& InData
 						{
 							(*ParentQueryData)->SubQueriesIDs.Add(QueryData->ID);
 						}
-					}	
+					}
 				}
 
 				SQDataContainer->RecordedSceneQueriesByQueryID.Add(QueryData->ID, QueryData);
