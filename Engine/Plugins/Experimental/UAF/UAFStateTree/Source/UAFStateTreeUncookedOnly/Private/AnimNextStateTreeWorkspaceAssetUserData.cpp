@@ -9,27 +9,36 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "WorkspaceAssetRegistryInfo.h"
 
-void UAnimNextStateTreeWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+void UAnimNextStateTreeWorkspaceAssetUserData::GetRootAssetExport(FAssetRegistryTagsContext Context) const
 {
-	FWorkspaceOutlinerItemExports OutlinerExports;
+	if (UAnimNextStateTree* AnimStateTree = CastChecked<UAnimNextStateTree>(GetOuter()))
+	{
+		const FName AnimStateTreeIdentifier = AnimStateTree->GetFName();
+		UStateTree* StateTree = AnimStateTree->StateTree;
+		FWorkspaceOutlinerItemExport& RootAssetExport = CachedExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(AnimStateTreeIdentifier, GetOuter()));
+		RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextStateTreeOutlinerData::StaticStruct());
+		RootAssetExport.GetData().GetMutable<FAnimNextStateTreeOutlinerData>().SoftAssetPtr = AnimStateTree;
+	}
+}
+
+void UAnimNextStateTreeWorkspaceAssetUserData::GetWorkspaceAssetExports(FAssetRegistryTagsContext Context) const
+{
+	Super::GetWorkspaceAssetExports(Context);
 
 	if (UAnimNextStateTree* AnimStateTree = CastChecked<UAnimNextStateTree>(GetOuter()))
 	{		
 		const FName AnimStateTreeIdentifier = AnimStateTree->GetFName();
 		
-		// StateTree asset export
 		UStateTree* StateTree = AnimStateTree->StateTree;
-		FWorkspaceOutlinerItemExport& RootAssetExport = OutlinerExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(AnimStateTreeIdentifier, GetOuter()));			
-		RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextStateTreeOutlinerData::StaticStruct());
-		RootAssetExport.GetData().GetMutable<FAnimNextStateTreeOutlinerData>().SoftAssetPtr = AnimStateTree;
+		FWorkspaceOutlinerItemExport& RootAssetExport = CachedExports.Exports[0];
 
 		if (const UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData)) 
 		{
 			// Export each state as individual item as well (parented according to hierarchy)
 			TMap<UStateTreeState*, FWorkspaceOutlinerItemExport> ParentExports;
-			EditorData->VisitHierarchy([&OutlinerExports, RootAssetExport, &ParentExports, EditorData](UStateTreeState& State, const UStateTreeState* ParentState) -> EStateTreeVisitor
+			EditorData->VisitHierarchy([&CachedExports = CachedExports, RootAssetExport, &ParentExports, EditorData](UStateTreeState& State, const UStateTreeState* ParentState) -> EStateTreeVisitor
 			{
-				FWorkspaceOutlinerItemExport& StateExport = OutlinerExports.Exports.Add_GetRef(
+				FWorkspaceOutlinerItemExport& StateExport = CachedExports.Exports.Add_GetRef(
 				ParentState == nullptr ? FWorkspaceOutlinerItemExport(State.Name, RootAssetExport)
 					: FWorkspaceOutlinerItemExport(State.Name, ParentExports.FindChecked(ParentState))
 				);
@@ -68,7 +77,7 @@ void UAnimNextStateTreeWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegist
 						if (ReferredObject != nullptr)
 						{
 							FSoftObjectPath Path = ReferredObject;
-							FWorkspaceOutlinerItemExport& GraphReference = OutlinerExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(Path.ToString()), StateExport));
+							FWorkspaceOutlinerItemExport& GraphReference = CachedExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(Path.ToString()), StateExport));
 							GraphReference.GetData().InitializeAsScriptStruct(FWorkspaceOutlinerAssetReferenceItemData::StaticStruct());
 							FWorkspaceOutlinerAssetReferenceItemData& ReferenceData = GraphReference.GetData().GetMutable<FWorkspaceOutlinerAssetReferenceItemData>();
 							ReferenceData.ReferredObjectPath = Path;
@@ -80,12 +89,6 @@ void UAnimNextStateTreeWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegist
 				
 				return EStateTreeVisitor::Continue;
 			});
-		}
-
-		{
-			FString TagValue;
-			FWorkspaceOutlinerItemExports::StaticStruct()->ExportText(TagValue, &OutlinerExports, nullptr, nullptr, PPF_None, nullptr);
-			Context.AddTag(UObject::FAssetRegistryTag(UE::Workspace::ExportsWorkspaceItemsRegistryTag, TagValue, UObject::FAssetRegistryTag::TT_Hidden));
 		}
 	}
 }
