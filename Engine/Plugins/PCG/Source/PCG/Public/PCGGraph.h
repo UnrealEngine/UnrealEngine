@@ -592,7 +592,7 @@ public:
 	// Original Graph needs to have the properties.
 	// Be careful if there is any overlap between existing parameters, that also exists in the original graph, they will be overridden by the original.
 	// Best used on a brand new PCG Graph.
-	UE_API void AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDescs, const UPCGGraph* InOptionalOriginalGraph = nullptr);
+	UE_API EPropertyBagAlterationResult AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDescs, const UPCGGraph* InOptionalOriginalGraph = nullptr);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Runtime Generation")
 	FPCGRuntimeGenerationRadii GenerationRadii;

@@ -352,16 +352,28 @@ bool UPCGCreateAttributeSetSettings::ConvertNode(const FPCGPreconfiguredInfo& Co
 				check(UserParametersStruct->IsPropertyNameValid(PropertyName));
 
 				FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(PropertyName, AttributeTypes.Type);
-				Graph->AddUserParameters({PropertyDesc});
-				const FPropertyBagPropertyDesc* Desc = UserParametersStruct->FindPropertyDescByName(PropertyName);
-				check(Desc);
 
-				// Update the generated node with the new user parameter
-				UPCGUserParameterGetSettings* Settings = CastChecked<UPCGUserParameterGetSettings>(NodeConverter.GetGeneratedSettings());
-				Settings->PropertyName = Desc->Name;
-				Settings->PropertyGuid = Desc->ID;
+				const EPropertyBagAlterationResult Result = Graph->AddUserParameters({PropertyDesc});
+				if (Result != EPropertyBagAlterationResult::Success)
+				{
+					PCGGraphParameter::Helpers::LogGraphParamNamingErrors(PropertyName, Result);
+					return false;
+				}
 
-				AttributeTypes.Dispatcher([PropertyName, Graph]<typename T>(T&& Value) { Graph->SetGraphParameter(PropertyName, std::forward<T>(Value)); });
+				if (const FPropertyBagPropertyDesc* Desc = UserParametersStruct->FindPropertyDescByName(PropertyName))
+				{
+					// Update the generated node with the new user parameter
+					UPCGUserParameterGetSettings* Settings = CastChecked<UPCGUserParameterGetSettings>(NodeConverter.GetGeneratedSettings());
+					Settings->PropertyName = Desc->Name;
+					Settings->PropertyGuid = Desc->ID;
+					AttributeTypes.Dispatcher([PropertyName, Graph]<typename T>(T&& Value) { Graph->SetGraphParameter(PropertyName, std::forward<T>(Value)); });
+				}
+				else
+				{
+					// This should never trigger, but keep it a soft assert just in case.
+					UE_LOG(LogPCG, Error, TEXT("Could not create a unique graph parameter with name '%s'."), *PropertyName.ToString());
+					return ensure(false);
+				}
 			}
 
 			NodeConverter.ApplyStructural();

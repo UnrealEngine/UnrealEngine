@@ -2209,9 +2209,16 @@ PCGHiGenGrid::FSizeArray UPCGGraph::CalculateNodeGridSizesRecursiveNoLock(const 
 	return AllGridSizes;
 }
 
-void UPCGGraph::AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDescs, const UPCGGraph* InOptionalOriginalGraph)
+EPropertyBagAlterationResult UPCGGraph::AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDescs, const UPCGGraph* InOptionalOriginalGraph)
 {
-	UserParameters.AddProperties(InDescs);
+	switch (const EPropertyBagAlterationResult Result = UserParameters.AddProperties(InDescs))
+	{
+		case EPropertyBagAlterationResult::Success:
+			break;
+		default: // Any error, return the result.
+			return Result;
+	}
+
 	if (InOptionalOriginalGraph)
 	{
 		if (const FInstancedPropertyBag* OriginalPropertyBag = InOptionalOriginalGraph->GetUserParametersStruct())
@@ -2221,6 +2228,8 @@ void UPCGGraph::AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDesc
 	}
 
 	OnGraphParametersChanged(EPCGGraphParameterEvent::MultiplePropertiesAdded, NAME_None);
+
+	return EPropertyBagAlterationResult::Success;
 }
 
 #if WITH_EDITOR

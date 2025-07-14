@@ -2,17 +2,22 @@
 
 #pragma once
 
+#include "PCGContext.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
 #include "PCGGraphParametersHelpers.generated.h"
 
 #define UE_API PCG_API
 
+enum class EPropertyBagAlterationResult : uint8;
+
 class UPCGGraphInterface;
 
 namespace PCGGraphParameter::Helpers
 {
 	PCG_API bool GenerateUniqueName(const UPCGGraphInterface* InGraph, FName& InOutName);
+
+	PCG_API void LogGraphParamNamingErrors(FName IntendedName, const EPropertyBagAlterationResult Result, const FPCGContext* InContext = nullptr);
 }
 
 /**
