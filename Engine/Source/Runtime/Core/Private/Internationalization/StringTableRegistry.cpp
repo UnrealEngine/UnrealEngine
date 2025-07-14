@@ -75,11 +75,13 @@ void FStringTableRegistry::RegisterStringTable(const FName InTableId, FStringTab
 	RegisteredStringTables.Add(InTableId, MoveTemp(InTable));
 }
 
-void FStringTableRegistry::UnregisterStringTable(const FName InTableId)
+bool FStringTableRegistry::UnregisterStringTable(const FName InTableId)
 {
+	bool bDidUnregister = false;
+
 	{
 		UE::TScopeLock RegisteredStringTablesLock(RegisteredStringTablesCS);
-		RegisteredStringTables.Remove(InTableId);
+		bDidUnregister = RegisteredStringTables.Remove(InTableId) > 0;
 	}
 
 #if WITH_EDITOR
@@ -94,6 +96,8 @@ void FStringTableRegistry::UnregisterStringTable(const FName InTableId)
 		}
 	}
 #endif // WITH_EDITOR
+
+	return bDidUnregister;
 }
 
 FStringTablePtr FStringTableRegistry::FindMutableStringTable(const FName InTableId) const

@@ -30,8 +30,8 @@ public:
 	/** Register a string table with the given ID */
 	CORE_API void RegisterStringTable(const FName InTableId, FStringTableRef InTable);
 
-	/** Unregister a string table with the given ID */
-	CORE_API void UnregisterStringTable(const FName InTableId);
+	/** Unregister a string table with the given ID, returning true if there was a registered string table with the given ID */
+	CORE_API bool UnregisterStringTable(const FName InTableId);
 
 	/** Try and find a string table with the given ID */
 	CORE_API FStringTablePtr FindMutableStringTable(const FName InTableId) const;
