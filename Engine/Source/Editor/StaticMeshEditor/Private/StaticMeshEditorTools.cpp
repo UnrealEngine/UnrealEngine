@@ -5394,7 +5394,7 @@ void FRayTracingProxySettingsLayout::ApplyChanges()
 		SlowTask.MakeDialog();
 
 		StaticMesh->Modify();
-		StaticMesh->GetRayTracingProxySettings() = RayTracingProxySettings;
+		StaticMesh->SetRayTracingProxySettings(RayTracingProxySettings);
 
 		StaticMesh->NotifyRayTracingProxySettingsChanged();
 	}
