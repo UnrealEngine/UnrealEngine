@@ -95,3 +95,5 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"));
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
