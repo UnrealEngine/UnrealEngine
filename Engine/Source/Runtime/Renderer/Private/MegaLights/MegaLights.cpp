@@ -1300,7 +1300,6 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
 		SHADER_PARAMETER(uint32, MaxUniqueLightsForScalarization)
-		SHADER_PARAMETER(int32, bVisualizeLightLoopIterations)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -2668,8 +2667,6 @@ static void InternalRenderMegaLights(
 					(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 			}
 
-			const bool bVisualizeLightLoopIterations = VisualizeLightLoopIterationsMode == 1;
-
 			for (const int32 TileType : ShadingTileTypes)
 			{
 				if (!View.bLightGridHasRectLights && IsRectLightTileType((MegaLights::ETileType)TileType))
@@ -2693,7 +2690,6 @@ static void InternalRenderMegaLights(
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
 				PassParameters->MaxUniqueLightsForScalarization = MegaLights::GetMaxUniqueLightsForScalarization(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
-				PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
 
 				FShadeLightSamplesCS::FPermutationDomain PermutationVector;
@@ -2701,7 +2697,7 @@ static void InternalRenderMegaLights(
 				PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
 				PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
-				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug || bVisualizeLightLoopIterations);
+				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
 				auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
