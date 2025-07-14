@@ -1192,6 +1192,13 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 				continue;
 			}
 
+			const UWorld* ExecutionStateWorld = PCGSource->GetExecutionState().GetWorld();
+			// Ignore Inactive and Preview worlds
+			if (ExecutionStateWorld && (ExecutionStateWorld->WorldType == EWorldType::Inactive || ExecutionStateWorld->WorldType == EWorldType::EditorPreview))
+			{
+				continue;
+			}
+
 			const bool bIsPartitioned = PCGComponent && PCGComponent->IsPartitioned();
 
 			// Process static stacks that can be read from the compiled graph.
