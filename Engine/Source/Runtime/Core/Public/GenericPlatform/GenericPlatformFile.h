@@ -495,7 +495,13 @@ public:
 		/** Allow other handles/processes to write to this file. This flag is needed to open files that are currently being written to as well */
 		AllowWrite	= 1 << 0,
 		/** Allow the file to be deleted or renamed while keeping this handle valid for reading. */
-		AllowDelete = 1 << 1
+		AllowDelete = 1 << 1,
+		/** 
+		* Disables buffering performed by the platform operating system, if any. Note, this typically requires read 
+		* offsets, and read sizes to be multiples of the volume's sector size, as well as the buffer being read into 
+		* being aligned to a multiple of the physical sector size. Avoid using if you cannot control these parameters.
+		*/
+		NoBuffering = 1 << 2
 	};
 
 	/**
@@ -518,6 +524,11 @@ public:
 	 * @return If successful will return a non-nullptr pointer. Close the file by deleting the handle.
 	 */
 	virtual IFileHandle*	OpenRead(const TCHAR* Filename, bool bAllowWrite = false) = 0;
+
+	virtual FFileOpenResult OpenReadNoBuffering(const TCHAR* Filename, EOpenReadFlags Flags)
+	{
+		return OpenRead(Filename, Flags);
+	}
 
 	virtual IFileHandle* OpenReadNoBuffering(const TCHAR* Filename, bool bAllowWrite = false)
 	{

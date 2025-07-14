@@ -39,6 +39,7 @@
 #include "String/Find.h"
 #include "String/LexFromString.h"
 #include "Tasks/Task.h"
+#include "Tasks/TaskConcurrencyLimiter.h"
 #include "TelemetryRouter.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -1812,6 +1813,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 							// Some setting has been applied to the ScanDir that requires a new scan
 							// Consume the invalidated flag and ignore the results of our scan
 							Data.ScanDir->SetScanInFlightInvalidated(false);
+							UE_LOG(LogAssetRegistry, Display, TEXT("ScanDir %s has been invalidated (Current State: %s). Will not scan."), *Data.ScanDir->GetLocalAbsPath(), (Data.ScanDir->IsValid() ? TEXT("valid") : TEXT("invalid")));
 						}
 						else
 						{
@@ -2304,7 +2306,6 @@ void FAssetDataDiscovery::SetIsIdle(bool bInIsIdle, double& TickStartTime)
 	}
 }
 
-
 void FAssetDataDiscovery::GetAndTrimSearchResults(bool& bOutIsComplete, TArray<FString>& OutDiscoveredPaths, FFilesToSearch& OutFilesToSearch, int32& OutNumPathsToSearch)
 {
 	FGathererScopeLock ResultsScopeLock(&ResultsLock);
@@ -2314,7 +2315,7 @@ void FAssetDataDiscovery::GetAndTrimSearchResults(bool& bOutIsComplete, TArray<F
 
 	for (FDirectoryResult& DirectoryResult : DiscoveredFiles)
 	{
-		OutFilesToSearch.AddDirectory(MoveTemp(DirectoryResult.DirAbsPath), MoveTemp(DirectoryResult.Files));
+		OutFilesToSearch.AddFiles(MoveTemp(DirectoryResult.Files));
 	}
 	DiscoveredFiles.Reset();
 	for (FGatheredPathData& FileResult : DiscoveredSingleFiles)
@@ -3774,6 +3775,22 @@ FPreloader GPreloader;
 
 } // namespace UE::AssetDataGather::Private
 
+static inline int32 GetNumberOfReadTaskThreadsToAllow()
+{
+	using namespace UE::AssetDataGather::Private;
+	GGatherSettings.Initialize();
+
+	// Cap how wide we allow read tasks to go. We don't want too much parallelism 
+	// since ultimately there is stress on the OS for fetching things like File 
+	// Control Blocks on Windows that can't be done in parallel. Experimentally, 
+	// half the available physical cores has performed well.
+	const int32 MaxReadThreads = FPlatformMisc::NumberOfCores();
+	const int32 DefaultNumReadThreads = MaxReadThreads / 2;
+	const int32 NumReadThreads = FGatherSettings::GARGatherThreads <= 0 ? DefaultNumReadThreads : FGatherSettings::GARGatherThreads;
+	const int32 MinReadThreads = 1; // The TaskConcurrencyLimiter doesn't allow 0 worker threads
+	return FMath::Min(MaxReadThreads, FMath::Max(MinReadThreads, NumReadThreads));
+}
+
 FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	: AssetRegistry(InRegistryImpl)
 	, Thread(nullptr)
@@ -3788,13 +3805,13 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	, bHasLoadedCache(false)
 	, bDiscoveryIsComplete(false)
 	, bIsComplete(false)
+	, bRequestAssetRegistryTick(false)
 	, bIsIdle(false)
 	, bFirstTickAfterIdle(true)
 	, bFinishedInitialDiscovery(false)
 	, bIsInitialSearchCompleted(false)
 	, bIsAdditionalMountSearchInProgress(false)
 	, bGatherOnGameThreadOnly(false)
-	, WaitBatchCount(-1)
 	, LastCacheSaveNumUncachedAssetFiles(0)
 	, CacheInUseCount(0)
 	, bIsSavingAsyncCache(false)
@@ -3802,13 +3819,7 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 {
 	using namespace UE::AssetDataGather::Private;
 
-	int32 NumGatherThreads = FMath::Max(1, FTaskGraphInterface::Get().GetNumWorkerThreads());
 	GGatherSettings.Initialize();
-	if (FGatherSettings::GARGatherThreads > 0)
-	{
-		NumGatherThreads = FMath::Min(NumGatherThreads, FGatherSettings::GARGatherThreads);
-	}
-	TickInternalBatchSize = NumGatherThreads * FGatherSettings::SingleThreadFilesPerBatch;
 
 	constexpr bool bEditorExecutable = WITH_EDITOR;
 	bGatherAssetPackageData = bEditorExecutable || GGatherSettings.IsForceDependsGathering();
@@ -3834,6 +3845,7 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	}
 
 	FilesToSearch = MakeUnique<UE::AssetDataGather::Private::FFilesToSearch>();
+	FileReadScheduler = MakeUnique<FFileReadScheduler>(GetNumberOfReadTaskThreadsToAllow(), bGatherAssetPackageData, bGatherDependsData);
 }
 
 FAssetDataGatherer::~FAssetDataGatherer()
@@ -3847,7 +3859,7 @@ FAssetDataGatherer::~FAssetDataGatherer()
 		delete AssetData;
 	}
 	NewCachedAssetData.Empty();
-	for (TPair<int32, FDiskCachedAssetData*> BlockData : DiskCachedAssetBlocks)
+	for (TPair<int32, FDiskCachedAssetData*>& BlockData : DiskCachedAssetBlocks)
 	{
 		delete[] BlockData.Get<1>();
 	}
@@ -3901,6 +3913,7 @@ void FAssetDataGatherer::OnInitialSearchCompleted()
 
 	RequestAsyncCacheSave();
 	bIsInitialSearchCompleted.store(true, std::memory_order_relaxed);
+	FileReadScheduler->FreeReadTaskLoaders();
 }
 
 void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
@@ -3912,6 +3925,7 @@ void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
 
 	RequestAsyncCacheSave();
 	bIsAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
+	FileReadScheduler->FreeReadTaskLoaders();
 }
 
 void FAssetDataGatherer::StartAsync()
@@ -3941,24 +3955,19 @@ uint32 FAssetDataGatherer::Run()
 		ETickResult TickResult = InnerTickLoop(false /* bInSynchronousTick */, true /* bContributeToCacheSave */,
 			-1. /* EndTimeSeconds */);
 
-		for (;;)
+		if (bRequestAssetRegistryTick)
 		{
-			bool bLocalIdle = false;
-			{
-				FGathererScopeLock ResultsScopeLock(&ResultsLock); // bIsIdle requires the lock
-				if (IsStopped || bSaveAsyncCacheTriggered || (!IsGatheringPaused && !bIsIdle))
-				{
-					break;
-				}
-				bLocalIdle = bIsIdle;
-			}
+			bRequestAssetRegistryTick = false;
+			TryTickOnBackgroundThread();
+		}
 
+		bool bLocalIdle = false;
+		while (ShouldBackgroundGatherThreadPauseGathering(bLocalIdle))
+		{
 			UE::AssetRegistry::Impl::EGatherStatus Status = UE::AssetRegistry::Impl::EGatherStatus::Complete;
-			if (bLocalIdle && !IsGatherOnGameThreadOnly()
-				&& (IsProcessingPaused.load(std::memory_order_relaxed) == 0))
+			if (bLocalIdle)
 			{
-				IAssetRegistry& Registry = IAssetRegistry::GetChecked();
-				Status = Cast<UAssetRegistryImpl>(&Registry)->TickOnBackgroundThread();
+				Status = TryTickOnBackgroundThread();
 			}
 
 			// TODO: Need IsGatheringPaused to be a condition variable so we avoid sleeping while waiting for it and then taking a long time to wake after it is unset.
@@ -4073,6 +4082,25 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 		SaveCacheFile(AssetsToSave);
 	}
 	return Result;
+}
+
+bool FAssetDataGatherer::ShouldBackgroundGatherThreadPauseGathering(bool& bOutGathererIsIdle)
+{
+	FGathererScopeLock ResultsScopeLock(&ResultsLock); // bIsIdle requires the lock
+	bOutGathererIsIdle = bIsIdle;
+	return !IsStopped && !bSaveAsyncCacheTriggered && (IsGatheringPaused || bIsIdle);
+}
+
+UE::AssetRegistry::Impl::EGatherStatus FAssetDataGatherer::TryTickOnBackgroundThread()
+{
+	UE::AssetRegistry::Impl::EGatherStatus Status = UE::AssetRegistry::Impl::EGatherStatus::Complete;
+	if (!IsGatherOnGameThreadOnly() && (IsProcessingPaused.load(std::memory_order_relaxed) == 0))
+	{
+		IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+		Status = Cast<UAssetRegistryImpl>(&Registry)->TickOnBackgroundThread();
+	}
+
+	return Status;
 }
 
 void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
@@ -4223,9 +4251,11 @@ void FAssetDataGatherer::EnsureCompletion()
 FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery)
 {
 	using namespace UE::AssetDataGather::Private;
+	using namespace UE::Tasks;
 
 	typedef TInlineAllocator<FGatherSettings::ExpectedMaxBatchSize> FBatchInlineAllocator;
 
+	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
 	TArray<FGatheredPathData, FBatchInlineAllocator> LocalFilesToSearch;
 	TArray<TUniquePtr<FAssetData>, FBatchInlineAllocator> LocalAssetResults;
 	TArray<TUniquePtr<FAssetData>, FBatchInlineAllocator> LocalAssetResultsForGameThread;
@@ -4234,10 +4264,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	TArray<FString, FBatchInlineAllocator> LocalCookedPackageNamesWithoutAssetDataResults;
 	TArray<FName, FBatchInlineAllocator> LocalVerseResults;
 	TArray<FString, FBatchInlineAllocator> LocalBlockedResults;
+	TArray<FString> LocalPriorityDirectories;
+	FWaitBatchDirectorySet LocalWaitBatchDirectories;
 	bool bLoadCache = false;
 	bool bLocalIsCacheWriteEnabled = false;
 	double LocalLastCacheWriteTime = 0.0;
-	bool bWaitBatchCountDecremented = false;
 	ETickResult TickResult = ETickResult::KeepTicking;
 
 	{
@@ -4259,14 +4290,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			FilesToSearch->RetryLaterRetryFiles();
 		}
 
-		// Take a batch off of the work list. If we're waiting only on the first WaitBatchCount results don't take more than that
-		int32 NumToProcess = FMath::Min<int32>(TickInternalBatchSize - LocalFilesToSearch.Num(), FilesToSearch->GetNumAvailable());
-		// If no work is available mark idle and exit
-		if (NumToProcess == 0)
+		if (FilesToSearch->GetNumAvailable() == 0 && NumUncachedAssetFilesOutstanding == 0)
 		{
-			if (WaitBatchCount != -1)
+			if (WaitBatchDirectories.IsSet())
 			{
-				WaitBatchCount = -1; // WaitBatchCount was set equal to or higher than FilesToSearch->GetNumAvailable(), mark it completed
+				WaitBatchDirectories.Reset(); // WaitBatchDirectories was set after we've already gathered all results, mark it completed
 				TickResult = ETickResult::Interrupt;
 			}
 
@@ -4287,31 +4315,23 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			return TickResult;
 		}
 
-		if (WaitBatchCount >= 0)
+		if (WaitBatchDirectories.IsSet())
 		{
-			if (WaitBatchCount == 0)
+			if (WaitBatchDirectories->IsEmpty())
 			{
 				// We've finished executing the caller's requested batchcount and we have fulfilled our check-for-idle
 				// contract above (and found we are not yet idle), so exit now without doing any further work.
-				WaitBatchCount = -1;
+				WaitBatchDirectories.Reset();
 				return ETickResult::Interrupt;
 			}
 
 			// Otherwise we still have some work to do for the caller's requested batchcount, so do work up to
 			// that batchcount.
-			bWaitBatchCountDecremented = true;
-			NumToProcess = FMath::Min(NumToProcess, WaitBatchCount);
-			WaitBatchCount -= NumToProcess;
-			// WaitBatchCount might now be 0, but we do not set TickResult == ETickResult::Interrupt until the next
-			// call to TickInternal, because we need to execute the code above to check for whether we are idle; we
-			// have a contract that we set Idle if possible before breaking out of the InnerTickLoop when processing
-			// a WaitBatchCount. This is important for the case of ScanPathsSynchronous on an asset that needs
-			// LoadCalculatedDependencies. LoadCalculatedDependencies can not run until the Gatherer reports Idle.
+			LocalWaitBatchDirectories = *WaitBatchDirectories;
 		}
 		DependencyResults.Reserve(FilesToSearch->GetNumAvailable() + DependencyResults.Num());
-		check(NumToProcess > 0);
-		FilesToSearch->PopFront(LocalFilesToSearch, NumToProcess);
-		check(LocalFilesToSearch.Num() > 0);
+		FilesToSearch->PopFront(LocalFilesToSearch, FilesToSearch->GetNumAvailable());
+		FilesToSearch->PopPriorityDirectories(LocalPriorityDirectories);
 
 		if (bCacheReadEnabled && !bHasLoadedCache)
 		{
@@ -4351,31 +4371,12 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		LocalLastCacheWriteTime = LastCacheWriteTime;
 	}
 
-	struct FReadContext
-	{
-		FName PackageName;
-		FName Extension;
-		FGatheredPathData& AssetFileData;
-		TArray<FAssetData*> AssetDataFromFile;
-		FPackageDependencyData DependencyData;
-		TArray<FString> CookedPackageNamesWithoutAssetData;
-		UE::AssetRegistry::Private::EOptionalBool HasMarkOfTheWeb = UE::AssetRegistry::Private::EOptionalBool::Unset;
-		bool bCanAttemptAssetRetry = false;
-		bool bResult = false;
-		bool bCanceled = false;
-
-		FReadContext(FName InPackageName, FName InExtension, FGatheredPathData& InAssetFileData)
-			: PackageName(InPackageName)
-			, Extension(InExtension)
-			, AssetFileData(InAssetFileData)
-		{
-		}
-	};
-
 	int32 NewCachedAssetFiles = 0;
 	int32 NewUncachedAssetFiles = 0;
+	int32 NewOutstandingReads = 0;
+	int32 NumReadContextsToProcess = 0;
+
 	// Try to read each file in the batch out of the cache, and accumulate a list for more expensive reading of all of the files that are not in the cache 
-	TArray<FReadContext> ReadContexts;
 	for (FGatheredPathData& AssetFileData : LocalFilesToSearch)
 	{
 		// If this a Verse-related file, just directly add its file name to the Verse results
@@ -4479,65 +4480,45 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		else
 		{
 			// Not found in cache (or stale) - schedule to be read from disk
-			ReadContexts.Emplace(PackageName, FName(FPathViews::GetExtension(AssetFileData.LocalAbsPath)), AssetFileData);
+			FileReadScheduler->AddFile(PackageName, MoveTemp(AssetFileData));
+			NewOutstandingReads++;
 		}
 	}
 
-	// For all the files not found in the cache, read them from their package files on disk; the file reads are done in parallel
-	static const EParallelForFlags ParallelFlags = []()
-		{
-			EParallelForFlags ReturnFlags = EParallelForFlags::Unbalanced;
-			if (!IsRunningCommandlet())
-			{
-				ReturnFlags |= EParallelForFlags::BackgroundPriority;
-			}
-			return ReturnFlags;
-		}();
-	// We want to restrict the number of threads, but ParallelFor only provides an API for restricting MinBatchSize
-	// NumberOfThreads == ParallelForNum/MinBatchSize == TickInternalBatchSize/SingleThreadFilesPerBatch
-	//                 == Min(WorkerThreads, GARGatherThreads)*SingleThreadFilesPerBatch / SingleThreadFilesPerBatch
-	//                 <= GARGatherThreads
-	const int32 MinBatchSize = FGatherSettings::SingleThreadFilesPerBatch;
+	// Wait on any files being explicitly waited on before scheduling other reads.
+	// Cache if we are in a wait batch now since WaitOnDirectoriesAndUpdateWaitList will update
+	// our wait list, and we don't want to perform a gather, even if we waited on nothing since 
+	// the game thread is waiting for the tick to return.
+	bool bInWaitBatch = !LocalWaitBatchDirectories.IsEmpty();
+	FileReadScheduler->WaitOnDirectoriesAndUpdateWaitList(LocalWaitBatchDirectories);
 
-	ParallelFor(TEXT("AssetDataGatherReadAssetFile"), ReadContexts.Num(), MinBatchSize,
-		[this, &ReadContexts](int32 Index)
-		{
-			FReadContext& ReadContext = ReadContexts[Index];
-			if (!bSynchronousTick && IsGatheringPaused)
-			{
-				ReadContext.bCanceled = true;
-				return;
-			}
-			UE_SCOPED_IO_ACTIVITY(*WriteToString<512>(TEXT("Loading Asset"), ReadContext.PackageName.ToString()));
-			ReadContext.bResult = ReadAssetFile(ReadContext.AssetFileData.LongPackageName,
-				ReadContext.AssetFileData.LocalAbsPath, ReadContext.AssetDataFromFile, ReadContext.DependencyData,
-				ReadContext.CookedPackageNamesWithoutAssetData, ReadContext.bCanAttemptAssetRetry);
-			if (ReadContext.bResult && bBlockPackagesWithMarkOfTheWeb)
-			{
-				ReadContext.HasMarkOfTheWeb = BoolToOptionalBool(
-					IPlatformFile::GetPlatformPhysical().HasMarkOfTheWeb(ReadContext.AssetFileData.LocalAbsPath));
-			}
-		},
-		ParallelFlags
-	);
+	// Call Schedule to push any recently added uncached files to the read queue, and also give it a list of any new directory priorities we have
+	FileReadScheduler->Schedule(LocalPriorityDirectories);
+
+	// Collect any completed reads for processing on this thread
+	TArray<TUniquePtr<FReadContext>> CompletedReadContexts;
+	FileReadScheduler->CollectCompletedReads(CompletedReadContexts);
+
+	// If we have finished any async reads outside of a wait batch, signal that we want to 
+	// kick the gatherer to help avoid gather work from running on the game thread
+	bRequestAssetRegistryTick = !bInWaitBatch && !CompletedReadContexts.IsEmpty();
 
 	// Accumulate the results
-	bool bHasCancelation = false;
-	for (FReadContext& ReadContext : ReadContexts)
+	for (TUniquePtr<FReadContext>& ReadContext : CompletedReadContexts)
 	{
-		if (ReadContext.bCanceled)
+		if (ReadContext->bCanceled)
 		{
-			bHasCancelation = true;
+			ReadContext->DirectoryReadTaskData->bHasCanceledRead = true;
 		}
-		else if (ReadContext.bResult)
+		else if (ReadContext->bResult)
 		{
 			// Do not add the results from a cooked package into the map of data we keep to write out the new version of the cache file
 			bool bCachePackage = bLocalIsCacheWriteEnabled
-				&& ReadContext.CookedPackageNamesWithoutAssetData.Num() == 0
-				&& ensure(ReadContext.AssetFileData.Type == EGatherableFileType::PackageFile);
+				&& ReadContext->CookedPackageNamesWithoutAssetData.Num() == 0
+				&& ensure(ReadContext->AssetFileData.Type == EGatherableFileType::PackageFile);
 			if (bCachePackage)
 			{
-				for (const FAssetData* AssetData : ReadContext.AssetDataFromFile)
+				for (const FAssetData* AssetData : ReadContext->AssetDataFromFile)
 				{
 					if (!!(AssetData->PackageFlags & PKG_FilterEditorOnly))
 					{
@@ -4551,33 +4532,34 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			if (bCachePackage)
 			{
 				// Update the cache
-				FDiskCachedAssetData* NewData = new FDiskCachedAssetData(ReadContext.AssetFileData.PackageTimestamp, GatherStartTime, ReadContext.Extension);
-				NewData->AssetDataList.Reserve(ReadContext.AssetDataFromFile.Num());
-				for (const FAssetData* BackgroundAssetData : ReadContext.AssetDataFromFile)
+				FDiskCachedAssetData* NewData = new FDiskCachedAssetData(ReadContext->AssetFileData.PackageTimestamp, 
+					GatherStartTime, ReadContext->Extension);
+				NewData->AssetDataList.Reserve(ReadContext->AssetDataFromFile.Num());
+				for (const FAssetData* BackgroundAssetData : ReadContext->AssetDataFromFile)
 				{
 					NewData->AssetDataList.Add(*BackgroundAssetData);
 				}
 
-				NewData->DependencyData = ReadContext.DependencyData;
-				NewData->HasMarkOfTheWeb = ReadContext.HasMarkOfTheWeb;
+				NewData->DependencyData = ReadContext->DependencyData;
+				NewData->HasMarkOfTheWeb = ReadContext->HasMarkOfTheWeb;
 
 				NewCachedAssetData.Add(NewData);
-				AddToCache(ReadContext.PackageName, NewData);
+				AddToCache(ReadContext->PackageName, NewData);
 			}
 
 			bool bPackageBlocked = bBlockPackagesWithMarkOfTheWeb
-				&& ReadContext.HasMarkOfTheWeb == UE::AssetRegistry::Private::EOptionalBool::True;
+				&& ReadContext->HasMarkOfTheWeb == UE::AssetRegistry::Private::EOptionalBool::True;
 			if (bPackageBlocked)
 			{
 				// If this is a blocked package, add its file path to the Blocked results, and not the published result.
 				// It still will have been cached above, so we don't have to read its data next time.
-				LocalBlockedResults.Add(ReadContext.AssetFileData.LocalAbsPath);
+				LocalBlockedResults.Add(ReadContext->AssetFileData.LocalAbsPath);
 			}
 			else
 			{
 				++NewUncachedAssetFiles;
 				// Add the results from a cooked package into our results on cooked package
-				LocalCookedPackageNamesWithoutAssetDataResults.Append(MoveTemp(ReadContext.CookedPackageNamesWithoutAssetData));
+				LocalCookedPackageNamesWithoutAssetDataResults.Append(MoveTemp(ReadContext->CookedPackageNamesWithoutAssetData));
 
 				bool MustBeHandledByGameThread = false;
 				// 
@@ -4603,16 +4585,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 					MustBeHandledByGameThread ? LocalDependencyResultsForGameThread : LocalDependencyResults;
 
 				// Add the results from the package into our output results
-				TargetAssetResults.Append(MoveTemp(ReadContext.AssetDataFromFile));
-				FPackageDependencyData& DependencyData = TargetDependencyResults.Add_GetRef(MoveTemp(ReadContext.DependencyData));
-				DependencyData.PackageData.SetIsReadOnly(ReadContext.AssetFileData.bIsReadOnly);
+				TargetAssetResults.Append(MoveTemp(ReadContext->AssetDataFromFile));
+				FPackageDependencyData& DependencyData = TargetDependencyResults.Add_GetRef(MoveTemp(ReadContext->DependencyData));
+				DependencyData.PackageData.SetIsReadOnly(ReadContext->AssetFileData.bIsReadOnly);
 			}
-		}
-		else if (ReadContext.bCanAttemptAssetRetry)
-		{
-			// If the read temporarily failed, return it to the worklist, pushed to the end
-			FGathererScopeLock ResultsScopeLock(&ResultsLock);
-			FilesToSearch->AddFileForLaterRetry(MoveTemp(ReadContext.AssetFileData));
 		}
 	}
 
@@ -4630,25 +4606,45 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 
 		NumUncachedAssetFiles += NewUncachedAssetFiles;
 		NumCachedAssetFiles += NewCachedAssetFiles;
+		NumUncachedAssetFilesOutstanding += NewOutstandingReads - CompletedReadContexts.Num();
 
-		if (bHasCancelation)
+		// Pop all ready contexts so they can be destroyed and we can 
+		// cleanup our DirectoryReadTaskData as necessary
+		while (!CompletedReadContexts.IsEmpty())
 		{
-			// If we skipped reading files due to a pause request, push the canceled files back onto the FilesToSearch
-			for (int Index = ReadContexts.Num() - 1; Index >= 0; --Index) // AddToFront in reverse order so that the elements are readded in the same order they were popped
+			TUniquePtr<FReadContext> ReadContext = CompletedReadContexts.Pop(EAllowShrinking::No);
+
+			// This is the last read for the directory so we can now remove it from the Scheduler
+			if (ReadContext->DirectoryReadTaskData->OutstandingReads == 1)
 			{
-				FReadContext& ReadContext = ReadContexts[Index];
-				if (ReadContext.bCanceled)
+				FString Directory = FPaths::GetPath(ReadContext->AssetFileData.LocalAbsPath);
+				check(!Directory.IsEmpty());
+
+				// Only remove directories from the wait batch when we know they were completed fully (i.e. 
+				// didn't contain a canceled read that will need the directory to be rescheduled)
+				if (bInWaitBatch && !ReadContext->DirectoryReadTaskData->bHasCanceledRead)
 				{
-					FilesToSearch->AddFileAgainAfterTimeout(MoveTemp(ReadContext.AssetFileData));
-					if (bWaitBatchCountDecremented)
-					{
-						// Restore WaitBatchCount to 0 if we marked it done by setting it to -1
-						WaitBatchCount = FMath::Max(0, WaitBatchCount);
-						// Then add back on the work that we thought we were going to do but didn't get to
-						++WaitBatchCount;
-					}
+					LocalWaitBatchDirectories.Remove(Directory);
 				}
+				FileReadScheduler->RemoveScheduledDirectory(MoveTemp(Directory));
 			}
+
+			if (ReadContext->bCanceled)
+			{
+				FilesToSearch->AddFileAgainAfterTimeout(MoveTemp(ReadContext->AssetFileData));
+			}
+			else if(ReadContext->bCanAttemptAssetRetry)
+			{
+				// If the read temporarily failed, return it to the worklist, pushed to the end
+				FilesToSearch->AddFileForLaterRetry(MoveTemp(ReadContext->AssetFileData));
+			}
+		}
+
+		if (bInWaitBatch)
+		{
+			// Update the wait batch, as we will have added and/or removed directories
+			// based on possibly child directories outstanding and read completions
+			WaitBatchDirectories = MoveTemp(LocalWaitBatchDirectories);
 		}
 
 		const int32 NumAssetsReadSinceLastCacheWrite = NumUncachedAssetFiles - LastCacheSaveNumUncachedAssetFiles;
@@ -4796,7 +4792,7 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 	OutContext.SearchTimes.Append(MoveTemp(SearchTimes));
 	SearchTimes.Reset();
 
-	OutContext.NumFilesToSearch = FilesToSearch->Num();
+	OutContext.NumFilesToSearch = FilesToSearch->Num() + NumUncachedAssetFilesOutstanding;
 	OutContext.NumPathsToSearch = NumPathsToSearchAtLastSyncPoint;
 	OutContext.bIsDiscoveringFiles = !bDiscoveryIsComplete;
 
@@ -4905,14 +4901,13 @@ void FAssetDataGatherer::ClearCache()
 			delete AssetData;
 		}
 		NewCachedAssetData.Empty();
-		for (TPair<int32, FDiskCachedAssetData*> BlockData : DiskCachedAssetBlocks)
+		for (TPair<int32, FDiskCachedAssetData*>& BlockData : DiskCachedAssetBlocks)
 		{
 			delete[] BlockData.Get<1>();
 		}
 		DiskCachedAssetBlocks.Empty();
 	}
 }
-
 
 void FAssetDataGatherer::ScanPathsSynchronous(const TArray<FString>& InLocalPaths, bool bForceRescan,
 	bool bIgnoreDenyListScanFilters)
@@ -4949,11 +4944,35 @@ void FAssetDataGatherer::WaitOnPathsInternal(TArrayView<UE::AssetDataGather::Pri
 			FGathererScopeLock ResultsScopeLock(&ResultsLock);
 			IngestDiscoveryResults();
 
-			int32 NumDiscoveredPaths;
-			SortPathsByPriority(QueryPaths, UE::AssetDataGather::Private::EPriority::Blocking, NumDiscoveredPaths);
-			// Set WaitBatchCount to valid (non-negative) but possibly to 0. If it is 0 we still want to call TickInternal
+			// Set WaitBatchCount to valid (set) but possibly to empty. If it is empty we still want to call TickInternal
 			// to SetIsIdle(false) if necessary.
-			WaitBatchCount = NumDiscoveredPaths;
+			if (!WaitBatchDirectories.IsSet())
+			{
+				WaitBatchDirectories.Emplace();
+			}
+
+			for (UE::AssetDataGather::Private::FPathExistence& PathExistence : QueryPaths)
+			{
+				using namespace UE::AssetDataGather::Private;
+				FString WaitDir = PathExistence.GetLocalAbsPath();
+				const bool bIsDirectory = PathExistence.GetType() == UE::AssetDataGather::Private::FPathExistence::Directory;
+				if (!bIsDirectory)
+				{
+					FStringView DirectoryPath = FPathViews::GetPath(WaitDir);
+					WaitDir.LeftInline(DirectoryPath.Len());
+				}
+
+				FWaitBatchDirectory* WaitBatchDirectory = WaitBatchDirectories->Find(WaitDir);
+				if (WaitBatchDirectory)
+				{
+					// Ensure the directory is to be scanned recursively
+					WaitBatchDirectory->bIsRecursive = bIsDirectory;
+				}
+				else
+				{
+					WaitBatchDirectories->Add(FWaitBatchDirectory(MoveTemp(WaitDir), bIsDirectory /*bIsRecursive*/));
+				}
+			}
 		}
 	}
 
@@ -4963,7 +4982,7 @@ void FAssetDataGatherer::WaitOnPathsInternal(TArrayView<UE::AssetDataGather::Pri
 	{
 		InnerTickLoop(true /* bInSynchronousTick */, true /* bContributeToCacheSave */, -1. /* EndTimeSeconds */);
 		FGathererScopeLock ResultsScopeLock(&ResultsLock); // WaitBatchCount requires the lock
-		if (WaitBatchCount < 0)
+		if (!WaitBatchDirectories.IsSet())
 		{
 			break;
 		}
@@ -5509,7 +5528,8 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
 
 	return MoveTemp(Results);
 }
-}
+
+} // namespace UE::AssetDataGather::Private
 
 SIZE_T FAssetDataGatherer::GetAllocatedSize() const
 {
@@ -5586,6 +5606,7 @@ void FAssetDataGatherer::Shrink()
 	BlockedResults.Shrink();
 	SearchTimes.Shrink();
 	DiscoveredPaths.Shrink();
+	FileReadScheduler->Shrink();
 }
 
 void FAssetDataGatherer::AddMountPoint(FStringView LocalPath, FStringView LongPackageName)
@@ -5821,23 +5842,342 @@ FStringView FAssetDataGatherer::NormalizeLongPackageName(FStringView LongPackage
 namespace UE::AssetDataGather::Private
 {
 
+FFileReadScheduler::FFileReadScheduler(int32 InNumReadThreads, bool InGatherAssetPackageData, bool InGatherDependsData)
+	: ReadConcurrencyLimiter(InNumReadThreads, UE::Tasks::ETaskPriority::BackgroundLow)
+	, NumReadTaskThreads(InNumReadThreads)
+	, bGatherAssetPackageData(InGatherAssetPackageData)
+	, bGatherDependsData(InGatherDependsData)
+{
+	ScheduledDirectories = MakeUnique<TDirectoryTree<TSharedPtr<FDirectoryReadTaskData>>>();
+}
+
+FFileReadScheduler::~FFileReadScheduler()
+{
+	// Ensure all read tasks are complete
+	ReadConcurrencyLimiter.Wait();
+
+	// Free all allocated read buffers
+	FreeReadTaskLoaders();
+}
+
+void FFileReadScheduler::FreeReadTaskLoaders()
+{
+	TArray<FNonBufferingReadOnlyArchive*> Loaders;
+	ReadTaskLoaderFreeList.PopAll(Loaders);
+	for (FNonBufferingReadOnlyArchive* Loader : Loaders)
+	{
+		delete Loader;
+	}
+}
+
+void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGather::Private::FReadContext>>&& ReadContexts, bool bIsTimeSliced)
+{
+	using namespace UE::AssetDataGather::Private;
+	using namespace UE::Tasks;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::ReadDirectoryAssetFiles);
+
+	// We only use a non-buffering loader if we fully control how archive loading will be done from disk.
+	bool bIsPhysicalPlatformFile = &IPlatformFile::GetPlatformPhysical() == &FPlatformFileManager::Get().GetPlatformFile();
+	double StartTime = FPlatformTime::Seconds();
+	const double TimeLimit = 1.0;
+	int32 MinBatchSize = 32;
+	int32 Iteration = 0;
+	
+	FNonBufferingReadOnlyArchive* Loader = nullptr;
+	if (bIsPhysicalPlatformFile)
+	{
+		Loader = ReadTaskLoaderFreeList.Pop();
+		if (!Loader)
+		{
+			const int64 BufferSize = 1024 * 1024;
+			Loader = new FNonBufferingReadOnlyArchive(BufferSize);
+		}
+	}
+
+	for (int32 i = 0; i < ReadContexts.Num(); ++i)
+	{
+		if (bIsTimeSliced && Iteration++ > MinBatchSize)
+		{
+			if ((FPlatformTime::Seconds() - StartTime) >= TimeLimit)
+			{
+				for (int32 j = i; j < ReadContexts.Num(); ++j)
+				{
+					TUniquePtr<FReadContext>& ReadContext = ReadContexts[j];
+					ReadContext->bCanceled = true;
+					ReadyReadContexts.Enqueue(MoveTemp(ReadContext));
+				}
+				break;
+			}
+			Iteration = 0;
+		}
+
+		TUniquePtr<FReadContext>& ReadContext = ReadContexts[i];
+		FPackageReader::EOpenPackageResult OpenPackageResult;
+		FPackageReader PackageReader;
+		auto ProcessPackageFile = [this](FPackageReader& PackageReader, FPackageReader::EOpenPackageResult OpenPackageResult, TUniquePtr<FReadContext>& ReadContext)
+			{
+				if (OpenPackageResult != FPackageReader::EOpenPackageResult::Success)
+				{
+					// If we're missing a custom version, we might be able to load this package later once the module containing that version is loaded...
+					//   -	Attempting a retry is only useful when engine startup module is not yet complete and therefore more plugins are expected.
+					const bool bAllowRetry = !IsEngineStartupModuleLoadingComplete();
+					if (OpenPackageResult == FPackageReader::EOpenPackageResult::CustomVersionMissing)
+					{
+						ReadContext->bCanAttemptAssetRetry = bAllowRetry;
+						if (!bAllowRetry)
+						{
+							UE_LOG(LogAssetRegistry, Display, TEXT("Package %s uses an unknown custom version and cannot be loaded for the AssetRegistry"), *ReadContext->AssetFileData.LocalAbsPath);
+						}
+					}
+					else
+					{
+						ReadContext->bCanAttemptAssetRetry = false;
+					}
+					ReadContext->bResult = false;
+				}
+				else
+				{
+					ReadContext->bResult = FAssetDataGatherer::ReadAssetFile(PackageReader, ReadContext->AssetDataFromFile,
+						ReadContext->DependencyData, ReadContext->CookedPackageNamesWithoutAssetData,
+						(bGatherAssetPackageData ? FPackageReader::EReadOptions::PackageData : FPackageReader::EReadOptions::None) |
+						(bGatherDependsData ? FPackageReader::EReadOptions::Dependencies : FPackageReader::EReadOptions::None));
+				}
+
+				if (ReadContext->bResult && bBlockPackagesWithMarkOfTheWeb)
+				{
+					ReadContext->HasMarkOfTheWeb = BoolToOptionalBool(
+						IPlatformFile::GetPlatformPhysical().HasMarkOfTheWeb(ReadContext->AssetFileData.LocalAbsPath));
+				}
+			};
+
+		if (!bIsPhysicalPlatformFile)
+		{		
+			PackageReader.OpenPackageFile(ReadContext->AssetFileData.LongPackageName, 
+				ReadContext->AssetFileData.LocalAbsPath, &OpenPackageResult);
+			ProcessPackageFile(PackageReader, OpenPackageResult, ReadContext);
+		}
+		else if(Loader->OpenFile(*ReadContext->AssetFileData.LocalAbsPath))
+		{
+			PackageReader.OpenPackageFile(Loader, ReadContext->AssetFileData.LongPackageName, &OpenPackageResult);
+			ProcessPackageFile(PackageReader, OpenPackageResult, ReadContext);
+			Loader->Close();
+		}
+		else
+		{
+			UE_LOG(LogAssetRegistry, Warning, TEXT("Package %s could not be opened during gathering. Package will be ignored."),
+				*ReadContext->AssetFileData.LocalAbsPath);
+			ReadContext->bResult = false;
+		}
+
+		ReadyReadContexts.Enqueue(MoveTemp(ReadContext));
+	}
+
+	if (bIsPhysicalPlatformFile)
+	{
+		ReadTaskLoaderFreeList.Push(Loader);
+	}
+}
+
+void FFileReadScheduler::AddFile(const FName PackageName, FGatheredPathData&& AssetFileData)
+{
+	FString DirectoryPath = FPaths::GetPath(AssetFileData.LocalAbsPath);
+	check(!AssetFileData.LocalAbsPath.IsEmpty());
+	check(!DirectoryPath.IsEmpty());
+
+	bool bAlreadyExisted = false;
+	TSharedPtr<FDirectoryReadTaskData>& DirectoryReadTaskData = ScheduledDirectories->FindOrAdd(DirectoryPath, &bAlreadyExisted);
+	if (!bAlreadyExisted)
+	{
+		check(!DirectoryReadTaskData.IsValid());
+		DirectoryReadTaskData = MakeShared<FDirectoryReadTaskData>();
+	}
+
+	TArray<TUniquePtr<FReadContext>>& ReadContextsToProcess = DirectoryReadsToSchedule.FindOrAdd(DirectoryPath);
+	ReadContextsToProcess.Emplace(new FReadContext(PackageName,
+		FName(FPathViews::GetExtension(AssetFileData.LocalAbsPath)), MoveTemp(AssetFileData), DirectoryReadTaskData));
+}
+
+void FFileReadScheduler::ScheduleDirectory(UE::Tasks::FTaskConcurrencyLimiter& TaskLimiter, const FString& DirectoryPath, 
+	TArray<TUniquePtr<FReadContext>>&& ReadContexts, bool bUnblockImmediately)
+{
+	using namespace UE::Tasks;
+	TSharedPtr<FDirectoryReadTaskData>* DirectoryReadTaskData = ScheduledDirectories->Find(DirectoryPath);
+	if (!DirectoryReadTaskData)
+	{
+		return;
+	}
+	check(DirectoryReadTaskData->IsValid());
+
+	FTask NewReadTask;
+	FTask ExistingTask = (*DirectoryReadTaskData)->LastScheduledReadTask;
+	if (!ReadContexts.IsEmpty())
+	{
+		// Schedule a new task that depends on our event being triggered (so the task can be limited) 
+		// but also depends on the directory's existing scheduled task (this is a case where files 
+		// in the directory come in after we have already started loading files of that directory 
+		// previously added to the gatherer for reading)
+		NewReadTask = Launch(TEXT("ReadDirectoryAssetFiles"),
+			[this, ReadContexts = MoveTemp(ReadContexts)]() mutable
+			{
+				ProcessReadContexts(MoveTemp(ReadContexts), true /*bIsTimeSliced*/);
+			}, UE::Tasks::Prerequisites(ExistingTask, (*DirectoryReadTaskData)->UnblockRead),
+				bUnblockImmediately ? LowLevelTasks::ETaskPriority::BackgroundNormal : LowLevelTasks::ETaskPriority::BackgroundLow);
+		(*DirectoryReadTaskData)->LastScheduledReadTask = NewReadTask;
+	}
+
+	if (bUnblockImmediately)
+	{
+		// Kick off the task immediately, allowing it to run in parallel to
+		// tasks in the task limiter but at a higher priority
+		(*DirectoryReadTaskData)->UnblockRead.Trigger();
+	}
+	else if(NewReadTask.IsValid()) // If we scheduled a new job
+	{
+		// This task is made such that we can run our work under the limiter's concurrency limit
+		// but still let someone explicitly wait on the task outside of the limiter (possibly surpassing the limiter limit)
+		// Note, we pass in the read task to wait on since if we have a chain of tasks, DirectoryReadTaskData->ReadTask
+		// could change during the execution of our task.
+		TaskLimiter.Push(TEXT("TriggerReadDirectoryAssetFiles"),
+			[DirectoryReadTaskData = *DirectoryReadTaskData, ReadTask = NewReadTask](int32)
+			{
+				DirectoryReadTaskData->UnblockRead.Trigger();
+				ReadTask.Wait();
+			});
+	}
+}
+
+void FFileReadScheduler::WaitOnDirectoriesAndUpdateWaitList(FWaitBatchDirectorySet& WaitBatchDirectories)
+{
+	using namespace UE::Tasks;
+
+	if (WaitBatchDirectories.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFileReadScheduler::WaitOnDirectoriesAndUpdateWaitList)
+	// Collect all child directories we might need to wait on
+	FWaitBatchDirectorySet NewWaitBatchDirectories(WaitBatchDirectories);
+	for (FWaitBatchDirectory& WaitBatchDirectory : WaitBatchDirectories)
+	{
+		if (!WaitBatchDirectory.bIsRecursive)
+		{
+			continue;
+		}
+
+		TArray<FString> ChildDirectories;
+		if (ScheduledDirectories->TryGetChildren(WaitBatchDirectory.Path, ChildDirectories, 
+			EDirectoryTreeGetFlags::ImpliedParent | EDirectoryTreeGetFlags::Recursive) && !ChildDirectories.IsEmpty())
+		{
+			TStringBuilder<512> AbsChildPath;
+			for (FString& ChildDir : ChildDirectories)
+			{
+				AbsChildPath.Reset();
+				AbsChildPath.Append(FPaths::Combine(WaitBatchDirectory.Path, ChildDir));
+				NewWaitBatchDirectories.Add(FWaitBatchDirectory(AbsChildPath, false /*bIsRecursive*/));
+			}
+		}
+	}
+
+	FWaitBatchDirectorySet EmptyWaitBatchDirectories;
+	FTaskConcurrencyLimiter WaitBatchLimiter(NumReadTaskThreads, LowLevelTasks::ETaskPriority::BackgroundHigh);
+	for (FWaitBatchDirectory& WaitBatchDirectory : NewWaitBatchDirectories)
+	{
+		// Schedule any recently added files for the wait directory
+		TArray<TUniquePtr<FReadContext>> UnscheduledReadContexts;
+		if (DirectoryReadsToSchedule.RemoveAndCopyValue(WaitBatchDirectory.Path, UnscheduledReadContexts) && !UnscheduledReadContexts.IsEmpty())
+		{
+			ScheduleDirectory(WaitBatchLimiter, WaitBatchDirectory.Path, MoveTemp(UnscheduledReadContexts), false /*bUnblockImmediately*/);
+		}
+		// If we have existing scheduled directories, find and wait for them
+		else if (TSharedPtr<FDirectoryReadTaskData>* DirectoryReadTaskData = ScheduledDirectories->Find(WaitBatchDirectory.Path))
+		{
+			check(DirectoryReadTaskData->IsValid());
+
+			// Push a task to unblock our read task. We use a limiter so that we don't trigger all waiting directory reads as once
+			WaitBatchLimiter.Push(TEXT("WaitBatchTriggerReadDirectoryAssetFiles"),
+				[DirectoryReadTaskData = *DirectoryReadTaskData, ReadTask = (*DirectoryReadTaskData)->LastScheduledReadTask](int32)
+				{
+					DirectoryReadTaskData->UnblockRead.Trigger();
+					ReadTask.Wait();
+				});
+		}
+		else
+		{
+			// If there was no directory scheduled, remove this directory from the wait batch;
+			// we likely processed all files for this directory already
+			EmptyWaitBatchDirectories.Add(FWaitBatchDirectory(WaitBatchDirectory.Path, false /*bIsRecursive*/));
+		}
+	}
+	WaitBatchLimiter.Wait();
+
+	// Update the passed in wait batch since it may have grown based on child directories, but also remove the empty directories
+	WaitBatchDirectories = NewWaitBatchDirectories.Difference(EmptyWaitBatchDirectories);
+}
+
+void FFileReadScheduler::Schedule(const TArray<FString>& PriorityDirectories)
+{
+	for (const FString& PriorityDirectory : PriorityDirectories)
+	{
+		TArray<TUniquePtr<FReadContext>> ReadContexts;
+		if (DirectoryReadsToSchedule.RemoveAndCopyValue(PriorityDirectory, ReadContexts))
+		{
+			ScheduleDirectory(ReadConcurrencyLimiter, PriorityDirectory, MoveTemp(ReadContexts), true /*bUnblockImmediately*/);
+		}
+		else if (ScheduledDirectories->Find(PriorityDirectory))
+		{
+			ScheduleDirectory(ReadConcurrencyLimiter, PriorityDirectory, {}, true /* bUnblockImmediately */);
+		}
+	}
+
+	// If there are any remaining directories, schedule them for background processing
+	for (TMap<FString, TArray<TUniquePtr<FReadContext>>>::TIterator It = DirectoryReadsToSchedule.CreateIterator(); It; ++It)
+	{
+		const FString& Directory = It->Key;
+		TArray<TUniquePtr<FReadContext>> ReadContexts = MoveTemp(It->Value);
+		ScheduleDirectory(ReadConcurrencyLimiter, Directory, MoveTemp(ReadContexts), false /*bUnblockImmediately*/);
+		It.RemoveCurrent();
+	}
+
+	// Because of single ownership of FReadContexts, we must be certain we scheduled all directories with ReadContexts by this point
+	check(DirectoryReadsToSchedule.IsEmpty());
+}
+
+void FFileReadScheduler::CollectCompletedReads(TArray<TUniquePtr<FReadContext>>& OutCompletedReadContexts)
+{
+	TUniquePtr<FReadContext> Context;
+	while (ReadyReadContexts.Dequeue(Context))
+	{
+		OutCompletedReadContexts.Add(MoveTemp(Context));
+	}
+}
+
+void FFileReadScheduler::RemoveScheduledDirectory(const FString& Directory)
+{
+	ScheduledDirectories->Remove(Directory);
+}
+
+void FFileReadScheduler::Shrink()
+{
+	ScheduledDirectories->Shrink();
+}
+
 void FFilesToSearch::AddPriorityFile(FGatheredPathData&& FilePath)
 {
 	++AvailableFilesNum;
 	BlockingFiles.Add(MoveTemp(FilePath));
 }
 
-void FFilesToSearch::AddDirectory(FString&& DirAbsPath, TArray<FGatheredPathData>&& FilePaths)
+void FFilesToSearch::AddFiles(TArray<FGatheredPathData>&& FilePaths)
 {
 	if (FilePaths.Num() == 0)
 	{
 		return;
 	}
-	check(!DirAbsPath.IsEmpty());
-
-	FTreeNode& Node = Root.FindOrAddNode(DirAbsPath);
+	
 	AvailableFilesNum += FilePaths.Num();
-	Node.AddFiles(MoveTemp(FilePaths));
+	NormalPriorityFiles.MoveAppendRange(FilePaths.GetData(), FilePaths.Num());
 }
 
 void FFilesToSearch::AddFileAgainAfterTimeout(FGatheredPathData&& FilePath)
@@ -5856,9 +6196,8 @@ void FFilesToSearch::RetryLaterRetryFiles()
 	while (!LaterRetryFiles.IsEmpty())
 	{
 		FGatheredPathData FilePath = LaterRetryFiles.PopFrontValue();
-		FTreeNode& Node = Root.FindOrAddNode(FPathViews::GetPath(FilePath.LocalAbsPath));
 		++AvailableFilesNum;
-		Node.AddFile(MoveTemp(FilePath));
+		NormalPriorityFiles.Add(MoveTemp(FilePath));
 	}
 }
 
@@ -5871,7 +6210,11 @@ void FFilesToSearch::PopFront(TArray<FGatheredPathData, AllocatorType>& Out, int
 		Out.Add(BlockingFiles.PopFrontValue());
 		--NumToPop;
 	}
-	Root.PopFiles(Out, NumToPop);
+	while (NumToPop > 0 && !NormalPriorityFiles.IsEmpty())
+	{
+		Out.Add(NormalPriorityFiles.PopFrontValue());
+		--NumToPop;
+	}
 	AvailableFilesNum += NumToPop - InitialNumToPop;
 	check(AvailableFilesNum >= 0);
 }
@@ -5891,29 +6234,21 @@ void FFilesToSearch::PrioritizePath(FPathExistence& QueryPath, EPriority Priorit
 		return;
 	}
 
-	// We want to look for the querypath without knowing whether it is a file or directory,
-	// because to know whether it is a file or directory we would have to do some IO.
-	// So handle both possibilities.
-	const FString& LocalAbsPath = QueryPath.GetLocalAbsPath();
-	FStringView RemainingRelPath;
-	FTreeNode& TreeNode = Root.FindClosestParentNode(LocalAbsPath, RemainingRelPath);
-	if (RemainingRelPath.IsEmpty())
+	FString PriorityDirectory = QueryPath.GetLocalAbsPath();
+	const bool bIsDirectory = QueryPath.GetType() == UE::AssetDataGather::Private::FPathExistence::Directory;
+	if (!bIsDirectory)
 	{
-		// The queryPath matches an existing directory in our tree; prioritize that directory by pushing all of its
-		// files (and subdirectory's files) into BlockingFiles
-		TreeNode.PopAllFiles(BlockingFiles);
+		FStringView DirectoryPath = FPathViews::GetPath(PriorityDirectory);
+		PriorityDirectory.LeftInline(DirectoryPath.Len());
 	}
-	else if (UE::String::FindFirstOfAnyChar(RemainingRelPath, { '/', '\\' }) != INDEX_NONE)
+	PriorityDirectories.Add(PriorityDirectory);
+}
+
+void FFilesToSearch::PopPriorityDirectories(TArray<FString>& OutPriorityDirectories)
+{
+	while (!PriorityDirectories.IsEmpty())
 	{
-		// We found a parent directory of a parent directory. Neither QueryPath itself, nor its parent if it is a file,
-		// is in our tree, so there is nothing we need to prioritize for it
-	}
-	else
-	{
-		// If QueryPath is a directory, it does not exist in our tree and we don't need to prioritize anything for it.
-		// But it might be a file, and its parent directory exists so look for a matching file in the parent directory.
-		int32 BeforeSize = BlockingFiles.Num();
-		TreeNode.PopMatchingDirectFiles(BlockingFiles, LocalAbsPath);
+		OutPriorityDirectories.Add(PriorityDirectories.PopFrontValue());
 	}
 }
 
@@ -5926,7 +6261,15 @@ void FFilesToSearch::Shrink()
 {
 	// TODO: Make TRingBuffer::Shrink
 	TRingBuffer<UE::AssetDataGather::Private::FGatheredPathData> Buffer;
-	Buffer.Reserve(BlockingFiles.Num());
+
+	Buffer.Empty(NormalPriorityFiles.Num());
+	for (UE::AssetDataGather::Private::FGatheredPathData& File : NormalPriorityFiles)
+	{
+		Buffer.Add(MoveTemp(File));
+	}
+	Swap(Buffer, NormalPriorityFiles);
+
+	Buffer.Empty(BlockingFiles.Num());
 	for (UE::AssetDataGather::Private::FGatheredPathData& File : BlockingFiles)
 	{
 		Buffer.Add(MoveTemp(File));
@@ -5939,8 +6282,6 @@ void FFilesToSearch::Shrink()
 		Buffer.Add(MoveTemp(File));
 	}
 	Swap(Buffer, LaterRetryFiles);
-
-	Root.Shrink();
 }
 
 int32 FFilesToSearch::Num() const
@@ -5956,243 +6297,22 @@ int32 FFilesToSearch::GetNumAvailable() const
 SIZE_T FFilesToSearch::GetAllocatedSize() const
 {
 	SIZE_T Size = 0;
+	Size += NormalPriorityFiles.GetAllocatedSize();
+	for (const FGatheredPathData& PathData : NormalPriorityFiles)
+	{
+		Size += PathData.GetAllocatedSize();
+	}
 	Size += BlockingFiles.GetAllocatedSize();
 	for (const FGatheredPathData& PathData : BlockingFiles)
 	{
 		Size += PathData.GetAllocatedSize();
 	}
-	Size += Root.GetAllocatedSize();
 	Size += LaterRetryFiles.GetAllocatedSize();
 	for (const FGatheredPathData& PathData : LaterRetryFiles)
 	{
 		Size += PathData.GetAllocatedSize();
 	}
 	return Size;
-}
-
-FFilesToSearch::FTreeNode::FTreeNode(FStringView InRelPath)
-	:RelPath(InRelPath)
-{
-}
-
-FStringView FFilesToSearch::FTreeNode::GetRelPath() const
-{
-	return RelPath;
-}
-
-FFilesToSearch::FTreeNode& FFilesToSearch::FTreeNode::FindOrAddNode(FStringView InRelPath)
-{
-	if (InRelPath.IsEmpty())
-	{
-		return *this;
-	}
-	FStringView FirstComponent;
-	FStringView RemainingPath;
-	FPathViews::SplitFirstComponent(InRelPath, FirstComponent, RemainingPath);
-	FTreeNode& SubDir = FindOrAddSubDir(FirstComponent);
-	return SubDir.FindOrAddNode(RemainingPath);
-}
-
-FFilesToSearch::FTreeNode* FFilesToSearch::FTreeNode::FindNode(FStringView InRelPath)
-{
-	if (InRelPath.IsEmpty())
-	{
-		return this;
-	}
-	FStringView FirstComponent;
-	FStringView RemainingPath;
-	FPathViews::SplitFirstComponent(InRelPath, FirstComponent, RemainingPath);
-	FTreeNode* SubDir = FindSubDir(FirstComponent);
-	if (!SubDir)
-	{
-		return nullptr;
-	}
-
-	return SubDir->FindNode(RemainingPath);
-}
-
-FFilesToSearch::FTreeNode& FFilesToSearch::FTreeNode::FindClosestParentNode(FStringView InRelPath, FStringView& OutRemainingRelPath)
-{
-	if (InRelPath.IsEmpty())
-	{
-		OutRemainingRelPath = FStringView();
-		return *this;
-	}
-	FStringView FirstComponent;
-	FStringView RemainingPath;
-	FPathViews::SplitFirstComponent(InRelPath, FirstComponent, RemainingPath);
-	FTreeNode* SubDir = FindSubDir(FirstComponent);
-	if (!SubDir)
-	{
-		OutRemainingRelPath = InRelPath;
-		return *this;
-	}
-
-	return SubDir->FindClosestParentNode(RemainingPath, OutRemainingRelPath);
-}
-
-FFilesToSearch::FTreeNode& FFilesToSearch::FTreeNode::FindOrAddSubDir(FStringView SubDirBaseName)
-{
-	int32 Index = FindLowerBoundSubDir(SubDirBaseName);
-	if (Index == SubDirs.Num() || !FPathViews::Equals(SubDirs[Index]->GetRelPath(), SubDirBaseName))
-	{
-		return *SubDirs.EmplaceAt_GetRef(Index, MakeUnique<FTreeNode>(SubDirBaseName));
-	}
-	else
-	{
-		return *SubDirs[Index];
-	}
-}
-
-FFilesToSearch::FTreeNode* FFilesToSearch::FTreeNode::FindSubDir(FStringView SubDirBaseName)
-{
-	int32 Index = FindLowerBoundSubDir(SubDirBaseName);
-	if (Index == SubDirs.Num() || !FPathViews::Equals(SubDirs[Index]->GetRelPath(), SubDirBaseName))
-	{
-		return nullptr;
-	}
-	else
-	{
-		return SubDirs[Index].Get();
-	}
-}
-
-int32 FFilesToSearch::FTreeNode::FindLowerBoundSubDir(FStringView SubDirBaseName)
-{
-	return Algo::LowerBound(SubDirs, SubDirBaseName,
-		[](const TUniquePtr<FTreeNode>& SubDir, FStringView BaseName)
-		{
-			return FPathViews::Less(SubDir->RelPath, BaseName);
-		}
-	);
-}
-
-void FFilesToSearch::FTreeNode::AddFiles(TArray<FGatheredPathData>&& FilePaths)
-{
-	if (Files.Num() == 0)
-	{
-		Files = MoveTemp(FilePaths);
-	}
-	else
-	{
-		Files.Append(MoveTemp(FilePaths));
-	}
-}
-
-void FFilesToSearch::FTreeNode::AddFile(FGatheredPathData&& FilePath)
-{
-	Files.Add(MoveTemp(FilePath));
-}
-
-template <typename RangeType>
-void FFilesToSearch::FTreeNode::PopFiles(RangeType& Out, int32& NumToPop)
-{
-	while (NumToPop > 0 && !Files.IsEmpty())
-	{
-		Out.Add(Files.Pop(EAllowShrinking::No));
-		--NumToPop;
-	}
-	while (NumToPop > 0 && SubDirs.Num() != 0)
-	{
-		TUniquePtr<FTreeNode>& SubDir = SubDirs[SubDirs.Num() - 1];
-		SubDir->PopFiles(Out, NumToPop);
-		if (SubDir->IsEmpty())
-		{
-			SubDirs.RemoveAt(SubDirs.Num() - 1);
-		}
-	}
-}
-
-template <typename RangeType>
-void FFilesToSearch::FTreeNode::PopAllFiles(RangeType& Out)
-{
-	while (!Files.IsEmpty())
-	{
-		Out.Add(Files.Pop(EAllowShrinking::No));
-	}
-	for (int32 Index = SubDirs.Num() - 1; Index >= 0; --Index) // Match the order of PopFiles
-	{
-		TUniquePtr<FTreeNode>& SubDir = SubDirs[Index];
-		SubDir->PopAllFiles(Out);
-		SubDir.Reset();
-	}
-	SubDirs.Empty();
-}
-
-template <typename RangeType>
-void FFilesToSearch::FTreeNode::PopMatchingDirectFiles(RangeType& Out, FStringView FileAbsPathExtOptional)
-{
-	// TODO: Make this more performant by sorting the list of Files.
-	// To prevent shifting costs, when popping the file we will leave a placeholder behind with an ignore flag set.
-	FStringView FileAbsPathNoExt = FPathViews::GetBaseFilenameWithPath(FileAbsPathExtOptional);
-	int32 NumFiles = Files.Num();
-	for (int32 Index = 0; Index < NumFiles; )
-	{
-		FGatheredPathData& PathData = Files[Index];
-		if (FPathViews::Equals(FPathViews::GetBaseFilenameWithPath(PathData.LocalAbsPath), FileAbsPathNoExt))
-		{
-			Out.Add(MoveTemp(PathData));
-			Files.RemoveAt(Index);
-			--NumFiles;
-		}
-		else
-		{
-			++Index;
-		}
-	}
-}
-
-void FFilesToSearch::FTreeNode::PruneEmptyChild(FStringView SubDirBaseName)
-{
-	int32 Index = FindLowerBoundSubDir(SubDirBaseName);
-	if (!(Index == SubDirs.Num() || !FPathViews::Equals(SubDirs[Index]->GetRelPath(), SubDirBaseName)))
-	{
-		if (SubDirs[Index]->IsEmpty())
-		{
-			SubDirs.RemoveAt(Index);
-		}
-	}
-}
-
-bool FFilesToSearch::FTreeNode::IsEmpty() const
-{
-	return Files.Num() == 0 && SubDirs.Num() == 0;
-}
-
-void FFilesToSearch::FTreeNode::Shrink()
-{
-	Files.Shrink();
-	SubDirs.Shrink();
-	for (TUniquePtr<FTreeNode>& SubDir : SubDirs)
-	{
-		SubDir->Shrink();
-	}
-}
-
-SIZE_T FFilesToSearch::FTreeNode::GetAllocatedSize() const
-{
-	SIZE_T Size = 0;
-	Size = Files.GetAllocatedSize();
-	for (const FGatheredPathData& File : Files)
-	{
-		Size += File.GetAllocatedSize();
-	}
-	Size += SubDirs.GetAllocatedSize() + SubDirs.Num()*sizeof(FTreeNode);
-	for (const TUniquePtr<FTreeNode>& SubDir : SubDirs)
-	{
-		Size += SubDir->GetAllocatedSize();
-	}
-	return Size;
-}
-
-int32 FFilesToSearch::FTreeNode::NumFiles() const
-{
-	int32 Num = Files.Num();
-	for (const TUniquePtr<FTreeNode>& SubDir : SubDirs)
-	{
-		Num += SubDir->NumFiles();
-	}
-	return Num;
 }
 
 bool IsVerseFile(const EGatherableFileType FileType)

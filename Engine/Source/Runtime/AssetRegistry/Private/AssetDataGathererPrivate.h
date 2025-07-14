@@ -6,6 +6,7 @@
 
 #include "AssetDataGathererDiscoveryCache.h"
 #include "Containers/Set.h"
+#include "Containers/StringFwd.h"
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "Templates/RefCounting.h"
@@ -132,14 +133,155 @@ struct FGatheredPathData
 	SIZE_T GetAllocatedSize() const;
 };
 
+/** Holds scheduling context reading assets during gathering defined in a ReadContext*/
+struct FDirectoryReadTaskData
+{
+	FDirectoryReadTaskData()
+		: UnblockRead(TEXT("UnblockingDirectoryReadTaskEvent"))
+		, LastScheduledReadTask()
+	{
+	}
+
+	~FDirectoryReadTaskData()
+	{
+		// We can verify that we properly signaled our task, but we cannot verify that the ReadTask is complete,
+		// because it is possible that we insert the last outstanding read from the task and then process and remove
+		// our DirectoryReadTaskData before the task can complete. However we can verify there is no outstanding work.
+		check(UnblockRead.IsCompleted());
+		check(OutstandingReads == 0);
+	}
+
+	UE::Tasks::FTaskEvent UnblockRead;
+	UE::Tasks::FTask LastScheduledReadTask;
+	int32 OutstandingReads = 0;
+	/** Indicates a read for this directory was cancelled, implying that the directory will be rescheduled in a later gather. */
+	bool bHasCanceledRead = false;
+};
+
+/** Holds data gathered from a package file on disk that is ingested into the cache and the AssetRegistry. */
+struct FReadContext
+{
+	FName PackageName;
+	FName Extension;
+	FGatheredPathData AssetFileData;
+	TArray<FAssetData*> AssetDataFromFile;
+	FPackageDependencyData DependencyData;
+	TArray<FString> CookedPackageNamesWithoutAssetData;
+	TSharedPtr<FDirectoryReadTaskData> DirectoryReadTaskData;
+	UE::AssetRegistry::Private::EOptionalBool HasMarkOfTheWeb = UE::AssetRegistry::Private::EOptionalBool::Unset;
+	bool bCanAttemptAssetRetry = false;
+	bool bResult = false;
+	bool bCanceled = false;
+
+	FReadContext(FName InPackageName, FName InExtension, FGatheredPathData&& InAssetFileData,
+		TSharedPtr<FDirectoryReadTaskData> InDirectoryReadTaskData)
+		: PackageName(InPackageName)
+		, Extension(InExtension)
+		, AssetFileData(MoveTemp(InAssetFileData))
+		, DirectoryReadTaskData(MoveTemp(InDirectoryReadTaskData))
+	{
+		check(!AssetFileData.LocalAbsPath.IsEmpty());
+		check(DirectoryReadTaskData.IsValid());
+		check(DirectoryReadTaskData->OutstandingReads >= 0);
+		DirectoryReadTaskData->OutstandingReads++;
+	}
+
+	~FReadContext()
+	{
+		check(DirectoryReadTaskData.IsValid());
+		check(DirectoryReadTaskData->OutstandingReads > 0);
+		DirectoryReadTaskData->OutstandingReads--;
+	}
+};
+
+/** Manages the scheduling of FReadContexts */
+class FFileReadScheduler
+{
+public:
+	FFileReadScheduler(int32 InNumReadThreads, bool InGatherAssetPackageData, bool InGatherDependsData);
+	~FFileReadScheduler();
+
+	/** Returns true if AssetPackageData should be gathered. Constant during threading. */
+	bool IsAssetPackageDataGatherEnabled() const;
+	/** Returns true if dependency data should be gathered. Constant during threading. */
+	bool IsDependsDataGatherEnabled() const;
+	/** Add file to be scheduled for reading asynchronously. */
+	void AddFile(const FName PackageName, FGatheredPathData&& AssetData);
+	/** 
+	* Schedule immediately and waits for all reads for the directories listed in WaitBatchDirectories. The 
+	* list will be updated with all child directories waited on if the passed in directory was listed as recursive.
+	*/
+	void WaitOnDirectoriesAndUpdateWaitList(FWaitBatchDirectorySet& WaitBatchDirectories);
+	/** 
+	* Schedules all added files since the last call to Schedule to be picked up by the task system such that up to NumReadTaskThreads 
+	* normal priority tasks may be in-flight at once. Existing or newly added directories in the given list of PriorityDirectories 
+	* will be scheduled immediately and not bound by the schedulers NumReadTaskThreads limit.
+	*/
+	void Schedule(const TArray<FString>& PriorityDirectories);
+	/** 
+	* Populates the provided array with all completed reads (completed means read context is no longer
+	* being processed. One must still check for success/failure/cancellation).
+	*/
+	void CollectCompletedReads(TArray<TUniquePtr<FReadContext>>& OutReadyContexts);
+	/** 
+	* Removes a scheduled directory from the scheduler. When all added files for a directory have been scheduled and completed, the 
+	* directory should be removed to avoid overhead should a wait batch directory attempt to wait on the empty, still scheduled, directory.
+	*/
+	void RemoveScheduledDirectory(const FString& Directory);
+	/**
+	* Reads and stores gather results for asset files in the provided array. If time slicing is used
+	* this method may exit before all read contexts are processed, and if so, will mark unprocessed
+	* read contexts as cancelled so they may be rescheduled in another gatherer tick.
+	*/
+	void ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGather::Private::FReadContext>>&& ReadContexts, bool bIsTimeSliced);
+	/**
+	 * Releases all allocated read task loaders created during gathering.
+	 * Must be called while gathering is not in progress.
+	 */
+	void FreeReadTaskLoaders();
+	/** Frees unnecessary allocations the scheduler may have accrued. */
+	void Shrink();
+private:
+	/** 
+	* Schedules the specified directory and read contexts for reading inside of the provided Task Limiter. 
+	* If bUnblockImmediately is true, the limiter is not used.
+	*/
+	void ScheduleDirectory(UE::Tasks::FTaskConcurrencyLimiter& TaskLimiter, const FString& DirectoryPath, 
+		TArray<TUniquePtr<FReadContext>>&& ReadContexts, bool bUnblockImmediately);
+
+	/** Map of directories to the files within that directory (non-recursive) needing scheduling. */
+	TMap<FString, TArray<TUniquePtr<FReadContext>>> DirectoryReadsToSchedule;
+	/** List of FReadContexts that have been populated (or cancelled) from worker threads requiring processing. */
+	TMpscQueue<TUniquePtr<UE::AssetDataGather::Private::FReadContext>> ReadyReadContexts;
+	/** Freelist of loaders created on task threads during gathering.*/
+	TLockFreePointerListFIFO<FNonBufferingReadOnlyArchive, 0> ReadTaskLoaderFreeList;
+	/** Used to control how parallel background asset file reading can be. */
+	UE::Tasks::FTaskConcurrencyLimiter ReadConcurrencyLimiter;
+	/**
+	* Tree of directories being gathered asynchronously. The FDirectoryReadTaskData is used to trigger and track the
+	* FTask performing file reads for that directory. We scheduled file reads by the directory they reside in to avoid
+	* contention caused by the OS filesystem.
+	*/
+	TUniquePtr<TDirectoryTree<TSharedPtr<UE::AssetDataGather::Private::FDirectoryReadTaskData>>> ScheduledDirectories;
+	/**
+	* Number of parallel read tasks allowed while gathering (wait batches are allowed to run in parallel to these tasks
+	* allowing for > NumReadTaskThreads to possibly be in flight at once.)
+	*/
+	int32 NumReadTaskThreads;
+	/** True if AssetPackageData should be gathered. Constant during threading. */
+	bool bGatherAssetPackageData;
+	/** True if dependency data should be gathered. Constant during threading. */
+	bool bGatherDependsData;
+};
+
 /** A container to efficiently receive files from discovery and search the container to raise priority of a path */
 class FFilesToSearch
 {
 public:
 	/** Add the given FilePath as a single file with blocking priority. */
 	void AddPriorityFile(FGatheredPathData&& FilePath);
-	/** Add the given directory and its discovered direct Files. */
-	void AddDirectory(FString&& DirAbsPath, TArray<FGatheredPathData>&& FilePaths);
+	/** Add the given FilePaths with normal priority. */
+	void AddFiles(TArray<FGatheredPathData>&& FilePaths);
 	/** Re-add a file from PopFront that we didn't have time to process. */
 	void AddFileAgainAfterTimeout(FGatheredPathData&& FilePath);
 	/**
@@ -159,6 +301,9 @@ public:
 	 * Path might be a directory name or a file BaseNameWithPath, or a file BaseNameWithPath.Extension.
 	*/
 	void PrioritizePath(FPathExistence& QueryPath, EPriority Priority);
+
+	void PopPriorityDirectories(TArray<FString>& OutPriorityDirectories);
+
 	/** How many files with blocking priority are in the container. */
 	int32 NumBlockingFiles() const;
 
@@ -171,69 +316,8 @@ public:
 	/** How much memory is used by the container, not counting sizeof(*this). */
 	SIZE_T GetAllocatedSize() const;
 private:
-	/** A directory-search-tree structure; each node has a list of direct files and subdirectories. */
-	struct FTreeNode
-	{
-		FTreeNode() = default;
-		explicit FTreeNode(FStringView InRelPath);
-
-		/** The name of the directory relative to its parent. */
-		FStringView GetRelPath() const;
-
-		/**
-		 * Recursively search the tree to find the given relative directory name,
-		 * adding nodes for the directory and its parents if required.
-		 */
-		FTreeNode& FindOrAddNode(FStringView InRelPath);
-		/**
-		 * Recursively search the tree to find the given relative directory name;
-		 * return nullptr if the node or any parent is not found.
-		 */
-		FTreeNode* FindNode(FStringView InRelPath);
-		/**
-		 * Recursively search the tree to find the closest parent of the given relative directory name;
-		 * returns *this if the first component of the relativepath is not in any child node.
-		 */
-		FTreeNode& FindClosestParentNode(FStringView InRelPath, FStringView& OutRemainingRelPath);
-
-		/** Add the given FilePaths as direct file children of the Node's directory. */
-		void AddFiles(TArray<FGatheredPathData>&& FilePaths);
-		/** Add the given FilePath as a direct file child of the Node's directory. */
-		void AddFile(FGatheredPathData&& FilePath);
-
-		/** Pop the NumToPop files out of this node and its children and decrement NumToPop by how many were popped. */
-		template <typename RangeType>
-		void PopFiles(RangeType& Out, int32& NumToPop);
-		/** Pop all files out of this node and its children. */
-		template <typename RangeType>
-		void PopAllFiles(RangeType& Out);
-		/** Pop files out of *this but not children, if they match the given full path or BaseNameWithPath. */
-		template <typename RangeType>
-		void PopMatchingDirectFiles(RangeType& Out, FStringView FileAbsPathExtOptional);
-
-		/** Delete the given child node if it is empty. */
-		void PruneEmptyChild(FStringView SubDirBaseName);
-		/** Return true if this node has no files or subdirs. */
-		bool IsEmpty() const;
-		/** Reduce memory used in buffers. */
-		void Shrink();
-		/** How much memory is used by *this, not counting sizeof(*this). */
-		SIZE_T GetAllocatedSize() const;
-		/** Number of files in *this and its child nodes. */
-		int32 NumFiles() const;
-	private:
-		/** Search direct SubDirs for the given BaseName and add a node for it if not existing. */
-		FTreeNode& FindOrAddSubDir(FStringView SubDirBaseName);
-		/** Search direct SubDirs for the given BaseName and return nullptr if not existing. */
-		FTreeNode* FindSubDir(FStringView SubDirBaseName);
-		/** Find the index of the subdir with the given Relative path. */
-		int32 FindLowerBoundSubDir(FStringView SubDirBaseName);
-
-		FString RelPath;
-		TArray<FGatheredPathData> Files; // Not sorted
-		TArray<TUniquePtr<FTreeNode>> SubDirs; // Sorted
-	};
-	FTreeNode Root;
+	TRingBuffer<FString> PriorityDirectories;
+	TRingBuffer<UE::AssetDataGather::Private::FGatheredPathData> NormalPriorityFiles;
 	TRingBuffer<UE::AssetDataGather::Private::FGatheredPathData> BlockingFiles;
 	TRingBuffer<UE::AssetDataGather::Private::FGatheredPathData> LaterRetryFiles;
 	int32 AvailableFilesNum = 0;
@@ -866,9 +950,8 @@ enum class EEditorGameScanMode : uint8
 struct FGatherSettings
 {
 public:
-	static constexpr int32 SingleThreadFilesPerBatch = 3;
 	static constexpr int32 ExpectedMaxBatchSize = 100;
-	static constexpr int32 MinSecondsToElapseBeforeCacheWrite = 30;
+	static constexpr int32 MinSecondsToElapseBeforeCacheWrite = 300;
 	static constexpr int32 MinAssetReadsBeforeCacheWrite = 100000;
 	static constexpr int32 CacheShardAssetCount = 250000;
 	static constexpr uint32 CacheSerializationMagic = 0x29FE48B0; // Versioning and integrity checking
@@ -893,8 +976,9 @@ public:
 	 * The maximum number of threads used in the ParallelFor around ReadAssetFile in FAssetDataGatherer::TickInternal.
 	 * Very high numbers of threads does not reduce wall time of the gather because the threads become IO limited.
 	 * Capping the number of threads allows those threads to be used in other async operations in Engine startup.
+	 * A value of <= 0 will let the system decide how many threads to use.
 	 */
-	static inline int32 GARGatherThreads = 60;
+	static inline int32 GARGatherThreads = 0;
 
 	/**
 	 * The maximum number of the gatherer's cache files that can be loaded in parallel in LoadCacheFiles.
@@ -1019,5 +1103,12 @@ inline const FString& FGatherSettings::GetAssetRegistryCacheRootFolder() const
 {
 	return AssetRegistryCacheRootFolder;
 }
-
+inline bool FFileReadScheduler::IsAssetPackageDataGatherEnabled() const
+{
+	return bGatherAssetPackageData;
+}
+inline bool FFileReadScheduler::IsDependsDataGatherEnabled() const
+{
+	bGatherDependsData;
+}
 } // namespace UE::AssetDataGather::Private
