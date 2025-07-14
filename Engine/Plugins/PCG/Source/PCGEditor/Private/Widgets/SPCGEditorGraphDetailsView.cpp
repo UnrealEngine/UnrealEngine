@@ -43,19 +43,6 @@ namespace PCGEditorGraphDetailsView
 		static const FText DefaultDebugMaterialDensityButtonTooltip = LOCTEXT("DefaultDebugMaterialDensityButtonTooltip", "Select the default debug material - 'PCG_DebugMaterial'.");
 		static const FText DefaultDebugMaterialColorButtonTooltip = LOCTEXT("DefaultDebugMaterialColorButtonTooltip", "Select the default  debug material - 'PCG_DebugMaterial_Color'");
 	}
-
-	namespace Helpers
-	{
-		void DispatchEditorToast(const FText& Text, const FText& SubText = FText{}, const float Duration = 3.f)
-		{
-			FNotificationInfo ToastInfo(Text);
-			ToastInfo.ExpireDuration = Duration;
-			ToastInfo.bFireAndForget = true;
-			ToastInfo.SubText = SubText;
-
-			FSlateNotificationManager::Get().AddNotification(ToastInfo);
-		}
-	}
 }
 
 class FPCGDebugDetailsExtension : public IDetailPropertyExtensionHandler
@@ -104,7 +91,7 @@ class FPCGDebugDetailsExtension : public IDetailPropertyExtensionHandler
 						.OnClicked_Lambda([PropertyHandle]
 						{
 							PropertyHandle->SetValueFromFormattedString(Constants::DefaultDebugDensityMaterialPath);
-							Helpers::DispatchEditorToast(Constants::DebugMaterialButtonToastText, Constants::DebugMaterialDensityButtonToastSubText);
+							FPCGEditorCommon::Helpers::DispatchEditorToast(Constants::DebugMaterialButtonToastText, Constants::DebugMaterialDensityButtonToastSubText);
 							return FReply::Handled();
 						})
 						.ToolTipText(Constants::DefaultDebugMaterialDensityButtonTooltip)
@@ -125,7 +112,7 @@ class FPCGDebugDetailsExtension : public IDetailPropertyExtensionHandler
 						.OnClicked_Lambda([PropertyHandle]
 						{
 							PropertyHandle->SetValueFromFormattedString(Constants::DefaultDebugMaterialColorPath);
-							Helpers::DispatchEditorToast(Constants::DebugMaterialButtonToastText, Constants::DebugMaterialColorButtonToastSubText);
+							FPCGEditorCommon::Helpers::DispatchEditorToast(Constants::DebugMaterialButtonToastText, Constants::DebugMaterialColorButtonToastSubText);
 
 							return FReply::Handled();
 						})

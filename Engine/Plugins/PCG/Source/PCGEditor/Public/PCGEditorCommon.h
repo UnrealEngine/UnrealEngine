@@ -56,6 +56,11 @@ namespace FPCGEditorCommon
 
 	const FAssetCategoryPath PCGAssetCategoryPath(LOCTEXT("PCGCategory", "PCG"));
 	const FAssetCategoryPath PCGAdvancedAssetCategoryPath(FPCGEditorCommon::PCGAssetCategoryPath, LOCTEXT("PCGAvancedCategory", "Advanced"));
-};
+
+	namespace Helpers
+	{
+		PCGEDITOR_API void DispatchEditorToast(const FText& Text, const FText& SubText = FText{}, const float Duration = 3.f);
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

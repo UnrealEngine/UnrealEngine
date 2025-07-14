@@ -19,9 +19,12 @@ namespace PCGLog
 	{
 		namespace Format
 		{
+			PCG_API extern const FText InvalidInputData;
+
 			PCG_API extern const FTextFormat TypedInputNotFound;
 			PCG_API extern const FTextFormat FirstInputOnly;
-			PCG_API extern const FText InvalidInputData;
+			PCG_API extern const FTextFormat FileNotFound;
+			PCG_API extern const FTextFormat DirectoryNotFound;
 		}
 
 		// Warnings
@@ -31,6 +34,9 @@ namespace PCGLog
 		// Errors
 		PCG_API void LogInvalidInputDataError(const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidCardinalityError(const FName SourcePinLabel, const FName TargetPinLabel, const FPCGContext* InContext = nullptr);
+		PCG_API void LogFileNotFound(const FString& FilePath, const FPCGContext* InContext = nullptr);
+		PCG_API void LogInvalidFileType(const FString& FileType, const FString& ExpectedType, const FPCGContext* InContext = nullptr);
+		PCG_API void LogDirectoryNotFound(const FString& DirectoryPath, const FPCGContext* InContext = nullptr);
 	}
 
 	namespace Metadata

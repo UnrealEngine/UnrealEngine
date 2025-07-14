@@ -7,7 +7,7 @@
 #include "ScopedTransaction.h"
 
 #include "SSearchableComboBox.h"
-#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 
 /** Note: Derived from Engine/Source/Editor/GraphEditor/Public/KismetPins/SGraphPinString.h */
 
@@ -16,11 +16,14 @@ class SPCGEditorGraphPinString final : public SPCGEditorGraphNodePin
 public:
 	SLATE_BEGIN_ARGS(SPCGEditorGraphPinString)
 		: _MinDesiredBoxWidth(60.f)
-		, _MaxDesiredBoxWidth(400.f)
-	{}
+		, _MaxDesiredBoxWidth(300.f)
+		, _IsMultiline(false)
+		, _OverflowPolicy(ETextOverflowPolicy::Ellipsis) {}
 
 	SLATE_ARGUMENT(float, MinDesiredBoxWidth)
 	SLATE_ARGUMENT(float, MaxDesiredBoxWidth)
+	SLATE_ARGUMENT(bool, IsMultiline)
+	SLATE_ARGUMENT(ETextOverflowPolicy, OverflowPolicy)
 
 	SLATE_END_ARGS()
 
@@ -29,6 +32,8 @@ public:
 		OnModifyDelegate = std::move(OnModify);
 		MinDesiredBoxWidth = InArgs._MinDesiredBoxWidth;
 		MaxDesiredBoxWidth = InArgs._MaxDesiredBoxWidth;
+		bIsMultiline = InArgs._IsMultiline;
+		OverflowPolicy = InArgs._OverflowPolicy;
 
 		SPCGEditorGraphNodePin::Construct(SPCGEditorGraphNodePin::FArguments(), InPin);
 	}
@@ -40,9 +45,11 @@ public:
 			.MinDesiredWidth(MinDesiredBoxWidth)
 			.MaxDesiredWidth(MaxDesiredBoxWidth)
 			[
-				SNew(SEditableTextBox)
+				SNew(SMultiLineEditableTextBox)
 				.Style(FAppStyle::Get(), "Graph.EditableTextBox")
 				.Text(this, &SPCGEditorGraphPinString::GetTypeInValue)
+				.AllowMultiLine(bIsMultiline)
+				.OverflowPolicy(OverflowPolicy)
 				.SelectAllTextWhenFocused(true)
 				.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
 				.IsReadOnly(this, &SPCGEditorGraphPinString::GetDefaultValueIsReadOnly)
@@ -83,5 +90,7 @@ private:
 	TArray<TSharedPtr<FString>> ComboBoxOptions;
 	float MinDesiredBoxWidth = 0;
 	float MaxDesiredBoxWidth = 0;
+	bool bIsMultiline = false;
+	ETextOverflowPolicy OverflowPolicy = ETextOverflowPolicy::Clip;
 	FSimpleDelegate OnModifyDelegate;
 };

@@ -84797,6 +84797,7 @@
     <File Name="Engine/Plugins/PCGInterops/PCGGeometryScriptInterop/Content/SampleContent/Grammar/GrammarSample_CrossSection.umap" Hash="1cd38c55f7c46b764d5fc4cd0a5858f8df0d8995" />
     <File Name="Engine/Plugins/PCGInterops/PCGGeometryScriptInterop/Content/SampleContent/Grammar/PCG_PrimitiveCrossSection_Grammar.uasset" Hash="7ad3afbc3f5724f9d94775310339d40cb779a819" />
     <File Name="Engine/Plugins/PCGInterops/PCGGeometryScriptInterop/Resources/Icon128.png" Hash="a3a3f28abc7fd0773746adfdb802ff085f10c472" />
+    <File Name="Engine/Plugins/PCGInterops/PCGPythonInterop/Resources/Icon128.png" Hash="a3a3f28abc7fd0773746adfdb802ff085f10c472" />
     <File Name="Engine/Plugins/Performance/AutomatedPerfTesting/Content/Tests/Materials/AutomatedMaterialPerfTestDefaultMap.umap" Hash="439bc582b270d9fda4aee8e6741084acc040ba61" />
     <File Name="Engine/Plugins/Performance/AutomatedPerfTesting/Content/Tests/Materials/SM_AutomatedMaterialPerfTestDefaultPlate.uasset" Hash="23438cb7d510149510d3aea02ee9caa6b3b8e690" />
     <File Name="Engine/Plugins/Performance/AutomatedPerfTesting/Content/Tests/_Global/BP_PerfTestGameModeBase.uasset" Hash="f840bdf2de67ab7875ba498fac6d5f95822da69d" />

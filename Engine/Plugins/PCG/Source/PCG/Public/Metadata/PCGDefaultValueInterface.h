@@ -9,6 +9,16 @@
 
 #include "PCGDefaultValueInterface.generated.h"
 
+UENUM()
+enum class EPCGSettingDefaultValueExtraFlags : uint64
+{
+	None          = 0,
+	WideText      = 1 << 0, // The text box will need to be large enough to support a long text block.
+	MultiLineText = 1 << 1  // The text block may span multiple lines.
+};
+
+ENUM_CLASS_FLAGS(EPCGSettingDefaultValueExtraFlags);
+
 UINTERFACE(MinimalAPI)
 class UPCGSettingsDefaultValueProvider : public UInterface
 {
@@ -67,6 +77,9 @@ public:
 
 	/** For the initial 'default value' of the pin. */
 	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const { return FString(); }
+
+	/** Extra flags related to displaying the value. */
+	virtual EPCGSettingDefaultValueExtraFlags GetDefaultValueExtraFlags(FName PinLabel) const { return EPCGSettingDefaultValueExtraFlags::None; }
 #endif // WITH_EDITOR
 
 protected:

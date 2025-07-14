@@ -13,6 +13,9 @@ namespace PCGLog::InputOutput
 		const FTextFormat TypedInputNotFound = LOCTEXT("TypedInputNotFound", "Data of type {0} not found on pin '{1}'.");
 		const FTextFormat FirstInputOnly = LOCTEXT("FirstInputOnly", "Multiple inputs found on single-input pin '{0}'. Only the first will be selected.");
 		const FTextFormat InvalidCardinality = LOCTEXT("InvalidCardinality", "Invalid cardinality among pins '{0}' and '{1}'. They must match 1:1, N:1, or N:N.");
+		const FTextFormat FileNotFound = LOCTEXT("FileNotFound", "File was not found at given path: '{0}'");
+		const FTextFormat InvalidFileType = LOCTEXT("InvalidFileType", "File was of the wrong type: '{0}' Expected type: {1}");
+		const FTextFormat DirectoryNotFound = LOCTEXT("DirectoryNotFound", "Directory was not found at given path: '{0}'");
 	}
 
 	// Warnings
@@ -37,6 +40,21 @@ namespace PCGLog::InputOutput
 	void LogInvalidCardinalityError(const FName SourcePinLabel, const FName TargetPinLabel, const FPCGContext* InContext)
 	{
 		LogErrorOnGraph(FText::Format(Format::InvalidCardinality, FText::FromName(SourcePinLabel), FText::FromName(TargetPinLabel)), InContext);
+	}
+
+	void LogFileNotFound(const FString& FilePath, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::FileNotFound, FText::FromString(FilePath)), InContext);
+	}
+
+	void LogInvalidFileType(const FString& FileType, const FString& ExpectedType, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::InvalidFileType, FText::FromString(FileType), FText::FromString(ExpectedType)), InContext);
+	}
+
+	void LogDirectoryNotFound(const FString& DirectoryPath, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::DirectoryNotFound, FText::FromString(DirectoryPath)), InContext);
 	}
 }
 

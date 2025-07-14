@@ -134,25 +134,34 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 			{
 				case EPCGMetadataTypes::Name: // fall-through
 				case EPCGMetadataTypes::String:
-					return SNew(SPCGEditorGraphPinString, InPin, std::move(OnModify));
+				{
+					const EPCGSettingDefaultValueExtraFlags Flags = DefaultValueInterface->GetDefaultValueExtraFlags(InPin->PinName);
+					const bool bIsWide = EnumHasAnyFlags(Flags, EPCGSettingDefaultValueExtraFlags::WideText);
+					const bool bIsMultiLine = EnumHasAnyFlags(Flags, EPCGSettingDefaultValueExtraFlags::MultiLineText);
+					return SNew(SPCGEditorGraphPinString, InPin, MoveTemp(OnModify))
+						.MinDesiredBoxWidth(bIsWide ? 150.f : 60.f)
+						.MaxDesiredBoxWidth(bIsWide ? 600.f : 200.f)
+						.IsMultiline(bIsMultiLine)
+						.OverflowPolicy(bIsMultiLine ? ETextOverflowPolicy::MultilineEllipsis : ETextOverflowPolicy::Ellipsis);
+				}
 				// Float is converted to double by the property accessor under the hood
 				case EPCGMetadataTypes::Float: // fall-through
 				case EPCGMetadataTypes::Double:
-					return SNew(SPCGEditorGraphPinNumSlider<double>, InPin, std::move(OnModify));
+					return SNew(SPCGEditorGraphPinNumSlider<double>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Integer32:
-					return SNew(SPCGEditorGraphPinNumSlider<int32>, InPin, std::move(OnModify))
+					return SNew(SPCGEditorGraphPinNumSlider<int32>, InPin, MoveTemp(OnModify))
 						.MinDesiredBoxWidth(40.f);
 				case EPCGMetadataTypes::Integer64:
-					return SNew(SPCGEditorGraphPinNumSlider<int64>, InPin, std::move(OnModify))
+					return SNew(SPCGEditorGraphPinNumSlider<int64>, InPin, MoveTemp(OnModify))
 						.MinDesiredBoxWidth(40.f);
 				case EPCGMetadataTypes::Vector:
-					return SNew(SPCGEditorGraphPinVectorSlider<FVector>, InPin, std::move(OnModify));
+					return SNew(SPCGEditorGraphPinVectorSlider<FVector>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Vector2:
-					return SNew(SPCGEditorGraphPinVectorSlider<FVector2D>, InPin, std::move(OnModify));
+					return SNew(SPCGEditorGraphPinVectorSlider<FVector2D>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Vector4:
-					return SNew(SPCGEditorGraphPinVectorSlider<FVector4>, InPin, std::move(OnModify));
+					return SNew(SPCGEditorGraphPinVectorSlider<FVector4>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Rotator:
-					return SNew(SPCGEditorGraphPinVectorSlider<FRotator>, InPin, std::move(OnModify));
+					return SNew(SPCGEditorGraphPinVectorSlider<FRotator>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Boolean:
 					return SNew(SPCGEditorGraphPinBool, InPin, std::move(OnModify));
 				// @todo_pcg: Will be added once widgets are created.
