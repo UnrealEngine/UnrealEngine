@@ -73,6 +73,18 @@ namespace Chaos
 		bool bKeepVehicleAwake = false;
 	};
 
+	struct FCreatedModules
+	{
+		FCreatedModules(const FName& InSimType, int InGuid, int InTreeIndex)
+			: SimType(InSimType), Guid(InGuid), TreeIndex(InTreeIndex)
+		{
+		}
+
+		const FName& SimType;
+		int Guid = INDEX_NONE;
+		int TreeIndex = INDEX_NONE;
+	};
+
 	struct FSimModuleAnimationData
 	{
 		FSimModuleAnimationData() 

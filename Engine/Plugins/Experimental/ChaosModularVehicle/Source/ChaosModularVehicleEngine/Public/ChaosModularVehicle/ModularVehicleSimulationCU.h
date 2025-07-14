@@ -87,6 +87,10 @@ public:
 		TestInputBufferStartFrame = -1;
 	}
 
+	UE_API void AppendTreeUpdates(Chaos::FSimTreeUpdates* InNextTreeUpdatesInternal);
+	UE_API void ActionTreeUpdates();
+	UE_API void GenerateReplicationStructure(FNetworkModularVehicleStates& State);
+
 	UE_API void CacheRootParticle(IPhysicsProxyBase* Proxy);
 
 	/** Update called from Physics Thread */
@@ -120,6 +124,7 @@ public:
 	FInputNameMap InputNameMap;
 	FInputNameMap StateNameMap;
 	FTransactionallySafeRWLock InputConfigurationLock;
+	FTransactionallySafeRWLock TreeConfigurationLock;
 
 	int8 NetMode;
 
@@ -128,9 +133,11 @@ public:
 	bool ImplementsTestBuffer() { return TestInputBuffer.Num() > 0; }
 	bool ImplementsLoopingTestBuffer() { return bIsLoopingTestInputBuffer; }
 	TArray<FModuleInputContainer> TestInputBuffer;
+	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
+	TArray<Chaos::FCreatedModules> NewlyCreatedModuleGuids;
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
-
+	
 	Chaos::FModularVehicleSimulationCallback VehicleSimulationCallback;
 };
 

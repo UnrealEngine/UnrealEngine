@@ -74,6 +74,9 @@ namespace Chaos
 		const TArray<FPendingModuleAdds>& GetNewModules() const { return NewModules; }
 		const TArray<FPendingModuleDeletions>& GetDeletedModules() const { return DeletedModules; }
 
+		TArray<FPendingModuleAdds>& AccessNewModules() { return NewModules; }
+		TArray<FPendingModuleDeletions>& AccessDeletedModules() { return DeletedModules; }
+
 	private:
 		TArray<FPendingModuleAdds> NewModules;
 		TArray<FPendingModuleDeletions> DeletedModules;

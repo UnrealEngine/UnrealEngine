@@ -227,6 +227,13 @@ void FChaosSimModuleManager::Update(FPhysScene* PhysScene, float DeltaTime)
 
 void FChaosSimModuleManager::PostUpdate(FChaosScene* PhysScene)
 {
+	for (TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle : CUVehicles)
+	{
+		if (Vehicle.IsValid())
+		{
+			Vehicle->PostUpdate();
+		}
+	}
 }
 
 void FChaosSimModuleManager::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)

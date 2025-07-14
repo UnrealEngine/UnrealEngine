@@ -156,6 +156,7 @@ public:
 
 	UE_API void ParallelUpdate(float DeltaTime);
 	UE_API void Update(float DeltaTime);
+	UE_API void PostUpdate();
 	UE_API void FinalizeSimCallbackData(FChaosSimModuleManagerAsyncInput& Input);
 
 	/** handle stand-alone and networked mode control inputs */
@@ -369,6 +370,8 @@ protected:
 
 	UE_API void BroadcastModuleAddedEvent(const FName& SimType, int Guid, int TreeIndex);
 	UE_API void BroadcastModuleRemovedEvent(const FName& SimType, int Guid, int TreeIndex);
+
+	UE_API Chaos::FSimOutputData* FindModuleOutputFromGuid(const FPhysicsVehicleOutput& OutputContainer, int Guid) const;
 
 	// replicated state of vehicle 
 	UPROPERTY(Transient, Replicated)

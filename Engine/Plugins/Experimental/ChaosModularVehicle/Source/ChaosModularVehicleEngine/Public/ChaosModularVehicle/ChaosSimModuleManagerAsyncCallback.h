@@ -205,6 +205,7 @@ struct FPhysicsVehicleOutput
 	}
 
 	TArray<Chaos::FSimOutputData*> SimTreeOutputData;
+	TArray<Chaos::FCreatedModules> NewlyCreatedModuleGuids;
 };
 
 struct FPhysicsModularVehicleTraits
