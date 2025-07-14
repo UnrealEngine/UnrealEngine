@@ -1109,6 +1109,6 @@ inline bool FFileReadScheduler::IsAssetPackageDataGatherEnabled() const
 }
 inline bool FFileReadScheduler::IsDependsDataGatherEnabled() const
 {
-	bGatherDependsData;
+	return bGatherDependsData;
 }
 } // namespace UE::AssetDataGather::Private
