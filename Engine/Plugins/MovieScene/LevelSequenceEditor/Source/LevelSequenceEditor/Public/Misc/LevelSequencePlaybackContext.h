@@ -10,10 +10,12 @@ class ALevelSequenceActor;
 class IMovieScenePlaybackClient;
 class ULevelSequence;
 
+#define UE_API LEVELSEQUENCEEDITOR_API
+
 /**
  * Class that manages the current playback context that a level-sequence editor should use for playback
  */
-class FLevelSequencePlaybackContext : public TSharedFromThis<FLevelSequencePlaybackContext>
+class LEVELSEQUENCEEDITOR_API FLevelSequencePlaybackContext : public TSharedFromThis<FLevelSequencePlaybackContext>
 {
 public:
 
