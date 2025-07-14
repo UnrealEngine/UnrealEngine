@@ -283,7 +283,7 @@ void UMeshVertexSculptTool::Setup()
 
 	RegisterBrushes();
 
-	if (DefaultPrimaryBrushID >= 0 && ensure(SculptProperties->PrimaryBrushID < RegisteredPrimaryBrushTypes.Num()))
+	if (DefaultPrimaryBrushID >= 0 && ensure(BrushOpFactories.Contains(DefaultPrimaryBrushID)))
 	{
 		SculptProperties->PrimaryBrushID = DefaultPrimaryBrushID;
 	}
@@ -1918,6 +1918,15 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 	Builder.AppendLine(BaseMessage);
 
 	SetActivePrimaryBrushType(BrushID);
+
+	// If something went wrong and we were unable to activate the given brush, make sure that we have some kind
+	//  of brush active so we don't crash.
+	if (!PrimaryBrushOp && ensure(!BrushOpFactories.IsEmpty()))
+	{
+		UE_LOG(LogGeometry, Error, TEXT("Sculpt tool was unable to activate chosen brush."));
+		SetActivePrimaryBrushType(BrushOpFactories.CreateIterator()->Key);
+		ensure(PrimaryBrushOp);
+	}
 
 	if (BrushEditBehavior.IsValid())
 	{
