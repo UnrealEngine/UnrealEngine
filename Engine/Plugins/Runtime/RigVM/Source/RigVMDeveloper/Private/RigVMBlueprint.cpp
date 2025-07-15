@@ -2632,6 +2632,8 @@ void URigVMBlueprint::PostDuplicate(bool bDuplicateForPIE)
 	PreDuplicateAssetPath.Reset();
 	PreDuplicateHostPath.Reset();
 
+	SplitAssetVariant();
+
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(this);
 
 	// now that the data in the new BP is correct, make sure there is a call to PostLoad()
