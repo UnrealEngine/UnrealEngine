@@ -708,7 +708,9 @@ static void BlueprintActionDatabaseImpl::AddClassFunctionActions(UClass const* c
 				ActionListOut.Add(FuncSpawner);
 			}
 
-			if (FKismetEditorUtilities::IsClassABlueprintInterface(Class))
+			// If an interface class has specified "CannotGenerateMessageNodes=true" in its metadata, then don't create any message nodes for
+			// this interface class.
+			if (FKismetEditorUtilities::IsClassABlueprintInterface(Class) && !Class->GetBoolMetaData(TEXT("CannotGenerateMessageNodes")))
 			{
 				// Use the default function name
 				ActionListOut.Add(MakeMessageNodeSpawner(Function));

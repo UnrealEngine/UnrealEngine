@@ -1769,6 +1769,19 @@ namespace UM
 	{
 		/// [InterfaceMetadata] This interface cannot be implemented by a blueprint (e.g., it has only non-exposed C++ member methods), equivalent to NotBlueprintable
 		CannotImplementInterfaceInBlueprint,
+
+		/// [InterfaceMetadata] If this metadata is set to true, then the interface cannot generate generic "Message"
+		/// nodes which are used for type-agnostic message passing.
+		/// 
+		/// This is useful if you want to clean up the blueprint action context menu and force users to use a different method of calling
+		/// into your interface.
+		///
+		/// Example:
+		///		UINTERFACE(MinimalAPI, meta=(CannotGenerateMessageNodes=true))
+		///		class UFooBarSubsystemInterface : public UInterface { GENERATED_BODY() };
+		///
+		///	This metadata is read in the BlueprintActionDatabaseImpl::AddClassFunctionActions function
+		CannotGenerateMessageNodes
 	};
 }
 

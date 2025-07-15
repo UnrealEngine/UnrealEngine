@@ -25,7 +25,7 @@ class UEnhancedInputUserSettings;
 class UEnhancedPlayerMappableKeyProfile;
 
 // Subsystem interface
-UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
+UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint, CannotGenerateMessageNodes=true))
 class UEnhancedInputSubsystemInterface : public UInterface
 {
 	GENERATED_BODY()
