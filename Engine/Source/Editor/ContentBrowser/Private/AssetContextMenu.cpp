@@ -1420,7 +1420,7 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 			const EAssetAccessSpecifier OldAssetAccessSpecifier = ItemAssetPackage->GetAssetAccessSpecifier();
 			if (OldAssetAccessSpecifier == DestScope)
 			{
-				break;
+				continue;
 			}
 
 			if (OldAssetAccessSpecifier == EAssetAccessSpecifier::Private)
