@@ -364,7 +364,8 @@ void BinScalarization(FTask Task, int4 ShadingBins, uint ThreadIndex)
 			else
 			{
 				uint2 Mask = WaveBallot(IsValidBin(MaxBin));
-				const int VotedBin = WaveReadLaneAt(MaxBin, firstbitlow(((uint64_t)Mask.y << 32) | Mask.x));
+				const uint BitIndex = firstbitlow(Mask.x ? Mask.x : Mask.y) + (Mask.x ? 0u : 32u);
+				const int VotedBin = WaveReadLaneAt(MaxBin, BitIndex);
 				Task.ProcessBin(ShadingBins, VotedBin, MaxBin, ThreadIndex);
 			}
 		}
