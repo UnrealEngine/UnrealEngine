@@ -225,6 +225,8 @@ class UMeshVertexSculptTool : public UMeshSculptToolBase, public IInteractiveToo
 {
 	GENERATED_BODY()
 public:
+	UE_API bool DoesTargetHaveSculptLayers() const;
+
 	UE_API virtual void Setup() override;
 	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;

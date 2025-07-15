@@ -405,17 +405,11 @@ void UMeshVertexSculptTool::RegisterBrushes()
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FTwistKelvinletBrushOp>>(),
 		NewObject<UTwistKelvinletBrushOpProps>(this));
 
-	if (ISceneComponentBackedTarget* SceneComponentTarget = Cast<ISceneComponentBackedTarget>(Target))
+	if (DoesTargetHaveSculptLayers())
 	{
-		if (IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(SceneComponentTarget->GetOwnerSceneComponent()))
-		{
-			if (SculptLayersManager->HasSculptLayers())
-			{
-				RegisterBrushType((int32)EMeshVertexSculptBrushType::EraseSculptLayer, LOCTEXT("EraseSculptLayer", "EraseSculptLayer"),
-					MakeUnique<TBasicMeshSculptBrushOpFactory<FEraseSculptLayerBrushOp>>(),
-					NewObject<UEraseSculptLayerBrushOpProps>(this));
-			}
-		}
+		RegisterBrushType((int32)EMeshVertexSculptBrushType::EraseSculptLayer, LOCTEXT("EraseSculptLayer", "EraseSculptLayer"),
+			MakeUnique<TBasicMeshSculptBrushOpFactory<FEraseSculptLayerBrushOp>>(),
+			NewObject<UEraseSculptLayerBrushOpProps>(this));
 	}
 
 	// secondary brushes
@@ -1974,6 +1968,17 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 	GetToolManager()->DisplayMessage(Builder.ToText(), EToolMessageLevel::UserNotification);
 }
 
+bool UMeshVertexSculptTool::DoesTargetHaveSculptLayers() const
+{
+	if (ISceneComponentBackedTarget* SceneComponentTarget = Cast<ISceneComponentBackedTarget>(Target))
+	{
+		if (IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(SceneComponentTarget->GetOwnerSceneComponent()))
+		{
+			return SculptLayersManager->HasSculptLayers();
+		}
+	}
+	return false;
+}
 
 
 void UMeshVertexSculptTool::UndoRedo_RestoreSymmetryPossibleState(bool bSetToValue)
