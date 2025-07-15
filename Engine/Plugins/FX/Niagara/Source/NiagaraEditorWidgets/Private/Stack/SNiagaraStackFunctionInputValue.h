@@ -15,6 +15,7 @@ class UNiagaraStackFunctionInput;
 class UNiagaraScript;
 class SNiagaraParameterEditor;
 class SBox;
+class SHorizontalBox;
 class IStructureDetailsView;
 class SComboButton;
 struct FGraphActionListBuilderBase;
@@ -55,7 +56,13 @@ private:
 
 	bool GetEntryEnabled() const;
 
-	TSharedRef<SWidget> ConstructLocalValueStructWidget();
+	void ConstructTextValueWidgets(TSharedRef<SHorizontalBox>& ValueBox, TAttribute<FText> GetText);
+
+	void ConstructLocalValueStructWidgets(TSharedRef<SHorizontalBox>& ValueBox);
+
+	void ConstructLinkedValueWidgets(TSharedRef<SHorizontalBox>& ValueBox);
+
+	void ConstructDynamicValueWidgets(TSharedRef<SHorizontalBox>& ValueBox);
 
 	void OnInputValueChanged();
 
@@ -150,22 +157,6 @@ private:
 
 	FReply ResetToBaseButtonPressed() const;
 
-	EVisibility GetInputIconVisibility() const;
-
-	FText GetInputIconText() const;
-
-	FText GetInputIconToolTip() const;
-
-	FSlateColor GetInputIconColor() const;
-
-	EVisibility GetTypeModifierIconVisibility() const;
-
-	const FSlateBrush* GetTypeModifierIcon() const;
-
-	FText GetTypeModifierIconToolTip() const;
-
-	FSlateColor GetTypeModifierIconColor() const;
-
 	FReply OnFunctionInputDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 
 	bool OnFunctionInputAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation);
@@ -186,7 +177,7 @@ private:
 	ELayoutMode LayoutMode;
 
 	TSharedPtr<SBox> ValueContainer;
-	UNiagaraStackFunctionInput::EValueMode ValueModeForGeneratedWidgets;
+	UNiagaraStackFunctionInput::EValueMode ValueModeForGeneratedWidgets = UNiagaraStackFunctionInput::EValueMode::None;
 
 	TSharedPtr<FStructOnScope> DisplayedLocalValueStruct;
 	TSharedPtr<SNiagaraParameterEditor> LocalValueStructParameterEditor;
