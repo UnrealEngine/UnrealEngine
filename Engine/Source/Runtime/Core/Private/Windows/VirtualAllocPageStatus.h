@@ -8,8 +8,8 @@
 
 #if UE_VIRTUALALLOC_PAGE_STATUS_ENABLED
 
-#include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformMutex.h"
 #include "Math/NumericLimits.h"
 
 /**
@@ -93,7 +93,7 @@ struct FVirtualAllocPageStatus
 	SIZE_T GetAndRemoveReservationSize(void* InReservationAddress);
 
 private:
-	FCriticalSection Lock;
+	UE::FPlatformRecursiveMutex Mutex;
 	FHashMapLinearProbingVAlloc GroupToPageBitsMap;
 	FHashMapLinearProbingVAlloc PageToReservationSizeMap;
 	uint64 PageSize = 1;

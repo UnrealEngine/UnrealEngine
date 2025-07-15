@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "HAL/PlatformMutex.h"
 #include "LowLevelMemTrackerDefines.h" // LLM_ENABLED_IN_CONFIG
 #include "ProfilingDebugging/TagTrace.h"
 #include "AutoRTFM.h"
@@ -540,7 +541,7 @@ private:
 	void FreePages(void* Ptr, size_t Size);
 	int32 GetBinIndex(size_t Size) const;
 
-	FCriticalSection CriticalSection;
+	UE::FPlatformRecursiveMutex Mutex;
 	LLMAllocFunction PlatformAlloc;
 	LLMFreeFunction PlatformFree;
 	AllocatorPrivate::FBin* Bins;
@@ -879,9 +880,9 @@ private:
 
 	UE::LLMPrivate::FLLMTracker* Trackers[static_cast<int32>(ELLMTracker::Max)];
 
-	mutable FRWLock TagDataLock;
-	FCriticalSection UpdateLock;
-	FCriticalSection BootstrapLock;
+	mutable UE::FPlatformSharedMutex TagDataMutex;
+	UE::FPlatformRecursiveMutex UpdateMutex;
+	UE::FPlatformRecursiveMutex BootstrapMutex;
 
 	uint64 ProgramSize;
 	int64 MemoryUsageCurrentOverhead;

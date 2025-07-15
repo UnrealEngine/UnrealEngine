@@ -7,11 +7,12 @@
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
 #include "Algo/BinarySearch.h"
+#include "Async/UniqueLock.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "HAL/PlatformMutex.h"
 #include "Math/NumericLimits.h"
-#include "Misc/ScopeLock.h"
 #include "Templates/Tuple.h"
 #include <type_traits>
 
@@ -233,7 +234,7 @@ public:
 	{
 		for (StripeData& Stripe : MapStripes)
 		{
-			FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+			UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 
 			Stripe.Keys.Clear(true);
 			Stripe.KeyHashes.Clear(true);
@@ -255,7 +256,7 @@ public:
 		SizeType KeyHash = Key.GetHashCode();
 		StripeData& Stripe = MapStripes[GetStripeIndex(KeyHash)];
 
-		FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+		UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 
 		LLMCheck(Stripe.Map);
 
@@ -334,7 +335,7 @@ public:
 		SizeType KeyHash = Key.GetHashCode();
 		const StripeData& Stripe = MapStripes[GetStripeIndex(KeyHash)];
 
-		FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+		UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 
 		SizeType MapIndex = Stripe.GetMapIndex(Key, KeyHash);
 
@@ -355,7 +356,7 @@ public:
 		SizeType KeyHash = Key.GetHashCode();
 		StripeData& Stripe = MapStripes[GetStripeIndex(KeyHash)];
 
-		FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+		UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 
 		LLMCheck(Stripe.Map);
 
@@ -449,7 +450,7 @@ public:
 		SizeType TotalCount = 0;
 		for (StripeData& Stripe : MapStripes)
 		{
-			FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+			UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 			TotalCount += Stripe.Count;
 		}
 		return TotalCount;
@@ -460,7 +461,7 @@ public:
 		SizeType KeyHash = Key.GetHashCode();
 		StripeData& Stripe = MapStripes[GetStripeIndex(KeyHash)];
 
-		FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+		UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 
 		SizeType MapIndex = Stripe.GetMapIndex(Key, KeyHash);
 		return Stripe.IsItemInUse(MapIndex);
@@ -470,7 +471,7 @@ public:
 	{
 		for (StripeData& Stripe : MapStripes)
 		{
-			FScopeLock AllocationScopeLock(&Stripe.CriticalSection);
+			UE::TUniqueLock AllocationScopeLock(Stripe.Mutex);
 
 			Stripe.Keys.Trim();
 			Stripe.KeyHashes.Trim();
@@ -629,13 +630,13 @@ public:
 	void LockAll()
 	{
 		// Locking all stripes is required to create an iterator
-		AllStripesLock.Lock();
+		AllStripesMutex.Lock();
 		LLMCheck(bAllStripesLocked == false);
 		bAllStripesLocked = true;
 
 		for (StripeData& Stripe : MapStripes)
 		{
-			Stripe.CriticalSection.Lock();
+			Stripe.Mutex.Lock();
 		}
 	}
 
@@ -643,12 +644,12 @@ public:
 	{
 		for (StripeData& Stripe : MapStripes)
 		{
-			Stripe.CriticalSection.Unlock();
+			Stripe.Mutex.Unlock();
 		}
 
 		LLMCheck(bAllStripesLocked == true);
 		bAllStripesLocked = false;
-		AllStripesLock.Unlock();
+		AllStripesMutex.Unlock();
 	}
 
 	// data
@@ -772,7 +773,7 @@ private:
 				Index >= StartIndex || Index <= EndIndex;
 		}
 
-		mutable FCriticalSection CriticalSection;
+		mutable UE::FPlatformRecursiveMutex Mutex;
 
 		UE::LLMPrivate::FLLMAllocator* Allocator;
 
@@ -799,7 +800,7 @@ private:
 	// mix function applied to the key), multiple threads will usually end up with their own lock, and not
 	// need to wait on each other.
 	StripeData MapStripes[StripeCount];
-	FCriticalSection AllStripesLock;
+	UE::FPlatformRecursiveMutex AllStripesMutex;
 	std::atomic_bool bAllStripesLocked;
 };
 

@@ -4,10 +4,10 @@
 
 #if UE_VIRTUALALLOC_PAGE_STATUS_ENABLED 
 
+#include "Async/UniqueLock.h"
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformMemory.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/ScopeLock.h"
 #include "Windows/WindowsHWrapper.h"
 
 void FHashMapLinearProbingVAlloc::Init(uint64 PageSize)
@@ -242,7 +242,7 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 	static_assert(sizeof(uint64) >= sizeof(void*));
 	uint64 StartAddress = reinterpret_cast<uint64>(InStartAddress);
 
-	FScopeLock ScopeLock(&Lock);
+	UE::TUniqueLock Lock(Mutex);
 
 	uint64 StartPage = StartAddress / PageSize;
 	uint64 EndPage = (StartAddress + Size + PageSize - 1) / PageSize;
@@ -358,7 +358,7 @@ void FVirtualAllocPageStatus::AddReservationSize(void* InReservationAddress, SIZ
 	static_assert(sizeof(uint64) >= sizeof(void*));
 	uint64 ReservationAddress = reinterpret_cast<uint64>(InReservationAddress);
 
-	FScopeLock ScopeLock(&Lock);
+	UE::TUniqueLock Lock(Mutex);
 
 	uint64 ReservationPage = ReservationAddress / ReservationAlignment;
 
@@ -372,7 +372,7 @@ SIZE_T FVirtualAllocPageStatus::GetAndRemoveReservationSize(void* InReservationA
 	static_assert(sizeof(uint64) >= sizeof(void*));
 	uint64 ReservationAddress = reinterpret_cast<uint64>(InReservationAddress);
 
-	FScopeLock ScopeLock(&Lock);
+	UE::TUniqueLock Lock(Mutex);
 
 	uint64 ReservationPage = ReservationAddress / ReservationAlignment;
 
