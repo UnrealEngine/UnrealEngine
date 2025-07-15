@@ -320,6 +320,7 @@ FText UK2Node_GetSubsystem::GetTooltipText() const
 	if (CustomClass)
 	{
 		FText SubsystemTypeText;
+		FText SubsystemNoteText;
 		if (CustomClass->IsChildOf<UGameInstanceSubsystem>())
 		{
 			SubsystemTypeText =  NSLOCTEXT("K2Node", "GetSubsystem_GameInstanceSubsystemTooltip", "GameInstance Subsystem");
@@ -335,11 +336,13 @@ FText UK2Node_GetSubsystem::GetTooltipText() const
 		else
 		{
 			SubsystemTypeText = NSLOCTEXT("K2Node", "GetSubsystem_LocalPlayerSubsystemTooltip", "LocalPlayer Subsystem");
+			SubsystemNoteText = NSLOCTEXT("K2Node", "GetSubsystem_LocalPlayerSubsystemTooltip", "\n\nNote: This will only be valid if there is an available local player to this object.");
 		}
-		return FText::FormatNamed(NSLOCTEXT("K2Node", "GetSubsystem_TooltipFormat", "Get {ClassName} ({SubsystemType})\n\n{ClassTooltip}"),
+		return FText::FormatNamed(NSLOCTEXT("K2Node", "GetSubsystem_TooltipFormat", "Get {ClassName} ({SubsystemType})\n\n{ClassTooltip}{SubsystemNote}"),
 			TEXT("ClassName"), CustomClass->GetDisplayNameText(),
 			TEXT("SubsystemType"), SubsystemTypeText,
-			TEXT("ClassTooltip"), CustomClass->GetToolTipText(/*bShortTooltip=*/ true));
+			TEXT("ClassTooltip"), CustomClass->GetToolTipText(/*bShortTooltip=*/ true),
+			TEXT("SubsystemNote"), SubsystemNoteText);
 	}
 
 	return NSLOCTEXT("K2Node", "GetSubsystem_InvalidSubsystemTypeTooltip", "Invalid Subsystem Type");
@@ -511,7 +514,10 @@ FText UK2Node_GetSubsystemFromPC::GetTooltipText() const
 {
 	if (CustomClass)
 	{
-		return FText::FormatNamed(NSLOCTEXT("K2Node", "GetSubsystemFromPC_TooltipFormat", "Get {ClassName} from Player Controller"), TEXT("ClassName"), CustomClass->GetDisplayNameText());
+		return
+			FText::FormatNamed(NSLOCTEXT("K2Node", "GetSubsystemFromPC_TooltipFormat", "Get {ClassName} from Player Controller\n\n{ClassTooltip}"),
+			TEXT("ClassName"), CustomClass->GetDisplayNameText(),
+			TEXT("ClassTooltip"), CustomClass->GetToolTipText(/*bShortTooltip=*/ true));
 	}
 
 	return NSLOCTEXT("K2Node", "GetSubsystemFromPC_InvalidSubsystemTypeTooltip", "Invalid Subsystem Type");

@@ -2,10 +2,13 @@
 
 #include "Subsystems/SubsystemBlueprintLibrary.h"
 
-#include "Engine/Engine.h"
-#include "Engine/GameInstance.h"
 #include "AudioDevice.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/ActorComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "Subsystems/EngineSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsystemBlueprintLibrary)
@@ -35,9 +38,28 @@
 	{
 		LocalPlayer = UserWidget->GetOwningLocalPlayer();
 	}
-	else if (APlayerController* PlayerController = Cast<APlayerController>(ContextObject))
+	else if (const APlayerController* PlayerController = Cast<APlayerController>(ContextObject))
 	{
 		LocalPlayer = Cast<ULocalPlayer>(PlayerController->Player);
+	}
+	else if (const APawn* Pawn = Cast<APawn>(ContextObject))
+	{
+		const APlayerController* PC = Cast<APlayerController>(Pawn->GetController());
+		
+		LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	}
+	else if (const AActor* Actor = Cast<AActor>(ContextObject))
+	{
+		const APlayerController* PC = Cast<APlayerController>(Actor->GetInstigatorController());
+		
+		LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	}
+	else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(ContextObject))
+	{
+		const AActor* OwningActor = ActorComponent->GetOwner<AActor>();
+		const APlayerController* PC = Cast<APlayerController>(OwningActor->GetInstigatorController());
+		
+		LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
 	}
 	else
 	{
