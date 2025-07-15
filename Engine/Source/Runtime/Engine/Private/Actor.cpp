@@ -72,15 +72,11 @@
 #endif
 
 #if WITH_EDITOR
-#include "Features/IModularFeatures.h"
 #include "FoliageHelper.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #endif
 
-#include "Elements/Columns/TypedElementMiscColumns.h"
-#include "DataStorage/Features.h"
-#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
@@ -518,7 +514,7 @@ void AActor::ResetOwnedComponents()
 	OwnedComponents.Reset();
 	ReplicatedComponents.Reset();
 	ReplicatedComponentsInfo.Reset();
-	
+
 	ForEachObjectWithOuter(this, [this](UObject* Child)
 	{
 		UActorComponent* Component = Cast<UActorComponent>(Child);
@@ -534,19 +530,6 @@ void AActor::ResetOwnedComponents()
 			}
 		}
 	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
-
-#if WITH_EDITOR
-	{
-		using namespace UE::Editor::DataStorage;
-		if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-		{
-			for (UActorComponent* Component : OwnedComponents)
-			{
-				Storage->AddCompatibleObject(const_cast<UActorComponent*>(Component));
-			}
-		}
-	}
-#endif
 }
 
 void AActor::PostInitProperties()
@@ -3860,16 +3843,6 @@ void AActor::AddOwnedComponent(UActorComponent* Component)
 		{
 			InstanceComponents.Add(Component);
 		}
-#if WITH_EDITOR
-		{
-			using namespace UE::Editor::DataStorage;
-			if (ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-			{
-				RowHandle ComponentRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Component));
-				Storage->AddColumns<FTypedElementSyncFromWorldTag>(ComponentRow);
-			}
-		}
-#endif
 	}
 }
 
@@ -3893,18 +3866,6 @@ void AActor::RemoveOwnedComponent(UActorComponent* Component)
 		{
 			InstanceComponents.RemoveSingleSwap(Component);
 		}
-
-		
-#if WITH_EDITOR
-		{
-			using namespace UE::Editor::DataStorage;
-			if (ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-			{
-				RowHandle ComponentRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Component));
-				Storage->AddColumns<FTypedElementSyncFromWorldTag>(ComponentRow);
-			}
-		}
-#endif
 	}
 }
 

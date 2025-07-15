@@ -50,8 +50,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
-	protected:
-		TEDSQUERYSTACK_API virtual void RefreshInternal(FRowHandleArray& TargetRows);
+	private:
+		void RefreshInternal(FRowHandleArray& TargetRows);
 
 		FRowHandleArray Rows;
 		TSharedPtr<IQueryNode> QueryNode;

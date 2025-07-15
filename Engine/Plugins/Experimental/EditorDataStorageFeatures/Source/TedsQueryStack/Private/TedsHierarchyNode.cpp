@@ -10,7 +10,7 @@ namespace UE::Editor::DataStorage
 	FHierarchyRowNode::FHierarchyRowNode(
 		ICoreProvider& Storage,
 		FHierarchyHandle InHierarchyHandle,
-		TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
+		const TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
 		ESyncFlags InSyncFlags)
 		: TopLevelRows(InTopLevelRows)
 		, Storage(Storage)
@@ -26,46 +26,33 @@ namespace UE::Editor::DataStorage
 
 	void FHierarchyRowNode::Update()
 	{
-		TopLevelRows->Update();
-		switch (SyncFlags)
+		
+		if (TopLevelRows->GetRevision() != ParentRevision)
 		{
-			case ESyncFlags::ParentRevisionDifferent:
+			Rows.Empty();
+			RefreshInternal(Storage, Rows);
+			++Revision;
+			ParentRevision = TopLevelRows->GetRevision();
+		}
+		if (EnumHasAllFlags(SyncFlags, ESyncFlags::IncrementWhenDifferent))
+		{
+			FRowHandleArray& TempArray = GetTempRowHandleArray();
+			RefreshInternal(Storage, TempArray);
+			TempArray.Sort();
+			Rows.Sort();
+			if (!TempArray.IsSame(Rows))
 			{
-				if (TopLevelRows->GetRevision() != ParentRevision)
-				{
-					Rows.Empty();
-					RefreshInternal(Storage, Rows);
-					++Revision;
-					ParentRevision = TopLevelRows->GetRevision();
-				}
-				break;
-			}
-			case ESyncFlags::IncrementWhenDifferent:
-			{
-				FRowHandleArray& TempArray = GetTempRowHandleArray();
-				RefreshInternal(Storage, TempArray);
-				TempArray.Sort();
-				Rows.Sort();
-				if (!TempArray.IsSame(Rows))
-				{
-					Rows = MoveTemp(TempArray);
-					++Revision;
-					ParentRevision = TopLevelRows->GetRevision();
-				}
-				break;
-			}
-			case ESyncFlags::Always:
-			{
-				Rows.Empty();
-				RefreshInternal(Storage, Rows);
+				Rows = MoveTemp(TempArray);
 				++Revision;
 				ParentRevision = TopLevelRows->GetRevision();
-				break;
 			}
-			default:
-			{
-				// Do nothing
-			}
+		}
+		else
+		{
+			Rows.Empty();
+			RefreshInternal(Storage, Rows);
+			++Revision;
+			ParentRevision = TopLevelRows->GetRevision();
 		}
 	}
 

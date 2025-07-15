@@ -383,15 +383,9 @@ void UEngineElementsLibrary::RegisterActorElement(const AActor* InActor)
 {
 	using namespace UE::Editor::DataStorage;
 	ICompatibilityProvider* Storage = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-	RowHandle AddedObjectRow = InvalidRowHandle;
 	if (Storage)
 	{
-		AddedObjectRow = Storage->AddCompatibleObject(const_cast<AActor*>(InActor));
-		constexpr bool bIncludeChildActors = false;
-		InActor->ForEachComponent(bIncludeChildActors, [&Storage](UActorComponent* Component)
-		{
-			Storage->AddCompatibleObject(const_cast<UActorComponent*>(Component));
-		});
+		Storage->AddCompatibleObject(const_cast<AActor*>(InActor));
 	}
 }
 

@@ -24,12 +24,7 @@ public class TedsActorCompatibility : ModuleRules
 					"CoreUObject",
 					"Engine",
 					"TypedElementFramework",
-					"UnrealEd",
-					"TedsQueryStack",
-					"WorkspaceMenuStructure",
-					"TedsTableViewer",
-					"SlateCore",
-					"Slate",
+					"UnrealEd"
 				});
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] { });

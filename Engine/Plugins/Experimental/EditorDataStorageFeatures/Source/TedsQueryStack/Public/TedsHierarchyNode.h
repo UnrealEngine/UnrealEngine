@@ -13,25 +13,25 @@ namespace UE::Editor::DataStorage
 	public:
 		enum class ESyncFlags
 		{
+			None = 0,
 			/** 
-			 * Increment the revision only when the parent's revision changed
+			 * Update the row list whenever "Update" is called. This can take several milliseconds for large lists. It's
+			 * recommended to use a monitoring node to detect changes for large lists.
 			 */
-			ParentRevisionDifferent = 0,
+			RefreshOnUpdate = 1 << 0,
+			/** Update the row list whenever the parent changes. */
+			RefreshOnParentChange = 1 << 1,
 			/** 
 			 * Compares the previous row list with the current and only updates the revision if there are differences.
 			 */
-			IncrementWhenDifferent = 1,
-			/**
-			 * Update the row list whenever "Update" is called. 
-			 */
-			Always
+			IncrementWhenDifferent = 1 << 2
 		};
 		using EmitRowFn = TFunctionRef<void(TArrayView<const RowHandle>)>;
 		
 		TEDSQUERYSTACK_API FHierarchyRowNode(
 			ICoreProvider& Storage,
 			FHierarchyHandle InHierarchyHandle,
-			TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
+			const TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
 			ESyncFlags SyncFlags);
 		
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
@@ -45,7 +45,7 @@ namespace UE::Editor::DataStorage
 		
 		FRowHandleArray Rows;
 		FRowHandleArray NewRows;
-		TSharedPtr<QueryStack::IRowNode> TopLevelRows;
+		const TSharedPtr<QueryStack::IRowNode> TopLevelRows;
 		RevisionId ParentRevision = 0;
 		
 		ICoreProvider& Storage;
