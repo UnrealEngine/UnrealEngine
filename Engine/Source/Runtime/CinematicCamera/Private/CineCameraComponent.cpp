@@ -533,11 +533,7 @@ void UCineCameraComponent::RecalcDerivedData()
 
 	FieldOfView = GetHorizontalFieldOfViewInternal(/*bIncludeOverscan =*/ false);
 	Filmback.RecalcSensorAspectRatio();
-	AspectRatio = Filmback.SensorAspectRatio * LensSettings.SqueezeFactor;
-	if (CropSettings.AspectRatio > 0.0f)
-	{
-		AspectRatio = CropSettings.AspectRatio;
-	}
+	AspectRatio = (CropSettings.AspectRatio > 0.0f ? CropSettings.AspectRatio : Filmback.SensorAspectRatio * LensSettings.SqueezeFactor);
 
 #if WITH_EDITORONLY_DATA
 	CurrentHorizontalFOV = FieldOfView;			// informational variable only, for editor users

@@ -818,13 +818,13 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const mu::FProg
 void SMutableConstantsWidget::SetProgram(const mu::FProgram* InProgram)
 {
 	// Make sure we do not process the setting of the same program object as the one already set
-	if (this->MutableProgramPtr == InProgram)
+	if (MutableProgramPtr == InProgram)
 	{
 		return;
 	}
 	
 	// Set only once the program that is being used. No further updates should be required
-	this->MutableProgramPtr = InProgram;
+	MutableProgramPtr = InProgram;
 	
 	// Generate the backend for the lists used in this object
 	if (MutableProgramPtr != nullptr)

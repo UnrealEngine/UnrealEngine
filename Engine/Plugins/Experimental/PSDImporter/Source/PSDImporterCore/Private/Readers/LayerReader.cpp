@@ -482,7 +482,7 @@ namespace UE::PSDImporter::Private
 	TFuture<bool> FLayersReader::Read(Private::FReadContext& InContext)
 	{
 		File::FPSDDocument* Document = InContext.Document2;
-		if (psd::LayerMaskSection* LayerMasks = psd::ParseLayerMaskSection(InContext.Document, InContext.File, &InContext.Allocator))
+		if (psd::LayerMaskSection* LayerMasks = psd::ParseLayerMaskSection(InContext.Document, InContext.File, &InContext.Allocator)) //-V1051
 		{
 			File::FPSDLayerAndMaskInformation& LayersAndMasks = Document->LayerAndMaskInformation;
 			LayersAndMasks.NumLayers = LayerMasks->layerCount;

@@ -107,7 +107,7 @@ public:
 					// Sometimes property paths have the array property twice, first with no array index,
 					// then a second so we skip over this property if that's the case
 					int32 ArrayIndex = FMath::Max(0, PropertyInfo.ArrayIndex);
-					if (PropertyInfo.ArrayIndex == INDEX_NONE && i < PropertyPath.GetNumProperties()-1)
+					if (PropertyInfo.ArrayIndex == INDEX_NONE && i < PropertyPath.GetNumProperties()-1) //-V1051
 					{
 						const FPropertyInfo& InnerPropertyInfo = PropertyPath.GetPropertyInfo(i+1);
 						const FProperty* InnerProperty = InnerPropertyInfo.Property.Get();

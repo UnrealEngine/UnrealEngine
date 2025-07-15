@@ -880,10 +880,10 @@ bool FShaderPipelineCache::OpenUserPipelineFileCache(EShaderPlatform Platform)
 		FScopeLock Lock(&ShaderPipelineCache->Mutex);
 		// Just use the project for the user cache name.
 		FString UserCacheName = UE::ShaderPipeline::GetShaderPipelineBaseName(true);
-		ShaderPipelineCache->UserCacheTaskKey = UserCacheName + TEXT("_usr");
+		UserCacheTaskKey = UserCacheName + TEXT("_usr");
 		if (UE::ShaderPipeline::ShouldLoadUserCache() && !ShaderPipelineCache->GetTask(UserCacheTaskKey))
 		{
-			bFileOpen = ShaderPipelineCache->OpenPipelineFileCacheInternal(true, ShaderPipelineCache->UserCacheTaskKey, UserCacheName, Platform);
+			bFileOpen = ShaderPipelineCache->OpenPipelineFileCacheInternal(true, UserCacheTaskKey, UserCacheName, Platform);
 		}
 	}
 	return bFileOpen;

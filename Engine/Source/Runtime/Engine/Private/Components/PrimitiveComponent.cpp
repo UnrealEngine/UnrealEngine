@@ -5370,7 +5370,7 @@ void UPrimitiveComponent::AssignSceneProxy(FPrimitiveSceneProxy* InSceneProxy)
 	check(SceneProxy == nullptr && SceneData.SceneProxy == nullptr);
 	SceneProxy = InSceneProxy;
 	SceneData.SceneProxy = InSceneProxy;
-	if (SceneProxy)
+	if (SceneData.SceneProxy)
 	{
 		SceneData.bAlwaysVisible = SceneProxy->IsAlwaysVisible();
 		SceneData.OwnerLastRenderTimePtr = FActorLastRenderTime::GetPtr(GetOwner());

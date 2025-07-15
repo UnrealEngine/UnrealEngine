@@ -55,7 +55,7 @@ bool SvgDistanceFieldGenerate(TArrayView64<const char> InSvgData, const FSvgDist
 		(OuterUnitSpread + InnerUnitSpread > 0.f || OuterPxSpread + InnerPxSpread > 0.f) &&
 		InConfiguration.OutputWidth > 0 &&
 		InConfiguration.OutputHeight > 0 &&
-		InConfiguration.MiterLimit >= 0.f
+		InConfiguration.MiterLimit >= 0.f //-V1051
 	)) {
 		return false;
 	}

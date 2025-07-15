@@ -720,7 +720,7 @@ bool FCEMeshBuilder::AppendComponent(UNiagaraComponent* InComponent, const FTran
 					}
 
 					FNiagaraMeshRendererMeshProperties& Mesh = MeshRenderer->Meshes[ParticleMeshIndex];
-					if (!IsValid(Mesh.Mesh))
+					if (!IsValid(Mesh.Mesh)) //-V1051
 					{
 						continue;
 					}

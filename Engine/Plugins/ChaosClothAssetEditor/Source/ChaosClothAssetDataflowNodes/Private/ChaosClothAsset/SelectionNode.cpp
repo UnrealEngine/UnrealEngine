@@ -549,7 +549,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						MutableThis->TransferCollectionHash = InTransferCollectionHash;
 
-						if(TransferCollectionHash)
+						if(TransferCollectionHash) //-V1051
 						{
 							TSet<int32> PrimaryFinalSelection;
 							if (Private::TransferSelectionSet<false>(TransferClothCollection, ClothCollection, InInputName, SelectionGroupName, SimTransferType, TransferSelectionThreshold, PrimaryFinalSelection))

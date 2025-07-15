@@ -338,7 +338,7 @@ public:
 		bool res = PlatformFile.IterateDirectory(FilenameOrDirectory, SubDirVisit);
 
 		bOrphan = bOrphan && SubDirVisit.bOrphan;
-		if (SubDirVisit.bOrphan)
+		if (SubDirVisit.bOrphan) //-V1051
 		{
 			Orphans.Add(FilenameOrDirectory);
 		}

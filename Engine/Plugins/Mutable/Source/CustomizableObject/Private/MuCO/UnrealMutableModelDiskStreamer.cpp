@@ -96,7 +96,7 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		const TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 		NewData.ModelStreamableBulkData = TWeakPtr<FModelStreamableBulkData>(ModelStreamableBulkData);
 
-		if (!ModelStreamableBulkData || ModelStreamableBulkData->ModelStreamables.IsEmpty())
+		if (!ModelStreamableBulkData || ModelStreamableBulkData->ModelStreamables.IsEmpty()) //-V1051
 		{
 			UE_LOG(LogMutable, Warning, TEXT("Streaming: Customizable Object %s has no data to stream."), *CustomizableObject->GetName());
 

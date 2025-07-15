@@ -9222,7 +9222,7 @@ void ALandscape::PrepareComponentDataToPackMaterialLayersCS(int32 InCurrentWeigh
 							{
 								const FLandscapeInfoLayerSettings& LayerInfo = Info->Layers[LayerInfoSettingsIndex];
 
-								if (ChannelLayerAllocation.LayerInfo == LayerInfo.LayerInfoObj)
+								if (ChannelLayerAllocation.LayerInfo == LayerInfo.LayerInfoObj) //-V1051
 								{
 									Data.SourcePaintLayerIndex[WeightmapChannelIndex] = LayerInfoSettingsIndex + 1; // due to visibility layer that is at 0
 									break;
