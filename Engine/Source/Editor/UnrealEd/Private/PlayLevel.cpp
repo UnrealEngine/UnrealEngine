@@ -50,6 +50,7 @@
 #include "GameMapsSettings.h"
 #include "GeneralProjectSettings.h"
 #include "Engine/NavigationObjectBase.h"
+#include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/GameModeBase.h"
 #include "Components/AudioComponent.h"
@@ -3031,6 +3032,9 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 
 		ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
 		ViewportClient->EngineShowFlags.SetServerDrawDebug(PlayInSettings->ShowServerDebugDrawingByDefault());
+
+		const bool bUseMouseForTouch = InParams.EditorPlaySettings->UseMouseForTouch || GetDefault<UInputSettings>()->bUseMouseForTouch; 
+		FSlateApplication::Get().SetGameIsFakingTouchEvents(bUseMouseForTouch);
 
 		if (!InParams.EditorPlaySettings->EnableGameSound)
 		{
