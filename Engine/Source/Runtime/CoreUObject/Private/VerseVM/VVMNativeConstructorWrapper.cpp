@@ -50,7 +50,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 {
 	if (VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get())
 	{
-		VBitMap BitMap(Context, Shape->Fields.GetMaxIndex());
+		VBitMap BitMap(Context, Shape->GetMaxFieldIndex());
 		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
 	}
 }
@@ -63,7 +63,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 	if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject.GetClass()))
 	{
 		VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-		VBitMap BitMap(Context, Shape.Fields.GetMaxIndex());
+		VBitMap BitMap(Context, Shape.GetMaxFieldIndex());
 		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
 	}
 }

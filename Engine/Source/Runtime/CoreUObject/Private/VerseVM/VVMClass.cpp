@@ -22,6 +22,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMAttribute.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFunction.h"
@@ -415,27 +416,36 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
 
 	// TODO: This in the future shouldn't even require a hash table lookup when we introduce inline caching for this.
-	TSet<VUniqueString*> ObjectFields;
-	ObjectFields.Reserve(InArchetype.NumEntries);
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(InArchetype.NumEntries);
 	WalkArchetypeFields(Context, InArchetype, 0, /*bConstructBases*/ true,
-		[&ShapeFields, &ObjectFields, &Context](VArchetype::VEntry& Entry, int32) {
+		[&ShapeFields, &Context](VArchetype::VEntry& Entry, int32) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
 			{
-				const VShape::VEntry& ExistingEntry = ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Offset());
-				// If it already was added as a constant field, don't add it to the fields that would live on the object.
-				if (ExistingEntry.Type != EFieldType::Constant)
-				{
-					ObjectFields.FindOrAdd(Entry.Name.Get());
-				}
+				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Offset());
+			}
+			else if (Entry.Value.Get().IsCellOfType<VAccessor>())
+			{
+				// we want to generate the same code for archetype expressions regardless of whether a field is an accessor (for backwards compat, separate compilation, etc)
+				// thus, we end up adding entries from accessors from archetype instantiation and need to overwrite them here when we find their original const entry
+				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
 			else
 			{
 				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
 		});
+
+	TSet<VUniqueString*> ObjectFields;
+	ObjectFields.Reserve(InArchetype.NumEntries);
+	for (auto& Pair : ShapeFields)
+	{
+		if (Pair.Value.Type == EFieldType::Offset)
+		{
+			ObjectFields.FindOrAdd(Pair.Key.Get());
+		}
+	}
 
 	// At this point, we have all the fields and their types, so we can now create an emergent type representing it.
 	VUniqueStringSet& ObjectFieldNames = VUniqueStringSet::New(Context, ObjectFields);
@@ -514,8 +524,11 @@ VShape* VClass::CreateShapeForUStruct(
 				return;
 			}
 
-			// UObjects store data fields as properties in the object, and methods in the function map.
-			if (!Entry.IsMethod())
+			if (Entry.Value.Get().IsCellOfType<VAccessor>())
+			{
+				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+			}
+			else if (!Entry.IsMethod()) // UObjects store data fields as properties in the object, and methods in the function map.
 			{
 				if (const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr)
 				{

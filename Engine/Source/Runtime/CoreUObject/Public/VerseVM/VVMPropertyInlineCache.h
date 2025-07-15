@@ -12,6 +12,7 @@ namespace Verse
 
 struct VFunction;
 struct VNativeFunction;
+struct VAccessor;
 
 struct FCacheCase
 {
@@ -37,6 +38,7 @@ struct FCacheCase
 		ConstantValue,
 		ConstantFunction,
 		ConstantNativeFunction,
+		Accessor,
 		Invalid
 	};
 
@@ -78,6 +80,16 @@ struct FCacheCase
 		return Result;
 	}
 
+	static FCacheCase Accessor(VEmergentType* EmergentType, VAccessor* Accessor)
+	{
+		FCacheCase Result;
+		Result.Kind = EKind::Accessor;
+		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
+		Result.U.Accessor = Accessor;
+		V_DIE_UNLESS(Accessor);
+		return Result;
+	}
+
 	explicit operator bool() { return Kind != EKind::Invalid; }
 
 	EKind Kind = EKind::Invalid;
@@ -88,6 +100,7 @@ struct FCacheCase
 		VValue Value;
 		VFunction* Function;
 		VNativeFunction* NativeFunction;
+		VAccessor* Accessor;
 	} U;
 };
 

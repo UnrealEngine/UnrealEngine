@@ -4,6 +4,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "UObject/VerseValueProperty.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNativeConverter.h"
@@ -49,14 +50,15 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
 				V_RETURN(Function->Bind(Context, Object));
 			}
-			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
+			if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
 			{
 				V_RETURN(NativeFunction->Bind(Context, Object));
 			}
-			else
+			if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
-				V_RETURN(FieldValue);
+				V_RETURN(VAccessChain::New(Context, Accessor, Object));
 			}
+			V_RETURN(FieldValue);
 		}
 		case EFieldType::Offset:
 		default:

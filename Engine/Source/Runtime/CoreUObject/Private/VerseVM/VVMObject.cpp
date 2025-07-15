@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 
@@ -57,6 +58,14 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 					*OutCacheCase = FCacheCase::NativeFunction(&EmergentType, NativeFunction);
 				}
 				V_RETURN(NativeFunction->Bind(Context, *this));
+			}
+			if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
+			{
+				if (OutCacheCase)
+				{
+					*OutCacheCase = FCacheCase::Accessor(&EmergentType, Accessor);
+				}
+				V_RETURN(VAccessChain::New(Context, Accessor, *this));
 			}
 			if (OutCacheCase)
 			{

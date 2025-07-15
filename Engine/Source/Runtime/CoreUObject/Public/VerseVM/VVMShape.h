@@ -102,13 +102,17 @@ struct VShape : VCell
 	COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
 
 	const VEntry* GetField(const VUniqueString& Name) const;
-	const int32 GetFieldIndex(FAllocationContext Context, VUniqueString& Name)
+	const int32 GetFieldIndex(FAllocationContext Context, VUniqueString& Name) const
 	{
 		return Fields.FindId({Context, Name}).AsInteger();
 	}
-	const int32 GetFieldIndex(TWriteBarrier<VUniqueString>& Name)
+	const int32 GetFieldIndex(TWriteBarrier<VUniqueString>& Name) const
 	{
 		return Fields.FindId(Name).AsInteger();
+	}
+	const int32 GetMaxFieldIndex() const
+	{
+		return Fields.GetMaxIndex();
 	}
 
 	uint64 GetNumFields() const;
@@ -128,6 +132,9 @@ struct VShape : VCell
 	FieldsMap Fields;
 
 	uint64 NumIndexedFields;
+
+	// Perhaps we should store this as a bit in the VCell header
+	bool bHasAccessors = false;
 };
 
 } // namespace Verse

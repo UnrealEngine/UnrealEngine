@@ -5,6 +5,7 @@
 
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMValueObject.h"
@@ -36,7 +37,7 @@ inline VValueObject::VValueObject(FAllocationContext Context, VEmergentType& InE
 	}
 }
 
-inline bool VValueObject::CreateField(FAllocationContext Context, const VUniqueString& Name)
+inline bool VValueObject::CreateField(FAllocationContext Context, VUniqueString& Name)
 {
 	// TODO: (yiliang.siew) In the future, when the emergent type cache is not limited to the class, this will also need
 	// to consider the type of the field, not just the name of the field itself, because a field being checked if it's
@@ -46,27 +47,34 @@ inline bool VValueObject::CreateField(FAllocationContext Context, const VUniqueS
 	V_DIE_UNLESS(EmergentType);
 	const VShape* Shape = EmergentType->Shape.Get();
 	V_DIE_UNLESS(Shape);
-	const VShape::VEntry* Field = Shape->GetField(Name);
+	FSetElementId Index = Shape->Fields.FindId({Context, Name});
+	V_DIE_UNLESS(Index.IsValidId());
+	const VShape::VEntry& Field = Shape->Fields.Get(Index).Value;
 	// TODO: (yiliang.siew) We shouldn't be able to hit this today, but in the future when we allow adding fields dynamically
 	// to objects, we should just return `false` if we don't have the field yet.
-	V_DIE_UNLESS(Field);
-	V_DIE_IF_MSG(Field->IsProperty(), "`VValueObject::CreateField` was called for a native property: %s! This should be done through `VNativeConstructorWrapper::CreateField` instead!", *Name.AsString());
-	if (Field->Type == EFieldType::Constant) // Field data lives in the shape, so we shouldn't bother running any initialization code here.
+	V_DIE_IF_MSG(Field.IsProperty(), "`VValueObject::CreateField` was called for a native property: %s! This should be done through `VNativeConstructorWrapper::CreateField` instead!", *Name.AsString());
+	if (Field.Type == EFieldType::Constant) // Field data lives in the shape, so we shouldn't bother running any initialization code here.
 	{
-		V_DIE_IF(Field->Value.Get().IsUninitialized());
+		V_DIE_IF(Field.Value.Get().IsUninitialized());
+		if (Field.Value.Get().IsCellOfType<VAccessor>())
+		{
+			// proxy vars are stored as constants but still need to be marked like normal vars
+			if (!EmergentType->IsFieldCreated(Index.AsInteger()))
+			{
+				SetEmergentType(Context, EmergentType->MarkFieldAsCreated(Context, Index.AsInteger()));
+				return true;
+			}
+		}
 		return false;
 	}
-	else if (Field->Type == EFieldType::Offset) // Field data lives in the object
+	else if (Field.Type == EFieldType::Offset) // Field data lives in the object
 	{
-		if (!EmergentType->IsFieldCreated(Field->Index))
+		if (!EmergentType->IsFieldCreated(Index.AsInteger()))
 		{
-			SetEmergentType(Context, EmergentType->MarkFieldAsCreated(Context, Field->Index));
+			SetEmergentType(Context, EmergentType->MarkFieldAsCreated(Context, Index.AsInteger()));
 			return true;
 		}
-		else
-		{
-			return false;
-		}
+		return false;
 	}
 	else
 	{

@@ -17,16 +17,20 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 	{
 		if (VShape* Shape = NativeStruct->GetEmergentType()->Shape.Get())
 		{
-			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			if (Field->IsProperty())
+			FSetElementId FieldIndex = Shape->Fields.FindId({Context, FieldName});
+			const VShape::VEntry& Field = Shape->Fields.Get(FieldIndex).Value;
+			const bool bIsAccessor = Field.Type == EFieldType::Constant && Field.Value.Get().IsCellOfType<VAccessor>();
+			if (Field.IsProperty() || bIsAccessor)
 			{
-				int32 FieldIndex = Shape->GetFieldIndex(Context, FieldName);
-				if (IsFieldCreated(FieldIndex))
+				if (IsFieldCreated(FieldIndex.AsInteger()))
 				{
 					return false;
 				}
-				Field->UProperty->InitializeValue_InContainer(NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo));
-				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex));
+				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger()));
+				if (Field.IsProperty())
+				{
+					Field.UProperty->InitializeValue_InContainer(NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo));
+				}
 				return true;
 			}
 		}
@@ -36,16 +40,21 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
 		{
 			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-			const VShape::VEntry* Field = Shape.GetField(FieldName);
-			if (Field->IsProperty())
+			FSetElementId FieldIndex = Shape.Fields.FindId({Context, FieldName});
+			const VShape::VEntry& Field = Shape.Fields.Get(FieldIndex).Value;
+			const bool bIsAccessor = Field.Type == EFieldType::Constant && Field.Value.Get().IsCellOfType<VAccessor>();
+			if (Field.IsProperty() || bIsAccessor)
 			{
-				int32 FieldIndex = Shape.GetFieldIndex(Context, FieldName);
-				if (IsFieldCreated(FieldIndex))
+				if (IsFieldCreated(FieldIndex.AsInteger()))
 				{
 					return false;
 				}
-				Field->UProperty->InitializeValue_InContainer(UEObject);
-				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex));
+				SetEmergentType(Context, GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger()));
+
+				if (Field.IsProperty())
+				{
+					Field.UProperty->InitializeValue_InContainer(UEObject);
+				}
 				return true;
 			}
 		}

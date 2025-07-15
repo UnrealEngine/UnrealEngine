@@ -5,6 +5,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMUnreachable.h"
 
@@ -28,10 +29,17 @@ VShape::VShape(FAllocationContext Context, FieldsMap&& InFields)
 			case EFieldType::Offset:
 				Pair.Value.Index = CurrentIndex++;
 				break;
+			case EFieldType::Constant:
+			{
+				if (!bHasAccessors && Pair.Value.Value.Get().IsCellOfType<VAccessor>())
+				{
+					bHasAccessors = true;
+				}
+				break;
+			}
 			case EFieldType::FProperty:
 			case EFieldType::FPropertyVar:
 			case EFieldType::FVerseProperty:
-			case EFieldType::Constant:
 			default:
 				break;
 		}

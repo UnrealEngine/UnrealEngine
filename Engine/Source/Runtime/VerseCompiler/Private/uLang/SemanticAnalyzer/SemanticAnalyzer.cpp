@@ -8652,19 +8652,39 @@ private:
                 continue;
             }
 
+            // also checks that getter/setter attributes are not passed contexts/qualifiers
             auto&& SaveAccessor = [Invocation, &Attr, this](TMap<int, const CFunction*>& Accessors, CSymbol& OutName)
             {
                 if (auto Func = AsNullable<CExprIdentifierFunction>(Invocation->GetArgument()))
                 {
+                    if (Func->Context().IsValid() || Func->Qualifier().IsValid())
+                    {
+                        AppendGlitch(*Func,
+                            EDiagnostic::ErrSemantic_CustomClassVarAccessorNonBareIdentifier,
+                            CUTF8String("Accessors must contain bare function identifiers. Contexts or qualifiers are not allowed (ie 'Getter<A.func>' or 'Getter<(A:)func>')."));
+                        return false;
+                    }
                     Accessors.Insert(Func->_Function._Signature.NumParams(), &Func->_Function);
                     OutName = Func->_Function.GetName();
                     return true;
                 }
                 if (auto OverloadedFunc = AsNullable<CExprIdentifierOverloadedFunction>(Invocation->GetArgument()))
                 {
+                    if (OverloadedFunc->Context().IsValid() || OverloadedFunc->Qualifier().IsValid())
+                    {
+                        AppendGlitch(*OverloadedFunc,
+                            EDiagnostic::ErrSemantic_CustomClassVarAccessorNonBareIdentifier,
+                            CUTF8String("Accessors must contain bare function identifiers. Contexts or qualifiers are not allowed (ie 'Getter<A.func>' or 'Getter<(A:)func>')."));
+                        return false;
+                    }
                     for (const auto& Overload : OverloadedFunc->_FunctionOverloads)
                     {
-                        Accessors.Insert(Overload->_Signature.NumParams(), Overload);
+                        // ignore any overloads which don't start with the 'EAccessor' enum
+                        CEnumeration* AccessorEnumDef = _Program->FindDefinitionByVersePath<uLang::CEnumeration>("/Verse.org/Verse/accessor");
+                        if (Overload->_Signature.GetParamType(0) == AccessorEnumDef)
+                        {
+                            Accessors.Insert(Overload->_Signature.NumParams(), Overload);
+                        }
                     }
                     OutName = OverloadedFunc->_FunctionOverloads[0]->GetName();
                     return true;
@@ -8769,6 +8789,29 @@ private:
                          EDiagnostic::ErrSemantic_Unimplemented,
                          CUTF8String("The type `%s` does not support `<getter(...)>` and `<setter(...)>` attributes.",
                                      VarType->AsCode().AsCString()));
+            return {};
+        }
+
+        // check that no getters/setters are defined somewhere other than a class/interface
+        bool bError = false;
+        for (const auto& [NumParams, Getter] : Accessors.Getters)
+        {
+            if (!Getter->IsInstanceMember())
+            {
+                AppendGlitch(*Getter->GetAstNode(), EDiagnostic::ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, CUTF8String("Accessor functions must be defined on a class or interface"));
+                bError = true;
+            }
+        }
+        for (const auto& [NumParams, Setter] : Accessors.Setters)
+        {
+            if (!Setter->IsInstanceMember())
+            {
+                AppendGlitch(*Setter->GetAstNode(), EDiagnostic::ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, CUTF8String("Accessor functions must be defined on a class or interface"));
+                bError = true;
+            }
+        }
+        if (bError)
+        {
             return {};
         }
 

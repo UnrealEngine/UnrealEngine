@@ -285,6 +285,8 @@ enum class EDiagnosticSeverity : uint8_t
     v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,              "May not skip out of `upon`.") \
     v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,           "May not skip out of `set live`.") \
     v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,           "May not skip out of `var live`.") \
+    v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier,   "") \
+    v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor,   "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \

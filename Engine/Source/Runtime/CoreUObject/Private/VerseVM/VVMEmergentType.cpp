@@ -9,6 +9,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMAtomics.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMMap.h"
@@ -60,10 +61,9 @@ VEmergentType::VEmergentType(FAllocationContext Context, VShape* InShape, VEmerg
 	, Type(Context, InType)
 	, CppClassInfo(InCppClassInfo)
 {
-	if (Shape && Shape->NumIndexedFields)
+	if (Shape && (Shape->NumIndexedFields || Shape->bHasAccessors))
 	{
-		const uint64 NumIndexedFields = Shape->NumIndexedFields;
-		CreatedFields.Init(Context, NumIndexedFields);
+		CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
 	}
 }
 

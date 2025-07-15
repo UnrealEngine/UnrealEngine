@@ -25,7 +25,7 @@ struct VBitMap
 	{
 		if (VHeapInt* HeapInt = Other.Storage.Get().DynamicCast<VHeapInt>())
 		{
-			Storage.Set(Context, *VHeapInt::Copy(Context, *HeapInt));
+			Storage.Set(Context, VInt(VValue(*VHeapInt::Copy(Context, *HeapInt))));
 		}
 		else
 		{

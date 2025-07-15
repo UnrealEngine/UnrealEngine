@@ -896,6 +896,7 @@ namespace UnrealBuildTool
 				.Arg("Var", Role.Use)
 				.Arg("Value", Role.Use)
 				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
 				.Suspends();
 			Inst("VarSetLive")
 				.Arg("Var", Role.Use)
@@ -907,6 +908,7 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Value", Role.Use)
 				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
 				.Suspends();
 
 			Inst("Melt")
@@ -924,6 +926,7 @@ namespace UnrealBuildTool
 				.Arg("Index", Role.Use)
 				.Arg("ValueToSet", Role.Use)
 				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
 				.Suspends();
 
 			Inst("NewArray")
@@ -1019,7 +1022,7 @@ namespace UnrealBuildTool
 				.Arg("Archetype", Role.Use)
 				.Suspends();
 
-			string[] LoadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction"];
+			string[] LoadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction", "LoadFieldICAccessor"];
 			foreach (string Op in LoadFieldOps)
 			{
 				Inst(Op)
@@ -1049,6 +1052,8 @@ namespace UnrealBuildTool
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
 				.Suspends();
 
 			Inst("SetField")
@@ -1056,6 +1061,7 @@ namespace UnrealBuildTool
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
 				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
 				.Suspends();
 
 			// This creates a field on an object if it does not exist, but does nothing if it has already been initialized prior.
