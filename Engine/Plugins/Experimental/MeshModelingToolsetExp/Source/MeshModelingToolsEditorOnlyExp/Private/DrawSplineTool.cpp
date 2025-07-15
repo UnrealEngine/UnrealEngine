@@ -1005,8 +1005,6 @@ void UDrawSplineTool::OnTerminateDragSequence()
 	{
 	case EDrawSplineDrawMode::ClickAutoTangent:
 	{
-		WorkingSpline->GetLocationAtSplinePoint(NumSplinePoints-1, ESplineCoordinateSpace::World);
-		WorkingSpline->GetUpVectorAtSplinePoint(NumSplinePoints - 1, ESplineCoordinateSpace::World);
 		GetToolManager()->EmitObjectChange(this,
 			MakeUnique<FSimplePointInsertionChange>(
 				WorkingSpline->GetLocationAtSplinePoint(NumSplinePoints - 1, ESplineCoordinateSpace::World),
