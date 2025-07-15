@@ -1433,33 +1433,30 @@ IAsyncReadFileHandle* FWindowsPlatformFile::OpenAsyncRead(const TCHAR* Filename,
 
 FFileOpenResult FWindowsPlatformFile::OpenRead(const TCHAR* Filename, EOpenReadFlags Flags)
 {
-	const uint32 Access				= GENERIC_READ;
-	const uint32 ShareFlags			= FILE_SHARE_READ | GetFileShareDeleteFlagIfEnabled() |
-										(EnumHasAnyFlags(Flags, EOpenReadFlags::AllowWrite) ? FILE_SHARE_WRITE : 0) |
-										(EnumHasAnyFlags(Flags, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0);
-	const uint32 FlagsAndAttributes = (!EnumHasAnyFlags(Flags, EOpenReadFlags::NoBuffering) ? FILE_ATTRIBUTE_NORMAL :
-										FILE_FLAG_NO_BUFFERING |	// Disables OS caching of file data
-										FILE_ATTRIBUTE_TEMPORARY);	// Disables OS caching of file metadata
-	const uint32 Create				= OPEN_EXISTING;
+	const uint32  Access	= GENERIC_READ;
+	const uint32  WinFlags  =	FILE_SHARE_READ | GetFileShareDeleteFlagIfEnabled() |
+								(EnumHasAnyFlags(Flags, EOpenReadFlags::AllowWrite) ? FILE_SHARE_WRITE : 0) |
+								(EnumHasAnyFlags(Flags, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0);
+	const uint32  Create	= OPEN_EXISTING;
 
 #define USE_OVERLAPPED_IO (!IS_PROGRAM && !WITH_EDITOR)		// Use straightforward synchronous I/O in cooker/editor
 
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
 #if USE_OVERLAPPED_IO
-	HANDLE Handle    = CreateFileW(*FNormalizedFilename(Filename), Access, ShareFlags, NULL, Create, FlagsAndAttributes | FILE_FLAG_OVERLAPPED, NULL);
+	HANDLE Handle    = CreateFileW(*FNormalizedFilename(Filename), Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
 		TRACE_PLATFORMFILE_END_OPEN(Handle);
-		FAsyncBufferedFileReaderWindows* FileHandle = new FAsyncBufferedFileReaderWindows(Handle, Access, ShareFlags, FlagsAndAttributes | FILE_FLAG_OVERLAPPED);
+		FAsyncBufferedFileReaderWindows* FileHandle = new FAsyncBufferedFileReaderWindows(Handle, Access, WinFlags, FILE_FLAG_OVERLAPPED);
 		return MakeValue(FileHandle);
 	}
 #else
-	HANDLE Handle = CreateFileW(*FNormalizedFilename(Filename), Access, ShareFlags, NULL, Create, FlagsAndAttributes, NULL);
+	HANDLE Handle = CreateFileW(*FNormalizedFilename(Filename), Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
 		TRACE_PLATFORMFILE_END_OPEN(Handle);
 
-		FFileHandleWindows* FileHandle = new FFileHandleWindows(Handle, Access, ShareFlags, FlagsAndAttributes);
+		FFileHandleWindows* FileHandle = new FFileHandleWindows(Handle, Access, WinFlags, 0);
 
 		// Some operations can fail during the handle initialization, so we
 		// double check that the handle is valid before returning it
@@ -1492,54 +1489,37 @@ IFileHandle* FWindowsPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWr
 	return Result.StealValue().Release();
 }
 
-FFileOpenResult FWindowsPlatformFile::OpenReadNoBuffering(const TCHAR* Filename, EOpenReadFlags Flags)
+IFileHandle* FWindowsPlatformFile::OpenReadNoBuffering(const TCHAR* Filename, bool bAllowWrite)
 {
-	const uint32 Access				= GENERIC_READ;
-	const uint32 ShareFlags			= FILE_SHARE_READ | GetFileShareDeleteFlagIfEnabled() |
-										(EnumHasAnyFlags(Flags, EOpenReadFlags::AllowWrite) ? FILE_SHARE_WRITE : 0) |
-										(EnumHasAnyFlags(Flags, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0);
-	const uint32 FlagsAndAttributes = FILE_FLAG_OVERLAPPED | 
-										(!EnumHasAnyFlags(Flags, EOpenReadFlags::NoBuffering) ? FILE_ATTRIBUTE_NORMAL :
-										FILE_FLAG_NO_BUFFERING |	// Disables OS caching of file data
-										FILE_ATTRIBUTE_TEMPORARY);	// Disables OS caching of file metadata
-	const uint32 Create				= OPEN_EXISTING;
-
+	uint32  Access = GENERIC_READ;
+	uint32  WinFlags = FILE_SHARE_READ | (bAllowWrite ? FILE_SHARE_WRITE : 0) | GetFileShareDeleteFlagIfEnabled();
+	uint32  Create = OPEN_EXISTING;
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
-	HANDLE Handle = CreateFileW(*FNormalizedFilename(Filename), Access, ShareFlags, NULL, Create, FlagsAndAttributes, NULL);
+	HANDLE Handle = CreateFileW(*FNormalizedFilename(Filename), Access, WinFlags, NULL, Create, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, NULL);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
 		TRACE_PLATFORMFILE_END_OPEN(Handle);
 
-		FFileHandleWindows* FileHandle = new FFileHandleWindows(Handle, Access, ShareFlags, FlagsAndAttributes);
+		FFileHandleWindows* FileHandle = new FFileHandleWindows(Handle, Access, WinFlags, FILE_FLAG_OVERLAPPED);
 
 		// Some operations can fail during the handle initialization, so we
 		// double check that the handle is valid before returning it
 		if (FileHandle->IsValid())
 		{
-			return MakeValue(FileHandle);
+			return FileHandle;
 		}
 		else
 		{
 			delete FileHandle;
-			return MakeError(TEXT("Failed to create FFileHandleWindows"));
+
+			return nullptr;
 		}
 	}
 	else
 	{
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
-		return MakeError(TEXT("Failed to open file for reading"), FPlatformMisc::GetLastError());
-	}
-}
-
-IFileHandle* FWindowsPlatformFile::OpenReadNoBuffering(const TCHAR* Filename, bool bAllowWrite)
-{
-	const EOpenReadFlags Flags = bAllowWrite ? EOpenReadFlags::AllowWrite : EOpenReadFlags::None;
-	FFileOpenResult Result = OpenReadNoBuffering(Filename, Flags);
-	if (Result.HasError())
-	{
 		return nullptr;
 	}
-	return Result.StealValue().Release();
 }
 
 IFileHandle* FWindowsPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
