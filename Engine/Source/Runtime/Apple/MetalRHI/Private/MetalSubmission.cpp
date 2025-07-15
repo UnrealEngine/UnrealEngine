@@ -816,7 +816,8 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			}
 			
 			// Remove Completed status check when we remove completion handlers
-			if (Status != MTL::CommandBufferStatusCompleted)
+			bool bCommandBufferFinished = Status == MTL::CommandBufferStatusCompleted || Status == MTL::CommandBufferStatusError;
+			if (!bCommandBufferFinished)
 			{
 				// Skip processing this queue and move on to the next.
 				Result.Status |= EQueueStatus::Pending;

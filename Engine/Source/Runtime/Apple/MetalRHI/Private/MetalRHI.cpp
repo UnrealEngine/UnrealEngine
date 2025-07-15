@@ -1653,6 +1653,11 @@ void FMetalDynamicRHI::RHIProcessDeleteQueue()
 	FScopeLock Lock(&ObjectsToDeleteCS);
 	TArray<FMetalDeferredDeleteObject> Objects = MoveTemp(ObjectsToDelete);
 	
+	if(!Objects.Num())
+	{
+		return;
+	}
+	
 	EnqueueEndOfPipeTask([this, LocalDeleteObjects = MoveTemp(Objects)]() mutable
 	{
 		for(FMetalDeferredDeleteObject& Object : LocalDeleteObjects)
