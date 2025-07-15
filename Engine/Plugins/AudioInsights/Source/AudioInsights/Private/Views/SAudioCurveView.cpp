@@ -549,7 +549,8 @@ int32 SAudioCurveView::PaintCurves(const FGeometry& AllottedGeometry, const FSla
 					Points,
 					LineDrawEffects,
 					CurveMetadata.CurveColor,
-					true
+					true,
+					CurveMetadata.PlotThickness
 				);
 
 				Points.Reset();
@@ -585,7 +586,8 @@ int32 SAudioCurveView::PaintCurves(const FGeometry& AllottedGeometry, const FSla
 			Points,
 			LineDrawEffects,
 			CurveMetadata.CurveColor,
-			true
+			true,
+			CurveMetadata.PlotThickness
 		);
 	}
 

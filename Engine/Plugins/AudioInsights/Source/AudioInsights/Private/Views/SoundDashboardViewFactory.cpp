@@ -1395,9 +1395,9 @@ namespace UE::Audio::Insights
 			return bEntryTypePassesFilter;
 		});
 
-		if (InReason == FTraceTreeDashboardViewFactory::EProcessReason::EntriesUpdated)
+		if (InReason == FTraceTreeDashboardViewFactory::EProcessReason::EntriesUpdated && FilteredEntriesListView.IsValid())
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries);
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
 		}
 	}
 
@@ -1563,6 +1563,16 @@ namespace UE::Audio::Insights
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+	}
+
+	void FSoundDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataTreeViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+#if !WITH_EDITOR
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
+		}
+#endif // !WITH_EDITOR
 	}
 
 	FReply FSoundDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const

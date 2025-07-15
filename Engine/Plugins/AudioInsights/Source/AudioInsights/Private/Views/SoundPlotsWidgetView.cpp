@@ -17,6 +17,12 @@
 
 namespace UE::Audio::Insights
 {
+	namespace FSoundPlotsWidgetViewPrivate
+	{
+		constexpr float DefaultPlotThickness = 1.0f;
+		constexpr float SelectedPlotThickness = 4.0f;
+	}
+
 	FSoundPlotsWidgetView::FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunction<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc)
 		: ColumnInfo(InColumnInfo)
 		, IsPlotEnabledForEntryFunc(InIsPlotEnabledForEntryFunc)
@@ -81,7 +87,7 @@ namespace UE::Audio::Insights
 		return MakePlotsWidget();
 	}
 
-	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
+	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
 	{
 #if !WITH_EDITOR
 		if (GameState == EGameState::ControlledByTimemarker && !bTimeMarkerMoved)
@@ -110,7 +116,7 @@ namespace UE::Audio::Insights
 		bool bHasNewMetadata = false;
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& DataEntry : DataViewEntries)
 		{
-			CollectDataRecursive(DataEntry, bHasNewMetadata);
+			CollectDataRecursive(DataEntry, SelectedEntries, bHasNewMetadata);
 		}
 
 		// Set metadata for each widget if updated
@@ -188,6 +194,36 @@ namespace UE::Audio::Insights
 			UpdatePlotVisibilityRecursive(Entry);
 		}
 	}
+
+#if !WITH_EDITOR
+	void FSoundPlotsWidgetView::UpdatePlotSelection(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
+	{
+		using namespace FSoundPlotsWidgetViewPrivate;
+
+		if (!PlotWidgetMetadataPerCurve.IsValid())
+		{
+			return;
+		}
+
+		for (auto& [SourceID, Metadata] : *PlotWidgetMetadataPerCurve)
+		{
+			Metadata.PlotThickness = DefaultPlotThickness;
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : SelectedEntries)
+		{
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+
+			if (SAudioCurveView::FCurveMetadata* Metadata = PlotWidgetMetadataPerCurve->Find(Entry->GetEntryID()))
+			{
+				Metadata->PlotThickness = SelectedPlotThickness;
+			}
+		}
+	}
+#endif // !WITH_EDITOR
 
 	void FSoundPlotsWidgetView::OnAnalysisStarting(const double Timestamp)
 	{
@@ -359,8 +395,10 @@ namespace UE::Audio::Insights
 			];
 	}
 
-	void FSoundPlotsWidgetView::CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, bool& bOutHasNewMetadata)
+	void FSoundPlotsWidgetView::CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, bool& bOutHasNewMetadata)
 	{
+		using namespace FSoundPlotsWidgetViewPrivate;
+
 		if (!Entry.IsValid())
 		{
 			return;
@@ -373,7 +411,7 @@ namespace UE::Audio::Insights
 		{
 			for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
 			{
-				CollectDataRecursive(ChildEntry, bOutHasNewMetadata);
+				CollectDataRecursive(ChildEntry, SelectedEntries, bOutHasNewMetadata);
 			}
 
 			return;
@@ -416,7 +454,7 @@ namespace UE::Audio::Insights
 					double* LatestColumnTimestep = (*LatestTimestampMap)->Find(SourceId);
 					if (LatestColumnTimestep)
 					{
-						if (Timestamp < *LatestColumnTimestep)
+						if (Timestamp <= *LatestColumnTimestep)
 						{
 							continue;
 						}
@@ -443,17 +481,27 @@ namespace UE::Audio::Insights
 		}
 
 		// Create metadata for this curve if necessary
-		if (!PlotWidgetMetadataPerCurve->Contains(SourceId))
+		if (SAudioCurveView::FCurveMetadata* MetaData = PlotWidgetMetadataPerCurve->Find(SourceId))
+		{
+			const bool bPlotWasSelected = MetaData->PlotThickness != DefaultPlotThickness;
+			if (bPlotWasSelected != SelectedEntries.Contains(Entry))
+			{
+				MetaData->PlotThickness = !bPlotWasSelected ? SelectedPlotThickness : DefaultPlotThickness;
+				bOutHasNewMetadata = true;
+			}
+		}
+		else
 		{
 			FPlotCurveMetadata& NewMetadata = PlotWidgetMetadataPerCurve->Add(SourceId);
 			NewMetadata.CurveColor = FLinearColor(FColor::MakeRandomColor());
 			NewMetadata.DisplayName = Entry->GetDisplayName();
+			NewMetadata.PlotThickness = SelectedEntries.Contains(Entry) ? SelectedPlotThickness : DefaultPlotThickness;
 			bOutHasNewMetadata = true;
 		}
 
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
 		{
-			CollectDataRecursive(ChildEntry, bOutHasNewMetadata);
+			CollectDataRecursive(ChildEntry, SelectedEntries, bOutHasNewMetadata);
 		}
 	}
 

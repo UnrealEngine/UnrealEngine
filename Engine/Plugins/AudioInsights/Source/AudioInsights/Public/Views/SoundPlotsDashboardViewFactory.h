@@ -28,12 +28,14 @@ namespace UE::Audio::Insights
 	private:
 		TSharedPtr<FSoundPlotsWidgetView> PlotsWidget;
 
-		void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+		void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries);
 
 #if !WITH_EDITOR
 		void UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+		void UpdatePlotSelection(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries);
 
 		FDelegateHandle OnUpdatePlotVisibility;
+		FDelegateHandle OnUpdatePlotSelection;
 #endif // !WITH_EDITOR
 
 		FDelegateHandle OnProcessPlotData;

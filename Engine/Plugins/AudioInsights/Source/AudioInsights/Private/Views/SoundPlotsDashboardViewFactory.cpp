@@ -57,14 +57,15 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		OnUpdatePlotVisibility = SoundsDashboard->OnUpdatePlotVisibility.AddSP(this, &FSoundPlotsDashboardViewFactory::UpdatePlotVisibility);
+		OnUpdatePlotSelection = SoundsDashboard->OnUpdatePlotSelection.AddSP(this, &FSoundPlotsDashboardViewFactory::UpdatePlotSelection);
 #endif // !WITH_EDITOR
 	}
 
-	void FSoundPlotsDashboardViewFactory::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries)
+	void FSoundPlotsDashboardViewFactory::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
 	{
 		if (PlotsWidget.IsValid())
 		{
-			PlotsWidget->ProcessPlotData(DataViewEntries);
+			PlotsWidget->ProcessPlotData(DataViewEntries, SelectedEntries);
 		}
 	}
 
@@ -74,6 +75,14 @@ namespace UE::Audio::Insights
 		if (PlotsWidget.IsValid())
 		{
 			PlotsWidget->UpdatePlotVisibility(DataViewEntries);
+		}
+	}
+
+	void FSoundPlotsDashboardViewFactory::UpdatePlotSelection(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
+	{
+		if (PlotsWidget.IsValid())
+		{
+			PlotsWidget->UpdatePlotSelection(SelectedEntries);
 		}
 	}
 #endif // !WITH_EDITOR
