@@ -7904,8 +7904,8 @@ namespace Electra
 				// Expose the timecode in the track's metadata.
 				const FVariantValue StartTimecodeValue(InTrack->StartTimecode->ToString());
 				const FVariantValue StartTimecodeFrameRate(FrameRate.ToPrettyText().ToString());
-				InTrack->CodecInformation.GetExtras().Set(MetaDataKeyStartTimecodeValue, StartTimecodeValue);
-				InTrack->CodecInformation.GetExtras().Set(MetaDataKeyStartTimecodeFrameRate, StartTimecodeFrameRate);
+				InTrack->CodecInformation.GetExtras().Set(MediaInfoStartTimecodeValue, StartTimecodeValue);
+				InTrack->CodecInformation.GetExtras().Set(MediaInfoStartTimecodeFrameRate, StartTimecodeFrameRate);
 				return UEMEDIA_ERROR_OK;
 			}
 		}
@@ -8693,8 +8693,8 @@ namespace Electra
 						{
 							Track->StartTimecode = TimecodeTrack->StartTimecode;
 							FParamDict& TrackExtras = Track->CodecInformation.GetExtras();
-							TrackExtras.SetValueFrom(MetaDataKeyStartTimecodeValue, TimecodeTrack->CodecInformation.GetExtras());
-							TrackExtras.SetValueFrom(MetaDataKeyStartTimecodeFrameRate, TimecodeTrack->CodecInformation.GetExtras());
+							TrackExtras.SetValueFrom(MediaInfoStartTimecodeValue, TimecodeTrack->CodecInformation.GetExtras());
+							TrackExtras.SetValueFrom(MediaInfoStartTimecodeFrameRate, TimecodeTrack->CodecInformation.GetExtras());
 						}
 					}
 				}
@@ -8726,8 +8726,8 @@ namespace Electra
 
 				if (!IsTimecodeTrackReferenced(ParsedTrackInfo, Track->GetID()))
 				{
-					InPlayerSession->GetMutableOptions().SetValueFrom(MetaDataKeyStartTimecodeValue, Track->CodecInformation.GetExtras());
-					InPlayerSession->GetMutableOptions().SetValueFrom(MetaDataKeyStartTimecodeFrameRate, Track->CodecInformation.GetExtras());
+					InPlayerSession->GetMediaInfoDictionary().SetValueFrom(MediaInfoStartTimecodeValue, Track->CodecInformation.GetExtras());
+					InPlayerSession->GetMediaInfoDictionary().SetValueFrom(MediaInfoStartTimecodeFrameRate, Track->CodecInformation.GetExtras());
 					break;
 				}
 			}

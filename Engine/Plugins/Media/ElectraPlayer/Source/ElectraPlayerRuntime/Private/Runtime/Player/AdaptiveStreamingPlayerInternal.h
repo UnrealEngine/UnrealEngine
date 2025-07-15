@@ -1206,6 +1206,7 @@ private:
 	TSharedPtrTS<IPlayerEntityCache> GetEntityCache() override;
 	TSharedPtrTS<IHTTPResponseCache> GetHTTPResponseCache() override;
 	IAdaptiveStreamingPlayerAEMSHandler* GetAEMSEventHandler() override;
+	FParamDictTS& GetMediaInfoDictionary() override;
 	FParamDictTS& GetMutableOptions() override;
 	bool HaveOptionValue(const FName& InOption) override;
 	const FVariantValue GetOptionValue(const FName& InOption) override;
@@ -2276,6 +2277,7 @@ private:
 	FWorkerThreadMessages												WorkerThread;
 	IAdaptiveStreamingPlayer::FCreateParam::EWorkerThreads				UseSharedWorkerThreads;
 
+	FParamDictTS														MediaInfoDictionary;
 	FParamDictTS														PlayerOptions;
 	FPlaybackState														PlaybackState;
 	ISynchronizedUTCTime*												SynchronizedUTCTime;

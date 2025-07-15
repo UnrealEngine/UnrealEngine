@@ -9,6 +9,7 @@
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/PlayerLicenseKey.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
+#include "Player/AdaptivePlayerMetadataKeynames.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/BCP47-Helpers.h"
 #include "Player/DRM/DRMManager.h"
@@ -268,7 +269,7 @@ void FAdaptiveStreamingPlayer::ModifyOptions(const FParamDict& InOptionsToSetOrC
 
 FVariantValue FAdaptiveStreamingPlayer::GetMediaInfo(FName InKey) const
 {
-	return PlayerOptions.GetValue(InKey);	// thread safe
+	return MediaInfoDictionary.GetValue(InKey);	// thread safe
 }
 
 void FAdaptiveStreamingPlayer::SetStaticResourceProviderCallback(const TSharedPtr<IAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe>& InStaticResourceProvider)
@@ -1233,6 +1234,10 @@ IAdaptiveStreamingPlayerAEMSHandler* FAdaptiveStreamingPlayer::GetAEMSEventHandl
 {
 	return AEMSEventHandler;
 }
+FParamDictTS& FAdaptiveStreamingPlayer::GetMediaInfoDictionary()
+{
+	return MediaInfoDictionary;
+}
 FParamDictTS& FAdaptiveStreamingPlayer::GetMutableOptions()
 {
 	return PlayerOptions;
@@ -1618,8 +1623,9 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 						{
 							bool bDrastic = CurrentVideoStreamBitrate.Bitrate && SegmentQualityLevel < CurrentVideoStreamBitrate.QualityLevel-1;
 							DispatchEvent(FMetricEvent::ReportVideoQualityChange(SegmentBitrate, CurrentVideoStreamBitrate.Bitrate, bDrastic));
-							CurrentVideoStreamBitrate.Bitrate      = SegmentBitrate;
+							CurrentVideoStreamBitrate.Bitrate = SegmentBitrate;
 							CurrentVideoStreamBitrate.QualityLevel = SegmentQualityLevel;
+							GetMediaInfoDictionary().Set(MediaInfoVideoBitrateBuffering.Resolve(), FVariantValue((int64)SegmentBitrate));
 						}
 					}
 					// Audio bitrate change?
@@ -1631,8 +1637,9 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 						{
 							bool bDrastic = CurrentAudioStreamBitrate.Bitrate && SegmentQualityLevel < CurrentAudioStreamBitrate.QualityLevel-1;
 							DispatchEvent(FMetricEvent::ReportAudioQualityChange(SegmentBitrate, CurrentAudioStreamBitrate.Bitrate, bDrastic));
-							CurrentAudioStreamBitrate.Bitrate      = SegmentBitrate;
+							CurrentAudioStreamBitrate.Bitrate = SegmentBitrate;
 							CurrentAudioStreamBitrate.QualityLevel = SegmentQualityLevel;
+							GetMediaInfoDictionary().Set(MediaInfoAudioBitrateBuffering.Resolve(), FVariantValue((int64)SegmentBitrate));
 						}
 					}
 				}

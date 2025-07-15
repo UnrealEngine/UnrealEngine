@@ -15,8 +15,6 @@
 #include "AdaptiveStreamingPlayerResourceRequest.h"
 #include "IElectraPlayerDataCache.h"
 
-class IOptionPointerValueContainer;
-
 namespace Electra
 {
 class IMediaRenderer;

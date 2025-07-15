@@ -579,6 +579,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 					if (GroupStreamInfs[ns].ParsedCodecs[nc].IsCodec(InType))
 					{
 						sm.CodecInformation = GroupStreamInfs[ns].ParsedCodecs[nc];
+						sm.CodecInformation.SetBitrate(sm.Bandwidth);
 						break;
 					}
 				}
@@ -632,6 +633,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 									sm.QualityIndex = GroupStreamInfs[vi].QualityIndex;
 									sm.ID.Empty();	// do not set an ID here to indicate this is a rendition
 									sm.CodecInformation = rg->Renditions[k].ParsedCodecFromStreamInf;
+									sm.CodecInformation.SetBitrate(sm.Bandwidth);
 									if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 									{
 										tm.Meta.HighestBandwidth = sm.Bandwidth;
@@ -694,6 +696,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 					sm.Bandwidth = tm.Meta.HighestBandwidth;
 					sm.QualityIndex = 0;
 					sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
+					sm.CodecInformation.SetBitrate(sm.Bandwidth);
 				}
 			}
 		}
@@ -758,6 +761,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 						sm.Bandwidth = tm.Meta.HighestBandwidth;
 						sm.QualityIndex = 0;
 						sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
+						sm.CodecInformation.SetBitrate(sm.Bandwidth);
 					}
 					else
 					{
@@ -772,6 +776,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 							sm.Bandwidth = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].Bandwidth;
 							sm.QualityIndex = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].QualityIndex;
 							sm.CodecInformation = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ParsedCodecs[0];
+							sm.CodecInformation.SetBitrate(sm.Bandwidth);
 							if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 							{
 								tm.Meta.HighestBandwidth = sm.Bandwidth;
@@ -814,6 +819,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				sm.Bandwidth = tm.Meta.HighestBandwidth;
 				sm.QualityIndex = 0;
 				sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
+				sm.CodecInformation.SetBitrate(sm.Bandwidth);
 			}
 		}
 	}

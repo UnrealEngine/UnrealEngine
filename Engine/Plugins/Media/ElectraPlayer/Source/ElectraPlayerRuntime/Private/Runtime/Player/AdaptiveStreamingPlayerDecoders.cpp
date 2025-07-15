@@ -3,6 +3,7 @@
 #include "PlayerCore.h"
 #include "Player/AdaptiveStreamingPlayerInternal.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
+#include "Player/AdaptivePlayerMetadataKeynames.h"
 #include "Decoder/SubtitleDecoder.h"
 #include "Decoder/AudioDecoder.h"
 #include "Utilities/Utilities.h"
@@ -259,6 +260,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 				{
 					VideoDecoder.CurrentCodecInfo = AccessUnit->AUCodecData->ParsedInfo;
 					VideoDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
+					GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)VideoDecoder.CurrentCodecInfo.GetBitrate()));
 					DispatchEvent(FMetricEvent::ReportCodecFormatChange(VideoDecoder.CurrentCodecInfo));
 				}
 				FAccessUnit::Release(AccessUnit);
@@ -324,6 +326,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 				{
 					AudioDecoder.CurrentCodecInfo = AccessUnit->AUCodecData->ParsedInfo;
 					AudioDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
+					GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)AudioDecoder.CurrentCodecInfo.GetBitrate()));
 					DispatchEvent(FMetricEvent::ReportCodecFormatChange(AudioDecoder.CurrentCodecInfo));
 				}
 				FAccessUnit::Release(AccessUnit);
@@ -745,15 +748,32 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 					}
 				}
 
-				// If there is any pertinent format change, emit an event.
-				if (AccessUnit->AUCodecData.IsValid() && LastSentAUCodecData && LastSentAUCodecData->IsValid() && *LastSentAUCodecData != AccessUnit->AUCodecData)
+				// Check for format changes.
+				if (AccessUnit->AUCodecData.IsValid() && LastSentAUCodecData && LastSentAUCodecData->IsValid())
 				{
-					bool bFormatChanged = AccessUnit->AUCodecData->ParsedInfo.GetBitrate() != (*LastSentAUCodecData)->ParsedInfo.GetBitrate() || !AccessUnit->AUCodecData->ParsedInfo.Equals((*LastSentAUCodecData)->ParsedInfo);
-					if (bFormatChanged)
+					const bool bBitrateChanged = AccessUnit->AUCodecData->ParsedInfo.GetBitrate() != (*LastSentAUCodecData)->ParsedInfo.GetBitrate();
+					// If there is any pertinent format change, emit an event.
+					if (*LastSentAUCodecData != AccessUnit->AUCodecData)
 					{
-						DispatchEvent(FMetricEvent::ReportCodecFormatChange(AccessUnit->AUCodecData->ParsedInfo));
+						bool bFormatChanged = bBitrateChanged || !AccessUnit->AUCodecData->ParsedInfo.Equals((*LastSentAUCodecData)->ParsedInfo);
+						if (bFormatChanged)
+						{
+							DispatchEvent(FMetricEvent::ReportCodecFormatChange(AccessUnit->AUCodecData->ParsedInfo));
+						}
+						*LastSentAUCodecData = AccessUnit->AUCodecData;
 					}
-					*LastSentAUCodecData = AccessUnit->AUCodecData;
+					// Record the currently active bitrate.
+					if (bBitrateChanged)
+					{
+						if (Type == EStreamType::Video)
+						{
+							GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->ParsedInfo.GetBitrate())));
+						}
+						else if (Type == EStreamType::Audio)
+						{
+							GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->ParsedInfo.GetBitrate())));
+						}
+					}
 				}
 
 				// Check for presence of encoder latency and store it.

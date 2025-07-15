@@ -134,6 +134,12 @@ namespace Electra
 		virtual IAdaptiveStreamingPlayerAEMSHandler* GetAEMSEventHandler() = 0;
 
 		/**
+		 * Returns the dictionary used in queries via GetMediaInfo().
+		 * This is used to expose metadata through the IMediaPlayer interface.
+		 */
+		virtual FParamDictTS& GetMediaInfoDictionary() = 0;
+
+		/**
 		 * Returns the mutable player option dictionary. Other than initial options this serves as an interface to
 		 * pass values between internal sub systems.
 		 */

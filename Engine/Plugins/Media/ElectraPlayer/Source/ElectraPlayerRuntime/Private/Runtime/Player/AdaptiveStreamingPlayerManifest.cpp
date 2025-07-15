@@ -492,7 +492,7 @@ IPlayerSessionServices::ECustomPropertyResult FAdaptiveStreamingPlayer::Validate
 			TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&PropertyJSON, 0);
 			if (FJsonSerializer::Serialize(RootObject, JsonWriter))
 			{
-				PlayerOptions.Set(AsName, FVariantValue(PropertyJSON));
+				GetMediaInfoDictionary().Set(AsName, FVariantValue(PropertyJSON));
 				return IPlayerSessionServices::ECustomPropertyResult::Accept;
 			}
 		}
