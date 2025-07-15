@@ -2903,6 +2903,7 @@ namespace UE::Audio::Insights
 
 						return FSlateStyle::Get().GetBrush(IconName);
 					})
+					.ColorAndOpacity(InRowData->GetEntryColor())
 				]
 			];
 	}

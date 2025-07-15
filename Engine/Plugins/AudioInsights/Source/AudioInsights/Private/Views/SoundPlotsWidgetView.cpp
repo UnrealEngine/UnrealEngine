@@ -493,7 +493,7 @@ namespace UE::Audio::Insights
 		else
 		{
 			FPlotCurveMetadata& NewMetadata = PlotWidgetMetadataPerCurve->Add(SourceId);
-			NewMetadata.CurveColor = FLinearColor(FColor::MakeRandomColor());
+			NewMetadata.CurveColor = Entry->GetEntryColor();
 			NewMetadata.DisplayName = Entry->GetDisplayName();
 			NewMetadata.PlotThickness = SelectedEntries.Contains(Entry) ? SelectedPlotThickness : DefaultPlotThickness;
 			bOutHasNewMetadata = true;
