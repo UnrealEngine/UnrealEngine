@@ -928,6 +928,11 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public UhtHeaderFile? NoExportTypesHeader { get; private set; } = null;
 
+		/// <summary>
+		/// Number of new/modified files written to disk
+		/// </summary>
+		public int TotalFilesWritten { get; internal set; }
+
 		private readonly List<UhtModule> _modules = [];
 		private readonly List<UhtHeaderFile> _headerFiles = [];
 		private readonly List<UhtHeaderFile> _sortedHeaderFiles = [];
@@ -1344,17 +1349,6 @@ namespace EpicGames.UHT.Utils
 				return fragment;
 			}
 			throw new UhtException($"File not found '{filePath}'");
-		}
-
-		/// <summary>
-		/// Read the given source file
-		/// </summary>
-		/// <param name="filePath">Full or relative file path</param>
-		/// <returns>Buffer containing the read data or null if not found.  The returned buffer must be returned to the cache via a call to UhtBuffer.Return</returns>
-		[Obsolete("Use the ReadSource method with the UhtPoolBuffer<char> output parameter")]
-		public UhtBuffer? ReadSourceToBuffer(string filePath)
-		{
-			return FileManager!.ReadOutput(filePath);
 		}
 
 		/// <summary>
@@ -1967,6 +1961,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="message">Text of the message</param>
 		private void GetMessageParts(UhtMessage msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message)
 		{
+			filePath = "";
 			fragmentPath = "";
 			lineNumber = msg.LineNumber;
 			if (msg.FilePath != null)
@@ -2000,7 +1995,8 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 			}
-			else
+
+			if (String.IsNullOrEmpty(filePath))
 			{
 				filePath = "UnknownSource";
 			}
@@ -2706,7 +2702,7 @@ namespace EpicGames.UHT.Utils
 		private void StepExport()
 		{
 			HashSet<string> externalDependencies = new();
-			long totalWrittenFiles = 0;
+			int totalWrittenFiles = 0;
 			Try(null, () =>
 			{
 				Logger.LogDebug("Step - Exports");
@@ -2771,7 +2767,7 @@ namespace EpicGames.UHT.Utils
 				}
 			});
 
-			Logger.LogInformation("Total of {NumFiles} written", totalWrittenFiles);
+			TotalFilesWritten = totalWrittenFiles;
 		}
 		#endregion
 

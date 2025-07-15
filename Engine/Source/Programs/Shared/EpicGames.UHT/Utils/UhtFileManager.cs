@@ -32,14 +32,6 @@ namespace EpicGames.UHT.Utils
 		/// Read the given source file
 		/// </summary>
 		/// <param name="filePath">File path</param>
-		/// <returns>Buffer containing the read data or null if not found.  The returned buffer must be returned to the cache via a call to UhtBuffer.Return</returns>
-		[Obsolete("Use the new ReadOutput with UhtPoolBuffer")]
-		public UhtBuffer? ReadOutput(string filePath);
-
-		/// <summary>
-		/// Read the given source file
-		/// </summary>
-		/// <param name="filePath">File path</param>
 		/// <param name="output">Read output</param>
 		/// <returns>True if the file was read</returns>
 		public bool ReadOutput(string filePath, out UhtPoolBuffer<char> output);
@@ -89,38 +81,6 @@ namespace EpicGames.UHT.Utils
 			}
 			fragment = new UhtSourceFragment { SourceFile = null, FilePath = String.Empty, LineNumber = 0, Data = new StringView() };
 			return false;
-		}
-
-		/// <inheritdoc/>
-		[Obsolete("Use the new ReadOutput with UhtPoolBuffer")]
-		public UhtBuffer? ReadOutput(string filePath)
-		{
-			// Exceptions are very expensive.  Don't bother trying to open the file if it doesn't exist
-			if (!File.Exists(filePath))
-			{
-				return null;
-			}
-
-			try
-			{
-				using FileStream fs = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-				using UhtBorrowByteBuffer byteBuffer = new((int)fs.Length);
-				Span<byte> byteSpan = byteBuffer.Buffer.Memory.Span;
-				int readLength = fs.Read(byteSpan);
-				byteSpan = byteSpan[..readLength];
-
-				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
-				byteSpan = byteSpan[skipBytes..];
-
-				int charCount = encoding.GetCharCount(byteBuffer.Buffer.Memory.Span);
-				UhtBuffer initialBuffer = UhtBuffer.Borrow(charCount);
-				encoding.GetChars(byteBuffer.Buffer.Memory.Span, initialBuffer.Memory.Span);
-				return initialBuffer;
-			}
-			catch (IOException)
-			{
-				return null;
-			}
 		}
 
 		/// <inheritdoc/>

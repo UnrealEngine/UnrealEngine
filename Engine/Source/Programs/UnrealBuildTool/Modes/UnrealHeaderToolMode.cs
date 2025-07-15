@@ -1270,6 +1270,7 @@ namespace UnrealBuildTool.Modes
 
 				// Read and parse
 				Session.Run(ManifestPath!, Arguments);
+				TotalFilesWritten = Session.TotalFilesWritten;
 				Session.LogMessages();
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);
 			}
@@ -1281,5 +1282,7 @@ namespace UnrealBuildTool.Modes
 				return (int)CompilationResult.OtherCompilationError;
 			}
 		}
+
+		public int TotalFilesWritten { get; private set; }
 	}
 }

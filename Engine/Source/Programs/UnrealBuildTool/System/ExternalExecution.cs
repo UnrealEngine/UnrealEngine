@@ -1327,7 +1327,7 @@ namespace UnrealBuildTool
 						throw new CompilationResultException(UHTResult);
 					}
 
-					Logger.LogInformation("Reflection code generated for {TargetName} in {Time} seconds", ActualTargetName, s.Elapsed.TotalSeconds);
+					Logger.LogInformation("Reflection code generated for {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, s.Elapsed.TotalSeconds, UHTTool.TotalFilesWritten);
 
 					// Update the tool info file
 					DirectoryReference.CreateDirectory(ToolInfoFile.Directory);
