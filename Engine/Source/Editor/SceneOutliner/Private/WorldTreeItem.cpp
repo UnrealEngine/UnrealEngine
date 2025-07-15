@@ -75,6 +75,7 @@ namespace SceneOutliner
 }
 
 const FSceneOutlinerTreeItemType FWorldTreeItem::Type(&ISceneOutlinerTreeItem::Type);
+TMap<FName, FWorldTreeItem::FContextMenuProviderFunc> FWorldTreeItem::ContextMenuProviders;
 
 struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
@@ -219,7 +220,17 @@ bool FWorldTreeItem::CanInteract() const
 void FWorldTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner)
 {
 	auto SharedOutliner = StaticCastSharedRef<SSceneOutliner>(Outliner.AsShared());
-	
+	UWorld* WorldPtr = World.Get();
+
+	if (WorldPtr)
+	{
+		// Invoke context menu providers
+		for (TPair<FName, FContextMenuProviderFunc> ContextMenuProvider : ContextMenuProviders)
+		{
+			ContextMenuProvider.Value(WorldPtr, Menu);
+		}
+	}
+
 	FToolMenuSection& Section = Menu->AddSection("Section");
 
 	// Create Folder menu entry
@@ -231,9 +242,8 @@ void FWorldTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outlin
 	// Open world settings menu entry
 	const FSlateIcon WorldSettingsIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.WorldProperties.Tab");
 	Section.AddMenuEntry("OpenWorldSettings", LOCTEXT("OpenWorldSettings", "World Settings"), FText(), WorldSettingsIcon, FExecuteAction::CreateSP(this, &FWorldTreeItem::OpenWorldSettings));
-	
+
 	// Cleanup Folders menu entry
-	UWorld* WorldPtr = World.Get();
 	ULevel* Level = WorldPtr ? WorldPtr->PersistentLevel : nullptr;
 	FSceneOutlinerMenuHelper::AddMenuEntryCleanupFolders(Section, Level);
 }
@@ -265,6 +275,17 @@ bool FWorldTreeItem::CanBrowseToAsset() const
 	}
 
 	return false;
+}
+
+void FWorldTreeItem::RegisterContextMenuProvider(FName InProviderName, const FContextMenuProviderFunc& InProviderFunc)
+{
+	check(!ContextMenuProviders.Contains(InProviderName));
+	ContextMenuProviders.Add(InProviderName, InProviderFunc);
+}
+
+void FWorldTreeItem::UnregisterContextMenuProvider(FName InProviderName)
+{
+	verify(ContextMenuProviders.Remove(InProviderName));
 }
 
 #undef LOCTEXT_NAMESPACE

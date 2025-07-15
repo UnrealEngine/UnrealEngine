@@ -64,6 +64,14 @@ public:
 
 	/** Get just the name of the world, for tooltip use */
 	UE_API FString GetWorldName() const;
+
+	using FContextMenuProviderFunc = TFunction<void(const UWorld*, UToolMenu*)>;
+	static UE_API void RegisterContextMenuProvider(FName InProviderName, const FContextMenuProviderFunc& InProviderFunc);
+	static UE_API void UnregisterContextMenuProvider(FName InProviderName);
+
+private:
+	/** Static map that registers all context menu providers */
+	static UE_API TMap<FName, FContextMenuProviderFunc> ContextMenuProviders;
 };
 
 #undef UE_API
