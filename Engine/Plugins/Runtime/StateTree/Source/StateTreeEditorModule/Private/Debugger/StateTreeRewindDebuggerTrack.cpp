@@ -23,7 +23,7 @@ static const FLazyName StateTreeInstancesName("StateTreeInstances");
 //----------------------------------------------------------------------//
 void FRewindDebuggerTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const
 {
-	Types.Add({ StateTreeInstancesName, LOCTEXT("StateTree", "StateTreeInstance") });
+	Types.Add({StateTreeInstancesName, LOCTEXT("StateTree", "StateTreeInstance")});
 }
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FRewindDebuggerTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
@@ -32,29 +32,6 @@ TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FRewindDebuggerTrackCreator::Cr
 }
 
 bool FRewindDebuggerTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FStateTreeRewindDebuggerTrack::HasDebugInfoInternal);
-
-	if (!InObjectId.IsChildElement())
-	{
-		return false;
-	}
-
-	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
-	{
-		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
-		{
-			if (const IStateTreeTraceProvider* StateTreeTraceProvider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
-			{
-				return StateTreeTraceProvider->GetInstanceDescriptor(FStateTreeInstanceDebugId(InObjectId.GetChildElementId())).IsValid();
-			}
-		}
-	}
-
-	return false;
-}
-
-bool FRewindDebuggerTrackCreator::IsChildElementSupportedInternal() const
 {
 	return true;
 }
@@ -66,10 +43,7 @@ bool FRewindDebuggerTrackCreator::IsCreatingPrimaryChildTrackInternal() const
 
 FName FRewindDebuggerTrackCreator::GetTargetTypeNameInternal() const
 {
-	// Statetree instance can be executed by multiple systems so 
-	// we want to process all objects tracks but we early out in 
-	// FRewindDebuggerTrackCreator::HasDebugInfoInternal if not a child element
-	static const FName AssociatedObjectName("Object");
+	static const FName AssociatedObjectName("StateTreeInstanceData");
 	return AssociatedObjectName;
 }
 
@@ -77,7 +51,7 @@ FName FRewindDebuggerTrackCreator::GetTargetTypeNameInternal() const
 // FRewindDebuggerTrack
 //----------------------------------------------------------------------//
 FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InObjectId)
-	: EventCollection(FStateTreeInstanceDebugId(InObjectId.GetChildElementId()))
+	: EventCollection(FStateTreeInstanceDebugId(InObjectId.GetMainId()))
 	, InstanceTrackHelper(new FInstanceTrackHelper(EventCollection.InstanceId, IRewindDebugger::Instance()->GetCurrentViewRange()))
 	, Icon(FSlateIconFinder::FindIconForClass(UStateTree::StaticClass()))
 	, ObjectId(InObjectId)
@@ -189,14 +163,16 @@ bool FRewindDebuggerTrack::UpdateInternal()
 				InstanceTrackHelper.Get().SetActiveStates(ActiveStates);
 			}
 
+			// Events need to be updated for a new scrub time
+			FScrubState ScrubState(&EventCollection);
+			ScrubState.SetScrubTime(ScrubTime);
+			EventsView->RequestRefresh(ScrubState);
+
+			// Tree view only need to be updated on new timeline data or new active states
 			if (bTimelineDataChanged
 				|| bActivateStatesChanged)
 			{
 				CompactTreeView->Refresh();
-
-				FScrubState ScrubState(&EventCollection);
-				ScrubState.SetScrubTime(ScrubTime);
-				EventsView->RequestRefresh(ScrubState);
 				return true;
 			}
 		}

@@ -96,14 +96,15 @@ namespace UE::UAF
 			{
 				return;
 			}
-#endif // ENABLE_ANIM_DEBUG 
+#endif // ENABLE_ANIM_DEBUG
 
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
 
 			FAnimNextStateTreeTraitContext TraitContext(Context, Binding);
-			StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
+			StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), &TraitContext));
 
 			FAnimNextGraphInstance& OwnerGraphInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+			StateTreeExecutionContext.SetOuterTraceId(OwnerGraphInstance.GetUniqueId());
 #if DO_CHECK
 			check(OwnerGraphInstance.LayoutMatches(InstanceData->StateTree->GetDefaultParameters()));
 #endif
@@ -212,13 +213,13 @@ namespace UE::UAF
 #endif // ENABLE_ANIM_DEBUG 
 			
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
-			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-			if(OwnerGraphInstance && StateTreeExecutionContext.GetLastTickStatus() != EStateTreeRunStatus::Failed)
+			FAnimNextGraphInstance& OwnerGraphInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+			if (StateTreeExecutionContext.GetLastTickStatus() != EStateTreeRunStatus::Failed)
 			{
 				FAnimNextStateTreeTraitContext TraitContext(Context, Binding);
 				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
 				StateTreeExecutionContext.SetExternalGlobalParameters(&InstanceData->StateTreeExternalParameters);
-
+				StateTreeExecutionContext.SetOuterTraceId(OwnerGraphInstance.GetUniqueId());
 				StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &TraitContext]( const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
 				{
 					for (int32 Index = 0; Index < ExternalDataDescs.Num(); Index++)

@@ -11,6 +11,7 @@
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeReference.h"
 #include "AutoRTFM.h"
+#include "ObjectTrace.h"
 #include "Containers/StaticArray.h"
 #include "CrashReporter/StateTreeCrashReporterHandler.h"
 #include "Debugger/StateTreeDebug.h"
@@ -26,9 +27,9 @@
 
 namespace UE::StateTree::Debug
 {
-	constexpr int32 IndentSize = 2;	// Debug printing indent for hierarchical data.
-	static std::atomic<uint32> InstanceSerialNumber = 0;
-}; // namespace
+	// Debug printing indent for hierarchical data.
+	constexpr int32 IndentSize = 2;
+};
 
 namespace UE::StateTree::ExecutionContext::Private
 {
@@ -725,19 +726,13 @@ FString FStateTreeReadOnlyExecutionContext::GetInstanceDescriptionInternal() con
 }
 
 #if WITH_STATETREE_TRACE
-UE_AUTORTFM_ALWAYS_OPEN
-static uint32 GetNextInstanceSerialNumber()
-{
-	// The instance serial number is only used to synthesize unique instance debug IDs; rollback isn't needed.
-	return ++UE::StateTree::Debug::InstanceSerialNumber;
-}
-
 FStateTreeInstanceDebugId FStateTreeReadOnlyExecutionContext::GetInstanceDebugId() const
 {
 	FStateTreeInstanceDebugId& InstanceDebugId = Storage.GetMutableExecutionState().InstanceDebugId;
 	if (!InstanceDebugId.IsValid())
 	{
-		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescriptionInternal()), GetNextInstanceSerialNumber());
+		// Using an Id from the object trace pool to allow each instance to be a unique debuggable object in the Traces and RewindDebugger
+		InstanceDebugId = FStateTreeInstanceDebugId(FObjectTrace::AllocateInstanceId());
 	}
 	return InstanceDebugId;
 }

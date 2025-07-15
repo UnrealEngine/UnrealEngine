@@ -16,6 +16,7 @@
 #include "MassStateTreeFragments.h"
 #include "MassStateTreeSubsystem.h"
 #include "MassZoneGraphAnnotationTypes.h"
+#include "ObjectTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StateTree.h"
 #include "VisualLogger/VisualLogger.h"
@@ -49,8 +50,13 @@ void ForEachEntityInChunk(
 		FStateTreeInstanceData* InstanceData = MassStateTreeSubsystem.GetInstanceData(StateTreeFragment.InstanceHandle);
 		if (InstanceData != nullptr)
 		{
+			const UObject* TraceOwner = Context.GetEntityManagerChecked().GetOwner();
+			TRACE_OBJECT(TraceOwner);
+			TRACE_INSTANCE(TraceOwner, Entity.AsNumber(), FObjectTrace::GetObjectId(TraceOwner), FMassEntityHandle::StaticStruct(), LexToString(Entity));
+
 			FMassStateTreeExecutionContext StateTreeContext(MassStateTreeSubsystem, *StateTree, *InstanceData, Context);
 			StateTreeContext.SetEntity(Entity);
+			StateTreeContext.SetOuterTraceId(Entity.AsNumber());
 
 			// Make sure all required external data are set.
 			{

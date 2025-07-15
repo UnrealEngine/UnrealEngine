@@ -4,7 +4,7 @@
 
 namespace UE::StateTree::Delegates
 {
-	
+
 #if WITH_EDITOR
 FOnIdentifierChanged OnIdentifierChanged;
 FOnSchemaChanged OnSchemaChanged;
@@ -23,6 +23,7 @@ FOnTracingStateChanged OnTracingStateChanged;
 #endif // WITH_STATETREE_TRACE
 
 #if WITH_STATETREE_TRACE_DEBUGGER
+FOnTraceAnalysisStateChanged OnTraceAnalysisStateChanged;
 FOnTracingTimelineScrubbed OnTracingTimelineScrubbed;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 

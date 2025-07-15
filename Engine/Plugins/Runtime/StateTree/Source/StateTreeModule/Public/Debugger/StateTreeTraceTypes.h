@@ -17,7 +17,16 @@ enum class EStateTreeTraceStatus : uint8
 {
 	TracesStarted,
 	StoppingTrace,
-	TracesStopped
+	TracesStopped,
+	Cleared
+};
+
+UENUM()
+enum class EStateTreeTraceAnalysisStatus : uint8
+{
+	Started,
+	Stopped,
+	Cleared
 };
 
 UENUM()

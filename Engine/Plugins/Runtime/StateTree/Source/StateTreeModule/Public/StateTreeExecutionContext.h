@@ -157,16 +157,53 @@ public:
 	UE_API void DebugPrintInternalLayout();
 #endif
 
-protected:
-	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
-	UE_API FString GetInstanceDescriptionInternal() const;
-
 #if WITH_STATETREE_TRACE
 	/** A unique Id used by debugging tools to identify the instance. */
 	UE_API FStateTreeInstanceDebugId GetInstanceDebugId() const;
-#endif
+
+	/** @return Short description of the instance for debug/trace purposes */
+	FString GetInstanceDebugDescription() const
+	{
+		return GetInstanceDescriptionInternal();
+	}
+
+	void SetOuterTraceId(const uint64 Id) const
+	{
+		OuterTraceId = Id;
+	}
+
+	uint64 GetOuterTraceId() const
+	{
+		return OuterTraceId;
+	}
+
+	void SetNodeCustomDebugTraceData(UE::StateTreeTrace::FNodeCustomDebugData&& DebugData) const
+	{
+		ensureMsgf(!NodeCustomDebugTraceData .IsSet()
+			, TEXT("CustomData is not expected to be already set."
+				" This might indicate nested calls to SetNodeCustomDebugTraceData without calls to a trace macro"));
+		NodeCustomDebugTraceData = MoveTemp(DebugData);
+	}
+
+	UE::StateTreeTrace::FNodeCustomDebugData StealNodeCustomDebugTraceData() const
+	{
+		return MoveTemp(NodeCustomDebugTraceData);
+	}
+#else
+	void SetOuterTraceId(const uint64 Id) const
+	{
+	}
+
+	uint64 GetOuterTraceId() const
+	{
+		return 0;
+	}
+#endif // WITH_STATETREE_TRACE
 
 protected:
+	/** @return Description used as prefix by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
+	UE_API FString GetInstanceDescriptionInternal() const;
+
 	/** Owner of the instance data. */
 	UObject& Owner;
 
@@ -175,6 +212,11 @@ protected:
 
 	/** Data storage of the instance data. */
 	FStateTreeInstanceStorage& Storage;
+
+#if WITH_STATETREE_TRACE
+	mutable UE::StateTreeTrace::FNodeCustomDebugData NodeCustomDebugTraceData;
+	mutable uint64 OuterTraceId = 0;
+#endif
 };
 
 /**
@@ -216,25 +258,7 @@ public:
 	/** Sends event for the StateTree. */
 	UE_API void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
-#if WITH_STATETREE_TRACE
-	void SetNodeCustomDebugTraceData(UE::StateTreeTrace::FNodeCustomDebugData&& DebugData)
-	{
-		ensureMsgf(!NodeCustomDebugTraceData .IsSet()
-			, TEXT("CustomData is not expected to be already set."
-				" This might indicate nested calls to SetNodeCustomDebugTraceData without calls to a trace macro"));
-		NodeCustomDebugTraceData = MoveTemp(DebugData);
-	}
-#endif //WITH_STATETREE_TRACE
-
 protected:
-#if WITH_STATETREE_TRACE
-	UE::StateTreeTrace::FNodeCustomDebugData StealNodeCustomDebugTraceData()
-	{
-		return MoveTemp(NodeCustomDebugTraceData);
-	}
-
-	UE::StateTreeTrace::FNodeCustomDebugData NodeCustomDebugTraceData;
-#endif // WITH_STATETREE_TRACE
 
 	/** Informs the owner when the instance of the tree must woke up from a scheduled tick sleep. */
 	UE_API void ScheduleNextTick();

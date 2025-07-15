@@ -31,59 +31,56 @@ enum class EStateTreeTraceEventType : uint8;
 
 #define UE_STATETREE_DEBUG_ENTER_PHASE(InCtx, InPhase) \
 		::UE::StateTree::Debug::EnterPhase(*(InCtx), (InPhase), FStateTreeStateHandle::Invalid); \
-		TRACE_STATETREE_PHASE_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InPhase), EStateTreeTraceEventType::Push, FStateTreeStateHandle::Invalid)
+		TRACE_STATETREE_PHASE_EVENT((InCtx), (InPhase), EStateTreeTraceEventType::Push, FStateTreeStateHandle::Invalid)
 
 #define UE_STATETREE_DEBUG_EXIT_PHASE(InCtx, InPhase) \
 		::UE::StateTree::Debug::ExitPhase(*(InCtx), (InPhase), FStateTreeStateHandle::Invalid); \
-		TRACE_STATETREE_PHASE_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InPhase), EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid)
+		TRACE_STATETREE_PHASE_EVENT((InCtx), (InPhase), EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid)
 
 #define UE_STATETREE_DEBUG_STATE_EVENT(InCtx, InStateHandle, InEventType) \
 		::UE::StateTree::Debug::StateEvent(*(InCtx), (InStateHandle), (InEventType)); \
-		TRACE_STATETREE_STATE_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InStateHandle), (InEventType))
+		TRACE_STATETREE_STATE_EVENT((InCtx), (InStateHandle), (InEventType))
 
 #define UE_STATETREE_DEBUG_TRANSITION_EVENT(InCtx, InTransitionSource, InEventType) \
 		::UE::StateTree::Debug::TransitionEvent(*(InCtx), (InTransitionSource), (InEventType)); \
-		TRACE_STATETREE_TRANSITION_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InTransitionSource), (InEventType))
+		TRACE_STATETREE_TRANSITION_EVENT((InCtx), (InTransitionSource), (InEventType))
 
-#define UE_STATETREE_DEBUG_LOG_EVENT(InCtx, InLogVerbosity, InFormat, ...) TRACE_STATETREE_LOG_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), InLogVerbosity, InFormat, ##__VA_ARGS__)
-#define UE_STATETREE_DEBUG_CONDITION_EVENT(InCtx, InIndex, InDataView, InEventType) TRACE_STATETREE_CONDITION_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InCtx)->StealNodeCustomDebugTraceData(), FStateTreeIndex16(InIndex), (InDataView), (InEventType));
-#define UE_STATETREE_DEBUG_INSTANCE_EVENT(InCtx, InEventType) TRACE_STATETREE_INSTANCE_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InCtx)->GetStateTree(), *((InCtx)->GetInstanceDescriptionInternal()), (InEventType));
-#define UE_STATETREE_DEBUG_INSTANCE_FRAME_EVENT(InCtx, InFrame) TRACE_STATETREE_INSTANCE_FRAME_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InFrame));
-#define UE_STATETREE_DEBUG_ACTIVE_STATES_EVENT(InCtx, InActiveFrames) TRACE_STATETREE_ACTIVE_STATES_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), InActiveFrames);
-#define UE_STATETREE_DEBUG_TASK_EVENT(InCtx, InIndex, InDataView, InEventType, InStatus) TRACE_STATETREE_TASK_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InCtx)->StealNodeCustomDebugTraceData(), FStateTreeIndex16(InIndex), (InDataView), (InEventType), (InStatus));
-#define UE_STATETREE_DEBUG_EVALUATOR_EVENT(InCtx, InIndex, InDataView, InEventType) TRACE_STATETREE_EVALUATOR_EVENT((InCtx)->GetOwner(), (InCtx)->GetInstanceDebugId(), (InCtx)->StealNodeCustomDebugTraceData(), FStateTreeIndex16(InIndex), (InDataView), (InEventType));
+#define UE_STATETREE_DEBUG_LOG_EVENT(InCtx, InLogVerbosity, InFormat, ...) TRACE_STATETREE_LOG_EVENT((InCtx), InLogVerbosity, InFormat, ##__VA_ARGS__)
+#define UE_STATETREE_DEBUG_CONDITION_EVENT(InCtx, InIndex, InDataView, InEventType) TRACE_STATETREE_CONDITION_EVENT((InCtx), FStateTreeIndex16(InIndex), (InDataView), (InEventType));
+#define UE_STATETREE_DEBUG_INSTANCE_EVENT(InCtx, InEventType) TRACE_STATETREE_INSTANCE_EVENT((InCtx), (InEventType));
+#define UE_STATETREE_DEBUG_INSTANCE_FRAME_EVENT(InCtx, InFrame) TRACE_STATETREE_INSTANCE_FRAME_EVENT((InCtx), (InFrame));
+#define UE_STATETREE_DEBUG_ACTIVE_STATES_EVENT(InCtx, InActiveFrames) TRACE_STATETREE_ACTIVE_STATES_EVENT((InCtx), InActiveFrames);
+#define UE_STATETREE_DEBUG_TASK_EVENT(InCtx, InIndex, InDataView, InEventType, InStatus) TRACE_STATETREE_TASK_EVENT((InCtx), FStateTreeIndex16(InIndex), (InDataView), (InEventType), (InStatus));
+#define UE_STATETREE_DEBUG_EVALUATOR_EVENT(InCtx, InIndex, InDataView, InEventType) TRACE_STATETREE_EVALUATOR_EVENT((InCtx), FStateTreeIndex16(InIndex), (InDataView), (InEventType));
 
 #define UE_STATETREE_ID_NAME PREPROCESSOR_JOIN(InstanceId,__LINE__) \
 
 /** Scope based macros captures the instance ID since it might not be accessible when exiting the scope */
 #define UE_STATETREE_DEBUG_SCOPED_PHASE(InCtx, InPhase) \
-		FStateTreeInstanceDebugId UE_STATETREE_ID_NAME = (InCtx)->GetInstanceDebugId(); \
 		UE_STATETREE_DEBUG_ENTER_PHASE((InCtx), (InPhase)); \
 		ON_SCOPE_EXIT \
 		{ \
 			::UE::StateTree::Debug::ExitPhase(*(InCtx), (InPhase), FStateTreeStateHandle::Invalid); \
-			TRACE_STATETREE_PHASE_EVENT((InCtx)->GetOwner(), UE_STATETREE_ID_NAME, (InPhase), EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid); \
+			TRACE_STATETREE_PHASE_EVENT((InCtx), (InPhase), EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid); \
 		}
 
 /** Scope based macros captures the instance ID since it might not be accessible when exiting the scope */
 #define UE_STATETREE_DEBUG_SCOPED_STATE(InCtx, InStateHandle) \
-		FStateTreeInstanceDebugId UE_STATETREE_ID_NAME = (InCtx)->GetInstanceDebugId(); \
 		UE_STATETREE_DEBUG_STATE_EVENT((InCtx), (InStateHandle), EStateTreeTraceEventType::Push); \
 		ON_SCOPE_EXIT \
 		{ \
 			::UE::StateTree::Debug::StateEvent(*(InCtx), (InStateHandle), EStateTreeTraceEventType::Pop); \
-			TRACE_STATETREE_STATE_EVENT((InCtx)->GetOwner(), UE_STATETREE_ID_NAME, (InStateHandle), EStateTreeTraceEventType::Pop); \
+			TRACE_STATETREE_STATE_EVENT((InCtx), (InStateHandle), EStateTreeTraceEventType::Pop); \
 		}
 
 /** Scope based macros captures the instance ID since it might not be accessible when exiting the scope */
 #define UE_STATETREE_DEBUG_SCOPED_STATE_PHASE(InCtx, InStateHandle, InPhase) \
-		FStateTreeInstanceDebugId UE_STATETREE_ID_NAME = (InCtx)->GetInstanceDebugId(); \
 		::UE::StateTree::Debug::EnterPhase(*(InCtx), (InPhase), (InStateHandle)); \
-		TRACE_STATETREE_PHASE_EVENT((InCtx)->GetOwner(), UE_STATETREE_ID_NAME, (InPhase), EStateTreeTraceEventType::Push, (InStateHandle)); \
+		TRACE_STATETREE_PHASE_EVENT((InCtx), (InPhase), EStateTreeTraceEventType::Push, (InStateHandle)); \
 		ON_SCOPE_EXIT \
 		{ \
 			::UE::StateTree::Debug::ExitPhase(*(InCtx), (InPhase), (InStateHandle)); \
-			TRACE_STATETREE_PHASE_EVENT((InCtx)->GetOwner(), UE_STATETREE_ID_NAME, (InPhase), EStateTreeTraceEventType::Pop, (InStateHandle)); \
+			TRACE_STATETREE_PHASE_EVENT((InCtx), (InPhase), EStateTreeTraceEventType::Pop, (InStateHandle)); \
 		}
 
 namespace UE::StateTree::Debug
