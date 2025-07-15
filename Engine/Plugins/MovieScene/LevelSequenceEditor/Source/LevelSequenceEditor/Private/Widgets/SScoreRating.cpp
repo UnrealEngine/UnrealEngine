@@ -33,7 +33,7 @@ void SScoreRating::Construct(const FArguments& InArgs)
 	ScoreAttribute.Assign(*this, InArgs._Score);
 	ComponentIconAttribute.Assign(*this, InArgs._ComponentIcon);
 
-	for (int ScoreIndex = 0; ScoreIndex < MaxScore; ++ScoreIndex)
+	for (int32 ScoreIndex = 0; ScoreIndex < MaxScore; ++ScoreIndex)
 	{
 		LayoutBox->AddSlot()
 			.AutoWidth()
@@ -48,11 +48,11 @@ void SScoreRating::Construct(const FArguments& InArgs)
 						})
 					.OnCheckStateChanged(FOnBinaryCheckStateChanged::CreateLambda([this, ScoreIndex](bool bIsChecked)
 						{
-							const int NewScore = ScoreIndex + 1;
+							const int32 NewScore = ScoreIndex + 1;
 							ScoreAttribute.Set(*this, NewScore != ScoreAttribute.Get() ? NewScore : 0);
 						}))
 					.OnHoverStarted_Raw(this, &SScoreRating::SetHoverIndex, ScoreIndex)
-					.OnHoverFinished_Raw(this, &SScoreRating::SetHoverIndex, static_cast<int>(INDEX_NONE))
+					.OnHoverFinished_Raw(this, &SScoreRating::SetHoverIndex, static_cast<int32>(INDEX_NONE))
 			];
 	}
 

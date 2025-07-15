@@ -8,7 +8,7 @@
 #include "Widgets/SBoxPanel.h"
 
 /** Delegate that is executed when the score is changed */
-DECLARE_DELEGATE_OneParam(FOnScoreChanged, int )
+DECLARE_DELEGATE_OneParam(FOnScoreChanged, int32 )
 
 /** Widget for viewing and setting a score rating. */
 class SScoreRating : public SCompoundWidget
@@ -24,7 +24,7 @@ public:
 		{}
 
 		/** The max score shown by the widget */
-		SLATE_ARGUMENT( int, MaxScore )
+		SLATE_ARGUMENT( int32, MaxScore )
 
 		/** The icon brush to use for each score rating component */
 		SLATE_ATTRIBUTE( const FSlateBrush*, ComponentIcon )
@@ -33,7 +33,7 @@ public:
 		SLATE_EVENT( FOnScoreChanged, OnScoreChanged)
 
 		/** The current score */
-		SLATE_ATTRIBUTE( int, Score )
+		SLATE_ATTRIBUTE( int32, Score )
 	SLATE_END_ARGS()
 
 	SScoreRating();
@@ -42,7 +42,7 @@ public:
 
 private:
 	/** Set the current hover index */
-	inline void SetHoverIndex(int Index) { HoverIndex = Index; }
+	inline void SetHoverIndex(int32 Index) { HoverIndex = Index; }
 
 	/** Notify the score has changed with the new score */
 	void NotifyScoreChanged();
@@ -51,17 +51,17 @@ private:
 	TSharedPtr<SHorizontalBox> LayoutBox;
 
 	/** Max possible score to display */
-	int MaxScore = 3;
+	int32 MaxScore = 3;
 
 	/** Event triggered when the score is changed. */
 	FOnScoreChanged OnScoreChanged;
 
 	/** Current score rating index that the mouse is hovering over */
-	int HoverIndex = 0;
+	int32 HoverIndex = 0;
 
 	/** The slate brush to use to draw the component icons. */
 	TSlateAttribute<const FSlateBrush*> ComponentIconAttribute;
 
 	/** The current score */
-	TSlateAttribute<int> ScoreAttribute;
+	TSlateAttribute<int32> ScoreAttribute;
 };

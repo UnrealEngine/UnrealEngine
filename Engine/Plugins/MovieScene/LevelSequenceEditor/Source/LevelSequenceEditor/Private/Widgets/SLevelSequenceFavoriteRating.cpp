@@ -87,7 +87,7 @@ void SLevelSequenceFavoriteRating::Construct(const FArguments& InArgs)
 					[
 						SNew(SScoreRating)
 							.MaxScore(3)
-							.OnScoreChanged_Lambda([&WeakLevelSequence = this->WeakLevelSequence](int NewScore)
+							.OnScoreChanged_Lambda([&WeakLevelSequence = this->WeakLevelSequence](int32 NewScore)
 								{
 									if (UMovieSceneShotMetaData* MetaData = WeakLevelSequence.IsValid() ? WeakLevelSequence.Pin()->FindOrAddMetaData<UMovieSceneShotMetaData>() : nullptr)
 									{
@@ -101,7 +101,7 @@ void SLevelSequenceFavoriteRating::Construct(const FArguments& InArgs)
 										}
 									}
 								})
-							.Score_Lambda([&WeakLevelSequence = this->WeakLevelSequence]() -> int
+							.Score_Lambda([&WeakLevelSequence = this->WeakLevelSequence]() -> int32
 								{
 									UMovieSceneShotMetaData* MetaData = WeakLevelSequence.IsValid() ? WeakLevelSequence.Pin()->FindMetaData<UMovieSceneShotMetaData>() : nullptr;
 									return MetaData && MetaData->GetFavoriteRating().IsSet() ? MetaData->GetFavoriteRating().GetValue() : 0;
