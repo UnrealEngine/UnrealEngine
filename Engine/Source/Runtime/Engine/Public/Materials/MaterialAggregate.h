@@ -59,6 +59,10 @@ struct FMaterialAggregateAttribute
 	UPROPERTY(EditAnywhere, Category=MaterialAggregateAttribute, meta=(EditCondition="Type == EMaterialAggregateAttributeType::Aggregate", EditConditionHides))
 	TObjectPtr<UMaterialAggregate> Aggregate{};
 
+	// This attribute default value, assigned when the parent aggregate is constructed without an assignment to this attribute.
+	UPROPERTY(EditAnywhere, Category=MaterialAggregateAttribute)
+	FVector4f DefaultValue;
+
 #if WITH_EDITOR
 	// Converts this attribute's type to a corresponding material value type.
 	EMaterialValueType ToMaterialValueType() const;

@@ -120,6 +120,7 @@ static FMaterialAggregateAttribute MaterialPropertyToAttribute(EMaterialProperty
 	FMaterialAggregateAttribute Attribute;
 	Attribute.Name = *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
 	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType(FMaterialAttributeDefinitionMap::GetValueType(Property));
+	Attribute.DefaultValue = FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
 	return Attribute;
 }
 
