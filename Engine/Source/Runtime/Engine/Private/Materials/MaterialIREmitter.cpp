@@ -3033,15 +3033,63 @@ FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerS
 	return EmitPrototype(*this, Prototype);
 }
 
+// Maps a sampler type from standard texture (ST) to virtual texture (VT).
+static EMaterialSamplerType PromoteSamplerTypeFromSTtoVT(EMaterialSamplerType InSamplerType)
+{
+	switch (InSamplerType)
+	{
+		case SAMPLERTYPE_Color: return SAMPLERTYPE_VirtualColor;
+		case SAMPLERTYPE_Grayscale: return SAMPLERTYPE_VirtualGrayscale;
+		case SAMPLERTYPE_Alpha: return SAMPLERTYPE_VirtualAlpha;
+		case SAMPLERTYPE_Normal: return SAMPLERTYPE_VirtualNormal;
+		case SAMPLERTYPE_Masks: return SAMPLERTYPE_VirtualMasks;
+		case SAMPLERTYPE_LinearColor: return SAMPLERTYPE_VirtualLinearColor;
+		case SAMPLERTYPE_LinearGrayscale: return SAMPLERTYPE_VirtualLinearGrayscale;
+	}
+	return InSamplerType;
+}
+
+// Maps a sampler type from virtual texture (VT) to standard texture (ST).
+static EMaterialSamplerType DemoteSamplerTypeFromVTtoST(EMaterialSamplerType InSamplerType)
+{
+	switch (InSamplerType)
+	{
+		case SAMPLERTYPE_VirtualColor: return SAMPLERTYPE_Color;
+		case SAMPLERTYPE_VirtualGrayscale: return SAMPLERTYPE_Grayscale;
+		case SAMPLERTYPE_VirtualAlpha: return SAMPLERTYPE_Alpha;
+		case SAMPLERTYPE_VirtualNormal: return SAMPLERTYPE_Normal;
+		case SAMPLERTYPE_VirtualMasks: return SAMPLERTYPE_Masks;
+		case SAMPLERTYPE_VirtualLinearColor: return SAMPLERTYPE_LinearColor;
+		case SAMPLERTYPE_VirtualLinearGrayscale: return SAMPLERTYPE_LinearGrayscale;
+	}
+	return InSamplerType;
+}
+
+static bool IsVirtualTexture(FValueRef Texture)
+{
+	if (FUniformParameter* UniformParameter = Texture->As<FUniformParameter>())
+	{
+		return IsVirtualSamplerType(UniformParameter->SamplerType);
+	}
+	else if (FTextureObject* TextureObject = Texture->As<FTextureObject>())
+	{
+		return (TextureObject->Texture->GetMaterialType() & MCT_TextureVirtual) != 0;
+	}
+	return false;
+}
+
+static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef InTexture, EMaterialSamplerType InSamplerType)
+{
+	// Can't sample with virtual texturing if input texture is not a virtual texture
+	return IsVirtualTexture(InTexture) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
+}
+
 static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, ESamplerSourceMode SamplerSourceMode, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy)
 {
-	FTextureObject* TextureObject = Texture->As<FTextureObject>();
-	check(TextureObject);
-
 	TextureAddress StaticAddressX = TA_Wrap;
 	TextureAddress StaticAddressY = TA_Wrap;
 	TextureAddress StaticAddressZ = TA_Wrap;
-	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(TextureObject->Texture, SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
+	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(Texture->GetTexture(), SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
 
 	return Em.VTPageTableLoad(Texture, StaticAddressX, StaticAddressY, TexCoord, TexCoordDdx, TexCoordDdy);
 }
@@ -3054,6 +3102,8 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	{
 		return Poison();
 	}
+
+	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureObject = Texture;
@@ -3076,6 +3126,8 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	{
 		return Poison();
 	}
+
+	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
 
 	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypeHw.TextureObject = Texture;
@@ -3119,6 +3171,8 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 		return Poison();
 	}
 
+	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
+
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureObject = Texture;
 	Prototype.TexCoord = TexCoord;
@@ -3151,6 +3205,8 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	{
 		MipBias = Operator(BO_Add, MipBias, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
 	}
+
+	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
 
 	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypeHw.TextureObject = Texture;
@@ -3185,6 +3241,8 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	{
 		return Poison();
 	}
+
+	SamplerType = MapSamplerTypeForTexture(Texture, SamplerType);
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureObject = Texture;

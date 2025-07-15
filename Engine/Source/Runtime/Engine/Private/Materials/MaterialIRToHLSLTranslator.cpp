@@ -1590,10 +1590,11 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 		checkf(TextureRead->VTPageTable, TEXT("Missing page table for virtual texture read instruction"));
 		const MIR::FVTPageTableRead* VTPageTableResult = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
-		const MIR::FTextureObject* TextureObject = TextureRead->TextureObject->As<MIR::FTextureObject>();
 
-		int32 VirtualTextureIndex = TextureObject->Analysis_UniformParameterIndex;
-		int32 VTLayerIndex = VTPageTableResult->VTLayerIndex;
+		const int32 VirtualTextureIndex = TextureRead->TextureObject->GetUniformParameterIndex();
+		check(VirtualTextureIndex >= 0);
+
+		const int32 VTLayerIndex = VTPageTableResult->VTLayerIndex;
 
 		// Sampling function
 		Printer << TEXTVIEW("TextureVirtualSample");

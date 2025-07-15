@@ -126,10 +126,8 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 static void AnalyzeInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
 {
 	check(VTPageTableRead->TextureObject);
-	MIR::FTextureObject* Texture = VTPageTableRead->TextureObject->As<MIR::FTextureObject>();
-	check(Texture);
 
-	const int32 TextureUniformIndex = (int32)Texture->Analysis_UniformParameterIndex;
+	const int32 TextureUniformIndex = VTPageTableRead->TextureObject->GetUniformParameterIndex();
 	check(TextureUniformIndex >= 0);
 
 	// Only support GPU feedback from pixel shader

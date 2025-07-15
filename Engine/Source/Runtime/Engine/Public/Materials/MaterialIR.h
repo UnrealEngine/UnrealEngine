@@ -234,6 +234,12 @@ struct FValue
 	// Returns whether this value exactly equals Other.
 	bool Equals(const FValue* Other) const;
 
+	// Returns the UTexture object if this value is of type FTextureObject. Returns null otherwise.
+	UTexture* GetTexture() const;
+
+	// Returns the uniform parameter index if this value is of type FTextureObject or FUniformParameter. Retunrs INDEX_NONE otherwise.
+	int32 GetUniformParameterIndex() const;
+
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
 	T* As() { return IsA(T::TypeKind) ? static_cast<T*>(this) : nullptr; }
@@ -869,7 +875,7 @@ const TCHAR* LexToString(ETextureReadMode Mode);
 // This instruction performs texture read operaation (sample or gather).
 struct FTextureRead : TInstruction<VK_TextureRead, 6>
 {
-	// The texture object to sample.
+	// The texture object to sample. Can be FTextureObject or FUniformParameter.
 	FValue* TextureObject;
 
 	// The texture coordinate at which to sample.

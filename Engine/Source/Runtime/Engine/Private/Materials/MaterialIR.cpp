@@ -374,6 +374,28 @@ bool FValue::Equals(const FValue* Other) const
 	return FMemory::Memcmp(this, Other, SizeInBytes) == 0;
 }
 
+UTexture* FValue::GetTexture() const
+{
+	if (const FTextureObject* TextureObject = As<FTextureObject>())
+	{
+		return TextureObject->Texture;
+	}
+	return nullptr;
+}
+
+int32 FValue::GetUniformParameterIndex() const
+{
+	if (const MIR::FTextureObject* TextureObject = As<MIR::FTextureObject>())
+	{
+		return (int32)TextureObject->Analysis_UniformParameterIndex;
+	}
+	if (const MIR::FUniformParameter* UniformParameter = As<MIR::FUniformParameter>())
+	{
+		return (int32)UniformParameter->Analysis_UniformParameterIndex;
+	}
+	return INDEX_NONE;
+}
+
 FInstruction* AsInstruction(FValue* Value)
 {
 	return Value && (Value->Kind > VK_InstructionBegin && Value->Kind < VK_InstructionEnd) ? static_cast<FInstruction*>(Value) : nullptr;
