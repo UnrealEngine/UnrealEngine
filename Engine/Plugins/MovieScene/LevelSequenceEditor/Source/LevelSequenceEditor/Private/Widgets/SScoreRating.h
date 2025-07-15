@@ -45,7 +45,7 @@ private:
 	inline void SetHoverIndex(int32 Index) { HoverIndex = Index; }
 
 	/** Notify the score has changed with the new score */
-	void NotifyScoreChanged();
+	void NotifyScoreChanged(int32 NewScore);
 
 	/** The overall layout widget */
 	TSharedPtr<SHorizontalBox> LayoutBox;

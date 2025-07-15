@@ -9,12 +9,7 @@ SLATE_IMPLEMENT_WIDGET(SScoreRating)
 void SScoreRating::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ComponentIconAttribute", ComponentIconAttribute, EInvalidateWidgetReason::Layout);
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ScoreAttribute", ScoreAttribute, EInvalidateWidgetReason::Layout)
-	.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateLambda([](SWidget& Widget)
-		{
-			static_cast<SScoreRating&>(Widget).NotifyScoreChanged();
-		}
-	));
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ScoreAttribute", ScoreAttribute, EInvalidateWidgetReason::Layout);
 }
 
 SScoreRating::SScoreRating() :
@@ -49,7 +44,7 @@ void SScoreRating::Construct(const FArguments& InArgs)
 					.OnCheckStateChanged(FOnBinaryCheckStateChanged::CreateLambda([this, ScoreIndex](bool bIsChecked)
 						{
 							const int32 NewScore = ScoreIndex + 1;
-							ScoreAttribute.Set(*this, NewScore != ScoreAttribute.Get() ? NewScore : 0);
+							NotifyScoreChanged(NewScore != ScoreAttribute.Get() ? NewScore : 0);
 						}))
 					.OnHoverStarted_Raw(this, &SScoreRating::SetHoverIndex, ScoreIndex)
 					.OnHoverFinished_Raw(this, &SScoreRating::SetHoverIndex, static_cast<int32>(INDEX_NONE))
@@ -62,9 +57,9 @@ void SScoreRating::Construct(const FArguments& InArgs)
 		];
 }
 
-void SScoreRating::NotifyScoreChanged()
+void SScoreRating::NotifyScoreChanged(int32 NewScore)
 {
-	OnScoreChanged.ExecuteIfBound(ScoreAttribute.Get());
+	OnScoreChanged.ExecuteIfBound(NewScore);
 }
 
 #undef LOCTEXT_NAMESPACE
