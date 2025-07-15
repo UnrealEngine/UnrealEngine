@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -328,6 +329,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		/// <param name="Reader">Archive to read from</param>
 		/// <returns>FileItem read from the archive</returns>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static FileItem ReadCompactFileItemData(this BinaryArchiveReader Reader)
 		{
 			DirectoryItem Directory = Reader.ReadDirectoryItem()!;
@@ -343,6 +345,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		/// <param name="Reader">Reader to serialize data from</param>
 		/// <returns>Instance of the serialized file item</returns>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static FileItem ReadCompactFileItem(this BinaryArchiveReader Reader)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
