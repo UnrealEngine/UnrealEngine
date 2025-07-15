@@ -10,7 +10,7 @@ class UEditorDataStorage;
 namespace UE::Editor::DataStorage::Queries
 {
 	/** Query context implementation for single row queries that call into TEDS Direct API. */
-	class FQueryContext_DirectSingleApi final : public ISingleRowInfo<IQueryFunctionResponse>
+	class FQueryContext_DirectSingleApi final : public SingleRowInfo, public IQueryFunctionResponse
 	{
 	public:
 		static const FName Name;

@@ -578,8 +578,8 @@ bool UEditorDataStorage::IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle 
 	return UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAssigned(*ActiveEditorEntityManager, Row);
 }
 
-void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result, 
-	UE::Editor::DataStorage::FRowHandleArrayView Input, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter)
+void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result,  UE::Editor::DataStorage::FRowHandleArrayView Input, 
+	EFilterOptions Options, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -589,11 +589,11 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 		QueryContext_DirectSingleApi Context(*this);
 		Context.CheckCompatiblity(Filter);
 
+		bool bAcceptedResult = Options == EFilterOptions::Inclusive ? true : false;
 		for (RowHandle Row : Input)
 		{
 			Context.GetContextImplementation().SetCurrentRow(Row);
-			
-			if (Filter.Call(Context, Context.GetContextImplementation()))
+			if (Filter.Call<EFunctionCallConfig::VerifyColumns>(Context, Context.GetContextImplementation()) == bAcceptedResult)
 			{
 				Result.Add(Row);
 			}

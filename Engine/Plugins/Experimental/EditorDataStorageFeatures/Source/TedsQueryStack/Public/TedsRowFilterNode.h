@@ -23,11 +23,23 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 	public:
 		template<typename FilterFunction>
+		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, ICoreProvider::EFilterOptions Options, 
+			FilterFunction&& Filter)
+			: Storage(Storage)
+			, Filter(Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
+			, ParentRowNode(ParentRowNode)
+			, CachedParentRevisionID(ParentRowNode->GetRevision())
+			, Options(Options)
+		{
+		}
+
+		template<typename FilterFunction>
 		FRowFilterNode(ICoreProvider* Storage, const TSharedPtr<IRowNode>& ParentRowNode, FilterFunction&& Filter)
 			: Storage(Storage)
 			, Filter(Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
 			, ParentRowNode(ParentRowNode)
 			, CachedParentRevisionID(ParentRowNode->GetRevision())
+			, Options(ICoreProvider::EFilterOptions::Inclusive)
 		{
 		}
 
@@ -37,6 +49,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;
+		
+		/** Call this when external inputs into the filter, such as search strings or filtering groups, have been updated. */
+		TEDSQUERYSTACK_API void ForceRefresh();
 
 	private:
 		ICoreProvider* Storage;
@@ -44,5 +59,6 @@ namespace UE::Editor::DataStorage::QueryStack
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> ParentRowNode;
 		RevisionId CachedParentRevisionID;
+		ICoreProvider::EFilterOptions Options;
 	};
 }

@@ -113,7 +113,7 @@ public:
 	/** Same as IsRowAssigned, but doesn't check if the data storage has been initialized. */
 	UE_API bool IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle Row) const;
 	virtual void FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result, UE::Editor::DataStorage::FRowHandleArrayView Input, 
-		UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter) override;
+		EFilterOptions Options, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter) override;
 
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;

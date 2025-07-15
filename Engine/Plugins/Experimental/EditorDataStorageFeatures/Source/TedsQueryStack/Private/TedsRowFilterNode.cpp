@@ -21,12 +21,18 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowFilterNode::Update()
 	{
+		ParentRowNode->Update();
 		if (CachedParentRevisionID != ParentRowNode->GetRevision())
 		{
 			Rows.Reset();
-			Storage->FilterRowsBy(Rows, ParentRowNode->GetRows(), Filter);
+			Storage->FilterRowsBy(Rows, ParentRowNode->GetRows(), Options, Filter);
 
 			CachedParentRevisionID = ParentRowNode->GetRevision();
 		}
+	}
+
+	void FRowFilterNode::ForceRefresh()
+	{
+		CachedParentRevisionID = 0;
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

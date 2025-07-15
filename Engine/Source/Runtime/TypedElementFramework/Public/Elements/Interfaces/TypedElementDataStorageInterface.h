@@ -184,11 +184,20 @@ public:
 	/** Checks whether or not a row has been reserved but not yet assigned to a table. */
 	virtual bool IsRowAssigned(RowHandle Row) const = 0;
 
+	enum class EFilterOptions : uint8
+	{
+		/** Include rows that have the columns required for the filter function and the filter function returns true. */
+		Inclusive,
+		/** Exclude rows that have the columns required for the filter function and the filter function returns true. */
+		Exclusive
+	};
+
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
-	virtual void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, Queries::TQueryFunction<bool>& Filter) = 0;
+	virtual void FilterRowsBy(
+		FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, Queries::TQueryFunction<bool>& Filter) = 0;
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
 	template<typename FilterFunction>
-	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, FilterFunction&& Filter);
+	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter);
 
 	/**
 	 * @section Column management
@@ -571,9 +580,9 @@ TableHandle ICoreProvider::RegisterTable(
 }
 
 template<typename FilterFunction>
-void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, FilterFunction&& Filter)
+void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter)
 {
-	FilterRowsBy(Result, Input, Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)));
+	FilterRowsBy(Result, Input, Options, Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)));
 }
 
 template<TColumnType Column>

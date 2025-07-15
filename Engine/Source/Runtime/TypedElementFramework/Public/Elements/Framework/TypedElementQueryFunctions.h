@@ -4,6 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
@@ -21,6 +22,14 @@ namespace UE::Editor::DataStorage::Queries
 		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) = 0;
 	};
 
+	enum class EFunctionCallConfig
+	{
+		None = 0,
+		/** If not all columns could be retrieved, return the default value for the return type instead of calling the function. */
+		VerifyColumns = 1 << 0,
+	};
+	ENUM_CLASS_FLAGS(EFunctionCallConfig);
+
 	/** Storage for a function that can be used as part of a query.  */
 	template<typename ReturnType>
 	struct TQueryFunction
@@ -30,6 +39,7 @@ namespace UE::Editor::DataStorage::Queries
 		TConstArrayView<const UScriptStruct*> MutableColumnTypes;
 		TFunction<ReturnType(IContextContract& Contract, TConstArrayView<const void*> ConstColumns, TConstArrayView<void*> MutableColumns)> Function;
 
+		template<EFunctionCallConfig Config = EFunctionCallConfig::None>
 		ReturnType Call(IContextContract& Contract, IQueryFunctionResponse& Response);
 	};
 

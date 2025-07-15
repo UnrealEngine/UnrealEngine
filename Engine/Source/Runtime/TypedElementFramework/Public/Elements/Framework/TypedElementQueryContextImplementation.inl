@@ -15,13 +15,27 @@ namespace UE::Editor::DataStorage::Queries
 	template<ContextCapability RequestedCapability>
 	constexpr bool TQueryContextImpl<QueryContext, SupportedCapabilities...>::SupportsCapability()
 	{
-		return std::is_base_of_v<RequestedCapability, QueryContext> && (std::is_same_v<RequestedCapability, SupportedCapabilities> || ...);
+		if constexpr (sizeof...(SupportedCapabilities) > 0)
+		{
+			return std::is_base_of_v<RequestedCapability, QueryContext> && (std::is_same_v<RequestedCapability, SupportedCapabilities> || ...);
+		}
+		else
+		{
+			return std::is_base_of_v<RequestedCapability, QueryContext>;
+		}
 	}
 
 	template<typename QueryContext, ContextCapability... SupportedCapabilities>
 	bool TQueryContextImpl<QueryContext, SupportedCapabilities...>::SupportsCapability(const FName& Capability)
 	{
-		return IContextContract::SupportsCapability<QueryContext>(Capability) && ((SupportedCapabilities::Name == Capability) || ...);
+		if constexpr (sizeof...(SupportedCapabilities) > 0)
+		{
+			return IContextContract::SupportsCapability<QueryContext>(Capability) && ((SupportedCapabilities::Name == Capability) || ...);
+		}
+		else
+		{
+			return IContextContract::SupportsCapability<QueryContext>(Capability);
+		}
 	}
 
 	template<typename QueryContext, ContextCapability... SupportedCapabilities>
@@ -157,11 +171,11 @@ namespace UE::Editor::DataStorage::Queries
 			if (!SupportsCapability(Capability))
 			{
 				Result = false;
-				checkf(false, TEXT("Requested query context '%s' is not support by query context implementation '%s'."), 
-					*Capability.ToString(), *(QueryContext::Name).ToString());
+				checkf(false, TEXT("Requested query context '%s' is not supported by query context implementation."), 
+					*Capability.ToString());
 			}
 		}
-		return false;
+		return Result;
 	}
 
 	template<typename QueryContext, ContextCapability... SupportedCapabilities>

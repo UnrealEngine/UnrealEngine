@@ -142,6 +142,33 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			CHECK_MESSAGE(TEXT("Incorrect mutable column set."), Result.MutableColumnTypes[0] == FTestColumnInt::StaticStruct());
 		}
 
+		SECTION("Check context compatibility without arguments")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>([](){});
+
+			QueryContextMock Context;
+			bool bResult = Context.CheckCompatiblity(Function);
+			CHECK_MESSAGE(TEXT("Function without context incorrectly found to not be matching."), bResult);
+		}
+
+		SECTION("Check context compatibility with context")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo>& Context) {});
+
+			QueryContextMock Context;
+			bool bResult = Context.CheckCompatiblity(Function);
+			CHECK_MESSAGE(TEXT("Function with context incorrectly found to not be matching."), bResult);
+		}
+
+		SECTION("Check context compatibility with restricted context")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo>& Context) {});
+
+			TQueryContextImpl<FQueryContextMock, SingleRowInfo> Context;
+			bool bResult = Context.CheckCompatiblity(Function);
+			CHECK_MESSAGE(TEXT("Function with context incorrectly found to not be matching."), bResult);
+		}
+
 		SECTION("Call without arguments")
 		{
 			TQueryFunction<bool> Function = BuildQueryFunction<bool>(
@@ -153,7 +180,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			bool bResult = false;
 			QueryContextMock Context;
 			FTestQueryFunctionResponse Response;
-			bResult = Function.Call(Context, Response);
+			bResult = Function.Call<EFunctionCallConfig::VerifyColumns>(Context, Response);
 			CHECK_MESSAGE(TEXT("Query function wasn't called."), bResult);
 		}
 
@@ -170,7 +197,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			
 			FTestQueryFunctionResponse Response;
 			Response.SetMutableColumns(&Column);
-			Function.Call(Context, Response);
+			Function.Call<EFunctionCallConfig::VerifyColumns>(Context, Response);
 			
 			CHECK_MESSAGE(TEXT("Query function wasn't called."), Column.TestString == TEXT("Callback"));
 		}
@@ -191,9 +218,77 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			FTestQueryFunctionResponse Response;
 			Response.SetMutableColumns(&ColumnA);
 			Response.SetConstColumns(&ColumnB);
-			Function.Call(Context, Response);
+			Function.Call<EFunctionCallConfig::VerifyColumns>(Context, Response);
 
 			CHECK_MESSAGE(TEXT("Query function wasn't called."), ColumnA.TestString == TEXT("Test: 42"));
+		}
+
+		SECTION("Call and use context")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>(
+				[](TQueryContext<SingleRowInfo>& Context)
+				{
+					Context.GetCurrentRow();
+					Context.CurrentRowHasColumns<FTestColumnString>();
+				});
+
+			QueryContextMock Context;
+			
+			bool bGetCurrentRowCalled = false;
+			Context.GetContextImplementation().SingleRowInfo_GetCurrentRow_Mock =
+				[&bGetCurrentRowCalled]()
+				{
+					bGetCurrentRowCalled = true;
+					return 0;
+				};
+			
+			bool bCurrentRowHasColumnsCalled = false;
+			Context.GetContextImplementation().SingleRowInfo_CurrentRowHasColumns_Mock =
+				[&bCurrentRowHasColumnsCalled](TConstArrayView<const UScriptStruct*>)
+				{
+					bCurrentRowHasColumnsCalled = true;
+					return false;
+				};
+
+			FTestQueryFunctionResponse Response;
+			Function.Call<>(Context, Response);
+
+			CHECK_MESSAGE(TEXT("GetCurrentRow not called on context."), bGetCurrentRowCalled);
+			CHECK_MESSAGE(TEXT("CurrentRowHasColumns not called on context."), bCurrentRowHasColumnsCalled);
+		}
+
+		SECTION("Call and use restricted context")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>(
+				[](TQueryContext<SingleRowInfo>& Context)
+				{
+					Context.GetCurrentRow();
+					Context.CurrentRowHasColumns<FTestColumnString>();
+				});
+
+			TQueryContextImpl<FQueryContextMock, SingleRowInfo> Context;
+
+			bool bGetCurrentRowCalled = false;
+			Context.GetContextImplementation().SingleRowInfo_GetCurrentRow_Mock =
+				[&bGetCurrentRowCalled]()
+				{
+					bGetCurrentRowCalled = true;
+					return 0;
+				};
+
+			bool bCurrentRowHasColumnsCalled = false;
+			Context.GetContextImplementation().SingleRowInfo_CurrentRowHasColumns_Mock =
+				[&bCurrentRowHasColumnsCalled](TConstArrayView<const UScriptStruct*>)
+				{
+					bCurrentRowHasColumnsCalled = true;
+					return false;
+				};
+
+			FTestQueryFunctionResponse Response;
+			Function.Call<>(Context, Response);
+
+			CHECK_MESSAGE(TEXT("GetCurrentRow not called on context."), bGetCurrentRowCalled);
+			CHECK_MESSAGE(TEXT("CurrentRowHasColumns not called on context."), bCurrentRowHasColumnsCalled);
 		}
 	}
 } // namespace UE::Editor::DataStorage::Queries::Tests

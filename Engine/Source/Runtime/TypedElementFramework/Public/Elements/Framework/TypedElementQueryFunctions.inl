@@ -80,6 +80,7 @@ namespace UE::Editor::DataStorage::Queries
 	}
 
 	template<typename ReturnType>
+	template<EFunctionCallConfig Config>
 	ReturnType TQueryFunction<ReturnType>::Call(IContextContract& Contract, IQueryFunctionResponse& Response)
 	{
 		const void** ConstColumnsData = static_cast<const void**>(alloca(sizeof(void*) * ConstColumnTypes.Num()));
@@ -88,20 +89,34 @@ namespace UE::Editor::DataStorage::Queries
 		Response.GetConstColumns(TArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()), ConstColumnTypes);
 		Response.GetMutableColumns(TArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()), MutableColumnTypes);
 
-		if constexpr (std::is_same_v<ReturnType, void>)
+		if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::VerifyColumns))
 		{
-			Function(
-				Contract,
-				TConstArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()),
-				TConstArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()));
+			bool bMissingColumn = false;
+			for (const void* Column : TArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()))
+			{
+				bMissingColumn = bMissingColumn || Column == nullptr;
+			}
+			for (void* Column : TArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()))
+			{
+				bMissingColumn = bMissingColumn || Column == nullptr;
+			}
+			if (bMissingColumn)
+			{
+				if constexpr (std::is_same_v<void, ReturnType>)
+				{
+					return;
+				}
+				else
+				{
+					return ReturnType{};
+				}
+			}
 		}
-		else
-		{
-			return Function(
-				Contract,
-				TConstArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()),
-				TConstArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()));
-		}
+
+		return Function(
+			Contract,
+			TConstArrayView<const void*>(ConstColumnsData, ConstColumnTypes.Num()),
+			TConstArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num()));
 	}
 
 	template<typename ReturnType, typename FunctionType>
@@ -137,14 +152,7 @@ namespace UE::Editor::DataStorage::Queries
 				ArgumentInfo::SetConstColumns(Arguments, ConstColumns);
 				ArgumentInfo::SetMutableColumns(Arguments, MutableColumns);
 
-				if constexpr (std::is_same_v<ReturnType, void>)
-				{
-					Arguments.ApplyBefore(Callback);
-				}
-				else
-				{
-					return Arguments.ApplyBefore(Callback);
-				}
+				return Arguments.ApplyBefore(Callback);
 			};
 		return Result;
 	}
