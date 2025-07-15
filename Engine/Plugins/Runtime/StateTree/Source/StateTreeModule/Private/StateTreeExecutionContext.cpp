@@ -732,7 +732,11 @@ FStateTreeInstanceDebugId FStateTreeReadOnlyExecutionContext::GetInstanceDebugId
 	if (!InstanceDebugId.IsValid())
 	{
 		// Using an Id from the object trace pool to allow each instance to be a unique debuggable object in the Traces and RewindDebugger
+#if OBJECT_TRACE_ENABLED
 		InstanceDebugId = FStateTreeInstanceDebugId(FObjectTrace::AllocateInstanceId());
+#else
+		InstanceDebugId = FStateTreeInstanceDebugId(0);
+#endif
 	}
 	return InstanceDebugId;
 }

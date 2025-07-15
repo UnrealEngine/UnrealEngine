@@ -553,7 +553,12 @@ void TraceBufferedEvents(TNotNull<const FStateTreeReadOnlyExecutionContext*> Con
 		const UStateTree* StateTree = Context->GetStateTree();
 		const FString InstanceName = Context->GetInstanceDebugDescription();
 		const uint64 OuterTraceId = Context->GetOuterTraceId();
+
+#if OBJECT_TRACE_ENABLED
 		const uint64 OuterId = OuterTraceId == 0 ? FObjectTrace::GetObjectId(Owner) : OuterTraceId;
+#else
+		const uint64 OuterId = OuterTraceId;
+#endif
 
 		// Trace the owner (Object trace specific)
 		TRACE_OBJECT(Owner);
