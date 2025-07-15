@@ -61,29 +61,29 @@ namespace Metasound::Frontend
 	namespace AssetTags
 	{
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FString METASOUNDFRONTEND_API ArrayDelim;
+		extern const FString UE_API ArrayDelim;
 
 #if WITH_EDITORONLY_DATA
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName METASOUNDFRONTEND_API IsPreset;
+		extern const FName UE_API IsPreset;
 #endif // WITH_EDITORONLY_DATA
 
 
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName METASOUNDFRONTEND_API AssetClassID;
+		extern const FName UE_API AssetClassID;
 
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName METASOUNDFRONTEND_API RegistryVersionMajor;
+		extern const FName UE_API RegistryVersionMajor;
 
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName METASOUNDFRONTEND_API RegistryVersionMinor;
+		extern const FName UE_API RegistryVersionMinor;
 
 #if WITH_EDITORONLY_DATA
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName METASOUNDFRONTEND_API RegistryInputTypes;
+		extern const FName UE_API RegistryInputTypes;
 
 		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
-		extern const FName METASOUNDFRONTEND_API RegistryOutputTypes;
+		extern const FName UE_API RegistryOutputTypes;
 #endif // WITH_EDITORONLY_DATA
 	} // namespace AssetTags
 
@@ -118,6 +118,9 @@ namespace Metasound::Frontend
 
 		// No longer used. Memory management of document (i.e. copying or using object's version) inferred internally
 		bool bRegisterCopyIfAsync = false;
+
+		// If currently previewing the given MetaSound, registration request is ignored.
+		bool bIgnoreIfLiveAuditioning = false;
 #endif // WITH_EDITOR
 
 		// Contains a ranking of the preferred page to use with the most preferred page ID being first. 
@@ -321,9 +324,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE_DEPRECATED(5.6, "Moved to Iterate ClassInfo")
 		virtual void IterateAssets(TFunctionRef<void(const FMetaSoundAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const { }
-
-		UE_DEPRECATED(5.5, "Rescan no longer supported nor required by Frontend")
-		virtual void RescanAutoUpdateDenyList() { }
 
 		// Set flag for logging active assets on shutdown. In certain cases (ex. validation), it is expected that assets are active at shutdown
 		virtual void SetLogActiveAssetsOnShutdown(bool bLogActiveAssetsOnShutdown) = 0;

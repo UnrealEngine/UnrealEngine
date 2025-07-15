@@ -107,9 +107,6 @@ namespace Metasound::Frontend
 		virtual bool FinishBuilding(const FMetasoundFrontendClassName& InClassName, bool bForceUnregisterNodeClass = false) const = 0;
 		virtual bool FinishBuilding(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& InAssetPath, bool bForceUnregisterNodeClass = false) const = 0;
 
-		UE_DEPRECATED(5.5, "Document cache can now be invalidated by retrieving an asset builder and calling 'ReloadBuilder'")
-		virtual void InvalidateDocumentCache(const FMetasoundFrontendClassName& InClassName) const { }
-
 		// Reloads the given builder, maintaining all modify delegate subscriptions. Returns true if builder was found and reloaded,
 		// false if not found.
 		virtual bool ReloadBuilder(const FMetasoundFrontendClassName& InClassName) const = 0;
