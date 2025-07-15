@@ -68,6 +68,7 @@ namespace UE::Audio::Insights
 		{
 			const FText DisplayName;
 			const FName IconName;
+			const FText TooltipText = FText::GetEmpty();
 			const bool bShowDisplayName = true;
 			const bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;

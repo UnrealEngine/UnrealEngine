@@ -196,7 +196,7 @@ namespace UE::Audio::Insights
 					.Padding(ColumnData.IconName != NAME_None ? 4.0f : 0.0f, 3.0f)
 					[
 						ColumnData.IconName != NAME_None
-							? SNew(SImage).Image(FSlateStyle::Get().GetBrush(ColumnData.IconName)) 
+							? SNew(SImage).Image(FSlateStyle::Get().GetBrush(ColumnData.IconName)).ToolTipText(ColumnData.TooltipText)
 							: SNullWidget::NullWidget
 					]
 					// Text (optional)
@@ -205,7 +205,7 @@ namespace UE::Audio::Insights
 					.Padding(0.0f, 3.0f, 0.0f, 3.0f)
 					[
 						ColumnData.bShowDisplayName 
-							? SNew(STextBlock).Text(ColumnData.DisplayName) 
+							? SNew(STextBlock).Text(ColumnData.DisplayName).ToolTipText(ColumnData.TooltipText)
 							: SNullWidget::NullWidget
 					]
 				];
