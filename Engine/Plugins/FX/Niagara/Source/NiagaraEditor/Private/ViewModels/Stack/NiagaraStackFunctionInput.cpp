@@ -3376,6 +3376,12 @@ void UNiagaraStackFunctionInput::OnGraphChanged(const struct FEdGraphEditAction&
 
 void UNiagaraStackFunctionInput::OnRapidIterationParametersChanged()
 {
+	if (IsFinalized())
+	{
+		// This delegate isn't always unbound correctly, especially when dealing with undo, so guard against responding in a finalized entry. 
+		return;
+	}
+
 	bCanResetCache.Reset();
 	bCanResetToBaseCache.Reset();
 	if (ensureMsgf(OwningModuleNode.IsValid() && OwningFunctionCallNode.IsValid(), TEXT("Stack entry with invalid module or function call not cleaned up.")))
