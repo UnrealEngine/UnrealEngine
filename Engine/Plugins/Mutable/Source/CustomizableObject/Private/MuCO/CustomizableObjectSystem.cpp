@@ -4751,9 +4751,9 @@ void UCustomizableObjectSystemPrivate::UpdateStats()
 {
 	NumSkeletalMeshes = 0;
 	
-	for (TObjectIterator<const UCustomizableObjectInstance> Instance; Instance; ++Instance)
+	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
 	{
-		if (!IsValid(*Instance) || !Instance->GetPrivate())
+		if (!IsValid(*Instance))
 		{
 			continue;
 		}
