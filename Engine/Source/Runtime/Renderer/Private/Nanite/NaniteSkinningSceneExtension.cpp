@@ -392,10 +392,12 @@ void FSkinningSceneExtension::PerformSkinning(
 
 			TConstArrayView<FPrimitiveSceneInfo*> PrimitivesView(Primitives, PrimitiveCount);
 			TConstArrayView<FUintVector2> IndiciesView(PrimitiveIndices, IndirectionCount);
+			TConstArrayView<FSkeletonBatch> SkeletonBatchesView;
 
 			FSkinningTransformProvider::FProviderContext Context(
 				PrimitivesView,
 				IndiciesView,
+				SkeletonBatchesView,
 				CurrentDeltaTime,
 				GraphBuilder,
  				Parameters.BoneTransforms->GetParent()

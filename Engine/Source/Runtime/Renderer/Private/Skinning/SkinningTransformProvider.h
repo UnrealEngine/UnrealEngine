@@ -12,6 +12,18 @@
 #include "Delegates/Delegate.h"
 #include "GameTime.h"
 
+#define ENABLE_SKELETON_DEBUG_NAME (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
+
+struct FSkeletonBatch
+{
+#if ENABLE_SKELETON_DEBUG_NAME
+	FName SkeletonName = TEXT("InvalidSkeleton");
+#endif
+	FGuid SkeletonGuid;
+	uint32 MaxBoneTransforms = 0u;
+	uint32 UniqueAnimationCount = 0u;
+};
+
 class FSkinningTransformProvider : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningTransformProvider);
@@ -31,12 +43,14 @@ public:
 		FProviderContext(
 			const TConstArrayView<FPrimitiveSceneInfo*> InPrimitives,
 			const TConstArrayView<FUintVector2> InIndirections,
+			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
 			float InDeltaTime,
 			FRDGBuilder& InGraphBuilder,
 			FRDGBufferRef InTransformBuffer
 		)
 		: Primitives(InPrimitives)
 		, Indirections(InIndirections)
+		, SkeletonBatches(InSkeletonBatches)
 		, GraphBuilder(InGraphBuilder)
 		, TransformBuffer(InTransformBuffer)
 		, DeltaTime(InDeltaTime)
@@ -45,6 +59,7 @@ public:
 
 		TConstArrayView<FPrimitiveSceneInfo*> Primitives;
 		TConstArrayView<FUintVector2> Indirections;
+		TConstArrayView<FSkeletonBatch> SkeletonBatches;
 
 		FRDGBuilder& GraphBuilder;
 		FRDGBufferRef TransformBuffer;
