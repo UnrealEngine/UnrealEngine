@@ -159,6 +159,13 @@ bool FChaosVDParticleDynamicMisc::Serialize(FArchive& Ar)
 		Ar << ProjectionSolverIterationCount;
 	}
 
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddedMissingSerializationForPropertiesInDynamicMisc)
+	{
+		Ar << MLinearEtherDrag;
+		Ar << MSleepThresholdMultiplier;
+		Ar << MCollisionConstraintFlag;
+	}
+
 	return true;
 }
 

@@ -657,5 +657,9 @@ FORTNITE_MAIN_VERSION(ChangeDefaultAlphaBlendType, 214)
 
 // Moved Position/Velocity/Projection Iteration Counts from FChaosVDFRigidParticleControlFlags to FChaosVDParticleDynamicMisc
 FORTNITE_MAIN_VERSION(PerParticleIterationCountMovedToDynamicMisc, 215)
+
+// Added missing custom serialization for some properties in the ParticleDynamicMisc structure used by the Chaos Visual Debugger
+FORTNITE_MAIN_VERSION(AddedMissingSerializationForPropertiesInDynamicMisc, 216)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
