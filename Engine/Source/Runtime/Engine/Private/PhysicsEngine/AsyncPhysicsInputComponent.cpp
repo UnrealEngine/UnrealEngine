@@ -224,7 +224,7 @@ APlayerController* UAsyncPhysicsInputComponent::GetPlayerController()
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
-		Pawn->GetController<APlayerController>();
+		return Pawn->GetController<APlayerController>();
 	}
 
 	return nullptr;
