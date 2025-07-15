@@ -1232,10 +1232,6 @@ namespace Metasound
 
 			const FMetasoundFrontendClassMetadata& NodeClassMetadata = GetClassMetadata();
 			const IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
-			if (AssetManager.IsAssetClass(NodeClassMetadata))
-			{
-				return false;
-			}
 
 			FMetasoundFrontendClass RegistryClass;
 			if (!ISearchEngine::Get().FindClassWithHighestMinorVersion( NodeClassMetadata.GetClassName().ToNodeClassName(), NodeClassMetadata.GetVersion().Major, RegistryClass))
