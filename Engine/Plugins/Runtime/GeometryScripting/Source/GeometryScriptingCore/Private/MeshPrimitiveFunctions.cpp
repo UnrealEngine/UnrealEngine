@@ -22,6 +22,7 @@
 #include "Arrangement2d.h"
 #include "CompGeom/Delaunay2.h"
 #include "CompGeom/ConvexDecomposition3.h"
+#include "CompGeom/PolygonTriangulation.h"
 
 #include "Physics/ComponentCollisionUtil.h"
 

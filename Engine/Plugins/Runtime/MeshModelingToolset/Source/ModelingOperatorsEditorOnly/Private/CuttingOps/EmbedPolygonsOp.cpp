@@ -13,6 +13,7 @@
 #include "MeshSimplification.h"
 #include "Operations/MeshPlaneCut.h"
 #include "Operations/MeshBoolean.h"
+#include "CompGeom/PolygonTriangulation.h"
 #include "Curve/GeneralPolygon2.h"
 #include "Curve/PolygonIntersectionUtils.h"
 

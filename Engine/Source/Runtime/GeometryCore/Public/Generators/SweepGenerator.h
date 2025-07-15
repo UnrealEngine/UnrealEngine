@@ -4,26 +4,15 @@
 
 #pragma once
 
-#include "BoxTypes.h"
-#include "CompGeom/PolygonTriangulation.h"
+
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
-#include "CoreMinimal.h"
-#include "Curve/CurveUtil.h"
 #include "FrameTypes.h"
-#include "HAL/PlatformCrt.h"
-#include "IndexTypes.h"
-#include "Math/UnrealMathSSE.h"
-#include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
-#include "MathUtil.h"
-#include "MatrixTypes.h"
 #include "MeshShapeGenerator.h"
-#include "Misc/AssertionMacros.h"
 #include "Polygon2.h"
-#include "Templates/UnrealTemplate.h"
 #include "Util/ProgressCancel.h"
 #include "VectorTypes.h"
 
@@ -354,3 +343,18 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "BoxTypes.h"
+#include "IndexTypes.h"
+#include "MatrixTypes.h"
+#include "Math/UnrealMathSSE.h"
+#include "Math/UnrealMathUtility.h"
+#include "Templates/UnrealTemplate.h"
+#include "HAL/PlatformCrt.h"
+#include "CoreMinimal.h"
+#include "CompGeom/PolygonTriangulation.h"
+#include "Curve/CurveUtil.h"
+#include "MathUtil.h"
+#include "Misc/AssertionMacros.h"
+#endif

@@ -3,6 +3,10 @@
 #include "Generators/SweepGenerator.h"
 
 #include "Async/ParallelFor.h"
+#include "CompGeom/PolygonTriangulation.h"
+#include "Curve/CurveUtil.h"
+#include "MathUtil.h"
+#include "Misc/AssertionMacros.h"
 
 using namespace UE::Geometry;
 
