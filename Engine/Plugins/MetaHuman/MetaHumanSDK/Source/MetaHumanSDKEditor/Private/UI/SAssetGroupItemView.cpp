@@ -356,6 +356,11 @@ class SAssetGroupItemDetails : public SCompoundWidget
 	{
 		if (CurrentAssetGroup == AssetDescription)
 		{
+			if (CurrentAssetGroup.IsValid())
+			{
+				// Re-selecting the same instance, update the report if required.
+				ReportView->SetReport(CurrentAssetGroup->VerificationReport);
+			}
 			return;
 		}
 
