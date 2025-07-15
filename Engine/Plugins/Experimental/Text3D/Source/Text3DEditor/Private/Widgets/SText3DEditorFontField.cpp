@@ -104,14 +104,14 @@ void SText3DEditorFontField::Construct(const FArguments& InArgs)
 
 void SText3DEditorFontField::UpdateFont()
 {
-	TSharedPtr<FString> FontItem = FontItemWeak.Pin();
+	const TSharedPtr<FString> FontItem = FontItemWeak.Pin();
 
 	if (!FontItem.IsValid())
 	{
 		return;
 	}
 
-	UText3DEditorFontSubsystem* FontEditorSubsystem = UText3DEditorFontSubsystem::Get();
+	const UText3DEditorFontSubsystem* FontEditorSubsystem = UText3DEditorFontSubsystem::Get();
 	const FText3DEditorFont* EditorFont = FontEditorSubsystem->GetEditorFont(*FontItem.Get());
 	
 	if (EditorFont && EditorFont->Font)
@@ -132,7 +132,7 @@ void SText3DEditorFontField::UpdateFont()
 
 ECheckBoxState SText3DEditorFontField::GetFavoriteState() const
 {
-	if (TSharedPtr<FString> FontItem = FontItemWeak.Pin())
+	if (const TSharedPtr<FString> FontItem = FontItemWeak.Pin())
 	{
 		if (const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get())
 		{
@@ -150,7 +150,7 @@ FSlateColor SText3DEditorFontField::GetToggleFavoriteColor() const
 
 FReply SText3DEditorFontField::OnToggleFavoriteClicked()
 {
-	TSharedPtr<FString> FontItem = FontItemWeak.Pin();
+	const TSharedPtr<FString> FontItem = FontItemWeak.Pin();
 
 	if (!FontItem.IsValid())
 	{
@@ -160,7 +160,7 @@ FReply SText3DEditorFontField::OnToggleFavoriteClicked()
 	UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::GetMutable();
 	if (!Text3DSettings)
 	{
-		FReply::Handled();
+		return FReply::Handled();
 	}
 
 	if (GetFavoriteState() == ECheckBoxState::Checked)
@@ -185,7 +185,7 @@ EVisibility SText3DEditorFontField::GetFavoriteVisibility() const
 
 FReply SText3DEditorFontField::OnBrowseToAssetClicked() const
 {
-	TSharedPtr<FString> FontItem = FontItemWeak.Pin();
+	const TSharedPtr<FString> FontItem = FontItemWeak.Pin();
 
 	if (!FontItem.IsValid())
 	{
@@ -206,7 +206,7 @@ FReply SText3DEditorFontField::OnBrowseToAssetClicked() const
 
 EVisibility SText3DEditorFontField::GetLocallyAvailableIconVisibility() const
 {
-	TSharedPtr<FString> FontItem = FontItemWeak.Pin();
+	const TSharedPtr<FString> FontItem = FontItemWeak.Pin();
 
 	if (!FontItem.IsValid())
 	{

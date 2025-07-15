@@ -17,9 +17,12 @@ AAvaShapeActor::AAvaShapeActor()
 	PrimaryActorTick.bTickEvenWhenPaused   = false;
 
 	ShapeMeshComponent = CreateDefaultSubobject<UDynamicMeshComponent>(ShapeComponentName);
-	ShapeMeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+
+	// Setup collision
+	ShapeMeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 	ShapeMeshComponent->SetGenerateOverlapEvents(true);
 	ShapeMeshComponent->SetCanEverAffectNavigation(false);
+	ShapeMeshComponent->SetComplexAsSimpleCollisionEnabled(true);
 
 	SetRootComponent(ShapeMeshComponent);
 

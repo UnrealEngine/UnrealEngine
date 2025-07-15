@@ -31,6 +31,14 @@ protected:
 		FBox Bounds = FBox(ForceInitToZero);
 	};
 
+	/** Mesh update type */
+	enum class EMeshEditorUpdateType : uint8
+	{
+		None,
+		Fast,
+		Full
+	};
+
 	/** Used to push render changes when destroyed */
 	struct FScopedMeshEditor
 	{
@@ -39,12 +47,12 @@ protected:
 		{}
 
 		~FScopedMeshEditor();
-		void EditMesh(const TFunctionRef<void(UE::Geometry::FDynamicMesh3&)>& InFunctor);
+		void EditMesh(const TFunctionRef<void(UE::Geometry::FDynamicMesh3&)>& InFunctor, EMeshEditorUpdateType InType);
 		void ProcessMesh(const TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)>& InFunctor) const;
 
 	private:
 		UDynamicMeshComponent* MeshComponent = nullptr;
-		bool bUpdated = false;
+		EMeshEditorUpdateType UpdateType = EMeshEditorUpdateType::None;
 	};
 
 	//~ Begin UText3DRendererBase

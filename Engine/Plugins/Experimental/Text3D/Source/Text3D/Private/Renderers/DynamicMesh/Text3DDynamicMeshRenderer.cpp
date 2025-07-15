@@ -6,6 +6,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMeshEditor.h"
+#include "Engine/CollisionProfile.h"
 #include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
@@ -16,20 +17,28 @@
 
 UText3DDynamicMeshRenderer::FScopedMeshEditor::~FScopedMeshEditor()
 {
-	if (bUpdated && IsValid(MeshComponent))
+	if (UpdateType != EMeshEditorUpdateType::None && IsValid(MeshComponent))
 	{
-		MeshComponent->NotifyMeshVertexAttributesModified();
+		if (UpdateType == EMeshEditorUpdateType::Fast)
+		{
+			MeshComponent->NotifyMeshVertexAttributesModified();
+		}
+		else if (UpdateType == EMeshEditorUpdateType::Full)
+		{
+			MeshComponent->NotifyMeshUpdated();
+		}
+
 		MeshComponent->OnMeshChanged.Broadcast();
 	}
 }
 
-void UText3DDynamicMeshRenderer::FScopedMeshEditor::EditMesh(const TFunctionRef<void(UE::Geometry::FDynamicMesh3&)>& InFunctor)
+void UText3DDynamicMeshRenderer::FScopedMeshEditor::EditMesh(const TFunctionRef<void(UE::Geometry::FDynamicMesh3&)>& InFunctor, EMeshEditorUpdateType InType)
 {
 	if (MeshComponent && MeshComponent->GetDynamicMesh())
 	{
 		constexpr bool bDeferChanges = true;
 		MeshComponent->GetDynamicMesh()->EditMesh(InFunctor, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, bDeferChanges);
-		bUpdated = true;
+		UpdateType = InType > UpdateType ? InType : UpdateType;
 	}
 }
 
@@ -46,8 +55,14 @@ void UText3DDynamicMeshRenderer::OnCreate()
 	if (!DynamicMeshComponent)
 	{
 		UText3DComponent* TextComponent = GetText3DComponent();
-		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"), RF_Transient);
+		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"));
 		DynamicMeshComponent->SetupAttachment(TextComponent);
+
+		// Setup collision
+		DynamicMeshComponent->SetComplexAsSimpleCollisionEnabled(true);
+		DynamicMeshComponent->SetDeferredCollisionUpdatesEnabled(true);
+		DynamicMeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+
 		ClearMesh();
 	}
 }
@@ -60,7 +75,7 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 	{
 		ScopedMeshEditor = FScopedMeshEditor(DynamicMeshComponent);
 
-		// Restore checkpoint
+		// Restore checkpoint in case mesh was altered externally
 		RestoreMesh(ScopedMeshEditor.GetValue());
 	}
 
@@ -135,7 +150,7 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 
 	if (InParameters.bIsLastFlag)
 	{
-		// Save checkpoint
+		// Save checkpoint to restore mesh on next update
 		SaveMesh(MeshEditor);
 
 		ScopedMeshEditor.Reset();
@@ -288,7 +303,7 @@ void UText3DDynamicMeshRenderer::AppendGlyphMesh(FScopedMeshEditor& InMeshEditor
 
 				GlyphMeshData[InIndex].MaterialSlots = MoveTemp(MaterialSlots);
 			});
-		});
+		}, EMeshEditorUpdateType::Full);
 }
 
 void UText3DDynamicMeshRenderer::ClearMesh()
@@ -325,7 +340,7 @@ void UText3DDynamicMeshRenderer::ClearGlyphMesh(FScopedMeshEditor& InMeshEditor,
 			FDynamicMeshEditor Editor(&InEditMesh);
 			Editor.RemoveTriangles(TrianglesToDelete, /** RemoveIsolatedVertices*/ true);
 			InEditMesh.CompactInPlace();
-		});
+		}, EMeshEditorUpdateType::Full);
 }
 
 void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMeshEditor, uint16 InIndex, const FTransform& InTransform, bool bInVisible)
@@ -410,7 +425,7 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 				Tangents->SetElement(TId, (FVector3f)NewTangent.GetSafeNormal());	
 			}
 		}
-	});
+	}, EMeshEditorUpdateType::Fast);
 
 	GlyphData.CurrentTransform = TargetTransform;
 }
@@ -431,6 +446,6 @@ void UText3DDynamicMeshRenderer::RestoreMesh(FScopedMeshEditor& InMeshEditor)
 		{
 			EditMesh = MoveTemp(CachedMesh.GetValue());
 			CachedMesh.Reset();
-		});
+		}, EMeshEditorUpdateType::Fast);
 	}
 }
