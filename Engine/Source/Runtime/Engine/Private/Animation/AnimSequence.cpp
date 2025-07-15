@@ -2213,11 +2213,17 @@ FTransform UAnimSequence::ExtractRootTrackTransform_Lockless(const FAnimExtractC
 
 		bool bUseRawDataForPoseExtraction = false;
 #if WITH_EDITOR
+		bValidCompressedData = PlatformCompressedData.IsValid(this);
 		if (RequiredBones)
 		{
 			bUseRawDataForPoseExtraction = RequiredBones->ShouldUseRawData();
 		}
-		bValidCompressedData = PlatformCompressedData.IsValid(this);
+		else
+		{
+			// Allow reading raw data in editor, as long as we don't explcitly request compressed data
+			bUseRawDataForPoseExtraction = !bValidCompressedData && !ExtractionContext.bEnforceCompressedDataSampling; 
+		}
+
 		check(!ExtractionContext.bEnforceCompressedDataSampling || (bValidCompressedData && !bUseRawDataForPoseExtraction));	
 #endif // WITH_EDITOR
 		
