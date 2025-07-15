@@ -5,7 +5,7 @@
 #include "WaterBodyTypes.h"
 #include "WaterModule.h"
 
-void FWaterQuadTreeBuilder::Init(const FBox2D& InWaterZoneBounds2D, const FIntPoint& InExtentInTiles, float InTileSize, FMaterialRenderProxy* InFarDistanceMaterial, float InFarDistanceMeshExtent, bool bInUseFarMeshWithoutOcean, bool bInIsGPUQuadTree)
+void FWaterQuadTreeBuilder::Init(const FBox2D& InWaterZoneBounds2D, const FIntPoint& InExtentInTiles, float InTileSize, FMaterialRenderProxy* InFarDistanceMaterial, float InFarDistanceMeshExtent, double InDefaultFarDistanceMeshHeight, bool bInUseFarMeshWithoutOcean, bool bInIsGPUQuadTree)
 {
 	WaterBodies.Reset();
 	WaterZoneBounds2D = InWaterZoneBounds2D;
@@ -13,6 +13,7 @@ void FWaterQuadTreeBuilder::Init(const FBox2D& InWaterZoneBounds2D, const FIntPo
 	TileSize = InTileSize;
 	FarDistanceMaterial = InFarDistanceMaterial;
 	FarDistanceMeshExtent = InFarDistanceMeshExtent;
+	DefaultFarDistanceMeshHeight = InDefaultFarDistanceMeshHeight;
 	bUseFarMeshWithoutOcean = bInUseFarMeshWithoutOcean;
 	bIsGPUQuadTree = bInIsGPUQuadTree;
 
@@ -41,7 +42,7 @@ bool FWaterQuadTreeBuilder::BuildWaterQuadTree(FWaterQuadTree& WaterQuadTree, co
 	WaterQuadTree.InitTree(WaterWorldBox, TileSize, ExtentInTiles, bIsGPUQuadTree);
 
 	// Will be updated with the ocean min bound, to be used to place the far mesh just under the ocean to avoid seams
-	float FarMeshHeight = 0.0f;
+	double FarMeshHeight = DefaultFarDistanceMeshHeight;
 	// Only use a far mesh when there is an ocean in the zone.
 	bool bHasOcean = false;
 	

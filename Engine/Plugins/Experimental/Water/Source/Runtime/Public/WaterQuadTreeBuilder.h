@@ -35,7 +35,7 @@ public:
 #endif // WITH_WATER_SELECTION_SUPPORT
 	};
 
-	void Init(const FBox2D& InWaterZoneBounds2D, const FIntPoint& InExtentInTiles, float InTileSize, FMaterialRenderProxy* InFarDistanceMaterial, float InFarDistanceMeshExtent, bool bInUseFarMeshWithoutOcean, bool bInIsGPUQuadTree);
+	void Init(const FBox2D& InWaterZoneBounds2D, const FIntPoint& InExtentInTiles, float InTileSize, FMaterialRenderProxy* InFarDistanceMaterial, float InFarDistanceMeshExtent, double InDefaultFarDistanceMeshHeight, bool bInUseFarMeshWithoutOcean, bool bInIsGPUQuadTree);
 	void AddWaterBody(const FWaterBody& WaterBody);
 	bool BuildWaterQuadTree(FWaterQuadTree& WaterQuadTree, const FVector2D& GridPosition) const;
 #if WITH_WATER_SELECTION_SUPPORT
@@ -55,6 +55,7 @@ private:
 	int32 TreeDepth = 0;
 	FMaterialRenderProxy* FarDistanceMaterial = nullptr;
 	float FarDistanceMeshExtent = 0.0f;
+	double DefaultFarDistanceMeshHeight = 0.0;
 	bool bUseFarMeshWithoutOcean = false;
 	bool bIsGPUQuadTree = false;
 };

@@ -129,6 +129,10 @@ private:
 	UPROPERTY(Category = "Rendering|FarDistance", EditAnywhere)
 	bool bUseFarMeshWithoutOcean = false;
 
+	/** Absolute world space height of the far mesh when there is no ocean.*/
+	UPROPERTY(Category = "Rendering|FarDistance", EditAnywhere)
+	double FarDistanceMeshHeightWithoutOcean = 0.0;
+
 	/** Dirty flag which will make sure the water mesh is updated properly */
 	bool bNeedsRebuild = true;
 
