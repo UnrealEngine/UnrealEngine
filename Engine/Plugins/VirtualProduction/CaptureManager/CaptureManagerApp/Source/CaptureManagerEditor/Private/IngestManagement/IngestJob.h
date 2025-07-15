@@ -21,6 +21,12 @@ public:
 		Aborted = 8
 	};
 
+	struct FProcessingState
+	{
+		EProcessingState State;
+		FText Message;
+	};
+
 	struct FSettings
 	{
 		struct FVideoSettings
@@ -58,11 +64,11 @@ public:
 	const FTakeMetadata& GetTakeMetadata() const;
 	EIngestCapability_ProcessConfig GetPipelineConfig() const;
 	const FSettings& GetSettings() const;
-	EProcessingState GetProcessingState() const;
+	FProcessingState GetProcessingState() const;
 	double GetProgress() const;
 
 	void SetSettings(FSettings Settings);
-	void SetProcessingState(EProcessingState ProcessingState);
+	void SetProcessingState(FProcessingState ProcessingState);
 	void SetProgress(double Progress);
 
 private:
@@ -73,13 +79,15 @@ private:
 	const EIngestCapability_ProcessConfig PipelineConfig;
 
 	mutable FCriticalSection CriticalSection;
+
 	FSettings Settings;
 
 	static_assert(std::atomic<double>::is_always_lock_free);
 	std::atomic<double> Progress = 0.0;
 
-	static_assert(std::atomic<EProcessingState>::is_always_lock_free);
-	std::atomic<EProcessingState> ProcessingState = EProcessingState::Pending;
+	FProcessingState ProcessingState = FProcessingState{ EProcessingState::Pending, FText::FromString("Pending...") };
+
+	FText ProcessingStateMessage;
 };
 
 }

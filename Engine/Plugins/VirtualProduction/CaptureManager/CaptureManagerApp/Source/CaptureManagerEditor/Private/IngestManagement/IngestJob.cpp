@@ -41,8 +41,9 @@ const FTakeMetadata& FIngestJob::GetTakeMetadata() const
 	return TakeMetadata;
 }
 
-FIngestJob::EProcessingState FIngestJob::GetProcessingState() const
+FIngestJob::FProcessingState FIngestJob::GetProcessingState() const
 {
+	FScopeLock ScopeLock(&CriticalSection);
 	return ProcessingState;
 }
 
@@ -62,9 +63,10 @@ EIngestCapability_ProcessConfig FIngestJob::GetPipelineConfig() const
 	return PipelineConfig;
 }
 
-void FIngestJob::SetProcessingState(const FIngestJob::EProcessingState InProcessingState)
+void FIngestJob::SetProcessingState(FIngestJob::FProcessingState InProcessingState)
 {
-	ProcessingState = InProcessingState;
+	FScopeLock ScopeLock(&CriticalSection);
+	ProcessingState = MoveTemp(InProcessingState);
 }
 
 void FIngestJob::SetProgress(const double InProgress)

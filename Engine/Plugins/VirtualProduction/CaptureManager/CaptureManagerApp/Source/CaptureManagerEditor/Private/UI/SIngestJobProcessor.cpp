@@ -58,7 +58,7 @@ void ResetJobs(TArray<TSharedRef<FIngestJob>> InIngestJobs, TSharedPtr<FIngestJo
 	Algo::TransformIf(InIngestJobs, AbortedJobs,
 					  [](const TSharedRef<FIngestJob>& Input) -> bool
 					  {
-						  return Input->GetProcessingState() == FIngestJob::EProcessingState::Aborted;
+						  return Input->GetProcessingState().State == FIngestJob::EProcessingState::Aborted;
 					  },
 					  [](const TSharedRef<FIngestJob>& Input) -> FGuid
 					  {
@@ -473,24 +473,28 @@ TSharedRef<SWidget> SIngestJobRow::CreateStatusWidget()
 {
 	TSharedPtr<SWidget> StateWidget;
 
-	switch (IngestJob->GetProcessingState())
+	FIngestJob::EProcessingState State = IngestJob->GetProcessingState().State;
+	switch (State)
 	{
 		case FIngestJob::EProcessingState::Running:
 			StateWidget = SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Icons.ArrowRight"))
-				.ColorAndOpacity(FStyleColors::Success);
+				.ColorAndOpacity(FStyleColors::Success)
+				.ToolTipText(IngestJob->GetProcessingState().Message);
 			break;
 
 		case FIngestJob::EProcessingState::Complete:
 			StateWidget = SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Icons.Success"))
-				.ColorAndOpacity(FStyleColors::Success);
+				.ColorAndOpacity(FStyleColors::Success)
+				.ToolTipText(IngestJob->GetProcessingState().Message);
 			break;
 
 		case FIngestJob::EProcessingState::Aborted:
 			StateWidget = SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Icons.Alert"))
-				.ColorAndOpacity(FStyleColors::Error);
+				.ColorAndOpacity(FStyleColors::Error)
+				.ToolTipText(IngestJob->GetProcessingState().Message);
 			break;
 
 		default:
@@ -510,7 +514,7 @@ TSharedRef<SWidget> SIngestJobRow::CreateStatusWidget()
 
 TSharedRef<SWidget> SIngestJobRow::CreateActionWidget()
 {
-	if (IngestJob->GetProcessingState() == FIngestJob::EProcessingState::Aborted)
+	if (IngestJob->GetProcessingState().State == FIngestJob::EProcessingState::Aborted)
 	{
 		return SNew(SScaleBox)
 			.Stretch(EStretch::ScaleToFit)

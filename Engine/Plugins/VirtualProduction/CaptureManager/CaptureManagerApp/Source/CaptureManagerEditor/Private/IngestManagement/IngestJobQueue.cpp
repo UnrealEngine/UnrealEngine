@@ -2,8 +2,9 @@
 
 #include "IngestJobQueue.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogCaptureIngestJobQueue, Log, All);
+#define LOCTEXT_NAMESPACE "IngestJobQueue"
 
+DEFINE_LOG_CATEGORY_STATIC(LogCaptureIngestJobQueue, Log, All);
 
 namespace UE::CaptureManager
 {
@@ -56,7 +57,7 @@ uint32 FIngestJobQueue::CountQueuedDeviceJobs(const FGuid InDeviceId, const uint
 	{
 		if (Job->GetCaptureDeviceId() == InDeviceId)
 		{
-			if (static_cast<uint32>(Job->GetProcessingState()) & InJobsToCountFlags)
+			if (static_cast<uint32>(Job->GetProcessingState().State) & InJobsToCountFlags)
 			{
 				return true;
 			}
@@ -97,9 +98,9 @@ TSharedPtr<FIngestJob> FIngestJobQueue::ClaimFirstPending(const FIngestJob::EPro
 
 	for (const TSharedRef<FIngestJob>& Job : Jobs)
 	{
-		if (Job->GetProcessingState() == FIngestJob::EProcessingState::Pending)
+		if (Job->GetProcessingState().State == FIngestJob::EProcessingState::Pending)
 		{
-			Job->SetProcessingState(ProcessingState);
+			Job->SetProcessingState(FIngestJob::FProcessingState{ ProcessingState, FText(LOCTEXT("IngestProcessStateMessage_Pending","Pending...")) });
 			return Job;
 		}
 	}
@@ -176,3 +177,4 @@ bool FIngestJobQueue::JobCanBeAdded(const FIngestJob& JobToCheck) const
 
 } // namespace UE::CaptureManager
 
+#undef LOCTEXT_NAMESPACE

@@ -19,6 +19,8 @@
 #include "NamingTokensEngineSubsystem.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
 
+#define LOCTEXT_NAMESPACE "IngestJobExecutor"
+
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobExecutor, Log, All);
 
 namespace UE::CaptureManager
@@ -88,8 +90,9 @@ uint32 FIngestJobExecutor::Run()
 
 		if (Job)
 		{
-			check(Job->GetProcessingState() != FIngestJob::EProcessingState::Pending);
-			JobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), Job->GetProcessingState());
+			FIngestJob::EProcessingState State = Job->GetProcessingState().State;
+			check(State != FIngestJob::EProcessingState::Pending);
+			JobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), State);
 
 			FScopeLock Lock(&CriticalSection);
 
@@ -169,14 +172,15 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 {
 	if (!GEditor)
 	{
+		FText Message = LOCTEXT("IngestProcessStateMessage_GeditorUnavailable", "Ingest failed, GEditor unavailble");
 		UE_LOG(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] Ingest failed, GEditor unavailble"), *ExecutorName
+			TEXT("[%s] %s"), *ExecutorName, *Message.ToString()
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InJob.SetProcessingState(FIngestJob::FProcessingState{ FIngestJob::EProcessingState::Aborted, MoveTemp(Message) });
 		InPromise.SetValue();
 		return nullptr;
 	}
@@ -188,14 +192,15 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 
 	if (!DevicePtr)
 	{
+		FText Message = LOCTEXT("IngestProcessStateMessage_DeviceDoesNotExist", "Ingest failed, Capture Device does not exist");
 		UE_LOG(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] Ingest failed, Capture Device does not exist"), *ExecutorName
+			TEXT("[%s] %s"), *ExecutorName, *Message.ToString()
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InJob.SetProcessingState(FIngestJob::FProcessingState{ FIngestJob::EProcessingState::Aborted, MoveTemp(Message) });
 		InPromise.SetValue();
 		return nullptr;
 	}
@@ -260,14 +265,15 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 
 	if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
+		FText Message = FText::Format(LOCTEXT("IngestProcessStateMessage_DeviceDoesNotSupportIngestCapability", "Ingest failed, Capture Device {0} does not support the ingest capability"), FText::FromString(Device->GetName()));
 		UE_LOG(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] Ingest failed, Capture Device does not support the ingest capability: %s"), *ExecutorName, *(Device->GetName())
+			TEXT("[%s] %s"), *ExecutorName, *Message.ToString()
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InJob.SetProcessingState(FIngestJob::FProcessingState{FIngestJob::EProcessingState::Aborted, MoveTemp(Message)});
 		InPromise.SetValue();
 		return nullptr;
 	}
@@ -276,26 +282,30 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 		[this, &InPromise, &InJob](const UIngestCapability_ProcessHandle* InProcessHandle, TValueOrError<void, FIngestCapability_Error> IngestError)
 		{
 			FIngestJob::EProcessingState ProcessingState;
+			FText Message;
 
 			bool bIsDone = InProcessHandle->IsDone();
 
 			if (IngestError.HasError())
 			{
 				ProcessingState = FIngestJob::EProcessingState::Aborted;
-				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] Ingest failed: %s (Error code: %d)"), *ExecutorName, *IngestError.GetError().GetMessage(), IngestError.GetError().GetCode());
+				Message = FText::Format(LOCTEXT("IngestProcessStateMessage_Aborted", "Ingest failed : {0} (Error code : {1})"), FText::FromString(IngestError.GetError().GetMessage()), FText::AsNumber(IngestError.GetError().GetCode()));
+				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] %s"), *ExecutorName, *Message.ToString());
 				bIsDone = true;
 			}
 			else if (bIsDone)
 			{
 				ProcessingState = FIngestJob::EProcessingState::Complete;
 				InJob.SetProgress(1.0);
+				Message = LOCTEXT("IngestProcessStateMessage_Complete", "Success");
 			}
 			else
 			{
 				ProcessingState = FIngestJob::EProcessingState::Running;
+				Message = LOCTEXT("IngestProcessStateMessage_Complete", "Running...");
 			}
 
-			InJob.SetProcessingState(ProcessingState);
+			InJob.SetProcessingState(FIngestJob::FProcessingState{ ProcessingState, MoveTemp(Message) });
 			JobProcessingStateChanged.ExecuteIfBound(InJob.GetGuid(), ProcessingState);
 			
 			if (bIsDone)
@@ -331,3 +341,5 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 }
 
 } // namespace UE::CaptureManager
+
+#undef LOCTEXT_NAMESPACE
