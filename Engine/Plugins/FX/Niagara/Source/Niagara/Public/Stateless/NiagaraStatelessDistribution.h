@@ -226,6 +226,32 @@ struct FNiagaraDistributionRangeColor : public FNiagaraDistributionBase
 };
 
 USTRUCT()
+struct FNiagaraDistributionRangeRotator : public FNiagaraDistributionBase
+{
+	GENERATED_BODY()
+
+	FNiagaraDistributionRangeRotator() { InitConstant(FRotator3f::ZeroRotator); }
+	explicit FNiagaraDistributionRangeRotator(const FRotator3f& ConstantValue) { InitConstant(ConstantValue); }
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FRotator3f Min = FRotator3f::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FRotator3f Max = FRotator3f::ZeroRotator;
+
+	NIAGARA_API void InitConstant(const FRotator3f& Value);
+	NIAGARA_API FNiagaraStatelessRangeRotator CalculateRange(const FRotator3f& Default = FRotator3f::ZeroRotator) const;
+
+#if WITH_EDITORONLY_DATA
+	virtual bool AllowCurves() const override { return false; }
+	virtual int32 GetBaseNumberOfChannels() const override { return 3; }
+	virtual void UpdateValuesFromDistribution() override;
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetQuatDef(); }
+#endif
+	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+};
+
+USTRUCT()
 struct FNiagaraDistributionFloat : public FNiagaraDistributionBase
 {
 	GENERATED_BODY()
@@ -440,3 +466,11 @@ struct TStructOpsTypeTraits<FNiagaraDistributionRangeVector3> : public TStructOp
 	};
 };
 
+template<>
+struct TStructOpsTypeTraits<FNiagaraDistributionRangeRotator> : public TStructOpsTypeTraitsBase2<FNiagaraDistributionRangeRotator>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+};

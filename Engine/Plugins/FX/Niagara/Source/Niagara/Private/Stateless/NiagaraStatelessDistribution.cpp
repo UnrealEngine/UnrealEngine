@@ -414,6 +414,20 @@ FNiagaraStatelessRangeColor FNiagaraDistributionRangeColor::CalculateRange(const
 	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeColor(Min, Min) : FNiagaraStatelessRangeColor(Min, Max);
 }
 
+void FNiagaraDistributionRangeRotator::InitConstant(const FRotator3f& Value)
+{
+	Mode = ENiagaraDistributionMode::NonUniformConstant;
+	Min = Value;
+	Max = Value;
+#if WITH_EDITORONLY_DATA
+	ChannelConstantsAndRanges = TArray<float>({ Value.Roll, Value.Pitch, Value.Yaw });
+#endif
+}
+
+FNiagaraStatelessRangeRotator FNiagaraDistributionRangeRotator::CalculateRange(const FRotator3f& Default) const
+{
+	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeRotator(Min, Min) : FNiagaraStatelessRangeRotator(Min, Max);
+}
 
 void FNiagaraDistributionFloat::InitConstant(float Value)
 {
@@ -755,6 +769,31 @@ void FNiagaraDistributionRangeColor::UpdateValuesFromDistribution()
 	);
 }
 
+void FNiagaraDistributionRangeRotator::UpdateValuesFromDistribution()
+{
+	FVector2f ValuesTimeRange;
+	NiagaraStatelessDistributionPrivate::UpdateDistributionValues(
+		Mode,
+		ChannelConstantsAndRanges,
+		ChannelCurves,
+		3,
+		ValuesTimeRange,
+		[this](int32 Num) {},
+		[this](int32 ValueIndex, int32 ChannelIndex) -> float&
+		{
+			FRotator3f& Target = ValueIndex == 0 ? Min : Max;
+			switch (ChannelIndex)
+			{
+				default:	checkNoEntry(); // Intentional fall through
+				case 0:		return Target.Roll;
+				case 1:		return Target.Pitch;
+				case 2:		return Target.Yaw;
+			}
+		},
+		MaxLutSampleCount
+	);
+}
+
 void FNiagaraDistributionFloat::UpdateValuesFromDistribution()
 {
 	NiagaraStatelessDistributionPrivate::UpdateDistributionValues(
@@ -875,6 +914,19 @@ bool FNiagaraDistributionRangeVector3::SerializeFromMismatchedTag(const struct F
 		FVector3f Value;
 		Slot << Value;
 		*this = FNiagaraDistributionRangeVector3(Value);
+		return true;
+	}
+
+	return false;
+}
+
+bool FNiagaraDistributionRangeRotator::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.GetType().IsStruct(NAME_Rotator3f))
+	{
+		FRotator3f Value;
+		Slot << Value;
+		*this = FNiagaraDistributionRangeRotator(Value);
 		return true;
 	}
 

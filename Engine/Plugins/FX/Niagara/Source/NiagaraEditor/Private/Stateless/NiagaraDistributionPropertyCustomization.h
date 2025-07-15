@@ -15,6 +15,7 @@ public:
 	static TSharedRef<IPropertyTypeCustomization> MakeVector3Instance();
 	static TSharedRef<IPropertyTypeCustomization> MakePositionInstance();
 	static TSharedRef<IPropertyTypeCustomization> MakeColorInstance();
+	static TSharedRef<IPropertyTypeCustomization> MakeRotatorInstance();
 
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 

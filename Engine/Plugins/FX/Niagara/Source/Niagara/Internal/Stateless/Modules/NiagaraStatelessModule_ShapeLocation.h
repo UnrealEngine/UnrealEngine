@@ -76,8 +76,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (SegmentedDisplay))
 	ENiagaraCoordinateSpace CoordinateSpace = ENiagaraCoordinateSpace::Simulation;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters")
-	FRotator3f ShapeRotation = FRotator3f::ZeroRotator;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisableRangeDistribution, DisableUniformDistribution))
+	FNiagaraDistributionRangeRotator ShapeRotation;
 
 private:
 #if WITH_EDITORONLY_DATA

@@ -12,11 +12,11 @@ namespace NSMShapeLocationPrivate
 {
 	struct FModuleBuiltData
 	{
-		ENSM_ShapePrimitive		ShapePrimitive = ENSM_ShapePrimitive::Max;
-		ENiagaraCoordinateSpace	CoordinateSpace = ENiagaraCoordinateSpace::Simulation;
-		FQuat4f					ShapeRotation = FQuat4f::Identity;
-		int32					PositionVariableOffset = INDEX_NONE;
-		int32					PreviousPositionVariableOffset = INDEX_NONE;
+		ENSM_ShapePrimitive				ShapePrimitive = ENSM_ShapePrimitive::Max;
+		ENiagaraCoordinateSpace			CoordinateSpace = ENiagaraCoordinateSpace::Simulation;
+		FNiagaraStatelessRangeRotator	ShapeRotation;
+		int32							PositionVariableOffset = INDEX_NONE;
+		int32							PreviousPositionVariableOffset = INDEX_NONE;
 	};
 
 	struct FModuleBuiltDataBox
@@ -189,7 +189,7 @@ void UNiagaraStatelessModule_ShapeLocation::BuildEmitterData(const FNiagaraState
 
 	BuiltData->ShapePrimitive	= ShapePrimitive;
 	BuiltData->CoordinateSpace	= CoordinateSpace;
-	BuiltData->ShapeRotation	= ShapeRotation.Quaternion();
+	BuiltData->ShapeRotation	= BuildContext.ConvertDistributionToRange(ShapeRotation, FRotator3f::ZeroRotator);
 
 	switch (ShapePrimitive)
 	{
@@ -253,7 +253,8 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 	FParameters* Parameters = SetShaderParameterContext.GetParameterNestedStruct<FParameters>();
 	const FModuleBuiltData* ModuleBuiltData = SetShaderParameterContext.ReadBuiltData<FModuleBuiltData>();
 
-	const FQuat4f Rotation = SetShaderParameterContext.GetSpaceTransforms().TransformRotation(ModuleBuiltData->CoordinateSpace, ModuleBuiltData->ShapeRotation);
+	const FQuat4f ResolvedShapeRotation = SetShaderParameterContext.GetRendererParameterValue(ModuleBuiltData->ShapeRotation.ParameterOffset, ModuleBuiltData->ShapeRotation.Min.Quaternion());
+	const FQuat4f Rotation = SetShaderParameterContext.GetSpaceTransforms().TransformRotation(ModuleBuiltData->CoordinateSpace, ResolvedShapeRotation);
 
 	Parameters->ShapeLocation_Mode			= FUintVector4::ZeroValue;
 	Parameters->ShapeLocation_Parameters0	= FVector4f::Zero();
@@ -344,8 +345,14 @@ void UNiagaraStatelessModule_ShapeLocation::SetShaderParameters(const FNiagaraSt
 #if WITH_EDITOR
 void UNiagaraStatelessModule_ShapeLocation::DrawDebug(const FNiagaraStatelessDrawDebugContext& DrawDebugContext) const
 {
+	if (ShapeRotation.IsBinding())
+	{
+		return;
+	}
+
+	const FQuat4f ResolvedRotation = ShapeRotation.CalculateRange().Min.Quaternion();
 	const FVector DrawPosition = DrawDebugContext.TransformPosition(FVector3f::ZeroVector);
-	const FQuat DrawRotation = DrawDebugContext.TransformRotation(CoordinateSpace, ShapeRotation.Quaternion());
+	const FQuat DrawRotation = DrawDebugContext.TransformRotation(CoordinateSpace, ResolvedRotation);
 	switch (ShapePrimitive)
 	{
 		case ENSM_ShapePrimitive::Box:

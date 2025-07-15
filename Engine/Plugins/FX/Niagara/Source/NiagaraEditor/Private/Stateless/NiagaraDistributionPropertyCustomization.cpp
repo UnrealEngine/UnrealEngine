@@ -49,13 +49,12 @@ public:
 			const FName DisableUniformDistributionName("DisableUniformDistribution");
 			const FName DisableNonUniformDistributionName("DisableNonUniformDistribution");
 			const FName DisableRangeDistributionName("DisableRangeDistribution");
-			const FName DisplayAsColorDistributionName("DisplayAsColorDistribution");
 			bAllowBinding = InDistribution->AllowBinding() && InDistribution->GetBindingTypeDef().IsValid() && (PropertyHandle ? PropertyHandle->HasMetaData(DisableBindingDistributionName) == false : false);
 			bAllowUniform = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableUniformDistributionName) == false;
 			bAllowNonUniform = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableNonUniformDistributionName) == false;
 			bAllowRange = InDistribution->AllowConstant() && PropertyHandle->HasMetaData(DisableRangeDistributionName) == false;
 			bAllowCurves = InDistribution->AllowCurves() && PropertyHandle->HasMetaData(DisableCurveDistributionName) == false;
-			bDisplayAsColor = InDistribution->DisplayAsColor() || (InNumChannels >= 3 && PropertyHandle->HasMetaData(DisplayAsColorDistributionName));
+			bDisplayAsColor = InDistribution->DisplayAsColor();
 			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this->AsShared(), &FNiagaraDistributionAdapter::DistributionPropertyChanged));
 			EditorMode = GetDistributionEditorModeFromSourceMode(SourceNumChannels, bDisplayAsColor, SourceDistribution->Mode);
 			EditorNumChannels = FNiagaraDistributionEditorUtilities::IsUniform(EditorMode) ? 1 : SourceNumChannels;
@@ -564,7 +563,7 @@ public:
 					{
 						if (Variable.GetType() == AllowedTypeDef && Variable.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
 						{
-							AvailableBindings.Add(Variable);
+							AvailableBindings.AddUnique(Variable);
 						}
 					}
 				}
@@ -574,7 +573,7 @@ public:
 			{
 				if (Variable.GetType() == AllowedTypeDef)
 				{
-					AvailableBindings.Add(Variable);
+					AvailableBindings.AddUnique(Variable);
 				}
 			}
 
@@ -586,7 +585,7 @@ public:
 				{
 					if (NPCVariable.GetType() == AllowedTypeDef)
 					{
-						AvailableBindings.Add(NPCVariable);
+						AvailableBindings.AddUnique(NPCVariable);
 					}
 				}
 			}
@@ -941,6 +940,20 @@ private:
 	bool bUpdatingDistributionModeInternally = false;
 };
 
+class FNiagaraDistributionAdapterRotator : public FNiagaraDistributionAdapter
+{
+	virtual FText GetChannelDisplayName(int32 ChannelIndex) const override
+	{
+		switch (ChannelIndex)
+		{
+			case 0:	return LOCTEXT("RollChannelName", "Roll");
+			case 1:	return LOCTEXT("PitchChannelName", "Pitch");
+			case 2:	return LOCTEXT("YawChannelName", "Yaw");
+		}
+		return {};
+	}
+};
+
 class SNiagaraDistributionPropertyWidget : public SCompoundWidget, public FEditorUndoClient
 {
 	SLATE_BEGIN_ARGS(SNiagaraDistributionPropertyWidget) { }
@@ -1089,6 +1102,27 @@ TSharedRef<IPropertyTypeCustomization> FNiagaraDistributionPropertyCustomization
 	});
 
 	return MakeShareable<FNiagaraDistributionPropertyCustomization>(new FNiagaraDistributionPropertyCustomization(ColorDistributionPropertyHandleToDistributionAdapter));
+}
+
+TSharedRef<IPropertyTypeCustomization> FNiagaraDistributionPropertyCustomization::MakeRotatorInstance()
+{
+	FPropertyHandleToDistributionAdapter DistributionPropertyHandleToDistributionAdapter = FPropertyHandleToDistributionAdapter::CreateLambda(
+		[](TSharedRef<IPropertyHandle> DistributionPropertyHandle)
+		{
+			void* ValueData = nullptr;
+			TArray<UObject*> OuterObjects;
+			DistributionPropertyHandle->GetOuterObjects(OuterObjects);
+			if (OuterObjects.Num() == 1 && DistributionPropertyHandle->GetValueData(ValueData) == FPropertyAccess::Success)
+			{
+				FNiagaraDistributionBase* Distribution = static_cast<FNiagaraDistributionBase*>(ValueData);
+				TSharedRef<FNiagaraDistributionAdapter> DistributionAdapter = MakeShared<FNiagaraDistributionAdapterRotator>();
+				DistributionAdapter->Initialize(DistributionPropertyHandle, OuterObjects[0], Distribution, Distribution->GetBaseNumberOfChannels());
+				return DistributionAdapter;
+			}
+			return MakeShared<FNiagaraDistributionAdapter>();
+		});
+
+	return MakeShareable<FNiagaraDistributionPropertyCustomization>(new FNiagaraDistributionPropertyCustomization(DistributionPropertyHandleToDistributionAdapter));
 }
 
 void FNiagaraDistributionPropertyCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)

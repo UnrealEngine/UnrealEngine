@@ -388,9 +388,11 @@ private:
 					.AllowSpin(true)
 					.bColorAxisLabels(true)
 					.X(this, &SNiagaraDistributionValueEditor::GetValue, 0, ValueIndex)
+					.XDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 0)
 					.OnXChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 0, ValueIndex)
 					.OnXCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 0, ValueIndex)
 					.Y(this, &SNiagaraDistributionValueEditor::GetValue, 1, ValueIndex)
+					.YDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 1)
 					.OnYChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 1, ValueIndex)
 					.OnYCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 1, ValueIndex)
 					.OnBeginSliderMovement(this, &SNiagaraDistributionValueEditor::BeginValueChange)
@@ -408,12 +410,15 @@ private:
 					.AllowSpin(true)
 					.bColorAxisLabels(true)
 					.X(this, &SNiagaraDistributionValueEditor::GetValue, 0, ValueIndex)
+					.XDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 0)
 					.OnXChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 0, ValueIndex)
 					.OnXCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 0, ValueIndex)
 					.Y(this, &SNiagaraDistributionValueEditor::GetValue, 1, ValueIndex)
+					.YDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 1)
 					.OnYChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 1, ValueIndex)
 					.OnYCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 1, ValueIndex)
 					.Z(this, &SNiagaraDistributionValueEditor::GetValue, 2, ValueIndex)
+					.ZDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 2)
 					.OnZChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 2, ValueIndex)
 					.OnZCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 2, ValueIndex)
 					.OnBeginSliderMovement(this, &SNiagaraDistributionValueEditor::BeginValueChange)
@@ -431,15 +436,19 @@ private:
 					.AllowSpin(true)
 					.bColorAxisLabels(true)
 					.X(this, &SNiagaraDistributionValueEditor::GetValue, 0, ValueIndex)
+					.XDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 0)
 					.OnXChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 0, ValueIndex)
 					.OnXCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 0, ValueIndex)
 					.Y(this, &SNiagaraDistributionValueEditor::GetValue, 1, ValueIndex)
+					.YDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 1)
 					.OnYChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 1, ValueIndex)
 					.OnYCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 1, ValueIndex)
 					.Z(this, &SNiagaraDistributionValueEditor::GetValue, 2, ValueIndex)
+					.ZDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 2)
 					.OnZChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 2, ValueIndex)
 					.OnZCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 2, ValueIndex)
 					.W(this, &SNiagaraDistributionValueEditor::GetValue, 3, ValueIndex)
+					.WDisplayName(this, &SNiagaraDistributionValueEditor::GetChannelDisplayName, 3)
 					.OnWChanged(this, &SNiagaraDistributionValueEditor::ValueChanged, 3, ValueIndex)
 					.OnWCommitted(this, &SNiagaraDistributionValueEditor::ValueCommitted, 3, ValueIndex)
 					.OnBeginSliderMovement(this, &SNiagaraDistributionValueEditor::BeginValueChange)
@@ -487,6 +496,11 @@ private:
 		{
 			DistributionAdapter->SetConstantOrRangeValue(ChannelIndex, ValueIndex, Value);
 		}
+	}
+
+	FText GetChannelDisplayName(int32 ChannelIndex) const
+	{
+		return DistributionAdapter->GetChannelDisplayName(ChannelIndex);
 	}
 
 	FLinearColor GetColorValue(int32 ValueIndex) const

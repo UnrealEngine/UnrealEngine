@@ -11,6 +11,7 @@ template<> struct FNiagaraStatelessRangeDefaultValue<FVector2f> { static const F
 template<> struct FNiagaraStatelessRangeDefaultValue<FVector3f> { static const FVector3f Zero() { return FVector3f(0.0f, 0.0f, 0.0f); } };
 template<> struct FNiagaraStatelessRangeDefaultValue<FVector4f> { static const FVector4f Zero() { return FVector4f(0.0f, 0.0f, 0.0f, 0.0f); } };
 template<> struct FNiagaraStatelessRangeDefaultValue<FLinearColor> { static const FLinearColor Zero() { return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f); } };
+template<> struct FNiagaraStatelessRangeDefaultValue<FRotator3f> { static const FRotator3f Zero() { return FRotator3f::ZeroRotator; } };
 
 template<typename TType>
 struct FNiagaraStatelessRange
@@ -35,3 +36,4 @@ using FNiagaraStatelessRangeVector2 = FNiagaraStatelessRange<FVector2f>;
 using FNiagaraStatelessRangeVector3 = FNiagaraStatelessRange<FVector3f>;
 using FNiagaraStatelessRangeVector4 = FNiagaraStatelessRange<FVector4f>;
 using FNiagaraStatelessRangeColor = FNiagaraStatelessRange<FLinearColor>;
+using FNiagaraStatelessRangeRotator = FNiagaraStatelessRange<FRotator3f>;
