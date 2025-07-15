@@ -465,7 +465,7 @@ public:
 		{
 			MInitialOverlapDepenetrationVelocity = 0;
 			MSleepThresholdMultiplier = 1.0f;
-			MIterationSettings.Empty();
+			MIterationSettings = MIterationSettings.MakeEmpty();
 		}
 
 		if (bAddControlFlags)

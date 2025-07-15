@@ -27,7 +27,7 @@ namespace Chaos
 			static const int32 InvalidIterations = INDEX_NONE;
 			static const int32 MaxIterations = std::numeric_limits<FIndexType>::max();
 
-			static TIterationSettings<FIndexType> Empty()
+			static TIterationSettings<FIndexType> MakeEmpty()
 			{
 				return TIterationSettings<FIndexType>(InvalidIterations, InvalidIterations, InvalidIterations);
 			}
