@@ -19,91 +19,12 @@
 namespace UE::SequenceNavigator
 {
 
-DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnTakeEntrySelected, const TSharedPtr<SNavigationToolTake::FTakeItemInfo> /*InTakeInfo*/);
-
-class SNavigationToolTakeEntry : public SCompoundWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SNavigationToolTakeEntry) {}
-		SLATE_EVENT(FOnTakeEntrySelected, OnEntrySelected)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, const TSharedPtr<SNavigationToolTake::FTakeItemInfo>& InTakeEntry)
-	{
-		TakeEntry  = InTakeEntry;
-		MenuButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Menu.Button");
-
-		OnTakeEntrySelected = InArgs._OnEntrySelected;
-
-		ChildSlot
-		[
-			SNew(SBox)
-			.WidthOverride(120.f)
-			[
-				SNew(SBorder)
-				.BorderImage(this, &SNavigationToolTakeEntry::GetBorderImage)
-				.Padding(FMargin(12.f, 1.f, 12.f, 1.f))
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TakeEntry->DisplayName))
-					.ColorAndOpacity(FStyleColors::Foreground)
-				]
-
-			]
-		];
-	}
-
-	const FSlateBrush* GetBorderImage() const
-	{
-		if (IsHovered())
-		{
-			return &MenuButtonStyle->Hovered;
-		}
-		return &MenuButtonStyle->Normal;
-	}
-
-	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override
-	{
-		if (OnTakeEntrySelected.IsBound())
-		{
-			return OnTakeEntrySelected.Execute(TakeEntry);
-		}
-		return FReply::Handled();
-	}
-
-protected:
-	TSharedPtr<SNavigationToolTake::FTakeItemInfo> TakeEntry;
-	FOnTakeEntrySelected OnTakeEntrySelected;
-	const FButtonStyle* MenuButtonStyle = nullptr;
-};
-
-class FTakeDragDropOp : public FDragDropOperation
-{
-public:
-	DRAG_DROP_OPERATOR_TYPE(FTakeDragDropOp, FDragDropOperation)
-
-	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	static TSharedRef<FTakeDragDropOp> New(const TSharedPtr<SNavigationToolTake::FTakeItemInfo>& InTakeInfo)
-	{
-		const TSharedRef<FTakeDragDropOp> Operation = MakeShared<FTakeDragDropOp>();
-		Operation->TakeInfo = InTakeInfo;
-		Operation->Construct();
-		return Operation;
-	}
-
-	TSharedPtr<SNavigationToolTake::FTakeItemInfo> TakeInfo;
-};
-
 void SNavigationToolTake::Construct(const FArguments& InArgs
-	, const FNavigationToolItemRef& InItem
+	, const FNavigationToolItemWeakPtr& InWeakItem
 	, const TSharedRef<INavigationToolView>& InView
 	, const TSharedRef<SNavigationToolTreeRow>& InRowWidget)
 {
-	WeakItem = InItem;
+	WeakItem = InWeakItem;
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
@@ -118,51 +39,32 @@ void SNavigationToolTake::Construct(const FArguments& InArgs
 
 	ChildSlot
 	[
-		SNew(SComboBox<TSharedPtr<SNavigationToolTake::FTakeItemInfo>>)
+		SNew(SComboBox<TSharedPtr<FSequenceTakeEntry>>)
 		.OptionsSource(&CachedTakes)
 		.InitiallySelectedItem(ActiveTakeInfo)
 		.OnSelectionChanged(this, &SNavigationToolTake::OnSelectionChanged)
-		.OnGenerateWidget(this, &SNavigationToolTake::GenerateTakeWidget)
+		.OnGenerateWidget(this, &SNavigationToolTake::GenerateTakeWidget, /*bShowTakeIndex=*/false, /*bShowNumberedOf=*/true)
 		[
-			GenerateTakeWidget(ActiveTakeInfo)
+			GenerateTakeWidget(ActiveTakeInfo, /*bShowTakeIndex=*/false, /*bShowNumberedOf=*/false)
 		]
 	];
 }
 
-TSharedRef<SWidget> SNavigationToolTake::GenerateTakeWidget(const TSharedPtr<FTakeItemInfo> InTakeInfo)
+TSharedRef<SWidget> SNavigationToolTake::GenerateTakeWidget(const TSharedPtr<FSequenceTakeEntry> InTakeInfo
+	, const bool bShowTakeIndex, const bool bShowNumberedOf)
 {
-	const FText TakeInfoText = FText::Format(LOCTEXT("TakeNumberLabel", "({0}/{1})")
-		, FText::FromString(FString::FromInt(InTakeInfo->TakeIndex + 1))
-		, FText::FromString(FString::FromInt(CachedTakes.Num())));
-
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(FString::FromInt(InTakeInfo->TakeNumber)))
-		]
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.Padding(5.f, 0.f, 0.f, 0.f)
-		[
-			SNew(STextBlock)
-			.TextStyle(FAppStyle::Get(), TEXT("SmallText"))
-			.ColorAndOpacity(FStyleColors::Hover)
-			.Text(TakeInfoText)
-		];
-}
-
-void SNavigationToolTake::RemoveItemColor() const
-{
-	if (const TSharedPtr<INavigationTool> Tool = WeakTool.Pin())
+	if (InTakeInfo.IsValid())
 	{
-		Tool->RemoveItemColor(WeakItem.Pin());
+		return SNew(SNavigationToolTakeEntry, InTakeInfo.ToSharedRef())
+			.TotalTakeCount_Lambda([this]()
+				{
+					return CachedTakes.Num();
+				})
+			.OnEntrySelected(this, &SNavigationToolTake::OnTakeEntrySelected)
+			.ShowTakeIndex(bShowTakeIndex)
+			.ShowNumberedOf(bShowNumberedOf);
 	}
+	return SNullWidget::NullWidget;
 }
 
 FSlateColor SNavigationToolTake::GetBorderColor() const
@@ -174,11 +76,11 @@ FSlateColor SNavigationToolTake::GetBorderColor() const
 	return FSlateColor::UseSubduedForeground();
 }
 
-FReply SNavigationToolTake::OnTakeEntrySelected(const TSharedPtr<FTakeItemInfo> InTakeInfo)
+FReply SNavigationToolTake::OnTakeEntrySelected(const TSharedRef<FSequenceTakeEntry> InTakeInfo)
 {
 	if (const TSharedPtr<INavigationTool> Tool = WeakTool.Pin())
 	{
-		SetActiveTake(InTakeInfo->WeakSequence.Get());
+		SetActiveTake(InTakeInfo);
 
 		return FReply::Handled();
 	}
@@ -186,79 +88,11 @@ FReply SNavigationToolTake::OnTakeEntrySelected(const TSharedPtr<FTakeItemInfo> 
 	return FReply::Unhandled();
 }
 
-void SNavigationToolTake::Press()
+void SNavigationToolTake::OnSelectionChanged(const TSharedPtr<FSequenceTakeEntry> InTakeInfo, const ESelectInfo::Type InSelectType)
 {
-	bIsPressed = true;
-}
-
-void SNavigationToolTake::Release()
-{
-	bIsPressed = false;
-}
-
-FReply SNavigationToolTake::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (InTakeInfo.IsValid())
 	{
-		Press();
-
-		const TSharedRef<SNavigationToolTake> This = SharedThis(this);
-		return FReply::Handled().CaptureMouse(This).DetectDrag(This, EKeys::LeftMouseButton);
-	}
-
-	return SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
-}
-
-FReply SNavigationToolTake::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	FReply Reply = FReply::Unhandled();
-
-	if (bIsPressed && IsHovered() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
-	{
-		Release();
-		Reply = FReply::Handled();
-	}
-
-	if (Reply.GetMouseCaptor().IsValid() == false && HasMouseCapture())
-	{
-		Reply.ReleaseMouseCapture();
-	}
-
-	return Reply;
-}
-
-void SNavigationToolTake::OnFocusLost(const FFocusEvent& InFocusEvent)
-{
-	Release();
-
-	SCompoundWidget::OnFocusLost(InFocusEvent);
-}
-
-FReply SNavigationToolTake::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-	{
-		return FReply::Handled().BeginDragDrop(FTakeDragDropOp::New(ActiveTakeInfo));
-	}
-
-	return SCompoundWidget::OnDragDetected(MyGeometry, MouseEvent);
-}
-
-void SNavigationToolTake::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
-{
-	if (const TSharedPtr<FTakeDragDropOp> DragOp = DragDropEvent.GetOperationAs<FTakeDragDropOp>())
-	{
-		OnTakeEntrySelected(DragOp->TakeInfo);
-	}
-
-	SCompoundWidget::OnDragEnter(MyGeometry, DragDropEvent);
-}
-
-void SNavigationToolTake::OnSelectionChanged(const TSharedPtr<FTakeItemInfo> InTakeInfo, const ESelectInfo::Type InSelectType)
-{
-	if (InTakeInfo.IsValid() && InTakeInfo->WeakSequence.IsValid())
-	{
-		SetActiveTake(InTakeInfo->WeakSequence.Get());
+		SetActiveTake(InTakeInfo);
 	}
 }
 
@@ -266,7 +100,19 @@ void SNavigationToolTake::CacheTakes()
 {
 	CachedTakes.Reset();
 
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
+	const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	FNavigationToolSequence* const SequenceItem = Item->CastTo<FNavigationToolSequence>();
+	if (!SequenceItem)
+	{
+		return;
+	}
+
+	UMovieSceneSubSection* const SubSection = SequenceItem->GetSubSection();
 	if (!SubSection)
 	{
 		return;
@@ -296,10 +142,10 @@ void SNavigationToolTake::CacheTakes()
 		{
 			if (UMovieSceneSequence* const Sequence = Cast<UMovieSceneSequence>(ThisAssetData.GetAsset()))
 			{
-				const TSharedRef<FTakeItemInfo> NewTakeInfo = MakeShared<FTakeItemInfo>();
+				const TSharedRef<FSequenceTakeEntry> NewTakeInfo = MakeShared<FSequenceTakeEntry>();
 				NewTakeInfo->TakeIndex = TakeIndex;
 				NewTakeInfo->TakeNumber = TakeNumber;
-				NewTakeInfo->DisplayName = Sequence->GetDisplayName().ToString();
+				NewTakeInfo->DisplayName = Sequence->GetDisplayName();
 				NewTakeInfo->WeakSequence = Sequence;
 				CachedTakes.Add(NewTakeInfo);
 
@@ -314,8 +160,14 @@ void SNavigationToolTake::CacheTakes()
 	}
 }
 
-void SNavigationToolTake::SetActiveTake(UMovieSceneSequence* const InSequence)
+void SNavigationToolTake::SetActiveTake(const TSharedPtr<FSequenceTakeEntry>& InTakeInfo)
 {
+	UMovieSceneSequence* const Sequence = InTakeInfo->WeakSequence.Get();
+	if (!Sequence)
+	{
+		return;
+	}
+
 	const TSharedPtr<INavigationTool> Tool = WeakTool.Pin();
 	if (!Tool.IsValid())
 	{
@@ -328,61 +180,88 @@ void SNavigationToolTake::SetActiveTake(UMovieSceneSequence* const InSequence)
 		return;
 	}
 
+	const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	FNavigationToolSequence* const SequenceItem = Item->CastTo<FNavigationToolSequence>();
+	if (!SequenceItem)
+	{
+		return;
+	}
+
+	const UMovieScene* const SequenceMovieScene = SequenceItem->GetSequenceMovieScene();
+	if (!SequenceMovieScene)
+	{
+		return;
+	}
+
+	UMovieSceneSubSection* const ParentSubSection = SequenceItem->GetSubSection();
+	if (!ParentSubSection)
+	{
+		return;
+	}
+
+	UMovieSceneSubTrack* const ParentSubTrack = Cast<UMovieSceneSubTrack>(ParentSubSection->GetOuter());
+	if (!ParentSubTrack)
+	{
+		return;
+	}
+
 	bool bChangedTake = false;
 
-	const FScopedTransaction Transaction(LOCTEXT("ChangeTake_Transaction", "Change Take"));
+	FScopedTransaction Transaction(LOCTEXT("ChangeTake_Transaction", "Change Take"));
 
-	TArray<UMovieSceneSection*> Sections;
-	Sequencer->GetSelectedSections(Sections);
+	const TRange<FFrameNumber> NewSectionRange = ParentSubSection->GetRange();
+	const FFrameNumber NewSectionStartOffset = ParentSubSection->Parameters.StartFrameOffset;
+	const int32 NewSectionPrerollFrames = ParentSubSection->GetPreRollFrames();
+	const int32 NewRowIndex = ParentSubSection->GetRowIndex();
+	const FFrameNumber NewSectionStartTime = NewSectionRange.GetLowerBound().IsClosed()
+		? MovieScene::DiscreteInclusiveLower(NewSectionRange) : 0;
+	const int32 NewSectionRowIndex = ParentSubSection->GetRowIndex();
+	const FColor NewSectionColorTint = ParentSubSection->GetColorTint();
 
-	for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+	const int32 Duration = (NewSectionRange.GetLowerBound().IsClosed() && NewSectionRange.GetUpperBound().IsClosed())
+		? MovieScene::DiscreteSize(NewSectionRange) : 1;
+
+	if (UMovieSceneSubSection* const NewSection = ParentSubTrack->AddSequence(Sequence, NewSectionStartTime, Duration))
 	{
-		if (!Sections[SectionIndex]->IsA<UMovieSceneSubSection>())
+		ParentSubTrack->RemoveSection(*ParentSubSection);
+
+		NewSection->SetRange(NewSectionRange);
+		NewSection->Parameters.StartFrameOffset = NewSectionStartOffset;
+		NewSection->Parameters.TimeScale = ParentSubSection->Parameters.TimeScale.DeepCopy(NewSection);
+		NewSection->SetPreRollFrames(NewSectionPrerollFrames);
+		NewSection->SetRowIndex(NewSectionRowIndex);
+		NewSection->SetColorTint(NewSectionColorTint);
+
+		// If the old shot's name is not the same as the sequence's name, assume the user had customized the shot name, so carry it over
+		UMovieSceneCinematicShotSection* const ParentShotSection = Cast<UMovieSceneCinematicShotSection>(ParentSubSection);
+		UMovieSceneCinematicShotSection* const NewShotSection = Cast<UMovieSceneCinematicShotSection>(NewSection);
+		if (NewShotSection && ParentShotSection)
 		{
-			continue;
+			if (const UMovieSceneSequence* const ParentShotSequence = ParentShotSection->GetSequence())
+            {
+                const FString ShowDisplayName = ParentShotSection->GetShotDisplayName();
+				if (ShowDisplayName != ParentShotSequence->GetName())
+				{
+					NewShotSection->SetShotDisplayName(ShowDisplayName);
+				}
+            }
 		}
 
-		UMovieSceneSubSection* Section = Cast<UMovieSceneSubSection>(Sections[SectionIndex]);
-		UMovieSceneSubTrack* SubTrack = CastChecked<UMovieSceneSubTrack>(Section->GetOuter());
-
-		TRange<FFrameNumber> NewSectionRange = Section->GetRange();
-		FFrameNumber		 NewSectionStartOffset = Section->Parameters.StartFrameOffset;
-		int32                NewSectionPrerollFrames = Section->GetPreRollFrames();
-		int32                NewRowIndex = Section->GetRowIndex();
-		FFrameNumber         NewSectionStartTime = NewSectionRange.GetLowerBound().IsClosed() ? UE::MovieScene::DiscreteInclusiveLower(NewSectionRange) : 0;
-		int32                NewSectionRowIndex = Section->GetRowIndex();
-		FColor               NewSectionColorTint = Section->GetColorTint();
-
-		const int32 Duration = (NewSectionRange.GetLowerBound().IsClosed() && NewSectionRange.GetUpperBound().IsClosed()) ? UE::MovieScene::DiscreteSize(NewSectionRange) : 1;
-		UMovieSceneSubSection* NewSection = SubTrack->AddSequence(InSequence, NewSectionStartTime, Duration);
-
-		if (NewSection != nullptr)
-		{
-			SubTrack->RemoveSection(*Section);
-
-			NewSection->SetRange(NewSectionRange);
-			NewSection->Parameters.StartFrameOffset = NewSectionStartOffset;
-			NewSection->Parameters.TimeScale = Section->Parameters.TimeScale.DeepCopy(NewSection);
-			NewSection->SetPreRollFrames(NewSectionPrerollFrames);
-			NewSection->SetRowIndex(NewSectionRowIndex);
-			NewSection->SetColorTint(NewSectionColorTint);
-
-			UMovieSceneCinematicShotSection* ShotSection = Cast<UMovieSceneCinematicShotSection>(Section);
-			UMovieSceneCinematicShotSection* NewShotSection = Cast<UMovieSceneCinematicShotSection>(NewSection);
-
-			// If the old shot's name is not the same as the sequence's name, assume the user had customized the shot name, so carry it over
-			if (ShotSection && NewShotSection && ShotSection->GetSequence() && ShotSection->GetShotDisplayName() != ShotSection->GetSequence()->GetName())
-			{
-				NewShotSection->SetShotDisplayName(ShotSection->GetShotDisplayName());
-			}
-
-			bChangedTake = true;
-		}
+		bChangedTake = true;
 	}
 
 	if (bChangedTake)
 	{
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 
