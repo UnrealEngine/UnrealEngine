@@ -48,6 +48,9 @@
 #include "Kismet2/ComponentEditorUtils.h"
 #include "ObjectCacheEventSink.h"
 #include "StaticMeshCompiler.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #endif
 
 #if UE_WITH_IRIS
@@ -593,6 +596,11 @@ void UActorComponent::PostInitProperties()
 
 #if WITH_EDITOR
 	UEngineElementsLibrary::CreateEditorComponentElement(this);
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Storage->AddCompatibleObject(this);
+	}
 #endif	// WITH_EDITOR
 
 	// Instance components will be added during the owner's initialization
@@ -888,6 +896,15 @@ void UActorComponent::PostRename(UObject* OldOuter, const FName OldName)
 				OwnerPrivate->AddOwnedComponent(this);
 			}
 
+#if WITH_EDITOR
+			using namespace UE::Editor::DataStorage;
+			if (ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				RowHandle ComponentRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(this));
+				Storage->AddColumns<FTypedElementSyncFromWorldTag>(ComponentRow);
+			}
+#endif
+
 			TArray<UObject*> Children;
 			GetObjectsWithOuter(this, Children, /*bIncludeNestedObjects=*/false);
 
@@ -1113,6 +1130,11 @@ void UActorComponent::BeginDestroy()
 	}
 
 #if WITH_EDITOR
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Storage->RemoveCompatibleObject(this);
+	}
 	UEngineElementsLibrary::DestroyEditorComponentElement(this);
 #endif	// WITH_EDITOR
 
@@ -2099,6 +2121,16 @@ void UActorComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	// @TODO: Would be nice to ensure(bHasBeenCreated), but there are still many places where components are created without calling OnComponentCreated
 	bHasBeenCreated = false;
+
+#if WITH_EDITOR
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICompatibilityProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+		{
+			Storage->RemoveCompatibleObject(this);
+		}
+	}
+#endif
 }
 
 void UActorComponent::K2_DestroyComponent(UObject* Object)
