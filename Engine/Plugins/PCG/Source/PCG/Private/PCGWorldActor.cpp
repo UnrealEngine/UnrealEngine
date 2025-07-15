@@ -290,8 +290,17 @@ void APCGWorldActor::OnPartitionGridSizeChanged()
 		return;
 	}
 
+	// Backup selected state
+	const bool bWasSelected = IsSelected();
+
 	// Then delete all PCGPartitionActors
 	PCGSubsystem->DeleteSerializedPartitionActors(/*bDeleteOnlyUnused=*/false);
+
+	// Restore selection if needed
+	if (bWasSelected && !IsSelected())
+	{
+		GEditor->SelectActor(this, /*bSelected=*/ true, /*bNotify=*/ true);
+	}
 
 	// And finally, regenerate all components that are partitioned (registered to the PCGSubsystem)
 	// to let them recreate the needed PCG Partition Actors.
@@ -307,7 +316,7 @@ void APCGWorldActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(APCGWorldActor, PartitionGridSize))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(APCGWorldActor, PartitionGridSize) && !(PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive))
 	{
 		OnPartitionGridSizeChanged();
 	}
