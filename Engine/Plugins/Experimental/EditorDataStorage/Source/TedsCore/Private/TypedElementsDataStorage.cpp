@@ -76,6 +76,13 @@ void FEditorDataStorageModule::StartupModule()
 	
 	ImpersonateMassTagsAndFragments();
 
+	// TEDS relies on ticking Mass for processors to run and to pump command queues
+	// Commandlets do not run the same loop as the editor and does not set up tickables to execute each frame.
+	if (IsRunningCommandlet())
+	{
+		return;
+	}
+
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda(
 		[this]()
 		{
