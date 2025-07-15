@@ -871,11 +871,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 		}
 		else   // bMergeSplitNormals == true && UniqueElementIDs.Num() > 1
 		{
-			Overlay->SetElement(UniqueElementIDs[0], (FVector3f)NewValue);
+			// Note the UniqueElementIDs array must not be empty, since TriVtxElements was not empty
+			Overlay->SetElement(UniqueElementIDs[0], (FVector3f)NewValue); //-V557
 			for (FIndex3i TriInfo : TriVtxElements)
 			{
 				FIndex3i OverlayTri = Overlay->GetTriangle(TriInfo.A);
-				OverlayTri[TriInfo.B] = UniqueElementIDs[0];
+				OverlayTri[TriInfo.B] = UniqueElementIDs[0]; //-V557
 				Overlay->SetTriangle(TriInfo.A, OverlayTri);
 			}
 		}
