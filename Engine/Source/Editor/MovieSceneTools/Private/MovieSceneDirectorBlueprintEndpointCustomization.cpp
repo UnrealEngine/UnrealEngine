@@ -412,7 +412,11 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::OnPayloadVariableChanged
 		return;
 	}
 
-	TObjectPtr<UObject> NewValueObject = FindObject<UObject>(nullptr, *NewValueString);
+	TObjectPtr<UObject> NewValueObject;
+	if (FPackageName::IsValidPath(NewValueString))
+	{
+		NewValueObject = FindObject<UObject>(nullptr, *NewValueString);
+	}
 
 #if WITH_EDITORONLY_DATA
 	// Fixup redirectors
