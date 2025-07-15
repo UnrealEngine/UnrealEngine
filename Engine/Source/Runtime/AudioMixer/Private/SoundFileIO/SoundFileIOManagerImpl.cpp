@@ -102,7 +102,11 @@ namespace Audio
 		void* DllHandle = nullptr;
 #if WITH_SNDFILE_IO 
 	#if PLATFORM_WINDOWS
-		const FString PlatformPath = TEXT("Win64/");
+		#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+			const FString PlatformPath = TEXT("Win64/arm64/");
+		#else
+			const FString PlatformPath = TEXT("Win64/");
+		#endif // PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		const FString DllName = TEXT("libsndfile-1.dll");
 	#elif PLATFORM_MAC //PLATFORM_WINDOWS
 		const FString PlatformPath = TEXT("Mac/");
