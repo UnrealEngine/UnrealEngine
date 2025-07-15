@@ -1161,55 +1161,58 @@ namespace UnrealGameSync
 							versionChangeNumber = Context.ChangeNumber;
 						}
 
-						// Update the version files
-						if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
+						// Update the version files only when a non uefn project is selected
+						if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 						{
-							bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
+							if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
 							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}.");
+								bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}.");
+								}
 							}
-						}
-						else if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioning", false))
-						{
-							bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
+							else if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioning", false))
 							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
-							}
+								bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
+								}
 
-							Dictionary<string, string> versionHeaderStrings = new Dictionary<string, string>();
-							versionHeaderStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
-							versionHeaderStrings["#define BUILT_FROM_CHANGELIST"] = " 0";
-							versionHeaderStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionHeaderStrings, Context.ChangeNumber, logger, cancellationToken))
-							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}.");
+								Dictionary<string, string> versionHeaderStrings = new Dictionary<string, string>();
+								versionHeaderStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
+								versionHeaderStrings["#define BUILT_FROM_CHANGELIST"] = " 0";
+								versionHeaderStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionHeaderStrings, Context.ChangeNumber, logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}.");
+								}
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}.");
+								}
 							}
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
+							else
 							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}.");
-							}
-						}
-						else
-						{
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
-							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
-							}
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
+								}
 
-							Dictionary<string, string> versionStrings = new Dictionary<string, string>();
-							versionStrings["#define ENGINE_VERSION"] = " " + versionChangeNumber.ToString();
-							versionStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
-							versionStrings["#define BUILT_FROM_CHANGELIST"] = " " + versionChangeNumber.ToString();
-							versionStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
-							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}");
-							}
-							if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
-							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}");
+								Dictionary<string, string> versionStrings = new Dictionary<string, string>();
+								versionStrings["#define ENGINE_VERSION"] = " " + versionChangeNumber.ToString();
+								versionStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
+								versionStrings["#define BUILT_FROM_CHANGELIST"] = " " + versionChangeNumber.ToString();
+								versionStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}");
+								}
+								if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
+								{
+									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}");
+								}
 							}
 						}
 					}
@@ -1814,13 +1817,8 @@ namespace UnrealGameSync
 			{
 				syncPaths.Add("/...");
 			}
-			else if (project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
-			{
-				syncPaths.Add("/*");
-				syncPaths.Add("/Engine/...");
-				syncPaths.Add(project.ClientFileName.Substring(project.ClientRootPath.Length, lastSlashIdx - project.ClientRootPath.Length) + "/...");
-			}
-			else
+			// For UEFN projects we do not have any hardcoded sync paths
+			else if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
 				syncPaths.Add("/*");
 				syncPaths.Add("/Engine/...");
