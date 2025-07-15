@@ -94,7 +94,9 @@ void FChaosClothAssetUSDImportNode::SetAssetValue(TObjectPtr<UObject> Asset, UE:
 				FChaosClothAssetUSDImportNode* const MutableThis = static_cast<FChaosClothAssetUSDImportNode*>(BaseNode.Get());
 				check(MutableThis == this);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const FString& FilePath = UsdFile.FilePath;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FMD5Hash InFileHash = FilePath.IsEmpty() ?
 					FMD5Hash() :  // Reset to an empty import
 					FPaths::FileExists(FilePath) ?
@@ -138,9 +140,11 @@ void FChaosClothAssetUSDImportNode::Evaluate(UE::Dataflow::FContext& Context, co
 		FText ErrorText;
 		if (!ImportFromCache(ClothCollection, ErrorText))
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FClothDataflowTools::LogAndToastWarning(*this,
 				LOCTEXT("FailedToExportUsdCacheHeadline", "Failed to import USD file from cache."),
 				FText::Format(LOCTEXT("FailedToExportUsdCacheDetails", "Error while importing USD cloth from cache '{0}':\n{1}"), FText::FromString(UsdFile.FilePath), ErrorText));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
@@ -173,6 +177,11 @@ void FChaosClothAssetUSDImportNode::Serialize(FArchive& Ar)
 		{
 			UpdateImportedAssets();
 		}
+
+		// Update the deprecated import path display
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ImportedFilePath = UsdFile.FilePath;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -972,6 +981,11 @@ bool FChaosClothAssetUSDImportNode::ImportFromCache(const TSharedRef<FManagedArr
 			}
 		}
 	}
+
+	// Bind to root bone
+	constexpr bool bBindSimMesh = true;  // Some old imported collection caches did not have the sim mesh bound
+	constexpr bool bBindRenderMesh = true;
+	FClothGeometryTools::BindMeshToRootBone(OutClothCollection, bBindSimMesh, bBindRenderMesh);
 
 	return true;
 }

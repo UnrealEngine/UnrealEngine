@@ -499,11 +499,9 @@ FChaosClothAssetUSDImportNode_v2::FChaosClothAssetUSDImportNode_v2(const UE::Dat
 				FText ErrorText;
 				if (!ImportUsdFile(UsdFile.FilePath, AssetPath, ErrorText))
 				{
-					UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("InvalidUSDClothSchemaHeadline", "Invalid USD Cloth Schema."),
-						FText::Format(LOCTEXT("InvalidUSDClothSchemaDetails", "Error while importing USD cloth from file '{0}':\n{1}\n\nWill now fallback to the legacy schema-less USD import."), FText::FromString(UsdFile.FilePath), ErrorText));
+					UE_LOG(LogChaosClothAssetDataflowNodes, Display, TEXT("No valid USD Cloth Schema was found in file '%s': %s. Will now fallback to the legacy schema-less USD import."), *UsdFile.FilePath, *ErrorText.ToString());
 
-					if(!ImportUsdFile_Schemaless(UsdFile.FilePath, AssetPath, ErrorText))
+					if (!ImportUsdFile_Schemaless(UsdFile.FilePath, AssetPath, ErrorText))
 					{
 						UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
 							LOCTEXT("FailedToImportUsdFileHeadline", "Failed to import USD file from file."),

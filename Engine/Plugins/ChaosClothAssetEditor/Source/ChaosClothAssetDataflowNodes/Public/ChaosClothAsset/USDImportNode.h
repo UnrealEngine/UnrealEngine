@@ -25,8 +25,8 @@ public:
 	UPROPERTY(meta = (DataflowOutput))
 	FManagedArrayCollection Collection;
 
-	/** Name of the USD file to import. */
-	UPROPERTY(EditAnywhere, Category = "USD Import", Meta = (DisplayName = "USD File"))
+	UE_DEPRECATED(5.7, "This node is deprecated, and this value can no longer be edited.")
+	UPROPERTY()
 	FChaosClothAssetImportFilePath UsdFile;
 
 	FChaosClothAssetUSDImportNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -50,6 +50,10 @@ private:
 
 	bool ImportFromCache(const TSharedRef<FManagedArrayCollection>& ClothCollection, class FText& OutErrorText) const;
 	void UpdateImportedAssets();
+
+	/** Name of the imported USD file. This node is deprecated, and this value can no longer be edited. */
+	UPROPERTY(Transient, VisibleAnywhere, Category = "USD Import", Meta = (DisplayName = "USD File"))
+	FString ImportedFilePath;
 
 	/** Content folder where all the USD assets are imported. */
 	UPROPERTY(VisibleAnywhere, Category = "USD Import")
