@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Windows/WindowsPlatformStackWalk.h"
-#include "Async/RecursiveMutex.h"
+#include "Async/RecursiveWordMutex.h"
 #include "Async/UniqueLock.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformMutex.h"
 #include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "HAL/UnrealMemory.h"
@@ -15,11 +16,9 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/CriticalSection.h"
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceRedirector.h"
-#include "Misc/ScopeLock.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -39,7 +38,7 @@ THIRD_PARTY_INCLUDES_END
 -----------------------------------------------------------------------------*/
 
 //@note Global lock as a tentative fix to narrow down UE-192420
-static UE::FRecursiveMutex GStackWalkingLock;
+static UE::FRecursiveWordMutex GStackWalkingLock;
 
 /** Whether appInitStackWalking() has been called successfully or not. */
 static bool GStackWalkingInitialized = false;
@@ -175,8 +174,8 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(A
 	if (ThreadHandle)
 	{
 		// sync with other threads that may try to suspend us as we try to suspend them
-		static FCriticalSection Mutex;
-		FScopeLock Lock(&Mutex);
+		static UE::FPlatformRecursiveMutex Mutex;
+		UE::TUniqueLock Lock(Mutex);
 
 		// Suspend the thread before grabbing its context (possible fix for incomplete callstacks)
 		SuspendThread(ThreadHandle);

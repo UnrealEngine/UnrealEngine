@@ -205,9 +205,11 @@ void* FWindowsPlatformProcess::GetDllHandle( const TCHAR* FileName )
 {
 	check(FileName);
 
-	// Combine the explicit DLL search directories with the contents of the directory stack 
+	// Combine the explicit DLL search directories with the contents of the directory stack
 	// Note that the search path logic here needs to match the logic found in ResolveImport
-	TArray<FString> SearchPaths;
+	// Use an inline allocator because this can be called from assertions within the
+	// allocator and the array allocations may fail in that situation.
+	TArray<FString, TInlineAllocator<16>> SearchPaths;
 	SearchPaths.Reserve(1 + ((DllDirectoryStack.Num() > 0) ? 1 : 0) + DllDirectories.Num());
 	SearchPaths.Add(FPlatformProcess::GetModulesDirectory());
 	if(DllDirectoryStack.Num() > 0)
@@ -2200,7 +2202,7 @@ static bool ReadLibraryImports(const TCHAR* FileName, TArray<FString>& ImportNam
 	return bResult;
 }
 
-bool FWindowsPlatformProcess::ResolveImport(const FString& Name, const TArray<FString>& SearchPaths, FString& OutFileName)
+bool FWindowsPlatformProcess::ResolveImport(const FString& Name, TConstArrayView<FString> SearchPaths, FString& OutFileName)
 {
 	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
 	auto SearchPathsFunc = [&PlatformFile, &OutFileName, &SearchPaths, &Name](int StartIdx, int EndIdx)
@@ -2274,7 +2276,7 @@ UE_TRACE_EVENT_END()
 
 #endif // CPUPROFILERTRACE_ENABLED
 
-void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& FileName, const TArray<FString>& SearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames)
+void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& FileName, TConstArrayView<FString> SearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames)
 {
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, ResolveMissingImports, CpuChannel)
@@ -2315,7 +2317,7 @@ void FWindowsPlatformProcess::ResolveMissingImportsRecursive(const FString& File
  * @param FileName Path to the library to load
  * @param SearchPaths Search directories to scan for imports
  */
-static void LogImportDiagnostics(const FString& FileName, const TArray<FString>& SearchPaths)
+static void LogImportDiagnostics(const FString& FileName, TConstArrayView<FString> SearchPaths)
 {
 	TArray<FString> ImportNames;
 	if(ReadLibraryImports(*FileName, ImportNames))
@@ -2347,7 +2349,7 @@ UE_TRACE_EVENT_END()
 
 #endif // CPUPROFILERTRACE_ENABLED
 
-void *FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileName, const TArray<FString>& SearchPaths)
+void* FWindowsPlatformProcess::LoadLibraryWithSearchPaths(const FString& FileName, TConstArrayView<FString> SearchPaths)
 {
 	UE_SCOPED_IO_ACTIVITY(*WriteToString<256>("Loading Dll ", FileName));
 

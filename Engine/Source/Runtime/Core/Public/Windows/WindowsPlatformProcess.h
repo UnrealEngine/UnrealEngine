@@ -269,7 +269,7 @@ private:
 	 * @param FileName Path to the library to load
 	 * @param SearchPaths Search directories to scan for imports
 	 */
-	static void* LoadLibraryWithSearchPaths(const FString& FileName, const TArray<FString>& SearchPaths);
+	static void* LoadLibraryWithSearchPaths(const FString& FileName, TConstArrayView<FString> SearchPaths);
 
 	/**
 	 * Resolve an individual import.
@@ -278,7 +278,7 @@ private:
 	 * @param OutFileName On success, receives the path to the imported file
 	 * @return true if an import was found.
 	 */
-	static bool ResolveImport(const FString& Name, const TArray<FString>& SearchPaths, FString& OutFileName);
+	static bool ResolveImport(const FString& Name, TConstArrayView<FString> SearchPaths, FString& OutFileName);
 
 	/**
 	 * Resolve all the imports for the given library, searching through a set of directories.
@@ -288,7 +288,7 @@ private:
 	 * @param ImportFileNames Array which is filled with a list of the resolved imports found in the given search directories
 	 * @param VisitedImportNames Array which stores a list of imports which have been checked
 	 */
-	static void ResolveMissingImportsRecursive(const FString& FileName, const TArray<FString>& SearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames);
+	static void ResolveMissingImportsRecursive(const FString& FileName, TConstArrayView<FString> SearchPaths, TArray<FString>& ImportFileNames, TSet<FString>& VisitedImportNames);
 };
 
 typedef FWindowsPlatformProcess FPlatformProcess;
