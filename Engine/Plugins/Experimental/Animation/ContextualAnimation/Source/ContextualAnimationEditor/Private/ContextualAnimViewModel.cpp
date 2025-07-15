@@ -296,7 +296,6 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 			UContextualAnimSceneActorComponent* SceneActorComp = NewObject<UContextualAnimSceneActorComponent>(PreviewCharacter);
 			SceneActorComp->RegisterComponentWithWorld(GetWorld());
 			SceneActorComp->InitializeComponent();
-			SceneActorComp->AttachToComponent(PreviewCharacter->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::SnapToTarget, false));
 
 			PreviewActor = PreviewCharacter;
 		}
@@ -347,7 +346,6 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 				UContextualAnimSceneActorComponent* SceneActorComp = NewObject<UContextualAnimSceneActorComponent>(PreviewActor);
 				SceneActorComp->RegisterComponentWithWorld(GetWorld());
 				SceneActorComp->InitializeComponent();
-				SceneActorComp->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::SnapToTarget, false));
 			}
 		}
 

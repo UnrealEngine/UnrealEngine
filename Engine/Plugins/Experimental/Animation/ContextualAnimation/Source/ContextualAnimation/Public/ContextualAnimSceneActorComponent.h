@@ -4,7 +4,7 @@
 
 #include "ContextualAnimTypes.h"
 #include "ActorComponents/IKRigInterface.h"
-#include "Components/SceneComponent.h"
+#include "Components/ActorComponent.h"
 #include "ContextualAnimSceneActorComponent.generated.h"
 
 #define UE_API CONTEXTUALANIMATION_API
@@ -151,7 +151,7 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 };
 
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
-class UContextualAnimSceneActorComponent : public USceneComponent, public IIKGoalCreatorInterface
+class UContextualAnimSceneActorComponent : public UActorComponent, public IIKGoalCreatorInterface
 {
 	GENERATED_BODY()
 
@@ -173,6 +173,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	TObjectPtr<class UContextualAnimSceneAsset> SceneAsset;
+
+	/** Optional offset from the actor transform. Can be used to modify the final world space transform used for alignment. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
+	FTransform AlignmentOffset;
 
 	UE_API UContextualAnimSceneActorComponent(const FObjectInitializer& ObjectInitializer);
 

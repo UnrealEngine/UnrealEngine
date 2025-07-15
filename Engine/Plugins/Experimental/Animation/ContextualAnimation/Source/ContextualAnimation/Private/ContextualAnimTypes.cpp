@@ -226,11 +226,12 @@ FTransform FContextualAnimSceneBindingContext::GetTransform() const
 	{
 		return ExternalTransform.GetValue();
 	}
-	// If no external transform is provided, use the transform of the scene actor comp
-	// We use this instead of the actor transform so we can have explicit control over the transform that represents the location/rotation of this actor during alignment
 	else if (UContextualAnimSceneActorComponent* Comp = GetSceneActorComponent())
 	{
-		return Comp->GetComponentTransform();
+		if (AActor* OwnerActor = Comp->GetOwner())
+		{
+			return Comp->AlignmentOffset * OwnerActor->GetActorTransform();
+		}
 	}
 
 	return FTransform::Identity;
