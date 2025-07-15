@@ -166,8 +166,11 @@ FVolumeSampleContext CreateVolumeSampleContext(
 	float MipLevel
 )
 {
+	ResolvedView = ResolveView();
+
 	FVolumeSampleContext VolumeSampleContext;
 	VolumeSampleContext.MaterialParameters = MakeInitializedMaterialPixelParameters();
+	VolumeSampleContext.MaterialParameters.LWCData = MakeMaterialLWCData(VolumeSampleContext.MaterialParameters);
 	//VolumeSampleContext.MaterialParameters.PrimitiveId = PrimitiveId;
 	VolumeSampleContext.MaterialParameters.AbsoluteWorldPosition = DFPromote(WorldPosition);
 	VolumeSampleContext.MaterialParameters.LWCData.AbsoluteWorldPosition = WSPromote(WorldPosition);

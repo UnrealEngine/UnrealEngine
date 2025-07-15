@@ -257,8 +257,11 @@ FVolumeSampleContext CreateVolumeSampleContext(
 	float MipLevel
 )
 {
+	ResolvedView = ResolveView();
+
 	FVolumeSampleContext VolumeSampleContext;
 	VolumeSampleContext.MaterialParameters = MakeInitializedMaterialPixelParameters();
+	VolumeSampleContext.MaterialParameters.LWCData = MakeMaterialLWCData(VolumeSampleContext.MaterialParameters);
 	//VolumeSampleContext.MaterialParameters.PrimitiveId = PrimitiveId;
 	VolumeSampleContext.MaterialParameters.AbsoluteWorldPosition = DFPromote(WorldPosition);
 	VolumeSampleContext.MaterialParameters.LWCData.AbsoluteWorldPosition = WSPromote(WorldPosition);
@@ -967,6 +970,8 @@ void RenderSingleScatteringWithLiveShadingCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID
 )
 {
+	ResolvedView = ResolveView();
+
 	RenderSingleScatteringWithLiveShading(DispatchThreadId);
 }
 
@@ -983,6 +988,8 @@ void RenderSingleScatteringWithLiveShadingIndirectCS(
 	uint2 GroupThreadId : SV_GroupThreadID
 )
 {
+	ResolvedView = ResolveView();
+
 	FScreenTile ScreenTile = ScreenTileBuffer[GroupId];
 	uint2 GroupId_2D = uint2(ScreenTile.Id % GroupCount.x, ScreenTile.Id / GroupCount.x);
 	uint2 DispatchThreadId = GroupId_2D * THREADGROUP_SIZE_2D + GroupThreadId;

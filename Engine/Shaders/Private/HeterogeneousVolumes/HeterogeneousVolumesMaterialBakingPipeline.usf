@@ -50,6 +50,8 @@ void HeterogeneousVolumesBakeMaterialCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID
 )
 {
+	ResolvedView = ResolveView();
+
 	uint3 VoxelIndex = DispatchThreadId;
 	if (all(VoxelIndex < VolumeResolution))
 	{
@@ -60,6 +62,7 @@ void HeterogeneousVolumesBakeMaterialCS(
 
 		// Setup evaluation context
 		FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
+		MaterialParameters.LWCData = MakeMaterialLWCData(MaterialParameters);
 		MaterialParameters.PrimitiveId = PrimitiveId;
 		MaterialParameters.AbsoluteWorldPosition = DFPromote(WorldPosition);
 		MaterialParameters.LWCData.AbsoluteWorldPosition = WSPromote(WorldPosition);
@@ -209,6 +212,8 @@ void RasterizeBottomLevelOrthoGridCS(
 	uint3 GroupThreadId : SV_GroupThreadID
 )
 {
+	ResolvedView = ResolveView();
+
 	uint RasterTileIndex = GetUnWrappedDispatchGroupId(GroupId);
 	if (RasterTileIndex >= RasterTileAllocatorBuffer[0])
 	{
@@ -270,6 +275,7 @@ void RasterizeBottomLevelOrthoGridCS(
 			{
 				// Setup evaluation context
 				FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
+				MaterialParameters.LWCData = MakeMaterialLWCData(MaterialParameters);
 				MaterialParameters.PrimitiveId = PrimitiveId;
 				MaterialParameters.AbsoluteWorldPosition = DFPromote(WorldPosition);
 				MaterialParameters.LWCData.AbsoluteWorldPosition = WSPromote(WorldPosition);
@@ -450,6 +456,8 @@ void RasterizeBottomLevelFrustumGridCS(
 	uint3 GroupThreadId : SV_GroupThreadID
 )
 {
+	ResolvedView = ResolveView();
+
 	uint RasterTileIndex = GetUnWrappedDispatchGroupId(GroupId);
 	if (RasterTileIndex >= RasterTileAllocatorBuffer[0])
 	{
@@ -483,6 +491,7 @@ void RasterizeBottomLevelFrustumGridCS(
 	if (WorldPositionIntersectsPrimitive(WorldPosition))
 	{
 		FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
+		MaterialParameters.LWCData = MakeMaterialLWCData(MaterialParameters);
 		MaterialParameters.PrimitiveId = PrimitiveId;
 		MaterialParameters.AbsoluteWorldPosition = DFPromote(WorldPosition);
 		MaterialParameters.LWCData.AbsoluteWorldPosition = WSPromote(WorldPosition);
