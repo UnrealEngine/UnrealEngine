@@ -5482,6 +5482,22 @@ bool FEditorFileUtils::IsMapPackageAsset(const FString& ObjectPath, FString& Map
 					return true;
 				}
 			}
+
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+			TArray<FAssetData> Assets;
+			if (AssetRegistry.GetAssetsByPackageName(*ObjectPath, Assets))
+			{
+				for (const FAssetData& Asset : Assets)
+				{
+					if (Asset.HasAnyPackageFlags(PKG_ContainsMapData))
+					{
+						MapFilePath = PackagePath;
+						return true;
+					}
+				}
+			}
 		}
 	}
 
