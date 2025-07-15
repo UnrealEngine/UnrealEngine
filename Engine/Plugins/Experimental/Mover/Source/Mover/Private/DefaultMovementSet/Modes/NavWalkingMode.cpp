@@ -30,6 +30,8 @@ UNavWalkingMode::UNavWalkingMode()
 	, NavDataInterface(nullptr)
 	, bProjectNavMeshOnBothWorldChannels(true)
 {
+	SharedSettingsClasses.Add(UCommonLegacyMovementSettings::StaticClass());
+	
 	GameplayTags.AddTag(Mover_IsOnGround);
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }

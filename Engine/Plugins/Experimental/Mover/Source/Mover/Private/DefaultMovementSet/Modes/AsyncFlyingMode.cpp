@@ -16,6 +16,8 @@
 UAsyncFlyingMode::UAsyncFlyingMode(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	SharedSettingsClasses.Add(UCommonLegacyMovementSettings::StaticClass());
+	
 	GameplayTags.AddTag(Mover_IsInAir);
 	GameplayTags.AddTag(Mover_IsFlying);
 }
