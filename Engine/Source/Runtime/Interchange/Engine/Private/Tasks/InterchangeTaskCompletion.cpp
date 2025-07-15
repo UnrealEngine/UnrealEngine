@@ -221,6 +221,7 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 					{
 						if (Asset->HasAnyFlags(RF_MirroredGarbage))
 						{
+							UE::Interchange::Private::ObjectDeletionUtils::PurgeObject(Asset);
 							continue;
 						}
 
