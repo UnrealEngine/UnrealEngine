@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializer.h"
+#include "Session/LiveLinkHubAutosaveHandler.h"
 #include "StatusBarSubsystem.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ToolMenus.h"
@@ -433,6 +434,49 @@ void FLiveLinkHubApplication::RegisterFileMenu(UToolMenu* Menu)
 	{
 		FileAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().NewConfig);
 		FileAssetSection.AddMenuEntry(FLiveLinkHubCommands::Get().OpenConfig);
+		FileAssetSection.AddSubMenu("RecentConfigs", LOCTEXT("RecentConfigsSubmenu", "Open Recent Configs"), LOCTEXT("RestoreConfigToolTip", "Restore a config that was auto-saved."),
+			FNewToolMenuChoice
+			(
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* ToolMenu)
+				{
+					auto CreateMenuEntry = [](const FLiveLinkHubSessionFile& SessionFile)
+					{
+						TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FLiveLinkHub::Get()->GetSessionManager();
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							*SessionFile.FileName,
+							FText::FromString(SessionFile.FileName),
+							FText::FromString(SessionFile.LastModificationDate.ToString()),
+							FSlateIcon(),
+							FExecuteAction::CreateLambda([SessionFile]() { FLiveLinkHub::Get()->GetSessionManager()->RestoreSession(SessionFile.FilePath); }),
+							EUserInterfaceActionType::None
+						);
+
+						return Entry;
+					};
+
+					// Recent config files that were saved/loaded.
+					FToolMenuSection& RecentConfigsSection = ToolMenu->AddSection("RecentConfigs", LOCTEXT("RecentConfigsLabel", "Recent Configs"));
+
+					TArray<FLiveLinkHubSessionFile> RecentFiles = GetMutableDefault<ULiveLinkHubUserSettings>()->GetRecentConfigFiles();
+
+					for (const FLiveLinkHubSessionFile& File : RecentFiles)
+					{
+						RecentConfigsSection.AddEntry(CreateMenuEntry(File));
+					}
+
+					// Config files that originated from an autosave.
+					FToolMenuSection& AutosavesSection = ToolMenu->AddSection("Autosaves", LOCTEXT("AutosaveLabel", "Autosaves"));
+
+					TArray<FLiveLinkHubSessionFile> AutosaveFiles = FLiveLinkHub::Get()->GetAutosaveHandler()->GetAutosaveFiles();
+
+					for (const FLiveLinkHubSessionFile& Autosave : AutosaveFiles)
+					{
+						AutosavesSection.AddEntry(CreateMenuEntry(Autosave));
+					}
+				})
+			)
+		);
 	}
 
 	FToolMenuSection& OpenAssetSection = FileMenu->AddSection("FileSave", LOCTEXT("FileSaveHeading", "Save"), FToolMenuInsert("FileOpen", EToolMenuInsertType::After));

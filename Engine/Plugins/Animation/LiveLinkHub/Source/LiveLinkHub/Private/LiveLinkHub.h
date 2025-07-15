@@ -12,6 +12,7 @@
 #include "Templates/UniquePtr.h"
 #include "Toolkits/FConsoleCommandExecutor.h"
 
+class FLiveLinkHubAutosaveHandler;
 class FLiveLinkHubClient;
 class FLiveLinkHubClientsController;
 class FLiveLinkHubPlaybackController;
@@ -64,8 +65,6 @@ public:
 	/** 
 	 * Initialize LiveLinkHub. */
 	void Initialize(class FLiveLinkHubTicker& Ticker);
-	/** Tick the hub. */
-	void Tick();
 	const FLiveLinkHubInstanceId& GetId() const { return InstanceId; }
 	/** Get the root window that hosts the hub's slate application. */
 	TSharedRef<SWindow> GetRootWindow() const;
@@ -83,6 +82,8 @@ public:
 	TSharedPtr<FUICommandList> GetCommandList() const { return GetToolkitCommands(); }
 	/** Get the session manager. */
 	TSharedPtr<ILiveLinkHubSessionManager> GetSessionManager() const;
+	/** Get the autosave handler. */
+	TSharedPtr<FLiveLinkHubAutosaveHandler> GetAutosaveHandler() const;
 	/** 
 	 * Get whether the hub should act as a hub or as a spoke. 
 	 * Hubs can receive data from spokes, and transmit it to UE clients.
@@ -174,6 +175,8 @@ private:
 	TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider;
 	/** Handles execution of commands. */
 	TUniquePtr<FConsoleCommandExecutor> CommandExecutor;
+	/** Handles triggering an autosave. */
+	TSharedPtr<FLiveLinkHubAutosaveHandler> AutosaveHandler;
 	/** The last opened config path. */
 	FString LastConfigPath;
 	/** LiveLinkHub instance Id, used to disambiguate different instances. */

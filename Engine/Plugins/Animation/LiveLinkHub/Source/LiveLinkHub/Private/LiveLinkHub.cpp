@@ -30,6 +30,7 @@
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Recording/LiveLinkHubRecordingListController.h"
+#include "Session/LiveLinkHubAutosaveHandler.h"
 #include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "Settings/LiveLinkHubTimeAndSyncSettings.h"
@@ -113,6 +114,7 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 	SessionManager = MakeShared<FLiveLinkHubSessionManager>();
 
 	LiveLinkProvider = MakeShared<FLiveLinkHubProvider>(SessionManager.ToSharedRef(), LiveLinkHubInternalUtils::GetProviderName(InstanceId));
+	AutosaveHandler = MakeShared<FLiveLinkHubAutosaveHandler>();
 
 	FModuleManager::Get().LoadModule("Settings");
 	FModuleManager::Get().LoadModule("StatusBar");
@@ -218,6 +220,12 @@ void FLiveLinkHub::InitializePostEngineInit()
 	{ 
 		SessionManager->RestoreSession(GetDefault<ULiveLinkHubSettings>()->StartupConfig.FilePath);
 	}
+
+	// Close the playback tab when starting the app in case LLH was closed with the tab opened.
+	if (TSharedPtr<SDockTab> PlaybackTab = FLiveLinkHub::Get()->GetTabManager()->FindExistingLiveTab(UE::LiveLinkHub::PlaybackTabId))
+	{
+		PlaybackTab->RequestCloseTab();
+	}
 }
 
 void FLiveLinkHub::OnEnginePreExit()
@@ -259,10 +267,6 @@ bool FLiveLinkHub::IsRecording() const
 {
 	return RecordingController->IsRecording();
 }
-void FLiveLinkHub::Tick()
-{
-	LiveLinkHubClient->Tick();
-}
 
 TSharedRef<SWindow> FLiveLinkHub::GetRootWindow() const
 {
@@ -282,6 +286,11 @@ TSharedPtr<FLiveLinkHubClientsController> FLiveLinkHub::GetClientsController() c
 TSharedPtr<ILiveLinkHubSessionManager> FLiveLinkHub::GetSessionManager() const
 {
 	return SessionManager;
+}
+
+TSharedPtr<FLiveLinkHubAutosaveHandler> FLiveLinkHub::GetAutosaveHandler() const
+{
+	return AutosaveHandler;
 }
 
 TSharedPtr<FLiveLinkHubRecordingController> FLiveLinkHub::GetRecordingController() const

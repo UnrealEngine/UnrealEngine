@@ -8,6 +8,7 @@
 #include "Engine/SystemTimeTimecodeProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "LiveLinkClient.h"
 #include "LiveLinkHubModule.h"
 #include "LiveLinkHubSessionData.h"
@@ -25,6 +26,28 @@
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientAddedToSession, FLiveLinkHubClientId);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientRemovedFromSession, FLiveLinkHubClientId);
+
+
+struct FLiveLinkHubSessionFile
+{
+	/** Session name. */
+	FString FileName;
+	/** Full file path to this config file. */
+	FString FilePath;
+	/** When the file was last modified. */
+	FDateTime LastModificationDate;
+	/** Whether this is an autosave. */
+	bool bWasAutosaved = false;
+
+	FLiveLinkHubSessionFile(const FString& InFile)
+		: FileName(FPaths::GetBaseFilename(InFile))
+		, FilePath(InFile)
+		, LastModificationDate(IFileManager::Get().GetTimeStamp(*InFile))
+	{
+		// At some point we could also show what subjects we had in the tooltip, or some notes about the session.
+		bWasAutosaved = FPaths::GetExtension(InFile) == TEXT("autosave");
+	}
+};
 
 /**
  * Holds the state of the hub for an active session, can be swapped out with a different session using the session manager.

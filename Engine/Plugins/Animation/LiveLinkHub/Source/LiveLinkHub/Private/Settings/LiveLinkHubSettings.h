@@ -97,6 +97,18 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bPromptSaveAsOnRecord = false;
 
+	/** Whether to enable auto-save of Live Link Hub configs. */
+	UPROPERTY(config, EditAnywhere, Category = "Autosave")
+	bool bEnableAutosave = true;
+
+	/** How often should we trigger a config autosave.*/
+	UPROPERTY(config, EditAnywhere, Category = "Autosave", meta=(ClampMin="1", ClampMax="120", EditCondition="bEnableAutosave", EditConditionHides))
+	uint32 MinutesBetweenAutosave = 5;
+
+	/** How many autosave file should we retain on disk. */
+	UPROPERTY(config, EditAnywhere, Category = "Autosave", meta = (ClampMin = "1", ClampMax = "10", EditCondition = "bEnableAutosave", EditConditionHides))
+	int32 NumberOfAutosaveFilesToRetain = 10;
+
 	/** Maximum time in seconds to wait for sources to clean up. Increase this value if you notice that some sources are incorrectly cleaned up when switching a config. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category="LiveLinkHub", meta = (ClampMin="0.0"))
 	float SourceMaxCleanupTime = 0.25f;
@@ -131,6 +143,15 @@ class ULiveLinkHubUserSettings : public UObject
 	GENERATED_BODY()
 
 public:
+
+	/** Number of recent configs to keep track. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	uint8 MaxNumberOfRecentConfigs = 5;
+
+	/** File paths to recent configs that were saved/loaded. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	TArray<FString> RecentConfigs;
+
 	/** Which directories to scan to discover layouts */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	TArray<FString> LayoutDirectories;
@@ -138,6 +159,13 @@ public:
 	/** The last directory of the a config that was saved or loaded. */
 	UPROPERTY(config)
 	FString LastConfigDirectory;
+
+public:
+	/** Call after an explicit config save or load to save it in the recent config file list. */
+	void CacheRecentConfig(const FString& SavePath);
+
+	/** Get the most recent config / session files that were used in LiveLinkHub. */
+	TArray<struct FLiveLinkHubSessionFile> GetRecentConfigFiles();
 };
 
 #undef UE_API

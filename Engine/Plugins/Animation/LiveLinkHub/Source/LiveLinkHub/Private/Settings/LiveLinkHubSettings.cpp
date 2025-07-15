@@ -2,10 +2,12 @@
 
 #include "LiveLinkHubSettings.h"
 
+#include "Algo/Transform.h"
+#include "Algo/Reverse.h"
 #include "Config/LiveLinkHubTemplateTokens.h"
-#include "NamingTokensEngineSubsystem.h"
-
 #include "Engine/Engine.h"
+#include "NamingTokensEngineSubsystem.h"
+#include "Session/LiveLinkHubSession.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubSettings)
@@ -56,4 +58,36 @@ TObjectPtr<ULiveLinkHubNamingTokens> ULiveLinkHubSettings::GetNamingTokens() con
 	}
 
 	return NamingTokens;
+}
+
+void ULiveLinkHubUserSettings::CacheRecentConfig(const FString& SavePath)
+{
+	LastConfigDirectory = FPaths::GetPath(SavePath);
+
+	// Make sure this ends up at the "top" if we touch this file.
+	RecentConfigs.Remove(SavePath);
+	RecentConfigs.Add(SavePath);
+
+	if (RecentConfigs.Num() >= MaxNumberOfRecentConfigs && MaxNumberOfRecentConfigs > 0)
+	{
+		RecentConfigs.RemoveAt(0, EAllowShrinking::No);
+	}
+
+	SaveConfig();
+}
+
+TArray<FLiveLinkHubSessionFile> ULiveLinkHubUserSettings::GetRecentConfigFiles()
+{
+	// Clear entries that no longer exist.
+	const bool bRemovedElement = RecentConfigs.RemoveAll([](const FString& FilePath) { return !FPaths::FileExists(FilePath); }) > 0;
+	if (bRemovedElement)
+	{
+		SaveConfig();
+	}
+
+	TArray<FLiveLinkHubSessionFile> Files;
+	Algo::Transform(RecentConfigs, Files, UE_PROJECTION(FLiveLinkHubSessionFile));
+	Algo::Reverse(Files);
+
+	return Files;
 }

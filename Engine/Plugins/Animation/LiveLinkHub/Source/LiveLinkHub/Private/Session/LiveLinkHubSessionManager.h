@@ -15,10 +15,21 @@
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubSessionExtraData.h"
 #include "LiveLinkSourceSettings.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Settings/LiveLinkHubSettings.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub.SessionManager"
+
+namespace UE::Private::SessionManagerUtils
+{
+	/** Returns whether the give filepath is pointing to a LiveLinkHub autosave file. */
+	inline static bool IsAutosave(const FString& FilePath)
+	{
+		return FPaths::GetExtension(FilePath) == TEXT("autosave");
+	}
+}
+
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveSessionChanged, const TSharedRef<ILiveLinkHubSession>& /**Active Session*/);
 
@@ -49,7 +60,7 @@ public:
 	virtual void RestoreSession(FStringView InSessionPath = {}) = 0;
 
 	/** Save the current session. If not path is specified, the last save path will be used. */
-	virtual void SaveCurrentSession(const FString& SavePath = TEXT("")) = 0;
+	virtual void SaveCurrentSession(FString SavePath = TEXT("")) = 0;
 
 	/** Returns whether the current session has as already been saved to disk before. */
 	virtual bool CanSaveCurrentSession() const = 0;
@@ -134,7 +145,7 @@ public:
 		return CurrentSession;
 	}
 
-	virtual void SaveCurrentSession(const FString& SavePath = TEXT("")) override
+	virtual void SaveCurrentSession(FString SavePath = TEXT("")) override
 	{
 		if (SavePath.IsEmpty() && LastConfigPath.IsEmpty())
 		{
@@ -193,14 +204,20 @@ public:
 			Handler->OnExtraDataSessionSaving(ExtraData);
 		}
 
-		if (!SavePath.IsEmpty())
+		if (SavePath.IsEmpty())
 		{
-			LastConfigPath = SavePath;
-			GetMutableDefault<ULiveLinkHubUserSettings>()->LastConfigDirectory = FPaths::GetPath(LastConfigPath);
-			GetMutableDefault<ULiveLinkHubUserSettings>()->SaveConfig();
+			// This means we're saving the current session.
+			SavePath = LastConfigPath;
 		}
 
-		UE::LiveLinkHub::FileUtilities::Private::SaveConfig(LiveLinkHubSessionData, LastConfigPath);
+		if (!UE::Private::SessionManagerUtils::IsAutosave(SavePath))
+		{
+			// Don't cache the last config path for autosaves since we don't really want the user to save in that folder.
+			LastConfigPath = SavePath;
+			GetMutableDefault<ULiveLinkHubUserSettings>()->CacheRecentConfig(SavePath);
+		}
+
+		UE::LiveLinkHub::FileUtilities::Private::SaveConfig(LiveLinkHubSessionData, SavePath);
 	}
 
 	virtual void RestoreSession(FStringView InSessionPath /* = {} */) override
@@ -235,14 +252,23 @@ public:
 
 			if (bFileSelected && OpenFileNames.Num() > 0)
 			{
-				InSessionPath = OpenFileNames[0];
-				GetMutableDefault<ULiveLinkHubUserSettings>()->LastConfigDirectory = FPaths::GetPath(OpenFileNames[0]);
-				GetMutableDefault<ULiveLinkHubUserSettings>()->SaveConfig();
+				const FString& FilePath = OpenFileNames[0];
+				InSessionPath = FilePath;
+
+				if (!UE::Private::SessionManagerUtils::IsAutosave(FilePath))
+				{
+					GetMutableDefault<ULiveLinkHubUserSettings>()->CacheRecentConfig(FilePath);
+				}
 			}
 		}
 
 		if (!InSessionPath.IsEmpty())
 		{
+			if (!UE::Private::SessionManagerUtils::IsAutosave(FString{ InSessionPath }))
+			{
+				GetMutableDefault<ULiveLinkHubUserSettings>()->CacheRecentConfig(FString{ InSessionPath });
+			}
+
 			// Certain sources may take time to clean up. If they don't complete in time then the new config being loaded may not create
 			// duplicate sources correctly. There should be errors in the logs of the sources that failed to remove or were unable to be added.
 			constexpr bool bWaitForSourceRemoval = true;
@@ -376,11 +402,14 @@ public:
 
 private:
 	/** Load a session from disk and restore its content. */
-	void InternalRestoreSession(FStringView Path)
+	void InternalRestoreSession(FStringView Path, bool bCacheSessionPath = true)
 	{
-		LastConfigPath = Path;
+		if (bCacheSessionPath)
+		{
+			LastConfigPath = Path;
+		}
 
-		if (ULiveLinkHubSessionData* SessionData = UE::LiveLinkHub::FileUtilities::Private::LoadConfig(LastConfigPath))
+		if (ULiveLinkHubSessionData* SessionData = UE::LiveLinkHub::FileUtilities::Private::LoadConfig(FString{ Path }))
 		{
 			IModularFeatures& ModularFeatures = IModularFeatures::Get();
 			FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
