@@ -385,6 +385,10 @@ class ULevelEditorViewportSettings
 	UPROPERTY(EditAnywhere, config, Category=Controls)
 	bool bInvertMiddleMousePan;
 
+	/** If enabled, vertical movements of the mouse while panning with the middle mouse button will move the camera vertically in world space. Otherwise, vertical mouse movements will be camera-relative. */
+	UPROPERTY(EditAnywhere, config, Category=Controls)
+	bool bWorldSpaceVerticalPan;
+
 	/** Whether or not to invert the direction of right mouse dolly on the Y axis in orbit mode */
 	UPROPERTY(EditAnywhere, config, Category = Controls)
 	bool bInvertRightMouseDollyYAxis;
