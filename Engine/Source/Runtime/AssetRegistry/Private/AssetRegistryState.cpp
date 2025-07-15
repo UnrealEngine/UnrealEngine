@@ -3218,7 +3218,7 @@ void FAssetRegistryState::Shrink()
 	ShrinkMultimap(CachedAssetsByClass);
 
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	ShrinkMultimap(CachedAssetsByTag);
+	CachedAssetsByTag.Shrink();
 #else
 	CachedClassesByTag.Shrink();
 #endif
