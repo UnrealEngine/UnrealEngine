@@ -127,7 +127,7 @@ void FChaosVDSolverCollisionDataComponentVisualizer::DrawMidPhaseData(const UAct
 	}
 
 	const UChaosVDCollisionDataVisualizationSettings* DebugDrawSettings = Cast<UChaosVDCollisionDataVisualizationSettings>(VisualizationContext.DebugDrawSettings);
-	if (!VisualizationContext.DebugDrawSettings)
+	if (!DebugDrawSettings)
 	{
 		return;
 	}
