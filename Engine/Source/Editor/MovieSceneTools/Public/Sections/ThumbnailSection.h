@@ -94,6 +94,12 @@ protected:
 	/** Get rename visibility */
 	UE_API EVisibility GetRenameVisibility() const;
 
+	/** When renaming is started, show the rename widget */
+	UE_API void OnEnterEditingMode();
+
+	/** When renaming is completed, hide the rename widget */
+	UE_API void OnExitEditingMode();
+
 	UE_API void BuildThumbnailsMenu(FMenuBuilder& InMenuBuilder);
 
 protected:

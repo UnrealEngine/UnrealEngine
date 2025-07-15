@@ -43,6 +43,7 @@ public:
 
 	// FThumbnail interface
 	virtual void SetSingleTime(double GlobalTime) override;
+	virtual bool CanRename() const override { return true; }
 	virtual FText HandleThumbnailTextBlockText() const override;
 	virtual void HandleThumbnailTextBlockTextCommitted(const FText& NewThumbnailName, ETextCommit::Type CommitType) override;
 	virtual UCameraComponent* GetViewCamera() override;

@@ -89,7 +89,9 @@ TSharedRef<SWidget> FThumbnailSection::GenerateSectionWidget()
 				.ShadowOffset(FVector2D(1,1))
 				.OnTextCommitted(this, &FThumbnailSection::HandleThumbnailTextBlockTextCommitted)
 				.IsReadOnly(!CanRename())
-				.Visibility(this, &FThumbnailSection::GetRenameVisibility)
+				.Visibility(EVisibility::Hidden) // Starts hidden and is made visible when renaming is invoked
+				.OnEnterEditingMode(this, &FThumbnailSection::OnEnterEditingMode)
+				.OnExitEditingMode(this, &FThumbnailSection::OnExitEditingMode)
 		];
 }
 
@@ -102,13 +104,27 @@ EVisibility FThumbnailSection::GetRenameVisibility() const
 	return EVisibility::Hidden;
 }
 
+void FThumbnailSection::OnEnterEditingMode()
+{
+	if (NameWidget.IsValid())
+	{
+		NameWidget->SetVisibility(EVisibility::Visible);
+	}
+}
+
+void FThumbnailSection::OnExitEditingMode()
+{
+	if (NameWidget.IsValid())
+	{
+		NameWidget->SetVisibility(EVisibility::Hidden);
+	}
+}
+
 void FThumbnailSection::EnterRename()
 {
 	if (NameWidget.IsValid())
 	{
-		NameWidget->SetReadOnly(false);
 		NameWidget->EnterEditingMode();
-		NameWidget->SetReadOnly(!CanRename());
 	}
 }
 
