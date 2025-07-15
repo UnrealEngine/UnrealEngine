@@ -2638,6 +2638,14 @@ void FSkinnedSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmd
 		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
 	}
 #endif
+
+	FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.Broadcast(this);
+}
+
+void FSkinnedSceneProxy::DestroyRenderThreadResources()
+{
+	FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.Broadcast(this);
+	Super::DestroyRenderThreadResources();
 }
 
 SIZE_T FSkinnedSceneProxy::GetTypeHash() const

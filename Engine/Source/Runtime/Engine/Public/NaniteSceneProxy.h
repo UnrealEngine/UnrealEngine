@@ -763,6 +763,7 @@ public:
 public:
 	// FPrimitiveSceneProxy interface.
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
+	ENGINE_API virtual void DestroyRenderThreadResources() override;
 	ENGINE_API virtual SIZE_T GetTypeHash() const override;
 	ENGINE_API virtual FPrimitiveViewRelevance	GetViewRelevance(const FSceneView* View) const override;
 #if WITH_EDITOR
@@ -824,6 +825,11 @@ public:
 		return FloatCount;
 	}
 
+	inline const USkinnedAsset* GetSkinnedAsset() const
+	{
+		return SkinnedAsset;
+	}
+
 #if RHI_RAYTRACING
 	int32 GetFirstValidStaticRayTracingGeometryLODIndex() const;
 
@@ -880,6 +886,12 @@ protected:
 	TOptional<FLinearColor> DebugDrawColor;
 	uint8 bDrawDebugSkeleton : 1;
 #endif
+};
+
+struct ENGINE_API FSkinnedSceneProxyDelegates
+{
+	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnCreateRenderThreadResources{};
+	static inline TMulticastDelegate<void(const FSkinnedSceneProxy*)> OnDestroyRenderThreadResources{};
 };
 
 } // namespace Nanite
