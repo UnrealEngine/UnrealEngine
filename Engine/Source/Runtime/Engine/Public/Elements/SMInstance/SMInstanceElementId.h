@@ -11,7 +11,7 @@ class FSMInstanceElementIdMap;
 class UInstancedStaticMeshComponent;
 class USMInstanceElementIdMapTransactor;
 
-static const FName NAME_SMInstance = "SMInstance";
+ENGINE_API extern const FName NAME_SMInstance;
 
 /**
  * ID for a specific instance within an ISM, mapped from its instance index.

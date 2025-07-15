@@ -64,9 +64,9 @@ enum class ECQTestSuppressLogBehavior
 	False
 };
 
-static const FString GenerateTestDirectory = TEXT("");
+CQTEST_API extern const FString GenerateTestDirectory;
+CQTEST_API extern const FString DefaultTags;
 static constexpr EAutomationTestFlags DefaultFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
-static const FString DefaultTags = TEXT("");
 
 template <typename T>
 concept HasBeforeAll = requires(T t) { { T::BeforeAll(FString()) }; };

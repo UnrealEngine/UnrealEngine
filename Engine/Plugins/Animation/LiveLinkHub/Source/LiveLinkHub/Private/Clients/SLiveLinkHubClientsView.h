@@ -42,12 +42,12 @@ DECLARE_DELEGATE_OneParam(FOnDiscoveredClientPicked, FLiveLinkHubClientId/*Clien
 DECLARE_DELEGATE_OneParam(FOnRemoveClientFromSession, FLiveLinkHubClientId/*ClientIdentifier*/);
 
 
-static const FName NameColumnId = "Name";
-static const FName StatusColumnId = "Status";
-static const FName EnabledIconColumnId = "EnabledIcon";
-static const FName DisabledIconName = "LiveLinkHub.AutoConnect.Disabled";
-static const FName GlobalIconName = "LiveLinkHub.AutoConnect.Global";
-static const FName LocalOnlyIconName = "LiveLinkHub.AutoConnect.Local";
+static const FName NameColumnId = "Name"; //-V1043
+static const FName StatusColumnId = "Status"; //-V1043
+static const FName EnabledIconColumnId = "EnabledIcon"; //-V1043
+static const FName DisabledIconName = "LiveLinkHub.AutoConnect.Disabled"; //-V1043
+static const FName GlobalIconName = "LiveLinkHub.AutoConnect.Global"; //-V1043
+static const FName LocalOnlyIconName = "LiveLinkHub.AutoConnect.Local"; //-V1043
 
 namespace LiveLinkHubClientsViewUtils
 {

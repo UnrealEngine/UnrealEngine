@@ -20,6 +20,8 @@
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 
+const FString InterchangeGltfMaterialAttributeIdentifier = TEXT("Gltf_MI_AttributeIdentifier_");
+
 namespace UE::Interchange::GLTFMaterials
 {
 

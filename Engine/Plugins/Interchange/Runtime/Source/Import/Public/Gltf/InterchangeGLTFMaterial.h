@@ -10,7 +10,7 @@ namespace GLTF {
 class UInterchangeShaderGraphNode;
 class UInterchangeBaseNodeContainer;
 
-const FString InterchangeGltfMaterialAttributeIdentifier = TEXT("Gltf_MI_AttributeIdentifier_");
+INTERCHANGEIMPORT_API extern const FString InterchangeGltfMaterialAttributeIdentifier;
 
 //OffsetScale for MaterialInstances
 //Offset_X Offset_Y Scale_X Scale_Y for Materials

@@ -12,6 +12,8 @@
 #include "Serialization/TextReferenceCollector.h"
 #endif //WITH_EDITORONLY_DATA
 
+const FName NAME_SMInstance = "SMInstance";
+
 FSMInstanceElementIdMapEntry::FSMInstanceElementIdMapEntry(FSMInstanceElementIdMap* InOwner, UInstancedStaticMeshComponent* InComponent)
 	: Owner(InOwner)
 	, Component(InComponent)

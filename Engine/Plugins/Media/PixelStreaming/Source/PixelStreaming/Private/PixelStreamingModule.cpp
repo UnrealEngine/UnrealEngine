@@ -65,6 +65,9 @@ DEFINE_LOG_CATEGORY(LogPixelStreaming);
 
 IPixelStreamingModule* UE::PixelStreaming::FPixelStreamingModule::PixelStreamingModule = nullptr;
 
+const FPixelStreamingPlayerId INVALID_PLAYER_ID = ToPlayerId(FString(TEXT("Invalid Player Id")));
+const FPixelStreamingPlayerId SFU_PLAYER_ID = FString(TEXT("1"));
+
 namespace UE::PixelStreaming
 {
 	/**
