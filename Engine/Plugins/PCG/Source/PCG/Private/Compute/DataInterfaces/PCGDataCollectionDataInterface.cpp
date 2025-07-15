@@ -73,13 +73,14 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddReturnType(EShaderFundamentalType::Uint)
 			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 			.AddParam(EShaderFundamentalType::Uint) // InElementIndex
-			.AddParam(EShaderFundamentalType::Uint); // InAttributeId
+			.AddParam(EShaderFundamentalType::Int); // InAttributeId
 
 		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("GetAttributeStrideInternal"))
-			.AddReturnType(EShaderFundamentalType::Uint)
+			.SetName(TEXT("GetElementAddressAndStrideInternal"))
+			.AddReturnType(EShaderFundamentalType::Uint, 2)
 			.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-			.AddParam(EShaderFundamentalType::Uint); // InAttributeId
+			.AddParam(EShaderFundamentalType::Uint) // InElementIndex
+			.AddParam(EShaderFundamentalType::Int); // InAttributeId
 	}
 
 	// Header Writers
@@ -520,6 +521,9 @@ void UPCGDataCollectionDataInterface::GetDefines(FComputeKernelDefinitionSet& Ou
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_KERNEL_EXECUTED_FLAG"), FString::FromInt(PCGComputeConstants::KernelExecutedFlag)));
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_INVALID_DENSITY"),      FString::Printf(TEXT("%f"), PCGComputeConstants::INVALID_DENSITY)));
 	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_NUM_RESERVED_ATTRS"),   FString::FromInt(PCGComputeConstants::NUM_RESERVED_ATTRS)));
+
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_STRIDE_MASK"), FString::FromInt(PCGComputeConstants::AttributeStrideMask)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_ALLOCATED_MASK"), FString::FromInt(PCGComputeConstants::AttributeAllocatedMask)));
 }
 
 UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider() const

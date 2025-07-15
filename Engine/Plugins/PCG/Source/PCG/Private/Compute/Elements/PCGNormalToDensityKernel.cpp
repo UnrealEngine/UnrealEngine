@@ -28,6 +28,15 @@ bool UPCGNormalToDensityKernel::ComputeOutputBindingDataDesc(const UPCGComputeGr
 
 	ensure(InBinding->ComputeKernelPinDataDesc(SourceKernelPin, &OutDataDesc));
 
+	// Allocate density property if the transform is also allocated. Otherwise the densities will all be the same value and full-width allocation is unnecessary.
+	for (FPCGDataDesc& DataDesc : OutDataDesc.DataDescs)
+	{
+		if (!!(DataDesc.GetAllocatedProperties() & EPCGPointNativeProperties::Transform))
+		{
+			DataDesc.AllocateProperties(EPCGPointNativeProperties::Density);
+		}
+	}
+
 	return true;
 }
 

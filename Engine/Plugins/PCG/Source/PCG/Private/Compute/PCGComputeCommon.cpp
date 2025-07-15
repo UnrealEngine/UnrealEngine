@@ -9,7 +9,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
 #include "Editor/IPCGEditorModule.h"
 
@@ -47,9 +47,9 @@ namespace PCGComputeHelpers
 
 	int GetElementCount(const UPCGData* InData)
 	{
-		if (const UPCGPointData* PointData = Cast<UPCGPointData>(InData))
+		if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InData))
 		{
-			return PointData->GetPoints().Num();
+			return PointData->GetNumPoints();
 		}
 		else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(InData))
 		{
@@ -95,7 +95,7 @@ namespace PCGComputeHelpers
 	{
 		// We only read and expose attributes to compute from the following types. Other types are supported but we don't
 		// register/upload their metadata attributes automatically.
-		return InData && (InData->IsA<UPCGParamData>() || InData->IsA<UPCGPointData>());
+		return InData && (InData->IsA<UPCGParamData>() || InData->IsA<UPCGBasePointData>());
 	}
 
 #if PCG_KERNEL_LOGGING_ENABLED

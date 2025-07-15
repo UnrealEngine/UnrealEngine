@@ -9,6 +9,8 @@
 
 #include "PCGCustomHLSLKernel.generated.h"
 
+enum class EPCGPointNativeProperties : uint32;
+
 USTRUCT()
 struct FPCGParsedAttributeFunction
 {
@@ -172,4 +174,8 @@ protected:
 
 	UPROPERTY()
 	FPCGPinDataLabels PinDataLabels;
+
+	/** Properties that need to be fully allocated per pin. */
+	UPROPERTY()
+	TMap<FName, EPCGPointNativeProperties> PinAllocatedProperties;
 };

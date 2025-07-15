@@ -114,6 +114,7 @@ protected:
 	virtual void PostExecuteInternal(FPCGContext* InContext) const override;
 	virtual void AbortInternal(FPCGContext* InContext) const override;;
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 
 	// The calls to initialize the compute graph are not thread safe.
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }

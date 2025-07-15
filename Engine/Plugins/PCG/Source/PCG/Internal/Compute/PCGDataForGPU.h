@@ -19,6 +19,7 @@ class UPCGPin;
 class UPCGSettings;
 struct FPCGContext;
 enum class EPCGMetadataTypes : uint8;
+enum class EPCGPointNativeProperties : uint32;
 
 enum class EPCGUnpackDataCollectionResult
 {
@@ -175,6 +176,15 @@ public:
 
 	bool IsDomain2D() const { return !!(Type & EPCGDataType::BaseTexture); }
 
+	void AllocateProperties(EPCGPointNativeProperties InProperties) { AllocatedPointProperties |= InProperties; }
+	EPCGPointNativeProperties GetAllocatedProperties() const { return AllocatedPointProperties; }
+
+	bool IsAttributeAllocated(const FPCGKernelAttributeDesc& InAttributeDesc) const { return IsAttributeAllocated(InAttributeDesc.AttributeId); }
+	bool IsAttributeAllocated(int32 InAttributeId) const;
+
+private:
+	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
+
 public:
 	EPCGDataType Type = EPCGDataType::Point;
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
@@ -184,7 +194,8 @@ public:
 	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 
 private:
-	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
+	/** Properties that should be fully allocated for this data. Only applies to EPCGDataType::Point currently. */
+	EPCGPointNativeProperties AllocatedPointProperties = EPCGPointNativeProperties::None;
 };
 
 /** Data description for a data collection (FPCGDataCollection). */
@@ -222,6 +233,8 @@ struct FPCGDataCollectionDesc
 
 	/** Makes attribute present on all data. If data has existing attribute with same name then the given type will be applied. */
 	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+
+	void AllocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
 
 	void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
 

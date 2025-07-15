@@ -264,6 +264,8 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					{
 						DataDesc.TagStringKeys.AddUnique(TagStringKey);
 					}
+
+					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
 				}
 
 				DataDesc.ElementCount = TotalNumElements;
@@ -297,6 +299,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					}
 
 					DataDesc.TagStringKeys = InputDataDesc.TagStringKeys;
+					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
 				}
 			}
 			// Take pairs of datas, where the pairs are given by each data of each pin to each data of every other pin.
@@ -402,6 +405,8 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 								{
 									DataDesc.TagStringKeys.AddUnique(TagStringKey);
 								}
+
+								DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties() | OtherInputDataDesc.GetAllocatedProperties());
 							}
 						}
 					}

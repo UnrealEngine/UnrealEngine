@@ -238,6 +238,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 			for (int32 AttributeIndex = 0; AttributeIndex < DataDesc.AttributeDescs.Num(); ++AttributeIndex)
 			{
 				const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttributeIndex];
+				const bool bAllocated = DataDesc.IsAttributeAllocated(AttributeDesc);
 
 				// If the data comes from an upstream / source buffer then look up its info.
 				FString UniqueStringKeys;
@@ -265,18 +266,20 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 
 				if (SourceBufferAttributeId == INDEX_NONE)
 				{
-					UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tUniqueStringKeys%s"),
+					UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tAllocated: %s\t\tUniqueStringKeys%s"),
 						AttributeDesc.AttributeId,
 						*AttributeDesc.AttributeKey.Identifier.ToString(),
 						*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.AttributeKey.Type)).ToString(),
+						bAllocated ? TEXT("true") : TEXT("false"),
 						UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys);
 				}
 				else
 				{
-					UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tUniqueStringKeys%s\t\tSource Buffer ID: %d"),
+					UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tAllocated: %s\t\tUniqueStringKeys%s\t\tSource Buffer ID: %d"),
 						AttributeDesc.AttributeId,
 						*AttributeDesc.AttributeKey.Identifier.ToString(),
 						*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.AttributeKey.Type)).ToString(),
+						bAllocated ? TEXT("true") : TEXT("false"),
 						UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys,
 						SourceBufferAttributeId);
 				}

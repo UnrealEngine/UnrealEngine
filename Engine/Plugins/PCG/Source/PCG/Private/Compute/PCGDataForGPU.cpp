@@ -9,11 +9,13 @@
 #include "PCGNode.h"
 #include "PCGParamData.h"
 #include "PCGPoint.h"
+#include "PCGPointPropertiesTraits.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGAsync.h"
@@ -847,8 +849,50 @@ void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDa
 
 int32 FPCGDataDesc::GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const
 {
-	// Data domain only have a single element.
-	return AttributeDesc.AttributeKey.Identifier.MetadataDomain == PCGMetadataDomainID::Data ? 1 : ElementCount;
+	// A buffer that is not fully allocated uses only a single value to represent all elements.
+	// Data domain only has a single element.
+	if (!IsAttributeAllocated(AttributeDesc) || AttributeDesc.AttributeKey.Identifier.MetadataDomain == PCGMetadataDomainID::Data)
+	{
+		return 1;
+	}
+	else
+	{
+		return ElementCount;
+	}
+}
+
+bool FPCGDataDesc::IsAttributeAllocated(int32 InAttributeId) const
+{
+	// @todo_pcg: Only point properties are supported for single value ranges. All other attributes are fully allocated.
+	if (Type == EPCGDataType::Point && InAttributeId < PCGComputeConstants::NUM_RESERVED_ATTRS)
+	{
+		switch (InAttributeId)
+		{
+		case PCGComputeConstants::POINT_POSITION_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::Transform);
+		case PCGComputeConstants::POINT_ROTATION_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::Transform);
+		case PCGComputeConstants::POINT_SCALE_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::Transform);
+		case PCGComputeConstants::POINT_BOUNDS_MIN_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::BoundsMin);
+		case PCGComputeConstants::POINT_BOUNDS_MAX_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::BoundsMax);
+		case PCGComputeConstants::POINT_COLOR_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::Color);
+		case PCGComputeConstants::POINT_SEED_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::Seed);
+		case PCGComputeConstants::POINT_STEEPNESS_ATTRIBUTE_ID:
+			return !!(AllocatedPointProperties & EPCGPointNativeProperties::Steepness);
+		// Note: Because density is used to represent invalid points, it must always be allocated.
+		case PCGComputeConstants::POINT_DENSITY_ATTRIBUTE_ID:
+			return true;
+		default:
+			return true;
+		}
+	}
+
+	return true;
 }
 
 void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding)
@@ -858,6 +902,11 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 	if (Type == EPCGDataType::Point)
 	{
 		AttributeDescs.Append(PCGDataForGPUConstants::PointPropertyDescs, NUM_POINT_PROPERTIES);
+
+		if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InData))
+		{
+			AllocatedPointProperties = PointData->GetAllocatedProperties();
+		}
 	}
 	else { /* TODO: More types! */ }
 
@@ -1050,10 +1099,9 @@ void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollection
 			// Scatter from attributes that are present into header which has slots for all possible attributes.
 			WriteAddressUints = (AttributeDesc.AttributeId * ATTRIBUTE_HEADER_SIZE_BYTES + DataAttributesHeaderStartAddressBytes) >> 2;
 
-			// Data i element j: packed ID and stride
-			const uint32 AttributeId = AttributeDesc.AttributeId;
-			const uint32 PackedIdAndStride = (AttributeId << 8) + AttributeStride;
-			OutPackedDataCollectionHeader[WriteAddressUints++] = PackedIdAndStride;
+			// Data i element j: packed attribute info and data address.
+			const uint32 PackedAttributeInfo = (DataDesc.IsAttributeAllocated(AttributeDesc) ? PCGComputeConstants::AttributeAllocatedMask : 0) + (AttributeDesc.AttributeId << 8) + AttributeStride;
+			OutPackedDataCollectionHeader[WriteAddressUints++] = PackedAttributeInfo;
 			OutPackedDataCollectionHeader[WriteAddressUints++] = DataStartAddressBytes;
 
 			// Move the DataStartAddress to the beginning of the next attribute by skipping all the bytes of the current attribute.
@@ -1126,15 +1174,14 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 			continue;
 		}
 
-		if (const UPCGPointData* PointData = Cast<UPCGPointData>(InputData[DataIndex].Data))
+		if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InputData[DataIndex].Data))
 		{
-			const TArray<FPCGPoint>& Points = PointData->GetPoints();
-			if (Points.IsEmpty())
+			const uint32 NumElements = PointData->GetNumPoints();
+
+			if (NumElements == 0)
 			{
 				continue;
 			}
-
-			const uint32 NumElements = Points.Num();
 
 			for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 			{
@@ -1147,14 +1194,18 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 
 				if (AttributeId < NUM_RESERVED_ATTRS)
 				{
+					const uint32 NumElementsForAttribute = DataDesc.IsAttributeAllocated(AttributeDesc) ? NumElements : 1u;
+
 					// Point property.
 					switch (AttributeId)
 					{
 					case POINT_POSITION_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<FTransform> ReadValueRange = PointData->GetConstTransformValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const FVector Position = Points[ElementIndex].Transform.GetLocation();
+							const FVector Position = ReadValueRange[ElementIndex].GetLocation();
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Position.X));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Position.Y));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Position.Z));
@@ -1163,9 +1214,11 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					case POINT_ROTATION_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<FTransform> ReadValueRange = PointData->GetConstTransformValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const FQuat Rotation = Points[ElementIndex].Transform.GetRotation();
+							const FQuat Rotation = ReadValueRange[ElementIndex].GetRotation();
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Rotation.X));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Rotation.Y));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Rotation.Z));
@@ -1175,9 +1228,11 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					case POINT_SCALE_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<FTransform> ReadValueRange = PointData->GetConstTransformValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const FVector Scale = Points[ElementIndex].Transform.GetScale3D();
+							const FVector Scale = ReadValueRange[ElementIndex].GetScale3D();
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Scale.X));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Scale.Y));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Scale.Z));
@@ -1186,9 +1241,11 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					case POINT_BOUNDS_MIN_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<FVector> ReadValueRange = PointData->GetConstBoundsMinValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const FVector& BoundsMin = Points[ElementIndex].BoundsMin;
+							const FVector& BoundsMin = ReadValueRange[ElementIndex];
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(BoundsMin.X));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(BoundsMin.Y));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(BoundsMin.Z));
@@ -1197,9 +1254,11 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					case POINT_BOUNDS_MAX_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<FVector> ReadValueRange = PointData->GetConstBoundsMaxValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const FVector& BoundsMax = Points[ElementIndex].BoundsMax;
+							const FVector& BoundsMax = ReadValueRange[ElementIndex];
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(BoundsMax.X));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(BoundsMax.Y));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(BoundsMax.Z));
@@ -1208,9 +1267,11 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					case POINT_COLOR_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<FVector4> ReadValueRange = PointData->GetConstColorValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const FVector4& Color = Points[ElementIndex].Color;
+							const FVector4& Color = ReadValueRange[ElementIndex];
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Color.X));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Color.Y));
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(static_cast<float>(Color.Z));
@@ -1220,27 +1281,33 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					case POINT_DENSITY_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<float> ReadValueRange = PointData->GetConstDensityValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const float Density = Points[ElementIndex].Density;
+							const float Density = ReadValueRange[ElementIndex];
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(Density);
 						}
 						break;
 					}
 					case POINT_SEED_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<int32> ReadValueRange = PointData->GetConstSeedValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const int Seed = Points[ElementIndex].Seed;
+							const int Seed = ReadValueRange[ElementIndex];
 							OutPackedDataCollection[AddressUints++] = Seed;
 						}
 						break;
 					}
 					case POINT_STEEPNESS_ATTRIBUTE_ID:
 					{
-						for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+						const TConstPCGValueRange<float> ReadValueRange = PointData->GetConstSteepnessValueRange();
+
+						for (uint32 ElementIndex = 0; ElementIndex < NumElementsForAttribute; ++ElementIndex)
 						{
-							const float Steepness = Points[ElementIndex].Steepness;
+							const float Steepness = ReadValueRange[ElementIndex];
 							OutPackedDataCollection[AddressUints++] = FMath::AsUInt(Steepness);
 						}
 						break;
@@ -1259,10 +1326,12 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 					}
 					else
 					{
-						ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, Points[0].MetadataEntry, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
+						const TConstPCGValueRange<int64> ReadValueRange = PointData->GetConstMetadataEntryValueRange();
+
+						ensure(PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, ReadValueRange[0], InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
 						for (uint32 ElementIndex = 1; ElementIndex < NumElements; ++ElementIndex)
 						{
-							PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, Points[ElementIndex].MetadataEntry, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
+							PCGDataForGPUHelpers::PackAttributeHelper(AttributeBase, AttributeDesc, ReadValueRange[ElementIndex], InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints);
 						}
 					}
 				}
@@ -1409,6 +1478,9 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 				continue;
 			}
 
+			FTransform DefaultTransform = FTransform::Identity;
+			bool bTransformIsAllocated = false;
+
 			// Loop over attributes.
 			for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 			{
@@ -1420,122 +1492,221 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(UnpackPointProperty);
 
+					const bool bAllocated = DataDesc.IsAttributeAllocated(AttributeDesc);
+
 					// We tried hoisting this decision to a lambda but it didn't appear to help.
 					switch (AttributeId)
 					{
 					case POINT_POSITION_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAlocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
+						bTransformIsAllocated = bAllocated;
+
+						if (bAllocated)
+						{
+							TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
+							{
+								const FVector Location = FVector(
+									DataAsFloat[AddressUints + ElementIndex * 3 + 0],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 1],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+
+								TransformRange[ElementIndex].SetLocation(Location);
+							});
+						}
+						else
 						{
 							const FVector Location = FVector(
-								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 0],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 1],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 2]);
 
-							TransformRange[ElementIndex].SetLocation(Location);
-						});
+							DefaultTransform.SetLocation(Location);
+						}
+
 						break;
 					}
 					case POINT_ROTATION_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAlocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
+						if (bAllocated)
+						{
+							TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
+							{
+								const FQuat Rotation = FQuat(
+									DataAsFloat[AddressUints + ElementIndex * 4 + 0],
+									DataAsFloat[AddressUints + ElementIndex * 4 + 1],
+									DataAsFloat[AddressUints + ElementIndex * 4 + 2],
+									DataAsFloat[AddressUints + ElementIndex * 4 + 3]);
+
+								// Normalize here with default tolerance (zero quat will return identity).
+								TransformRange[ElementIndex].SetRotation(Rotation.GetNormalized());
+							});
+						}
+						else
 						{
 							const FQuat Rotation = FQuat(
-								DataAsFloat[AddressUints + ElementIndex * 4 + 0],
-								DataAsFloat[AddressUints + ElementIndex * 4 + 1],
-								DataAsFloat[AddressUints + ElementIndex * 4 + 2],
-								DataAsFloat[AddressUints + ElementIndex * 4 + 3]);
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 0],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 1],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 2],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 3]);
 
-							// Normalize here with default tolerance (zero quat will return identity).
-							TransformRange[ElementIndex].SetRotation(Rotation.GetNormalized());
-						});
+							DefaultTransform.SetRotation(Rotation);
+						}
 						break;
 					}
 					case POINT_SCALE_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAlocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
+						if (bAllocated)
 						{
-							const FVector Scale = FVector
-							(
-								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+							TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
+							{
+								const FVector Scale = FVector(
+									DataAsFloat[AddressUints + ElementIndex * 3 + 0],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 1],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
 
-							TransformRange[ElementIndex].SetScale3D(Scale);
-						});
+								TransformRange[ElementIndex].SetScale3D(Scale);
+							});
+						}
+						else
+						{
+							const FVector Scale = FVector(
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 0],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 1],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 2]);
+
+							DefaultTransform.SetScale3D(Scale);
+						}
 						break;
 					}
 					case POINT_BOUNDS_MIN_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<FVector> BoundsMinRange = OutPointData->GetBoundsMinValueRange(/*bAllocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &BoundsMinRange](int32 ElementIndex)
+						if (bAllocated)
+						{
+							TPCGValueRange<FVector> BoundsMinRange = OutPointData->GetBoundsMinValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &BoundsMinRange](int32 ElementIndex)
+							{
+								const FVector BoundsMin = FVector(
+									DataAsFloat[AddressUints + ElementIndex * 3 + 0],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 1],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+
+								BoundsMinRange[ElementIndex] = BoundsMin;
+							});
+						}
+						else
 						{
 							const FVector BoundsMin = FVector(
-								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 0],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 1],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 2]);
 
-							BoundsMinRange[ElementIndex] = BoundsMin;
-						});
+							OutPointData->SetBoundsMin(BoundsMin);
+						}
 						break;
 					}
 					case POINT_BOUNDS_MAX_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<FVector> BoundsMaxRange = OutPointData->GetBoundsMaxValueRange(/*bAllocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &BoundsMaxRange](int32 ElementIndex)
+						if (bAllocated)
+						{
+							TPCGValueRange<FVector> BoundsMaxRange = OutPointData->GetBoundsMaxValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &BoundsMaxRange](int32 ElementIndex)
+							{
+								const FVector BoundsMax = FVector(
+									DataAsFloat[AddressUints + ElementIndex * 3 + 0],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 1],
+									DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+
+								BoundsMaxRange[ElementIndex] = BoundsMax;
+							});
+						}
+						else
 						{
 							const FVector BoundsMax = FVector(
-								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
-								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 0],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 1],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 3 + 2]);
 
-							BoundsMaxRange[ElementIndex] = BoundsMax;
-						});
+							OutPointData->SetBoundsMax(BoundsMax);
+						}
 						break;
 					}
 					case POINT_COLOR_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<FVector4> ColorRange = OutPointData->GetColorValueRange(/*bAllocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &ColorRange](int32 ElementIndex)
+						if (bAllocated)
+						{
+							TPCGValueRange<FVector4> ColorRange = OutPointData->GetColorValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &ColorRange](int32 ElementIndex)
+							{
+								const FVector4 Color = FVector4(
+									DataAsFloat[AddressUints + ElementIndex * 4 + 0],
+									DataAsFloat[AddressUints + ElementIndex * 4 + 1],
+									DataAsFloat[AddressUints + ElementIndex * 4 + 2],
+									DataAsFloat[AddressUints + ElementIndex * 4 + 3]);
+
+								ColorRange[ElementIndex] = Color;
+							});
+						}
+						else
 						{
 							const FVector4 Color = FVector4(
-								DataAsFloat[AddressUints + ElementIndex * 4 + 0],
-								DataAsFloat[AddressUints + ElementIndex * 4 + 1],
-								DataAsFloat[AddressUints + ElementIndex * 4 + 2],
-								DataAsFloat[AddressUints + ElementIndex * 4 + 3]);
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 0],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 1],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 2],
+								DataAsFloat[AddressUints + /*ElementIndex=*/0 * 4 + 3]);
 
-							ColorRange[ElementIndex] = Color;
-						});
+							OutPointData->SetColor(Color);
+						}
 						break;
 					}
 					case POINT_DENSITY_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<float> DensityRange = OutPointData->GetDensityValueRange(/*bAllocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &DensityRange](int32 ElementIndex)
+						if (bAllocated)
 						{
-							DensityRange[ElementIndex] = DataAsFloat[AddressUints + ElementIndex];
-						});
+							TPCGValueRange<float> DensityRange = OutPointData->GetDensityValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &DensityRange](int32 ElementIndex)
+							{
+								DensityRange[ElementIndex] = DataAsFloat[AddressUints + ElementIndex];
+							});
+						}
+						else
+						{
+							OutPointData->SetDensity(DataAsFloat[AddressUints]);
+						}
 						break;
 					}
 					case POINT_SEED_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<int32> SeedRange = OutPointData->GetSeedValueRange(/*bAllocate=*/true);
-						ParallelFor(NumElements, [DataAsInt, AddressUints, &SeedRange](int32 ElementIndex)
+						if (bAllocated)
 						{
-							SeedRange[ElementIndex] = DataAsInt[AddressUints + ElementIndex];
-						});
+							TPCGValueRange<int32> SeedRange = OutPointData->GetSeedValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsInt, AddressUints, &SeedRange](int32 ElementIndex)
+							{
+								SeedRange[ElementIndex] = DataAsInt[AddressUints + ElementIndex];
+							});
+						}
+						else
+						{
+							OutPointData->SetSeed(DataAsInt[AddressUints]);
+						}
 						break;
 					}
 					case POINT_STEEPNESS_ATTRIBUTE_ID:
 					{
-						TPCGValueRange<float> SteepnessRange = OutPointData->GetSteepnessValueRange(/*bAllocate=*/true);
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &SteepnessRange](int32 ElementIndex)
+						if (bAllocated)
 						{
-							SteepnessRange[ElementIndex] = DataAsFloat[AddressUints + ElementIndex];
-						});
+							TPCGValueRange<float> SteepnessRange = OutPointData->GetSteepnessValueRange(/*bAllocate=*/true);
+							ParallelFor(NumElements, [DataAsFloat, AddressUints, &SteepnessRange](int32 ElementIndex)
+							{
+								SteepnessRange[ElementIndex] = DataAsFloat[AddressUints + ElementIndex];
+							});
+						}
+						else
+						{
+							OutPointData->SetSteepness(DataAsFloat[AddressUints]);
+						}
 						break;
 					}
 					default:
@@ -1552,6 +1723,11 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 						ensure(PCGDataForGPUHelpers::UnpackAttributeHelper(InContext, PackedData, AttributeDesc, InStringTable, AddressUints, DataDesc.GetElementCountForAttribute(AttributeDesc), OutPointData));
 					}
 				}
+			}
+
+			if (!bTransformIsAllocated)
+			{
+				OutPointData->SetTransform(DefaultTransform);
 			}
 
 			// TODO: It may be more efficient to create a mapping from input point index to final output point index and do everything in one pass.
@@ -1742,6 +1918,14 @@ void FPCGDataCollectionDesc::AddAttributeToAllData(FPCGKernelAttributeKey InAttr
 	for (FPCGDataDesc& DataDesc : DataDescs)
 	{
 		DataDesc.AddAttribute(InAttribute, InBinding, InOptionalUniqueStringKeys);
+	}
+}
+
+void FPCGDataCollectionDesc::AllocatePropertiesForAllData(EPCGPointNativeProperties InProperties)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.AllocateProperties(InProperties);
 	}
 }
 

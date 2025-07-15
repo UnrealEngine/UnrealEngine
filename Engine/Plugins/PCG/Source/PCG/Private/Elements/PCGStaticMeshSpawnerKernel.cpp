@@ -52,11 +52,11 @@ bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	{
 		const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetSettings());
 
+		TArray<int32> UniqueStringKeys;
+
 		// Create unique value keys for the output string.
 		if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
 		{
-			TArray<int32> UniqueStringKeys;
-
 			// Weighted selection - add explicit strings from settings.
 			for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 			{
@@ -90,6 +90,11 @@ bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 						}
 					}
 
+					for (int32 StringKey : StringKeys)
+					{
+						UniqueStringKeys.AddUnique(StringKey);
+					}
+
 					DataDesc.AddAttribute(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &StringKeys);
 				}
 			}
@@ -97,6 +102,12 @@ bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 		else if (SMSettings->MeshSelectorParameters)
 		{
 			UE_LOG(LogPCG, Error, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *SMSettings->MeshSelectorParameters->GetName());
+		}
+
+		// Allocate bounds if the spawner will write more than one unique value for the mesh bounds.
+		if (SMSettings->bApplyMeshBoundsToPoints && UniqueStringKeys.Num() > 1)
+		{
+			PinDesc.AllocatePropertiesForAllData(EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax);
 		}
 	}
 

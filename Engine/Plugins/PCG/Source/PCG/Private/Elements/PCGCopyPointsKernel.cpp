@@ -110,6 +110,9 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	const int32 NumTargets = TargetPinDesc.DataDescs.Num();
 	const int32 NumIterations = CPSettings->bCopyEachSourceOnEveryTarget ? NumSources * NumTargets : FMath::Max(NumSources, NumTargets);
 
+	// Properties that might need to be allocated
+	const EPCGPointNativeProperties OptionalProperties = EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::Color;
+
 	if (NumSources > 0 && NumTargets > 0 && (CPSettings->bCopyEachSourceOnEveryTarget || NumSources == NumTargets || NumSources == 1 || NumTargets == 1))
 	{
 		for (int32 I = 0; I < NumIterations; ++I)
@@ -169,6 +172,34 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 					ResultDataDesc.TagStringKeys.AddUnique(TargetTagStringKey);
 				}
 			}
+
+			const EPCGPointNativeProperties SourceAllocatedProperties = SourceDesc.GetAllocatedProperties();
+			const EPCGPointNativeProperties TargetAllocatedProperties = TargetDesc.GetAllocatedProperties();
+
+			// Allocate all properties from source except properties that might not need to be.
+			EPCGPointNativeProperties PropertiesToAllocate = SourceAllocatedProperties & ~OptionalProperties;
+
+			auto GetPropertyToAllocate = [&PropertiesToAllocate, SourceAllocatedProperties, TargetAllocatedProperties](EPCGCopyPointsInheritanceMode Inheritance, EPCGPointNativeProperties Property)
+			{
+				if (Inheritance == EPCGCopyPointsInheritanceMode::Relative)
+				{
+					return ((SourceAllocatedProperties | TargetAllocatedProperties) & Property);
+				}
+				else if (Inheritance == EPCGCopyPointsInheritanceMode::Source)
+				{
+					return (SourceAllocatedProperties & Property);
+				}
+				else // if (Inheritance == EPCGCopyPointsInheritanceMode::Target)
+				{
+					return (TargetAllocatedProperties & Property);
+				}
+			};
+
+			PropertiesToAllocate |= EPCGPointNativeProperties::Transform;
+			PropertiesToAllocate |= GetPropertyToAllocate(CPSettings->SeedInheritance, EPCGPointNativeProperties::Seed);
+			PropertiesToAllocate |= GetPropertyToAllocate(CPSettings->ColorInheritance, EPCGPointNativeProperties::Color);
+
+			ResultDataDesc.AllocateProperties(PropertiesToAllocate);
 		}
 	}
 

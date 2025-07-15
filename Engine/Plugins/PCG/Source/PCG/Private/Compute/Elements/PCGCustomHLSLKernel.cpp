@@ -5,6 +5,7 @@
 #include "PCGComputeGraphElement.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "PCGPointPropertiesTraits.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -31,6 +32,16 @@ namespace PCGCustomHLSLKernel
 	constexpr TCHAR CopyElementFunctionKeyword[] = { TEXT("CopyElementFrom") };
 	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("Initialize") };
 	constexpr TCHAR StoreFunctionKeyword[] = { TEXT("Store") };
+	constexpr TCHAR SetPositionKeyword[] = { TEXT("SetPosition") };
+	constexpr TCHAR SetRotationKeyword[] = { TEXT("SetRotation") };
+	constexpr TCHAR SetScaleKeyword[] = { TEXT("SetScale") };
+	constexpr TCHAR SetBoundsMinKeyword[] = { TEXT("SetBoundsMin") };
+	constexpr TCHAR SetBoundsMaxKeyword[] = { TEXT("SetBoundsMax") };
+	constexpr TCHAR SetColorKeyword[] = { TEXT("SetColor") };
+	constexpr TCHAR SetDensityKeyword[] = { TEXT("SetDensity") };
+	constexpr TCHAR SetSteepnessKeyword[] = { TEXT("SetSteepness") };
+	constexpr TCHAR SetSeedKeyword[] = { TEXT("SetSeed") };
+	constexpr TCHAR SetPointTransformKeyword[] = { TEXT("SetPointTransform") };
 
 #if WITH_EDITOR
 	enum class EParseState : uint8
@@ -373,6 +384,12 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			// come in through an input.
 			UE_LOG(LogPCG, Warning, TEXT("No incoming attributes to obtain string keys from."));
 		}
+	}
+
+	// Allocate any properties that were modified by the Custom HLSL source. If this data was initialized from another, it will have inherited its allocated properties already too.
+	if (const EPCGPointNativeProperties* AllocatedProperties = PinAllocatedProperties.Find(OutputPinProperties->Label))
+	{
+		OutputDataDesc.AllocatePropertiesForAllData(*AllocatedProperties);
 	}
 
 	OutDataDesc = MoveTemp(OutputDataDesc);
@@ -759,6 +776,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 	TArray<FString> AttributeKeywords;
 	TArray<FString> CopyElementKeywords;
 	TArray<FString> InitializeKeywords;
+	TArray<FString> PointPropertySetterKeywords;
 
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
@@ -791,18 +809,33 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 					CopyElementKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::CopyElementFunctionKeyword + "_" + InputPinProps.Label.ToString());
 				}
 			}
-			
+
 			InitializeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::InitializeFunctionKeyword);
 		}
 		else if (!!(PinProps.AllowedTypes & EPCGDataType::BaseTexture))
 		{
 			InitializeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::StoreFunctionKeyword);
 		}
+
+		if (!!(PinProps.AllowedTypes & EPCGDataType::Point))
+		{
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetPositionKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetRotationKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetScaleKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetBoundsMinKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetBoundsMaxKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetColorKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetDensityKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetSteepnessKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetSeedKeyword);
+			PointPropertySetterKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::SetPointTransformKeyword);
+		}
 	}
 
 	AdditionalKeywords.Append(AttributeKeywords);
 	AdditionalKeywords.Append(CopyElementKeywords);
 	AdditionalKeywords.Append(InitializeKeywords);
+	AdditionalKeywords.Append(PointPropertySetterKeywords);
 
 	FPCGSyntaxTokenizerParams TokenizerParams;
 	TokenizerParams.AdditionalKeywords = MoveTemp(AdditionalKeywords);
@@ -929,6 +962,52 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 					FString PinStr = TokenString.Left(DelimiterIndex);
 
 					InOutParsedSource.InitializedOutputPins.Add(MoveTemp(PinStr));
+				}
+				else if (PointPropertySetterKeywords.Contains(TokenString))
+				{
+					const int32 DelimiterIndex = TokenString.Find("_");
+					const FString PinStr = TokenString.Left(DelimiterIndex);
+					const FString PropertyStr = TokenString.RightChop(DelimiterIndex + 1);
+					
+					// If the kernel writes to an attribute, it must be fully allocated if it isn't already.
+					// @todo_pcg: Could have an API for setting the default/constant value in a constant value range as well, to avoid expanding to full-width allocation always.
+					EPCGPointNativeProperties& AllocatedProperties = PinAllocatedProperties.FindOrAdd(FName(PinStr));
+
+					if (PropertyStr == PCGCustomHLSLKernel::SetPositionKeyword
+						|| PropertyStr == PCGCustomHLSLKernel::SetRotationKeyword
+						|| PropertyStr == PCGCustomHLSLKernel::SetScaleKeyword
+						|| PropertyStr == PCGCustomHLSLKernel::SetPointTransformKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::Transform;
+					}
+					else if (PropertyStr == PCGCustomHLSLKernel::SetBoundsMinKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::BoundsMin;
+					}
+					else if (PropertyStr == PCGCustomHLSLKernel::SetBoundsMaxKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::BoundsMax;
+					}
+					else if (PropertyStr == PCGCustomHLSLKernel::SetColorKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::Color;
+					}
+					else if (PropertyStr == PCGCustomHLSLKernel::SetDensityKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::Density;
+					}
+					else if (PropertyStr == PCGCustomHLSLKernel::SetSteepnessKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::Steepness;
+					}
+					else if (PropertyStr == PCGCustomHLSLKernel::SetSeedKeyword)
+					{
+						AllocatedProperties |= EPCGPointNativeProperties::Seed;
+					}
+					else
+					{
+						ensure(false);
+					}
 				}
 			}
 			else if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::Normal)
