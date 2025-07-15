@@ -1725,7 +1725,7 @@ FReply SModularRigModel::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 			}
 		}
 
-		FReply::Handled();
+		return FReply::Handled();
 	}
 	else if(ModuleDragDropOperation)
 	{

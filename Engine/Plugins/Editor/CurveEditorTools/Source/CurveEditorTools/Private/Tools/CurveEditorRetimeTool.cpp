@@ -166,7 +166,7 @@ FReply FCurveEditorRetimeTool::OnMouseMove(TSharedRef<SWidget> OwningWidget, con
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor)
 	{
-		FReply::Unhandled();
+		return FReply::Unhandled();
 	}
 
 	for (FCurveEditorRetimeAnchor& Anchor : RetimeData->RetimingAnchors)

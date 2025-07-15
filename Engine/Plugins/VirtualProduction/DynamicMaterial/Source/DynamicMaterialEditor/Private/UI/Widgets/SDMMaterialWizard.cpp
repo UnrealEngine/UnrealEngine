@@ -589,7 +589,7 @@ FReply SDMMaterialWizard::NewTemplateAccept_OnClick()
 {
 	if (CurrentPreset.IsNone())
 	{
-		FReply::Handled();
+		return FReply::Handled();
 	}
 
 	TSharedPtr<SDMMaterialDesigner> DesignerWidget = GetDesignerWidget();

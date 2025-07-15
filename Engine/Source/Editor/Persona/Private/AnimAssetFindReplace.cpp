@@ -94,7 +94,7 @@ public:
 								TGuardValue<bool> GuardValue(bSettingTextFromSearchItem, true);
 								SearchBox->SetText(FText::FromString(*SelectedItems[0].Get()));
 								MenuAnchor->SetIsOpen(false);
-								FReply::Handled();
+								return FReply::Handled();
 							}
 						}
 						return FReply::Unhandled();

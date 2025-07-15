@@ -366,7 +366,7 @@ FReply SLevelSnapshotsEditorResults::OnClickApplyToWorld()
 {
 	if (!ensure(EditorDataPtr.IsValid()))
 	{
-		FReply::Handled();
+		return FReply::Handled();
 	}
 
 	const TOptional<ULevelSnapshot*> ActiveLevelSnapshot = EditorDataPtr->GetActiveSnapshot();

@@ -230,7 +230,7 @@ public:
 	/**
 	 * An event should return a FReply::Handled() to let the system know that an event was handled.
 	 */
-	static FReply Handled( )
+	[[nodiscard]] static FReply Handled( )
 	{
 		return FReply(true);
 	}
@@ -238,7 +238,7 @@ public:
 	/**
 	 * An event should return a FReply::Unhandled() to let the system know that an event was unhandled.
 	 */
-	static FReply Unhandled( )
+	[[nodiscard]] static FReply Unhandled( )
 	{
 		return FReply(false);
 	}
