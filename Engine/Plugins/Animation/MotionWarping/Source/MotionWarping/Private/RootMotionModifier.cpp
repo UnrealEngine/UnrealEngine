@@ -350,6 +350,9 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 		// Get the warp point sent by the game
 		FTransform WarpPointTransformGame = WarpTargetPtr->GetTargetTrasform();
 
+		// Cache the rotation offset to later apply when rotation warping 
+		RotationOffset = WarpTargetPtr->RotationOffset.Quaternion();
+		
 		// Initialize our target transform (where the root should end at the end of the window) with the warp point sent by the game
 		FTransform TargetTransform = WarpPointTransformGame;
 
@@ -421,12 +424,21 @@ FQuat URootMotionModifier_Warp::GetTargetRotation() const
 			{
 				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
 				const FVector ToSyncPoint = (CachedTargetTransform.GetLocation() - ActorTransform.GetLocation()).GetSafeNormal2D();
-				return FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
+				return RotationOffset * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
 			}
 			break;
 		
 		case EMotionWarpRotationType::OppositeDefault:
 			return FRotationMatrix::MakeFromXZ(CachedTargetTransform.GetRotation().GetForwardVector() * -1, CachedTargetTransform.GetRotation().GetUpVector()).ToQuat();
+
+		case EMotionWarpRotationType::OppositeFacing:
+			if (const AActor* ActorOwner = GetActorOwner())
+			{
+				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
+				const FVector ToSyncPoint = (ActorTransform.GetLocation() - CachedTargetTransform.GetLocation()).GetSafeNormal2D();
+				return RotationOffset * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
+			}
+			break;
 		
 		default:
 			checkNoEntry();

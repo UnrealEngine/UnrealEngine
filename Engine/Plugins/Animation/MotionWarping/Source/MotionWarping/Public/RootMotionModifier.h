@@ -281,6 +281,9 @@ enum class EMotionWarpRotationType : uint8
 
 	/** Character rotates to match the rotation of the sync point, rotated by half of full angle around up axis (180 degrees yaw) */
 	OppositeDefault,
+
+	/** Character rotates to face the sync point with their back. Essentially facing + 180 degrees yaw. */
+	OppositeFacing,
 };
 
 UENUM(BlueprintType)
@@ -416,6 +419,9 @@ protected:
 	/** Cached of the offset from the warp target. Used to calculate the final target transform when a warp target is defined in the animation */
 	TOptional<FTransform> CachedOffsetFromWarpPoint;
 
+	/** Rotation offset defined in warp target */
+	FQuat RotationOffset = FQuat::Identity;
+	
 	bool bWarpingPaused = false;
 	bool bRootMotionPaused = false;
 };
