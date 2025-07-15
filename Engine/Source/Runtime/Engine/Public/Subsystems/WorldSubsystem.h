@@ -31,6 +31,9 @@ public:
 
 	/** Called once all UWorldSubsystems have been initialized */
 	virtual void PostInitialize() {}
+
+	/** Called once all UWorldSubsystems are about to be deinitialized */
+	virtual void PreDeinitialize() {}
 	
 	/** Called when world is ready to start gameplay before the game mode transitions to the correct state and call BeginPlay on all actors */
 	virtual void OnWorldBeginPlay(UWorld& InWorld) {}

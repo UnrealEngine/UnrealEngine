@@ -6292,6 +6292,14 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 
 	PSCPool.Cleanup(this);
 
+	if (bCleanupResources)
+	{
+		SubsystemCollection.ForEachSubsystem([](UWorldSubsystem* WorldSubsystem)
+		{
+			WorldSubsystem->PreDeinitialize();
+		});
+	}
+
 	FWorldDelegates::OnPostWorldCleanup.Broadcast(this, bSessionEnded, bCleanupResources);
 
 	if (bCleanupResources)
