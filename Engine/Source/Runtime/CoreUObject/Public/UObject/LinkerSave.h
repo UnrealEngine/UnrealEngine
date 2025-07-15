@@ -31,6 +31,7 @@ class FOutputDevice;
 class FPackagePath;
 class UObject;
 class UPackage;
+class FSaveContext;
 namespace UE { class FDerivedData; }
 namespace UE { class FPackageTrailerBuilder; }
 struct FLazyObjectPtr;
@@ -77,9 +78,6 @@ public:
 
 	/** Flag that indicate if we are currently serializing the package header soft object paths. Used to disable mapping while serializing the header itself. */
 	bool bIsWritingHeaderSoftObjectPaths = false;
-
-	/** Save context associated with this linker */
-	TRefCountPtr<FUObjectSerializeContext> SaveContext;
 
 	TArray<FFileRegion> FileRegions;
 
@@ -180,6 +178,14 @@ public:
 	 */
 	bool TryAssignFileSaver(FStringView InFilename, bool bForceByteSwapping, bool bInSaveUnversioned = false);
 
+	/**
+	 * Assign the temporary save context with the linker
+	 */
+	void AssignSaveContext(FSaveContext* InContext)
+	{
+		SaveContext = InContext;
+	}
+
 	/** Returns the appropriate name index for the source name, or INDEX_NONE if not found in NameIndices */
 	int32 MapName( FNameEntryId Name) const;
 
@@ -187,7 +193,7 @@ public:
 	int32 MapSoftObjectPath(const FSoftObjectPath& SoftObjectPath) const;
 
 	/** Returns the appropriate package index for the source object, or default value if not found in ObjectIndicesMap */
-	FPackageIndex MapObject(TObjectPtr<const UObject> Object) const;
+	FPackageIndex MapObject(TObjectPtr<const UObject> Object, bool bValidateExcluded = true) const;
 
 	/**
 	 * Called when an object begins serializing property data using script serialization.
@@ -360,6 +366,8 @@ protected:
 	void AssignSaverInternal(FArchive* InSaver, bool bForceByteSwapping, bool bInSaveUnversioned);
 
 private:
+	/** temporary save context used to generate this linker. */
+	FSaveContext* SaveContext = nullptr;
 	/** Optional log output to bubble errors back up. */
 	FOutputDevice* LogOutput = nullptr;
 

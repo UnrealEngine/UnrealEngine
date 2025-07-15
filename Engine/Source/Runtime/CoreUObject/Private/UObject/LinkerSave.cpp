@@ -15,6 +15,7 @@
 #include "UObject/LazyObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
+#include "UObject/SavePackage/SaveContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
@@ -170,7 +171,7 @@ int32 FLinkerSave::MapSoftObjectPath(const FSoftObjectPath& SoftObjectPath) cons
 }
 
 
-FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object) const
+FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object, bool bValidateExcluded) const
 {
 	if (Object)
 	{
@@ -226,6 +227,15 @@ FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object) const
 			}
 
 			return *Found;
+		}
+		else if (bValidateExcluded && SaveContext)
+		{
+			UE_CLOG(SaveContext->FindCachedObjectStatus(Object) == nullptr, LogLinker, Error,
+					TEXT("Invalid serialization during save of Export '%s' in package '%s'. Object '%s' encountered during serialization without being previously harvested. This will cause the reference to be null at runtime. "),
+					(CurrentlySavingExport.IsExport() ? *Exp(CurrentlySavingExport).ObjectName.ToString() : TEXT("Unknown")),
+					*LinkerRoot->GetPathName(),
+					*Object->GetPathName()
+				);
 		}
 	}
 	return FPackageIndex();

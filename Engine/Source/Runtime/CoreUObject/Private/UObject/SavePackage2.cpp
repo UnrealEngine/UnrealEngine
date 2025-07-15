@@ -1096,6 +1096,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 	{
 		LinkerSave->SetOutputDevice(SaveContext.GetError());
 	}
+	LinkerSave->AssignSaveContext(&SaveContext);
 	LinkerSave->SetTransientPropertyOverrides(SaveContext.GetTransientPropertyOverrides());
 	LinkerSave->bUpdatingLoadedPath = SaveContext.IsUpdatingLoadedPath();
 	LinkerSave->bProceduralSave = SaveContext.IsProceduralSave();
@@ -1738,7 +1739,7 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 			{
 				return; // We assume nothing in coreuobject ever loads assets in a constructor
 			}
-			FPackageIndex Index = Linker->MapObject(ToTest);
+			FPackageIndex Index = Linker->MapObject(ToTest, false);
 			if (Index.IsNull() && bOnlyIfInLinkerTable)
 			{
 				return;

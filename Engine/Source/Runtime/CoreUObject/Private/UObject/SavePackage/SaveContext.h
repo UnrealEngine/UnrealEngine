@@ -939,6 +939,16 @@ public:
 		return *ObjectStatus;
 	}
 
+	UE::SavePackageUtilities::FObjectStatus* FindCachedObjectStatus(TObjectPtr<const UObject> InObject) const
+	{
+		using namespace UE::SavePackageUtilities;
+		if (const TUniquePtr<FObjectStatus>* ObjectStatus = ObjectStatusCache.Find(InObject))
+		{
+			return ObjectStatus->Get();
+		}
+		return nullptr;
+	}
+
 	void RecordIllegalReference(UObject* InFrom, UObject* InTo, EIllegalRefReason InReason, FString&& InOptionalReasonText = FString())
 	{
 		HarvestedIllegalReferences.Add({ InFrom, InTo, InReason, MoveTemp(InOptionalReasonText) });
