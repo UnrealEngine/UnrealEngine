@@ -433,7 +433,7 @@ static TUniquePtr<TDerived> AsUniqueSpatialAcceleration(TUniquePtr<TBase>&& Base
 {
 	if (TDerived* Derived = Base->template As<TDerived>())
 	{
-		Base.Release();
+		(void)Base.Release();
 		return TUniquePtr<TDerived>(Derived);
 	}
 	return nullptr;
@@ -443,7 +443,7 @@ template <typename TDerived, typename TBase>
 static TUniquePtr<TDerived> AsUniqueSpatialAccelerationChecked(TUniquePtr<TBase>&& Base)
 {
 	TDerived& Derived = Base->template AsChecked<TDerived>();
-	Base.Release();
+	(void)Base.Release();
 	return TUniquePtr<TDerived>(&Derived);
 }
 

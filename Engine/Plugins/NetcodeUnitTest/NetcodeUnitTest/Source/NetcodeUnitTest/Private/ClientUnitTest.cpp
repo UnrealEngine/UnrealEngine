@@ -602,7 +602,7 @@ void UClientUnitTest::NotifySuspendRequest()
 				if (ResumePipe.IsReadyForRW())
 				{
 					int32 ResumeVal = 1;
-					ResumePipe.WriteInt32(ResumeVal);
+					ResumePipe.WriteInt32(ResumeVal); //-V530
 
 					UNIT_LOG(, TEXT("Sent resume request to server."));
 

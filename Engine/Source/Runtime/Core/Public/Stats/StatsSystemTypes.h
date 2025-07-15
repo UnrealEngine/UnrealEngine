@@ -1880,7 +1880,7 @@ struct FThreadSafeStaticStat : public FThreadSafeStaticStatInner<TStatData, TSta
 		//Those macros are guarded for the stats collection to be active which prevented the registration of the stat group.
 		//It was not possible to activate the stat group unless another was already active.
 		//Most groups are registered when a FScopeCycleCounter is declared as GetStatId is called as the constructor parameter.
-		FThreadSafeStaticStatInner<TStatData, TStatData::TGroup::CompileTimeEnable>::GetStatId();
+		FThreadSafeStaticStatInner<TStatData, TStatData::TGroup::CompileTimeEnable>::GetStatId(); //-V530
 	}
 };
 

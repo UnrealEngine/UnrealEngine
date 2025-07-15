@@ -92,7 +92,7 @@ struct TGLTFJsonIndexedObjectArray : IGLTFJsonArray
 	{
 		TUniquePtr<ElementType> TempPtr(Element);
 		const bool Result = Array.Contains(TempPtr);
-		TempPtr.Release();
+		(void)TempPtr.Release();
 		return Result;
 	}
 
@@ -100,7 +100,7 @@ struct TGLTFJsonIndexedObjectArray : IGLTFJsonArray
 	{
 		TUniquePtr<ElementType> TempPtr(Element);
 		const SizeType Result = Array.Find(TempPtr);
-		TempPtr.Release();
+		(void)TempPtr.Release();
 		return Result;
 	}
 

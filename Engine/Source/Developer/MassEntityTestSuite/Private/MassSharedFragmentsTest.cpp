@@ -274,7 +274,7 @@ struct FSharedFragment_ForEach : FExecutionTestBase
 		
 		for (int32 InitValue : TestInitValues)
 		{
-			EntityManager->GetOrCreateSharedFragment<FTestSharedFragment_Int>(InitValue);
+			EntityManager->GetOrCreateSharedFragment<FTestSharedFragment_Int>(InitValue); //-V530
 		}
 
 		TArray<int32> Results;
@@ -334,7 +334,7 @@ struct FConstSharedFragment_ForEach : FExecutionTestBase
 		
 		for (int32 InitValue : TestInitValues)
 		{
-			EntityManager->GetOrCreateConstSharedFragment<FTestConstSharedFragment_Int>(InitValue);
+			EntityManager->GetOrCreateConstSharedFragment<FTestConstSharedFragment_Int>(InitValue); //-V530
 		}
 
 		TArray<int32> Results;

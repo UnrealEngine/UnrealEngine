@@ -119,7 +119,6 @@ struct TCircle2
 
 	TAxisAlignedBox2<RealType> GetBoundingBox() const
 	{
-		TVector2<RealType>(Center.X + Radius, Center.Y + Radius);
 		return TAxisAlignedBox2<RealType>(
 			TVector2<RealType>(Center.X - Radius, Center.Y - Radius),
 			TVector2<RealType>(Center.X + Radius, Center.Y + Radius));

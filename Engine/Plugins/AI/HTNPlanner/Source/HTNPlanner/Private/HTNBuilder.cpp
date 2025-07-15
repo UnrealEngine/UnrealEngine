@@ -251,7 +251,7 @@ void FHTNBuilder_Domain::Decompile()
 		else
 		{
 			//const FHTNCompositeTask& CompositeTask = Domain.GetCompositeTask(It->Value);
-			AddCompositeTask(It->Key);
+			AddCompositeTask(It->Key); //-V530
 		}
 	}
 
