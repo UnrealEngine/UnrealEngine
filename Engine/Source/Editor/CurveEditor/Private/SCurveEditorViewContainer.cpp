@@ -260,6 +260,8 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Marquee>(CurveEditor.Get());
 		}
+		const FVector2D InitialPosition = DragOperation->GetInitialPosition();
+		DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
 		return FReply::Handled();
 	}
 	// Middle Click + Alt Pan
@@ -269,6 +271,8 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 		{
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanInput>(CurveEditor.Get());
+			const FVector2D InitialPosition = DragOperation->GetInitialPosition();
+			DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
 			return FReply::Handled();
 		}
 	}
@@ -279,6 +283,8 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 		{
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), nullptr);
+			const FVector2D InitialPosition = DragOperation->GetInitialPosition();
+			DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
 			return FReply::Handled();
 		}
 		// Pan Timeline
@@ -286,6 +292,8 @@ FReply SCurveEditorViewContainer::OnMouseButtonDown(const FGeometry& MyGeometry,
 		{
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanInput>(CurveEditor.Get());
+			const FVector2D InitialPosition = DragOperation->GetInitialPosition();
+			DragOperation->DragImpl->MouseButtonDown(InitialPosition, MyGeometry, MouseEvent);
 			return FReply::Handled();
 		}
 	}

@@ -65,6 +65,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bActivateRealtimeViewports = true;
 	bEvaluateSubSequencesInIsolation = false;
 	bRerunConstructionScripts = true;
+	bScrubTimeStartFromCursor = true;
 	bVisualizePreAndPostRoll = true;
 	TrajectoryPathCap = 250;
 	FrameNumberDisplayFormat = EFrameNumberDisplayFormats::Seconds;
@@ -424,6 +425,20 @@ void USequencerSettings::SetAutoScrollEnabled(bool bInAutoScrollEnabled)
 	if (bAutoScrollEnabled != bInAutoScrollEnabled)
 	{
 		bAutoScrollEnabled = bInAutoScrollEnabled;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetScrubTimeStartFromCursor() const
+{
+	return bScrubTimeStartFromCursor;
+}
+
+void USequencerSettings::SetScrubTimeStartFromCursor(bool bInValue)
+{
+	if (bScrubTimeStartFromCursor != bInValue)
+	{
+		bScrubTimeStartFromCursor = bInValue;
 		SaveConfig();
 	}
 }

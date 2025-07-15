@@ -262,6 +262,11 @@ public:
 	/** Sets whether or not auto-scroll is enabled when playing. */
 	UE_API void SetAutoScrollEnabled(bool bInAutoScrollEnabled);
 	
+	/** Gets whether or not scrubbing time hot key starts from cursor. */
+	UE_API bool GetScrubTimeStartFromCursor() const;
+	/** Sets whether or not scrubing time hot key starts from cursor. */
+	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
+
 	/** Gets whether or not to link the curve editor time range. */
 	UE_API bool GetLinkCurveEditorTimeRange() const;
 	/** Sets whether or not to link the curve editor time range. */
@@ -665,6 +670,10 @@ protected:
 	/** Enable or disable auto scroll in the timeline when playing. */
 	UPROPERTY( config, EditAnywhere, Category=Timeline )
 	bool bAutoScrollEnabled;
+
+	/** When enabled, scrubbing time hotkey will move time from initial cursor position  */
+	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	bool bScrubTimeStartFromCursor;
 
 	/** Enable or disable linking the curve editor time range to the sequencer timeline's time range. */
 	UPROPERTY( config, EditAnywhere, Category=CurveEditor )

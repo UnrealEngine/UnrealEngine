@@ -5153,14 +5153,23 @@ FReply FSequencer::OnStepBackward(FFrameNumber Increment)
 
 FReply FSequencer::OnJumpToStart()
 {
+	const bool bWasPlaying = (GetPlaybackStatus() == EMovieScenePlayerStatus::Playing);
+
 	SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);
 	SetLocalTime(UE::MovieScene::DiscreteInclusiveLower(GetTimeBounds()), ESnapTimeMode::STM_None);
+	
+	if (bWasPlaying)
+	{
+		SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+	}
 	return FReply::Handled();
 }
 
 
 FReply FSequencer::OnJumpToEnd()
 {
+	const bool bWasPlaying = (GetPlaybackStatus() == EMovieScenePlayerStatus::Playing);
+
 	SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);
 	const bool bInsetDisplayFrame = ScrubStyle == ESequencerScrubberStyle::FrameBlock && Settings->GetForceWholeFrames();
 
@@ -5173,6 +5182,11 @@ FReply FSequencer::OnJumpToEnd()
 	FFrameTime NewTime = UE::MovieScene::DiscreteExclusiveUpper(GetTimeBounds()) - OneFrame;
 
 	SetLocalTime(NewTime, ESnapTimeMode::STM_None);
+
+	if (bWasPlaying)
+	{
+		SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+	}
 	return FReply::Handled();
 }
 

@@ -19,6 +19,7 @@ UCurveEditorSettings::UCurveEditorSettings()
 	ZoomPosition = ECurveEditorZoomPosition::CurrentTime;
 	SnapAxis = ECurveEditorSnapAxis::CESA_None;
 	bSnapTimeToSelection = false;
+	bScrubTimeStartFromCursor = true;
 
 	SelectionColor = FLinearColor::White;
 	ParentSpaceCustomColor = FLinearColor(.93, .31, .19); //pastel orange
@@ -334,6 +335,20 @@ void UCurveEditorSettings::DeleteSpaceSwitchColor(const FString& InControlName)
 			SaveConfig();
 			return;
 		}
+	}
+}
+
+bool UCurveEditorSettings::GetScrubTimeStartFromCursor() const
+{
+	return bScrubTimeStartFromCursor;
+}
+
+void UCurveEditorSettings::SetScrubTimeStartFromCursor(bool bInValue)
+{
+	if (bScrubTimeStartFromCursor != bInValue)
+	{
+		bScrubTimeStartFromCursor = bInValue;
+		SaveConfig();
 	}
 }
 

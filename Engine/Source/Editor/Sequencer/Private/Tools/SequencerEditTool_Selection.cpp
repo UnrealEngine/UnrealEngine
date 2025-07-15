@@ -4,6 +4,7 @@
 #include "Application/ThrottleManager.h"
 #include "Styling/AppStyle.h"
 #include "SequencerCommonHelpers.h"
+#include "SequencerTimeSliderController.h"
 #include "SSequencer.h"
 #include "ISequencerEditTool.h"
 #include "ISequencerSection.h"
@@ -110,7 +111,7 @@ class FScrubTimeDragOperation
 public:
 
 	FScrubTimeDragOperation(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
-		: Sequencer(InSequencer)
+		: Sequencer(InSequencer), NextPlayerStatus(EMovieScenePlayerStatus::Stopped)
 	{}
 
 public:
@@ -129,7 +130,9 @@ public:
 		// Start a new marquee selection
 		InitialPosition = CurrentPosition = VirtualTrackArea.PhysicalToVirtual(LocalMousePos);
 		CurrentMousePos = LocalMousePos;
-
+		NextPlayerStatus = (Sequencer.GetPlaybackStatus() == EMovieScenePlayerStatus::Playing) ? EMovieScenePlayerStatus::Playing :
+			 EMovieScenePlayerStatus::Stopped;
+		
 		Sequencer.SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
 		SequencerStartTime = Sequencer.GetLocalTime();
 		InitialTime = VirtualTrackArea.PixelToSeconds(LocalMousePos.X);
@@ -146,8 +149,8 @@ public:
 
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
 	{
-		Sequencer.SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
 		FSlateThrottleManager::Get().DisableThrottle(false);
+		Sequencer.SetPlaybackStatus(NextPlayerStatus);
 	}
 
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
@@ -175,6 +178,8 @@ private:
 	FQualifiedFrameTime SequencerStartTime;
 	double InitialTime;
 	double CurrentTime;
+
+	EMovieScenePlayerStatus::Type NextPlayerStatus; //reset on end drag, make sure to keep playing if it was
 };
 
 class FMarqueeDragOperation
@@ -441,6 +446,22 @@ int32 FSequencerEditTool_Selection::OnPaint(const FGeometry& AllottedGeometry, c
 	return LayerId;
 }
 
+static FFrameTime ComputeFrameTimeFromMouse(const FSequencer& Sequencer, const FGeometry& Geometry, const FVector2D& ScreenSpacePosition, const FSequencerTimeSliderController::FScrubRangeToScreen& RangeToScreen, bool  bCheckSnapping)
+{
+	FVector2D CursorPos = Geometry.AbsoluteToLocal(ScreenSpacePosition);
+	double    MouseValue = RangeToScreen.LocalXToInput(CursorPos.X);
+
+	if (bCheckSnapping && Sequencer.GetSequencerSettings()->GetForceWholeFrames())
+	{
+		FFrameNumber        SnappedFrameNumber = (MouseValue * Sequencer.GetFocusedDisplayRate()).FloorToFrame();
+		FQualifiedFrameTime RoundedPlayFrame = FQualifiedFrameTime(SnappedFrameNumber, Sequencer.GetFocusedDisplayRate());
+		return RoundedPlayFrame.ConvertTo(Sequencer.GetFocusedTickResolution());
+	}
+	else
+	{
+		return MouseValue * Sequencer.GetFocusedTickResolution();
+	}
+}
 
 FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
@@ -452,6 +473,22 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
+		if (bIsScrubbingTime && Sequencer.GetSequencerSettings()->GetScrubTimeStartFromCursor())
+		{
+			FSequencerTimeSliderController::FScrubRangeToScreen RangeToScreen = FSequencerTimeSliderController::FScrubRangeToScreen(Sequencer.GetViewRange(), MyGeometry.Size);
+			FFrameTime FrameTime = ComputeFrameTimeFromMouse(Sequencer, MyGeometry, MouseEvent.GetScreenSpacePosition(), RangeToScreen, true);
+
+			if (Sequencer.GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
+			{
+				Sequencer.SetPlaybackStatus(EMovieScenePlayerStatus::Paused);
+				Sequencer.SetLocalTimeLooped(FrameTime);
+				Sequencer.SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
+			}
+			else
+			{
+				Sequencer.SetLocalTimeLooped(FrameTime);
+			}
+		}
 		TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer.GetViewModel()->CastThisShared<FSequencerEditorViewModel>();
 		TSharedPtr<ITrackAreaHotspot> Hotspot = SequencerViewModel->GetHotspot();
 		DelayedDrag = FDelayedDrag_Hotspot(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), EKeys::LeftMouseButton, Hotspot);
@@ -515,7 +552,6 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 	}
 	return FReply::Unhandled();
 }
-
 
 FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {

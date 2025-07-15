@@ -212,6 +212,11 @@ public:
 	/** Sets whether to draw a value indicator line for the minimum and maximum key in the selected key range. */
 	UE_API void SetShowValueIndicators(bool bValue);
 
+	/** Gets whether or not scrubbing time hot key starts from cursor. */
+	UE_API bool GetScrubTimeStartFromCursor() const;
+	/** Sets whether or not scrubbing time hot key starts from cursor. */
+	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
+
 protected:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -268,6 +273,10 @@ protected:
 
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	float TreeViewWidth;
+
+	/** When enabled, scrubbing time hotkey will move time from initial cursor position  */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bScrubTimeStartFromCursor;
 
 	/**
 	 * Determines how close you must move the selection marque to the center of a point in order to select it.

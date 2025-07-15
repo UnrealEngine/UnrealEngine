@@ -1760,6 +1760,14 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 	return LayerId;
 }
 
+void FSequencerTimeSliderController::SetStoppedPosition(FFrameTime InTime)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
+	{
+		SequencerPtr->SetLocalTimeDirectly(InTime);
+	}
+}
+
 void FSequencerTimeSliderController::SetPlaybackStatus(ETimeSliderPlaybackStatus InStatus)
 {
 	using namespace UE::Sequencer;

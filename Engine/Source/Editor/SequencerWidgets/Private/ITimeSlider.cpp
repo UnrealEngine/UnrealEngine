@@ -38,6 +38,10 @@ void ITimeSliderController::SetScrubPosition(FFrameTime InTime, bool bEvaluate)
 {
 }
 
+void  ITimeSliderController::SetStoppedPosition(FFrameTime InTime)
+{
+}
+
 void ITimeSliderController::SetViewRange(double NewRangeMin, double NewRangeMax, EViewRangeInterpolation Interpolation)
 {
 }

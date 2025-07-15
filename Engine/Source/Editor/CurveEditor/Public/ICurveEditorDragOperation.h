@@ -32,6 +32,11 @@ public:
 	virtual ~ICurveEditorDragOperation() {}
 
 	/**
+	 * Start of the drag operation
+	 */
+	void MouseButtonDown(FVector2D InitialPosition, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
+	/**
 	 * Begin this drag operation with the specified initial and current positions
 	 */
 	void BeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent);
@@ -65,6 +70,10 @@ public:
 	void CancelDrag();
 
 protected:
+
+	/** Implementation method for derived types to handle mouse down*/
+	virtual void OnMouseButtonDown(FVector2D InitialPosition, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{}
 
 	/** Implementation method for derived types to begin a drag */
 	virtual void OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)

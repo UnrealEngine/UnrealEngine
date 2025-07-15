@@ -7,6 +7,7 @@
 #include "Input/Reply.h"
 #include "Math/Vector2D.h"
 #include "Templates/SharedPointer.h"
+#include "ITimeSlider.h"
 
 class FCurveEditor;
 struct FPointerEvent;
@@ -17,6 +18,7 @@ class FCurveEditorDragOperation_ScrubTime : public ICurveEditorDragOperation
 public:
 	FCurveEditorDragOperation_ScrubTime(FCurveEditor* CurveEditor);
 
+	virtual void OnMouseButtonDown(FVector2D InitialPosition, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent) override;
 	virtual void OnDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent) override;
 	virtual void OnEndDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent) override;
@@ -29,4 +31,5 @@ private:
 	FCurveEditorAxisSnap::FSnapState SnappingState;
 	FVector2D LastMousePosition;
 	double InitialTime;
+	ETimeSliderPlaybackStatus NextPlayerStatus;
 };

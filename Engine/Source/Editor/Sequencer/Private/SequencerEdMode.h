@@ -9,6 +9,7 @@
 #include "EdMode.h"
 #include "Misc/FrameTime.h"
 #include "Engine/Texture2D.h"
+#include "MovieSceneFwd.h"
 
 class FCanvas;
 class FEditorViewportClient;
@@ -152,6 +153,7 @@ private:
 	//params to handle mouse move for changing time
 	/** If we are tracking */
 	bool bIsTracking = false;
+
 	/** Starting X Value*/
 	TOptional<int32> StartXValue;
 	/** Starting Time Value*/
@@ -161,6 +163,9 @@ private:
 
 	/** If the pivot location needs to be updated */
 	bool bUpdatePivot = false;
+
+	/**if dragging time need to reset to what it was */
+	EMovieScenePlayerStatus::Type NextPlayerStatus; 
 
 	TSharedPtr<class FSequencerEdModeTool> DefaultTool;
 	TSharedPtr<FSequencerSelectabilityTool> SelectabilityTool;

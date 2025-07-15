@@ -123,6 +123,9 @@ public:
 
 	/** Set the current time for the Scrub handle which indicates what range is being evaluated. */
 	SEQUENCERWIDGETS_API virtual void SetScrubPosition(FFrameTime InTime, bool bEvaluate);
+
+	/** Set the current time for the handle when playback is stopped*/
+	SEQUENCERWIDGETS_API virtual void SetStoppedPosition(FFrameTime InTime);
 	
 	/** Set the playback status for the controller*/
 	SEQUENCERWIDGETS_API virtual void SetPlaybackStatus(ETimeSliderPlaybackStatus InStatus);

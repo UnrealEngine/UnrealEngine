@@ -216,7 +216,8 @@ FSequencerEdMode::~FSequencerEdMode()
 
 void FSequencerEdMode::Enter()
 {
-	bIsTracking = false;;
+	bIsTracking = false;
+	NextPlayerStatus = EMovieScenePlayerStatus::Stopped;
 	StartXValue.Reset();
 	FEdMode::Enter();
 }
@@ -339,6 +340,8 @@ bool FSequencerEdMode::StartTracking(FEditorViewportClient* InViewportClient, FV
 		}
 		if (ActiveSequencer.IsValid())
 		{
+			NextPlayerStatus = (ActiveSequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing) ?EMovieScenePlayerStatus::Playing :
+				EMovieScenePlayerStatus::Stopped;
 			ActiveSequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
 			ActiveSequencer->OnBeginScrubbingEvent().Broadcast();
 		}
@@ -422,6 +425,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 {
 	const TSharedPtr<ISequencer> ActiveSequencer = GetFirstActiveSequencer();
 	const bool bTimeChange = IsPressingMoveTimeSlider(InViewport);
+
 	if (CapturedMouseMoves.Num() > 0)
 	{
 		if (ActiveSequencer.IsValid())
@@ -458,6 +462,8 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 					}
 					if (bIsTracking == false)
 					{
+						NextPlayerStatus = (ActiveSequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing) ?  EMovieScenePlayerStatus::Playing :
+							EMovieScenePlayerStatus::Stopped;
 						ActiveSequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Scrubbing);
 						ActiveSequencer->OnBeginScrubbingEvent().Broadcast();
 						bIsTracking = true;
@@ -467,7 +473,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 			else if(bIsTracking)
 			{
 				bIsTracking = false;
-				ActiveSequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
+				ActiveSequencer->SetPlaybackStatus(NextPlayerStatus);
 				ActiveSequencer->OnEndScrubbingEvent().Broadcast();
 				StartXValue.Reset();
 			}
@@ -484,7 +490,7 @@ bool FSequencerEdMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewpo
 		if (ActiveSequencer.IsValid())
 		{
 			bIsTracking = false;
-			ActiveSequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
+			ActiveSequencer->SetPlaybackStatus(NextPlayerStatus);
 			ActiveSequencer->OnEndScrubbingEvent().Broadcast();
 			StartXValue.Reset();
 		}
