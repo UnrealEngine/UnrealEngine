@@ -293,6 +293,30 @@ class SIOSWebBrowserWidget : public SLeafWidget
 			WebViewWrapper = nil;
 		}
 		WebBrowserWindowPtr.Reset();
+
+#if !PLATFORM_TVOS
+		delete TextureSamplePool;
+		TextureSamplePool = nullptr;
+		
+		WebBrowserTextureSamplesQueue->RequestFlush();
+
+		if (WebBrowserBrush.IsValid())
+		{
+			WebBrowserBrush->SetResourceObject(nullptr);	
+		}
+
+		if (WebBrowserMaterial != nullptr)
+		{
+			WebBrowserMaterial->RemoveFromRoot();
+			WebBrowserMaterial = nullptr;
+		}
+
+		if (WebBrowserTexture != nullptr)
+		{
+			WebBrowserTexture->RemoveFromRoot();
+			WebBrowserTexture = nullptr;
+		}
+#endif
 	}
 
 	void ShowFloatingCloseButton(bool bShow, bool bDraggable)

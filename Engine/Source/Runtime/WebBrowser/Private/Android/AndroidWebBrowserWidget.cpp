@@ -88,6 +88,11 @@ SAndroidWebBrowserWidget::~SAndroidWebBrowserWidget()
 	
 	WebBrowserTextureSamplesQueue->RequestFlush();
 
+	if (WebBrowserBrush.IsValid())
+	{
+		WebBrowserBrush->SetResourceObject(nullptr);	
+	}
+	
 	if (WebBrowserMaterial != nullptr)
 	{
 		WebBrowserMaterial->RemoveFromRoot();
