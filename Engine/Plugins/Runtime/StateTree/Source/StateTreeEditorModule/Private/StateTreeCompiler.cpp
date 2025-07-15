@@ -2029,6 +2029,11 @@ bool FStateTreeCompiler::CompileAndValidateNode(const UStateTreeState* SourceSta
 		return false;
 	}
 	
+	if (const UClass* InstanceDataClass = Cast<UClass>(InstanceData.GetStruct()); InstanceDataClass && InstanceDataClass->HasAllClassFlags(CLASS_Deprecated))
+	{
+		Log.Report(EMessageSeverity::Warning, NodeDesc, TEXT("The instance data class is deprecated. It won't work in a cooked build."));
+	}
+
 	return Result != EDataValidationResult::Invalid;
 }
 

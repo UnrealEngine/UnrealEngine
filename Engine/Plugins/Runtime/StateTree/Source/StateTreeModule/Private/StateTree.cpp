@@ -449,8 +449,9 @@ void UStateTree::ResetLinked()
 bool UStateTree::ValidateInstanceData()
 {
 	bool bResult = true;
-	for (FConstStructView NodeView : Nodes)
+	for (int32 Index = 0; Index < Nodes.Num(); ++Index)
 	{
+		const FConstStructView& NodeView = Nodes[Index];
 		const FStateTreeNodeBase* Node = NodeView.GetPtr<const FStateTreeNodeBase>();
 		if (Node && Node->InstanceTemplateIndex.IsValid())
 		{
@@ -471,7 +472,12 @@ bool UStateTree::ValidateInstanceData()
 
 			if (CurrentInstanceDataType == nullptr)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion."), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()));
+				UE_LOG(LogStateTree, Error, TEXT("%s: node (%d) '%s' with name '%s' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion.")
+					, *GetPathName()
+					, Index
+					, *WriteToString<64>(Node->StaticStruct()->GetFName())
+					, *WriteToString<128>(Node->Name)
+					);
 
 				bResult = false;
 				continue;
