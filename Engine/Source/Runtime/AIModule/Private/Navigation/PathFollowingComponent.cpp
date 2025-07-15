@@ -1147,7 +1147,7 @@ void UPathFollowingComponent::FollowPathSegment(float DeltaTime)
 		PostProcessMove.ExecuteIfBound(this, CurrentMoveInput);
 		NavMovementInterface->RequestPathMove(CurrentMoveInput);
 	}
-	else
+	else if (DeltaTime != 0.f)
 	{
 		FVector MoveVelocity = (CurrentTarget - CurrentLocation) / DeltaTime;
 
