@@ -1417,6 +1417,11 @@ void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInter
 				{
 					if (CurrentLevelInstanceActor->GetWorldAsset().Get() == WorldAsset)
 					{
+						if (CurrentLevelInstanceActor->HasAnyFlags(RF_MirroredGarbage))
+						{
+							continue;
+						}
+
 						const UWorld* CurrentLevelInstanceActorWorld = CurrentLevelInstanceActor->GetWorld();
 						if (!CurrentLevelInstanceActorWorld || CurrentLevelInstanceActorWorld->IsCleanedUp())
 						{
