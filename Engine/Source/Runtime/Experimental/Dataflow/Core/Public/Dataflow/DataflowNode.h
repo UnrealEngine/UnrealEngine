@@ -259,6 +259,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static DATAFLOWCORE_API const FName DataflowOutput;
 	static DATAFLOWCORE_API const FName DataflowPassthrough;
 	static DATAFLOWCORE_API const FName DataflowIntrinsic;
+	static DATAFLOWCORE_API const FName DataflowSkipConnection;
 
 	static DATAFLOWCORE_API const FLinearColor DefaultNodeTitleColor;
 	static DATAFLOWCORE_API const FLinearColor DefaultNodeBodyTintColor;

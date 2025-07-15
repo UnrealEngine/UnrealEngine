@@ -17,6 +17,7 @@ const FName FDataflowNode::DataflowInput = TEXT("DataflowInput");
 const FName FDataflowNode::DataflowOutput = TEXT("DataflowOutput");
 const FName FDataflowNode::DataflowPassthrough = TEXT("DataflowPassthrough");
 const FName FDataflowNode::DataflowIntrinsic = TEXT("DataflowIntrinsic");
+const FName FDataflowNode::DataflowSkipConnection = TEXT("DataflowSkipConnection");
 
 const FLinearColor FDataflowNode::DefaultNodeTitleColor = FLinearColor(1.f, 1.f, 0.8f);
 const FLinearColor FDataflowNode::DefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
@@ -1173,6 +1174,20 @@ bool FDataflowNode::ValidateConnections()
 				TArray<const FProperty*> PropertyChain;
 				PropertyIt.GetPropertyChain(PropertyChain);
 				const FName PropName(GetPropertyFullName(PropertyChain));
+				bool bSkipConnectionCheck = false;
+				for (const FProperty* const PropertyChainProperty : PropertyChain)
+				{
+					if (PropertyChainProperty && PropertyChainProperty->HasMetaData(FDataflowNode::DataflowSkipConnection))
+					{
+						bSkipConnectionCheck = true;
+						continue;
+					}
+				}
+
+				if (bSkipConnectionCheck)
+				{
+					continue;
+				}
 
 				if (Property->HasMetaData(FDataflowNode::DataflowInput))
 				{
