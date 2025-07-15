@@ -36,7 +36,7 @@ struct FSelectionPreviewVisitor final
 		, SetStateTo(InSetStateTo)
 		, bPinned(bInPinned)
 	{
-		bIsControlDown = FSlateApplication::Get().GetModifierKeys().IsControlDown();
+		ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 	}
 
 	virtual void VisitKeys(const UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel>& Channel, const TRange<FFrameNumber>& VisitRangeFrames) const override
@@ -59,15 +59,22 @@ struct FSelectionPreviewVisitor final
 		{
 			// Under default behavior keys have priority, so if a key is changing selection state then we remove any sections from the selection. The user can bypass this
 			// by holding down the control key which will allow selecting both keys and sections.
-			bool bKeySelectionHasPriority = !bIsControlDown;
-			bool bKeyIsSelected = ExistingSelection.Contains(KeyHandlesScratch[Index]);
+			const bool bPrioritizeLayerBars = ModifierKeys.IsControlDown() && ModifierKeys.IsAltDown();
+			const bool bPrioritizeKeys = !bPrioritizeLayerBars && !ModifierKeys.IsControlDown();
+			const bool bKeyIsSelected = ExistingSelection.Contains(KeyHandlesScratch[Index]);
 
-			if (bKeySelectionHasPriority && 
-				((bKeyIsSelected && SetStateTo == ESelectionPreviewState::NotSelected) ||
+			// Clear selected models
+			if (((bKeyIsSelected && SetStateTo == ESelectionPreviewState::NotSelected) ||
 				(!bKeyIsSelected && SetStateTo == ESelectionPreviewState::Selected)))
 			{
-				// Clear selected models
-				SelectionPreview.EmptyDefinedModelStates();
+				if (bPrioritizeKeys)
+				{
+					SelectionPreview.EmptyDefinedModelStates();
+				}
+				else if (bPrioritizeLayerBars)
+				{
+					SelectionPreview.EmptyDefinedKeyStates();
+				}
 			}
 
 			SelectionPreview.SetSelectionState(Channel, KeyHandlesScratch[Index], SetStateTo);
@@ -86,8 +93,9 @@ struct FSelectionPreviewVisitor final
 
 		// If key selection has priority then we check to see if there are any keys selected. If there are key selected, we don't add this section.
 		// Otherwise, we bypass this check
-		bool bKeySelectionHasPriority = !FSlateApplication::Get().GetModifierKeys().IsControlDown();
-		bool bKeyStateCheck = bKeySelectionHasPriority ? SelectionPreview.GetDefinedKeyStates().Num() == 0 : true;
+		const bool bPrioritizeLayerBars = ModifierKeys.IsControlDown() && ModifierKeys.IsAltDown();
+		const bool bPrioritizeKeys = !bPrioritizeLayerBars && !ModifierKeys.IsControlDown();
+		const bool bKeyStateCheck = bPrioritizeKeys ? SelectionPreview.GetDefinedKeyStates().Num() == 0 : true;
 
 		if (bKeyStateCheck)
 		{
@@ -102,7 +110,7 @@ private:
 	mutable TArray<FKeyHandle> KeyHandlesScratch;
 	ESelectionPreviewState SetStateTo;
 	bool bPinned;
-	bool bIsControlDown;
+	FModifierKeysState ModifierKeys;
 };
 
 class FScrubTimeDragOperation
@@ -215,7 +223,7 @@ public:
 		{
 			PreviewState = ESelectionPreviewState::Selected;
 		}
-		else if (MouseEvent.IsAltDown())
+		else if (!MouseEvent.IsControlDown() && MouseEvent.IsAltDown())
 		{
 			PreviewState = ESelectionPreviewState::NotSelected;
 		}

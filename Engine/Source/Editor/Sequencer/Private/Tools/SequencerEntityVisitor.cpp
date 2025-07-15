@@ -21,6 +21,7 @@
 #include "Misc/FrameTime.h"
 #include "MovieSceneSection.h"
 #include "SequencerCoreFwd.h"
+#include "MVVM/ViewModels/LayerBarModel.h"
 
 FSequencerEntityRange::FSequencerEntityRange(const TRange<double>& InRange, FFrameRate InTickResolution)
 	: TickResolution(InTickResolution)
@@ -94,33 +95,47 @@ void FSequencerEntityWalker::ConditionallyIntersectModel(const ISequencerEntityV
 			? VirtualGeometry.NestedBottom - VirtualGeometry.Top
 			: VirtualGeometry.Height;
 
+		auto VisitIfOverlaps = [this, &Visitor, &VirtualGeometry, Height]
+			(const TViewModelPtr<ITrackLaneExtension>& InTrackLaneExtension)
+		{
+			const FTrackLaneVirtualAlignment Alignment = InTrackLaneExtension->ArrangeVirtualTrackLaneView();
+			if (!Alignment.IsVisible())
+			{
+				return;
+			}
+
+			const FTrackLaneVerticalArrangement VerticalArrange = Alignment.VerticalAlignment.ArrangeWithin(Height);
+
+			if (Range.IntersectVertical(
+				VirtualGeometry.Top + VerticalArrange.Offset,
+				VirtualGeometry.Top + VerticalArrange.Offset + VerticalArrange.Height))
+			{
+				if (Range.Range.Overlaps(Alignment.Range / Range.TickResolution))
+				{
+					Visitor.VisitDataModel(InTrackLaneExtension.AsModel().Get());
+
+					if (TViewModelPtr<FChannelModel> ChannelModel = InTrackLaneExtension.ImplicitCast())
+					{
+						VisitChannel(Visitor, ChannelModel);
+					}
+				}
+			}
+		};
+
 		if (Range.IntersectVertical(VirtualGeometry.Top, VirtualGeometry.Top + Height))
 		{
+			for (const FViewModelPtr& TopLevelChild : TrackArea->GetTopLevelChildTrackAreaModels())
+			{
+				if (const TViewModelPtr<FLayerBarModel> LayerBarModel = TopLevelChild.ImplicitCast())
+				{
+					VisitIfOverlaps(LayerBarModel);
+				}
+			}
+
 			for (const TViewModelPtr<ITrackLaneExtension>& TrackLane
 				: DataModel->GetChildrenOfType<ITrackLaneExtension>(EViewModelListType::TrackArea))
 			{
-				FTrackLaneVirtualAlignment Alignment = TrackLane->ArrangeVirtualTrackLaneView();
-				if (!Alignment.IsVisible())
-				{
-					continue;
-				}
-
-				FTrackLaneVerticalArrangement VerticalArrange = Alignment.VerticalAlignment.ArrangeWithin(Height);
-
-				if (Range.IntersectVertical(
-							VirtualGeometry.Top + VerticalArrange.Offset,
-							VirtualGeometry.Top + VerticalArrange.Offset + VerticalArrange.Height) )
-				{
-					if (Range.Range.Overlaps(Alignment.Range / Range.TickResolution))
-					{
-						Visitor.VisitDataModel(TrackLane.AsModel().Get());
-
-						if (TViewModelPtr<FChannelModel> ChannelModel = TrackLane.ImplicitCast())
-						{
-							VisitChannel(Visitor, ChannelModel);
-						}
-					}
-				}
+				VisitIfOverlaps(TrackLane);
 			}
 
 			if (Range.IntersectKeyArea(DataModel, VirtualKeySize.Y))
@@ -216,17 +231,24 @@ void FSequencerEntityWalker::VisitAnyChannels(const ISequencerEntityVisitor& Vis
 
 void FSequencerEntityWalker::VisitChannel(const ISequencerEntityVisitor& Visitor, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel>& Channel)
 {
-	using namespace UE::Sequencer;
-
-	UMovieSceneSection* Section = Channel->GetSection();
-	if (Section)
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+	const bool bLayerBarsOnly = ModifierKeys.IsControlDown() && ModifierKeys.IsAltDown();
+	if (bLayerBarsOnly)
 	{
-		const FFrameTime HalfKeySizeFrames   = (VirtualKeySize.X*.5f) * Range.TickResolution;
-		const FFrameTime RangeStartFrame     = Range.Range.GetLowerBoundValue() * Range.TickResolution;
-		const FFrameTime RangeEndFrame       = Range.Range.GetUpperBoundValue() * Range.TickResolution;
-
-		TRange<FFrameNumber> VisitRangeFrames( (RangeStartFrame-HalfKeySizeFrames).CeilToFrame(), (RangeEndFrame+HalfKeySizeFrames).FloorToFrame() );
-		VisitRangeFrames = TRange<FFrameNumber>::Intersection(Section->GetRange(), VisitRangeFrames);
-		Visitor.VisitKeys(Channel, VisitRangeFrames);
+		return;
 	}
+
+	const UMovieSceneSection* const Section = Channel.IsValid() ? Channel->GetSection() : nullptr;
+	if (!Section)
+	{
+		return;
+	}
+
+	const FFrameTime HalfKeySizeFrames = (VirtualKeySize.X*.5f) * Range.TickResolution;
+	const FFrameTime RangeStartFrame   = Range.Range.GetLowerBoundValue() * Range.TickResolution;
+	const FFrameTime RangeEndFrame     = Range.Range.GetUpperBoundValue() * Range.TickResolution;
+
+	TRange<FFrameNumber> VisitRangeFrames( (RangeStartFrame-HalfKeySizeFrames).CeilToFrame(), (RangeEndFrame+HalfKeySizeFrames).FloorToFrame() );
+	VisitRangeFrames = TRange<FFrameNumber>::Intersection(Section->GetRange(), VisitRangeFrames);
+	Visitor.VisitKeys(Channel, VisitRangeFrames);
 }
