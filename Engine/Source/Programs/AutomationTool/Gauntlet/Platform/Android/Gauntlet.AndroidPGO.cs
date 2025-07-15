@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using AutomationTool;
 using UnrealBuildTool;
@@ -15,9 +16,21 @@ namespace Gauntlet
 	/// </summary>
 	internal class AndroidPGOPlatform : IPGOPlatform
 	{
-		private readonly string AndroidLlvmProfdataPath = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), @"toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-profdata.exe");
+		private readonly string AndroidLlvmProfdataPath;
 		string LocalOutputDirectory;
 		string LocalProfDataFile;
+
+		public AndroidPGOPlatform()
+		{
+			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			{
+				AndroidLlvmProfdataPath = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), @"toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-profdata.exe");
+			}
+			else
+			{
+				AndroidLlvmProfdataPath = Path.Combine(Environment.ExpandEnvironmentVariables("%NDKROOT%"), "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-profdata");
+			}
+		}
 
 		public UnrealTargetPlatform GetPlatform()
 		{
