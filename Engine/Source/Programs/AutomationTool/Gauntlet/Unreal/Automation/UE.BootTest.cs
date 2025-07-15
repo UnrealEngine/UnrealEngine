@@ -45,6 +45,9 @@ namespace UE
 		{
 		}
 
+		protected override string HordeReportTestKey => $"UE.BootTest({Suite})";
+		protected override string HordeReportTestName => "BootTest";
+
 		/// <summary>
 		/// Returns the configuration description for this test
 		/// </summary>
