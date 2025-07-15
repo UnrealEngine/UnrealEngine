@@ -9,6 +9,7 @@
 #include "SceneStateBlueprint.h"
 #include "SceneStateBlueprintEditor.h"
 #include "SceneStateMachineGraphUtils.h"
+#include "SceneStateUtils.h"
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
@@ -168,6 +169,8 @@ void FStateMachineContextMenu::Delete()
 
 	BlueprintEditor->CloseDocumentTab(GraphAction->EdGraph);
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	DiscardObject(GraphAction->EdGraph);
 }
 
 } // UE::SceneState::Editor
