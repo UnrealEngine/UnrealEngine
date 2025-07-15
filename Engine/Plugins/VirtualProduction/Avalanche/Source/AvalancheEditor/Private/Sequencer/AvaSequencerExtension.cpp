@@ -41,7 +41,7 @@ TSharedPtr<ISequencer> FAvaSequencerExtension::GetSequencer() const
 
 void FAvaSequencerExtension::OnObjectRenamed(UObject* InRenamedObject, const FText& InDisplayNameText)
 {
-	if (!IsValid(InRenamedObject) || !AvaSequencer.IsValid())
+	if (!InRenamedObject || !AvaSequencer.IsValid())
 	{
 		return;
 	}

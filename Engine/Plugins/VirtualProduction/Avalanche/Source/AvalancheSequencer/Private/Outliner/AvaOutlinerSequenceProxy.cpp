@@ -103,8 +103,8 @@ void FAvaOutlinerSequenceProxy::GetProxiedItems(const TSharedRef<IAvaOutlinerIte
 		TSharedPtr<IAvaSequencer> AvaSequencer = AvaSequencerWeak.Pin();
 
 		AActor* const Actor = ActorItem->GetActor();
-		
-		if (AvaSequencer.IsValid() && IsValid(Actor))
+
+		if (AvaSequencer.IsValid() && Actor)
 		{
 			const TArray<UAvaSequence*> Sequences = AvaSequencer->GetSequencesForObject(Actor);
 			

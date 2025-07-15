@@ -28,7 +28,7 @@ void FAvaOutlinerActor::FindChildren(TArray<FAvaOutlinerItemPtr>& OutChildren, b
 	Super::FindChildren(OutChildren, bRecursive);
 
 	AActor* const UnderlyingActor = GetActor();
-	if (!IsValid(UnderlyingActor))
+	if (!UnderlyingActor)
 	{
 		return;
 	}

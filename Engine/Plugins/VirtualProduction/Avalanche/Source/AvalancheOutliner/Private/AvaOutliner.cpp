@@ -102,13 +102,13 @@ UAvaOutlinerSubsystem* FAvaOutliner::GetOutlinerSubsystem() const
 
 bool FAvaOutliner::IsActorAllowedInOutliner(const AActor* InActor) const
 {
-	if (!IsValid(InActor))
+	if (!InActor)
 	{
 		return false;
 	}
 
 	const UWorld* const ActorWorld = InActor->GetWorld();
-	if (!IsValid(ActorWorld))
+	if (!ActorWorld)
 	{
 		return false;
 	}

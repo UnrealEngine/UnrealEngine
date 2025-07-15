@@ -90,7 +90,7 @@ FText FAvaOutlinerModifierProxy::GetIconTooltipText() const
 
 bool FAvaOutlinerModifierProxy::CanDelete() const
 {
-	return IsValid(GetModifierStack());
+	return GetModifierStack() != nullptr;
 }
 
 bool FAvaOutlinerModifierProxy::Delete()
@@ -98,7 +98,7 @@ bool FAvaOutlinerModifierProxy::Delete()
 	UActorModifierCoreStack* ModifierStack = GetModifierStack();
 	const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
 
-	if (IsValid(ModifierStack) && ModifierSubsystem)
+	if (ModifierStack && ModifierSubsystem)
 	{
 		FText FailReason;
 		FActorModifierCoreStackRemoveOp RemoveOp;

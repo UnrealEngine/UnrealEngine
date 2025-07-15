@@ -22,8 +22,7 @@ FAvaOutlinerSceneRigProxy::FAvaOutlinerSceneRigProxy(IAvaOutliner& InOutliner, c
 {
 	Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LandscapeEditor.NoiseTool"));
 
-	UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(Outliner.GetWorld());
-	if (IsValid(SceneRigSubsystem))
+	if (UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(Outliner.GetWorld()))
 	{
 		StreamingLevelWeak = SceneRigSubsystem->FindFirstActiveSceneRig();
 	}
@@ -67,14 +66,12 @@ void FAvaOutlinerSceneRigProxy::GetProxiedItems(const TSharedRef<IAvaOutlinerIte
 {
 	if (const FAvaOutlinerActor* const ActorItem = InParent->CastTo<FAvaOutlinerActor>())
 	{
-		AActor* const Actor = ActorItem->GetActor();
-		if (IsValid(Actor))
+		if (AActor* const Actor = ActorItem->GetActor())
 		{
-			ULevelStreaming* const ActiveSceneRig = StreamingLevelWeak.Get();
-			if (IsValid(ActiveSceneRig))
+			if (ULevelStreaming* const ActiveSceneRig = StreamingLevelWeak.Get())
 			{
 				const UWorld* const World = ActiveSceneRig->GetWorldAsset().Get();
-				if (IsValid(World) && IsValid(World->PersistentLevel))
+				if (World && World->PersistentLevel)
 				{
 					if (World->PersistentLevel->Actors.Contains(Actor))
 					{
@@ -154,13 +151,13 @@ ULevelStreaming* FAvaOutlinerSceneRigProxy::GetSceneRigAsset() const
 	}
 
 	UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(Outliner.GetWorld());
-	if (!IsValid(SceneRigSubsystem))
+	if (!SceneRigSubsystem)
 	{
 		return nullptr;
 	}
 
 	ULevelStreaming* const StreamingLevel = SceneRigSubsystem->SceneRigFromActor(ActorItem->GetActor());
-	if (!IsValid(StreamingLevel))
+	if (!StreamingLevel)
 	{
 		return nullptr;
 	}

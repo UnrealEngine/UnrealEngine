@@ -289,8 +289,7 @@ void FAvaViewportQualitySettingsPropertyTypeCustomization::OpenEditorSettings() 
 {
 	if (ISettingsModule* const SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
 	{
-		const UAvaEditorSettings* const Settings = GetDefault<UAvaEditorSettings>();
-		if (ensure(IsValid(Settings)))
+		if (const UAvaEditorSettings* const Settings = GetDefault<UAvaEditorSettings>())
 		{
 			SettingsModule->ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
 		}

@@ -442,7 +442,7 @@ TArray<FAvaStaggerTool::FAvaStaggerKeyElement> FAvaStaggerTool::GatherSelectionK
 			if (const TViewModelPtr<FChannelModel> KeyModel = SequencerSelection->KeySelection.GetModelForKey(KeyHandle))
 			{
 				const UMovieSceneSection* const KeySection = KeyModel->GetSection();
-				if (IsValid(KeySection) && !KeySection->IsReadOnly())
+				if (KeySection && !KeySection->IsReadOnly())
 				{
 					FFrameNumber KeyFrameNumber;
 					KeyModel->GetChannel()->GetKeyTime(KeyHandle, KeyFrameNumber);

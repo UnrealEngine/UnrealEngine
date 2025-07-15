@@ -26,8 +26,7 @@ UWorld* FAvaSequencerUtils::GetSequencerWorld(const TSharedRef<ISequencer>& InSe
 
 UAvaSequencerSubsystem* FAvaSequencerUtils::GetSequencerSubsystem(const TSharedRef<ISequencer>& InSequencer)
 {
-	const UWorld* const World = GetSequencerWorld(InSequencer);
-	if (IsValid(World))
+	if (const UWorld* const World = GetSequencerWorld(InSequencer))
 	{
 		return World->GetSubsystem<UAvaSequencerSubsystem>();
 	}
@@ -36,8 +35,7 @@ UAvaSequencerSubsystem* FAvaSequencerUtils::GetSequencerSubsystem(const TSharedR
 
 UAvaSceneSubsystem* FAvaSequencerUtils::GetSceneSubsystem(const TSharedRef<ISequencer>& InSequencer)
 {
-	const UWorld* const World = GetSequencerWorld(InSequencer);
-	if (IsValid(World))
+	if (const UWorld* const World = GetSequencerWorld(InSequencer))
 	{
 		return World->GetSubsystem<UAvaSceneSubsystem>();
 	}
@@ -46,8 +44,7 @@ UAvaSceneSubsystem* FAvaSequencerUtils::GetSceneSubsystem(const TSharedRef<ISequ
 
 IAvaSceneInterface* FAvaSequencerUtils::GetSceneInterface(const TSharedRef<ISequencer>& InSequencer)
 {
-	UAvaSceneSubsystem* const SceneSubsystem = GetSceneSubsystem(InSequencer);
-	if (IsValid(SceneSubsystem))
+	if (UAvaSceneSubsystem* const SceneSubsystem = GetSceneSubsystem(InSequencer))
 	{
 		return SceneSubsystem->GetSceneInterface();
 	}
@@ -65,8 +62,7 @@ IAvaSequenceProvider* FAvaSequencerUtils::GetSequenceProvider(const TSharedRef<I
 
 TSharedPtr<IAvaSequencer> FAvaSequencerUtils::GetAvaSequencer(const TSharedRef<ISequencer>& InSequencer)
 {
-	UAvaSequencerSubsystem* const SequencerSubsystem = GetSequencerSubsystem(InSequencer);
-	if (IsValid(SequencerSubsystem))
+	if (UAvaSequencerSubsystem* const SequencerSubsystem = GetSequencerSubsystem(InSequencer))
 	{
 		return SequencerSubsystem->GetSequencer();
 	}

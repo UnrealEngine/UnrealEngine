@@ -66,13 +66,13 @@ void FAvaSceneRigExtension::BindCommands(const TSharedRef<FUICommandList>& InCom
 
 void FAvaSceneRigExtension::ExtendOutlinerItemContextMenu(UToolMenu* const InToolMenu)
 {
-	if (!IsValid(InToolMenu))
+	if (!InToolMenu)
 	{
 		return;
 	}
 
 	UAvaOutlinerItemsContext* const ItemsContext = InToolMenu->FindContext<UAvaOutlinerItemsContext>();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return;
 	}
@@ -111,19 +111,15 @@ void FAvaSceneRigExtension::CreateSubMenu(UToolMenu* const InToolMenu)
 
 			FToolMenuSection& NewSection = InToolMenu->AddSection(TEXT("SceneRig"), LOCTEXT("SceneRigActions", "Scene Rig"));
 
-			UWorld* const World = GetWorld();
-			if (IsValid(World))
+			if (UWorld* const World = GetWorld())
 			{
-				UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(World);
-				if (IsValid(SceneRigSubsystem))
+				if (UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(World))
 				{
-					const ULevelStreaming* const StreamingLevel = SceneRigSubsystem->FindFirstActiveSceneRig();
-					if (IsValid(StreamingLevel))
+					if (const ULevelStreaming* const StreamingLevel = SceneRigSubsystem->FindFirstActiveSceneRig())
 					{
 						TArray<AActor*> SelectedActors;
 
-						const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get();
-						if (IsValid(ItemsContext))
+						if (const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get())
 						{
 							const TConstArrayView<FAvaOutlinerItemWeakPtr> SelectedItems = ItemsContext->GetItems();
 							SelectedActors = OutlinerItemsToActors(ItemsContext->GetItems(), true);
@@ -165,13 +161,13 @@ void FAvaSceneRigExtension::PromptToSaveSceneRigFromOutlinerItems()
 	}
 
 	const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return;
 	}
 
 	UWorld* const World = GetWorld();
-	if (!IsValid(World))
+	if (!World)
 	{
 		return;
 	}
@@ -187,7 +183,7 @@ void FAvaSceneRigExtension::PromptToSaveSceneRigFromOutlinerItems()
 	const FSoftObjectPath NewAssetPath = SceneRigEditorModule.CreateSceneRigAssetWithDialog();
 	if (NewAssetPath.IsValid())
 	{
-		if (IsValid(SceneRigEditorModule.SetActiveSceneRig(World, NewAssetPath)))
+		if (SceneRigEditorModule.SetActiveSceneRig(World, NewAssetPath))
 		{
 			SceneRigEditorModule.AddActiveSceneRigActors(World, SelectedActors);
 		}
@@ -214,7 +210,7 @@ void FAvaSceneRigExtension::AddOutlinerItemsToSceneRig()
 	}
 
 	const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return;
 	}
@@ -226,22 +222,20 @@ void FAvaSceneRigExtension::AddOutlinerItemsToSceneRig()
 	}
 
 	UWorld* const World = GetWorld();
-	if (!IsValid(World))
+	if (!World)
 	{
 		return;
 	}
 
 	UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(World);
-	if (!IsValid(SceneRigSubsystem))
+	if (!SceneRigSubsystem)
 	{
 		return;
 	}
 
 	IAvaSceneRigEditorModule& SceneRigEditorModule = IAvaSceneRigEditorModule::Get();
 
-	ULevelStreaming* const SceneRig = SceneRigSubsystem->FindFirstActiveSceneRig();
-
-	if (IsValid(SceneRig))
+	if (ULevelStreaming* const SceneRig = SceneRigSubsystem->FindFirstActiveSceneRig())
 	{
 		FScopedTransaction Transaction(LOCTEXT("AddSceneRig", "Add Scene Rig Actors"));
 		SceneRig->Modify();
@@ -253,7 +247,7 @@ void FAvaSceneRigExtension::AddOutlinerItemsToSceneRig()
 		const FSoftObjectPath NewAssetPath = SceneRigEditorModule.CreateSceneRigAssetWithDialog();
 		if (NewAssetPath.IsValid())
 		{
-			if (IsValid(SceneRigEditorModule.SetActiveSceneRig(World, NewAssetPath)))
+			if (SceneRigEditorModule.SetActiveSceneRig(World, NewAssetPath))
 			{
 				SceneRigEditorModule.AddActiveSceneRigActors(World, SelectedActors);
 			}
@@ -264,7 +258,7 @@ void FAvaSceneRigExtension::AddOutlinerItemsToSceneRig()
 bool FAvaSceneRigExtension::CanAddOutlinerItemsToSceneRig() const
 {
 	const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return false;
 	}
@@ -276,13 +270,13 @@ bool FAvaSceneRigExtension::CanAddOutlinerItemsToSceneRig() const
 	}
 
 	const UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(GetWorld());
-	if (!IsValid(SceneRigSubsystem))
+	if (!SceneRigSubsystem)
 	{
 		return false;
 	}
 
 	UWorld* const SceneRigAsset = SceneRigSubsystem->FindFirstActiveSceneRigAsset();
-	if (!IsValid(SceneRigAsset) || !IsValid(SceneRigAsset->PersistentLevel))
+	if (!SceneRigAsset || !SceneRigAsset->PersistentLevel)
 	{
 		return false;
 	}
@@ -298,25 +292,25 @@ void FAvaSceneRigExtension::RemoveOutlinerItemsFromSceneRig()
 	}
 
 	const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return;
 	}
 
 	UWorld* const World = GetWorld();
-	if (!IsValid(World))
+	if (!World)
 	{
 		return;
 	}
 	
 	UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(World);
-	if (!IsValid(SceneRigSubsystem))
+	if (!SceneRigSubsystem)
 	{
 		return;
 	}
 
 	ULevelStreaming* const SceneRig = SceneRigSubsystem->FindFirstActiveSceneRig();
-	if (!IsValid(SceneRig))
+	if (!SceneRig)
 	{
 		return;
 	}
@@ -332,7 +326,7 @@ void FAvaSceneRigExtension::RemoveOutlinerItemsFromSceneRig()
 bool FAvaSceneRigExtension::CanRemoveOutlinerItemsFromSceneRig() const
 {
 	const UAvaOutlinerItemsContext* const ItemsContext = ItemsContextWeak.Get();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return false;
 	}
@@ -345,13 +339,13 @@ bool FAvaSceneRigExtension::CanRemoveOutlinerItemsFromSceneRig() const
 	}
 
 	const UAvaSceneRigSubsystem* const SceneRigSubsystem = UAvaSceneRigSubsystem::ForWorld(GetWorld());
-	if (!IsValid(SceneRigSubsystem))
+	if (!SceneRigSubsystem)
 	{
 		return false;
 	}
 
 	UWorld* const SceneRigAsset = SceneRigSubsystem->FindFirstActiveSceneRigAsset();
-	if (!IsValid(SceneRigAsset) || !IsValid(SceneRigAsset->PersistentLevel))
+	if (!SceneRigAsset || !SceneRigAsset->PersistentLevel)
 	{
 		return false;
 	}
@@ -372,8 +366,7 @@ TArray<AActor*> FAvaSceneRigExtension::OutlinerItemsToActors(const TConstArrayVi
 			{
 				if (bInIncludeLocked || !ActorItem->IsLocked())
 				{
-					AActor* const Actor = ActorItem->GetActor();
-					if (IsValid(Actor))
+					if (AActor* const Actor = ActorItem->GetActor())
 					{
 						OutActors.Add(Actor);
 					}
@@ -387,13 +380,13 @@ TArray<AActor*> FAvaSceneRigExtension::OutlinerItemsToActors(const TConstArrayVi
 
 UAvaSceneState* FAvaSceneRigExtension::GetSceneState(UWorld* const InWorld)
 {
-	if (!IsValid(InWorld))
+	if (!InWorld)
 	{
 		return nullptr;
 	}
 
 	const UAvaSceneSubsystem* const SceneSubsystem = InWorld->GetSubsystem<UAvaSceneSubsystem>();
-	if (!IsValid(SceneSubsystem))
+	if (!SceneSubsystem)
 	{
 		return nullptr;
 	}
