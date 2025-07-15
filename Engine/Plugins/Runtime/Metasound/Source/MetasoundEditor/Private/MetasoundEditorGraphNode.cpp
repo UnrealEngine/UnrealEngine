@@ -1373,6 +1373,10 @@ void UMetasoundEditorGraphExternalNode::Validate(const FMetaSoundFrontendDocumen
 			FText::FromString(Metadata.GetVersion().ToString())
 		));
 	}
+	else
+	{
+		OutResult.SetUpgradeMessage({ });
+	}
 
 	// 6. Reset pin state (if pin was orphaned or clear if no longer orphaned)
 	for (UEdGraphPin* Pin : Pins)

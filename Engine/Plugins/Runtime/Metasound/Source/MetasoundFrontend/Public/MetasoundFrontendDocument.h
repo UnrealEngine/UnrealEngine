@@ -657,8 +657,8 @@ struct FMetasoundFrontendNodeStyle
 
 	// Whether or not to display if
 	// the node's version has been updated
-	UPROPERTY()
-	bool bMessageNodeUpdated = false;
+	UPROPERTY(Transient)
+	mutable bool bMessageNodeUpdated = false;
 
 	UPROPERTY()
 	bool bIsPrivate = false;

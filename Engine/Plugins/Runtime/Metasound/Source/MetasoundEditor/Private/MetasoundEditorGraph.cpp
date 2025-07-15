@@ -2116,13 +2116,10 @@ void UMetasoundEditorGraph::PreSave(FObjectPreSaveContext InSaveContext)
 	GetNodesOfClass<UMetasoundEditorGraphNode>(MetaSoundNodes);
 	for (UMetasoundEditorGraphNode* Node : MetaSoundNodes)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FNodeHandle NodeHandle = Node->GetNodeHandle();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		FMetasoundFrontendNodeStyle Style = NodeHandle->GetNodeStyle();
-		Style.bMessageNodeUpdated = false;
-		NodeHandle->SetNodeStyle(Style);
+		if (const FMetasoundFrontendNode* FrontendNode = Node->GetFrontendNode())
+		{
+			FrontendNode->Style.bMessageNodeUpdated = false;
+		}
 	}
 
 	Super::PreSave(InSaveContext);
