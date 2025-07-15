@@ -133,6 +133,11 @@ namespace HarmonixMetasound
 
 	void FMidiStream::Merge(const FMidiStream& From, FMidiStream& To, const FEventFilter& Filter, const FEventTransformer& Transformer)
 	{
+		if (!ensure(&From != &To))
+		{
+			return;
+		}
+		
 		const auto FromClock = From.GetClock();
 		const auto ToClock = To.GetClock();
 
