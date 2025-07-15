@@ -28,7 +28,8 @@ namespace UnrealBuildTool.Rules
 				"Projects",
 				"SlateCore",
 				"Slate",
-				"TimeManagement"
+				"TimeManagement",
+				"CinematicCamera" // Used for the broadcast component to populate camera data.
 			});
 
 			if (Target.bBuildEditor)

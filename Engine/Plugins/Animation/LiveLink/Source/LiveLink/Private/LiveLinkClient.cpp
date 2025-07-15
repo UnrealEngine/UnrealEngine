@@ -879,6 +879,9 @@ void FLiveLinkClient::PushSubjectStaticData_Internal(FPendingSubjectStatic&& Sub
 		return;
 	}
 
+	// We use a strong object ptr to prevent GC for this object in case this was created outside the game thread.
+	TStrongObjectPtr<ULiveLinkSubjectSettings> SubjectSettings;
+
 	FLiveLinkSubject* LiveLinkSubject = nullptr;
 	{
 		if (FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(SubjectStaticData.SubjectKey))
@@ -891,6 +894,8 @@ void FLiveLinkClient::PushSubjectStaticData_Internal(FPendingSubjectStatic&& Sub
 				{
 					FLiveLinkLog::Warning(TEXT("Subject '%s' of role '%s' is changing its role to '%s'. Current subject will be removed and a new one will be created"), *SubjectStaticData.SubjectKey.SubjectName.ToString(), *LiveLinkSubject->GetRole().GetDefaultObject()->GetDisplayName().ToString(), *SubjectStaticData.Role.GetDefaultObject()->GetDisplayName().ToString());
 
+					// Make sure to keep the previous settings even if we're changing the role.
+					SubjectSettings = TStrongObjectPtr{ Cast<ULiveLinkSubjectSettings>(GetSubjectSettings(SubjectItem->Key)) };
 					Collection->RemoveSubject(SubjectStaticData.SubjectKey);
 					LiveLinkSubject = nullptr;
 				}
@@ -911,18 +916,20 @@ void FLiveLinkClient::PushSubjectStaticData_Internal(FPendingSubjectStatic&& Sub
 		const ULiveLinkSettings* LiveLinkSettings = GetDefault<ULiveLinkSettings>();
 		const FLiveLinkRoleProjectSetting DefaultSetting = LiveLinkSettings->GetDefaultSettingForRole(SubjectStaticData.Role.Get());
 
-		// We use a strong object ptr to prevent GC for this object in case this was created outside the game thread.
-		TStrongObjectPtr<ULiveLinkSubjectSettings> SubjectSettings = nullptr;
-
-		// Setting class should always be valid
 		{
-			UClass* SettingClass = DefaultSetting.SettingClass.Get();
-			if (SettingClass == nullptr)
+			// By default, try to reuse the previous subject settings when possible. The role and interpolation will be replaced but the other settings (such as bRebroadcastSubject) will be kept.
+			if (!SubjectSettings)
 			{
-				SettingClass = ULiveLinkSubjectSettings::StaticClass();
+				// Setting class should always be valid
+				UClass* SettingClass = DefaultSetting.SettingClass.Get();
+				if (SettingClass == nullptr)
+				{
+					SettingClass = ULiveLinkSubjectSettings::StaticClass();
+				}
+
+				SubjectSettings = TStrongObjectPtr{ NewObject<ULiveLinkSubjectSettings>(GetTransientPackage(), SettingClass) };
 			}
 
-			SubjectSettings = TStrongObjectPtr{NewObject<ULiveLinkSubjectSettings>(GetTransientPackage(), SettingClass)};
 			SubjectSettings->Initialize(SubjectStaticData.SubjectKey);
 
 			SubjectSettings->Role = SubjectStaticData.Role;
