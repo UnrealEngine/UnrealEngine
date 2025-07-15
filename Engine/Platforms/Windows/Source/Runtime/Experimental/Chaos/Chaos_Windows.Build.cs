@@ -11,6 +11,8 @@ namespace UnrealBuildTool.Rules
         {
 			// Disabling the optimized VectorGather call because it is causing crashes on PC.
 			PublicDefinitions.Add("USE_ISPC_OPTIMIZED_VECTORGATHER=0");
+			// Disabling the optimized VectorScatter call because it is causing crashes on PC.
+			PublicDefinitions.Add("USE_ISPC_OPTIMIZED_VECTORSCATTER=0");
 		}
     }
 }

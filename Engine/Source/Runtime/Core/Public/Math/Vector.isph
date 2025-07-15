@@ -17,6 +17,11 @@
 #define USE_ISPC_OPTIMIZED_VECTORGATHER 1
 #endif
 
+// Opt-out of VectorScatter optimization
+#ifndef USE_ISPC_OPTIMIZED_VECTORSCATTER
+#define USE_ISPC_OPTIMIZED_VECTORSCATTER 1
+#endif
+
 struct FVector2f
 {
 #if EXPLICIT_VECTOR2 == 0
@@ -633,6 +638,7 @@ inline varying FVector3f VectorGather(const uniform FVector3f *varying SrcPtr)
 
 inline void VectorScatter(uniform FVector3d *varying DstPtr, const varying FVector3d &V)
 {
+#if USE_ISPC_OPTIMIZED_VECTORSCATTER
 	if (((1 << TARGET_WIDTH) - 1 ^ lanemask()) == 0)
 	{
 		unmasked
@@ -647,6 +653,7 @@ inline void VectorScatter(uniform FVector3d *varying DstPtr, const varying FVect
 		}
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		*DstPtr = V;
@@ -655,6 +662,7 @@ inline void VectorScatter(uniform FVector3d *varying DstPtr, const varying FVect
 
 inline void VectorScatter(uniform FVector3f *varying DstPtr, const varying FVector3f &V)
 {
+#if USE_ISPC_OPTIMIZED_VECTORSCATTER
 	if (((1 << TARGET_WIDTH) - 1 ^ lanemask()) == 0)
 	{
 		unmasked
@@ -669,6 +677,7 @@ inline void VectorScatter(uniform FVector3f *varying DstPtr, const varying FVect
 		}
 	}
 	else 
+#endif
 	{
 		#pragma ignore warning(perf)
 		*DstPtr = V;
@@ -725,6 +734,7 @@ inline varying FVector4f VectorGather(const uniform FVector4f *varying SrcPtr)
 
 inline void VectorScatter(uniform FVector4d *varying DstPtr, const varying FVector4d &V)
 {
+#if USE_ISPC_OPTIMIZED_VECTORSCATTER
 	if(((1<<TARGET_WIDTH)-1 ^ lanemask()) == 0)
 	{
 		unmasked
@@ -739,6 +749,7 @@ inline void VectorScatter(uniform FVector4d *varying DstPtr, const varying FVect
 		}
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		*DstPtr = V;
@@ -747,6 +758,7 @@ inline void VectorScatter(uniform FVector4d *varying DstPtr, const varying FVect
 
 inline void VectorScatter(uniform FVector4f *varying DstPtr, const varying FVector4f &V)
 {
+#if USE_ISPC_OPTIMIZED_VECTORSCATTER
 	if(((1<<TARGET_WIDTH)-1 ^ lanemask()) == 0)
 	{
 		unmasked
@@ -761,6 +773,7 @@ inline void VectorScatter(uniform FVector4f *varying DstPtr, const varying FVect
 		}
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		*DstPtr = V;
