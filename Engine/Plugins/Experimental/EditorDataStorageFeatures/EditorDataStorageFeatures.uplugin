@@ -64,6 +64,10 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "TedsTypeInfo",
+			"Type": "Editor"
+		},
+		{
 			"Name": "TedsTypedElementBridge",
 			"Type": "Editor"
 		}
