@@ -98,7 +98,11 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 	}
 	else if (Mode == EPCGGetExecutionContextMode::IsDedicatedServer)
 	{
-		Value = SupportingWorld && SupportingWorld->IsNetMode(NM_DedicatedServer);
+		Value = PCGHelpers::IsDedicatedServer(SupportingWorld);
+	}
+	else if (Mode == EPCGGetExecutionContextMode::IsListenServer)
+	{
+		Value = PCGHelpers::IsListenServer(SupportingWorld);
 	}
 	else if (Mode == EPCGGetExecutionContextMode::HasAuthority)
 	{

@@ -109,6 +109,10 @@ namespace PCGHelpers
 	/** Get an array of a randomized, uniformly distributed indices to a provided array view. */
 	PCG_API TArray<int32> GetRandomIndices(FRandomStream& RandomStream, const int32 ArraySize, const int32 NumSelections);
 
+	PCG_API bool IsServer(const UWorld* InWorld);
+	PCG_API bool IsDedicatedServer(const UWorld* InWorld);
+	PCG_API bool IsListenServer(const UWorld* InWorld);
+
 	/** Shuffles the elements of an array randomly and uniformly. */
 	template <typename T>
 	void ShuffleArray(FRandomStream& RandomStream, TArray<T>& Array)

@@ -755,6 +755,37 @@ namespace PCGHelpers
 		return RandomIndices;
 	}
 
+	bool IsServer(const UWorld* InWorld)
+	{
+		return IsDedicatedServer(InWorld) || IsListenServer(InWorld);
+	}
+	
+	bool IsDedicatedServer(const UWorld* InWorld)
+	{
+		if (InWorld)
+		{
+			const ENetMode NetMode = InWorld->GetNetMode();
+			return NetMode == NM_DedicatedServer;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	bool IsListenServer(const UWorld* InWorld)
+	{
+		if (InWorld)
+		{
+			const ENetMode NetMode = InWorld->GetNetMode();
+			return NetMode == NM_ListenServer;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
 #if UE_ENABLE_DEBUG_DRAWING
 	void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor)
 	{

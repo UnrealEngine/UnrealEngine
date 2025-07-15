@@ -10,13 +10,8 @@
 
 struct FWorldPartitionStreamingSource;
 
-/**
- * This GenerationSource captures WorldPartitionStreamingSources for RuntimeGeneration.
- * 
- * UPCGGenSourceWPStreamingSources are created per tick and live only until the end of the tick.
- */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGGenSourceWPStreamingSource : public UObject, public IPCGGenSourceBase
+class UE_DEPRECATED(5.7, "No longer supported.") UPCGGenSourceWPStreamingSource : public UObject, public IPCGGenSourceBase
 {
 	GENERATED_BODY()
 

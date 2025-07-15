@@ -42,11 +42,12 @@ public:
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 protected:
-	void OnGameModePostLogin(AGameModeBase* InGameMode, APlayerController* InPlayerController);
-	void OnGameModePostLogout(AGameModeBase* InGameMode, AController* InController);
 
 	/** Updates tracked generation sources that should be refreshed per tick. */
 	void UpdatePerTickGenSources(const APCGWorldActor* InPCGWorldActor);
+
+	void UpdateWorldPartitionGenSources(const APCGWorldActor* InPCGWorldActor);
+	void GatherWorldPartitionGenSources(TSet<IPCGGenSourceBase*>& OutGenSources) const;
 
 protected:
 	/** Tracks named registered generation sources, such as UPCGGenSourcePlayer. */
@@ -60,8 +61,11 @@ protected:
 	TObjectPtr<UPCGGenSourceEditorCamera> EditorCameraGenSource = nullptr;
 #endif
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Pool of GenSources dedicated to WorldPartition StreamingSources. This list grows as necessary and refreshes every tick. */
 	TArray<TObjectPtr<UPCGGenSourceWPStreamingSource>> WorldPartitionGenSources;
+	bool bLoggedWorldPartitionGenSourceWarning = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const UWorld* World = nullptr;
 	bool bDirty = false;

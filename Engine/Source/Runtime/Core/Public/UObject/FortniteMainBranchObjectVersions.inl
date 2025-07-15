@@ -661,5 +661,8 @@ FORTNITE_MAIN_VERSION(PerParticleIterationCountMovedToDynamicMisc, 215)
 // Added missing custom serialization for some properties in the ParticleDynamicMisc structure used by the Chaos Visual Debugger
 FORTNITE_MAIN_VERSION(AddedMissingSerializationForPropertiesInDynamicMisc, 216)
 
+// Change default value for deprecated bEnableWorldPartitionGenerationSources
+FORTNITE_MAIN_VERSION(PCGDeprecateWorldPartitionGenerationSources, 217)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
