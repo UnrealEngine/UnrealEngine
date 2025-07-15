@@ -750,7 +750,7 @@ struct FD3D12BindlessConstantSetter
 		}
 	}
 
-	[[nodiscard]] void Finalize(FAllocatedConstantBuffer& OutConstantBuffer)
+	void Finalize(FAllocatedConstantBuffer& OutConstantBuffer)
 	{
 		OutConstantBuffer.ConstantBuffer = &ConstantBuffer;
 		ConstantBuffer.Version(OutConstantBuffer.ResourceLocation, false);
