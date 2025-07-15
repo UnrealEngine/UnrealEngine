@@ -6201,6 +6201,7 @@ void UAssetRegistryImpl::InitializeTemporaryAssetRegistryState(FAssetRegistrySta
 		{
 			TSet<int32> UnusedChunksToKeep;
 			OutState.InitializeFromExistingAndPrune(State, RequiredPackages, RemovePackages, UnusedChunksToKeep, Options);
+			OutState.Shrink();
 		}
 	}
 	else
