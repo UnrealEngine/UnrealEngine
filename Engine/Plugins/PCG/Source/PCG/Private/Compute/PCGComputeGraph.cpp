@@ -304,6 +304,9 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 
 		if (PCGKernel && PCGKernel->GetLogDataDescriptions())
 		{
+			const UPCGSettings* Settings = PCGKernel->GetSettings();
+
+			UE_LOG(LogPCG, Display, TEXT("Settings: %s"), Settings ? *Settings->GetName() : TEXT("MISSINGSETTINGS"));
 			UE_LOG(LogPCG, Display, TEXT("Kernel: %s"), *PCGKernel->GetName());
 
 			TArray<FPCGPinProperties> InputPins;

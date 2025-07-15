@@ -1421,6 +1421,8 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		{
 			UPCGDebugDataInterface* DebugDI = InOutContext.NewObject_AnyThread<UPCGDebugDataInterface>(InOutComputeGraph);
 			DebugDI->SetDebugBufferSize(Settings->DebugBufferSize);
+			DebugDI->SetProducerSettings(Settings);
+			DebugDI->ProducerKernel = KernelWithBindings.Kernel;
 
 			const int32 DebugDIIndex = InOutComputeGraph->DataInterfaces.Num();
 			InOutComputeGraph->DataInterfaces.Add(DebugDI);
@@ -1497,7 +1499,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 
 			if (Settings->bDumpCookedHLSL)
 			{
-				UE_LOG(LogPCG, Log, TEXT("Cooked HLSL:\n%s\n"), *KernelSource->GetSource());
+				UE_LOG(LogPCG, Log, TEXT("Cooked HLSL (%s - %s):\n%s\n"), *Settings->GetName(), *KernelWithBindings.Kernel->GetName(), *KernelSource->GetSource());
 			}
 
 #if PCG_KERNEL_LOGGING_ENABLED

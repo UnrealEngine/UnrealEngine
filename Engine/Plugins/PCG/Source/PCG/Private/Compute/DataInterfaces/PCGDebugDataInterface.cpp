@@ -3,6 +3,8 @@
 #include "Compute/DataInterfaces/PCGDebugDataInterface.h"
 
 #include "PCGModule.h"
+#include "PCGSettings.h"
+#include "Compute/PCGComputeKernel.h"
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
@@ -79,7 +81,11 @@ void UPCGDebugDataProvider::Initialize(const UComputeDataInterface* InDataInterf
 
 FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 {
-	auto ProcessReadbackData_RenderThread = [](const void* InData, int InNumBytes)
+	const UPCGSettings* Settings = GetProducerSettings();
+	const FString SettingsName = Settings ? Settings->GetName() : TEXT("MISSINGSETTINGS");
+	const FString KernelName = ProducerKernel ? ProducerKernel->GetName() : TEXT("MISSINGKERNEL");
+
+	auto ProcessReadbackData_RenderThread = [SettingsName=SettingsName, KernelName=KernelName](const void* InData, int InNumBytes)
 	{
 		if (!InData)
 		{
@@ -87,6 +93,9 @@ FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 		}
 
 		const float* DataAsFloat = static_cast<const float*>(InData);
+
+		UE_LOG(LogPCG, Warning, TEXT("%s - %s"), *SettingsName, *KernelName);
+
 		for (int Index = 0; Index < InNumBytes / sizeof(float); ++Index)
 		{
 			UE_LOG(LogPCG, Warning, TEXT("\t%d:\t%f"), Index, DataAsFloat[Index]);
