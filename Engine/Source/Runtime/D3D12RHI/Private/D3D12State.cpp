@@ -508,7 +508,7 @@ uint64 FD3D12DynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineS
 {
 	if (bDriverCacheAwarePSOPrecaching)
 	{
-		if (IsRHIDeviceNVIDIA() && GMaxRHIFeatureLevel == ERHIFeatureLevel::SM6)
+		if (IsRHIDeviceNVIDIA())
 		{
 			// NVIDIA drivers only care about the shaders for PSO caching.
 			struct FHashKey
@@ -590,7 +590,7 @@ uint64 FD3D12DynamicRHI::RHIComputePrecachePSOHash(const FGraphicsPipelineStateI
 
 	if (bDriverCacheAwarePSOPrecaching)
 	{
-		if (IsRHIDeviceNVIDIA() && GMaxRHIFeatureLevel == ERHIFeatureLevel::SM6)
+		if (IsRHIDeviceNVIDIA())
 		{
 			// We already hashed everything we needed.
 			return Initializer.StatePrecachePSOHash;
