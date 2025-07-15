@@ -891,7 +891,12 @@ struct FPerShapeDataStateBase
 
 	//helper functions for shape API
 	template <typename TParticle>
-	static const FCollisionFilterData& GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx) { return State && State->CollisionData.IsSet() ? State->CollisionData.Read().QueryData : Particle.ShapesArray()[ShapeIdx]->GetQueryData(); }
+	static const FCollisionFilterData& GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
+	{
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		return State && State->CollisionData.IsSet() ? State->CollisionData.Read().GetQueryData() : Particle.ShapesArray()[ShapeIdx]->GetQueryData();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+	}
 };
 
 class FPerShapeDataState

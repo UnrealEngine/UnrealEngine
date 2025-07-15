@@ -279,17 +279,19 @@ namespace Chaos
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InUserData](FCollisionData& Data) { Data.UserData = InUserData; });
 		}
 
-		const FCollisionFilterData& GetQueryData() const { return CollisionData.Read().QueryData; }
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const FCollisionFilterData& GetQueryData() const { return CollisionData.Read().GetQueryData(); }
 		void SetQueryData(const FCollisionFilterData& InQueryData)
 		{
-			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InQueryData](FCollisionData& Data) { Data.QueryData = InQueryData; });
+			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InQueryData](FCollisionData& Data) { Data.SetQueryData(InQueryData); });
 		}
 
-		const FCollisionFilterData& GetSimData() const { return CollisionData.Read().SimData; }
+		const FCollisionFilterData& GetSimData() const { return CollisionData.Read().GetSimData(); }
 		void SetSimData(const FCollisionFilterData& InSimData)
 		{
-			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InSimData](FCollisionData& Data) { Data.SimData = InSimData; });
+			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InSimData](FCollisionData& Data) { Data.SetSimData(InSimData); });
 		}
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		CHAOS_API void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform);
 
@@ -428,7 +430,9 @@ namespace Chaos
 		template <typename Lambda>
 		void ModifySimData(const Lambda& LambdaFunc)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [&LambdaFunc](FCollisionData& Data) { LambdaFunc(Data.SimData); });
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		template <typename Lambda>
@@ -554,11 +558,13 @@ namespace Chaos
 		void* GetUserData() const { return CollisionData.UserData; }
 		void SetUserData(void* InUserData) { CollisionData.UserData = InUserData; }
 
-		const FCollisionFilterData& GetQueryData() const { return CollisionData.QueryData; }
-		void SetQueryData(const FCollisionFilterData& InQueryData) { CollisionData.QueryData = InQueryData; }
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const FCollisionFilterData& GetQueryData() const { return CollisionData.GetQueryData(); }
+		void SetQueryData(const FCollisionFilterData& InQueryData) { CollisionData.SetQueryData(InQueryData); }
 
-		const FCollisionFilterData& GetSimData() const { return CollisionData.SimData; }
-		void SetSimData(const FCollisionFilterData& InSimData) { CollisionData.SimData = InSimData; }
+		const FCollisionFilterData& GetSimData() const { return CollisionData.GetSimData(); }
+		void SetSimData(const FCollisionFilterData& InSimData) { CollisionData.SetSimData(InSimData); }
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		CHAOS_API void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform);
 
@@ -662,7 +668,9 @@ namespace Chaos
 		void SyncRemoteData(FDirtyPropertiesManager& Manager, int32 ShapeDataIdx, FShapeDirtyData& RemoteData) { check(false); }
 		void SetProxy(IPhysicsProxyBase* InProxy) { check(false); }
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		template <typename Lambda> void ModifySimData(const Lambda& LambdaFunc) { LambdaFunc(CollisionData.SimData); }
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		template <typename Lambda> void ModifyMaterials(const Lambda& LambdaFunc) { LambdaFunc(GetMaterialDataImpl().Materials); }
 		template <typename Lambda> void ModifyMaterialMasks(const Lambda& LambdaFunc) { LambdaFunc(GetMaterialDataImpl().MaterialMasks); }
 		template <typename Lambda> void ModifyMaterialMaskMaps(const Lambda& LambdaFunc) { LambdaFunc(GetMaterialDataImpl().MaterialMaskMaps); }

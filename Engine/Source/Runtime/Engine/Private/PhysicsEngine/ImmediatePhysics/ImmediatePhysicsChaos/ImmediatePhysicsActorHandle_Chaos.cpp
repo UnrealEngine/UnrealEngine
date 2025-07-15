@@ -88,9 +88,10 @@ namespace ImmediatePhysics_Chaos
 			// Set the collision filter data for the shapes to collide with everything.
 			// Even though we already tried to do this when we created the original shapes array, 
 			// that gets thrown away and we need to do it here. This is not a good API
+			Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildLegacyBlockAllSimShapeFilter();
+
 			FCollisionData CollisionData;
-			CollisionData.SimData.Word1 = 0xFFFFF;
-			CollisionData.SimData.Word3 = 0xFFFFF;
+			CollisionData.SetShapeFilterData(ShapeFilter);
 			CollisionData.bSimCollision = 1;
 			for (const TUniquePtr<FPerShapeData>& Shape : ParticleHandle->ShapesArray())
 			{

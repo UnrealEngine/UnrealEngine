@@ -680,15 +680,20 @@ void FChaosVDDataWrapperUtils::CopyShapeDataToWrapper(const Chaos::FShapeInstanc
 	OutCopyTo.bSimCollision = CollisionData.bSimCollision;
 	OutCopyTo.CollisionTraceType = static_cast<EChaosVDCollisionTraceFlag>(CollisionData.CollisionTraceType);
 
-	OutCopyTo.SimData.Word0 = CollisionData.SimData.Word0;
-	OutCopyTo.SimData.Word1 = CollisionData.SimData.Word1;
-	OutCopyTo.SimData.Word2 = CollisionData.SimData.Word2;
-	OutCopyTo.SimData.Word3 = CollisionData.SimData.Word3;
-	
-	OutCopyTo.QueryData.Word0 = CollisionData.QueryData.Word0;
-	OutCopyTo.QueryData.Word1 = CollisionData.QueryData.Word1;
-	OutCopyTo.QueryData.Word2 = CollisionData.QueryData.Word2;
-	OutCopyTo.QueryData.Word3 = CollisionData.QueryData.Word3;
+	// TODO @ JoshD: Update
+	const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = CollisionData.GetCombinedShapeFilterData();
+	FCollisionFilterData QueryData, SimData;
+	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, QueryData, SimData);
+
+	OutCopyTo.SimData.Word0 = SimData.Word0;
+	OutCopyTo.SimData.Word1 = SimData.Word1;
+	OutCopyTo.SimData.Word2 = SimData.Word2;
+	OutCopyTo.SimData.Word3 = SimData.Word3;
+
+	OutCopyTo.QueryData.Word0 = QueryData.Word0;
+	OutCopyTo.QueryData.Word1 = QueryData.Word1;
+	OutCopyTo.QueryData.Word2 = QueryData.Word2;
+	OutCopyTo.QueryData.Word3 = QueryData.Word3;
 }
 
 void FChaosVDDataWrapperUtils::BuildDataWrapperFromAABBStructure(const Chaos::ISpatialAccelerationCollection<Chaos::FAccelerationStructureHandle, Chaos::FReal, 3>* SceneAccelerationStructures, int32 OwnerSolverID, TArray<FChaosVDAABBTreeDataWrapper>& OutAABBTrees)

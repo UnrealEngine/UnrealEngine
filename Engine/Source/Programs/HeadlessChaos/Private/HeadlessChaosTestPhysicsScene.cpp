@@ -488,10 +488,13 @@ namespace ChaosTest {
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
 			const FCollisionData& CollisionData = Shape->GetCollisionData();
-			EXPECT_EQ(CollisionData.QueryData.Word0, 0); // ensure query filter is defaulted to 0 (no query allowed at all)
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			const FCollisionFilterData QueryData = CollisionData.GetQueryData();
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
+			EXPECT_EQ(QueryData.Word0, 0); // ensure query filter is defaulted to 0 (no query allowed at all)
 
 			// Verify query is filtered out with default collision data on shape
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, CollisionData.QueryData);
+			bool bFiltered = PrePreQueryFilterImp(QueryFilter, QueryData);
 			EXPECT_EQ(bFiltered, true);
 		}
 
@@ -509,16 +512,18 @@ namespace ChaosTest {
 		NewParticleQueryFilter.Word2 = TNumericLimits<int32>::Max();
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
 			const FCollisionData& CollisionData = Shape->GetCollisionData();
 
 			// Update filter
 			FCollisionData NewCollisionData = CollisionData;
-			NewCollisionData.QueryData = NewParticleQueryFilter;
+			NewCollisionData.SetQueryData(NewParticleQueryFilter);
 			Shape->SetCollisionData(NewCollisionData);
 
 			// Filter with new data, ensuring we pass and are not filtered out.
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, NewCollisionData.QueryData);
+			bool bFiltered = PrePreQueryFilterImp(QueryFilter, NewCollisionData.GetQueryData());
 			EXPECT_EQ(bFiltered, false);
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 
 		// Update particle in GT accel structure so cached PrePreFilter updates
