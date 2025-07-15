@@ -52,6 +52,7 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnControlMappingsRebuilt);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMappingContextAdded, const UInputMappingContext*, MappingContext);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMappingContextRemoved, const UInputMappingContext*, MappingContext);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnUserSettingsPostInitialized, const UEnhancedInputUserSettings*, Settings);
 
 	/**
 	 * Blueprint Event that is called at the end of any frame that Control Mappings have been rebuilt.
@@ -62,7 +63,7 @@ public:
 	/*
 	* A callback fired when a mapping context is added (AddMappingContext is called on this subsystem)
 	* 
-	* Note:  This does not make any gaurantee that the control mappings will have been rebuilt. 
+	* Note:  This does not make any guarantee that the control mappings will have been rebuilt. 
 	* If you need that, then listen to the ControlMappingsRebuiltDelegate instead.
 	*/
 	UPROPERTY(BlueprintAssignable, Category = "Input")
@@ -71,11 +72,17 @@ public:
 	/*
 	* A callback fired when a mapping context is removed (RemoveMappingContext is called on this subsystem)
 	* 
-	* Note:  This does not make any gaurantee that the control mappings will have been rebuilt. 
+	* Note:  This does not make any guarantee that the control mappings will have been rebuilt. 
 	* If you need that, then listen to the ControlMappingsRebuiltDelegate instead.
 	*/
 	UPROPERTY(BlueprintAssignable, Category = "Input")
 	FOnMappingContextRemoved OnMappingContextRemoved;
+
+	/**
+	 * Delegate that is fired after this local player's User Settings object has been created and loaded for the first time.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Input")
+	FOnUserSettingsPostInitialized OnPostUserSettingsInitialized;
 
 protected:
     	

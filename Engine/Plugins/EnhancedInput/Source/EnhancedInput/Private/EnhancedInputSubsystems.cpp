@@ -94,7 +94,7 @@ void UEnhancedInputLocalPlayerSubsystem::InitalizeUserSettings()
 
 	if (!LP)
 	{
-		UE_LOG(LogEnhancedInput, Error, TEXT("Failed to initalize user settings, there is no valid local player!"));
+		UE_LOG(LogEnhancedInput, Error, TEXT("Failed to initialize user settings, there is no valid local player!"));
 		return;
 	}
 	
@@ -125,7 +125,10 @@ void UEnhancedInputLocalPlayerSubsystem::InitalizeUserSettings()
 	if (ensure(UserSettings))
 	{
 		BindUserSettingDelegates();
-		UE_LOG(LogEnhancedInput, Log, TEXT("Enhanced Input local player subsystem has initalized the user settings!"));
+		
+		OnPostUserSettingsInitialized.Broadcast(UserSettings);
+		
+		UE_LOG(LogEnhancedInput, Log, TEXT("Enhanced Input local player subsystem has initialized the user settings!"));
 	}
 }
 
