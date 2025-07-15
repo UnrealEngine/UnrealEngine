@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "FabAssetsCache.h"
+#include "Utilities/FabAssetsCache.h"
+
+#include "FabSettings.h"
 
 #include "HAL/PlatformProcess.h"
 #include "HAL/FileManager.h"
@@ -19,9 +21,14 @@ FString SizeSuffix(const int64 InSize)
 	};
 	if (InSize == 0)
 		return FString::Printf(TEXT("%d bytes"), 0);
-	const int64 Mag      = FMath::Log2(static_cast<double>(InSize)) / 10.0;
+	const int64 Mag = FMath::Log2(static_cast<double>(InSize)) / 10.0;
 	const double AdjSize = static_cast<double>(InSize) / (1ULL << (Mag * 10));
 	return FString::Printf(TEXT("%.2f %s"), AdjSize, SizeSuffixes[Mag]);
+}
+
+FString FFabAssetsCache::GetCacheLocation()
+{
+	return GetDefault<UFabSettings>()->CacheDirectoryPath.Path;
 }
 
 TArray<FString> FFabAssetsCache::GetCachedAssets()
@@ -72,11 +79,12 @@ void FFabAssetsCache::ClearCache()
 
 bool FFabAssetsCache::IsCached(const FString& AssetId, int64 DownloadSize)
 {
-	IFileManager& FileManager     = IFileManager::Get();
-	const FString CachedFile      = GetCachedFile(AssetId);
+	IFileManager& FileManager = IFileManager::Get();
+	const FString CachedFile = GetCachedFile(AssetId);
 	const FFileStatData CachedFileStats = FileManager.GetStatData(*CachedFile);
 
-	return (CachedFileStats.bIsValid && CachedFileStats.FileSize == DownloadSize && (FDateTime::Now() - CachedFileStats.ModificationTime).GetTotalDays() <
+	return (CachedFileStats.bIsValid && CachedFileStats.FileSize == DownloadSize && (FDateTime::Now() - CachedFileStats.ModificationTime).
+		GetTotalDays() <
 		CacheExpirationTimeoutInDays);
 }
 

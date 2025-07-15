@@ -3,15 +3,20 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
 #include "Containers/Queue.h"
-
 #include "Containers/Ticker.h"
-
-#include "Importers/BuildPatchInstallerLibHelper.h"
 
 #include "Interfaces/IHttpRequest.h"
 
-enum class EFabDownloadType
+namespace BpiLib
+{
+	class IBpiLib;
+}
+
+typedef TSharedPtr<class IBuildInstaller, ESPMode::ThreadSafe> IBuildInstallerPtr;
+
+enum class FAB_API EFabDownloadType
 {
 	// Download asset using HTTP
 	HTTP,
@@ -20,14 +25,14 @@ enum class EFabDownloadType
 	BuildPatchRequest
 };
 
-struct FFabDownloadStats
+struct FAB_API FFabDownloadStats
 {
 	float PercentComplete = 0.0f;
 
 	uint64 CompletedBytes = 0;
-	uint64 TotalBytes     = 0;
+	uint64 TotalBytes = 0;
 
-	uint64 DownloadStartedAt   = 0;
+	uint64 DownloadStartedAt = 0;
 	uint64 DownloadCompletedAt = 0;
 
 	float DownloadSpeed = 0.0f;
@@ -37,7 +42,7 @@ struct FFabDownloadStats
 	TArray<FString> DownloadedFiles;
 };
 
-class FFabDownloadRequest
+class FAB_API FFabDownloadRequest
 {
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadProgress, const FFabDownloadRequest*, const FFabDownloadStats&);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadComplete, const FFabDownloadRequest*, const FFabDownloadStats&);
@@ -54,7 +59,8 @@ private:
 	void StartDownload();
 
 public:
-	FFabDownloadRequest(const FString& AssetID, const FString& InDownloadURL, const FString& InDownloadLocation, EFabDownloadType InDownloadType = EFabDownloadType::HTTP);
+	FFabDownloadRequest(const FString& AssetID, const FString& InDownloadURL, const FString& InDownloadLocation,
+	                    EFabDownloadType InDownloadType = EFabDownloadType::HTTP);
 
 	~FFabDownloadRequest() = default;
 
@@ -95,7 +101,7 @@ private:
 	friend class FFabDownloadQueue;
 };
 
-class FFabDownloadQueue
+class FAB_API FFabDownloadQueue
 {
 private:
 	static int32 DownloadQueueLimit;

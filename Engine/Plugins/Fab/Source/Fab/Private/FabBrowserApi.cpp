@@ -5,6 +5,8 @@
 #include "FabBrowser.h"
 #include "FabSettings.h"
 #include "FabLog.h"
+#include "FabWorkflowFactoryRegistry.h"
+
 #include "HAL/PlatformApplicationMisc.h"
 #include "Interfaces/IPluginManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -53,7 +55,8 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
 		FAB_LOG("Base Url %s", *BaseUrls);
 
-		const TSharedPtr<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl, BaseUrls);
+		const TSharedPtr<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(
+			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl, BaseUrls);
 		PackImportWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
 			{
@@ -70,10 +73,11 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		this->ActiveWorkflows.Add(PackImportWorkflow);
 		return;
 	}
-	
+
 	if (AssetMetadata.IsQuixel)
 	{
-		const TSharedPtr<FQuixelImportWorkflow> QuixelImportWorkflow = MakeShared<FQuixelImportWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
+		const TSharedPtr<FQuixelImportWorkflow> QuixelImportWorkflow = MakeShared<FQuixelImportWorkflow>(
+			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
 		QuixelImportWorkflow->Execute();
 		QuixelImportWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
@@ -93,7 +97,8 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 
 	if (AssetMetadata.AssetType == "gltf" || AssetMetadata.AssetType == "glb" || AssetMetadata.AssetType == "fbx")
 	{
-		const TSharedPtr<FGenericImportWorkflow> InterchangeImportWorkflow = MakeShared<FGenericImportWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
+		const TSharedPtr<FGenericImportWorkflow> InterchangeImportWorkflow = MakeShared<FGenericImportWorkflow>(
+			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
 		InterchangeImportWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
 			{
@@ -113,7 +118,8 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 
 	if (AssetMetadata.AssetType == "metahuman")
 	{
-		const TSharedPtr<FMetaHumanImportWorkflow> MetaHumanImportWorkflow = MakeShared<FMetaHumanImportWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
+		const TSharedPtr<FMetaHumanImportWorkflow> MetaHumanImportWorkflow = MakeShared<FMetaHumanImportWorkflow>(
+			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
 		MetaHumanImportWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
 			{
@@ -128,6 +134,26 @@ void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMet
 		);
 		MetaHumanImportWorkflow->Execute();
 		this->ActiveWorkflows.Add(MetaHumanImportWorkflow);
+		return;
+	}
+
+	if (const TSharedPtr<IFabWorkflowFactory> ImportWorkflowFactory = FFabWorkflowFactoryRegistry::GetFactory(AssetMetadata.AssetType))
+	{
+		const TSharedPtr<IFabWorkflow> ImportWorkflow = ImportWorkflowFactory->Create(AssetMetadata, DownloadUrl);
+		ImportWorkflow->OnFabWorkflowComplete().BindLambda(
+			[this, AssetId = AssetMetadata.AssetId]()
+			{
+				CompleteWorkflow(AssetId);
+			}
+		);
+		ImportWorkflow->OnFabWorkflowCancel().BindLambda(
+			[this, AssetId = AssetMetadata.AssetId]()
+			{
+				CompleteWorkflow(AssetId);
+			}
+		);
+		ImportWorkflow->Execute();
+		this->ActiveWorkflows.Add(ImportWorkflow);
 		return;
 	}
 
@@ -174,7 +200,8 @@ void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 	}
 	else
 	{
-		const TSharedPtr<FGenericDragDropWorkflow> DragDropWorkflow = MakeShared<FGenericDragDropWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName);
+		const TSharedPtr<FGenericDragDropWorkflow> DragDropWorkflow = MakeShared<FGenericDragDropWorkflow>(
+			AssetMetadata.AssetId, AssetMetadata.AssetName);
 		DragDropWorkflow->OnFabWorkflowComplete().BindLambda(
 			[this, AssetId = AssetMetadata.AssetId]()
 			{
@@ -288,10 +315,10 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 {
 	FFabApiVersion ApiVersion;
 	const FEngineVersion EngineVersion = FEngineVersion::Current();
-	const uint16 MajorVersion          = EngineVersion.GetMajor();
-	const uint16 MinorVersion          = EngineVersion.GetMinor();
+	const uint16 MajorVersion = EngineVersion.GetMajor();
+	const uint16 MinorVersion = EngineVersion.GetMinor();
 
-	ApiVersion.Ue  = FString::FromInt(MajorVersion) + "." + FString::FromInt(MinorVersion);
+	ApiVersion.Ue = FString::FromInt(MajorVersion) + "." + FString::FromInt(MinorVersion);
 	ApiVersion.Api = "1.0.0";
 
 	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin("Fab"); Plugin.IsValid())

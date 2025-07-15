@@ -8,14 +8,14 @@
 
 #include "DragAndDrop/AssetDragDropOp.h"
 
-enum class EDragAssetType
+enum class FAB_API EDragAssetType
 {
 	Mesh,
 	Material,
 	Decal
 };
 
-class FFabDragDropOp : public FAssetDragDropOp
+class FAB_API FFabDragDropOp : public FAssetDragDropOp
 {
 public:
 	DECLARE_DELEGATE(FOnDrop);

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ActorSpawner.h"
+#include "Importers/ActorSpawner.h"
 
 #include "Materials/MaterialParameters.h"
 #include "StaticMeshResources.h"

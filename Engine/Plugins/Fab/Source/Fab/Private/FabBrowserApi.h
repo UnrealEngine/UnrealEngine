@@ -4,36 +4,9 @@
 
 #include "CoreMinimal.h"
 
+#include "Workflows/FabWorkflow.h"
+
 #include "FabBrowserApi.generated.h"
-
-class IFabWorkflow;
-
-USTRUCT()
-struct FFabAssetMetadata
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FString AssetId;
-
-	UPROPERTY()
-	FString AssetName;
-
-	UPROPERTY()
-	FString AssetType;
-
-	UPROPERTY()
-	FString ListingType;
-
-	UPROPERTY()
-	bool IsQuixel = false;
-
-	UPROPERTY()
-	FString AssetNamespace;
-
-	UPROPERTY()
-	TArray<FString> DistributionPointBaseUrls;
-};
 
 USTRUCT()
 struct FFabApiVersion
@@ -48,7 +21,7 @@ struct FFabApiVersion
 
 	UPROPERTY()
 	FString PluginVersion;
-	
+
 	UPROPERTY()
 	FString Platform;
 };
@@ -123,7 +96,7 @@ public:
 
 	UFUNCTION()
 	void PluginOpened();
-	
+
 	UFUNCTION()
 	FString GetUrl();
 

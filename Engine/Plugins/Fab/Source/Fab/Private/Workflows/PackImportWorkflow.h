@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "FabWorkflow.h"
+#include "AssetRegistry/AssetData.h"
+
+#include "Workflows/FabWorkflow.h"
 
 class SNotificationItem;
 class SNotificationProgressWidget;
-
-#include "AssetRegistry/AssetData.h"
 
 class FPackImportWorkflow : public IFabWorkflow
 {
@@ -22,17 +22,10 @@ protected:
 	virtual void OnContentDownloadProgress(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats) override;
 	virtual void OnContentDownloadComplete(const FFabDownloadRequest* Request, const FFabDownloadStats& DownloadStats) override;
 
-private:
-	void CreateDownloadNotification();
-	void SetDownloadNotificationProgress(const float Progress) const;
-	void ExpireDownloadNotification(bool bSuccess) const;
+	virtual void CreateDownloadNotification() override;
 
 private:
 	FString BaseUrls;
 
 	TSharedPtr<FFabDownloadRequest> DownloadRequest;
-
-	TSharedPtr<SNotificationItem> DownloadProgressNotification;
-	TSharedPtr<SNotificationItem> ImportProgressNotification;
-	TSharedPtr<SNotificationProgressWidget> ProgressWidget;
 };

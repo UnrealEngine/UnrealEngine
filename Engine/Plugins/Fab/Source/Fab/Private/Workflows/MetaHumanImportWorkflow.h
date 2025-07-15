@@ -3,9 +3,10 @@
 #pragma once
 
 #include "FabDownloader.h"
-#include "FabWorkflow.h"
-#include "NotificationProgressWidget.h"
+
 #include "AssetRegistry/AssetData.h"
+
+#include "Workflows/FabWorkflow.h"
 
 class FMetaHumanImportWorkflow : public IFabWorkflow
 {
@@ -23,21 +24,8 @@ protected:
 
 	virtual void CompleteWorkflow() override;
 
-private:
-	void CreateDownloadNotification();
-	void SetDownloadNotificationProgress(const float Progress);
-	void ExpireDownloadNotification(bool bSuccess);
-
-	void CreateImportNotification();
-	void ExpireImportNotification(bool bSuccess);
-
 protected:
 	bool bIsDragDropWorkflow = false;
 
-private:
 	TSharedPtr<FFabDownloadRequest> DownloadRequest;
-
-	TSharedPtr<SNotificationItem> DownloadProgressNotification;
-	TSharedPtr<SNotificationItem> ImportProgressNotification;
-	TSharedPtr<SNotificationProgressWidget> ProgressWidget;
 };

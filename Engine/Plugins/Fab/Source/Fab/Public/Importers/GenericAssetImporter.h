@@ -7,7 +7,7 @@
 class UFbxImportUI;
 class UInterchangePipelineStackOverride;
 
-class FFabGenericImporter
+class FAB_API FFabGenericImporter
 {
 private:
 	static UObject* GetImportOptions(const FString& SourceFile, UObject* const OptionsOuter);

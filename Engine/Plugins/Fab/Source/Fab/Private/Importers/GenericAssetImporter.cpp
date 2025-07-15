@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GenericAssetImporter.h"
+#include "Importers/GenericAssetImporter.h"
 
 #include "AssetImportTask.h"
 #include "IAssetTools.h"

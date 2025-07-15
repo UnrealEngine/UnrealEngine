@@ -6,8 +6,6 @@
 
 #include "Engine/StaticMesh.h"
 
-#include "Framework/Notifications/NotificationManager.h"
-
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -18,8 +16,6 @@
 #include "Utilities/AssetUtils.h"
 #include "Utilities/FabAssetsCache.h"
 #include "Utilities/FabLocalAssets.h"
-
-#include "Widgets/Notifications/SNotificationList.h"
 
 FGenericImportWorkflow::FGenericImportWorkflow(const FString& InAssetId, const FString& InAssetName, const FString& InDownloadURL)
 	: IFabWorkflow(InAssetId, InAssetName, InDownloadURL)
@@ -90,7 +86,8 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 			if (FMessageDialog::Open(
 				EAppMsgCategory::Warning,
 				EAppMsgType::YesNo,
-				FText::FromString("Some files will not be imported as '.rar' extract support is unavailable.\nDo you want to open the file to manually Extract and Import?")
+				FText::FromString(
+					"Some files will not be imported as '.rar' extract support is unavailable.\nDo you want to open the file to manually Extract and Import?")
 			) == EAppReturnType::Yes)
 			{
 				FPlatformProcess::ExploreFolder(*ZipFiles[0]);
@@ -178,7 +175,7 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 		if (UpdatedImportFiles.ContainsByPredicate([&](const FString& Path) { return IsSameFilename(ImportFile, Path); }))
 		{
 			const FString Extension = FPaths::GetExtension(ImportFile);
-			const FString NewFile   = FPaths::GetBaseFilename(ImportFile, false) + '_' + Extension + '.' + Extension;
+			const FString NewFile = FPaths::GetBaseFilename(ImportFile, false) + '_' + Extension + '.' + Extension;
 			if (FileManager.MoveFile(*NewFile, *ImportFile))
 				ImportFile = NewFile;
 		}
@@ -202,84 +199,6 @@ void FGenericImportWorkflow::CompleteWorkflow()
 {
 	FAssetUtils::SyncContentBrowserToFolder(ImportLocation, !bIsDragDropWorkflow);
 	IFabWorkflow::CompleteWorkflow();
-}
-
-void FGenericImportWorkflow::CreateDownloadNotification()
-{
-	// Create the notification info
-	FNotificationInfo Info(FText::FromString("Downloading..."));
-
-	ProgressWidget = SNew(SNotificationProgressWidget)
-		.ProgressText(FText::FromString("Downloading " + AssetName));
-
-	// Set up the notification properties
-	Info.bFireAndForget                   = false; // We want to control when it disappears
-	Info.FadeOutDuration                  = 1.0f;  // Duration of the fade-out
-	Info.ExpireDuration                   = 0.0f;  // How long it stays on the screen
-	Info.bUseThrobber                     = true;  // Adds a spinning throbber to the notification
-	Info.bUseSuccessFailIcons             = true;  // Adds success/failure icons
-	Info.bAllowThrottleWhenFrameRateIsLow = false; // Ensures it updates even if the frame rate is low
-	Info.bUseLargeFont                    = false; // Uses the default font size
-	Info.ContentWidget                    = ProgressWidget;
-
-	DownloadProgressNotification = FSlateNotificationManager::Get().AddNotification(Info);
-
-	if (DownloadProgressNotification.IsValid() && ProgressWidget)
-	{
-		DownloadProgressNotification->SetCompletionState(SNotificationItem::CS_Pending);
-	}
-}
-
-void FGenericImportWorkflow::SetDownloadNotificationProgress(const float Progress)
-{
-	if (Progress > 100.0f || Progress < 0.0f)
-	{
-		return;
-	}
-	if (DownloadProgressNotification.IsValid() && ProgressWidget)
-	{
-		ProgressWidget->SetProgressPercent(Progress);
-	}
-}
-
-void FGenericImportWorkflow::ExpireDownloadNotification(bool bSuccess)
-{
-	if (DownloadProgressNotification.IsValid())
-	{
-		DownloadProgressNotification->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-		DownloadProgressNotification->ExpireAndFadeout();
-	}
-}
-
-void FGenericImportWorkflow::CreateImportNotification()
-{
-	// Create the notification info
-	FNotificationInfo Info(FText::FromString("Importing..."));
-
-	// Set up the notification properties
-	Info.bFireAndForget                   = false; // We want to control when it disappears
-	Info.FadeOutDuration                  = 1.0f;  // Duration of the fade-out
-	Info.ExpireDuration                   = 0.0f;  // How long it stays on the screen
-	Info.bUseThrobber                     = true;  // Adds a spinning throbber to the notification
-	Info.bUseSuccessFailIcons             = true;  // Adds success/failure icons
-	Info.bAllowThrottleWhenFrameRateIsLow = false; // Ensures it updates even if the frame rate is low
-	Info.bUseLargeFont                    = false; // Uses the default font size
-
-	ImportProgressNotification = FSlateNotificationManager::Get().AddNotification(Info);
-
-	if (ImportProgressNotification.IsValid())
-	{
-		ImportProgressNotification->SetCompletionState(SNotificationItem::CS_Pending);
-	}
-}
-
-void FGenericImportWorkflow::ExpireImportNotification(bool bSuccess)
-{
-	if (ImportProgressNotification.IsValid())
-	{
-		ImportProgressNotification->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-		ImportProgressNotification->ExpireAndFadeout();
-	}
 }
 
 void FGenericImportWorkflow::ImportContent(const TArray<FString>& ImportFiles)

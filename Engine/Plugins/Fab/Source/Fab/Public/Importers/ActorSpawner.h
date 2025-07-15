@@ -11,7 +11,7 @@
 #include "ActorSpawner.generated.h"
 
 UCLASS()
-class UFabPlaceholderSpawner : public UActorFactory
+class FAB_API UFabPlaceholderSpawner : public UActorFactory
 {
 	GENERATED_UCLASS_BODY()
 
@@ -24,7 +24,7 @@ protected:
 };
 
 UCLASS()
-class UFabStaticMeshPlaceholderSpawner : public UFabPlaceholderSpawner
+class FAB_API UFabStaticMeshPlaceholderSpawner : public UFabPlaceholderSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -34,7 +34,7 @@ class UFabStaticMeshPlaceholderSpawner : public UFabPlaceholderSpawner
 };
 
 UCLASS()
-class UFabSkeletalMeshPlaceholderSpawner : public UFabPlaceholderSpawner
+class FAB_API UFabSkeletalMeshPlaceholderSpawner : public UFabPlaceholderSpawner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -44,7 +44,7 @@ class UFabSkeletalMeshPlaceholderSpawner : public UFabPlaceholderSpawner
 };
 
 UCLASS()
-class UFabDecalPlaceholderSpawner : public UFabPlaceholderSpawner
+class FAB_API UFabDecalPlaceholderSpawner : public UFabPlaceholderSpawner
 {
 	GENERATED_UCLASS_BODY()
 

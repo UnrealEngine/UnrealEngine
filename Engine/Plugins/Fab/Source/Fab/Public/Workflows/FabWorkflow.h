@@ -3,18 +3,48 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FabWorkflow.generated.h"
 
-class FFabDownloadRequest;
 struct FFabDownloadStats;
+class FFabDownloadRequest;
+class SNotificationItem;
+class SNotificationProgressWidget;
 
-class IFabWorkflow
+USTRUCT()
+struct FAB_API FFabAssetMetadata
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString AssetId;
+
+	UPROPERTY()
+	FString AssetName;
+
+	UPROPERTY()
+	FString AssetType;
+
+	UPROPERTY()
+	FString ListingType;
+
+	UPROPERTY()
+	FString AssetNamespace;
+
+	UPROPERTY()
+	TArray<FString> DistributionPointBaseUrls;
+
+	UPROPERTY()
+	bool IsQuixel = false;
+};
+
+class FAB_API IFabWorkflow
 {
 public:
 	DECLARE_DELEGATE(FOnFabWorkflowComplete);
 	DECLARE_DELEGATE(FOnFabWorkflowCancel);
 
 public:
-	IFabWorkflow(const FString& InAssetId, const FString InAssetName, const FString& InDownloadUrl)
+	IFabWorkflow(const FString& InAssetId, const FString& InAssetName, const FString& InDownloadUrl)
 		: AssetId(InAssetId)
 		, AssetName(InAssetName)
 		, DownloadUrl(InDownloadUrl)
@@ -49,6 +79,13 @@ protected:
 	virtual void CompleteWorkflow() { OnFabWorkflowComplete().ExecuteIfBound(); }
 	virtual void CancelWorkflow() { OnFabWorkflowCancel().ExecuteIfBound(); }
 
+	virtual void CreateDownloadNotification();
+	virtual void SetDownloadNotificationProgress(const float Progress) const;
+	virtual void ExpireDownloadNotification(bool bSuccess) const;
+
+	virtual void CreateImportNotification();
+	virtual void ExpireImportNotification(bool bSuccess) const;
+
 public:
 	FString AssetId;
 
@@ -58,6 +95,10 @@ protected:
 
 	FString ImportLocation;
 	TArray<UObject*> ImportedObjects;
+
+	TSharedPtr<SNotificationItem> DownloadProgressNotification;
+	TSharedPtr<SNotificationItem> ImportProgressNotification;
+	TSharedPtr<SNotificationProgressWidget> ProgressWidget;
 
 private:
 	FOnFabWorkflowComplete OnFabWorkflowCompleteDelegate;

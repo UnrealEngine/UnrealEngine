@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "FabDragDropOp.h"
+#include "Importers/FabDragDropOp.h"
 
-#include "ActorSpawner.h"
+#include "Importers/ActorSpawner.h"
 #include "ClassIconFinder.h"
 #include "Editor.h"
 

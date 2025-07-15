@@ -110,24 +110,3 @@ void FPackImportWorkflow::CreateDownloadNotification()
 		DownloadProgressNotification->SetCompletionState(SNotificationItem::CS_Pending);
 	}
 }
-
-void FPackImportWorkflow::SetDownloadNotificationProgress(const float Progress) const
-{
-	if (Progress > 100.0f || Progress < 0.0f)
-	{
-		return;
-	}
-	if (DownloadProgressNotification.IsValid() && ProgressWidget)
-	{
-		ProgressWidget->SetProgressPercent(Progress);
-	}
-}
-
-void FPackImportWorkflow::ExpireDownloadNotification(bool bSuccess) const
-{
-	if (DownloadProgressNotification.IsValid())
-	{
-		DownloadProgressNotification->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
-		DownloadProgressNotification->ExpireAndFadeout();
-	}
-}

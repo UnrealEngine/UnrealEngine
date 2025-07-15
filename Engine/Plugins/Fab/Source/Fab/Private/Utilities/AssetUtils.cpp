@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetUtils.h"
+#include "Utilities/AssetUtils.h"
 
 #include "FabLog.h"
 #include "IContentBrowserSingleton.h"

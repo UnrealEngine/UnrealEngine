@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-class FAssetUtils
+class FAB_API FAssetUtils
 {
 public:
 	static void SanitizeFolderName(FString& AssetID);

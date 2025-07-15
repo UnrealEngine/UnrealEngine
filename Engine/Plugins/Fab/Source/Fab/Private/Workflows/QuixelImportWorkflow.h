@@ -3,12 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "FabWorkflow.h"
+#include "NotificationProgressWidget.h"
 
 #include "AssetRegistry/AssetData.h"
 
-#include "NotificationProgressWidget.h"
+#include "Workflows/FabWorkflow.h"
 
 struct FFabDownloadStats;
 class FFabDownloadRequest;
@@ -29,21 +28,8 @@ protected:
 
 	virtual void CompleteWorkflow() override;
 
-private:
-	void CreateDownloadNotification();
-	void SetDownloadNotificationProgress(const float Progress) const;
-	void ExpireDownloadNotification(bool bSuccess) const;
-
-	void CreateImportNotification();
-	void ExpireImportNotification(bool bSuccess) const;
-
 protected:
 	bool bIsDragDropWorkflow = false;
 
-protected:
 	TSharedPtr<FFabDownloadRequest> DownloadRequest;
-
-	TSharedPtr<SNotificationItem> DownloadProgressNotification;
-	TSharedPtr<SNotificationItem> ImportProgressNotification;
-	TSharedPtr<SNotificationProgressWidget> ProgressWidget;
 };

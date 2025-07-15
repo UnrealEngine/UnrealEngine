@@ -3,15 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "FabSettings.h"
 
-class FFabAssetsCache
+class FAB_API FFabAssetsCache
 {
 private:
 	static int64 CacheExpirationTimeoutInDays;
 
 public:
-	static FString GetCacheLocation() { return GetDefault<UFabSettings>()->CacheDirectoryPath.Path; }
+	static FString GetCacheLocation();
 	static TArray<FString> GetCachedAssets();
 	static int64 GetCacheSize();
 	static FText GetCacheSizeString();
