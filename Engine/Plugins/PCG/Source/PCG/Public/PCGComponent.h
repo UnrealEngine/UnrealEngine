@@ -612,6 +612,9 @@ protected:
 	/** Used to store the CurrentEditingMode when it is forcefully changed by another system, such as runtime generation. */
 	EPCGEditorDirtyMode PreviousEditingMode = EPCGEditorDirtyMode::Normal;
 
+	/** Used to compare pre/post undo to know if we need to call ChangeTransientState. */
+	EPCGEditorDirtyMode LastEditingModePriorToUndo = EPCGEditorDirtyMode::Normal;
+
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Input Node Settings (Deprecated)", meta = (DisplayPriority = 800))
 	EPCGComponentInput InputType = EPCGComponentInput::Actor;
@@ -814,6 +817,21 @@ private:
 	FPCGComponentExecutionState ExecutionState;
 };
 
+USTRUCT()
+struct FDynamicTrackedKeyInstanceData
+{
+	GENERATED_BODY();
+
+	UPROPERTY()
+	FPCGSelectionKey SelectionKey;
+
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGSettings> Settings;
+
+	UPROPERTY()
+	bool bValue;
+};
+
 /** Used to store generated resources data during RerunConstructionScripts */
 USTRUCT()
 struct FPCGComponentInstanceData : public FActorComponentInstanceData
@@ -830,6 +848,29 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<const UPCGComponent> SourceComponent;
+
+#if WITH_EDITORONLY_DATA
+	// We could rely on the SourceComponent to re-apply the non editable members but to simplify future code we capture
+	// the values in the FPCGComponentInstanceData constructor so we do not depend on the state of the SourceComponent anymore.
+	// Editable properties like: CurrentEditingMode need to be captures because in the case of user edits, the SourceComponent will actually be modified and we would lose the original value.
+
+	// UPCGComponent::CurrentEditingMode is a Transient property so we need to capture/apply it ourselves
+	UPROPERTY()
+	EPCGEditorDirtyMode CurrentEditingMode;
+	
+	// UPCGComponent::PreviousEditingMode is not a property so we need to capture/apply it ourselves
+	UPROPERTY()
+	EPCGEditorDirtyMode PreviousEditingMode;
+
+	// UPCGComponent::bForceGenerateOnBPAddedToWorld is not a visible property so we need to capture/apply it ourselves
+	UPROPERTY()
+	bool bForceGenerateOnBPAddedToWorld = false;
+
+	// UPCGComponent::DynamicallyTrackedKeysToSettings is not a property so we need to capture/apply it ourselves.
+	// To avoid having to write custom serialization code the map is converted into an array for serialization.
+	UPROPERTY()
+	TArray<FDynamicTrackedKeyInstanceData> DynamicallyTrackedKeysToSettings;
+#endif
 };
 
 #undef UE_API
