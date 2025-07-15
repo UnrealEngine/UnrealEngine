@@ -1819,7 +1819,6 @@ public:
 			PreprocessShaderInternal(Backend, Job, Job.Input.Environment);
 		}
 
-		Job.Output.PreprocessTime = 0;
 		bool bSucceeded = true;
 
 		auto PostPreprocessFunc = [&Job, &bSucceeded](FShaderPreprocessOutput& PreprocessOutput, FStringView DiagPrefix = FStringView())
@@ -1848,10 +1847,6 @@ public:
 					}
 					// always compress the code after stripping to minimize memory footprint
 					PreprocessOutput.CompressCode();
-
-					// intentionally adding to main output's diagnostic data array and preprocess time here
-					Job.Output.PreprocessTime += PreprocessOutput.PreprocessTime;
-					Job.Output.ShaderDiagnosticDatas.Append(PreprocessOutput.GetDiagnosticDatas());
 				}
 				
 				// append a prefix to secondary job error messages to distinguish them from the primary compilation
@@ -4480,6 +4475,20 @@ void FShaderCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 		{
 			SecondaryPreprocessOutput->DecompressCode();
 		}
+	}
+
+	auto AppendPreprocessInfo = [this](const FShaderPreprocessOutput& InPreprocessOutput)
+		{
+			// intentionally adding to main output's diagnostic data array and preprocess time here; at this point 
+			// outputs are already merged and we want to store the merged results of both of these in the cache.
+			Output.PreprocessTime += InPreprocessOutput.PreprocessTime;
+			Output.ShaderDiagnosticDatas.Append(InPreprocessOutput.GetDiagnosticDatas());
+		};
+
+	AppendPreprocessInfo(PreprocessOutput);
+	if (SecondaryPreprocessOutput.IsValid())
+	{
+		AppendPreprocessInfo(*SecondaryPreprocessOutput);
 	}
 
 	// output debug info for the job if either the job was the one which actually executed the compile, or debug info is requested 

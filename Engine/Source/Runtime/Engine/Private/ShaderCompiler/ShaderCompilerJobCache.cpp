@@ -1130,6 +1130,11 @@ static FShaderCommonCompileJob* CloneJob_Single(const FShaderCompileJob* SrcJob)
 		Job->InputHash = SrcJob->InputHash;
 		Job->bInputHashSet = true;
 	}
+	if (SrcJob->SecondaryPreprocessOutput.IsValid())
+	{
+		Job->SecondaryPreprocessOutput = MakeUnique<FShaderPreprocessOutput>();
+		*Job->SecondaryPreprocessOutput = *SrcJob->SecondaryPreprocessOutput;
+	}
 	ensure(Job->bInputHashSet == SrcJob->bInputHashSet);
 	return Job;
 }
