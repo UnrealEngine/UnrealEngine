@@ -2100,7 +2100,7 @@ class FInterpreter
 		}
 		else if (VCastableType* CastableType = Type.DynamicCast<VCastableType>())
 		{
-			return RequireConcreteFieldLayout(ConcreteType->SuperType.Follow());
+			return RequireConcreteFieldLayout(CastableType->SuperType.Follow());
 		}
 		else if (VArrayType* ArrayType = Type.DynamicCast<VArrayType>())
 		{
