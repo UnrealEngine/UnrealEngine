@@ -56,12 +56,13 @@ struct FEvaluateSubtitles
 		{
 			return;
 		}
+
 		const USubtitleAssetUserData* Subtitle = SubtitleData.SubtitleSection->GetSubtitle();
-		const UAssetUserData& AssetUserData = *CastChecked<const UAssetUserData>(Subtitle);
 		if (!ensureMsgf(Subtitle, TEXT("No valid subtitle found in subtitle section!")))
 		{
 			return;
 		}
+		const UAssetUserData& AssetUserData = *CastChecked<const UAssetUserData>(Subtitle);
 
 		const EMovieScenePlayerStatus::Type Status = Context.GetStatus();
 #if !NO_LOGGING
