@@ -104,6 +104,8 @@ struct FGizmoPerStateValueDouble
 {
 	GENERATED_BODY()
 
+	using FValueType = double;
+
 	/**
 	 * Default value, used when the Interaction State is "None".
 	 * Optional to allow explicit un-setting, implying inheritance or some other value source.
@@ -171,6 +173,8 @@ USTRUCT(MinimalAPI, meta = (DisplayName = "Per-State Value (LinearColor)"))
 struct FGizmoPerStateValueLinearColor
 {
 	GENERATED_BODY()
+
+	using FValueType = FLinearColor;
 
 	/**
 	 * Default value, used when the Interaction State is "None".
