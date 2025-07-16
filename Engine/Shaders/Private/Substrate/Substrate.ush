@@ -272,6 +272,7 @@ struct FSubstrateBSDF
 
 	void SubstrateSetBSDFRoughness(in float Roughness);
 
+	void PackSingleOrComplexPathSlabBSDF(float Dither, inout uint OutData1, inout uint OutData2);
 	void UnpackSingleOrComplexPathSlabBSDF(uint Data0, uint Data1);
 
 	void PostProcessSlabBeforeLighting(bool bIsSubstrateOpaqueMaterial);
@@ -4189,10 +4190,19 @@ void UnpackDiffuseAlbedoF0(uint InData0, uint InData1, inout float3 OutDiffuseAl
 	UnpackDiffuseAlbedoF0Roughness(InData0, InData1, OutDiffuseAlbedo, OutF0, OutDummyRoughness);
 }
 
+void FSubstrateBSDF::PackSingleOrComplexPathSlabBSDF(float Dither, inout uint OutData1, inout uint OutData2)
+{
+	const uint PackedDiffuse20Bits	= PackR7G7B6Gamma2(SLAB_DIFFUSEALBEDO(this), Dither);
+	const uint PackedF020Bits		= PackR7G7B6Gamma2(SLAB_F0(this), Dither);
+
+	OutData1 =(BitFieldExtractU32(PackedF020Bits, 12, 0) << 20) | PackedDiffuse20Bits;
+	OutData2 = BitFieldExtractU32(PackedF020Bits, 8, 12) | PackRGBA8(float4(0.f, SLAB_ROUGHNESS(this), (SLAB_ANISOTROPY(this) + 1.f) * 0.5f, (SLAB_SSSPHASEANISOTROPY(this) + 1.f) * 0.5f));
+}
+
 void FSubstrateBSDF::UnpackSingleOrComplexPathSlabBSDF(uint Data1, uint Data2)
 {
-	const uint PackedDiffuse20Bits	= BitFieldExtractU32(Data1, 20, 12);
-	const uint PackedF020Bits		= BitFieldExtractU32(Data1, 12,  0) | (BitFieldExtractU32(Data2,  8, 0)<<24);
+	const uint PackedDiffuse20Bits	= BitFieldExtractU32(Data1, 20, 0);
+	const uint PackedF020Bits		= BitFieldExtractU32(Data1, 12,20) | (BitFieldExtractU32(Data2, 8, 0)<<12);
 
 	SLAB_DIFFUSEALBEDO(this)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
 	SLAB_F0(this)				= UnpackR7G7B6Gamma2(PackedF020Bits);

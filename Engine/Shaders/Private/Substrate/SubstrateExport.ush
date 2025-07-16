@@ -711,15 +711,14 @@ void PackSubstrateOut(
 						{
 						case SUBSTRATE_BSDF_TYPE_SLAB:
 						{
-							// Now we pack diffuse and F0 in a special way: both encoded as R7G7B6 with gamma 2.0. The low bit cound will be hidden by dithering and TAA.
-							// We pack 32 bits in the first uint and the remaining bits are pack is the lowest significant bit of the second uint.
-							const uint PackedDiffuse20Bits = PackR7G7B6Gamma2(SLAB_DIFFUSEALBEDO(BSDF), Dither);
-							const uint PackedF020Bits = PackR7G7B6Gamma2(SLAB_F0(BSDF), Dither);
-							const uint PackedData32Bits = ((PackedDiffuse20Bits << 12) & 0xFFFFF000) | (PackedF020Bits & 0xFFF);
-							const uint PackedData8Bits = (PackedF020Bits >> 12) & 0xFF;
-
-							SUBSTRATE_STORE_UINT1(PackedData32Bits);
-							SUBSTRATE_STORE_UINT1(PackedData8Bits | PackRGBA8(float4(0.0f, SLAB_ROUGHNESS(BSDF), (SLAB_ANISOTROPY(BSDF) + 1.f) * 0.5f, (SLAB_SSSPHASEANISOTROPY(BSDF) + 1.f) * 0.5f)));
+							// DiffuseAlbedo / F0 / Roughness / Aniso / SSSAniso
+							{
+								uint Data1 = 0; 
+								uint Data2 = 0;
+								BSDF.PackSingleOrComplexPathSlabBSDF(Dither, Data1, Data2);
+								SUBSTRATE_STORE_UINT1(Data1);
+								SUBSTRATE_STORE_UINT1(Data2);
+							}
 
 							if (BSDF_GETHASF90(BSDF) || BSDF_GETHASHAZINESS(BSDF))
 							{
