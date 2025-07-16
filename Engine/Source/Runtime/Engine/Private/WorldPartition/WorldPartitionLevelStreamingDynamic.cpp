@@ -542,7 +542,6 @@ void UWorldPartitionLevelStreamingDynamic::FinalizeRuntimeLevel()
 	// Execute the cells transformers on the cell's level
 	if (StreamingCell.IsValid() && OuterWorld->IsGameWorld())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack);
 		OuterWorldPartition->ApplyRuntimeCellsTransformerStack(RuntimeLevel);
 	}
 
