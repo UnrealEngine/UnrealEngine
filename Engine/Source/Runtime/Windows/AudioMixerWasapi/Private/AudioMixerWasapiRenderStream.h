@@ -79,5 +79,16 @@ namespace Audio
 
 		/** Accumulates errors that occur in the audio callback. */
 		uint32 CallbackBufferErrors = 0;
+
+		/** Scratch buffer used for downmixing output for mono devices. */
+		FAlignedFloatBuffer MonoDownmixBuffer;
+		
+		/** Per-channel gains used when downmixing. */
+		TArray<float> MixdownGainsMap;
+
+	private:
+		
+		/** Initializes the necessary data structures needed for downmixing audio buffers. */
+		void InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InFormat);
 	};
 }

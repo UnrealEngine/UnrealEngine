@@ -96,7 +96,19 @@ namespace Audio
 
 			if (uint8* RenderBufferPtr = RenderBufferView.GetData())
 			{
-				FMemory::Memcpy(RenderBufferPtr, InBuffer, NumBytes);
+				const int32 InputNumChannels = RenderStreamParams.HardwareDeviceInfo.NumChannels;
+				const int32 OutputNumChannels = AudioFormat.GetNumChannels();
+				
+				if (OutputNumChannels == 1)
+				{
+					DownmixBuffer(InputNumChannels, 1, reinterpret_cast<const float*>(InBuffer), MonoDownmixBuffer.GetData(), InNumFrames, MixdownGainsMap.GetData());
+					FMemory::Memcpy(RenderBufferPtr, MonoDownmixBuffer.GetData(), NumBytes);
+				}
+				else
+				{
+					check(OutputNumChannels == InputNumChannels);
+					FMemory::Memcpy(RenderBufferPtr, InBuffer, NumBytes);
+				}
 			}
 		}
 	}

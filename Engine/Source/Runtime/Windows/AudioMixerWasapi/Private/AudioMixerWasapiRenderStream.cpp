@@ -132,6 +132,11 @@ namespace Audio
 			return false;
 		}
 
+		if (InParams.HardwareDeviceInfo.NumChannels != StreamFormat.GetNumChannels())
+		{
+			InitializeDownmixBuffers(InParams.HardwareDeviceInfo.NumChannels, InParams.NumFrames, StreamFormat);
+		}
+		
 		AudioClient = MoveTemp(TempAudioClient);
 		AudioFormat = StreamFormat;
 		RenderStreamParams = InParams;
@@ -164,6 +169,24 @@ namespace Audio
 	bool FAudioMixerWasapiRenderStream::IsInitialized() const
 	{
 		return bIsInitialized;
+	}
+
+	void FAudioMixerWasapiRenderStream::InitializeDownmixBuffers(const int32 InNumInputChannels, const int32 InNumFrames, const FWasapiAudioFormat& InFormat)
+	{
+		// The downmixing code assumes float audio buffers
+		check(InFormat.GetEncoding() == EWasapiAudioEncoding::FLOATING_POINT_32);
+
+		MonoDownmixBuffer.Reset();
+		MonoDownmixBuffer.AddUninitialized(InNumFrames);
+
+		MixdownGainsMap.Reset();
+		const float MonoDownmixGain = 1.0f / InNumInputChannels;
+
+		// Gain values used when downmixing from input channel count to mono
+		for (int32 Index = 0; Index < InNumInputChannels; ++Index)
+		{
+			MixdownGainsMap.Add(MonoDownmixGain);
+		}
 	}
 
 	int32 FAudioMixerWasapiRenderStream::GetNumFrames(const int32 InNumRequestedFrames) const
