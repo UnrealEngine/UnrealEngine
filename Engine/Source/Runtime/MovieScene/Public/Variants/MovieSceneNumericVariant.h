@@ -256,14 +256,13 @@ private:
 	 */
 	bool HasCustomWeakPtrFlag() const;
 
-private:
+public:
 
 	/** Functionally non-copyable except to the reflection layer - use Deep/Shallow copy instead */
 	FMovieSceneNumericVariant(const FMovieSceneNumericVariant& Other) = default;
 	FMovieSceneNumericVariant& operator=(const FMovieSceneNumericVariant& Other) = default;
 
-
-	friend UScriptStruct::TCppStructOps<FMovieSceneNumericVariant>;
+private:
 
 	alignas(8) uint8 Data[8];
 

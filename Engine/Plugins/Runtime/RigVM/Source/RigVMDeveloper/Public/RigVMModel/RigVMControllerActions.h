@@ -190,14 +190,14 @@ public:
 
 #endif
 
-protected:
-
 	// Empty constructor
 	FRigVMBaseAction()
 		: WeakController(nullptr)
 		, Title(TEXT("Action"))
 	{
 	}
+
+protected:
 
 	RIGVMDEVELOPER_API void EnsureControllerValidity() const;
 
@@ -217,7 +217,6 @@ protected:
 
 	friend struct FRigVMActionWrapper;
 	friend class URigVMActionStack;
-	friend class UScriptStruct;
 };
 
 /**

@@ -350,8 +350,6 @@ public:
 	bool ExportTextItem(FString& ValueStr, const FMovieSceneTimeWarpVariant& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
 	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
-private:
-
 	/**
 	 * 
 	 */
@@ -360,7 +358,7 @@ private:
 	{
 	}
 
-	friend UScriptStruct::TCppStructOps<FMovieSceneTimeWarpVariant>;
+private:
 
 	static_assert(PLATFORM_LITTLE_ENDIAN, "This class has not been written with big-endian support.");
 

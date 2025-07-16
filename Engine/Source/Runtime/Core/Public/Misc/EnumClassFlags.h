@@ -51,3 +51,39 @@ constexpr void EnumRemoveFlags(Enum& Flags, Enum FlagsToRemove)
 	using UnderlyingType = __underlying_type(Enum);
 	Flags = (Enum)((UnderlyingType)Flags & ~(UnderlyingType)FlagsToRemove);
 }
+
+template <typename Enum>
+constexpr Enum EnumLowestSetFlag(Enum Flags)
+{
+	using UnderlyingType = __underlying_type(Enum);
+#ifdef _MSC_VER
+	#pragma warning(push)
+	#pragma warning(disable : 4146) // unary minus operator applied to unsigned type, result still unsigned
+#endif
+	return Flags & (Enum)(-(UnderlyingType)Flags);
+#ifdef _MSC_VER
+	#pragma warning(pop)
+#endif
+}
+
+template <typename Enum>
+constexpr Enum EnumRemoveLowestSetFlag(Enum Flags)
+{
+	using UnderlyingType = __underlying_type(Enum);
+	return (Enum)((UnderlyingType)Flags & ((UnderlyingType)Flags - 1));
+}
+
+template <typename Enum>
+constexpr int EnumNumSetFlags(Enum Flags)
+{
+	using UnderlyingType = __underlying_type(Enum);
+
+	int Result = 0;
+	UnderlyingType Int = (UnderlyingType)Flags;
+	while (Int != 0)
+	{
+		++Result;
+		Int &= Int - 1;
+	}
+	return Result;
+}
