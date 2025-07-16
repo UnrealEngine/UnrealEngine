@@ -73,6 +73,12 @@ FText UAnimGraphNode_ChooserPlayer::GetTooltipText() const
 
 FText UAnimGraphNode_ChooserPlayer::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	if (Node.Chooser.IsValid())
+	{
+		FString Name;
+		Node.Chooser.Get<FObjectChooserBase>().GetDebugName(Name);
+		return FText::Format(LOCTEXT("EvaluateChooser2_TitleWithChooser", "Chooser Player: {0}"), {FText::FromString(Name)});
+	}
 	return LOCTEXT("NodeTitle", "Chooser Player");
 }
 
