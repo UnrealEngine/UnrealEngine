@@ -1,17 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool.Modes
@@ -1133,6 +1134,10 @@ namespace UnrealBuildTool.Modes
 			try
 			{
 
+				// Start a time to track runtime
+				Stopwatch stopwatch = new();
+				stopwatch.Start();
+
 				// Initialize the attributes
 				UhtTables Tables = new();
 
@@ -1270,8 +1275,16 @@ namespace UnrealBuildTool.Modes
 
 				// Read and parse
 				Session.Run(ManifestPath!, Arguments);
-				TotalFilesWritten = Session.TotalFilesWritten;
 				Session.LogMessages();
+
+				// Generate summary message
+				stopwatch.Stop();
+				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
+				{
+					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
+					Logger.LogInformation("UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten);
+				}
+
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);
 			}
 			catch (Exception Ex)
@@ -1282,7 +1295,5 @@ namespace UnrealBuildTool.Modes
 				return (int)CompilationResult.OtherCompilationError;
 			}
 		}
-
-		public int TotalFilesWritten { get; private set; }
 	}
 }

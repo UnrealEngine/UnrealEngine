@@ -1298,13 +1298,10 @@ namespace UnrealBuildTool
 					Logger.LogInformation("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
 
 					// Run UHT
-					Stopwatch s = new Stopwatch();
-					s.Start();
 					IScope Timer = GlobalTracer.Instance.BuildSpan("Executing UnrealHeaderTool").StartActive();
 					UnrealHeaderToolMode UHTTool = new UnrealHeaderToolMode();
 					CompilationResult UHTResult = (CompilationResult)await UHTTool.ExecuteAsync(Arguments, Logger);
 					Timer.Span.Finish();
-					s.Stop();
 
 					if (UHTResult != CompilationResult.Succeeded)
 					{
@@ -1326,8 +1323,6 @@ namespace UnrealBuildTool
 
 						throw new CompilationResultException(UHTResult);
 					}
-
-					Logger.LogInformation("Reflection code generated for {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, s.Elapsed.TotalSeconds, UHTTool.TotalFilesWritten);
 
 					// Update the tool info file
 					DirectoryReference.CreateDirectory(ToolInfoFile.Directory);

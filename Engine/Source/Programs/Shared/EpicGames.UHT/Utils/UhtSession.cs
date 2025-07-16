@@ -2702,7 +2702,6 @@ namespace EpicGames.UHT.Utils
 		private void StepExport()
 		{
 			HashSet<string> externalDependencies = new();
-			int totalWrittenFiles = 0;
 			Try(null, () =>
 			{
 				Logger.LogDebug("Step - Exports");
@@ -2742,7 +2741,7 @@ namespace EpicGames.UHT.Utils
 						{
 							if (output.Saved)
 							{
-								totalWrittenFiles++;
+								TotalFilesWritten++;
 							}
 						}
 						foreach (string dep in factory.ExternalDependencies)
@@ -2766,8 +2765,6 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 			});
-
-			TotalFilesWritten = totalWrittenFiles;
 		}
 		#endregion
 
