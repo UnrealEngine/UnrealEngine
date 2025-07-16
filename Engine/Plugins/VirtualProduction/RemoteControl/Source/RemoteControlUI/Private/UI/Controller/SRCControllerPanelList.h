@@ -241,4 +241,7 @@ public:
 
 	/** List of custom columns names */
 	TArray<FName> CustomColumns;
+
+private:
+	void UpdateEntityUsage();
 };

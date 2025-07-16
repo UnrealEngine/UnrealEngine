@@ -103,7 +103,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FString> ComponentHierarchy_DEPRECATED;
-
 #endif
 
 	/**

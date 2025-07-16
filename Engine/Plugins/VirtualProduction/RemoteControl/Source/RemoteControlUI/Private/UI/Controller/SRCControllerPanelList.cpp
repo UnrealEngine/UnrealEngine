@@ -21,17 +21,18 @@
 #include "RCVirtualPropertyContainer.h"
 #include "RemoteControlField.h"
 #include "RemoteControlPreset.h"
+#include "ScopedTransaction.h"
 #include "SDropTarget.h"
+#include "SlateOptMacros.h"
 #include "SRCControllerItemRow.h"
 #include "SRCControllerPanel.h"
-#include "ScopedTransaction.h"
-#include "SlateOptMacros.h"
 #include "Styling/RemoteControlStyles.h"
 #include "UI/Action/SRCActionPanelList.h"
 #include "UI/BaseLogicUI/RCLogicModeBase.h"
 #include "UI/RCUIHelpers.h"
 #include "UI/RemoteControlPanelStyle.h"
 #include "UI/SRCPanelDragHandle.h"
+#include "UI/SRCPanelExposedEntitiesList.h"
 #include "UI/SRCPanelExposedEntity.h"
 #include "UI/SRemoteControlPanel.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -292,6 +293,8 @@ void SRCControllerPanelList::Reset()
 			}
 		}
 	}
+
+	UpdateEntityUsage();
 }
 
 TSharedRef<ITableRow> SRCControllerPanelList::OnGenerateWidgetForList(TSharedPtr<FRCControllerModel> InItem, const TSharedRef<STableViewBase>& OwnerTable)
@@ -480,7 +483,12 @@ bool SRCControllerPanelList::IsListFocused() const
 void SRCControllerPanelList::DeleteSelectedPanelItems()
 {
 	FScopedTransaction Transaction(LOCTEXT("DeleteSelectedItems", "Delete Selected Items"));
-	if (!DeleteItemsFromLogicPanel<FRCControllerModel>(ControllerItems, ListView->GetSelectedItems()))
+
+	if (DeleteItemsFromLogicPanel<FRCControllerModel>(ControllerItems, ListView->GetSelectedItems()))
+	{
+		UpdateEntityUsage();
+	}
+	else
 	{
 		Transaction.Cancel();
 	}
@@ -871,6 +879,20 @@ void SRCControllerPanelList::SetMultiControllerMode(bool bIsUniqueModeOn)
 {
 	bIsInMultiControllerMode = bIsUniqueModeOn;
 	Reset();
+}
+
+void SRCControllerPanelList::UpdateEntityUsage()
+{
+	if (TSharedPtr<SRCControllerPanel> ControllerPanel = ControllerPanelWeakPtr.Pin())
+	{
+		if (TSharedPtr<SRemoteControlPanel> RCPanel = ControllerPanel->GetRemoteControlPanel())
+		{
+			if (TSharedPtr<SRCPanelExposedEntitiesList> EntitiesList = RCPanel->GetEntityList())
+			{
+				EntitiesList->UpdateEntityUsage();
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

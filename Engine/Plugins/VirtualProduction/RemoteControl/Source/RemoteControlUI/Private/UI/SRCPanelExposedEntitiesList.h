@@ -134,6 +134,12 @@ public:
 	/** Update the Search */
 	void UpdateSearch();
 
+	/** Update the In Use flag on entities. */
+	void UpdateEntityUsage();
+
+	/** Returns true if the entity was bound in the last binding check. */
+	bool IsEntityBound(const FGuid& InEntityGuid) const;
+
 private:
 	/** Handles label to be shown in the entity list header.  */
 	FText HandleEntityListHeaderLabel() const;
@@ -276,6 +282,9 @@ private:
 	/** Selects the source of the currently selected entity. */
 	void SelectSource_Execute();
 
+	/** Updates the usage of entities in this list. */
+	void RunUpdateEntityUsage();
+
 private:
 	/** Command list to use if specified */
 	TSharedPtr<FUICommandList> CommandList;
@@ -329,6 +338,10 @@ private:
 	bool bFilterApplicationRequested;
 	/** If true, the entity items will be refreshed next frame. */
 	bool bSearchRequested;
+	/** If true, the entity list will have its in use flag updated next frame. */
+	bool bUpdateEntityUsage;
+	/** Temporary list of the currently bound entity ids. */
+	TSet<FGuid> BoundEntityIds;
 	/** Panel Style reference. */
 	const FRCPanelStyle* RCPanelStyle;
 	/** Holds the header row of entities list. */

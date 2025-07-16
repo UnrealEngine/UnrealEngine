@@ -73,6 +73,10 @@ public:
 	 */
 	virtual URCVirtualPropertyInContainer* DuplicateVirtualProperty(URCVirtualPropertyInContainer* InVirtualProperty);
 
+	/**
+	 * Returns whether this container contains the given property.
+	 */
+	bool HasVirtualProperty(URCVirtualPropertyBase* InVirtualProperty) const;
 
 	/**
 	 * Removes a property from the container by name if it exists.

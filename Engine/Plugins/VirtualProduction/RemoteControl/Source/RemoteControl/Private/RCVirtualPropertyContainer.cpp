@@ -191,6 +191,11 @@ URCVirtualPropertyInContainer* URCVirtualPropertyContainerBase::DuplicateVirtual
 	return nullptr;
 }
 
+bool URCVirtualPropertyContainerBase::HasVirtualProperty(URCVirtualPropertyBase* InVirtualProperty) const
+{
+	return InVirtualProperty && VirtualProperties.Contains(InVirtualProperty);
+}
+
 bool URCVirtualPropertyContainerBase::RemoveProperty(const FName& InPropertyName)
 {
 	Bag.RemovePropertyByName(InPropertyName);

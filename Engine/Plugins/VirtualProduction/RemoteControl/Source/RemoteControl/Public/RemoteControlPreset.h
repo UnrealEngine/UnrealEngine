@@ -774,6 +774,9 @@ public:
 	/** Adds a Virtual Property (Controller) to the Remote Control Preset */
 	URCVirtualPropertyInContainer* AddController(TSubclassOf<URCVirtualPropertyInContainer> InPropertyClass, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr, const FName InPropertyName = NAME_None);
 
+	/** Returns true if the preset contains this controller. */
+	bool HasController(URCVirtualPropertyBase* InController) const;
+
 	/** Removes a given Virtual Property (by Name) from the Remote Control preset */
 	bool RemoveController(const FName& InPropertyName);
 

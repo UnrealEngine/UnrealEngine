@@ -916,6 +916,16 @@ URCVirtualPropertyInContainer* URemoteControlPreset::AddController(TSubclassOf<U
 	return NewController;
 }
 
+bool URemoteControlPreset::HasController(URCVirtualPropertyBase* InController) const
+{
+	if (!ensure(ControllerContainer))
+	{
+		return false;
+	}
+
+	return ControllerContainer->HasVirtualProperty(InController);
+}
+
 bool URemoteControlPreset::RemoveController(const FName& InPropertyName)
 {
 	if (ensure(ControllerContainer))

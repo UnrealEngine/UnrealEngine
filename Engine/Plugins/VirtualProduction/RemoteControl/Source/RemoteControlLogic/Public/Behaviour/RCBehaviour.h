@@ -57,6 +57,8 @@ public:
 	/** Get number of action associated with behaviour */
 	int32 GetNumActions() const;
 
+	bool HasAction(URCAction* InAction) const;
+
 	/** Whether we can create an action pertaining to a given remote control field for the current behaviour */
 	virtual bool CanHaveActionForField(const TSharedPtr<FRemoteControlField> InRemoteControlField) const;
 

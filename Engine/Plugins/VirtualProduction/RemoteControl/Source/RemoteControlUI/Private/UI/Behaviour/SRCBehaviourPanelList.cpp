@@ -8,16 +8,17 @@
 #include "Controller/RCController.h"
 #include "RCBehaviourModel.h"
 #include "RemoteControlPreset.h"
-#include "SRCBehaviourPanel.h"
 #include "SlateOptMacros.h"
+#include "SRCBehaviourPanel.h"
 #include "Styling/RemoteControlStyles.h"
 #include "UI/Action/SRCActionPanel.h"
 #include "UI/Behaviour/Builtin/Bind/RCBehaviourBindModel.h"
 #include "UI/Behaviour/Builtin/Conditional/RCBehaviourConditionalModel.h"
 #include "UI/Behaviour/Builtin/Path/RCBehaviourSetAssetByPathModel.h"
-#include "UI/Controller/RCControllerModel.h"
 #include "UI/Behaviour/Builtin/RangeMap/RCBehaviourRangeMapModel.h"
+#include "UI/Controller/RCControllerModel.h"
 #include "UI/RemoteControlPanelStyle.h"
+#include "UI/SRCPanelExposedEntitiesList.h"
 #include "UI/SRemoteControlPanel.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
@@ -306,6 +307,8 @@ void SRCBehaviourPanelList::Reset()
 
 	ListView->RebuildList();
 	SetSelection(SelectedBehaviors);
+
+	UpdateEntityUsage();
 }
 
 TSharedRef<ITableRow> SRCBehaviourPanelList::OnGenerateWidgetForList(TSharedPtr<FRCBehaviourModel> InItem,
@@ -413,6 +416,8 @@ int32 SRCBehaviourPanelList::RemoveModel(const TSharedPtr<FRCLogicModeBase> InMo
 				// Remove Model from Data Container
 				const int32 RemoveCount = Controller->RemoveBehaviour(SelectedBehaviour->GetBehaviour());
 
+				UpdateEntityUsage();
+
 				return RemoveCount;
 			}
 		}
@@ -467,6 +472,20 @@ TArray<TSharedPtr<FRCBehaviourModel>> SRCBehaviourPanelList::GetSelectedBehaviou
 void SRCBehaviourPanelList::RequestRefresh()
 {
 	ListView->RequestListRefresh();
+}
+
+void SRCBehaviourPanelList::UpdateEntityUsage()
+{
+	if (TSharedPtr<SRCBehaviourPanel> BehaviourPanel = BehaviourPanelWeakPtr.Pin())
+	{
+		if (TSharedPtr<SRemoteControlPanel> RCPanel = BehaviourPanel->GetRemoteControlPanel())
+		{
+			if (TSharedPtr<SRCPanelExposedEntitiesList> EntitiesList = RCPanel->GetEntityList())
+			{
+				EntitiesList->UpdateEntityUsage();
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

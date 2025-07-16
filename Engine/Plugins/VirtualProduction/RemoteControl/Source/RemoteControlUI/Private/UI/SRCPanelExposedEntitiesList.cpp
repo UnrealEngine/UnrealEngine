@@ -2,7 +2,10 @@
 
 #include "SRCPanelExposedEntitiesList.h"
 
+#include "Action/RCAction.h"
+#include "Behaviour/RCBehaviour.h"
 #include "Commands/RemoteControlCommands.h"
+#include "Controller/RCController.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
 #include "Filters/SRCPanelFilter.h"
@@ -195,6 +198,7 @@ void SRCPanelExposedEntitiesList::Construct(const FArguments& InArgs, URemoteCon
 
 	bFilterApplicationRequested = false;
 	bSearchRequested = false;
+	bUpdateEntityUsage = true; // Perform this on creation
 	
 	RecallListSettings();
 
@@ -545,6 +549,12 @@ void SRCPanelExposedEntitiesList::Tick(const FGeometry& AllottedGeometry, const 
 	}
 
 	ExposedEntitiesNodesRefresh();
+
+	if (bUpdateEntityUsage)
+	{
+		RunUpdateEntityUsage();
+		bUpdateEntityUsage = false;
+	}
 }
 
 TSharedPtr<SRCPanelTreeNode> SRCPanelExposedEntitiesList::GetSelectedGroup() const
@@ -879,6 +889,96 @@ void SRCPanelExposedEntitiesList::SelectSource_Execute()
 	FRemoteControlUIModule::Get().SelectSource(Entity);
 }
 
+void SRCPanelExposedEntitiesList::RunUpdateEntityUsage()
+{
+	if (!Preset.IsValid())
+	{
+		return;
+	}
+
+	TArray<UObject*> Subobjects;
+	GetObjectsWithOuter(Preset.Get(), Subobjects);
+
+	BoundEntityIds.Empty();
+	TSet<UObject*> ValidContainers;
+	TSet<UObject*> InvalidContainers;
+
+	for (UObject* Object : Subobjects)
+	{
+		URCAction* Action = Cast<URCAction>(Object);
+
+		if (!Action || !Action->ExposedFieldId.IsValid())
+		{
+			continue;
+		}
+
+		// Check to see if the action is still part of the behaviour.
+		URCBehaviour* Behaviour = Action->GetParentBehaviour();
+			
+		if (!Behaviour || InvalidContainers.Contains(Behaviour) || !Behaviour->HasAction(Action))
+		{
+			continue;
+		}
+				
+		if (!ValidContainers.Contains(Behaviour))
+		{
+			// Make sure the behaviour is still part of the controller.
+			URCController* Controller = Behaviour->ControllerWeakPtr.Get();
+
+			if (!Controller || InvalidContainers.Contains(Controller) || !Controller->HasBehaviour(Behaviour))
+			{
+				InvalidContainers.Add(Behaviour);
+				continue;
+			}
+
+			if (!ValidContainers.Contains(Controller))
+			{
+				// Make sure the controller is still part of the preset
+				URemoteControlPreset* ControllerPreset = Controller->PresetWeakPtr.Get();
+
+				if (!ControllerPreset || ControllerPreset != Preset.Get() || !ControllerPreset->HasController(Controller))
+				{
+					InvalidContainers.Add(Behaviour);
+					InvalidContainers.Add(Controller);
+					continue;
+				}
+
+				ValidContainers.Add(Behaviour);
+				ValidContainers.Add(Controller);
+			}
+		}
+
+		BoundEntityIds.Add(Action->ExposedFieldId);
+	}
+
+	for (const TPair <FGuid, TSharedPtr<SRCPanelTreeNode>>& Node : FieldWidgetMap)
+	{
+		const TSharedPtr<SRCPanelTreeNode>& NodeWidget = Node.Value;
+
+		if (NodeWidget.IsValid())
+		{
+			if (NodeWidget->GetRCType() == SRCPanelTreeNode::ENodeType::Field && NodeWidget->GetRCId().IsValid())
+			{
+				NodeWidget->SetFieldInUse(BoundEntityIds.Contains(NodeWidget->GetRCId()));
+			}
+			else
+			{
+				NodeWidget->SetFieldInUse(false);
+			}
+		}
+	}
+}
+
+void SRCPanelExposedEntitiesList::UpdateEntityUsage()
+{
+	bUpdateEntityUsage = true;
+}
+
+bool SRCPanelExposedEntitiesList::IsEntityBound(const FGuid& InEntityGuid) const
+{
+	return InEntityGuid.IsValid() && BoundEntityIds.Contains(InEntityGuid);
+}
+
 void SRCPanelExposedEntitiesList::OnObjectPropertyChange(UObject* InObject, FPropertyChangedEvent& InChangeEvent)
 {
 	static constexpr EPropertyChangeType::Type TypesNeedingRefresh = EPropertyChangeType::ArrayAdd | EPropertyChangeType::ArrayClear | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ValueSet | EPropertyChangeType::Duplicate;
@@ -1153,6 +1253,15 @@ TSharedRef<ITableRow> SRCPanelExposedEntitiesList::OnGenerateRow(TSharedPtr<SRCP
 	}
 	else
 	{
+		if (Node->GetRCType() == SRCPanelTreeNode::ENodeType::Field && Node->GetRCId().IsValid())
+		{
+			Node->SetFieldInUse(BoundEntityIds.Contains(Node->GetRCId()));
+		}
+		else
+		{
+			Node->SetFieldInUse(false);
+		}
+
 		constexpr float LeftPadding = 3.f;
 		const FMargin Margin = Node->GetRCType() == SRCPanelTreeNode::FieldChild ? FMargin(LeftPadding + 10.f, 1.f, 1.f, 1.f) : FMargin(LeftPadding, 1.f, 1.f, 1.f);
 		Node->OnPropertyIdRenamed().BindSP(this, &SRCPanelExposedEntitiesList::OnPropertyIdRenamed, Node);

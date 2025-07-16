@@ -100,6 +100,11 @@ int32 URCController::RemoveBehaviour(const FGuid InBehaviourId)
 	return RemovedCount;
 }
 
+bool URCController::HasBehaviour(URCBehaviour* InBehaviour) const
+{
+	return InBehaviour && Behaviours.Contains(InBehaviour);
+}
+
 void URCController::EmptyBehaviours()
 {
 	Behaviours.Empty();

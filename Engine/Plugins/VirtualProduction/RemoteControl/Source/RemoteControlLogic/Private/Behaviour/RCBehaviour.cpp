@@ -75,6 +75,11 @@ int32 URCBehaviour::GetNumActions() const
 	return ActionContainer->GetActions().Num();
 }
 
+bool URCBehaviour::HasAction(URCAction* InAction) const
+{
+	return InAction && ActionContainer->GetActions().Contains(InAction);
+}
+
 bool URCBehaviour::CanHaveActionForField(const TSharedPtr<FRemoteControlField> InRemoteControlField) const
 {
 	if (ActionContainer->FindActionByFieldId(InRemoteControlField->GetId()))

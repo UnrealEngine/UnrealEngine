@@ -110,6 +110,9 @@ private:
 	/** Handles committing a property id label. */
 	void OnPropertyIdTextCommitted(const FText& InText, ETextCommit::Type InCommitInfo);
 
+	/** Returns subdued foreground if unused, foreground if used in an action. */
+	FSlateColor GetIdWidgetTextColor() const;
+
 private:
 	/** Weak pointer to the underlying RC Field. */
 	TWeakPtr<FRemoteControlField> WeakField;

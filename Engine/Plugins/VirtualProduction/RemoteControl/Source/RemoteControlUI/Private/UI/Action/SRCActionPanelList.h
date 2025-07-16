@@ -24,6 +24,7 @@
 #include "UI/RCUIHelpers.h"
 #include "UI/RemoteControlPanelStyle.h"
 #include "UI/SRCPanelExposedEntitiesGroup.h"
+#include "UI/SRCPanelExposedEntitiesList.h"
 #include "UI/SRCPanelExposedField.h"
 #include "UI/SRCPanelFieldGroup.h"
 #include "UI/SRemoteControlPanel.h"
@@ -257,6 +258,7 @@ public:
 					if (ensure(ActionItem.IsValid()))
 					{
 						ActionItems.Add(ActionItem);
+						UpdateEntityUsage();
 					}
 				}
 			}
@@ -324,6 +326,8 @@ private:
 		}
 
 		ListView->RebuildList();
+
+		UpdateEntityUsage();
 	}
 	
 	/** Refreshes the list */
@@ -612,6 +616,20 @@ private:
 							return;
 						}
 					}
+				}
+			}
+		}
+	}
+
+	void UpdateEntityUsage()
+	{
+		if (TSharedPtr<SRCActionPanel> ActionPanel = ActionPanelWeakPtr.Pin())
+		{
+			if (TSharedPtr<SRemoteControlPanel> RCPanel = ActionPanel->GetRemoteControlPanel())
+			{
+				if (TSharedPtr<SRCPanelExposedEntitiesList> EntitiesList = RCPanel->GetEntityList())
+				{
+					EntitiesList->UpdateEntityUsage();
 				}
 			}
 		}

@@ -44,6 +44,9 @@ public:
 	/** Remove the behaviour by behaviour id */
 	virtual int32 RemoveBehaviour(const FGuid InBehaviourId);
 
+	/** Returns true if the behaviour exist in this controller. */
+	bool HasBehaviour(URCBehaviour* InBehaviour) const;
+
 	/** Removes all behaviours. */
 	virtual void EmptyBehaviours();
 

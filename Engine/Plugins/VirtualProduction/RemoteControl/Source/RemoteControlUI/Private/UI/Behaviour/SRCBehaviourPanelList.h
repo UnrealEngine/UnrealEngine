@@ -126,6 +126,8 @@ private:
 
 	void OnBehaviourListModified();
 
+	void UpdateEntityUsage();
+
 private:
 
 	/** The parent Behaviour Panel widget */
