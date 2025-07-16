@@ -26,7 +26,7 @@ uint8 GetNumOpCodes()
 #if WITH_EDITOR
 UEnum* VectorVMOperandEnum = nullptr;
 
-#define VVM_OP_XM(n, ...) TEXT("#n"),
+#define VVM_OP_XM(n, ...) #n,
 static const TArray<FString> VVM_OP_NAMES
 {
 	VVM_OP_XM_LIST
