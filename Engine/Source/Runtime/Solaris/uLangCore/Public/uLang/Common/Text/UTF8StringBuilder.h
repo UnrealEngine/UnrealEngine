@@ -429,7 +429,7 @@ TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>& TUTF8StringBuilder<Allo
 
     size_t NewLength = ByteLen() + StringToInsert.ByteLen();
     EnsureAllocated(NewLength + 1);
-    memmove(const_cast<UTF8Char*>(_String._String._Begin) + Index + StringToInsert.ByteLen(), _String._String._Begin + Index, ByteLen() - Index);
+    memmove(const_cast<UTF8Char*>(_String._String._Begin) + Index + StringToInsert.ByteLen(), _String._String._Begin + Index, ByteLen() + 1 - Index);
     if (StringToInsert.ByteLen())
     {
         memcpy(const_cast<UTF8Char*>(_String._String._Begin) + Index, StringToInsert._Begin, StringToInsert.ByteLen());
