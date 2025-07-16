@@ -27,9 +27,7 @@
 
 FDataflowConstructionScene::FDataflowConstructionScene(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* InEditor)
 	: FDataflowPreviewSceneBase(ConstructionValues, InEditor, FName("Construction Components"))
-{
-	RootSceneActor->GetName();
-}
+{}
 
 FDataflowConstructionScene::~FDataflowConstructionScene()
 {
