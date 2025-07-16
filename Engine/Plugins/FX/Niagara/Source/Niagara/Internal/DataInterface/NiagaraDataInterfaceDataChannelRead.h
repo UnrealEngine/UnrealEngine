@@ -88,15 +88,7 @@ public:
 	/** The data channel to access and read from. */
 	UPROPERTY(EditAnywhere, Category="Data Channel")
 	TObjectPtr<UNiagaraDataChannelAsset> Channel;
-
-	/** Access Context used when accessing NDC data. Controls which of the NDCs internal data it will return for this Interface to read. Can be empty for Systems using bAutoLinkToSpawningNDC. */
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (ShowOnlyInnerProperties))
-	FNDCAccessContextInst AccessContext;
-
-	/** If true this DI will attempt to automatically link itself to the NDC it's being spawned by. */
-	UPROPERTY(EditAnywhere, Category = "Data Channel", AdvancedDisplay)
-	bool bAutoLinkToSpawningNDC = true;
-
+	
 	/** 
 	* If this interface should read the current frame's data from the Data Channel. If false, the interface will read from the previous frame if it's available.
 	* 
@@ -147,10 +139,6 @@ public:
 	NIAGARA_API virtual void PostInitProperties() override;
 	NIAGARA_API virtual void BeginDestroy() override;
 	NIAGARA_API virtual void Serialize(FArchive& Ar) override;
-	NIAGARA_API virtual void PostLoad() override;
-	#if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)override;
-	#endif
 	//UObject Interface End
 
 	//UNiagaraDataInterface Interface
@@ -218,8 +206,6 @@ public:
 	NIAGARA_API void ScaleSpawnCount(FVectorVMExternalFunctionContext& Context, FName NDCVarName);
 
 	FNDIDataChannelCompiledData& GetCompiledData() { return CompiledData; }
-
-	NIAGARA_API virtual void InitAccessContext();
 
 protected:
 #if WITH_EDITORONLY_DATA

@@ -160,17 +160,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data Channel")
 	TObjectPtr<UNiagaraDataChannelAsset> Channel;
 
-	/** Access Context used when accessing NDC data. Controls which of the NDCs internal data it will return for this Interface to write into. Can be empty for Systems using bAutoLinkToSpawningNDC. */
-	UPROPERTY(EditAnywhere, Category = "Data Channel")
-	FNDCAccessContextInst AccessContext;
-
 	//UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
-	NIAGARA_API virtual void PostLoad() override;
-
-#if WITH_EDITOR
-	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
 	//UObject Interface End
 
 	//UNiagaraDataInterface Interface

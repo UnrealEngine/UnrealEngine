@@ -78,7 +78,7 @@ void FNiagaraDataChannelManager::BeginFrame(float DeltaSeconds)
 		{
 			if(const UNiagaraDataChannel* Channel = It.Key().Get())
 			{
-				It.Value()->BeginFrame(DeltaSeconds);
+				It.Value()->BeginFrame(DeltaSeconds, WorldMan);
 			}
 			else
 			{
@@ -102,7 +102,7 @@ void FNiagaraDataChannelManager::EndFrame(float DeltaSeconds)
 		{
 			if (const UNiagaraDataChannel* Channel = It.Key().Get())
 			{
-				It.Value()->EndFrame(DeltaSeconds);
+				It.Value()->EndFrame(DeltaSeconds, WorldMan);
 			}
 			else
 			{
@@ -124,7 +124,7 @@ void FNiagaraDataChannelManager::Tick(float DeltaSeconds, ETickingGroup TickGrou
 		//Tick all DataChannel channel handlers.
 		for (auto& ChannelPair : Channels)
 		{
-			ChannelPair.Value->Tick(DeltaSeconds, TickGroup);
+			ChannelPair.Value->Tick(DeltaSeconds, TickGroup, WorldMan);
 		}
 	}
 	else
@@ -176,7 +176,6 @@ UNiagaraDataChannelHandler* FNiagaraDataChannelManager::InitDataChannel(const UN
 				Handler->Cleanup();
 			}
 			Handler = InChannel->CreateHandler(WorldMan->GetWorld());
-			Handler->SetOwningWorld(WorldMan);
 		}
 		return Handler;
 	}

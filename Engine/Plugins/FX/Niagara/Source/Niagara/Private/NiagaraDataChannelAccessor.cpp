@@ -13,7 +13,6 @@
 #include "NiagaraDataChannelManager.h"
 
 #include "NiagaraWorldManager.h"
-#include "NiagaraDataChannelAccessorImpl.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelAccessor)
 
@@ -46,16 +45,6 @@ bool UNiagaraDataChannelReader::InitAccess(FNiagaraDataChannelSearchParameters S
 	check(Owner);
 
 	Data = Owner->FindData(SearchParams, ENiagaraResourceAccess::ReadOnly);
-	return Data.IsValid();
-}
-
-bool UNiagaraDataChannelReader::BeginRead(FNDCAccessContextInst& AccessContext, bool bReadPreviousFrameData)
-{
-	Data = nullptr;
-	bReadingPreviousFrame = bReadPreviousFrameData;
-	check(Owner);
-
-	Data = Owner->FindData(AccessContext, ENiagaraResourceAccess::ReadOnly);
 	return Data.IsValid();
 }
 
@@ -190,36 +179,6 @@ bool UNiagaraDataChannelWriter::InitWrite(FNiagaraDataChannelSearchParameters Se
 		SourceString = DebugSource.IsEmpty() ? GetPathName() : DebugSource;  
 #endif
 		Data = DestData->GetGameDataForWriteGT(Count, bVisibleToGame, bVisibleToCPU, bVisibleToGPU, SourceString);	
-		StartIndex = Data->Num();
-		Data->SetNum(StartIndex + Count);
-
-		return true;
-	}
-
-	return false;
-}
-
-bool UNiagaraDataChannelWriter::BeginWrite(FNDCAccessContextInst& AccessContext, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource)
-{
-	check(IsInGameThread());
-
-	if (Count == 0)
-	{
-		UE_LOG(LogNiagara, Warning, TEXT("Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored."));
-		return false;
-	}
-
-	check(Owner);
-
-	if (FNiagaraDataChannelDataPtr DestData = Owner->FindData(AccessContext, ENiagaraResourceAccess::WriteOnly))
-	{
-		FString SourceString;
-#if !UE_BUILD_SHIPPING
-		SourceString = DebugSource.IsEmpty() ? GetPathName() : DebugSource;
-#endif
-
-		//Attempt to use an existing cached dest data.
-		Data = DestData->GetGameDataForWriteGT(Count, bVisibleToGame, bVisibleToCPU, bVisibleToGPU, SourceString);
 		StartIndex = Data->Num();
 		Data->SetNum(StartIndex + Count);
 
@@ -392,6 +351,51 @@ void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 //////////////////////////////////////////////////////////////////////////
 //FNDCWriterBase - Base class for user code NDCWriters. See full description in header.
 
+bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
+{
+	ensureMsgf(Data.IsValid() == false, TEXT("NDC Writer with non-null data on BeginWrite. Possible EndWrite was not called after previous write."));
+
+	const FNiagaraDataChannelLayoutInfoPtr NDCLayout = DataChannel->GetLayoutInfo();
+
+	if (CachedLayout != NDCLayout)
+	{
+		Init(DataChannel);
+		CachedLayout = NDCLayout;
+	}
+
+#if DEBUG_NDC_ACCESS
+	for (FNDCVarAccessorBase* Var : VariableAccessors)
+	{
+		Var->ValidateLayout();
+	}
+#endif
+
+	check(IsInGameThread());
+	UWorld* World = (WorldContextObject != nullptr) ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
+	if (World && InCount > 0 && CachedLayout.IsValid())
+	{
+		if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
+		{
+			if (UNiagaraDataChannelHandler* Handler = WorldMan->GetDataChannelManager().FindDataChannelHandler(DataChannel))
+			{
+				if (FNiagaraDataChannelDataPtr DestData = Handler->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly))
+				{
+					//Attempt to use an existing cached dest data.
+					Data = DestData->GetGameDataForWriteGT(InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU, DebugSource);
+
+					//We are potentially writing into the middle of an existing buffer here so track base index and count.
+					StartIndex = Data->Num();
+					Count = InCount;
+					Data->SetNum(StartIndex + InCount);
+
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 void FNDCWriterBase::EndWrite()
 {
 	Data = nullptr;
@@ -399,27 +403,46 @@ void FNDCWriterBase::EndWrite()
 	Count = INDEX_NONE;
 }
 
-bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNDCAccessContextInst& AccessContext, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
-{
-	return BeginWrite_Internal(WorldContextObject, DataChannel, AccessContext, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
-}
-
-bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNiagaraDataChannelSearchParameters SearchParams, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
-{
-	return BeginWrite_Internal(WorldContextObject, DataChannel, SearchParams, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
-}
-
 //////////////////////////////////////////////////////////////////////////
 //NDCReaderBase - Base class for user code NDCReaders. See full description in header.
 
-bool FNDCReaderBase::BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNDCAccessContextInst& AccessContext, bool bInPreviousFrame)
+bool FNDCReaderBase::BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, bool bInPreviousFrame)
 {
-	return BeginRead_Internal(WorldContextObject, DataChannel, AccessContext, bInPreviousFrame);
-}
+	ensureMsgf(Data.IsValid() == false, TEXT("NDC Reader with non-null data on BeginRead. Possible EndRead was not called after previous read."));
 
-bool FNDCReaderBase::BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNiagaraDataChannelSearchParameters SearchParams, bool bInPreviousFrame)
-{
-	return BeginRead_Internal(WorldContextObject, DataChannel, SearchParams, bInPreviousFrame);
+	const FNiagaraDataChannelLayoutInfoPtr NDCLayout = DataChannel->GetLayoutInfo();
+
+	if (CachedLayout != NDCLayout)
+	{
+		Init(DataChannel);
+		CachedLayout = NDCLayout;
+	}
+
+#if DEBUG_NDC_ACCESS
+	for (FNDCVarAccessorBase* Var : VariableAccessors)
+	{
+		Var->ValidateLayout();
+	}
+#endif
+
+	check(IsInGameThread());
+	UWorld* World = (WorldContextObject != nullptr) ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
+	if (World && CachedLayout.IsValid())
+	{
+		if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
+		{
+			if (UNiagaraDataChannelHandler* Handler = WorldMan->GetDataChannelManager().FindDataChannelHandler(DataChannel))
+			{
+				if (FNiagaraDataChannelDataPtr NDCData = Handler->FindData(SearchParams, ENiagaraResourceAccess::ReadOnly))
+				{
+					Data = NDCData->GetGameData()->AsShared();
+					bPreviousFrame = bInPreviousFrame;
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 void FNDCReaderBase::EndRead()

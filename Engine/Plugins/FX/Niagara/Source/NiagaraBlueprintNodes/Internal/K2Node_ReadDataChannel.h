@@ -15,16 +15,16 @@ class UK2Node_ReadDataChannel : public UK2Node_DataChannelBase
 public:
 	UK2Node_ReadDataChannel();
 
+	// //~ Begin UEdGraphNode Interface.
+	virtual void AllocateDefaultPins() override;
+	// //~ End UEdGraphNode Interface.
+
 	//~ Begin K2Node Interface
+	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& InActionRegistrar) const override;
 	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 	//~ End K2Node Interface
-
-protected:
-
-	virtual void AddNDCDerivedPins()override;
 
 private:
 	UFunction* GetReadFunctionForType(const FNiagaraTypeDefinition& TypeDef);
 	UEdGraphPin* GetVarPin(const FName& Name) const;
-	virtual FName GetReaderFunctionName()const { return GET_FUNCTION_NAME_CHECKED(UNiagaraDataChannelLibrary, ReadFromNiagaraDataChannel); }
 };

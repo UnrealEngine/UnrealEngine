@@ -251,17 +251,6 @@ class UBlueprintGameplayTagLibrary : public UBlueprintFunctionLibrary
 	static GAMEPLAYTAGS_API bool HasAllMatchingGameplayTags(TScriptInterface<IGameplayTagAssetInterface> TagContainerInterface, const FGameplayTagContainer& OtherContainer);
 
 	/**
-	 * Check Gameplay tags in the interface has ANY of the specified tags in the tag container (expands to include parents of asset tags)
-	 *
-	 * @param TagContainerInterface		An Interface to a tag container
-	 * @param OtherContainer			A Tag Container
-	 *
-	 * @return True if the tagcontainer in the interface has ANY of the tags inside the container.
-	 */
-	UFUNCTION(BlueprintPure, meta = (BlueprintInternalUseOnly = "TRUE"))
-	static GAMEPLAYTAGS_API bool HasAnyMatchingGameplayTags(TScriptInterface<IGameplayTagAssetInterface> TagContainerInterface, const FGameplayTagContainer& OtherContainer);
-
-	/**
 	 * Check if the specified tag container has the specified tag, using the specified tag matching types
 	 *
 	 * @param TagContainerInterface		An Interface to a tag container

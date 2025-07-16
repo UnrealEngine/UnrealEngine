@@ -197,7 +197,7 @@ public:
 	// Dump details about what's inside the world manager
 	void DumpDetails(FOutputDevice& Ar, bool bDetailed);
 	
-	NIAGARA_API UWorld* GetWorld();
+	UWorld* GetWorld();
 	inline UWorld* GetWorld()const { return World; }
 
 	//Various helper functions for scalability culling.

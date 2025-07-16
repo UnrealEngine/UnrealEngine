@@ -264,9 +264,6 @@ struct FNDIDataChannelWriteInstanceData
 {
 	/** Pointer to the world DataChannel Channel we'll push our DataChannel into. Can be null if DI is not set to publish it's DataChannel. */
 	TWeakObjectPtr<UNiagaraDataChannelHandler> DataChannel;
-	
-	/** Access context object we'll use for finding the correct source data from the Data Channel. */	
-	FNDCAccessContextInst AccessContext;
 
 	//Shared pointer to the actual data we'll be pushing into for this data channel.
 	FNiagaraDataChannelDataPtr DataChannelData;
@@ -308,14 +305,6 @@ struct FNDIDataChannelWriteInstanceData
 		for (const FNDIDataChannelFunctionInfo& FuncInfo : CompiledData.GetFunctionInfo())
 		{
 			FunctionToDatSetBindingInfo.Add(FNDIDataChannelLayoutManager::Get().GetLayoutInfo(FuncInfo, Interface->GetCompiledData().DataLayout, MissingParams));			
-		}
-
-		//Init our access context for finding the correct source data from the NDC.
-		if (Interface->AccessContext.IsValid())
-		{
-			AccessContext = Interface->AccessContext;
-			FNDCAccessContextBase& BaseContext = AccessContext.GetChecked<FNDCAccessContextBase>();
-			BaseContext.OwningComponent = Instance->GetAttachComponent();
 		}
 
 		return true;
@@ -382,17 +371,9 @@ struct FNDIDataChannelWriteInstanceData
 
 				bool bNDCDataIsValid = DataChannelData && DataChannelData->IsLayoutValid(DataChannelPtr);
 				if (bNDCDataIsValid == false || Interface->bUpdateDestinationDataEveryTick)
-				{	
-					if (AccessContext.IsValid() && AccessContext.GetScriptStruct() != FNDCAccessContextLegacy::StaticStruct())
-					{
-						DataChannelData = DataChannelPtr->FindData(AccessContext, ENiagaraResourceAccess::WriteOnly);
-					}
-					else
-					{
-						//If the access context is not valid then this must be a legacy NDC so just use legacy access code.
-						FNiagaraDataChannelSearchParameters SearchParams(Instance->GetAttachComponent());
-						DataChannelData = DataChannelPtr->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly);
-					}
+				{
+					FNiagaraDataChannelSearchParameters SearchParams(Instance->GetAttachComponent());
+					DataChannelData = DataChannelPtr->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly);
 				}
 
 				const FNDIDataChannelCompiledData& CompiledData = Interface->GetCompiledData();
@@ -555,66 +536,6 @@ void UNiagaraDataInterfaceDataChannelWrite::PostInitProperties()
 	}
 }
 
-void UNiagaraDataInterfaceDataChannelWrite::PostLoad()
-{
-	Super::PostLoad();
-
-	if(Channel)
-	{
-		Channel->ConditionalPostLoad();
-		UNiagaraDataChannel* NDC = Channel->Get();
-		if (NDC)
-		{
-			const UScriptStruct* CtxStruct = NDC->GetAccessContextType().Get();
-			//Special case legacy type. We avoid creating an access context for this type here and just use the old search params path.
-			if (CtxStruct == FNDCAccessContextLegacy::StaticStruct())
-			{
-				AccessContext.Reset();
-			}
-			else if (AccessContext.GetScriptStruct() != CtxStruct)
-			{
-				AccessContext.Init(NDC->GetAccessContextType());
-			}
-		}
-		else
-		{
-			AccessContext.Reset();
-		}
-	}
-	else
-	{
-		AccessContext.Reset();
-	}
-}
-
-#if WITH_EDITOR
-void UNiagaraDataInterfaceDataChannelWrite::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceDataChannelWrite, Channel))
-	{
-		UNiagaraDataChannel* NDC = Channel ? Channel->Get() : nullptr;
-		if (NDC)
-		{
-			const UScriptStruct* CtxStruct = NDC->GetAccessContextType().Get();
-			//Special case legacy type. We avoid creating an access context for this type here and just use the old search params path.
-			if (CtxStruct == FNDCAccessContextLegacy::StaticStruct())
-			{
-				AccessContext.Reset();
-			}
-			else if (AccessContext.GetScriptStruct() != CtxStruct)
-			{
-				AccessContext.Init(NDC->GetAccessContextType());
-			}
-		}
-		else
-		{
-			AccessContext.Reset();
-		}
-	}
-}
-#endif
 
 int32 UNiagaraDataInterfaceDataChannelWrite::PerInstanceDataSize() const
 {
@@ -845,7 +766,6 @@ bool UNiagaraDataInterfaceDataChannelWrite::Equals(const UNiagaraDataInterface* 
 			bPublishToCPU == OtherTyped->bPublishToCPU &&
 			bPublishToGPU == OtherTyped->bPublishToGPU &&
 			Channel == OtherTyped->Channel &&
-			AccessContext == OtherTyped->AccessContext &&
 			bOnlyWriteOnceOnSubticks == OtherTyped->bOnlyWriteOnceOnSubticks &&
 			bUpdateDestinationDataEveryTick == OtherTyped->bUpdateDestinationDataEveryTick)
 		{
@@ -1019,26 +939,14 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheReadFrame(const FNiagaraSimC
 	}
 
 	FNiagaraSystemInstance* SystemInstance = ReadContext.GetSystemInstance();
-	UNiagaraDataChannel* NDC = Channel->Get();
 
 	FNiagaraDataChannelDataPtr DataChannelData;
 	if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(SystemInstance->GetWorld()))
 	{
-		if (UNiagaraDataChannelHandler* Handler = WorldMan->GetDataChannelManager().FindDataChannelHandler(NDC))
+		if (UNiagaraDataChannelHandler* Handler = WorldMan->GetDataChannelManager().FindDataChannelHandler(Channel->Get()))
 		{
-			if(AccessContext.IsValid() && AccessContext.GetScriptStruct() != FNDCAccessContextLegacy::StaticStruct())
-			{
-				FNDCAccessContextInst& TransientAccessContext = NDC->GetTransientAccessContext();
-				TransientAccessContext = AccessContext;
-				FNDCAccessContextBase& TypedContext = TransientAccessContext.GetChecked<FNDCAccessContextBase>();
-				TypedContext.OwningComponent = SystemInstance->GetAttachComponent();
-				DataChannelData = Handler->FindData(TransientAccessContext, ENiagaraResourceAccess::WriteOnly);
-			}
-			else
-			{
-				FNiagaraDataChannelSearchParameters SearchParams(SystemInstance->GetAttachComponent());
-				DataChannelData = Handler->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly);
-			}
+			FNiagaraDataChannelSearchParameters SearchParams(SystemInstance->GetAttachComponent());
+			DataChannelData = Handler->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly);
 		}
 	}
 	if (!DataChannelData.IsValid())
@@ -1060,7 +968,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheReadFrame(const FNiagaraSimC
 			PublishRequest.DebugSource = FString::Format(TEXT("{0} (Sim cache {1})"), {SystemInstance->GetSystem()->GetName(), GetPathNameSafe(Storage->GetOuter())});
 #endif
 
-			PublishRequest.GameData = MakeShared<FNiagaraDataChannelGameData>(NDC->GetLayoutInfo());
+			PublishRequest.GameData = MakeShared<FNiagaraDataChannelGameData>(Channel->Get()->GetLayoutInfo());
 			PublishRequest.GameData->SetNum(Frame.NumElements);
 			PublishRequest.LwcTile = ReadContext.GetLWCTileA();
 
@@ -1185,7 +1093,6 @@ bool UNiagaraDataInterfaceDataChannelWrite::CopyToInternal(UNiagaraDataInterface
 		DestTyped->bPublishToCPU = bPublishToCPU;
 		DestTyped->bPublishToGPU = bPublishToGPU;
 		DestTyped->Channel = Channel;
-		DestTyped->AccessContext = AccessContext;
 		DestTyped->CompiledData = CompiledData;
 		DestTyped->bUpdateDestinationDataEveryTick = bUpdateDestinationDataEveryTick;
 		DestTyped->bOnlyWriteOnceOnSubticks = bOnlyWriteOnceOnSubticks;

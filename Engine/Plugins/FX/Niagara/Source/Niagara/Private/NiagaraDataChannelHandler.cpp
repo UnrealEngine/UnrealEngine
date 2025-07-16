@@ -23,9 +23,7 @@ bool UNiagaraDataChannelHandler::IsReadyForFinishDestroy()
 
 void UNiagaraDataChannelHandler::Init(const UNiagaraDataChannel* InChannel)
 {
-	check(InChannel);
 	DataChannel = InChannel;
-	AccessContextType = InChannel->GetAccessContextType();
 }
 
 void UNiagaraDataChannelHandler::Cleanup()
@@ -49,7 +47,7 @@ void UNiagaraDataChannelHandler::Cleanup()
 	}
 }
 
-void UNiagaraDataChannelHandler::BeginFrame(float DeltaTime)
+void UNiagaraDataChannelHandler::BeginFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
 {
 	CurrentTG = TG_PrePhysics;
 
@@ -62,12 +60,12 @@ void UNiagaraDataChannelHandler::BeginFrame(float DeltaTime)
 	}
 }
 
-void UNiagaraDataChannelHandler::EndFrame(float DeltaTime)
+void UNiagaraDataChannelHandler::EndFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
 {
 
 }
 
-void UNiagaraDataChannelHandler::Tick(float DeltaTime, ETickingGroup TickGroup)
+void UNiagaraDataChannelHandler::Tick(float DeltaTime, ETickingGroup TickGroup, FNiagaraWorldManager* OwningWorld)
 {
 	CurrentTG = TickGroup;
 }
@@ -90,23 +88,6 @@ UNiagaraDataChannelReader* UNiagaraDataChannelHandler::GetDataChannelReader()
 		Reader->Owner = this;
 	}
 	return Reader;
-}
-
-void UNiagaraDataChannelHandler::SubscribeToDataChannelUpdates_WithContext(FOnNewNiagaraDataChannelPublish UpdateDelegate, FNDCAccessContextInst& AccessContext, int32& UnsubscribeToken)
-{
-	if (!UpdateDelegate.IsBound())
-	{
-		UnsubscribeToken = -1;
-		return;
-	}
-
-	SubscriberTokens++;
-	UnsubscribeToken = SubscriberTokens;
-
-	FChannelSubscription& ChannelSubscription = ChannelSubscriptions.AddDefaulted_GetRef();
-	ChannelSubscription.SubscriptionToken = SubscriberTokens;
-	ChannelSubscription.OnPublishDelegate = UpdateDelegate;
-	ChannelSubscription.AccessContext = AccessContext;
 }
 
 void UNiagaraDataChannelHandler::SubscribeToDataChannelUpdates(FOnNewNiagaraDataChannelPublish UpdateDelegate, FNiagaraDataChannelSearchParameters SearchParams, int32& UnsubscribeToken)
@@ -167,16 +148,7 @@ void UNiagaraDataChannelHandler::NotifySubscribers(FNiagaraDataChannelData* Sour
 			continue;
 		}
 
-		FNiagaraDataChannelDataPtr ChannelData = nullptr;
-		if(ChannelSubscription.AccessContext.IsValid())
-		{
-			ChannelData = FindData(ChannelSubscription.AccessContext, ENiagaraResourceAccess::ReadOnly);
-		}
-		else
-		{
-			ChannelData = FindData(ChannelSubscription.SearchParams, ENiagaraResourceAccess::ReadOnly);
-		}
-
+		FNiagaraDataChannelDataPtr ChannelData = FindData(ChannelSubscription.SearchParams, ENiagaraResourceAccess::ReadOnly);
 		if (ChannelData.Get() == Source)
 		{
 			UpdateContext.Reader->Data = ChannelData;
@@ -194,48 +166,4 @@ void UNiagaraDataChannelHandler::OnComputeDispatchInterfaceDestroyed(FNiagaraGpu
 		check(NDCData);
 		NDCData->DestroyRenderThreadProxy(InComputeDispatchInterface);
 	});
-}
-
-
-void UNiagaraDataChannelHandler::VerifyAccessContext(FNDCAccessContextInst& AccessContext)
-{
-#if !UE_BUILD_SHIPPING
-	if(const UNiagaraDataChannel* Channel = DataChannel.Get())
-	{
-		const UScriptStruct* Expected = Channel->GetAccessContextType().Get();
-		const UScriptStruct* Actual = AccessContext.GetScriptStruct();
-		if(Actual->IsChildOf(Expected) == false)
-		{
-			UE_LOGFMT(LogNiagara, Warning, "Attempting to find Niagara Data Channel with incorrect access context type.\nData Channel: {DataChannel}\nExpected Type:{Expected}\nActual:{ActualType}", 
-				GetNameSafe(DataChannel->GetAsset()), GetNameSafe(Expected), GetNameSafe(Actual));
-		}
-	}
-#endif
-}
-
-FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler::FindData(FNiagaraDataChannelSearchParameters SearchParams, ENiagaraResourceAccess AccessType)
-{
-	return nullptr;
-}
-
-FNiagaraDataChannelDataPtr UNiagaraDataChannelHandler::FindData(FNDCAccessContextInst& AccessContext, ENiagaraResourceAccess AccessType)
-{
-	if(AccessContext.IsValid() == false)
-	{
-		return nullptr;
-	}
-
-	VerifyAccessContext(AccessContext);
-	//Base behavior is to just convert to legacy params and pass through.
-	//We'll only need this for NDCs that do not directly support the new API but people still call in with the new API.
-	//We only support accesses using or derived from FNDCAccessContext for legacy NDC types.
-	if(const FNDCAccessContextLegacy* AccessCtx = AccessContext.Get<FNDCAccessContextLegacy>())
-	{
-		FNiagaraDataChannelSearchParameters SearchParams;
-		SearchParams.OwningComponent = AccessCtx->GetOwner();
-		SearchParams.Location = AccessCtx->Location;
-		SearchParams.bOverrideLocation = AccessCtx->bOverrideLocation;
-		return FindData(SearchParams, AccessType);
-	}	
-	return nullptr;
 }

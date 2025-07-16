@@ -1177,8 +1177,6 @@ void FNiagaraEditorModule::StartupModule()
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FNiagaraEditorModule::OnPreExit);
 
 	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FNiagaraEditorModule::OnAssetsPreDelete);
-
-	OnModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FNiagaraEditorModule::OnModulesChanged);
 	
 	// register details customization
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -1344,13 +1342,7 @@ void FNiagaraEditorModule::StartupModule()
 		FNiagaraRendererMaterialStaticBoolParameter::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraRendererMaterialStaticBoolParameterCustomization::MakeInstance));
 
-	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraDataChannelReference::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraDataChannelReferenceDetailsCustomization::MakeInstance));
-
-	RegisterDynamicCustomizations();
-
-	// details customizations end.
+	// Outliner Customizations end.
 
 	//Register Stack Object Issue Generators.
 	RegisterStackIssueGenerator(FNiagaraPlatformSet::StaticStruct()->GetFName(), new FNiagaraPlatformSetIssueGenerator());
@@ -1672,8 +1664,6 @@ void FNiagaraEditorModule::ShutdownModule()
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-
-	FModuleManager::Get().OnModulesChanged().Remove(OnModulesChangedHandle);
 	
 	if (GEditor)
 	{
@@ -2472,43 +2462,6 @@ void FNiagaraEditorModule::OnAssetsPreDelete(const TArray<UObject*>& Objects)
 			{
 				WorldMan.RemoveDataChannel(DataChannel);
 			});
-		}
-	}
-}
-
-void FNiagaraEditorModule::OnModulesChanged(FName Module, EModuleChangeReason Reason)
-{	
-	//Refresh any dynamic customizations for potentially newly loaded types.
-	if (Reason == EModuleChangeReason::ModuleLoaded)
-	{
-		RegisterDynamicCustomizations();
-	}
-}
-
-void FNiagaraEditorModule::RegisterDynamicCustomizations()
-{
-	//Register any dynamic/discovered class customizations.
-	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	
-	for (TObjectIterator<UScriptStruct> It; It; ++It)
-	{
-		UScriptStruct* Struct = *It;
-		
-		//Ensure we don't register the struct again.
-		//If the module is unloaded / reloaded we'll still have it's correct customizer in place.
-		if(RegisteredDynamicStructs.Contains(Struct->GetFName()))
-		{
-			continue;
-		}
-
-		//Register customizations for Niagara Data Channel Access Context types.
-		if (Struct->IsChildOf(FNDCAccessContextBase::StaticStruct()))
-		{
-			PropertyModule.RegisterCustomPropertyTypeLayout(
-				Struct->GetFName(),
-				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNDCAccessContextDetailsCustomization::MakeInstance));
-
-			RegisteredDynamicStructs.Add(Struct->GetFName());
 		}
 	}
 }

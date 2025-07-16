@@ -220,15 +220,6 @@ bool UBlueprintGameplayTagLibrary::DoesTagAssetInterfaceHaveTag(TScriptInterface
 	return false;
 }
 
-bool UBlueprintGameplayTagLibrary::HasAnyMatchingGameplayTags(TScriptInterface<IGameplayTagAssetInterface> TagContainerInterface, const FGameplayTagContainer& OtherContainer)
-{
-	if (IGameplayTagAssetInterface* Interface = TagContainerInterface.GetInterface())
-	{
-		return Interface->HasAnyMatchingGameplayTags(OtherContainer);
-	}
-	return false;
-}
-
 void UBlueprintGameplayTagLibrary::AppendGameplayTagContainers(FGameplayTagContainer& InOutTagContainer, const FGameplayTagContainer& InTagContainer)
 {
 	InOutTagContainer.AppendTags(InTagContainer);

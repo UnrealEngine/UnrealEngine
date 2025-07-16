@@ -499,26 +499,3 @@ private:
 	TSharedRef<SWidget> GetTypeMenu(TSharedPtr<IPropertyHandle> InPropertyHandle, FNiagaraDataChannelVariable* Var);
 	TSharedPtr<SComboButton> ChangeTypeButton;
 };
-
-//** Properties customization for FNDCAccessContext. */
-class FNDCAccessContextDetailsCustomization : public IPropertyTypeCustomization
-{
-public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance() { return MakeShared<FNDCAccessContextDetailsCustomization>(); }
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-};
-
-//** Properties customization for FNiagaraDataChannelReference. */
-class FNiagaraDataChannelReferenceDetailsCustomization : public IPropertyTypeCustomization
-{
-public:
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance() { return MakeShared<FNiagaraDataChannelReferenceDetailsCustomization>(); }
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-
-private:
-	void OnValueChanged();
-
-	TSharedPtr<IPropertyHandle> PropertyPtr;
-};

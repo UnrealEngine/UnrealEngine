@@ -1231,7 +1231,6 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 						if (UNiagaraDataInterfaceDataChannelRead* DataInterface = Cast<UNiagaraDataInterfaceDataChannelRead>(FunctionInput->Data))
 						{
 							DataInterface->Channel = Channel;
-							DataInterface->InitAccessContext();
 							DataInterface->bReadCurrentFrame = AssetPage->Data->bReadCurrentFrame;
 							DataInterface->bUpdateSourceDataEveryTick = AssetPage->Data->bUpdateSourceDataEveryTick;
 						}
