@@ -254,7 +254,7 @@ protected:
 	GAMEINPUTBASE_API virtual void ClearState(const FGameInputEventParams& Params) override;
 	GAMEINPUTBASE_API virtual GameInputKind GetSupportedReadingKind() const override;
 
-	GAMEINPUTBASE_API void UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys);
+	GAMEINPUTBASE_API virtual void UpdateUnifiedKeyboardState(const FGameInputEventParams& Params, TSet<uint8>& CurrentPressedKeys);
 	
 	inline bool IsKeyPressed(uint8 VirtualKeyCode) const { return LastPressedKeys.Contains(VirtualKeyCode); }
 
