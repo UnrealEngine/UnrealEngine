@@ -73,7 +73,7 @@ namespace uba
 		NetworkServer& GetServer();
 
 		// Additional network traffic provider. Can be used to add more network stats to trace
-		using NetworkTrafficProvider = Function<void(u64& outSent, u64& outReceive)>;
+		using NetworkTrafficProvider = Function<void(u64& outSent, u64& outReceive, u32& outConnectionCount)>;
 		void RegisterNetworkTrafficProvider(u64 key, const NetworkTrafficProvider& provider);
 		void UnregisterNetworkTrafficProvider(u64 key);
 

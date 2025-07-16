@@ -2358,6 +2358,7 @@ namespace uba
 
 		u64 serverSend = m_server.GetTotalSentBytes();
 		u64 serverRecv = m_server.GetTotalRecvBytes();
+		u32 serverConnectionCount = m_server.GetConnectionCount();
 
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
 		for (auto sptr : m_clientSessions)
@@ -2373,9 +2374,11 @@ namespace uba
 		{
 			u64 send;
 			u64 recv;
-			rec.provider(send, recv);
+			u32 connectionCount;
+			rec.provider(send, recv, connectionCount);
 			serverSend += send;
 			serverRecv += recv;
+			serverConnectionCount += connectionCount;
 		}
 		lock.Leave();
 
@@ -2403,7 +2406,7 @@ namespace uba
 			}
 		}
 
-		m_trace.SessionUpdate(0, 0, serverSend, serverRecv, 0, memAvail, memTotal, cpuLoad);
+		m_trace.SessionUpdate(0, serverConnectionCount, serverSend, serverRecv, 0, memAvail, memTotal, cpuLoad);
 	}
 
 	void SessionServer::WriteRemoteEnvironmentVariables(BinaryWriter& writer)

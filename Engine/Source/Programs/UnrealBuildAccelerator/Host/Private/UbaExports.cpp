@@ -836,6 +836,9 @@ extern "C"
 		auto& networkClient = (NetworkClientWithBackend&)cacheClient->GetClient();
 		CacheClientActiveScope ccas(cacheClient);
 
+		if (networkClient.IsConnected())
+			return networkClient.Connect(*networkClient.backend, host, u16(port));
+
 		u32 desired = networkClient.GetDesiredConnectionCount();
 		if (!desired)
 			return false;
@@ -844,10 +847,11 @@ extern "C"
 		while (--desired)
 			networkClient.Connect(*networkClient.backend, host, u16(port));
 
-		((SessionServer&)cacheClient->GetSession()).RegisterNetworkTrafficProvider(u64(cacheClient), [nc = &networkClient](u64& outSent, u64& outReceive)
+		((SessionServer&)cacheClient->GetSession()).RegisterNetworkTrafficProvider(u64(cacheClient), [nc = &networkClient](u64& outSent, u64& outReceive, u32& outConnectionCount)
 			{
 				outSent = nc->GetTotalSentBytes();
 				outReceive = nc->GetTotalRecvBytes();
+				outConnectionCount = nc->GetConnectionCount();
 			});
 
 		cacheClient->GetStorage().LoadCasTable();
