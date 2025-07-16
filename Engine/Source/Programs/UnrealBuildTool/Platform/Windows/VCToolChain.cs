@@ -791,7 +791,8 @@ namespace UnrealBuildTool
 			}
 
 			// Address sanitizer
-			if (Target.WindowsPlatform.bEnableAddressSanitizer)
+			// TODO(jamal.fanaian): We should probably not make this a global property instead?
+			if (Target.WindowsPlatform.bEnableAddressSanitizer && !CompileEnvironment.bDisableDynamicAnalysis)
 			{
 				// Enable address sanitizer. This also requires companion libraries at link time.
 				// Works for clang too.

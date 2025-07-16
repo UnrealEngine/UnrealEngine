@@ -449,6 +449,11 @@ namespace UnrealBuildTool
 		public HashSet<string> StaticAnalyzerPVSDisabledErrors = [];
 
 		/// <summary>
+		/// Whether to disable all dynamic analysis (such as Address Sanitizer)
+		/// </summary>
+		public bool bDisableDynamicAnalysis = false;
+
+		/// <summary>
 		/// True if compiler optimizations should be enabled. This setting is distinct from the configuration (see CPPTargetConfiguration).
 		/// </summary>
 		public bool bOptimizeCode = false;

@@ -37,6 +37,7 @@ namespace UnrealBuildTool
 			public readonly List<FileItem> SwiftFiles = new List<FileItem>();
 			public readonly List<FileItem> RCFiles = new List<FileItem>();
 			public readonly List<FileItem> ISPCFiles = new List<FileItem>();
+			public readonly List<FileItem> ProtoFiles = new List<FileItem>();
 
 			public IEnumerable<FileItem> AllHeaderFiles => HeaderFiles.Concat(ISPCHeaderFiles);
 			public IEnumerable<FileItem> AllCompiledFiles => IXXFiles.Concat(CPPFiles).Concat(CFiles).Concat(CCFiles).Concat(CXXFiles).Concat(MFiles).Concat(MMFiles).Concat(SwiftFiles).Concat(RCFiles).Concat(ISPCFiles);
@@ -63,6 +64,11 @@ namespace UnrealBuildTool
 		public bool bHasUObjects;
 
 		/// <summary>
+		/// If any proto files were found in the module's source files
+		/// </summary>
+		public bool bHasProto;
+
+		/// <summary>
 		/// The directory for this module's generated code
 		/// </summary>
 		public readonly DirectoryReference? GeneratedCodeDirectory;
@@ -76,6 +82,11 @@ namespace UnrealBuildTool
 		/// The directory for this module's generated VNI code
 		/// </summary>
 		public DirectoryReference? GeneratedCodeDirectoryVNI => GeneratedCodeDirectory != null ? DirectoryReference.Combine(GeneratedCodeDirectory!, "VNI") : null;
+
+		/// <summary>
+		/// The directory for this module's generated Protobuf code
+		/// </summary>
+		public DirectoryReference? GeneratedCodeDirectoryProto => GeneratedCodeDirectory != null ? DirectoryReference.Combine(GeneratedCodeDirectory!, "Proto") : null;
 
 		/// <summary>
 		/// Global override to force all include paths to be always added
@@ -258,6 +269,13 @@ namespace UnrealBuildTool
 				AssociatedVerseDirectory = MaybeVerseDirectory;
 				bDependsOnVerse = true;
 			}
+			
+			// Check for a Proto directory next to the rules file
+			DirectoryReference MaybeProtoDirectory = DirectoryReference.Combine(Rules.File.Directory, "Proto");
+			if (IsValidProtoDirectory(MaybeProtoDirectory))
+			{
+				bHasProto = true;
+			}
 
 			if (Rules.bAddDefaultIncludePaths)
 			{
@@ -437,6 +455,11 @@ namespace UnrealBuildTool
 				if (bHasVerse || bForceAddIncludePath)
 				{
 					IncludePaths.Add(GeneratedCodeDirectoryVNI!);
+				}
+				
+				if (bHasProto || bForceAddIncludePath)
+				{
+					IncludePaths.Add(GeneratedCodeDirectoryProto!);
 				}
 
 				foreach ((string Subdirectory, Action<ILogger, DirectoryReference> _) in Rules.GenerateHeaderFuncs)
@@ -907,6 +930,34 @@ namespace UnrealBuildTool
 					// @todo: this could have different per-arch headers- should be rare but possible
 					ModuleCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
 					CppCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
+				}
+			}
+
+			if (bHasProto && GeneratedCodeDirectoryProto != null && DirectoryReference.Exists(GeneratedCodeDirectoryProto))
+			{
+				CppCompileEnvironment ProtoCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				ProtoCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;
+				ProtoCompileEnvironment.bUseUnity = false;
+				ProtoCompileEnvironment.bWarningsAsErrors = false;
+				// Disable dynamic analysis on generated proto code as it causes issues when the proto/grpc libs are not
+				// compiled the same way. This can cause false positive in some situations, for example with address
+				// sanitize enabled (see: https://github.com/protocolbuffers/protobuf/issues/13115).
+				ProtoCompileEnvironment.bDisableDynamicAnalysis = true;
+
+				IEnumerable<FileItem> ProtoCPPFiles = from x in DirectoryReference.EnumerateFiles(GeneratedCodeDirectoryProto, "*.pb.cc", SearchOption.AllDirectories) select FileItem.GetItemByFileReference(x);
+				CPPOutput Output = ToolChain.CompileAllCPPFiles(ProtoCompileEnvironment, ProtoCPPFiles, IntermediateDirectory, Name, Graph);
+
+				LinkInputFiles.AddRange(Output.ObjectFiles);
+
+				// TODO(jamal.fanaian): Temporary hack to deal with `verify` macro causing issues with absl having a `verify` method
+				foreach (FileReference HeaderFile in DirectoryReference.EnumerateFiles(GeneratedCodeDirectoryProto, "*.pb.h", SearchOption.AllDirectories))
+				{
+					// TODO(jamal.fanaian): Use a StreamReader so we don't load the entire file in memory
+					string Content = FileReference.ReadAllText(HeaderFile);
+					if (!Content.StartsWith("#undef verify"))
+					{
+						FileReference.WriteAllText(HeaderFile, "#undef verify" + Environment.NewLine + Content);
+					}
 				}
 			}
 
@@ -2742,6 +2793,7 @@ namespace UnrealBuildTool
 			".cpp", ".cxx", ".ixx", ".c", ".cc",
 			".m", ".mm", ".swift",
 			".rc", ".ispc",
+			".proto",
 		};
 
 		/// <summary>
@@ -2829,6 +2881,10 @@ namespace UnrealBuildTool
 					SourceFiles.Add(InputFile);
 					InputFiles.ISPCFiles.Add(InputFile);
 				}
+				else if (InputFile.HasExtension(".proto"))
+				{
+					InputFiles.ProtoFiles.Add(InputFile);
+				}
 				// if you add any extension checks here, make sure to update KnownInputFileExtensions
 			}
 			return SourceFiles.ToArray();
@@ -2901,6 +2957,20 @@ namespace UnrealBuildTool
 			}
 
 			return false;
+		}
+		
+
+		/// <summary>
+		/// Checks a given directory path whether it exists and if it contains any Proto source files
+		/// </summary>
+		public static bool IsValidProtoDirectory(DirectoryReference MaybeProtoDirectory)
+		{
+			if (!DirectoryReference.Exists(MaybeProtoDirectory))
+			{
+				return false;
+			}
+
+			return Directory.EnumerateFiles(MaybeProtoDirectory.FullName, "*.proto", SearchOption.AllDirectories).Any();
 		}
 	}
 }
