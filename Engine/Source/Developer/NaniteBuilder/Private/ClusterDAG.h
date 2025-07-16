@@ -63,6 +63,8 @@ public:
 		const FBounds3f& VertexBounds,
 		const FVertexFormat& VertexFormat );
 
+	void		AddEmptyMesh()	{ MeshInput.AddDefaulted(); }
+
 	void		ReduceMesh( uint32 MeshIndex );
 
 	void		FindCut(

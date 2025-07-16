@@ -638,6 +638,10 @@ static bool BuildIntermediateResources(
 					TArrayView< const int32 >( &InputMeshData.MaterialIndices[BaseTriangle], NumTriangles ),
 					InputMeshData.VertexBounds, VertexFormat );
 			}
+			else
+			{
+				Resources.ClusterDAG.AddEmptyMesh();
+			}
 			BaseTriangle += NumTriangles;
 		}
 	}
