@@ -83,6 +83,13 @@ void FInstanceCullingManager::SetDummyCullingParams(FRDGBuilder& GraphBuilder, F
 {
 	Parameters.Scene = SceneUniforms.GetBuffer(GraphBuilder);
 	Parameters.InstanceCulling = GetDummyInstanceCullingUniformBuffer();
+
+	// Mobile renderer renders several mesh passes in a single RDG pass, however RDG pass can accept only a single FInstanceCullingDrawParams
+	// This makes sure that merged culling parameters are always end up in a RDG pass struct for a mobile renderer (see BuildMeshRenderingCommands)
+	if (DeferredContext && IsMobilePlatform(Scene.GetShaderPlatform()))
+	{
+		FInstanceCullingContext::SetDeferredContextCullingParams(*DeferredContext, Parameters);
+	}
 }
 
 bool FInstanceCullingManager::AllowBatchedBuildRenderingCommands(const FGPUScene& GPUScene)

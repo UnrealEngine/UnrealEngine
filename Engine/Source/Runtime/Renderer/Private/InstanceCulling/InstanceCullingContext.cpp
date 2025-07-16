@@ -1351,7 +1351,13 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	return DeferredContext;
 }
 
-
+void FInstanceCullingContext::SetDeferredContextCullingParams(const FInstanceCullingDeferredContext& DeferredContext, FInstanceCullingDrawParams& Parameters)
+{
+	Parameters.DrawIndirectArgsBuffer = DeferredContext.DrawIndirectArgsBuffer;
+	Parameters.InstanceIdOffsetBuffer = DeferredContext.InstanceDataBuffer;
+	Parameters.InstanceCulling = DeferredContext.UniformBuffer;
+	Parameters.BatchedPrimitive = DeferredContext.BatchedPrimitive;
+}
 
 class FClearIndirectArgInstanceCountCs : public FGlobalShader
 {
