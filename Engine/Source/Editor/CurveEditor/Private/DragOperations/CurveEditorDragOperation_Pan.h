@@ -47,6 +47,4 @@ private:
 
 	FCurveEditor* CurveEditor;
 	double InitialInputMin, InitialInputMax;
-	FCurveEditorAxisSnap::FSnapState SnappingState;
-	FVector2D LastMousePosition;
 };

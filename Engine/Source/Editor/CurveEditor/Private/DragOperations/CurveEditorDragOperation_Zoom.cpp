@@ -43,17 +43,13 @@ void FCurveEditorDragOperation_Zoom::OnBeginDrag(FVector2D InitialPosition, FVec
 		OriginalOutputRange = (OutputSpace.GetOutputMax() - OutputSpace.GetOutputMin());
 		ZoomOriginY = OutputSpace.GetOutputMin() + OriginalOutputRange * (1.f - ZoomFactor.Y);
 	}
-
-	SnappingState.Reset();
-	LastMousePosition = CurrentPosition;
 }
 
 void FCurveEditorDragOperation_Zoom::OnDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
 	constexpr double ClampRange = 1e9f;
 
-	const FVector2D PixelDelta = CurveEditor->GetAxisSnap().GetSnappedPosition(InitialPosition, LastMousePosition, CurrentPosition, MouseEvent, SnappingState, true) - InitialPosition;
-	LastMousePosition = CurrentPosition;
+	const FVector2D PixelDelta = CurrentPosition - InitialPosition;
 
 	const FCurveEditorZoomScaleConfig& ZoomConfig = CurveEditor->GetZoomScaleConfig();
 

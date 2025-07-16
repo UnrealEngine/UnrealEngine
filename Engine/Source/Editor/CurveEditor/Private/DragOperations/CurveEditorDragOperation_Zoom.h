@@ -29,9 +29,6 @@ private:
 	double ZoomOriginX, ZoomOriginY;
 	double OriginalInputRange, OriginalOutputRange;
 
-	FCurveEditorAxisSnap::FSnapState SnappingState;
-	FVector2D LastMousePosition;
-
 	double GetZoomMultiplier_InputAxis(double InMovedMouseX) const;
 	double GetZoomMultiplier_OutputAxis(double InMovedMouseY) const;
 };
