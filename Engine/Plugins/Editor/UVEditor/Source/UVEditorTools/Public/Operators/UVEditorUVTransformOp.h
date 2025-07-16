@@ -141,28 +141,28 @@ class UUVEditorUVTransformProperties : public UUVEditorUVTransformPropertiesBase
 
 public:
 	/** Scale applied to UVs, potentially non-uniform */
-	UPROPERTY(EditAnywhere, Category = "Advanced Transform | Scaling", DuplicateTransient, meta = (TransientToolProperty, DisplayName = "Scale"))
+	UPROPERTY(EditAnywhere, Category = "AdvancedTransform|Scaling", DuplicateTransient, meta = (TransientToolProperty, DisplayName = "Scale"))
 	FVector2D Scale = FVector2D(1.0, 1.0); 
 
 	/** Rotation applied to UVs after scaling, specified in degrees */
-	UPROPERTY(EditAnywhere, Category = "Advanced Transform | Rotation", meta = (TransientToolProperty, DisplayName = "Rotation", 
+	UPROPERTY(EditAnywhere, Category = "AdvancedTransform|Rotation", meta = (TransientToolProperty, DisplayName = "Rotation", 
 		                                                                        UIMin = "-360", UIMax = "360", ClampMin = "-100000", ClampMax = "100000"))
 	float Rotation = 0.0;
 
 	/** Translation applied to UVs, and after scaling and rotation */
-	UPROPERTY(EditAnywhere, Category = "Advanced Transform | Translation", meta = (TransientToolProperty, DisplayName = "Translation"))
+	UPROPERTY(EditAnywhere, Category = "AdvancedTransform|Translation", meta = (TransientToolProperty, DisplayName = "Translation"))
 	FVector2D Translation = FVector2D(0, 0);
 
 	/** Translation applied to UVs, and after scaling and rotation */
-	UPROPERTY(EditAnywhere, Category = "Advanced Transform | Translation", meta = (TransientToolProperty, DisplayName = "Translation Mode"))
+	UPROPERTY(EditAnywhere, Category = "AdvancedTransform|Translation", meta = (TransientToolProperty, DisplayName = "Translation Mode"))
 	EUVEditorTranslationMode TranslationMode = EUVEditorTranslationMode::Relative;
 
 	/** Transformation origin mode used for scaling and rotation */
-	UPROPERTY(EditAnywhere, Category = "Advanced Transform | Transform Origin", meta = (TransientToolProperty, DisplayName = "Mode"))
+	UPROPERTY(EditAnywhere, Category = "AdvancedTransform|TransformOrigin", meta = (TransientToolProperty, DisplayName = "Mode"))
 	EUVEditorPivotType PivotMode = EUVEditorPivotType::BoundingBoxCenter;
 
 	/** Manual Transformation origin point */
-	UPROPERTY(EditAnywhere, Category = "Advanced Transform | Transform Origin", meta = (TransientToolProperty, DisplayName = "Coords",
+	UPROPERTY(EditAnywhere, Category = "AdvancedTransform|TransformOrigin", meta = (TransientToolProperty, DisplayName = "Coords",
 		EditCondition = "PivotMode == EUVEditorPivotType::Manual", EditConditionHides, HideEditConditionToggle = true))
 	FVector2D ManualPivot = FVector2D(0, 0);
 
