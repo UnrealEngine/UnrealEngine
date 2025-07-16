@@ -32,6 +32,7 @@ namespace uba
 		bool forceRemote = false; // Force all processes that can run remotely to run remotely.
 		bool forceNative = false; // Force all processes to run native (not detoured)
 		bool writeToCache = false; // Set to true in combination with setting cacheClient to populate cache
+		bool useThreadToExitRemoteProcess = false; // Set this to true to move exit process call from job to thread. 
 		ConfigTable* processConfigs = nullptr;
 	};
 
@@ -141,6 +142,7 @@ namespace uba
 		bool m_enableProcessReuse;
 		bool m_forceRemote;
 		bool m_forceNative;
+		bool m_useThreadToExitRemoteProcess;
 		bool m_allowDisableRemoteExecution = false;
 		ConfigTable* m_processConfigs = nullptr;
 
@@ -161,6 +163,7 @@ namespace uba
 		bool m_writeToCache;
 
 		List<Thread> m_cacheDownloadThreads;
+		List<Thread> m_finishedRemoteProcessThreads;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;

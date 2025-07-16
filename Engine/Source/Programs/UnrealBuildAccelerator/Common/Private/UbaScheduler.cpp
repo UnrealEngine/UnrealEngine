@@ -88,6 +88,7 @@ namespace uba
 			table->GetValueAsBool(forceNative, TC("ForceNative"));
 			table->GetValueAsU32(maxLocalProcessors, TC("MaxLocalProcessors"));
 			table->GetValueAsU32(maxParallelCacheQueries, TC("MaxParallelCacheQueries"));
+			table->GetValueAsBool(useThreadToExitRemoteProcess, TC("UseThreadToExitRemoteProcess"));
 		}
 	}
 
@@ -100,6 +101,7 @@ namespace uba
 	,	m_enableProcessReuse(info.enableProcessReuse)
 	,	m_forceRemote(info.forceRemote)
 	,	m_forceNative(info.forceNative)
+	,	m_useThreadToExitRemoteProcess(info.useThreadToExitRemoteProcess)
 	,	m_processConfigs(info.processConfigs)
 	,	m_writeToCache(info.writeToCache && info.cacheClientCount)
 	{
@@ -401,7 +403,21 @@ namespace uba
 			return;
 		}
 
-		ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
+		if (!m_useThreadToExitRemoteProcess || !handle.IsRemote())
+		{
+			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
+			return;
+		}
+
+		// If process is remote we want to return as soon as possible to return worker thread
+		ig.Cancel();
+		m_finishedRemoteProcessThreads.emplace_back([this, handle = handle, info]()
+			{
+				ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
+				delete info;
+				return 0;
+
+			}, TC("UbaScheRemFin"));
 	}
 
 	u32 Scheduler::PopProcess(bool isLocal, ProcessStatus& outPrevStatus)
