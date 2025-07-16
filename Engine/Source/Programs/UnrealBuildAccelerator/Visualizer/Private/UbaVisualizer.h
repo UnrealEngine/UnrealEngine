@@ -18,8 +18,8 @@ namespace uba
 		UBA_VISUALIZER_FLAG(DetailedData, false, L"detailed data (use -UbaDetailedTrace for even more)") \
 		UBA_VISUALIZER_FLAG(CpuMemStats, true, L"cpu/mem stats") \
 		UBA_VISUALIZER_FLAG(NetworkStats, true, L"network stats") \
-		UBA_VISUALIZER_FLAG(ActiveProcessGraph, false, L"graph of active processes over time") \
 		UBA_VISUALIZER_FLAG(DriveStats, true, L"drive stats") \
+		UBA_VISUALIZER_FLAG(ActiveProcessGraph, false, L"graph of active processes over time") \
 		UBA_VISUALIZER_FLAG(ProcessBars, true, L"process bars") \
 		UBA_VISUALIZER_FLAG(FinishedProcesses, true, L"finished process bars") \
 		UBA_VISUALIZER_FLAG(Timeline, true, L"timeline") \
