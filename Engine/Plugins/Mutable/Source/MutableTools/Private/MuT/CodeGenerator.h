@@ -74,6 +74,12 @@ namespace mu
 	class NodeImageTable;
 	class NodeImageTransform;
 	class NodeImageVariation;
+	class NodeMaterial;
+	class NodeMaterialConstant;
+	class NodeMaterialTable;
+	class NodeMaterialSwitch;
+	class NodeMaterialVariation;
+	class NodeMaterialParameter;
 	class NodeMeshApplyPose;
 	class NodeMeshClipDeform;
 	class NodeMeshClipMorphPlane;
@@ -102,6 +108,7 @@ namespace mu
 	class NodeMatrix;
 	class NodeMatrixConstant;
 	class NodeMatrixParameter;
+	class NodeMaterialParameter;
 	struct FObjectState;
 	struct FProgram;
 
@@ -415,6 +422,28 @@ namespace mu
 		template<class NODE_TABLE, ETableColumnType TYPE, class NODE_TYPE, class NODE_SWITCH_TYPE, typename F>
 		void GenerateTableSwitchNode(const NODE_TABLE& node, Ptr<NODE_SWITCH_TYPE>& OutResult, F&& GenerateOption);
 
+
+		//-----------------------------------------------------------------------------------------
+		// Materials
+
+		/** Options that affect the generation of Materials. It is like list of what required data we want while parsing down the material node graph. */
+		struct FMaterialGenerationOptions : public FGenericGenerationOptions
+		{
+			
+		};
+
+		/** */
+		struct FMaterialGenerationResult
+		{
+			Ptr<ASTOp> op;
+		};
+
+		void GenerateMaterial(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const Ptr<const NodeMaterial>& node);
+		void GenerateMaterial_Constant(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConstant* node);
+		void GenerateMaterial_Switch(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialSwitch* node);
+		void GenerateMaterial_Table(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialTable* node);
+		void GenerateMaterial_Variation(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialVariation* node);
+		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
 
 		//-----------------------------------------------------------------------------------------
 		// Images

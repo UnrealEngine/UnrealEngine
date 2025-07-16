@@ -1447,6 +1447,12 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				Data.Type = EMutableParameterType::SkeletalMesh;
 				break;
 			}
+			
+			case mu::EParameterType::Material:
+			{
+				Data.Type = EMutableParameterType::Material;
+				break;
+			}
 
 			default:
 				// Unhandled type?

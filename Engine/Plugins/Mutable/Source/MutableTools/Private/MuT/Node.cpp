@@ -92,6 +92,13 @@
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeRangeFromScalar.h"
+#include "MuT/NodeMaterial.h"
+#include "MuT/NodeMaterialConstant.h"
+#include "MuT/NodeMaterialTable.h"
+#include "MuT/NodeMaterialSwitch.h"
+#include "MuT/NodeMaterialVariation.h"
+#include "MuT/NodeMaterialParameter.h"
+
 
 namespace mu
 {
@@ -208,6 +215,13 @@ namespace mu
 
 	FNodeType NodeRange::StaticType = FNodeType(Node::EType::Range, Node::GetStaticType());
 	FNodeType NodeRangeFromScalar::StaticType = FNodeType(Node::EType::RangeFromScalar, NodeRange::GetStaticType());
+
+	FNodeType NodeMaterial::StaticType = FNodeType(Node::EType::Material, NodeMaterial::GetStaticType());
+	FNodeType NodeMaterialConstant::StaticType = FNodeType(Node::EType::MaterialConstant, NodeMaterialConstant::GetStaticType());
+	FNodeType NodeMaterialTable::StaticType = FNodeType(Node::EType::MaterialTable, NodeMaterialTable::GetStaticType());
+	FNodeType NodeMaterialSwitch::StaticType = FNodeType(Node::EType::MaterialSwitch, NodeMaterialSwitch::GetStaticType());
+	FNodeType NodeMaterialVariation::StaticType = FNodeType(Node::EType::MaterialVariation, NodeMaterialVariation::GetStaticType());
+	FNodeType NodeMaterialParameter::StaticType = FNodeType(Node::EType::MaterialParameter, NodeMaterialParameter::GetStaticType());
 
 
 	FNodeType::FNodeType()

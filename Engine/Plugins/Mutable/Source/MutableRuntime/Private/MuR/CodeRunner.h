@@ -129,6 +129,7 @@ namespace  mu
         void RunCode_Colour(const FScheduledOp&, const FParameters*, const FModel* );
         void RunCode_Projector(const FScheduledOp&, const FParameters*, const FModel* );
         void RunCode_Matrix(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Material(const FScheduledOp&, const FParameters*, const FModel* );
 
 		void RunCodeImageDesc(const FScheduledOp&, const FParameters*, const FModel*, uint32 LodMask);
 	public:
@@ -457,6 +458,11 @@ namespace  mu
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetMatrix(From);
 		}
 
+		inline FMaterial LoadMaterial(const FCacheAddress& From)
+		{
+			return System->WorkingMemoryManager.CurrentInstanceCache->GetMaterial(From);
+		}
+
 		inline TSharedPtr<const String> LoadString(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetString(From);
@@ -525,6 +531,11 @@ namespace  mu
     	inline void StoreMatrix(const FCacheAddress& To, const FMatrix44f& Value)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetMatrix(To, Value);
+		}
+
+		inline void StoreMaterial(const FCacheAddress& To, const FMaterial& Value)
+		{
+			System->WorkingMemoryManager.CurrentInstanceCache->SetMaterial(To, Value);
 		}
     	
 		inline void StoreProjector(const FCacheAddress& To, const FProjector& Value)

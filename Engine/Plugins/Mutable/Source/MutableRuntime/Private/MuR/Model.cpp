@@ -21,6 +21,7 @@
 
 class UTexture;
 class USkeletalMesh;
+class UMaterialInterface;
 
 
 namespace mu
@@ -514,6 +515,18 @@ namespace mu
     			pRes->SetMeshValue(Index, Pair.Value);
     		}
     	}
+
+		if (MaterialDefaults)
+		{
+			for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : *MaterialDefaults)
+			{
+				int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
+				check(Index != INDEX_NONE);
+				check(pRes->GetType(Index) == EParameterType::Material);
+
+				pRes->SetMaterialValue(Index, Pair.Value);
+			}
+		}
 
         return pRes;
     }

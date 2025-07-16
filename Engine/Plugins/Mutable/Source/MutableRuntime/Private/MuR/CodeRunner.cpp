@@ -13,6 +13,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Instance.h"
+#include "MuR/Material.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
@@ -345,6 +346,7 @@ namespace mu
             case EDataType::Layout:			StoreLayout( cat, LoadLayout(rat) ); break;
             case EDataType::Instance:		StoreInstance( cat, LoadInstance(rat) ); break;
 			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
+			case EDataType::Material:		StoreMaterial( cat, LoadMaterial(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -403,6 +405,7 @@ namespace mu
 				case EDataType::Layout:			StoreLayout(Item, nullptr); break;
 				case EDataType::Instance:		StoreInstance(Item, nullptr); break;
 				case EDataType::ExtensionData:	StoreExtensionData(Item, MakeShared<FExtensionData>()); break;
+				case EDataType::Material:		StoreMaterial(Item, {}); break;
 				default:
 					// Not implemented
 					check(false);
@@ -489,6 +492,7 @@ namespace mu
             case EDataType::Layout:			StoreLayout(ItemAddress, LoadLayout(ResultAddress)); break;
             case EDataType::Instance:		StoreInstance(ItemAddress, LoadInstance(ResultAddress)); break;
 			case EDataType::ExtensionData:	StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
+			case EDataType::Material:		StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -893,17 +897,17 @@ namespace mu
 		}
 		case EOpType::IN_ADDOVERLAYMATERIAL:
 		{
-			OP::InstanceAddOverlayMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(Item.At);
+			OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
 			{
 				// Must pass in a Material op
-				check(Args.OverlayMaterialId);
+				check(Args.Material);
 
 				AddOp(FScheduledOp(Item.At, Item, 1),
 					FScheduledOp(Args.Instance, Item),
-					FScheduledOp(Args.OverlayMaterialId, Item));
+					FScheduledOp(Args.Material, Item));
 
 				break;
 			}
@@ -921,7 +925,7 @@ namespace mu
 					Result = mu::CloneOrTakeOver<FInstance>(Base);
 				}
 
-				Result->AddOverlayMaterial(0, LoadScalar(FCacheAddress(Args.OverlayMaterialId, Item)));
+				Result->AddOverlayMaterial(0, LoadMaterial(FCacheAddress(Args.Material, Item)));
 
 				StoreInstance(Item, Result);
 				break;
@@ -934,6 +938,44 @@ namespace mu
 			break;
 		}
 
+		case EOpType::IN_ADDMATERIAL:
+		{
+			OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Instance, Item),
+					FScheduledOp(Args.Material, Item));
+				break;
+
+			case 1:
+			{
+				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+
+				TSharedPtr<FInstance> Result;
+				if (Base)
+				{
+					Result = mu::CloneOrTakeOver<FInstance>(Base);
+				}
+				else
+				{
+					Result = MakeShared<FInstance>();
+				}
+
+				// Material
+				Result->AddMaterial(0, 0, 0, LoadMaterial(FCacheAddress(Args.Material, Item)));
+
+				StoreInstance(Item, Result);
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
         default:
                 check(false);
         }
@@ -1111,6 +1153,17 @@ namespace mu
 
             StoreExtensionData(Item, SourceConst);
             break;
+		}
+
+		case EOpType::MI_CONSTANT:
+		{
+			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+
+			FMaterial Source;
+			Source.MaterialId = Args.value;
+
+			StoreMaterial(Item, Source);
+			break;
 		}
 
         default:
@@ -6098,6 +6151,35 @@ namespace mu
 		}
     }
 
+	//---------------------------------------------------------------------------------------------
+	void CodeRunner::RunCode_Material(const FScheduledOp& Item, const FParameters* InParams, const FModel* InModel)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(RunCode_Material);
+
+		const FProgram& Program = Model->GetPrivate()->Program;
+
+		EOpType type = Program.GetOpType(Item.At);
+
+		switch (type)
+		{
+		case EOpType::MI_PARAMETER:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_MI_PARAMETER);
+			check(Item.Stage == 0);
+
+			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, InParams, InModel, Args.variable);
+
+			FMaterial Material;
+			Material.Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.variable, Index.Get()));
+			
+			StoreMaterial(Item, Material);
+			break;
+		}
+		default: unimplemented();
+		}
+	}
+
 
     //---------------------------------------------------------------------------------------------
     void CodeRunner::RunCode_Layout(const FScheduledOp& Item, const FModel* InModel )
@@ -6304,12 +6386,14 @@ namespace mu
         case EOpType::LA_CONDITIONAL:
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
+		case EOpType::MI_CONDITIONAL:
             RunCode_Conditional(Item, InModel.Get());
             break;
 
         case EOpType::ME_CONSTANT:
 		case EOpType::IM_CONSTANT:
 		case EOpType::ED_CONSTANT:
+		case EOpType::MI_CONSTANT:
             RunCode_ConstantResource(Item, InModel.Get());
             break;
 
@@ -6321,6 +6405,7 @@ namespace mu
         case EOpType::LA_SWITCH:
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
+		case EOpType::MI_SWITCH:
             RunCode_Switch(Item, InModel.Get());
             break;
 
@@ -6377,7 +6462,10 @@ namespace mu
 			case EDataType::Matrix:
 				RunCode_Matrix(Item, pParams, InModel.Get());
 				break;
-				
+
+			case EDataType::Material:
+				RunCode_Material(Item, pParams, InModel.Get());
+				break;
 			default:
 				check(false);
 				break;

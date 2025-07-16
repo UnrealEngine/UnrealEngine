@@ -7,6 +7,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
+#include "MuR/Material.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -27,6 +28,8 @@ namespace mu
 		uint32 InternalId=0;
 		uint32 ExternalId =0;
 		uint32 SharedId =0;
+
+		FMaterial Material;
 
 		struct FInstanceImage
 		{
@@ -76,7 +79,7 @@ namespace mu
 	{
 		uint16 Id;
 
-		float OverlayMaterialId = -1.f;
+		FMaterial OverlayMaterial;
 
 		TArray<FInstanceLOD, TInlineAllocator<4>> LODs;
 	};
@@ -252,7 +255,9 @@ namespace mu
 
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		UE_API int32 GetOverlayMaterial( int32 ComponentIndex ) const;
+		UE_API const FMaterial& GetOverlayMaterial( int32 ComponentIndex ) const;
+
+		UE_API const FMaterial& GetMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
 		//! Get the number of ExtensionData values in a component
 		UE_API int32 GetExtensionDataCount() const;
@@ -281,7 +286,9 @@ namespace mu
 
 		int32 AddString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
 
-		void AddOverlayMaterial( int32 ComponentIndex, float OverlayMaterialId);
+		void AddMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FMaterial OverlayMaterial);
+
+		void AddOverlayMaterial(int32 ComponentIndex, FMaterial OverlayMaterial);
 
 		// Data must be non-null
 		void AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name);

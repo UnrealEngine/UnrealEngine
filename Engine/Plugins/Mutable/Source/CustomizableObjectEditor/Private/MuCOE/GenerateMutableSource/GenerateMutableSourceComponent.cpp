@@ -10,6 +10,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
@@ -29,6 +30,7 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMeshConstant.h"
+#include "MuT/NodeMaterialConstant.h"
 
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -151,15 +153,15 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		UEdGraphPin* MaterialAssetPin = TypedComponentMesh->GetOverlayMaterialAssetPin();
 		if (const UEdGraphPin* ConnectedPin = MaterialAssetPin ? FollowInputPin(*MaterialAssetPin) : nullptr)
 		{
-			GenerationContext.CurrentMaterialTableParameterId = TEXT("__MutableMaterialId") + ConnectedPin->PinId.ToString();
-			mu::Ptr<mu::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			NodeComponentNew->OverlayMaterial = ScalarNode;
+			GenerationContext.CurrentMaterialParameterId = ConnectedPin->PinId.ToString();
+			mu::Ptr<mu::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+			NodeComponentNew->OverlayMaterial = MaterialNode;
 		}
 		else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
 		{
-			mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant();
-			ScalarNode->Value = GenerationContext.ReferencedMaterials.AddUnique(OverlayMaterial);
-			NodeComponentNew->OverlayMaterial = ScalarNode;
+			mu::Ptr<mu::NodeMaterialConstant> MaterialNode = new mu::NodeMaterialConstant();
+			MaterialNode->MaterialId = GenerationContext.ReferencedMaterials.AddUnique(OverlayMaterial);
+			NodeComponentNew->OverlayMaterial = MaterialNode;
 		}
 
 		Result = NodeComponentNew;

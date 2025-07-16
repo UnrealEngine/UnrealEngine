@@ -1065,7 +1065,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 						if (Pin->PinType.PinCategory == Schema->PC_Material)
 						{
 							// Material parameters use the Data Table Column Name + Parameter id as mutable column Name to aboid duplicated names (i.e. two MI columns with the same parents but different values).
-							ColumnName = Property->GetDisplayNameText().ToString() + GenerationContext.CurrentMaterialTableParameterId;
+							ColumnName = Property->GetDisplayNameText().ToString() + GenerationContext.CurrentMaterialParameterId;
 						}
 						else
 						{
@@ -1101,6 +1101,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 						{
 							int32 Dummy = -1; // TODO MTBL-1512
 							bool Dummy2 = false;
+							GenerationContext.CurrentTableColumnType = mu::ETableColumnType::Image;
 							bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, 
 								FMutableSourceMeshData(), Dummy, Dummy, GenerationContext.CurrentLOD, Dummy, Dummy2, GenerationContext);
 

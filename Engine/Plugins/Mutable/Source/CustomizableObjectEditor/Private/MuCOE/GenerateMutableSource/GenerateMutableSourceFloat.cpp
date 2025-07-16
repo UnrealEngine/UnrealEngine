@@ -346,12 +346,6 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 				{
 					mu::Ptr<mu::NodeScalarTable> ScalarTableNode = new mu::NodeScalarTable();
 
-					if (Pin->PinType.PinCategory == Schema->PC_Material)
-					{
-						// Materials use the parameter id as column names
-						ColumnName = GenerationContext.CurrentMaterialTableParameterId;
-					}
-
 					// Generating a new Float column if not exists
 					if (Table->FindColumn(ColumnName) == INDEX_NONE)
 					{

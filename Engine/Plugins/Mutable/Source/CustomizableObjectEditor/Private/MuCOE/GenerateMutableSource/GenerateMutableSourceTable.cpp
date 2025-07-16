@@ -468,18 +468,17 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 				LogRowGenerationMessage(TableNode, DataTablePtr, GenerationContext, Warning.ToString(), RowName);
 			}
 			
-			FString EncodedSwitchParameterName = "__MutableMaterialId";
-			if (ColumnName.Contains(EncodedSwitchParameterName))
+			if (GenerationContext.CurrentTableColumnType == mu::ETableColumnType::Material)
 			{
 				CurrentColumn = MutableTable.get()->FindColumn(ColumnName);
 
 				if (CurrentColumn == -1)
 				{
-					CurrentColumn = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Scalar);
+					CurrentColumn = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Material);
 				}
 
 				int32 ReferenceMaterialId = GenerationContext.ReferencedMaterials.AddUnique(MaterialInstance);
-				MutableTable->SetCell(CurrentColumn, RowId, (float)ReferenceMaterialId);
+				MutableTable->SetCell(CurrentColumn, RowId, ReferenceMaterialId);
 
 				return true;
 			}
@@ -496,7 +495,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 
 			MaterialInstance->GetMaterial()->GetAllParameterInfoOfType(EMaterialParameterType::Texture, ParameterInfos, ParameterGuids);
 			
-			FGuid ParameterId(GenerationContext.CurrentMaterialTableParameterId);
+			FGuid ParameterId(GenerationContext.CurrentMaterialParameterId);
 			int32 ParameterIndex = ParameterGuids.Find(ParameterId);
 
 			if (ParameterIndex != INDEX_NONE && ParameterInfos[ParameterIndex].Name == GenerationContext.CurrentMaterialTableParameter)
@@ -1313,15 +1312,12 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	check(Schema);
 
-	//Ensure that we are generating a material column and not a Texture column
-	FString EncodedSwitchParameterName = "__MutableMaterialId";
-
-	if (Pin->PinType.PinCategory == Schema->PC_Material && ColumnName.Contains(EncodedSwitchParameterName))
+	if (Pin->PinType.PinCategory == Schema->PC_Material && GenerationContext.CurrentTableColumnType == mu::ETableColumnType::Material)
 	{
 		// Add a scalar column if it has not been added yet
 		if (ColumnId == INDEX_NONE)
 		{
-			ColumnId = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Scalar);
+			ColumnId = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Material);
 		}
 
 		MutableTable->SetCell(ColumnId, RowId, GenerationContext.CurrentReferencedMaterialIndex);

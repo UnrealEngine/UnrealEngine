@@ -23,7 +23,7 @@ enum class EMutableParameterType : uint8
 	Texture			UMETA(DisplayName = "Texture"),
 	Transform		UMETA(DisplayName = "Transform"),
 	SkeletalMesh	UMETA(DisplayName = "SkeletalMesh"),
-	Material	UMETA(DisplayName = "Material"),
+	Material		UMETA(DisplayName = "Material"),
 };
 
 

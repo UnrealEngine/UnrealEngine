@@ -739,6 +739,7 @@ namespace mu
 			case EOpType::IM_PARAMETER:
 			case EOpType::ME_PARAMETER:
 			case EOpType::MA_PARAMETER:
+			case EOpType::MI_PARAMETER:
             {
 				OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(at);
 				OP::ADDRESS ParamIndex = args.variable;

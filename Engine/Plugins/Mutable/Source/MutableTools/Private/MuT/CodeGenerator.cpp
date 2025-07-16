@@ -609,15 +609,16 @@ namespace mu
 
 				Ptr<ASTOp> LastInstOp = LODsOp;
 
-				if (Ptr<NodeScalar> pScalarNode = InNode->OverlayMaterial)
+				if (Ptr<NodeMaterial> MaterialNode = InNode->OverlayMaterial)
 				{
 					Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
 					AddOverlayMaterialOp->Instance = LastInstOp;
 
-					// Scalar
-					FScalarGenerationResult ScalarResult;
-					GenerateScalar(ScalarResult, Options, pScalarNode);
-					AddOverlayMaterialOp->OverlayMaterialId = ScalarResult.op;
+					// Material
+					FMaterialGenerationOptions MaterialOptions;
+					FMaterialGenerationResult MaterialResult;
+					GenerateMaterial(MaterialOptions, MaterialResult, MaterialNode);
+					AddOverlayMaterialOp->OverlayMaterial = MaterialResult.op;
 
 					LastInstOp = AddOverlayMaterialOp;
 				}
@@ -1644,6 +1645,21 @@ namespace mu
 
 							LastSurfOp = op;
 						}
+					}
+
+					// Create the expression for the Material
+					//------------------------------------------------------------------------
+					if (SurfaceNode->Material)
+					{
+						Ptr<ASTOpInstanceAdd> Op = new ASTOpInstanceAdd();
+						Op->type = EOpType::IN_ADDMATERIAL;
+						Op->instance = LastSurfOp;
+
+						FMaterialGenerationOptions MaterialOptions;
+						FMaterialGenerationResult MaterialResult;
+						GenerateMaterial(MaterialOptions, MaterialResult, SurfaceNode->Material);
+						Op->value = MaterialResult.op;
+						LastSurfOp = Op;
 					}
 				}
 

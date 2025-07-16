@@ -22,6 +22,7 @@ namespace mu
 	struct FTableValue
 	{
 		// TODO: Union
+		int32 Int;
 		float Scalar;
 		FVector4f Color;
 		Ptr<TResourceProxy<FImage>> ProxyImage;

@@ -7,6 +7,7 @@
 #include "MuT/Node.h"
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeMesh.h"
+#include "MuT/NodeMaterial.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeString.h"
@@ -35,6 +36,8 @@ namespace mu
 		FGuid SurfaceGuid;
 
 		Ptr<NodeMesh> Mesh;
+
+		Ptr<NodeMaterial> Material;
 
 		struct FImageData
 		{

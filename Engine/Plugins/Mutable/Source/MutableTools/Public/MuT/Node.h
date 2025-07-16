@@ -153,6 +153,13 @@ namespace mu
 			MatrixConstant,
 			MatrixParameter,
 
+			Material,
+			MaterialConstant,
+			MaterialTable,
+			MaterialSwitch,
+			MaterialVariation,
+			MaterialParameter,
+
 			Count
 		};
 

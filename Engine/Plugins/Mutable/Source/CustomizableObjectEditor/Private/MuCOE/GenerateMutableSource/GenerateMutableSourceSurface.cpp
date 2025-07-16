@@ -28,6 +28,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
@@ -53,7 +54,7 @@
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
-#include "MuT/NodeScalarConstant.h"
+#include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/UnrealPixelFormatOverride.h"
@@ -218,40 +219,29 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			}
 		}
 
-		bool bTableMaterialPinLinked = TypedNodeMat->GetMaterialAssetPin() && FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()) != nullptr;
+		bool bMaterialPinLinked = false;
+		const UEdGraphPin* ConnectedMaterialAssetPin = nullptr;
 
 		// Checking if we should not use the material of the table node even if it is linked to the material node
-		if (TypedNodeMat->GetMaterialAssetPin())
+		if (const UEdGraphPin* MaterialAssetPin = TypedNodeMat->GetMaterialAssetPin())
 		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()))
+			ConnectedMaterialAssetPin = FollowInputPin(*MaterialAssetPin);
+
+			if (ConnectedMaterialAssetPin)
 			{
 				//Check if the pin goes through a macro or tunnel node
-				if (const UEdGraphPin* MaterialAssetPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack))
-				{
-					if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast< UCustomizableObjectNodeTable >(MaterialAssetPin->GetOwningNode()))
-					{
-						if (UMaterialInstance* TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialAssetPin))
-						{
-							// Checking if the reference material of the Table Node has the same parent as the material of the Material Node 
-							if (!Material || TableMaterial->GetMaterial() != Material->GetMaterial())
-							{
-								bTableMaterialPinLinked = false;
+				ConnectedMaterialAssetPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedMaterialAssetPin, &GenerationContext.MacroNodesStack);
 
-								GenerationContext.Log(LOCTEXT("DifferentParentMaterial", "The Default Material Instance of the Data Table must have the same Parent Material."), TypedNodeMat->GetMaterialNode());
-							}
-						}
-						else
-						{
-							FString TableColumnName = TypedNodeTable->GetPinColumnName(MaterialAssetPin);
-
-							FText Msg = FText::Format(LOCTEXT("DefaultValueNotFound", "Couldn't find a default value in the data table's struct for the column {0}. The default value is null or not a Material Instance."), FText::FromString(TableColumnName));
-							GenerationContext.Log(Msg, Node);
-
-							bTableMaterialPinLinked = false;
-						}
-					}
-				}
+				GenerationContext.CurrentMaterialParameterId = MaterialAssetPin->PinId.ToString();
+				SurfNode->Material = GenerateMutableSourceMaterial(ConnectedMaterialAssetPin, GenerationContext);
 			}
+		}
+
+		if (!SurfNode->Material)
+		{
+			mu::Ptr<mu::NodeMaterialConstant> MaterialNode = new mu::NodeMaterialConstant();
+			MaterialNode->MaterialId = GenerationContext.CurrentReferencedMaterialIndex;
+			SurfNode->Material = MaterialNode;
 		}
 
 		int32 NumImages = TypedNodeMat->GetNumParameters(EMaterialParameterType::Texture);
@@ -319,7 +309,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 						{
 							//TODO(Max) UE-220247: Add support for multilayer materials
 							GenerationContext.CurrentMaterialTableParameter = ImageName;
-							GenerationContext.CurrentMaterialTableParameterId = ImageId.ParameterId.ToString();
+							GenerationContext.CurrentMaterialParameterId = ImageId.ParameterId.ToString();
 
 							ReferenceTexture = GroupProjectionImg.get() ? GroupProjectionReferenceTexture : nullptr;
 						
@@ -337,12 +327,10 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 								}
 							}
 
-							if (!ReferenceTexture && bTableMaterialPinLinked)
+							if (!ReferenceTexture && 
+								ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
 							{
-								if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()))
-								{
-									ReferenceTexture = FindReferenceImage(ConnectedPin, GenerationContext);
-								}
+								ReferenceTexture = FindReferenceImage(ConnectedMaterialAssetPin, GenerationContext);
 							}	
 
 							if (!ReferenceTexture)
@@ -416,14 +404,11 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									}
 								}
 
-								if (bTableMaterialPinLinked)
+								// If the table material pin is linked to a table node, get all the textures of the current material parameter (CurrentMaterialTableParameter) from the Material Instances of the specified data table column.
+								// Then Generate a mutable table column with all these textures.
+								if (ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
 								{
-									// If the table material pin is linked to a table node, get all the textures of the current material parameter (CurrentMaterialTableParameter) from the Material Instances of the specified data table column.
-									// Then Generate a mutable table column with all these textures.
-									if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()))
-									{
-										return GenerateMutableSourceImage(ConnectedPin, GenerationContext, Props.TextureSize);
-									}
+									return GenerateMutableSourceImage(ConnectedMaterialAssetPin, GenerationContext, Props.TextureSize);
 								}
 
 								// Else
@@ -728,7 +713,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			FNodeMaterialParameterId VectorId = TypedNodeMat->GetParameterId(EMaterialParameterType::Vector, VectorIndex);
 
 			GenerationContext.CurrentMaterialTableParameter = VectorName;
-			GenerationContext.CurrentMaterialTableParameterId = VectorId.ParameterId.ToString();
+			GenerationContext.CurrentMaterialParameterId = VectorId.ParameterId.ToString();
 
 			if (bVectorPinConnected)
 			{				
@@ -759,7 +744,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			FNodeMaterialParameterId ScalarId = TypedNodeMat->GetParameterId(EMaterialParameterType::Scalar, ScalarIndex);
 
 			GenerationContext.CurrentMaterialTableParameter = ScalarName;
-			GenerationContext.CurrentMaterialTableParameterId = ScalarId.ParameterId.ToString();
+			GenerationContext.CurrentMaterialParameterId = ScalarId.ParameterId.ToString();
 
 			if (bScalarPinConnected)
 			{
@@ -779,43 +764,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			}
 		}
 
-		// New method to pass the surface id as a scalar parameter
-		{
-			int32 MaterialIndex = NumScalar;
-			SurfNode->Scalars.SetNum(NumScalar + 1);
-
-			const UEdGraphPin* MaterialPin = TypedNodeMat->GetMaterialAssetPin();
-			check(MaterialPin);
-
-			//Encoding name for material material id parameter
-			FString MaterialName = "__MutableMaterialId";
-
-			if (bTableMaterialPinLinked)
-			{
-				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialPin))
-				{					
-					// The 'None' option will use the CurrentReferencedMaterialIndex.
-					check(GenerationContext.CurrentReferencedMaterialIndex != INDEX_NONE);
-					
-					// Adding pin ID to support multiple material columns
-					MaterialName += MaterialPin->PinId.ToString();
-
-					GenerationContext.CurrentMaterialTableParameterId = MaterialName;
-					mu::Ptr<mu::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-
-					SurfNode->Scalars[MaterialIndex].Scalar = ScalarNode;
-					SurfNode->Scalars[MaterialIndex].Name = MaterialName;
-				}
-			}
-			else
-			{
-				mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant();
-				ScalarNode->Value = GenerationContext.CurrentReferencedMaterialIndex;
-
-				SurfNode->Scalars[MaterialIndex].Scalar = ScalarNode;
-				SurfNode->Scalars[MaterialIndex].Name = MaterialName;
-			}
-		}
+		
 
 		for (const FString& Tag : TypedNodeMat->GetEnableTags(&GenerationContext.MacroNodesStack))
 		{

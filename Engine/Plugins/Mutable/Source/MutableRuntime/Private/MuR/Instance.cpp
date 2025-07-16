@@ -319,12 +319,19 @@ namespace mu
         return NAME_None;
     }
 
-	
-	int32 FInstance::GetOverlayMaterial(int32 ComponentIndex) const
+	const FMaterial& FInstance::GetOverlayMaterial(int32 ComponentIndex) const
 	{
 		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].OverlayMaterialId < 1 << 22);
-		return static_cast<int32>(Components[ComponentIndex].OverlayMaterialId);
+		return Components[ComponentIndex].OverlayMaterial;
+	}
+
+	const FMaterial& FInstance::GetMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
+	{
+		check(Components.IsValidIndex(ComponentIndex));
+		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
+		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
+
+		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Material;
 	}
 
     
@@ -501,14 +508,34 @@ namespace mu
     }
 	
 
-	void FInstance::AddOverlayMaterial(int32 ComponentIndex, float OverlayMaterialId)
+	void FInstance::AddMaterial(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FMaterial Material)
+	{
+		// Automatically create the necessary lods and components
+		while (ComponentIndex >= Components.Num())
+		{
+			AddComponent();
+		}
+		while (LODIndex >= Components[ComponentIndex].LODs.Num())
+		{
+			AddLOD(ComponentIndex);
+		}
+		while (SurfaceIndex >= Components[ComponentIndex].LODs[LODIndex].Surfaces.Num())
+		{
+			AddSurface(LODIndex, ComponentIndex);
+		}
+		
+		Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Material = Material;
+	}
+
+
+	void FInstance::AddOverlayMaterial(int32 ComponentIndex, FMaterial OverlayMaterial)
 	{
 		while (ComponentIndex >= Components.Num())
 		{
 			AddComponent();
 		}
 
-		Components[ComponentIndex].OverlayMaterialId = OverlayMaterialId;
+		Components[ComponentIndex].OverlayMaterial = OverlayMaterial;
 	}
 	
     

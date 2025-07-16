@@ -100,7 +100,20 @@ namespace mu
 	}
 
 
-    void FTable::SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext)
+	void FTable::SetCell(int32 Column, uint32 RowId, int32 IntValue, const void* ErrorContext)
+	{
+		int32 Row = m_pD->FindRow(RowId);
+		check(Row >= 0);
+		check(Column < m_pD->Columns.Num());
+		check(Column < m_pD->Rows[Row].Values.Num());
+		check(m_pD->Columns[Column].Type == ETableColumnType::Material);
+
+		m_pD->Rows[Row].Values[Column].Int = IntValue;
+		m_pD->Rows[Row].Values[Column].ErrorContext = ErrorContext;
+	}
+
+
+	void FTable::SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext)
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );

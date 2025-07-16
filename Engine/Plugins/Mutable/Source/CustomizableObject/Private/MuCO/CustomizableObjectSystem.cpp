@@ -22,6 +22,7 @@
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Model.h"
 #include "MuR/Settings.h"
+#include "MuR/Material.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ContentStreaming.h"
@@ -2615,6 +2616,7 @@ namespace impl
 
 						Surface.SurfaceId = MutableInstance->GetSurfaceId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
 						Surface.SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+						Surface.Material = MutableInstance->GetMaterial(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
 
 						// Vectors
 						Surface.FirstVector = OperationData->InstanceUpdateData.Vectors.Num();
@@ -2638,20 +2640,7 @@ namespace impl
 								const FName ScalarName = MutableInstance->GetScalarName(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ScalarIndex);
 							const float ScalarValue = MutableInstance->GetScalar(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex, ScalarIndex);
 
-							FString EncodingMaterialIdString = "__MutableMaterialId";
-
-							// Decoding Material Switch from Mutable parameter name
-							if (ScalarName.ToString().Contains(EncodingMaterialIdString))
-							{
-								Surface.MaterialIndex = static_cast<uint32>(ScalarValue);
-
-								// This parameter is not needed in the final material instance
-								Surface.ScalarCount -= 1;
-							}
-							else
-							{
-								OperationData->InstanceUpdateData.Scalars.Push({ ScalarName, ScalarValue });
-							}
+							OperationData->InstanceUpdateData.Scalars.Push({ ScalarName, ScalarValue });
 						}
 
 						// Images

@@ -18,6 +18,7 @@
 #include "MuR/System.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Image.h"
+#include "MuR/Material.h"
 #include "UObject/GCObject.h"
 #include "WorldCollision.h"
 #include "Engine/StreamableManager.h"
@@ -384,6 +385,7 @@ struct FGeneratedMaterial
 {
 	GENERATED_USTRUCT_BODY();
 
+	/* Output material */
 	UPROPERTY(Category = NoCategory, VisibleAnywhere)
 	TObjectPtr<UMaterialInterface> MaterialInterface;
 
@@ -393,8 +395,8 @@ struct FGeneratedMaterial
 	// Surface or SharedSurface Id
 	uint32 SurfaceId = 0;
 
-	// Index of the material to instantiate (UCustomizableObject::ReferencedMaterials)
-	uint32 MaterialIndex = 0;
+	// Core Material. Strong object pointer to a material or a material index
+	mu::FMaterial Material;
 
 #if WITH_EDITORONLY_DATA
 	// Name of the component that contains this material
@@ -402,7 +404,7 @@ struct FGeneratedMaterial
 	FName ComponentName;
 #endif
 
-	bool operator==(const FGeneratedMaterial& Other) const { return SurfaceId == Other.SurfaceId && MaterialIndex == Other.MaterialIndex; };
+	bool operator==(const FGeneratedMaterial& Other) const { return SurfaceId == Other.SurfaceId && Material == Other.Material; };
 };
 
 
@@ -466,18 +468,14 @@ struct FInstanceUpdateData
 		uint16 FirstScalar = 0;
 		uint16 ScalarCount = 0;
 
-		/** Index of the material in the referenced materials array of the CO.
-		* A negative value means that the material of this surface slot of the mesh doesn't need to be changed.
-		* This is valid for pass-through meshes.
-		*/
-		int32 MaterialIndex = -1;
-
 		/** Id of the surface in the mutable core instance. */
 		uint32 SurfaceId = 0;
 		uint32 SharedSurfaceId = 0;
 
 		/** Id of the metadata associated with this surface. */ 
 		uint32 SurfaceMetadataId = 0;
+
+		mu::FMaterial Material;
 	};
 
 	struct FLOD
@@ -507,7 +505,7 @@ struct FInstanceUpdateData
 		uint16 LODCount = 0;
 
 		/** Overlay material. Only one per mesh, if any. */
-		int32 OverlayMaterial = INDEX_NONE;
+		mu::FMaterial OverlayMaterial;
 	};
 
 	TArray<FComponent> Components;

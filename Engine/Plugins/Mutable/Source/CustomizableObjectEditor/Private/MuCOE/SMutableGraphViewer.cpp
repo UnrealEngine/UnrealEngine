@@ -204,6 +204,13 @@ static const char* MutableNodeNames[] =
 	"Matrix",
 	"MatrixConstant",
 	"MatrixParameter",
+
+	"Material",
+	"MaterialConstant",
+	"MaterialTable",
+	"MaterialSwitch",
+	"MaterialVariation",
+	"MaterialParameter",
 };
 
 static_assert(UE_ARRAY_COUNT(MutableNodeNames) == SIZE_T(mu::Node::EType::Count));

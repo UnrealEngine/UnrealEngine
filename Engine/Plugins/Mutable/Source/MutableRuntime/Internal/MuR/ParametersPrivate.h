@@ -13,6 +13,7 @@
 
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -258,9 +259,10 @@ namespace Private
 	using FParamSkeletalMeshType = TStrongObjectPtr<USkeletalMesh>;
 	using FParamStringType = Private::TIndirectObject<FString>;
 	using FParamMatrixType = Private::TIndirectObject<FMatrix44f>;
+	using FParamMaterialType = TStrongObjectPtr<UMaterialInterface>;
 	
 	using FParameterValue = TVariant<
-            FParamBoolType, FParamIntType, FParamFloatType, FParamColorType, FParamProjectorType, FParamTextureType, FParamSkeletalMeshType, FParamStringType, FParamMatrixType>;
+            FParamBoolType, FParamIntType, FParamFloatType, FParamColorType, FParamProjectorType, FParamTextureType, FParamSkeletalMeshType, FParamStringType, FParamMatrixType, FParamMaterialType>;
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
     static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");

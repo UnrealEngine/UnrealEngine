@@ -39,6 +39,7 @@ namespace mu
         ST_CONSTANT,
 		ED_CONSTANT,
     	MA_CONSTANT,
+		MI_CONSTANT,
 
         //! User parameter
         BO_PARAMETER,
@@ -50,6 +51,7 @@ namespace mu
 		ME_PARAMETER,
 		ST_PARAMETER,
     	MA_PARAMETER,
+    	MI_PARAMETER,
 
 		//! A referenced, but opaque engine resource
 		IM_REFERENCE,
@@ -64,6 +66,7 @@ namespace mu
         LA_CONDITIONAL,
         IN_CONDITIONAL,
 		ED_CONDITIONAL,
+		MI_CONDITIONAL,
 
         //! Select one of several values depending on an int input
         NU_SWITCH,
@@ -74,6 +77,7 @@ namespace mu
         LA_SWITCH,
         IN_SWITCH,
 		ED_SWITCH,
+		MI_SWITCH,
 
         //-----------------------------------------------------------------------------------------
         // Boolean operations
@@ -311,6 +315,9 @@ namespace mu
 
 		//! Add overlay material to an instance
 		IN_ADDOVERLAYMATERIAL,
+
+		//! Add a material to an instance
+		IN_ADDMATERIAL,
 
         //-----------------------------------------------------------------------------------------
         // Layout operations
@@ -1030,12 +1037,12 @@ namespace mu
 			ADDRESS ExtensionDataName;
 		};
 
-		struct InstanceAddOverlayMaterialArgs
+		struct InstanceAddMaterialArgs
 		{
 			// This is a reference to an op that produces the Instance that the material will
 			// be added to.
 			ADDRESS Instance;
-			ADDRESS OverlayMaterialId;
+			ADDRESS Material;
 		};
 
         struct LayoutPackArgs
@@ -1090,6 +1097,7 @@ namespace mu
 		String,
 		ExtensionData,
 		Matrix,
+		Material,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,

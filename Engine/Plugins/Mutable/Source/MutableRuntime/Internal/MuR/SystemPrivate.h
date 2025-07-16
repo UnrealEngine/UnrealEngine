@@ -11,6 +11,7 @@
 #include "MuR/ModelPrivate.h"
 #include "MuR/Mesh.h"
 #include "MuR/Instance.h"
+#include "MuR/Material.h"
 #include "MuR/ParametersPrivate.h"
 #include "MuR/MutableTrace.h"
 
@@ -513,6 +514,7 @@ namespace mu
 		TMemoryTrackedArray<TSharedPtr<const String>> StringResults;
 		TMemoryTrackedArray<TSharedPtr<const FExtensionData>> ExtensionDataResults;
 		TMemoryTrackedArray<FMatrix44f> MatrixResults;
+		TMemoryTrackedArray<FMaterial> MaterialResults;
 
 		/** */
 		inline const ExecutionIndex& GetRangeIndex(uint32_t i)
@@ -571,6 +573,7 @@ namespace mu
 				StringResults.Add(nullptr);
 				MatrixResults.Add(FMatrix44f());
 				ExtensionDataResults.Add(nullptr);
+				MaterialResults.Add(FMaterial());
 			}
 		}
 
@@ -734,6 +737,16 @@ namespace mu
 
 			check(Data->DataType == EDataType::Matrix);
 			return MatrixResults[Data->DataTypeIndex];
+		}
+
+		FMaterial GetMaterial(FCacheAddress at)
+		{
+			if (!at.At) return {};
+			const FOpExecutionData* Data = OpExecutionData.get_ptr(at);
+			if (!Data) return {};
+
+			check(Data->DataType == EDataType::Material);
+			return MaterialResults[Data->DataTypeIndex];
 		}
 
 		FProjector GetProjector(FCacheAddress at)
@@ -926,6 +939,26 @@ namespace mu
 			else
 			{
 				MatrixResults[Data->DataTypeIndex] = v;
+			}
+			check(Data->DataTypeIndex != 0);
+		}
+
+		void SetMaterial(FCacheAddress at, const FMaterial& v)
+		{
+			check(at.At < OpExecutionData.size_code());
+			FOpExecutionData* Data = OpExecutionData.get_ptr(at);
+			check(Data->DataType == EDataType::Material || Data->DataType == EDataType::None);
+			Data->DataType = EDataType::Material;
+			Data->IsValueValid = true;
+
+			if (!Data->DataTypeIndex)
+			{
+				Data->DataTypeIndex = MaterialResults.Num();
+				MaterialResults.Add(v);
+			}
+			else
+			{
+				MaterialResults[Data->DataTypeIndex] = v;
 			}
 			check(Data->DataTypeIndex != 0);
 		}

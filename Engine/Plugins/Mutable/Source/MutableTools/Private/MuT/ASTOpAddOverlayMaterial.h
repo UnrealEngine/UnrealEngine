@@ -22,7 +22,7 @@ class ASTOpAddOverlayMaterial final : public ASTOp
 public:
 
 	ASTChild Instance;
-	ASTChild OverlayMaterialId;
+	ASTChild OverlayMaterial;
 
 public:
 

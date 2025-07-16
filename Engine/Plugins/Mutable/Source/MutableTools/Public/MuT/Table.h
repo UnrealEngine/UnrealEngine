@@ -24,7 +24,8 @@ namespace mu
 		Color,
 		Image,
 		Mesh,
-		String
+		String,
+		Material
 	};
 
 
@@ -56,6 +57,7 @@ namespace mu
         UE_API void AddRow( uint32 id );
 
 		//!
+        UE_API void SetCell( int32 Column, uint32 RowId, int32 IntValue, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext = nullptr);
 		UE_API void SetCell( int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext = nullptr);

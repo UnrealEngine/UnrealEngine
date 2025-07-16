@@ -212,6 +212,7 @@ namespace mu
 		TEXT("ST_CONSTANT      "),
 		TEXT("ED_CONSTANT      "),
 		TEXT("MA_CONSTANT      "),
+		TEXT("MI_CONSTANT      "),
 
 		TEXT("BO_PARAMETER     "),
 		TEXT("NU_PARAMETER     "),
@@ -222,6 +223,7 @@ namespace mu
 		TEXT("ME_PARAMETER     "),
 		TEXT("ST_PARAMETER     "),
 		TEXT("MA_PARAMETER     "),
+		TEXT("MI_PARAMETER     "),
 		
 		TEXT("IM_REFERENCE     "),
 		TEXT("ME_REFERENCE     "),
@@ -234,6 +236,7 @@ namespace mu
 		TEXT("LA_CONDITIONAL   "),
 		TEXT("IN_CONDITIONAL   "),
 		TEXT("ED_CONDITIONAL   "),
+		TEXT("MI_CONDITIONAL   "),
 		
 		TEXT("NU_SWITCH        "),
 		TEXT("SC_SWITCH        "),
@@ -243,6 +246,7 @@ namespace mu
 		TEXT("LA_SWITCH        "),
 		TEXT("IN_SWITCH        "),
 		TEXT("ED_SWITCH        "),
+		TEXT("MI_SWITCH        "),
 
 		TEXT("BO_EQUAL_SC_CONST"),
 		TEXT("BO_AND           "),
@@ -318,6 +322,7 @@ namespace mu
         TEXT("IN_ADDLOD        "),
 		TEXT("IN_ADDEXTENSIDATA"),
 		TEXT("IN_ADDOVERLAYMATERIAL"),
+		TEXT("IN_ADDMATERIAL   "),
 		
 		TEXT("LA_PACK          "),
 		TEXT("LA_MERGE         "),

@@ -853,8 +853,12 @@ struct FMutableGraphGenerationContext
 	// Current material parameter name to find the corresponding column in a mutable table
 	FString CurrentMaterialTableParameter;
 
+	/** */
+	mu::ETableColumnType CurrentTableColumnType = mu::ETableColumnType::None;
+
 	// Current material parameter id to find the corresponding column in a mutable table
-	FString CurrentMaterialTableParameterId;
+	FString CurrentMaterialParameterId;
+
 
 	// Material to SharedSurfaceId
 	TMap<FSharedSurfaceKey, FGuid> SurfaceGuids;
@@ -883,6 +887,7 @@ struct FMutableGraphGenerationContext
 	
 	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
 	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+	TMap<FName, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 };
 
 

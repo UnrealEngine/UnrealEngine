@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
-#include "MuT/NodeScalar.h"
+#include "MuT/NodeMaterial.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -21,7 +21,7 @@ namespace mu
 		/** Externally managed id assigned to this component. */
 		uint16 Id = 0;
 
-		Ptr<NodeScalar> OverlayMaterial;
+		Ptr<NodeMaterial> OverlayMaterial;
 
 	public:
 

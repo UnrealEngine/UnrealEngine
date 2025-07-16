@@ -28,6 +28,7 @@ namespace mu
 		{ EDataType::String,		},	// ST_CONSTANT
 		{ EDataType::ExtensionData,	},	// ED_CONSTANT
 		{ EDataType::Matrix,		},	// MA_CONSTANT
+		{ EDataType::Material,		},	// MI_CONSTANT
 
 		{ EDataType::Bool,			},	// BO_PARAMETER
 		{ EDataType::Int,			},	// NU_PARAMETER
@@ -38,6 +39,7 @@ namespace mu
 		{ EDataType::Mesh,			},	// ME_PARAMETER
 		{ EDataType::String,		},	// ST_PARAMETER
 		{ EDataType::Matrix,		},	// MA_PARAMETER
+		{ EDataType::Material,		},	// MI_PARAMETER
 
 		{ EDataType::Image,			},	// IM_REFERENCE
 		{ EDataType::Mesh,			},	// ME_REFERENCE
@@ -50,6 +52,7 @@ namespace mu
 		{ EDataType::Layout,		},	// LA_CONDITIONAL
 		{ EDataType::Instance,		},	// IN_CONDITIONAL
 		{ EDataType::ExtensionData,	},	// ED_CONDITIONAL
+		{ EDataType::Material,		},	// MI_CONDITIONAL
 
 		{ EDataType::Int,			},	// NU_SWITCH
 		{ EDataType::Scalar,		},	// SC_SWITCH
@@ -59,6 +62,7 @@ namespace mu
 		{ EDataType::Layout,		},	// LA_SWITCH
 		{ EDataType::Instance,		},	// IN_SWITCH
 		{ EDataType::ExtensionData,	},	// ED_SWITCH
+		{ EDataType::Material,		},	// MI_SWITCH
 
 		{ EDataType::Bool,			},	// BO_EQUAL_SC_CONST
 		{ EDataType::Bool,			},	// BO_AND
@@ -134,6 +138,7 @@ namespace mu
 		{ EDataType::Instance,		},	// IN_ADDLOD
 		{ EDataType::Instance,		},	// IN_ADDEXTENSIONDATA
 		{ EDataType::Instance,		},	// IN_ADDOVERLAYMATERIAL
+		{ EDataType::Instance,		},	// IN_ADDMATERIAL
 
 		{ EDataType::Layout,		},	// LA_PACK
 		{ EDataType::Layout,		},	// LA_MERGE
@@ -169,6 +174,7 @@ namespace mu
         case EOpType::PR_CONSTANT:
 		case EOpType::ED_CONSTANT:
 		case EOpType::MA_CONSTANT:
+		case EOpType::MI_CONSTANT:
         case EOpType::BO_PARAMETER:
         case EOpType::NU_PARAMETER:
         case EOpType::SC_PARAMETER:
@@ -177,6 +183,7 @@ namespace mu
 		case EOpType::IM_PARAMETER:
 		case EOpType::ME_PARAMETER:
 		case EOpType::MA_PARAMETER:
+		case EOpType::MI_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 			break;
@@ -196,6 +203,7 @@ namespace mu
         case EOpType::LA_CONDITIONAL:
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
+		case EOpType::MI_CONDITIONAL:
         {
 			OP::ConditionalArgs args = program.GetOpArgs<OP::ConditionalArgs>(at);
             f(args.condition );
@@ -212,6 +220,7 @@ namespace mu
         case EOpType::LA_SWITCH:
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
+		case EOpType::MI_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			
@@ -822,11 +831,12 @@ namespace mu
 		}
 
 		case EOpType::IN_ADDOVERLAYMATERIAL:
+		case EOpType::IN_ADDMATERIAL:
 		{
-			const OP::InstanceAddOverlayMaterialArgs Args = program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(at);
+			const OP::InstanceAddMaterialArgs Args = program.GetOpArgs<OP::InstanceAddMaterialArgs>(at);
 
 			f(Args.Instance);
-			f(Args.OverlayMaterialId);
+			f(Args.Material);
 
 			break;
 		}

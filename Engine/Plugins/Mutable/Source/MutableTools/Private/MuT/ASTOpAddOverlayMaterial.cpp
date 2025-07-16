@@ -16,7 +16,7 @@ namespace mu
 //-------------------------------------------------------------------------------------------------
 	ASTOpAddOverlayMaterial::ASTOpAddOverlayMaterial()
 	: Instance(this)
-	, OverlayMaterialId(this)
+	, OverlayMaterial(this)
 {
 }
 
@@ -33,7 +33,7 @@ bool ASTOpAddOverlayMaterial::IsEqual(const ASTOp& OtherUntyped) const
 	{
 		const ASTOpAddOverlayMaterial* Other = static_cast<const ASTOpAddOverlayMaterial*>(&OtherUntyped);
 		return Instance == Other->Instance
-			&& OverlayMaterialId == Other->OverlayMaterialId;
+			&& OverlayMaterial == Other->OverlayMaterial;
 	}
 
 	return false;
@@ -44,7 +44,7 @@ uint64 ASTOpAddOverlayMaterial::Hash() const
 	uint64 Result = std::hash<uint64>()(uint64(EOpType::IN_ADDOVERLAYMATERIAL));
 	
 	hash_combine(Result, Instance.child().get());
-	hash_combine(Result, OverlayMaterialId.child().get());
+	hash_combine(Result, OverlayMaterial.child().get());
 	
 	return Result;
 }
@@ -54,7 +54,7 @@ mu::Ptr<ASTOp> ASTOpAddOverlayMaterial::Clone(MapChildFuncRef MapChild) const
 	Ptr<ASTOpAddOverlayMaterial> NewInstance = new ASTOpAddOverlayMaterial();
 
 	NewInstance->Instance = MapChild(Instance.child());
-	NewInstance->OverlayMaterialId = MapChild(OverlayMaterialId.child());
+	NewInstance->OverlayMaterial = MapChild(OverlayMaterial.child());
 
 	return NewInstance;
 }
@@ -62,7 +62,7 @@ mu::Ptr<ASTOp> ASTOpAddOverlayMaterial::Clone(MapChildFuncRef MapChild) const
 void ASTOpAddOverlayMaterial::ForEachChild(const TFunctionRef<void(ASTChild&)> F)
 {
 	F(Instance);
-	F(OverlayMaterialId);
+	F(OverlayMaterial);
 }
 
 void ASTOpAddOverlayMaterial::Link(FProgram& Program, FLinkerOptions*)
@@ -73,7 +73,7 @@ void ASTOpAddOverlayMaterial::Link(FProgram& Program, FLinkerOptions*)
 		return;
 	}
 
-	OP::InstanceAddOverlayMaterialArgs Args;
+	OP::InstanceAddMaterialArgs Args;
 	FMemory::Memzero(Args);
 
 	if (Instance)
@@ -81,9 +81,9 @@ void ASTOpAddOverlayMaterial::Link(FProgram& Program, FLinkerOptions*)
 		Args.Instance = Instance->linkedAddress;
 	}
 
-	if (OverlayMaterialId)
+	if (OverlayMaterial)
 	{
-		Args.OverlayMaterialId = OverlayMaterialId->linkedAddress;
+		Args.Material = OverlayMaterial->linkedAddress;
 	}
 	
 	linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
