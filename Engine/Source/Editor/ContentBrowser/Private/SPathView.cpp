@@ -1701,7 +1701,7 @@ bool SPathView::InternalPathPassesBlockLists(const FStringView InInternalPath, c
 
 	for (const FPathPermissionList* Filter : BlockLists)
 	{
-		if (!Filter->PassesStartsWithFilter(InInternalPath))
+		if (!Filter->PassesStartsWithFilter(InInternalPath, /*bAllowParentPaths*/true))
 		{
 			return false;
 		}
