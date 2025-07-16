@@ -153,6 +153,9 @@ public:
 	void OnOuterWorldRenamed(UObject* InNewOuter);
 #endif
 
+	/** Called to clean up resources */
+	void Cleanup();
+
 	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 
 protected:

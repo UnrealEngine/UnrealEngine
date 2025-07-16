@@ -206,6 +206,11 @@ bool AAvaScene::AddSequence(UAvaSequence* InSequence)
 
 void AAvaScene::RemoveSequence(UAvaSequence* InSequence)
 {
+	if (InSequence)
+	{
+		InSequence->Cleanup();
+	}
+
 	Animations.Remove(InSequence);
 	ScheduleRebuildSequenceTree();
 }

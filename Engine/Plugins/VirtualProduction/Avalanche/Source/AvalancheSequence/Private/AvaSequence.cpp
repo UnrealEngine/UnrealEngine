@@ -29,6 +29,11 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "BlueprintActionDatabase.h"
+#include "Engine/Blueprint.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "AvaSequence"
 
 #if WITH_EDITOR
@@ -660,6 +665,17 @@ void UAvaSequence::OnOuterWorldRenamed(UObject* InNewOuter)
 }
 #endif
 
+void UAvaSequence::Cleanup()
+{
+#if WITH_EDITOR
+	if (DirectorBlueprint)
+	{
+		FBlueprintActionDatabase& BlueprintActionDatabase = FBlueprintActionDatabase::Get();
+		BlueprintActionDatabase.ClearAssetActions(DirectorBlueprint.Get());
+	}
+#endif
+}
+
 void UAvaSequence::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
 {
 	// Ignore cleanups from other worlds
@@ -688,6 +704,8 @@ void UAvaSequence::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bI
 			, GetTransientPackage()
 			, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 	};
+
+	Cleanup();
 
 #if WITH_EDITORONLY_DATA
 	CleanupObject(DirectorBlueprint);

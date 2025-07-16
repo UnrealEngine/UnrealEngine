@@ -4,7 +4,6 @@
 #include "AvaEditorModule.h"
 #include "AvaSequencerSubsystem.h"
 #include "AvaSequencerTabSpawner.h"
-#include "BlueprintActionDatabase.h"
 #include "EditorModeManager.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "IAssetTools.h"
@@ -98,19 +97,12 @@ void FAvaSequencerExtension::Cleanup()
 		return;
 	}
 
-	FBlueprintActionDatabase& BlueprintActionDatabase = FBlueprintActionDatabase::Get();
-
 	// Clear the Asset Actions for each Director Blueprint so that the World gets properly GC'd
 	for (UAvaSequence* Sequence : SequenceProvider->GetSequences())
 	{
-		if (!Sequence)
+		if (Sequence)
 		{
-			continue;;
-		}
-
-		if (UBlueprint* DirectorBlueprint = Sequence->GetDirectorBlueprint())
-		{
-			BlueprintActionDatabase.ClearAssetActions(DirectorBlueprint);
+			Sequence->Cleanup();
 		}
 	}
 }

@@ -36,6 +36,7 @@ public class AvalancheSequence : ModuleRules
             PrivateDependencyModuleNames.AddRange(
                 new string[]
                 {
+                    "BlueprintGraph",
                     "Sequencer",
                 });
         }
