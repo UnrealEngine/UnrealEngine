@@ -2623,7 +2623,7 @@ void HWRasterizePS(VSOut In
 		
 		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters(NaniteView, PackedPixel, VIRTUAL_TEXTURE_TARGET, Barycentrics, false, VertIndexes, bCalcVertIndexes, Interpolants, SvPosition );
 	#if MATERIAL_TWOSIDED
-		MaterialParameters.TwoSidedSign = bFrontFace ? -1.0f : 1.0f;
+		MaterialParameters.TwoSidedSign = bFrontFace ? 1.0f : -1.0f;
 	#endif
 
 	#if NUM_TEX_COORD_INTERPOLATORS > 0

@@ -588,7 +588,7 @@ struct FMaterialShader
 		FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
 	
 		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters( PrimitiveData, InstanceData, InstanceDynamicData, VertTransforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition );
-		MaterialParameters.TwoSidedSign = bBackFace ? 1.0f : -1.0f;
+		MaterialParameters.TwoSidedSign = bBackFace ? -1.0f : 1.0f;
 
 		FPixelMaterialInputs PixelMaterialInputs;
 		CalcMaterialParameters(MaterialParameters, PixelMaterialInputs, SvPosition, true /*bIsFrontFace*/);
