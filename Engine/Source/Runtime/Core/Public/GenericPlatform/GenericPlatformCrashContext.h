@@ -173,6 +173,8 @@ struct FSessionContext
 	int32 					LanguageLCID;
 	int32 					NumberOfCores;
 	int32 					NumberOfCoresIncludingHyperthreads;
+	uint32					CPUModelID;
+	uint32					CPUMicrocodeRevision;
 	int32 					SecondsSinceStart;
 	int32 					CrashDumpMode;
 	int32					CrashTrigger;

@@ -384,6 +384,9 @@ void FGenericCrashContext::Initialize()
 
 	NCached::Set(NCached::Session.CPUVendor, *FPlatformMisc::GetCPUVendor());
 	NCached::Set(NCached::Session.CPUBrand, *FPlatformMisc::GetCPUBrand());
+	NCached::Session.CPUModelID = FPlatformMisc::GetCPUModelID();
+	NCached::Session.CPUMicrocodeRevision = FPlatformMisc::GetCPUMicrocodeRevision();
+
 	NCached::Set(NCached::Session.PrimaryGPUBrand, *FPlatformMisc::GetPrimaryGPUBrand());
 	NCached::Set(NCached::Session.UserName, FPlatformProcess::UserName());
 	NCached::Set(NCached::Session.DefaultLocale, *FPlatformMisc::GetDefaultLocale());
@@ -974,6 +977,8 @@ void FGenericCrashContext::SerializeSessionContext(FString& Buffer)
 
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.CPUVendor"), NCached::Session.CPUVendor);
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.CPUBrand"), NCached::Session.CPUBrand);
+	AddCrashPropertyInternal(Buffer, TEXT("Misc.CPUModelID"), NCached::Session.CPUModelID);
+	AddCrashPropertyInternal(Buffer, TEXT("Misc.CPUMicrocodeRevision"), NCached::Session.CPUMicrocodeRevision);
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.PrimaryGPUBrand"), NCached::Session.PrimaryGPUBrand);
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.OSVersionMajor"), NCached::Session.OsVersion);
 	AddCrashPropertyInternal(Buffer, TEXT("Misc.OSVersionMinor"), NCached::Session.OsSubVersion);

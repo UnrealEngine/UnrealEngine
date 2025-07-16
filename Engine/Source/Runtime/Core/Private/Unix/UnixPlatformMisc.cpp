@@ -807,7 +807,11 @@ const TCHAR* FUnixPlatformMisc::GetNullRHIShaderFormat()
 	_XTAG( CPUarchitecture, "CPU architecture" ), \
 	_XTAG( CPUvariant, "CPU variant" ),           \
 	_XTAG( CPUpart, "CPU part" ),                 \
-	_XTAG( CPUrevision, "CPU revision" ),
+	_XTAG( CPUrevision, "CPU revision" ),         \
+	_XTAG( CPUfamily, "cpu family"),              \
+	_XTAG( CPUmodel, "model"),                    \
+	_XTAG( CPUstepping, "stepping"),              \
+	_XTAG( CPUmicrocode, "microcode"),
 
 class FPlatformProcCPUInfo
 {
@@ -816,9 +820,11 @@ public:
 	// True if we were able to parse /proc/cpuinfo and find (at least) CPU Vendor
 	static bool IsValid()          { return (GIsValid == 1); }
 
-	static FString GetCPUBrand()   { ParseCPUInfoFile(); return GCPUBrand; }
-	static FString GetCPUVendor()  { ParseCPUInfoFile(); return GCPUVendor; }
-	static FString GetCPUChipset() { ParseCPUInfoFile(); return GCPUChipset; }
+	static FString GetCPUBrand()			{ ParseCPUInfoFile(); return GCPUBrand; }
+	static FString GetCPUVendor()			{ ParseCPUInfoFile(); return GCPUVendor; }
+	static FString GetCPUChipset()			{ ParseCPUInfoFile(); return GCPUChipset; }
+	static uint32 GetCPUModelID()			{ ParseCPUInfoFile(); return GCPUModelID; }
+	static uint32 GetCPUMicrocodeRevision()	{ ParseCPUInfoFile(); return GCPUMicrocodeRevision; }
 
 private:
 
@@ -846,6 +852,8 @@ private:
 	static FString GCPUVendor;
 	static FString GCPUBrand;
 	static FString GCPUChipset;
+	static uint32 GCPUModelID;
+	static uint32 GCPUMicrocodeRevision;
 };
 
 // Make of the device we are running on eg "Marvell"
@@ -854,6 +862,8 @@ FString FPlatformProcCPUInfo::GCPUVendor;
 FString FPlatformProcCPUInfo::GCPUBrand;
 // Chipset eg Cortex-A72 rev3
 FString FPlatformProcCPUInfo::GCPUChipset;
+uint32 FPlatformProcCPUInfo::GCPUModelID = 0;
+uint32 FPlatformProcCPUInfo::GCPUMicrocodeRevision = 0;
 
 int FPlatformProcCPUInfo::GIsValid = -1;
 
@@ -1105,6 +1115,34 @@ bool FPlatformProcCPUInfo::ParseCPUInfoFile()
 			GCPUBrand = GCPUChipset;
 		}
 
+		// Build a model ID from the family, model and stepping. Works for x64 CPUs.
+		{
+			const FString& strFamily = CPUInfoValues[TokenCPUfamily];
+			const FString& strModel = CPUInfoValues[TokenCPUmodel];
+			const FString& strStepping = CPUInfoValues[TokenCPUstepping];
+			if (!strFamily.IsEmpty() && !strModel.IsEmpty() && !strStepping.IsEmpty())
+			{
+				uint32 FamilyID = FCString::Atoi(*strFamily);
+				uint32 ModelID = FCString::Atoi(*strModel);
+				uint32 SteppingID = FCString::Atoi(*strStepping);
+				// Use the same packing logic as FWindowsPlatformMisc::GetCPUModelID().
+				GCPUModelID = (FamilyID << 12) | (ModelID << 4) | SteppingID;
+			}
+		}
+
+		{
+			const FString& strMicrocode = CPUInfoValues[TokenCPUmicrocode];
+			if (strMicrocode.StartsWith(TEXT("0x")))
+			{
+				TCHAR* endPtr;
+				GCPUMicrocodeRevision = FCString::Strtoi(*strMicrocode + 2, &endPtr, 16);
+				if (*endPtr != 0)
+				{
+					GCPUMicrocodeRevision = 0;
+				}
+			}
+		}
+
 		// Mark success if we found a vendor at least.
 		GIsValid = GCPUVendor.IsEmpty() ? 0 : 1;
 	}
@@ -1229,6 +1267,16 @@ FString FUnixPlatformMisc::GetCPUBrand()
 #else
 	return FPlatformProcCPUInfo::GetCPUBrand();
 #endif // PLATFORM_HAS_CPUID
+}
+
+uint32 FUnixPlatformMisc::GetCPUModelID()
+{
+	return FPlatformProcCPUInfo::GetCPUModelID();
+}
+
+uint32 FUnixPlatformMisc::GetCPUMicrocodeRevision()
+{
+	return FPlatformProcCPUInfo::GetCPUMicrocodeRevision();
 }
 
 // From RHIVendorIdToString()

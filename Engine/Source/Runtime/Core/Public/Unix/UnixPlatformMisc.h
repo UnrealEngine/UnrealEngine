@@ -80,6 +80,8 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	static CORE_API bool HasCPUIDInstruction();
 	static CORE_API FString GetCPUVendor();
 	static CORE_API FString GetCPUBrand();
+	static CORE_API uint32 GetCPUModelID();
+	static CORE_API uint32 GetCPUMicrocodeRevision();
 
 	/**
 	 * Uses cpuid instruction to get the vendor string

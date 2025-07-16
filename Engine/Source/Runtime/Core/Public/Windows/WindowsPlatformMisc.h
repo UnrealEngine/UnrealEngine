@@ -253,6 +253,9 @@ struct FWindowsPlatformMisc
 
 	static CORE_API FString GetCPUVendor();
 	static CORE_API FString GetCPUBrand();
+	static CORE_API uint32 GetCPUModelID();
+	static CORE_API uint32 GetCPUMicrocodeRevision();
+
 	static CORE_API FString GetPrimaryGPUBrand();
 	static CORE_API struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
 	static CORE_API void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );

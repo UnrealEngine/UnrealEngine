@@ -746,6 +746,8 @@ struct FGenericPlatformMisc
 	 * @return	CPU brand string
 	 */
 	static CORE_API FString GetCPUBrand();
+	static CORE_API uint32 GetCPUModelID();
+	static CORE_API uint32 GetCPUMicrocodeRevision();
 
 	/**
 	 * Returns the CPU chipset if known
