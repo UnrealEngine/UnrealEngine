@@ -359,6 +359,9 @@ public:
 
 	/** Hides selected actors */
 	TSharedPtr< FUICommandInfo > HideSelected;
+	
+	/** Hides or shows selected actors */
+	TSharedPtr< FUICommandInfo > ToggleSelectedVisibility;
 
 	/** Shows all actors at startup */
 	TSharedPtr< FUICommandInfo > ShowAllStartup;
@@ -1133,6 +1136,9 @@ public:
 	
 	/** Called to see if selected actors can be hidden */
 	static UE_API bool CanShowSelectedActors();
+	
+	/** Called to see if the visibility of seleced actors can be toggled */
+	static UE_API bool CanToggleSelectedActorsVisibility();
 
 	/**
 	 * Called to select all lights

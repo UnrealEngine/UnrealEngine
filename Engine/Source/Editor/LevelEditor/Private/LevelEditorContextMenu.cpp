@@ -1070,8 +1070,9 @@ void FLevelEditorContextMenuImpl::FillActorVisibilityMenu(UToolMenu* Menu)
 {
 	{
 		FToolMenuSection& Section = Menu->AddSection("VisibilitySelected", LOCTEXT("VisibilitySelectedHeader", "Selection"));
-		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelected);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleSelectedVisibility);
 		Section.AddMenuEntry(FLevelEditorCommands::Get().HideSelected);
+		Section.AddMenuEntry(FLevelEditorCommands::Get().ShowSelected);
 	}
 
 	{

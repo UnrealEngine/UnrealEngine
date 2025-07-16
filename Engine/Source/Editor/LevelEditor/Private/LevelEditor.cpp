@@ -1111,6 +1111,12 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR HIDE SELECTED") ) ),
 		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanHideSelectedActors )
 		);
+		
+	ActionList.MapAction(
+		Commands.ToggleSelectedVisibility,
+		FExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::ExecuteExecCommand, FString( TEXT("ACTOR TOGGLE SELECTED VISIBILITY") ) ),
+		FCanExecuteAction::CreateStatic( &FLevelEditorActionCallbacks::CanToggleSelectedActorsVisibility )
+		);
 
 	ActionList.MapAction(
 		Commands.ShowAllStartup,

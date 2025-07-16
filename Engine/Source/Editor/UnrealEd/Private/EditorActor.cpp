@@ -1510,26 +1510,11 @@ void UUnrealEdEngine::edactReplaceClassWithClass(UWorld* InWorld, UClass* SrcCla
 
 static void SetActorVisibility(AActor* Actor, bool bVisible)
 {
-	using namespace UE::Editor::DataStorage;
-
 	// Save the actor to the transaction buffer to support undo/redo, but do
 	// not call Modify, as we do not want to dirty the actor's package and
 	// we're only editing temporary, transient values
 	SaveToTransactionBuffer(Actor, false);
-
-	if (const ICompatibilityProvider* DataStoreCompat = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-	{
-		RowHandle Row = DataStoreCompat->FindRowWithCompatibleObject(Actor);
-		if (ICoreProvider* DataStore = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-		{
-			FVisibleInEditorColumn* VisibilityColumn = DataStore->GetColumn<FVisibleInEditorColumn>(Row);
-			if (VisibilityColumn)
-			{
-				VisibilityColumn->bIsVisibleInEditor = bVisible;
-			}
-			DataStore->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
-		}
-	}
+	Actor->SetIsTemporarilyHiddenInEditor(!bVisible);
 }
 
 void UUnrealEdEngine::edactHideSelected( UWorld* InWorld )
@@ -1616,6 +1601,76 @@ void UUnrealEdEngine::edactHideUnselected( UWorld* InWorld )
 				{
 					CurLevelModel.ModifySurf( SurfaceIterator.GetIndex(), false );
 					CurSurface.bHiddenEdTemporary = true;
+				}
+			}
+		}
+	}
+	RedrawLevelEditingViewports();
+}
+
+
+void UUnrealEdEngine::edactToggleSelectedVisibility(UWorld* InWorld)
+{
+	// Assemble a list of actors to operate on.
+	TArray<AActor*> ActorsToConsider;
+	bool bTargetVisibility = true;
+	
+	for ( FSelectionIterator It( GetSelectedActorIterator() ) ; It ; ++It )
+	{
+		AActor* Actor = static_cast<AActor*>( *It );
+		checkSlow( Actor->IsA(AActor::StaticClass()) );
+		
+		// Don't consider already hidden actors or the builder brush
+		if ( !FActorEditorUtils::IsABuilderBrush(Actor) )
+		{
+			ActorsToConsider.Add( Actor );
+			bTargetVisibility = bTargetVisibility && Actor->IsHiddenEd();
+		}
+	}
+	
+	// Check BSP to confirm their visibility
+	if ( InWorld )
+	{
+		for ( TArray<ULevel*>::TConstIterator LevelIterator = InWorld->GetLevels().CreateConstIterator(); LevelIterator; ++LevelIterator )
+		{
+			UModel& CurLevelModel = *( ( *LevelIterator )->Model );
+			for ( TArray<FBspSurf>::TIterator SurfaceIterator( CurLevelModel.Surfs ); SurfaceIterator; ++SurfaceIterator )
+			{
+				FBspSurf& CurSurface = *SurfaceIterator;
+				if ( ( CurSurface.PolyFlags & PF_Selected ) )
+				{
+					bTargetVisibility = bTargetVisibility && CurSurface.IsHiddenEd();
+				}
+			}
+		}
+	}
+	
+	// Apply the target visibility to the target actors
+	if ( ActorsToConsider.Num() > 0 )
+	{
+		for( int32 ActorIndex = 0 ; ActorIndex < ActorsToConsider.Num() ; ++ActorIndex )
+		{
+			AActor* Actor = ActorsToConsider[ ActorIndex ];
+			if (Actor->IsHiddenEd() != !bTargetVisibility)
+			{
+				SetActorVisibility(Actor, bTargetVisibility);
+			}
+		}
+	}
+	
+	// Apply the target visibility to BSP
+	if ( InWorld )
+	{
+		for ( TArray<ULevel*>::TConstIterator LevelIterator = InWorld->GetLevels().CreateConstIterator(); LevelIterator; ++LevelIterator )
+		{
+			UModel& CurLevelModel = *( ( *LevelIterator )->Model );
+			for ( TArray<FBspSurf>::TIterator SurfaceIterator( CurLevelModel.Surfs ); SurfaceIterator; ++SurfaceIterator )
+			{
+				FBspSurf& CurSurface = *SurfaceIterator;
+				if ( ( CurSurface.PolyFlags & PF_Selected ) )
+				{
+					CurLevelModel.ModifySurf( SurfaceIterator.GetIndex(), false );
+					CurSurface.bHiddenEdTemporary = !bTargetVisibility;
 				}
 			}
 		}

@@ -597,6 +597,13 @@ public:
 	 * modify/dirty actors/BSP.
 	 */
 	UNREALED_API virtual void edactHideUnselected( UWorld* InWorld );
+	
+	/**
+	 * Toggles visibility of selected actors. If any selected actors are visible, they will be made invisible.
+	 * If all selected actors are invisible, the selection will be made visible.
+	 * Will not modify/dirty actors/BSP.
+	 */
+	UNREALED_API virtual void edactToggleSelectedVisibility( UWorld* InWorld );
 
 	/**
 	 * Attempt to unhide all actors and BSP models by setting their bHiddenEdTemporary flags to false if they

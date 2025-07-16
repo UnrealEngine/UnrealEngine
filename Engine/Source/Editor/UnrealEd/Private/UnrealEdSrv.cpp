@@ -2372,6 +2372,12 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 			}
 		}
 	}
+	else if ( FParse::Command(&Str, TEXT("TOGGLE SELECTED VISIBILITY")) )
+	{
+		const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "ToggleSelectedVisibility", "Toggle Selected Visibility") );
+		edactToggleSelectedVisibility( InWorld );
+		return true;
+	}
 	else if( FParse::Command(&Str, TEXT("APPLYTRANSFORM")) )
 	{
 		CommandIsDeprecated( TEXT("ACTOR APPLYTRANSFORM"), Ar );
