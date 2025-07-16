@@ -181,6 +181,30 @@ void FRewindDebuggerObjectTrack::IterateSubTracksInternal(TFunction<void(TShared
 	}
 }
 
+FRewindDebuggerTrack::EVisitResult FRewindDebuggerObjectTrack::VisitSubTracksInternal(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+{
+	for (FTrackCreatorAndTrack& TrackChild : ChildTrackCreators)
+	{
+		if (TrackChild.Track.IsValid())
+		{
+			if (IteratorFunction(TrackChild.Track) == EVisitResult::Break)
+			{
+				return EVisitResult::Break;
+			}
+		}
+	}
+
+	for (const TSharedPtr<FRewindDebuggerTrack>& Track : Children)
+	{
+		if (Track->VisitSubTracks(IteratorFunction) == EVisitResult::Break)
+		{
+			return EVisitResult::Break;
+		}
+	}
+
+	return EVisitResult::Continue;
+}
+
 FName FRewindDebuggerObjectTrack::GetNameInternal() const
 {
 	if (PrimaryChildTrack.IsValid())

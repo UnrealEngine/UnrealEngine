@@ -30,6 +30,15 @@ ENUM_CLASS_FLAGS(ETrackHiddenFlags);
 class FRewindDebuggerTrack
 {
 public:
+	/** Result returned from a visitor functor indicating to continue or to quit early */
+	enum class EVisitResult : uint8
+	{
+		/** Stop iterating through tracks and early exit */
+		Break,
+		/**  Continue to iterate through all tracks */
+		Continue
+	};
+
 	FRewindDebuggerTrack()
 	{
 	}
@@ -128,13 +137,19 @@ public:
 	UE_DEPRECATED(5.7, "Use GetUObjectID instead.")
 	uint64 GetObjectId() const
 	{
-		return GetUObjectId ();
+		return GetUObjectId();
 	}
 
 	/** insights object id for an object associated with this track */
 	FObjectId GetAssociatedObjectId() const
 	{
 		return FObjectId(GetObjectIdInternal(), GetChildElementIdInternal());
+	}
+
+	/** iterates over all sub-tracks of this track and call Iterator function */
+	EVisitResult VisitSubTracks(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	{
+		return VisitSubTracksInternal(IteratorFunction);
 	}
 
 	/** iterates over all sub-tracks of this track and call Iterator function */
@@ -240,6 +255,22 @@ private:
 
 	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
 	{
+	}
+
+	virtual EVisitResult VisitSubTracksInternal(TFunction<EVisitResult(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
+	{
+		// This is an opt-in optimization added later in the API so default implementation is provided using IterateSubTracks
+		// Not perfect since we keep iterating, but we stop calling the function after getting a result that indicates to stop.
+		EVisitResult Result = EVisitResult::Continue;
+		IterateSubTracks([IteratorFunction, &Result](TSharedPtr<FRewindDebuggerTrack> SubTrack)
+			{
+				if (Result == EVisitResult::Continue)
+				{
+					Result = IteratorFunction(SubTrack);
+				}
+			});
+
+		return EVisitResult::Continue;
 	}
 
 	virtual bool HandleDoubleClickInternal()
