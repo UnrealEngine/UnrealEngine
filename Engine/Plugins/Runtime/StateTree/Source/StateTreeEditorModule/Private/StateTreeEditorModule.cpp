@@ -96,9 +96,6 @@ void FStateTreeEditorModule::StartupModule()
 	RewindDebuggerPlaybackExtension = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerPlaybackExtension>();
 	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerPlaybackExtension.Get());
 
-	RewindDebuggerRecordingExtension = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerRecordingExtension>();
-	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerRecordingExtension.Get());
-
 	RewindDebuggerTrackCreator = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerTrackCreator>();
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
 #endif // WITH_STATETREE_TRACE_DEBUGGER
@@ -159,7 +156,6 @@ void FStateTreeEditorModule::ShutdownModule()
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
-	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerRecordingExtension.Get());
 	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerPlaybackExtension.Get());
 	FStateTreeDebuggerCommands::Unregister();
 #endif // WITH_STATETREE_TRACE_DEBUGGER

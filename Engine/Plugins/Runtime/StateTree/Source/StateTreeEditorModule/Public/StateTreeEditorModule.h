@@ -78,7 +78,6 @@ protected:
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerPlaybackExtension> RewindDebuggerPlaybackExtension;
-	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerRecordingExtension> RewindDebuggerRecordingExtension;
 	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerTrackCreator> RewindDebuggerTrackCreator;
 #endif  // WITH_STATETREE_TRACE_DEBUGGER
 

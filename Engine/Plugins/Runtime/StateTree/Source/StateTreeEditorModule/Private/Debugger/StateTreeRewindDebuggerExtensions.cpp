@@ -2,53 +2,14 @@
 
 #include "Debugger/StateTreeRewindDebuggerExtensions.h"
 
-#if WITH_STATETREE_TRACE || WITH_STATETREE_TRACE_DEBUGGER
+#if WITH_STATETREE_TRACE_DEBUGGER
 #include "Debugger/StateTreeTraceTypes.h"
 #include "StateTreeDelegates.h"
-#endif
-
-#if WITH_STATETREE_TRACE
-#include "Debugger/StateTreeTrace.h"
-#endif
-
-#if WITH_STATETREE_TRACE_DEBUGGER
 #include "IRewindDebugger.h"
-#endif
 
 namespace UE::StateTreeDebugger
 {
 
-#if WITH_STATETREE_TRACE
-//----------------------------------------------------------------------//
-// FRewindDebuggerRecordingExtension
-//----------------------------------------------------------------------//
-void FRewindDebuggerRecordingExtension::RecordingStarted()
-{
-	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
-	{
-		Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), true);
-		StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStarted);
-	}
-}
-
-void FRewindDebuggerRecordingExtension::RecordingStopped()
-{
-	// Shouldn't fire as channel will already be disabled when rewind debugger stops, but just as safeguard
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
-	{
-		StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::StoppingTrace);
-		Trace::ToggleChannel(TEXT("StateTreeDebugChannel"), false);
-	}
-}
-
-void FRewindDebuggerRecordingExtension::Clear()
-{
-	StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::Cleared);
-}
-#endif // WITH_STATETREE_TRACE
-
-
-#if WITH_STATETREE_TRACE_DEBUGGER
 //----------------------------------------------------------------------//
 // FRewindDebuggerPlaybackExtension
 //----------------------------------------------------------------------//
@@ -95,6 +56,7 @@ void FRewindDebuggerPlaybackExtension::Clear(IRewindDebugger* RewindDebugger)
 {
 	StateTree::Delegates::OnTraceAnalysisStateChanged.Broadcast(EStateTreeTraceAnalysisStatus::Cleared);
 }
-#endif // WITH_STATETREE_TRACE_DEBUGGER
 
-} // namespace UE::StateTreeDebugger
+} // UE::StateTreeDebugger
+
+#endif // WITH_STATETREE_TRACE_DEBUGGER

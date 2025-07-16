@@ -58,7 +58,6 @@ namespace UnrealBuildTool.Rules
 				"DeveloperSettings",
 				"GameplayInsights",
 				"RewindDebuggerInterface",
-				"RewindDebuggerRuntimeInterface",
 				"DetailCustomizations",
 				"AppFramework",
 				"Kismet",
