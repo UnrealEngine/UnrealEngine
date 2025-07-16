@@ -7858,9 +7858,8 @@ int32 TNiagaraHlslTranslator<GraphBridge>::RegisterUObjectPath(const FNiagaraVar
 template<typename GraphBridge>
 int32 TNiagaraHlslTranslator<GraphBridge>::RegisterDataInterface(const FNiagaraVariable& Var, const UNiagaraDataInterface* DataInterface, bool bPlaceholder, bool bAddParameterMapRead)
 {
-	FString Id = DataInterface ? *DataInterface->GetMergeId().ToString() : TEXT("??");
-	FString PathName = DataInterface ? *DataInterface->GetPathName() : TEXT("XX");
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterDataInterface %s %s %s '%s' %s"), *Var.GetName().ToString(), *Var.GetType().GetName(), *Id, *PathName,
+	//FString PathName = DataInterface ? *DataInterface->GetPathName() : TEXT("XX");
+	//UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterDataInterface %s %s %s '%s' %s"), *Var.GetName().ToString(), *Var.GetType().GetName(), *PathName,
 	//	bPlaceholder ? TEXT("bPlaceholder=true") : TEXT("bPlaceholder=false"));
 
 	int32 FuncParam;

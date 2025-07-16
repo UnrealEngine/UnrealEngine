@@ -13,11 +13,6 @@ UNiagaraMergeable::UNiagaraMergeable()
 }
 
 #if WITH_EDITOR
-void UNiagaraMergeable::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	OnChangedDelegate.Broadcast();
-}
 
 bool UNiagaraMergeable::Equals(const UNiagaraMergeable* Other)
 {
@@ -42,11 +37,6 @@ bool UNiagaraMergeable::Equals(const UNiagaraMergeable* Other)
 	}
 
 	return true;
-}
-
-UNiagaraMergeable::FOnChanged& UNiagaraMergeable::OnChanged()
-{
-	return OnChangedDelegate;
 }
 
 FGuid UNiagaraMergeable::GetMergeId() const

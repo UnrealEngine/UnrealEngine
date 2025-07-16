@@ -41,7 +41,7 @@ struct FNiagaraDataInterfaceParametersCS
 
 /** Base class for all Niagara data interfaces. */
 UCLASS(abstract, EditInlineNew, MinimalAPI)
-class UNiagaraDataInterfaceBase : public UNiagaraMergeable
+class UNiagaraDataInterfaceBase : public UNiagaraNotifyOnChanged
 {
 	GENERATED_UCLASS_BODY()
 
