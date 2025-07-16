@@ -19,4 +19,8 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+
+private:
+	// SGraphNode interface
+	virtual TSharedRef<SWidget> CreateIconWidget() override;
 };

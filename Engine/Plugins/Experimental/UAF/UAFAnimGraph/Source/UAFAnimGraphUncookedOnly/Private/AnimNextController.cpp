@@ -2,7 +2,6 @@
 
 #include "AnimNextController.h"
 
-#include "AnimNextControllerActions.h"
 #include "RigVMPythonUtils.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextTraitStackUnitNode.h"
@@ -14,6 +13,88 @@
 #include "TraitCore/TraitUID.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextController)
+
+FName UAnimNextController::AddTraitStruct(URigVMUnitNode* InNode, const TInstancedStruct<FAnimNextTraitSharedData>& InTraitDefaults, int32 InTraitIndex, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return NAME_None;
+	}
+
+	if (!IsTransacting() && !IsGraphEditable())
+	{
+		return NAME_None;
+	}
+
+	const URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	if (InNode == nullptr)
+	{
+		ReportError(TEXT("Invalid node supplied to AddTraitStruct."));
+		return NAME_None;
+	}
+
+	UE::UAF::FTraitRegistry& TraitRegistry = UE::UAF::FTraitRegistry::Get();
+	const UE::UAF::FTrait* Trait = TraitRegistry.Find(InTraitDefaults.GetScriptStruct());
+	if (Trait == nullptr)
+	{
+		ReportError(TEXT("Unknown Trait Type."));
+		return NAME_None;
+	}
+
+	UScriptStruct* CppDecoratorStruct = FRigDecorator_AnimNextCppDecorator::StaticStruct();
+
+	const FRigDecorator_AnimNextCppDecorator DefaultCppDecoratorStructInstance;
+	FRigDecorator_AnimNextCppDecorator CppDecoratorStructInstance;
+	CppDecoratorStructInstance.DecoratorSharedDataStruct = const_cast<UScriptStruct*>(InTraitDefaults.GetScriptStruct());	// TODO: Refactor const here
+
+	if (!CppDecoratorStructInstance.CanBeAddedToNode(InNode, nullptr))
+	{
+		ReportError(TEXT("Trait is not supported by the Node."));
+		return NAME_None;	// This trait isn't supported on this node
+	}
+
+	FString DefaultValue;
+	FRigDecorator_AnimNextCppDecorator::StaticStruct()->ExportText(DefaultValue, &CppDecoratorStructInstance, &DefaultCppDecoratorStructInstance, nullptr, PPF_SerializedAsImportText, nullptr);
+	
+	// Avoid multiple VM recompilations for internal operations
+	FRigVMControllerCompileBracketScope CompileScope(this);
+
+	// Must use struct name for name to allow for consistent pathing in node layouts
+	const FName TraitName = InTraitDefaults.GetScriptStruct()->GetFName();
+
+	FName NewTraitName = Super::AddTrait(InNode, CppDecoratorStruct, TraitName, DefaultValue, InTraitIndex, bSetupUndoRedo);
+	if (NewTraitName != NAME_None)
+	{
+		// Append defaults for shared data
+		FString TraitDefaultValue;
+		InTraitDefaults.GetScriptStruct()->ExportText(TraitDefaultValue, InTraitDefaults.GetMemory(), InTraitDefaults.GetMemory(), nullptr, PPF_SerializedAsImportText, nullptr);
+		URigVMPin* TraitPin = InNode->FindPin(NewTraitName.ToString());
+
+		TArray<FString> MemberValuePairs = URigVMPin::SplitDefaultValue(TraitDefaultValue);
+		for (const FString& MemberValuePair : MemberValuePairs)
+		{
+			FString MemberName, MemberValue;
+			if (MemberValuePair.Split(TEXT("="), &MemberName, &MemberValue))
+			{
+				if (URigVMPin* SubPin = TraitPin->FindSubPin(MemberName))
+				{
+					if(!MemberValue.IsEmpty())
+					{
+						PostProcessDefaultValue(SubPin, MemberValue);
+						if (!MemberValue.IsEmpty())
+						{
+							SetPinDefaultValue(SubPin, MemberValue, true, true, true, true);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return TraitName;
+}
 
 FName UAnimNextController::AddTraitByName(FName InNodeName, FName InNewTraitTypeName, int32 InPinIndex, const FString& InNewTraitDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
@@ -242,168 +323,4 @@ URigVMUnitNode* UAnimNextController::AddUnitNodeWithPins(UScriptStruct* InScript
 	}
 
 	return Node;
-}
-
-bool UAnimNextController::AddNodeToManifest(URigVMNode* InModelNode, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if (!IsValidGraph())
-	{
-		return false;
-	}
-
-	if (!IsTransacting() && !IsGraphEditable())
-	{
-		return false;
-	}
-
-	if (!ensure(InModelNode != nullptr))
-	{
-		return false;
-	}
-
-	UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(InModelNode);
-	if (AnimNextUnitNode == nullptr)
-	{
-		return false;
-	}
-
-	if (!ensure(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode) == false))
-	{
-		return false;
-	}
-
-	const URigVMGraph* Graph = GetGraph();
-	check(Graph);
-
-	// Avoid multiple VM recompilations for internal operations
-	FRigVMControllerCompileBracketScope CompileScope(this);
-
-	FAnimNextManifestAction Action;
-	if (bSetupUndoRedo)
-	{
-		Action = FAnimNextManifestAction(this, InModelNode, true);
-		Action.SetTitle(FString::Printf(TEXT("Add Node to Manifest")));
-		GetActionStack()->BeginAction(Action);
-	}
-
-	AnimNextUnitNode->SetManifestState(true);
-
-	if (bSetupUndoRedo)
-	{
-		GetActionStack()->EndAction(Action);
-	}
-
-	if (bPrintPythonCommand)
-	{
-		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
-		const FString NodePath = GetSchema()->GetSanitizedPinPath(InModelNode->GetNodePath());
-
-		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
-			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_node_to_manifest_by_name('%s')"),
-				*GraphName,
-				*NodePath));
-	}
-
-	return true;
-}
-
-bool UAnimNextController::AddNodeToManifestByName(const FName& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if (!IsValidGraph())
-	{
-		return false;
-	}
-
-	if (!IsTransacting() && !IsGraphEditable())
-	{
-		return false;
-	}
-
-	URigVMGraph* Graph = GetGraph();
-	check(Graph);
-
-	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
-	return AddNodeToManifest(Node, bSetupUndoRedo, bPrintPythonCommand);
-}
-
-bool UAnimNextController::RemoveNodeFromManifest(URigVMNode* InModelNode, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if (!IsValidGraph())
-	{
-		return false;
-	}
-
-	if (!IsTransacting() && !IsGraphEditable())
-	{
-		return false;
-	}
-
-	if (!ensure(InModelNode != nullptr))
-	{
-		return false;
-	}
-
-	UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(InModelNode);
-	if (AnimNextUnitNode == nullptr)
-	{
-		return false;
-	}
-
-	if (!ensure(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode)))
-	{
-		return false;
-	}
-
-	const URigVMGraph* Graph = GetGraph();
-	check(Graph);
-
-	// Avoid multiple VM recompilations for internal operations
-	FRigVMControllerCompileBracketScope CompileScope(this);
-
-	FAnimNextManifestAction Action;
-	if (bSetupUndoRedo)
-	{
-		Action = FAnimNextManifestAction(this, AnimNextUnitNode, false);
-		Action.SetTitle(FString::Printf(TEXT("Remove Node from Manifest")));
-		GetActionStack()->BeginAction(Action);
-	}
-
-	AnimNextUnitNode->SetManifestState(false);
-
-	if (bSetupUndoRedo)
-	{
-		GetActionStack()->EndAction(Action);
-	}
-
-	if (bPrintPythonCommand)
-	{
-		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
-		const FString NodePath = GetSchema()->GetSanitizedPinPath(InModelNode->GetNodePath());
-
-		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
-			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').remove_node_from_manifest_by_name('%s')"),
-				*GraphName,
-				*NodePath));
-	}
-
-	return true;
-}
-
-bool UAnimNextController::RemoveNodeFromManifestByName(const FName& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if (!IsValidGraph())
-	{
-		return false;
-	}
-
-	if (!IsTransacting() && !IsGraphEditable())
-	{
-		return false;
-	}
-
-	URigVMGraph* Graph = GetGraph();
-	check(Graph);
-
-	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
-	return RemoveNodeFromManifest(Node, bSetupUndoRedo, bPrintPythonCommand);
 }

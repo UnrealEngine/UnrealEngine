@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Widgets/Layout/SBox.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "RigVMModel/RigVMNode.h"
@@ -26,7 +26,7 @@ DECLARE_DELEGATE_TwoParams(FRigVMNodeLayoutWidget_OnElementCategoryChanged, FStr
 DECLARE_DELEGATE_RetVal(uint32, FRigVMNodeLayoutWidget_OnGetStructuralHash);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMNodeLayoutWidget_ValidateName, FString /* in path */, FString /* new name */, FText& /* out error */);
 
-class SRigVMNodeLayoutWidget : public SBox
+class SRigVMNodeLayoutWidget : public SCompoundWidget
 {
 public:
 	
@@ -50,7 +50,7 @@ public:
 	SLATE_EVENT(FRigVMNodeLayoutWidget_OnGetStructuralHash, OnGetStructuralHash)
 	SLATE_EVENT(FRigVMNodeLayoutWidget_ValidateName, OnValidateCategoryName)
 	SLATE_EVENT(FRigVMNodeLayoutWidget_ValidateName, OnValidateElementName)
-	SLATE_ATTRIBUTE(float, MaxScrollBoxSize)
+	SLATE_ATTRIBUTE(FOptionalSize, MaxScrollBoxSize)
 	SLATE_END_ARGS()
 
 	UE_API SRigVMNodeLayoutWidget();
@@ -174,6 +174,7 @@ private:
 		TSharedPtr<FNodeLayoutRow> GetNodeLayoutRow() const { return NodeLayoutRow; }
 		UE_API void OnLabelCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 		UE_API bool OnVerifyLabelChanged(const FText& InText, FText& OutErrorMessage);
+		UE_API bool IsSelected() const;
 
 	private:
 		TSharedPtr<FNodeLayoutRow> NodeLayoutRow;

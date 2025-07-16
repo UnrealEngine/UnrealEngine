@@ -145,16 +145,7 @@ void STraitStackView::Construct(const FArguments& InArgs, TSharedPtr<FTraitEdito
 													{
 														if (URigVMController* Controller = EdGraphNode->GetController())
 														{
-															if(Controller->SetNodeTitle(ModelNode, InNewText.ToString(), true, false, true))
-															{
-																if (UnitNode->IsExposedToManifest()) // if the node is exposed to manifest, we have to force a recompile to update asset tags
-																{
-																	if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
-																	{
-																		UE::UAF::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);
-																	}
-																}
-															}
+															Controller->SetNodeTitle(ModelNode, InNewText.ToString(), true, false, true);
 														}
 													}
 												}

@@ -10,6 +10,7 @@
 #include "Widgets/Images/SImage.h"
 #include "DetailLayoutBuilder.h"
 #include "RigVMStringUtils.h"
+#include "SPositiveActionButton.h"
 #include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMNodeLayoutWidget"
@@ -51,9 +52,7 @@ void SRigVMNodeLayoutWidget::Construct(
 		.VAlign(VAlign_Center)
 		.Padding(0, 4, 4, 0)
 		[
-			SNew(SButton)
-			.ContentPadding(0.0f)
-			.ButtonStyle(FAppStyle::Get(), "NoBorder")
+			SNew(SPositiveActionButton)
 			.OnClicked(this, &SRigVMNodeLayoutWidget::HandleAddCategory)
 			.Cursor(EMouseCursor::Default)
 			.Visibility_Lambda([this]()
@@ -61,42 +60,33 @@ void SRigVMNodeLayoutWidget::Construct(
 				return IsNodeLayoutEditable() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			.ToolTipText(LOCTEXT("AddCategory", "Add Category"))
-			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")))
-				]
-			]
+			.Text(LOCTEXT("AddCategory", "Add Category"))
 		]
 
 		+ SVerticalBox::Slot()
-		.AutoHeight()
+		.FillHeight(1.0f)
 		.HAlign(HAlign_Fill)
 		.Padding(4, 4, 4, 4)
 		[
-			SNew(SScrollBox)
-			.Visibility_Lambda([this]()
-			{
-				if(!OnGetCategories.IsBound())
-				{
-					return EVisibility::Collapsed;
-				}
-				return OnGetCategories.Execute().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
-			})
-			+ SScrollBox::Slot()
-			.MaxSize(InArgs._MaxScrollBoxSize)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 			[
-				SAssignNew(TreeView, STreeView<TSharedPtr<FNodeLayoutRow>>)
-				.SelectionMode(ESelectionMode::Single)
-				.TreeItemsSource(&NodeLayoutRows)
-				.OnGenerateRow(this, &SRigVMNodeLayoutWidget::GenerateRow)
-				.OnGetChildren(this, &SRigVMNodeLayoutWidget::GetChildrenForRow)
-				.OnExpansionChanged(this, &SRigVMNodeLayoutWidget::OnItemExpansionChanged)
-				.OnSelectionChanged(this, &SRigVMNodeLayoutWidget::OnItemSelectionChanged)
+				SNew(SBox)
+				.MaxDesiredHeight(InArgs._MaxScrollBoxSize)
+				[
+					SNew(SScrollBox)
+					+SScrollBox::Slot()
+					.VAlign(VAlign_Fill)
+					[
+						SAssignNew(TreeView, STreeView<TSharedPtr<FNodeLayoutRow>>)
+						.SelectionMode(ESelectionMode::Single)
+						.TreeItemsSource(&NodeLayoutRows)
+						.OnGenerateRow(this, &SRigVMNodeLayoutWidget::GenerateRow)
+						.OnGetChildren(this, &SRigVMNodeLayoutWidget::GetChildrenForRow)
+						.OnExpansionChanged(this, &SRigVMNodeLayoutWidget::OnItemExpansionChanged)
+						.OnSelectionChanged(this, &SRigVMNodeLayoutWidget::OnItemSelectionChanged)
+					]
+				]
 			]
 		]
 	];
@@ -279,7 +269,7 @@ void SRigVMNodeLayoutWidget::Refresh()
 
 void SRigVMNodeLayoutWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	SBox::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	if(OnGetStructuralHash.IsBound())
 	{
@@ -303,7 +293,7 @@ FReply SRigVMNodeLayoutWidget::OnKeyDown(const FGeometry& MyGeometry, const FKey
 			return FReply::Handled();
 		}
 	}
-	return SBox::OnKeyDown(MyGeometry, InKeyEvent);
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 SRigVMNodeLayoutWidget::SRigVMNowLayoutRow::~SRigVMNowLayoutRow()
@@ -434,6 +424,7 @@ TSharedPtr<SInlineEditableTextBlock> SRigVMNodeLayoutWidget::SRigVMNowLayoutRow:
 			.Text(FText::FromString(InNodeLayoutRow->Label))
 			.OnVerifyTextChanged(InRow, &SRigVMNowLayoutRow::OnVerifyLabelChanged)
 			.OnTextCommitted(InRow, &SRigVMNowLayoutRow::OnLabelCommitted)
+			.IsSelected(InRow, &SRigVMNowLayoutRow::IsSelected)
 			.MultiLine(false)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
@@ -491,6 +482,11 @@ bool SRigVMNodeLayoutWidget::SRigVMNowLayoutRow::OnVerifyLabelChanged(const FTex
 		return OnValidateElementName.Execute(NodeLayoutRow->Path, InText.ToString(), OutErrorMessage);
 	}
 	return true;
+}
+
+bool SRigVMNodeLayoutWidget::SRigVMNowLayoutRow::IsSelected() const
+{
+	return OwnerTablePtr.Pin()->Private_IsItemSelected(NodeLayoutRow);
 }
 
 TSharedRef<ITableRow> SRigVMNodeLayoutWidget::GenerateRow(TSharedPtr<FNodeLayoutRow> InNodeLayoutRow, const TSharedRef<STableViewBase>& OwnerTable)

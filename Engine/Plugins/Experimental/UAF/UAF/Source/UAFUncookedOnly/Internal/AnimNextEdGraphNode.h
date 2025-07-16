@@ -13,4 +13,8 @@ UCLASS(MinimalAPI)
 class UAnimNextEdGraphNode : public URigVMEdGraphNode
 {
 	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Customization", Transient)
+	FLinearColor NodeColor;
 };

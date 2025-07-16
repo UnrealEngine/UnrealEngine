@@ -4,7 +4,19 @@
 
 #include "CoreMinimal.h"
 #include "AnimNextUnitNode.h"
+#include "Styling/SlateBrush.h"
 #include "AnimNextTraitStackUnitNode.generated.h"
+
+#define UE_API UAFANIMGRAPHUNCOOKEDONLY_API
+
+class UUAFGraphNodeTemplate;
+class UAnimNextAnimationGraph_EditorData;
+class UAnimNextController;
+
+namespace UE::UAF::Editor
+{
+	struct FAnimationGraphMenuExtensions;
+}
 
 /**
   * Implements AnimNext RigVM unit node extensions for Trait Stacks
@@ -16,22 +28,24 @@ class UAnimNextTraitStackUnitNode : public URigVMUnitNode
 
 public:
 	// Override node functions
-	virtual FString GetNodeTitle() const override
-	{
-		return !NodeTitle.IsEmpty() ? NodeTitle : Super::GetNodeTitle();
-	}
+	UE_API virtual FString GetNodeSubTitle() const override;
+	UE_API virtual FText GetToolTipText() const override;
 
-	bool IsExposedToManifest() const
-	{
-		return bIncludedInManifest;
-	}
+	// Wrap the template for defaults
+	UE_API FString GetDefaultNodeTitle() const;
+	UE_API FLinearColor GetDefaultNodeColor() const;
+	UE_API const FSlateBrush* GetDefaultNodeIconBrush() const;
 
-	void SetManifestState(bool bInIncludedInManifest)
-	{
-		bIncludedInManifest = bInIncludedInManifest;
-	}
 private:
+	friend UUAFGraphNodeTemplate;
+	friend UAnimNextAnimationGraph_EditorData;
+	friend UE::UAF::Editor::FAnimationGraphMenuExtensions;
 
-	UPROPERTY()
-	bool bIncludedInManifest = false;
+	void HandlePinDefaultValueChanged(UAnimNextController* InController, URigVMPin* InPin);
+
+	// The template that defines our behavior
+	UPROPERTY(VisibleAnywhere, Category = "Template")
+	TSubclassOf<UUAFGraphNodeTemplate> Template;
 };
+
+#undef UE_API

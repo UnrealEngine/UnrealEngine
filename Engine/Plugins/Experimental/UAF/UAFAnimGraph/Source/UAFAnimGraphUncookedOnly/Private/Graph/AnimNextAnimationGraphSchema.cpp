@@ -2,10 +2,23 @@
 
 #include "Graph/AnimNextAnimationGraphSchema.h"
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "TraitCore/TraitHandle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraphSchema)
 
 bool UAnimNextAnimationGraphSchema::CanSetNodeTitle(URigVMController* InController, const URigVMNode* InNode) const
+{
+	if (InNode != nullptr)
+	{
+		if (UE::UAF::UncookedOnly::FAnimGraphUtils::IsTraitStackNode(InNode))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UAnimNextAnimationGraphSchema::CanRecolorNode(URigVMController* InController, const URigVMNode* InNode, const FLinearColor& InNewColor) const
 {
 	if (InNode != nullptr)
 	{
@@ -34,4 +47,19 @@ bool UAnimNextAnimationGraphSchema::CanUnfoldPin(URigVMController* InController,
 		}
 	}
 	return false;
+}
+
+bool UAnimNextAnimationGraphSchema::ShouldUnfoldStruct(URigVMController* InController, const UStruct* InStruct) const
+{
+	if(!Super::ShouldUnfoldStruct(InController, InStruct))
+	{
+		return false;
+	}
+
+	if (InStruct->IsChildOf<FAnimNextTraitHandle>())
+	{
+		return false;
+	}
+
+	return true;
 }

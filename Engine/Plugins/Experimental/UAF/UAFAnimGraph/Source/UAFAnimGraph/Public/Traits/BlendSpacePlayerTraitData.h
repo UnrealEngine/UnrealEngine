@@ -19,11 +19,11 @@ struct FAnimNextBlendSpacePlayerTraitSharedData : public FAnimNextTraitSharedDat
 	TObjectPtr<const UBlendSpace> BlendSpace;
 
 	/** The location on the x-axis to sample. */
-	UPROPERTY(EditAnywhere, Category = "Blend Space Player")
+	UPROPERTY(EditAnywhere, Category = "Blend Space Player", DisplayName="X")
 	float XAxisSamplePoint = 0.0f;
 
 	/** The location on the y-axis to sample. */
-	UPROPERTY(EditAnywhere, Category = "Blend Space Player")
+	UPROPERTY(EditAnywhere, Category = "Blend Space Player", DisplayName="Y")
 	float YAxisSamplePoint = 0.0f;
 
 	/** The play rate multiplier at which this blend space plays. */

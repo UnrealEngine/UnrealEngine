@@ -5,25 +5,29 @@
 #include "CoreMinimal.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "UncookedOnlyUtils.h"
+#include "Templates/GraphNodeTemplateRegistry.h"
 #include "AnimGraphEditorSchemaActions.generated.h"
+
+class UUAFGraphNodeTemplate;
 
 #define UE_API UAFANIMGRAPHUNCOOKEDONLY_API
 
 USTRUCT()
-struct FAnimNextSchemaAction_AddManifestNode : public FAnimNextSchemaAction
+struct FAnimNextSchemaAction_AddTemplateNode : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
-	FAnimNextSchemaAction_AddManifestNode() = default;
+	FAnimNextSchemaAction_AddTemplateNode() = default;
 
-	UE_API FAnimNextSchemaAction_AddManifestNode(const FAnimNextManifestNodeData& InManifestNodeData, const FText& InKeywords = FText::GetEmpty());
+	UE_API FAnimNextSchemaAction_AddTemplateNode(const UE::UAF::FGraphNodeTemplateInfo& InNodeTemplateInfo, const FText& InKeywords = FText::GetEmpty());
 
 	// FEdGraphSchemaAction Interface
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
-
-	TSoftObjectPtr<URigVMGraph> ModelGraph;
-	FString NodeName;
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
+	
+	UE::UAF::FGraphNodeTemplateInfo NodeTemplateInfo;
+	mutable FSlateBrush CachedIcon;
 };
 
 USTRUCT()

@@ -75,7 +75,7 @@ public:
 	UE_API URigVMPin* GetValuePin() const;
 
 	// Get the subtitle of the node
-	virtual FString GetNodeSubTitle() const;
+	virtual FString GetNodeSubTitle() const override;
 
 private:
 

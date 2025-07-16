@@ -17,6 +17,7 @@
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "TraitInterfaces/ISmoothBlend.h"
+#include "InjectionEvents.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionSiteTrait)
 

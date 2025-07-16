@@ -7,6 +7,8 @@
 #include "AnimNextEdGraphNode.h"
 #include "AnimNextEdGraphSchema.generated.h"
 
+#define UE_API UAFUNCOOKEDONLY_API
+
 UCLASS(MinimalAPI)
 class UAnimNextEdGraphSchema : public URigVMEdGraphSchema
 {
@@ -16,5 +18,7 @@ class UAnimNextEdGraphSchema : public URigVMEdGraphSchema
 	virtual TSubclassOf<URigVMEdGraphNode> GetGraphNodeClass(const URigVMEdGraph* InGraph) const override { return UAnimNextEdGraphNode::StaticClass(); }
 
 	// UEdGraphSchema interface
-	virtual void GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const override;
+	UE_API virtual void GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const override;
 };
+
+#undef UE_API

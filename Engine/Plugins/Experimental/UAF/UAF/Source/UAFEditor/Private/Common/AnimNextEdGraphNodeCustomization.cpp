@@ -15,6 +15,8 @@
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "IWorkspaceEditor.h"
 #include "Features/IModularFeatures.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Widgets/SRigVMNodeLayoutWidget.h"
 
 #define LOCTEXT_NAMESPACE "EdGraphNodeCustomization"
 
@@ -128,18 +130,105 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 	{
 		PopulateCategory(DetailBuilder, DetailsData);
 	}
-
+	
 	// Pass the TraitStack EdGraphNode to the TraitEditor (or nullptr if we select other node type, like RigVM)
 	if (Objects.Num() == 1)
 	{
 		if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(Objects[0].Get()))
 		{
-			if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin())
+			WeakModelNode = EdGraphNode->GetModelNode();
+			if (WeakModelNode.Get())
 			{
-				if(IModularFeatures::Get().IsModularFeatureAvailable(ITraitStackEditor::ModularFeatureName))
+				WeakRigVMClientHost = WeakModelNode->GetImplementingOuter<IRigVMClientHost>();
+
+				if (WeakRigVMClientHost.Get() && WeakModelNode.Get())
 				{
-					ITraitStackEditor& TraitStackEditor = IModularFeatures::Get().GetModularFeature<ITraitStackEditor>(ITraitStackEditor::ModularFeatureName);
-					TraitStackEditor.SetTraitData(WorkspaceEditor.ToSharedRef(), FTraitStackData(EdGraphNode));
+					// Add layout customization
+					IDetailCategoryBuilder& CustomizationCategory = DetailBuilder.EditCategory("Customization", LOCTEXT("CustomizationCategory", "Customization"), ECategoryPriority::Default);
+					CustomizationCategory
+					.InitiallyCollapsed(true);
+
+					CustomizationCategory.AddExternalObjectProperty({ WeakModelNode.Get() }, TEXT("Template")); 
+					
+					EdGraphNode->NodeColor = EdGraphNode->GetModelNode()->GetNodeColor();
+
+					CustomizationCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimNextEdGraphNode, NodeColor))
+					.OverrideResetToDefault(FResetToDefaultOverride::Hide())
+					.GetPropertyHandle()->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this, WeakEdGraphNode = TWeakObjectPtr<UAnimNextEdGraphNode>(EdGraphNode)](const FPropertyChangedEvent& InEvent)
+					{
+						if (InEvent.ChangeType != EPropertyChangeType::Interactive)
+						{
+							URigVMNode* ModelNode = WeakModelNode.Get();
+							IRigVMClientHost* RigVMClientHost = WeakRigVMClientHost.Get();
+							UAnimNextEdGraphNode* EdGraphNode = WeakEdGraphNode.Get();
+							if (ModelNode && RigVMClientHost && EdGraphNode)
+							{
+								URigVMController* Controller = RigVMClientHost->GetController(ModelNode->GetGraph());
+								Controller->SetNodeColor(ModelNode, EdGraphNode->NodeColor, true, true, true);
+							}
+						}
+					}));
+
+					FDetailWidgetRow& Row = CustomizationCategory.AddCustomRow(LOCTEXT("LayoutSearchString", "Node Layout"));
+
+					Row
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("LayoutSearchString", "Node Layout"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+					.ValueContent()
+					[
+						SNew(SVerticalBox)
+						+SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SComboButton)
+							.ButtonContent()
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("EditLayout", "Edit Layout"))
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+							]
+							.HasDownArrow(true)
+							.OnGetMenuContent_Lambda([this]()
+							{
+								return
+									SNew(SBox)
+									.WidthOverride(300.0f)
+									.HeightOverride(300.0f)
+									[
+										SNew(SRigVMNodeLayoutWidget)
+										.OnGetUncategorizedPins(this, &FAnimNextEdGraphNodeCustomization::GetUncategorizedPins)
+										.OnGetCategories(this, &FAnimNextEdGraphNodeCustomization::GetPinCategories)
+										.OnGetElementCategory(this, &FAnimNextEdGraphNodeCustomization::GetPinCategory)
+										.OnGetElementIndexInCategory(this, &FAnimNextEdGraphNodeCustomization::GetPinIndexInCategory)
+										.OnGetElementLabel(this, &FAnimNextEdGraphNodeCustomization::GetPinLabel)
+										.OnGetElementColor(this, &FAnimNextEdGraphNodeCustomization::GetPinColor)
+										.OnGetElementIcon(this, &FAnimNextEdGraphNodeCustomization::GetPinIcon)
+										.OnCategoryAdded(this, &FAnimNextEdGraphNodeCustomization::HandleCategoryAdded)
+										.OnCategoryRemoved(this, &FAnimNextEdGraphNodeCustomization::HandleCategoryRemoved)
+										.OnCategoryRenamed(this, &FAnimNextEdGraphNodeCustomization::HandleCategoryRenamed)
+										.OnElementCategoryChanged(this, &FAnimNextEdGraphNodeCustomization::HandlePinCategoryChanged)
+										.OnElementLabelChanged(this, &FAnimNextEdGraphNodeCustomization::HandlePinLabelChanged)
+										.OnElementIndexInCategoryChanged(this, &FAnimNextEdGraphNodeCustomization::HandlePinIndexInCategoryChanged)
+										.OnValidateCategoryName(this, &FAnimNextEdGraphNodeCustomization::HandleValidateCategoryName)
+										.OnValidateElementName(this, &FAnimNextEdGraphNodeCustomization::HandleValidatePinDisplayName)
+										.OnGetStructuralHash(this, &FAnimNextEdGraphNodeCustomization::GetNodeLayoutHash)
+									];
+							})
+						]
+					];
+				}
+
+				if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin())
+				{
+					if(IModularFeatures::Get().IsModularFeatureAvailable(ITraitStackEditor::ModularFeatureName))
+					{
+						ITraitStackEditor& TraitStackEditor = IModularFeatures::Get().GetModularFeature<ITraitStackEditor>(ITraitStackEditor::ModularFeatureName);
+						TraitStackEditor.SetTraitData(WorkspaceEditor.ToSharedRef(), FTraitStackData(EdGraphNode));
+					}
 				}
 			}
 		}
@@ -301,7 +390,8 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 		: *FString::Printf(TEXT("%s (%d)"), *TraitDisplayName, TraitData->EdGraphNodes.Num());
 
 	IDetailCategoryBuilder& ParameterCategory = DetailBuilder.EditCategory(CategoryName, FText::GetEmpty(), ECategoryPriority::Important);
-	
+	bool bHasProperties = false;
+
 	FAddPropertyParams AddPropertyParams;
 	AddPropertyParams.CreateCategoryNodes(true);
 	AddPropertyParams.HideRootObjectNode(true);
@@ -315,9 +405,9 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 
 	TraitData->RootPropertyHandle = PropertyHandle;
 
-	auto VisitChildren = [](const TSharedRef<IPropertyHandle>& InPropertyHandle, TFunctionRef<void(const TSharedRef<IPropertyHandle>&)> InPredicate)
+	auto VisitChildren = [&bHasProperties](const TSharedRef<IPropertyHandle>& InPropertyHandle, TFunctionRef<void(const TSharedRef<IPropertyHandle>&)> InPredicate)
 	{
-		auto VisitChildrenRecursive = [](const TSharedRef<IPropertyHandle>& InPropertyHandle, auto& InVisitChildren, TFunctionRef<void(const TSharedRef<IPropertyHandle>&)> InPredicate)
+		auto VisitChildrenRecursive = [&bHasProperties](const TSharedRef<IPropertyHandle>& InPropertyHandle, auto& InVisitChildren, TFunctionRef<void(const TSharedRef<IPropertyHandle>&)> InPredicate)
 		{
 			uint32 NumChildHandles = 0;
 			if(InPropertyHandle->GetNumChildren(NumChildHandles) != FPropertyAccess::Success)
@@ -325,13 +415,18 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 				return;
 			}
 
-			for(uint32 ChildHandleIndex = 0; ChildHandleIndex < NumChildHandles; ++ChildHandleIndex)
+			if (NumChildHandles > 0)
 			{
-				TSharedPtr<IPropertyHandle> Handle = InPropertyHandle->GetChildHandle(ChildHandleIndex);
-				if(Handle.IsValid())
+				bHasProperties = true;
+
+				for(uint32 ChildHandleIndex = 0; ChildHandleIndex < NumChildHandles; ++ChildHandleIndex)
 				{
-					InPredicate(Handle.ToSharedRef());
-					InVisitChildren(Handle.ToSharedRef(), InVisitChildren, InPredicate);
+					TSharedPtr<IPropertyHandle> Handle = InPropertyHandle->GetChildHandle(ChildHandleIndex);
+					if(Handle.IsValid())
+					{
+						InPredicate(Handle.ToSharedRef());
+						InVisitChildren(Handle.ToSharedRef(), InVisitChildren, InPredicate);
+					}
 				}
 			}
 		};
@@ -403,6 +498,13 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 			});
 		}));
 	});
+
+	// No properties shown, but we still want to see if the trait is present
+	if (!bHasProperties)
+	{
+		ParameterCategory.AddProperty(PropertyHandle);
+		ParameterCategory.SetIsEmpty(true);
+	}
 }
 
 void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& DetailBuilder, const TSharedPtr<FRigVMNodeDetailsData>& RigVMTypeData)
@@ -500,6 +602,350 @@ void FAnimNextEdGraphNodeCustomization::GenerateMemoryStorage(const TArray<TWeak
 	}
 
 	MemoryStorage.AddProperties(PropertyDescriptions);
+}
+
+
+URigVMNode* FAnimNextEdGraphNodeCustomization::GetNodeForLayout() const
+{
+	return WeakModelNode.Get();
+}
+
+const FRigVMNodeLayout* FAnimNextEdGraphNodeCustomization::GetNodeLayout() const
+{
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		CachedNodeLayout = Node->GetNodeLayout(true);
+		return &CachedNodeLayout.GetValue();
+	}
+	return nullptr;
+}
+
+TArray<FString> FAnimNextEdGraphNodeCustomization::GetUncategorizedPins() const
+{
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		TArray<FString> PinPaths;
+		const TArray<URigVMPin*> AllPins = Node->GetAllPinsRecursively();
+		PinPaths.Reserve(AllPins.Num());
+		for(const URigVMPin* Pin : AllPins)
+		{
+			if(Pin->IsExecuteContext())
+			{
+				continue;
+			}
+			if(Pin->GetDirection() != ERigVMPinDirection::Input &&
+				Pin->GetDirection() != ERigVMPinDirection::Visible)
+			{
+				continue;
+			}
+			if(!Pin->GetCategory().IsEmpty())
+			{
+				continue;
+			}
+			PinPaths.Add(Pin->GetSegmentPath(true));
+		}
+		return PinPaths;
+	}
+	return TArray<FString>();
+}
+
+TArray<FRigVMPinCategory> FAnimNextEdGraphNodeCustomization::GetPinCategories() const
+{
+	if (const FRigVMNodeLayout* NodeLayout = GetNodeLayout())
+	{
+		return NodeLayout->Categories;
+	}
+	return TArray<FRigVMPinCategory>();
+}
+
+FString FAnimNextEdGraphNodeCustomization::GetPinCategory(FString InPinPath) const
+{
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+		{
+			return Pin->GetCategory();
+		}
+	}
+
+	return FString();
+}
+
+int32 FAnimNextEdGraphNodeCustomization::GetPinIndexInCategory(FString InPinPath) const
+{
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+		{
+			return Pin->GetIndexInCategory();
+		}
+	}
+	return INDEX_NONE;
+}
+
+FString FAnimNextEdGraphNodeCustomization::GetPinLabel(FString InPinPath) const
+{
+	if (const FRigVMNodeLayout* NodeLayout = GetNodeLayout())
+	{
+		if(const FString* DisplayName = NodeLayout->FindDisplayName(InPinPath))
+		{
+			return *DisplayName;
+		}
+	}
+	return FString();
+}
+
+FLinearColor FAnimNextEdGraphNodeCustomization::GetPinColor(FString InPinPath) const
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+			{
+				if(const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(WeakRigVMClientHost->GetRigVMEdGraphSchemaClass()->GetDefaultObject()))
+				{
+					const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(*Pin->GetCPPType(), Pin->GetCPPTypeObject());
+					return Schema->GetPinTypeColor(PinType);
+				}
+			}
+		}
+	}
+	return FLinearColor::White;
+}
+
+const FSlateBrush* FAnimNextEdGraphNodeCustomization::GetPinIcon(FString InPinPath) const
+{
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+		{
+			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(*Pin->GetCPPType(), Pin->GetCPPTypeObject());
+			return FBlueprintEditorUtils::GetIconFromPin(PinType, /* bIsLarge = */ false);
+		}
+	}
+	return nullptr;
+}
+
+void FAnimNextEdGraphNodeCustomization::HandleCategoryAdded(FString InCategory)
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(URigVMController* Controller = WeakRigVMClientHost->GetController(Node->GetGraph()))
+			{
+				Controller->AddEmptyPinCategory(Node->GetFName(), InCategory);
+				CachedNodeLayout.Reset();
+			}
+		}
+	}
+}
+
+void FAnimNextEdGraphNodeCustomization::HandleCategoryRemoved(FString InCategory)
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(URigVMController* Controller = WeakRigVMClientHost->GetController(Node->GetGraph()))
+			{
+				Controller->RemovePinCategory(Node->GetFName(), InCategory);
+				CachedNodeLayout.Reset();
+			}
+		}
+	}
+}
+
+void FAnimNextEdGraphNodeCustomization::HandleCategoryRenamed(FString InOldCategory, FString InNewCategory)
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(URigVMController* Controller = WeakRigVMClientHost->GetController(Node->GetGraph()))
+			{
+				Controller->RenamePinCategory(Node->GetFName(), InOldCategory, InNewCategory);
+				CachedNodeLayout.Reset();
+			}
+		}
+	}
+}
+
+void FAnimNextEdGraphNodeCustomization::HandlePinCategoryChanged(FString InPinPath, FString InCategory)
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+			{
+				if(URigVMController* Controller = WeakRigVMClientHost->GetController(Node->GetGraph()))
+				{
+					Controller->SetPinCategory(Pin->GetPinPath(), InCategory);
+					CachedNodeLayout.Reset();
+				}
+			}
+		}
+	}
+}
+
+void FAnimNextEdGraphNodeCustomization::HandlePinLabelChanged(FString InPinPath, FString InNewLabel)
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+			{
+				if(URigVMController* Controller = WeakRigVMClientHost->GetController(Node->GetGraph()))
+				{
+					Controller->SetPinDisplayName(Pin->GetPinPath(), InNewLabel);
+					CachedNodeLayout.Reset();
+				}
+			}
+		}
+	}
+}
+
+void FAnimNextEdGraphNodeCustomization::HandlePinIndexInCategoryChanged(FString InPinPath, int32 InIndexInCategory)
+{
+	if(WeakRigVMClientHost.IsValid())
+	{
+		if(const URigVMNode* Node = GetNodeForLayout())
+		{
+			if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+			{
+				if(URigVMController* Controller = WeakRigVMClientHost->GetController(Node->GetGraph()))
+				{
+					Controller->SetPinIndexInCategory(Pin->GetPinPath(), InIndexInCategory);
+					CachedNodeLayout.Reset();
+				}
+			}
+		}
+	}
+}
+
+
+bool FAnimNextEdGraphNodeCustomization::ValidateName(FString InNewName, FText& OutErrorMessage)
+{
+	if(InNewName.IsEmpty())
+	{
+		OutErrorMessage = LOCTEXT("EmptyNamesAreNotAllowed", "Empty names are not allowed.");
+		return false;
+	}
+
+	if(FChar::IsDigit(InNewName[0]))
+	{
+		OutErrorMessage = LOCTEXT("NamesCannotStartWithADigit", "Names cannot start with a digit.");
+		return false;
+	}
+
+	for (int32 i = 0; i < InNewName.Len(); ++i)
+	{
+		TCHAR& C = InNewName[i];
+
+		const bool bGoodChar = FChar::IsAlpha(C) ||					 // Any letter
+			(C == '_') || (C == '-') || (C == ' ') ||				 // _  - space anytime
+			FChar::IsDigit(C);										 // 0-9 anytime
+
+		if (!bGoodChar)
+		{
+			const FText Character = FText::FromString(InNewName.Mid(i, 1));
+			OutErrorMessage = FText::Format(LOCTEXT("CharacterNotAllowedFormat", "'{0}' not allowed."), Character);
+			return false;
+		}
+	}
+
+	if (InNewName.Len() > 100)
+	{
+		OutErrorMessage = LOCTEXT("NameIsTooLong", "Name is too long.");
+		return false;
+	}
+
+	return true;
+}
+
+bool FAnimNextEdGraphNodeCustomization::HandleValidateCategoryName(FString InCategoryPath, FString InNewName, FText& OutErrorMessage)
+{
+	if(!ValidateName(InNewName, OutErrorMessage))
+	{
+		return false;
+	}
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		const FString ParentCategory = Node->GetParentPinCategory(InCategoryPath);
+		if(!ParentCategory.IsEmpty())
+		{
+			const TArray<FString> SiblingCategories = Node->GetSubPinCategories(ParentCategory);
+			const FString NewNameSuffix = TEXT("|") + InNewName;
+			if(SiblingCategories.ContainsByPredicate([InNewName, NewNameSuffix](const FString& Category)
+			{
+				return Category.Equals(InNewName, ESearchCase::IgnoreCase) || Category.EndsWith(NewNameSuffix, ESearchCase::IgnoreCase); 
+			}))
+			{
+				OutErrorMessage = LOCTEXT("NameIsAlreadyUsed", "Duplicate name.");
+				return false;
+			}
+		} 
+	}
+	return true;
+}
+
+bool FAnimNextEdGraphNodeCustomization::HandleValidatePinDisplayName(FString InPinPath, FString InNewName, FText& OutErrorMessage)
+{
+	if(!ValidateName(InNewName, OutErrorMessage))
+	{
+		return false;
+	}
+	if(const URigVMNode* Node = GetNodeForLayout())
+	{
+		if(const URigVMPin* Pin = Node->FindPin(InPinPath))
+		{
+			const FString Category = Pin->GetCategory();
+			if(!Category.IsEmpty())
+			{
+				const TArray<URigVMPin*> PinsInCategory = Node->GetPinsForCategory(Category);
+				if(PinsInCategory.ContainsByPredicate([InNewName](const URigVMPin* PinInCategory)
+				{
+					return PinInCategory->GetDisplayName().ToString().Equals(InNewName, ESearchCase::IgnoreCase);
+				}))
+				{
+					OutErrorMessage = LOCTEXT("NameIsAlreadyUsedInCategory", "Duplicate name (category).");
+					return false;
+				}
+			}
+
+			if(const URigVMPin* ParentPin = Pin->GetParentPin())
+			{
+				const TArray<URigVMPin*> SubPins = ParentPin->GetSubPins();
+				if(SubPins.ContainsByPredicate([InNewName](const URigVMPin* SubPin)
+				{
+					return SubPin->GetDisplayName().ToString().Equals(InNewName, ESearchCase::IgnoreCase);
+				}))
+				{
+					OutErrorMessage = LOCTEXT("NameIsAlreadyUsedWithinPin", "Duplicate name (parent pin).");
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+uint32 FAnimNextEdGraphNodeCustomization::GetNodeLayoutHash() const
+{
+	uint32 Hash = 0;
+	if(const FRigVMNodeLayout* Layout = GetNodeLayout())
+	{
+		Hash = HashCombine(Hash, GetTypeHash(*Layout));
+	}
+	const TArray<FString> UncategorizedPins = GetUncategorizedPins();
+	for(const FString& UncategorizedPin : UncategorizedPins)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(UncategorizedPin));
+	}
+	return Hash;
 }
 
 } // end namespace UE::UAF::Editor

@@ -82,6 +82,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 					ModelNodeTitle.RemoveFromStart(TEXT("RigVMDispatch_"));
 				}
 				NodeTitle = FText::FromString(ModelNodeTitle);
+				SubTitle = ModelNode->GetNodeSubTitle();
 			}
 
 			else if (const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
@@ -93,7 +94,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 					{
 						const FRigVMStruct* RigVMStruct = (const FRigVMStruct*)StructOnScope->GetStructMemory();
 						NodeTitle = FText::FromString(RigVMStruct->GetUnitLabel());
-						SubTitle = RigVMStruct->GetUnitSubTitle();
+						SubTitle = UnitNode->GetNodeSubTitle();
 					}
 				}
 			}
@@ -1854,6 +1855,8 @@ FSlateIcon URigVMEdGraphNode::GetIconAndTint(FLinearColor& OutColor) const
 				}
 			}
 		}
+
+		return ModelNode->GetNodeIcon();
 	}
 
 	return FunctionIcon;

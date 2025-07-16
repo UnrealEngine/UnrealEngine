@@ -16,6 +16,8 @@ void UAnimNextEdGraph::PostLoad()
 
 void UAnimNextEdGraph::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)
 {
+	Schema = InEditorData->GetRigVMEdGraphSchemaClass();
+
 	InEditorData->RigVMGraphModifiedEvent.RemoveAll(this);
 	InEditorData->RigVMGraphModifiedEvent.AddUObject(this, &UAnimNextEdGraph::HandleModifiedEvent);
 	InEditorData->RigVMCompiledEvent.RemoveAll(this);

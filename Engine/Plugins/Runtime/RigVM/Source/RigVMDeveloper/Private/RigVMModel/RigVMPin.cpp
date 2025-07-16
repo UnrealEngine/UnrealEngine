@@ -1422,11 +1422,7 @@ FString URigVMPin::GetMetaData(FName InKey) const
 			{
 				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
 				{
-					const FString MetaData = Property->GetMetaData(InKey);
-					if(!MetaData.IsEmpty())
-					{
-						return *MetaData;
-					}
+					return Property->GetMetaData(InKey);
 				}
 				else
 				{
@@ -1439,11 +1435,7 @@ FString URigVMPin::GetMetaData(FName InKey) const
 						Property = Struct != nullptr ? Struct->FindPropertyByName(GetFName()) : nullptr;
 						if(Property)
 						{
-							const FString MetaData = Property->GetMetaData(InKey);
-							if(!MetaData.IsEmpty())
-							{
-								return *MetaData;
-							}
+							return Property->GetMetaData(InKey);
 						}
 					}
 				}
@@ -1455,11 +1447,7 @@ FString URigVMPin::GetMetaData(FName InKey) const
 			{
 				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
 				{
-					const FString MetaData = Property->GetMetaData(InKey);
-					if(!MetaData.IsEmpty())
-					{
-						return *MetaData;
-					}
+					return Property->GetMetaData(InKey);
 				}
 			}
 		}
@@ -1468,16 +1456,70 @@ FString URigVMPin::GetMetaData(FName InKey) const
 	{
 		if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
 		{
-			const FString MetaData = Template->GetArgumentMetaData(GetFName(), InKey);
-			if(!MetaData.IsEmpty())
-			{
-				return *MetaData;
-			}
+			return Template->GetArgumentMetaData(GetFName(), InKey);
 		}
 	}
 #endif
 
 	return FString();
+}
+
+bool URigVMPin::HasMetaData(FName InKey) const
+{
+	if (IsArrayElement())
+	{
+		return GetParentPin()->HasMetaData(InKey);
+	}
+
+#if WITH_EDITOR
+	if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(GetNode()))
+	{
+		if(IsTraitPin())
+		{
+			if(const UScriptStruct* Struct = GetTraitScriptStruct())
+			{
+				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
+				{
+					return Property->HasMetaData(InKey);
+				}
+				else
+				{
+					// Possible the pin was programmatically generated from the trait's shared struct
+					TSharedPtr<FStructOnScope> TraitScope = GetTraitInstance();
+					if(TraitScope.IsValid())
+					{
+						const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
+						Struct = VMTrait->GetTraitSharedDataStruct();
+						Property = Struct != nullptr ? Struct->FindPropertyByName(GetFName()) : nullptr;
+						if(Property)
+						{
+							return Property->HasMetaData(InKey);
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			if(const UScriptStruct* Struct = GetParentScriptStruct(UnitNode))
+			{
+				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
+				{
+					return Property->HasMetaData(InKey);
+				}
+			}
+		}
+	}
+	if(const URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(GetNode()))
+	{
+		if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
+		{
+			return !Template->GetArgumentMetaData(GetFName(), InKey).IsEmpty();
+		}
+	}
+#endif
+
+	return false;
 }
 
 FText URigVMPin::GetToolTipText() const

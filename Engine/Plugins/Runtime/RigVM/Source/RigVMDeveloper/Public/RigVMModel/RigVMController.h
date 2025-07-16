@@ -1409,11 +1409,13 @@ public:
 	UE_API void ApplyPinState(URigVMPin* InPin, const FPinState& InPinState, bool bSetupUndoRedo = false);
 	UE_API void ApplyPinStates(URigVMNode* InNode, const TMap<FString, FPinState>& InPinStates, const TMap<FString, FString>& InRedirectedPinPaths = TMap<FString, FString>(), bool bSetupUndoRedo = false);
 
+protected:
+	static UE_API void PostProcessDefaultValue(const URigVMPin* Pin, FString& OutDefaultValue);
+
 private:
 
 	static UE_API FLinearColor GetColorFromMetadata(const FString& InMetadata);
 	static UE_API void CreateDefaultValueForStructIfRequired(UScriptStruct* InStruct, FString& InOutDefaultValue);
-	static UE_API void PostProcessDefaultValue(const URigVMPin* Pin, FString& OutDefaultValue);
 	static UE_API void OverrideDefaultValueMember(const FString& InMemberName, const FString& InMemberValue, FString& InOutDefaultValue);
 
 	UE_API void ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, bool bSetupUndoRedo);

@@ -4,7 +4,9 @@
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
 #include "AnimNextScopedCompileJob.h"
+#include "AnimNextTraitStackUnitNode.h"
 #include "RigVMPythonUtils.h"
+#include "UAFAnimGraphEdGraphSchema.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 #include "Compilation/AnimNextGetVariableCompileContext.h"
 #include "Compilation/AnimNextProcessGraphCompileContext.h"
@@ -867,10 +869,29 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 	Super::InitializeAssetUserData();
 }
 
-void UAnimNextAnimationGraph_EditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
+UClass* UAnimNextAnimationGraph_EditorData::GetRigVMEdGraphSchemaClass() const
 {
-	UE::UAF::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(this, OutExports);
-	UAnimNextRigVMAssetEditorData::GetAnimNextAssetRegistryTags(Context, OutExports);
+	return UUAFAnimGraphEdGraphSchema::StaticClass();
+}
+
+void UAnimNextAnimationGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
+{
+	Super::HandleModifiedEvent(InNotifType, InGraph, InSubject);
+
+	switch (InNotifType)
+	{
+	case ERigVMGraphNotifType::PinDefaultValueChanged:
+		{
+			URigVMPin* Pin = CastChecked<URigVMPin>(InSubject);
+			if (UAnimNextTraitStackUnitNode* TraitStack = Cast<UAnimNextTraitStackUnitNode>(Pin->GetNode()))
+			{
+				TraitStack->HandlePinDefaultValueChanged(CastChecked<UAnimNextController>(GetController(InGraph)), Pin);
+			}
+			break;
+		}
+	default:
+		break;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

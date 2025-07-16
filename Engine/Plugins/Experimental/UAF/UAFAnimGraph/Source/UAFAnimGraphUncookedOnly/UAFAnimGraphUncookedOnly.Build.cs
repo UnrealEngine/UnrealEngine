@@ -6,6 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFAnimGraphUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"SlateCore"
+				});
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -19,8 +25,8 @@ namespace UnrealBuildTool.Rules
 					"BlueprintGraph",	// For K2 schema
 					"AnimGraph",
 					"RigVM",
-					"SlateCore",
 					"Slate",
+					"AssetDefinition"
 				}
 			);
 

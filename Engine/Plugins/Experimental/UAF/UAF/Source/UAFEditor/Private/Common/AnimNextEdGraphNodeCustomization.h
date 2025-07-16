@@ -6,11 +6,16 @@
 #include "IPropertyTypeCustomization.h"
 #include "PropertyEditorModule.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "RigVMCore/RigVMNodeLayout.h"
+#include "UObject/WeakInterfacePtr.h"
 
+class IRigVMClientHost;
 class URigVMPin;
+class URigVMNode;
 class IDetailCategoryBuilder;
 class UAnimNextEdGraphNode;
 class FRigVMGraphDetailCustomizationImpl;
+struct FRigVMPinCategory;
 
 namespace UE::Workspace
 {
@@ -105,6 +110,31 @@ protected:
 	static void PopulateCategory(IDetailLayoutBuilder& DetailBuilder, const TSharedPtr<FRigVMNodeDetailsData>& RigVMTypeData);
 
 	static void GenerateMemoryStorage(const TArray<TWeakObjectPtr<URigVMPin>> & ModelPinsToDisplay, FRigVMMemoryStorageStruct& MemoryStorage);
+
+	URigVMNode* GetNodeForLayout() const;
+	const FRigVMNodeLayout* GetNodeLayout() const;
+	TArray<FString> GetUncategorizedPins() const;
+	TArray<FRigVMPinCategory> GetPinCategories() const;
+	FString GetPinCategory(FString InPinPath) const;
+	int32 GetPinIndexInCategory(FString InPinPath) const;
+	FString GetPinLabel(FString InPinPath) const;
+	FLinearColor GetPinColor(FString InPinPath) const;
+	const FSlateBrush* GetPinIcon(FString InPinPath) const;
+	void HandleCategoryAdded(FString InCategory);
+	void HandleCategoryRemoved(FString InCategory);
+	void HandleCategoryRenamed(FString InOldCategory, FString InNewCategory);
+	void HandlePinCategoryChanged(FString InPinPath, FString InCategory);
+	void HandlePinLabelChanged(FString InPinPath, FString InNewLabel);
+	void HandlePinIndexInCategoryChanged(FString InPinPath, int32 InIndexInCategory);
+	static bool ValidateName(FString InNewName, FText& OutErrorMessage);
+	bool HandleValidateCategoryName(FString InCategoryPath, FString InNewName, FText& OutErrorMessage);
+	bool HandleValidatePinDisplayName(FString InPinPath, FString InNewName, FText& OutErrorMessage);
+	uint32 GetNodeLayoutHash() const;
+
+	/** The asset host we are editing */
+	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
+	TWeakObjectPtr<URigVMNode> WeakModelNode;
+	mutable TOptional<FRigVMNodeLayout> CachedNodeLayout;
 
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditorWeak;
 	TArray<TSharedPtr<FCategoryDetailsData>> CategoryDetailsData;

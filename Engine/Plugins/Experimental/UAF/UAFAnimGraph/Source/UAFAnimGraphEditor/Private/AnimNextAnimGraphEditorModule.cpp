@@ -40,9 +40,14 @@
 #include "RewindDebugger/EvaluationProgramTrack.h"
 #include "RewindDebugger/SequenceInfoTrack.h"
 #include "PersonaModule.h"
+#include "Graph/AnimNextGraphPanelPinFactory.h"
+#include "Templates/UAFGraphNodeTemplate.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "TraceServices/ModuleService.h"
 #include "Factory/AnimNextFactoryParamsDetails.h"
+#include "Graph/GraphNodeTemplateDetails.h"
+#include "UObject/UObjectIterator.h"
+#include "Templates/GraphNodeTemplateRegistry.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
 
@@ -83,6 +88,10 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			FAnimNextFactoryParams::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextFactoryParamsDetails>(); }));
 
+		PropertyModule.RegisterCustomClassLayout(
+			UUAFGraphNodeTemplate::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateLambda([](){ return MakeShared<FGraphNodeTemplateDetails>(); }));
+		
 		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextAnimGraphTraceModule);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GSequenceInfoTrackCreator);
@@ -135,6 +144,9 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		AnimNextGraphPanelNodeFactory = MakeShared<FAnimNextGraphPanelNodeFactory>();
 		FEdGraphUtilities::RegisterVisualNodeFactory(AnimNextGraphPanelNodeFactory);
 
+		AnimNextGraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactory>();
+		FEdGraphUtilities::RegisterVisualPinFactory(AnimNextGraphPanelPinFactory);
+		
 		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
 		TArray<FPersonaModule::FOnCustomizeMeshDetails>& CustomizeMeshDetailsDelegates = PersonaModule.GetCustomizeMeshDetailsDelegates();
 		CustomizeMeshDetailsDelegates.Add(FPersonaModule::FOnCustomizeMeshDetails::CreateStatic(&FPostProcessAnimationCustomization::OnCustomizeMeshDetails));
@@ -169,6 +181,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextAnimGraph");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFactoryParamsDetails");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextSequenceTraceInfo");
+			PropertyModule.UnregisterCustomClassLayout("UAFGraphNodeTemplate");
 		}
 
 		IModularFeatures::Get().UnregisterModularFeature(ITraitStackEditor::ModularFeatureName, TraitStackEditor.Get());
@@ -180,6 +193,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		}
 
 		FEdGraphUtilities::UnregisterVisualNodeFactory(AnimNextGraphPanelNodeFactory);
+		FEdGraphUtilities::UnregisterVisualPinFactory(AnimNextGraphPanelPinFactory);
 		
 		FAnimationGraphMenuExtensions::UnregisterMenus();
 	}
@@ -190,26 +204,9 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		{
 			if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 			{
-				TMap<FAssetData, FAnimNextAssetRegistryExports> PerAssetManifestExports;
-				UE::UAF::UncookedOnly::FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(PerAssetManifestExports);
-
-				TArray<FAssetData> WorkspaceAssets;
-				if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = InWorkspaceEditorWeak.Pin())
+				for (const TPair<FTopLevelAssetPath, UE::UAF::FGraphNodeTemplateInfo>& TemplatePair : UE::UAF::FGraphNodeTemplateRegistry::GetAllTemplates())
 				{
-					WorkspaceEditor->GetAssets(WorkspaceAssets);
-				}
-
-				for (const TPair<FAssetData, FAnimNextAssetRegistryExports>& ManifestExports : PerAssetManifestExports)
-				{
-					for (const FAnimNextExport& Export : ManifestExports.Value.Exports)
-					{
-						const FAnimNextManifestNodeData& ManifestNodeData = Export.Data.Get<FAnimNextManifestNodeData>();
-						const bool bIncludeManifestNode = ActionMenuContextData.bShowGlobalManifestNodes || WorkspaceAssets.Contains(ManifestExports.Key);
-						if (bIncludeManifestNode)
-						{
-							InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddManifestNode>(ManifestNodeData));
-						}
-					}
+					InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddTemplateNode>(TemplatePair.Value));
 				}
 			}
 			else if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextEventGraphSchema::StaticClass())
@@ -239,6 +236,9 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 	/** Node factory for the AnimNext graph */
 	TSharedPtr<FAnimNextGraphPanelNodeFactory> AnimNextGraphPanelNodeFactory;
+
+	/** Pin factory for the AnimNext graph */
+	TSharedPtr<FAnimNextGraphPanelPinFactory> AnimNextGraphPanelPinFactory;
 };
 
 } // end namespace

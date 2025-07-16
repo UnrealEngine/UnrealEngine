@@ -357,6 +357,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API FString GetMetaData(FName InKey) const;
 
+	// Returns whether the keyed metadata associated with this pin exists (can be empty)
+	UFUNCTION(BlueprintCallable, Category = RigVMPin)
+	UE_API bool HasMetaData(FName InKey) const;
+	
 	// Returns the name of a custom widget to be used
 	// for editing the Pin.
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)

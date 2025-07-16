@@ -52,64 +52,6 @@ void FAnimGraphUtils::SetupAnimGraph(const FName EntryName, URigVMController* In
 	InController->SetPinDefaultValue(EntryPointPin->GetPinPath(), EntryName.ToString(), true, bSetupUndoRedo, true, bPrintPythonCommand);
 }
 
-void FAnimGraphUtils::GetAssetManifestNodesRegistryExports(const UAnimNextRigVMAssetEditorData* InEditorData, FAnimNextAssetRegistryExports& OutExports)
-{
-	if (const UAnimNextAnimationGraph_EditorData* EditorData = Cast<UAnimNextAnimationGraph_EditorData>(InEditorData))
-	{
-		TArray<UAnimNextEdGraphNode*> AllNodes;
-		EditorData->GetAllNodesOfClass(AllNodes);
-
-		OutExports.Exports.Reserve(OutExports.Exports.Num() + AllNodes.Num());
-
-		for (const UAnimNextEdGraphNode* EdNode : AllNodes)
-		{
-			if (const URigVMNode* ModelNode = EdNode->GetModelNode())
-			{
-				if (UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
-				{
-					const UPackage* Package = EditorData->GetOuter()->GetPackage();
-					FString PackageName;
-					Package->GetName().Split(FString(TEXT("/")), nullptr, &PackageName, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-
-					OutExports.Exports.Add
-					(
-					FAnimNextExport::MakeExport<FAnimNextManifestNodeData>
-						(
-							ModelNode->GetFName(),
-							ModelNode->GetGraph(),
-							*ModelNode->GetName(),
-							PackageName, // for now we set the package as category
-							EdNode->GetNodeTitle(ENodeTitleType::MenuTitle).ToString(),
-							ModelNode->GetToolTipText().ToString()
-						)
-					);
-				}
-			}
-		}
-	}
-}
-
-bool FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(TMap<FAssetData, FAnimNextAssetRegistryExports>& OutExports)
-{
-	return FUtils::GetExportsOfTypeFromAssetRegistry<FAnimNextManifestNodeData>(OutExports);
-}
-
-bool FAnimGraphUtils::IsExposedToManifest(const URigVMNode* InModelNode)
-{
-	bool bIsExposedToManifest = false;
-
-	if (InModelNode != nullptr)
-	{
-		const UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(InModelNode);
-		if (AnimNextUnitNode != nullptr)
-		{
-			bIsExposedToManifest = AnimNextUnitNode->IsExposedToManifest();
-		}
-	}
-
-	return bIsExposedToManifest;
-}
-
 bool FAnimGraphUtils::RequestVMAutoRecompile(UAnimNextRigVMAssetEditorData* EditorData)
 {
 	if (EditorData)

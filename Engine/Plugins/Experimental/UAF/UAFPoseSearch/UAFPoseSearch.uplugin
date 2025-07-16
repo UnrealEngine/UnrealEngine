@@ -41,5 +41,10 @@
 			"Type" : "Runtime",
 			"LoadingPhase" : "Default"
 		},
+		{
+			"Name" : "UAFPoseSearchUncookedOnly",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
+		},
 	]
 }

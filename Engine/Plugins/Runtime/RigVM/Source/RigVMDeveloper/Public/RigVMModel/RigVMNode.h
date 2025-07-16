@@ -171,6 +171,10 @@ public:
 	// Returns currently node title set in the node, without any transformations
 	// Warning : The raw title might be ignored by some nodes overrides to GetNodeTitle
 	UE_API const FString& GetNodeTitleRaw() const;
+	
+	// Get the subtitle of the node
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	UE_API virtual FString GetNodeSubTitle() const;
 
 	// Returns true if this node can be renamed by the user
 	UE_API virtual bool SupportsRenaming() const;
@@ -186,6 +190,9 @@ public:
 	// Returns the color of this node - used for UI.
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API virtual FLinearColor GetNodeColor() const;
+
+	// Returns the icon of this node - used for UI.
+	UE_API virtual FSlateIcon GetNodeIcon() const;
 
 	// Returns the tooltip of this node
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)

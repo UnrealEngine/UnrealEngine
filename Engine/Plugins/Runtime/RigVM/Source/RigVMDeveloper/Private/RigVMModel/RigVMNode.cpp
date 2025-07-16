@@ -12,6 +12,8 @@
 #include "RigVMUserWorkflowRegistry.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Algo/Count.h"
+#include "Styling/AppStyle.h"
+#include "Textures/SlateIcon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMNode)
 
@@ -659,6 +661,11 @@ const FString& URigVMNode::GetNodeTitleRaw() const
 	return NodeTitle;
 }
 
+FString URigVMNode::GetNodeSubTitle() const
+{
+	return FString();
+}
+
 bool URigVMNode::SupportsRenaming() const
 {
 	return false;
@@ -677,6 +684,12 @@ FVector2D URigVMNode::GetSize() const
 FLinearColor URigVMNode::GetNodeColor() const
 {
 	return NodeColor;
+}
+
+FSlateIcon URigVMNode::GetNodeIcon() const
+{
+	static FSlateIcon FunctionIcon(FAppStyle::GetAppStyleSetName(), "Kismet.AllClasses.FunctionIcon");
+	return FunctionIcon;
 }
 
 FText URigVMNode::GetToolTipText() const
@@ -1058,6 +1071,25 @@ FName URigVMNode::GetDisplayNameForStructMember(const URigVMPin* InPin)
 					if(!DisplayNameText.IsEmpty())
 					{
 						return *DisplayNameText.ToString();
+					}
+				}
+				else
+				{
+					// Possible the pin was programmatically generated from the trait's shared struct
+					TSharedPtr<FStructOnScope> TraitScope = InPin->GetTraitInstance();
+					if(TraitScope.IsValid())
+					{
+						const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
+						Struct = VMTrait->GetTraitSharedDataStruct();
+						Property = Struct != nullptr ? Struct->FindPropertyByName(InPin->GetFName()) : nullptr;
+						if(Property)
+						{
+							const FText DisplayNameText = Property->GetDisplayNameText();
+							if(!DisplayNameText.IsEmpty())
+							{
+								return *DisplayNameText.ToString();
+							}
+						}
 					}
 				}
 			}

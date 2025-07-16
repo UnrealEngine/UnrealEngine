@@ -45,6 +45,9 @@ namespace UnrealBuildTool.Rules
 					"TraceInsights",
 					"RewindDebuggerInterface",
 					"GameplayInsights",
+					"BlueprintGraph",
+					"ToolWidgets",
+					"Kismet",
 				}
 			);
 		}

@@ -13,10 +13,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "UncookedOnlyUtils.h"
 #include "AnimNextController.h"
+#include "AnimNextTraitStackUnitNode.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Exporters/Exporter.h"
 #include "UnrealExporter.h"
 #include "PersonaModule.h"
+#include "Templates/UAFGraphNodeTemplate.h"
+#include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Modules/ModuleManager.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Widgets/Input/STextEntryPopup.h"
@@ -25,76 +28,75 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextAnimGraphSchemaActions"
 
-namespace Private
-{
-static const FText ManifestMenuElementPrefix(LOCTEXT("ManifestMenuElementCategoryPrefix", "(M) - {0}"));
-}
-
-// --- Manifest Node ---
-
-FAnimNextSchemaAction_AddManifestNode::FAnimNextSchemaAction_AddManifestNode(const FAnimNextManifestNodeData& InManifestNodeData, const FText& InKeywords)
-	: FAnimNextSchemaAction(FText::Format(Private::ManifestMenuElementPrefix, FText::FromString(InManifestNodeData.NodeCategory)), FText::FromString(InManifestNodeData.MenuDesc), FText::FromString(InManifestNodeData.ToolTip), InKeywords)
-	, ModelGraph(InManifestNodeData.ModelGraph)
-	, NodeName(InManifestNodeData.NodeName)
+FAnimNextSchemaAction_AddTemplateNode::FAnimNextSchemaAction_AddTemplateNode(const UE::UAF::FGraphNodeTemplateInfo& InNodeTemplateInfo, const FText& InKeywords)
+	: FAnimNextSchemaAction(InNodeTemplateInfo.Category, InNodeTemplateInfo.MenuDescription, InNodeTemplateInfo.Tooltip, InKeywords)
+	, NodeTemplateInfo(InNodeTemplateInfo)
 {
 }
 
-UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
+UEdGraphNode* FAnimNextSchemaAction_AddTemplateNode::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
-	URigVMEdGraphNode* NewNode = nullptr;
 	URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(ParentGraph);
 
-	if (Host != nullptr && EdGraph != nullptr)
+	if (Host == nullptr || EdGraph == nullptr)
 	{
-		if (UAnimNextController* Controller = Cast<UAnimNextController>(EdGraph->GetController()))
-		{
-			FName ValidName = UE::UAF::Editor::FUtils::ValidateName(Cast<UObject>(Host), NodeName);
-
-			Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Manifest Node"), *ValidName.ToString()));
-
-			const URigVMGraph* SourceGraph = ModelGraph.LoadSynchronous();
-			check(SourceGraph != nullptr);
-			URigVMNode* SourceNode = SourceGraph->FindNode(NodeName);
-
-			FStringOutputDevice Archive;
-			const FExportObjectInnerContext Context;
-
-			UExporter::ExportToOutputDevice(&Context, SourceNode, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, SourceNode->GetOuter());
-
-			const FString NodeData = MoveTemp(Archive);
-
-			TArray<FName> NodeNamesCreated = UE::RigVM::Editor::Tools::ImportNodesFromText(FDeprecateSlateVector2D(Location), NodeData, Controller, EdGraph->GetModel(), Host->GetLocalFunctionLibrary(), Host->GetRigVMGraphFunctionHost(), true, true);
-
-			TArray<URigVMNode*> ModelNodes;
-			for (const FName& Name : NodeNamesCreated)
-			{
-				URigVMNode* Node = EdGraph->GetModel()->FindNodeByName(Name);
-				if (Node == nullptr)
-				{
-					return nullptr;
-				}
-				ModelNodes.AddUnique(Node);
-			}
-			if (URigVMNode* ModelNode = ModelNodes.Num() > 0 ? ModelNodes[0] : nullptr)
-			{
-				NewNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(ModelNode->GetFName()));
-				check(NewNode);
-
-				if (NewNode)
-				{
-					Controller->RemoveNodeFromManifest(ModelNode, false, true);
-				}
-				Controller->CloseUndoBracket();
-			}
-			else
-			{
-				Controller->CancelUndoBracket();
-			}
-		}
+		return nullptr;
+	}
+	
+	UAnimNextController* Controller = Cast<UAnimNextController>(EdGraph->GetController());
+	if (Controller == nullptr)
+	{
+		return nullptr;
 	}
 
+	FSoftObjectPath ClassPath(NodeTemplateInfo.ClassPath);
+	UClass* TemplateClass = Cast<UClass>(ClassPath.TryLoad());
+	if (TemplateClass == nullptr)
+	{
+		return nullptr;
+	}
+	
+	const UUAFGraphNodeTemplate* TemplateCDO = TemplateClass->GetDefaultObject<UUAFGraphNodeTemplate>();
+	if (TemplateCDO == nullptr)
+	{
+		return nullptr;
+	}
+	
+	FText NodeTransaction = TemplateCDO->GetTitle();
+	Controller->OpenUndoBracket(FString::Printf(TEXT("Add %s Node"), *NodeTransaction.ToString()));
+
+	URigVMEdGraphNode* NewNode = nullptr;
+	URigVMUnitNode* NewUnitNode = TemplateCDO->CreateNewNode(Controller, FVector2D(Location));
+	if (NewUnitNode == nullptr)
+	{
+		Controller->CancelUndoBracket();
+	}
+	else
+	{
+		NewNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(NewUnitNode->GetFName()));
+		Controller->CloseUndoBracket();
+	}
+	
 	return NewNode;
+}
+
+const FSlateBrush* FAnimNextSchemaAction_AddTemplateNode::GetIconBrush() const
+{
+	// Only 'load' C++ classes as loading BP classes for all templates is too expensive
+	if (NodeTemplateInfo.ClassPath.GetPackageName().ToString().StartsWith(TEXT("/Script")))
+	{
+		FSoftObjectPath ClassPath(NodeTemplateInfo.ClassPath);
+		UClass* TemplateClass = Cast<UClass>(ClassPath.TryLoad());
+		if (TemplateClass == nullptr)
+		{
+			return FAnimNextSchemaAction::GetIconBrush();
+		}
+
+		CachedIcon = TemplateClass->GetDefaultObject<UUAFGraphNodeTemplate>()->GetIcon(); 
+		return &CachedIcon;
+	}
+	return FAnimNextSchemaAction::GetIconBrush();
 }
 
 FAnimNextSchemaAction_NotifyEvent::FAnimNextSchemaAction_NotifyEvent()

@@ -4,6 +4,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariablesUncookedOnly.h"
+#include "Templates/GraphNodeTemplateRegistry.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphUncookedOnlyModule"
 
@@ -17,6 +18,13 @@ class FAnimNextAnimGraphUncookedOnlyModule : public IModuleInterface
 		using namespace UE::UAF::UncookedOnly;
 
 		FPublicVariablesImpl::Register();
+	}
+
+	virtual void ShutdownModule() override
+	{
+		using namespace UE::UAF::UncookedOnly;
+
+		FGraphNodeTemplateRegistry::Shutdown();
 	}
 };
 

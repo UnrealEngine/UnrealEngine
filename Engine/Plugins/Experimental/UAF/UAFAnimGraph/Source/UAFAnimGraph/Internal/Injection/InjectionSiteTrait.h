@@ -11,11 +11,17 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
-#include "Injection/InjectionEvents.h"
+#include "Injection/InjectionRequest.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IEvaluate.h"
 
 #include "InjectionSiteTrait.generated.h"
+
+namespace UE::UAF
+{
+	struct FInjection_InjectEvent;
+	struct FInjection_UninjectEvent;
+}
 
 USTRUCT(meta = (DisplayName = "Injection Site"))
 struct FAnimNextInjectionSiteTraitSharedData : public FAnimNextTraitSharedData

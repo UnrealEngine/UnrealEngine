@@ -18,9 +18,19 @@
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "TraitCore/TraitRegistry.h"
 #include "AnimNextController.h"
+#include "AnimNextEdGraph.h"
 #include "AnimNextTraitStackUnitNode.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "BlueprintCompilationManager.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "RigVMModel/RigVMClient.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Templates/UAFGraphNodeTemplate.h"
 #include "Variables/AnimNextSharedVariables.h"
 
 #define LOCTEXT_NAMESPACE "FAnimationGraphMenuExtensions"
@@ -62,6 +72,18 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 			return;
 		}
 
+		const UAnimNextEdGraph* AnimNextEdGraph = Cast<UAnimNextEdGraph>(Context->Graph);
+		if(AnimNextEdGraph == nullptr)
+		{
+			return;
+		}
+
+		URigVMGraph* Model = AnimNextEdGraph->GetModel();
+		if(Model == nullptr)
+		{
+			return;
+		}
+
 		auto IsRunGraphNode = [](URigVMNode* InModelNode)
 		{
 			if (const URigVMUnitNode* VMNode = Cast<URigVMUnitNode>(InModelNode))
@@ -75,66 +97,296 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 		
 		if (UncookedOnly::FAnimGraphUtils::IsTraitStackNode(ModelNode))
 		{
-			FToolMenuSection& Section = InMenu->AddSection("AnimNextTraitNodeActions", LOCTEXT("AnimNextTraitNodeActionsMenuHeader", "Traits"));
-
-			auto BuildAddTraitContextMenu = [AnimNextEdGraphNode, ModelNode](UToolMenu* InSubMenu)
+			UAnimNextTraitStackUnitNode* TraitStackNode = CastChecked<UAnimNextTraitStackUnitNode>(ModelNode);
 			{
-				const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
-				TArray<const FTrait*> Traits = TraitRegistry.GetTraits();
+				FToolMenuSection& Section = InMenu->AddSection("AnimNextTraitNodeActions", LOCTEXT("AnimNextTraitNodeActionsMenuHeader", "Traits"));
 
-				URigVMController* VMController = AnimNextEdGraphNode->GetController();
-
-				const UScriptStruct* CppDecoratorStruct = FRigDecorator_AnimNextCppDecorator::StaticStruct();
-
-				for (const FTrait* Trait : Traits)
+				auto BuildAddTraitContextMenu = [AnimNextEdGraphNode, ModelNode](UToolMenu* InSubMenu)
 				{
-					UScriptStruct* ScriptStruct = Trait->GetTraitSharedDataStruct();
-			
-					FString DefaultValue;
-					{
-						const FRigDecorator_AnimNextCppDecorator DefaultCppDecoratorStructInstance;
-						FRigDecorator_AnimNextCppDecorator CppDecoratorStructInstance;
-						CppDecoratorStructInstance.DecoratorSharedDataStruct = ScriptStruct;
-			
-						if (!CppDecoratorStructInstance.CanBeAddedToNode(ModelNode, nullptr))
-						{
-							continue;	// This trait isn't supported on this node
-						}
+					const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
+					TArray<const FTrait*> Traits = TraitRegistry.GetTraits();
 
-						FRigDecorator_AnimNextCppDecorator::StaticStruct()->ExportText(DefaultValue, &CppDecoratorStructInstance, &DefaultCppDecoratorStructInstance, nullptr, PPF_SerializedAsImportText, nullptr);
-					}
-			
-					FString DisplayNameMetadata;
-					ScriptStruct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &DisplayNameMetadata);
-					const FString DisplayName = DisplayNameMetadata.IsEmpty() ? Trait->GetTraitName() : DisplayNameMetadata;
-					const FText ToolTip = ScriptStruct->GetToolTipText();
-			
-					FToolMenuEntry TraitEntry = FToolMenuEntry::InitMenuEntry(
-						*Trait->GetTraitName(),
-						FText::FromString(DisplayName),
-						ToolTip,
-						FSlateIcon(),
-						FUIAction(FExecuteAction::CreateLambda(
-							[Trait, VMController, ModelNode, CppDecoratorStruct, DefaultValue, DisplayName]()
+					URigVMController* VMController = AnimNextEdGraphNode->GetController();
+
+					const UScriptStruct* CppDecoratorStruct = FRigDecorator_AnimNextCppDecorator::StaticStruct();
+
+					for (const FTrait* Trait : Traits)
+					{
+						UScriptStruct* ScriptStruct = Trait->GetTraitSharedDataStruct();
+				
+						FString DefaultValue;
+						{
+							const FRigDecorator_AnimNextCppDecorator DefaultCppDecoratorStructInstance;
+							FRigDecorator_AnimNextCppDecorator CppDecoratorStructInstance;
+							CppDecoratorStructInstance.DecoratorSharedDataStruct = ScriptStruct;
+				
+							if (!CppDecoratorStructInstance.CanBeAddedToNode(ModelNode, nullptr))
 							{
-								VMController->AddTrait(
-									ModelNode->GetFName(),
-									*CppDecoratorStruct->GetPathName(),
-									*DisplayName,
-									DefaultValue, INDEX_NONE, true, true);
-							})
-						)
+								continue;	// This trait isn't supported on this node
+							}
+
+							FRigDecorator_AnimNextCppDecorator::StaticStruct()->ExportText(DefaultValue, &CppDecoratorStructInstance, &DefaultCppDecoratorStructInstance, nullptr, PPF_SerializedAsImportText, nullptr);
+						}
+				
+						FString DisplayNameMetadata;
+						ScriptStruct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &DisplayNameMetadata);
+						const FString DisplayName = DisplayNameMetadata.IsEmpty() ? Trait->GetTraitName() : DisplayNameMetadata;
+						const FText ToolTip = ScriptStruct->GetToolTipText();
+				
+						FToolMenuEntry TraitEntry = FToolMenuEntry::InitMenuEntry(
+							*Trait->GetTraitName(),
+							FText::FromString(DisplayName),
+							ToolTip,
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateLambda(
+								[Trait, VMController, ModelNode, CppDecoratorStruct, DefaultValue, DisplayName]()
+								{
+									VMController->AddTrait(
+										ModelNode->GetFName(),
+										*CppDecoratorStruct->GetPathName(),
+										*DisplayName,
+										DefaultValue, INDEX_NONE, true, true);
+								})
+							)
+						);
+
+						InSubMenu->AddMenuEntry(NAME_None, TraitEntry);
+					}
+				};
+				
+				Section.AddSubMenu(
+					TEXT("AddTraitMenu"),
+					LOCTEXT("AddTraitMenu", "Add Trait"),
+					LOCTEXT("AddTraitMenuTooltip", "Add the chosen trait to currently selected node"),
+					FNewToolMenuDelegate::CreateLambda(BuildAddTraitContextMenu));
+			}
+
+			{
+				FToolMenuSection& Section = InMenu->AddSection("AnimNextTemplateNodeActions", LOCTEXT("AnimNextTemplateNodeActionsMenuHeader", "Template"));
+
+				auto CreateNewTemplate = [TraitStackNode, Model]() -> UClass*
+				{
+					UPackage* Outer = Model->GetPackage();
+					if(Outer == nullptr)
+					{
+						return nullptr;
+					}
+
+					FSaveAssetDialogConfig SaveAssetDialogConfig;
+					SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveAssetDialogTitle", "Save Asset As");
+					SaveAssetDialogConfig.DefaultPath = FPaths::GetPath(Outer->GetPathName());
+					SaveAssetDialogConfig.DefaultAssetName = TEXT("NewNodeTemplate");
+					SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+					
+					const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+					const FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+					if (SaveObjectPath.IsEmpty())
+					{
+						return nullptr;
+					}
+
+					const FString SavePackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
+					const FString SavePackagePath = FPaths::GetPath(SavePackageName);
+					const FString SaveAssetName = FPaths::GetBaseFilename(SavePackageName);
+
+					UPackage* Package = CreatePackage(*SavePackageName);
+					ensure(Package);
+					if (Package == nullptr)
+					{
+						return nullptr;
+					}
+
+					UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(UUAFGraphNodeTemplate::StaticClass(), Package, *SaveAssetName, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), NAME_None);
+					if (Blueprint == nullptr)
+					{
+						return nullptr;
+					}
+
+					UClass* GeneratedClass = Blueprint->GeneratedClass;
+					if (GeneratedClass == nullptr)
+					{
+						return nullptr;
+					}
+					
+					UUAFGraphNodeTemplate* CDO = GeneratedClass->GetDefaultObject<UUAFGraphNodeTemplate>();
+					if (CDO == nullptr)
+					{
+						return nullptr;
+					}
+
+					CDO->InitializeTemplateFromNode(TraitStackNode);
+
+					// Recompile to take on the CDO modifications
+					const EBlueprintCompileOptions CompileOptions =
+						EBlueprintCompileOptions::SkipGarbageCollection |
+						EBlueprintCompileOptions::SkipDefaultObjectValidation |
+						EBlueprintCompileOptions::SkipFiBSearchMetaUpdate;
+
+					FBlueprintCompilationManager::CompileSynchronously(
+						FBPCompileRequest(Blueprint, CompileOptions, nullptr)
 					);
 
-					InSubMenu->AddMenuEntry(NAME_None, TraitEntry);
-				}
-			};
-			
-			Section.AddSubMenu(
-				TEXT("AddTraitMenu"),
-				LOCTEXT("AddTraitMenu", "Add Trait"),
-				LOCTEXT("AddTraitMenuTooltip", "Add the chosen trait to currently selected node"),
-				FNewToolMenuDelegate::CreateLambda(BuildAddTraitContextMenu));
+					// Open asset
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+
+					// Notify the asset registry
+					FAssetRegistryModule::AssetCreated(Blueprint);
+					
+					return GeneratedClass;
+				};
+
+				Section.AddMenuEntry(
+					TEXT("CreateTemplate"),
+					LOCTEXT("CreateTemplate", "Create Template"),
+					LOCTEXT("CreateTemplateTooltip", "Create a new template Blueprint from this node"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda(
+						[CreateNewTemplate]()
+						{
+							CreateNewTemplate();
+						})));
+
+				Section.AddSubMenu(
+					TEXT("AssignTemplate"),
+					LOCTEXT("AssignTemplate", "Assign Template"),
+					LOCTEXT("AssignTemplateTooltip", "Assign a new template to this node and refresh the node according to the template"),
+					FNewToolMenuDelegate::CreateLambda([AnimNextEdGraphNode, TraitStackNode](UToolMenu* InSubMenu)
+					{
+						class FClassFilter : public IClassViewerFilter
+						{
+						public:
+							virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs)
+							{
+								return InClass->IsChildOf(UUAFGraphNodeTemplate::StaticClass());
+							}
+
+							virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs)
+							{
+								return InUnloadedClassData->IsChildOf(UUAFGraphNodeTemplate::StaticClass());
+							}
+						};
+						
+						FClassViewerInitializationOptions Options;
+						Options.bShowUnloadedBlueprints = true;
+						Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
+						Options.ClassFilters.Add(MakeShared<FClassFilter>());
+						Options.bShowNoneOption = false;
+
+						FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+
+						TSharedRef<SWidget> ClassViewer = ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateLambda([AnimNextEdGraphNode, TraitStackNode](UClass* InClass)
+						{
+							FSlateApplication::Get().DismissAllMenus();
+
+							UAnimNextController* VMController = CastChecked<UAnimNextController>(AnimNextEdGraphNode->GetController());
+
+							FScopedTransaction Transaction(LOCTEXT("AssignTemplate", "Assign Template"));
+							TraitStackNode->Template = InClass;
+							TraitStackNode->Template->GetDefaultObject<UUAFGraphNodeTemplate>()->RefreshNodeFromTemplate(VMController, TraitStackNode);
+						}));
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitWidget(
+							TEXT("GraphTemplateClassPicker"),
+							SNew(SBox)
+							.WidthOverride(300.0f)
+							.HeightOverride(400.0f)
+							[
+								ClassViewer
+							],
+							FText::GetEmpty(),
+							true,
+							false,
+							false,
+							LOCTEXT("GraphTemplateClassPickerTooltip", "Choose a template class to assign")
+						);
+
+						InSubMenu->AddMenuEntry(NAME_None, Entry);
+					}));
+				
+				Section.AddMenuEntry(
+					TEXT("CreateAndAssignTemplate"),
+					LOCTEXT("CreateAndAssignTemplate", "Create and Assign Template"),
+					LOCTEXT("CreateAndAssignTemplateTooltip", "Create a new template Blueprint from this node and assign it to this node"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda(
+						[TraitStackNode, CreateNewTemplate]()
+						{
+							UClass* Class = CreateNewTemplate();
+							if (Class == nullptr)
+							{
+								return;
+							}
+							
+							FScopedTransaction Transaction(LOCTEXT("AssignTemplate", "Assign Template"));
+							TraitStackNode->Template = Class;
+						})));
+
+				Section.AddMenuEntry(
+					TEXT("EditTemplate"),
+					LOCTEXT("EditTemplate", "Edit Template"),
+					LOCTEXT("EditTemplateTooltip", "Edit the template used to create this node"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda(
+						[TraitStackNode]()
+						{
+							if (TraitStackNode->Template == nullptr)
+							{
+								return;
+							}
+							
+							UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(TraitStackNode->Template);
+							if (BPClass == nullptr)
+							{
+								return;
+							}
+
+							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(BPClass->ClassGeneratedBy);
+						}),
+						FCanExecuteAction::CreateLambda([TraitStackNode]()
+						{
+							if (TraitStackNode->Template == nullptr)
+							{
+								return false;
+							}
+
+							UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(TraitStackNode->Template);
+							if (BPClass == nullptr)
+							{
+								return false;
+							}
+
+							return true;
+						})));
+
+				Section.AddMenuEntry(
+					TEXT("RefreshFromTemplate"),
+					LOCTEXT("RefreshFromTemplate", "Refresh From Template"),
+					LOCTEXT("RefreshFromTemplateTooltip", "Refresh this node, applying any customizations from its template"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda(
+						[TraitStackNode, Model, AnimNextEdGraphNode]()
+						{
+							if (TraitStackNode->Template == nullptr)
+							{
+								return;
+							}
+
+							UAnimNextController* VMController = CastChecked<UAnimNextController>(AnimNextEdGraphNode->GetController());
+
+							FScopedTransaction Transaction(LOCTEXT("RefreshFromTemplate", "Refresh From Template"));
+							TraitStackNode->Template->GetDefaultObject<UUAFGraphNodeTemplate>()->RefreshNodeFromTemplate(VMController, TraitStackNode);
+						}),
+						FCanExecuteAction::CreateLambda([TraitStackNode]()
+						{
+							if (TraitStackNode->Template == nullptr)
+							{
+								return false;
+							}
+
+							return true;
+						})));
+			}
 		}
 		else if(IsRunGraphNode(ModelNode))
 		{
@@ -244,11 +496,6 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 					FNewToolMenuDelegate::CreateLambda(BuildExposeVariablesContextMenu));
 			}
 		}
-
-		if (UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(ModelNode))
-		{
-			AddManifestSection(InMenu, AnimNextEdGraphNode, ModelNode);
-		}
 	}));
 }
 
@@ -257,70 +504,6 @@ void FAnimationGraphMenuExtensions::UnregisterMenus()
 	if(UToolMenus* ToolMenus = UToolMenus::Get())
 	{
 		ToolMenus->UnregisterOwnerByName("FAnimNextAnimationGraphItemDetails");
-	}
-}
-
-void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const UAnimNextEdGraphNode* AnimNextEdGraphNode, const URigVMNode* ModelNode)
-{
-	FToolMenuSection& Section = InMenu->AddSection("AnimNextManifestNodeActions", LOCTEXT("AnimNextManifestNodeActionsMenuHeader", "Manifest"));
-
-	const TWeakObjectPtr<const UAnimNextEdGraphNode> EdNodeWeak = AnimNextEdGraphNode;
-
-	if (!UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
-	{
-		Section.AddMenuEntry(
-			"AddTraitToManifest",
-			LOCTEXT("AddTraitToManifest", "Add to Manifest"),
-			LOCTEXT("AddTraitToManifest_Tooltip", "Adds this Trait Stack to the Manifest."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([EdNodeWeak]()
-				{
-					if (const TStrongObjectPtr<const UAnimNextEdGraphNode> EdGraphNode = EdNodeWeak.Pin())
-					{
-						if (URigVMNode* ModelNode = EdGraphNode->GetModelNode())
-						{
-							UAnimNextController* Controller = CastChecked<UAnimNextController>(EdGraphNode->GetController());
-
-							if (ensure(UE::UAF::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode) == false))
-							{
-								FRigVMControllerCompileBracketScope CompileScope(Controller);
-
-								Controller->AddNodeToManifest(ModelNode, true, true);
-								
-								if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
-								{
-									UE::UAF::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);  // required to force an asset tags update
-								}
-							}
-						}								
-					}
-				}))
-			);
-	}
-	else
-	{
-		Section.AddMenuEntry(
-			"RemoveTraitFromManifest",
-			LOCTEXT("RemoveTraitFromManifest", "Remove from Manifest"),
-			LOCTEXT("RemoveTraitFromManifest_Tooltip", "Removes this Trait Stack from the Manifest."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([EdNodeWeak]()
-				{
-					if (const TStrongObjectPtr<const UAnimNextEdGraphNode> EdGraphNode = EdNodeWeak.Pin())
-					{
-						UAnimNextController* Controller = CastChecked<UAnimNextController>(EdGraphNode->GetController());
-
-						FRigVMControllerCompileBracketScope CompileScope(Controller);
-
-						Controller->RemoveNodeFromManifest(EdGraphNode->GetModelNode(), true, true);
-						
-						if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
-						{
-							UE::UAF::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData); // required to force an asset tags update
-						}
-					}
-				}))
-		);
 	}
 }
 
