@@ -811,6 +811,7 @@ class DeviceUnreal(Device):
     # A stand-in QObject to emit signals from classmethods.
     class StaticSignals(QtCore.QObject):
         ugs_config_updated_signal = QtCore.Signal(ugs_utils.IniParser)
+        clipboard_level_added_signal = QtCore.Signal(str)
 
     static_signals = StaticSignals()
 
@@ -3428,6 +3429,7 @@ class DeviceUnreal(Device):
                 continue  # We will have logged an error already.
 
             assettype = SBCache().query_or_create_assettype(asset_classnames[idx])
+
             asset = Asset(
                 id=0,
                 project=project,
@@ -3440,6 +3442,136 @@ class DeviceUnreal(Device):
 
         # save to the cache
         SBCache().update_project_assets(project=project, assets=assets)
+
+    @classmethod
+    def handle_clipboard_mime_text(cls, text:str):
+        ''' Catches pasting of content browser assets.
+        The main purpose is to auto-add them to switchboard's caches of assets and levels.
+
+        Expected syntax:
+            /Script/Module.Class'Gamepath.Name'
+        
+        E.g. umap:
+            /Script/Engine.World'/Game/Tests/AA/LLF/L_LLF.L_LLF
+
+        When multiple objects are selected, they are listed one per line.
+        '''  
+        asset_reference_re = re.compile(r"""
+            ^/Script/                              # /Script/
+            (?P<module>[A-Za-z_]\w+)               # Module
+            \.                                     # .
+            (?P<classname>[A-Za-z_]\w+)            # Class
+            '                                      # '
+            (?P<gamepath>[A-Za-z0-9_/]+)           # Gamepath
+            \.                                     # .
+            (?P<name>[A-Za-z0-9_]+)                # Name
+            '                                      # '
+            $""", re.VERBOSE)
+
+        INTERESTING_CLASS_NAMES = \
+            DeviceUnreal.NDISPLAY_CLASS_NAMES \
+            + DeviceUnreal.LIVELINKPRESET_CLASS_NAMES \
+            + DeviceUnreal.MEDIAPROFILE_CLASS_NAMES
+        
+        assets = []
+        levels = []
+
+        project = SBCache().query_or_create_project(CONFIG.UPROJECT_PATH.get_value())
+
+        # When selecting multiple assets, they are listed on separate lines.
+        for line in text.splitlines():
+
+            match = asset_reference_re.match(line)
+
+            if not match:
+                LOGGER.warning(f"Invalid asset reference: {line!r}")
+                continue
+            
+            module    = match.group("module")
+            classname = match.group("classname")
+            gamepath  = match.group("gamepath")
+            name      = match.group("name")
+
+            namespaced_classname = f"/Script/{module}.{classname}"
+
+            if namespaced_classname == "/Script/Engine.World":
+                levels.append(gamepath)
+
+            elif namespaced_classname in INTERESTING_CLASS_NAMES:
+                filepath = CONFIG.ue_plugin_mgr.content_to_file_path(gamepath)
+
+                # The class type implies the file extension.
+                uasset_ext = '.uasset'
+
+                file_exists = False
+
+                if filepath:
+                    # Append the extension it since content_to_file_path(..) doesn't.
+                    filepath = str(filepath) + uasset_ext
+                    file_exists = os.path.exists(filepath)
+                else:
+                    filepath = ''
+
+                if not file_exists:
+                    # Don't save invalid filepaths
+                    filepath = ''
+
+                    # The only case that requires a valid filepath is nDisplay configs, since they are parsed
+                    # during launch. The other asset references are ok with just a valid gamepath.
+                    if namespaced_classname in DeviceUnreal.NDISPLAY_CLASS_NAMES:
+                        LOGGER.warning(f"Skipping nDisplay config '{gamepath}' because its file on disk could not be located")
+                        continue
+                    else:
+                        LOGGER.warning(f"Could not resolve to an existing filepath for '{gamepath}'")
+
+                assettype = SBCache().query_or_create_assettype(namespaced_classname)
+                asset_name = name + uasset_ext
+
+                asset = Asset(
+                    id=0,
+                    project=project,
+                    assettype=assettype,
+                    gamepath=str(gamepath),
+                    name=asset_name,
+                    localpath=filepath
+                )
+                
+                assets.append(asset)
+
+        # Add levels
+        if len(levels):
+
+            levels_text = '\n'.join(levels)
+
+            reply = QtWidgets.QMessageBox.question(
+                None,
+                "Add Unreal Maps",
+                f"The following maps will be added:\n\n{levels_text}",
+                QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel
+            )
+
+            if reply == QtWidgets.QMessageBox.Ok:
+                for level in levels:
+                    CONFIG.add_single_level(level)
+                    cls.static_signals.clipboard_level_added_signal.emit(level)
+                    LOGGER.info(f"Added level '{level}'")
+
+        # Add assets
+        if len(assets):
+
+            assets_text = '\n'.join([asset.name for asset in assets])
+
+            reply = QtWidgets.QMessageBox.question(
+                None,
+                "Add Unreal Assets",
+                f"The following assets will be added:\n\n{assets_text}",
+                QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel
+            )
+
+            SBCache().merge_project_assets(project, assets)
+
+            for asset in assets:
+                LOGGER.info(f"Added '{asset.name}'")
 
 
 def parse_unreal_tag_file(file_content):

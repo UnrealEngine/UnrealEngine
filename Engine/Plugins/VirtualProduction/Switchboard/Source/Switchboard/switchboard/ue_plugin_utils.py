@@ -209,11 +209,21 @@ class UnrealPluginManager:
 
         if path.is_relative_to(project_content_path):
             rest = path.relative_to(project_content_path)
+
+            # Strip file extension if present
+            if rest.suffix:
+                rest = rest.with_suffix('')
+                
             return UnrealPath(PROJECT_CONTENT_MOUNT_POINT) / rest
 
         for parent in path.parents:
             if plugin := self.get_plugin_by_content_dir(parent):
                 rest = path.relative_to(parent)
+
+                # Strip file extension if present
+                if rest.suffix:
+                    rest = rest.with_suffix('')
+
                 return plugin.mounted_path / rest
 
         logging.warning('Failed to resolve content path "%s"', path)

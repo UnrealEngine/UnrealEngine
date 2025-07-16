@@ -283,6 +283,9 @@ class SBCache:
         If it doesn't exist, then it creates it.
         '''
 
+        # Normalize to class names without namespace to avoid duplicates.
+        classname = self.normalize_classname(classname)
+
         # Check if the asset type exists in the database
         cur = self.con.execute('''
             SELECT AssetTypeId, ClassName FROM AssetTypes
@@ -304,6 +307,14 @@ class SBCache:
             self.con.commit()
 
             return AssetType(id=cur.lastrowid, classname=classname)
+
+    def normalize_classname(self, classname: str):
+        ''' Sometimes classnames are fully namespaced, e.g. /Script/Module.Classname and sometimes they aren't.
+        To avoid duplicate assets due to differing classnames, we opt to drop the namespace. Currently all interesting
+        classes in Switchboard don't have namespace collisions.
+        '''
+
+        return classname.split('.')[-1]
 
     def query_assets_by_classname(self, project: Project, classnames: Iterable[str]) -> list[Asset]:
         ''' Returns a list of assets that are of any of the given classnames. '''
@@ -356,5 +367,41 @@ class SBCache:
             INSERT INTO Assets (ProjectId, AssetTypeId, Name, GamePath, LocalPath)
             VALUES (?, ?, ?, ?, ?)
         ''', [(project.id, asset.assettype.id, asset.name, asset.gamepath, asset.localpath) for asset in assets])
+
+        self.con.commit()
+
+    def merge_project_assets(self, project: Project, assets: list[Asset]) -> None:
+        ''' Inserts new assets into the Assets table.
+        To resolve conflicts with existing ones (determined by the GamePath alone for the given project), 
+        it updates the other fields. Pre-existing assets are left as they were.
+        '''
+
+        # ensure the unique index we need exists
+        self.con.execute('''
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_assets_project_gamepath
+            ON Assets(ProjectId, GamePath)
+        ''')
+
+        # bulk upsert
+        self.con.executemany('''
+            INSERT INTO Assets
+            (ProjectId, AssetTypeId, Name, GamePath, LocalPath)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(ProjectId, GamePath) DO UPDATE
+            SET AssetTypeId = excluded.AssetTypeId,
+                Name        = excluded.Name,
+                LocalPath   = excluded.LocalPath
+        ''',
+            [
+                (
+                    project.id,
+                    asset.assettype.id,
+                    asset.name,
+                    asset.gamepath,
+                    asset.localpath
+                )
+                for asset in assets
+            ]
+        )
 
         self.con.commit()

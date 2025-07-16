@@ -288,6 +288,9 @@ class SwitchboardDialog(QtCore.QObject):
         # Avoid other widgets getting focus automaticaly so we can catch the paste shortcut
         self.window.centralwidget.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)
 
+        # Connect to copy-paste events from handling devices
+        DeviceUnreal.static_signals.clipboard_level_added_signal.connect(self.on_clipboard_level_added)
+
         # Add Tools Menu
         self.add_tools_menu()
 
@@ -541,59 +544,24 @@ class SwitchboardDialog(QtCore.QObject):
     def on_paste(self):
         ''' Catches pasting of content browser assets.
         The main purpose is to auto-add them to switchboard's caches of assets and levels.
-
-        Expected syntax:
-            /Script/Module.Class'Gamepath.Name'
-        
-        E.g. umap:
-            /Script/Engine.World'/Game/Tests/AA/LLF/L_LLF.L_LLF
-
-        When multiple objects are selected, they are listed one per line.
         '''
 
         clipboard = QtGui.QGuiApplication.clipboard()
         mime = clipboard.mimeData()
 
         if mime.hasText():
+            DeviceUnreal.handle_clipboard_mime_text(mime.text())
 
-            text = mime.text()
-            
-            asset_reference_re = re.compile(r"""
-                ^/Script/                              # /Script/
-                (?P<module>[A-Za-z_]\w+)               # Module
-                \.                                     # .
-                (?P<classname>[A-Za-z_]\w+)            # Class
-                '                                      # '
-                (?P<gamepath>[A-Za-z0-9_/]+)           # Gamepath
-                \.                                     # .
-                (?P<name>[A-Za-z0-9_]+)                # Name
-                '                                      # '
-                $""", re.VERBOSE)
-            
-            # When selecting multiple assets, they are listed on separate lines.
-            for line in text.splitlines():
-
-                match = asset_reference_re.match(line)
-
-                if not match:
-                    LOGGER.warning(f"Invalid asset reference: {line!r}")
-                    continue
-                
-                module    = match.group("module")
-                classname = match.group("classname")
-                gamepath  = match.group("gamepath")
-
-                if f"{module}.{classname}" == "Engine.World":
-
-                    levels = CONFIG.add_single_level(gamepath)
-
-                    # Update the UI
-                    self.refresh_levels(levels)
-                    self.level = gamepath  # saves the CONFIG if the level changed.
-
-                    LOGGER.info(f"Added level '{gamepath}'")
-
-                # Note: One could also handle other interesting assets, such as media profiles, etc.
+    @QtCore.Slot(object)
+    def on_clipboard_level_added(self, gamepath):
+        ''' Called when a new level gets added. This will typically happen via a copy-paste operation from
+        UE's content browser. When this happens, this dialog needs to refresh the dropdown, and we are also
+        automatically selecting it in the dropdown, as that is usually what we expect the user to do when they are
+        manually adding a new level.
+        '''
+        levels = CONFIG.get_levels()
+        self.refresh_levels(levels)
+        self.level = gamepath
 
     def _try_change_address(self):
         new_value = self.window.current_address_value.text()
