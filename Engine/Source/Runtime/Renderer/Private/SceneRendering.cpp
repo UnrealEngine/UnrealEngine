@@ -3453,7 +3453,9 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 			{
 				if (SceneCaptureUserData.bIgnoreScreenPercentage)
 				{
-					View.ViewRect = GetDownscaledViewRect(Views[0].UnscaledViewRect, Views[0].GetUnscaledFamilyViewRect().Max, SceneCaptureUserData.SceneTextureDivisor);
+					const FIntRect SourceViewRect = FIntRect(FInt32Point::ZeroValue, Views[0].UnscaledViewRect.Size());
+					
+					View.ViewRect = GetDownscaledViewRect(SourceViewRect, Views[0].GetUnscaledFamilyViewRect().Size(), SceneCaptureUserData.SceneTextureDivisor);
 				}
 				else
 				{
