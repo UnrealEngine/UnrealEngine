@@ -1556,6 +1556,8 @@ void FSpline::UpdateSpline(const FUpdateSplineParams& InParams)
     case 1: LegacyData->UpdateSpline(InParams); break;
     case 2: NewData->UpdateSpline(InParams); break;
     }
+
+	++Version;
 }
 
 TSharedPtr<TSplineInterface<FVector>> FSpline::GetSplineInterface() const
