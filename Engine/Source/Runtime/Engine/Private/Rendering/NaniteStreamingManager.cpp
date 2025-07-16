@@ -1622,7 +1622,7 @@ FStreamingManager::FRootPageInfo* FStreamingManager::GetRootPage(uint32 RuntimeR
 		const uint32 RootPageIndex = RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK;
 		if (RootPageIndex < (uint32)RootPageInfos.Num())
 		{
-			FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
+			FRootPageInfo& RootPageInfo = RootPageInfos.GetData()[RootPageIndex];
 			if (RootPageInfo.RuntimeResourceID == RuntimeResourceID)
 			{
 				return &RootPageInfo;
@@ -2923,7 +2923,6 @@ bool FStreamingManager::AddRequest(uint32 RuntimeResourceID, uint32 PageIndex, u
 	return false;
 }
 
-
 void FStreamingManager::AddPendingGPURequests()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddPendingGPURequests);
@@ -2935,6 +2934,33 @@ void FStreamingManager::AddPendingGPURequests()
 	{
 		return;
 	}
+
+	class FUpdatePagePriority
+	{
+	public:
+		// NOTE: It is crucial for performance that this is inlined, but that doesn't happen consistently if it is a lambda.
+		FORCEINLINE void operator()(FStreamingManager& StreamingManager, uint32 RuntimeResourceID, uint32 VirtualPageRangeStart, uint32 PageIndex, uint32 Priority)
+		{
+			const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
+			FVirtualPage& VirtualPage = StreamingManager.RegisteredVirtualPages[VirtualPageIndex];
+			if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
+			{
+				if (VirtualPage.Priority == 0u)
+				{
+					StreamingManager.RequestedRegisteredPages.Add(VirtualPageIndex);
+				}
+			}
+			else
+			{
+				if (VirtualPage.Priority == 0u)
+				{
+					StreamingManager.RequestedNewPages.Add(FNewPageRequest{ FPageKey { RuntimeResourceID, PageIndex }, VirtualPageIndex });
+				}
+			}
+
+			VirtualPage.Priority = FMath::Max(VirtualPage.Priority, Priority);	// TODO: Preserve old behavior. We should redo priorities to accumulation
+		}
+	} UpdatePagePriority;
 
 	const FGPUStreamingRequest* StreamingRequestsPtr = AsyncState.GPUStreamingRequestsPtr;
 #if NANITE_SANITY_CHECK_STREAMING_REQUESTS
@@ -2956,35 +2982,33 @@ void FStreamingManager::AddPendingGPURequests()
 		
 		check(Priority != 0u && Priority <= NANITE_MAX_PRIORITY_BEFORE_PARENTS);
 
-		FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
-		const FResources* Resources = GetResources(RuntimeResourceID);
-		if (RootPageInfo && Resources && Resources->IsValidPageRangeKey(PageRangeKey))
+		const FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
+		if (RootPageInfo)
 		{
 			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
-			Resources->ForEachPage(
-				PageRangeKey,
-				[this, RuntimeResourceID, Priority, VirtualPageRangeStart](uint32 PageIndex)
+			if (!PageRangeKey.IsMultiRange())
+			{
+				// Fast path
+				const uint32 StartPage = PageRangeKey.GetStartIndex();
+				const uint32 EndPage = StartPage + PageRangeKey.GetNumPagesOrRanges();
+				
+				const uint32 ClampedStartPage = FMath::Max(StartPage, RootPageInfo->Resources->NumRootPages);	// TODO: We could potentially avoid this by having the builder trim the root pages from single ranges.
+				for (uint32 PageIndex = ClampedStartPage; PageIndex < EndPage; PageIndex++)
 				{
-					const uint32 VirtualPageIndex = VirtualPageRangeStart + PageIndex;
-					FVirtualPage& VirtualPage = RegisteredVirtualPages[VirtualPageIndex];
-					if (VirtualPage.RegisteredPageIndex != INDEX_NONE)
+					UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+				}
+			}
+			else
+			{
+				const FResources* Resources = RootPageInfo->Resources;
+				Resources->ForEachPage(
+					PageRangeKey,
+					[this, RuntimeResourceID, Priority, VirtualPageRangeStart, &UpdatePagePriority](uint32 PageIndex)
 					{
-						if (VirtualPage.Priority == 0u)
-						{
-							RequestedRegisteredPages.Add(VirtualPageIndex);
-						}
-					}
-					else
-					{
-						if (VirtualPage.Priority == 0u)
-						{
-							RequestedNewPages.Add(FNewPageRequest { FPageKey { RuntimeResourceID, PageIndex }, VirtualPageIndex });
-						}
-					}
-					RegisteredVirtualPages[VirtualPageIndex].Priority = FMath::Max(RegisteredVirtualPages[VirtualPageIndex].Priority, Priority);	// TODO: Preserve old behavior. We should redo priorities to accumulation
-				},
-				true // bStreamingPagesOnly
-			);
+						UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+					},
+					true);
+			}
 		}
 	} while (++StreamingRequestsPtr < StreamingRequestsEndPtr);
 
