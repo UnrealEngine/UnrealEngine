@@ -4627,10 +4627,10 @@ bool FFXSystem::AddSortedGPUSimulation(FRHICommandListBase& RHICmdList, FParticl
 		EGPUSortFlags::LowPrecisionKeys | 
 		EGPUSortFlags::SortAfterPostRenderOpaque;
 
-	UE::TScopeLock Lock(AddSortedGPUSimulationMutex);
 	// Currently opaque materials would need SortAfterPreRender but this is incompatible with KeyGenAfterPostRenderOpaque
 	if (bIsTranslucent && GPUSortManager && GPUSortManager->AddTask(RHICmdList, OutInfo, Simulation->VertexBuffer.ParticleCount, SortFlags))
 	{
+		UE::TScopeLock Lock(AddSortedGPUSimulationMutex);
 		SimulationsToSort.Emplace(Simulation->VertexBuffer.VertexBufferSRV, ViewOrigin, (uint32)Simulation->VertexBuffer.ParticleCount, OutInfo);
 		return true;
 	}

@@ -424,9 +424,6 @@ public:
 	 */
 	ENGINE_API bool AddTask(FRHICommandListBase& RHICmdList, FAllocationInfo& OutInfo, int32 ValueCount, EGPUSortFlags TaskFlags);
 
-	UE_DEPRECATED(5.4, "AddTask now requires a command list.")
-	ENGINE_API bool AddTask(FAllocationInfo& OutInfo, int32 ValueCount, EGPUSortFlags TaskFlags);
-
 	/**
 	 * Callback that needs to be called in the rendering loop, after calls to FFXSystemInterface::PreRender() are issued.
 	 * At this point, no other GPU sort tasks are allowed to be created through AddTask() as the sort batches
@@ -498,6 +495,9 @@ private:
 	void ResetDynamicValuesBuffers(FRHICommandListBase& RHICmdList);
 	/** Delete all GPU sort buffers. */
 	void ReleaseSortBuffers();
+
+	/** Used to ensure no concurrent access during AddTask */
+	UE::FMutex AddTaskMutex;
 
 	/**
 	 * The different batches that will be used this frame, each one ending up being sorting work on the GPU.

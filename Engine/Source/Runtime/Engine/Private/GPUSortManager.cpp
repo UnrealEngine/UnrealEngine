@@ -636,6 +636,8 @@ bool FGPUSortManager::AddTask(FRHICommandListBase& RHICmdList, FAllocationInfo& 
 	// Invalid if it needs to be sorted before the key are to be generated. Ex : Cascade opaque materials using depth buffer in the simulation.
 	checkSlow(!EnumHasAllFlags(TaskFlags, EGPUSortFlags::KeyGenAfterPostRenderOpaque | EGPUSortFlags::SortAfterPreRender));
 
+	UE::TScopeLock Lock(AddTaskMutex);
+
 	// Search into the current batch for a compatible entries
 	for (FSortBatch& SortBatch : SortBatches)
 	{
@@ -668,11 +670,6 @@ bool FGPUSortManager::AddTask(FRHICommandListBase& RHICmdList, FAllocationInfo& 
 	SortBatch.DynamicValueBuffer->Allocate(RHICmdList, OutInfo, Settings, ValueCount, TaskFlags);
 
 	return true;
-}
-
-bool FGPUSortManager::AddTask(FAllocationInfo& OutInfo, int32 ValueCount, EGPUSortFlags TaskFlags)
-{
-	return AddTask(FRHICommandListImmediate::Get(), OutInfo, ValueCount, TaskFlags);
 }
 
 void FGPUSortManager::FinalizeSortBatches()
