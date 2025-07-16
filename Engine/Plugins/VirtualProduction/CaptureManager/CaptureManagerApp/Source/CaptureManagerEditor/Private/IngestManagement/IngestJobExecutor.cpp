@@ -302,7 +302,7 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 			else
 			{
 				ProcessingState = FIngestJob::EProcessingState::Running;
-				Message = LOCTEXT("IngestProcessStateMessage_Complete", "Running...");
+				Message = LOCTEXT("IngestProcessStateMessage_Running", "Running...");
 			}
 
 			InJob.SetProcessingState(FIngestJob::FProcessingState{ ProcessingState, MoveTemp(Message) });
