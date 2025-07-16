@@ -62,30 +62,32 @@ FSlateIMViewportRoot::~FSlateIMViewportRoot()
 
 void FSlateIMViewportRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData)
 {
-	if (Slot)
+	if (Wrapper)
 	{
-		Slot->AttachWidget(Child);
+		Wrapper->SetContent(Child);
 	}
 }
 
 FSlateIMInputState& FSlateIMViewportRoot::GetInputState()
 {
-	check(ViewportRoot.IsValid());
-	return ViewportRoot->InputState;
+	check(Wrapper.IsValid());
+	return Wrapper->InputState;
 }
 
 void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& Layout)
 {
 	if (!ViewportRoot)
 	{
-		ViewportRoot = SNew(SImWrapper)
-		[
+		ViewportRoot = 
 			SNew(SConstraintCanvas)
+			.Visibility(EVisibility::SelfHitTestInvisible)
 			+ SConstraintCanvas::Slot()
 			.Anchors(Layout.Anchors)
 			.Alignment(Layout.Alignment)
 			.Expose(Slot)
-		];
+			[
+				SAssignNew(Wrapper, SImWrapper)	
+			];
 		
 #if WITH_EDITOR
 		if (TSharedPtr<IAssetViewport> AssetViewportPinned = AssetViewport.Pin())

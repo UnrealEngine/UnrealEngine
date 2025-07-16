@@ -97,7 +97,8 @@ void FSlateIMTestWidget::Draw()
 	TimeSinceLastUpdate += FApp::GetDeltaTime();
 
 	SCOPED_NAMED_EVENT_TEXT("FSlateIMTestWidget::Draw", FColorList::Goldenrod);
-	SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"));
+	constexpr bool bAbsorbMouse = false;
+	SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"), Orient_Vertical, bAbsorbMouse);
 	// Basic perf measurement, outside of the scrollbox so that it's "pinned"
 	if (TimeSinceLastUpdate > 0.5f)
 	{
@@ -895,6 +896,50 @@ void FSlateIMTestWidget::DrawInputs()
 			SlateIM::HAlign(HAlign_Center);
 			SlateIM::VAlign(VAlign_Center);
 			SlateIM::Text(TEXT("D"), FLinearColor::White);
+			SlateIM::EndBorder();
+		}
+		SlateIM::EndHorizontalStack();
+		SlateIM::EndVerticalStack();
+	}
+
+	{
+		SlateIM::BeginVerticalStack();
+		SlateIM::Text(TEXT("Mouse X-value"));
+		const float NormalizedAnalogXValue = (1.f + (SlateIM::GetKeyAnalogValue(EKeys::MouseX) / 100.f)) * 0.5f;
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::ProgressBar(NormalizedAnalogXValue);
+	
+		SlateIM::Fill();
+		SlateIM::Spacer(FVector2D(1.f, 1.f));
+	
+		SlateIM::Text(TEXT("Mouse Y-value"));
+		const float NormalizedAnalogYValue = (1.f + (SlateIM::GetKeyAnalogValue(EKeys::MouseY) / 100.f)) * 0.5f;
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::ProgressBar(NormalizedAnalogYValue);
+
+		SlateIM::BeginHorizontalStack();
+		{
+			LMBBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::LeftMouseButton));
+			SlateIM::MinWidth(50.f);
+			SlateIM::MinHeight(50.f);
+			SlateIM::MaxWidth(50.f);
+			SlateIM::MaxHeight(50.f);
+			SlateIM::BeginBorder(&LMBBrush);
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Text(TEXT("LMB"), FLinearColor::White);
+			SlateIM::EndBorder();
+		}
+		{
+			RMBBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::RightMouseButton));
+			SlateIM::MinWidth(50.f);
+			SlateIM::MinHeight(50.f);
+			SlateIM::MaxWidth(50.f);
+			SlateIM::MaxHeight(50.f);
+			SlateIM::BeginBorder(&RMBBrush);
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Text(TEXT("RMB"), FLinearColor::White);
 			SlateIM::EndBorder();
 		}
 		SlateIM::EndHorizontalStack();

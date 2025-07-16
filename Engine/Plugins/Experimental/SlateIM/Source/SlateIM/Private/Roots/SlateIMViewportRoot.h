@@ -49,7 +49,8 @@ public:
 #endif
 
 private:
-	TSharedPtr<SImWrapper> ViewportRoot;
+	TSharedPtr<SImWrapper> Wrapper;
+	TSharedPtr<SWidget> ViewportRoot;
 	SConstraintCanvas::FSlot* Slot = nullptr;
 };
 #endif // WITH_ENGINE

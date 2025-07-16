@@ -53,6 +53,9 @@ private:
 	FSlateBrush ABrush;
 	FSlateBrush SBrush;
 	FSlateBrush DBrush;
+	
+	FSlateBrush LMBBrush;
+	FSlateBrush RMBBrush;
 
 #if WITH_ENGINE
 	TSoftObjectPtr<UTexture2D> RedIcon = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Engine/EngineResources/AICON-Red.AICON-Red")));
