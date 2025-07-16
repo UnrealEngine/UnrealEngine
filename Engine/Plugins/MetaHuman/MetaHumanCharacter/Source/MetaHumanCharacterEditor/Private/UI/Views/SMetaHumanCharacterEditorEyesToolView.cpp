@@ -281,14 +281,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(LimbalRingSizeProperty, IrisProperties, 0.6f, 0.85f)
+				CreatePropertySpinBoxWidgetNormalized(LimbalRingSizeProperty, IrisProperties)
 			]
 
 			// LimbalRingSoftness spinbox section
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(LimbalRingSoftnessProperty, IrisProperties, 0.02f, 0.15f)
+				CreatePropertySpinBoxWidgetNormalized(LimbalRingSoftnessProperty, IrisProperties)
 			]
 
 			// LimbalRingColor color picker
@@ -302,7 +302,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(GlobalSaturationProperty, IrisProperties, 0.0f, 4.0f)
+				CreatePropertySpinBoxWidgetNormalized(GlobalSaturationProperty, IrisProperties)
 			]
 
 			// Global Tint
@@ -343,7 +343,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeToolViewPupi
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(DilationProperty, PupilProperties, 0.85f, 1.2f)
+				CreatePropertySpinBoxWidgetNormalized(DilationProperty, PupilProperties)
 			]
 
 			// Feather
@@ -352,7 +352,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeToolViewPupi
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(FeatherProperty, PupilProperties, 0.6f, 1.0f)
+				CreatePropertySpinBoxWidgetNormalized(FeatherProperty, PupilProperties)
 			]
 		];
 	
@@ -387,7 +387,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeCorneaViewSe
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(SizeProperty, CorneaProperties, 0.145f, 0.185f)
+				CreatePropertySpinBoxWidgetNormalized(SizeProperty, CorneaProperties)
 			]
 
 			// LimbusSoftness
@@ -396,7 +396,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeCorneaViewSe
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(LimbusSoftnessProperty, CorneaProperties, 0.03f, 0.15f)
+				CreatePropertySpinBoxWidgetNormalized(LimbusSoftnessProperty, CorneaProperties)
 			]
 
 			// LimbusColor
@@ -479,7 +479,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(TransmissionSpreadProperty, ScleraProperties, 0.03f, 0.2f)
+				CreatePropertySpinBoxWidgetNormalized(TransmissionSpreadProperty, ScleraProperties)
 			]
 
 			// TransmissionColorProperty picker
@@ -497,7 +497,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(VascularityInstensityProperty, ScleraProperties, 0.0f, 2.0f)
+				CreatePropertySpinBoxWidgetNormalized(VascularityInstensityProperty, ScleraProperties)
 			]
 
 			// VascularityCoverage section
@@ -506,7 +506,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(VascularityCoverageProperty, ScleraProperties, 0.1f, 0.4f)
+				CreatePropertySpinBoxWidgetNormalized(VascularityCoverageProperty, ScleraProperties)
 			]
 		];
 

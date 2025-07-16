@@ -6,6 +6,7 @@
 #include "Framework/Application/SlateApplication.h" 
 #include "InteractiveTool.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
@@ -16,6 +17,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
+#include "Logging/StructuredLog.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorToolView"
 
@@ -192,11 +194,30 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidgetNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride /*= FText::GetEmpty()*/)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidgetNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride)
 {
 	if (!InProperty || !InPropertyContainerPtr)
 	{
 		return SNullWidget::NullWidget;
+	}
+
+	if (InMinValue == InMaxValue)
+	{
+		const bool bHasRangeMin = InProperty->HasMetaData(TEXT("ClampMin"));
+		const bool bHasRangeMax = InProperty->HasMetaData(TEXT("ClampMax"));
+
+		if (bHasRangeMin && bHasRangeMax)
+		{
+			InMinValue = InProperty->GetFloatMetaData(TEXT("ClampMin"));
+			InMaxValue = InProperty->GetFloatMetaData(TEXT("ClampMax"));
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Property {Property} is trying to create a normalized spinbox widget but it doesn't define ClampMin and ClampMax metadata in its declaration. Default range [0,1] will be used", InProperty->GetName());
+
+			InMinValue = 0.0f;
+			InMaxValue = 1.0f;
+		}
 	}
 
 	check(InMinValue < InMaxValue);
@@ -475,7 +496,7 @@ TOptional<int32> SMetaHumanCharacterEditorToolView::GetIntPropertyMinValue(FProp
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
 	if (NumericProperty)
 	{
-		const FString& MinValueAsString = Property->GetMetaData(TEXT("ClampMin"));
+		const FString& MinValueAsString = Property->GetMetaData(TEXT("UIMin"));
 		PropertyMinValue = FCString::Atoi(*MinValueAsString);
 	}
 
@@ -488,7 +509,7 @@ TOptional<int32> SMetaHumanCharacterEditorToolView::GetIntPropertyMaxValue(FProp
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
 	if (NumericProperty)
 	{
-		const FString& MaxValueAsString = Property->GetMetaData(TEXT("ClampMax"));
+		const FString& MaxValueAsString = Property->GetMetaData(TEXT("UIMax"));
 		PropertyMaxValue = FCString::Atoi(*MaxValueAsString);
 	}
 
@@ -524,7 +545,7 @@ TOptional<float> SMetaHumanCharacterEditorToolView::GetFloatPropertyMinValue(FPr
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
 	if (NumericProperty)
 	{
-		const FString& MinValueAsString = Property->GetMetaData(TEXT("ClampMin"));
+		const FString& MinValueAsString = Property->GetMetaData(TEXT("UIMin"));
 		PropertyMinValue = FCString::Atof(*MinValueAsString);
 	}
 
@@ -537,7 +558,7 @@ TOptional<float> SMetaHumanCharacterEditorToolView::GetFloatPropertyMaxValue(FPr
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
 	if (NumericProperty)
 	{
-		const FString& MaxValueAsString = Property->GetMetaData(TEXT("ClampMax"));
+		const FString& MaxValueAsString = Property->GetMetaData(TEXT("UIMax"));
 		PropertyMaxValue = FCString::Atof(*MaxValueAsString);
 	}
 
