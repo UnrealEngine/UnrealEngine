@@ -23,10 +23,7 @@ enum class EPCGSplineIntersectionOutput : uint8
 	IntersectionPointsOnly,
 
 	/** Adds control points at the intersections on the input splines. */
-	OriginalSplinesWithIntersections,
-
-	/** Splits splines at their intersections. */
-	SplitSplines UMETA(Hidden)
+	OriginalSplinesWithIntersections
 };
 
 /** 
@@ -65,16 +62,16 @@ public:
 	EPCGSplineIntersectionOutput Output = EPCGSplineIntersectionOutput::OriginalSplinesWithIntersections;
 
 	/** Controls whether the output will contain the index of the intersecting splines */
-	//UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(EditCondition="Type!=EPCGSplineIntersectionType::Self"))
-	//bool bOutputSplineIndices = false;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(EditCondition="Type!=EPCGSplineIntersectionType::Self"))
+	bool bOutputSplineIndices = false;
 
 	/** Attribute that will contain the first spline index (only in the output case of intersection points.) */
-	//UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, EditCondition="bOutputSplineIndices && Type!=EPCGSplineIntersetionType::Self && Output==EPCGSplineIntersectionOutput::IntersectionPointsOnly"))
-	//FPCGAttributePropertyOutputSelector OriginatingSplineIndexAttribute;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection, EditCondition="bOutputSplineIndices && Type!=EPCGSplineIntersectionType::Self && Output==EPCGSplineIntersectionOutput::IntersectionPointsOnly"))
+	FPCGAttributePropertyOutputSelector OriginatingSplineIndexAttribute;
 
 	/** Attribute that will contain the first intersecting spline index, or -1 if not an intersection control point. */
-	//UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, EditCondition="bOutputSplineIndices"))
-	//FPCGAttributePropertyOutputSelector IntersectingSplineIndexAttribute;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(PCG_Overridable, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection, EditCondition="bOutputSplineIndices"))
+	FPCGAttributePropertyOutputSelector IntersectingSplineIndexAttribute;
 
 	/** Maximum distance at which we report an intersection on the splines. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin="0.0001", PCG_Overridable))
