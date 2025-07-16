@@ -467,27 +467,32 @@ void FItemPropertyNode::InitChildNodes()
 	}
 	else if (OptionalProperty)
 	{
-		void* Optional = NULL;
 		FReadAddressList Addresses;
-		if (GetReadAddress(Addresses))
+		if (GetReadAddress(!!HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly), Addresses, false))
 		{
+			bool bAllOptionalsSet = true;
 			for (int i = 0; i < Addresses.Num(); i++)
 			{
-				Optional = Addresses.GetAddress(i);
-				if (OptionalProperty->IsSet(Optional))
+				bAllOptionalsSet &= OptionalProperty->IsSet(Addresses.GetAddress(i));
+				if (!bAllOptionalsSet)
 				{
-					TSharedPtr<FItemPropertyNode> ValueNode = MakeShared<FItemPropertyNode>();
-
-					FPropertyNodeInitParams InitParams;
-					InitParams.ParentNode = SharedThis(this);
-					InitParams.Property = OptionalProperty->GetValueProperty();
-					InitParams.bAllowChildren = true;
-					InitParams.bForceHiddenPropertyVisibility = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
-					InitParams.bCreateDisableEditOnInstanceNodes = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
-
-					ValueNode->InitNode(InitParams);
-					AddChildNode(ValueNode);
+					break;
 				}
+			}
+
+			if (bAllOptionalsSet)
+			{
+				TSharedPtr<FItemPropertyNode> ValueNode = MakeShared<FItemPropertyNode>();
+
+				FPropertyNodeInitParams InitParams;
+				InitParams.ParentNode = SharedThis(this);
+				InitParams.Property = OptionalProperty->GetValueProperty();
+				InitParams.bAllowChildren = true;
+				InitParams.bForceHiddenPropertyVisibility = bShouldShowHiddenProperties;
+				InitParams.bCreateDisableEditOnInstanceNodes = bShouldShowDisableEditOnInstance;
+
+				ValueNode->InitNode(InitParams);
+				AddChildNode(ValueNode);
 			}
 		}
 	}
