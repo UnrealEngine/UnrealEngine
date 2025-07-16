@@ -2433,16 +2433,18 @@ namespace AutomationTool
 				{
 					// deal with LastBaseDir substitution
 					DestPath = OptimizePath(DestPath);
-					if (bLog > 0)
-					{
-						Logger.LogInformation("{bLog}> Writing {DestPath}", bLog, DestPath);
-					}
 
 					long fileSize = fileStream.Length;
 					if (fileSize <= FILE_BUFFERSIZE)
 					{
 						// just start over as full transfer if smaller file
+						fileStream.Close();
 						return FileWriteInternal_Normal(SourcePath, DestPath, bLog);
+					}
+
+					if (bLog > 0)
+					{
+						Logger.LogInformation("{bLog}> Writing {DestPath}", bLog, DestPath);
 					}
 
 					// get timestamp of file to use for validating resume
