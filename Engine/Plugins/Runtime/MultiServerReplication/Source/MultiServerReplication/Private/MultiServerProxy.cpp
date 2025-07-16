@@ -631,6 +631,57 @@ FGameServerConnectionState* UProxyNetDriver::GetGameServerConnection(int32 Index
 	return nullptr;
 }
 
+// Given a comma-separated list of strings (IpAddress1:StartPort-EndPort,IpAddress2:StartPort-EndPort)
+// Return the list of actual servers addresses: { IpAddress1:StartPort, ..., IpAddress1:EndPort, IpAddress2:StartPort, ... }
+// This allows us to use short-hand when connecting to multiple servers.
+TArray<FString> ParseServerAddressList(const FString& InServerAddressesStr)
+{
+	TArray<FString> InAddresses;
+	InServerAddressesStr.ParseIntoArray(InAddresses, TEXT(","), true);
+
+	TArray<FString> OutAddresses;
+	for (const FString& InAddress : InAddresses)
+	{
+		// See if the address comes with a port (e.g. IpAddress:PortRange)
+		int32 PortSeparatorIdx = INDEX_NONE;
+		if (InAddress.FindLastChar(TEXT(':'), PortSeparatorIdx))
+		{
+			FString AddressPart = InAddress.Left(PortSeparatorIdx);
+			FString PortPart = InAddress.Mid(PortSeparatorIdx + 1);
+
+			// See if the PortRange is actually a port range (:StartPort-EndPort) or just (:Port)
+			int32 RangeSeparatorIdx = INDEX_NONE;
+			if (PortPart.FindLastChar(TEXT('-'), RangeSeparatorIdx))
+			{
+				FString StartPortView = PortPart.Left(RangeSeparatorIdx);
+				FString EndPortView = PortPart.Mid(RangeSeparatorIdx + 1);
+				int32 StartPort = FCString::Atoi(*StartPortView);
+				int32 EndPort = FCString::Atoi(*EndPortView);
+
+				if (StartPort > 0 && EndPort >= StartPort)
+				{
+					for (int32 Port = StartPort; Port <= EndPort; ++Port)
+					{
+						OutAddresses.Add(FString::Printf(TEXT("%s:%d"), *AddressPart, Port));
+					}
+				}
+			}
+			else
+			{
+				// Just put the address in as typed (we don't need to verify the port)
+				OutAddresses.Emplace(InAddress);
+			}
+		}
+		else
+		{
+			// Just put the address in as typed (no port specified, let the system determine what to do)
+			OutAddresses.Emplace(InAddress);
+		}
+	}
+
+	return OutAddresses;
+}
+
 bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
 {
 	check(!bInitAsClient);
@@ -645,12 +696,11 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	FString GameServerAddresses;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-ProxyGameServers="), GameServerAddresses, false))
 	{
-		TArray<FString> Addresses;
-		GameServerAddresses.ParseIntoArray(Addresses, TEXT(","), true);
+		TArray<FString> AllGameServerAddresses = ParseServerAddressList(GameServerAddresses);
 
-		for (const FString& Address : Addresses)
+		for (const FString& Address : AllGameServerAddresses)
 		{
-			FURL GameServerURL { nullptr, *Address, ETravelType::TRAVEL_Absolute };
+			FURL GameServerURL{ nullptr, *Address, ETravelType::TRAVEL_Absolute };
 			if (ensureMsgf(GameServerURL.Valid, TEXT("Attempting to register an invalid ProxyGameServer URL. Input: %s. Parsed URL: %s"), *Address, *GameServerURL.ToString()))
 			{
 				RegisterGameServer(GameServerURL);

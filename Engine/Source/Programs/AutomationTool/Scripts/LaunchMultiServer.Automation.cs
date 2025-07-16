@@ -351,7 +351,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				if (ClientValue.ToLower() == "direct")
 				{
 					Logger.LogInformation("Starting direct client instances connecting to MultiServer instances");
-					StartProcessesForClients(ProcessLaunchType.DirectClient, LocalGameServerAddresses, CommonArgs);
+					StartProcessesForClients(ProcessLaunchType.DirectClient, AllGameServerAddresses, CommonArgs);
 				}
 				else if (ClientValue.ToLower() == "proxy")
 				{
@@ -446,7 +446,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			}
 
 			int NumTotalServers = NumLocalServers + NonLocalServers.Length;
-			string[] LocalGameServerAddresses = new string[NumTotalServers];
+			string[] LocalGameServerAddresses = new string[1];
 
 			// This is optional to the multi-server process, these are in addition to the MultiServerNumPeers argument
 			string ServerCommonArgs = $" -server {AdditionalServerArguments} -NODEBUGOUTPUT";
@@ -463,7 +463,6 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			for (int ServerId = 1; ServerId <= NumLocalServers; ++ServerId)
 			{
 				int ServerGamePort = BaseGameListenPort + ServerId;
-				LocalGameServerAddresses[ServerId - 1] = $"127.0.0.1:{ServerGamePort}";
 
 				Logger.LogInformation("Starting Dedicated MultiServer for Game Port {0}", ServerGamePort);
 
@@ -474,6 +473,12 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 				ExecuteApp(ProcessLaunchType.Server, AppTitle, ServerArgs);
 			}
 
+			// If there's a range of addresses, give us a range
+			if (NumLocalServers > 1)
+				LocalGameServerAddresses[0] = $"127.0.0.1:{BaseGameListenPort + 1}-{BaseGameListenPort + NumLocalServers}";
+			else
+				LocalGameServerAddresses[0] = $"127.0.0.1:{BaseGameListenPort + 1}";
+
 			return LocalGameServerAddresses;
 		}
 
@@ -481,28 +486,40 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		/// Start the Client processes
 		/// </summary>
 		/// <param name="ClientType">What type of Client we're launching which will help set the titles properly</param>
-		/// <param name="GameServerAddresses">The game servers (or proxies) that a client will connect to.  There will be ClientsPerServer launched per entry</param>
+		/// <param name="GameServerAddresses">The game servers (or proxies) that a client will connect to.  The addresses may contain a port range (e.g. IpAddress:StartPort-EndPort).</param>
 		/// <param name="AdditionalClientArguments">What additional parameters we launch the client with</param>
 		/// <param name="ClientsPerServer">The number of clients to launch per-GameServerAddress entry</param>
 		virtual protected void StartProcessesForClients(ProcessLaunchType ClientType, string[] GameServerAddresses, string AdditionalClientArguments, int ClientsPerServer = 1)
 		{
 			for (int Idx= 0; Idx < GameServerAddresses.Length; ++Idx)
 			{
-				string GameServerAddress = GameServerAddresses[Idx];
+				string GameServerAddressWithPortRange = GameServerAddresses[Idx];
+				string GameServerBaseAddress;
+				int StartPort, EndPort;
 
-				string ClientArgs = $" -game {AdditionalClientArguments}";
-				ClientArgs += $" {GameServerAddress}";
-				ClientArgs += $" -log={ClientType}-{{ClientId}}.log -windowed -SaveWinPos={{ClientId}}";
-
-				// Potentially launch multiple clients per server address
-				for (int InstanceNum = 0; InstanceNum < ClientsPerServer; ++InstanceNum)
+				bool bValidAddress = ParseAddressAndPortRange(out GameServerBaseAddress, out StartPort, out EndPort, GameServerAddressWithPortRange);
+				if (!bValidAddress)
 				{
-					int ClientId = (Idx + 1 + InstanceNum);
-					string InstanceArgs = ClientArgs.Replace("{ClientId}", ClientId.ToString(), StringComparison.OrdinalIgnoreCase);
+					Logger.LogError("Invalid Game Server Address specified {GameServerAddress} should be in the format of IpAddress:Port or IpAddress:StartPort-EndPort", GameServerAddressWithPortRange);
+					return;
+				}
 
-					string InstanceDetails = (ClientsPerServer > 1) ? $"(Srv {Idx+1})" : string.Empty;
-					string AppTitle = $"{ClientType} {ClientId} {InstanceDetails}";
-					ExecuteApp(ClientType, AppTitle, InstanceArgs);
+				for (int Port = StartPort; Port <= EndPort; ++Port)
+				{
+					string ClientArgs = $" -game {AdditionalClientArguments}";
+					ClientArgs += $" {GameServerBaseAddress}:{Port}";
+					ClientArgs += $" -log={ClientType}-{{ClientId}}.log -windowed -SaveWinPos={{ClientId}}";
+
+					// Potentially launch multiple clients per server address
+					for (int InstanceNum = 0; InstanceNum < ClientsPerServer; ++InstanceNum)
+					{
+						int ClientId = (Idx + 1 + InstanceNum);
+						string InstanceArgs = ClientArgs.Replace("{ClientId}", ClientId.ToString(), StringComparison.OrdinalIgnoreCase);
+
+						string InstanceDetails = (ClientsPerServer > 1) ? $"(Srv {Idx + 1})" : string.Empty;
+						string AppTitle = $"{ClientType} {ClientId} {InstanceDetails}";
+						ExecuteApp(ClientType, AppTitle, InstanceArgs);
+					}
 				}
 			}
 		}
@@ -517,7 +534,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 
 			if (!Matchmake && AllGameServerAddresses.Length > 0)
 			{
-				CommonProxyServerArgs += $" -ProxyGameServers={string.Join(',', AllGameServerAddresses)}";
+				CommonProxyServerArgs += $" -ProxyGameServers={string.Join(',', AllGameServerAddresses).TrimEnd(',')}";
 			}
 
 			if (ProxyClientPrimary > 0)
@@ -628,6 +645,54 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			{
 				PopDir();
 			}
+		}
+
+		/// <summary>
+		/// Helper function allows us to break-out a potential input of "address", "address:port", or "address:startPort-endPort".
+		/// </summary>
+		/// <param name="IpAddress">The base ip address of the passed-in addressToParse.</param>
+		/// <param name="StartPort">The start port of the port range in addressToParse. If no port specified, zero.</param>
+		/// <param name="EndPort">The end port of the port range in addressToParse. If none specified, return startPort.</param>
+		/// <param name="AddressToParse">The input address to parse of the form "address", "address:port", or "address:startPort-endPort"</param>
+		/// <returns>True if a successful parse is made.  False if it is somehow malformed.</returns>
+		protected bool ParseAddressAndPortRange(out string IpAddress, out int StartPort, out int EndPort, string AddressToParse)
+		{
+			IpAddress = string.Empty;
+			StartPort = 0;
+			EndPort = 0;
+
+			if (string.IsNullOrEmpty(AddressToParse))
+				return false;
+
+			string[] AddressParts = AddressToParse.Split(':');
+			IpAddress = AddressParts[0];
+
+			// See if we've also specified a port (if not we're done, ports stay at zero)
+			if (AddressParts.Length < 2)
+				return true;
+
+			// Check for a port range (e.g. :9001-9005) or a single port (:9001)
+			string[] PortRange = AddressParts[1].Split('-');
+			if (!int.TryParse(PortRange[0], out StartPort))
+				return false;
+
+			// If we specified a port range (9001-9005) then parse the endPort
+			if (PortRange.Length > 1)
+			{
+				if (!int.TryParse(PortRange[1], out EndPort))
+				{
+					EndPort = StartPort;
+					return false;
+				}
+
+				return (EndPort > StartPort);
+			}
+			else
+			{
+				EndPort = StartPort;
+			}
+
+			return true;
 		}
 
 		/// <summary>
