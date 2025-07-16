@@ -434,6 +434,9 @@ protected:
 	/** Returns the widget to use for the enabled state of the node */
 	UE_API TSharedPtr<SWidget> GetEnabledStateWidget();
 
+	/** Returns the widget to use for the corner icon of the node */
+	UE_API virtual TSharedRef<SWidget> CreateIconWidget();
+
 protected:
 	/** Input pin widgets on this node */
 	TArray< TSharedRef<SGraphPin> > InputPins;

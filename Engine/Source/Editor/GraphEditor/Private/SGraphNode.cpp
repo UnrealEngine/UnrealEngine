@@ -857,14 +857,6 @@ void SGraphNode::UpdateGraphNode()
 
 	TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
 
-	// Get node icon
-	IconColor = FLinearColor::White;
-	const FSlateBrush* IconBrush = nullptr;
-	if (GraphNode != NULL && GraphNode->ShowPaletteIconOnNode())
-	{
-		IconBrush = GraphNode->GetIconAndTint(IconColor).GetOptionalIcon();
-	}
-
 	TSharedRef<SOverlay> DefaultTitleAreaWidget =
 		SNew(SOverlay)
 		+SOverlay::Slot()
@@ -894,9 +886,7 @@ void SGraphNode::UpdateGraphNode()
 					.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
 					.AutoWidth()
 					[
-						SNew(SImage)
-						.Image(IconBrush)
-						.ColorAndOpacity(this, &SGraphNode::GetNodeTitleIconColor)
+						CreateIconWidget()
 					]
 					+ SHorizontalBox::Slot()
 					[
@@ -1748,4 +1738,19 @@ void SGraphNode::InvalidateGraphData()
 	{
 		InvalidateGraphPinDataLambda(Pin);
 	}
+}
+
+TSharedRef<SWidget> SGraphNode::CreateIconWidget()
+{
+	// Get node icon
+	IconColor = FLinearColor::White;
+	const FSlateBrush* IconBrush = nullptr;
+	if (GraphNode != nullptr && GraphNode->ShowPaletteIconOnNode())
+	{
+		IconBrush = GraphNode->GetIconAndTint(IconColor).GetOptionalIcon();
+	}
+	
+	return SNew(SImage)
+		.Image(IconBrush)
+		.ColorAndOpacity(this, &SGraphNode::GetNodeTitleIconColor);
 }
