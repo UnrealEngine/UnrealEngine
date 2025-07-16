@@ -30,3 +30,8 @@ void UChaosVDRuntimeBlueprintLibrary::RecordDebugDrawSphere(const UObject* World
 {
 	CVD_TRACE_DEBUG_DRAW_SPHERE(InCenter, Radius, Tag, Color.ToFColorSRGB(), WorldContext ? CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(WorldContext->GetWorld()) : INDEX_NONE);
 }
+
+void UChaosVDRuntimeBlueprintLibrary::SetTraceRelevancyVolume(const UObject* WorldContext, const FBox& RelevancyVolume)
+{
+	CVD_SET_RELEVANCY_VOLUME(RelevancyVolume);
+}

@@ -130,6 +130,11 @@ UE_TRACE_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDUsesAutoRTFM)
 	UE_TRACE_EVENT_FIELD(bool, bUsingAutoRTFM)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
+	CVD_DEFINE_TRACE_VECTOR(Chaos::FReal, BoxMin)
+	CVD_DEFINE_TRACE_VECTOR(Chaos::FReal, BoxMax)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN_EXTERN(ChaosVDLogger, ChaosVDDummyEvent)
 	UE_TRACE_EVENT_FIELD(int32, SolverID)
 UE_TRACE_EVENT_END()
@@ -345,6 +350,106 @@ public:
 	 */
 	static CHAOS_API void TraceDebugDrawImplicitObject(const Chaos::FImplicitObject* Implicit, const FTransform& InParentTransform, FName Tag = NAME_None, FColor Color = FColor::Blue, int32 SolverID = INDEX_NONE);
 
+	/**
+	 * Sets a bounding box to be used to filter out particles and other data outside of it.
+	 * @param InTraceRelevancyVolume Volume within which object's data should be traced
+	 */
+	static CHAOS_API void SetTraceRelevancyVolume(const FBox& InTraceRelevancyVolume);
+
+	/*
+	 * Returns the currently bounding box used to determine if we should trace data or not, for objects that can be applied to.
+	 */
+	static FBox GetTraceRelevancyVolume()
+	{
+		return TraceRelevancyVolume;
+	}
+
+
+	/**
+	 * Evaluates the provided bounds to see if it is withing the current relevancy volume, if any.
+	 * @param InChaosBounds Bounds to evaluate
+	 * @return Returns true if the bounds are relevant or if there is no relevancy volume configured
+	 */
+	static bool IsInRelevancyVolume(const Chaos::FAABB3& InChaosBounds)
+	{
+		if (!TraceRelevancyVolume.IsValid)
+		{
+			// An invalid volume means we want to trace everything
+			return true;
+		}
+
+		return TraceRelevancyVolume.Intersect(FBox(InChaosBounds.Min(), InChaosBounds.Max()));
+	}
+
+	/**
+	 * Evaluates the provided bounds to see if it is withing the current relevancy volume, if any.
+	 * @param InBounds Bounds to evaluate
+	 * @return Returns true if the bounds are relevant or if there is no relevancy volume configured
+	 */
+	static bool IsInRelevancyVolume(const FBox& InBounds)
+	{
+		if (!TraceRelevancyVolume.IsValid)
+		{
+			// An invalid volume means we want to trace everything
+			return true;
+		}
+
+		return TraceRelevancyVolume.Intersect(InBounds);
+	}
+
+	/**
+	 * Evaluates the provided sphere to see if it is withing the current relevancy volume, if any.
+	 * @param Center Center of the sphere
+	 * @param Radius Radius of the Sphere
+	 * @return Returns true if the sphere is relevant or if there is no relevancy volume configured
+	 */
+	static bool IsInRelevancyVolume(const FVector& Center, double Radius)
+	{
+		if (!TraceRelevancyVolume.IsValid)
+		{
+			// An invalid volume means we want to trace everything
+			return true;
+		}
+	
+		return FMath::SphereAABBIntersection(Center, Radius * Radius, TraceRelevancyVolume);
+	}
+
+	/**
+	 * Evaluates the provided point to see if it is withing the current relevancy volume, if any.
+	 * @param InPosition point to evaluate
+	 * @return Returns true if the point is relevant or if there is no relevancy volume configured
+	 */
+	static bool IsInRelevancyVolume(const Chaos::FVec3& InPosition)
+	{
+		if (!TraceRelevancyVolume.IsValid)
+		{
+			// An invalid volume means we want to trace everything
+			return true;
+		}
+
+		return FMath::PointBoxIntersection(InPosition, TraceRelevancyVolume);
+	}
+
+	/**
+	 * Evaluates the provided line to see if it is withing the current relevancy volume, if any.
+	 * @param InStartPoint Start point of the line to evaluate
+	 * @param InEndPoint End point of the line to evaluate
+	 * @return Returns true if the line is relevant or if there is no relevancy volume configured
+	 */
+	static bool IsInRelevancyVolume(const Chaos::FVec3& InStartPoint, const Chaos::FVec3& InEndPoint)
+	{
+		if (!TraceRelevancyVolume.IsValid)
+		{
+			// An invalid volume means we want to trace everything
+			return true;
+		}
+
+		return TraceRelevancyVolume.Intersect(FBox(FVector::Min(InStartPoint, InEndPoint), FVector::Max(InStartPoint, InEndPoint)));
+	}
+
+	static bool IsInRelevancyVolume(const Chaos::FGeometryParticleHandle* InParticleHandle);
+	static bool IsInRelevancyVolume(const Chaos::FImplicitObject* Geometry, const Chaos::FRigidTransform3& InTransform);
+
 	/** Returns the ID of the main solver of the provided world
 	 * @param World Ptr to the world we want to get the solverID from
 	 */
@@ -384,6 +489,12 @@ public:
 	static void UnregisterEventHandlers();
 
 	static CHAOS_API TSharedRef<FChaosVDSerializableNameTable>& GetNameTableInstance();
+
+	/**
+	 * If the provided array is not empty, all data channels that are not in the list and can be disabled, will be disabled
+	 * @param EnabledDataChannelsOverrideList List of the only channels that should be enabled by default
+	 */
+	static CHAOS_API void OverrideDefaultEnabledDataChannels(TConstArrayView<FString> EnabledDataChannelsOverrideList);
 
 private:
 
@@ -446,6 +557,8 @@ private:
 	static TSet<int32> SolverIDsForDeltaRecording;
 	static TSet<int32> RequestedFullCaptureSolverIDs;
 	static TSharedRef<FChaosVDSerializableNameTable> CVDNameTable;
+
+	static FBox TraceRelevancyVolume;
 
 	static std::atomic<bool> bIsTracing;
 

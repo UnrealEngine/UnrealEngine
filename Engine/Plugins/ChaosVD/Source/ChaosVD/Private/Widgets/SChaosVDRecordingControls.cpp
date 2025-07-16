@@ -765,6 +765,15 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 
 			constexpr bool bAppendPort = false;
 			RecordingParams.Target = LocalIP->ToString(bAppendPort);
+	
+			Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)
+			{
+				if (Channel->IsChannelEnabled())
+				{
+					RecordingParams.DataChannelsEnabledOverrideList.Add(Channel->GetId().ToString());
+				}
+				return true;
+			});
 
 			RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
 
@@ -796,6 +805,16 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 		{
 			FChaosVDStartRecordingCommandMessage RecordingParams;
 			RecordingParams.RecordingMode = EChaosVDRecordingMode::File;
+
+			Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)
+			{
+				if (Channel->IsChannelEnabled())
+				{
+					RecordingParams.DataChannelsEnabledOverrideList.Add(Channel->GetId().ToString());
+				}
+				return true;
+			});
+			
 			RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
 
 			// Once the start recording command is issued, we need to check if the recording started, which might take a few frames.

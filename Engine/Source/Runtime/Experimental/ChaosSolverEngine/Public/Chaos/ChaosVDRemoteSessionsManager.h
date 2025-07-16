@@ -53,6 +53,9 @@ struct FChaosVDStartRecordingCommandMessage
 	
 	UPROPERTY()
 	FString Target;
+
+	UPROPERTY()
+	TArray<FString> DataChannelsEnabledOverrideList;
 };
 
 USTRUCT()

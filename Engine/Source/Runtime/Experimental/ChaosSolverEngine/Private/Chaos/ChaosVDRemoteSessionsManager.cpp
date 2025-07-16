@@ -463,6 +463,7 @@ void FChaosVDRemoteSessionsManager::HandleRecordingStartCommandMessage(const FCh
 			RecordingParams.Add(TEXT("File"));
 		}
 
+		FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(InMessage.DataChannelsEnabledOverrideList);
 		FChaosVDRuntimeModule::Get().StartRecording(RecordingParams);
 	};
 

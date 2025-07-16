@@ -49,6 +49,7 @@ UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverTransform)
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNetworkTickOffset)
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDRolledBackDataID)
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDUsesAutoRTFM)
+UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDTraceRelevancyVolume)
 
 namespace Chaos::VisualDebugger::Cvars
 {
@@ -123,6 +124,7 @@ TSet<int32> FChaosVisualDebuggerTrace::SolverIDsForDeltaRecording = TSet<int32>(
 TSet<int32> FChaosVisualDebuggerTrace::RequestedFullCaptureSolverIDs = TSet<int32>();
 TSharedRef<FChaosVDSerializableNameTable> FChaosVisualDebuggerTrace::CVDNameTable = MakeShared<FChaosVDSerializableNameTable>();
 std::atomic<bool> FChaosVisualDebuggerTrace::bIsTracing = false;
+FBox FChaosVisualDebuggerTrace::TraceRelevancyVolume = FBox(EForceInit::ForceInitToZero);
 
 void FChaosVisualDebuggerTrace::TraceParticle(const Chaos::FGeometryParticleHandle* ParticleHandle)
 {
@@ -154,9 +156,16 @@ void FChaosVisualDebuggerTrace::TraceParticle(Chaos::FGeometryParticleHandle* Pa
 		return;
 	}
 
-	const uint32 GeometryHash = GeometryTracerObject.GetGeometryHashForImplicit(ParticleHandle->GetGeometry());
+	if (!IsInRelevancyVolume(ParticleHandle))
+	{
+		return;
+	}
+
+	const Chaos::FImplicitObjectRef ParticleGeometry = ParticleHandle->GetGeometry();
+
+	const uint32 GeometryHash = GeometryTracerObject.GetGeometryHashForImplicit(ParticleGeometry);
 	
-	TraceImplicitObject({ GeometryHash, ParticleHandle->GetGeometry() });
+	TraceImplicitObject({ GeometryHash, ParticleGeometry });
 
 	{
 		FChaosVDParticleDataWrapper ParticleDataWrapper = FChaosVDDataWrapperUtils::BuildParticleDataWrapperFromParticle(ParticleHandle);
@@ -235,6 +244,38 @@ void FChaosVisualDebuggerTrace::TraceParticleDestroyed(const Chaos::FGeometryPar
 			<< ChaosVDParticleDestroyed.Cycle(Cycle)
 			<< ChaosVDParticleDestroyed.ParticleID(ParticleID);
 	};
+}
+
+bool FChaosVisualDebuggerTrace::IsInRelevancyVolume(const Chaos::FGeometryParticleHandle* InParticleHandle)
+{
+	if (!InParticleHandle)
+	{
+		return false;
+	}
+
+	if (!TraceRelevancyVolume.IsValid)
+	{
+		return true;
+	}
+
+	const Chaos::FImplicitObjectRef ParticleGeometry = InParticleHandle->GetGeometry();
+	return ParticleGeometry && ParticleGeometry->HasBoundingBox() ? IsInRelevancyVolume(ParticleGeometry->CalculateTransformedBounds(InParticleHandle->GetTransformXR()))
+										: IsInRelevancyVolume(InParticleHandle->GetX());
+}
+
+bool FChaosVisualDebuggerTrace::IsInRelevancyVolume(const Chaos::FImplicitObject* Geometry, const Chaos::FRigidTransform3& InTransform)
+{
+	if (!Geometry)
+	{
+		return false;
+	}
+
+	if (!TraceRelevancyVolume.IsValid)
+	{
+		return true;
+	}
+
+	return Geometry->HasBoundingBox() ? IsInRelevancyVolume(Geometry->CalculateTransformedBounds(InTransform)) : IsInRelevancyVolume(InTransform.GetLocation());
 }
 
 void FChaosVisualDebuggerTrace::TraceParticleClusterChildData(const Chaos::TParticleView<Chaos::TPBDRigidParticles<Chaos::FReal, 3>>& ParticlesView, Chaos::FRigidClustering* ClusteringData, const FChaosVDContext& CVDContextData)
@@ -347,6 +388,13 @@ void FChaosVisualDebuggerTrace::TraceMidPhase(const Chaos::FParticlePairMidPhase
 		return;
 	}
 
+	using namespace Chaos;
+	const bool bIsInRelevancyVolume = IsInRelevancyVolume(MidPhase->GetParticle0()) || IsInRelevancyVolume(MidPhase->GetParticle1());
+	if (!bIsInRelevancyVolume)
+	{
+		return;
+	}
+
 	FChaosVDParticlePairMidPhase CVDMidPhase = FChaosVDDataWrapperUtils::BuildMidPhaseDataWrapperFromMidPhase(*MidPhase);
 	CVDMidPhase.SolverID = CVDContextData->Id;
 
@@ -395,20 +443,31 @@ void FChaosVisualDebuggerTrace::TraceJointsConstraints(Chaos::FPBDJointConstrain
 		return;
 	}
 
-	const Chaos::FPBDJointConstraints::FHandles& JointHandles = InJointConstraints.GetConstConstraintHandles();
+	using namespace Chaos;
+	const FPBDJointConstraints::FHandles& JointHandles = InJointConstraints.GetConstConstraintHandles();
 
 	ParallelFor(JointHandles.Num(), [&JointHandles, CopyContext = *CVDContextData](int32 ConstraintIndex)
 	{
 		CVD_SCOPE_CONTEXT(CopyContext);
-		
-		FChaosVDJointConstraint WrappedJointConstraintData = FChaosVDDataWrapperUtils::BuildJointDataWrapper(JointHandles[ConstraintIndex]);
 
-		WrappedJointConstraintData.SolverID = CopyContext.Id;
+		if (FPBDJointConstraints::FConstraintContainerHandle* ConstraintHandle = JointHandles[ConstraintIndex])
+		{
+			FParticlePair ParticlePair = ConstraintHandle->GetConstrainedParticles();
+			bool bIsInRelevancyVolume = IsInRelevancyVolume(ParticlePair[0]) || IsInRelevancyVolume(ParticlePair[1]);
+			if (!bIsInRelevancyVolume)
+			{
+				return;
+			}
 
-		FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
-		Chaos::VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, WrappedJointConstraintData);
-
-		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDJointConstraint::WrapperTypeName);
+			FChaosVDJointConstraint WrappedJointConstraintData = FChaosVDDataWrapperUtils::BuildJointDataWrapper(ConstraintHandle);
+			
+			WrappedJointConstraintData.SolverID = CopyContext.Id;
+			
+			FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
+			VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, WrappedJointConstraintData);
+			
+			TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDJointConstraint::WrapperTypeName);
+		}
 	});
 }
 
@@ -428,20 +487,31 @@ void FChaosVisualDebuggerTrace::TraceCharacterGroundConstraints(Chaos::FCharacte
 		return;
 	}
 
-	const Chaos::FCharacterGroundConstraintContainer::FConstConstraints& ConstraintHandles = InConstraints.GetConstConstraints();
+	using namespace Chaos;
+	const FCharacterGroundConstraintContainer::FConstConstraints& ConstraintHandles = InConstraints.GetConstConstraints();
 
 	ParallelFor(ConstraintHandles.Num(), [&ConstraintHandles, CopyContext = *CVDContextData](int32 ConstraintIndex)
 	{
 		CVD_SCOPE_CONTEXT(CopyContext);
 
-		FChaosVDCharacterGroundConstraint WrappedConstraintData = FChaosVDDataWrapperUtils::BuildCharacterGroundConstraintDataWrapper(ConstraintHandles[ConstraintIndex]);
+		if (const FCharacterGroundConstraintHandle* const GroundConstraint = ConstraintHandles[ConstraintIndex])
+		{
+			FParticlePair ParticlePair = GroundConstraint->GetConstrainedParticles();
+			const bool bIsInRelevancyVolume = IsInRelevancyVolume(ParticlePair[0]) || IsInRelevancyVolume(ParticlePair[1]);
+			if (!bIsInRelevancyVolume)
+			{
+				return;
+			}
 
-		WrappedConstraintData.SolverID = CopyContext.Id;
+			FChaosVDCharacterGroundConstraint WrappedConstraintData = FChaosVDDataWrapperUtils::BuildCharacterGroundConstraintDataWrapper(GroundConstraint);
 
-		FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
-		Chaos::VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, WrappedConstraintData);
+			WrappedConstraintData.SolverID = CopyContext.Id;
 
-		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDCharacterGroundConstraint::WrapperTypeName);
+			FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
+			VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, WrappedConstraintData);
+
+			TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDCharacterGroundConstraint::WrapperTypeName);
+		}
 	});
 }
 
@@ -460,13 +530,25 @@ void FChaosVisualDebuggerTrace::TraceCollisionConstraint(const Chaos::FPBDCollis
 		return;
 	}
 
-	FChaosVDConstraint CVDConstraint = FChaosVDDataWrapperUtils::BuildConstraintDataWrapperFromConstraint(*CollisionConstraint);
-	CVDConstraint.SolverID = CVDContextData->Id;
+	using namespace Chaos;
 
-	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
-	Chaos::VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, CVDConstraint);
+	if (CollisionConstraint)
+	{
+		FParticlePair ParticlePair = CollisionConstraint->GetConstrainedParticles();
+		const bool bIsInRelevancyVolume = IsInRelevancyVolume(ParticlePair[0]) || IsInRelevancyVolume(ParticlePair[1]);
+		if (!bIsInRelevancyVolume)
+		{
+			return;
+		}
 
-	TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDConstraint::WrapperTypeName);
+		FChaosVDConstraint CVDConstraint = FChaosVDDataWrapperUtils::BuildConstraintDataWrapperFromConstraint(*CollisionConstraint);
+		CVDConstraint.SolverID = CVDContextData->Id;
+
+		FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
+		VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, CVDConstraint);
+
+		TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDConstraint::WrapperTypeName);
+	}
 }
 
 void FChaosVisualDebuggerTrace::TraceCollisionConstraintView(TArrayView<Chaos::FPBDCollisionConstraint* const> CollisionConstraintView)
@@ -837,6 +919,24 @@ void FChaosVisualDebuggerTrace::TraceSceneQueryStart(const Chaos::FImplicitObjec
 		return;
 	}
 
+	auto IsInRelevancyVolumeAtPosition = [InputGeometry](const FVector& InPosition, const FQuat& InOrientation)
+	{
+		return InputGeometry ? IsInRelevancyVolume(InputGeometry, Chaos::FRigidTransform3(InPosition, InOrientation)) : IsInRelevancyVolume(InPosition);
+	};
+
+	// In overlap queries, only the start position is valid
+	const bool bEvaluateBothPositions = QueryType != EChaosVDSceneQueryType::Overlap;
+	bool bIsRelevant = bEvaluateBothPositions ? (IsInRelevancyVolumeAtPosition(Start, GeometryOrientation) | IsInRelevancyVolumeAtPosition(End, GeometryOrientation))
+												: IsInRelevancyVolumeAtPosition(Start, GeometryOrientation);
+
+	if (!bIsRelevant)
+	{
+		// TODO: We need to find a better way to do this. Scene queries and shape visit data are traced independently, and the stitched together during load, using the following context ID.
+		// therefore invalidating this id is not supposed to change is the less intrusive way to avoid tracing the shape visit data for now
+		const_cast<FChaosVDContext*>(CVDContextData)->Id  = INDEX_NONE;
+		return;
+	}
+
 	FChaosVDQueryDataWrapper WrappedQueryData;
 
 	if (InputGeometry)
@@ -885,6 +985,12 @@ void FChaosVisualDebuggerTrace::TraceSceneQueryVisit(FChaosVDQueryVisitStep&& In
 	{
 		return;
 	}
+
+	if (CVDContextData->Id == INDEX_NONE)
+	{
+		return;
+	}
+
 	const bool bIsQueryContext = CVDContextData->Type == static_cast<int32>(EChaosVDContextType::Query) ||  CVDContextData->Type == static_cast<int32>(EChaosVDContextType::SubTraceQuery);
 
 	if (!ensure(bIsQueryContext))
@@ -978,6 +1084,11 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawBox(const FBox& InBox, FName Tag, 
 		return;
 	}
 
+	if (!IsInRelevancyVolume(InBox))
+	{
+		return;
+	}
+
 	FChaosVDDebugDrawBoxDataWrapper DataWrapper;
 	DataWrapper.SolverID = SolverID;
 	DataWrapper.Tag = Tag;
@@ -1002,6 +1113,11 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawLine(const FVector& InStartLocatio
 
 	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
 	if (!CanTraceDebugDrawShape(SolverID))
+	{
+		return;
+	}
+
+	if (!IsInRelevancyVolume(InStartLocation, InEndLocation))
 	{
 		return;
 	}
@@ -1035,12 +1151,19 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawVector(const FVector& InStartLocat
 		return;
 	}
 
+	FVector EndLocation = InStartLocation + InVector;
+
+	if (!IsInRelevancyVolume(InStartLocation, EndLocation))
+	{
+		return;
+	}
+
 	FChaosVDDebugDrawLineDataWrapper DataWrapper;
 	DataWrapper.SolverID = SolverID;
 	DataWrapper.Tag = Tag;
 	DataWrapper.Color = Color;
 	DataWrapper.StartLocation = InStartLocation;
-	DataWrapper.EndLocation = InStartLocation + InVector;
+	DataWrapper.EndLocation = EndLocation;
 	DataWrapper.bIsArrow = true;
 	DataWrapper.ThreadContext = IsInGameThread() ? EChaosVDParticleContext::GameThread : EChaosVDParticleContext::PhysicsThread;
 
@@ -1061,6 +1184,11 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawSphere(const FVector& Center, floa
 
 	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
 	if (!CanTraceDebugDrawShape(SolverID))
+	{
+		return;
+	}
+
+	if (!IsInRelevancyVolume(Center, Radius))
 	{
 		return;
 	}
@@ -1087,11 +1215,24 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawImplicitObject(const Chaos::FImpli
 	{
 		return;
 	}
+
+	if (!Implicit)
+	{
+		return;
+	}
 	
 	// Generic Debug Draw might not have a context if they are recorded from the game thread in game code, in that case we allow the trace anyway
 	if (!CanTraceDebugDrawShape(SolverID))
 	{
 		return;
+	}
+
+	if (TraceRelevancyVolume.IsValid)
+	{
+		if (Implicit->HasBoundingBox() && !IsInRelevancyVolume(Implicit->CalculateTransformedBounds(InParentTransform)))
+		{
+			return;
+		}
 	}
 
 	FChaosVDDebugDrawImplicitObjectDataWrapper DataWrapper;
@@ -1112,6 +1253,15 @@ void FChaosVisualDebuggerTrace::TraceDebugDrawImplicitObject(const Chaos::FImpli
 	Chaos::VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, DataWrapper);
 
 	TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDDebugDrawImplicitObjectDataWrapper::WrapperTypeName);
+}
+
+void FChaosVisualDebuggerTrace::SetTraceRelevancyVolume(const FBox& InTraceRelevancyVolume)
+{
+	TraceRelevancyVolume = InTraceRelevancyVolume;
+	
+	UE_TRACE_LOG(ChaosVDLogger, ChaosVDTraceRelevancyVolume, ChaosVDChannel)
+		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDTraceRelevancyVolume, BoxMin, InTraceRelevancyVolume.Min)
+		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDTraceRelevancyVolume, BoxMax, InTraceRelevancyVolume.Max);
 }
 
 bool FChaosVisualDebuggerTrace::IsTracing()
@@ -1172,6 +1322,8 @@ void FChaosVisualDebuggerTrace::Reset()
 {
 	CVDNameTable->ResetTable();
 
+	TraceRelevancyVolume = FBox(EForceInit::ForceInitToZero);
+
 	{
 		UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 		RequestedFullCaptureSolverIDs.Reset();
@@ -1209,6 +1361,26 @@ void FChaosVisualDebuggerTrace::TraceArchiveHeader()
 	TraceBinaryData(HeaderDataBuffer, FChaosVDArchiveHeader::WrapperTypeName, EChaosVDTraceBinaryDataOptions::ForceTrace);
 }
 
+void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayView<FString> EnabledDataChannelsOverrideList)
+{
+	UE_LOG(LogChaos, Log, TEXT("[%s] Channel list override provided - Enabling [%d] Requested channels..."), ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
+
+	using namespace Chaos::VisualDebugger;
+	FChaosVDDataChannelsManager::Get().EnumerateChannels([&EnabledDataChannelsOverrideList](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
+	{
+		if (Channel->CanChangeEnabledState())
+		{
+			// This is far from efficient, but this will be called once when the recording start command is executed, and we only have a handful of channels
+			const FString ChannelIdAsString = Channel->GetId().ToString();
+			const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
+			Channel->SetChannelEnabled(bChannelShouldBeEnabled);
+
+			UE_LOG(LogChaos, Log, TEXT("[%s] Setting enabled state for channel [%s] to [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+		}
+		return true;
+	});
+}
+
 void FChaosVisualDebuggerTrace::HandleRecordingStart()
 {
 	Reset();
@@ -1219,23 +1391,7 @@ void FChaosVisualDebuggerTrace::HandleRecordingStart()
 	{
 		TArray<FString> ParsedChannels;
 		Chaos::VisualDebugger::ParseChannelListFromCommandArgument(ParsedChannels, CommandlineEnabledCVDChannels);
-
-		UE_LOG(LogChaos, Log, TEXT("[%s] Channel list override provided via commandline - Enabling [%d] Requested channels..."), ANSI_TO_TCHAR(__FUNCTION__), ParsedChannels.Num());
-
-		using namespace Chaos::VisualDebugger;
-		FChaosVDDataChannelsManager::Get().EnumerateChannels([&ParsedChannels](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
-		{
-			if (Channel->CanChangeEnabledState())
-			{
-				// This is far from efficient, but this will be called once when the recording start command is executed, and we only have a handful of channels
-				const FString ChannelIdAsString = Channel->GetId().ToString();
-				const bool bChannelShouldBeEnabled = ParsedChannels.Contains(ChannelIdAsString);
-				Channel->SetChannelEnabled(bChannelShouldBeEnabled);
-
-				UE_LOG(LogChaos, Log, TEXT("[%s] Setting enabled state for channel [%s] to [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
-			}
-			return true;
-		});
+		OverrideDefaultEnabledDataChannels(ParsedChannels);
 	}
 
 	TraceArchiveHeader();

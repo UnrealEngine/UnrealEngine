@@ -214,6 +214,11 @@
 		FChaosVisualDebuggerTrace::TraceDebugDrawImplicitObject(ImplicitObject, ParentTransform,  ##__VA_ARGS__)
 	#endif
 
+	#ifndef CVD_SET_RELEVANCY_VOLUME
+		#define CVD_SET_RELEVANCY_VOLUME(VolumeBox) \
+		FChaosVisualDebuggerTrace::SetTraceRelevancyVolume(VolumeBox)
+	#endif
+
 #else // WITH_CHAOS_VISUAL_DEBUGGER
 
 	#ifndef CVD_TRACE_PARTICLE
@@ -340,6 +345,10 @@
 
 	#ifndef CVD_TRACE_DEBUG_DRAW_IMPLICIT_OBJECT
 		#define CVD_TRACE_DEBUG_DRAW_IMPLICIT_OBJECT(ImplicitObject, ParentTransform, ...)
+	#endif
+
+	#ifndef CVD_SET_RELEVANCY_VOLUME
+		#define CVD_SET_RELEVANCY_VOLUME(VolumeBox)
 	#endif
 
 #endif // WITH_CHAOS_VISUAL_DEBUGGER

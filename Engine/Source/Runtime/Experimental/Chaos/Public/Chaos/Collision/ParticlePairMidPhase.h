@@ -216,9 +216,9 @@ namespace Chaos
 			const Private::FCollisionParticlePairKey& InKey,
 			const FCollisionContext& Context);
 
-		inline FGeometryParticleHandle* GetParticle0() { return Particle0; }
+		inline FGeometryParticleHandle* GetParticle0() const { return Particle0; }
 
-		inline FGeometryParticleHandle* GetParticle1() { return Particle1; }
+		inline FGeometryParticleHandle* GetParticle1() const { return Particle1; }
 
 		inline const Private::FCollisionParticlePairKey& GetKey() const { return ParticlePairKey; }
 

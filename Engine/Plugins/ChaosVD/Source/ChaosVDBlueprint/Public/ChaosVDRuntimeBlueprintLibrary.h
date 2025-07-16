@@ -24,4 +24,7 @@ class UChaosVDRuntimeBlueprintLibrary : public UBlueprintFunctionLibrary
 
 	UFUNCTION(BlueprintCallable, Category = "Chaos Visual Debugger", DisplayName="CVD Record Debug Draw Sphere", meta = (WorldContext = "WorldContext"))
 	static void RecordDebugDrawSphere(const UObject* WorldContext, const FVector& InCenter, float Radius, FName Tag = NAME_None, FLinearColor Color = FLinearColor::Blue);
+
+	UFUNCTION(BlueprintCallable, Category = "Chaos Visual Debugger", DisplayName="CVD Set Trace Relevancy Volume", meta = (WorldContext = "WorldContext"))
+	static void SetTraceRelevancyVolume(const UObject* WorldContext, const FBox& RelevancyVolume);
 };
