@@ -112,7 +112,7 @@ void FRigVMDispatch_CastObject::Execute(FRigVMExtendedExecuteContext& InContext,
 	const FObjectPropertyBase* ResultObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[1].GetProperty());
 	if(ValueObjectPtr && ResultObjectPtr && ValueObjectProperty && ResultObjectProperty)
 	{
-		if(ResultObjectProperty->GetClass()->IsChildOf(ValueObjectProperty->GetClass()))
+		if(*ValueObjectPtr && (*ValueObjectPtr)->GetClass()->IsChildOf(ResultObjectProperty->PropertyClass))
 		{
 			*ResultObjectPtr = *ValueObjectPtr;
 		}
