@@ -435,8 +435,11 @@ void AWaterZone::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	UpdateOverlappingWaterBodies();
-	MarkForRebuild(EWaterZoneRebuildFlags::All, /* DebugRequestingObject = */ this);
+	if (IsValid(this))
+	{
+		UpdateOverlappingWaterBodies();
+		MarkForRebuild(EWaterZoneRebuildFlags::All, /* DebugRequestingObject = */ this);
+	}
 }
 
 void AWaterZone::PostEditImport()
