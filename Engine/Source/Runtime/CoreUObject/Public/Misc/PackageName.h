@@ -501,6 +501,13 @@ public:
 	 */
 	UE_INTERNAL static COREUOBJECT_API UE::Core::FVersePath GetVersePath(const FTopLevelAssetPath& AssetPath);
 
+	/**
+	 * Gets the Verse path of a long package path.  Should not be used with a long package name.
+	 *
+	 * @return The Verse path of the long package path
+	 */
+	UE_INTERNAL static COREUOBJECT_API UE::Core::FVersePath LongPackagePathToVersePath(FStringView LongPackagePath);
+
 	/** 
 	 * Returns the file extension for packages containing assets.
 	 *

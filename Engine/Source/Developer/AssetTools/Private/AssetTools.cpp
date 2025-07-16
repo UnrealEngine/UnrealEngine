@@ -6715,26 +6715,10 @@ FString UAssetToolsImpl::GetUserFacingLongPackagePath(FStringView LongPackagePat
 {
 	if (!LongPackagePath.IsEmpty() && ShowingContentVersePath())
 	{
-		bool bHadClassesPrefix = false;
-		const FStringView MountPointName = FPathViews::GetMountPointNameFromPath(LongPackagePath, &bHadClassesPrefix);
-		if (!MountPointName.IsEmpty() && !bHadClassesPrefix)
+		UE::Core::FVersePath VersePath = FPackageName::LongPackagePathToVersePath(LongPackagePath);
+		if (VersePath.IsValid())
 		{
-			// If the object isn't mounted under a plugin, the object doesn't have a Verse path.
-			if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(MountPointName))
-			{
-				// If the plugin doesn't have a root vpath, the object doesn't have a Verse path.
-				const FString& PluginVersePath = Plugin->GetVersePath();
-				if (!PluginVersePath.IsEmpty())
-				{
-					// Don't FPaths::Combine if getting the Verse path for the root plugin path, FPaths::Combine will add a trailing '/' making the Verse path invalid.
-					const int32 CharCount = MountPointName.Len() + 1;
-					UE::Core::FVersePath VersePath;
-					if (VersePath.TryMake(VersePath, LongPackagePath.Len() == CharCount ? PluginVersePath : FPaths::Combine(PluginVersePath, LongPackagePath.RightChop(CharCount))))
-					{
-						return MoveTemp(VersePath).ToString();
-					}
-				}
-			}
+			return MoveTemp(VersePath).ToString();
 		}
 	}
 
