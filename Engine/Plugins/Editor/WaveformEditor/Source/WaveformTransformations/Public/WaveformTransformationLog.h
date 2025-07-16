@@ -4,4 +4,8 @@
 
 #include "CoreMinimal.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogWaveformTransformation, Log, All);
+#define UE_API WAVEFORMTRANSFORMATIONS_API
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogWaveformTransformation, Log, All);
+
+#undef UE_API

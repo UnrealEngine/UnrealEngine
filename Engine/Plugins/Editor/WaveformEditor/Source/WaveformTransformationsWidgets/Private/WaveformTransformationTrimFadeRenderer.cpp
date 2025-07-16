@@ -10,6 +10,7 @@
 #include "PropertyHandle.h"
 #include "Rendering/DrawElements.h"
 #include "Sound/SoundWave.h"
+#include "WaveformTransformationLog.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SWidget.h"
@@ -292,7 +293,7 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonDown(SWidget& Owner
 	{
 		if (BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), GetPropertyEditedByCurrentInteraction()), StrongTrimFade.Get()) == INDEX_NONE)
 		{
-			//TODO: Log a warning
+			UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin TrimFadeTransformation OnMouseButtonDown Transaction Failed"));
 		}
 		StrongTrimFade->Modify();
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared()).PreventThrottling();
