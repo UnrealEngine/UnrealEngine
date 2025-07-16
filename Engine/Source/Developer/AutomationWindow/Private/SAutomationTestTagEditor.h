@@ -24,6 +24,7 @@
 #include "Styling/AppStyle.h"
 #include "IAutomationControllerModule.h"
 #include "SAutomationTestTagListBox.h"
+#include "SourceControlHelpers.h"
 #include "AutomationWindowStyle.h"
 
 #include "SlateOptMacros.h"
@@ -346,7 +347,11 @@ private:
 							}), false);
 					check(Registered);
 				}
-				FAutomationTestFramework::Get().SaveTestTagMappings(TestNames, TestFilePaths);
+				TArray<FString> TestTagMapFiles = FAutomationTestFramework::Get().SaveTestTagMappings(TestNames, TestFilePaths);
+				if (SourceControlHelpers::IsAvailable())
+				{
+					SourceControlHelpers::CheckOutOrAddFiles(TestTagMapFiles);
+				}
 
 				OnTestTagsSavedEvent.ExecuteIfBound();
 

@@ -1184,8 +1184,9 @@ public:
 
 	/**
 	 * Saves runtime edited test tag mappings to Tags.ini
+	 * Returns the list of updated tag mapping files
 	 */
-	CORE_API void SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths) const;
+	CORE_API TArray<FString> SaveTestTagMappings(const TArray<FString>& TestFullNames, const TArray<FString>& TestFilePaths) const;
 
 	/**
 	 * Whether the testing framework should allow content to be tested or not.  Intended to block developer directories.
