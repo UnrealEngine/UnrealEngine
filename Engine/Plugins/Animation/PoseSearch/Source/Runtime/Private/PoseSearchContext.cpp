@@ -1138,9 +1138,9 @@ FQuat FSearchContext::GetSampleRotationInternal(float SampleTime, float OriginTi
 		return RootBoneTransform.InverseTransformRotation(DeltaBoneRotation);
 	}
 
-	const FTransform RootBoneTransform = GetWorldBoneTransformAtTime(OriginTime, OriginRole, RootSchemaBoneIdx);
+	const FTransform OriginBoneTransform = GetWorldBoneTransformAtTime(OriginTime, OriginRole, SchemaOriginBoneIdx);
 	const FTransform SampleBoneTransform = GetWorldBoneTransformAtTime(SampleTime, SampleRole, SchemaSampleBoneIdx);
-	return RootBoneTransform.InverseTransformRotation(SampleBoneTransform.GetRotation());
+	return OriginBoneTransform.InverseTransformRotation(SampleBoneTransform.GetRotation());
 }
 
 TArrayView<float> FSearchContext::EditFeatureVector()

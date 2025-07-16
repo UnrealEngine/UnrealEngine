@@ -634,9 +634,10 @@ bool FAssetIndexer::GetSampleRotation(FQuat& OutSampleRotation, float SampleTime
 	}
 
 	bool bUnused;
-	const FTransform RootBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, RootSchemaBoneIdx);
+	const FTransform OriginBoneTransform = GetTransform(OriginTime, OriginRole, bUnused, SchemaOriginBoneIdx);
 	const FTransform SampleBoneTransform = GetTransform(SampleTime, SampleRole, bUnused, SchemaSampleBoneIdx);
-	OutSampleRotation = RootBoneTransform.InverseTransformRotation(SampleBoneTransform.GetRotation());
+	OutSampleRotation = OriginBoneTransform.InverseTransformRotation(SampleBoneTransform.GetRotation());
+
 	return true;
 }
 

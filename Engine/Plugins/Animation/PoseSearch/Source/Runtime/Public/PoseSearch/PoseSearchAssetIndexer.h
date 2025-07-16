@@ -126,8 +126,8 @@ private:
 	// bClamped will be true if SampleTime is outside the animation duration boundaries
 	POSESEARCH_API FTransform GetComponentSpaceTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
 
-	// Returns OutSamplePosition as the position of the bone Schema.BoneReferences[SchemaSampleBoneIdx] at time SampleTime relative to the
-	// transform of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time OriginTime.
+	// Returns OutSamplePosition as the displacement of the bone Schema.BoneReferences[SchemaSampleBoneIdx] position at time SampleTime relative to the
+	// position of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time OriginTime in root bone space
 	// bClamped will be true if SampleTime or OriginTime are outside the animation duration boundaries
 	POSESEARCH_API bool GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, bool& bClamped, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId);
 
