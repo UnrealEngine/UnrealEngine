@@ -213,6 +213,24 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeys(double MinT
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetAllKeys(TArray<FKeyHandle>& OutKeyHandles) const
+{
+	ChannelType* Channel = ChannelHandle.Get();
+	UMovieSceneSection* Section = WeakSection.Get();
+	if (!Channel || !Section)
+	{
+		return;
+	}
+	
+	TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
+	const int32 Num = ChannelData.GetTimes().Num();
+	for (int32 KeyIndex = 0; KeyIndex < Num; ++KeyIndex)
+	{
+		OutKeyHandles.Add(ChannelData.GetHandle(KeyIndex));
+	}
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetKeyDrawInfo(ECurvePointType PointType, const FKeyHandle InKeyHandle, FKeyDrawInfo& OutDrawInfo) const
 {
 	OutDrawInfo.Brush = FAppStyle::Get().GetBrush("Sequencer.KeyDiamond");

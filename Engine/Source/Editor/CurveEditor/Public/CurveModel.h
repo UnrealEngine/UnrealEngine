@@ -118,6 +118,17 @@ public:
 	virtual void GetKeys(double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const = 0;
 
 	/**
+	 * Gets all keys in the curve.
+	 * Prefer this function over GetKeys because it has the potential to be much faster (GetValueRange evaluation can be slow for bezier curves).
+	 */
+	UE_API virtual void GetAllKeys(TArray<FKeyHandle>& OutKeyHandles) const;
+	/**
+	 * Gets all keys in the curve.
+	 * Prefer this function over GetKeys because it has the potential to be much faster (GetValueRange evaluation can be slow for bezier curves).
+	 */
+	TArray<FKeyHandle> GetAllKeys() const { TArray<FKeyHandle> Result; GetAllKeys(Result); return Result; }
+
+	/**
 	 * Add keys to this curve
 	 *
 	 * @param InPositions             Key positions for the new keys

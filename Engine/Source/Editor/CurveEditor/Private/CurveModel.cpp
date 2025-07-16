@@ -7,6 +7,14 @@
 #include "Curves/KeyHandle.h"
 #include "HAL/PlatformCrt.h"
 
+void FCurveModel::GetAllKeys(TArray<FKeyHandle>& OutKeyHandles) const
+{
+	double MinX, MaxX, MinY, MaxY;
+	GetTimeRange(MinX, MaxX);
+	GetValueRange(MinY, MaxY);
+	GetKeys(MinX, MaxX, MinY, MaxY, OutKeyHandles);
+}
+
 void FCurveModel::PutKeys(
 	TConstArrayView<FKeyHandle> InKeys, TConstArrayView<FKeyPosition> InKeyPositions, TConstArrayView<FKeyAttributes> InAttributes
 	)
