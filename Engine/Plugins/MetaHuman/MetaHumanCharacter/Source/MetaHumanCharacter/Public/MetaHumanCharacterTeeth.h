@@ -24,60 +24,61 @@ enum class EMetaHumanCharacterTeethType : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterTeethType, EMetaHumanCharacterTeethType::Count);
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTeethProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float ToothLength = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float ToothSpacing = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float UpperShift = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float LowerShift = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float Overbite = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float Overjet = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float WornDown = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Polycanine = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float RecedingGums = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Narrowness = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Variation = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float JawOpen = 0.0f;
 	
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (HideAlphaChannel))
 	FLinearColor TeethColor = FLinearColor::White;
 	
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (HideAlphaChannel))
 	FLinearColor GumColor = FLinearColor::White;
 	
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (HideAlphaChannel))
 	FLinearColor PlaqueColor = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float PlaqueAmount = 0.0f;
 
-	UPROPERTY(Transient)	
+	// TODO: Can probably be moved to Character Editor data
+	UPROPERTY(Transient)
 	bool EnableShowTeethExpression = false;
 
 	bool operator==(const FMetaHumanCharacterTeethProperties& InOther) const

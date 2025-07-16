@@ -378,7 +378,7 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 
 	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char1));
 
-	Subsystem->RequestHighResolutionTextures(Char1, ERequestTextureResolution::Res2k);
+	Subsystem->RequestHighResolutionTextures(Char1);
 
 	// Register the removal of Char1 into TaskGraph, simulating the removal of an object while
 	// another one is being added to the subsystem. It is important for this to be registered
@@ -394,7 +394,7 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char2));
 	UTEST_TRUE_EXPR(bChar1Removed);
 
-	Subsystem->RequestHighResolutionTextures(Char1, ERequestTextureResolution::Res2k);
+	Subsystem->RequestHighResolutionTextures(Char1);
 
 	Subsystem->RemoveObjectToEdit(Char2);
 
@@ -901,7 +901,10 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	// TODO: Calling Reset then calling AutorigService should ideally attach updated DNA to updated SkeletalMesh.
 	// TODO: Until AutoRigService calls are implemented the test will work with a copy of Archetype DNA from the MH Character.
 	MetaHumanCharacterSubsystem->ResetCharacterFace(Character);
-	MetaHumanCharacterSubsystem->AutoRigFace(Character, UE::MetaHuman::ERigType::JointsOnly);
+	MetaHumanCharacterSubsystem->RequestAutoRigging(Character, FMetaHumanCharacterAutoRiggingRequestParams
+													{
+														.RigType = EMetaHumanRigType::JointsOnly
+													});
 
 	// Fetch updated DNA.
 	UserData = CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());

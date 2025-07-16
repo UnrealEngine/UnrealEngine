@@ -7,11 +7,7 @@
 enum class EMetaHumanCharacterEnvironment : uint8;
 enum class EMetaHumanQualityLevel : uint8;
 enum class ERequestTextureResolution : int32;
-
-namespace UE::MetaHuman
-{
-	enum class ERigType;
-}
+enum class EMetaHumanRigType : uint8;
 
 class FMetaHumanCharacterEditorToolkit : public FBaseAssetToolkit
 {
@@ -63,7 +59,7 @@ private:
 	bool CanAutoRigFace() const;
 
 	/** Function which triggers the call to AutoRigService */
-	void AutoRigFace(const UE::MetaHuman::ERigType InRigType);
+	void AutoRigFace(EMetaHumanRigType InRigType);
 
 	/** Returns true if the is a rig to remove */
 	bool CanRemoveFaceRig() const;

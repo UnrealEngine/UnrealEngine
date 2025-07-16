@@ -28,9 +28,10 @@
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
-
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Interfaces/IPluginManager.h"
+#include "HttpModule.h"
+#include "HttpManager.h"
 #include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
@@ -218,6 +219,26 @@ namespace UE::MetaHuman
 			// BoneIndex can be INDEX_NONE;
 			// We can safely put it into the map with other indices, it will be handled in the Evaluate method.
 			OutRLJointToUEBoneIndices.Add(BoneIndex);
+		}
+	}
+
+	/**
+	 * Ticks internal systems waiting for the cloud requests to complete, effectively blocking until InWaitCondition returns false
+	 */
+	static void WaitForCloudRequests(TFunction<bool()> InWaitCondition)
+	{
+		while (InWaitCondition())
+		{
+			const float DeltaTime = 0.1f;
+
+			// Handles HTTP requests waiting to be processed
+			FHttpModule::Get().GetHttpManager().Tick(DeltaTime);
+
+			// Handles authentication requests waiting to be processed
+			ServiceAuthentication::TickAuthClient();
+
+			// Waits a little bit to give time for background tasks to finish
+			FPlatformProcess::Sleep(DeltaTime);
 		}
 	}
 
@@ -573,10 +594,20 @@ UMetaHumanCharacterEditorSubsystem* UMetaHumanCharacterEditorSubsystem::Get()
 	return GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 }
 
-bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanCharacter*> InCharacter)
+bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter* InCharacter)
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TryAddObjectToEdit called with invalid character");
+		return false;
+	}
+
 	// TryAddObjectToEdit should only be called once for a character if it succeeds, until RemoveObjectToEdit is called
-	check(!CharacterDataMap.Contains(InCharacter));
+	if (IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TryAddObjectToEdit called for '{Character}' which is already added for editing", InCharacter->GetName());
+		return false;
+	}
 
 	TGuardValue<bool> TryAddObjectGuard{ UE::MetaHuman::bIsAddingObjectToEdit, true };
 
@@ -653,7 +684,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	return CharacterData.IsValid();
 }
 
-bool UMetaHumanCharacterEditorSubsystem::IsObjectAddedForEditing(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+bool UMetaHumanCharacterEditorSubsystem::IsObjectAddedForEditing(const UMetaHumanCharacter* InCharacter) const
 {
 	return CharacterDataMap.Contains(InCharacter);
 }
@@ -922,8 +953,28 @@ void UMetaHumanCharacterEditorSubsystem::ResetTextureSynthesis()
 	FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FaceTextureSynthesizer);
 }
 
-void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(TNotNull<const UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(const UMetaHumanCharacter* InCharacter)
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RemoveObjectToEdit called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to remove object to edit. '{Character}' was not previously opened for edit", InCharacter->GetName());
+		return;
+	}
+
+	ForEachCharacterActor(InCharacter, [](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
+	{
+		if (AActor* Actor = Cast<AActor>(ActorInterface.GetObject()))
+		{
+			Actor->Destroy();
+		}
+	});
+
 	CharacterDataMap.Remove(InCharacter);
 
 	// This function can has the potential to be called during the call to TryAddObjectToEdit
@@ -1027,6 +1078,25 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 	});
 
 	return ActorInterface;
+}
+
+AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SpawnMetaHumanActor called with invalid character");
+		return nullptr;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SpawnMetaHumanActor called with {Character} that is not not added for editing", InCharacter->GetName());
+		return nullptr;
+	}
+
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = CreateMetaHumanCharacterEditorActor(InCharacter, World);
+	return CastChecked<AActor>(ActorInterface.GetObject());
 }
 
 void UMetaHumanCharacterEditorSubsystem::CreateMetaHumanInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TScriptInterface<IMetaHumanCharacterEditorActorInterface> InEditorActorInterface, TNotNull<class UWorld*> InWorld)
@@ -1539,6 +1609,23 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceState(TNotNull<UMetaHumanChar
 	ApplyFaceState(InCharacter, InState);
 }
 
+void UMetaHumanCharacterEditorSubsystem::CommitFaceState(UMetaHumanCharacter* InCharacter)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitState called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitState called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
+	CommitFaceState(InCharacter, GetFaceState(InCharacter));
+}
+
 TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
 {
 	bool bDnaApplied = false;
@@ -1799,6 +1886,27 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetFaceLandmarks(TNotNull<
 	return CharacterData->FaceState->EvaluateLandmarks(CharacterData->FaceState->Evaluate().Vertices);
 }
 
+void UMetaHumanCharacterEditorSubsystem::GetFaceLandmarks(const UMetaHumanCharacter* InCharacter, TArray<FVector>& OutFaceLandmarks) const
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFaceLandmarks called with an invalid character");
+		return;
+	}
+
+	if (!CharacterDataMap.Contains(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFaceLandmarks called with a character that was not opened for edit. Make sure to call TryAddObjectToEdit before calling this function");
+		return;
+	}
+
+	const TArray<FVector3f> Landmarks = GetFaceLandmarks(InCharacter);
+	Algo::Transform(Landmarks, OutFaceLandmarks, [](const FVector3f& Landmark)
+					{
+						return FVector(Landmark);
+					});
+}
+
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 	TNotNull<const UMetaHumanCharacter*> InCharacter, 
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, 
@@ -1819,6 +1927,42 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 
 	return CharacterData->FaceState->EvaluateLandmarks(FaceVerticesAndVertexNormals.Vertices);
+}
+
+void UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmarks(const UMetaHumanCharacter* InCharacter, const TArray<int32>& InLandmarkIndices, const TArray<FVector>& InDeltas)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TranslateFaceLandmark called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TranslateFaceLandmark called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
+	if (InLandmarkIndices.Num() != InDeltas.Num())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TranslateFaceLandmark called with inconsistent number of Indices ({NumLandmarks}) and Deltas ({NumDeltas})", InLandmarkIndices.Num(), InDeltas.Num());
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	for (int32 Index = 0; Index < InLandmarkIndices.Num(); ++Index)
+	{
+		const int32 LandmarkIndex = InLandmarkIndices[Index];
+		const FVector& Delta = InDeltas[Index];
+		const bool bSymmetric = false;
+		CharacterData->FaceState->TranslateLandmark(LandmarkIndex, FVector3f(Delta), bSymmetric);
+	}
+
+	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
+
+	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 }
 
 int32 UMetaHumanCharacterEditorSubsystem::SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal)
@@ -1974,12 +2118,55 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 
 void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType)
 {
-	check(IsInGameThread());
+	FMetaHumanCharacterAutoRiggingRequestParams Params;
+	Params.bBlocking = false;
+	Params.bReportProgress = true;
+	
+	if (InRigType == UE::MetaHuman::ERigType::JointsOnly)
+	{
+		Params.RigType = EMetaHumanRigType::JointsOnly;
+	}
+	else
+	{
+		Params.RigType = EMetaHumanRigType::JointsAndBlendShapes;
+	}
+
+	RequestAutoRigging(InCharacter, Params);
+}
+
+void UMetaHumanCharacterEditorSubsystem::RequestAutoRigging(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterAutoRiggingRequestParams& InParams)
+{
+	if (!IsInGameThread())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestAutoRigging must be called on the Game Thread");
+		return;
+	}
+
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestAutoRigging called with invalid character");
+		return;
+	}
+
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestAutoRigging called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
 
 	if (IsAutoRiggingFace(InCharacter))
 	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestAutoRigging called for character {Character} that already has an active auto-rigging request", InCharacter->GetName());
 		return;
 	}
+
+	UE_LOGFMT(LogMetaHumanCharacterEditor,
+			  Display,
+			  "Requesting Auto-Rigging for {Character}. Rig Type: {RigType}. Report Progress: {ReportProgress}. Blocking: {Blocking}",
+			  InCharacter->GetName(),
+			  UEnum::GetDisplayValueAsText(InParams.RigType).ToString(),
+			  InParams.bReportProgress,
+			  InParams.bBlocking);
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
@@ -1987,34 +2174,57 @@ void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacte
 	TSharedPtr<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh);
 	UE::MetaHuman::FTargetSolveParameters AutoRigParameters;
 	const FMetaHumanCharacterIdentity::FState& FaceState = *CharacterData->FaceState;
-	FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(FaceState, FaceDNAReader.ToSharedRef(), AutoRigParameters);
-	AutoRigParameters.RigType = InRigType;
-	if (InRigType == UE::MetaHuman::ERigType::JointsAndBlendshapes)
+	FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(FaceState, FaceDNAReader.ToSharedRef(), AutoRigParameters);	
+
+	if (InParams.RigType == EMetaHumanRigType::JointsAndBlendShapes)
 	{
+		AutoRigParameters.RigType = UE::MetaHuman::ERigType::JointsAndBlendshapes;
 		AutoRigParameters.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::Medium;
+	}
+	else if (InParams.RigType == EMetaHumanRigType::JointsOnly)
+	{
+		AutoRigParameters.RigType = UE::MetaHuman::ERigType::JointsOnly;
+		AutoRigParameters.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::None;
 	}
 	else
 	{
-		AutoRigParameters.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::None;
+		UE_LOGFMT(LogMetaHumanCharacterEditor,
+				  Error,
+				  "Failed to map EMetaHumanRigType '{RigType}' when Auto-Rigging '{Character}'",
+				  UEnum::GetDisplayValueAsText(InParams.RigType).ToString(),
+				  InCharacter->GetName());
+		return;
 	}
 
 	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests.FindOrAdd(InCharacter);
 
 	CloudRequests.AutoRig = UE::MetaHuman::FAutoRigServiceRequest::CreateRequest(AutoRigParameters);
-	CloudRequests.AutoRig->AutorigRequestCompleteDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter), InRigType);
+	CloudRequests.AutoRig->AutorigRequestCompleteDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter), AutoRigParameters.RigType);
 	CloudRequests.AutoRig->OnMetaHumanServiceRequestFailedDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
-	CloudRequests.AutoRig->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
 
-	CloudRequests.AutoRiggingProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("AutoRiggingProgress", "Auto-Rigging"), 100);
-	CloudRequests.AutoRiggingNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartAutoRiggingMessage", "Auto-Rigging Face Mesh"), SNotificationItem::ECompletionState::CS_Pending);
-	
+	if (InParams.bReportProgress)
+	{
+		CloudRequests.AutoRig->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+		CloudRequests.AutoRiggingProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("AutoRiggingProgress", "Auto-Rigging"), 100);
+
+		CloudRequests.AutoRiggingNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartAutoRiggingMessage", "Auto-Rigging Face Mesh"), SNotificationItem::ECompletionState::CS_Pending);
+	}
+
 	// Fire the request.
 	CloudRequests.AutoRig->RequestSolveAsync();
 	CloudRequests.AutoRiggingStartTime = FPlatformTime::Seconds();
 
 	InCharacter->OnRiggingStateChanged.Broadcast();
 
-	UE::MetaHuman::Analytics::RecordRequestAutorigEvent(InCharacter, InRigType);
+	UE::MetaHuman::Analytics::RecordRequestAutorigEvent(InCharacter, AutoRigParameters.RigType);
+
+	if (InParams.bBlocking)
+	{
+		UE::MetaHuman::WaitForCloudRequests([this, InCharacter]
+											{
+												return IsAutoRiggingFace(InCharacter);
+											});
+	}
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsAutoRiggingFace(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -2475,8 +2685,20 @@ void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TShared
 		});
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings)
+void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings)
 {
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitSkinSettings called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitSkinSettings called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
 	InCharacter->SkinSettings = InSkinSettings;
 	FMetaHumanCharacterBodyTextureUtils::UpdateBodySkinBiasGain(FaceTextureSynthesizer, InCharacter->SkinSettings.Skin);
 	InCharacter->MarkPackageDirty();
@@ -2489,14 +2711,49 @@ void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(TNotNull<UMetaHumanC
 
 void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution)
 {
-	check(IsInGameThread());
+	RequestHighResolutionTextures(InCharacter, FMetaHumanCharacterTextureRequestParams
+								  {
+									  .Resolution = InResolution,
+									  .bReportProgress = true,
+									  .bBlocking = false,
+								  });
+}
 
-	if (IsRequestingHighResolutionTextures(InCharacter))
+void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams)
+{
+	if (!IsInGameThread())
 	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures must be called on the Game Thread");
 		return;
 	}
 
-	FMetaHumanCharacterSkinProperties& SkinProperties = InCharacter->SkinSettings.Skin;
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures called with invalid character");
+		return;
+	}
+
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures called with {Character} that is not not added for editing", InCharacter->GetName());
+		return;
+	}
+
+	if (IsRequestingHighResolutionTextures(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestHighResolutionTextures called for character {Character} that already has an active request", InCharacter->GetName());
+		return;
+	}
+
+	UE_LOGFMT(LogMetaHumanCharacterEditor,
+			  Display,
+			  "Requesting high resolution textures for {Character}. Resolution: {Resolution} Report Progress: {ReportProgress} Blocking: {Blocking}",
+			  InCharacter->GetName(),
+			  UEnum::GetDisplayValueAsText(InParams.Resolution).ToString(),
+			  InParams.bReportProgress,
+			  InParams.bBlocking);
+
+	const FMetaHumanCharacterSkinProperties& SkinProperties = InCharacter->SkinSettings.Skin;
 
 	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests.FindOrAdd(InCharacter);
 
@@ -2508,25 +2765,35 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 
 	CloudRequests.TextureSynthesis->FaceTextureSynthesisRequestCompleteDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
 	CloudRequests.TextureSynthesis->OnMetaHumanServiceRequestFailedDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
-	CloudRequests.TextureSynthesis->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+
+	if (InParams.bReportProgress)
+	{
+		CloudRequests.TextureSynthesis->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+	}
+
+	const int32 Resolution = static_cast<int32>(InParams.Resolution);
 
 	// The request completion delegates will be called when *all* textures are downloaded
 	const TArray<UE::MetaHuman::FFaceTextureRequestParams, TInlineAllocator<static_cast<int32>(EFaceTextureType::Count)>> FaceTextureTypesToRequest =
 	{
-		{ EFaceTextureType::Basecolor, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Basecolor_Animated_CM1, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Basecolor_Animated_CM2, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Basecolor_Animated_CM3, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Normal, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Normal_Animated_WM1, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Normal_Animated_WM2, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Normal_Animated_WM3, static_cast<int32>(InResolution) },
-		{ EFaceTextureType::Cavity, static_cast<int32>(InResolution) },
+		{ EFaceTextureType::Basecolor, Resolution },
+		{ EFaceTextureType::Basecolor_Animated_CM1, Resolution },
+		{ EFaceTextureType::Basecolor_Animated_CM2, Resolution },
+		{ EFaceTextureType::Basecolor_Animated_CM3, Resolution },
+		{ EFaceTextureType::Normal, Resolution },
+		{ EFaceTextureType::Normal_Animated_WM1, Resolution },
+		{ EFaceTextureType::Normal_Animated_WM2, Resolution },
+		{ EFaceTextureType::Normal_Animated_WM3, Resolution },
+		{ EFaceTextureType::Cavity, Resolution },
 	};
 
 	const int32 NumSteps = 100;
-	CloudRequests.TextureSynthesisProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadSourceFaceTextures", "Downloading source face textures"), NumSteps);
-	CloudRequests.TextureSynthesisNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartSourceFaceTexturesDownload", "Downloading source face textures"), SNotificationItem::ECompletionState::CS_Pending);
+
+	if (InParams.bReportProgress)
+	{
+		CloudRequests.TextureSynthesisProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadSourceFaceTextures", "Downloading source face textures"), NumSteps);
+		CloudRequests.TextureSynthesisNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartSourceFaceTexturesDownload", "Downloading source face textures"), SNotificationItem::ECompletionState::CS_Pending);
+	}
 
 	// Set up body request
 	UE::MetaHuman::FBodyTextureRequestCreateParams BodyTextureRequestCreateParams;
@@ -2536,36 +2803,50 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 
 	CloudRequests.BodyTextures->BodyTextureSynthesisRequestCompleteDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
 	CloudRequests.BodyTextures->OnMetaHumanServiceRequestFailedDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
-	CloudRequests.BodyTextures->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
 
+	if (InParams.bReportProgress)
+	{
+		CloudRequests.BodyTextures->MetaHumanServiceRequestProgressDelegate.BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+	}
+	
 	// The request completion delegates will be called when *all* textures are downloaded
 	const TArray<UE::MetaHuman::FBodyTextureRequestParams, TInlineAllocator<static_cast<int32>(EBodyTextureType::Count)>> BodyTextureTypesToRequest =
-		{
-		{ EBodyTextureType::Body_Basecolor, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Body_Normal, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Body_Cavity, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Body_Underwear_Basecolor, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Body_Underwear_Normal, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Body_Underwear_Mask, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Chest_Basecolor, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Chest_Normal, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Chest_Cavity, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Chest_Underwear_Basecolor, static_cast<int32>(InResolution) },
-		{ EBodyTextureType::Chest_Underwear_Normal, static_cast<int32>(InResolution) },
+	{
+		{ EBodyTextureType::Body_Basecolor, Resolution },
+		{ EBodyTextureType::Body_Normal, Resolution },
+		{ EBodyTextureType::Body_Cavity, Resolution },
+		{ EBodyTextureType::Body_Underwear_Basecolor, Resolution },
+		{ EBodyTextureType::Body_Underwear_Normal, Resolution },
+		{ EBodyTextureType::Body_Underwear_Mask, Resolution },
+		{ EBodyTextureType::Chest_Basecolor, Resolution },
+		{ EBodyTextureType::Chest_Normal, Resolution },
+		{ EBodyTextureType::Chest_Cavity, Resolution },
+		{ EBodyTextureType::Chest_Underwear_Basecolor, Resolution },
+		{ EBodyTextureType::Chest_Underwear_Normal, Resolution },
 	};
 
-	CloudRequests.BodyTextureProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadSourceBodyTextures", "Downloading source body textures"), NumSteps);
-	CloudRequests.BodyTextureNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartSourceBodyTexturesDownload", "Downloading source body textures"), SNotificationItem::ECompletionState::CS_Pending);
+	if (InParams.bReportProgress)
+	{
+		CloudRequests.BodyTextureProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadSourceBodyTextures", "Downloading source body textures"), NumSteps);
+		CloudRequests.BodyTextureNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartSourceBodyTexturesDownload", "Downloading source body textures"), SNotificationItem::ECompletionState::CS_Pending);
+	}
 
-	// Make requests
 	OnDownloadingTexturesStateChanged.Broadcast(InCharacter);
-	CloudRequests.TextureSynthesisStartTime = FPlatformTime::Seconds();	
+	CloudRequests.TextureSynthesisStartTime = FPlatformTime::Seconds();
 	CloudRequests.TextureSynthesis->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FFaceTextureRequestParams>(FaceTextureTypesToRequest.GetData(), FaceTextureTypesToRequest.Num()));
 
 	CloudRequests.BodyTextureStartTime = FPlatformTime::Seconds();
 	CloudRequests.BodyTextures->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FBodyTextureRequestParams>(BodyTextureTypesToRequest.GetData(), BodyTextureTypesToRequest.Num()));
 
-	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InResolution);
+	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InParams.Resolution);
+
+	if (InParams.bBlocking)
+	{
+		UE::MetaHuman::WaitForCloudRequests([this, InCharacter]
+											{
+												return IsRequestingHighResolutionTextures(InCharacter);
+											});
+	}
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -2582,7 +2863,7 @@ bool UMetaHumanCharacterEditorSubsystem::IsRequestingHighResolutionTextures(TNot
 
 void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestCompleted(TSharedPtr<UE::MetaHuman::FFaceHighFrequencyData> InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey)
 {
-	//NOTE: This delegate is *only* invoked if the TS download is complete and all the images have been recieved. Hence it can assert that the image data is present and valid
+	//NOTE: This delegate is *only* invoked if the TS download is complete and all the images have been received. Hence it can assert that the image data is present and valid
 	//		If any of the downloaded images are found to be incorrect (for whatever reason) this delegate is never invoked
 	
 	check(IsInGameThread());
@@ -2864,8 +3145,20 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 	CharacterData->HeadModelSettings = InHeadModelSettings;
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)
+void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)
 {
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitHeadModelSettings called with invalid character");
+		return;
+	}
+
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitHeadModelSettings called with {Character} that is not not added for editing", InMetaHumanCharacter->GetName());
+		return;
+	}
+
 	InMetaHumanCharacter->HeadModelSettings = InHeadModelSettings;
 	InMetaHumanCharacter->MarkPackageDirty();
 	
@@ -4228,6 +4521,42 @@ bool UMetaHumanCharacterEditorSubsystem::FitStateToTargetVertices(TNotNull<UMeta
 	return true;
 }
 
+bool UMetaHumanCharacterEditorSubsystem::FitStateToTargetVertices(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterFitToVerticesParams& InParams)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitStateToTargetVertices called with invalid character");
+		return false;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitStateToTargetVertices called with {Character} that is not not added for editing", InCharacter->GetName());
+		return false;
+	}
+
+	TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> TargetVerticesMap;
+
+	auto SetTargetVertices = [&TargetVerticesMap](EHeadFitToTargetMeshes TargetMesh, const TArray<FVector>& Vertices)
+	{
+		if (!Vertices.IsEmpty())
+		{
+			TArray<FVector3f>& TargetVertices = TargetVerticesMap.FindOrAdd(TargetMesh);
+			Algo::Transform(Vertices, TargetVertices, [](const FVector& Vector)
+							{
+								return FVector3f(Vector);
+							});
+		}
+	};
+
+	SetTargetVertices(EHeadFitToTargetMeshes::Head, InParams.HeadVertices);
+	SetTargetVertices(EHeadFitToTargetMeshes::LeftEye, InParams.LeftEyeVertices);
+	SetTargetVertices(EHeadFitToTargetMeshes::RightEye, InParams.RightEyeVertices);
+	SetTargetVertices(EHeadFitToTargetMeshes::Teeth, InParams.TeethVertices);
+
+	return FitStateToTargetVertices(InCharacter, TargetVerticesMap, InParams.Options);
+}
+
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams)
 {
@@ -4285,6 +4614,36 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 	return EImportErrorCode::FittingError;
 }
 
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(UMetaHumanCharacter* InCharacter, const FString& InDNAFilePath, const FImportFromDNAParams& InImportParams)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromFaceDna called with invalid character");
+		return EImportErrorCode::GeneralError;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromFaceDna called with {Character} that is not not added for editing", InCharacter->GetName());
+		return EImportErrorCode::GeneralError;
+	}
+
+	if (!FPaths::FileExists(InDNAFilePath))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromFaceDna called for {Character} with DNA file not found '{DNAFile}'", InCharacter->GetName(), InDNAFilePath);
+		return EImportErrorCode::GeneralError;
+	}
+
+	TSharedPtr<IDNAReader> DNAReader = ReadDNAFromFile(InDNAFilePath);
+
+	if (!DNAReader.IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromFaceDNA called for {Character} but failed to read DNA file '{DNAFile}'", InCharacter->GetName(), InDNAFilePath);
+		return EImportErrorCode::GeneralError;
+	}
+
+	return ImportFromFaceDna(InCharacter, DNAReader.ToSharedRef(), InImportParams);
+}
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
 {

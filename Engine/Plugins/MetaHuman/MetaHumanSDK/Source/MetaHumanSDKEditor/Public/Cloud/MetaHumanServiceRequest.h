@@ -77,6 +77,8 @@ namespace UE::MetaHuman
 		void METAHUMANSDKEDITOR_API LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		// log out of the active service auth environment - this function is intended for test purposes
 		void METAHUMANSDKEDITOR_API LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
+		// tick the authentication client to ensure the login callbacks are triggered. This is only needed for blocking calls that require waiting on cloud requests
+		void METAHUMANSDKEDITOR_API TickAuthClient();
 	}
 
 	/*

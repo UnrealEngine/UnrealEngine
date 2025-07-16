@@ -35,7 +35,7 @@ enum class EHeadFitToTargetMeshes : uint8
 struct FFloatTriplet;
 
 //! the alignment options used when performing FitToTarget
-UENUM(BlueprintType)
+UENUM(meta = (ScriptName = "MetaHumanAlignmentOptions"))
 enum class EAlignmentOptions : uint8
 {
 	None,
@@ -46,15 +46,23 @@ enum class EAlignmentOptions : uint8
 };
 
 //! the options for performing fit to target: how alignment of the head is performed, and whether or not the neck is adapted to fit to the body
+USTRUCT(BlueprintType)
 struct FFitToTargetOptions
 {
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
 	EAlignmentOptions AlignmentOptions{ EAlignmentOptions::ScalingRotationTranslation };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
 	bool bAdaptNeck = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
 	bool bDisableHighFrequencyDelta = true;
 };
 
 //! the options used when performing Blend
-UENUM(BlueprintType)
+UENUM()
 enum class EBlendOptions : uint8
 {
 	Proportions,

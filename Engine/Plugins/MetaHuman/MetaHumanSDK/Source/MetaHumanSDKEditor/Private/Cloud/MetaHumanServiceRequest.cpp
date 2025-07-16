@@ -214,6 +214,13 @@ namespace UE::MetaHuman
 				Request->SetHeader(TEXT("Authorization"), TEXT("Bearer TOKEN"));
 			}
 		}
+
+		void TickAuthClient()
+		{
+			CheckCreateClient();
+
+			AuthClient->Tick();
+		}
 	}
 	using namespace ServiceAuthentication;
 

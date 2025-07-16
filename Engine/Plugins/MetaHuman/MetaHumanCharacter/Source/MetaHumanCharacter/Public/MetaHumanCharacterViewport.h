@@ -60,37 +60,37 @@ enum class EMetaHumanCharacterRenderingQuality : uint8
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterRenderingQuality, EMetaHumanCharacterRenderingQuality::Count);
 
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterViewportSettings
 {
 	GENERATED_BODY()
 	
 public:
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	FLinearColor BackgroundColor = FLinearColor::White;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
 	float LightRotation = 0.0f;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bTonemapperEnabled = true;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::LOD0;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Auto;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bAlwaysUseHairCards = false;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowViewportOverlays = true;
 };

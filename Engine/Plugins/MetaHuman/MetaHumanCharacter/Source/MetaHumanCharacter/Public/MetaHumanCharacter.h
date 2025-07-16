@@ -88,18 +88,18 @@ enum class EMetaHumanCharacterTemplateType : uint8
 	MetaHuman,
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterFaceEvaluationSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float GlobalDelta = 1.0f;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Texture Position Offset", Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Texture Position Offset", Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float HighFrequencyDelta = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))
 	float HeadScale = 1.0f;
 
 	bool operator==(const FMetaHumanCharacterFaceEvaluationSettings& InOther) const
@@ -119,7 +119,7 @@ struct FMetaHumanCharacterFaceEvaluationSettings
 /**
  * Struct used to serialize information about a synthesized texture
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTextureInfo
 {
 	GENERATED_BODY()
@@ -162,17 +162,17 @@ struct FMetaHumanCharacterTextureInfo
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct METAHUMANCHARACTER_API FMetaHumanCharacterHeadModelSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyelashesProperties Eyelashes;
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterTeethProperties Teeth;
 };
 
@@ -357,56 +357,54 @@ public:
 
 public:
 
-	// TODO: These properties are VisibleAnywhere to facilitate debugging while developing
-
 	// The character type used to load the appropriate identity template model
 	UPROPERTY(VisibleAnywhere, Category = "Template")
 	EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
 
-	UPROPERTY(VisibleAnywhere, Category = "Face")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Face")
 	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings;
 
-	UPROPERTY(VisibleAnywhere, Category = "Head")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Head")
 	FMetaHumanCharacterHeadModelSettings HeadModelSettings;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Skin")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skin")
 	FMetaHumanCharacterSkinSettings SkinSettings;
 
-	UPROPERTY(VisibleAnywhere, Category = "Eyes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes")
 	FMetaHumanCharacterEyesSettings EyesSettings;
 
-	UPROPERTY(VisibleAnywhere, Category = "Makeup")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Makeup")
 	FMetaHumanCharacterMakeupSettings MakeupSettings;
 
-	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures", AssetRegistrySearchable)
 	bool bHasHighResolutionTextures = false;
 
 	// Fixed body types are either imported from dna as a whole rig, or a fixed compatibility body
-	UPROPERTY(VisibleAnywhere, Category = "Body", AssetRegistrySearchable)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Body", AssetRegistrySearchable)
 	bool bFixedBodyType = false;
 
 	// Information about each of the face textures used to build the UTexture assets when the character is loaded
-	UPROPERTY(VisibleAnywhere, Category = "Textures|Face")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Face")
 	TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo> SynthesizedFaceTexturesInfo;
 
 	// Transient face textures created from the data stored in SynthesizedFaceTexturesData
-	UPROPERTY(VisibleAnywhere, Category = "Textures|Face", Transient)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Face", Transient)
 	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
 
 	// Information about each of the high res body textures used to build the UTexture assets when the character is loaded
-	UPROPERTY(VisibleAnywhere, Category = "Textures|Body")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Body")
 	TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo> HighResBodyTexturesInfo;
 
 	// Transient body textures, can be created from the data stored in HighResBodyTexturesData
-	UPROPERTY(VisibleAnywhere, Category = "Textures|Body", Transient)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Body", Transient)
 	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> BodyTextures;
 
-	UPROPERTY(VisibleAnywhere, Category = "Lighting")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lighting")
 	FMetaHumanCharacterViewportSettings ViewportSettings;
 
 #if WITH_EDITORONLY_DATA
 	/** Serialized preview material, so that the editor can load the last used one */
-	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin")
 	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
 
 	/** Information for thumbnail rendering */
@@ -483,7 +481,7 @@ private:
 	UE::Serialization::FEditorBulkData FaceDNABulkData;
 
 	// Stores whether the face DNA contains blendshapes
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = "DNA", AssetRegistrySearchable)
 	bool bHasFaceDNABlendshapes = false;
 
 	// Stores the Character Body State

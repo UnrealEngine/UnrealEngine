@@ -29,6 +29,7 @@ enum class EMetaHumanServiceRequestResult;
 enum class EMetaHumanClothingVisibilityState : uint8;
 class FMetaHumanFaceTextureAttributeMap;
 
+UENUM()
 enum class EImportErrorCode : uint8
 {
 	FittingError,
@@ -103,16 +104,80 @@ public:
 	}
 };
 
-
-
 /**
  * Enum with the valid texture resolutions to request from the service
  */
+UENUM()
 enum class ERequestTextureResolution : int32
 {
 	Res2k = 2048,
 	Res4k = 4096,
 	Res8k = 8192,
+};
+
+// TODO: Merge this with the enum defined in MetaHumanARServiceRequest.h
+UENUM()
+enum class EMetaHumanRigType : uint8
+{
+	JointsOnly,
+	JointsAndBlendShapes
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCharacterTextureRequestParams
+{
+	GENERATED_BODY()
+
+	// The target resolution to request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Synthesis")
+	ERequestTextureResolution Resolution = ERequestTextureResolution::Res2k;
+
+	// Weather or not to report the progress of the request in the form of notification items
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Synthesis")
+	bool bReportProgress = true;
+
+	// Set to true to make it a blocking request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Texture Synthesis")
+	bool bBlocking = false;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCharacterAutoRiggingRequestParams
+{
+	GENERATED_BODY()
+	
+	// The type of rig to request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Auto-Rigging")
+	EMetaHumanRigType RigType = EMetaHumanRigType::JointsOnly;
+
+	// Weather or not to report the progress of the request in the form of notification items
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Auto-Rigging")
+	bool bReportProgress = true;
+
+	// Set to true to make it a blocking request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Auto-Rigging")
+	bool bBlocking = false;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCharacterFitToVerticesParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	FFitToTargetOptions Options;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	TArray<FVector> HeadVertices;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	TArray<FVector> LeftEyeVertices;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	TArray<FVector> RightEyeVertices;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
+	TArray<FVector> TeethVertices;
 };
 
 namespace UE::MetaHuman
@@ -260,23 +325,21 @@ struct FImportFromIdentityParams
 	bool bUseMetricScale = false;
 };
 
-
-
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FImportFromDNAParams
 {
 	GENERATED_BODY()
 
 	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
 	bool bImportWholeRig = true;
 
 	// Set the alignment options to use when importing a MetaHuman DNA head asset
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
 	EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
 
 	// Set to true to adapt the neck when importing a MetaHuman DNA asset; if false, no neck adaptation will be performed
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
 	bool bAdaptNeck = true;
 };
 
@@ -379,17 +442,20 @@ public:
 	 * Call RemoveObjectToEdit when done editing. If TryAddObjectToEdit returns false, the 
 	 * Character is not registered, so there's no need to call RemoveObjectToEdit.
 	 */
-	[[nodiscard]] bool TryAddObjectToEdit(TNotNull<UMetaHumanCharacter*> InCharacter);
+	UFUNCTION(BlueprintCallable, Category = "Initialization")
+	[[nodiscard]] bool TryAddObjectToEdit(UMetaHumanCharacter* InCharacter);
 
 	/** Returns true if the object is registered for editing */
-	bool IsObjectAddedForEditing(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Initialization")
+	bool IsObjectAddedForEditing(const UMetaHumanCharacter* InCharacter) const;
 
 	/**
 	 * Tells the subsystem that a character is no longer being edited.
 	 * Unloads the texture synthesis model when the last object being
 	 * edited is removed from the subsystem
 	 */
-	void RemoveObjectToEdit(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	UFUNCTION(BlueprintCallable, Category = "Initialization")
+	void RemoveObjectToEdit(const UMetaHumanCharacter* InCharacter);
 
 	/**
 	* Clears all internal model data for Texture Synthesis and re-loads the model using the path in the settings
@@ -477,6 +543,14 @@ public:
 	 * to a default actor type if that fails, so it's guaranteed to return a valid actor.
 	 */
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> CreateMetaHumanCharacterEditorActor(TNotNull<UMetaHumanCharacter*> InCharacter, TNotNull<class UWorld*> InWorld);
+
+	/**
+	 * @brief Spawns a MetaHuman Editor Actor in the main editor level
+	 * 
+	 * The spawned actor will reflect any changes made to the character while its added to the subsystem
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Actor")
+	AActor* SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter);
 
 	/** 
 	 * Gets the class of actor that will be spawned by CreateMetaHumanCharacterEditorActor if there
@@ -636,7 +710,8 @@ public:
 	/**
 	 * Set all the Head Model settings to the character and apply the changes to all the registered actors.
 	 */
-	void CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings);
+	UFUNCTION(BlueprintCallable, Category = "Model")
+	void CommitHeadModelSettings(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings);
 
 	/**
 	 * Applies or removes eyelashes grooms according to properties.
@@ -651,14 +726,27 @@ public:
 		const FMetaHumanCharacterSkinSettings& InSkinSettings) const;
 
 	/**
-	 * Set all the skin settings to the character and apply the changes to all the registered actors.
+	 * Set all the skin settings to the character and apply the changes to all registered actors.
+	 * This will synthesize textures if needed based on skin settings. This will also discard any
+	 * high resolution textures currently stored in the Character
 	 */
-	void CommitSkinSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+	UFUNCTION(BlueprintCallable, Category = "Texture Synthesis")
+	void CommitSkinSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+
+	
+	UE_DEPRECATED(5.7, "Please use RequestHighResolutionTextures that takes a FMetaHumanCharacterTextureRequestParams") 
+	void RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution);
 
 	/**
-	 * Request high resolution textures for the given character. This function does nothing if there is already a pending request
+	 * @brief Request high resolution textures for the given character.
+	 *
+	 * This function does nothing if there is already a pending request
+	 *
+	 * @param InCharacter The character to request the textures for
+	 * @param InParams Parameters to control the request
 	 */
-	void RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution);
+	UFUNCTION(BlueprintCallable, Category = "Texture Synthesis")
+	void RequestHighResolutionTextures(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterTextureRequestParams& InParams = FMetaHumanCharacterTextureRequestParams());
 
 	/**
 	 * Returns true if there is pending request for high resolution textures
@@ -842,6 +930,14 @@ public:
 	 */
 	void CommitFaceState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState);
 
+	/**
+	 * Commits the Face State of the given Character to be serialized. This needs to be done after after using the
+	 * sculpting or blending APIs to persist the changes
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	void CommitFaceState(UMetaHumanCharacter* InCharacter);
+
 	/** 
 	 * Returns a reference to a delegate that fires whenever the face editing state of the given character is modified.
 	 * 
@@ -919,17 +1015,40 @@ public:
 	*/
 	[[nodiscard]] TArray<FVector3f> SetFaceGizmoScale(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, float InScale, bool bInSymmetric, bool bInEnforceBounds);
 
-
 	/**
 	 * Returns the list of Face Landmark positions from the Character's state
 	 */
 	[[nodiscard]] TArray<FVector3f> GetFaceLandmarks(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
+	 * @brief Gets the positions of the face landmarks for a given character.
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 *
+	 * @param InCharacter The character to obtain the landmarks for
+	 * @param OutFaceLandmarks the list with the face landmarks positions
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sculpting")
+	void GetFaceLandmarks(const UMetaHumanCharacter* InCharacter, TArray<FVector>& OutFaceLandmarks) const;
+
+	/**
 	 * Translates the given landmark by a delta.
 	 * This function updates the character's Face mesh and returns the list of updated landmark positions
 	 */
 	[[nodiscard]] TArray<FVector3f> TranslateFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
+
+	/**
+	 * @brief Translates the face landmarks by the given deltas
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 * The number of landmark indices and deltas must match
+	 *
+	 * @param InCharacter the character to translate the landmarks for
+	 * @param InLandmarkIndices The index of each landmark to be translated
+	 * @param InDeltas the list of translation deltas to apply to each landmark
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	void TranslateFaceLandmarks(const UMetaHumanCharacter* InCharacter, const TArray<int32>& InLandmarkIndices, const TArray<FVector>& InDeltas);
 
 	/**
 	 * Selects a vertex on the face by intersecting the ray with the current face mesh.
@@ -954,7 +1073,19 @@ public:
 	/**
 	 * Method which handles calls to AutoRigService.
 	 */
+	UE_DEPRECATED(5.7, "Please use RequestAutoRigging")
 	void AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType);
+
+	/**
+	 * @brief Make a request to auto-rig a character
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 *
+	 * @param InCharacter The character to be auto-rigged
+	 * @param InParams Parameters to control the auto-rigging process
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Auto-Rigging")
+	void RequestAutoRigging(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterAutoRiggingRequestParams& InParams = FMetaHumanCharacterAutoRiggingRequestParams());
 
 	/**
 	 * Remove the face rig from InCharacter
@@ -1000,6 +1131,18 @@ public:
 	bool FitStateToTargetVertices(TNotNull<UMetaHumanCharacter*> InCharacter, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions & InFitToTargetOptions);
 
 	/**
+	 * @brief Fit the character to the supplied vertices.
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 *
+	 * @param InCharacter The character to be fitted
+	 * @param InParams Parameters to control the fitting process as well as the meshes
+	 * @return true if successful, false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	bool FitStateToTargetVertices(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterFitToVerticesParams& InParams);
+
+	/**
 	 * Fit the state to the supplied face DNA, using the supplied fitting options. Returns true if successful, false otherwise
 	 */
 	bool FitToFaceDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions);
@@ -1013,6 +1156,19 @@ public:
 	 * Either fits the Character face state to the input face DNA, or imports the DNA as-is, depending on options
 	 */
 	EImportErrorCode ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams);
+
+	/**
+	 * @brief Either fits the Character face state to the input face DNA, or imports the DNA as-is, depending on options
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 * 
+	 * @param InCharacter The character to import the DNA to
+	 * @param InDNAFilePath Path to the DNA file to be imported
+	 * @param InImportParams Options for how to perform the import operation
+	 * @return code indicating success of failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	EImportErrorCode ImportFromFaceDna(UMetaHumanCharacter* InCharacter, const FString& InDNAFilePath, const FImportFromDNAParams& InImportParams);
 
 	/**
 	 * Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.

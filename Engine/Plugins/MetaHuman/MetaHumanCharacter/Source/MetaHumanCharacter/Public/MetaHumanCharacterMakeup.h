@@ -6,24 +6,24 @@
 
 #include "MetaHumanCharacterMakeup.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterFoundationMakeupProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Foundation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation")
 	bool bApplyFoundation = false;
 
-	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (HideAlphaChannel, EditCondition = "bApplyFoundation"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation", meta = (HideAlphaChannel, EditCondition = "bApplyFoundation"))
 	FLinearColor Color = FLinearColor{ ForceInit };
 
-	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
 	float Intensity = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
 	float Roughness = 0.65f;
 
-	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
 	float Concealer = 0.57f;
 
 	bool operator==(const FMetaHumanCharacterFoundationMakeupProperties& InOther) const
@@ -58,27 +58,27 @@ enum class EMetaHumanCharacterEyeMakeupType : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyeMakeupType, EMetaHumanCharacterEyeMakeupType::Count);
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterEyeMakeupProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Eyes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes")
 	EMetaHumanCharacterEyeMakeupType Type = EMetaHumanCharacterEyeMakeupType::None;
 
-	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	FLinearColor PrimaryColor = FLinearColor{ 0.086f, 0.013f, 0.004f, 1.0f };
 
-	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	FLinearColor SecondaryColor = FLinearColor::Black;
 
-	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	float Roughness = 0.75f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	float Opacity = 0.85f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	float Metalness = 0.0f;
 
 	bool operator==(const FMetaHumanCharacterEyeMakeupProperties& InOther) const
@@ -110,21 +110,21 @@ enum class EMetaHumanCharacterBlushMakeupType : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterBlushMakeupType, EMetaHumanCharacterBlushMakeupType::Count);
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterBlushMakeupProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Blush")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blush")
 	EMetaHumanCharacterBlushMakeupType Type = EMetaHumanCharacterBlushMakeupType::None;
 
-	UPROPERTY(EditAnywhere, Category = "Blush", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blush", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
 	FLinearColor Color = FLinearColor{ 0.224f, 0.011f, 0.02f, 1.0f };
 
-	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
 	float Intensity = 0.4f;
 
-	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
 	float Roughness = 0.6f;
 
 	bool operator==(const FMetaHumanCharacterBlushMakeupProperties& InOther) const
@@ -153,24 +153,24 @@ enum class EMetaHumanCharacterLipsMakeupType : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterLipsMakeupType, EMetaHumanCharacterLipsMakeupType::Count)
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterLipsMakeupProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Lips")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lips")
 	EMetaHumanCharacterLipsMakeupType Type = EMetaHumanCharacterLipsMakeupType::None;
 
-	UPROPERTY(EditAnywhere, Category = "Lips", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lips", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
 	FLinearColor Color = FLinearColor{ 0.22f, 0.01f, 0.008f, 1.0f };
 
-	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
 	float Roughness = 0.25f;
 
-	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
 	float Opacity = 0.7f;
 
-	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
 	float Metalness = 1.0f;
 
 	bool operator==(const FMetaHumanCharacterLipsMakeupProperties& InOther) const
@@ -188,23 +188,23 @@ struct FMetaHumanCharacterLipsMakeupProperties
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterMakeupSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	UPROPERTY(VisibleAnywhere, Category = "Foundation", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Foundation", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterFoundationMakeupProperties Foundation;
 
-	UPROPERTY(VisibleAnywhere, Category = "Eyes", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeMakeupProperties Eyes;
 
-	UPROPERTY(VisibleAnywhere, Category = "Blush", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blush", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterBlushMakeupProperties Blush;
 
-	UPROPERTY(VisibleAnywhere, Category = "Lips", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lips", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterLipsMakeupProperties Lips;
 
 	bool operator==(const FMetaHumanCharacterMakeupSettings& InOther) const

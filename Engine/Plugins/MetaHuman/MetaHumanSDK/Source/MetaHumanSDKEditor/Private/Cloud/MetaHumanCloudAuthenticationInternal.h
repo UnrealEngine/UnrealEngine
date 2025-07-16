@@ -37,6 +37,8 @@ namespace UE::MetaHuman::Authentication
 		// Set the authorization header for this user in the given request
 		// NOTE: this might block waiting for an in-progress authentication process
 		UE_API bool SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request);
+		// Tick client state to allow any background tasks to be completed. Useful for blocking calls that need to wait on the authentication flow
+		UE_API void Tick();
 	private:
 		TPimplPtr<FClientState> ClientState;
 	};

@@ -400,4 +400,10 @@ namespace UE::MetaHuman::Authentication
 	{
 		return ClientState->SetAuthHeaderForUser(Request);
 	}
+
+	void FClient::Tick()
+	{
+		check(ClientState->PlatformHandle);
+		ClientState->PlatformHandle->Tick();
+	}
 }

@@ -216,9 +216,6 @@ FMetaHumanCharacterEditorToolkit::~FMetaHumanCharacterEditorToolkit()
 	// will end up getting destroyed before the mode's Exit() function gets to run, and we'll get some
 	// warnings when we destroy any mode actors.
 	EditorModeManager->DestroyMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId);
-
-	AActor* Actor = CastChecked<AActor>(PreviewActor.GetObject());
-	Actor->Destroy();
 }
 
 FName FMetaHumanCharacterEditorToolkit::GetToolkitFName() const
@@ -659,11 +656,11 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures));
 	
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsOnly),
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, EMetaHumanRigType::JointsOnly),
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
 	
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes,
-	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsAndBlendshapes),
+	                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, EMetaHumanRigType::JointsAndBlendShapes),
 	                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
 	
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig,
@@ -756,9 +753,13 @@ void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTex
 		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Completed);
 	}
 
-	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	UMetaHumanCharacterEditorSubsystem* CharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	CharacterEditorSubsystem->RequestHighResolutionTextures(MetaHumanCharacter, InResolution);
+	UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	UMetaHumanCharacterEditorSubsystem::Get()->RequestHighResolutionTextures(Character, FMetaHumanCharacterTextureRequestParams
+																			 {
+																				 .Resolution = InResolution,
+																				 .bReportProgress = true,
+																				 .bBlocking = false,
+																			 });
 }
 
 void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment)
@@ -907,13 +908,13 @@ bool FMetaHumanCharacterEditorToolkit::CanAutoRigFace() const
 }
 
 
-void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType InRigType)
+void FMetaHumanCharacterEditorToolkit::AutoRigFace(EMetaHumanRigType InRigType)
 {
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 	check(MetaHumanCharacter->IsCharacterValid());
 
-	if (InRigType == UE::MetaHuman::ERigType::JointsAndBlendshapes)
+	if (InRigType == EMetaHumanRigType::JointsAndBlendShapes)
 	{
 		FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 		constexpr uint64 GB = 1024 * 1024 * 1024;
@@ -938,7 +939,13 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType
 		}
 	}
 
-	UMetaHumanCharacterEditorSubsystem::Get()->AutoRigFace(MetaHumanCharacter, InRigType);
+	UMetaHumanCharacterEditorSubsystem::Get()->RequestAutoRigging(MetaHumanCharacter,
+																  FMetaHumanCharacterAutoRiggingRequestParams
+																  {
+																	  .RigType = InRigType,
+																	  .bReportProgress = true,
+																	  .bBlocking = false,
+																  });
 }
 
 bool FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh() const

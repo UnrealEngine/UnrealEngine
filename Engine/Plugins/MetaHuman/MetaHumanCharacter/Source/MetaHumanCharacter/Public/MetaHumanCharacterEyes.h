@@ -30,54 +30,69 @@ enum class EMetaHumanCharacterEyesIrisPattern : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyesIrisPattern, EMetaHumanCharacterEyesIrisPattern::Count);
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterEyeIrisProperties
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Iris")
+	
+	// Iris Pattern Masks / Iris Normal
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (ScriptName = "Pattern"))
 	EMetaHumanCharacterEyesIrisPattern IrisPattern = EMetaHumanCharacterEyesIrisPattern::Iris001;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	// Iris Rotation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", ScriptName = "Rotation"))
 	float IrisRotation = 0.0f;	
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	// Iris Primary Color Hue
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float PrimaryColorU = 0.5f;
-
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	
+	// Iris Primary Color Value
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float PrimaryColorV = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	// Iris Secondary Color Hue
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float SecondaryColorU = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	// Iris Secondary Color Value
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float SecondaryColorV = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	// Iris Color Blend Coverage
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float ColorBlend = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris")
+	// Iris Color Blend Coverage Softness
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float ColorBlendSoftness = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris")
+	// Iris Color Blend Switch
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris")
 	EMetaHumanCharacterEyesBlendMethod BlendMethod = EMetaHumanCharacterEyesBlendMethod::Structural;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	// Iris Shadow Details Amount
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float ShadowDetails = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris")
+	// Limbal Ring Size. Ranges from 0.6 to 0.85
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris",  meta = (UIMin = "0", UIMax = "1", ClampMin = "0.6", ClampMax = "0.85"))
 	float LimbalRingSize = 0.725f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris")
+	// Limbal Ring Softness. Ranges from 0.02 to 0.15
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.02", ClampMax = "0.15"))
 	float LimbalRingSoftness = 0.085f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (HideAlphaChannel))
+	// Limbal Ring Color (Mult)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (HideAlphaChannel))
 	FLinearColor LimbalRingColor = FLinearColor::Black;
 
-	UPROPERTY(EditAnywhere, Category = "Iris")
+	// Iris Global Saturation. Ranges from 0.0 to 4.0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.0", ClampMax = "4.0"))
 	float GlobalSaturation = 2.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (HideAlphaChannel))
+	// Iris Color Multiplyblend
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (HideAlphaChannel))
 	FLinearColor GlobalTint = FLinearColor::White;
 
 	bool operator==(const FMetaHumanCharacterEyeIrisProperties& InOther) const
@@ -105,16 +120,16 @@ struct FMetaHumanCharacterEyeIrisProperties
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterEyePupilProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Pupil")
-	float Dilation = 1.025f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pupil", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.85", ClampMax = "1.2"))
+	float Dilation = 0.95f;
 
-	UPROPERTY(EditAnywhere, Category = "Pupil")
-	float Feather = 0.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pupil")
+	float Feather = 0.45f;
 
 	bool operator==(const FMetaHumanCharacterEyePupilProperties& InOther) const
 	{
@@ -128,33 +143,32 @@ struct FMetaHumanCharacterEyePupilProperties
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterEyeScleraProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Rotation = 0.0f;
-
 	
 	// If enabled allows the use of a custom sclera tint value.
 	// If disabled, the Sclera tint will be calculated based on the Skin Tone
-	UPROPERTY(EditAnywhere, Category = "Sclera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera")
 	bool bUseCustomTint = false;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (HideAlphaChannel, EditCondition = "bUseCustomTint"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera", meta = (HideAlphaChannel, EditCondition = "bUseCustomTint"))
 	FLinearColor Tint = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.03", ClampMax = "0.2"))
 	float TransmissionSpread = 0.115f;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera")
 	FLinearColor TransmissionColor = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.0", ClampMax = "2.0"))
 	float VascularityIntensity = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.1", ClampMax = "0.4"))
 	float VascularityCoverage = 0.2f;
 
 	bool operator==(const FMetaHumanCharacterEyeScleraProperties& InOther) const
@@ -175,18 +189,18 @@ struct FMetaHumanCharacterEyeScleraProperties
 
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterEyeCorneaProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Cornea")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cornea", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.145", ClampMax = "0.185"))
 	float Size = 0.165f;
 
-	UPROPERTY(EditAnywhere, Category = "Cornea")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cornea", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.03", ClampMax = "0.15"))
 	float LimbusSoftness = 0.09f;
 
-	UPROPERTY(EditAnywhere, Category = "Cornea", meta = (HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cornea", meta = (HideAlphaChannel))
 	FLinearColor LimbusColor = FLinearColor::White;
 
 	bool operator==(const FMetaHumanCharacterEyeCorneaProperties& InOther) const
@@ -202,21 +216,21 @@ struct FMetaHumanCharacterEyeCorneaProperties
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct METAHUMANCHARACTER_API FMetaHumanCharacterEyeProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Iris", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeIrisProperties Iris;
 
-	UPROPERTY(EditAnywhere, Category = "Pupil", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pupil", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyePupilProperties Pupil;
 
-	UPROPERTY(EditAnywhere, Category = "Cornea", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Cornea", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeCorneaProperties Cornea;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sclera", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeScleraProperties Sclera;
 
 	bool operator==(const FMetaHumanCharacterEyeProperties& InOther) const
@@ -233,15 +247,15 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyeProperties
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeProperties EyeLeft;
 
-	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeProperties EyeRight;
 
 	bool operator==(const FMetaHumanCharacterEyesSettings& InOther) const
@@ -271,33 +285,33 @@ enum class EMetaHumanCharacterEyelashesType : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyelashesType, EMetaHumanCharacterEyelashesType::Count);
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterEyelashesProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes")
 	EMetaHumanCharacterEyelashesType Type = EMetaHumanCharacterEyelashesType::None;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (HideAlphaChannel))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (HideAlphaChannel))
 	FLinearColor DyeColor = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Melanin = 0.3f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Redness = 0.28f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Roughness = 0.25f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float SaltAndPepper = 0.20f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Lightness = 0.50f;
 
-	UPROPERTY(EditAnywhere, Category = "Eyelashes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes")
 	bool bEnableGrooms = true;
 
 	bool operator==(const FMetaHumanCharacterEyelashesProperties& InOther) const
