@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SScoreRating.h"
-#include "Widgets/SScoreRatingComponent.h"
+#include "Widgets/SScoreRatingElement.h"
 
 #define LOCTEXT_NAMESPACE "SScoreRating"
 
 SLATE_IMPLEMENT_WIDGET(SScoreRating)
 void SScoreRating::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ComponentIconAttribute", ComponentIconAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ElementIconAttribute", ElementIconAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ScoreAttribute", ScoreAttribute, EInvalidateWidgetReason::Layout);
 }
 
 SScoreRating::SScoreRating() :
-	ComponentIconAttribute(*this),
+	ElementIconAttribute(*this),
 	ScoreAttribute(*this)
 {
 
@@ -26,7 +26,7 @@ void SScoreRating::Construct(const FArguments& InArgs)
 	MaxScore = FMath::Clamp(InArgs._MaxScore, 2, 10);
 	OnScoreChanged = InArgs._OnScoreChanged;
 	ScoreAttribute.Assign(*this, InArgs._Score);
-	ComponentIconAttribute.Assign(*this, InArgs._ComponentIcon);
+	ElementIconAttribute.Assign(*this, InArgs._ElementIcon);
 
 	for (int32 ScoreIndex = 0; ScoreIndex < MaxScore; ++ScoreIndex)
 	{
@@ -34,8 +34,8 @@ void SScoreRating::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			.Padding(FMargin(0.0, 0.0, 4.0, 0.0))
 			[
-				SNew(SScoreRatingComponent)
-					.Icon(InArgs._ComponentIcon)
+				SNew(SScoreRatingElement)
+					.Icon(ElementIconAttribute.Get())
 					.ToolTipText(FText::Format(LOCTEXT("SetScoreRatingTooltip", "Score as {0}"), ScoreIndex + 1))
 					.IsChecked_Lambda([&Score = this->ScoreAttribute, &HoverIndex = this->HoverIndex, ScoreIndex]() -> bool
 						{

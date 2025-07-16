@@ -106,7 +106,7 @@ public:
 
 		Set("FlaggedWidget", FlaggedBoxStyle);
 
-		FCheckBoxStyle ScoreRatingComponentStyle = FCheckBoxStyle()
+		FCheckBoxStyle ScoreRatingElementStyle = FCheckBoxStyle()
 			.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
 			.SetForegroundColor(FSlateColor(FLinearColor::White))
 			.SetCheckedForegroundColor(FStyleColors::AccentBlue)
@@ -117,7 +117,7 @@ public:
 			.SetBorderBackgroundColor(FSlateColor(FLinearColor::Transparent))
 			.SetPadding(FMargin(8, 3));;
 
-		Set("ScoreRatingComponent", ScoreRatingComponentStyle);
+		Set("ScoreRatingElement", ScoreRatingElementStyle);
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	 }

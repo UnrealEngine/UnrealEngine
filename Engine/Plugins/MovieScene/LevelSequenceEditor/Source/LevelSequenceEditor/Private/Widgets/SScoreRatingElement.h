@@ -6,23 +6,23 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
-/** Delegate that is executed when a Score Rating Component hover event happens */
-DECLARE_DELEGATE(FOnScoreRatingComponentHoverEvent);
+/** Delegate that is executed when a Score Rating Element hover event happens */
+DECLARE_DELEGATE(FOnScoreRatingElementHoverEvent);
 
 /** Delegate that is executed when a binary check state change occurs, either to/from true/false */
 DECLARE_DELEGATE_OneParam(FOnBinaryCheckStateChanged, bool);
 
 /** 
- * Specialized widget for a score value to expose mouse hover events occur and to contain the style.
+ * Specialized widget for a score value to expose when mouse hover events occur.
  * Ideally this would be contained entirely in SScoreRating however the need to get the hover events
  * mean we require an extra wrapper class.
  */
-class SScoreRatingComponent : public SCompoundWidget
+class SScoreRatingElement : public SCompoundWidget
 {
-	SLATE_DECLARE_WIDGET(SScoreRatingComponent, SCompoundWidget)
+	SLATE_DECLARE_WIDGET(SScoreRatingElement, SCompoundWidget)
 
 public:
-	SLATE_BEGIN_ARGS(SScoreRatingComponent)
+	SLATE_BEGIN_ARGS(SScoreRatingElement)
 		: _OnHoverStarted()
 		, _OnHoverFinished()
 		, _OnCheckStateChanged()
@@ -32,23 +32,23 @@ public:
 		}
 
 		/** Called when a hover event starts */
-		SLATE_EVENT( FOnScoreRatingComponentHoverEvent, OnHoverStarted )
+		SLATE_EVENT( FOnScoreRatingElementHoverEvent, OnHoverStarted )
 
 		/** Called when a hover event finishes */
-		SLATE_EVENT( FOnScoreRatingComponentHoverEvent, OnHoverFinished )
+		SLATE_EVENT( FOnScoreRatingElementHoverEvent, OnHoverFinished )
 		
 		/** Called when a a state change occurs on the Rating Star through user input */
 		SLATE_EVENT( FOnBinaryCheckStateChanged, OnCheckStateChanged )
 
-		/** The Slate brush to use for this component */
+		/** The Slate brush to use for this element */
 		SLATE_ATTRIBUTE( const FSlateBrush*, Icon )
 
-		/** Whether the Score Rating Component is currently in its checked state. */
+		/** Whether the Score Rating Element is currently in its checked state. */
 		SLATE_ATTRIBUTE( bool, IsChecked )
 
 	SLATE_END_ARGS()
 
-	SScoreRatingComponent();
+	SScoreRatingElement();
 
 	void Construct(const FArguments& InArgs);
 
@@ -58,10 +58,10 @@ public:
 
 private:
 	/** Delegate fired when a hover event starts */
-	FOnScoreRatingComponentHoverEvent OnHoverStarted;
+	FOnScoreRatingElementHoverEvent OnHoverStarted;
 
 	/** Delegate fired when a hover event finishes */
-	FOnScoreRatingComponentHoverEvent OnHoverFinished;
+	FOnScoreRatingElementHoverEvent OnHoverFinished;
 
 	/** Delegate fired when a state change event occurs */
 	FOnBinaryCheckStateChanged OnCheckStateChanged;

@@ -18,7 +18,7 @@ class SScoreRating : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SScoreRating)
 		: _MaxScore(3)
-		, _ComponentIcon(FAppStyle::GetBrush("Icons.Star"))
+		, _ElementIcon(FAppStyle::GetBrush("Icons.Star"))
 		, _OnScoreChanged()
 		, _Score(0)
 		{}
@@ -26,8 +26,8 @@ public:
 		/** The max score shown by the widget */
 		SLATE_ARGUMENT( int32, MaxScore )
 
-		/** The icon brush to use for each score rating component */
-		SLATE_ATTRIBUTE( const FSlateBrush*, ComponentIcon )
+		/** The icon brush to use for each score rating element */
+		SLATE_ATTRIBUTE( const FSlateBrush*, ElementIcon )
 
 		/** Event triggered when the score is changed. */
 		SLATE_EVENT( FOnScoreChanged, OnScoreChanged)
@@ -59,8 +59,8 @@ private:
 	/** Current score rating index that the mouse is hovering over */
 	int32 HoverIndex = 0;
 
-	/** The slate brush to use to draw the component icons. */
-	TSlateAttribute<const FSlateBrush*> ComponentIconAttribute;
+	/** The slate brush to use to draw the element icons. */
+	TSlateAttribute<const FSlateBrush*> ElementIconAttribute;
 
 	/** The current score */
 	TSlateAttribute<int32> ScoreAttribute;

@@ -1,27 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/SScoreRatingComponent.h"
+#include "Widgets/SScoreRatingElement.h"
 #include "Styles/LevelSequenceEditorStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 
-#define LOCTEXT_NAMESPACE "SScoreRatingComponent"
+#define LOCTEXT_NAMESPACE "SScoreRatingElement"
 
-SLATE_IMPLEMENT_WIDGET(SScoreRatingComponent)
-void SScoreRatingComponent::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+SLATE_IMPLEMENT_WIDGET(SScoreRatingElement)
+void SScoreRatingElement::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "IconAttribute", IconAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "IsCheckedAttribute", IsCheckedAttribute, EInvalidateWidgetReason::Layout);
 }
 
-SScoreRatingComponent::SScoreRatingComponent() :
+SScoreRatingElement::SScoreRatingElement() :
 	IconAttribute(*this),
 	IsCheckedAttribute(*this)
 {
 
 }
 
-void SScoreRatingComponent::Construct(const FArguments& InArgs)
+void SScoreRatingElement::Construct(const FArguments& InArgs)
 {
 	OnHoverStarted = InArgs._OnHoverStarted;
 	OnHoverFinished = InArgs._OnHoverFinished;
@@ -33,7 +33,7 @@ void SScoreRatingComponent::Construct(const FArguments& InArgs)
 		[
 			SNew(SCheckBox)
 				.Padding(FMargin(0.0f))
-				.Style(&FLevelSequenceEditorStyle::Get()->GetWidgetStyle<FCheckBoxStyle>("ScoreRatingComponent"))
+				.Style(&FLevelSequenceEditorStyle::Get()->GetWidgetStyle<FCheckBoxStyle>("ScoreRatingElement"))
 				.IsChecked_Lambda([&IsChecked = this->IsCheckedAttribute]() -> ECheckBoxState { return IsChecked.Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged(FOnCheckStateChanged::CreateLambda([&OnCheckStateChangedRef = this->OnCheckStateChanged](ECheckBoxState State) 
 					{
@@ -42,18 +42,18 @@ void SScoreRatingComponent::Construct(const FArguments& InArgs)
 				[
 					SNew(SImage)
 						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(InArgs._Icon.Get())
+						.Image(IconAttribute.Get())
 				]
 		];
 }
 
-void SScoreRatingComponent::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+void SScoreRatingElement::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
 	OnHoverStarted.ExecuteIfBound();
 }
 
-void SScoreRatingComponent::OnMouseLeave(const FPointerEvent& MouseEvent)
+void SScoreRatingElement::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseLeave(MouseEvent);
 	OnHoverFinished.ExecuteIfBound();
