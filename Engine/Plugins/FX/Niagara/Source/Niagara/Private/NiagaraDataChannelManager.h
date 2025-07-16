@@ -42,6 +42,7 @@ public:
 	UNiagaraDataChannelHandler* FindDataChannelHandler(const UNiagaraDataChannelAsset* Channel) { return Channel ? FindDataChannelHandler(Channel->Get()) : nullptr; }
 
 	UWorld* GetWorld()const;
+	FNiagaraWorldManager* GetWorldMan()const{ return WorldMan; }
 
 	void OnComputeDispatchInterfaceDestroyed(FNiagaraGpuComputeDispatchInterface* InComputeDispatchInterface);
 

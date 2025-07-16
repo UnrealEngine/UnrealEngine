@@ -28,6 +28,11 @@ public class NiagaraBlueprintNodes : ModuleRules
 				"Niagara",
 				"Kismet",
 				"KismetCompiler",
+				"BlueprintEditorLibrary",
+				"StructUtilsEditor",
+				"SlateCore",
+				"Slate",
+				"PropertyEditor",
 			}
 		);
 	}

@@ -38,9 +38,15 @@ public:
 	UPROPERTY()
 	TObjectPtr<UNiagaraDataChannelHandler> Owner;
 	
-	/** Call before each access to the data channel to grab the correct data to read. */
-	UFUNCTION(BlueprintCallable, Category = NiagaraDataChannel, meta = (Keywords = "Niagara DataChannel"))
+	/** 
+	Call before each access to the data channel to grab the correct data to read.
+	NOTE: Init access is only to support legacy flows. Please use Begin Read.
+	*/
+	UFUNCTION(meta = (DisplayName="Init Access (Legacy)"))
 	NIAGARA_API bool InitAccess(FNiagaraDataChannelSearchParameters SearchParams, bool bReadPrevFrameData);
+
+	/** Call before each access to the data channel to grab the correct data to read. */
+	NIAGARA_API bool BeginRead(FNDCAccessContextInst& AccessContext, bool bReadPrevFrameData);
 
 	UFUNCTION(BlueprintCallable, Category = NiagaraDataChannel, meta = (Keywords = "Niagara DataChannel"))
 	NIAGARA_API int32 Num()const;
@@ -112,9 +118,15 @@ public:
 	UPROPERTY()
 	TObjectPtr<UNiagaraDataChannelHandler> Owner;
 	
-	/** Call before each batch of writes to allocate the data we'll be writing to. */
-	UFUNCTION(BlueprintCallable, Category = NiagaraDataChannel, meta = (bVisibleToGame="true", bVisibleToCPU="true", bVisibleToGPU="true", Keywords = "niagara DataChannel", AdvancedDisplay = "DebugSource", AutoCreateRefTerm="DebugSource"))
+	/** 
+	Call before each batch of writes to allocate the data we'll be writing to.
+	NOTE: Init Write is only to support legacy flows. Please use Begin Write.
+	*/
+	UFUNCTION(meta = (DisplayName="Init Write (Legacy)"))
 	NIAGARA_API bool InitWrite(FNiagaraDataChannelSearchParameters SearchParams, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource);
+
+	/** Call before each batch of writes to allocate the data we'll be writing to. */
+	NIAGARA_API bool BeginWrite(FNDCAccessContextInst& AccessContext, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource);
 
 	UFUNCTION(BlueprintCallable, Category = NiagaraDataChannel, meta = (Keywords = "niagara DataChannel"))
 	NIAGARA_API int32 Num()const;
@@ -201,7 +213,7 @@ public:
 * 
 * 3.
 * Use this writer object to write data into the Data Channel.
-* First you must call BeginWrite() to initialize the writer for the current search parameters.
+* First you must call BeginWrite() to initialize the writer for the current access context.
 * 
 * void FYouUserClass::YourFunction()
 * {
@@ -332,12 +344,18 @@ protected:
 	//Number of items we're expecting/allowed to write.
 	int32 Count = INDEX_NONE;
 
+	template<typename TContext>
+	inline bool BeginWrite_Internal(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, TContext& AccessContext, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
+
 public:
 
-	//Finds the correct target NDC data using the current SearchParameters.
+	//Finds the correct target NDC data using the current AccessContext.
 	//Allocates enough space in the target NDC data.
 	//Refreshes internal layout info if needed.
-	UE_API bool BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
+	UE_API bool BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNDCAccessContextInst& AccessContext, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
+
+	//Legacy version taking an old FNiagaraDataChannelSearchParameters struct. Works for legacy code but will not support newer NDC types or features.
+	UE_API bool BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNiagaraDataChannelSearchParameters SearchParams, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
 
 	//Finalizes the write and free/reset any data.
 	UE_API void EndWrite();
@@ -365,10 +383,16 @@ protected:
 	FNiagaraDataChannelGameDataPtr Data;
 	bool bPreviousFrame = false;
 
+	template<typename TContext>
+	inline bool BeginRead_Internal(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, TContext& SearchParams, bool bInPreviousFrame);
+
 public:
 
-	//Finds the correct source NDC data using the current SearchParameters.
-	UE_API bool BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, bool bInPreviousFrame);
+	//Finds the correct source NDC data using the current AccessContext.
+	UE_API bool BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNDCAccessContextInst& AccessContext, bool bInPreviousFrame);
+	
+	//Legacy version taking an old FNiagaraDataChannelSearchParameters struct. Works for legacy code but will not support newer NDC types or features.	
+	UE_API bool BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNiagaraDataChannelSearchParameters SearchParams, bool bInPreviousFrame);
 
 	//Finalizes the read and free/reset any data.
 	UE_API void EndRead();

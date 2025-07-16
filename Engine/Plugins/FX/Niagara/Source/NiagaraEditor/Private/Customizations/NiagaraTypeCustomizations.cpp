@@ -3205,5 +3205,128 @@ TSharedRef<SWidget> FNiagaraDataChannelVariableDetailsCustomization::GetTypeMenu
 	return TypeSelectMenu;
 }
 
+void FNDCAccessContextDetailsCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	HeaderRow.NameContent()
+		[
+			PropertyHandle->CreatePropertyNameWidget()
+		];
+	HeaderRow.ValueContent()
+		[
+			PropertyHandle->CreatePropertyValueWidget()
+		];
+}
+
+void FNDCAccessContextDetailsCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	bool bShowInputContext = true;
+	bool bShowOutputContext = false;
+
+	//Walk up our parent chain until we get to a FNDCAccessContextInst and check it's meta data.
+	TSharedPtr<IPropertyHandle> ParentPtr = PropertyHandle->GetParentHandle();
+	while(ParentPtr.IsValid())
+	{
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(ParentPtr->GetProperty()))
+		{
+			UScriptStruct* ParentStruct = StructProp->Struct;
+			if (ParentStruct == FNDCAccessContextInst::StaticStruct())
+			{
+				bShowInputContext = PropertyHandle->HasMetaData(TEXT("ShowNDCAccessContextInput"));
+				bShowOutputContext = PropertyHandle->HasMetaData(TEXT("ShowNDCAccessContextOutput"));
+
+				if (!bShowInputContext && !bShowOutputContext)
+				{
+					//If neither are set then assume the user has neglected to add the meta tags so just show input only.
+					bShowInputContext = true;
+					bShowOutputContext = false;
+				}
+				break;
+			}
+		}
+
+		ParentPtr = ParentPtr->GetParentHandle();
+	}
+
+	uint32 NumAccessContextChildren = 0;
+	PropertyHandle->GetNumChildren(NumAccessContextChildren);
+
+	for(uint32 ChildIdx = 0; ChildIdx < NumAccessContextChildren; ++ChildIdx)
+	{
+		TSharedPtr<IPropertyHandle> ChildPropertyHandle = PropertyHandle->GetChildHandle(ChildIdx);
+		if(!ChildPropertyHandle.IsValid())
+		{
+			continue;
+		}
+		FProperty* ChildProperty = ChildPropertyHandle->GetProperty();
+		if(!ChildProperty)
+		{
+			continue;
+		}
+
+		bool bIsInputContext = ChildPropertyHandle->HasMetaData(TEXT("NDCAccessContextInput")) && !ChildPropertyHandle->GetProperty()->HasAnyPropertyFlags(CPF_Transient);//Don't show transients in details panels.
+		bool bIsOutputContext = ChildPropertyHandle->HasMetaData(TEXT("NDCAccessContextOutput"));
+		if(!bIsInputContext && !bIsOutputContext)
+		{
+			//If neither are set then assume the user has neglected to add the meta tags so just show everything.
+			//A cluttered details display is better than an empty one.
+			bIsInputContext = true;
+			bIsOutputContext = true;
+		}
+
+		if((bShowInputContext && bIsInputContext) || (bShowOutputContext && bIsOutputContext))
+		{
+			ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+		}
+	}
+}
+
+
+void FNiagaraDataChannelReferenceDetailsCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	HeaderRow.NameContent()
+		[
+			PropertyHandle->CreatePropertyNameWidget()
+		];
+	HeaderRow.ValueContent()
+		[
+			PropertyHandle->CreatePropertyValueWidget()
+		];
+}
+
+void FNiagaraDataChannelReferenceDetailsCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	PropertyPtr = PropertyHandle.ToSharedPtr();
+
+	uint32 NumChildren = 0;
+	PropertyHandle->GetNumChildren(NumChildren);
+
+	for (uint32 ChildIdx = 0; ChildIdx < NumChildren; ++ChildIdx)
+	{
+		TSharedPtr<IPropertyHandle> ChildPropertyHandle = PropertyHandle->GetChildHandle(ChildIdx);
+		if (!ChildPropertyHandle.IsValid())
+		{
+			continue;
+		}
+		FProperty* ChildProperty = ChildPropertyHandle->GetProperty();
+		if (!ChildProperty)
+		{
+			continue;
+		}
+
+		ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+
+		ChildPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FNiagaraDataChannelReferenceDetailsCustomization::OnValueChanged));
+	}
+}
+
+void FNiagaraDataChannelReferenceDetailsCustomization::OnValueChanged()
+{
+	void* DataPtr = nullptr;
+	if (PropertyPtr.IsValid() && PropertyPtr->GetValueData(DataPtr) == FPropertyAccess::Success)
+	{
+		FNiagaraDataChannelReference* ValuePtr = static_cast<FNiagaraDataChannelReference*>(DataPtr);
+		ValuePtr->OnValueChanged();
+	}
+}
 
 #undef LOCTEXT_NAMESPACE
