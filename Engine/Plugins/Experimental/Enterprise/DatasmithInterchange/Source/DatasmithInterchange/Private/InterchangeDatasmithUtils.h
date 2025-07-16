@@ -107,7 +107,7 @@ namespace UE::DatasmithInterchange::NodeUtils
 			{
 				if (NodeUniqueID == NodeUid)
 				{
-					Cast<T>(Node);
+					FactoryNode = Cast<T>(Node);
 					return true;
 				}
 				return false;
