@@ -96,6 +96,15 @@ struct FCurveAttributes
 		return NewAttributes;
 	}
 
+	friend bool operator==(const FCurveAttributes& Left, const FCurveAttributes& Right)
+	{
+		return Left.bHasPreExtrapolation == Right.bHasPreExtrapolation
+			&& Left.bHasPostExtrapolation == Right.bHasPostExtrapolation
+			&& (!Left.bHasPreExtrapolation || Left.PreExtrapolation == Right.PreExtrapolation)
+			&& (!Left.bHasPostExtrapolation || Left.PostExtrapolation == Right.PostExtrapolation);
+	}
+	friend bool operator!=(const FCurveAttributes& Left, const FCurveAttributes& Right) { return !(Left == Right); }
+
 private:
 
 	/** true if the curve can express pre-extrapolation modes */

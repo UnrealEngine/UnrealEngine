@@ -22,6 +22,7 @@ public class CurveEditor : ModuleRules
 				"UMG",
 				"UnrealEd",
 				"ToolMenus",
+				"TraceLog"
 			}
 		);
 

@@ -2,8 +2,11 @@
 
 #pragma once
 
-#include "CurveEditorSelection.h"
-#include "ScopedTransaction.h"
+#include "Internationalization/Text.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
+
+class FCurveEditor;
 
 namespace UE::CurveEditor
 {
@@ -14,6 +17,10 @@ class FCurveEditorCommandChange;
  * It detects if constructed within a FScopedTransaction context: by calling IsCancelled(), you can handle the case of the root transaction being cancelled.
  */
 class FScopedChangeBase
+	// We don't expect this to be copied / moved.
+	// If needed in the future, you can remove this BUT go through the subclasses and make sure their (auto-generated) move constructors work.
+	// Const members, like the ones in this class and subclasses, cause the compiler to auto-generate copy constructor instead of move constructors.
+	: public FNoncopyable 
 {
 public:
 

@@ -11,12 +11,13 @@
 
 namespace UE::CurveEditor
 {
-FScopedSelectionChange::FScopedSelectionChange(TWeakPtr<FCurveEditor> InCurveEditor)
-	: FScopedSelectionChange(MoveTemp(InCurveEditor), LOCTEXT("ChangeSelection", "Change selection"))
+FScopedSelectionChange::FScopedSelectionChange(TWeakPtr<FCurveEditor> InCurveEditor, EScopedSelectionChangeFlags InFlags)
+	: FScopedSelectionChange(MoveTemp(InCurveEditor), LOCTEXT("ChangeSelection", "Change selection"), InFlags)
 {}
 
-FScopedSelectionChange::FScopedSelectionChange(TWeakPtr<FCurveEditor> InCurveEditor, const FText& InDescription)
+FScopedSelectionChange::FScopedSelectionChange(TWeakPtr<FCurveEditor> InCurveEditor, const FText& InDescription, EScopedSelectionChangeFlags InFlags)
 	: FScopedChangeBase(MoveTemp(InCurveEditor), InDescription)
+	, Flags(InFlags)
 {
 	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
 	{
@@ -31,10 +32,23 @@ FScopedSelectionChange::~FScopedSelectionChange()
 	{
 		return;
 	}
-	
-	if (FSelectionDeltaChange DeltaChange = DiffSelection(OriginalSelection, CurveEditorPin->Selection))
+
+	// Early out without expensive call to DiffSelection.
+	const bool bRevertOnCancelled = EnumHasAnyFlags(Flags, EScopedSelectionChangeFlags::RevertOnCancel);
+	const bool bHasBeenCancelled = IsCancelled();
+	if (bHasBeenCancelled && !bRevertOnCancelled)
+	{
+		return;
+	}
+
+	FSelectionDeltaChange DeltaChange = DiffSelection(OriginalSelection, CurveEditorPin->Selection);
+	if (!bHasBeenCancelled)
 	{
 		TryAppendCommand(MakeUnique<FSelectionChangeCommand>(MoveTemp(DeltaChange)));
+	}
+	else
+	{
+		RevertSelectionChange(CurveEditorPin->Selection, DeltaChange);
 	}
 }
 }
