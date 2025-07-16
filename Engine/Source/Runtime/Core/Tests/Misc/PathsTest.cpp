@@ -279,23 +279,23 @@ void TestCreateStandardFilename()
 	Run(TEXT("/Folder"), TEXT("/Folder"));
 	Run(TEXT("X:/Folder"), TEXT("X:/Folder"));
 	// Current contract is that paths that cannot be standardized do not CollapseRelativeDirectories; they remain unchanged
-	Run(TEXT("X:/Folder/.."), TEXT("X:/Folder/..")); // cannot be standardized
-	Run(TEXT("X:/Folder/../"), TEXT("X:/Folder/../")); // cannot be standardized
-	Run(TEXT("X:/Folder/../file.txt"), TEXT("X:/Folder/../file.txt")); // cannot be standardized
+	Run(TEXT("X:/Folder/.."), TEXT("X:"));
+	Run(TEXT("X:/Folder/../"), TEXT("X:/"));
+	Run(TEXT("X:/Folder/../file.txt"), TEXT("X:/file.txt")); // cannot be standardized
 	Run(TEXT("Folder/.."), StandardPathOfBase);
 	Run(TEXT("Folder/../"), StandardPathOfBase + TEXT("/")); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
 	Run(TEXT("Folder/../file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("file.txt")));
-	Run(TEXT("/Folder/.."), TEXT("/Folder/..")); // cannot be standardized
-	Run(TEXT("/Folder/../"), TEXT("/Folder/../")); // cannot be standardized
-	Run(TEXT("/Folder/../file.txt"), TEXT("/Folder/../file.txt")); // cannot be standardized
+	Run(TEXT("/Folder/.."), TEXT(""));
+	Run(TEXT("/Folder/../"), TEXT("/"));
+	Run(TEXT("/Folder/../file.txt"), TEXT("/file.txt")); // cannot be standardized
 	Run(TEXT("Folder/../.."), StandardPathOfBaseParent);
 	Run(TEXT("Folder/../../"), FString(StandardPathOfBaseParent) + TEXT("/")); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
 	Run(TEXT("Folder/../../file.txt"), FPaths::Combine(StandardPathOfBaseParent, TEXT("file.txt")));
 	Run(TEXT("X:/.."), TEXT("X:/.."));
-	Run(TEXT("X:/."), TEXT("X:/.")); // cannot be standardized
-	Run(TEXT("X:/./"), TEXT("X:/./")); // cannot be standardized
-	Run(TEXT("X:/./file.txt"), TEXT("X:/./file.txt")); // cannot be standardized
-	Run(TEXT("X:/Folder1/../Folder2"), TEXT("X:/Folder1/../Folder2")); // cannot be standardized
+	Run(TEXT("X:/."), TEXT("X:/."));
+	Run(TEXT("X:/./"), TEXT("X:/"));
+	Run(TEXT("X:/./file.txt"), TEXT("X:/file.txt"));
+	Run(TEXT("X:/Folder1/../Folder2"), TEXT("X:/Folder2"));
 	Run(TEXT("Folder1/../Folder2"), FPaths::Combine(StandardPathOfBase, TEXT("Folder2")));
 	Run(TEXT("Folder1/../Folder2/"), FPaths::Combine(StandardPathOfBase, TEXT("Folder2/"))); // Keeping the trailing slash is legacy behavior in CollapseSubdirectories
 	Run(TEXT("Folder1/../Folder2/file.txt"), FPaths::Combine(StandardPathOfBase, TEXT("Folder2/file.txt")));

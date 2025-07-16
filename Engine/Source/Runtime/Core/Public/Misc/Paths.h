@@ -720,6 +720,13 @@ public:
 protected:
 
 	static CORE_API FString CombineInternal(const FStringView* Paths, int32 NumPaths);
+	/**
+	 * Helper function to reduce duplication between NormalizeFilename and other functions that need to normalize
+	 * while also doing other transformations. Does not do all steps of NormalizeFilename, see the comments in the
+	 * function for details of which steps it handles.
+	 */
+	static void PlatformIndependentNormalizePath(FString& Path, bool bRemoveDuplicateSlashes,
+		int32& OutFirstColonIndex, int32& OutFirstSlashIndex);
 
 private:
 	struct FStaticData;
