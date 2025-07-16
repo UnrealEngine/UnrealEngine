@@ -3,6 +3,7 @@
 #include "Elements/PCGCopyPointsKernelShared.h"
 
 #include "PCGContext.h"
+#include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGCopyPoints.h"
@@ -14,20 +15,39 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 {
 	check(InCopyPointSettings);
 	check(InContext);
+	check(InKernel);
 
-	if (InCopyPointSettings->bMatchBasedOnAttribute)
+	if (const UPCGDataBinding* DataBinding = InContext->DataBinding.Get(); ensure(DataBinding))
 	{
-		if (const UPCGDataBinding* DataBinding = InContext->DataBinding.Get(); ensure(DataBinding))
+		const FPCGDataCollectionDesc* SourcePinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInputPin=*/true);
+
+		if (!ensure(SourcePinDesc))
 		{
-			auto ValidateAttributeExists = [InContext, DataBinding, InKernel, InCopyPointSettings](FName InputPin) -> bool
+			return false;
+		}
+
+		const FPCGDataCollectionDesc* TargetPinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInputPin=*/true);
+
+		if (!ensure(TargetPinDesc))
+		{
+			return false;
+		}
+
+		const int32 NumSources = SourcePinDesc->DataDescs.Num();
+		const int32 NumTargets = TargetPinDesc->DataDescs.Num();
+
+		if (!InCopyPointSettings->bCopyEachSourceOnEveryTarget && (NumSources != NumTargets && NumSources != 1 && NumTargets != 1 && NumSources != 0 && NumTargets != 0))
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, InCopyPointSettings, FText::Format(
+				LOCTEXT("NumDataMismatch", "Num Sources ({0}), mismatches with Num Targets ({1}). Only supports N:N, 1:N and N:1 operation."),
+				NumSources,
+				NumTargets));
+		}
+
+		if (InCopyPointSettings->bMatchBasedOnAttribute)
+		{
+			auto ValidateAttributeExists = [InContext, InCopyPointSettings](const FPCGDataCollectionDesc* PinDataDesc) -> bool
 			{
-				const FPCGDataCollectionDesc* PinDataDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, InputPin, /*bIsInputPin=*/true);
-
-				if (!ensure(PinDataDesc))
-				{
-					return false;
-				}
-
 				const FName MatchAttributeName = InCopyPointSettings->MatchAttribute;
 
 				// todo_pcg: Can generalize this to any type?
@@ -49,7 +69,7 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 				return !PinDataDesc->DataDescs.IsEmpty();
 			};
 
-			if (!ValidateAttributeExists(PCGCopyPointsConstants::SourcePointsLabel) || !ValidateAttributeExists(PCGCopyPointsConstants::TargetPointsLabel))
+			if (!ValidateAttributeExists(SourcePinDesc) || !ValidateAttributeExists(TargetPinDesc))
 			{
 				return false;
 			}

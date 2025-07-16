@@ -111,12 +111,12 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		&& PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 	{
 		// Whenever a new output pin is created, we should default initialize 'PinsToInitializeFrom' with the first input pin label (if it exists).
-		if (const UPCGPin* FirstInputPin = GetFirstInputPin())
+		if (const FPCGPinProperties* FirstInputPin = GetFirstInputPinProperties())
 		{
 			check(!OutputPins.IsEmpty());
 
 			FPCGPinPropertiesGPU& PinProps = OutputPins.Last();
-			PinProps.PropertiesGPU.PinsToInititalizeFrom.Add(FirstInputPin->Properties.Label);
+			PinProps.PropertiesGPU.PinsToInititalizeFrom.Add(FirstInputPin->Label);
 		}
 	}
 	else if (MemberProperty == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, InputPins)
@@ -201,12 +201,12 @@ void UPCGCustomHLSLSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredS
 #endif
 
 			// Default to initializing the first output pin's from the first input pin's data.
-			if (const UPCGPin* FirstInputPin = GetFirstInputPin())
+			if (const FPCGPinProperties* FirstInputPin = GetFirstInputPinProperties())
 			{
 				if (!OutputPins.IsEmpty())
 				{
 					FPCGPinPropertiesGPU& PinProps = OutputPins.Last();
-					PinProps.PropertiesGPU.PinsToInititalizeFrom.Add(FirstInputPin->Properties.Label);
+					PinProps.PropertiesGPU.PinsToInititalizeFrom.Add(FirstInputPin->Label);
 				}
 			}
 
@@ -227,36 +227,14 @@ FString UPCGCustomHLSLSettings::GetAdditionalTitleInformation() const
 	return FString();
 }
 
-const UPCGPin* UPCGCustomHLSLSettings::GetInputPin(FName Label) const
+const FPCGPinProperties* UPCGCustomHLSLSettings::GetFirstInputPinProperties() const
 {
-	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
-	return Node ? Node->GetInputPin(Label) : nullptr;
+	return !InputPins.IsEmpty() ? &InputPins[0] : nullptr;
 }
 
-const UPCGPin* UPCGCustomHLSLSettings::GetOutputPin(FName Label) const
+const FPCGPinPropertiesGPU* UPCGCustomHLSLSettings::GetFirstOutputPinProperties() const
 {
-	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
-	return Node ? Node->GetOutputPin(Label) : nullptr;
-}
-
-const UPCGPin* UPCGCustomHLSLSettings::GetFirstInputPin() const
-{
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
-	{
-		return !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
-	}
-
-	return nullptr;
-}
-
-const UPCGPin* UPCGCustomHLSLSettings::GetFirstOutputPin() const
-{
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
-	{
-		return !Node->GetOutputPins().IsEmpty() ? Node->GetOutputPins()[0] : nullptr;
-	}
-
-	return nullptr;
+	return !OutputPins.IsEmpty() ? &OutputPins[0] : nullptr;
 }
 
 #if WITH_EDITOR
@@ -387,24 +365,24 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 		if (IsProcessorKernel())
 		{
-			const UPCGPin* InputPin = GetFirstInputPin();
-			const UPCGPin* OutputPin = GetFirstOutputPin();
+			const FPCGPinProperties* InputPin = GetFirstInputPinProperties();
+			const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPinProperties();
 
 			if (InputPin && OutputPin)
 			{
 				InputDeclarations += FString::Format(TEXT(
 					"const uint {0}_DataIndex;\n"
 					"const uint {1}_DataIndex;\n"),
-					{ InputPin->Properties.Label.ToString(),  OutputPin->Properties.Label.ToString() });
+					{ InputPin->Label.ToString(),  OutputPin->Label.ToString() });
 			}
 		}
 		else if (IsGeneratorKernel())
 		{
-			if (const UPCGPin* PointProcessingOutputPin = GetFirstOutputPin())
+			if (const FPCGPinPropertiesGPU* PointProcessingOutputPin = GetFirstOutputPinProperties())
 			{
 				InputDeclarations += FString::Format(
 					TEXT("const uint {0}_DataIndex;\n"),
-					{ PointProcessingOutputPin->Properties.Label.ToString() });
+					{ PointProcessingOutputPin->Label.ToString() });
 			}
 		}
 

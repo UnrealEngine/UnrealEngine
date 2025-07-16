@@ -125,10 +125,8 @@ protected:
 	TArray<FName> GetInputPinNamesAndNone() const;
 #endif
 
-	const UPCGPin* GetInputPin(FName Label) const;
-	const UPCGPin* GetOutputPin(FName Label) const;
-	const UPCGPin* GetFirstInputPin() const;
-	const UPCGPin* GetFirstOutputPin() const;
+	const FPCGPinProperties* GetFirstInputPinProperties() const;
+	const FPCGPinPropertiesGPU* GetFirstOutputPinProperties() const;
 
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const { return KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed; }

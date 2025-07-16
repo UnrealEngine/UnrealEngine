@@ -37,7 +37,7 @@ enum class EPCGElementCountMode : uint8
 UENUM()
 enum class EPCGDataMultiplicity : uint8
 {
-	Pairwise UMETA(Tooltip = "A data item will be produced for each pair/tuple/etc of input data items across the input pins. Requires all pins to have the same number of data."),
+	Pairwise UMETA(Tooltip = "A data item will be produced for each pair/tuple/etc of input data items across the input pins. Requires all pins to have 1 or N data items."),
 	CartesianProduct UMETA(Tooltip = "If there are two input pins with N and M data items respectively, the output will have NxM data items."),
 };
 

@@ -12,6 +12,7 @@
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
+#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
@@ -120,6 +121,82 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 	return !HasStaticValidationErrors();
 }
 
+bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeKernel::IsKernelDataValid);
+
+	// The context can either be a compute graph element context (if the compute graph was successfully created), otherwise
+	// it will be the original CPU node context. We need the former to run the following validation.
+	if (!InContext || !InContext->IsComputeContext())
+	{
+		return true;
+	}
+
+	const UPCGSettings* Settings = CastChecked<UPCGSettings>(GetSettings());
+	const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
+	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
+
+	if (DataBinding && Node)
+	{
+		TArray<FPCGPinPropertiesGPU> OutputPins;
+		GetOutputPins(OutputPins);
+
+		for (const FPCGPinPropertiesGPU& Pin : OutputPins)
+		{
+			// Pairwise requires all data to be N:N, 1:N, or N:1.
+			if (Pin.PropertiesGPU.InitializationMode == EPCGPinInitMode::FromInputPins
+				&& Pin.PropertiesGPU.DataCountMode == EPCGDataCountMode::FromInputData
+				&& Pin.PropertiesGPU.DataMultiplicity == EPCGDataMultiplicity::Pairwise)
+			{
+				uint32 NumData = -1;
+
+				for (FName InitPin : Pin.PropertiesGPU.PinsToInititalizeFrom)
+				{
+					// This is a defensive condition for legacy data to avoid a long chain of ensures:
+					// It is possible for the InitPins to be out of date with which pins actually exist on the node. This could cause a cache miss
+					// when looking up the pin data description, so only consider InitPins which actually exist.
+					if (Node->GetInputPin(InitPin))
+					{
+						const FPCGDataCollectionDesc* InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true);
+
+						if (ensure(InputDesc))
+						{
+							const uint32 InputNumData = InputDesc->DataDescs.Num();
+
+							// Only test pins that have a non-trivial number of data.
+							if (InputNumData > 1)
+							{
+								if (NumData == -1)
+								{
+									NumData = InputNumData;
+								}
+								else if (InputNumData != NumData)
+								{
+									PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
+										LOCTEXT("NumDataMismatch", "Number of data found on input pin '{0}' ({1}), mismatches with number of data found on another input pin ({2}). Pairwise data multiplicity only supports N:N, 1:N and N:1 operation."),
+										FText::FromName(InitPin),
+										InputNumData,
+										NumData));
+
+									return false;
+								}
+							}
+							else if (InputNumData == 0)
+							{
+								// No validation is necessary if any pin has 0 data. There are no pairs to validate.
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return true;
+}
+
 #if WITH_EDITOR
 void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource>>& OutAdditionalSources) const
 {
@@ -195,6 +272,13 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				int TotalNumElements = 0; // Total number of elements computed for this data index.
 				FIntPoint TotalNumElements2D = FIntPoint::ZeroValue;
 
+				// If the element count is a product, we have to start at 1 instead of 0 or we'll end up with 0!
+				if (Props.ElementMultiplicity == EPCGElementMultiplicity::Product && NumInitPins > 0)
+				{
+					TotalNumElements = 1;
+					TotalNumElements2D = FIntPoint(1, 1);
+				}
+
 				// For each data index, loop over all the pins and create the uber-data.
 				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
 				{
@@ -202,10 +286,10 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 					int ClampedDataIndex = DataIndex;
 
-					// If this pin does not have the same number of data, clamp it to the first data.
-					if (DataIndex != InputDesc.DataDescs.Num())
+					// If this pin does not have the same number of data, clamp it to the last data.
+					if (DataIndex >= InputDesc.DataDescs.Num())
 					{
-						ClampedDataIndex = 0;
+						ClampedDataIndex = InputDesc.DataDescs.Num() - 1;
 					}
 
 					const FPCGDataDesc& InputDataDesc = InputDesc.DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc.DataDescs[ClampedDataIndex] : FPCGDataDesc(EPCGDataType::Any, 0);
@@ -217,15 +301,11 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 						{
 							if (bDomainIs2D)
 							{
-								TotalNumElements2D = TotalNumElements2D.ComponentMax(FIntPoint(1, 1)) * (bSourceDomainIs2D
-									? InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y
-									: InputDataDesc.ElementCount);
+								TotalNumElements2D *= bSourceDomainIs2D ? (InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y) : InputDataDesc.ElementCount;
 							}
 							else
 							{
-								TotalNumElements = FMath::Max(TotalNumElements, 1) * (bSourceDomainIs2D
-									? InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y
-									: InputDataDesc.ElementCount);
+								TotalNumElements *= bSourceDomainIs2D ? (InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y) : InputDataDesc.ElementCount;
 							}
 						}
 						else if (Props.ElementMultiplicity == EPCGElementMultiplicity::Sum)
@@ -236,7 +316,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 							}
 							else
 							{
-								TotalNumElements += bSourceDomainIs2D ? InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y : InputDataDesc.ElementCount;
+								TotalNumElements += bSourceDomainIs2D ? (InputDataDesc.ElementCount2D.X * InputDataDesc.ElementCount2D.Y) : InputDataDesc.ElementCount;
 							}
 						}
 						else
@@ -420,7 +500,16 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				// Find the maximum number of data among the init pins. Note, they should all be the same number of data, or only one data.
 				for (int I = 0; I < NumInitPins; ++I)
 				{
-					MaxDataCount = FMath::Max(MaxDataCount, InputDescs[I].DataDescs.Num());
+					const int DataCount = InputDescs[I].DataDescs.Num();
+
+					// If any init pins have no data, then the pairing fails and no data are produced.
+					if (DataCount == 0)
+					{
+						MaxDataCount = 0;
+						break;
+					}
+
+					MaxDataCount = FMath::Max(MaxDataCount, DataCount);
 				}
 
 				AddDataPairwise(MaxDataCount);

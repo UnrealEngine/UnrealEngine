@@ -97,7 +97,7 @@ public:
 	virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
 
 	/** Performs data validation and returns true if this node is suitable for deployment to the GPU. */
-	virtual bool IsKernelDataValid(FPCGContext* InContext) const { return true; }
+	virtual bool IsKernelDataValid(FPCGContext* InContext) const;
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
