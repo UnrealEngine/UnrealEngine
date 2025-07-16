@@ -50,6 +50,15 @@ public:
 	static UNREALED_API bool SnapActorsToNearestActor( FVector& DragDelta, FLevelEditorViewportClient* ViewportClient );
 
 	/**
+	 * Attempts to snap the selected actors to the nearest other actor
+	 *
+	 * @param DragDelta			The current world space drag amount
+	 * @param InWorld			The world the user is dragging in
+	 * @return the location delta to the nearest actor, if any
+	 */
+	static UNREALED_API TOptional<FVector> GetDeltaToNearestActor( FVector& DragDelta, const UWorld* InWorld );
+
+	/**
 	 * Snaps actors to the nearest vertex on another actor
 	 *
 	 * @param DragDelta			The current world space drag amount that will be modified to account for snapping to a vertex
