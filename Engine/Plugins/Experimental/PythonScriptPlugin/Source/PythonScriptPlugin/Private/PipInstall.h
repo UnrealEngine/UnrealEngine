@@ -25,7 +25,7 @@ public:
 	// IPipInstall Interface Implementation
 	virtual bool InitPipInstall() override;
 	// Run pip to install all missing dependencies for enabled plugins
-	virtual bool LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier = nullptr) override;
+	virtual bool LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier = nullptr, FSimpleDelegate OnCompleted = FSimpleDelegate()) override;
 	// Check if a background install is still running
 	virtual bool IsInstalling() override;
 	
@@ -56,7 +56,7 @@ private:
 	bool SetupPipEnv(FFeedbackContext* Context, bool bForceRebuild = false) const;
 	void RemoveParsedDependencyFiles() const;
 	bool ParsePluginDependencies(const FString& MergedInRequirementsFile, FFeedbackContext* Context) const;
-	bool LaunchPipInstallDependencies(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier, FFeedbackContext* Context);
+	bool LaunchPipInstallImpl(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier, FFeedbackContext* Context, FSimpleDelegate OnCompleted);
 
 	FString GetPipInstallPath() const;
 	FString GetPipSitePackagesPath() const;
@@ -79,8 +79,8 @@ private:
 
 	FString ParseVenvVersion() const;
 	FString SetupPipInstallCmd(const FString& ParsedReqsFile, const TArray<FString>& ExtraUrls) const;
-	bool RunPipCmdAsync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser);
-	bool RunPipCmdSync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser);
+	bool RunPipCmdAsync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser, FSimpleDelegate OnCompleted = FSimpleDelegate());
+	bool RunPipCmdSync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser, FSimpleDelegate OnCompleted = FSimpleDelegate());
 
 	static int32 RunPythonCmd(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser = nullptr);
 

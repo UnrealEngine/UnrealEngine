@@ -6,6 +6,6 @@
 
 namespace PipInstallLauncher
 {
-	bool StartSync(IPipInstall& PipInstall);
-	bool StartAsync(IPipInstall& PipInstall);
+	bool StartSync(IPipInstall& PipInstall, FSimpleDelegate OnCompleted = FSimpleDelegate());
+	bool StartAsync(IPipInstall& PipInstall, FSimpleDelegate OnCompleted = FSimpleDelegate());
 }

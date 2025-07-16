@@ -28,7 +28,7 @@ public:
 	// Initialize the internal pip virtual env and check enabled plugins for python dependencies
 	virtual bool InitPipInstall() = 0;
 	// Run pip to install all missing python dependencies for enabled plugins
-	virtual bool LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier = nullptr) = 0;
+	virtual bool LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier = nullptr, FSimpleDelegate OnCompleted = FSimpleDelegate()) = 0;
 	// Check if a background install is running
 	virtual bool IsInstalling() = 0;
 	

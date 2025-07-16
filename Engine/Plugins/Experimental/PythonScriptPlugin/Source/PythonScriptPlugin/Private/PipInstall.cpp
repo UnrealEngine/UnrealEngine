@@ -8,6 +8,7 @@
 #include "PythonScriptPluginSettings.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
+#include "Async/Async.h"
 #include "Async/Mutex.h"
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
@@ -82,7 +83,7 @@ bool FPipInstall::InitPipInstall()
 #endif // WITH_PYTHON
 }
 
-bool FPipInstall::LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier)
+bool FPipInstall::LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier, FSimpleDelegate OnCompleted)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::LaunchPipInstallAsync);
 
@@ -102,7 +103,7 @@ bool FPipInstall::LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifie
 	FFeedbackContext* Context = GWarn;
 
 	// Run install of all python dependencies for enabled plugins
-	return LaunchPipInstallDependencies(RunAsync, CmdProgressNotifier, Context);
+	return LaunchPipInstallImpl(RunAsync, CmdProgressNotifier, Context, MoveTemp(OnCompleted));
 #else
 	return false;
 #endif
@@ -490,9 +491,9 @@ bool FPipInstall::ParsePluginDependencies(const FString& MergedInRequirementsFil
 	return (RunPythonCmd(VenvInterp, Cmd, Context) == 0);
 }
 
-bool FPipInstall::LaunchPipInstallDependencies(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier, FFeedbackContext* Context)
+bool FPipInstall::LaunchPipInstallImpl(bool RunAsync, TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier, FFeedbackContext* Context, FSimpleDelegate OnCompleted)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::LaunchPipInstallDependencies);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::LaunchPipInstallImpl);
 
 	if (IsBackgroundInstalling())
 	{
@@ -530,10 +531,10 @@ bool FPipInstall::LaunchPipInstallDependencies(bool RunAsync, TSharedPtr<ICmdPro
 
 	if (RunAsync)
 	{
-		return RunPipCmdAsync(VenvInterp, Cmd, Context, ProgressParser);
+		return RunPipCmdAsync(VenvInterp, Cmd, Context, ProgressParser, MoveTemp(OnCompleted));
 	}
 
-	return RunPipCmdSync(VenvInterp, Cmd, Context, ProgressParser);
+	return RunPipCmdSync(VenvInterp, Cmd, Context, ProgressParser, MoveTemp(OnCompleted));
 }
 
 FString FPipInstall::GetPipInstallPath() const
@@ -789,30 +790,40 @@ int32 FPipInstall::RunPythonCmd(const FString& PythonInterp, const FString& Cmd,
 	return OutResult;
 }
 
-bool FPipInstall::RunPipCmdAsync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser)
+bool FPipInstall::RunPipCmdAsync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser, FSimpleDelegate OnCompleted)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::RunPythonCmd);
 	
 	UE_LOG(LogPython, Log, TEXT("Running background pip install: python %s"), *Cmd);
 	BackgroundInstallRunnable = MakeShared<FLoggedSubprocessThread>(FPaths::ConvertRelativePathToFull(PythonInterp), Cmd, Context, CmdParser);
-	BackgroundInstallRunnable->OnCompleted().BindLambda([this](int32 ReturnCode)
+	BackgroundInstallRunnable->OnCompleted().BindLambda([this, OnCompleted = MoveTemp(OnCompleted)](int32 ReturnCode)
 	{
 		if (ReturnCode == 0)
 		{
 			CacheDetectInstallDeps();
+
+			if (OnCompleted.IsBound())
+			{
+				AsyncTask(ENamedThreads::GameThread, [OnCompleted]()
+				{
+					OnCompleted.Execute();
+				});
+			}
 		}
 	});
 	
 	return BackgroundInstallRunnable->Launch();
 }
 
-bool FPipInstall::RunPipCmdSync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser)
+bool FPipInstall::RunPipCmdSync(const FString& PythonInterp, const FString& Cmd, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser, FSimpleDelegate OnCompleted)
 {
 	int Res = RunPythonCmd(VenvInterp, Cmd, Context, CmdParser);
 	if (Res == 0)
 	{
 		// TODO: Update regardless of success?
-		return CacheDetectInstallDeps();
+		bool bCached = CacheDetectInstallDeps();
+		OnCompleted.ExecuteIfBound();
+		return bCached;
 	}
 
 	return false;

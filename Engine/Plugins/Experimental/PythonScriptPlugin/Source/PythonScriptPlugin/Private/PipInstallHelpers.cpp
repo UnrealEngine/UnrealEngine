@@ -2,6 +2,7 @@
 
 #include "PipInstallHelpers.h"
 #include "IPipInstall.h"
+#include "IPythonScriptPlugin.h"
 #include "PipInstallLauncher.h"
 #include "PipInstallCmdNotifiers.h"
 #include "PyUtil.h"
@@ -244,7 +245,7 @@ int FPipInstallHelper::GetNumPackagesToInstall()
 }
 
 
-EPipInstallDialogResult FPipInstallHelper::ShowPipInstallDialog(bool bAllowBackgroundInstall)
+EPipInstallDialogResult FPipInstallHelper::ShowPipInstallDialog(bool bAllowBackgroundInstall, FSimpleDelegate OnCompleted)
 {
 	check(IsInGameThread());
 	
@@ -254,17 +255,32 @@ EPipInstallDialogResult FPipInstallHelper::ShowPipInstallDialog(bool bAllowBackg
 		UE_LOG(LogPython, Error, TEXT("Unable to initialize Pip Install"));
 		return EPipInstallDialogResult::Error;
 	}
+
+	//if (PipInstall.IsInstalling())
+	//{
+	//	return EPipInstallDialogResult::BackgroundInstall;
+	//}
 	
 	bool bClickedInstall = ShowPackageInstallDialogModal(PipInstall, bAllowBackgroundInstall);
+
+	// Check we actually need to install anything
+	if (PipInstall.GetNumPackagesToInstall() == 0)
+	{
+		return EPipInstallDialogResult::Finished;
+	}
 	
 	// Install must be run immediately (game-thread) if background disallowed
 	if (!bAllowBackgroundInstall)
 	{
-		return (PipInstallLauncher::StartSync(PipInstall) ? EPipInstallDialogResult::Finished : EPipInstallDialogResult::Error); 
+		return (PipInstallLauncher::StartSync(PipInstall, MoveTemp(OnCompleted)) ? EPipInstallDialogResult::Finished : EPipInstallDialogResult::Error); 
 	}
-	else if (bClickedInstall && !PipInstall.IsInstalling())
+	else if (PipInstall.IsInstalling())
 	{
-		return (PipInstallLauncher::StartAsync(PipInstall) ? EPipInstallDialogResult::BackgroundInstall : EPipInstallDialogResult::Error);
+		return EPipInstallDialogResult::BackgroundInstall;
+	}
+	else if (bClickedInstall)
+	{
+		return (PipInstallLauncher::StartAsync(PipInstall, MoveTemp(OnCompleted)) ? EPipInstallDialogResult::BackgroundInstall : EPipInstallDialogResult::Error);
 	}
 	
 	return EPipInstallDialogResult::Canceled;
@@ -284,18 +300,52 @@ bool FPipInstallHelper::LaunchHeadlessPipInstall()
 	return PipInstallLauncher::StartSync(PipInstall); 
 }
 
+void FPythonScriptInitHelper::InitPython(FSimpleDelegate OnInitialized, FSimpleDelegate OnPythonUnavailable)
+{
+	IPythonScriptPlugin::Get()->ForceEnablePythonAtRuntime();
+	IPythonScriptPlugin::Get()->RegisterOnPythonConfigured(FSimpleDelegate::CreateLambda([OnInitialized = MoveTemp(OnInitialized), OnPythonUnavailable = MoveTemp(OnPythonUnavailable)]() mutable
+	{
+		if (IPythonScriptPlugin::Get()->IsPythonAvailable())
+		{
+			IPythonScriptPlugin::Get()->RegisterOnPythonInitialized(MoveTemp(OnInitialized));
+		}
+		else
+		{
+			OnPythonUnavailable.ExecuteIfBound();
+		}
+	}));
+}
+
+void FPythonScriptInitHelper::InitPythonAndPipInstall(FSimpleDelegate OnPipInstalled, FSimpleDelegate OnPythonUnavailable)
+{
+	InitPython(FSimpleDelegate::CreateLambda([OnPipInstalled = MoveTemp(OnPipInstalled)]()
+	{
+		// Run deferred pip install through UI interface if necessary
+		int NumPackages = FPipInstallHelper::GetNumPackagesToInstall();
+		if (NumPackages > 0)
+		{
+			FPipInstallHelper::ShowPipInstallDialog(true, OnPipInstalled);
+		}
+		else
+		{
+			OnPipInstalled.ExecuteIfBound();
+		}
+	}), MoveTemp(OnPythonUnavailable));
+}
+
+
 namespace PipInstallLauncher
 {
-	bool StartSync(IPipInstall& PipInstall)
+	bool StartSync(IPipInstall& PipInstall, FSimpleDelegate OnCompleted)
 	{
 		TSharedPtr<ICmdProgressNotifier> CmdNotifier = MakeShared<FSlowTaskNotifier>(PipInstall.GetNumPackagesToInstall(), LOCTEXT("PipInstall.FGInstallText", "Installing Python Dependencies..."));
-		return PipInstall.LaunchPipInstall(false, CmdNotifier);
+		return PipInstall.LaunchPipInstall(false, CmdNotifier, MoveTemp(OnCompleted));
 	}
 
-	bool StartAsync(IPipInstall& PipInstall)
+	bool StartAsync(IPipInstall& PipInstall, FSimpleDelegate OnCompleted)
 	{
 		TSharedPtr<ICmdProgressNotifier> CmdProgressNotifier = MakeShared<FAsyncTaskCmdNotifier>(PipInstall.GetNumPackagesToInstall(), LOCTEXT("PipInstall.BGInstallText", "Installing Python Dependencies..."));
-		return PipInstall.LaunchPipInstall(true, CmdProgressNotifier);
+		return PipInstall.LaunchPipInstall(true, CmdProgressNotifier, MoveTemp(OnCompleted));
 	}
 }
 
