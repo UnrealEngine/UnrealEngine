@@ -3451,7 +3451,15 @@ public:
 		FComputePipelineState* ComputePipeline = static_cast<FComputePipelineState*>(Pipeline);
 
 		uint64 StartTime = FPlatformTime::Cycles64();
-		Pipeline->CSVStat.SetInFlightPriority(FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NormalPri);
+		using EPSOPrecacheCompileType = FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType;
+		EPSOPrecacheCompileType PSOCompileType = EPSOPrecacheCompileType::NormalPri;
+		if (OptionalPriorityOverride)
+		{
+			PSOCompileType = (EPSOPrecacheCompileType)FMath::Clamp((uint32)*OptionalPriorityOverride, (uint32)EPSOPrecacheCompileType::MinPri, (uint32)EPSOPrecacheCompileType::MaxPri);
+		}
+		Pipeline->CSVStat.SetInFlightPriority(PSOCompileType);
+
+		// TODO: Send the priority to the RHI.
 		ComputePipeline->RHIPipeline = RHICreateComputePipelineState(Initializer);
 		CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
