@@ -76,7 +76,11 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 	}
 
 	// Get instance index to write to. Will return a negative value if we have saturated instances for this primitive, in which case we will not push the data.
-	const int InstanceIndexInt = (PrimitiveIndex != (uint)-1) ? InstanceData_GetIndexToWriteTo(PrimitiveIndex) : -1;
+	int InstanceIndexInt = -1;
+	if (PrimitiveIndex != (uint)-1)
+	{
+		InstanceIndexInt = InstanceData_GetIndexToWriteTo(PrimitiveIndex);
+	}
 
 	// Write instance transform, only if not culled by primitive instance index
 	if (InstanceIndexInt >= 0)
@@ -131,7 +135,12 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 
 	if (SMSpawner_GetSelectedMeshAttributeId() != (uint)-1)
 	{
-		const int OutputMeshStringKey = (PrimitiveIndex != (uint)-1) ? SMSpawner_GetPrimitiveStringKey(PrimitiveIndex) : -1;
+		int OutputMeshStringKey = -1;
+		if (PrimitiveIndex != (uint)-1)
+		{
+			OutputMeshStringKey = SMSpawner_GetPrimitiveStringKey(PrimitiveIndex);
+		}
+
 		Out_SetStringKey(Out_DataIndex, Out_ElementIndex, SMSpawner_GetSelectedMeshAttributeId(), OutputMeshStringKey);
 	}
 }

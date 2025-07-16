@@ -51,6 +51,7 @@ void SceneWriter_CS(const uint ThreadId : SV_DispatchThreadID)
 	LocalToWorld[3] = float4(0.0f, 0.0f, 0.0f, 1.0f);
 	LocalToWorld = transpose(LocalToWorld);
 
+	// todo_pcg: We should write local space transforms to the instance data buffer from the SM Spawner and use InitializeInstanceSceneData (non-WS) here instead.
 	InitializeInstanceSceneDataWS(
 		InstanceId,
 		InPrimitiveId,
@@ -61,10 +62,6 @@ void SceneWriter_CS(const uint ThreadId : SV_DispatchThreadID)
 		DFFromTileOffset(LWCPromote(LocalToWorld))
 	);
 	
-	// todo_pcg: We should write local space transforms to the instance data buffer from the SM Spawner and use WriteInstanceLocalToRelativeWorld here instead.
-	const FDFMatrix Transform = MakeDFMatrix4x3((float3)0.0f, LocalToWorld);
-	WriteInstanceLocalToWorld(InstanceId, InPrimitiveId, Transform, false);
-
 	FInstancePayloadDataOffsets PayloadOffsets = GetInstancePayloadDataOffsets(InPrimitiveId, InPayloadDataFlags, LocalInstanceId);
 
 	const uint NumCustomFloat4s = (InCustomDataCount + 3) / 4;

@@ -73,8 +73,9 @@ float4 SampleLayer_{DataInterfaceName}(
 #define PCG_CONDITIONAL_VIRTUAL_TEXTURE_SAMPLE(DataIndex) \
 	if (InDataIndex == DataIndex) \
 	{ \
-		LayerSample[0] = (ValidLayerMask & 0x1) != 0 \
-			? SampleLayer_{DataInterfaceName}( \
+		if (ValidLayerMask & 0x1) \
+		{ \
+			LayerSample[0] = SampleLayer_{DataInterfaceName}( \
 				InDataIndex, \
 				SampleUV, \
 				{DataInterfaceName}_VirtualTexture0_##DataIndex, \
@@ -82,10 +83,15 @@ float4 SampleLayer_{DataInterfaceName}(
 				{DataInterfaceName}_PageTableIndirection0_##DataIndex, \
 				Adaptive0, \
 				Uniforms0, \
-				PageTableUniforms) \
-			: 0; \
-		LayerSample[1] = (ValidLayerMask & 0x2) != 0 \
-			? SampleLayer_{DataInterfaceName}( \
+				PageTableUniforms); \
+		} \
+		else \
+		{ \
+			LayerSample[0] = (float4)0; \
+		} \
+		if (ValidLayerMask & 0x2) \
+		{ \
+			LayerSample[1] = SampleLayer_{DataInterfaceName}( \
 				InDataIndex, \
 				SampleUV, \
 				{DataInterfaceName}_VirtualTexture1_##DataIndex, \
@@ -93,10 +99,15 @@ float4 SampleLayer_{DataInterfaceName}(
 				{DataInterfaceName}_PageTableIndirection1_##DataIndex, \
 				Adaptive1, \
 				Uniforms1, \
-				PageTableUniforms) \
-			: 0; \
-		LayerSample[2] = (ValidLayerMask & 0x4) != 0 \
-			? SampleLayer_{DataInterfaceName}( \
+				PageTableUniforms); \
+		} \
+		else \
+		{ \
+			LayerSample[1] = (float4)0; \
+		} \
+		if (ValidLayerMask & 0x4) \
+		{ \
+			LayerSample[2] = SampleLayer_{DataInterfaceName}( \
 				InDataIndex, \
 				SampleUV, \
 				{DataInterfaceName}_VirtualTexture2_##DataIndex, \
@@ -104,8 +115,12 @@ float4 SampleLayer_{DataInterfaceName}(
 				{DataInterfaceName}_PageTableIndirection2_##DataIndex, \
 				Adaptive2, \
 				Uniforms2, \
-				PageTableUniforms) \
-			: 0; \
+				PageTableUniforms); \
+		} \
+		else \
+		{ \
+			LayerSample[2] = (float4)0; \
+		} \
 	}
 
 void SampleVirtualTexture_{DataInterfaceName}(

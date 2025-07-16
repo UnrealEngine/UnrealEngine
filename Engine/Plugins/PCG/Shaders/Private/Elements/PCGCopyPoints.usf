@@ -53,9 +53,18 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	const uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
 
 	const uint RotationInheritance = RotationInheritance_GetOverridableValue();
-	const uint ApplyTargetRotationToPositions = (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source) ? bApplyTargetRotationToPositions_GetOverridableValue() : 1;
+	uint ApplyTargetRotationToPositions = 1;
+	if (RotationInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
+	{
+		ApplyTargetRotationToPositions = bApplyTargetRotationToPositions_GetOverridableValue();
+	}
+
 	const uint ScaleInheritance = ScaleInheritance_GetOverridableValue();
-	const uint ApplyTargetScaleToPositions = (ScaleInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source) ? bApplyTargetScaleToPositions_GetOverridableValue() : 1;
+	uint ApplyTargetScaleToPositions = 1;
+	if (ScaleInheritance == PCG_COPY_POINTS_INHERITANCE_MODE_Source)
+	{
+		ApplyTargetScaleToPositions = bApplyTargetScaleToPositions_GetOverridableValue();
+	}
 
 	// @todo_pcg: Must be known statically, so graph splits are required in order to support overriding these properties.
 	const uint ColorInheritance = CopyPoints_GetColorInheritance();
@@ -64,7 +73,15 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 
 	const float3 ScaleForPosition = ApplyTargetScaleToPositions > 0 ? TargetScale : float3(1, 1, 1);
 
-	const float3 OutPosition = TargetPosition + (ApplyTargetRotationToPositions > 0 ? QuatRotateVector(TargetRotation, (SourcePosition * ScaleForPosition)) : (SourcePosition * ScaleForPosition));
+	float3 OutPosition = TargetPosition;
+	if (ApplyTargetRotationToPositions > 0)
+	{
+		OutPosition += QuatRotateVector(TargetRotation, (SourcePosition * ScaleForPosition));
+	}
+	else
+	{
+		OutPosition += SourcePosition * ScaleForPosition;
+	}
 
 	float4 OutRotation = float4(0, 0, 0, 1);
 	float3 OutScale = (float3)0;

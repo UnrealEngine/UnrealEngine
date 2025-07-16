@@ -68,14 +68,23 @@ void GetVertex_{DataInterfaceName}(int DataIndex, int VertexIndex, out float3 Ou
 float4 GetVertexColor_{DataInterfaceName}(int DataIndex, int VertexIndex)
 {
 	VertexIndex = clamp(VertexIndex, 0, {DataInterfaceName}_NumVertices - 1);
-	return {DataInterfaceName}_HasColors ? {DataInterfaceName}_ColorBuffer[VertexIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE : float4(1, 1, 1, 1);
+
+	if ({DataInterfaceName}_HasColors > 0)
+	{
+		return {DataInterfaceName}_ColorBuffer[VertexIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
+	}
+	else
+	{
+		return float4(1.0f, 1.0f, 1.0f, 1.0f);
+	}
 }
 
 float2 GetVertexUV_{DataInterfaceName}(int DataIndex, int VertexIndex, int UVSet)
 {
 	VertexIndex = clamp(VertexIndex, 0, {DataInterfaceName}_NumVertices - 1);
 	UVSet = clamp(UVSet, 0, {DataInterfaceName}_NumUVs - 1);
-	return UVSet >= 0 && UVSet < {DataInterfaceName}_NumUVs ? {DataInterfaceName}_UVBuffer[VertexIndex * {DataInterfaceName}_NumUVs + UVSet] : float2(0, 0);
+
+	return {DataInterfaceName}_UVBuffer[VertexIndex * {DataInterfaceName}_NumUVs + UVSet];
 }
 
 // #################### TRIANGLE BASED SAMPLING ##########################

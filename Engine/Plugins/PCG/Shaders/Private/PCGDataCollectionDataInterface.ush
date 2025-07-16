@@ -201,46 +201,75 @@ void SetAsExecutedInternal_{DataInterfaceName}()
 
 // #################### ATTRIBUTE GETTERS ##########################
 
-bool GetBool_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+uint GetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 && {DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress) != 0;
+
+	if (ElementAddress > 0)
+	{
+		return {DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress);
+	}
+	else
+	{
+		return 0u;
+	}
+}
+
+bool GetBool_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
+{
+	return GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId) != 0;
 }
 
 int GetInt_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 ? asint({DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress)) : 0;
-}
-
-int GetUint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
-{
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 ? {DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress) : 0;
+	return asint(GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
 }
 
 float GetFloat_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
-	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load(ElementAddress)) : 0.0f;
+	return asfloat(GetUint_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId));
 }
 
 float2 GetFloat2_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(ElementAddress)) : (float2)0;
+
+	if (ElementAddress > 0)
+	{
+		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(ElementAddress));
+	}
+	else
+	{
+		return (float2)0;
+	}
 }
 
 float3 GetFloat3_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(ElementAddress)) : (float3)0;
+
+	if (ElementAddress > 0)
+	{
+		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(ElementAddress));
+	}
+	else
+	{
+		return (float3)0;
+	}
 }
 
 float4 GetFloat4_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
 {
 	const uint ElementAddress = GetElementAddressInternal_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return ElementAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress)) : (float4)0;
+
+	if (ElementAddress > 0)
+	{
+		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(ElementAddress));
+	}
+	else
+	{
+		return (float4)0;
+	}
 }
 
 float3 GetRotator_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAttributeId)
@@ -275,7 +304,14 @@ int GetStringKey_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int 
 {
 	// String keys are represented as ints.
 	const int StringKey = GetInt_{DataInterfaceName}(InDataIndex, InElementIndex, InAttributeId);
-	return (StringKey < {DataInterfaceName}_NumRemappedStringKeys) ? {DataInterfaceName}_BufferToGraphStringKey[StringKey] : StringKey;
+	if (StringKey < {DataInterfaceName}_NumRemappedStringKeys)
+	{
+		return {DataInterfaceName}_BufferToGraphStringKey[StringKey];
+	}
+	else
+	{
+		return StringKey;
+	}
 }
 
 // TODO: left as uint2 which we locked into for 5.5.0. Future version should change this to int.
@@ -405,40 +441,75 @@ void SetName_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, int InAt
 
 // #################### FIRST ATTRIBUTE GETTERS ##########################
 
-bool GetFirstAttributeAsBool_{DataInterfaceName}()
+uint GetFirstAttributeAsUint_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	return AttributeAddress > 0 && {DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress) != 0;
+
+	if (AttributeAddress > 0)
+	{
+		return {DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress);
+	}
+	else
+	{
+		return 0;
+	}
+}
+
+bool GetFirstAttributeAsBool_{DataInterfaceName}()
+{
+	return GetFirstAttributeAsUint_{DataInterfaceName}() != 0;
 }
 
 int GetFirstAttributeAsInt_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	return AttributeAddress > 0 ? asint({DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress)) : 0;
+	return asint(GetFirstAttributeAsUint_{DataInterfaceName}());
 }
 
 float GetFirstAttributeAsFloat_{DataInterfaceName}()
 {
-	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load(AttributeAddress)) : 0.0f;
+	return asfloat(GetFirstAttributeAsUint_{DataInterfaceName}());
 }
 
 float2 GetFirstAttributeAsFloat2_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(AttributeAddress)) : (float2)0;
+
+	if (AttributeAddress > 0)
+	{
+		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load2(AttributeAddress));
+	}
+	else
+	{
+		return (float2)0;
+	}
 }
 
 float3 GetFirstAttributeAsFloat3_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(AttributeAddress)) : (float3)0;
+
+	if (AttributeAddress > 0)
+	{
+		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load3(AttributeAddress));
+	}
+	else
+	{
+		return (float3)0;
+	}
 }
 
 float4 GetFirstAttributeAsFloat4_{DataInterfaceName}()
 {
 	const uint AttributeAddress = GetFirstValidAttributeElementInternal_{DataInterfaceName}();
-	return AttributeAddress > 0 ? asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress)) : (float4)0;
+
+	if (AttributeAddress > 0)
+	{
+		return asfloat({DataInterfaceName}_DataCollectionBuffer.Load4(AttributeAddress));
+	}
+	else
+	{
+		return (float4)0;
+	}
 }
 
 float3 GetFirstAttributeAsRotator_{DataInterfaceName}()
