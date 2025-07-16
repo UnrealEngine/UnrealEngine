@@ -17,9 +17,11 @@ namespace UE::Editor::DataStorage::Picker
 	{
 	public:
 		SLATE_BEGIN_ARGS(SObjectReferenceContextView)
+			: _SearchingEnabled(false)
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query)
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
+			SLATE_ARGUMENT(bool, SearchingEnabled);
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
