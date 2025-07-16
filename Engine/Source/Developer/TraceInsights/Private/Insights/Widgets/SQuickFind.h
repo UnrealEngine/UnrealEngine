@@ -54,6 +54,8 @@ private:
 	FReply FindPrevious_OnClicked();
 	FReply FindNext_OnClicked();
 	FReply FindLast_OnClicked();
+	FReply FindMax_OnClicked();
+	FReply FindMin_OnClicked();
 
 
 	FReply FilterAll_OnClicked();

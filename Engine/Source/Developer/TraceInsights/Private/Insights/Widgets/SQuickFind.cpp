@@ -140,6 +140,40 @@ void SQuickFind::Construct(const FArguments& InArgs, TSharedPtr<FQuickFind> InQu
 				]
 			]
 
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(1.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("FindMax", "FindMax"))
+				.ToolTipText(LOCTEXT("FindMaxDesc", "Find Max\nSelects the timing event with the largest duration that matches the search criteria."))
+				.OnClicked(this, &SQuickFind::FindMax_OnClicked)
+				.Content()
+				[
+					SNew(SImage)
+					.Image(FInsightsStyle::Get().GetBrush("Icons.FindMaxInstance.ToolBar"))
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(1.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("FindMin", "Find Min"))
+				.ToolTipText(LOCTEXT("FindMinDesc", "Find Min\nSelects the timing event with the shortest duration that matches the search criteria."))
+				.OnClicked(this, &SQuickFind::FindMin_OnClicked)
+				.Content()
+				[
+					SNew(SImage)
+					.Image(FInsightsStyle::Get().GetBrush("Icons.FindMinInstance.ToolBar"))
+				]
+			]
+
 		+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
@@ -240,6 +274,27 @@ FReply SQuickFind::FindLast_OnClicked()
 
 	return FReply::Handled();
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FReply SQuickFind::FindMax_OnClicked()
+{
+	QuickFindViewModel->GetFilterConfigurator()->GetRootNode()->ProcessFilter();
+	QuickFindViewModel->GetOnFindMaxEvent().Broadcast();
+
+	return FReply::Handled();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FReply SQuickFind::FindMin_OnClicked()
+{
+	QuickFindViewModel->GetFilterConfigurator()->GetRootNode()->ProcessFilter();
+	QuickFindViewModel->GetOnFindMinEvent().Broadcast();
+
+	return FReply::Handled();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FReply SQuickFind::FilterAll_OnClicked()

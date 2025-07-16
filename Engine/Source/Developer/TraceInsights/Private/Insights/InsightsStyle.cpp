@@ -170,9 +170,13 @@ void FInsightsStyle::FStyle::Initialize()
 
 	//////////////////////////////////////////////////
 
+	Set("Icons.FindFirst", new IMAGE_BRUSH_SVG("ControlsFirst", Icon16x16));
 	Set("Icons.FindFirst.ToolBar", new IMAGE_BRUSH_SVG("ControlsFirst", Icon20x20));
+	Set("Icons.FindPrevious", new IMAGE_BRUSH_SVG("ControlsPrevious", Icon16x16));
 	Set("Icons.FindPrevious.ToolBar", new IMAGE_BRUSH_SVG("ControlsPrevious", Icon20x20));
+	Set("Icons.FindNext", new IMAGE_BRUSH_SVG("ControlsNext", Icon16x16));
 	Set("Icons.FindNext.ToolBar", new IMAGE_BRUSH_SVG("ControlsNext", Icon20x20));
+	Set("Icons.FindLast", new IMAGE_BRUSH_SVG("ControlsLast", Icon16x16));
 	Set("Icons.FindLast.ToolBar", new IMAGE_BRUSH_SVG("ControlsLast", Icon20x20));
 
 	//////////////////////////////////////////////////
@@ -265,8 +269,10 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.SelectEventRange", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/SelectInViewport", Icon16x16));
 
 	Set("Icons.FindInstance", new CORE_IMAGE_BRUSH_SVG("Starship/Common/search", Icon16x16));
-	Set("Icons.FindMinInstance", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Profile", Icon16x16));
-	Set("Icons.FindMaxInstance", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Profile", Icon16x16));
+	Set("Icons.FindMinInstance", new IMAGE_BRUSH_SVG("SizeSmall", Icon16x16));
+	Set("Icons.FindMinInstance.ToolBar", new IMAGE_BRUSH_SVG("SizeSmall_20", Icon20x20));
+	Set("Icons.FindMaxInstance", new IMAGE_BRUSH_SVG("SizeLarge", Icon16x16));
+	Set("Icons.FindMaxInstance.ToolBar", new IMAGE_BRUSH_SVG("SizeLarge_20", Icon20x20));
 
 	//////////////////////////////////////////////////
 	// Icons for tree/table items

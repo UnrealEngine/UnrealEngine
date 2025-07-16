@@ -58,7 +58,6 @@
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
-#include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::STimersView"
 
@@ -149,6 +148,30 @@ public:
 			EUserInterfaceActionType::Button,
 			FInputChord());
 
+		UI_COMMAND(Command_FindFirstInstance,
+			"First Instance",
+			"Navigates to and selects the first timing event instance for the selected timer.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_FindPreviousInstance,
+			"Previous Instance",
+			"Navigates to and selects the previous timing event instance for the selected timer.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_FindNextInstance,
+			"Next Instance",
+			"Navigates to and selects the next timing event instance for the selected timer.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_FindLastInstance,
+			"Last Instance",
+			"Navigates to and selects the last timing event instance for the selected timer.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
 		UI_COMMAND(Command_FindMaxInstance,
 			"Maximum Duration Instance",
 			"Navigates to and selects the timing event instance with the maximum duration, for the selected timer.",
@@ -158,6 +181,30 @@ public:
 		UI_COMMAND(Command_FindMinInstance,
 			"Minimum Duration Instance",
 			"Navigates to and selects the timing event instance with the minimum duration, for the selected timer.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+		
+		UI_COMMAND(Command_FindFirstInstanceInSelection,
+			"First Instance in Selection",
+			"Navigates to and selects the first timing event instance for the selected timer, in the selected time range.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_FindPreviousInstanceInSelection,
+			"Previous Instance in Selection",
+			"Navigates to and selects the previous timing event instance for the selected timer, in the selected time range.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_FindNextInstanceInSelection,
+			"Next Instance in Selection",
+			"Navigates to and selects the next timing event instance for the selected timer, in the selected time range.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_FindLastInstanceInSelection,
+			"Last Instance in Selection",
+			"Navigates to and selects the last timing event instance for the selected timer, in the selected time range.",
 			EUserInterfaceActionType::Button,
 			FInputChord());
 
@@ -185,8 +232,16 @@ public:
 	TSharedPtr<FUICommandInfo> Command_OpenSource;
 	TSharedPtr<FUICommandInfo> Command_GenerateNewColor;
 	TSharedPtr<FUICommandInfo> Command_EditColor;
+	TSharedPtr<FUICommandInfo> Command_FindFirstInstance;
+	TSharedPtr<FUICommandInfo> Command_FindPreviousInstance;
+	TSharedPtr<FUICommandInfo> Command_FindNextInstance;
+	TSharedPtr<FUICommandInfo> Command_FindLastInstance;
 	TSharedPtr<FUICommandInfo> Command_FindMaxInstance;
 	TSharedPtr<FUICommandInfo> Command_FindMinInstance;
+	TSharedPtr<FUICommandInfo> Command_FindFirstInstanceInSelection;
+	TSharedPtr<FUICommandInfo> Command_FindPreviousInstanceInSelection;
+	TSharedPtr<FUICommandInfo> Command_FindNextInstanceInSelection;
+	TSharedPtr<FUICommandInfo> Command_FindLastInstanceInSelection;
 	TSharedPtr<FUICommandInfo> Command_FindMaxInstanceInSelection;
 	TSharedPtr<FUICommandInfo> Command_FindMinInstanceInSelection;
 };
@@ -239,10 +294,18 @@ void STimersView::InitCommandList()
 	CommandList->MapAction(FTimersViewCommands::Get().Command_OpenSource, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_OpenSource_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_OpenSource_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_GenerateNewColor, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_GenerateNewColor_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_GenerateNewColor_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_EditColor, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_EditColor_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_EditColor_CanExecute));
-	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMaxInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, true), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
-	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMinInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, false), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
-	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMaxInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, true), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
-	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMinInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, false), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindFirstInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, ESelectEventType::First), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindPreviousInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, ESelectEventType::Previous), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindNextInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, ESelectEventType::Next), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindLastInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, ESelectEventType::Last), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMaxInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, ESelectEventType::Max), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMinInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, ESelectEventType::Min), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindFirstInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, ESelectEventType::First), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindPreviousInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, ESelectEventType::Previous), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindNextInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, ESelectEventType::Next), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindLastInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, ESelectEventType::Last), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMaxInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, ESelectEventType::Max), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMinInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, ESelectEventType::Min), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1131,6 +1194,42 @@ void STimersView::TreeView_FindMenu(FMenuBuilder& MenuBuilder)
 
 	MenuBuilder.AddMenuEntry
 	(
+		FTimersViewCommands::Get().Command_FindFirstInstance,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindFirst")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindPreviousInstance,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindPrevious")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindNextInstance,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindNext")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindLastInstance,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindLast")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
 		FTimersViewCommands::Get().Command_FindMaxInstance,
 		NAME_None,
 		TAttribute<FText>(),
@@ -1149,6 +1248,42 @@ void STimersView::TreeView_FindMenu(FMenuBuilder& MenuBuilder)
 
 	MenuBuilder.AddMenuSeparator();
 
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindFirstInstanceInSelection,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindFirst")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindPreviousInstanceInSelection,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindPrevious")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindNextInstanceInSelection,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindNext")
+	);
+
+	MenuBuilder.AddMenuEntry
+	(
+		FTimersViewCommands::Get().Command_FindLastInstanceInSelection,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FInsightsStyle::Get().GetStyleSetName(), "Icons.FindLast")
+	);
+	
 	MenuBuilder.AddMenuEntry
 	(
 		FTimersViewCommands::Get().Command_FindMaxInstanceInSelection,
@@ -3714,7 +3849,7 @@ bool STimersView::ContextMenu_FindInstance_CanExecute() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::ContextMenu_FindInstance_Execute(bool bFindMax) const
+void STimersView::ContextMenu_FindInstance_Execute(ESelectEventType EventType) const
 {
 	FTimerNodePtr SelectedNode = GetSingleSelectedTimerNode();
 	if (!SelectedNode.IsValid())
@@ -3728,8 +3863,7 @@ void STimersView::ContextMenu_FindInstance_Execute(bool bFindMax) const
 		return;
 	}
 
-	ESelectEventType Type = bFindMax ? ESelectEventType::Max : ESelectEventType::Min;
-	TimingView->SelectEventInstance(SelectedNode->GetTimerId(), Type, false);
+	TimingView->SelectEventInstance(SelectedNode->GetTimerId(), EventType, false);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3753,7 +3887,7 @@ bool STimersView::ContextMenu_FindInstanceInSelection_CanExecute() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) const
+void STimersView::ContextMenu_FindInstanceInSelection_Execute(ESelectEventType EventType) const
 {
 	FTimerNodePtr SelectedNode = GetSingleSelectedTimerNode();
 	if (!SelectedNode.IsValid() || SelectedNode->GetType() == ETimerNodeType::Group)
@@ -3767,8 +3901,7 @@ void STimersView::ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) con
 		return;
 	}
 
-	ESelectEventType Type = bFindMax ? ESelectEventType::Max : ESelectEventType::Min;
-	TimingView->SelectEventInstance(SelectedNode->GetTimerId(), Type, true);
+	TimingView->SelectEventInstance(SelectedNode->GetTimerId(), EventType, true);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -80,8 +80,12 @@ class STimersView;
 
 enum class ESelectEventType : uint32
 {
-	Min = 0,
-	Max = 1
+	First,
+	Previous,
+	Next,
+	Last,
+	Min,
+	Max
 };
 
 /** A custom widget used to display timing events. */
@@ -129,6 +133,8 @@ public:
 	TSharedPtr<FThreadTimingSharedState> GetThreadTimingSharedState() const { return ThreadTimingSharedState; }
 	TSharedPtr<LoadingProfiler::FLoadingSharedState> GetLoadingSharedState() const { return LoadingSharedState; }
 	TSharedPtr<FFileActivitySharedState> GetFileActivitySharedState() const { return FileActivitySharedState; }
+
+	TSharedPtr<FFilterConfigurator> MakeCustomFilterConfigurator(uint32 TimerId, double IntervalStart, double IntervalEnd);
 
 	void HideAllDefaultTracks();
 
@@ -549,10 +555,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void SetTrackPosY(FBaseTimingTrack& Track, float TrackPosY) const;
 
-	void FindFirstEvent();
-	void FindPrevEvent();
-	void FindNextEvent();
-	void FindLastEvent();
+	void FindFirstEvent(bool bUseCustomFilter);
+	void FindPrevEvent(bool bUseCustomFilter);
+	void FindNextEvent(bool bUseCustomFilter);
+	void FindLastEvent(bool bUseCustomFilter);
+	void FindMaxEvent();
+	void FindMinEvent();
+	void PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent);
 	void FilterAllTracks();
 	void ClearFilters();
 
@@ -789,6 +798,8 @@ protected:
 
 	TSharedPtr<::Insights::FQuickFind> QuickFindVm;
 	TSharedPtr<FFilterConfigurator> FilterConfigurator;
+	// Temporary custom filter to run timer search queries from context menus.
+	TSharedPtr<FFilterConfigurator> CustomFilterConfigurator;
 	static uint32 TimingViewId;
 	const FName QuickFindTabId;
 	bool bUpdateFilters = true;

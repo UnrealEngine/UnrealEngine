@@ -161,6 +161,7 @@ STimingView::~STimingView()
 	ForegroundTracks.Reset();
 
 	SelectedEvent.Reset();
+	CustomFilterConfigurator.Reset();
 
 	for (Timing::ITimingViewExtender* Extender : GetExtenders())
 	{
@@ -336,6 +337,63 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		.SetDisplayName(LOCTEXT("QuickFindTabTitle", "Quick Find"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Find"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<FFilterConfigurator> STimingView::MakeCustomFilterConfigurator(uint32 TimerId, double IntervalStart, double IntervalEnd)
+{
+	if (CustomFilterConfigurator.IsValid())
+	{
+		CustomFilterConfigurator.Reset();
+	}
+
+	CustomFilterConfigurator = MakeShared<FFilterConfigurator>();
+
+	CustomFilterConfigurator->Add(MakeShared<FFilter>(
+		static_cast<int32>(EFilterField::StartTime),
+		LOCTEXT("StartTime", "Start Time"),
+		LOCTEXT("StartTime", "Start Time"),
+		EFilterDataType::Double,
+		MakeShared<FTimeFilterValueConverter>(),
+		FFilterService::Get()->GetDoubleOperators()));
+
+	CustomFilterConfigurator->Add(MakeShared<FFilter>(
+		static_cast<int32>(EFilterField::EndTime),
+		LOCTEXT("EndTime", "End Time"),
+		LOCTEXT("EndTime", "End Time"),
+		EFilterDataType::Double,
+		MakeShared<FTimeFilterValueConverter>(),
+		FFilterService::Get()->GetDoubleOperators()));  
+
+	CustomFilterConfigurator->Add(MakeShared<FFilter>(
+		static_cast<int32>(EFilterField::TimerId),
+		LOCTEXT("TimerId", "Timer Id"),
+		LOCTEXT("TimerId", "Timer Id"),
+		EFilterDataType::Int64,
+		nullptr,
+		FFilterService::Get()->GetIntegerOperators()));
+
+	FFilterConfiguratorNodePtr StartTimeNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	StartTimeNode->SetSelectedFilter(CustomFilterConfigurator->GetRootNode()->GetAvailableFilters()->GetData()[0]);
+	StartTimeNode->SetTextBoxValue(FString::SanitizeFloat(IntervalStart));
+	StartTimeNode->SetSelectedFilterOperator(MakeShared<FFilterOperator<double>>(EFilterOperator::Gte, TEXT(""), std::greater_equal<>()));
+
+	FFilterConfiguratorNodePtr EndTimeNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	EndTimeNode->SetSelectedFilter(CustomFilterConfigurator->GetRootNode()->GetAvailableFilters()->GetData()[1]);
+	EndTimeNode->SetTextBoxValue(FString::SanitizeFloat(IntervalEnd));
+
+	EndTimeNode->SetSelectedFilterOperator(MakeShared<FFilterOperator<double>>(EFilterOperator::Lte, TEXT(""), std::less_equal<>()));
+	FFilterConfiguratorNodePtr TimerIdNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	TimerIdNode->SetSelectedFilter(CustomFilterConfigurator->GetRootNode()->GetAvailableFilters()->GetData()[2]);
+	TimerIdNode->SetTextBoxValue(FString::FromInt(TimerId));
+
+	CustomFilterConfigurator->GetRootNode()->AddChildAndSetParent(StartTimeNode);
+	CustomFilterConfigurator->GetRootNode()->AddChildAndSetParent(EndTimeNode);
+	CustomFilterConfigurator->GetRootNode()->AddChildAndSetParent(TimerIdNode);
+	CustomFilterConfigurator->GetRootNode()->ProcessFilter();
+		
+	return CustomFilterConfigurator;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5207,10 +5265,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // UE_INSIGHTS_BACKWARD_COMPATIBILITY_UE54
 
 		QuickFindVm = MakeShared<::Insights::FQuickFind>(NewFilterConfigurator);
-		QuickFindVm->GetOnFindFirstEvent().AddSP(this, &STimingView::FindFirstEvent);
-		QuickFindVm->GetOnFindPreviousEvent().AddSP(this, &STimingView::FindPrevEvent);
-		QuickFindVm->GetOnFindNextEvent().AddSP(this, &STimingView::FindNextEvent);
-		QuickFindVm->GetOnFindLastEvent().AddSP(this, &STimingView::FindLastEvent);
+		constexpr bool bUseCustomFilter = false;
+		QuickFindVm->GetOnFindFirstEvent().AddSP(this, &STimingView::FindFirstEvent, bUseCustomFilter);
+		QuickFindVm->GetOnFindPreviousEvent().AddSP(this, &STimingView::FindPrevEvent, bUseCustomFilter);
+		QuickFindVm->GetOnFindNextEvent().AddSP(this, &STimingView::FindNextEvent, bUseCustomFilter);
+		QuickFindVm->GetOnFindLastEvent().AddSP(this, &STimingView::FindLastEvent, bUseCustomFilter);
+		QuickFindVm->GetOnFindMaxEvent().AddSP(this, &STimingView::FindMaxEvent);
+		QuickFindVm->GetOnFindMinEvent().AddSP(this, &STimingView::FindMinEvent);
 		QuickFindVm->GetOnFilterAllEvent().AddSP(this, &STimingView::FilterAllTracks);
 		QuickFindVm->GetOnClearFiltersEvent().AddSP(this, &STimingView::ClearFilters);
 	}
@@ -5351,19 +5412,19 @@ void STimingView::ClearRelations()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::FindFirstEvent()
+void STimingView::FindFirstEvent(bool bUseCustomFilter)
 {
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
 		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
 	}
-	FindNextEvent();
+	FindNextEvent(bUseCustomFilter);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::FindPrevEvent()
+void STimingView::FindPrevEvent(bool bUseCustomFilter)
 {
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double StartTime = SelectedEvent.IsValid() ? SelectedEvent->GetStartTime() : std::numeric_limits<double>::max();
@@ -5373,11 +5434,11 @@ void STimingView::FindPrevEvent()
 		return EventStartTime < StartTime;
 	};
 	FTimingEventSearchParameters Params(std::numeric_limits<double>::lowest(), StartTime, ETimingEventSearchFlags::StopAtFirstMatch, EventFilter);
-	Params.FilterExecutor = QuickFindVm->GetFilterConfigurator();
+	Params.FilterExecutor = bUseCustomFilter ? CustomFilterConfigurator : QuickFindVm->GetFilterConfigurator();
 	Params.SearchDirection = FTimingEventSearchParameters::ESearchDirection::Backward;
 
 	TSharedPtr<const FBaseTimingTrack> PriorityTrack = SelectedEvent.IsValid() ? SelectedEvent->GetTrack().ToSharedPtr() : nullptr;
-	EnumerateFilteredTracks(QuickFindVm->GetFilterConfigurator(), PriorityTrack, [&Params, &BestMatchEvent](TSharedPtr<const FBaseTimingTrack> Track)
+	EnumerateFilteredTracks(bUseCustomFilter ? CustomFilterConfigurator : QuickFindVm->GetFilterConfigurator(), PriorityTrack, [&Params, &BestMatchEvent](TSharedPtr<const FBaseTimingTrack> Track)
 	{
 		if (!Track->IsVisible())
 		{
@@ -5396,28 +5457,12 @@ void STimingView::FindPrevEvent()
 		}
 	});
 
-	if (BestMatchEvent)
-	{
-		SelectedEvent = BestMatchEvent;
-		BringIntoView(SelectedEvent->GetStartTime(), SelectedEvent->GetEndTime());
-		if (SelectedEvent->GetTrack()->GetLocation() == ETimingTrackLocation::Scrollable)
-		{
-			BringScrollableTrackIntoView(*SelectedEvent->GetTrack());
-		}
-
-		OnSelectedTimingEventChanged();
-	}
-	else
-	{
-		FMessageLog ReportMessageLog(FTimingProfilerManager::Get()->GetLogListingName());
-		ReportMessageLog.Error(LOCTEXT("NoEventFound", "No event found!"));
-		ReportMessageLog.Notify();
-	}
+	PostFindEvent(BestMatchEvent);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::FindNextEvent()
+void STimingView::FindNextEvent(bool bUseCustomFilter)
 {
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double StartTime = SelectedEvent.IsValid() ? SelectedEvent->GetStartTime() : std::numeric_limits<double>::lowest();
@@ -5427,10 +5472,10 @@ void STimingView::FindNextEvent()
 		return EventStartTime > StartTime;
 	};
 	FTimingEventSearchParameters Params(StartTime, std::numeric_limits<double>::max(), ETimingEventSearchFlags::StopAtFirstMatch, EventFilter);
-	Params.FilterExecutor = QuickFindVm->GetFilterConfigurator();
+	Params.FilterExecutor = bUseCustomFilter ? CustomFilterConfigurator : QuickFindVm->GetFilterConfigurator();
 
 	TSharedPtr<const FBaseTimingTrack> PriorityTrack = SelectedEvent.IsValid() ? SelectedEvent->GetTrack().ToSharedPtr() : nullptr;
-	EnumerateFilteredTracks(QuickFindVm->GetFilterConfigurator(), PriorityTrack, [&Params, &BestMatchEvent](TSharedPtr<const FBaseTimingTrack> Track)
+	EnumerateFilteredTracks(bUseCustomFilter ? CustomFilterConfigurator : QuickFindVm->GetFilterConfigurator(), PriorityTrack, [&Params, &BestMatchEvent](TSharedPtr<const FBaseTimingTrack> Track)
 	{
 		if (!Track->IsVisible())
 		{
@@ -5450,6 +5495,123 @@ void STimingView::FindNextEvent()
 		}
 	});
 
+	PostFindEvent(BestMatchEvent);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::FindLastEvent(bool bUseCustomFilter)
+{
+	if (SelectedEvent.IsValid())
+	{
+		SelectedEvent.Reset();
+		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
+	}
+	FindPrevEvent(bUseCustomFilter);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::FindMaxEvent()
+{
+	if (SelectedEvent.IsValid())
+	{
+		SelectedEvent.Reset();
+		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
+	}
+
+	TSharedPtr<const ITimingEvent> BestMatchEvent;
+	double CurrentDuration = -1.0;
+
+	auto EventFilter = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	{
+		const double Duration = EventEndTime - EventStartTime;
+		return Duration > CurrentDuration;
+	};
+
+	auto EventMatched = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	{
+		const double Duration = EventEndTime - EventStartTime;
+		CurrentDuration = Duration;
+	};
+
+	FTimingEventSearchParameters Params(0.0, std::numeric_limits<double>::max(), ETimingEventSearchFlags::SearchAll, EventFilter, EventMatched);
+	Params.FilterExecutor = QuickFindVm->GetFilterConfigurator();
+	
+	TSharedPtr<const FBaseTimingTrack> PriorityTrack = SelectedEvent.IsValid() ? SelectedEvent->GetTrack().ToSharedPtr() : nullptr;
+	EnumerateFilteredTracks(QuickFindVm->GetFilterConfigurator(), PriorityTrack, [&Params, &BestMatchEvent](TSharedPtr<const FBaseTimingTrack> Track)
+	{
+		if (!Track->IsVisible())
+		{
+			return;
+		}
+
+		TSharedPtr<const ITimingEvent> FoundEvent = Track->SearchEvent(Params);
+		if (FoundEvent.IsValid())
+		{
+			if (!BestMatchEvent.IsValid() || BestMatchEvent->GetDuration() < FoundEvent->GetDuration())
+			{
+				BestMatchEvent = FoundEvent;
+			}
+		}
+	});
+
+	PostFindEvent(BestMatchEvent);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////	
+
+void STimingView::FindMinEvent()
+{
+	if (SelectedEvent.IsValid())
+	{
+		SelectedEvent.Reset();
+		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
+	}
+
+	TSharedPtr<const ITimingEvent> BestMatchEvent;
+	double CurrentDuration = std::numeric_limits<double>::max();
+
+	auto EventFilter = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	{
+		const double Duration = EventEndTime - EventStartTime;
+		return Duration < CurrentDuration;
+	};
+
+	auto EventMatched = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	{
+		const double Duration = EventEndTime - EventStartTime;
+		CurrentDuration = Duration;
+	};
+
+	FTimingEventSearchParameters Params(0.0, std::numeric_limits<double>::max(), ETimingEventSearchFlags::SearchAll, EventFilter, EventMatched);
+	Params.FilterExecutor = QuickFindVm->GetFilterConfigurator();
+	
+	TSharedPtr<const FBaseTimingTrack> PriorityTrack = SelectedEvent.IsValid() ? SelectedEvent->GetTrack().ToSharedPtr() : nullptr;
+	EnumerateFilteredTracks(QuickFindVm->GetFilterConfigurator(), PriorityTrack, [&Params, &BestMatchEvent](TSharedPtr<const FBaseTimingTrack> Track)
+	{
+		if (!Track->IsVisible())
+		{
+			return;
+		}
+
+		TSharedPtr<const ITimingEvent> FoundEvent = Track->SearchEvent(Params);
+		if (FoundEvent.IsValid())
+		{
+			if (!BestMatchEvent.IsValid() || BestMatchEvent->GetDuration() > FoundEvent->GetDuration())
+			{
+				BestMatchEvent = FoundEvent;
+			}
+		}
+	});
+
+	PostFindEvent(BestMatchEvent);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent)
+{
 	if (BestMatchEvent)
 	{
 		SelectedEvent = BestMatchEvent;
@@ -5467,18 +5629,6 @@ void STimingView::FindNextEvent()
 		ReportMessageLog.Error(LOCTEXT("NoEventFound", "No event found!"));
 		ReportMessageLog.Notify();
 	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimingView::FindLastEvent()
-{
-	if (SelectedEvent.IsValid())
-	{
-		SelectedEvent.Reset();
-		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
-	}
-	FindPrevEvent();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5612,10 +5762,8 @@ ETraceFrameType STimingView::GetFrameTypeToSnapTo()
 
 void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection)
 {
-	SelectTimingEvent(nullptr, false, false);
-
 	double IntervalStart = 0.0f;
-	double IntervalEnd = std::numeric_limits<double>::infinity();
+	double IntervalEnd = std::numeric_limits<double>::max();
 
 	if (bUseSelection && SelectionEndTime > SelectionStartTime)
 	{
@@ -5624,26 +5772,38 @@ void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, boo
 	}
 
 	TSharedPtr<const ITimingEvent> TimingEvent;
+	// Create a temporary filter object using the TimerId and search range as filter criteria
+	MakeCustomFilterConfigurator(TimerId, IntervalStart, IntervalEnd);
 
-	if (Type == ESelectEventType::Min)
+	switch (Type)
 	{
+	case ESelectEventType::First:
+		FindFirstEvent(true);
+		TimingEvent = SelectedEvent;
+		break;
+	case ESelectEventType::Previous:
+		FindPrevEvent(true);
+		TimingEvent = SelectedEvent;
+		break;
+	case ESelectEventType::Next:
+		FindNextEvent(true);
+		TimingEvent = SelectedEvent;
+		break;
+	case ESelectEventType::Last:
+		FindLastEvent(true);
+		TimingEvent = SelectedEvent;
+		break;
+	case ESelectEventType::Min:
+		SelectTimingEvent(nullptr, false, false);
 		TimingEvent = ThreadTimingSharedState->FindMinEventInstance(TimerId, IntervalStart, IntervalEnd);
-	}
-	else if (Type == ESelectEventType::Max)
-	{
+		break;
+	case ESelectEventType::Max:
+		SelectTimingEvent(nullptr, false, false);
 		TimingEvent = ThreadTimingSharedState->FindMaxEventInstance(TimerId, IntervalStart, IntervalEnd);
+		break;
 	}
 
-	if (TimingEvent.IsValid())
-	{
-		SelectTimingEvent(TimingEvent, true, true);
-	}
-	else
-	{
-		FMessageLog ReportMessageLog(FTimingProfilerManager::Get()->GetLogListingName());
-		ReportMessageLog.Error(LOCTEXT("NoEventInstanceFound", "No event instance found!"));
-		ReportMessageLog.Notify();
-	}
+	PostFindEvent(TimingEvent);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

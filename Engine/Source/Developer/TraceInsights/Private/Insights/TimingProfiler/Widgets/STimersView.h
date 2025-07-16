@@ -38,6 +38,7 @@ class FTimingGraphTrack;
 namespace UE::Insights::TimingProfiler
 {
 
+enum class ESelectEventType : uint32;
 class SFrameTrack;
 class FTimerAggregator;
 class STimingView;
@@ -195,10 +196,10 @@ private:
 	void TreeView_FindMenu(FMenuBuilder& MenuBuilder);
 
 	bool ContextMenu_FindInstance_CanExecute() const;
-	void ContextMenu_FindInstance_Execute(bool bFindMax) const;
+	void ContextMenu_FindInstance_Execute(ESelectEventType EventType) const;
 
 	bool ContextMenu_FindInstanceInSelection_CanExecute() const;
-	void ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) const;
+	void ContextMenu_FindInstanceInSelection_Execute(ESelectEventType EventType) const;
 	
 	//////////////////////////////////////////////////
 	// Settings
