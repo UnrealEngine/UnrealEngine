@@ -74,6 +74,8 @@ public:
 
 	virtual TSharedPtr<FDebugObjectInfo> GetSelectedObject() const override;
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> GetSelectedTrack() const override;
+	virtual void SelectTrack(RewindDebugger::FObjectId ObjectId) override;
+	virtual void SetObjectToDebug(RewindDebugger::FObjectId ObjectId) override;
 	virtual TArray<TSharedPtr<FDebugObjectInfo>>& GetDebuggedObjects() override;
 	virtual bool IsObjectCurrentlyDebugged(uint64 ObjectId) const override;
 	virtual bool ShouldDisplayWorld(uint64 WorldId) override
@@ -102,8 +104,11 @@ public:
 		return static_cast<FRewindDebugger*>(InternalInstance);
 	}
 
+	virtual FName GetMainTabName() const override;
+	virtual FName GetDetailsTabName() const override;
+
 	/** Start a new Recording:  Start tracing Object + Animation data, increment the current recording index, and reset the recording elapsed time to 0 */
-	void StartRecording() const;
+	virtual void StartRecording() const override;
 	void OnClearRecording();
 	void OnRecordingStarted();
 	void OnRecordingStopped();

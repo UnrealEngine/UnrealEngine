@@ -14,7 +14,7 @@ class FStateTreeDebuggerCommands : public TCommands<FStateTreeDebuggerCommands>
 public:
 	FStateTreeDebuggerCommands();
 
-	// TCommands<> overrides
+	//~ TCommands<> overrides
 	virtual void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> StartRecording;
@@ -25,6 +25,7 @@ public:
 	TSharedPtr<FUICommandInfo> NextFrameWithStateChange;
 	TSharedPtr<FUICommandInfo> ResumeDebuggerAnalysis;
 	TSharedPtr<FUICommandInfo> ResetTracks;
+	TSharedPtr<FUICommandInfo> StartRewindDebugger;
 };
 
 #endif // WITH_STATETREE_TRACE_DEBUGGER

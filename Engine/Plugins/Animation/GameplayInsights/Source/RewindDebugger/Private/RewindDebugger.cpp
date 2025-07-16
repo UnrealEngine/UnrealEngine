@@ -77,7 +77,7 @@ FRewindDebugger::FRewindDebugger()
 	{
 		Runtime->ClearRecording.AddRaw(this, &FRewindDebugger::OnClearRecording);
 		Runtime->RecordingStarted.AddRaw(this, &FRewindDebugger::OnRecordingStarted);
-		Runtime->RecordingStarted.AddRaw(this, &FRewindDebugger::OnRecordingStopped);
+		Runtime->RecordingStopped.AddRaw(this, &FRewindDebugger::OnRecordingStopped);
 	}
 
 	RewindDebugger::FRewindDebuggerTrackCreators::EnumerateCreators([this](const RewindDebugger::IRewindDebuggerTrackCreator* Creator)
@@ -161,6 +161,16 @@ void FRewindDebugger::Initialize()
 void FRewindDebugger::Shutdown()
 {
 	delete InternalInstance;
+}
+
+FName FRewindDebugger::GetMainTabName() const
+{
+	return FRewindDebuggerModule::MainTabName;
+}
+
+FName FRewindDebugger::GetDetailsTabName() const
+{
+	return FRewindDebuggerModule::DetailsTabName;
 }
 
 void FRewindDebugger::SetTrackListChangedDelegate(const FOnTrackListChanged& InTrackListChangedDelegate)
@@ -1662,9 +1672,48 @@ TSharedPtr<FDebugObjectInfo> FRewindDebugger::GetSelectedObject() const
 	return TSharedPtr<FDebugObjectInfo>();
 }
 
+void FRewindDebugger::SetObjectToDebug(const RewindDebugger::FObjectId ObjectId)
+{
+	if (IsObjectCurrentlyDebugged(ObjectId.GetMainId()))
+	{
+		return;
+	}
+
+	CandidateIds.Reset(1);
+	CandidateIds.Push(ObjectId);
+
+	RefreshDebugTracks();
+}
+
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FRewindDebugger::GetSelectedTrack() const
 {
 	return SelectedTrack;
+}
+
+void FRewindDebugger::SelectTrack(RewindDebugger::FObjectId ObjectId)
+{
+	for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track : DebugTracks)
+	{
+		if (Track->GetAssociatedObjectId() == ObjectId)
+		{
+			TrackSelectionChanged(Track);
+			break;
+		}
+
+		if (Track->VisitSubTracks([this, ObjectId](const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& ChildTrack)
+			{
+				if (ChildTrack->GetAssociatedObjectId() == ObjectId)
+				{
+					TrackSelectionChanged(ChildTrack);
+					return RewindDebugger::FRewindDebuggerTrack::EVisitResult::Break;
+				}
+
+				return RewindDebugger::FRewindDebuggerTrack::EVisitResult::Continue;
+			}) == RewindDebugger::FRewindDebuggerTrack::EVisitResult::Break)
+		{
+			break;
+		}
+	}
 }
 
 // build a tree that's compatible with the public api from 5.0 for GetDebuggedObjects.

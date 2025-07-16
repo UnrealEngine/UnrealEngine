@@ -58,6 +58,9 @@ public:
 	}
 
 private:
+	void ConstructLegacyView(const TSharedRef<FUICommandList>& InCommandList);
+	void ConstructView(const TSharedRef<FUICommandList>& InCommandList);
+
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
@@ -77,7 +80,14 @@ private:
 	void OnNewSession();
 	void OnNewInstance(FStateTreeInstanceDebugId InstanceId);
 
+	/** Legacy debugger commands */
 	void BindDebuggerToolbarCommands(const TSharedRef<FUICommandList>& ToolkitCommands);
+
+	/** RewindDebugger sync commands */
+	void BindDebuggingToolbarCommands(const TSharedRef<FUICommandList> ToolkitCommands);
+
+	bool CanStartRewindDebugger() const;
+	void StartRewindDebugger();
 
 	bool CanUseScrubButtons() const;
 

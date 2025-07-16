@@ -61,11 +61,7 @@ private:
 #if WITH_STATETREE_TRACE
 	TArray<const FString> ChannelsToRestore;
 
-	/** Keep track if StartTraces was explicitly called. */
-	bool bIsTracing = false;
-
 	FAutoConsoleCommand StartDebuggerTracesCommand;
-
 	FAutoConsoleCommand StopDebuggerTracesCommand;
 #endif // WITH_STATETREE_TRACE
 

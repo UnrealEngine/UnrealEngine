@@ -520,6 +520,11 @@ private:
 	FDelegateHandle TracingStateChangedHandle;
 
 	/**
+	 * Delegate Handle bound to UE::StateTree::Delegates::OnTraceAnalysisStateChanged
+	 */
+	FDelegateHandle TraceAnalysisStateChangedHandle;
+
+	/**
 	 * Delegate Handle bound to UE::StateTree::Delegates::OnTracingTimelineScrubbed
 	 */
 	FDelegateHandle TracingTimelineScrubbedHandle;

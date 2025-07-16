@@ -86,6 +86,15 @@ FStateTreeDebugger::FStateTreeDebugger()
 			}
 		});
 
+	TraceAnalysisStateChangedHandle = UE::StateTree::Delegates::OnTraceAnalysisStateChanged.AddLambda([this](const EStateTreeTraceAnalysisStatus TraceAnalysisStatus)
+		{
+			if (TraceAnalysisStatus == EStateTreeTraceAnalysisStatus::Cleared
+				|| TraceAnalysisStatus == EStateTreeTraceAnalysisStatus::Stopped)
+			{
+				StopSessionAnalysis();
+			}
+		});
+
 	TracingTimelineScrubbedHandle = UE::StateTree::Delegates::OnTracingTimelineScrubbed.AddLambda([this](const double InScrubTime)
 		{
 			SetScrubTime(InScrubTime);
@@ -96,10 +105,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FStateTreeDebugger::~FStateTreeDebugger()
 {
 	UE::StateTree::Delegates::OnTracingStateChanged.Remove(TracingStateChangedHandle);
-	TracingStateChangedHandle.Reset();
-
+	UE::StateTree::Delegates::OnTraceAnalysisStateChanged.Remove(TraceAnalysisStateChangedHandle);
 	UE::StateTree::Delegates::OnTracingTimelineScrubbed.Remove(TracingTimelineScrubbedHandle);
-	TracingTimelineScrubbedHandle.Reset();
 
 	StopSessionAnalysis();
 }

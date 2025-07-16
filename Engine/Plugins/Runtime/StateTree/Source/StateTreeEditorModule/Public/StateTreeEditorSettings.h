@@ -19,8 +19,11 @@ UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
 class UStateTreeEditorSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
-public:
-	static UStateTreeEditorSettings& Get() { return *CastChecked<UStateTreeEditorSettings>(UStateTreeEditorSettings::StaticClass()->GetDefaultObject()); }
+
+	static UStateTreeEditorSettings& Get()
+	{
+		return *GetMutableDefault<UStateTreeEditorSettings>();
+	}
 
 	/** Determines when to save StateTrees post-compile */
 	UPROPERTY(EditAnywhere, config, Category = "Compiler")
@@ -33,6 +36,14 @@ public:
 	/** If enabled, debugger will clear previous tracks at the start of each PIE session. */
 	UPROPERTY(EditAnywhere, config, Category = "Debugger")
 	bool bShouldDebuggerResetDataOnNewPIESession = false;
+
+	/**
+	 * If enabled, debugger window in the StateTree Asset Editor will display all widgets
+	 * related to the legacy debugger (recording controls, timelines, frame details, etc.).
+	 * Otherwise, it will display options to link to open RewindDebugger and select a given instance
+	 * */
+	UPROPERTY(EditAnywhere, config, Category = "Debugger")
+	bool bEnableLegacyDebuggerWindow = false;
 
 	/**
 	 * If enabled, changing the class of a node will try to copy over values of properties with the same name and type.

@@ -6,6 +6,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "RewindDebuggerTypes.h"
 #include "TraceServices/Model/Frames.h"
+#include "UObject/NameTypes.h"
 #include "IRewindDebugger.generated.h"
 
 REWINDDEBUGGERINTERFACE_API DECLARE_LOG_CATEGORY_EXTERN(LogRewindDebugger, Log, All);
@@ -71,6 +72,15 @@ public:
 
 	REWINDDEBUGGERINTERFACE_API virtual ~IRewindDebugger();
 
+	/** @return the name of the main RewindDebugger window that could be used to invoke the associated tab in the Editor. */
+	virtual FName GetMainTabName() const = 0;
+
+	/** @return the name of the RewindDebugger details window that could be used to invoke the associated tab in the Editor. */
+	virtual FName GetDetailsTabName() const = 0;
+
+	/** Start traces recording if not already started. */
+	virtual void StartRecording() const = 0;
+
 	/** @return the time the debugger is scrubbed to, in seconds since the capture started (or the recording duration while the game is running) */
 	virtual double CurrentTraceTime() const = 0;
 
@@ -98,6 +108,13 @@ public:
 		return GetDebuggedObjects();
 	}
 
+	/**
+	 * Sets the object to display tracks for.
+	 * Method will do nothing uf the specified object is already part of the current object hierarchy.
+	 * @param ObjectId The Id of the object to debug
+	 */
+	virtual void SetObjectToDebug(RewindDebugger::FObjectId ObjectId) = 0;
+
 	/** @return Whether the given object id is one of the object currently debugged, or one of its children. */
 	virtual bool IsObjectCurrentlyDebugged(uint64 InObjectId) const = 0;
 
@@ -112,6 +129,9 @@ public:
 
 	/** @return the currently selected track */
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> GetSelectedTrack() const = 0;
+
+	/** Try selecting the track associated to a given object */
+	virtual void SelectTrack(RewindDebugger::FObjectId ObjectId) = 0;
 
 	/** @return position of the selected target actor (returns true if position is valid) */
 	virtual bool GetTargetActorPosition(FVector& OutPosition) const = 0;

@@ -694,7 +694,7 @@ struct FStateTreeInstanceDebugId
 
 	friend FString LexToString(const FStateTreeInstanceDebugId InstanceDebugId)
 	{
-		return FString::Printf(TEXT("0x%x | %d"), InstanceDebugId.Id, InstanceDebugId.SerialNumber);
+		return FString::Printf(TEXT("0x%llx"), InstanceDebugId.ToUint64());
 	}
 
 	static UE_API const FStateTreeInstanceDebugId Invalid;

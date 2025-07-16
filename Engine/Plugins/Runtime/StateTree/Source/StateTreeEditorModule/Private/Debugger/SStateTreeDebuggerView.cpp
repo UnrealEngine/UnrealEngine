@@ -5,6 +5,8 @@
 #include "SStateTreeDebuggerView.h"
 #include "Debugger/SStateTreeFrameEventsView.h"
 #include "Editor.h"
+#include "IGameplayProvider.h"
+#include "LevelEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "Modules/ModuleManager.h"
@@ -18,6 +20,7 @@
 #include "StateTreeEditorStyle.h"
 #include "StateTreeModule.h"
 #include "StateTreeViewModel.h"
+#include "Framework/Docking/TabManager.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -123,6 +126,15 @@ void SStateTreeDebuggerView::ResumeDebuggerAnalysis() const
 	{
 		Debugger->ResumeSessionAnalysis();
 	}
+
+	// Resume PIE session if possible
+	if (FPlayWorldCommands::Get().ResumePlaySession.IsValid())
+	{
+		if (CommandList->CanExecuteAction(FPlayWorldCommands::Get().ResumePlaySession.ToSharedRef()))
+		{
+			CommandList->ExecuteAction(FPlayWorldCommands::Get().ResumePlaySession.ToSharedRef());
+		}
+	}
 }
 
 bool SStateTreeDebuggerView::CanResetTracks() const
@@ -190,24 +202,56 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 	, const TSharedRef<FStateTreeViewModel>& InStateTreeViewModel
 	, const TSharedRef<FUICommandList>& InCommandList)
 {
-	BeginPIEHandle = FEditorDelegates::BeginPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
-	PausePIEHandle = FEditorDelegates::PausePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
-	ResumePIEHandle = FEditorDelegates::ResumePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
-	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
-	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
+	CommandList = InCommandList;
 
 	StateTreeViewModel = InStateTreeViewModel;
 	StateTree = InStateTree;
 	StateTreeEditorData = Cast<UStateTreeEditorData>(InStateTree->EditorData.Get());
-	CommandList = InCommandList;
-
 	Debugger = InStateTreeViewModel->GetDebugger();
 	check(Debugger);
 
 	const IStateTreeModule& StateTreeModule = FModuleManager::GetModuleChecked<IStateTreeModule>("StateTreeModule");
 	bRecording = StateTreeModule.IsTracing();
 	UE::StateTree::Delegates::OnTracingStateChanged.AddSP(this, &SStateTreeDebuggerView::HandleTracesStateChanged);
+
+	Debugger->OnBreakpointHit.BindSP(this, &SStateTreeDebuggerView::OnBreakpointHit, InCommandList);
+
+	if (GetDefault<UStateTreeEditorSettings>()->bEnableLegacyDebuggerWindow)
+	{
+		ConstructLegacyView(InCommandList);
+	}
+	else
+	{
+		ConstructView(InCommandList);
+	}
+
+	if (bRecording && !Debugger->IsAnalysisSessionActive())
+	{
+		// Auto-select session if there is only one available and that we are tracing
+		// Do that after creating all our widgets in case we receive a callback
+		TArray<FStateTreeDebugger::FTraceDescriptor> TraceDescriptors;
+		Debugger->GetLiveTraces(TraceDescriptors);
+		if (TraceDescriptors.Num() == 1)
+		{
+			Debugger->RequestSessionAnalysis(TraceDescriptors.Last());
+		}
+	}
+}
+
+void SStateTreeDebuggerView::ConstructLegacyView(const TSharedRef<FUICommandList>& InCommandList)
+{
+	// Put debugger in proper simulation state when view is constructed after PIE/SIE was started
+	if (FPlayWorldCommandCallbacks::HasPlayWorldAndPaused())
+	{
+		Debugger->PauseSessionAnalysis();
+	}
+
+	BeginPIEHandle = FEditorDelegates::BeginPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
+	PausePIEHandle = FEditorDelegates::PausePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
+	ResumePIEHandle = FEditorDelegates::ResumePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
+	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
+	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
 
 	// Registers a delegate to be notified when the associated StateTree asset get successfully recompiled
 	// to clear any previous recorded data that could mismatch new compiled tree data version.
@@ -223,16 +267,9 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 	Debugger->OnNewSession.BindSP(this, &SStateTreeDebuggerView::OnNewSession);
 	Debugger->OnNewInstance.BindSP(this, &SStateTreeDebuggerView::OnNewInstance);
 	Debugger->OnScrubStateChanged.BindSP(this, &SStateTreeDebuggerView::OnDebuggerScrubStateChanged);
-	Debugger->OnBreakpointHit.BindSP(this, &SStateTreeDebuggerView::OnBreakpointHit, InCommandList);
 
 	// Bind our scrub time attribute to follow the value computed by the debugger
-	ScrubTimeAttribute = TAttribute<double>(InStateTreeViewModel->GetDebugger(), &FStateTreeDebugger::GetScrubTime);
-
-	// Put debugger in proper simulation state when view is constructed after PIE/SIE was started
-	if (FPlayWorldCommandCallbacks::HasPlayWorldAndPaused())
-	{
-		Debugger->PauseSessionAnalysis();
-	}
+	ScrubTimeAttribute = TAttribute<double>(StateTreeViewModel->GetDebugger(), &FStateTreeDebugger::GetScrubTime);
 
 	// Add & Bind commands
 	BindDebuggerToolbarCommands(InCommandList);
@@ -464,7 +501,7 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 					+ SVerticalBox::Slot()
 					.FillHeight(1.0f)
 					[
-						SAssignNew(EventsView, UE::StateTreeDebugger::SFrameEventsView, InStateTree)
+						SAssignNew(EventsView, UE::StateTreeDebugger::SFrameEventsView, StateTree.Get())
 					]
 				]
 			]
@@ -485,17 +522,125 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 
 		Debugger->SetScrubTime(Debugger->GetScrubTime());
 	}
-	else if (bRecording)
+}
+
+void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InCommandList)
+{
+	// Add & Bind commands
+	BindDebuggingToolbarCommands(InCommandList);
+
+	// Register the play world commands (to pause/resume PIE when hitting breakpoint)
+	InCommandList->Append(FPlayWorldCommands::GlobalPlayWorldActions.ToSharedRef());
+
+	// Toolbars
+	FSlimHorizontalToolBarBuilder LeftToolbar(InCommandList, FMultiBoxCustomization::None, /*InExtender*/ nullptr, /*InForceSmallIcons*/ true);
+	LeftToolbar.BeginSection(TEXT("Debugging"));
 	{
-		// Auto-select session if there is only one available and that we are tracing
-		// Do that after creating all our widgets in case we receive a callback
-		TArray<FStateTreeDebugger::FTraceDescriptor> TraceDescriptors;
-		Debugger->GetLiveTraces(TraceDescriptors);
-		if (TraceDescriptors.Num() == 1)
-		{
-			Debugger->RequestSessionAnalysis(TraceDescriptors.Last());
-		}
+		const FStateTreeDebuggerCommands& DebuggerCommands = FStateTreeDebuggerCommands::Get();
+		LeftToolbar.AddToolBarButton(DebuggerCommands.StartRewindDebugger);
+		LeftToolbar.AddToolBarButton(DebuggerCommands.ResumeDebuggerAnalysis);
 	}
+	LeftToolbar.EndSection();
+
+	// Instance selection combo
+	const TSharedRef<SWidget> InstanceSelectionBox = SNew(SComboButton)
+		.OnGetMenuContent_Lambda([Debugger = Debugger]
+			{
+				TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> InstanceDescriptors;
+				Debugger->GetSessionInstanceDescriptors(InstanceDescriptors);
+
+				FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/true, /*InCommandList*/nullptr);
+				for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& InstanceDescriptor : InstanceDescriptors)
+				{
+					if (InstanceDescriptor.Get().StateTree != Debugger->GetAsset())
+					{
+						continue;
+					}
+					const FText Label = Debugger->DescribeInstance(InstanceDescriptor.Get());
+
+					FUIAction ItemAction(FExecuteAction::CreateSPLambda(Debugger.ToSharedRef(), [Debugger, InstanceId = InstanceDescriptor.Get().Id]
+						{
+							Debugger->SelectInstance(InstanceId);
+
+							IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+
+							// By default, we set the debug object associated to the StateTree instance
+							RewindDebugger::FObjectId ObjectToDebug{InstanceId.ToUint64()};
+
+							// Then if possible we traverse its outer chain until the last outer before the level or world.
+							if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
+							{
+								const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+								TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+								const FClassInfo* LevelClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.Level"));
+								const FClassInfo* WorldClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.World"));
+								const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(RewindDebugger::FObjectId{InstanceId.ToUint64()});
+								while (ObjectInfo != nullptr)
+								{
+									if ((LevelClass != nullptr && ObjectInfo->ClassId == LevelClass->Id)
+										|| (WorldClass != nullptr && ObjectInfo->ClassId == WorldClass->Id))
+									{
+										break;
+									}
+
+									ObjectToDebug = ObjectInfo->GetId();
+									ObjectInfo = GameplayProvider->FindObjectInfo(ObjectInfo->GetOuterId());
+								}
+							}
+							RewindDebugger->SetObjectToDebug(ObjectToDebug);
+							RewindDebugger->SelectTrack(RewindDebugger::FObjectId{InstanceId.ToUint64()});
+						}));
+					MenuBuilder.AddMenuEntry(Label, TAttribute<FText>(), FSlateIcon(), ItemAction);
+				}
+
+				// Failsafe when no match
+				if (InstanceDescriptors.Num() == 0)
+				{
+					const FText Desc = LOCTEXT("NoActiveInstances", "Can't find active instances");
+					MenuBuilder.AddMenuEntry(Desc, TAttribute<FText>(), FSlateIcon(), FUIAction());
+				}
+
+				return MenuBuilder.MakeWidget();
+			})
+		.ButtonContent()
+		[
+			SNew(STextBlock)
+				.ToolTipText(LOCTEXT("SelectInstance", "Pick instance to debug"))
+				.Text_Lambda([Debugger = Debugger]
+					{
+						check(Debugger);
+						const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> DebuggedInstance = Debugger->GetSelectedDescriptor();
+						return Debugger->DescribeInstance(DebuggedInstance ? *DebuggedInstance : UE::StateTreeDebugger::FInstanceDescriptor{});
+					})
+		];
+
+	ChildSlot
+		[
+			SNew(SBorder)
+				.Padding(4.0f)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				[
+					SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.MinHeight(48.f)
+						[
+							SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								[
+									LeftToolbar.MakeWidget()
+								]
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								[
+									InstanceSelectionBox
+								]
+						]
+				]
+		];
 }
 
 FReply SStateTreeDebuggerView::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -544,7 +689,7 @@ void SStateTreeDebuggerView::Tick(const FGeometry& AllottedGeometry, const doubl
 		// When no events are processed this frame we force timeline to progress to make UI feel more responsive,
 		// This is useful when debugging a live recording where events are produced in realtime and can't be read faster from a saved recording.
 		// Note that we update regardless of autoscroll to maintain a valid value if it gets enabled.
-		if (!bHasMoreRecentData)
+		if (!bHasMoreRecentData && bRecording)
 		{
 			ExtrapolatedRecordedWorldTime += InDeltaTime;
 		}
@@ -577,8 +722,16 @@ void SStateTreeDebuggerView::RefreshTracks()
 
 	if (bChanged)
 	{
-		InstancesTreeView->Refresh();
-		InstanceTimelinesTreeView->Refresh();
+		if (InstancesTreeView)
+		{
+			InstancesTreeView->Refresh();
+		}
+
+		if (InstanceTimelinesTreeView)
+		{
+			InstanceTimelinesTreeView->Refresh();
+		}
+
 		TrackCursor();
 	}
 }
@@ -630,6 +783,51 @@ void SStateTreeDebuggerView::BindDebuggerToolbarCommands(const TSharedRef<FUICom
 		Commands.ResetTracks,
 		FExecuteAction::CreateSP(this, &SStateTreeDebuggerView::ResetTracks),
 		FCanExecuteAction::CreateSP(this, &SStateTreeDebuggerView::CanResetTracks));
+}
+
+void SStateTreeDebuggerView::BindDebuggingToolbarCommands(const TSharedRef<FUICommandList> ToolkitCommands)
+{
+	const FStateTreeDebuggerCommands& Commands = FStateTreeDebuggerCommands::Get();
+
+	ToolkitCommands->MapAction(
+		Commands.StartRewindDebugger,
+		FExecuteAction::CreateSP(this, &SStateTreeDebuggerView::StartRewindDebugger),
+		FCanExecuteAction::CreateSP(this, &SStateTreeDebuggerView::CanStartRewindDebugger));
+
+	ToolkitCommands->MapAction(
+		Commands.ResumeDebuggerAnalysis,
+		FExecuteAction::CreateSP(this, &SStateTreeDebuggerView::ResumeDebuggerAnalysis),
+		FCanExecuteAction::CreateSP(this, &SStateTreeDebuggerView::CanResumeDebuggerAnalysis));
+}
+
+bool SStateTreeDebuggerView::CanStartRewindDebugger() const
+{
+	if (!IsRecording())
+	{
+		return true;
+	}
+
+	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	{
+		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+		return !LevelEditorTabManager->FindExistingLiveTab(RewindDebugger->GetMainTabName()).IsValid();
+	}
+
+	return false;
+}
+
+void SStateTreeDebuggerView::StartRewindDebugger()
+{
+	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	{
+		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+		LevelEditorTabManager->TryInvokeTab(RewindDebugger->GetMainTabName());
+		LevelEditorTabManager->TryInvokeTab(RewindDebugger->GetDetailsTabName());
+
+		RewindDebugger->StartRecording();
+	}
 }
 
 bool SStateTreeDebuggerView::CanUseScrubButtons() const
