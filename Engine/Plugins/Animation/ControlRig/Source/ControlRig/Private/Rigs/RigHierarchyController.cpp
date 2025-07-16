@@ -19,6 +19,7 @@
 #endif
 
 #include "Algo/Count.h"
+#include "Commands/ElementSelectionCommand.h"
 #include "Engine/SkeletalMeshSocket.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyController)
@@ -97,6 +98,8 @@ bool URigHierarchyController::SelectComponent(FRigComponentKey InKey, bool bSele
 
 bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect, bool bClearSelection, bool bSetupUndo)
 {
+	using namespace UE::ControlRig;
+	
 	if(!IsValid())
 	{
 		return false;
@@ -172,7 +175,9 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 		// If recording into transaction buffer, modify the hierarchy so undoing selection works correctly.
 		if (bSetupUndo && GUndo)
 		{
-			Hierarchy->Modify();
+			FControlRigCommandChange::StoreUndo(
+				Hierarchy, MakeUnique<FElementSelectionCommand>(FElementSelectionData(Key, bSelect))
+				);
 		}
 		
 		Element->bSelected = bSelect;
@@ -215,7 +220,9 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 		// If recording into transaction buffer, modify the hierarchy so undoing selection works correctly.
 		if (bSetupUndo && GUndo)
 		{
-			Hierarchy->Modify();
+			FControlRigCommandChange::StoreUndo(
+				Hierarchy, MakeUnique<FElementSelectionCommand>(FElementSelectionData(Key, bSelect))
+				);
 		}
 		
 		Component->bSelected = bSelect;
