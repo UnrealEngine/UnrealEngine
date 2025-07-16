@@ -3860,16 +3860,6 @@ void AActor::AddOwnedComponent(UActorComponent* Component)
 		{
 			InstanceComponents.Add(Component);
 		}
-#if WITH_EDITOR
-		{
-			using namespace UE::Editor::DataStorage;
-			if (ICoreProvider* Storage = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-			{
-				RowHandle ComponentRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Component));
-				Storage->AddColumns<FTypedElementSyncFromWorldTag>(ComponentRow);
-			}
-		}
-#endif
 	}
 }
 
