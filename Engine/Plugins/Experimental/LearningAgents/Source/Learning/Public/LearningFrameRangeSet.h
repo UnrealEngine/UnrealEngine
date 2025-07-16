@@ -114,6 +114,9 @@ namespace UE::Learning
 		/** Checks if this FrameRangeSet contains a given sequence and frame in that sequence */
 		UE_API bool Contains(const int32 Sequence, const int32 Frame) const;
 
+		/** Checks if this FrameRangeSet intersects a sequence and any part of a range in that sequence */
+		UE_API bool IntersectsRange(const int32 Sequence, const int32 Start, const int32 Length) const;
+
 		/** Checks if this FrameRangeSet contains a given sequence and time in that sequence */
 		UE_API bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const;
 
@@ -208,6 +211,9 @@ namespace UE::Learning
 
 		/** Creates a new frame range set with both the start and the end of all ranges padded by the given numbers of frames */
 		LEARNING_API void Pad(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadStartFrameNum, int32 PadEndFrameNum);
+
+		/** Creates a new frame range set with just the ranges given by the provided indices */
+		LEARNING_API void GatherRanges(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const FIndexSet Indices);
 
 		/** Makes a Frame Range Set consisting of single-frame ranges from a frame set */
 		LEARNING_API void MakeFromFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet);
