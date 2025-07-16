@@ -267,6 +267,19 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		}
 #endif
 	}
+
+	if (!bNeedsPredictsInit)
+	{
+		// a class needs predicts runtime-init if it or any of its supers has <predicts>
+		// data/functions. since this function override (UVerseClass::Link) calls super's version
+		// before doing further work, the below check effectively "bubbles up" any
+		// `bNeedsPredictsInit == true` values, so that by the time we reach this code we only need
+		// to check our immediate super (if there is one):
+		if (const UVerseClass* Super = Cast<UVerseClass>(GetSuperClass()))
+		{
+			bNeedsPredictsInit = Super->bNeedsPredictsInit;
+		}
+	}
 }
 
 void UVerseClass::PreloadChildren(FArchive& Ar)
@@ -410,6 +423,7 @@ void UVerseClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* Insta
 
 	if (NeedsInit(InObj))
 	{
+		AddPredictsData(InObj);
 		CallInitInstanceFunctions(InObj, InstanceGraph);
 		AddSessionVars(InObj);
 	}
@@ -425,6 +439,8 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	{
 		InstanceNewSubobjects(InObj);
 	}
+
+	AddPredictsData(InObj);
 
 	// For VerseVM: The loaded object should already contain everything it needs
 	// and additionally calling the constructor should not be necessary
@@ -591,6 +607,25 @@ void UVerseClass::AddSessionVars(UObject* InObj)
 		Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 		ensure(Environment);
 		Environment->AddSessionVars(InObj, SessionVars);
+	}
+}
+
+void UVerseClass::AddPredictsData(UObject* InObj)
+{
+	if (InObj->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	if (!bNeedsPredictsInit)
+	{
+		return;
+	}
+
+	Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+	if (ensure(Environment))
+	{
+		Environment->AddPredictsData(InObj);
 	}
 }
 
