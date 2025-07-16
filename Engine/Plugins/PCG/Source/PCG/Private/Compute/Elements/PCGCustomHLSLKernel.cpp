@@ -30,7 +30,7 @@ namespace PCGCustomHLSLKernel
 	constexpr TCHAR AttributeFunctionGetKeyword[] = { TEXT("Get") };
 	constexpr TCHAR AttributeFunctionSetKeyword[] = { TEXT("Set") };
 	constexpr TCHAR CopyElementFunctionKeyword[] = { TEXT("CopyElementFrom") };
-	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("Initialize") };
+	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("InitializePoint") };
 	constexpr TCHAR StoreFunctionKeyword[] = { TEXT("Store") };
 	constexpr TCHAR SetPositionKeyword[] = { TEXT("SetPosition") };
 	constexpr TCHAR SetRotationKeyword[] = { TEXT("SetRotation") };
