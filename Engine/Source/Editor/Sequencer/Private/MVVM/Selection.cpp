@@ -253,9 +253,9 @@ FIndirectOutlinerSelectionIterator FSequencerSelection::IterateIndirectOutlinerS
 	return FIndirectOutlinerSelectionIterator{ &NodesWithKeysOrSections };
 }
 
-TArray<FGuid> FSequencerSelection::GetBoundObjectsGuids()
+TSet<FGuid> FSequencerSelection::GetBoundObjectsGuids()
 {
-	TArray<FGuid> OutGuids;
+	TSet<FGuid> OutGuids;
 
 	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakModel : NodesWithKeysOrSections)
 	{
@@ -270,7 +270,7 @@ TArray<FGuid> FSequencerSelection::GetBoundObjectsGuids()
 		}
 	}
 
-	if (OutGuids.Num() == 0)
+	if (OutGuids.IsEmpty())
 	{
 		for (FViewModelPtr Model : Outliner)
 		{

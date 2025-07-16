@@ -6555,7 +6555,7 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 		}
 	}
 
-	OnSelectionChangedObjectGuidsDelegate.Broadcast(ViewModel->GetSelection()->GetBoundObjectsGuids());
+	OnSelectionChangedObjectGuidsDelegate.Broadcast(ViewModel->GetSelection()->GetBoundObjectsGuids().Array());
 	OnSelectionChangedTracksDelegate.Broadcast(SelectedTracks.Array());
 	OnSelectionChangedSectionsDelegate.Broadcast(SelectedSections);
 }
@@ -7337,7 +7337,7 @@ void FSequencer::GetSelectedFolders(TArray<UMovieSceneFolder*>& OutSelectedFolde
 
 void FSequencer::GetSelectedObjects(TArray<FGuid>& Objects)
 {
-	Objects = GetSelection().GetBoundObjectsGuids();
+	Objects = GetSelection().GetBoundObjectsGuids().Array();
 }
 
 void FSequencer::GetSelectedKeyAreas(TArray<const IKeyArea*>& OutSelectedKeyAreas, bool bIncludeSelectedKeys)

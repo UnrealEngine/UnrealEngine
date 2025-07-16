@@ -150,7 +150,7 @@ public:
 	void GetSelectedOutlinerItems(TArray<TSharedPtr<FViewModel>>& OutItems) const;
 
 	/** DEPRECATED: Gets the outliner nodes that have selected keys or sections */
-	TArray<FGuid> GetBoundObjectsGuids();
+	TSet<FGuid> GetBoundObjectsGuids();
 
 	/** DEPRECATED */
 	void EmptySelectedOutlinerNodesWithoutSections(const TArray<UMovieSceneSection*>& Sections);
