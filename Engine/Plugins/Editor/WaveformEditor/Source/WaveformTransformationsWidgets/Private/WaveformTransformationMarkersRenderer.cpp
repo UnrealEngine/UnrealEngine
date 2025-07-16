@@ -713,7 +713,7 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 	check(StrongMarkersTransformation);
 	if (MouseButton == EKeys::RightMouseButton)
 	{
-		if (SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry) && MarkerInInteractionRange.GetMarker() != nullptr && MarkerInInteractionRange.GetMarker()->IsLoopRegion() == false)
+		if (SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry) && MarkerInInteractionRange.GetMarker() != nullptr)
 		{
 			return EMarkerInteractionType::RightClickMarker;
 		}
@@ -869,8 +869,8 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		.AutoHeight()
 		[
 			SNew(SButton)
-				.Text(LOCTEXT("WaveformTransformationMarkerRendererConvertLoop", "Convert To Loop Region"))
-				.OnClicked_Lambda([InCreateLoopMenuWindow = CreateLoopMenuWindow, WeakMarkersTransformation, CueToModify, MinLoopSize = MarkerInInteractionRange.GetMinLoopSize()]() -> FReply
+				.Text(LOCTEXT("WaveformTransformationMarkerRendererToggleLoop", "Toggle Loop Region"))
+				.OnClicked_Lambda([this, InCreateLoopMenuWindow = CreateLoopMenuWindow, WeakMarkersTransformation, CueToModify, MinLoopSize = MarkerInInteractionRange.GetMinLoopSize()]() -> FReply
 					{
 						if (TStrongObjectPtr<UWaveformTransformationMarkers> LockedMarkers = WeakMarkersTransformation.Pin())
 						{
@@ -880,8 +880,16 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 							}
 
 							LockedMarkers->Markers->Modify();
-							LockedMarkers->Markers->EnableLoopRegion(CueToModify);
-							CueToModify->FrameLength = MinLoopSize;
+
+							if (CueToModify->FrameLength < MinLoopSize)
+							{
+								CueToModify->FrameLength = MinLoopSize;
+							}
+
+							LockedMarkers->Markers->EnableLoopRegion(CueToModify, !CueToModify->IsLoopRegion());
+
+							SetActiveLoopRegion(LockedMarkers->Markers->SelectedCue);
+							StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
 						}
 
 						if (GEditor && GEditor->Trans)
@@ -896,6 +904,43 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 						return FReply::Handled();
 					})
 
+		];
+
+	MenuContent->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SButton)
+				.Text(LOCTEXT("WaveformTransformationMarkerRendererDelete", "Delete"))
+				.OnClicked_Lambda([this, CueToModify]() -> FReply
+					{
+						BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("Delete", "Delete"), nullptr);
+
+						MarkersArray->Modify();
+						if (CueToModify->IsLoopRegion())
+						{
+							SetIsPreviewingLoopRegion(0.0, -1.0, false);
+						}
+
+						for (int32 i = 0; i < MarkersArray->CuesAndLoops.Num(); i++)
+						{
+							if (CueToModify->CuePointID == MarkersArray->CuesAndLoops[i].CuePointID)
+							{
+								MarkersArray->CuesAndLoops.RemoveAt(i);
+							}
+						}
+
+						MarkersArray->SelectedCue = INDEX_NONE;
+
+						StrongMarkersTransformation->OnTransformationRenderChanged.ExecuteIfBound();
+
+						EndTransaction();
+
+						if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = CreateLoopMenuWindow.Pin())
+						{
+							FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
+						}
+						return FReply::Handled();
+					})
 		];
 
 	FSlateApplication::Get().AddWindow(MenuWindow);

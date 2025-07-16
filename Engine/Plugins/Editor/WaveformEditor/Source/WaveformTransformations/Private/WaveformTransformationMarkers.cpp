@@ -669,10 +669,10 @@ void UWaveCueArray::Reset()
 }
 #endif
 
-void UWaveCueArray::EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue)
+void UWaveCueArray::EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue, bool bSetLoopRegion)
 {
 	check(OutSoundWaveCue != nullptr);
-	OutSoundWaveCue->SetLoopRegion(true);
+	OutSoundWaveCue->SetLoopRegion(bSetLoopRegion);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -37,7 +37,7 @@ public:
 	//Uninitialize and empty Marker array
 	UE_API void Reset();
 
-	UE_API void EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue);
+	UE_API void EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue, bool bSetLoopRegion = true);
 
 	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> CuesAndLoops;
