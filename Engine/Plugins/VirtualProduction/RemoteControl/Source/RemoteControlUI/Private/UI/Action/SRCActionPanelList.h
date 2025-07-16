@@ -6,9 +6,13 @@
 #include "Action/RCActionContainer.h"
 #include "Action/RCFunctionAction.h"
 #include "Action/RCPropertyAction.h"
+#include "Commands/RemoteControlCommands.h"
+#include "Framework/Commands/UIAction.h"
 #include "RCActionModel.h"
 #include "RemoteControlPreset.h"
+#include "RemoteControlUIModule.h"
 #include "SDropTarget.h"
+#include "Selection.h"
 #include "SlateOptMacros.h"
 #include "SRCActionPanel.h"
 #include "Styling/RemoteControlStyles.h"
@@ -41,7 +45,8 @@ class FRCActionModel;
 * UI Widget for Actions List
 * Used as part of the RC Logic Actions Panel.
 */
-template <typename ActionType>
+template <typename ActionType
+	UE_REQUIRES(TIsDerivedFrom<ActionType, FRCActionModel>::Value)>
 class REMOTECONTROLUI_API SRCActionPanelList : public SRCLogicPanelListBase
 {
 public:
@@ -58,6 +63,13 @@ public:
 		check(RemoteControlPanel);
 
 		SRCLogicPanelListBase::Construct(SRCLogicPanelListBase::FArguments(), InActionPanel, RemoteControlPanel.ToSharedRef());
+
+		const FRemoteControlCommands& Commands = FRemoteControlCommands::Get();
+
+		CommandList->MapAction(
+			Commands.SelectSource,
+			FUIAction(FExecuteAction::CreateSP(this, &SRCActionPanelList::SelectSource_Execute))
+		);
 
 		ActionPanelWeakPtr = InActionPanel;
 		BehaviourItemWeakPtr = InBehaviourItem;
@@ -579,6 +591,30 @@ private:
 		}
 
 		SelectedActionItem = InItem;
+	}
+
+	void SelectSource_Execute()
+	{
+		TArray<TSharedPtr<ActionType>> SelectedItems = ListView->GetSelectedItems();
+		TArray<UObject*> ObjectsToSelect;
+
+		for (const TSharedPtr<ActionType>& SelectedAction : SelectedItems)
+		{
+			if (SelectedAction.IsValid())
+			{
+				if (URCAction* Action = SelectedAction->GetAction())
+				{
+					if (URemoteControlPreset* Preset = Action->PresetWeakPtr.Get())
+					{
+						if (TSharedPtr<FRemoteControlEntity> Entity = Preset->GetExposedEntity(Action->ExposedFieldId).Pin())
+						{
+							FRemoteControlUIModule::Get().SelectSource(Entity);
+							return;
+						}
+					}
+				}
+			}
+		}
 	}
 
 private:

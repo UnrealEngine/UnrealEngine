@@ -103,6 +103,13 @@ void FRemoteControlCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::U, EModifierKey::Control));
 
+	// Select Source
+	UI_COMMAND(SelectSource,
+		"Select Source",
+		"Selects the source of the bound value",
+		EUserInterfaceActionType::Button,
+		FInputChord());
+
 	// Protocols generate property changed events
 	UI_COMMAND(ProtocolsGeneratePropertyChangeEvents,
 		"Protocols Generate Property Change Events",

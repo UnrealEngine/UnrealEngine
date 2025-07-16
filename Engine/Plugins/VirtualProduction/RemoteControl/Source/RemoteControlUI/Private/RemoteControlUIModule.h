@@ -75,6 +75,8 @@ public:
 	virtual TSharedPtr<SWidget> CreateCustomControllerWidget(URCVirtualPropertyBase* InController, TSharedPtr<IPropertyHandle> InOriginalPropertyHandle) const override;
 	//~ End IRemoteControlUIModule interface
 
+	void SelectSource(TSharedPtr<FRemoteControlEntity> InEntity);
+
 	/**
 	 * Create a remote control panel to display a given preset.
 	 * @param The preset to display.

@@ -272,6 +272,9 @@ private:
 
 	/** Recalls the list settings */
 	void RecallListSettings();
+	
+	/** Selects the source of the currently selected entity. */
+	void SelectSource_Execute();
 
 private:
 	/** Command list to use if specified */

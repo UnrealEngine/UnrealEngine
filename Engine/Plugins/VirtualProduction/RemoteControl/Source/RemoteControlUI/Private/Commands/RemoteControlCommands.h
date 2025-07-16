@@ -87,6 +87,11 @@ public:
 	TSharedPtr<FUICommandInfo> UpdateValue;
 
 	/**
+	 * UI Command for selecting the source of a property in an action. Currently used for Logic panel
+	 */
+	TSharedPtr<FUICommandInfo> SelectSource;
+
+	/**
 	 * UI Command to Toggle if protocols generate property changed events
 	 */
 	TSharedPtr<FUICommandInfo> ProtocolsGeneratePropertyChangeEvents;

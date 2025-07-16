@@ -137,7 +137,6 @@ public:
 	}
 
 private:
-
 	//~ SWidget Interface
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override
 	{
@@ -147,80 +146,7 @@ private:
 			{
 				if (const TSharedPtr<FRemoteControlEntity> ExposedEntity = ExposedEntityWidget->GetEntity())
 				{
-					if (const TSharedPtr<FRemoteControlField> RCField = StaticCastSharedPtr<FRemoteControlField>(ExposedEntity))
-					{
-						TArray<UObject*> BoundObjects = RCField->GetBoundObjects();
-						TSet<UObject*> Objects = TSet<UObject*>{ BoundObjects };
-
-						TArray<UObject*> OwnerActors;
-						for (UObject* Object : Objects)
-						{
-							if (Object->IsA<AActor>())
-							{
-								OwnerActors.Add(Object);
-							}
-							else
-							{
-								OwnerActors.Add(Object->GetTypedOuter<AActor>());
-							}
-						}
-
-						if (RCField->GetStruct() == FRemoteControlProperty::StaticStruct())
-						{
-							const TSharedPtr<FRemoteControlProperty> RCProp = StaticCastSharedPtr<FRemoteControlProperty>(RCField);
-
-							// Resolve it to get the property path.
-							RCProp->FieldPathInfo.Resolve(RCProp->GetBoundObject());
-							if (RCProp->FieldPathInfo.IsResolved())
-							{
-								TSharedRef<FPropertyPath> PropertyPath = RCProp->FieldPathInfo.ToPropertyPath();
-
-								for (auto It = BoundObjects.CreateIterator(); It; ++It)
-								{
-									if (AActor* OwnerActor = (*It)->GetTypedOuter<AActor>())
-									{
-										const UObject* BindingObject = *It;
-
-										// When we encounter a non-component object, 
-										if (!BindingObject->IsA<UActorComponent>())
-										{
-											BoundObjects.Add(OwnerActor);
-											It.RemoveCurrent();
-										}
-
-										// --- Special NDisplay handling because of their customization ---
-										// Since display cluster config data is not created as a default subobject, therefore we have no way of retrieving the CurrentConfigData property from the config object itself.
-										static FName DisplayClusterConfigDataClassName = "DisplayClusterConfigurationData";
-										if (BindingObject->GetClass()->GetFName() == DisplayClusterConfigDataClassName)
-										{
-											if (FProperty* Property = OwnerActor->GetClass()->FindPropertyByName("CurrentConfigData"))
-											{
-												// Append "CurrentConfigData" to the beginning of the path.
-												TSharedRef<FPropertyPath> NewPropertyPath = FPropertyPath::Create(Property);
-												for (int32 Index = 0; Index < PropertyPath->GetNumProperties(); Index++)
-												{
-													NewPropertyPath->AddProperty(PropertyPath->GetPropertyInfo(Index));
-												}
-
-												PropertyPath = NewPropertyPath;
-											}
-										}
-									}
-								}
-
-								FRemoteControlUIModule::Get().SelectObjects(BoundObjects);
-								
-								FTimerHandle Handle;
-								const FTimerDelegate Delegate = FTimerDelegate::CreateLambda(([PropertyPath]()
-									{
-										FRemoteControlUIModule::Get().HighlightPropertyInDetailsPanel(*PropertyPath);
-									}));
-								
-								// Needed because modifying the selection set is asynchronous.
-								GEditor->GetTimerManager()->SetTimer(Handle, Delegate, 0.1, false, -1);
-							}
-						}
-					}
+					FRemoteControlUIModule::Get().SelectSource(ExposedEntity);
 				}
 			}
 		}
@@ -239,7 +165,19 @@ private:
 
 void SRCPanelExposedEntitiesList::Construct(const FArguments& InArgs, URemoteControlPreset* InPreset, TWeakPtr<FRCPanelWidgetRegistry> InWidgetRegistry)
 {
-	CommandList = InArgs._CommandList;
+	CommandList = MakeShared<FUICommandList>();
+
+	if (InArgs._CommandList.IsValid())
+	{
+		CommandList->Append(InArgs._CommandList.ToSharedRef());
+	}
+
+	const FRemoteControlCommands& Commands = FRemoteControlCommands::Get();
+
+	CommandList->MapAction(
+		Commands.SelectSource,
+		FUIAction(FExecuteAction::CreateSP(this, &SRCPanelExposedEntitiesList::SelectSource_Execute))
+	);
 
 	bIsInLiveMode = InArgs._LiveMode;
 	bIsInProtocolsMode = InArgs._ProtocolsMode;
@@ -920,6 +858,25 @@ void SRCPanelExposedEntitiesList::RecallListSettings()
 
 	CreateFieldGroup();
 	OrderGroups();
+}
+
+void SRCPanelExposedEntitiesList::SelectSource_Execute()
+{
+	TSharedPtr<SRCPanelTreeNode> SelectedEntity = GetSelectedEntity();
+
+	if (!SelectedEntity.IsValid() || SelectedEntity->GetRCType() == SRCPanelTreeNode::FieldGroup)
+	{
+		return;
+	}
+
+	TSharedPtr<FRemoteControlEntity> Entity = StaticCastSharedPtr<SRCPanelExposedEntity>(SelectedEntity)->GetEntity();
+
+	if (!Entity.IsValid())
+	{
+		return;
+	}
+
+	FRemoteControlUIModule::Get().SelectSource(Entity);
 }
 
 void SRCPanelExposedEntitiesList::OnObjectPropertyChange(UObject* InObject, FPropertyChangedEvent& InChangeEvent)

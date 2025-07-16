@@ -1221,6 +1221,73 @@ TSharedPtr<SWidget> FRemoteControlUIModule::CreateCustomControllerWidget(URCVirt
 	return CustomControllerWidget;
 }
 
+void FRemoteControlUIModule::SelectSource(TSharedPtr<FRemoteControlEntity> InEntity)
+{
+	const TSharedPtr<FRemoteControlField> RCField = StaticCastSharedPtr<FRemoteControlField>(InEntity);
+
+	if (!RCField.IsValid() || RCField->GetStruct() != FRemoteControlProperty::StaticStruct())
+	{
+		return;
+	}
+
+	const TSharedPtr<FRemoteControlProperty> RCProp = StaticCastSharedPtr<FRemoteControlProperty>(RCField);
+
+	// Resolve it to get the property path.
+	RCProp->FieldPathInfo.Resolve(RCProp->GetBoundObject());
+
+	if (!RCProp->FieldPathInfo.IsResolved())
+	{
+		return;
+	}
+
+	TSharedRef<FPropertyPath> PropertyPath = RCProp->FieldPathInfo.ToPropertyPath();
+	TArray<UObject*> BoundObjects = RCField->GetBoundObjects();
+
+	for (auto It = BoundObjects.CreateIterator(); It; ++It)
+	{
+		if (AActor* OwnerActor = (*It)->GetTypedOuter<AActor>())
+		{
+			const UObject* BindingObject = *It;
+
+			// When we encounter a non-component object, 
+			if (!BindingObject->IsA<UActorComponent>())
+			{
+				BoundObjects.Add(OwnerActor);
+				It.RemoveCurrent();
+			}
+
+			// --- Special NDisplay handling because of their customization ---
+			// Since display cluster config data is not created as a default subobject, therefore we have no way of retrieving the CurrentConfigData property from the config object itself.
+			static FName DisplayClusterConfigDataClassName = "DisplayClusterConfigurationData";
+			if (BindingObject->GetClass()->GetFName() == DisplayClusterConfigDataClassName)
+			{
+				if (FProperty* Property = OwnerActor->GetClass()->FindPropertyByName("CurrentConfigData"))
+				{
+					// Append "CurrentConfigData" to the beginning of the path.
+					TSharedRef<FPropertyPath> NewPropertyPath = FPropertyPath::Create(Property);
+					for (int32 Index = 0; Index < PropertyPath->GetNumProperties(); Index++)
+					{
+						NewPropertyPath->AddProperty(PropertyPath->GetPropertyInfo(Index));
+					}
+
+					PropertyPath = NewPropertyPath;
+				}
+			}
+		}
+	}
+
+	SelectObjects(BoundObjects);
+
+	FTimerHandle Handle;
+	const FTimerDelegate Delegate = FTimerDelegate::CreateLambda(([PropertyPath]()
+		{
+			FRemoteControlUIModule::Get().HighlightPropertyInDetailsPanel(*PropertyPath);
+		}));
+
+	// Needed because modifying the selection set is asynchronous.
+	GEditor->GetTimerManager()->SetTimer(Handle, Delegate, 0.1, false, -1);
+}
+
 void FRemoteControlUIModule::RegisterWidgetFactories()
 {
 	RegisterWidgetFactoryForType(FRemoteControlActor::StaticStruct(), FOnGenerateRCWidget::CreateStatic(&SRCPanelExposedActor::MakeInstance));

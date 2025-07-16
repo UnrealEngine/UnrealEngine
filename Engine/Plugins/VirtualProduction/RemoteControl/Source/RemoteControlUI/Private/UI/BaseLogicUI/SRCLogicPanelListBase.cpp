@@ -29,6 +29,7 @@ TSharedPtr<SWidget> SRCLogicPanelListBase::GetContextMenuWidget()
 
 	const FRemoteControlCommands& Commands = FRemoteControlCommands::Get();
 
+	MenuBuilder.AddMenuEntry(Commands.SelectSource);
 	MenuBuilder.AddMenuEntry(Commands.CopyItem);
 
 	FText PasteItemLabel = LOCTEXT("Paste", "Paste");
