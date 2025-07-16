@@ -4200,6 +4200,12 @@ private:
         // Require that the class doesn't shadow any other definitions.
         RequireUnambiguousDefinition(*Class, "class");
 
+        EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, 
+            [this, Class, DefinitionAst, ExprCtx]
+            {
+                SynthesizePredictsInitCode(Class, DefinitionAst, ExprCtx);
+            });
+
         const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
 
         TArray<SAttribute> AccessAttributes;
@@ -4833,6 +4839,120 @@ private:
                                      *CUTF8String{Path}));
         }
         return Def;
+    }
+
+    // generate some <predicts> initialization code for the given class
+    void SynthesizePredictsInitCode(CClassDefinition* Class, CExprClassDefinition* ClassAst, const SExprCtx& ExprCtx)
+    {
+        if (_Program->_PredictsClasses.Contains(Class))
+        {
+            return;
+        }
+
+        TArray<TSRef<CExpressionBase>> PredictsFields(Class->FindMembersWithPredictsAttribute());
+        if (PredictsFields.IsEmpty())
+        {
+            return;
+        }
+
+        // add a class-level `block` clause that does some <predicts> runtime initialization:
+        //
+        // my_class := class:
+        //   var X<predicts>:int = ...
+        //   Y<predicts>:float = ...
+        //   ...
+        //
+        //   # auto-generated:
+        //   block:
+        //     SelfID := PredictsServerRegisterObject(Self)
+        //     PredictsInitObjectField(SelfID, "X", Self.X)
+        //     PredictsInitObjectField(SelfID, "Y", Self.Y)
+        //     ...
+
+        // block:
+        TSPtr<CExprCodeBlock> ClassBlockClause = MakeCodeBlock();
+
+        CFunction* PredictsServerRegisterObjectFunc =
+            FindDefinitionOrGlitch<CFunction>(ClassAst, "/Verse.org/Predicts/PredictsServerRegisterObject");
+        if (!PredictsServerRegisterObjectFunc)
+        {
+            return;
+        }
+        const CFunctionType* PredictsServerRegisterObjectFuncType =
+            PredictsServerRegisterObjectFunc->_Signature.GetFunctionType();
+
+
+        //   SelfID := PredictsServerRegisterObject(Self)
+        TSRef<CExprIdentifierData> SelfID =
+            MakeFreshLocal(*ClassBlockClause,
+                           // := PredictsServerRegisterObject(Self)
+                           TSRef<CExprInvocation>::New(
+                               CExprInvocation::EBracketingStyle::Parentheses,
+                               TSRef<CExprIdentifierFunction>::New(*PredictsServerRegisterObjectFunc,
+                                                                   PredictsServerRegisterObjectFuncType),
+                               TSRef<CExprSelf>::New(Class)
+                           )
+                           .Map(&CExpressionBase::SetResultType, &_Program->_anyType)
+                           .Map(&CExprInvocation::SetResolvedCalleeType, PredictsServerRegisterObjectFuncType));
+
+        CFunction* PredictsInitObjectField =
+            FindDefinitionOrGlitch<CFunction>(ClassAst, "/Verse.org/Predicts/PredictsInitObjectField");
+        if (!PredictsInitObjectField)
+        {
+            return;
+        }
+        const CFunctionType* PredictsInitObjectFieldType = PredictsInitObjectField->_Signature.GetFunctionType();
+
+        // call PredictsInitObjectField on each field:
+        for (const CExpressionBase* FieldExpr : PredictsFields)
+        {
+            if (auto* DataField = AsNullable<CExprDataDefinition>(FieldExpr))
+            {
+                // PredictsInitObjectField(SelfID, "FieldName", Self.Field)
+
+                TSPtr<CExpressionBase> SelfDotField;
+                if (DataField->_DataMember->IsVar())
+                {
+                    SelfDotField = TSRef<CExprReferenceToValue>::New(
+                        TSRef<CExprPointerToReference>::New(
+                            TSRef<CExprIdentifierData>::New(
+                                *_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class))));
+                }
+                else
+                {
+                    SelfDotField = TSRef<CExprIdentifierData>::New(*_Program, *DataField->_DataMember, TSRef<CExprSelf>::New(Class));
+                }
+                SelfDotField->SetResultType(SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive));
+
+                ClassBlockClause->AppendSubExpr(
+                    TSRef<CExprInvocation>::New(
+                        CExprInvocation::EBracketingStyle::Parentheses,
+                        // PredictsInitObjectField(
+                        TSRef<CExprIdentifierFunction>::New(*PredictsInitObjectField, PredictsInitObjectFieldType),
+
+                        TSRef<CExprMakeTuple>::New()
+                        //                         SelfID,
+                        .Map(&CExprMakeTuple::AppendSubExpr, SelfID)
+                        //                         "FieldName",
+                        .Map(&CExprMakeTuple::AppendSubExpr,
+                             TSRef<CExprString>::New(CUTF8String("%s", DataField->_DataMember->AsNameCString()))
+                             .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
+                        //                         Self.Field
+                        .Map(&CExprMakeTuple::AppendSubExpr, SelfDotField)
+
+                        .Map(&CExpressionBase::SetResultType,
+                             &_Program->GetOrCreateTupleType({
+                                     &_Program->_anyType,
+                                     _Program->_stringAlias->GetType(),
+                                     SemanticTypeUtils::RemovePointer(DataField->_DataMember->GetType(), ETypePolarity::Positive)})))
+                    .Map(&CExpressionBase::SetResultType, &_Program->_voidType)
+                    .Map(&CExprInvocation::SetResolvedCalleeType, PredictsInitObjectFieldType)
+                );
+            }
+        }
+
+        ClassAst->PrependMember(ClassBlockClause.AsRef());
+        _Program->_PredictsClasses.Insert(Class);
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -11036,6 +11156,12 @@ private:
     {
         DataDefinition = DataDefinition->GetPrototypeDefinition();
         ULANG_ASSERT(DataDefinition->CanBeAccessedFromPredicts());
+
+        {
+            CClassDefinition* EnclosingClass = SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition);
+            ULANG_ASSERT(EnclosingClass);
+            SynthesizePredictsInitCode(EnclosingClass, EnclosingClass->GetAstNode(), SExprCtx{});
+        }
 
         ULANG_ASSERT(_Context._Scope);
         CFunction* CurrentFunction = const_cast<CFunction*>(_Context._Function);
