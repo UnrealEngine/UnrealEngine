@@ -163,17 +163,27 @@ namespace uba
 		u64 sendCountCapacity = capacity / messageMaxSize;
 		u64 sendCount = left/messageMaxSize;
 
-		if (sendCount > sendCountCapacity)
-			sendCount = sendCountCapacity;
-		else if (sendCount < sendCountCapacity && (left - sendCount * messageMaxSize) > 0)
-			++sendCount;
-		
-		UBA_ASSERT(sendCount);
+		if (left <= capacity)
+		{
+			if (sendCount * messageMaxSize < left)
+				++sendCount;
+		}
+		else
+		{
+			if (sendCount > sendCountCapacity)
+				sendCount = sendCountCapacity;
+			else if (sendCount < sendCountCapacity && (left - sendCount * messageMaxSize) > 0)
+				++sendCount;
+
+			UBA_ASSERT(sendCount);
+		}
 
 		u64 entriesMem[sizeof(Entry) * 8];
-		UBA_ASSERT(sizeof(Entry)*sendCount <= sizeof(entriesMem));
-
 		Entry* entries = (Entry*)entriesMem;
+
+		if (sizeof(Entry)*sendCount > sizeof(entriesMem))
+			entries = (Entry*)malloc(sizeof(Entry)*sendCount);
+		auto entriesGuard = MakeGuard([&]() { if (entries != (Entry*)entriesMem) free(entries); });
 
 		bool success = true;
 		u32 error = 0;
@@ -597,24 +607,41 @@ namespace uba
 
 			auto writePrev = [&]() { return WriteDestination(lastSource, lastResponseSize); };
 
-			u64 leftCompressed = fileSize - responseSize;
-			while (leftCompressed)
+			if (fileMappingMem)
 			{
-				if (fetchId == u16(~0))
-					return logger.Error(TC("Cas content error (2). Server believes %s was only one segment but client sees more. "));//UncompressedSize: %llu LeftUncompressed: %llu Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), destination, actualSize, leftUncompressed, fileSize, left, responseSize, CasKeyString(casKey).str);
-
-				u32 error;
-				if (!SendBatchMessages(logger, client, fetchId, source, BufferSlotHalfSize, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, writePrev, destination, &error))
-					return logger.Error(TC("Failed to send batched messages to server while retrieving cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
-
-				lastSource = source;
-				lastResponseSize = responseSize;
-				source = source == slot ? slot + BufferSlotHalfSize : slot;
-
-				leftCompressed -= responseSize;
+				if (!writePrev())
+					return false;
+				sg.Execute();
+				if (u64 leftCompressed = fileSize - responseSize)
+				{
+					u32 error;
+					if (!SendBatchMessages(logger, client, fetchId, fileMappingMem + destOffset, leftCompressed, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, {}, destination, &error))
+						return logger.Error(TC("Failed to send batched messages to server while retrieving cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
+					UBA_ASSERT(responseSize == leftCompressed);
+				}
 			}
-			if (!writePrev())
-				return false;
+			else
+			{
+
+				u64 leftCompressed = fileSize - responseSize;
+				while (leftCompressed)
+				{
+					if (fetchId == u16(~0))
+						return logger.Error(TC("Cas content error (2). Server believes %s was only one segment but client sees more. "));//UncompressedSize: %llu LeftUncompressed: %llu Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), destination, actualSize, leftUncompressed, fileSize, left, responseSize, CasKeyString(casKey).str);
+
+					u32 error;
+					if (!SendBatchMessages(logger, client, fetchId, source, BufferSlotHalfSize, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, writePrev, destination, &error))
+						return logger.Error(TC("Failed to send batched messages to server while retrieving cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
+
+					lastSource = source;
+					lastResponseSize = responseSize;
+					source = source == slot ? slot + BufferSlotHalfSize : slot;
+
+					leftCompressed -= responseSize;
+				}
+				if (!writePrev())
+					return false;
+			}
 		}
 		else if (actualSize)
 		{

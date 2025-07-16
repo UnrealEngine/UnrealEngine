@@ -22,10 +22,11 @@ namespace uba
 			DirectoryCache().CreateDirectory(logger, testFileDir.data);
 		}
 
+		u64 bytes = content.count*sizeof(tchar);
 		FileAccessor file(logger, outFile.data);
-		if (!file.CreateMemoryWrite(false, attributes, content.count))
+		if (!file.CreateMemoryWrite(false, attributes, bytes))
 			return logger.Error(TC("Failed to create file for write"));
-		memcpy(file.GetData(), content.data, content.count);
+		memcpy(file.GetData(), content.data, bytes);
 		return file.Close();
 	}
 

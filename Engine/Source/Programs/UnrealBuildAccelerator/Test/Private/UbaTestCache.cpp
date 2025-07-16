@@ -551,8 +551,17 @@ namespace uba
 			StringBuffer<> testApp;
 			GetTestAppPath(logger, testApp);
 
-			CHECK_TRUE(CreateTestFile(inputFile, logger, workingDir, TCV("Input.txt"), TCV("Foo")));
-			CHECK_TRUE(CreateTestFile(outputFile, logger, workingDir, TCV("Output.exe"), TCV("Foo"), DefaultAttributes(true)));
+			StringView content(TCV("Foo"));
+
+			CHECK_TRUE(CreateTestFile(inputFile, logger, workingDir, TCV("Input.txt"), content));
+
+			Vector<tchar> data;
+			data.resize(sizeof(Guid)*100000);
+			for (u32 i=0;i!=100000; ++i)
+				CreateGuid(((Guid*)data.data())[i]);
+			content = StringView(data.data(), u32(data.size()));
+
+			CHECK_TRUE(CreateTestFile(outputFile, logger, workingDir, TCV("Output.exe"), content, DefaultAttributes(true)));
 
 			StackBinaryWriter<256> inputs;
 			inputs.WriteString(inputFile);
