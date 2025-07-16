@@ -93,9 +93,7 @@ struct FGameServerConnectionState
 	UPROPERTY()
 	TArray<FGameServerSplitJoinRequest> PendingSplitJoinRequests;
 
-private:
 	// We are only valid with a URL, but a default constructor is needed for serialization
-	friend class UScriptStruct;
 	FGameServerConnectionState() = default;
 };
 
