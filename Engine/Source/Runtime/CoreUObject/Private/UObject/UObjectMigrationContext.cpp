@@ -27,8 +27,8 @@ EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(FR
 	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const bool bAlreadyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
 
-	const bool bAssignOwnership = (OwnerServerId == LocalServerId) && !bAlreadyOwns;
-	const bool bReturnLoan = (OwnerServerId == LocalServerId) && bAlreadyOwns;
+	const bool bAssignOwnership = !bAlreadyOwns && (OwnerServerId == LocalServerId);
+	const bool bReturnLoan = bAlreadyOwns && ensureMsgf(OwnerServerId == LocalServerId, TEXT("We are receiving object %s that we own, so the data we received should affirm we are the owner."), *InObjectId.ToString());
 
 	if (bAssignOwnership)
 	{
@@ -80,8 +80,14 @@ EObjectMigrationSendType FUObjectMigrationContext::GetObjectMigrationSendType(FR
 		return EObjectMigrationSendType::ReturnBorrowed;
 	}
 
-	// By default we loan the object to the destination server but ownership does not change
-	return EObjectMigrationSendType::Loan;
+	if (bCurrentlyOwns)
+	{
+		// We loan the object to the destination server but ownership does not change
+		return EObjectMigrationSendType::Loan;
+	}
+
+	// We did not own the object and are sending it onward (forwarding it)
+	return EObjectMigrationSendType::ReassignBorrowed;
 #else
 	return EObjectMigrationSendType::Invalid;
 #endif
@@ -114,6 +120,9 @@ const TCHAR* ToString(EObjectMigrationSendType Value)
 
 		case EObjectMigrationSendType::ReturnBorrowed:
 			return TEXT("ReturnBorrowed");
+
+		case EObjectMigrationSendType::ReassignBorrowed:
+			return TEXT("ReassignBorrowed");
 
 		case EObjectMigrationSendType::ReassignOwnership:
 			return TEXT("ReassignOwnership");

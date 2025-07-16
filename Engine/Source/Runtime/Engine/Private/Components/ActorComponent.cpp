@@ -724,14 +724,16 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
 		const EObjectMigrationSendType SendType = MigrationContext.GetObjectMigrationSendType(this);
+		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(SendType), *GetName());
 
-		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan) && UE::RemoteObject::Handle::IsOwned(this);
+		// If we're loaning, we're keeping ownership; in all other cases we either don't own, or won't own the object after it's migrated
+		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan);
 		if (bKeepOwnership)
 		{
 			checkfSlow(!RemoteObjects_LoanedStates.GetAnnotationMap().Find(this), TEXT("%hs: Expected no existing Loaned State for %s (it should have been consumed when received, or not loaned out twice in a row)"), __func__, *GetName());
 			RemoteObjects_LoanedStates.AddAnnotation(this, NewState);
 		}
-		else // if (!bKeepOwnership)
+		else
 		{
 			// If we're transferring ownership, make sure we don't keep anything registered locally
 			if (IsRegistered())
@@ -746,6 +748,7 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 	else if (ensureMsgf(MigrationContext.MigrationSide == EObjectMigrationSide::Receive, TEXT("Invalid MigrationContext: Side was not Send or Receive")))
 	{
 		const EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
+		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(RecvType), *GetName());
 
 		// We are expecting this flow from AActor, but now we must do this per-component in such a way
 		// that we are not mutating our previously deserialized data.

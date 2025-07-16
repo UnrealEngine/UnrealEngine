@@ -8,18 +8,19 @@
 
 #define UE_API COREUOBJECT_API
 
+/** Which side of the migration are we on? */
 enum class EObjectMigrationSide : uint8
 {
 	/** We are receiving (migrating-in) an object */
 	Receive,
 
 	/** We are sending (migrating-out) an object */
-	Send,
+	Send
 };
 
 /**
-* Possible types of migration that have happened when you have received an Object
-*/
+ * Possible types of migration that have happened when you have received an Object
+ */
 enum class EObjectMigrationRecvType : uint8
 {
 	Invalid,
@@ -33,11 +34,11 @@ enum class EObjectMigrationRecvType : uint8
 	/** We received objects and must take ownership of the them (we have no choice) */
 	AssignedOwnership
 };
-COREUOBJECT_API const TCHAR* ToString(EObjectMigrationRecvType Value);
+UE_API const TCHAR* ToString(EObjectMigrationRecvType Value);
 
 /**
-	* Possible types of migration that are happening when you are sending an Object
-	*/
+ * Possible types of migration that are happening when you are sending an Object
+ */
 enum class EObjectMigrationSendType : uint8
 {
 	Invalid,
@@ -48,10 +49,13 @@ enum class EObjectMigrationSendType : uint8
 	/** This borrowed object is being returned (sent back) to the server that loaned it out */
 	ReturnBorrowed,
 
+	/** This borrowed object is being forwarded to another server which requested it (it should be returned to the owner, not us) */
+	ReassignBorrowed,
+
 	/** Reassign objects to relinquish ownership and assign them to the destination server */
 	ReassignOwnership
 };
-COREUOBJECT_API const TCHAR* ToString(EObjectMigrationSendType Value);
+UE_API const TCHAR* ToString(EObjectMigrationSendType Value);
 
 /** Structure that holds context for what we're intending to do during migration */
 struct FUObjectMigrationContext final
