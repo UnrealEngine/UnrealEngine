@@ -195,8 +195,8 @@ UMovieSceneAnimationMixerTrack::UMovieSceneAnimationMixerTrack(const FObjectInit
 
 bool UMovieSceneAnimationMixerTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
 {
-	SectionClass.Get()->ImplementsInterface(IMovieSceneAnimationSectionInterface::UClassType::StaticClass());
-	return true;
+	return SectionClass.Get()->ImplementsInterface(IMovieSceneAnimationSectionInterface::UClassType::StaticClass())
+		|| SectionClass.Get() == UMovieSceneSkeletalAnimationSection::StaticClass();
 }
 
 bool UMovieSceneAnimationMixerTrack::FixRowIndices()
