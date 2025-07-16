@@ -1210,6 +1210,19 @@ bool UModeManagerInteractiveToolsContext::GetCursor(EMouseCursor::Type& OutCurso
 	return false;
 }
 
+TSharedPtr<SWidget> UModeManagerInteractiveToolsContext::GetCursorWidget() const
+{
+	const UToolsContextCursorAPI* ToolsContextCursorAPI = ToolManager->GetContextObjectStore()->FindContext<UToolsContextCursorAPI>();
+	if (ToolsContextCursorAPI
+		&& ToolsContextCursorAPI->IsCursorOverridden()
+		&& ToolsContextCursorAPI->GetCurrentCursorOverride() == EMouseCursor::Custom)
+	{
+		return ToolsContextCursorAPI->GetCurrentCursorOverrideWidget();
+	}
+
+	return nullptr;
+}
+
 FRay UModeManagerInteractiveToolsContext::GetLastWorldRay() const
 {
 	return CurrentMouseState.Mouse.WorldRay;

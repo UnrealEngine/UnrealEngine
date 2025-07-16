@@ -1810,6 +1810,18 @@ EMouseCursor::Type FEditorViewportClient::GetCursor(FViewport* InViewport,int32 
 	return MouseCursor;
 }
 
+TOptional<TSharedRef<SWidget>> FEditorViewportClient::MapCursor(FViewport* InViewport, const FCursorReply& CursorReply)
+{
+	// allow editor modes to override cursor
+	if (const TSharedPtr<SWidget> MappedCursor = ModeTools->MapCursor();
+		MappedCursor.IsValid())
+	{
+		return MappedCursor.ToSharedRef();
+	}
+	
+	return FCommonViewportClient::MapCursor(InViewport, CursorReply);
+}
+
 bool FEditorViewportClient::IsOrtho() const
 {
 	return !IsPerspective();

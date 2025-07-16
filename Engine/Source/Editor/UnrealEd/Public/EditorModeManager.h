@@ -305,6 +305,13 @@ public:
 	/** Get a cursor to override the default with, if any */
 	UNREALED_API bool GetCursor(EMouseCursor::Type& OutCursor) const;
 
+	/**
+	 * Called to map a cursor reply to an actual widget to render.
+	 *
+	 * @return	the widget that should be rendered for this cursor, if any.
+	 */
+	UNREALED_API TSharedPtr<SWidget> MapCursor() const;
+
 	/** Get override cursor visibility settings */
 	UNREALED_API bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const;
 

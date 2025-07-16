@@ -28,6 +28,7 @@ class FSceneView;
 class FText;
 class FToolCommandChange;
 class FViewport;
+class SWidget;
 class UActorComponent;
 class UInteractiveGizmoManager;
 class UInteractiveToolManager;
@@ -192,6 +193,7 @@ class UToolsContextCursorAPI : public UObject
 
 private:
 	EMouseCursor::Type CursorOverrideShape;
+	TSharedPtr<SWidget> CursorOverrideWidget;
 	bool bIsCursorOverridden;
 
 public:
@@ -199,14 +201,20 @@ public:
 	UToolsContextCursorAPI()
 	{
 		CursorOverrideShape = EMouseCursor::Default;
+		CursorOverrideWidget = nullptr;
 		bIsCursorOverridden = false;
 	}
 
-	virtual ~UToolsContextCursorAPI() {}
+	virtual ~UToolsContextCursorAPI() override = default;
 
 	virtual EMouseCursor::Type GetCurrentCursorOverride() const 
 	{
 		return CursorOverrideShape;
+	}
+
+	virtual TSharedPtr<SWidget> GetCurrentCursorOverrideWidget() const 
+	{
+		return CursorOverrideWidget;
 	}
 
 	virtual bool IsCursorOverridden() const
@@ -220,10 +228,19 @@ public:
 		CursorOverrideShape = CursorOverride;
 	}
 
+	virtual void SetCursorOverrideWidget(const TSharedRef<SWidget>& InCursorOverrideWidget)
+	{
+		bIsCursorOverridden = true;
+		CursorOverrideShape = EMouseCursor::Custom;
+		CursorOverrideWidget = InCursorOverrideWidget;
+	}
+
+	/** Clears the custom widget, if any, resets the shape to Default and resets the overridden flag. */
 	virtual void ClearCursorOverride() 
 	{
 		bIsCursorOverridden = false;
 		CursorOverrideShape = EMouseCursor::Default;
+		CursorOverrideWidget = nullptr;
 	}
 };
 

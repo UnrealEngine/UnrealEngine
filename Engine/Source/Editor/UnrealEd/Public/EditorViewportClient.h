@@ -608,6 +608,7 @@ public:
 	UNREALED_API virtual void MouseMove(FViewport* Viewport,int32 x, int32 y) override;
 	UNREALED_API virtual void MouseLeave( FViewport* Viewport ) override;
 	UNREALED_API virtual EMouseCursor::Type GetCursor(FViewport* Viewport,int32 X,int32 Y) override;
+	UNREALED_API virtual TOptional<TSharedRef<SWidget>> MapCursor(FViewport* Viewport, const FCursorReply& CursorReply) override;
 	UNREALED_API virtual void CapturedMouseMove( FViewport* InViewport, int32 InMouseX, int32 InMouseY ) override;
 	UNREALED_API virtual void ProcessAccumulatedPointerInput(FViewport* InViewport) override;
 	UNREALED_API virtual bool IsOrtho() const override;

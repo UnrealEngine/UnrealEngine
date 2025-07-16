@@ -304,6 +304,9 @@ public:
 	/** @return True if the context has overriden the cursor style, false if not. */
 	UE_API bool GetCursor(EMouseCursor::Type& OutCursor) const;
 
+	/** @return The Slate widget to use for the cursor if any. Only called if GetCursor returns Custom. */
+	UE_API TSharedPtr<SWidget> GetCursorWidget() const;
+
 	/** @return Ray into 3D scene at last mouse event */
 	UE_API virtual FRay GetLastWorldRay() const override;
 

@@ -1801,6 +1801,16 @@ bool FEditorModeTools::GetCursor(EMouseCursor::Type& OutCursor) const
 	return bHandled;
 }
 
+TSharedPtr<SWidget> FEditorModeTools::MapCursor() const
+{
+	if (CVarEnableITFCursorOverrideSupport.GetValueOnGameThread() > 0)
+	{
+		return InteractiveToolsContext->GetCursorWidget();
+	}
+
+	return nullptr;
+}
+
 bool FEditorModeTools::GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const
 {
 	bool bHandled = false;
